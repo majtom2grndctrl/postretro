@@ -9,6 +9,7 @@ use postretro_render_cpu::lightmap_pool::{
     LIGHTMAP_BUDGET_STEPS, LightmapBudgetLimits, LightmapBudgetStep, PerPool, PoolKind, StepOrder,
 };
 
+use super::modes::ReadsMode;
 use crate::lightmap_streaming::controller::LightmapResidencyController;
 use crate::session::level_streaming::LevelStreaming;
 
@@ -30,12 +31,33 @@ pub(crate) const IN_HAND_CAP_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_IN_HAND_CAP";
 pub(crate) const STEP_ORDER_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_STEP_ORDER";
 
 /// Every run's priced drain clock: nanoseconds a unit of each budget step,
-/// `waiters,cut,placement,room,band,clear`. Needs [`BUDGET_US_ENV`]. Unset,
-/// the walk's drains are lifted. See [`parse_unit_ns`].
+/// `waiters,cut,placement,room,band,clear`. Over the pinned clock it replaces
+/// the prices alone; with the budget lifted it needs [`BUDGET_US_ENV`]. See
+/// [`resolve_drain_budget`].
 pub(crate) const UNIT_NS_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_UNIT_NS";
 
 /// The priced clock's budget a drain, in microseconds.
 pub(crate) const BUDGET_US_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_BUDGET_US";
+
+/// Every run's drain budget: `pinned` ([`PINNED_DRAIN_BUDGET`], the
+/// completed-reads walk's default) or `lifted` (no time budget, the
+/// real-time walk's default). See [`resolve_drain_budget`].
+pub(crate) const DRAIN_BUDGET_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_DRAIN_BUDGET";
+
+/// The completed-reads walk's pinned clock (P37): each budget unit charged a
+/// fixed cost, so the budget cuts and a walk repeats exactly on any machine.
+/// The figures are plan.md's Measurements, *Task 10: step order on the
+/// completed-reads walk* (2026-12-20, stress map, release build): ns per unit
+/// on that build's lifted pairs-first walk, weighted over the drains where a
+/// step took a unit. Waiters 173; the placement steps 1145 (cut pairs, new
+/// pairs and band, which that walk timed as one); room holding 778; clearing
+/// 100 (nominal: the walk makes no reset). The budget, 9.2 µs, is the lifted
+/// walk's median 16 units a drain, halved, at 1145 ns. That run's priced
+/// pairs-first walk read 381 late block-frames outside the stream wait.
+pub(crate) const PINNED_DRAIN_BUDGET: WalkDrainBudget = WalkDrainBudget {
+    unit_ns: [173, 1145, 1145, 778, 1145, 100],
+    budget_us: 9.2,
+};
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Levers {
@@ -159,23 +181,77 @@ pub(crate) fn parse_step_order(value: &str) -> Result<StepOrder, String> {
     }
 }
 
-/// The priced clock from [`UNIT_NS_ENV`] and [`BUDGET_US_ENV`]: both set,
-/// or neither.
-pub(super) fn drain_budget_from_env() -> Result<Option<WalkDrainBudget>, String> {
+/// The drain budget for a walk in `reads`, from [`DRAIN_BUDGET_ENV`],
+/// [`UNIT_NS_ENV`] and [`BUDGET_US_ENV`]: see [`resolve_drain_budget`].
+pub(super) fn drain_budget_from_env(reads: ReadsMode) -> Result<Option<WalkDrainBudget>, String> {
     let read = |env: &str| match std::env::var(env) {
         Ok(value) => Ok(Some(value)),
         Err(std::env::VarError::NotPresent) => Ok(None),
         Err(why) => Err(format!("{env}: {why}")),
     };
-    match (read(UNIT_NS_ENV)?, read(BUDGET_US_ENV)?) {
+    resolve_drain_budget(
+        reads,
+        read(DRAIN_BUDGET_ENV)?.as_deref(),
+        read(UNIT_NS_ENV)?.as_deref(),
+        read(BUDGET_US_ENV)?.as_deref(),
+    )
+}
+
+/// A walk's drain budget. The completed-reads walk runs pinned by default,
+/// [`PINNED_DRAIN_BUDGET`], so its budget cuts and it repeats exactly; the
+/// real-time walk races disk reads, is exempt (P37), and runs lifted by
+/// default. `mode` (`pinned` or `lifted`) overrides either default. Over the
+/// pinned clock, `units` replaces its prices and `budget` its time, each
+/// alone; with the budget lifted they price a clock only together, and
+/// `lifted` named outright takes neither.
+pub(super) fn resolve_drain_budget(
+    reads: ReadsMode,
+    mode: Option<&str>,
+    units: Option<&str>,
+    budget: Option<&str>,
+) -> Result<Option<WalkDrainBudget>, String> {
+    let pinned = match mode.map(str::trim) {
+        None => reads == ReadsMode::CompletedReads,
+        Some("pinned") => true,
+        Some("lifted") => {
+            if units.is_some() || budget.is_some() {
+                return Err(format!(
+                    "{DRAIN_BUDGET_ENV}=lifted takes neither {UNIT_NS_ENV} nor {BUDGET_US_ENV}"
+                ));
+            }
+            false
+        }
+        Some(other) => {
+            return Err(format!(
+                "{DRAIN_BUDGET_ENV}: {other:?} is neither pinned nor lifted"
+            ));
+        }
+    };
+    if pinned {
+        return Ok(Some(WalkDrainBudget {
+            unit_ns: units.map_or(Ok(PINNED_DRAIN_BUDGET.unit_ns), parse_unit_ns)?,
+            budget_us: budget.map_or(Ok(PINNED_DRAIN_BUDGET.budget_us), parse_budget_us)?,
+        }));
+    }
+    match (units, budget) {
         (None, None) => Ok(None),
-        (Some(units), Some(budget)) => parse_drain_budget(&units, &budget).map(Some),
-        _ => Err(format!("{UNIT_NS_ENV} and {BUDGET_US_ENV} go together")),
+        (Some(units), Some(budget)) => parse_drain_budget(units, budget).map(Some),
+        _ => Err(format!(
+            "{UNIT_NS_ENV} and {BUDGET_US_ENV} go together over a lifted budget"
+        )),
     }
 }
 
 /// Six whole nanosecond prices and a positive budget in microseconds.
 pub(crate) fn parse_drain_budget(units: &str, budget: &str) -> Result<WalkDrainBudget, String> {
+    Ok(WalkDrainBudget {
+        unit_ns: parse_unit_ns(units)?,
+        budget_us: parse_budget_us(budget)?,
+    })
+}
+
+/// Six whole nanosecond prices, `waiters,cut,placement,room,band,clear`.
+fn parse_unit_ns(units: &str) -> Result<[u64; LIGHTMAP_BUDGET_STEPS], String> {
     let prices: Vec<u64> = units
         .split(',')
         .map(|price| {
@@ -185,9 +261,13 @@ pub(crate) fn parse_drain_budget(units: &str, budget: &str) -> Result<WalkDrainB
                 .map_err(|_| format!("{UNIT_NS_ENV}: {price:?} is not whole nanoseconds"))
         })
         .collect::<Result<_, _>>()?;
-    let unit_ns: [u64; LIGHTMAP_BUDGET_STEPS] = prices
+    prices
         .try_into()
-        .map_err(|_| format!("{UNIT_NS_ENV}: six prices, waiters,cut,placement,room,band,clear"))?;
+        .map_err(|_| format!("{UNIT_NS_ENV}: six prices, waiters,cut,placement,room,band,clear"))
+}
+
+/// A positive budget in microseconds.
+fn parse_budget_us(budget: &str) -> Result<f64, String> {
     let budget_us: f64 = budget
         .trim()
         .parse()
@@ -195,7 +275,7 @@ pub(crate) fn parse_drain_budget(units: &str, budget: &str) -> Result<WalkDrainB
     if !(budget_us.is_finite() && budget_us > 0.0) {
         return Err(format!("{BUDGET_US_ENV}: a budget is positive"));
     }
-    Ok(WalkDrainBudget { unit_ns, budget_us })
+    Ok(budget_us)
 }
 
 /// A walk's play drain cap: the MiB asked for and the whole bytes it applies.
@@ -439,6 +519,73 @@ mod tests {
     fn the_default_levers_lift_the_drain_budget() {
         assert!(DEFAULT_LEVERS.drain_budget.is_none());
         assert!(DEFAULT_LEVERS.step_order.is_none());
+    }
+
+    // P37 (AC 22): the completed-reads walk pins the fixed-cost clock by
+    // default and the real-time walk, which races disk reads, runs lifted;
+    // the levers override either, and `lifted` lifts the pinned clock.
+    #[test]
+    fn the_completed_reads_walk_pins_its_clock_and_the_real_time_walk_is_exempt() {
+        let resolve = |reads, mode, units, budget| resolve_drain_budget(reads, mode, units, budget);
+        assert_eq!(
+            resolve(ReadsMode::CompletedReads, None, None, None).unwrap(),
+            Some(PINNED_DRAIN_BUDGET)
+        );
+        assert_eq!(
+            resolve(ReadsMode::RealTime, None, None, None).unwrap(),
+            None
+        );
+        assert_eq!(
+            resolve(ReadsMode::CompletedReads, Some("lifted"), None, None).unwrap(),
+            None
+        );
+        assert_eq!(
+            resolve(ReadsMode::RealTime, Some(" pinned "), None, None).unwrap(),
+            Some(PINNED_DRAIN_BUDGET)
+        );
+        // Over the pinned clock each lever replaces its own half.
+        let priced = resolve(ReadsMode::CompletedReads, None, Some("1,2,3,4,5,6"), None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(priced.unit_ns, [1, 2, 3, 4, 5, 6]);
+        assert_eq!(priced.budget_us, PINNED_DRAIN_BUDGET.budget_us);
+        let timed = resolve(ReadsMode::CompletedReads, None, None, Some("20"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(timed.unit_ns, PINNED_DRAIN_BUDGET.unit_ns);
+        assert_eq!(timed.budget_us, 20.0);
+        // Over a lifted budget the two go together, as before the pin.
+        assert!(resolve(ReadsMode::RealTime, None, Some("1,2,3,4,5,6"), None).is_err());
+        assert_eq!(
+            resolve(ReadsMode::RealTime, None, Some("1,2,3,4,5,6"), Some("20"))
+                .unwrap()
+                .map(|budget| budget.budget_us),
+            Some(20.0)
+        );
+        for refused in [
+            resolve(
+                ReadsMode::CompletedReads,
+                Some("lifted"),
+                Some("1,2,3,4,5,6"),
+                None,
+            ),
+            resolve(ReadsMode::CompletedReads, Some("off"), None, None),
+            resolve(ReadsMode::CompletedReads, None, None, Some("0")),
+        ] {
+            assert!(refused.is_err(), "{refused:?}");
+        }
+        // The pinned clock prices every step and leaves the ceilings to
+        // production.
+        let limits = PINNED_DRAIN_BUDGET.limits();
+        assert!(
+            matches!(limits.clock, BudgetClock::UnitPriced(prices) if prices.iter().all(|&ns| ns > 0))
+        );
+        assert_eq!(limits.ceilings, LightmapBudgetStep::CEILINGS);
+        assert!(
+            limits.time.as_nanos().abs_diff(9_200) <= 1,
+            "{:?}",
+            limits.time
+        );
     }
 
     #[test]

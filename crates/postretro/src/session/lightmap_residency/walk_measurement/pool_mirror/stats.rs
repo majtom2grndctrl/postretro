@@ -122,6 +122,31 @@ pub(crate) struct PoolStats {
     /// Pairs the drains' time budget cut, each time, and band pairs it cut.
     pub(crate) cut_pairs: u64,
     pub(crate) band_cuts: u64,
+    /// Every drain's placements and cuts in drain order, the preload's
+    /// first: what two runs of one walk compare (P37).
+    pub(crate) drain_log: Vec<DrainPlacements>,
+}
+
+/// What one drain placed and what its time budget cut, each in the model's
+/// order.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct DrainPlacements {
+    pub(crate) placed: Vec<u32>,
+    pub(crate) cut: Vec<u32>,
+    pub(crate) band_cut: Vec<u32>,
+}
+
+/// The first drain at which two runs' logs part, with both drains; `None`
+/// when they agree drain for drain.
+pub(crate) fn first_parting(
+    first: &[DrainPlacements],
+    second: &[DrainPlacements],
+) -> Option<(usize, Option<DrainPlacements>, Option<DrainPlacements>)> {
+    let drains = first.len().max(second.len());
+    (0..drains).find_map(|drain| {
+        let (a, b) = (first.get(drain), second.get(drain));
+        (a != b).then(|| (drain, a.cloned(), b.cloned()))
+    })
 }
 
 impl PoolStats {

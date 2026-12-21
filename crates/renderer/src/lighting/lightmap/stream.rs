@@ -372,7 +372,12 @@ impl LightmapStreamState {
     }
 
     pub(crate) fn counters(&self) -> LightmapStreamCounters {
-        self.counters
+        let (stream_wait_pairs, batches_out) = self.stream.wait();
+        LightmapStreamCounters {
+            stream_wait_pairs,
+            batches_out,
+            ..self.counters
+        }
     }
 
     /// Run one drain: validate, land what the stream thread built for an

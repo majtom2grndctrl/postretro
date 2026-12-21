@@ -14,7 +14,7 @@ use super::*;
 
 /// One block fills one 64² layer: `live` mandatory blocks fill the pool's
 /// `live` layers, and the rest wait to be targeted. Growth spreads.
-fn full_pool(live: u32, blocks: u32) -> Harness {
+pub(super) fn full_pool(live: u32, blocks: u32) -> Harness {
     let mut h = Harness::new(&vec![(EDGE, EDGE); blocks as usize], live);
     h.model.spread_growth();
     let set: Vec<LightmapTarget> = (0..live).map(mandatory).collect();
@@ -25,7 +25,7 @@ fn full_pool(live: u32, blocks: u32) -> Harness {
 }
 
 /// Drain an empty held batch and run its plan on the mirror.
-fn held_drain(h: &mut Harness) -> &DrainPlan {
+pub(super) fn held_drain(h: &mut Harness) -> &DrainPlan {
     assert!(h.model.level_held(), "a held drain carries nothing");
     h.drain(&[], &[], &[])
 }

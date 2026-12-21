@@ -42,12 +42,35 @@ pub struct PlaybackDrainCounters {
     /// The lightmap drain's bounded steps; `None` when the level's lightmap
     /// does not stream.
     pub lightmap_steps: Option<PlaybackStepCounters>,
+    /// Mandatory and visible pairs the lightmap drains' time budget cut,
+    /// each time, and band pairs it cut.
+    pub lightmap_cut_pairs: u64,
+    pub lightmap_band_cuts: u64,
+    /// A reset's old lightmap table entries cleared, and the buffer writes
+    /// the table's entries took (a run of contiguous entries is one).
+    pub lightmap_entries_cleared: u64,
+    pub lightmap_table_write_runs: u64,
+    /// Gauge: lightmap pairs whose batch is out, and those batches; `None`
+    /// when the level's lightmap does not stream.
+    pub lightmap_stream_wait: Option<PlaybackStreamWait>,
     /// Probe-class records installed and evicted; zero when probes do not
     /// stream.
     pub probes: ProbeDrainCounters,
+    /// Gauge: probe-class installs whose batch is out, and those batches,
+    /// from the renderer's batches out; `None` when probes do not stream.
+    pub probe_stream_wait: Option<PlaybackStreamWait>,
     /// The SH drain's facts and phase times; `None` when the level's SH
     /// does not stream.
     pub sh_drain: Option<ShDrainCounters>,
+}
+
+/// What waits on one resource's write stream after a drain, from the
+/// renderer's batches out: items placed whose batch has not landed, the
+/// stream-wait count, and those batches.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PlaybackStreamWait {
+    pub items: u64,
+    pub batches: u64,
 }
 
 /// The lightmap drain's bounded steps, by [`DrainStep`]: frame-thread
@@ -141,10 +164,15 @@ impl PlaybackDrainCounters {
         sh_staging_created: Option<u64>,
         sh_drain: Option<ShDrainCounters>,
         probes: ProbeDrainCounters,
+        probe_stream_wait: Option<PlaybackStreamWait>,
     ) -> Self {
         let lightmap_steps = lightmap.map(|(_, counters)| PlaybackStepCounters {
             ns: counters.step_ns,
             ceiling_stops: counters.step_ceiling_stops,
+        });
+        let lightmap_stream_wait = lightmap.map(|(_, counters)| PlaybackStreamWait {
+            items: counters.stream_wait_pairs,
+            batches: counters.batches_out,
         });
         let (lightmap_staging_created, counters) = lightmap.unwrap_or_default();
         Self {
@@ -161,7 +189,13 @@ impl PlaybackDrainCounters {
             lightmap_installs: counters.installs,
             lightmap_waiter_pairs: counters.waiter_pairs,
             lightmap_steps,
+            lightmap_cut_pairs: counters.cut_pairs,
+            lightmap_band_cuts: counters.band_cuts,
+            lightmap_entries_cleared: counters.entries_cleared,
+            lightmap_table_write_runs: counters.table_write_runs,
+            lightmap_stream_wait,
             probes,
+            probe_stream_wait,
             sh_drain,
         }
     }
@@ -191,11 +225,12 @@ impl Renderer {
                 .stream_staging_buffers_created()
                 .zip(resources.stream_counters())
         });
-        let probes = level
-            .and_then(|level| level.reflection_probes.as_ref())
+        let probe_resources = level.and_then(|level| level.reflection_probes.as_ref());
+        let probes = probe_resources
             .map(|probes| probes.drained)
             .unwrap_or_default();
-        PlaybackDrainCounters::of_parts(lightmap, sh_staging, sh_drain, probes)
+        let probe_stream_wait = probe_resources.and_then(|probes| probes.stream_wait());
+        PlaybackDrainCounters::of_parts(lightmap, sh_staging, sh_drain, probes, probe_stream_wait)
     }
 
     /// Enables the playback timestamp ring when per-pass GPU timing runs on

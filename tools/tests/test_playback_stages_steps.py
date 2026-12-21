@@ -119,5 +119,95 @@ class StreamingStepsTests(unittest.TestCase):
             self.assertIn(line, text)
 
 
+PROBE_STEPS = ("departures", "installs")
+
+
+def waiting_rows():
+    """Rows carrying each resource's stream wait, the budgets' cuts, a
+    reset's clears and the probe plan's steps."""
+    rows = streamed_rows()
+    for r in rows:
+        r["drain"].update(
+            lightmap_cut_pairs=0, lightmap_band_cuts=0, lightmap_entries_cleared=0,
+            lightmap_table_write_runs=0, lightmap_stream_wait=0, lightmap_batches_out=0,
+            probe_stream_wait=0, probe_batches_out=0, probe_plan_steps_ns=0, probe_plan_cut=0,
+            probe_plan_steps_at_ceiling=dict.fromkeys(PROBE_STEPS, False),
+            sh_waiting_clusters=0, sh_batch_out=False)
+    rows[1]["drain"].update(lightmap_stream_wait=12, lightmap_batches_out=1,
+                            lightmap_cut_pairs=5, lightmap_band_cuts=2,
+                            probe_stream_wait=16, probe_batches_out=2, sh_waiting_clusters=3,
+                            sh_batch_out=True)
+    rows[2]["drain"].update(lightmap_stream_wait=20, lightmap_batches_out=2,
+                            lightmap_entries_cleared=300, lightmap_table_write_runs=4,
+                            probe_stream_wait=4, probe_batches_out=1,
+                            probe_plan_steps_ns=250_000, probe_plan_cut=3,
+                            probe_plan_steps_at_ceiling=dict(
+                                dict.fromkeys(PROBE_STEPS, False), installs=True))
+    # Frame 3's probe drain is 1.5 ms, 0.4 of it in the plan's steps.
+    rows[3]["drain"].update(probe_plan_steps_ns=400_000, probe_plan_cut=1, lightmap_cut_pairs=1)
+    return rows
+
+
+class StreamWaitAndCutsTests(unittest.TestCase):
+    def setUp(self):
+        self.summary = S.summarize_stages(record(waiting_rows()))
+        self.view = self.summary["streaming_steps"]
+
+    def test_each_resources_stream_wait_reads_its_peak_and_batches_out(self):
+        wait = self.view["stream_wait"]
+        self.assertEqual((wait["lightmap"]["max"], wait["lightmap"]["max_frame"]), (20, 2))
+        self.assertEqual((wait["lightmap"]["batches_max"], wait["lightmap"]["frames_with_batch_out"]),
+                         (2, 2))
+        self.assertEqual((wait["probes"]["max"], wait["probes"]["max_frame"]), (16, 1))
+        self.assertEqual(wait["probes"]["batches_max"], 2)
+        self.assertEqual((wait["sh"]["max"], wait["sh"]["batches_max"],
+                          wait["sh"]["frames_with_batch_out"]), (3, None, 1),
+                         "SH's batch out is a flag")
+
+    def test_the_probe_plans_steps_stand_apart_from_the_probe_drain(self):
+        steps = self.view["probe_plan_steps_ns"]
+        self.assertEqual((steps["n"], steps["max"], steps["max_frame"]), (2, 400_000, 3),
+                         "a frame whose plan took no step is not counted")
+        fixed = self.view["probe_fixed_ns"]
+        self.assertEqual((fixed["max"], fixed["max_frame"]), (1_100_000, 3))
+        self.assertEqual(self.view["probe_ceiling_stops"], {"departures": 0, "installs": 1})
+
+    def test_cuts_and_clears_total_over_the_route(self):
+        cuts = self.view["cuts"]
+        self.assertEqual(cuts["lightmap_pairs"], {"total": 6, "max": 5, "max_frame": 1})
+        self.assertEqual(cuts["lightmap_band"]["total"], 2)
+        self.assertEqual(cuts["probes"], {"total": 4, "max": 3, "max_frame": 2})
+        clears = self.view["reset_clears"]
+        self.assertEqual(clears["entries"]["total"], 300)
+        self.assertEqual(clears["table_write_runs"]["max"], 4)
+
+    def test_the_text_reads_each_new_figure(self):
+        text = SR.render_stages_text(self.summary)
+        for line in ("probe plan departures 0, installs 1",
+                     "cut by the time budget, lightmap pairs: 6, most in a frame 5 (frame 1)",
+                     "reset entries cleared: 300, most in a frame 300 (frame 2)",
+                     "stream wait, lightmap: most pairs waiting 20 (frame 2), most batches out 2",
+                     "stream wait, probes: most probes waiting 16 (frame 1)",
+                     "stream wait, SH: most clusters waiting 3 (frame 1), 1 frames ended"):
+            self.assertIn(line, text)
+
+    def test_a_record_from_before_the_fields_reads_unrecorded(self):
+        text = SR.render_stages_text(S.summarize_stages(record(streamed_rows())))
+        self.assertIn("stream wait, lightmap: unrecorded", text)
+        self.assertIn("cut by the time budget, probes: unrecorded", text)
+
+    def test_a_malformed_count_exits_2(self):
+        rows = waiting_rows()
+        rows[2]["drain"]["probe_stream_wait"] = "four"
+        with self.assertRaises(S.ReduceError) as caught:
+            S.summarize_stages(record(rows))
+        self.assertIn("record row 2: `drain.probe_stream_wait` is not an integer",
+                      str(caught.exception))
+        rows = waiting_rows()
+        rows[1]["drain"]["probe_plan_steps_at_ceiling"] = {"installs": 1}
+        with self.assertRaises(S.ReduceError):
+            S.summarize_stages(record(rows))
+
+
 if __name__ == "__main__":
     unittest.main()

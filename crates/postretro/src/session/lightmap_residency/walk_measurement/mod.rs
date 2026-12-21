@@ -65,6 +65,16 @@
 // replaces the lightmap controller's in-hand pair byte total in every walk run
 // (not the bake-gap replay, as above); the band cap is half of it, as in
 // production. The label and `walk-result` line (`in_hand_cap_mib`, null when unset) carry it. It has no dev-tools slider.
+// Drain budget (P37): the completed-reads walk pins a fixed-cost clock by
+// default (`levers::PINNED_DRAIN_BUDGET`, each budget unit at a measured
+// price), so its budget cuts and two runs place and cut the same pairs every
+// drain; the real-time walk races disk reads and runs lifted. Levers:
+// `POSTRETRO_LIGHTMAP_WALK_DRAIN_BUDGET` = `pinned` | `lifted`,
+// `POSTRETRO_LIGHTMAP_WALK_UNIT_NS` (six prices,
+// `waiters,cut,placement,room,band,clear`) and
+// `POSTRETRO_LIGHTMAP_WALK_BUDGET_US`, each replacing its half of the pinned
+// clock; `POSTRETRO_LIGHTMAP_WALK_STEP_ORDER` = `pairs-first` | `room-first`.
+// A priced run's label names its clock. `repeat_tests` runs it twice.
 // Leave `POSTRETRO_LIGHTMAP_STREAMING` unset or `stream`. Camera:
 // `POSTRETRO_LIGHTMAP_WALK_HFOV` (degrees, default 100),
 // `POSTRETRO_LIGHTMAP_WALK_ASPECT` (`W:H`, default `16:9`; horizontal FOV
@@ -134,6 +144,8 @@ mod payload_hash;
 mod pool_mirror;
 #[cfg(test)]
 mod pool_sizing_tests;
+#[cfg(test)]
+mod repeat_tests;
 mod report;
 mod results;
 #[cfg(test)]
@@ -163,8 +175,8 @@ use baked_set::{cell_block_ranges, mandatory_blocks, mandatory_cells, mandatory_
 use busy_stats::BusyStats;
 use frame_driver::{FrameDriver, FrameInput};
 use levers::{
-    DEFAULT_LEVERS, Levers, POOL_LAYERS_ENV, drain_budget_from_env, drain_cap_from_env,
-    in_hand_cap_from_env, parse_pool_layers, step_order_from_env,
+    DEFAULT_LEVERS, Levers, PINNED_DRAIN_BUDGET, POOL_LAYERS_ENV, drain_budget_from_env,
+    drain_cap_from_env, in_hand_cap_from_env, parse_pool_layers, step_order_from_env,
 };
 use mirror::{MirrorStats, WalkMirror};
 use modes::{ReadsMode, WalkModes, render_camera};
@@ -244,9 +256,8 @@ impl<'w> Rig<'w> {
             pool_sizing(world, levers.pool_layers),
             reads.retire_clock(),
         )
-        .land_after(pool_mirror::BATCH_LANDING_DRAINS)
-        .budget(levers.drain_budget.map(|budget| budget.limits()))
-        .step_order(levers.step_order.unwrap_or_default());
+        .land_after(pool_mirror::BATCH_LANDING_DRAINS);
+        let mirror = plan_at(mirror, levers);
         let mut level = LevelStreaming::default();
         if let Some(cap) = levers.drain_cap {
             cap.apply(&mut level);
@@ -275,6 +286,14 @@ impl<'w> Rig<'w> {
         mirror.begin_play();
         summary
     }
+}
+
+/// `mirror` planning its drains at `levers`: on their drain budget's priced
+/// clock, else lifted, in their step order, else production's.
+fn plan_at(mirror: PoolMirror, levers: Levers) -> PoolMirror {
+    mirror
+        .budget(levers.drain_budget.map(|budget| budget.limits()))
+        .step_order(levers.step_order.unwrap_or_default())
 }
 
 /// One run of `walk` at `levers`. `planar` is this run's own freshly
@@ -677,12 +696,18 @@ fn lightmap_residency_walks_from_prl() {
         None => println!("lightmap in-hand cap: production"),
     }
     let step_order = step_order_from_env().unwrap_or_else(|why| panic!("{why}"));
-    let drain_budget = drain_budget_from_env().unwrap_or_else(|why| panic!("{why}"));
+    let drain_budget = drain_budget_from_env(modes.reads).unwrap_or_else(|why| panic!("{why}"));
     match drain_budget {
         Some(budget) => println!(
             "lightmap drain budget: {} us on a priced clock, {:?} ns a unit \
-             (waiters, cut, placement, room, band, clear)",
-            budget.budget_us, budget.unit_ns
+             (waiters, cut, placement, room, band, clear){}",
+            budget.budget_us,
+            budget.unit_ns,
+            if budget == PINNED_DRAIN_BUDGET {
+                ", pinned"
+            } else {
+                ""
+            }
         ),
         None => println!("lightmap drain budget: lifted"),
     }

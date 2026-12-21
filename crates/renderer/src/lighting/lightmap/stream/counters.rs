@@ -124,6 +124,11 @@ pub struct LightmapStreamCounters {
     /// Buffer writes the table's entries took: a run of contiguous entries
     /// is one. Counted as the stream thread builds each batch.
     pub table_write_runs: u64,
+    /// Gauges, read as the counters are: pairs placed whose batch has not
+    /// landed, the stream-wait count, and the batches out, a drain's
+    /// requests one batch.
+    pub stream_wait_pairs: u64,
+    pub batches_out: u64,
 }
 
 impl LightmapStreamCounters {

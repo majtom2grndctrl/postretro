@@ -227,3 +227,40 @@ fn a_settling_drain_plans_every_ready_probe_on_a_spent_clock() {
     assert_eq!(controller.counters(Water).cut, 0);
     assert_eq!(controller.refused(Water), [3, 4]);
 }
+
+// AC 40 (P18): the session counts what its plans' budgeted steps did, for the
+// playback row: their time, the probes the clock cut, and the drains a
+// ceiling, not the clock, stopped a step in.
+#[test]
+fn the_plan_counters_carry_its_steps_time_cuts_and_ceiling_stops() {
+    let (harness, _) = cut_four(67);
+    let counters = harness.probe().plan_counters();
+    assert_eq!(counters.cut, 4);
+    assert!(counters.steps_ns > 0, "the steps were timed");
+    assert_eq!(counters.ceiling_stops, [0, 0], "the clock stopped the plan");
+
+    // A clock that never advances, and one install a drain: the ceiling
+    // stops the installs with work left.
+    let mut harness = Harness::new(5, 71);
+    harness
+        .level
+        .probe_mut()
+        .expect("the probe session streams")
+        .set_plan_limits(BudgetLimits {
+            time: Duration::from_secs(1),
+            clock: BudgetClock::Scripted(ScriptedClock::new(0)),
+            ceilings: [ProbePlanStep::CEILINGS[0], 1],
+        });
+    let source = Arc::clone(harness.world.reflection_probe_stream.as_ref().unwrap());
+    harness.frame_seeing(2, every_cell(), false);
+    wait_for_reads(&harness, u64::from(PROBES) * source.tile_bytes(Water));
+    harness.time += FRAME;
+    harness.frame_seeing(2, every_cell(), false);
+    let counters = harness.probe().plan_counters();
+    assert_eq!(
+        counters.ceiling_stops,
+        [0, 1],
+        "the installs' ceiling stopped them"
+    );
+    assert_eq!(counters.cut, 4);
+}

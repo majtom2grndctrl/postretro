@@ -51,10 +51,23 @@ pub(crate) type ProbePlanBudget = FrameBudget<PROBE_PLAN_STEPS>;
 pub(crate) type ProbePlanLimits = BudgetLimits<PROBE_PLAN_STEPS>;
 
 impl ProbePlanStep {
+    /// The playback row's order.
+    #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
+    pub(crate) const ALL: [Self; PROBE_PLAN_STEPS] = [Self::Departures, Self::Installs];
+
     pub(crate) const fn index(self) -> usize {
         match self {
             Self::Departures => 0,
             Self::Installs => 1,
+        }
+    }
+
+    /// The playback row's label.
+    #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Departures => "departures",
+            Self::Installs => "installs",
         }
     }
 
@@ -66,6 +79,32 @@ impl ProbePlanStep {
         (WATER_PROBE_CEILING + WORLD_PROBE_CEILING) as u64,
         MAX_PROBE_STREAM_PERMITS as u64,
     ];
+}
+
+/// A session's plans so far, as the playback row reads them: the budgeted
+/// steps' frame-thread nanoseconds (both classes' passes, with the commit of
+/// what they reached; the rest of `probe_drain` lies outside), the ready
+/// probes the budget cut, each time it cut one, and per step the drains a
+/// ceiling stopped it in with work left before the clock.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ProbePlanCounters {
+    pub(crate) steps_ns: u64,
+    pub(crate) cut: u64,
+    pub(crate) ceiling_stops: [u64; PROBE_PLAN_STEPS],
+}
+
+impl ProbePlanCounters {
+    /// The plans after `before`: each count's difference.
+    #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
+    pub(crate) fn since(self, before: Self) -> Self {
+        Self {
+            steps_ns: self.steps_ns.saturating_sub(before.steps_ns),
+            cut: self.cut.saturating_sub(before.cut),
+            ceiling_stops: std::array::from_fn(|step| {
+                self.ceiling_stops[step].saturating_sub(before.ceiling_stops[step])
+            }),
+        }
+    }
 }
 
 /// A play drain's plan limits: the wall clock, the time budget and the

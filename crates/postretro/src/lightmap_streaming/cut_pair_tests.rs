@@ -417,3 +417,75 @@ fn a_play_batch_never_carries_more_pairs_than_the_permit_cap() {
         rig.install_all(&batch, headroom(8));
     }
 }
+
+// AC 23 (P39), through the renderer's pool model with its stream landing
+// each batch a drain late: on a clock that is always spent, a pair cut with
+// n cut pairs ahead of it places within n + 1 drains, while the budget cuts
+// new pairs after it every drain. The scenario has no hold and no stream-full
+// wait, which P39's bound leaves out (plan.md, Task 10's readings).
+#[test]
+fn on_a_spent_clock_a_cut_pair_places_within_a_drain_for_each_cut_pair_ahead() {
+    use std::collections::BTreeMap;
+    use std::time::Duration;
+
+    use postretro_render_cpu::frame_budget::{BudgetClock, BudgetLimits};
+    use postretro_render_cpu::lightmap_pool::{LIGHTMAP_BUDGET_STEPS, LightmapBudgetStep};
+
+    const PAIRS: u32 = 24;
+    let blocks = (0..PAIRS)
+        .map(|block| BlockSpec::standard(block, 0, 64, true))
+        .collect();
+    let rows: Vec<(u32, u32, u32)> = vec![(0, 0, 0)];
+    let mut rig = Rig::new(blocks, residency_set(1, &rows, 32), None);
+    let mut model = pool_model(&rig.source);
+    model.budget_drains(BudgetLimits {
+        time: Duration::ZERO,
+        clock: BudgetClock::UnitPriced([1; LIGHTMAP_BUDGET_STEPS]),
+        ceilings: LightmapBudgetStep::CEILINGS,
+    });
+    let mut renderer = LateLandings::new(model);
+    // Per pair: the drain it was first cut in, and the cut pairs ahead of it.
+    let mut cut_at = BTreeMap::<u32, (u32, usize)>::new();
+    let mut placed_at = BTreeMap::<u32, u32>::new();
+    for drain in 0..80 {
+        let batch = rig.portal(0, &[0]).expect("no outcome outstanding");
+        let outcome = renderer.drain(batch, 1);
+        assert!(!outcome.held, "drain {drain}: no hold");
+        for (ahead, &block) in outcome.cut.iter().enumerate() {
+            cut_at.entry(block).or_insert((drain, ahead));
+        }
+        for &block in &outcome.placed {
+            placed_at.entry(block).or_insert(drain);
+        }
+        rig.controller.apply_outcome(outcome).unwrap();
+        rig.complete_all();
+        if placed_at.len() == PAIRS as usize {
+            break;
+        }
+    }
+    assert_eq!(placed_at.len(), PAIRS as usize, "every pair placed");
+    assert!(cut_at.len() > 4, "the clock cut pairs: {cut_at:?}");
+    for (&block, &(cut, ahead)) in &cut_at {
+        let placed = placed_at[&block];
+        assert!(
+            placed - cut <= ahead as u32 + 1,
+            "pair {block}: cut at {cut} with {ahead} ahead, placed at {placed}"
+        );
+    }
+}
+
+// AC 28 (P13): a settling drain's batch, and each of capture's synchronous
+// preload batches, carry `settling`, which lifts the renderer's time budget
+// and its ceilings; a play drain's does not.
+#[test]
+fn settling_and_preload_batches_lift_the_renderers_budget() {
+    let mut rig = Rig::corridor(None);
+    let (batch, _) = rig.controller.preload_batch(&[]).unwrap();
+    assert!(batch.settling, "the preload's batch");
+    let mut rig = Rig::corridor(None);
+    let batch = rig.settling_portal(0, &[]).unwrap();
+    assert!(batch.settling, "a settling drain's batch");
+    rig.install_all(&batch, headroom(8));
+    let batch = rig.portal(0, &[]).unwrap();
+    assert!(!batch.settling, "a play drain's batch");
+}

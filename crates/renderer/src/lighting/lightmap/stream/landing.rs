@@ -73,6 +73,22 @@ impl Default for LightmapStream {
 }
 
 impl LightmapStream {
+    /// Pairs placed whose batch is still out, and the batches out: each
+    /// drain's requests, its plan and growth slices, land together as one.
+    pub(super) fn wait(&self) -> (u64, u64) {
+        let mut pairs = 0;
+        let mut batches = 0;
+        let mut last_drain = None;
+        for asked in self.landing.notes_out() {
+            pairs += asked.installs;
+            if last_drain != Some(asked.drain) {
+                batches += 1;
+                last_drain = Some(asked.drain);
+            }
+        }
+        (pairs, batches)
+    }
+
     /// A new controller's reset: the old one's batches still land, in order,
     /// and report nothing to it.
     pub(super) fn forget_controller(&mut self) {

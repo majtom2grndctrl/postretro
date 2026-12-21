@@ -42,6 +42,15 @@ impl LevelStreaming {
             .and_then(|probe| probe.controller().settle_set_size())
     }
 
+    /// The probe plans' budgeted steps so far; `None` when probes do not
+    /// stream.
+    #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
+    pub(crate) fn probe_plan_counters(
+        &self,
+    ) -> Option<crate::probe_streaming::plan_budget::ProbePlanCounters> {
+        self.probe().map(ProbeStreamingSession::plan_counters)
+    }
+
     pub(crate) fn probe_mut(&mut self) -> Option<&mut ProbeStreamingSession> {
         self.probe.as_mut().filter(|session| !session.is_declined())
     }

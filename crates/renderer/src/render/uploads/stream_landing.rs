@@ -199,6 +199,11 @@ impl<N> StreamLanding<N> {
         !self.pending.is_empty()
     }
 
+    /// The notes of the requests not yet landed, oldest first.
+    pub(crate) fn notes_out(&self) -> impl Iterator<Item = &N> {
+        self.pending.iter().map(|pending| &pending.note)
+    }
+
     /// The lane's recycled staging bytes (tests).
     #[cfg(test)]
     pub(crate) fn staging_free_bytes(&self) -> u64 {

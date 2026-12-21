@@ -542,6 +542,79 @@ fn a_waiter_rides_the_batch_that_carries_its_blocks_change() {
     assert_in_hand_agrees(&rig, "after the landing");
 }
 
+// P43 (AC 25): a cut pair whose block's change waits on a later slice stays
+// with the controller, cut and uncharged, and rides the batch whose slice
+// carries the change, ahead of the drain's new pairs. No batch breaks the
+// wire contract.
+#[test]
+fn a_cut_pair_rides_the_batch_that_carries_its_blocks_change() {
+    let mut rig = level();
+    let batch = rig.settling_portal(A, &[]).unwrap();
+    rig.install_all(&batch, headroom(8));
+    rig.controller.cancel_in_flight();
+    rig.requests.clear();
+    let tag = rig.source.content_tag();
+    let frame = |rig: &mut Rig, camera: u32, drawn: &[u32]| {
+        let batch = rig.portal(camera, drawn).expect("no outcome outstanding");
+        batch.validate_contract(BLOCKS, tag).unwrap();
+        batch
+    };
+    let drawn = drawn_at_b();
+    for _ in 0..2 {
+        let batch = frame(&mut rig, B, &drawn);
+        assert!(batch.ready.is_empty());
+        rig.controller.apply_outcome(empty_outcome(false)).unwrap();
+        rig.complete_all();
+    }
+    // The third slice carries 600..622's mandatory changes and their pairs;
+    // the renderer's budget cuts every one.
+    let batch = frame(&mut rig, B, &drawn);
+    let cut: Vec<u32> = (600..622).collect();
+    assert_eq!(ready_blocks(&batch), cut);
+    rig.controller
+        .apply_outcome(LightmapDrainOutcome {
+            deferred: batch.ready,
+            cut: cut.clone(),
+            ..empty_outcome(false)
+        })
+        .unwrap();
+
+    // At D, drawn, 600..622 turn visible behind 166 removes and 300
+    // mandatory sets: the first slice cannot carry their change.
+    let at_d: Vec<u32> = (600..622).collect();
+    let batch = frame(&mut rig, D, &at_d);
+    let first = units(&batch);
+    assert_eq!(first.len(), COUNT);
+    assert!(first.iter().all(|&(rank, _)| rank <= 1 + Mandatory as u8));
+    assert!(batch.cut.is_empty(), "{:?}", batch.cut);
+    assert!(
+        ready_blocks(&batch)
+            .iter()
+            .all(|block| !cut.contains(block))
+    );
+    rig.controller.apply_outcome(empty_outcome(false)).unwrap();
+    for &block in &cut {
+        assert_eq!(rig.controller.phase(block), BlockPhase::Ready, "{block}");
+    }
+
+    let batch = frame(&mut rig, D, &at_d);
+    let carried = units(&batch);
+    for &block in &cut {
+        assert!(carried.contains(&(1 + Visible as u8, block)), "{block}");
+    }
+    assert_eq!(batch.cut, cut, "the cut pairs ride with their change");
+    let admitted: Vec<u32> = rig
+        .drain
+        .admitted_keys(StreamResource::LightmapBlock)
+        .collect();
+    assert!(
+        admitted.iter().all(|block| !cut.contains(block)),
+        "a cut pair is not charged again: {admitted:?}"
+    );
+    assert!(cut.iter().all(|block| ready_blocks(&batch).contains(block)));
+    assert_in_hand_agrees(&rig, "with the cut pairs carried");
+}
+
 // P40, P43: walks over teleports past the count, through the renderer's
 // pool model with its stream landing batches none, one or two drains late:
 // every outcome keeps the contract, the model's targets equal sent after

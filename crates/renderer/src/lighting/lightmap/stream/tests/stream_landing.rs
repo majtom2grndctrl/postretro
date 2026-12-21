@@ -206,6 +206,33 @@ fn the_stream_holds_the_bytes_of_the_pairs_out_and_returns_them() {
     stream.assert_samples_own_texels();
 }
 
+// AC 40 (P18): the stream-wait gauge counts the pairs placed whose batch is
+// out, and the batches out, from the renderer's own queue; each landing takes
+// its batch's pairs off it.
+#[test]
+fn the_stream_wait_counts_the_pairs_and_batches_out_until_each_lands() {
+    let Some((mut stream, thread)) =
+        play_stream("the_stream_wait_counts_the_pairs_and_batches_out_until_each_lands")
+    else {
+        return;
+    };
+    let wait = |stream: &Stream| {
+        let counters = stream.state.counters();
+        (counters.stream_wait_pairs, counters.batches_out)
+    };
+    assert_eq!(wait(&stream), (0, 0));
+    let park = thread.park();
+    stream.drain(stream.reset((0..8).map(mandatory).collect(), stream.pairs(&[0, 1])));
+    stream.drain(stream.delta(vec![], vec![], stream.pairs(&[2])));
+    assert_eq!(wait(&stream), (3, 2), "two drains' pairs out, a batch each");
+    drop(park);
+    thread.wait_idle();
+    assert_eq!(stream.drain(stream.empty()).installed, vec![0, 1]);
+    assert_eq!(wait(&stream), (1, 1));
+    assert_eq!(stream.drain(stream.empty()).installed, vec![2]);
+    assert_eq!(wait(&stream), (0, 0));
+}
+
 // AC 5 and P13: a play drain lands one batch, the oldest; a settling drain
 // lands every ready one, in request order.
 #[test]

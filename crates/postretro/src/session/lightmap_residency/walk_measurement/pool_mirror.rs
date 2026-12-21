@@ -28,7 +28,7 @@ use postretro_render_cpu::lightmap_pool::{
 
 mod stats;
 
-pub(super) use stats::{PoolRun, PoolStats};
+pub(super) use stats::{DrainPlacements, PoolRun, PoolStats, first_parting};
 
 /// Ticks a grown-out generation stays alive before its submitted work is
 /// reported done. The renderer polls an `on_submitted_work_done` flag at
@@ -279,11 +279,16 @@ impl PoolMirror {
     /// `None`, the default, lifts the budget, as the bake-gap replay and the
     /// level compiler's dry run plan.
     pub(super) fn budget(mut self, limits: Option<LightmapBudgetLimits>) -> Self {
+        self.set_budget(limits);
+        self
+    }
+
+    /// [`Self::budget`] on a mirror already driven.
+    pub(super) fn set_budget(&mut self, limits: Option<LightmapBudgetLimits>) {
         match limits {
             Some(limits) => self.model.budget_drains(limits),
             None => self.model.lift_drain_budget(),
         }
-        self
     }
 
     /// Place drain steps in `order`.
@@ -514,6 +519,11 @@ impl PoolMirror {
         }
         s.cut_pairs += plan.cut.len() as u64;
         s.band_cuts += plan.band_cut.len() as u64;
+        s.drain_log.push(DrainPlacements {
+            placed: plan.installed.clone(),
+            cut: plan.cut.clone(),
+            band_cut: plan.band_cut.clone(),
+        });
         s.installs += plan.installed.len() as u64;
         if submitted {
             s.submissions += 1;

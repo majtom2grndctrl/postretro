@@ -1,6 +1,8 @@
 """Stages mode's streaming-steps view: what each drain's bounded steps took
-and how often a count, not a clock, stopped one; the lightmap drain's work
-outside those steps; the pairs and probes installed; and late block-frames."""
+and how often a count, not a clock, stopped one; the lightmap drain's and the
+probe drain's work outside those steps; what the budgets cut and a reset
+cleared; each resource's stream wait and batches out; the pairs and probes
+installed; and late block-frames."""
 
 from .common import is_int, nearest_rank
 from .stages_sh import cpu_value
@@ -10,6 +12,14 @@ from .stages_sh import cpu_value
 LIGHTMAP_CPU_SHARE_NS = 3_000_000
 # `ceiling_stops` for a record whose field is present and null.
 NOT_STREAMED = "not_streamed"
+# Per-frame integer counts, `drain.<name>`, null where the resource does not
+# stream: what the time budgets cut, what a reset cleared, and each
+# resource's stream wait and batches out after the frame's drain.
+COUNTS = ("lightmap_cut_pairs", "lightmap_band_cuts", "lightmap_entries_cleared",
+          "lightmap_table_write_runs", "lightmap_stream_wait", "lightmap_batches_out",
+          "probe_stream_wait", "probe_batches_out", "probe_plan_steps_ns", "probe_plan_cut")
+# Per-step flag objects: a count stopped the step with work left.
+CEILING_FLAGS = ("lightmap_steps_at_ceiling", "probe_plan_steps_at_ceiling")
 
 
 def drain_value(row, name):
@@ -27,14 +37,19 @@ def validate_lightmap(row, where, error):
         for label, value in steps.items():
             if not is_int(value):
                 raise error(f"{where}: `drain.lightmap_steps_ns.{label}` is not an integer")
-    stops = drain.get("lightmap_steps_at_ceiling")
-    if stops is not None:
+    for name in CEILING_FLAGS:
+        stops = drain.get(name)
+        if stops is None:
+            continue
         if not isinstance(stops, dict):
-            raise error(f"{where}: `drain.lightmap_steps_at_ceiling` is not an object")
+            raise error(f"{where}: `drain.{name}` is not an object")
         for label, value in stops.items():
             if not isinstance(value, bool):
-                raise error(f"{where}: `drain.lightmap_steps_at_ceiling.{label}` "
-                            "is not a boolean")
+                raise error(f"{where}: `drain.{name}.{label}` is not a boolean")
+    for name in COUNTS:
+        value = drain.get(name)
+        if value is not None and not is_int(value):
+            raise error(f"{where}: `drain.{name}` is not an integer")
 
 
 def figures(entries):
@@ -85,6 +100,29 @@ def fixed(row):
     return None if drain is None or steps is None else drain - steps
 
 
+def probe_fixed(row):
+    """The probe drain's time outside its plan's budgeted steps."""
+    drain, steps = cpu_value(row, "probe_drain"), drain_value(row, "probe_plan_steps_ns")
+    return None if drain is None or steps is None else drain - steps
+
+
+def stream_wait(route, items, batches):
+    """A resource's stream wait after each drain: the most items waiting and
+    the most batches out, each with its frame, and the frames that ended with
+    a batch out; `batches` names a count, or a flag (SH's). None when no row
+    carries `items`."""
+    waits = figures(over_frames(route, lambda row: drain_value(row, items)))
+    if waits is None:
+        return None
+    values = over_frames(route, lambda row: drain_value(row, batches))
+    flag = any(isinstance(value, bool) for _, value in values)
+    peak = None if flag else figures(values)
+    return {"max": waits["max"], "max_frame": waits["max_frame"],
+            "batches_max": None if peak is None else peak["max"],
+            "batches_max_frame": None if peak is None else peak["max_frame"],
+            "frames_with_batch_out": sum(1 for _, value in values if value)}
+
+
 def count_peak(route, name):
     entries = over_frames(route, lambda row: drain_value(row, name))
     peak = figures(entries)
@@ -111,8 +149,23 @@ def streaming_steps(route, cpu_on):
                                 "over": sum(1 for _, ns in share if ns > LIGHTMAP_CPU_SHARE_NS)}
         if share else None,
         "probe_drain_ns": figures(over_frames(route, lambda row: cpu_value(row, "probe_drain"))),
+        "probe_plan_steps_ns": figures(over_frames(
+            route, lambda row: drain_value(row, "probe_plan_steps_ns") or None)),
+        "probe_fixed_ns": figures(over_frames(route, probe_fixed)) if cpu_on else None,
         "lightmap_ceiling_stops": ceiling_stops(route, "lightmap_steps_at_ceiling"),
+        "probe_ceiling_stops": ceiling_stops(route, "probe_plan_steps_at_ceiling"),
         "sh_ceiling_stops": ceiling_stops(route, "sh_steps_at_ceiling"),
+        "cuts": {name: count_peak(route, key) for name, key in (
+            ("lightmap_pairs", "lightmap_cut_pairs"),
+            ("lightmap_band", "lightmap_band_cuts"),
+            ("probes", "probe_plan_cut"))},
+        "reset_clears": {name: count_peak(route, key) for name, key in (
+            ("entries", "lightmap_entries_cleared"),
+            ("table_write_runs", "lightmap_table_write_runs"))},
+        "stream_wait": {
+            "lightmap": stream_wait(route, "lightmap_stream_wait", "lightmap_batches_out"),
+            "probes": stream_wait(route, "probe_stream_wait", "probe_batches_out"),
+            "sh": stream_wait(route, "sh_waiting_clusters", "sh_batch_out")},
         "installs": {name: count_peak(route, key) for name, key in (
             ("lightmap_pairs", "lightmap_installed_pairs"),
             ("lightmap_waiters", "lightmap_waiter_pairs"),
@@ -130,6 +183,15 @@ def stops_text(stops):
     return ", ".join(f"{step} {count}" for step, count in stops.items())
 
 
+def wait_text(wait, unit):
+    if wait is None:
+        return "unrecorded"
+    batches = ("" if wait["batches_max"] is None else
+               f", most batches out {wait['batches_max']} (frame {wait['batches_max_frame']})")
+    return (f"most {unit} waiting {wait['max']} (frame {wait['max_frame']}){batches}, "
+            f"{wait['frames_with_batch_out']} frames ended with a batch out")
+
+
 def render_streaming_steps(view, ns_ms, table):
     out = ["Streaming steps over unmarked route rows"]
     body = []
@@ -137,7 +199,9 @@ def render_streaming_steps(view, ns_ms, table):
             for step, entry in (view["lightmap_steps_ns"] or {}).items()]
     rows += [("lightmap bounded steps", view["lightmap_budgeted_ns"]),
              ("lightmap fixed work", view["lightmap_fixed_ns"]),
-             ("probe_drain", view["probe_drain_ns"])]
+             ("probe_drain", view["probe_drain_ns"]),
+             ("probe plan steps", view.get("probe_plan_steps_ns")),
+             ("probe fixed work", view.get("probe_fixed_ns"))]
     for name, entry in rows:
         body.append([name, 0, "-", "-", "-", "-"] if entry is None else
                     [name, entry["n"], ns_ms(entry["median"]), ns_ms(entry["p99"]),
@@ -151,8 +215,24 @@ def render_streaming_steps(view, ns_ms, table):
                    f"of {share['timed']} frames")
     out.append("  drains a count stopped with work left: lightmap "
                f"{stops_text(view['lightmap_ceiling_stops'])}")
+    out.append("  drains a count stopped before the clock: probe plan "
+               f"{stops_text(view.get('probe_ceiling_stops'))}")
     out.append("  drains a count stopped before the clock: SH "
                f"{stops_text(view['sh_ceiling_stops'])}")
+    for name, key, view_key in (
+            ("cut by the time budget, lightmap pairs", "lightmap_pairs", "cuts"),
+            ("cut by the time budget, lightmap band pairs", "lightmap_band", "cuts"),
+            ("cut by the time budget, probes", "probes", "cuts"),
+            ("reset entries cleared", "entries", "reset_clears"),
+            ("table write runs", "table_write_runs", "reset_clears")):
+        entry = (view.get(view_key) or {}).get(key)
+        out.append(f"  {name}: " + ("unrecorded" if entry is None else
+                   f"{entry['total']}, most in a frame {entry['max']} "
+                   f"(frame {entry['max_frame']})"))
+    for name, key, unit in (("lightmap", "lightmap", "pairs"), ("probes", "probes", "probes"),
+                            ("SH", "sh", "clusters")):
+        out.append(f"  stream wait, {name}: " + wait_text(
+            (view.get("stream_wait") or {}).get(key), unit))
     for name, key in (("lightmap pairs", "lightmap_pairs"),
                       ("hold waiters seated uncharged", "lightmap_waiters"), ("probes", "probes")):
         entry = view["installs"][key]

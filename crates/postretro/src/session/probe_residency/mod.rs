@@ -42,7 +42,9 @@ pub(crate) use renderer_drain::{ProbeDrainAnswer, ProbeRendererFailure, landing_
 use crate::probe_streaming::ProbeStreamingError;
 use crate::probe_streaming::controller::{ProbeDemandFrame, ProbeResidencyController};
 use crate::probe_streaming::drain::ProbeDrainPlan;
-use crate::probe_streaming::plan_budget::{ProbePlanBudget, ProbePlanLimits, probe_plan_limits};
+use crate::probe_streaming::plan_budget::{
+    ProbePlanBudget, ProbePlanCounters, ProbePlanLimits, probe_plan_limits,
+};
 use crate::probe_streaming::reads::{ProbeReads, ReadyRecord};
 use crate::probe_streaming::route::{
     ProbeCompletion, ProbeReadRoute, ProbeRouteLedger, probe_route,
@@ -82,6 +84,8 @@ pub(crate) struct ProbeStreamingSession {
     awaiting_renderer: Option<PendingProbeDrain>,
     /// How long the latest drain's planning took, until it is reported.
     plan_time: Option<Duration>,
+    /// Every plan's budgeted steps so far, for the playback row.
+    plan_counters: ProbePlanCounters,
     /// What a play drain's plan runs under: the wall clock and the probes'
     /// plan budget, or a test's clock.
     plan_limits: ProbePlanLimits,
@@ -156,6 +160,7 @@ impl ProbeStreamingSession {
             reads,
             awaiting_renderer: None,
             plan_time: None,
+            plan_counters: ProbePlanCounters::default(),
             plan_limits: probe_plan_limits(),
             rolled_back_drains: 0,
             consecutive_rolled_back_drains: 0,
@@ -257,15 +262,24 @@ impl ProbeStreamingSession {
             } else {
                 ProbePlanBudget::open(&self.plan_limits)
             };
+            let steps = Instant::now();
             let plans = PerClass {
                 water: self.plan_class(ReflectionProbeClass::Water, &admitted, &mut budget),
                 world: self.plan_class(ReflectionProbeClass::World, &admitted, &mut budget),
             };
+            let counters = &mut self.plan_counters;
+            counters.steps_ns = counters
+                .steps_ns
+                .saturating_add(u64::try_from(steps.elapsed().as_nanos()).unwrap_or(u64::MAX));
+            for (stops, stopped) in counters.ceiling_stops.iter_mut().zip(budget.at_ceiling()) {
+                *stops += u64::from(stopped);
+            }
             let taken = admitted.len();
             let (cut, rest): (Vec<_>, Vec<_>) = admitted
                 .into_iter()
                 .partition(|record| plans[record.class()].cut.contains(&record.probe()));
             let cut_count = cut.len();
+            self.plan_counters.cut += cut_count as u64;
             self.reads.keep_cut(cut);
             let mut admitted = rest;
             admitted.retain(|record| plans[record.class()].install.contains(&record.probe()));
@@ -282,6 +296,12 @@ impl ProbeStreamingSession {
             }
         }
         self.plan_time = Some(started.elapsed());
+    }
+
+    /// Every plan's budgeted steps so far: their time, the probes they cut
+    /// and the drains a ceiling stopped each step in.
+    pub(crate) fn plan_counters(&self) -> ProbePlanCounters {
+        self.plan_counters
     }
 
     /// The frame-thread time this frame's [`Self::plan_drain`] took, once:

@@ -237,6 +237,18 @@ pub(crate) fn simulate_band(
     pool_layers: Option<PerPool<u32>>,
     policy: BandPolicy,
 ) -> BandRun {
+    simulate_band_observed(inputs, path, pool_layers, policy, &mut |_| {})
+}
+
+/// [`simulate_band`], handing `observe` the model after each step's drain:
+/// its plan and its drain steps.
+pub(crate) fn simulate_band_observed(
+    inputs: &BandSimInputs<'_>,
+    path: &[u32],
+    pool_layers: Option<PerPool<u32>>,
+    policy: BandPolicy,
+    observe: &mut dyn FnMut(&LightmapPoolModel),
+) -> BandRun {
     let blocks = inputs.blocks;
     let block_count = blocks.dims.len();
     let all_resident = blocks
@@ -248,7 +260,7 @@ pub(crate) fn simulate_band(
         LightmapPoolModel::new(blocks.demand.clone(), POOL_LAYER_EDGE, first_generation)
             .expect("aligned blocks that fit a pool layer");
     // The dry run plans every drain whole: it never asks for a time budget,
-    // so its counts repeat on any machine.
+    // so its counts repeat on any machine (P37; `dry_run_repeat_tests`).
     debug_assert!(!model.budgets_drains());
     let mut targets = SimTargets {
         blocks,
@@ -332,6 +344,7 @@ pub(crate) fn simulate_band(
         }
         debug_assert!(plan.deferred.is_empty(), "every growth retires in its step");
         let report = plan.report;
+        observe(&model);
         for kind in PoolKind::ALL {
             run.repack_steps[kind] += usize::from(report[kind].repacked);
             run.growth_steps[kind] += usize::from(report[kind].grew);

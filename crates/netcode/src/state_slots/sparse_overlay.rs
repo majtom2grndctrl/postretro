@@ -15,6 +15,9 @@ pub(super) struct SparseOverlayReplication<P> {
     /// Generation of the overlay lowered into `current`. Unchanged snapshot
     /// frames reuse the existing allocation and lowering.
     cached_generation: Option<u64>,
+    /// Generation whose lowering last failed. Each frame retries it, but only
+    /// its first failure reports, so a stuck set warns once, not every frame.
+    failed_generation: Option<u64>,
     baseline_id: u32,
     next_baseline_id: u32,
     /// First baseline issued for the current level/schema generation. A delayed
@@ -39,6 +42,7 @@ impl<P> Default for SparseOverlayReplication<P> {
         Self {
             current: Vec::new(),
             cached_generation: None,
+            failed_generation: None,
             // Baseline zero means "none held" on both sides. An empty overlay still
             // needs a real initial baseline so a late join can clear stale local data.
             baseline_id: 1,
@@ -77,7 +81,8 @@ impl<P: PartialEq> SparseOverlayReplication<P> {
 
     /// Lower the overlay only when its `generation` moved; a changed set takes
     /// a new baseline id. Returns whether it lowered this call. A lowering
-    /// error keeps the last encodable set.
+    /// error keeps the last encodable set, and returns `Err` only on that
+    /// generation's first failure: later frames retry it silently.
     pub(super) fn ingest_lowered(
         &mut self,
         generation: u64,
@@ -86,7 +91,15 @@ impl<P: PartialEq> SparseOverlayReplication<P> {
         if self.cached_generation == Some(generation) {
             return Ok(false);
         }
-        let entries = lower()?;
+        let entries = match lower() {
+            Ok(entries) => entries,
+            Err(_) if self.failed_generation == Some(generation) => return Ok(false),
+            Err(error) => {
+                self.failed_generation = Some(generation);
+                return Err(error);
+            }
+        };
+        self.failed_generation = None;
         if self.current != entries {
             self.current = entries;
             self.baseline_id = self.next_baseline_id;
@@ -130,6 +143,21 @@ impl<P: PartialEq> SparseOverlayReplication<P> {
     }
 }
 
+/// The last complete set a client refused. The host resends an unacked set
+/// every snapshot under the same baseline id, so a refusal warns once per id,
+/// not every snapshot. Cleared with the held baseline it shadows.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(super) struct RefusedOverlayBaseline(Option<u32>);
+
+impl RefusedOverlayBaseline {
+    /// Note a refusal of `baseline_id`; true only the first time in a row.
+    pub(super) fn first_refusal(&mut self, baseline_id: u32) -> bool {
+        let first = self.0 != Some(baseline_id);
+        self.0 = Some(baseline_id);
+        first
+    }
+}
+
 /// Whether a client adopts a validated complete-set record, given the
 /// baseline it holds. Returns the id to hold and ack.
 ///
@@ -159,5 +187,32 @@ pub(super) fn accept_overlay_record(
             Some(baseline_id)
         }
         Some(_) => Some(baseline_id),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A set that fails to lower reports on its generation's first failure
+    // only; later frames retry it quietly, and a new generation reports again.
+    #[test]
+    fn a_failed_lowering_reports_once_per_generation() {
+        let mut overlay = SparseOverlayReplication::<u8>::default();
+        let fail = || Err("cannot lower".to_string());
+
+        assert!(overlay.ingest_lowered(7, fail).is_err());
+        assert_eq!(overlay.ingest_lowered(7, fail), Ok(false));
+        assert!(overlay.ingest_lowered(8, fail).is_err());
+        assert_eq!(overlay.ingest_lowered(8, || Ok(vec![1])), Ok(true));
+        assert_eq!(overlay.entries(), [1]);
+    }
+
+    #[test]
+    fn a_refused_set_is_news_once_per_baseline_id() {
+        let mut refused = RefusedOverlayBaseline::default();
+        assert!(refused.first_refusal(3));
+        assert!(!refused.first_refusal(3));
+        assert!(refused.first_refusal(4));
     }
 }

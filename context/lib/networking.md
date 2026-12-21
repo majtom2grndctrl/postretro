@@ -1164,10 +1164,13 @@ the impact it saw without choosing where the blast lands off that path.
   flies on and lands as that client's shot, read for the faction frozen on it at FIRE
   against the live table on the tick it lands. A declaration that arrived but had not
   bound binds as the client leaves, and the rocket lands where the client declared.
-  With no declaration, no client picks the point: the march sweeps bodies as well as
-  the world, as a host rocket does. It passes each body the shot's row passes and
-  bursts on the first it stops on, which is the impact target. The release sends no
-  verdict. The client's other open shots go with it, since only its declaration could
+  With no declaration, no client picks the point: from the leave on, the march sweeps
+  bodies as well as the world, as a host rocket does. A march already waiting at a
+  world contact for the declaration sweeps the segment from its cursor to that contact
+  for bodies. It passes each body the shot's row passes and bursts on the first it
+  stops on, which is the impact target. Path the march covered before the leave stays
+  world-only, since bodies' current poses cannot stand in for where they stood then.
+  The release sends no verdict. The client's other open shots go with it, since only its declaration could
   land them.
 - **Observers.** A client splash rocket's display flight steps with the march and
   ends at the deciding point. It never moves backward: a declared point behind it
@@ -1202,8 +1205,9 @@ changes while it lives, so a client derives each replicated body's faction from 
 class by the host's spawn rule, and reads the table the host reads. Host resolution,
 projectile flight, client prediction and declaration validation ask one predicate, so
 every machine passes the same bodies. As for corpses, the host refuses a record naming
-a body it passes, with no damage or policy. A projectile declaration naming one, direct
-or splash, keeps its point and names no target, so the body draws no impact.
+a body the shot passes or whose row reduces the hit to nothing, with no damage or
+policy. A projectile declaration naming such a body, direct or splash, keeps its point
+and names no target, so the body draws no impact.
 
 ### `shot_id`: the security spine
 

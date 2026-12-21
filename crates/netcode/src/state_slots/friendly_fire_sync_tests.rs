@@ -431,6 +431,7 @@ fn dispatch_types_resolve_by_name_across_vocabulary_orders() {
 
 // A damage type the client does not declare rejects the whole record: no row
 // applies, not even a well-formed one ahead of it, and the set stays unacked.
+// The host resends it every snapshot; the client warns once for it.
 #[test]
 fn client_refuses_a_record_naming_undeclared_damage_types() {
     let mut net = Loopback::new(&["bullet", "mend"]);
@@ -446,6 +447,8 @@ fn client_refuses_a_record_naming_undeclared_damage_types() {
     let capture = LogCapture::start();
     let record = net.deliver(CLIENT_A, &mut apply, &client).unwrap();
     assert_eq!(record.rows.len(), 2);
+    let resent = net.deliver(CLIENT_A, &mut apply, &client).unwrap();
+    assert_eq!(resent.baseline_id, record.baseline_id, "the same set again");
     capture.assert_logged_once(
         Level::Warn,
         "names undeclared damage type `mend`; keeping existing overlay",

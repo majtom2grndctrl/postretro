@@ -2885,7 +2885,7 @@ fn verdict_lands(verdict: postretro_entities::FriendlyFireVerdict) -> bool {
 
 /// Whether a declared record's `target` may stand as the shot's impact
 /// target under the host's live table.
-fn shot_lands_on(
+pub(crate) fn shot_lands_on(
     registry: &EntityRegistry,
     friendly_fire: LiveFriendlyFire<'_>,
     shot: &AuthorizedShot,

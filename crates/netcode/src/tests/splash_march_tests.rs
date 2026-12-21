@@ -745,7 +745,7 @@ fn resolved_march_casts_nothing_more_and_no_open_shot_means_no_work() {
     let mut rig = Rig::new(wall_at_x(8.0), 0.0);
     rig.door(Some(5.0));
     rig.steps(6);
-    let contact = rig.march().unwrap().contact;
+    let contact = rig.march().unwrap().contact.clone();
     assert!(contact.is_some());
     rig.door(None);
     rig.steps(4);

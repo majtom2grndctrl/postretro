@@ -9,7 +9,7 @@
 use super::*;
 use postretro_entities::{
     DEFAULT_ENEMY_FACTION_INDEX, FactionRegistry, FriendlyFireDefaultsDescriptor,
-    FriendlyFireDescriptor, FriendlyFireRowDescriptor, PLAYER_FACTION_INDEX,
+    FriendlyFireDescriptor, FriendlyFireRowDescriptor, FriendlyFireShots, PLAYER_FACTION_INDEX,
 };
 use postretro_foundation::FACTION_STATE_FIELD;
 
@@ -37,11 +37,15 @@ fn health(fixture: &HitIngestFixture, entity: EntityId) -> f32 {
 }
 
 fn same_faction_row(damage: f32) -> FactionRegistry {
+    same_faction(FriendlyFireRowDescriptor::damage(damage))
+}
+
+fn same_faction(row: FriendlyFireRowDescriptor) -> FactionRegistry {
     FactionRegistry::default()
         .with_friendly_fire(
             Vec::<FriendlyFireDescriptor>::new(),
             &FriendlyFireDefaultsDescriptor {
-                same_faction: Some(FriendlyFireRowDescriptor::damage(damage)),
+                same_faction: Some(row),
                 cross_faction: None,
             },
         )
@@ -219,6 +223,33 @@ fn declared_splash_contact_drops_a_body_the_shot_passes() {
     }
 }
 
+// A client splash rocket declared onto a body whose row stops the shot but
+// reduces it to nothing (`{damage: 0, shots: "stop"}`) bursts at the declared
+// point with no impact target, as a direct projectile's declaration does: the
+// body draws no impact.
+#[test]
+fn declared_splash_contact_drops_a_body_the_shot_reduces_to_nothing() {
+    let mut fixture = splash_fixture();
+    let teammate = fixture.target;
+    set_faction(&mut fixture, teammate, PLAYER_FACTION_INDEX);
+    fixture.factions = same_faction(FriendlyFireRowDescriptor {
+        shots: Some(FriendlyFireShots::Stop),
+        ..FriendlyFireRowDescriptor::damage(0.0)
+    });
+    let declaration = fixture.declaration(vec![fixture.record(Vec3::new(4.0, 0.0, 0.0), None)]);
+
+    let (_, result) = fixture.march_result(7, &declaration);
+
+    let [contact] = result.contacts.as_slice() else {
+        panic!("one blast contact, got {:?}", result.contacts);
+    };
+    assert_eq!(contact.point, Vec3::new(4.0, 0.0, 0.0), "the point stands");
+    assert!(
+        !names(&result, teammate),
+        "the reduced-to-nothing body is no impact target"
+    );
+}
+
 // An undeclared orphaned rocket strikes the first body its row stops on, as a
 // host rocket does: a hostile in open space, with no wall within splash reach,
 // takes the blast in full after the shooter leaves, and is the impact target.
@@ -279,13 +310,51 @@ fn orphaned_rocket_passes_a_teammate_to_strike_the_hostile_behind() {
     );
 }
 
+// A march that found the wall world-only and waits there for its declaration
+// when its client leaves sweeps the last segment, from its cursor to the
+// wall, for bodies: a hostile standing there is struck in front of the wall
+// and is the impact target.
+#[test]
+fn orphaned_rocket_waiting_at_a_wall_strikes_a_hostile_in_front_of_it() {
+    let mut fixture = splash_fixture();
+    let fire_tick = fixture.shot_mut().fire_tick;
+    let shot_id = fixture.shot_id;
+    let mut tick = fire_tick + 1;
+    while fixture.open_shots.march(shot_id).unwrap().contact.is_none() {
+        assert!(fixture.march_tick(tick).is_empty(), "it waits undeclared");
+        tick += 1;
+        assert!(tick < fire_tick + 20, "the march reaches the wall");
+    }
+    let march = fixture.open_shots.march(shot_id).unwrap();
+    let (cursor, wall) = (march.travelled, march.contact.as_ref().unwrap().distance);
+    assert!(
+        wall - cursor > 0.5,
+        "a segment lies between cursor and wall"
+    );
+    let hostile = fixture.spawn_splash_target(Vec3::new((cursor + wall) * 0.5, 0.0, 0.0));
+    set_faction(&mut fixture, hostile, DEFAULT_ENEMY_FACTION_INDEX);
+
+    client_leaves(&mut fixture, &mut PendingHitDeclarations::new());
+    let released = orphan_release(&mut fixture, tick);
+
+    assert_eq!(released.client_id, None);
+    assert!(
+        names(&released.result, hostile),
+        "the hostile is the impact"
+    );
+    let blast = released.result.projectile_contact.expect("the blast lands");
+    assert!(blast.x < wall, "in front of the wall, at {blast}");
+    assert!(released.result.hit_accepted);
+}
+
 // A declaration that arrived before its client left but had not bound yet
 // still binds: the orphaned rocket lands where the client declared it, on the
 // hostile it named, not at the host's own contact at the wall.
 #[test]
 fn orphaned_rocket_lands_a_declaration_that_had_not_bound() {
     let mut fixture = splash_fixture();
-    // Off the path, and out of splash reach of the wall at x = 8.
+    // The declared point is on the path; the body stands beside it, off the
+    // rocket's sweep, and out of splash reach of the wall at x = 8.
     let hostile = fixture.spawn_splash_target(Vec3::new(5.0, 0.0, 0.3));
     set_faction(&mut fixture, hostile, DEFAULT_ENEMY_FACTION_INDEX);
     let hostile_net = fixture.allocator.stamp(hostile);

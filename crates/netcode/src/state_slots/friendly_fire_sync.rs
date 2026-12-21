@@ -25,7 +25,8 @@ pub(super) type FriendlyFireReplication = SparseOverlayReplication<FriendlyFireW
 impl HostStateReplication {
     /// Lower the host's live friendly-fire overlay once per snapshot frame.
     /// `dispatch` types cross by name; `defense` only confirms the host
-    /// declares each one. Unchanged frames reuse the last lowering.
+    /// declares each one. Unchanged frames reuse the last lowering; a set that
+    /// fails to lower warns once per generation.
     pub(crate) fn ingest_friendly_fire(
         &mut self,
         friendly_fire: &FriendlyFireState,
@@ -117,7 +118,8 @@ impl ClientStateApply {
     /// faction registry, which the digest keeps equal to the host's. Damage
     /// types arrive by name and must be ones this client declares; the digest
     /// does not cover that vocabulary. Nothing touches the live overlay until
-    /// every row resolves, and an unapplied record is not acked.
+    /// every row resolves, and an unapplied record is not acked. The host
+    /// resends an unacked set every snapshot, so a refused set warns once.
     pub(crate) fn apply_friendly_fire(
         &mut self,
         factions: &FactionRegistry,
@@ -125,12 +127,18 @@ impl ClientStateApply {
         friendly_fire: &RefCell<FriendlyFireState>,
         record: Option<&RawFriendlyFireRecord>,
     ) -> Option<u32> {
-        let typed = match record?.validate() {
+        let raw = record?;
+        let typed = match raw.validate() {
             Ok(record) => record,
             Err(error) => {
-                log::warn!(
-                    "[Net] dropping malformed friendly-fire record; keeping existing overlay: {error}"
-                );
+                if self
+                    .refused_friendly_fire_baseline
+                    .first_refusal(raw.baseline_id)
+                {
+                    log::warn!(
+                        "[Net] dropping malformed friendly-fire record; keeping existing overlay: {error}"
+                    );
+                }
                 return None;
             }
         };
@@ -145,9 +153,14 @@ impl ClientStateApply {
         for wire in typed.rows() {
             let (from, to) = (wire.from_idx, wire.to_idx);
             if let Err(error) = apply_row(factions, defense, &mut replacement, wire) {
-                log::warn!(
-                    "[Net] friendly-fire record row ({from}, {to}) {error}; keeping existing overlay"
-                );
+                if self
+                    .refused_friendly_fire_baseline
+                    .first_refusal(baseline_id)
+                {
+                    log::warn!(
+                        "[Net] friendly-fire record row ({from}, {to}) {error}; keeping existing overlay"
+                    );
+                }
                 return None;
             }
         }

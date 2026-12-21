@@ -1,6 +1,7 @@
 // Host march of a connected client's splash shot: one world-contact step per
 // host tick against that tick's poses (bodies too once its client left
-// undeclared), the on-path credit rule, and release.
+// undeclared, from the cursor at the leave), the on-path credit rule, and
+// release.
 // See: context/lib/networking.md §Combat authority (march and credit)
 
 use glam::Vec3;
@@ -41,9 +42,13 @@ pub struct SplashMarch {
     pub(crate) first_step_tick: Option<u32>,
     /// The host tick its contact was found on.
     pub(crate) contact_tick: Option<u32>,
+    /// Its client left undeclared while it waited at a world contact found
+    /// without bodies: the next step sweeps the segment from the cursor to
+    /// that contact for bodies ([`Self::sweep_bodies_before_contact`]).
+    pub(crate) body_sweep_pending: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct MarchContact {
     pub(crate) distance: f32,
     pub(crate) point: Vec3,
@@ -51,6 +56,8 @@ pub(crate) struct MarchContact {
     /// The body struck. Only an undeclared orphaned march sweeps bodies
     /// ([`BoundDeclaration::Undeclared`]); every other contact is world.
     pub(crate) target: Option<EntityId>,
+    /// The hit zone struck on `target`, as a host rocket's impact keeps it.
+    pub(crate) zone: Option<String>,
 }
 
 /// What an undeclared orphaned march's body sweep reads on one tick: the
@@ -72,7 +79,9 @@ pub(crate) enum BoundDeclaration {
     OffPath,
     /// Its client left before declaring, so no point was chosen: the march's
     /// own first contact decides, bodies included, as a host rocket's flight
-    /// finds it. Bodies the shot passes under the live table are passed.
+    /// finds it. Bodies the shot passes under the live table are passed. Path
+    /// the cursor cleared before the leave stays world-only: bodies' poses
+    /// now cannot stand in for where they stood then.
     Undeclared,
     /// The first valid record, on the host path `distance` along it.
     OnPath {
@@ -108,16 +117,25 @@ impl SplashMarch {
             declaration: None,
             first_step_tick: None,
             contact_tick: None,
+            body_sweep_pending: false,
         })
     }
 
     /// Its client left. The rocket flies on and lands as that client's shot,
     /// by its frozen stamp: where the client declared it, or with no
     /// declaration at its own first contact, world or body
-    /// ([`BoundDeclaration::Undeclared`]). Its release sends no verdict.
+    /// ([`BoundDeclaration::Undeclared`]). Its release sends no verdict. A
+    /// march already waiting at a world contact for the declaration found it
+    /// without bodies, so its next step sweeps that last segment for them.
     pub(crate) fn orphan(&mut self) {
         self.owner_client_id = None;
-        self.declaration.get_or_insert(BoundDeclaration::Undeclared);
+        if self.declaration.is_none() {
+            self.declaration = Some(BoundDeclaration::Undeclared);
+            self.body_sweep_pending = self
+                .contact
+                .as_ref()
+                .is_some_and(|contact| contact.target.is_none());
+        }
     }
 
     /// Whether the march has stopped casting: it found its contact or ran out.
@@ -127,7 +145,7 @@ impl SplashMarch {
 
     /// Where the march's cursor stands on its frozen path.
     pub(crate) fn cursor(&self) -> Vec3 {
-        match self.contact {
+        match &self.contact {
             Some(contact) => contact.point,
             None => {
                 self.shot.fire_origin
@@ -146,7 +164,13 @@ impl SplashMarch {
         bodies: &MarchBodies<'_>,
         current_tick: u32,
     ) {
-        if self.resolved() || current_tick == self.shot.fire_tick {
+        if current_tick == self.shot.fire_tick {
+            return;
+        }
+        if std::mem::take(&mut self.body_sweep_pending) {
+            self.sweep_bodies_before_contact(world, bodies);
+        }
+        if self.resolved() {
             return;
         }
         self.first_step_tick.get_or_insert(current_tick);
@@ -188,6 +212,34 @@ impl SplashMarch {
         }
     }
 
+    /// An orphaned march waiting at a world contact it found without bodies:
+    /// sweep the segment from the cursor to that contact with the shot's
+    /// frozen allegiance, and strike the first body there the row stops on.
+    /// The contact's tick stands: the cursor reached that body by then.
+    fn sweep_bodies_before_contact(
+        &mut self,
+        world: &CombinedCollisionWorld<'_>,
+        bodies: &MarchBodies<'_>,
+    ) {
+        let Some(held) = self.contact.as_ref() else {
+            return;
+        };
+        let Some(flight) = Flight::of(&self.shot) else {
+            return;
+        };
+        let length = held.distance - self.travelled;
+        if length <= 0.0 {
+            return;
+        }
+        if let Some(body) =
+            flight.contact_or_body_ahead(world, bodies, &self.shot, self.travelled, length)
+            && body.target.is_some()
+            && body.distance <= held.distance
+        {
+            self.contact = Some(body);
+        }
+    }
+
     /// One tick's cursor travel and contact search.
     fn advance_cursor(&mut self, world: &CombinedCollisionWorld<'_>, bodies: &MarchBodies<'_>) {
         let Some(flight) = Flight::of(&self.shot) else {
@@ -204,6 +256,7 @@ impl SplashMarch {
                 point: position,
                 normal: -flight.direction,
                 target: None,
+                zone: None,
             });
             return;
         }
@@ -294,22 +347,22 @@ impl SplashMarch {
         match declaration {
             BoundDeclaration::Empty => MarchOutcome::Refused,
             BoundDeclaration::OffPath | BoundDeclaration::Undeclared => {
-                match (self.contact, self.exhausted) {
-                    (Some(contact), _) => MarchOutcome::HostContact(contact),
+                match (&self.contact, self.exhausted) {
+                    (Some(contact), _) => MarchOutcome::HostContact(contact.clone()),
                     (None, true) => MarchOutcome::Refused,
                     (None, false) => MarchOutcome::Wait,
                 }
             }
             BoundDeclaration::OnPath { distance, record } => {
                 let world_record = record.target == crate::PRESENTATION_CONTACT_TARGET;
-                match self.contact {
+                match &self.contact {
                     // A host contact nearer than the declared point wins with
                     // its own surface; so does one at a declared world point.
                     Some(contact)
                         if contact.distance < *distance
                             || (world_record && contact.distance <= distance + AT_POINT_SLACK) =>
                     {
-                        MarchOutcome::HostContact(contact)
+                        MarchOutcome::HostContact(contact.clone())
                     }
                     // A contact beyond it means the march covered it.
                     Some(_) => MarchOutcome::Declared(record.clone()),
@@ -376,6 +429,7 @@ impl Flight {
             point: position + self.direction * toi,
             normal: hit.normal,
             target: None,
+            zone: None,
         })
     }
 
@@ -418,6 +472,7 @@ impl Flight {
             point: impact.point,
             normal: impact.normal,
             target: impact.target,
+            zone: impact.zone,
         })
     }
 }
@@ -676,20 +731,21 @@ fn release(
         // A body an orphaned march struck is the impact target, as a host
         // rocket's is, so the weapon's direct push composes with splash.
         MarchOutcome::HostContact(contact) => {
-            hit(contact.point, contact.normal, contact.target, None)
+            hit(contact.point, contact.normal, contact.target, contact.zone)
         }
         MarchOutcome::Declared(record) => {
             // Keep the declared target only if it remains shot-eligible and the
-            // shot stops on it under the live table; otherwise the blast keeps
-            // the declared point and normal.
-            let allegiance = ShotAllegiance::new(registry, friendly_fire, stamp, shot.damage_type);
+            // shot lands on it under the live table, as a direct projectile's
+            // declaration does: a body it passes or reduces to nothing is
+            // dropped, and the blast keeps the declared point and normal.
             let target = (record.target != crate::PRESENTATION_CONTACT_TARGET)
                 .then(|| {
                     allocator.entity_for_network_id(postretro_net::wire::NetworkId(record.target))
                 })
                 .flatten()
                 .filter(|target| {
-                    declared_target_live(registry, *target) && !allegiance.passes(registry, *target)
+                    declared_target_live(registry, *target)
+                        && crate::shot_lands_on(registry, friendly_fire, shot, *target)
                 });
             let zone = target.and(record.zone.clone());
             hit(

@@ -46,7 +46,7 @@ use owner_source::{WeaponSlotProjection, owner_private_source_value, shared_sour
 #[cfg(test)]
 use owner_source::{descriptor_ammo_for_pawn, descriptor_weapon_cooldown_for_pawn};
 use resource_projection::{ResourceSlotProjection, record_resource_sample};
-use sparse_overlay::{SparseOverlayReplication, accept_overlay_record};
+use sparse_overlay::{RefusedOverlayBaseline, SparseOverlayReplication, accept_overlay_record};
 
 /// Version prefix folded into the schema fingerprint. Bump when the canonical byte
 /// stream's *shape* changes (a new field, a reordered tag) so an old client's
@@ -919,9 +919,15 @@ pub struct ClientStateApply {
     /// Deltas follow the same newest-wins rule as `held_baselines`, except that an
     /// older id is adopted as a complete set (see `apply_faction_sentiment`).
     held_faction_sentiment_baseline: Option<u32>,
+    /// The last faction-sentiment set this client refused, so its resends
+    /// warn once.
+    refused_faction_sentiment_baseline: RefusedOverlayBaseline,
     /// Complete friendly-fire overlay baseline the local overlay reflects, in
     /// its own namespace, under the same rule.
     held_friendly_fire_baseline: Option<u32>,
+    /// The last friendly-fire set this client refused, so its resends warn
+    /// once.
+    refused_friendly_fire_baseline: RefusedOverlayBaseline,
     /// The host wieldable slot each owner-private weapon value in the slot table
     /// describes, committed with that value. A reset clears it, so a value kept
     /// across the reset names no slot until its next baseline.
@@ -940,7 +946,9 @@ impl ClientStateApply {
             net_schema: None,
             held_baselines: HashMap::new(),
             held_faction_sentiment_baseline: None,
+            refused_faction_sentiment_baseline: RefusedOverlayBaseline::default(),
             held_friendly_fire_baseline: None,
+            refused_friendly_fire_baseline: RefusedOverlayBaseline::default(),
             weapon_projection: ReplicatedWeaponProjection::default(),
             timed_slot_targets: timed_slot_targets::TimedSlotTargets::default(),
             life_state_elapsed_witness: Default::default(),
@@ -954,7 +962,9 @@ impl ClientStateApply {
         self.net_schema = None;
         self.held_baselines.clear();
         self.held_faction_sentiment_baseline = None;
+        self.refused_faction_sentiment_baseline = RefusedOverlayBaseline::default();
         self.held_friendly_fire_baseline = None;
+        self.refused_friendly_fire_baseline = RefusedOverlayBaseline::default();
         self.weapon_projection = ReplicatedWeaponProjection::default();
         self.reset_timed_slot_targets();
     }
@@ -965,7 +975,9 @@ impl ClientStateApply {
             && self.net_schema.is_none()
             && self.held_baselines.is_empty()
             && self.held_faction_sentiment_baseline.is_none()
+            && self.refused_faction_sentiment_baseline == RefusedOverlayBaseline::default()
             && self.held_friendly_fire_baseline.is_none()
+            && self.refused_friendly_fire_baseline == RefusedOverlayBaseline::default()
             && self.weapon_projection == ReplicatedWeaponProjection::default()
             && self.timed_slot_targets.is_reset()
             && self.timed_slot_observations.is_empty()
@@ -1004,7 +1016,12 @@ impl ClientStateApply {
         let typed = match raw.validate() {
             Ok(record) => record,
             Err(error) => {
-                log_faction_sentiment_validation_rejection(&error);
+                if self
+                    .refused_faction_sentiment_baseline
+                    .first_refusal(raw.baseline_id)
+                {
+                    log_faction_sentiment_validation_rejection(&error);
+                }
                 return None;
             }
         };
@@ -1016,33 +1033,18 @@ impl ClientStateApply {
             "faction-sentiment",
         )?;
 
-        let faction_count = factions.descriptors().len() + 2;
-        let mut replacement = FactionSentimentState::default();
-        for pair in typed.pairs() {
-            let from = usize::from(pair.from_idx);
-            let to = usize::from(pair.to_idx);
-            if from >= faction_count || to >= faction_count {
-                log::warn!(
-                    "[Net] faction-sentiment record referenced unknown faction pair ({from}, {to}); keeping existing overlay"
-                );
+        let replacement = match faction_sentiment_replacement(factions, &typed) {
+            Ok(replacement) => replacement,
+            Err(error) => {
+                if self
+                    .refused_faction_sentiment_baseline
+                    .first_refusal(baseline_id)
+                {
+                    log::warn!("[Net] faction-sentiment record {error}; keeping existing overlay");
+                }
                 return None;
             }
-            let from = pair.from_idx as f32;
-            let to = pair.to_idx as f32;
-            let baseline = factions.sentiment(from, to);
-            if pair.value == baseline {
-                log::warn!(
-                    "[Net] faction-sentiment record carried baseline value for pair ({from}, {to}); keeping existing overlay"
-                );
-                return None;
-            }
-            if let Err(error) = replacement.set(from, to, pair.value, baseline) {
-                log::warn!(
-                    "[Net] faction-sentiment record pair ({from}, {to}) violates the live overlay invariant: {error}; keeping existing overlay"
-                );
-                return None;
-            }
-        }
+        };
 
         *faction_sentiment.borrow_mut() = replacement;
         self.held_faction_sentiment_baseline = Some(baseline_id);
@@ -1383,6 +1385,35 @@ impl Default for ClientStateApply {
 /// Log one stable diagnostic for a malformed faction-sentiment sparse record. The
 /// record is deliberately rejected as a whole; callers retain both the old overlay
 /// and old held baseline so a later host resend can repair it.
+/// The overlay one validated faction-sentiment record describes, or why its
+/// pairs do not resolve against this client's factions.
+fn faction_sentiment_replacement(
+    factions: &FactionRegistry,
+    typed: &FactionSentimentRecord,
+) -> Result<FactionSentimentState, String> {
+    let faction_count = factions.descriptors().len() + 2;
+    let mut replacement = FactionSentimentState::default();
+    for pair in typed.pairs() {
+        let from = usize::from(pair.from_idx);
+        let to = usize::from(pair.to_idx);
+        if from >= faction_count || to >= faction_count {
+            return Err(format!("referenced unknown faction pair ({from}, {to})"));
+        }
+        let from = pair.from_idx as f32;
+        let to = pair.to_idx as f32;
+        let baseline = factions.sentiment(from, to);
+        if pair.value == baseline {
+            return Err(format!("carried baseline value for pair ({from}, {to})"));
+        }
+        if let Err(error) = replacement.set(from, to, pair.value, baseline) {
+            return Err(format!(
+                "pair ({from}, {to}) violates the live overlay invariant: {error}"
+            ));
+        }
+    }
+    Ok(replacement)
+}
+
 fn log_faction_sentiment_validation_rejection(error: &FactionSentimentValidationError) {
     log::warn!(
         "[Net] dropping malformed faction-sentiment record; keeping existing overlay: {error}"

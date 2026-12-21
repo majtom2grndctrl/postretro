@@ -65,10 +65,6 @@ fn apply_player_viewer_role(
     }
 }
 
-/// Write the faction the host's spawn wrote for this replicated class. Faction
-/// rides no wire field: an instance's faction cannot change while it lives, so
-/// the client derives it from the class through the host's own rule, and both
-/// machines' shots pass the same bodies.
 /// Stamp a pawn the wire classifies as one (it carries movement, the host's
 /// own pawn rule), whatever the client's copy of its descriptor holds.
 fn stamp_client_pawn_faction(registry: &mut EntityRegistry, id: EntityId) {
@@ -80,6 +76,10 @@ fn stamp_client_pawn_faction(registry: &mut EntityRegistry, id: EntityId) {
     );
 }
 
+/// Write the faction the host's spawn wrote for this replicated class. Faction
+/// rides no wire field: an instance's faction cannot change while it lives, so
+/// the client derives it from the class through the host's own rule, and both
+/// machines' shots pass the same bodies.
 fn stamp_client_faction(
     entity_class: &str,
     descriptors: &[EntityTypeDescriptor],

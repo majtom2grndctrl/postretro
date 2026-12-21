@@ -212,8 +212,6 @@ impl FriendlyFireRow {
     }
 }
 
-/// Scales are finite and non-negative; a negative zero folds to zero so it
-/// hashes as the zero it behaves as.
 /// An authored row, held to the live overlay's `dispatch` cap so the table
 /// never holds a row a live write could not restore. Counts the
 /// deduplicated list, as the overlay does.
@@ -227,6 +225,8 @@ fn authored_row(descriptor: &FriendlyFireRowDescriptor) -> Result<FriendlyFireRo
     Ok(row)
 }
 
+/// Scales are finite and non-negative; a negative zero folds to zero so it
+/// hashes as the zero it behaves as.
 fn canonical_scale(key: &str, value: f32) -> Result<f32, String> {
     if !value.is_finite() || value < 0.0 {
         return Err(format!("`{key}` must be finite and >= 0, got {value}"));

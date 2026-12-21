@@ -1121,11 +1121,13 @@ declares a type named `fire`.
 
 ### Instances, stacking and timing
 
-- **One instance per status and applier.** The applier is the applying hit's
-  damager, or with none its source: `fluid.lava` for lava, `script.applyStatus`
-  for a reaction. Two players burning one enemy each own an instance: each
-  ticks, stacks and lasts on its own and credits its own player. Hits from
-  different factions whose damagers have left keep separate instances too.
+- **One instance per status, applier and faction.** The applier is the
+  applying hit's damager, or with none its source: `fluid.lava` for lava,
+  `script.applyStatus` for a reaction. The faction is the one the hit was
+  fired with. Two players burning one enemy each own an instance: each ticks,
+  stacks and lasts on its own and credits its own player. Hits from different
+  factions whose damagers have left keep separate instances even when they
+  share a source.
 - **One application per applier per tick.** Eight pellets from one shotgun
   blast, or a rocket and its splash, apply once.
 - **`"refresh"`** resets the time left. **`"stack"`** adds a stack up to

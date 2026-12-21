@@ -43,6 +43,7 @@ read at: 447e4847
   - Docs: changelog Upgrading steps, run-save text, `components.faction` and sentiment docs, `networking.md` version history (49/31) and Leaving bullet, status lines flipped to built, brief labels dropped from comments.
 - Fix-round gate: workspace check and clippy `-D warnings` clean, fmt clean, `tsc -p sdk/type-tests` clean, SDK types regenerated; entities 407, net 378, scripting-core 1288, sim 2479, ai 713, netcode 1469, script-compiler 60, combat-model 10, engine 3337, all passing.
 - Open for the owner: client-derived descriptor factions are not parity-gated (a peer whose mod gives a descriptor another faction still participates; the host stays authoritative, so the cost is refused declarations). A finished run's live rows persist at the frontend until the next run, as live sentiment does.
+- Re-review of the fix round (one Opus reviewer, five lenses) found no 🔴 and four 🟡, all fixed: an orphaned march waiting at a wall sweeps its last segment for bodies; direct and splash declarations share one landing predicate (`shot_lands_on`: passes or reduced to nothing drops the target, keeps the point); a refused overlay record warns once per baseline (client) and once per generation (host), for sentiment and friendly fire alike; the orphaned direct push keeps its hit zone. Gate: workspace check and fmt clean, netcode 1473, net 378, entities 407, sim 2479, engine 3337, clippy clean on the touched crates.
 - Next: report results; wait for "land the plane".
 
 ## Corrections
@@ -81,49 +82,49 @@ Hot paths touched: the shot candidate loop (per candidate per ray; one verdict l
 
 ## AC-to-proof
 
-Tests named here are proposed; the build records the final names. "Loopback" means the netcode in-process client/host harness.
+Tests named here are proposed; the build records the final names. The Result column records the final gate at the review-fix commit; the task rows and the Task 9 audit in Resume state name the final tests. "Loopback" means the netcode in-process client/host harness.
 
-| AC | Proof | Status |
-|---|---|---|
-| G1 rocket blast, drone `{damage:0}` unchanged on every listed field; `{damage:0,knockback:1}` pushes twice (P7, P8) | sim `allegiance_gate_tests`: `protected_blast_receiver_is_untouched`, `knockback_only_row_pushes_on_direct_and_blast` | achievable as stated |
-| G2 `{damage:0.5}` halves damage and knockback, registers, zone/type multipliers compose | `half_row_scales_damage_and_push_and_composes_multipliers` | achievable as stated |
-| G3 `dispatch:false` damages without registering; `dispatch:[mend]` registers mend only | `dispatch_false_damages_without_registering`, `dispatch_type_list_registers_listed_types_only` | achievable as stated |
-| G4 hostile-sentiment monster with `{damage:0}` row: contact strike changes nothing | ai/sim `contact_strike_reads_the_row` | achievable as stated |
-| G5 teammate rocket hitting only protected bodies: no drain, no accepted hit (P6) | netcode loopback `protected_only_blast_reports_no_accepted_hit` | achievable as stated |
-| G6 burn ticks after `setFriendlyFire` protection deal nothing, before and after the applier leaves | `status_ticks_read_the_row_at_landing` | achievable as stated |
-| G7 disconnected player's in-flight rocket: nothing to teammates, full to hostiles; row change mid-flight applies on landing (P3) | netcode `orphaned_rocket_keeps_its_launch_stamp` | achievable as stated |
-| G8 player→player `{damage:0.5}`, orphaned rocket's burn ticks deal half (P5) | `orphaned_rocket_burn_carries_the_rocket_stamp` | achievable as stated |
-| G9 crush, script damage, trap shots hit a protected drone and a player | `attackerless_producers_skip_the_gate` | achievable as stated |
-| G10 unaligned props break at full damage under every default; unaligned attacker lands in full | `unaligned_victim_and_attacker_take_full_hits` | achievable as stated |
-| G11 own rocket damages and lifts you under `selfDamage` with player→player `{damage:0}` | `self_hits_bypass_the_row` | achievable as stated |
-| S1 hitscan and projectile pass a protected drone on host and loopback prediction; host refuses a declaration naming the drone, accepts the hostile | sim + netcode loopback `protected_drone_passes_shots_everywhere` | achievable as stated |
-| S2 row change with the client holding the old table (P4): refusal and landing as stated | netcode `declaration_validates_against_the_live_table` | achievable as stated |
-| S3 co-op default: client shots pass a teammate in prediction, host accepts the hostile; breakable still stops | netcode loopback `teammate_passes_shots_breakable_stops_them` | achievable as stated |
-| S4 `shots:"stop"`, or a row letting knockback or dispatch through, stops both shots | `stopping_rows_block_both_shot_kinds` | achievable as stated |
-| S5 `dispatch:[mend]`: bullet passes, mend stops | `type_list_row_passes_per_damage_type` | achievable as stated |
-| D1 default-faction monster's projectile passes a peer and hits the player; declared same-faction row 1 keeps crossfire content and tests unchanged | ai full-sim `peer_projectile_passes_under_the_default`; `projectile_peer_hit_…` migrated to declared row; crossfire/replan/multi-arena suites + digest fixtures unchanged | achievable as stated |
-| D2 cross-faction sentiment-allied content still damages across the pair | `faction_sentiment` dev-content test (existing, retargeted) | achievable as stated |
-| D3 mod `sameFaction {damage:0,shots:"stop"}` stops and deals nothing; listed pair keeps its row; `crossFaction {damage:0.5}` halves | `mod_default_rows_apply_to_unlisted_pairs` | achievable as stated |
-| F1 player-faction NPC and +1-sentiment NPC never offered a player, acquire and are acquired by monsters | ai `player_faction_npc_targets_as_an_ally` | achievable as stated |
-| F2 `setFriendlyFire` timing (P1), loopback sees it, save/load, new run reset, two writes keep the later (P2) | sim + netcode + save tests `friendly_fire_overlay_lifecycle` | achievable as stated |
-| F3 differing authored/default rows hold a joining slot; encoding-only and live-only differences participate | postretro `mod_digest` tests + handshake hold test | achievable as stated |
-| F4 sentiment and friendly-fire verbs with `playerFaction`/`defaultEnemyFaction`; betrayal steps turn a drone on players | `reserved_faction_names_resolve_in_verbs`, `betrayal_steps_turn_a_drone` | achievable as stated |
-| F5 restore-to-authored/default leaves no overlay row; content refresh rebase (P9) | `overlay_drops_rows_equal_to_baseline` | achievable as stated |
-| F6 client-run `setFriendlyFire` waits for host; late joiner gets it in baseline; session end restores authored (P10) | netcode loopback `client_converges_on_host_friendly_fire` | achievable as stated |
-| F7 staged reload drops a named type → row removed with one warning; reorder keeps the type, host and loopback (P11) | `overlay_rebases_dispatch_types_by_name` (log capture) | achievable as stated |
-| F8 unknown faction or type in `setFriendlyFire` warns and changes nothing, host and snapshot | `set_friendly_fire_refuses_unknown_names` (log capture) | achievable as stated |
-| F9 player-faction NPC resolves in `npcs()`, its death fires no `playerDied` | `player_faction_npc_is_still_an_npc` | achievable as stated |
-| F10 every pawn path carries `@postretro.player` (incl. descriptor with `behavior`); default row deals nothing from each teammate producer, row 1 deals full; `adjustSentimentToward` reaches each | sim + netcode `every_pawn_carries_the_player_faction` | achievable as stated |
-| F11 mend hit revives a stateless dead teammate through health; with declared life states changes no state | `mend_hit_on_a_dead_teammate_follows_grant_health` | achievable as stated |
-| F12 registered mend hit on a drone leaves awareness, recency, bearing, last-known position unchanged | `scale_zero_registered_hit_runs_policies_only` | achievable as stated |
-| F13 brainless prop with `drones` faction protected on host and passes shots on loopback; unaligned prop breaks | sim + netcode loopback `faction_prop_is_protected_and_passes_shots` | achievable as stated |
-| F14 allegiance names resolve from `postretro/combat` only, TS and Luau; content loads; tsconfigs map it; `.d.luau` overload | script-compiler import tests, Luau require/drift tests, typedef committed/fixture tests, `sdk_tsconfig_tests`, dev-content load tests | achievable as stated |
-| F15 scripting-surface example as dev content: heals by `impact.raw` with clamp, damages hostile, `damageScale` 0 and 1, no stateless revive, shield recharge keeps running (P8), co-op teammate heal shows on next snapshot, bullet passes | full-mod test over `content/dev` mend script + netcode loopback teammate case | achievable as stated |
-| L1 load refusals naming the row (each listed case); tolerance-less row loads; player-descriptor `faction` refused | JS + Luau manifest/descriptor refusal tests | achievable as stated |
-| L2 staged reload changing a brainless descriptor's faction with a live instance rejected | scripting-core `core.rs` reload test | achievable as stated |
-| L3 tolerance-less pair never retaliates without archetype tolerance; retaliates past archetype's own | ai targeting test | achievable as stated |
-| L4 saved live row with a dropped type restores without it, one warning; target ammo grant still refused at bind | save-load test (log capture) + `binding.rs` test | achievable as stated |
-| M1 loopback co-op horde with drone companion at 150 ms: shots pass, no impact, betrayal turns it | owner, in-engine | manual |
+| AC | Proof | Status | Result |
+|---|---|---|---|
+| G1 rocket blast, drone `{damage:0}` unchanged on every listed field; `{damage:0,knockback:1}` pushes twice (P7, P8) | sim `allegiance_gate_tests`: `protected_blast_receiver_is_untouched`, `knockback_only_row_pushes_on_direct_and_blast` | achievable as stated | pass |
+| G2 `{damage:0.5}` halves damage and knockback, registers, zone/type multipliers compose | `half_row_scales_damage_and_push_and_composes_multipliers` | achievable as stated | pass |
+| G3 `dispatch:false` damages without registering; `dispatch:[mend]` registers mend only | `dispatch_false_damages_without_registering`, `dispatch_type_list_registers_listed_types_only` | achievable as stated | pass |
+| G4 hostile-sentiment monster with `{damage:0}` row: contact strike changes nothing | ai/sim `contact_strike_reads_the_row` | achievable as stated | pass |
+| G5 teammate rocket hitting only protected bodies: no drain, no accepted hit (P6) | netcode loopback `protected_only_blast_reports_no_accepted_hit` | achievable as stated | pass |
+| G6 burn ticks after `setFriendlyFire` protection deal nothing, before and after the applier leaves | `status_ticks_read_the_row_at_landing` | achievable as stated | pass |
+| G7 disconnected player's in-flight rocket: nothing to teammates, full to hostiles; row change mid-flight applies on landing (P3) | netcode `orphaned_rocket_keeps_its_launch_stamp` | achievable as stated | pass |
+| G8 player→player `{damage:0.5}`, orphaned rocket's burn ticks deal half (P5) | `orphaned_rocket_burn_carries_the_rocket_stamp` | achievable as stated | pass |
+| G9 crush, script damage, trap shots hit a protected drone and a player | `attackerless_producers_skip_the_gate` | achievable as stated | pass |
+| G10 unaligned props break at full damage under every default; unaligned attacker lands in full | `unaligned_victim_and_attacker_take_full_hits` | achievable as stated | pass |
+| G11 own rocket damages and lifts you under `selfDamage` with player→player `{damage:0}` | `self_hits_bypass_the_row` | achievable as stated | pass |
+| S1 hitscan and projectile pass a protected drone on host and loopback prediction; host refuses a declaration naming the drone, accepts the hostile | sim + netcode loopback `protected_drone_passes_shots_everywhere` | achievable as stated | pass |
+| S2 row change with the client holding the old table (P4): refusal and landing as stated | netcode `declaration_validates_against_the_live_table` | achievable as stated | pass |
+| S3 co-op default: client shots pass a teammate in prediction, host accepts the hostile; breakable still stops | netcode loopback `teammate_passes_shots_breakable_stops_them` | achievable as stated | pass |
+| S4 `shots:"stop"`, or a row letting knockback or dispatch through, stops both shots | `stopping_rows_block_both_shot_kinds` | achievable as stated | pass |
+| S5 `dispatch:[mend]`: bullet passes, mend stops | `type_list_row_passes_per_damage_type` | achievable as stated | pass |
+| D1 default-faction monster's projectile passes a peer and hits the player; declared same-faction row 1 keeps crossfire content and tests unchanged | ai full-sim `peer_projectile_passes_under_the_default`; `projectile_peer_hit_…` migrated to declared row; crossfire/replan/multi-arena suites + digest fixtures unchanged | achievable as stated | pass |
+| D2 cross-faction sentiment-allied content still damages across the pair | `faction_sentiment` dev-content test (existing, retargeted) | achievable as stated | pass |
+| D3 mod `sameFaction {damage:0,shots:"stop"}` stops and deals nothing; listed pair keeps its row; `crossFaction {damage:0.5}` halves | `mod_default_rows_apply_to_unlisted_pairs` | achievable as stated | pass |
+| F1 player-faction NPC and +1-sentiment NPC never offered a player, acquire and are acquired by monsters | ai `player_faction_npc_targets_as_an_ally` | achievable as stated | pass |
+| F2 `setFriendlyFire` timing (P1), loopback sees it, save/load, new run reset, two writes keep the later (P2) | sim + netcode + save tests `friendly_fire_overlay_lifecycle` | achievable as stated | pass |
+| F3 differing authored/default rows hold a joining slot; encoding-only and live-only differences participate | postretro `mod_digest` tests + handshake hold test | achievable as stated | pass |
+| F4 sentiment and friendly-fire verbs with `playerFaction`/`defaultEnemyFaction`; betrayal steps turn a drone on players | `reserved_faction_names_resolve_in_verbs`, `betrayal_steps_turn_a_drone` | achievable as stated | pass |
+| F5 restore-to-authored/default leaves no overlay row; content refresh rebase (P9) | `overlay_drops_rows_equal_to_baseline` | achievable as stated | pass |
+| F6 client-run `setFriendlyFire` waits for host; late joiner gets it in baseline; session end restores authored (P10) | netcode loopback `client_converges_on_host_friendly_fire` | achievable as stated | pass |
+| F7 staged reload drops a named type → row removed with one warning; reorder keeps the type, host and loopback (P11) | `overlay_rebases_dispatch_types_by_name` (log capture) | achievable as stated | pass |
+| F8 unknown faction or type in `setFriendlyFire` warns and changes nothing, host and snapshot | `set_friendly_fire_refuses_unknown_names` (log capture) | achievable as stated | pass |
+| F9 player-faction NPC resolves in `npcs()`, its death fires no `playerDied` | `player_faction_npc_is_still_an_npc` | achievable as stated | pass |
+| F10 every pawn path carries `@postretro.player` (incl. descriptor with `behavior`); default row deals nothing from each teammate producer, row 1 deals full; `adjustSentimentToward` reaches each | sim + netcode `every_pawn_carries_the_player_faction` | achievable as stated | pass |
+| F11 mend hit revives a stateless dead teammate through health; with declared life states changes no state | `mend_hit_on_a_dead_teammate_follows_grant_health` | achievable as stated | pass |
+| F12 registered mend hit on a drone leaves awareness, recency, bearing, last-known position unchanged | `scale_zero_registered_hit_runs_policies_only` | achievable as stated | pass |
+| F13 brainless prop with `drones` faction protected on host and passes shots on loopback; unaligned prop breaks | sim + netcode loopback `faction_prop_is_protected_and_passes_shots` | achievable as stated | pass |
+| F14 allegiance names resolve from `postretro/combat` only, TS and Luau; content loads; tsconfigs map it; `.d.luau` overload | script-compiler import tests, Luau require/drift tests, typedef committed/fixture tests, `sdk_tsconfig_tests`, dev-content load tests | achievable as stated | pass |
+| F15 scripting-surface example as dev content: heals by `impact.raw` with clamp, damages hostile, `damageScale` 0 and 1, no stateless revive, shield recharge keeps running (P8), co-op teammate heal shows on next snapshot, bullet passes | full-mod test over `content/dev` mend script + netcode loopback teammate case | achievable as stated | pass |
+| L1 load refusals naming the row (each listed case); tolerance-less row loads; player-descriptor `faction` refused | JS + Luau manifest/descriptor refusal tests | achievable as stated | pass |
+| L2 staged reload changing a brainless descriptor's faction with a live instance rejected | scripting-core `core.rs` reload test | achievable as stated | pass |
+| L3 tolerance-less pair never retaliates without archetype tolerance; retaliates past archetype's own | ai targeting test | achievable as stated | pass |
+| L4 saved live row with a dropped type restores without it, one warning; target ammo grant still refused at bind | save-load test (log capture) + `binding.rs` test | achievable as stated | pass |
+| M1 loopback co-op horde with drone companion at 150 ms: shots pass, no impact, betrayal turns it | owner, in-engine | manual | pending: owner runs `m1-runbook.md` |
 
 ## Tasks
 

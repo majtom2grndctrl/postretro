@@ -1,6 +1,6 @@
 //! A residency walk's levers: the lead, each pool's size, the play drain cap,
-//! the lightmap in-hand cap, the play target slice count, and the drain step
-//! order and budget.
+//! the lightmap in-hand cap, the play target slice count, the drain step
+//! order and budget, and the scale on every price the walk charges.
 //! See: context/lib/rendering_pipeline.md §4
 
 use std::num::{IntErrorKind, NonZeroU64, NonZeroUsize};
@@ -12,7 +12,9 @@ use postretro_render_cpu::lightmap_pool::{
 
 use super::modes::ReadsMode;
 use crate::lightmap_streaming::controller::LightmapResidencyController;
+use crate::lightmap_streaming::controller::SLOWER_TARGET_NS_PER_TARGET_UNIT;
 use crate::session::level_streaming::LevelStreaming;
+use postretro_renderer::LIGHTMAP_DRAIN_TIME_BUDGET;
 
 /// The runs to make, in place of the default sweep: see [`parse_pool_layers`].
 pub(super) const POOL_LAYERS_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_POOL_LAYERS";
@@ -27,9 +29,9 @@ pub(crate) const DRAIN_CAP_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_DRAIN_CAP";
 /// [`parse_in_hand_cap`].
 pub(crate) const IN_HAND_CAP_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_IN_HAND_CAP";
 
-/// Every run's play target slice count in place of production's
-/// [`TARGET_UNITS_PER_DRAIN`](crate::lightmap_streaming::controller::TARGET_UNITS_PER_DRAIN):
-/// see [`parse_slice_count`].
+/// Every run's play target slice count, pinned in place of the size
+/// production measures (the slice allotment over the cost a unit, which the
+/// walk prices: [`Levers::target_unit_ns`]): see [`parse_slice_count`].
 pub(crate) const SLICE_COUNT_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_SLICE_COUNT";
 
 /// Every run's drain step order: `pairs-first` (production) or `room-first`
@@ -45,10 +47,16 @@ pub(crate) const UNIT_NS_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_UNIT_NS";
 /// The priced clock's budget a drain, in microseconds.
 pub(crate) const BUDGET_US_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_BUDGET_US";
 
-/// Every run's drain budget: `pinned` ([`PINNED_DRAIN_BUDGET`], the
-/// completed-reads walk's default) or `lifted` (no time budget, the
-/// real-time walk's default). See [`resolve_drain_budget`].
+/// Every run's drain budget: `pinned` ([`PINNED_DRAIN_BUDGET`], coverage,
+/// the completed-reads walk's default), `measure`
+/// ([`MEASURE_DRAIN_BUDGET`]) or `lifted` (no time budget, the real-time
+/// walk's default). See [`resolve_drain_budget`].
 pub(crate) const DRAIN_BUDGET_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_DRAIN_BUDGET";
+
+/// A positive factor on every price the walk charges: each budget step's and
+/// each applied target unit's, so slice sizes move with the budget's cuts.
+/// The budget's time stays. See [`parse_price_scale`].
+pub(crate) const PRICE_SCALE_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_PRICE_SCALE";
 
 /// The completed-reads walk's pinned clock (P37): each budget unit charged a
 /// fixed cost, so the budget cuts and a walk repeats exactly on any machine.
@@ -60,9 +68,30 @@ pub(crate) const DRAIN_BUDGET_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_DRAIN_BUDGET"
 /// 100 (nominal: the walk makes no reset). The budget, 9.2 µs, is the lifted
 /// walk's median 16 units a drain, halved, at 1145 ns. That run's priced
 /// pairs-first walk read 381 late block-frames outside the stream wait.
+///
+/// Coverage mode (owner, 2026-12-20): the tight clock makes the budget cut,
+/// and two runs place and cut alike (P37). Its count gates nothing.
 pub(crate) const PINNED_DRAIN_BUDGET: WalkDrainBudget = WalkDrainBudget {
-    unit_ns: [173, 1145, 1145, 778, 1145, 100],
+    unit_ns: SLOWER_TARGET_UNIT_NS,
     budget_us: 9.2,
+};
+
+/// Each budget step's cost a unit on the slower measured target: the Mac's,
+/// in process, from plan.md's *Task 10* walk, as [`PINNED_DRAIN_BUDGET`]
+/// gives them.
+const SLOWER_TARGET_UNIT_NS: [u64; LIGHTMAP_BUDGET_STEPS] = [173, 1145, 1145, 778, 1145, 100];
+
+/// Measurement mode (owner, 2026-12-20): every unit at the slower target's
+/// measured cost, under the renderer's real time budget,
+/// [`LIGHTMAP_DRAIN_TIME_BUDGET`], with the real slice allotment (applied
+/// target units at
+/// [`SLOWER_TARGET_NS_PER_TARGET_UNIT`](crate::lightmap_streaming::controller::SLOWER_TARGET_NS_PER_TARGET_UNIT)).
+/// Its late block-frames outside the stream wait, as the median of a price
+/// sweep ([`PRICE_SCALE_ENV`]), are the brief's walk figure; no single walk
+/// decides.
+pub(crate) const MEASURE_DRAIN_BUDGET: WalkDrainBudget = WalkDrainBudget {
+    unit_ns: SLOWER_TARGET_UNIT_NS,
+    budget_us: LIGHTMAP_DRAIN_TIME_BUDGET.as_nanos() as f64 / 1e3,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -76,12 +105,15 @@ pub(super) struct Levers {
     /// The lightmap in-hand total, the band taking half; `None` is
     /// production.
     pub(super) in_hand_cap: Option<WalkInHandCap>,
-    /// The target units a play drain's slice carries; `None` is production.
+    /// The target units a play drain's slice carries, pinned; `None` sizes
+    /// it from the priced cost a unit, as production does from its clock.
     pub(super) slice_count: Option<WalkSliceCount>,
     /// The drain step order when set; `None` is production's.
     pub(super) step_order: Option<StepOrder>,
     /// The priced drain clock; `None` lifts the budget.
     pub(super) drain_budget: Option<WalkDrainBudget>,
+    /// The factor on every price; `None` is 1.
+    pub(super) price_scale: Option<WalkPriceScale>,
 }
 
 /// The shipped levers: the run every lever sweep varies one lever from.
@@ -96,6 +128,7 @@ pub(super) const DEFAULT_LEVERS: Levers = Levers {
     slice_count: None,
     step_order: None,
     drain_budget: None,
+    price_scale: None,
 };
 
 impl Levers {
@@ -148,8 +181,58 @@ impl Levers {
                 units.join(",")
             )
         });
-        order + &priced
+        let scale = self.price_scale.map_or_else(String::new, |scale| {
+            format!(" | price scale {}", scale.factor)
+        });
+        order + &priced + &scale
     }
+
+    /// The drain budget's limits, its prices scaled; `None` when lifted.
+    pub(super) fn drain_limits(&self) -> Option<LightmapBudgetLimits> {
+        let factor = self.price_factor();
+        self.drain_budget
+            .map(|budget| budget.scaled(factor).limits())
+    }
+
+    /// Nanoseconds the mirror charges an applied target unit: the slower
+    /// target's measured cost, scaled.
+    pub(super) fn target_unit_ns(&self) -> u64 {
+        scale_ns(SLOWER_TARGET_NS_PER_TARGET_UNIT, self.price_factor())
+    }
+
+    fn price_factor(&self) -> f64 {
+        self.price_scale.map_or(1.0, |scale| scale.factor)
+    }
+}
+
+/// `ns` scaled by `factor`, to the nearest whole nanosecond.
+fn scale_ns(ns: u64, factor: f64) -> u64 {
+    (ns as f64 * factor).round() as u64
+}
+
+/// A walk's factor on every price it charges.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct WalkPriceScale {
+    pub(crate) factor: f64,
+}
+
+/// The price scale from [`PRICE_SCALE_ENV`], when set.
+pub(super) fn price_scale_from_env() -> Result<Option<WalkPriceScale>, String> {
+    lever_from_env(PRICE_SCALE_ENV, parse_price_scale)
+}
+
+/// A positive finite factor.
+pub(crate) fn parse_price_scale(value: &str) -> Result<WalkPriceScale, String> {
+    let factor: f64 = value
+        .trim()
+        .parse()
+        .map_err(|_| format!("{PRICE_SCALE_ENV}: {value:?} is not a number"))?;
+    if !(factor.is_finite() && factor > 0.0) {
+        return Err(format!(
+            "{PRICE_SCALE_ENV}: a scale is a positive factor; unset it for 1"
+        ));
+    }
+    Ok(WalkPriceScale { factor })
 }
 
 fn order_name(order: StepOrder) -> &'static str {
@@ -168,6 +251,14 @@ pub(crate) struct WalkDrainBudget {
 }
 
 impl WalkDrainBudget {
+    /// Each price times `factor`, the budget's time unchanged.
+    pub(crate) fn scaled(self, factor: f64) -> Self {
+        Self {
+            unit_ns: self.unit_ns.map(|ns| scale_ns(ns, factor)),
+            ..self
+        }
+    }
+
     /// The model's limits: the priced clock, the budget and the
     /// production ceilings.
     pub(crate) fn limits(self) -> LightmapBudgetLimits {
@@ -217,8 +308,9 @@ pub(super) fn drain_budget_from_env(reads: ReadsMode) -> Result<Option<WalkDrain
 /// A walk's drain budget. The completed-reads walk runs pinned by default,
 /// [`PINNED_DRAIN_BUDGET`], so its budget cuts and it repeats exactly; the
 /// real-time walk races disk reads, is exempt (P37), and runs lifted by
-/// default. `mode` (`pinned` or `lifted`) overrides either default. Over the
-/// pinned clock, `units` replaces its prices and `budget` its time, each
+/// default. `mode` (`pinned`, `measure` or `lifted`) overrides either
+/// default; `measure` is [`MEASURE_DRAIN_BUDGET`]. Over the pinned or the
+/// measure clock, `units` replaces its prices and `budget` its time, each
 /// alone; with the budget lifted they price a clock only together, and
 /// `lifted` named outright takes neither.
 pub(super) fn resolve_drain_budget(
@@ -227,27 +319,28 @@ pub(super) fn resolve_drain_budget(
     units: Option<&str>,
     budget: Option<&str>,
 ) -> Result<Option<WalkDrainBudget>, String> {
-    let pinned = match mode.map(str::trim) {
-        None => reads == ReadsMode::CompletedReads,
-        Some("pinned") => true,
+    let base = match mode.map(str::trim) {
+        None => (reads == ReadsMode::CompletedReads).then_some(PINNED_DRAIN_BUDGET),
+        Some("pinned") => Some(PINNED_DRAIN_BUDGET),
+        Some("measure") => Some(MEASURE_DRAIN_BUDGET),
         Some("lifted") => {
             if units.is_some() || budget.is_some() {
                 return Err(format!(
                     "{DRAIN_BUDGET_ENV}=lifted takes neither {UNIT_NS_ENV} nor {BUDGET_US_ENV}"
                 ));
             }
-            false
+            None
         }
         Some(other) => {
             return Err(format!(
-                "{DRAIN_BUDGET_ENV}: {other:?} is neither pinned nor lifted"
+                "{DRAIN_BUDGET_ENV}: {other:?} is none of pinned, measure and lifted"
             ));
         }
     };
-    if pinned {
+    if let Some(base) = base {
         return Ok(Some(WalkDrainBudget {
-            unit_ns: units.map_or(Ok(PINNED_DRAIN_BUDGET.unit_ns), parse_unit_ns)?,
-            budget_us: budget.map_or(Ok(PINNED_DRAIN_BUDGET.budget_us), parse_budget_us)?,
+            unit_ns: units.map_or(Ok(base.unit_ns), parse_unit_ns)?,
+            budget_us: budget.map_or(Ok(base.budget_us), parse_budget_us)?,
         }));
     }
     match (units, budget) {
@@ -411,6 +504,7 @@ pub(super) struct EnvLevers {
     slice_count: Option<WalkSliceCount>,
     step_order: Option<StepOrder>,
     drain_budget: Option<WalkDrainBudget>,
+    price_scale: Option<WalkPriceScale>,
 }
 
 impl EnvLevers {
@@ -429,6 +523,7 @@ impl EnvLevers {
             slice_count: slice_count_from_env()?,
             step_order: step_order_from_env()?,
             drain_budget: drain_budget_from_env(reads)?,
+            price_scale: price_scale_from_env()?,
         })
     }
 
@@ -453,7 +548,9 @@ impl EnvLevers {
                 "lightmap play slice count: {} target units in every run",
                 slices.count
             ),
-            None => println!("lightmap play slice count: production"),
+            None => println!(
+                "lightmap play slice count: measured, the allotment over the priced cost a unit"
+            ),
         }
         match self.drain_budget {
             Some(budget) => println!(
@@ -462,12 +559,21 @@ impl EnvLevers {
                 budget.budget_us,
                 budget.unit_ns,
                 if budget == PINNED_DRAIN_BUDGET {
-                    ", pinned"
+                    ", pinned (coverage)"
+                } else if budget == MEASURE_DRAIN_BUDGET {
+                    ", measure"
                 } else {
                     ""
                 }
             ),
             None => println!("lightmap drain budget: lifted"),
+        }
+        match self.price_scale {
+            Some(scale) => println!(
+                "walk price scale: {} on every budget unit and applied target unit",
+                scale.factor
+            ),
+            None => println!("walk price scale: 1"),
         }
     }
 
@@ -478,6 +584,7 @@ impl EnvLevers {
         config.slice_count = self.slice_count;
         config.step_order = self.step_order;
         config.drain_budget = self.drain_budget;
+        config.price_scale = self.price_scale;
     }
 }
 

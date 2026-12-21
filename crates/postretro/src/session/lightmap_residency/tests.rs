@@ -71,7 +71,10 @@ fn parked_batch_holds_later_batches_until_the_renderer_returns_its_outcome() {
     );
 
     session
-        .apply_outcome(LightmapDrainOutcome::default())
+        .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: session.controller().units_sent(),
+            ..LightmapDrainOutcome::default()
+        })
         .unwrap();
     drain_once(&mut session, &set);
     let second = session.take_drain_batch_for_renderer().unwrap();
@@ -176,6 +179,7 @@ fn settling_frames_count_no_lightmap_visible_miss() {
         .expect("the settling frame parks a batch");
     session
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: session.controller().units_sent(),
             pool: headroom(8),
             ..LightmapDrainOutcome::default()
         })

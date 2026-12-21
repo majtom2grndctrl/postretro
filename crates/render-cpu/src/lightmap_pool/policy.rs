@@ -42,7 +42,7 @@ pub use drain_steps::{
     StepOrder,
 };
 pub use growth::POOL_POLICY_IDENTITY;
-pub use growth_spread::{GROWTH_LAYERS_PER_DRAIN, GrowthSlice};
+pub use growth_spread::GrowthSlice;
 use journal::{JournalOp, Touched};
 pub use plan::{
     BlockUpload, DrainPlan, EvictionReason, NotAPlannedUpload, PlannedEviction, PoolCopy,
@@ -52,7 +52,6 @@ pub use pool_state::{PoolOccupancy, PoolState};
 use repack::RepackEntry;
 pub use reset_spread::RESET_CLEARS_PER_DRAIN;
 use shared::Shared;
-pub use spread::REPACK_COPIES_PER_DRAIN;
 use targets::Targets;
 pub use worker_plan::{PlanCancel, PlanCounts, PlanRequest, PlannedChain, RetiredPlanState};
 
@@ -81,6 +80,14 @@ pub struct DrainRequest<'a> {
 }
 
 impl DrainRequest<'_> {
+    /// The target units the request carries: its reset's targets, its sets
+    /// and its removes.
+    pub fn target_units(&self) -> usize {
+        self.target_reset.map_or(0, <[LightmapTarget]>::len)
+            + self.target_set.len()
+            + self.target_remove.len()
+    }
+
     /// Whether the request carries a target change or a pair: what a held
     /// level must not be sent.
     pub fn carries_work(&self) -> bool {
@@ -234,7 +241,9 @@ pub struct LightmapPoolModel {
     /// no bound on the retry: the reference the bounded pass is held to.
     #[cfg(test)]
     whole_room_walk: bool,
-    /// Copies one drain records: [`REPACK_COPIES_PER_DRAIN`] outside tests.
+    /// Copies one drain records:
+    /// [`StreamingGpuLimits::repack_copies_per_drain`](crate::streaming_gpu_limits::StreamingGpuLimits::repack_copies_per_drain)
+    /// outside tests.
     copies_per_drain: usize,
     journal: Vec<JournalOp>,
     drain: u64,
@@ -256,6 +265,10 @@ pub struct LightmapPoolModel {
     budget_open: bool,
     /// Where room holding runs in a drain.
     step_order: StepOrder,
+    /// A harness's fixed price a target unit applied, in place of the wall
+    /// clock (`drain_steps.rs`).
+    #[cfg(any(test, feature = "test-support"))]
+    target_unit_price: Option<u64>,
     /// The drain in which a block's pair rode as a hold's waiter: never cut.
     exempt_stamp: Vec<u64>,
     /// Per pool, the budget left targets untried: the next drain holds room
@@ -329,7 +342,8 @@ impl LightmapPoolModel {
             reopen_at_start: 0,
             #[cfg(test)]
             whole_room_walk: false,
-            copies_per_drain: REPACK_COPIES_PER_DRAIN,
+            copies_per_drain: crate::streaming_gpu_limits::streaming_gpu_limits()
+                .repack_copies_per_drain,
             journal: Vec::new(),
             drain: 0,
             touch_stamp: vec![0; count],
@@ -344,6 +358,8 @@ impl LightmapPoolModel {
             budget: crate::frame_budget::FrameBudget::lifted(),
             budget_open: false,
             step_order: StepOrder::default(),
+            #[cfg(any(test, feature = "test-support"))]
+            target_unit_price: None,
             exempt_stamp: vec![0; count],
             room_left: PerPool::default(),
             #[cfg(test)]

@@ -6,8 +6,14 @@
 // the matrix as separate interleaved invocations into one file and take
 // medians per cell. `POSTRETRO_LIGHTMAP_WALK_TAG` labels an invocation (a
 // repeat index, a build name). Matrix keys: prl, walk, reads, sh, cores,
-// lead_m, pools, drain_cap_mib, in_hand_cap_mib and slice_count (each null
-// when unset), planar, modes.
+// lead_m, pools, drain_cap_mib, in_hand_cap_mib, slice_count and
+// price_scale (each null when unset), planar, modes. `lm_target_units` and
+// `lm_target_apply_ns_per_unit` are the play drains' applied target units
+// and their wall-clock cost a unit, whatever price the controller was
+// charged: the measurement behind the slice allotment. `lm_hold_deferrals`
+// counts pairs a held outcome handed back to wait the hold out, the spawn
+// step's included: each is a hold waiter, which the walk stop allows one
+// drain more.
 //
 // `late_blocks` is the after-spawn total of drawn blocks still not resident
 // after each frame's last drain, in block-frames (deferred + left behind);
@@ -109,6 +115,7 @@ pub(super) fn result_line(keys: &RunKeys<'_>, report: &RunReport) -> Value {
         "step_order": keys.levers.step_order.map(|order| format!("{order:?}")),
         "drain_budget_us": keys.levers.drain_budget.map(|budget| budget.budget_us),
         "unit_ns": keys.levers.drain_budget.map(|budget| budget.unit_ns),
+        "price_scale": keys.levers.price_scale.map(|scale| scale.factor),
         "planar": keys.modes.planar,
         "modes": keys.modes.label(),
     });
@@ -163,6 +170,7 @@ pub(super) fn result_line(keys: &RunKeys<'_>, report: &RunReport) -> Value {
     let counters = report.counters.unwrap_or_default();
     let budget_part = json!({
         "lm_holds": counters.holds,
+        "lm_hold_deferrals": counters.hold_deferrals,
         "lm_longest_hold_frames": counters.longest_hold_frames,
         "lm_holds_past_ceiling": counters.holds_past_ceiling,
         "lm_cut_pairs": counters.cut_pairs,
@@ -174,6 +182,10 @@ pub(super) fn result_line(keys: &RunKeys<'_>, report: &RunReport) -> Value {
         "lm_step_ns": pool.step_ns,
         "lm_step_units": pool.step_units,
         "lm_step_ns_per_unit": pool.ns_per_unit(),
+        "lm_target_units": pool.target_units,
+        "lm_target_apply_wall_ns": pool.target_apply_wall_ns,
+        "lm_target_apply_ns_per_unit": pool.target_apply_ns_per_unit(),
+        "lm_largest_target_slice": pool.largest_target_slice,
     });
     let tallies_part = Value::Object(report.tallies.json(sh));
     let mut line = serde_json::Map::new();
@@ -240,6 +252,18 @@ pub(super) fn print_instruments(keys: &RunKeys<'_>, report: &RunReport) {
         counters.band_cuts,
     );
     println!(
+        "   target units applied: {} in play, wall {} ns a unit, at most {} a drain; preload {} \
+         at {} ns a unit",
+        pool.target_units,
+        pool.target_apply_ns_per_unit()
+            .map_or_else(|| "-".to_string(), |ns| format!("{ns:.1}")),
+        pool.largest_target_slice,
+        pool.preload_target_units,
+        (pool.preload_target_units > 0)
+            .then(|| pool.preload_target_apply_wall_ns as f64 / pool.preload_target_units as f64)
+            .map_or_else(|| "-".to_string(), |ns| format!("{ns:.1}")),
+    );
+    println!(
         "   lightmap decode: queue wait {}; decode {}",
         report.lightmap_decode.queue_wait.summary(),
         report.lightmap_decode.decode_time.summary(),
@@ -268,7 +292,7 @@ pub(super) fn print_instruments(keys: &RunKeys<'_>, report: &RunReport) {
 mod tests {
     use super::super::cores::Cores;
     use super::super::levers::{
-        DEFAULT_LEVERS, parse_drain_cap, parse_in_hand_cap, parse_slice_count,
+        DEFAULT_LEVERS, parse_drain_cap, parse_in_hand_cap, parse_price_scale, parse_slice_count,
     };
     use super::super::modes::Projection;
     use super::*;
@@ -328,6 +352,16 @@ mod tests {
     }
 
     // The sweep helper reads each run's slice count back from its line.
+    #[test]
+    fn result_line_carries_the_price_scale_and_null_at_production() {
+        assert_eq!(line_with(DEFAULT_LEVERS)["price_scale"], Value::Null);
+        let scaled = Levers {
+            price_scale: Some(parse_price_scale("0.95").unwrap()),
+            ..DEFAULT_LEVERS
+        };
+        assert_eq!(line_with(scaled)["price_scale"], json!(0.95));
+    }
+
     #[test]
     fn result_line_carries_the_slice_count_and_null_at_production() {
         assert_eq!(line_with(DEFAULT_LEVERS)["slice_count"], Value::Null);

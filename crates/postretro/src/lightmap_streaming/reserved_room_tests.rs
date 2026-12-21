@@ -65,6 +65,7 @@ fn a_pair_in_hand_with_no_room_reserved_still_comes_off_band_headroom() {
     // Two of the three mandatory pairs in hand have room; the third has none.
     rig.controller
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
             room_reserved: lightmap_room(vec![0, 1]),
             pool: headroom(1),
             ..LightmapDrainOutcome::default()
@@ -77,6 +78,7 @@ fn a_pair_in_hand_with_no_room_reserved_still_comes_off_band_headroom() {
     // gave back is in the report, so nothing changes.
     rig.controller
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
             room_returned: lightmap_room(vec![0]),
             pool: headroom(2),
             ..LightmapDrainOutcome::default()
@@ -101,6 +103,7 @@ fn a_band_pair_refused_for_reserved_room_is_read_again_when_the_room_returns() {
     assert_eq!(batch.ready[0].block, 3);
     rig.controller
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
             refused: vec![LightmapRefusal {
                 block: 3,
                 short: PerPool::both(true),
@@ -118,6 +121,7 @@ fn a_band_pair_refused_for_reserved_room_is_read_again_when_the_room_returns() {
     let batch = rig.portal(0, &[]).unwrap();
     rig.controller
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
             installed: batch.ready.iter().map(|prepared| prepared.block).collect(),
             room_returned: lightmap_room(vec![5]),
             pool: headroom(1),
@@ -135,6 +139,7 @@ fn an_outcome_naming_room_past_the_level_is_refused_whole() {
     rig.portal(0, &[]).unwrap();
     let outcome = LightmapDrainOutcome {
         room_reserved: lightmap_room(vec![99]),
+        target_units_applied: rig.controller.units_sent(),
         ..LightmapDrainOutcome::default()
     };
     assert!(rig.controller.apply_outcome(outcome).is_err());
@@ -153,6 +158,7 @@ fn an_outcome_reserving_a_plane_the_block_does_not_store_is_refused_whole() {
             lightmap: vec![0],
             mask: vec![mask_item(0, 0), mask_item(0, 1)],
         },
+        target_units_applied: rig.controller.units_sent(),
         ..LightmapDrainOutcome::default()
     };
     let error = rig.controller.apply_outcome(outcome).unwrap_err();
@@ -177,6 +183,7 @@ fn refuse_block_3_for_mask_room(rig: &mut Rig) {
     assert_eq!(batch.ready[0].block, 3);
     rig.controller
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
             refused: vec![LightmapRefusal {
                 block: 3,
                 short: PerPool {
@@ -262,6 +269,7 @@ fn a_pair_is_charged_only_the_halves_it_holds_no_room_for() {
     // block 0 holds room for both its planes.
     rig.controller
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
             room_reserved: PerPool {
                 lightmap: vec![0, 1, 2],
                 mask: vec![mask_item(0, 0), mask_item(0, 1)],
@@ -278,6 +286,7 @@ fn a_pair_is_charged_only_the_halves_it_holds_no_room_for() {
 
     rig.controller
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
             pool: one_pool_room(1, 6),
             ..LightmapDrainOutcome::default()
         })
@@ -306,6 +315,7 @@ fn reserved_mask_room_is_charged_at_each_planes_own_extent() {
     for (reserved, returned) in [(plane_items.clone(), vec![]), (vec![], plane_items)] {
         rig.controller
             .apply_outcome(LightmapDrainOutcome {
+                target_units_applied: rig.controller.units_sent(),
                 room_reserved: PerPool {
                     lightmap: Vec::new(),
                     mask: reserved,

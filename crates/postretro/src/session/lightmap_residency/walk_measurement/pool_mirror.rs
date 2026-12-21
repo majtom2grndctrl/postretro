@@ -28,6 +28,8 @@ use postretro_render_cpu::lightmap_pool::{
 
 mod stats;
 
+use crate::lightmap_streaming::controller::SLOWER_TARGET_NS_PER_TARGET_UNIT;
+
 pub(super) use stats::{DrainPlacements, PoolRun, PoolStats, first_parting};
 
 /// Ticks a grown-out generation stays alive before its submitted work is
@@ -246,6 +248,9 @@ impl PoolMirror {
         if off_thread {
             model.plan_off_thread();
         }
+        // Target units apply at a fixed price, the slower target's measured
+        // cost, so the controller's slice sizes repeat exactly.
+        model.price_target_units(Some(SLOWER_TARGET_NS_PER_TARGET_UNIT));
         let mut mirror = Self {
             model,
             layout,
@@ -289,6 +294,13 @@ impl PoolMirror {
             Some(limits) => self.model.budget_drains(limits),
             None => self.model.lift_drain_budget(),
         }
+    }
+
+    /// Price each applied target unit at `ns`: the slice cost the
+    /// controller reads. The walk scales it with its other prices.
+    pub(super) fn price_target_units(mut self, ns: u64) -> Self {
+        self.model.price_target_units(Some(ns));
+        self
     }
 
     /// Place drain steps in `order`.
@@ -377,6 +389,11 @@ impl PoolMirror {
         let s = &mut self.stats;
         s.preload_uploads = s.uploads;
         s.preload_install_bytes = s.install_bytes;
+        s.preload_target_units = s.target_units;
+        s.preload_target_apply_wall_ns = s.target_apply_wall_ns;
+        s.target_units = 0;
+        s.target_apply_wall_ns = 0;
+        s.largest_target_slice = 0;
         s.drains = 0;
         s.submissions = 0;
         s.installs = 0;
@@ -517,6 +534,9 @@ impl PoolMirror {
         if units > 0 {
             s.drain_units.push(units);
         }
+        s.target_units += steps.target_units;
+        s.target_apply_wall_ns += steps.target_apply_wall_ns;
+        s.largest_target_slice = s.largest_target_slice.max(steps.target_units);
         s.cut_pairs += plan.cut.len() as u64;
         s.band_cuts += plan.band_cut.len() as u64;
         s.drain_log.push(DrainPlacements {
@@ -605,6 +625,7 @@ impl PoolMirror {
             self.landed[block as usize] = false;
         }
         let plan = self.model.plan();
+        let steps = self.model.drain_steps();
         let deferred = if plan.deferred.is_empty() && plan.cut.is_empty() {
             Vec::new()
         } else {
@@ -636,6 +657,8 @@ impl PoolMirror {
             held: self.model.level_held(),
             cut: plan.cut.clone(),
             band_cut: plan.band_cut.clone(),
+            target_units_applied: steps.target_units as usize,
+            target_apply_ns: steps.target_apply_ns,
         }
     }
 }

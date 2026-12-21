@@ -134,6 +134,7 @@ fn resident_and_mandatory_bytes_track_installs_and_the_camera_cell() {
     assert_eq!(rig.controller.residency_bytes().mandatory_blocks, 2);
     rig.controller
         .apply_outcome(postretro_level_loader::LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
             evicted: vec![0, 1, 2],
             pool: headroom(0),
             ..Default::default()

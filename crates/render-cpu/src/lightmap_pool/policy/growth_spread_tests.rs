@@ -4,6 +4,7 @@
 use postretro_level_format::lightmap_pool::LIGHTMAP_POOL_MARGIN;
 use postretro_level_loader::LightmapTarget;
 
+use crate::streaming_gpu_limits::streaming_gpu_limits;
 use super::capped_pool_fixtures::{CappedPool, CappedSize};
 use super::demand_pass::demand_work;
 
@@ -61,7 +62,7 @@ fn assert_within_live_layers(model: &LightmapPoolModel) {
 fn a_growth_asks_for_its_generation_then_copies_a_bounded_slice_a_drain_and_swaps() {
     for live in [4, 16] {
         let mut h = full_pool(live, live + 4);
-        h.model.set_growth_layers_per_drain(GROWTH_LAYERS_PER_DRAIN);
+        h.model.set_growth_layers_per_drain(streaming_gpu_limits().growth_layers_per_drain);
         let headroom = h.model.plan().report[POOL].band_headroom_texels;
         let pair = live;
         let plan = h.drain(&[mandatory(pair)], &[], &[pair]);
@@ -94,7 +95,7 @@ fn a_growth_asks_for_its_generation_then_copies_a_bounded_slice_a_drain_and_swap
             drains += 1;
             let slice = plan.pools[POOL].growth_slice.expect("a slice a drain");
             assert_eq!(slice.first, copied, "slices copy in order");
-            assert!(slice.count <= GROWTH_LAYERS_PER_DRAIN, "{slice:?}");
+            assert!(slice.count <= streaming_gpu_limits().growth_layers_per_drain, "{slice:?}");
             copied += slice.count;
             assert_eq!(plan.report[POOL].grew, slice.swap);
             if slice.swap {
@@ -106,7 +107,7 @@ fn a_growth_asks_for_its_generation_then_copies_a_bounded_slice_a_drain_and_swap
             assert!(h.model.level_held());
         }
         assert_eq!(copied, live);
-        assert_eq!(drains, live.div_ceil(GROWTH_LAYERS_PER_DRAIN) as usize);
+        assert_eq!(drains, live.div_ceil(streaming_gpu_limits().growth_layers_per_drain) as usize);
         assert!(!h.model.level_held(), "the swap ends the hold");
         assert_eq!(h.model.pool(POOL).texture_allocations(), 2);
 

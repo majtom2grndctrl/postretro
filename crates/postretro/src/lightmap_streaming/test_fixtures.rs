@@ -487,12 +487,15 @@ impl Rig {
         self.requests.iter().map(|request| request.key).collect()
     }
 
-    /// The renderer installs every pair and reports `pool`.
+    /// The renderer installs every pair, applies every target unit, and
+    /// reports `pool`. It reports no time applying them, so the slice size
+    /// stays where it was.
     pub(crate) fn install_all(&mut self, batch: &LightmapDrainBatch, pool: LightmapPoolReport) {
         self.controller
             .apply_outcome(LightmapDrainOutcome {
                 installed: batch.ready.iter().map(|prepared| prepared.block).collect(),
                 pool,
+                target_units_applied: batch.target_units(),
                 ..LightmapDrainOutcome::default()
             })
             .unwrap();

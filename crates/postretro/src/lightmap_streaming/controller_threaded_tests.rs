@@ -94,6 +94,7 @@ impl ThreadedRig {
         let installed: Vec<u32> = batch.ready.iter().map(|prepared| prepared.block).collect();
         self.controller
             .apply_outcome(LightmapDrainOutcome {
+                target_units_applied: self.controller.units_sent(),
                 installed: installed.clone(),
                 pool: headroom(8),
                 ..LightmapDrainOutcome::default()

@@ -15,7 +15,7 @@ impl LightmapResidencyController {
     fn slice_count(&self, settling: bool) -> usize {
         match settling {
             true => usize::MAX,
-            false => self.play_slice_count,
+            false => self.play_slice_size(),
         }
     }
 
@@ -115,7 +115,7 @@ impl LightmapResidencyController {
         &mut self,
         admitted: impl IntoIterator<Item = u32>,
     ) -> Result<LightmapDrainBatch, LightmapResidencyError> {
-        self.build_batch_sliced(admitted, self.play_slice_count)
+        self.build_batch_sliced(admitted, self.play_slice_size())
     }
 
     /// [`Self::build_batch`] with slices of up to `count` target units. It
@@ -133,6 +133,7 @@ impl LightmapResidencyController {
         };
         self.in_flight_sent.clear();
         self.in_flight_reset = false;
+        self.in_flight_slice = count;
         let offered = self.offered_slice.take();
         if self.held {
             // A held failure owes no reset (`abort_drain`), and the hold
@@ -215,6 +216,12 @@ impl LightmapResidencyController {
     ) -> Result<(), LightmapResidencyError> {
         self.validate_outcome(&outcome)?;
         self.validate_cuts(&outcome)?;
+        // Applied equals sent; the time it took sizes later slices.
+        self.slice_cost.observe(
+            outcome.target_units_applied,
+            outcome.target_apply_ns,
+            self.in_flight_slice,
+        );
         self.warn_growth(&outcome.pool);
         self.apply_cuts(&outcome);
         for kind in PoolKind::ALL {
@@ -474,6 +481,11 @@ impl LightmapResidencyController {
         let invalid = |message: String| Err(LightmapResidencyError::InvalidDrainOutcome(message));
         if !self.drain_outstanding {
             return invalid("an outcome arrived with no batch outstanding".into());
+        }
+        // Each target unit the batch sent is one record here, its reset
+        // slice's included.
+        if let Err(error) = outcome.validate_applied(self.in_flight_sent.len()) {
+            return invalid(error.to_string());
         }
         // A held drain carried no target, but it may land the repack plan the
         // hold waited on, whose band drop evicts: only band or untargeted

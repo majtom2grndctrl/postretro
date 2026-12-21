@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use postretro_level_format::reflection_probes::{WATER_PROBE_CEILING, WORLD_PROBE_CEILING};
 use postretro_render_cpu::frame_budget::{BudgetClock, BudgetLimits, FrameBudget};
+use postretro_render_cpu::streaming_gpu_limits::streaming_gpu_limits;
 
 use super::MAX_PROBE_STREAM_PERMITS;
 
@@ -50,6 +51,17 @@ pub(crate) const PROBE_PLAN_STEPS: usize = 2;
 pub(crate) type ProbePlanBudget = FrameBudget<PROBE_PLAN_STEPS>;
 pub(crate) type ProbePlanLimits = BudgetLimits<PROBE_PLAN_STEPS>;
 
+/// Installs one drain plans at most: the permit count, or the probe batch's
+/// GPU-sized count where that is lower.
+const PROBE_INSTALLS_PER_DRAIN: usize = {
+    let gpu = streaming_gpu_limits().probe_installs_per_drain;
+    if gpu < MAX_PROBE_STREAM_PERMITS {
+        gpu
+    } else {
+        MAX_PROBE_STREAM_PERMITS
+    }
+};
+
 impl ProbePlanStep {
     /// The playback row's order.
     #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
@@ -74,10 +86,13 @@ impl ProbePlanStep {
     /// Each step's counted ceiling over a drain, both classes together:
     /// structural, never a machine's speed. Departures are planned probes,
     /// which the two classes' slot ceilings bound; installs are ready
-    /// records, which the permit count bounds.
+    /// records, which the permit count bounds, and the drain's one probe
+    /// batch, whose GPU work the probe installs a drain bound
+    /// ([`StreamingGpuLimits`](postretro_render_cpu::streaming_gpu_limits::StreamingGpuLimits)),
+    /// a count today equal to the permits.
     pub(crate) const CEILINGS: [u64; PROBE_PLAN_STEPS] = [
         (WATER_PROBE_CEILING + WORLD_PROBE_CEILING) as u64,
-        MAX_PROBE_STREAM_PERMITS as u64,
+        PROBE_INSTALLS_PER_DRAIN as u64,
     ];
 }
 

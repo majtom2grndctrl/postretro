@@ -66,10 +66,17 @@
 // (not the bake-gap replay, as above); the band cap is half of it, as in
 // production. The label and `walk-result` line (`in_hand_cap_mib`, null when unset) carry it. It has no dev-tools slider.
 // `POSTRETRO_LIGHTMAP_WALK_SLICE_COUNT` (a positive whole count; zero,
-// non-numbers and overflow refused by name) replaces the target units a play
-// drain's slice carries, production's `TARGET_UNITS_PER_DRAIN`, in every walk
-// run (not the bake-gap replay); settling still sends every unit. The label
-// and `walk-result` line (`slice_count`, null when unset) carry it.
+// non-numbers and overflow refused by name) pins the target units a play
+// drain's slice carries in every walk run (not the bake-gap replay), in place
+// of the size production measures; settling still sends every unit. The label
+// and `walk-result` line (`slice_count`, null when unset) carry it. Unpinned,
+// the controller sizes slices from the mirror's applied-unit price, the
+// slower target's measured cost (`SLOWER_TARGET_NS_PER_TARGET_UNIT`), so a
+// slice carries 256 at scale 1.
+// `POSTRETRO_LIGHTMAP_WALK_PRICE_SCALE` (a positive factor) multiplies every
+// price the walk charges, each budget unit's and each applied target unit's;
+// the budget's time stays. The label and `walk-result` line (`price_scale`,
+// null when unset) carry it.
 // `tools/lightmap_walk_sweep.py` runs this test once per value of one lever
 // and tabulates late block-frames outside the stream wait with their median
 // and range: the walk repeats exactly but is chaotic in its levers, so judge a
@@ -77,8 +84,13 @@
 // Drain budget (P37): the completed-reads walk pins a fixed-cost clock by
 // default (`levers::PINNED_DRAIN_BUDGET`, each budget unit at a measured
 // price), so its budget cuts and two runs place and cut the same pairs every
-// drain; the real-time walk races disk reads and runs lifted. Levers:
-// `POSTRETRO_LIGHTMAP_WALK_DRAIN_BUDGET` = `pinned` | `lifted`,
+// drain: coverage mode, whose count gates nothing. Measurement mode
+// (`measure`, `levers::MEASURE_DRAIN_BUDGET`) prices each unit at the slower
+// target's measured cost under the renderer's real time budget; judge it as
+// the median of a sweep over `POSTRETRO_LIGHTMAP_WALK_PRICE_SCALE` (e.g.
+// 0.9,0.95,1,1.05,1.1). The real-time walk races disk reads and runs lifted.
+// Levers: `POSTRETRO_LIGHTMAP_WALK_DRAIN_BUDGET` = `pinned` | `measure` |
+// `lifted`,
 // `POSTRETRO_LIGHTMAP_WALK_UNIT_NS` (six prices,
 // `waiters,cut,placement,room,band,clear`) and
 // `POSTRETRO_LIGHTMAP_WALK_BUDGET_US`, each replacing its half of the pinned
@@ -302,7 +314,8 @@ impl<'w> Rig<'w> {
 /// clock, else lifted, in their step order, else production's.
 fn plan_at(mirror: PoolMirror, levers: Levers) -> PoolMirror {
     mirror
-        .budget(levers.drain_budget.map(|budget| budget.limits()))
+        .budget(levers.drain_limits())
+        .price_target_units(levers.target_unit_ns())
         .step_order(levers.step_order.unwrap_or_default())
 }
 

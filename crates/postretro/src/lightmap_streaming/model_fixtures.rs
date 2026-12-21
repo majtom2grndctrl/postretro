@@ -10,6 +10,7 @@ use std::collections::VecDeque;
 
 use super::super::source::LightmapBlockSource;
 use super::TestBlockSource;
+use crate::lightmap_streaming::controller::SLOWER_TARGET_NS_PER_TARGET_UNIT;
 
 /// The renderer's placement policy over `source`'s blocks, in a pool roomy
 /// enough to stay out of a test's way, standing in for the GPU pool: the same
@@ -73,12 +74,16 @@ fn model_drain_as(
 }
 
 /// Plan `batch`, its outcome as a renderer that lands its own batch in the
-/// drain reports it.
+/// drain reports it. Its target units are applied on a clock priced at the
+/// slower target's measured cost a unit, so a test's slices stay at the
+/// starting size and repeat exactly; a test that sizes slices from another
+/// cost reports it itself.
 fn model_plan(
     model: &mut LightmapPoolModel,
     batch: LightmapDrainBatch,
     from_empty: bool,
 ) -> LightmapDrainOutcome {
+    model.price_target_units(Some(SLOWER_TARGET_NS_PER_TARGET_UNIT));
     let plan = match from_empty {
         true => model.plan_batch_from_empty(&batch),
         false => model.plan_batch(&batch),
@@ -100,6 +105,7 @@ fn model_plan(
         lightmap: plan.pools.lightmap.room_returned.clone(),
         mask: plan.pools.mask.room_returned.clone(),
     };
+    let steps = model.drain_steps();
     LightmapDrainOutcome {
         installed,
         placed: Vec::new(),
@@ -119,6 +125,8 @@ fn model_plan(
         held: model.level_held(),
         cut,
         band_cut,
+        target_units_applied: steps.target_units as usize,
+        target_apply_ns: steps.target_apply_ns,
     }
 }
 

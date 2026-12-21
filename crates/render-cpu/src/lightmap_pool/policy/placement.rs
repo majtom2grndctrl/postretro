@@ -74,7 +74,7 @@ impl LightmapPoolModel {
     /// pairs take what room is free, clear of reserved room, or are refused
     /// whole; they never repack or grow a pool.
     ///
-    /// Repacks copying more than [`REPACK_COPIES_PER_DRAIN`](super::REPACK_COPIES_PER_DRAIN)
+    /// Repacks copying more than [`repack_copies_per_drain`](crate::streaming_gpu_limits::StreamingGpuLimits::repack_copies_per_drain)
     /// across both pools spread across drains, a slice a drain. From the
     /// drain that plans them to the one that records their last slice the
     /// level is held ([`level_held`](Self::level_held)): that first drain
@@ -153,7 +153,7 @@ impl LightmapPoolModel {
             self.plan_held_drain(request);
             return &self.plan;
         }
-        self.apply_targets(request);
+        self.apply_targets_timed(request);
         self.classify_ready(request.ready, request.waiters, request.cut);
         // The budget starts at the first budgeted step: target changes and
         // sorting are the drain's fixed work.
@@ -232,7 +232,7 @@ impl LightmapPoolModel {
     /// leave every target. A reset untargets the targeted blocks it does not
     /// name, ascending, among its own: work in the targets held and sent,
     /// never every block.
-    fn apply_targets(&mut self, request: DrainRequest<'_>) {
+    pub(super) fn apply_targets(&mut self, request: DrainRequest<'_>) {
         if let Some(reset) = request.target_reset {
             #[cfg(test)]
             if self.whole_reset {

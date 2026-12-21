@@ -1,219 +1,16 @@
 //! Target slices at the controller: target changes in counted slices, removes
 //! first, then sets by class, and pairs held for their block's change
-//! (streaming-frame-bounds--lightmap-and-probes AC 24, 25).
+//! (streaming-frame-bounds--lightmap-and-probes AC 24, 25). Each slice
+//! carries the size in force when its batch was built (`slice_cost.rs`).
 //! See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool: Hold, Reset)
 
-use std::collections::BTreeMap;
-use std::ops::Range;
-
 use postretro_level_loader::{LightmapBlockClass, LightmapDrainBatch, LightmapDrainOutcome};
-use postretro_render_cpu::lightmap_pool::LightmapPoolModel;
-use postretro_renderer::LightmapMissBuckets;
 
+use super::target_slice_fixtures::*;
 use super::*;
-use crate::lightmap_streaming::source::LightmapBlockSource;
 use crate::lightmap_streaming::test_fixtures::*;
 
 use LightmapBlockClass::{Band, Mandatory, Visible};
-
-/// Blocks in the level: one per cell, cell c owning block c.
-const BLOCKS: u32 = 2048;
-/// Camera cells, each baking its own sets below.
-const A: u32 = 0;
-const B: u32 = 600;
-const C: u32 = 1;
-const D: u32 = 2;
-/// D with block 621 out of its band.
-const D_LESS: u32 = 3;
-/// Baked leads, metres: within L (16 m), and in the band past it.
-const NEAR: u32 = 0;
-const FAR_LEAD: u32 = 20;
-const COUNT: usize = TARGET_UNITS_PER_DRAIN;
-
-/// One camera cell's baked rows: block ranges and their lead.
-type CameraRows = (u32, Vec<(Range<u32>, u32)>);
-
-/// Every camera's baked rows.
-fn cameras() -> Vec<CameraRows> {
-    vec![
-        (A, vec![(0..300, NEAR), (300..600, FAR_LEAD)]),
-        (B, vec![(600..900, NEAR), (900..1200, FAR_LEAD)]),
-        (
-            C,
-            vec![
-                (0..50, NEAR),
-                (270..300, NEAR),
-                (1000..1050, NEAR),
-                (300..600, FAR_LEAD),
-                (2000..2010, FAR_LEAD),
-            ],
-        ),
-        (D, vec![(1300..1600, NEAR), (600..622, FAR_LEAD)]),
-        (D_LESS, vec![(1300..1600, NEAR), (600..621, FAR_LEAD)]),
-    ]
-}
-
-/// The level above, before any frame.
-fn level() -> Rig {
-    let rows: Vec<(u32, u32, u32)> = cameras()
-        .into_iter()
-        .flat_map(|(camera, ranges)| {
-            ranges
-                .into_iter()
-                .flat_map(move |(cells, lead)| cells.map(move |cell| (camera, cell, lead)))
-        })
-        .collect();
-    let blocks = (0..BLOCKS)
-        .map(|block| BlockSpec::standard(block, block, 64, true))
-        .collect();
-    Rig::new(blocks, residency_set(BLOCKS, &rows, 32), None)
-}
-
-/// A unit's slice key: removes 0, then sets 1 + class.
-type Unit = (u8, u32);
-
-fn removes(blocks: impl IntoIterator<Item = u32>) -> Vec<Unit> {
-    blocks.into_iter().map(|block| (0, block)).collect()
-}
-
-fn sets(class: LightmapBlockClass, blocks: impl IntoIterator<Item = u32>) -> Vec<Unit> {
-    blocks
-        .into_iter()
-        .map(|block| (1 + class as u8, block))
-        .collect()
-}
-
-/// A batch's units in slice order. The wire lists sort by block id; the
-/// order across a batch's units is removes, then sets by class.
-fn units(batch: &LightmapDrainBatch) -> Vec<Unit> {
-    let mut units = removes(batch.target_remove.iter().copied());
-    let mut set: Vec<Unit> = batch
-        .target_set
-        .iter()
-        .chain(batch.target_reset.iter().flatten())
-        .map(|target| (1 + target.class as u8, target.block))
-        .collect();
-    set.sort_unstable();
-    units.extend(set);
-    units
-}
-
-fn ready_blocks(batch: &LightmapDrainBatch) -> Vec<u32> {
-    let mut blocks: Vec<u32> = batch.ready.iter().map(|pair| pair.block).collect();
-    blocks.sort_unstable();
-    blocks
-}
-
-/// The controller's in-hand bytes are its pairs' in hand, each once: none
-/// released twice or kept after its release.
-fn assert_in_hand_agrees(rig: &Rig, when: &str) {
-    let controller = &rig.controller;
-    let bytes: u64 = (0..BLOCKS)
-        .filter(|&block| {
-            matches!(
-                controller.phase(block),
-                BlockPhase::InFlight | BlockPhase::Ready | BlockPhase::InDrain | BlockPhase::Placed
-            )
-        })
-        .map(|block| controller.map.facts(block).pair_bytes())
-        .sum();
-    assert_eq!(controller.in_hand_bytes, bytes, "{when}");
-}
-
-fn nothing_outstanding(rig: &Rig) -> bool {
-    rig.controller.pending_delta.is_empty() && rig.controller.reset.unsent() == 0
-}
-
-/// The controller beside the renderer's pool model: every batch the model
-/// plans, its outcome applied, and the model's targets checked against what
-/// the controller counts sent after every outcome and every rollback.
-struct Slices {
-    rig: Rig,
-    model: LightmapPoolModel,
-    generation: u64,
-}
-
-impl Slices {
-    fn new() -> Self {
-        let rig = level();
-        let model = pool_model(&rig.source);
-        Self {
-            rig,
-            model,
-            generation: 0,
-        }
-    }
-
-    /// Camera A settled: its targets sent whole while settling, its reads
-    /// dropped so the camera's next reads are the test's.
-    fn settled_at_a() -> Self {
-        let mut slices = Self::new();
-        let batch = slices.rig.settling_portal(A, &[]).unwrap();
-        assert_eq!(units(&batch).len(), 600, "the entry's reset goes whole");
-        slices.land(batch);
-        slices.rig.controller.cancel_in_flight();
-        slices.rig.requests.clear();
-        slices
-    }
-
-    fn land(&mut self, batch: LightmapDrainBatch) {
-        batch
-            .validate_contract(BLOCKS, self.rig.source.content_tag())
-            .unwrap();
-        let outcome = renderer_drain(&mut self.model, batch, &mut self.generation);
-        assert!(outcome.refused.is_empty(), "{:?}", outcome.refused);
-        self.rig.controller.apply_outcome(outcome).unwrap();
-        self.assert_applied_equals_sent("after an outcome");
-    }
-
-    /// One play frame: its batch's units, after the model applied them.
-    fn frame(&mut self, camera: u32, drawn: &[u32]) -> (Vec<Unit>, Vec<u32>) {
-        let batch = self
-            .rig
-            .portal(camera, drawn)
-            .expect("no outcome outstanding");
-        let (units, ready) = (units(&batch), ready_blocks(&batch));
-        assert!(units.len() <= COUNT, "a slice of {}", units.len());
-        self.land(batch);
-        (units, ready)
-    }
-
-    /// Play frames at `camera` until nothing is outstanding: each batch's
-    /// units.
-    fn frames_until_sent(&mut self, camera: u32, drawn: &[u32]) -> Vec<Vec<Unit>> {
-        let mut batches = Vec::new();
-        while batches.is_empty() || !nothing_outstanding(&self.rig) {
-            assert!(batches.len() < 16, "the slices never end");
-            batches.push(self.frame(camera, drawn).0);
-        }
-        batches
-    }
-
-    fn assert_applied_equals_sent(&self, when: &str) {
-        for block in 0..BLOCKS {
-            assert_eq!(
-                self.model.applied_target(block),
-                self.rig.controller.slots[block as usize].sent,
-                "{when}: block {block}"
-            );
-        }
-    }
-}
-
-/// The teleport from A to B with 380..390 drawn: A's targets B does not hold
-/// leave, B's mandatory and band targets arrive, and the drawn blocks turn
-/// visible.
-fn teleport_units() -> Vec<Unit> {
-    let mut units = removes((0..380).chain(390..600));
-    units.extend(sets(Mandatory, 600..900));
-    units.extend(sets(Visible, 380..390));
-    units.extend(sets(Band, 900..1200));
-    units
-}
-
-fn drawn_at_b() -> Vec<u32> {
-    (380..390).collect()
-}
 
 // P40: a teleport whose target changes pass the count goes in slices of the
 // count, the rest in later drains: removes first, then sets mandatory,
@@ -222,6 +19,7 @@ fn drawn_at_b() -> Vec<u32> {
 #[test]
 fn a_teleports_target_changes_go_in_counted_slices_removes_first_then_by_class() {
     let mut slices = Slices::settled_at_a();
+    let count = slices.size();
     let drawn = drawn_at_b();
     let deltas = slices.rig.controller.counters().target_deltas;
     let first = slices.frame(B, &drawn).0;
@@ -241,11 +39,11 @@ fn a_teleports_target_changes_go_in_counted_slices_removes_first_then_by_class()
     batches.extend(slices.frames_until_sent(B, &drawn));
     assert_eq!(batches[1], failed, "the rolled-back slice goes again whole");
     let lens: Vec<usize> = batches.iter().map(Vec::len).collect();
-    assert_eq!(lens, vec![COUNT, COUNT, COUNT, COUNT, 1200 - 4 * COUNT]);
+    assert_eq!(lens, vec![count, count, count, count, 1200 - 4 * count]);
     assert_eq!(batches.concat(), teleport_units());
     assert_eq!(
         slices.rig.controller.counters().target_deltas - deltas,
-        1200 + COUNT as u64,
+        1200 + count as u64,
         "every unit counted once a send, the rolled-back slice twice"
     );
 }
@@ -256,26 +54,29 @@ fn a_teleports_target_changes_go_in_counted_slices_removes_first_then_by_class()
 #[test]
 fn a_target_change_undone_before_it_is_sent_never_goes_and_spends_no_unit() {
     let mut slices = Slices::settled_at_a();
+    let count = slices.size();
     let first = slices.frame(B, &drawn_at_b()).0;
-    assert_eq!(first, removes(0..COUNT as u32));
+    assert_eq!(first, removes(0..count as u32));
     assert!(!nothing_outstanding(&slices.rig));
 
     let deltas = slices.rig.controller.counters().target_deltas;
     let back = slices.frame(A, &[]).0;
-    assert_eq!(back, sets(Mandatory, 0..COUNT as u32));
+    assert_eq!(back, sets(Mandatory, 0..count as u32));
     assert!(nothing_outstanding(&slices.rig), "the rest netted away");
     assert_eq!(
         slices.rig.controller.counters().target_deltas - deltas,
-        COUNT as u64
+        count as u64
     );
     assert!(slices.frame(A, &[]).0.is_empty(), "nothing went later");
 }
 
-/// An outcome reporting no pair, the level `held` or not.
-fn empty_outcome(held: bool) -> LightmapDrainOutcome {
+/// An outcome reporting no pair for `batch`, its every target unit
+/// applied, the level `held` or not.
+fn empty_outcome(batch: &LightmapDrainBatch, held: bool) -> LightmapDrainOutcome {
     LightmapDrainOutcome {
         pool: headroom(8),
         held,
+        target_units_applied: batch.target_units(),
         ..LightmapDrainOutcome::default()
     }
 }
@@ -292,25 +93,32 @@ fn a_holds_netted_changes_go_at_most_the_count_in_the_first_batch_after() {
     rig.requests.clear();
     let batch = rig.portal(A, &[]).unwrap();
     assert!(units(&batch).is_empty());
-    rig.controller.apply_outcome(empty_outcome(true)).unwrap();
+    rig.controller
+        .apply_outcome(empty_outcome(&batch, true))
+        .unwrap();
     let deltas = rig.controller.counters().target_deltas;
 
     // Held: B, then C, then B again. Each batch is empty.
     for (camera, last) in [(B, false), (C, false), (B, true)] {
         let batch = rig.portal(camera, &drawn_at_b()).unwrap();
         assert!(!batch.carries_work(), "a held batch carries nothing");
-        rig.controller.apply_outcome(empty_outcome(!last)).unwrap();
+        rig.controller
+            .apply_outcome(empty_outcome(&batch, !last))
+            .unwrap();
     }
     assert_eq!(rig.controller.counters().target_deltas, deltas);
 
+    let count = rig.controller.play_slice_size();
     let mut batches = Vec::new();
     while batches.is_empty() || !nothing_outstanding(&rig) {
         assert!(batches.len() < 16);
         let batch = rig.portal(B, &drawn_at_b()).unwrap();
         batches.push(units(&batch));
-        rig.controller.apply_outcome(empty_outcome(false)).unwrap();
+        rig.controller
+            .apply_outcome(empty_outcome(&batch, false))
+            .unwrap();
     }
-    assert_eq!(batches[0].len(), COUNT, "the first batch after the hold");
+    assert_eq!(batches[0].len(), count, "the first batch after the hold");
     assert_eq!(
         batches.concat(),
         teleport_units(),
@@ -330,24 +138,26 @@ fn a_mid_level_reset_sends_its_targets_by_class_mixed_with_later_changes() {
     slices.rig = level();
     assert_ne!(slices.rig.controller.generation(), old);
 
+    let count = slices.size();
     let batch = slices.rig.portal(A, &[]).unwrap();
     let reset = batch
         .target_reset
         .clone()
         .expect("the new generation's reset");
     assert!(batch.target_set.is_empty() && batch.target_remove.is_empty());
-    assert_eq!(units(&batch), sets(Mandatory, 0..COUNT as u32));
-    assert_eq!(reset.len(), COUNT);
+    assert_eq!(units(&batch), sets(Mandatory, 0..count as u32));
+    assert_eq!(reset.len(), count);
     slices.land(batch);
 
     let batches = slices.frames_until_sent(C, &[]);
-    let mut expected = removes(50..COUNT as u32);
+    let count = slices.size();
+    let mut expected = removes(50..count as u32);
     expected.extend(sets(Mandatory, (270..300).chain(1000..1050)));
     expected.extend(sets(Band, (300..600).chain(2000..2010)));
     assert_eq!(batches.concat(), expected);
     let lens: Vec<usize> = batches.iter().map(Vec::len).collect();
-    assert_eq!(lens, vec![COUNT, COUNT, expected.len() - 2 * COUNT]);
-    for block in COUNT as u32..270 {
+    assert_eq!(lens, vec![count, count, expected.len() - 2 * count]);
+    for block in count as u32..270 {
         assert_eq!(slices.rig.controller.slots[block as usize].sent, None);
     }
 }
@@ -433,8 +243,9 @@ fn the_play_slice_count_lever_is_test_only() {
 fn a_pair_waits_with_the_controller_for_the_slice_that_carries_its_change() {
     let mut slices = Slices::settled_at_a();
     let drawn = drawn_at_b();
+    let count = slices.size();
     let (units1, ready1) = slices.frame(B, &drawn);
-    assert_eq!(units1, removes(0..COUNT as u32));
+    assert_eq!(units1, removes(0..count as u32));
     assert!(ready1.is_empty());
     let mut expected_reads: Vec<u32> = (380..390).collect();
     expected_reads.extend(600..622);
@@ -499,9 +310,10 @@ fn a_pair_waits_with_the_controller_for_the_slice_that_carries_its_change() {
 
 /// The renderer hands every pair of `batch` back under a hold.
 fn held_outcome(batch: LightmapDrainBatch) -> LightmapDrainOutcome {
+    let held = empty_outcome(&batch, true);
     LightmapDrainOutcome {
         deferred: batch.ready,
-        ..empty_outcome(true)
+        ..held
     }
 }
 
@@ -527,7 +339,9 @@ fn a_waiter_rides_the_batch_that_carries_its_blocks_change() {
     for _ in 0..2 {
         let batch = frame(&mut rig, B);
         assert!(batch.ready.is_empty());
-        rig.controller.apply_outcome(empty_outcome(false)).unwrap();
+        rig.controller
+            .apply_outcome(empty_outcome(&batch, false))
+            .unwrap();
         rig.complete_all();
     }
     // The third slice carries 600..622's mandatory changes and their pairs;
@@ -541,17 +355,22 @@ fn a_waiter_rides_the_batch_that_carries_its_blocks_change() {
     // 300 mandatory sets, and the drawn 380..390's visible sets.
     let batch = frame(&mut rig, D);
     assert!(!batch.carries_work());
-    rig.controller.apply_outcome(empty_outcome(false)).unwrap();
+    rig.controller
+        .apply_outcome(empty_outcome(&batch, false))
+        .unwrap();
 
+    let count = rig.controller.play_slice_size();
     let batch = frame(&mut rig, D);
     let first = units(&batch);
-    assert_eq!(first.len(), COUNT);
+    assert_eq!(first.len(), count);
     assert!(first.iter().all(|&(rank, _)| rank <= 1 + Mandatory as u8));
     assert!(
         batch.waiters.is_empty() && batch.ready.is_empty(),
         "{batch:?}"
     );
-    rig.controller.apply_outcome(empty_outcome(false)).unwrap();
+    rig.controller
+        .apply_outcome(empty_outcome(&batch, false))
+        .unwrap();
     for block in 600..622 {
         let slot = &rig.controller.slots[block as usize];
         assert!(slot.waiting && slot.phase == BlockPhase::Ready, "{block}");
@@ -582,7 +401,7 @@ fn a_waiter_rides_the_batch_that_carries_its_blocks_change() {
     rig.controller
         .apply_outcome(LightmapDrainOutcome {
             installed: expected,
-            ..empty_outcome(false)
+            ..empty_outcome(&batch, false)
         })
         .unwrap();
     for block in (380..390).chain(600..621) {
@@ -612,7 +431,9 @@ fn a_cut_pair_rides_the_batch_that_carries_its_blocks_change() {
     for _ in 0..2 {
         let batch = frame(&mut rig, B, &drawn);
         assert!(batch.ready.is_empty());
-        rig.controller.apply_outcome(empty_outcome(false)).unwrap();
+        rig.controller
+            .apply_outcome(empty_outcome(&batch, false))
+            .unwrap();
         rig.complete_all();
     }
     // The third slice carries 600..622's mandatory changes and their pairs;
@@ -620,20 +441,22 @@ fn a_cut_pair_rides_the_batch_that_carries_its_blocks_change() {
     let batch = frame(&mut rig, B, &drawn);
     let cut: Vec<u32> = (600..622).collect();
     assert_eq!(ready_blocks(&batch), cut);
+    let budget_cut = empty_outcome(&batch, false);
     rig.controller
         .apply_outcome(LightmapDrainOutcome {
             deferred: batch.ready,
             cut: cut.clone(),
-            ..empty_outcome(false)
+            ..budget_cut
         })
         .unwrap();
 
     // At D, drawn, 600..622 turn visible behind 166 removes and 300
     // mandatory sets: the first slice cannot carry their change.
     let at_d: Vec<u32> = (600..622).collect();
+    let count = rig.controller.play_slice_size();
     let batch = frame(&mut rig, D, &at_d);
     let first = units(&batch);
-    assert_eq!(first.len(), COUNT);
+    assert_eq!(first.len(), count);
     assert!(first.iter().all(|&(rank, _)| rank <= 1 + Mandatory as u8));
     assert!(batch.cut.is_empty(), "{:?}", batch.cut);
     assert!(
@@ -641,7 +464,9 @@ fn a_cut_pair_rides_the_batch_that_carries_its_blocks_change() {
             .iter()
             .all(|block| !cut.contains(block))
     );
-    rig.controller.apply_outcome(empty_outcome(false)).unwrap();
+    rig.controller
+        .apply_outcome(empty_outcome(&batch, false))
+        .unwrap();
     for &block in &cut {
         assert_eq!(rig.controller.phase(block), BlockPhase::Ready, "{block}");
     }
@@ -688,12 +513,13 @@ fn slices_and_late_landings_never_break_the_drain_contract() {
         }
         let start = next(BLOCKS as u64 - 64) as u32;
         let drawn: Vec<u32> = (start..start + next(64) as u32).collect();
+        let count = rig.controller.play_slice_size();
         let batch = rig.portal(camera, &drawn).expect("no outcome outstanding");
         batch
             .validate_contract(BLOCKS, rig.source.content_tag())
             .unwrap();
         let carried = units(&batch);
-        assert!(carried.len() <= COUNT, "{frame}: {}", carried.len());
+        assert!(carried.len() <= count, "{frame}: {}", carried.len());
         sliced += usize::from(!nothing_outstanding(&rig));
         for pair in &batch.ready {
             let slot = &rig.controller.slots[pair.block as usize];

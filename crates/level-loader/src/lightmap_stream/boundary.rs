@@ -159,6 +159,15 @@ impl LightmapDrainBatch {
         Ok(())
     }
 
+    /// The target units the batch carries: its reset's targets, its sets
+    /// and its removes. The renderer applies every one in its drain, so an
+    /// outcome reports this many applied.
+    pub fn target_units(&self) -> usize {
+        self.target_reset.as_ref().map_or(0, Vec::len)
+            + self.target_set.len()
+            + self.target_remove.len()
+    }
+
     /// Whether the batch carries anything for the pools: a target change or
     /// a pair. A held renderer takes only a batch that carries nothing.
     pub fn carries_work(&self) -> bool {
@@ -254,6 +263,35 @@ pub struct LightmapDrainOutcome {
     /// until an outcome reports otherwise the renderer takes only batches
     /// that carry no target and no pair.
     pub held: bool,
+    /// The batch's target units the renderer applied: every unit it was
+    /// sent, whatever its clock read ([`LightmapDrainBatch::target_units`]).
+    pub target_units_applied: usize,
+    /// Frame-thread nanoseconds the renderer spent applying them, on the
+    /// clock its drains run on: the wall clock in play, a fixed price a unit
+    /// in the harnesses. 0 when it applied none. The controller sizes its
+    /// play slices from the cost a unit (`target_slice.rs`).
+    pub target_apply_ns: u64,
+}
+
+impl LightmapDrainOutcome {
+    /// Check the applied target units against the `sent` units of the batch
+    /// it answers, before the controller changes any state: the renderer
+    /// applies every unit it is sent, so applied equals sent, and no time is
+    /// spent applying none.
+    pub fn validate_applied(&self, sent: usize) -> Result<(), PrlLoadError> {
+        if self.target_units_applied != sent {
+            return Err(lightmap_stream_error(format!(
+                "the renderer applied {} target units of the {sent} its batch carried",
+                self.target_units_applied
+            )));
+        }
+        if sent == 0 && self.target_apply_ns != 0 {
+            return Err(lightmap_stream_error(
+                "an outcome that applied no target unit reports time applying them",
+            ));
+        }
+        Ok(())
+    }
 }
 
 fn sorted_lists_intersect(left: &[u32], right: &[u32]) -> bool {
@@ -414,6 +452,26 @@ mod tests {
             bad.cut = cut.clone();
             assert!(bad.validate_contract(8, [7; 32]).is_err(), "{cut:?}");
         }
+    }
+
+    // Applied equals sent: an outcome answers its batch's every target
+    // unit, reset, sets and removes, and spends no time applying none.
+    #[test]
+    fn lightmap_outcome_applies_every_unit_its_batch_carried() {
+        let mut b = batch();
+        b.target_reset = Some(vec![target(0, LightmapBlockClass::Visible)]);
+        assert_eq!(b.target_units(), 4);
+        let applied = |units, ns| LightmapDrainOutcome {
+            target_units_applied: units,
+            target_apply_ns: ns,
+            ..Default::default()
+        };
+        applied(4, 900).validate_applied(b.target_units()).unwrap();
+        applied(4, 0).validate_applied(4).unwrap();
+        applied(0, 0).validate_applied(0).unwrap();
+        assert!(applied(3, 900).validate_applied(4).is_err(), "one short");
+        assert!(applied(5, 900).validate_applied(4).is_err(), "one over");
+        assert!(applied(0, 1).validate_applied(0).is_err(), "time for none");
     }
 
     #[test]

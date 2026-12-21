@@ -282,3 +282,81 @@ fn run_label_names_an_in_hand_cap_only_when_set() {
     };
     assert_eq!(levers.in_hand_cap_label(), " | in-hand cap 16 MiB");
 }
+
+// The owner's walk ruling (2026-12-20): `measure` prices each unit at the
+// slower target's measured cost under the renderer's real time budget;
+// coverage keeps the tight pinned clock. The unit and budget levers replace
+// their half of either.
+#[test]
+fn measurement_mode_prices_the_slower_target_at_the_real_budget() {
+    let resolve = |mode, units, budget| {
+        resolve_drain_budget(ReadsMode::CompletedReads, Some(mode), units, budget).unwrap()
+    };
+    assert_eq!(resolve("measure", None, None), Some(MEASURE_DRAIN_BUDGET));
+    assert_eq!(MEASURE_DRAIN_BUDGET.unit_ns, PINNED_DRAIN_BUDGET.unit_ns);
+    assert_eq!(
+        MEASURE_DRAIN_BUDGET.limits().time,
+        LIGHTMAP_DRAIN_TIME_BUDGET
+    );
+    let priced = resolve(" measure ", Some("1,2,3,4,5,6"), None).unwrap();
+    assert_eq!(priced.unit_ns, [1, 2, 3, 4, 5, 6]);
+    assert_eq!(priced.budget_us, MEASURE_DRAIN_BUDGET.budget_us);
+    assert_eq!(
+        resolve_drain_budget(ReadsMode::CompletedReads, None, None, None).unwrap(),
+        Some(PINNED_DRAIN_BUDGET),
+        "coverage stays the default"
+    );
+    let refusal =
+        resolve_drain_budget(ReadsMode::CompletedReads, Some("measured"), None, None).unwrap_err();
+    assert!(refusal.contains(DRAIN_BUDGET_ENV), "{refusal}");
+}
+
+#[test]
+fn price_scale_accepts_a_positive_factor_and_refuses_the_rest_by_name() {
+    for (value, factor) in [("1", 1.0), (" 0.9 ", 0.9), ("1.05", 1.05), ("2", 2.0)] {
+        assert_eq!(parse_price_scale(value).unwrap().factor, factor, "{value}");
+    }
+    for value in ["0", "-1", "", "many", "inf", "NaN"] {
+        let refusal = parse_price_scale(value).unwrap_err();
+        assert!(refusal.contains(PRICE_SCALE_ENV), "{value:?}: {refusal}");
+    }
+}
+
+// The scale multiplies every price the walk charges, each budget unit's and
+// each applied target unit's, and leaves the budget's time; the label names
+// it only when set.
+#[test]
+fn price_scale_scales_every_price_and_labels_only_when_set() {
+    let measure = Levers {
+        drain_budget: Some(MEASURE_DRAIN_BUDGET),
+        ..DEFAULT_LEVERS
+    };
+    assert_eq!(measure.target_unit_ns(), SLOWER_TARGET_NS_PER_TARGET_UNIT);
+    assert!(!measure.drain_budget_label().contains("scale"));
+    let scaled = Levers {
+        price_scale: Some(parse_price_scale("1.1").unwrap()),
+        ..measure
+    };
+    let limits = scaled.drain_limits().unwrap();
+    assert_eq!(limits.time, LIGHTMAP_DRAIN_TIME_BUDGET);
+    let BudgetClock::UnitPriced(prices) = limits.clock else {
+        panic!("a priced clock");
+    };
+    for (price, base) in prices.iter().zip(MEASURE_DRAIN_BUDGET.unit_ns) {
+        assert_eq!(*price, (base as f64 * 1.1).round() as u64);
+    }
+    assert_eq!(
+        scaled.target_unit_ns(),
+        (SLOWER_TARGET_NS_PER_TARGET_UNIT as f64 * 1.1).round() as u64
+    );
+    assert!(scaled.drain_budget_label().ends_with(" | price scale 1.1"));
+    let lifted = Levers {
+        price_scale: scaled.price_scale,
+        ..DEFAULT_LEVERS
+    };
+    assert!(
+        lifted.drain_limits().is_none(),
+        "a lifted budget stays lifted"
+    );
+    assert_eq!(lifted.target_unit_ns(), scaled.target_unit_ns());
+}

@@ -7,6 +7,7 @@
 use std::time::Duration;
 
 use postretro_render_cpu::frame_budget::{BudgetClock, BudgetLimits, ScriptedClock};
+use postretro_render_cpu::streaming_gpu_limits::streaming_gpu_limits;
 
 use super::MAX_PROBE_STREAM_PERMITS;
 use super::plan_budget::{
@@ -61,6 +62,12 @@ fn the_plan_budget_is_the_probe_share_less_the_drains_other_work() {
     assert_eq!(
         limits.ceilings[ProbePlanStep::Installs.index()],
         MAX_PROBE_STREAM_PERMITS as u64
+    );
+    // The install ceiling reads the GPU-sized probe installs a drain through
+    // the one limits seam; today that count is the permit count.
+    assert_eq!(
+        streaming_gpu_limits().probe_installs_per_drain,
+        MAX_PROBE_STREAM_PERMITS
     );
 }
 

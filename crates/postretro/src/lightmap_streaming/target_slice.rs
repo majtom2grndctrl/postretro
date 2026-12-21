@@ -21,14 +21,16 @@ fn count_target_walk(slots: usize) {
     TARGET_WALK.with(|walk| walk.set(walk.get() + slots as u64));
 }
 
-/// Target units one play batch carries at most. A unit is one block's target
-/// change, a set or a remove, whether it is a delta against what the renderer
-/// last accepted or an unsent target of the current reset: the renderer
-/// applies each the same way. Settling and capture's synchronous preload lift
-/// the count and send every unit: Settling presents no world frame, and a
-/// whole reset reserves its room in one pass. This is a controller's play
-/// count; only the walk harness's slice-count lever, in test builds, sets
-/// another.
+/// Target units a play batch carries until the renderer's cost a unit is
+/// measured, and what the slice allotment buys at the slower target's
+/// measured cost (`slice_cost.rs`). A unit is one block's target change, a
+/// set or a remove, whether it is a delta against what the renderer last
+/// accepted or an unsent target of the current reset: the renderer applies
+/// each the same way. Play slices then follow the measured cost. Settling
+/// and capture's synchronous preload lift the size and send every unit:
+/// Settling presents no world frame, and a whole reset reserves its room in
+/// one pass. Only the walk harness's slice-count lever, in test builds, pins
+/// a play size.
 pub(crate) const TARGET_UNITS_PER_DRAIN: usize = 256;
 
 /// A unit's place in slice order: removes first, then sets by class

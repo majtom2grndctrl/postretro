@@ -104,7 +104,7 @@ pub struct PoolPlan {
     /// drain.
     pub growth_dropped: bool,
     /// The repack this drain planned, if any. Its copies are `copies`, or,
-    /// past [`REPACK_COPIES_PER_DRAIN`](super::REPACK_COPIES_PER_DRAIN), their
+    /// past [`repack_copies_per_drain`](crate::streaming_gpu_limits::StreamingGpuLimits::repack_copies_per_drain), their
     /// first slice, the rest recorded a slice a drain by later drains whose
     /// `repack` is `None`.
     pub repack: Option<RepackKind>,

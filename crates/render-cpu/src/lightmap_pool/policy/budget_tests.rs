@@ -292,3 +292,45 @@ fn clearing_stops_at_its_ceiling_on_a_frozen_clock() {
     assert_eq!(h.model.plan().clears.len(), 2);
     h.execute();
 }
+
+// AC 24 (P40), as the owner's slice ruling amends it: a drain applies every
+// target unit it carries, whatever its clock reads, before its budget
+// opens. The units and their time go in its steps, on the wall clock or a
+// harness's fixed price a unit; a drain that applies none reports no time.
+#[test]
+fn a_drain_applies_every_target_unit_and_times_it_outside_the_budget() {
+    let mut h = roomy(8);
+    frozen(&mut h.model);
+    h.model.price_target_units(Some(70));
+    let set: Vec<LightmapTarget> = (0..8).map(mandatory).collect();
+    h.model.plan_drain(request(&set, &[], &[], &[]));
+    let steps = h.model.drain_steps();
+    assert_eq!((steps.target_units, steps.target_apply_ns), (8, 8 * 70));
+    for target in &set {
+        assert_eq!(h.model.applied_target(target.block), Some(*target));
+    }
+    h.execute();
+
+    h.model.price_target_units(None);
+    let removes: Vec<u32> = (0..3).collect();
+    h.model.plan_drain(DrainRequest {
+        target_remove: &removes,
+        ..DrainRequest::default()
+    });
+    let steps = h.model.drain_steps();
+    assert_eq!(steps.target_units, 3, "removes are units too");
+    assert_eq!(
+        steps.target_apply_ns, steps.target_apply_wall_ns,
+        "unpriced, the wall clock"
+    );
+    assert!(removes.iter().all(|&block| h.model.applied_target(block).is_none()));
+    h.execute();
+
+    h.model.plan_drain(DrainRequest::default());
+    let steps = h.model.drain_steps();
+    assert_eq!(
+        (steps.target_units, steps.target_apply_ns, steps.target_apply_wall_ns),
+        (0, 0, 0)
+    );
+    h.execute();
+}

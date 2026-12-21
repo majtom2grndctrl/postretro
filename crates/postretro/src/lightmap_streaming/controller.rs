@@ -42,6 +42,8 @@ mod reset_slices;
 mod retarget;
 #[path = "settle.rs"]
 mod settle;
+#[path = "slice_cost.rs"]
+mod slice_cost;
 #[path = "slot.rs"]
 mod slot;
 #[path = "target_slice.rs"]
@@ -52,6 +54,11 @@ use miss_causes::{FrameMarks, RequestPassVerdict};
 pub(crate) use preload::LightmapPreloadReads;
 use reads::PairCharge;
 use reset_slices::ResetSlices;
+#[cfg(test)]
+pub(crate) use slice_cost::SLOWER_TARGET_NS_PER_TARGET_UNIT;
+use slice_cost::SliceCost;
+#[cfg(test)]
+pub(crate) use slice_cost::TARGET_SLICE_ALLOTMENT_NS;
 pub(crate) use slot::BlockPhase;
 use slot::{BlockSlot, HeldRoom};
 pub(crate) use target_slice::TARGET_UNITS_PER_DRAIN;
@@ -87,8 +94,14 @@ mod refusal_out_tests;
 #[path = "reserved_room_tests.rs"]
 mod reserved_room_tests;
 #[cfg(test)]
+#[path = "slice_size_tests.rs"]
+mod slice_size_tests;
+#[cfg(test)]
 #[path = "stream_landing_tests.rs"]
 mod stream_landing_tests;
+#[cfg(test)]
+#[path = "target_slice_fixtures.rs"]
+mod target_slice_fixtures;
 #[cfg(test)]
 #[path = "target_slice_tests.rs"]
 mod target_slice_tests;
@@ -252,9 +265,14 @@ pub(crate) struct LightmapResidencyController {
     miss_epoch: u32,
     /// Where the latest request pass stopped, for the miss causes.
     request_verdict: RequestPassVerdict,
-    /// Target units a play drain's slice carries: [`TARGET_UNITS_PER_DRAIN`]
-    /// in production; only the walk harness's slice-count lever changes it.
-    play_slice_count: usize,
+    /// The renderer's cost a target unit, which sizes each play slice.
+    slice_cost: SliceCost,
+    /// The walk harness's fixed play slice size in place of the measured
+    /// one; `None` is production.
+    #[cfg(test)]
+    pinned_slice_count: Option<usize>,
+    /// The slice size the outstanding batch was built at.
+    in_flight_slice: usize,
     /// The walk harness's in-hand pair byte total in place of
     /// [`MAX_IN_HAND_PAIR_BYTES`]; the band takes half. `None` is production.
     #[cfg(test)]
@@ -393,7 +411,10 @@ impl LightmapResidencyController {
             outcome_scratch: Vec::new(),
             miss_epoch: 0,
             request_verdict: RequestPassVerdict::default(),
-            play_slice_count: TARGET_UNITS_PER_DRAIN,
+            slice_cost: SliceCost::default(),
+            #[cfg(test)]
+            pinned_slice_count: None,
+            in_flight_slice: 0,
             #[cfg(test)]
             in_hand_cap_override: None,
         }
@@ -488,11 +509,38 @@ impl LightmapResidencyController {
         self.requests_due = true;
     }
 
-    /// Sets the target units a play drain's slice carries; settling still
-    /// sends every unit. The walk harness's slice-count lever.
+    /// Pins the target units a play drain's slice carries, in place of the
+    /// size the measured cost gives; settling still sends every unit. The
+    /// walk harness's slice-count lever.
     #[cfg(test)]
     pub(crate) fn set_play_slice_count(&mut self, count: std::num::NonZeroUsize) {
-        self.play_slice_count = count.get();
+        self.pinned_slice_count = Some(count.get());
+    }
+
+    /// The target units the next play drain's slice carries: the slice
+    /// allotment over the renderer's measured cost a unit, at least one,
+    /// and [`TARGET_UNITS_PER_DRAIN`] until a cost is measured. Fixed when a
+    /// batch is built, so the renderer applies every unit it is sent.
+    pub(crate) fn play_slice_size(&self) -> usize {
+        #[cfg(test)]
+        if let Some(count) = self.pinned_slice_count {
+            return count;
+        }
+        self.slice_cost.slice_size()
+    }
+
+    /// The target units the outstanding batch sent: what the renderer's
+    /// outcome for it reports applied.
+    #[cfg(test)]
+    pub(crate) fn units_sent(&self) -> usize {
+        self.in_flight_sent.len()
+    }
+
+    /// The renderer's cost a target unit as the controller estimates it, in
+    /// picoseconds; `None` before the first measurement.
+    #[cfg(test)]
+    pub(crate) fn target_unit_cost_ps(&self) -> Option<u64> {
+        self.slice_cost.ps_per_unit()
     }
 
     /// Pair bytes in hand before new requests wait.

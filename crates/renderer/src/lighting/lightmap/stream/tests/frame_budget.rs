@@ -165,3 +165,39 @@ fn a_reset_clears_land_as_merged_runs() {
     assert!(!stream.state.model().reset_spreading());
     stream.assert_samples_own_texels();
 }
+
+// AC 24 (P40), as the owner's slice ruling amends it: the renderer applies
+// every target unit a batch carries on a spent clock, and its outcome
+// reports them with the frame-thread time they took, which the controller
+// sizes its slices from. A batch that carries none reports no time.
+#[test]
+fn an_outcome_reports_every_target_unit_applied_and_their_time() {
+    let Some(mut stream) = Stream::new(
+        "an_outcome_reports_every_target_unit_applied_and_their_time",
+        &[(64, 64); 6],
+        1,
+    ) else {
+        return;
+    };
+    stream.state.set_drain_limits(Some(priced(0)));
+    let targets: Vec<LightmapTarget> = (0..6).map(mandatory).collect();
+    let batch = stream.reset(targets, Vec::new());
+    let sent = batch.target_units();
+    let outcome = stream.drain(batch);
+    assert_eq!(outcome.target_units_applied, sent);
+    assert_eq!(sent, 6);
+    assert!(outcome.target_apply_ns > 0, "the wall clock read the apply");
+    outcome.validate_applied(sent).unwrap();
+    for block in 0..6 {
+        assert_eq!(
+            stream.state.model().applied_target(block),
+            Some(mandatory(block))
+        );
+    }
+    let delta = stream.delta(vec![band(5, 5)], vec![0, 1], Vec::new());
+    let outcome = stream.drain(delta);
+    assert_eq!(outcome.target_units_applied, 3, "removes and sets alike");
+    assert_eq!(stream.state.model().applied_target(0), None);
+    let quiet = stream.drain(stream.empty());
+    assert_eq!((quiet.target_units_applied, quiet.target_apply_ns), (0, 0));
+}

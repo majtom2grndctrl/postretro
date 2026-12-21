@@ -36,6 +36,7 @@ impl Verdict<'_> {
     };
 
     fn outcome(&self, batch: LightmapDrainBatch) -> LightmapDrainOutcome {
+        let target_units_applied = batch.target_units();
         LightmapDrainOutcome {
             installed: self.installed.to_vec(),
             deferred: batch
@@ -49,6 +50,7 @@ impl Verdict<'_> {
             band_cut: self.band_cut.to_vec(),
             pool: headroom(8),
             held: self.held,
+            target_units_applied,
             ..LightmapDrainOutcome::default()
         }
     }
@@ -187,6 +189,7 @@ fn a_cut_pair_counts_in_the_frame_budget_bucket_alone_until_placed_then_stream_w
     assert_eq!(batch.cut, vec![1]);
     rig.controller
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
             placed: vec![1],
             pool: headroom(8),
             ..LightmapDrainOutcome::default()
@@ -293,6 +296,7 @@ fn a_pair_cut_before_a_hold_rides_the_first_batch_after_it_as_a_waiter() {
     assert!(held.ready.is_empty() && held.cut.is_empty());
     rig.controller
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
             pool: headroom(8),
             ..LightmapDrainOutcome::default()
         })
@@ -335,6 +339,7 @@ fn an_outcome_cutting_a_waiter_or_naming_an_uncarried_cut_is_refused() {
     let error = rig
         .controller
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
             installed: vec![0, 1, 2],
             cut: vec![1],
             pool: headroom(8),

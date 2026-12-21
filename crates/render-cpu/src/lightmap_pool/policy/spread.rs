@@ -24,12 +24,6 @@ use super::journal::{half_at, halves_of};
 use super::plan::{PoolCopy, RepackKind};
 use super::{DrainRequest, JournalOp, LightmapPoolModel, placement_of};
 
-/// Copies one drain records across both pools. A repack with more spreads
-/// across drains, this many a drain; one with as many or fewer completes in
-/// the drain that applies it. About 1.5 ms of GPU work at the 1660 Super's
-/// measured 5.7 µs a copy, lightmap's GPU share of a frame.
-pub const REPACK_COPIES_PER_DRAIN: usize = 256;
-
 /// One planned copy, the item it moves and that item's finished slot.
 #[derive(Debug, Clone, Copy)]
 struct Step {
@@ -74,7 +68,8 @@ impl LightmapPoolModel {
     }
 
     /// The copies one drain may record, for a test or a harness that slices
-    /// small repacks. Production keeps [`REPACK_COPIES_PER_DRAIN`].
+    /// small repacks. Production keeps
+    /// [`StreamingGpuLimits::repack_copies_per_drain`](crate::streaming_gpu_limits::StreamingGpuLimits::repack_copies_per_drain).
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_repack_copies_per_drain(&mut self, copies: usize) {
         assert!(copies > 0, "a drain records at least one copy");

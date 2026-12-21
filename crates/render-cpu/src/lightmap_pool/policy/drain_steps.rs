@@ -145,6 +145,18 @@ pub struct DrainSteps {
     pub at_ceiling: [bool; DrainStep::COUNT],
     /// The drain ran with no time budget and no ceiling.
     pub lifted: bool,
+    /// Target units the drain applied: every one its batch carried, reset
+    /// targets, sets and removes. Their application is fixed work, outside
+    /// the time budget.
+    pub target_units: u64,
+    /// Nanoseconds applying them took on the drain's apply clock: the wall
+    /// clock, or a harness's fixed price a unit (`price_target_units`, in
+    /// test builds). 0 when it applied none.
+    /// The outcome reports it, and the controller sizes its slices from it.
+    pub target_apply_ns: u64,
+    /// The same application on the wall clock, whatever the apply clock: a
+    /// harness's measurement of the cost a unit.
+    pub target_apply_wall_ns: u64,
 }
 
 impl LightmapPoolModel {
@@ -236,6 +248,43 @@ impl LightmapPoolModel {
             self.steps.at_ceiling[reported] |= at_ceiling[step as usize];
         }
         self.budget_open = false;
+    }
+
+    /// Price every applied target unit at `ns` from now on, in place of the
+    /// wall clock, so a harness's slice sizes repeat exactly; `None`
+    /// restores the wall clock.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn price_target_units(&mut self, ns: Option<u64>) {
+        self.target_unit_price = ns;
+    }
+
+    /// Apply the request's target units, timed: their count and time go in
+    /// the drain's steps. Work outside the time budget, whatever its clock.
+    pub(super) fn apply_targets_timed(&mut self, request: super::DrainRequest<'_>) {
+        let units = request.target_units() as u64;
+        if units == 0 {
+            // Nothing to apply but a reset of no targets: its untargeting
+            // stays the drain's fixed work, unpriced.
+            self.apply_targets(request);
+            return;
+        }
+        let started = Instant::now();
+        self.apply_targets(request);
+        let wall = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        self.steps.target_units = units;
+        self.steps.target_apply_wall_ns = wall;
+        self.steps.target_apply_ns = self.applied_unit_ns(units, wall);
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    fn applied_unit_ns(&self, units: u64, wall: u64) -> u64 {
+        self.target_unit_price
+            .map_or(wall, |price| price.saturating_mul(units))
+    }
+
+    #[cfg(not(any(test, feature = "test-support")))]
+    fn applied_unit_ns(&self, _units: u64, wall: u64) -> u64 {
+        wall
     }
 
     /// Run `work` as part of `step`.

@@ -6,6 +6,7 @@
 
 use postretro_level_loader::LightmapBlockClass;
 
+use crate::streaming_gpu_limits::streaming_gpu_limits;
 use super::capped_pool_fixtures::{CappedPool, CappedSize};
 use super::pool_test_fixtures::*;
 use super::spread_tests::{begin_spread, copies, crossed_layers, drain_slices};
@@ -198,7 +199,7 @@ fn a_chain_after_seated_waiters_plans_next_drain_on_the_input_it_would_after_the
 // that drain runs it, past the bound, and holds the level.
 #[test]
 fn a_spreading_chain_after_seated_waiters_waits_one_drain_unheld() {
-    let (mut pool, waiters) = capped_with_waiters(REPACK_COPIES_PER_DRAIN);
+    let (mut pool, waiters) = capped_with_waiters(streaming_gpu_limits().repack_copies_per_drain);
     let plan = pool.model.plan_drain(DrainRequest {
         target_reset: None,
         target_set: &pool.set,

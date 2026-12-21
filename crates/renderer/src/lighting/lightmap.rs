@@ -44,7 +44,7 @@ pub(crate) use postretro_render_cpu::lightmap_pool::{StaticPool, StreamingPoolPl
 #[cfg(test)]
 pub(crate) use postretro_render_cpu::lightmap_pool::{plan_static_pool, plan_streaming_pool};
 use stream::{DrainEffects, LightmapStreamState};
-pub use stream::{LightmapResidencyDrainError, LightmapStreamCounters};
+pub use stream::{LIGHTMAP_DRAIN_TIME_BUDGET, LightmapResidencyDrainError, LightmapStreamCounters};
 pub(crate) use upload::upload_placeholder_shadowmask;
 pub use upload::{atlas_format_filterable, bc6h_irradiance_filterable};
 use upload::{upload_placeholder_direction, upload_placeholder_irradiance};

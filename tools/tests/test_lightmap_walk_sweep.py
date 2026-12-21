@@ -98,6 +98,14 @@ class LeverReadbackTests(unittest.TestCase):
         self.assertIsInstance(summary, str)
         self.assertIn("do not read back", summary)
 
+    def test_the_price_scale_reads_back_as_its_factor(self):
+        results = [dict(result, price_scale=0.95) for result in fixture_results("224")]
+        lever = "POSTRETRO_LIGHTMAP_WALK_PRICE_SCALE"
+        self.assertEqual(SWEEP.lever_mismatches(lever, "0.95", results), [])
+        self.assertEqual(len(SWEEP.lever_mismatches(lever, "1.05", results)), 2)
+        unset = fixture_results("224")
+        self.assertEqual(len(SWEEP.lever_mismatches(lever, "1", unset)), 2)
+
     def test_a_lever_without_a_result_key_is_not_checked(self):
         results = fixture_results("224")
         self.assertEqual(

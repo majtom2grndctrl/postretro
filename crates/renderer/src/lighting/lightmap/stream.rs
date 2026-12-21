@@ -57,8 +57,7 @@ const WARM_STAGING_BUFFERS: usize = 4;
 /// A play drain's frame-thread time for its budgeted steps: the lightmap's
 /// share of the frame's streaming budget (plan.md, *Owner decisions*). A
 /// settling drain, preload's or capture's, is lifted.
-pub(crate) const LIGHTMAP_DRAIN_TIME_BUDGET: std::time::Duration =
-    std::time::Duration::from_micros(560);
+pub const LIGHTMAP_DRAIN_TIME_BUDGET: std::time::Duration = std::time::Duration::from_micros(560);
 
 // The clearing ceiling is one warmed staging buffer of entries.
 const _: () =
@@ -603,6 +602,9 @@ impl LightmapStreamState {
             true => plan.installed.clone(),
             false => Vec::new(),
         };
+        // Every target unit the batch carried, applied before placing, and
+        // the frame-thread time that took: the controller's slice cost.
+        let steps = self.model.drain_steps();
         LightmapDrainOutcome {
             installed: landed.installed,
             placed,
@@ -622,6 +624,8 @@ impl LightmapStreamState {
             held: self.model.level_held(),
             cut: plan.cut.clone(),
             band_cut: plan.band_cut.clone(),
+            target_units_applied: steps.target_units as usize,
+            target_apply_ns: steps.target_apply_ns,
         }
     }
 

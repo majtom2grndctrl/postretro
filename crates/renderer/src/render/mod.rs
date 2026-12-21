@@ -319,7 +319,9 @@ pub use upload_thread::UploadWrites;
 pub(crate) use upload_thread::{UploadContext, UploadSubmitter, UploadThread};
 pub use upload_thread::{UploadError, UploadRetirement};
 
-pub use crate::lighting::lightmap::{LightmapResidencyDrainError, LightmapStreamCounters};
+pub use crate::lighting::lightmap::{
+    LIGHTMAP_DRAIN_TIME_BUDGET, LightmapResidencyDrainError, LightmapStreamCounters,
+};
 use animated_direct_sh_compose::AnimatedDirectShDebugOverride;
 use billboard_direct_scatter_compose::BillboardDirectScatterComposeResources;
 use bloom::BloomPass;

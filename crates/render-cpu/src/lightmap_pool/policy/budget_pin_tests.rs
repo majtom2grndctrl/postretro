@@ -7,6 +7,7 @@
 
 use std::time::Duration;
 
+use crate::streaming_gpu_limits::streaming_gpu_limits;
 use super::growth_spread_tests::{full_pool, held_drain};
 use super::pool_test_fixtures::*;
 use super::spread_tests::{begin_spread, copies, crossed_layers, drain_slices};
@@ -92,7 +93,7 @@ fn growth_layers_a_drain_stay_at_their_bound_on_a_frozen_and_a_spent_clock() {
     let live = 4;
     for clock in CLOCKS {
         let mut h = full_pool(live, live + 4);
-        h.model.set_growth_layers_per_drain(GROWTH_LAYERS_PER_DRAIN);
+        h.model.set_growth_layers_per_drain(streaming_gpu_limits().growth_layers_per_drain);
         run_on(&mut h.model, clock);
         let plan = h.drain(&[mandatory(live)], &[], &[live]);
         assert!(
@@ -107,7 +108,7 @@ fn growth_layers_a_drain_stay_at_their_bound_on_a_frozen_and_a_spent_clock() {
             let slice = plan.pools[POOL].growth_slice.expect("a slice a drain");
             assert_eq!(
                 slice.count,
-                GROWTH_LAYERS_PER_DRAIN.min(live - slice.first),
+                streaming_gpu_limits().growth_layers_per_drain.min(live - slice.first),
                 "{clock:?}: {slice:?}"
             );
             if slice.swap {
@@ -116,7 +117,7 @@ fn growth_layers_a_drain_stay_at_their_bound_on_a_frozen_and_a_spent_clock() {
         }
         assert_eq!(
             drains,
-            live.div_ceil(GROWTH_LAYERS_PER_DRAIN) as usize,
+            live.div_ceil(streaming_gpu_limits().growth_layers_per_drain) as usize,
             "{clock:?}"
         );
     }

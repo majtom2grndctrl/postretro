@@ -119,6 +119,15 @@ pub(crate) struct PoolStats {
     pub(crate) step_units: [u64; DrainStep::COUNT],
     /// Units each play drain that took any took, all steps together.
     pub(crate) drain_units: Vec<u64>,
+    /// Target units the play drains applied, the wall-clock nanoseconds that
+    /// took whatever price the controller was charged, and the most one
+    /// drain applied: the measurement of the cost a unit.
+    pub(crate) target_units: u64,
+    pub(crate) target_apply_wall_ns: u64,
+    pub(crate) largest_target_slice: u64,
+    /// The settled-entry preload's target units and their wall time.
+    pub(crate) preload_target_units: u64,
+    pub(crate) preload_target_apply_wall_ns: u64,
     /// Pairs the drains' time budget cut, each time, and band pairs it cut.
     pub(crate) cut_pairs: u64,
     pub(crate) band_cuts: u64,
@@ -157,6 +166,12 @@ impl PoolStats {
             (self.step_units[step] > 0)
                 .then(|| self.step_ns[step] as f64 / self.step_units[step] as f64)
         })
+    }
+
+    /// Wall-clock nanoseconds a target unit took to apply over the play
+    /// drains, weighted by units; `None` with none applied.
+    pub(crate) fn target_apply_ns_per_unit(&self) -> Option<f64> {
+        (self.target_units > 0).then(|| self.target_apply_wall_ns as f64 / self.target_units as f64)
     }
 
     /// Growths of either pool.

@@ -29,6 +29,14 @@ runs in the workspace root. From the workspace root, e.g.:
         --env POSTRETRO_LIGHTMAP_WALK_DRAIN_BUDGET=lifted \\
         --out target/measure/runs/sweep
 
+Measurement mode is judged as a median over price scales:
+
+    python3 -I tools/lightmap_walk_sweep.py \\
+        --lever POSTRETRO_LIGHTMAP_WALK_PRICE_SCALE --values 0.9,0.95,1,1.05,1.1 \\
+        --prl content/dev/maps/stress-pool-compaction.prl \\
+        --env POSTRETRO_LIGHTMAP_WALK_DRAIN_BUDGET=measure \\
+        --out target/measure/runs/measure
+
 `--cargo-prefix` wraps the cargo command (split like a shell line), and
 `--summarize-only` re-reads the logs already under `--out` without running.
 """
@@ -60,6 +68,7 @@ LEVER_KEYS = {
     "POSTRETRO_LIGHTMAP_WALK_IN_HAND_CAP": "in_hand_cap_mib",
     "POSTRETRO_LIGHTMAP_WALK_DRAIN_CAP": "drain_cap_mib",
     "POSTRETRO_LIGHTMAP_WALK_BUDGET_US": "drain_budget_us",
+    "POSTRETRO_LIGHTMAP_WALK_PRICE_SCALE": "price_scale",
 }
 
 

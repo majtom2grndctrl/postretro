@@ -17,7 +17,8 @@ pub const IMPACT_AMOUNT_INPUT: &str = "@impact.amount";
 pub const IMPACT_HEALTH_BEFORE_INPUT: &str = "@impact.healthBefore";
 pub const IMPACT_HEALTH_AFTER_INPUT: &str = "@impact.healthAfter";
 pub const IMPACT_MAX_HEALTH_INPUT: &str = "@impact.maxHealth";
-/// The incoming amount after hit zones, before type and layers.
+/// The incoming amount after hit zones, before the friendly-fire row, type
+/// and layers.
 pub const IMPACT_RAW_INPUT: &str = "@impact.raw";
 /// The layers' share of points dealt.
 pub const IMPACT_ABSORBED_INPUT: &str = "@impact.absorbed";
@@ -57,7 +58,8 @@ pub struct ImpactDispatch {
     /// Points dealt: the total drained from layers and health after type
     /// multipliers and resistances. Health's share is unfloored.
     pub amount: f32,
-    /// The incoming amount after hit zones, before type and layers.
+    /// The incoming amount after hit zones, before the friendly-fire row, type
+    /// and layers.
     pub raw: f32,
     /// The layers' share of `amount`.
     pub absorbed: f32,
@@ -66,6 +68,9 @@ pub struct ImpactDispatch {
     /// The registered damage type the hit dealt, the mod's default included.
     /// `None` for an untyped hit.
     pub damage_type: Option<u16>,
+    /// The friendly-fire row's damage scale on this hit, 1 when no row
+    /// applies.
+    pub damage_scale: f32,
     pub health_before: f32,
     /// The raw post-subtraction value before the stored health is floored.
     pub health_after: f32,

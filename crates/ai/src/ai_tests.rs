@@ -3381,6 +3381,8 @@ fn lethal_ready_remote_hit_quiesces_brain_before_same_tick_ai_outcomes() {
                     point: None,
                     attacker_life: None,
                     status: None,
+                    damage_scale: 1.0,
+                    registers: true,
                 },
             );
             on_impact(registry);

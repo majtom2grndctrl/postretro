@@ -991,6 +991,7 @@ mod tests {
             absorbed: 0.0,
             broke: false,
             damage_type: None,
+            damage_scale: 1.0,
             health_before: 10.0,
             health_after: 5.0,
             max_health: 10.0,

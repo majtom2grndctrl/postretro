@@ -792,6 +792,43 @@ mod tests {
         DescriptorComponentKind, DescriptorMapOverride, DescriptorProvenance, DescriptorSpawnPath,
     };
 
+    /// A brain that holds still, enough for the chokepoint to record perception.
+    pub(super) fn idle_brain() -> BrainComponent {
+        BrainComponent::from_graph(&BehaviorGraphDescriptor {
+            ai: Default::default(),
+            knockback: Default::default(),
+            envelope: BehaviorGraphEnvelope {
+                rest_exits: Default::default(),
+                initial: "idle".to_string(),
+                activities: BTreeMap::from([(
+                    "idle".to_string(),
+                    BehaviorActivityDescriptor {
+                        pose: None,
+                        stagger_to: None,
+                        passes: None,
+                        sound: None,
+                        animation: None,
+                        motion: Some(MotionVerb::Hold),
+                        action: None,
+                        on_enter: None,
+                        facing: None,
+                        reposition: None,
+                        attack_turn: None,
+                        speed: None,
+                        layers: Default::default(),
+                    },
+                )]),
+                transitions: Default::default(),
+            },
+            candidate_filter: None,
+            retaliation: None,
+            patrol: None,
+            attacks: Default::default(),
+            engagement_radius: None,
+            move_speed: 1.0,
+        })
+    }
+
     /// A direct-graph brain staged directly into its `alert` state.
     fn alert_brain(move_speed: f32) -> BrainComponent {
         let graph = BehaviorGraphDescriptor {

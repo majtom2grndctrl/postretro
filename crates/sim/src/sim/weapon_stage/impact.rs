@@ -164,7 +164,10 @@ fn apply_weapon_impact_damage_with_source(
 }
 
 /// Land one hit whose allegiance verdict is read. A hit its row reduces to
-/// nothing is a non-event: no push, no chokepoint, no impact dispatch.
+/// nothing is a non-event: no push, no chokepoint, no impact dispatch. Any
+/// other hit pushes by the row's knockback scale and reaches the chokepoint
+/// with the row's damage scale and whether it registers. Returns whether the
+/// chokepoint took the hit as damage, which a dispatch-only hit is not.
 #[allow(clippy::too_many_arguments)] // each hit fact the chokepoint context carries.
 fn apply_gated_weapon_impact(
     registry: &mut EntityRegistry,
@@ -187,7 +190,7 @@ fn apply_gated_weapon_impact(
     // Capture liveness before lethal damage. Push-only effects never enter the
     // health ledger, and hit-zone damage multipliers never amplify movement.
     if crate::scripting_systems::health::is_damage_target_eligible(registry, target) {
-        apply_hit_knockback(registry, target, payload.impulse);
+        apply_hit_knockback(registry, target, payload.impulse * verdict.knockback_scale);
     }
     let source_id = if credit_source.is_empty() {
         log::warn!(
@@ -232,8 +235,10 @@ fn apply_gated_weapon_impact(
             point,
             status: None,
             attacker_life,
+            damage_scale: verdict.damage_scale,
+            registers: verdict.registers,
         },
-    )
+    ) && verdict.damage_scale > 0.0
 }
 
 fn apply_hit_knockback(registry: &mut EntityRegistry, target: EntityId, impulse: glam::Vec3) {

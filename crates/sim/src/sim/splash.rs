@@ -116,8 +116,9 @@ pub(crate) fn splash_damage_amount(
 /// the sightline clear of a contacted surface, or out of an enclosing mover.
 /// `credit_owner` false (a trap's shot) leaves every hit attackerless while
 /// `owner_pawn` still governs self-damage. Returns whether at least one target
-/// received a damage or knockback dispatch; a receiver its friendly-fire row
-/// reduces to nothing receives neither.
+/// received a damage or knockback dispatch. A receiver its friendly-fire row
+/// pushes but does not damage counts; one the row leaves nothing to land on,
+/// at this distance, does not.
 #[allow(clippy::too_many_arguments)]
 pub fn emit_splash_damage(
     registry: &mut EntityRegistry,
@@ -228,7 +229,11 @@ pub fn emit_shot_splash_damage(
                 .map_or(Vec3::Y, |volume| (volume.min + volume.max) * 0.5 - center);
             postretro_foundation::knockback_impulse(speed, push.upward_bias, direction) * scale
         });
-        if (!amount.is_finite() || amount <= 0.0) && impulse == Vec3::ZERO {
+        // A receiver counts toward the blast only if its row lets something
+        // land: a push, damage, or a dispatch-only hit.
+        let lands =
+            amount.is_finite() && amount > 0.0 && (verdict.damage_scale > 0.0 || verdict.registers);
+        if !lands && impulse * verdict.knockback_scale == Vec3::ZERO {
             continue;
         }
         let impact = WeaponImpact {

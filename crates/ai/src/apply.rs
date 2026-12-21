@@ -472,6 +472,8 @@ where
                                 point: None,
                                 attacker_life: None,
                                 status: None,
+                                damage_scale: 1.0,
+                                registers: true,
                             },
                         );
                         // Observe the direct damage result before impact policy

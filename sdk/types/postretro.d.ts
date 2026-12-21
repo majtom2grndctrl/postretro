@@ -2772,6 +2772,8 @@ declare module "postretro" {
     playAnim(clip: string): Effect;
     /** Clamp to the health range. A positive stored result re-arms HP death detection; zero preserves its latch. A settled stateless NPC refuses revival. Health writes preserve named life states. Literals must be finite, and non-finite IR arithmetic resolves to zero. */
     setHealth(value: NumberValue, opts?: { afterMs?: number }): Effect;
+    /** Add health to the hit entity through the grant chokepoint pickups use, so a mend weapon heals what it hits: `impact.target.grantHealth(impact.raw)`. A target without health warns and skips; a settled stateless NPC refuses revival. Health grants leave named life states in place. Target layer and ammo grants do not exist. */
+    grantHealth(amount: NumberValue): Effect;
     /** Whether the target NPC already occupies this state when the impact is evaluated. */
     inLifeState(name: string): BoolRef;
     /** Enter an authored NPC life state. Omit `afterMs` for an immediate change; a present zero defers it. */
@@ -2804,8 +2806,8 @@ declare module "postretro" {
     /** Adjust this faction's sentiment toward another impact recipient. Negative values degrade the relationship; positive values strengthen its bond. */
     adjustSentimentToward(toward: TargetHandle | SourceHandle, delta: NumberValue): Effect;
   }
-  /** One impact's facts. `amount` is points dealt: the total drained from layers and health after type multipliers and resistances. `raw` is the incoming amount after hit zones, before type and layers; `absorbed` is the layers' share of `amount`; `broke` is true when this hit took some layer from above zero to zero; `type(damageType)` is true when the hit dealt that type, the mod's default included; `status(h)` is true when this impact is a tick of `h`, the guard that keeps an igniting policy from reapplying a burn from its own ticks. */
-  export type Impact = Readonly<{ target: TargetHandle; source: SourceHandle; amount: NumberRef; raw: NumberRef; absorbed: NumberRef; broke: BoolRef; type(damageType: DamageType): BoolRef; status(status: Status): BoolRef }>;
+  /** One impact's facts. `amount` is points dealt: the total drained from layers and health after type multipliers and resistances. `raw` is the incoming amount after hit zones, before the friendly-fire row, type and layers; `absorbed` is the layers' share of `amount`; `broke` is true when this hit took some layer from above zero to zero; `damageScale` is the friendly-fire row's damage scale on this hit, 1 with no row; `type(damageType)` is true when the hit dealt that type, the mod's default included; `status(h)` is true when this impact is a tick of `h`, the guard that keeps an igniting policy from reapplying a burn from its own ticks. */
+  export type Impact = Readonly<{ target: TargetHandle; source: SourceHandle; amount: NumberRef; raw: NumberRef; absorbed: NumberRef; broke: BoolRef; damageScale: NumberRef; type(damageType: DamageType): BoolRef; status(status: Status): BoolRef }>;
   export interface ImpactEvent {
     readonly kind: "impact";
     readonly isOverride: boolean;

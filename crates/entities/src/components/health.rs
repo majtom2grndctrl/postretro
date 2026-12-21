@@ -95,10 +95,10 @@ pub use super::contributor_ledger::{
     ContributorLedgerOverflow, ContributorLedgerRecord, PendingKillCredit,
 };
 pub use super::impact_dispatch::{
-    IMPACT_ABSORBED_INPUT, IMPACT_AMOUNT_INPUT, IMPACT_BROKE_INPUT, IMPACT_DISPATCH_INPUTS,
-    IMPACT_HEALTH_AFTER_INPUT, IMPACT_HEALTH_BEFORE_INPUT, IMPACT_MAX_HEALTH_INPUT,
-    IMPACT_RAW_INPUT, IMPACT_SOURCE_TOKEN, IMPACT_STATUS_INPUT_PREFIX, IMPACT_TARGET_TOKEN,
-    IMPACT_TYPE_INPUT_PREFIX, ImpactDispatch,
+    IMPACT_ABSORBED_INPUT, IMPACT_AMOUNT_INPUT, IMPACT_BROKE_INPUT, IMPACT_DAMAGE_SCALE_INPUT,
+    IMPACT_DISPATCH_INPUTS, IMPACT_HEALTH_AFTER_INPUT, IMPACT_HEALTH_BEFORE_INPUT,
+    IMPACT_MAX_HEALTH_INPUT, IMPACT_RAW_INPUT, IMPACT_SOURCE_TOKEN, IMPACT_STATUS_INPUT_PREFIX,
+    IMPACT_TARGET_TOKEN, IMPACT_TYPE_INPUT_PREFIX, ImpactDispatch,
 };
 
 // Not `Copy`: `zone_multipliers` carries a heap-backed `HashMap`, so
@@ -692,6 +692,7 @@ mod tests {
                 ("@impact.raw", IrType::Number),
                 ("@impact.absorbed", IrType::Number),
                 ("@impact.broke", IrType::Bool),
+                ("@impact.damageScale", IrType::Number),
             ],
             "the fixed impact facts enter the IR vocabulary; per-type Bools bind by name"
         );
@@ -716,6 +717,7 @@ mod tests {
             (raw_name, IrValue::Number(raw)),
             (absorbed_name, IrValue::Number(absorbed)),
             (broke_name, IrValue::Bool(broke)),
+            (damage_scale_name, IrValue::Number(damage_scale)),
         ] = dispatch.ir_values()
         else {
             panic!("impact dispatch must carry only numeric IR facts");
@@ -729,6 +731,7 @@ mod tests {
                 raw_name,
                 absorbed_name,
                 broke_name,
+                damage_scale_name,
             ],
             [
                 IMPACT_AMOUNT_INPUT,
@@ -738,6 +741,7 @@ mod tests {
                 IMPACT_RAW_INPUT,
                 IMPACT_ABSORBED_INPUT,
                 IMPACT_BROKE_INPUT,
+                IMPACT_DAMAGE_SCALE_INPUT,
             ]
         );
         assert_number_approx_eq(amount, 25.0);
@@ -748,6 +752,7 @@ mod tests {
         assert_number_approx_eq(raw, 25.0);
         assert_number_approx_eq(absorbed, 0.0);
         assert!(!broke);
+        assert_number_approx_eq(damage_scale, 1.0);
     }
 
     #[test]

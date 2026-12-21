@@ -1,6 +1,6 @@
 # E21--third-person-weapon-actions
 
-Seed `/draft-session` handoff, not yet a brief. Third in Epic 21's weapon-animation sequence; drafts after `E21--viewmodel-clips-and-hands` is a brief.
+Seed `/draft-session` handoff, not yet a brief. Fourth in Epic 21's weapon-animation sequence; drafts after `E21--viewmodel-clips-and-hands` is a brief.
 
 ## Handoff
 ```markdown

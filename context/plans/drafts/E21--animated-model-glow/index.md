@@ -18,6 +18,7 @@ Not verified:
 Decisions (owner, 2026-12-20):
   - All models, not just weapons. Pulse, flicker, custom curves, plus heat- and charge-driven glow.
   - Includes the flash-safety limiter.
+  - This brief adds heat and charge to the motion layer's local weapon signals, since it is their first consumer.
 Non-goals:
   - Per-object bloom control.
   - Static glow (shipped with model materials).

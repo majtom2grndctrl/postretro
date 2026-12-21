@@ -2,16 +2,16 @@
 
 Brief · resumable · Epic 21 · reads: `context/lib/movement.md` §1, §4 (Vault) · `context/lib/networking.md` §Weapon placement is content, §What gates, and what replicates instead · `context/lib/entity_model.md` §Components (Weapon vocabulary) · `context/lib/player_options.md` §5 · read at d5567dead
 
-**Sequence:** first in Epic 21's weapon-animation sequence (roadmap §Weapon Animation). `E21--viewmodel-clips-and-hands` and `E21--animated-model-glow` read the weapon signals this brief defines. The helper extraction touches the vault-row code `movement--vault-entry-feel` Phase 2 changes; whichever lands second rebases. `handoff.md` holds the session's verified facts; `research.md` holds derivation.
+**Sequence:** first in Epic 21's weapon-animation sequence (roadmap §Weapon Animation). `E21--viewmodel-clips-and-hands` and `E21--animated-model-glow` read the local weapon signals this brief defines. `E16--stat-driven-weapon-timings` makes the durations vary per wielder; this brief leaves it one place to do so. The helper extraction touches the vault-row code `movement--vault-entry-feel` Phase 2 changes; whichever lands second rebases. `handoff.md` holds the session's verified facts; `research.md` holds derivation.
 
 ## Problem
-Owner-observed defect: the first-person weapon never moves relative to the camera, so nothing on screen shows weapon state, look, firing or landing, and it reads as Doom II. The cause is that the viewmodel transform composes only authored placement with the camera's own view-feel offsets, and reads no weapon state. Switching shows it worst: no player weapon authors `lowerMs` or `raiseMs`, both default to 0, and a switch is a same-tick model swap. When this is done, every weapon lowers and raises on a switch, and on a vault that blocks fire, with no art and no authoring, and a switch takes a visible time by default. A weapon can opt into look lag, fire kick, landing kick, a reload dip and an idle drift with no art, tuned through one reusable profile. Later briefs read weapon state from one place this brief defines.
+Owner-observed defect: the first-person weapon never moves relative to the camera, so nothing on screen shows weapon state, look, firing or landing, and it reads as Doom II. The cause is that the viewmodel transform composes only authored placement with the camera's own view-feel offsets, and reads no weapon state. Switching shows it worst: no player weapon authors `lowerMs` or `raiseMs`, both default to 0, and a switch is a same-tick model swap. When this is done, every weapon lowers and raises on a switch, and on a vault that blocks fire, with no art and no authoring, and a switch takes a visible time by default. A weapon can opt into look lag, fire kick, landing kick, a reload dip and an idle drift with no art, tuned through one reusable profile.
 
 ## Decisions
 - **Layer placement.** A render-rate engine mechanism beside view feel; its integrator state is engine-side and never on tick state (`movement.md` §1). Tuning is descriptor content. Only the local pawn drives it, and it runs whether or not that pawn authors `viewFeel`.
-- **Composition.** Viewmodel = camera-follow view feel (as today: pose eye drop included, pose pitch and roll excluded) ∘ placement ∘ layer offsets. The layer never feeds the fire origin, muzzle terms, aim, the camera or the third-person mount (`networking.md` §Weapon placement is content). With every channel at rest the transform is bit-equal to today's.
-- **Six channels.** Lower/raise, look lag, fire kick, landing kick, reload dip, idle drift. A separate weapon bob is out: the weapon already follows camera bob.
-- **Weapon signals.** One per-frame read point for the local pawn's active weapon serves this layer, clips and animated glow. Each signal states its source:
+- **Composition.** Viewmodel = camera-follow view feel (as today: pose eye drop included, pose pitch and roll excluded) ∘ placement ∘ layer offsets. The layer never feeds the fire origin, muzzle terms, aim, the camera or the third-person mount (`networking.md` §Weapon placement is content). With every channel at rest the transform is bit-equal to today's. The layer's offset stays a value of its own, so a later arms model can take it whole: a lower applied to the weapon alone would stretch arms held to it by IK.
+- **Six channels, two kinds** (owner, 2026-12-20). *Weapon actions* show what the weapon is doing: lower/raise and the reload dip. *View feel* adds weight: look lag, fire kick, landing kick, idle drift. A separate weapon bob is out: the weapon already follows camera bob.
+- **Weapon signals are local presentation** (owner, 2026-12-20). `WieldableState` stays the one source of truth for every wielder, and tick-side work (clip time, melee, third-person actions) reads it directly. The signals are a per-frame read point over the local pawn's active weapon, for drawing it, and carry only what this layer uses. Animated glow adds heat and charge with their consumer. Each signal states its source:
 
   | Signal | Host or single-player | Connected client |
   |---|---|---|
@@ -19,21 +19,21 @@ Owner-observed defect: the first-person weapon never moves relative to the camer
   | Equip progress, 0..1 | local | predicted |
   | Lowered weight 0..1 and phase (lowering, raising, vault, none) | this layer's presented output | same |
   | Reload active, progress 0..1, style | local | host, late; trusted only for the slot it names |
-  | Charge | local | predicted |
-  | Heat, overheat threshold, overheated | local | host, late |
   | Shots this frame | local pawn's shots only | predicted shots; never a reconcile replay |
 
   With no weapon entity (the client's archetype-fallback window) every signal is at rest.
+- **Motion follows the running transition.** Progress comes from the duration the transition latched when it began, never from the authored number, so a duration that differs per wielder needs no change here.
+- **One accessor for switch durations.** Every begin of a lower or raise, for players, NPCs and the host's mirror of a remote player, reads its duration through the weapon's effective stats, as reload does. Several read the raw field today. Behavior is unchanged; `E16--stat-driven-weapon-timings` then has one place to apply a stat.
 - **Profile surface** (owner). Weapon field `viewmodelMotion`, pure builder `defineViewmodelMotion`, manifest key `defaultViewmodelMotion`: set up like placement, so a value is defined once and reused. The name avoids `viewFeel`, reserved by `player-descriptor-composition`, and the SDK's two `motion` uses. Seven optional groups; unknown keys reject at every level, as `viewFeel.pose` does (`movement.md` §1).
-- **Group resolution** (owner). Placement's tier order: instance > weapon > character > mod default > engine, with instance and character reserved as placement has them. Unlike placement, each group resolves on its own and replaces whole: a weapon that sets only `fireKick` keeps the mod's `lowered`.
+- **Group resolution** (owner). Placement's tier order: instance > weapon > character > mod default > engine, with instance and character reserved as placement has them. Unlike placement, each group resolves on its own and replaces whole: a weapon that sets only `fireKick` keeps the mod's `lowered`. A group set to `false` turns its motion off at that tier: `lowered: false` never lowers, `vault: false` never lowers for a vault. `false`, not `null`: in Luau a `nil` field is an omitted one, and omitted means inherit.
 - **The profile is local** (owner). Presentation only, so it follows view feel and sound keys: never in the tuning payload, resolved from each peer's own content by weapon archetype, no `TUNING_PAYLOAD_EPOCH` bump (`networking.md` §What gates, and what replicates instead). A client's tuning-built weapon carries no profile, so the layer never reads the profile from the weapon entity. `lowerMs` and `raiseMs` gate fire and stay host values.
 - **Durations default non-zero** (owner). `lowerMs` 150 and `raiseMs` 200 when omitted, final values from playtest; an explicit 0 still means instant. Fast switching is core to the genre, so the default stays well under Doom's. SDK types and docs change in the same pass (`index.md` §2, primitive surface).
-- **The default reaches every wielder** (owner, 2026-12-20). NPCs switch on the same weapon timers and take the same default; an NPC weapon that wants an instant switch authors 0. A player-only default would branch on actor kind, which `entity_model.md` §Components (Weapon vocabulary) forbids.
+- **The default reaches every wielder** (owner, 2026-12-20). An NPC may be hostile or an ally that plays like a co-op partner, so the same timing rules hold for all. An NPC weapon that wants an instant switch authors 0. A clip's `swap` event can still end an NPC's lower before its timer. A player-only default would branch on actor kind, which `entity_model.md` §Components (Weapon vocabulary) forbids.
 - **Engine fallbacks split by purpose** (owner). `lowered` is non-zero: the default durations create a fire lockout in every mod, and lower/raise is what shows it. The other channels are modern feel and fall back to nothing, as view feel is opt-in; dev content turns them on subtly through `defaultViewmodelMotion`.
-- **Scaling.** Every channel's output multiplies by the presented view-feel scale, which reduced motion sets to 0, while integrators keep advancing (`player_options.md` §5). Accepted: with reduced motion on, a switch has a lockout and no visual cue.
+- **Scaling** (owner, 2026-12-20; replaces scaling every channel). Weapon actions always play in full, whatever the view-feel slider or reduced motion says: they show a lockout, and an authored clip that replaces them later plays in full too. View-feel channels multiply by the presented view-feel scale, which reduced motion sets to 0, while integrators keep advancing. `player_options.md` §5 records the split at promotion.
 - **Lowered weight never steps.** Render-side, 0..1, presented with frame alpha. A lower that restarts mid-raise rises from the current weight. A refusal or a snap to Idle releases from the last presented weight over the active weapon's `raiseMs`, at least 0.1 s. Overlapping sources present the larger weight.
 - **Lowered values never step.** Outgoing and incoming weapons may have different `lowered` poses. A release fades the values last presented; overlapping sources blend value sets by weight; the raise starts from the outgoing weapon's values and crossfades to the incoming weapon's over raise progress.
-- **Vault lower.** The weapon lowers while a vault blocks fire and never under `allowFire: true`, with or without a `viewFeel.pose.vault` row (`movement.md` §4). Weight follows the vault's presented progress on the pose row's smoothstep envelope, with the weapon's own shares.
+- **Vault lower.** The weapon lowers while a vault blocks fire and never under `allowFire: true`, with or without a `viewFeel.pose.vault` row (`movement.md` §4). It lowers even while a charge survives the vault (owner, 2026-12-20): fire is blocked either way. Weight follows the vault's presented progress on the pose row's smoothstep envelope, with the weapon's own shares.
 - **Vault shares** (owner). Weapon profile > mod default profile > half the local `viewFeel.pose.vault` row's shares > half the engine pose defaults. Halving puts the gun away before the camera pose reaches full swing and brings it up as the pawn tops out. Each ramp lasts at least 0.1 s of climb, capped at half the climb, so the weapon is up within a tick of fire returning.
 - **One presented-weight helper.** The vault pose row's timing (join ramp, rewind, release with its value snapshot, hold, max on overlap) and its weight-blended values move into one helper in view feel. The pose row uses it with no behavior change; the switch lower, vault lower and reload dip use it too. Ledge focus stays with the pose row.
 - **Look lag follows player look only.** Mover carry yaw produces none: standing on a turntable with no input shows no lag.
@@ -41,13 +41,15 @@ Owner-observed defect: the first-person weapon never moves relative to the camer
 - **Landing kick** fires on the local pawn's landing event, the one the landing sound reads; a client gets it from forward prediction only. Landing is not a movement-state edge, so camera impulses are not the route (`research.md` §Handoff corrections).
 - **Reload dip and idle drift** (owner, 2026-12-20). Procedural stand-ins that authored clips replace in `E21--viewmodel-clips-and-hands`. The dip follows reload progress; on a connected client it starts and ends about one round trip late, as reload sounds do (accepted).
 - **Docs.** `docs/scripting-reference.md` §`components.weapon` documents `viewmodelMotion`, its defaults and the duration defaults; placement may be documented beside it. No art guidance: the lowered pose is procedural. The stale draft `scripting-reference-weapon-docs` owns the wider weapon-docs backfill.
-- **Not doing.** Authored clips and clip sampling; animated glow; third-person or observer motion; signals for remote pawns; a raise on spawn, pickup or drop (those stay instant); switch rule changes (no reverse, cancel or proportional restart); HUD equip-state slots; camera recoil or any aim change.
+- **Not doing.** Authored clips and clip sampling; animated glow; stat-driven durations (`E16--stat-driven-weapon-timings`); a kick scaled by fall speed; third-person or observer motion; signals for remote pawns; a raise on spawn, pickup or drop (those stay instant); switch rule changes (no reverse, cancel or proportional restart); HUD equip-state slots; camera recoil or any aim change.
 
 ### Scripting surface
+Group fields and ranges are owner-accepted (2026-12-20); values settle at playtest.
 ```ts
 import { defineEntity, defineMod, defineViewmodelMotion } from "postretro";
 
-// Every group is optional. Each pose-like group is a delta from the weapon's
+// Every group is optional: omit it to inherit, set it to false to turn it off.
+// Each pose-like group is a delta from the weapon's
 // placement at full strength, in placement's own fields.
 const rifleMotion = defineViewmodelMotion({
   lowered: { positionFromCenter: { up: -0.45 }, rotation: { pitch: -20 } },
@@ -72,6 +74,7 @@ export default defineMod({
 
 | Field | Range | Omitted |
 |---|---|---|
+| any group | its table, or `false` | inherits from the next tier |
 | `positionFromCenter.*`, metres | finite | 0 |
 | `rotation.*`, degrees | [−180, 180] | 0 |
 | `easeIn`, `easeOut` | [0, 1], summing to at most 1 | `vault`: see Vault shares; `reloadDip`: 0.2 each |
@@ -92,9 +95,12 @@ Lowered weight
 - [ ] The repoint between weapons with different lowered poses never steps the pose.
 - [ ] Dropping the active weapon mid-switch releases the pose with no step.
 - [ ] A level install, a pawn change and a respawn clear the layer to rest.
+- [ ] A transition whose latched duration differs from the weapon's authored one presents over the latched duration, and changing the authored duration mid-transition moves nothing.
+- [ ] A lower and a raise take the weapon's effective duration for a player, an NPC and the host's mirror of a remote player.
 
 Vault
 - [ ] A vault with `allowFire` false lowers the weapon; with `allowFire` true it does not.
+- [ ] It lowers while a charge with `charge.interruptedBy.vault: false` keeps charging.
 - [ ] It lowers with no `viewFeel.pose.vault` row and for a pawn with no `viewFeel`, on half the engine shares.
 - [ ] With a pose row and no profile shares, the weapon is fully down at `easeIn` / 2 of the climb and starts up at 1 − `easeOut` / 2; profile shares override both.
 - [ ] Shares of 0, authored or halved, still ramp over at least 0.1 s, and the weapon is up within a tick of fire returning.
@@ -115,12 +121,14 @@ Other channels
 Composition and scale
 - [ ] With every channel at rest the viewmodel transform is bit-equal to today's.
 - [ ] The fire origin and muzzle terms are unchanged while any channel is active.
-- [ ] At scale 0 every channel presents nothing; at 1, full; restoring the scale resumes each integrator from its live state.
+- [ ] At scale 0, by the slider and by reduced motion, look lag, both kicks and idle drift present nothing; at 1, full; restoring the scale resumes each integrator from its live state.
+- [ ] A switch, a vault lower and a reload dip present identically at scale 0, at scale 1 and under reduced motion.
 
 Profile and defaults
 - [ ] The Scripting surface example loads in TypeScript and its Luau mirror, and both resolve to the same profile.
 - [ ] Both parsers accept each group alone, reject an unknown key at every level naming it, and reject each out-of-range value.
 - [ ] Each group resolves weapon > mod default > engine on its own; a weapon setting one group keeps the mod default's others.
+- [ ] In TypeScript and Luau, a weapon group of `false` turns off a channel the mod default enables, and an omitted group inherits it. `lowered: false` and `vault: false` leave the fire lockout unchanged.
 - [ ] With no `viewmodelMotion` anywhere, a switch lowers to the engine pose and every other channel is exactly zero.
 - [ ] The tuning payload carries no profile and its epoch is unchanged.
 - [ ] A connected client whose content differs from the host's shows its own profile, with the host's durations.
@@ -137,26 +145,26 @@ Signals
 - [ ] NPC weapon switches under the new default still read right.
 - [ ] A mod with no `viewmodelMotion` reads as lower/raise with no other motion.
 - [ ] A co-op client at realistic latency, including a refused switch and a late reload dip.
-- [ ] Reduced motion on and off.
+- [ ] Reduced motion on and off: the switch still reads, and the view-feel channels are gone.
 - [ ] A vault with `allowFire` false and true.
 - [ ] `docs/scripting-reference.md` §`components.weapon` covers `viewmodelMotion`, its defaults and the duration defaults, and every command and path in it works from an SDK bundle.
 
 ## Path
 Non-binding. Derivation is in `research.md`.
-- **Shape chosen:** a procedural layer between placement and the draw, fed by a signals read point. **Strongest rival:** ship only lower/raise now and leave feel channels to clips; rejected because a weapon with no clips would still show no reload or idle, and the signals would be designed with one consumer.
+- **Shape chosen:** a procedural layer between placement and the draw, fed by a signals read point. **Strongest rival:** two briefs, switch presentation then the other channels. Rejected: the final shape is settled, and both halves share one seam and one SDK, parser and docs pass. The two phases below keep what the split would buy.
+- **Phase 1, switching:** the main.rs split, the presented-weight helper, the duration accessor and defaults, lower/raise, the vault lower, and the `lowered` and `vault` groups. **Phase 2, the rest:** reload dip, look lag, both kicks, idle drift and their groups.
 - **First slice:** extract the presented-weight helper with `view_feel::pose::tests` green, then drive the switch lower through it on a connected-client harness. That falsifies the two riskiest assumptions: the helper's cut along `VaultWeights`, and a predicted switch presenting smoothly from tick-only timers.
 - **Seams.** `viewmodel_camera_space_transform` and its call in `redraw` (frame_loop/mod.rs), where `local_viewmodel_asset` already yields the weapon entity and the view-feel scale is in scope. `vault_row::advance`, `present` and `eye_drop` return weights before values, so the helper cuts along an existing seam. `VaultViewInput::presented` is the precedent for presenting a tick timer with alpha (`research.md` §Presented switch progress).
 - **Inputs.** `view_feel_driver` returns nothing for a pawn with no `viewFeel`, and the presented vault is built inside it; the layer needs its own driver. `vault_blocks_fire` is the gate to mirror; it is not a `WieldableState`.
 - **Profile plumbing.** `resolve_weapon_placement`, `defineWeaponPlacement` and `defaultWeaponPlacement` are the precedent to investigate, not a mandate: placement resolves whole and rides tuning, this resolves per group and stays local. Both parser twins deserialize the weapon with serde (`weapon_descriptor_from_js`, `weapon_descriptor_from_lua`), so one serde default fn sets the durations. `WieldableTuningPayload::weapon_descriptor()` is a struct literal that will need the new field as `None`.
+- **Raw duration reads to move.** `begin_raising` (weapon_stage/state.rs), the `BeginLower` callers, and both `wieldable_equip_ticks` calls in netcode host_switch_timing.rs. `effective()` already projects both fields.
 - **Default change fallout.** Tests that assume a same-tick switch; the "defaults to 0" text in `crates/sim/src/scripting/primitives/mod.rs`, both SDK type files and the typedef fixtures.
 - **Not verified:** that a shot event reaches the frame exactly once through every reconcile path; how look lag excludes carry yaw (input deltas, or presented aim less carry).
 - **Split first**, behavior-preserving, own commit: move the viewmodel transform functions out of main.rs before extending them. New layer code goes in its own modules, not into frame_loop/mod.rs or view_feel.rs.
 - **Housekeeping:** the "intentionally has no weapon entity" comments on `collect_viewmodel` and `viewmodel_asset_for_archetype` are stale outside the fallback window.
-- **Possible additive fields later:** a landing kick scaled by fall speed (the landing event carries none today); cell charge in the signals.
+- **Possible additive fields later:** a landing kick scaled by fall speed (the landing event carries none today).
 
 ## Open questions
-- Do the drafted group fields and ranges in Scripting surface stand? The owner ruled the names and the seven groups; the fields inside `lookLag`, `fireKick`, `landingKick`, `reloadDip` and `idleDrift` are a first draft. Recommend: accept, with one vocabulary (a placement delta plus timing) across the pose-like groups. — owner: project owner — **blocks build**
-- A charge that survives a vault (`charge.interruptedBy.vault: false`) keeps charging while the gate is closed. Does the weapon still lower? Recommend: yes; fire is blocked, the rule stays one line, and a clip can show the charge later. — owner: project owner — **blocks build**
 - The engine `lowered` pose and the dev content strengths. — **delegated**: start from `research.md` §Default values, settle at the manual playtest, report the values.
 - The bound on stacked fire kicks under automatic fire. — **delegated**
 - How the client reload dip is smoothed between host samples. — **delegated**
@@ -169,7 +177,7 @@ Non-binding. Derivation is in `research.md`.
 | weapon profile field | `viewmodel_motion` | descriptor serde `"viewmodelMotion"`; not in the tuning payload | `viewmodelMotion` | `viewmodelMotion` | n/a |
 | builder | n/a | n/a | `defineViewmodelMotion` | `defineViewmodelMotion` | n/a |
 | manifest default | `default_viewmodel_motion` | `"defaultViewmodelMotion"` | `defaultViewmodelMotion` | `defaultViewmodelMotion` | n/a |
-| groups | snake_case fields | `"lowered"`, `"vault"`, `"lookLag"`, `"fireKick"`, `"landingKick"`, `"reloadDip"`, `"idleDrift"` | same | same | n/a |
+| groups | snake_case fields | `"lowered"`, `"vault"`, `"lookLag"`, `"fireKick"`, `"landingKick"`, `"reloadDip"`, `"idleDrift"`; each a table or `false` | same | same | n/a |
 | group fields | snake_case fields | `"positionFromCenter"`, `"rotation"`, `"easeIn"`, `"easeOut"`, `"yaw"`, `"pitch"`, `"settleRate"`, `"tension"`, `"frequency"` | same | same | n/a |
 
 TypeScript and Luau both ship. **Wire format:** none added. No binary or PRL surface changes, and `WIRE_VERSION` and the tuning epoch stay.

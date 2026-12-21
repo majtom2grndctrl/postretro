@@ -17,7 +17,7 @@ Facts added while drafting:
 - `view_feel_driver` (frame_eye.rs) returns `None` when the pawn authors no `viewFeel`, and the presented vault (`presented_vault`) is built only inside it. The layer must lower on a vault and on a switch for a pawn with no `viewFeel`, so it cannot take its inputs from `ViewFeelDriver`.
 - `WeaponDescriptor` is `deny_unknown_fields`. `WieldableTuningPayload` is a separate struct with its own field list, so a new descriptor field stays off the wire unless someone adds it there. Nothing has to strip it.
 - The equip timers are `WeaponComponent.state_remaining_ms` and `state_total_ms`, set whole by `begin_lowering` and `begin_raising`. Progress is `1 − remaining / total`; a total of 0 has no progress.
-- A closed vault gate does not always cancel the weapon: `vault_spares_activation` lets a charge with `charge.interruptedBy.vault: false` keep charging, its release held for the exit. See the brief's open question.
+- A closed vault gate does not always cancel the weapon: `vault_spares_activation` lets a charge with `charge.interruptedBy.vault: false` keep charging, its release held for the exit. The weapon lowers anyway (owner, 2026-12-20).
 - NPC switches end a lower on the timer or on a clip `swap` event, whichever the activity gives (docs/scripting-reference.md, the NPC `wield` section). The new default changes only timer-ended lowers and every raise.
 - `ReplicatedWeaponProjection` also carries `cell` and `cell_capacity`. No Epic 21 consumer reads them yet.
 - Files the work touches that are past 800 lines: main.rs (12.7k), frame_loop/mod.rs (3.1k), mesh_render.rs (2.9k), foundation combat.rs (1.5k), view_feel.rs (1.2k with tests).

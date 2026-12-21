@@ -1,6 +1,6 @@
 # E21--viewmodel-clips-and-hands
 
-Seed `/draft-session` handoff, not yet a brief. Second in Epic 21's weapon-animation sequence; drafts after `viewmodel-motion-layer` is a brief. Recheck the verified facts against `main` before drafting: most were read at c54f2e35d, before model materials landed.
+Seed `/draft-session` handoff, not yet a brief. Third in Epic 21's weapon-animation sequence; drafts after `E16--stat-driven-weapon-timings` is promoted. Recheck the verified facts against `main` before drafting: most were read at c54f2e35d, before model materials landed.
 
 ## Handoff
 ```markdown
@@ -25,6 +25,9 @@ Decisions (owner, 2026-12-20):
   - One shared arms model per character. IK pulls each hand to two grip points on the weapon: the weapon leads, the hands follow. A clip may take a hand off its grip (a reload's magazine hand). A weapon may still ship its own built-in arms.
   - A reload clip stretches to the weapon's `reloadMs`, so art never changes balance. A connected client's reload starts about a round trip late, as reload sounds do now (accepted).
   - Clips override the motion layer's procedural reload dip and idle drift.
+  - A weapon may name a draw clip (cocking a pistol) that replaces the procedural raise, a put-away clip that replaces the lower, or either alone. Each stretches to the transition's latched duration, so a longer flourish needs a longer `raiseMs`, and a stat that speeds the switch speeds the clip.
+  - Authored clips always play in full, whatever the view-feel slider or reduced motion says.
+  - The arms take the motion layer's offset with the weapon, so a lower never stretches them.
   - (session, not separately ruled) Each weapon names a clip per weapon state; the engine switches on state changes, as the player locomotion selector does. No authored animation graph or blend space.
   - Clip time runs on the game tick with a playback rate, not only the render clock, so melee times hits on it.
   - Clip spans (`end`) are parsed and kept; clip events trigger sounds and effects, and reload sounds follow clip marks.
@@ -40,5 +43,5 @@ Proof: to draft. Edges to cover: a reload stretched to a short and a long `reloa
 Open owner questions: none yet.
 Route: brief (likely resumable)
 Why this route: modder-facing descriptor and asset contract (clip names, grip points, arms model), a new animation-layer model shared with third person, and an IK surface; decisions need review before code.
-Next action: draft, after the motion-layer brief is promoted (Fable agent writes the first draft).
+Next action: draft, after `E16--stat-driven-weapon-timings` is promoted (Fable agent writes the first draft).
 ```

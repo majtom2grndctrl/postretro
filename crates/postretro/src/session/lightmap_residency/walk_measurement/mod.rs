@@ -95,7 +95,8 @@
 // `waiters,cut,placement,room,band,clear`) and
 // `POSTRETRO_LIGHTMAP_WALK_BUDGET_US`: over the pinned or measure clock each
 // replaces its half alone; over the real-time default they go together; named
-// `lifted`, neither is accepted; `POSTRETRO_LIGHTMAP_WALK_STEP_ORDER` = `pairs-first` | `room-first`.
+// `lifted`, neither is accepted; `POSTRETRO_LIGHTMAP_WALK_STEP_ORDER` =
+// `pairs-first` | `room-first`.
 // A priced run's label names its clock. `repeat_tests` runs it twice.
 // Leave `POSTRETRO_LIGHTMAP_STREAMING` unset or `stream`. Camera:
 // `POSTRETRO_LIGHTMAP_WALK_HFOV` (degrees, default 100),

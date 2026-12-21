@@ -7,8 +7,9 @@ use super::drain_cap_tests::player_facing_offenders;
 // nor in the engine-owned UI and SDK trees a player-facing menu is built
 // from, names a drain's time budget, its frame budget, the probe plan's
 // budget, a resource's CPU share or the target slice allotment (the frame
-// thread's time share the lightmap's slices are sized to). The drain cap's own gate is
-// `no_player_setting_names_the_drain_cap`, which also covers `drain_budget`.
+// thread's time share the lightmap's slices are sized to). The drain cap's
+// own gate is `no_player_setting_names_the_drain_cap`, which also covers
+// `drain_budget`.
 #[test]
 fn no_player_setting_names_a_streaming_time_budget() {
     let needles = [

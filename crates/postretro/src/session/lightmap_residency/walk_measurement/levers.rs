@@ -64,12 +64,13 @@ pub(crate) const PRICE_SCALE_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_PRICE_SCALE";
 /// The figures are the Measurements in
 /// `context/plans/in-progress/streaming-frame-bounds--lightmap-and-probes/plan.md`,
 /// *Task 10: step order on the completed-reads walk* (2026-12-20, stress map,
-/// release build): ns per unit on that build's lifted pairs-first walk, weighted over the drains where a
-/// step took a unit. Waiters 173; the placement steps 1145 (cut pairs, new
-/// pairs and band, which that walk timed as one); room holding 778; clearing
-/// 100 (nominal: the walk makes no reset). The budget, 9.2 µs, is the lifted
-/// walk's median 16 units a drain, halved, at 1145 ns. That run's priced
-/// pairs-first walk read 381 late block-frames outside the stream wait.
+/// release build): ns per unit on that build's lifted pairs-first walk,
+/// weighted over the drains where a step took a unit. Waiters 173; the
+/// placement steps 1145 (cut pairs, new pairs and band, which that walk timed
+/// as one); room holding 778; clearing 100 (nominal: the walk makes no
+/// reset). The budget, 9.2 µs, is the lifted walk's median 16 units a drain,
+/// halved, at 1145 ns. That run's priced pairs-first walk read 381 late
+/// block-frames outside the stream wait.
 ///
 /// Coverage mode (owner, 2026-12-20): the tight clock makes the budget cut,
 /// and two runs place and cut alike (P37). Its count gates nothing.

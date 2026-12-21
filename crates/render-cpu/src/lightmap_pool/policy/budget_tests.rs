@@ -160,6 +160,40 @@ fn cut_pairs_place_before_new_pairs_in_request_order() {
     assert_eq!(cut.len(), 1);
 }
 
+// AC 18 (P11), the owner's ruling that a hitch outranks pop-in: a band pair
+// is newly admitted too, so while a cut pair the clock did not reach waits,
+// the band step takes no first unit either and the band pair is band cut.
+// Once every cut pair has placed, a band pair takes its first unit again,
+// even beside a new pair the clock cut this drain.
+#[test]
+fn a_band_pair_waits_behind_a_cut_pair_the_clock_did_not_reach() {
+    let mut h = roomy(8);
+    let mut set: Vec<LightmapTarget> = vec![band(0, 1)];
+    set.extend((1..8).map(mandatory));
+    h.model.plan_drain(request(&set, &[], &[], &[]));
+    h.execute();
+    priced(&mut h.model, 0);
+
+    h.model.plan_drain(request(&[], &[6, 7, 0], &[], &[6, 7]));
+    let plan = h.model.plan();
+    assert_eq!(plan.installed, vec![6], "the oldest cut pair alone: {plan:?}");
+    assert_eq!(plan.cut, vec![7], "the next cut pair cut again");
+    assert_eq!(plan.band_cut, vec![0], "the band pair waits behind it");
+    assert!(!plan.owned_back(0), "a band cut is released");
+    assert!(plan.refused.is_empty() && plan.deferred.is_empty());
+    h.execute();
+
+    h.model.plan_drain(request(&[], &[7, 1, 2, 0], &[], &[7]));
+    let plan = h.model.plan();
+    assert!(plan.installed.contains(&7), "the last cut pair: {plan:?}");
+    assert!(plan.installed.contains(&0), "the band pair's first unit");
+    assert_eq!(plan.installed.len(), 3, "and the new pairs' first unit");
+    assert_eq!(plan.cut.len(), 1, "the other new pair cut");
+    assert!([1, 2].contains(&plan.cut[0]));
+    assert!(plan.band_cut.is_empty());
+    h.execute();
+}
+
 // AC 23 (P39, the model's half): on a spent clock, cut pairs carried back in
 // order place one a drain, in that order, with room for all.
 #[test]

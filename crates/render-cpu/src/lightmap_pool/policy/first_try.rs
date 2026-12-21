@@ -4,12 +4,14 @@
 // The try walks its list in order, reading the clock between pairs: a hold's
 // waiters that did not seat alone go first and are never cut; the cut pairs,
 // in the controller's order, and the new pairs, tallest first, are each a
-// budget step that takes at least one pair. A cut pair seats ahead of every
-// new pair, so the new pairs' step takes no first pair while a cut pair the
-// clock did not reach waits. Pairs the clock does not reach are cut: owned
-// back, they place in a later drain ahead of new pairs. The try never stamps
-// its own cuts deferred, so they never read as a jam; a pair the clock cuts
-// in a failed try's growth pass keeps the jam's stamp (`pair`).
+// budget step whose first pair goes whatever the clock reads. A cut pair
+// seats ahead of every newly admitted pair, so neither the new pairs' step
+// nor the band step after the try takes a first pair while a cut pair the
+// clock did not reach waits (`cut_pair_unreached`). Pairs the clock does
+// not reach are cut: owned back, they place in a later drain ahead of new
+// pairs. The try never stamps its own cuts deferred, so they never read as
+// a jam; a pair the clock cuts in a failed try's growth pass keeps the
+// jam's stamp (`pair`).
 //
 // The try stays all or nothing over the pairs it reached: one that finds no
 // room rolls every reached pair back, and the failure path runs over every
@@ -71,6 +73,19 @@ impl LightmapPoolModel {
             self.first_try_failed(&list, checkpoint);
         }
         self.scratch.try_list = list;
+    }
+
+    /// Whether a cut pair the clock did not reach waits this drain, so no
+    /// newly admitted pair, band ones among them, takes a step's first unit.
+    /// The try and a failed try's growth pass each walk the cut pairs before
+    /// the new ones and, once the clock stops them, cut every pair after; a
+    /// failed try cut none before it failed. So the drain's first cut is a
+    /// cut pair exactly when one went unreached.
+    pub(super) fn cut_pair_unreached(&self) -> bool {
+        self.plan
+            .cut
+            .first()
+            .is_some_and(|block| self.scratch.cut.contains(block))
     }
 
     /// The try found no room for a pair it reached: every reached pair rolls
@@ -171,16 +186,17 @@ impl LightmapPoolModel {
     /// Whether `list`'s halves in `kind`'s pool fit, band evictions included,
     /// with the other pool left out of it. Changes nothing. A budgeted pass:
     /// once the clock stops it, the pool reads as short, so a chain repacks
-    /// it too rather than leaving it to grow. A pool that holds no half of
-    /// the list seats it at once, so no clock makes it short.
+    /// it too rather than leaving it to grow. A block with no half in the
+    /// pool takes no unit and never makes it short, so a pool that holds no
+    /// half of the list seats it at once, whatever the clock reads.
     fn seats_alone(&mut self, kind: PoolKind, list: &[u32]) -> bool {
-        if !list.iter().any(|&block| self.has_half_in(kind, block)) {
-            return true;
-        }
         self.begin_pass(LightmapBudgetStep::NewPairs);
         let checkpoint = self.journal.len();
         let mut seats = true;
         for &block in list {
+            if !self.has_half_in(kind, block) {
+                continue;
+            }
             if !self.may_continue(LightmapBudgetStep::NewPairs) {
                 seats = false;
                 break;

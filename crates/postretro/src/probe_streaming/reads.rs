@@ -1,7 +1,7 @@
 //! Probe reads between the controller and the drain: permits, reads in
 //! flight, ready records offered to the shared drain, plan-cut records (held
-//! with their permit, never offered), and the requests the issuer takes. One probe-class record is one item, keyed
-//! [`probe_read_key`].
+//! with their permit, never offered), and the requests the issuer takes. One
+//! probe-class record is one item, keyed [`probe_read_key`].
 //! See: context/lib/rendering_pipeline.md §4 (one issuer, one budget)
 
 use std::ops::Range;

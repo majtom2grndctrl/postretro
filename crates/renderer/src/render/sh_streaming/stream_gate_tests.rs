@@ -227,6 +227,12 @@ fn lightmap_and_probe_requests_name_no_wgpu_and_the_stream_never_calls_the_queue
     assert!(
         writes_outside_uploads("uploads\n    .write_texture(a, b)\n    .map_err(f)?;\n").is_empty()
     );
+    assert!(writes_outside_uploads("self.uploads.write_buffer(&b, 0, &d);\n").is_empty());
+    // A receiver that only ends in `uploads` is another binding.
+    assert_eq!(
+        writes_outside_uploads("gpu_uploads.write_buffer(&b, 0, &d);\n"),
+        ["write_buffer("]
+    );
     // The scan finds a queue call put on the stream thread.
     assert_eq!(
         needles_in(
@@ -312,8 +318,9 @@ fn needles_in<'a>(text: &str, needles: &[&'a str]) -> Vec<&'a str> {
 }
 
 /// The buffer and texture write calls in `text` whose receiver is not
-/// `uploads`, the job's staging recorder: every other receiver is a queue (or
-/// something that reaches one) under a name the `QUEUE` needles cannot know.
+/// `uploads` (or `self.uploads`), the job's staging recorder: every other
+/// receiver, `gpu_uploads` among them, is a queue (or something that reaches
+/// one) under a name the `QUEUE` needles cannot know.
 fn writes_outside_uploads(text: &str) -> Vec<&'static str> {
     let code: String = text
         .lines()
@@ -325,10 +332,26 @@ fn writes_outside_uploads(text: &str) -> Vec<&'static str> {
         .filter(|call| {
             code.match_indices(call).any(|(at, _)| {
                 let receiver = code[..at].trim_end().strip_suffix('.');
-                !receiver.is_some_and(|before| before.trim_end().ends_with("uploads"))
+                !receiver.is_some_and(is_uploads_receiver)
             })
         })
         .collect()
+}
+
+/// Whether the code before a call's `.` ends in the whole identifier
+/// `uploads`, alone or as `self.uploads`.
+fn is_uploads_receiver(before: &str) -> bool {
+    let is_ident = |c: char| c.is_alphanumeric() || c == '_';
+    let Some(head) = before.trim_end().strip_suffix("uploads") else {
+        return false;
+    };
+    match head.strip_suffix('.') {
+        Some(owner) => owner
+            .trim_end()
+            .strip_suffix("self")
+            .is_some_and(|rest| !rest.ends_with(is_ident)),
+        None => !head.ends_with(is_ident),
+    }
 }
 
 /// P1: nothing in lightmap or probe streaming records a copy, finishes an

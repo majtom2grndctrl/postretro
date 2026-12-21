@@ -358,13 +358,17 @@ impl LightmapPoolModel {
             self.scratch.band_ready = list;
             return;
         }
+        // A cut pair seats ahead of every newly admitted pair, band ones
+        // among them: while one the clock did not reach waits, the band step
+        // takes no first unit.
+        let behind_cut = self.cut_pair_unreached();
         for &block in &list {
             // A band waiter places in band order whatever the clock reads;
             // a band pair the clock does not reach is released, to be read
             // again.
             if self.is_exempt(block) {
                 self.take_exempt_unit(LightmapBudgetStep::Band);
-            } else if self.may_continue(LightmapBudgetStep::Band) {
+            } else if !behind_cut && self.may_continue(LightmapBudgetStep::Band) {
                 self.take_unit(LightmapBudgetStep::Band);
             } else {
                 self.plan.band_cut.push(block);

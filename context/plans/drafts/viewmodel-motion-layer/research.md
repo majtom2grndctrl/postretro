@@ -12,7 +12,7 @@ By symbol, at d5567dead.
 - `refuse_local_switch` / `normalize_inventory_liveness` (commands.rs) snap Lowering/Raising to Idle. A client refusal can move the active slot back.
 - Spawn, respawn, level change, loadout restore, pickup auto-switch and `release_wieldable` (wieldable_inventory.rs) change the active weapon with no Raising; releasing the active weapon mid-switch makes the live switch target active at once, also with no raise. `begin_raising` is reached only through `begin_wieldable_raise`, which local.rs calls for players and the NPC weapon controller for NPCs.
 - Connected client: `materialize_net_local_wieldable_inventory_from_tuning` builds real WeaponComponents. The chain `simulate_client_wieldable_tick` → `run_client_weapon_equip` → `tick_weapon_equip_only` advances lower/raise locally. The switch is predicted, then `client_declare_switch` (defined in main.rs, called from frame_loop/mod.rs) sends it with its client tick (added at WIRE_VERSION 26; on the Input lane since 33; now 48). The "intentionally has no weapon entity" comments on `collect_viewmodel` and `viewmodel_asset_for_archetype` are stale except during the archetype-fallback window before the inventory exists.
-- `local_viewmodel_asset` (main.rs) returns the active weapon EntityId where `collect_viewmodel` is called (frame_loop/mod.rs), so its WeaponComponent is readable. The archetype fallback has none.
+- `local_viewmodel_asset` (main.rs) returns the active weapon EntityId where `collect_viewmodel` is called (frame_loop/mod.rs), so its WeaponComponent is readable. The archetype fallback has none, and a weapon with no `viewmodel` returns `None` although its entity exists.
 - Timers are tick-rate only (`advance_timer`, reload.rs). No previous-tick copy is kept.
 - `viewFeel.slide` and `viewFeel.vault` are retired; `viewFeel.pose` rows replace them (view_feel/pose.rs, composed in frame_eye.rs). The vault row lives in view_feel/pose/vault_row.rs. `VaultViewInput::presented(elapsed_ms, duration_ms, tick_s, alpha, landing)` still presents progress `(1 − alpha)` of a tick behind. `vault_row::advance` computes the timing alone — join ramp, rewind (>5% drop), release from the last presented weight over the climb's time × `easeOut` (≥ 0.1 s), zero-length-frame hold — and returns `VaultWeights { live, release, hold }` before any values are known. `present` then takes the max weight and blends the release's and the live value sets by weight; `vault_row::eye_drop` reads the same `VaultWeights` and blends the release's eye drop early, and `pose::evaluate` calls it before `present`. Besides timing, `advance` snapshots `release_values` on a release and, on a join, takes the ledge-focus reference and zeroes `focus_deg`. The default shares are `VaultPoseRow::DEFAULT_EASE_IN`/`DEFAULT_EASE_OUT` (0.15/0.2, foundation view_pose.rs), the parser defaults for a row that omits them. `pose::evaluate` resets the row's state when `pose.vault` is absent.
 - The slide row is rate-based (`advance_rate_row`: exponential ease at `enterRate`/`exitRate` toward the state's current/not-current target), a second timing precedent beside the progress-weighted vault row.
@@ -56,21 +56,20 @@ A raise that runs out zeroes its totals, as a snap to Idle does, so the state al
 
 On the repoint tick the incoming raise has elapsed 0, so its presented elapsed is negative and clamps to 0: the weapon holds fully lowered for the rest of that tick's share. That is the frame the model swaps on.
 
-A lower that finishes and repoints inside one tick (`lowerMs` 0, or a remaining time under one tick) never shows a `Lowering` state to a frame. The layer then sees `Raising` on a new weapon with weight 0 presented. The weight never steps, so it must not jump to 1. It ramps in as a join, and the weapon swaps at whatever weight is presented. With both durations 0 nothing is ever presented and the swap is instant, as today.
+A lower that finishes and repoints inside one tick (`lowerMs` 0, or a remaining time under one tick) never shows a `Lowering` state to a frame. The layer then sees `Raising` on a new weapon and starts it at weight 1: the model changes on that frame, so no jump shows. A raise of 0 has a total of 0 for one tick and presents 0. With both durations 0 the swap is instant, as today.
 
 ## Lowered weight lifecycle
 
-Every source draws the active weapon at the presented weight × that weapon's own `lowered`, so only the weight needs continuity. A weapon with `lowered: false` draws at rest while the weight runs on.
+Every source draws the active weapon at the presented weight × that weapon's own `lowered`, so only the weight needs continuity, and only while one weapon stays in hand. A weapon with `lowered: false` draws at rest while the weight runs on.
 
 | Event | Weight |
 |---|---|
-| Lower starts from rest | `smoothstep(progress)` |
-| Lower restarts mid-raise at weight w0 | `w0 + (1 − w0) × smoothstep(progress)` |
-| Repoint (lower done, raise begins) | 1, then `1 − smoothstep(progress)` |
+| Lower starts at presented weight w0, 0 from rest | `w0 + (1 − w0) × smoothstep(progress)` |
+| Repoint (lower done, raise begins) | 1, then `1 − smoothstep(progress)`; 0 where `raiseMs` is 0 |
 | Third-slot retarget during a lower | unchanged |
 | Raise runs out | 0, with no release |
 | Refusal, or a snap to Idle | release from the last presented weight over 0.1 s |
-| Active weapon changes with no raise (drop mid-switch, pickup auto-switch) | any weight left releases the same way |
+| Drop mid-switch or pickup auto-switch changes the active weapon | any weight left releases the same way |
 | Vault with fire blocked | envelope over presented vault progress |
 | Switch and vault overlap | the larger weight |
 | Level install, pawn change | cleared to 0, no release |
@@ -145,8 +144,9 @@ Acceptance rows cite these by id.
 | P2 | The vault path ends; the last vault frame had alpha below 1 | The gate opens on the exit tick, then the vault state ends | Weight reaches 0 within a tick of fire returning; the 0.1 s release is for early ends only |
 | P3 | Hot reload or a host tuning install lands mid-transition | Refresh between two frames of one lower | A duration change moves nothing; a profile change shows the new values from the next frame |
 | P4 | A teleport or respawn turns the view with no look input | Camera yaw written by the turn, then presented | Look lag stays 0 |
-| P5 | A new switch while weight remains | Refusal and press in one frame; or `Raising` B → `Raising` C with `lowerMs` 0 | Weight continues from the last presented |
+| P5 | A new switch while weight remains | Refusal and press in one frame; or `Raising` B → `Raising` C with B's `lowerMs` 0 | The lower continues from the last presented weight; with no lower, C starts fully lowered |
 | P6 | A repoint under a vault lower, or a vault entry during a switch | The active weapon's shares change in one frame | Larger weight, no step |
 | P7 | Frames at alpha 1 of tick n and alpha 0 of tick n+1 | The timer holds whole ms plus a fraction | Presented progress never runs backwards |
 | P8 | A client's reload flag rises again at full progress | A completion echoed after the reload ended | No dip starts |
 | P9 | A switch with `lowerMs` 0 while a kick is settling | Repoint before the spring rests | The kick settles from the offset last presented; no step |
+| P10 | A switch pressed during a vault's ramp out | Vault weight falling, then a lower begins on the same weapon | The lower rises from the presented weight; no dip |

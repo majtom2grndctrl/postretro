@@ -4,9 +4,12 @@
 // The try walks its list in order, reading the clock between pairs: a hold's
 // waiters that did not seat alone go first and are never cut; the cut pairs,
 // in the controller's order, and the new pairs, tallest first, are each a
-// budget step that takes at least one pair. Pairs the clock does not reach
-// are cut: owned back, they place in a later drain ahead of new pairs. They
-// are never stamped deferred, so they never read as a jam.
+// budget step that takes at least one pair. A cut pair seats ahead of every
+// new pair, so the new pairs' step takes no first pair while a cut pair the
+// clock did not reach waits. Pairs the clock does not reach are cut: owned
+// back, they place in a later drain ahead of new pairs. The try never stamps
+// its own cuts deferred, so they never read as a jam; a pair the clock cuts
+// in a failed try's growth pass keeps the jam's stamp (`pair`).
 //
 // The try stays all or nothing over the pairs it reached: one that finds no
 // room rolls every reached pair back, and the failure path runs over every
@@ -42,7 +45,10 @@ impl LightmapPoolModel {
                     true => (LightmapBudgetStep::CutPairs, 0),
                     false => (LightmapBudgetStep::NewPairs, 1),
                 };
-                if stopped[index] || !self.may_continue(step) {
+                // A cut pair the clock did not reach seats ahead of every new
+                // pair: the new pairs' step takes no first pair past it.
+                let behind_cut = index == 1 && stopped[0];
+                if stopped[index] || behind_cut || !self.may_continue(step) {
                     stopped[index] = true;
                     clock_cut.push(block);
                     continue;
@@ -76,11 +82,12 @@ impl LightmapPoolModel {
         // pool until this plan executes.
         let short = self.scratch.short;
         self.rollback_to(checkpoint);
-        if self.reset_spreading() {
+        if self.scratch.spreading {
             // A repack or a chain would move texels into rects a reset's old
             // entries still address: the pairs defer unheld, offered and
             // charged again, and the first drain after the spread repacks for
-            // them if it must.
+            // them if it must. The drain's start decides, though its
+            // clearing, which goes first, may have emptied the spread since.
             self.scratch.reset_waits = true;
             self.plan.deferred.extend_from_slice(list);
             return;
@@ -164,8 +171,12 @@ impl LightmapPoolModel {
     /// Whether `list`'s halves in `kind`'s pool fit, band evictions included,
     /// with the other pool left out of it. Changes nothing. A budgeted pass:
     /// once the clock stops it, the pool reads as short, so a chain repacks
-    /// it too rather than leaving it to grow.
+    /// it too rather than leaving it to grow. A pool that holds no half of
+    /// the list seats it at once, so no clock makes it short.
     fn seats_alone(&mut self, kind: PoolKind, list: &[u32]) -> bool {
+        if !list.iter().any(|&block| self.has_half_in(kind, block)) {
+            return true;
+        }
         self.begin_pass(LightmapBudgetStep::NewPairs);
         let checkpoint = self.journal.len();
         let mut seats = true;

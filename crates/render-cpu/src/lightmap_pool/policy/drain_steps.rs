@@ -101,10 +101,10 @@ impl LightmapBudgetStep {
         }
     }
 
-    /// Each step's counted ceiling: structural for all but clearing, whose
-    /// input bounds it (the batch's pairs, which the permit cap bounds, and
-    /// the targets the model holds). Clearing stops at what one warmed
-    /// staging buffer holds in table entries.
+    /// Each step's counted ceiling. Clearing's is structural: what one
+    /// warmed staging buffer holds in table entries. The others are
+    /// `u64::MAX`, their inputs bounding them: the batch's pairs, which the
+    /// permit cap bounds, and the targets the model holds.
     pub const CEILINGS: [u64; LIGHTMAP_BUDGET_STEPS] = [
         u64::MAX,
         u64::MAX,
@@ -116,7 +116,8 @@ impl LightmapBudgetStep {
 }
 
 /// Where room holding runs in a drain: the owner's order places pairs first;
-/// today's held room before the first try.
+/// today's held room before the first try. Either way, while a reset's old
+/// entries remain, clearing runs before the waiters and pairs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum StepOrder {
     /// Waiters, cut pairs, other mandatory and visible pairs, room holding,
@@ -149,10 +150,10 @@ pub struct DrainSteps {
     /// targets, sets and removes. Their application is fixed work, outside
     /// the time budget.
     pub target_units: u64,
-    /// Nanoseconds applying them took on the drain's apply clock: the wall
+    /// Nanoseconds applying them took on the drain's apply clock, which the
+    /// outcome reports and the controller sizes its slices from: the wall
     /// clock, or a harness's fixed price a unit (`price_target_units`, in
     /// test builds). 0 when it applied none.
-    /// The outcome reports it, and the controller sizes its slices from it.
     pub target_apply_ns: u64,
     /// The same application on the wall clock, whatever the apply clock: a
     /// harness's measurement of the cost a unit.

@@ -154,6 +154,9 @@ struct Scratch {
     /// reset's old entries remain, when no repack may run: they defer
     /// unheld, and are no jam.
     reset_waits: bool,
+    /// A reset's old entries remained at the drain's start: clearing went
+    /// first, and no repack runs or chain is asked this drain.
+    spreading: bool,
     /// Targeted blocks a target reset leaves untargeted.
     untargeted: Vec<u32>,
     /// Items of one pool without room, while reservation runs.
@@ -609,6 +612,8 @@ fn placement_of(slot: Slot) -> BlockPlacement {
     }
 }
 
+#[cfg(test)]
+mod budget_pair_tests;
 #[cfg(test)]
 mod gpu_mirror;
 #[cfg(test)]

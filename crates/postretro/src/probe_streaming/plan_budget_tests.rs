@@ -280,3 +280,40 @@ fn the_permit_count_and_slot_ceilings_hold_on_a_clock_that_never_advances() {
     assert!(plan.cut.is_empty());
     assert_eq!(residents(&controller, WATER).len(), 2);
 }
+
+// P10, P41: the install ceiling counts both classes' passes. A class planned
+// after the ceiling is spent takes no first install: on a clock that never
+// advances, a drain plans exactly the ceiling across the classes, and the
+// stop is the ceiling's.
+#[test]
+fn the_install_ceiling_holds_across_both_classes_passes() {
+    const CEILING: u64 = 3;
+    let fixture = both_classes();
+    let mut controller = fixture.controller();
+    step(
+        &mut controller,
+        &fixture.residency_set(),
+        &view(0, &[0]),
+        0.0,
+    );
+    let mut ceilings = ProbePlanStep::CEILINGS;
+    ceilings[ProbePlanStep::Installs.index()] = CEILING;
+    let mut budget = ProbePlanBudget::open(&BudgetLimits {
+        time: Duration::from_nanos(1),
+        clock: BudgetClock::Scripted(ScriptedClock::new(0)),
+        ceilings,
+    });
+    let water_plan = controller.plan_drain_on(WATER, &[0, 1, 2, 3], &mut budget);
+    let world_plan = controller.plan_drain_on(WORLD, &[4, 5, 6, 7], &mut budget);
+    assert_eq!(water_plan.install, [0, 1, 2]);
+    assert_eq!(water_plan.cut, [3]);
+    assert!(
+        world_plan.install.is_empty(),
+        "no first install past the ceiling"
+    );
+    assert_eq!(world_plan.cut, [4, 5, 6, 7]);
+    assert_eq!(budget.units()[ProbePlanStep::Installs.index()], CEILING);
+    assert!(!budget.spent(), "the ceiling stopped it, not the clock");
+    assert!(budget.at_ceiling()[ProbePlanStep::Installs.index()]);
+    assert!(residents(&controller, WORLD).is_empty());
+}

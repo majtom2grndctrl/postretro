@@ -408,7 +408,8 @@ impl LightmapResidencyController {
     }
 
     /// Returns what one pair still holds: its permit unless it is placed, its
-    /// in-hand bytes, and its charge. A released pair waits on no hold.
+    /// in-hand bytes, and its charge. A released pair waits on no hold and
+    /// leaves the cut queue.
     pub(super) fn release_in_hand(&mut self, block: u32) {
         self.end_cut(block);
         let facts = *self.map.facts(block);

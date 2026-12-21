@@ -437,6 +437,58 @@ fn an_untried_target_the_budget_left_goes_before_due_retries() {
     assert_roomless_exact(&model);
 }
 
+// AC 26 (P12): a target the budget left untried is tried in the next drain
+// ahead of every newer arrival, taller ones included: each drain's arrivals
+// queue behind what an earlier drain left untried, and no drain sorts them
+// together.
+#[test]
+fn a_target_left_untried_is_tried_before_taller_arrivals() {
+    let (mut model, _) = capped_with_roomless(CappedSize::Base, 0, false);
+    model.budget_drains(BudgetLimits {
+        time: std::time::Duration::ZERO,
+        clock: BudgetClock::UnitPriced([1; LIGHTMAP_BUDGET_STEPS]),
+        ceilings: LightmapBudgetStep::CEILINGS,
+    });
+    let height =
+        |model: &LightmapPoolModel, block: u32| model.pools[POOL].alloc_extent(item(block)).1;
+    let mut free: Vec<u32> = (0..model.block_count())
+        .filter(|&block| model.target(block).is_none())
+        .collect();
+    free.sort_by_key(|&block| height(&model, block));
+    let short = free[..3].to_vec();
+    let tall = free[free.len() - 3..].to_vec();
+    assert!(
+        height(&model, short[2]) < height(&model, tall[0]),
+        "the later arrivals are taller"
+    );
+    let untried = |model: &LightmapPoolModel, blocks: &[u32]| -> Vec<u32> {
+        blocks
+            .iter()
+            .copied()
+            .filter(|&b| {
+                model.pools[POOL]
+                    .roomless
+                    .queue_of(item(b))
+                    .is_some_and(|(tried, _)| !tried)
+            })
+            .collect()
+    };
+    let set: Vec<LightmapTarget> = short.iter().map(|&block| mandatory(block)).collect();
+    model.plan_drain(request(&set, &[], &[]));
+    let left = untried(&model, &short);
+    assert_eq!(left.len(), 2, "one tried, two left untried");
+
+    let set: Vec<LightmapTarget> = tall.iter().map(|&block| mandatory(block)).collect();
+    model.plan_drain(request(&set, &[], &[]));
+    assert_eq!(untried(&model, &left).len(), 1, "one left untried went first");
+    assert_eq!(untried(&model, &tall), tall, "the taller arrivals wait behind");
+
+    model.plan_drain(request(&[], &[], &[]));
+    assert!(untried(&model, &left).is_empty(), "then the other");
+    assert_eq!(untried(&model, &tall), tall);
+    assert_roomless_exact(&model);
+}
+
 // A seat undone puts a tried item back in the tried queue with its stamp,
 // not among the untried, whom every changed drain tries whatever their
 // number. Block 1 found no room; its pair then seats by evicting band block

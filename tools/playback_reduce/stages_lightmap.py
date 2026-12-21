@@ -12,9 +12,13 @@ from .stages_sh import cpu_value
 LIGHTMAP_CPU_SHARE_NS = 3_000_000
 # `ceiling_stops` for a record whose field is present and null.
 NOT_STREAMED = "not_streamed"
-# Per-frame integer counts, `drain.<name>`, null where the resource does not
-# stream: what the time budgets cut, what a reset cleared, and each
-# resource's stream wait and batches out after the frame's drain.
+# Per-frame integers, `drain.<name>`: what the time budgets cut, what a reset
+# cleared, the block table's write runs (every merged write, installs
+# included), and each resource's stream wait and batches out after the frame's
+# drain. The four lightmap counts are plain integers (0, never null); the
+# probe fields are null where probes do not stream. `probe_plan_steps_ns` is a
+# time in nanoseconds, not a count; it sits here because it is validated the
+# same way.
 COUNTS = ("lightmap_cut_pairs", "lightmap_band_cuts", "lightmap_entries_cleared",
           "lightmap_table_write_runs", "lightmap_stream_wait", "lightmap_batches_out",
           "probe_stream_wait", "probe_batches_out", "probe_plan_steps_ns", "probe_plan_cut")
@@ -149,6 +153,8 @@ def streaming_steps(route, cpu_on):
                                 "over": sum(1 for _, ns in share if ns > LIGHTMAP_CPU_SHARE_NS)}
         if share else None,
         "probe_drain_ns": figures(over_frames(route, lambda row: cpu_value(row, "probe_drain"))),
+        # `or None`: a drain that planned no step pays no step time, and a zero
+        # would drag the median and p99 toward 0.
         "probe_plan_steps_ns": figures(over_frames(
             route, lambda row: drain_value(row, "probe_plan_steps_ns") or None)),
         "probe_fixed_ns": figures(over_frames(route, probe_fixed)) if cpu_on else None,
@@ -159,9 +165,8 @@ def streaming_steps(route, cpu_on):
             ("lightmap_pairs", "lightmap_cut_pairs"),
             ("lightmap_band", "lightmap_band_cuts"),
             ("probes", "probe_plan_cut"))},
-        "reset_clears": {name: count_peak(route, key) for name, key in (
-            ("entries", "lightmap_entries_cleared"),
-            ("table_write_runs", "lightmap_table_write_runs"))},
+        "reset_clears": {"entries": count_peak(route, "lightmap_entries_cleared")},
+        "table_write_runs": count_peak(route, "lightmap_table_write_runs"),
         "stream_wait": {
             "lightmap": stream_wait(route, "lightmap_stream_wait", "lightmap_batches_out"),
             "probes": stream_wait(route, "probe_stream_wait", "probe_batches_out"),
@@ -224,13 +229,16 @@ def render_streaming_steps(view, ns_ms, table):
             ("cut by the time budget, lightmap band pairs", "lightmap_band", "cuts"),
             ("cut by the time budget, probes", "probes", "cuts"),
             ("reset entries cleared", "entries", "reset_clears"),
-            ("table write runs", "table_write_runs", "reset_clears")):
-        entry = (view.get(view_key) or {}).get(key)
+            ("block table write runs, installs included", None, "table_write_runs")):
+        entry = view.get(view_key) if key is None else (view.get(view_key) or {}).get(key)
         out.append(f"  {name}: " + ("unrecorded" if entry is None else
                    f"{entry['total']}, most in a frame {entry['max']} "
                    f"(frame {entry['max_frame']})"))
+    # SH's wait is wider than "placed and not landed" (lightmap, probes): it also
+    # counts clusters held back by the in-hand cap, a growth's sizing, returned
+    # to wait, or awaiting their own eviction.
     for name, key, unit in (("lightmap", "lightmap", "pairs"), ("probes", "probes", "probes"),
-                            ("SH", "sh", "clusters")):
+                            ("SH, its own wider wait", "sh", "clusters")):
         out.append(f"  stream wait, {name}: " + wait_text(
             (view.get("stream_wait") or {}).get(key), unit))
     for name, key in (("lightmap pairs", "lightmap_pairs"),

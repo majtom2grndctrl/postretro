@@ -6,7 +6,8 @@ use super::drain_cap_tests::player_facing_offenders;
 // P19 (AC 41): nothing in the options, settings, persistence or save code,
 // nor in the engine-owned UI and SDK trees a player-facing menu is built
 // from, names a drain's time budget, its frame budget, the probe plan's
-// budget or a resource's CPU share. The drain cap's own gate is
+// budget, a resource's CPU share or the target slice allotment (the frame
+// thread's time share the lightmap's slices are sized to). The drain cap's own gate is
 // `no_player_setting_names_the_drain_cap`, which also covers `drain_budget`.
 #[test]
 fn no_player_setting_names_a_streaming_time_budget() {
@@ -32,6 +33,7 @@ fn no_player_setting_names_a_streaming_time_budget() {
         "budget_ms",
         "cpu_share",
         "cpu share",
+        "allotment",
         "budget_limits",
         "budgetlimits",
     ];

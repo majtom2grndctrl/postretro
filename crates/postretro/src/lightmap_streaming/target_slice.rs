@@ -6,8 +6,9 @@ use postretro_level_loader::{LightmapDrainBatch, LightmapTarget};
 
 use super::*;
 
-// Target slots a batch's choice examined, for the proof that a batch costs
-// its pending deltas and its own slice, never a walk of every target.
+// Target units a batch's choice took, deltas and reset targets alike, for
+// the proof that a batch costs its own slice, never a walk of the pending
+// backlog or of every target.
 #[cfg(test)]
 thread_local!(static TARGET_WALK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) });
 
@@ -17,8 +18,8 @@ pub(super) fn target_walk() -> u64 {
 }
 
 #[cfg(test)]
-fn count_target_walk(slots: usize) {
-    TARGET_WALK.with(|walk| walk.set(walk.get() + slots as u64));
+fn count_target_walk(units: usize) {
+    TARGET_WALK.with(|walk| walk.set(walk.get() + units as u64));
 }
 
 /// Target units a play batch carries until the renderer's cost a unit is
@@ -34,8 +35,9 @@ fn count_target_walk(slots: usize) {
 pub(crate) const TARGET_UNITS_PER_DRAIN: usize = 256;
 
 /// A unit's place in slice order: removes first, then sets by class
-/// (mandatory, visible, band), each by block id.
-type UnitKey = (u8, u32);
+/// (mandatory, visible, band), each by block id. The pending deltas are kept
+/// in this order, so a slice takes the first of them without a sort.
+pub(super) type UnitKey = (u8, u32);
 
 /// The key past every unit: the slice carries all of them.
 const EVERY_UNIT: UnitKey = (u8::MAX, u32::MAX);
@@ -46,14 +48,14 @@ fn unit_key(target: Option<BlockTarget>, block: u32) -> UnitKey {
 
 /// One drain's chosen units: every outstanding unit keyed at or before
 /// `last`. Pending deltas and unsent reset targets compete in that one
-/// order, so the delta units are a prefix of the sorted pending list and the
-/// reset units a prefix of the unsent targets in class order.
+/// order, so the delta units are a prefix of the pending set and the reset
+/// units a prefix of the unsent targets in class order.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct TargetSlice {
     /// The unit count it was chosen at.
     count: usize,
     last: UnitKey,
-    /// The pending deltas it carries: the sorted list's first ones.
+    /// The pending deltas it carries: the pending set's first ones.
     deltas: usize,
 }
 
@@ -70,33 +72,54 @@ impl TargetSlice {
 }
 
 impl LightmapResidencyController {
-    /// Chooses the next batch's units, at most `count` of them. Deltas net
-    /// first: a block whose target is back to what was sent, or that rides
-    /// an unsent reset target, leaves the pending list without spending a
-    /// unit. The work is the pending list and the slice's own reset targets,
-    /// never a walk of every target. Choosing sends nothing and leaves the
-    /// netted list sorted, so the batch that follows sends exactly this
-    /// choice unless a retarget or a rollback drops it first.
-    pub(super) fn choose_slice(&mut self, count: usize) -> TargetSlice {
-        let owed = self.reset.owed();
-        #[cfg(test)]
-        count_target_walk(self.pending_delta.len());
-        let (slots, reset) = (&mut self.slots, &self.reset);
-        self.pending_delta.retain(|&block| {
-            let slot = &mut slots[block as usize];
-            let delta = !owed
-                && !reset.is_unsent(block)
-                && slot.target.map(|target| target.wire(block)) != slot.sent;
-            slot.pending_delta = delta;
-            delta
-        });
-        let slots = &self.slots;
-        self.pending_delta
-            .sort_unstable_by_key(|&block| unit_key(slots[block as usize].target, block));
-        let mut deltas = self
-            .pending_delta
-            .iter()
-            .map(|&block| unit_key(slots[block as usize].target, block));
+    /// Whether `block`'s target differs from what the renderer last
+    /// accepted, so a delta must carry it. No block owes one while a reset
+    /// is owed, nor one whose unsent target rides its reset slice.
+    fn owes_delta(&self, block: u32) -> bool {
+        let slot = &self.slots[block as usize];
+        !self.reset.owed()
+            && !self.reset.is_unsent(block)
+            && slot.target.map(|target| target.wire(block)) != slot.sent
+    }
+
+    /// Queues `block`'s delta at the key of its current target, or nets it
+    /// away: a block whose target is back to what was sent, or that rides an
+    /// unsent reset target, leaves the pending set without spending a unit.
+    /// `queued_at` is the target its queued delta was keyed by, the one a
+    /// retarget replaced, so a class change or a set turned remove moves the
+    /// block to its new place in slice order. Call wherever a block's target
+    /// or sent target changes outside a slice, so the set and each slot's
+    /// `pending_delta` stay netted between drains.
+    pub(super) fn requeue_delta(&mut self, block: u32, queued_at: Option<BlockTarget>) {
+        let delta = self.owes_delta(block);
+        let slot = &mut self.slots[block as usize];
+        if slot.pending_delta {
+            self.pending_delta.remove(&unit_key(queued_at, block));
+        }
+        if delta {
+            self.pending_delta.insert(unit_key(slot.target, block));
+        }
+        slot.pending_delta = delta;
+    }
+
+    /// Drops every pending delta: a reset is owed again, and it resends
+    /// every target. Its work is the pending set, on a failed reset batch
+    /// alone.
+    pub(super) fn drop_pending_deltas(&mut self) {
+        for &(_, block) in &self.pending_delta {
+            self.slots[block as usize].pending_delta = false;
+        }
+        self.pending_delta.clear();
+    }
+
+    /// Chooses the next batch's units, at most `count` of them, from the
+    /// front of the pending set and of the unsent reset targets. Deltas net
+    /// as targets change (`requeue_delta`), so the work is the slice alone,
+    /// never the backlog or a walk of every target. Choosing sends nothing,
+    /// so the batch that follows sends exactly this choice unless a
+    /// retarget or a rollback drops it first.
+    pub(super) fn choose_slice(&self, count: usize) -> TargetSlice {
+        let mut deltas = self.pending_delta.iter().copied();
         let mut unsent = self
             .reset
             .unsent_in_order()
@@ -125,7 +148,7 @@ impl LightmapResidencyController {
             last = Some(key);
         }
         #[cfg(test)]
-        count_target_walk(taken - taken_deltas);
+        count_target_walk(taken);
         let more = next_delta.is_some() || next_unsent.is_some();
         TargetSlice {
             count,
@@ -144,7 +167,11 @@ impl LightmapResidencyController {
     /// go.
     pub(super) fn send_slice(&mut self, slice: TargetSlice, batch: &mut LightmapDrainBatch) {
         let reset = self.reset.owed();
-        for &block in &self.pending_delta[..slice.deltas] {
+        for _ in 0..slice.deltas {
+            let (_, block) = self
+                .pending_delta
+                .pop_first()
+                .expect("the chosen deltas are pending");
             let slot = &mut self.slots[block as usize];
             debug_assert!(slot.pending_delta, "the chosen deltas went stale");
             slot.pending_delta = false;
@@ -156,8 +183,11 @@ impl LightmapResidencyController {
             self.in_flight_sent.push((block, slot.sent));
             slot.sent = now;
         }
-        self.pending_delta.drain(..slice.deltas);
-        let mut targets = Vec::new();
+        // Delta units alone: a reset's targets are not deltas, whichever
+        // wire list carries them.
+        self.counters.target_deltas += (batch.target_set.len() + batch.target_remove.len()) as u64;
+        // The reset's own list when one is owed; else its targets go as sets.
+        let mut reset_targets = reset.then(Vec::new);
         loop {
             let Some((class, block)) = self.reset.unsent_in_order().next() else {
                 break;
@@ -169,23 +199,23 @@ impl LightmapResidencyController {
             let slot = &mut self.slots[block as usize];
             debug_assert!(slot.sent.is_none(), "an unsent block was sent");
             slot.sent = slot.target.map(|target| target.wire(block));
-            targets.extend(slot.sent);
+            reset_targets
+                .as_mut()
+                .unwrap_or(&mut batch.target_set)
+                .extend(slot.sent);
             // A reset batch records its slice too: a block untargeted while
             // the batch is out leaves the reset's list, and only this record
             // restores it should the batch fail.
             self.in_flight_sent.push((block, None));
         }
-        if reset {
+        if let Some(mut targets) = reset_targets {
             debug_assert_eq!(slice.deltas, 0, "a reset batch owes no delta");
             targets.sort_unstable_by_key(|target: &LightmapTarget| target.block);
             batch.target_reset = Some(targets);
             self.in_flight_reset = true;
             self.reset.begin();
-        } else {
-            batch.target_set.extend(targets);
         }
         batch.target_set.sort_unstable_by_key(|target| target.block);
-        self.counters.target_deltas += (batch.target_set.len() + batch.target_remove.len()) as u64;
     }
 
     /// Whether `block` still has a target change outstanding after this

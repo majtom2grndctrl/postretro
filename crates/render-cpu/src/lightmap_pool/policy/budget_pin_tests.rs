@@ -181,7 +181,9 @@ fn a_waiter_without_room_joins_the_try_and_the_chain_and_is_never_cut() {
 // Task 10's readings: the failure path's pool checks are budgeted passes.
 // One the clock stops reads its pool as short, so the chain repacks that
 // pool too rather than leaving it to grow: with the clock lifted, the pool
-// not under test, which has room for every pair, is not asked.
+// not under test, which has room for every pair, is not asked. Every pair
+// here has a half in both pools; a pool that holds none is never short
+// (`budget_pair_tests`).
 #[test]
 fn a_pool_check_the_clock_stops_reads_its_pool_as_short() {
     let chain_short = |spent: bool| {

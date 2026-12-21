@@ -71,12 +71,15 @@ pub struct LightmapDrainBatch {
     pub target_set: Vec<LightmapTarget>,
     /// Blocks leaving every target, sorted by block id, unique.
     pub target_remove: Vec<u32>,
-    /// Pairs admitted by the shared drain budget this drain, and the pairs
-    /// that waited a level hold, which ride uncharged.
+    /// Every pair this batch places: those admitted by the shared drain
+    /// budget this drain, the waiters that sat out a level hold, and the
+    /// `cut` pairs; the last two ride uncharged.
     pub ready: Vec<PreparedLightmapBlock>,
-    /// The pairs of `ready` a held outcome handed back: they waited out the
-    /// level's hold, and ride this batch uncharged, outside the shared drain
-    /// budget. Sorted by block id, unique, each one of `ready`.
+    /// The pairs of `ready` that waited out the level's hold, whether a held
+    /// outcome handed them back or the frame budget cut them and they were
+    /// still queued when the hold began. They ride this batch uncharged,
+    /// outside the shared drain budget. Sorted by block id, unique, each one
+    /// of `ready`.
     pub waiters: Vec<u32>,
     /// The pairs of `ready` the renderer's frame budget cut in an earlier
     /// drain, oldest cut first. They ride uncharged, outside the shared drain
@@ -224,10 +227,12 @@ pub struct LightmapDrainOutcome {
     pub refused: Vec<LightmapRefusal>,
     /// Pairs the renderer could not place yet. Returned owned. Under a
     /// [`held`](Self::held) outcome they wait for the hold to end, and ride
-    /// the first batch after it. Otherwise the cause is either a mandatory
-    /// block waiting on a retiring pool (a counted transient miss) or a pool
-    /// that cannot grow past the device's array-layer limit, which lasts
-    /// until demand falls.
+    /// the first batch after it. Otherwise the cause is a mandatory block
+    /// waiting on a retiring pool (a counted transient miss), a pool that
+    /// cannot grow past the device's array-layer limit (which lasts until
+    /// demand falls), a pair waiting on a spread reset clear or on a growth
+    /// chain, or the frame budget: every pair of [`cut`](Self::cut) is also
+    /// here.
     pub deferred: Vec<PreparedLightmapBlock>,
     /// The deferred pairs the renderer's frame budget did not reach,
     /// mandatory or visible, in the order the drain would have placed them:
@@ -267,9 +272,10 @@ pub struct LightmapDrainOutcome {
     /// sent, whatever its clock read ([`LightmapDrainBatch::target_units`]).
     pub target_units_applied: usize,
     /// Frame-thread nanoseconds the renderer spent applying them, on the
-    /// clock its drains run on: the wall clock in play, a fixed price a unit
-    /// in the harnesses. 0 when it applied none. The controller sizes its
-    /// play slices from the cost a unit (`target_slice.rs`).
+    /// apply clock, which is separate from the drain budget's clock: the wall
+    /// clock in play, a fixed price a unit in the harnesses. 0 when it
+    /// applied none. The controller sizes its play slices from the cost a
+    /// unit (the estimator in the engine's `lightmap_streaming/slice_cost.rs`).
     pub target_apply_ns: u64,
 }
 

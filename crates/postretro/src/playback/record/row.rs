@@ -520,8 +520,9 @@ impl RowDrain {
     }
 
     /// The probe plans' work between the frame's two counter reads; `after`
-    /// `None` when probes do not stream. A session new this frame counts
-    /// from zero.
+    /// `None` when probes do not stream. A session new this frame (none at
+    /// the frame's start) counts from zero; one replaced mid-frame leaves the
+    /// frame reading zero, since the new counters sit below the old read.
     pub(crate) fn with_probe_plan(
         mut self,
         before: Option<ProbePlanCounters>,

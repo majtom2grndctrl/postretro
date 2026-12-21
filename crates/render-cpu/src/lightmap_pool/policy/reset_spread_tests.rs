@@ -4,8 +4,11 @@
 // Every drain executes on the rect mirror (`reset_spread_fixtures`); the
 // small histories also run on the texel mirror.
 
+use std::time::Duration;
+
 use postretro_level_loader::LightmapTarget;
 
+use crate::frame_budget::{BudgetClock, BudgetLimits, ScriptedClock};
 use super::capped_pool_fixtures::{CappedPool, CappedSize};
 use super::compaction_scale_tests::{Rng, SCALE_ALIGN, SCALE_EDGE, hallway_mix, scratch_layers};
 use super::gated::fills;
@@ -568,5 +571,119 @@ fn no_chain_is_asked_while_a_reset_spreads() {
     assert!(
         side.model.take_plan_request().is_some(),
         "the first drain after the spread asks for the chain: no jam"
+    );
+}
+
+// The owner's ruling, clearing first while a reset spreads: the clock still
+// stops clearing, but the drain's pairs no longer spend it first and hold the
+// spread to one entry a drain. On a clock that allows eight units a drain,
+// every spread drain clears eight old entries, or what is left, before its
+// pairs, which then take their first unit alone, so the spread ends within
+// a drain for each eight old entries. Outside a spread the pairs take the
+// clock, as before.
+#[test]
+fn clearing_goes_first_while_a_reset_spreads_and_the_pairs_take_the_clock_after() {
+    const OLD: u32 = 24;
+    const UNITS: u64 = 8;
+    let extents = [(16, 16); OLD as usize];
+    let model = test_model(extents.to_vec(), ALIGN, EDGE, 2, u32::MAX).unwrap();
+    let mut side = Side::new(model, true);
+    let set: Vec<LightmapTarget> = (0..OLD).map(mandatory).collect();
+    let all: Vec<u32> = (0..OLD).collect();
+    side.drain(None, &set, &[], &all);
+    assert_eq!(side.model.resident_blocks().len(), OLD as usize);
+    side.model.budget_drains(BudgetLimits {
+        time: Duration::from_nanos(UNITS),
+        clock: BudgetClock::UnitPriced([1; LIGHTMAP_BUDGET_STEPS]),
+        ceilings: LightmapBudgetStep::CEILINGS,
+    });
+    let clearing = LightmapBudgetStep::Clearing as usize;
+    let new_pairs = LightmapBudgetStep::NewPairs as usize;
+    // More ready pairs than the clock allows, every drain.
+    let unplaced = |side: &Side, count: usize| -> Vec<u32> {
+        (0..OLD)
+            .filter(|&block| !side.model.is_resident(block))
+            .take(count)
+            .collect()
+    };
+
+    // A new controller holds nothing resident: its first pairs are ready.
+    let pairs: Vec<u32> = (0..4).collect();
+    side.drain(Some(&set), &[], &[], &pairs);
+    let mut left = u64::from(OLD);
+    let mut drains = 1;
+    loop {
+        let units = side.model.drain_steps().budget_units;
+        assert_eq!(
+            units[clearing],
+            UNITS.min(left),
+            "drain {drains}: clearing took the clock first"
+        );
+        if left >= UNITS {
+            assert_eq!(units[new_pairs], 1, "drain {drains}: the pairs' first unit alone");
+        }
+        if !side.model.reset_spreading() {
+            break;
+        }
+        left = side.model.reset_entries_left() as u64;
+        let pairs = unplaced(&side, 4);
+        side.drain(None, &[], &[], &pairs);
+        drains += 1;
+        assert!(
+            drains <= OLD.div_ceil(UNITS as u32),
+            "a drain for each eight old entries at most: {drains}"
+        );
+    }
+
+    let pairs = unplaced(&side, UNITS as usize + 2);
+    assert_eq!(pairs.len(), UNITS as usize + 2);
+    let installed = side.drain(None, &[], &[], &pairs).installed.len();
+    assert_eq!(installed, UNITS as usize, "outside a spread the pairs take the clock");
+    assert_eq!(side.model.drain_steps().budget_units[clearing], 0);
+}
+
+// The same ruling on a clock already spent when each drain starts: clearing
+// still goes first, and as a cheap step it reads the clock once every
+// `CHEAP_UNITS_PER_CLOCK_READ` units, so it clears at least one entry and at
+// most one read's worth a drain, with no floor beyond that. The spread ends
+// within a drain for each old entry, and the pairs install once it has.
+#[test]
+fn on_a_clock_spent_at_the_drain_start_a_spread_clears_at_most_a_clock_reads_worth_a_drain() {
+    let (mut side, _) = six_resident();
+    side.model.budget_drains(BudgetLimits {
+        time: Duration::ZERO,
+        clock: BudgetClock::Scripted(ScriptedClock::new(0)),
+        ceilings: LightmapBudgetStep::CEILINGS,
+    });
+    let clearing = LightmapBudgetStep::Clearing as usize;
+    let unplaced = |side: &Side| -> Vec<u32> {
+        (0..6)
+            .filter(|&block| !side.model.is_resident(block))
+            .take(2)
+            .collect()
+    };
+    let set: Vec<LightmapTarget> = (0..6).map(mandatory).collect();
+    side.drain(Some(&set), &[], &[], &[5, 4]);
+    let mut drains = 1;
+    loop {
+        let cleared = side.model.drain_steps().budget_units[clearing];
+        assert!(
+            (1..=crate::frame_budget::CHEAP_UNITS_PER_CLOCK_READ).contains(&cleared),
+            "drain {drains}: at least the first unit, at most a clock read's worth: {cleared}"
+        );
+        if !side.model.reset_spreading() {
+            break;
+        }
+        let pairs = unplaced(&side);
+        side.drain(None, &[], &[], &pairs);
+        drains += 1;
+        assert!(drains <= 6, "a drain for each old entry at most: {drains}");
+    }
+    let before = side.model.resident_blocks().len();
+    let pairs = unplaced(&side);
+    side.drain(None, &[], &[], &pairs);
+    assert!(
+        side.model.resident_blocks().len() > before,
+        "once the spread ends, a pair installs on the same spent clock"
     );
 }

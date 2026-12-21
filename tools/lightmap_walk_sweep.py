@@ -3,9 +3,11 @@
 
 The walk measurement (`lightmap_residency_walks_from_prl`, an ignored test in
 the engine binary) repeats exactly in completed-reads mode, but its outcome is
-chaotic in its levers: on the stress map a target slice count of 224 gives 155
-late block-frames and 256 gives 206, while 192 gives 1096. One run per
-hypothesis therefore proves little. This script judges a hypothesis on a
+chaotic in its levers: nearby slice counts differ several-fold in late
+block-frames, so one run per hypothesis proves little. (The brief's plan.md,
+"Slices on the walk", in
+context/plans/in-progress/streaming-frame-bounds--lightmap-and-probes/plan.md,
+holds the figures.) This script judges a hypothesis on a
 spread of runs instead: it runs the walk once per value of one named lever,
 saves each run's log, reads back every `walk-result {json}` line and prints,
 per value, the late block-frames outside the stream wait, the holds and each
@@ -44,6 +46,7 @@ Measurement mode is judged as a median over price scales:
 import argparse
 import json
 import os
+import re
 import shlex
 import statistics
 import subprocess
@@ -195,7 +198,8 @@ def format_table(lever, summaries):
 
 
 def log_path(out, value):
-    return out / f"{value}.log"
+    """A value such as `34/15` must not become a nested path."""
+    return out / (re.sub(r"[^A-Za-z0-9._=+,-]", "_", value) + ".log")
 
 
 def summarize_log(lever, value, path):

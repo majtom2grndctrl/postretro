@@ -1,5 +1,5 @@
 // Always-on counters of streamed lightmap pool work, read by diagnostics.
-// See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
+// See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency; Streaming frame bounds)
 
 use postretro_render_cpu::lightmap_pool::{DrainStep, PerPool};
 
@@ -62,10 +62,11 @@ pub struct LightmapStreamCounters {
     /// Largest live, growing and retiring bytes both pools held at once,
     /// read as a generation arrives and at each swap.
     pub growth_transient_peak_bytes: u64,
-    /// Block-table entries written, the install's whole table included, each
-    /// in the drain that asks for it.
+    /// Block-table entries written, the install's whole table included and
+    /// reset clears too, each in the drain that asks for it.
     pub table_entries_written: u64,
-    /// Entries the last drain asked to write.
+    /// Entries the last drain asked to write, clears excluded: those are
+    /// counted apart in `last_drain_clears`.
     pub last_drain_table_writes: u64,
     /// Pairs the last drain placed and asked to upload.
     pub last_drain_uploads: u64,

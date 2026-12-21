@@ -167,6 +167,12 @@ class ArgumentTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 SWEEP.parse_env_pairs([bad], reserved)
 
+    def test_a_value_with_path_characters_stays_one_file_name(self):
+        path = SWEEP.log_path(Path("out"), "34/15")
+        self.assertEqual(path.parent, Path("out"))
+        self.assertNotIn("/", path.name)
+        self.assertEqual(SWEEP.log_path(Path("out"), "224"), Path("out/224.log"))
+
     def test_summarize_only_reads_the_logs_and_runs_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
             for value in VALUES:

@@ -128,6 +128,7 @@ impl LightmapPoolModel {
         self.scratch.spread_due = false;
         self.scratch.landing = false;
         self.scratch.reset_waits = false;
+        self.scratch.spreading = false;
         self.scratch.room_due = PerPool::default();
         self.scratch.chain_asked = false;
         self.scratch.try_list.clear();
@@ -158,6 +159,15 @@ impl LightmapPoolModel {
         // The budget starts at the first budgeted step: target changes and
         // sorting are the drain's fixed work.
         self.open_budget(request.settling);
+        // While a reset's old entries remain, clearing goes first, so pairs
+        // that spend the clock cannot hold the spread to one entry a drain.
+        // The clock still stops it. The spread reads as running for the
+        // whole drain, even once clearing empties it: the first try asks no
+        // chain and runs no repack here.
+        self.scratch.spreading = self.reset_spreading();
+        if self.scratch.spreading {
+            self.timed(DrainStep::ResetClearing, Self::clear_old_entries);
+        }
         self.timed(DrainStep::Waiters, Self::seat_waiters);
         if self.scratch.demand_changed {
             self.timed(DrainStep::RoomHolding, Self::demand_reopen);
@@ -499,6 +509,11 @@ impl LightmapPoolModel {
         );
         self.timed(DrainStep::ResetClearing, Self::force_old_entries);
         self.rebuild_table_writes();
+        // Clearing that went first stopped at the clock, its ceiling or the
+        // last old entry, so here it can only pass over entries the drain
+        // writes. It may have cleared an entry the drain's pairs now write:
+        // that write goes out alone.
+        self.drop_written_clears();
         self.timed(DrainStep::ResetClearing, Self::clear_old_entries);
         self.close_budget();
         self.plan.installed.sort_unstable();

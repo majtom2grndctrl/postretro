@@ -8,7 +8,9 @@ use super::*;
 pub(crate) struct LightmapResidencyCounters {
     pub(crate) baked_recomputes: u64,
     pub(crate) residency_lookups: u64,
-    /// `target_set` plus `target_remove` entries emitted (reset excluded).
+    /// Delta units sent: `target_set` plus `target_remove` entries against
+    /// what the renderer last accepted. A reset's targets are excluded,
+    /// its first slice in `target_reset` and its later slices as sets.
     pub(crate) target_deltas: u64,
     pub(crate) drains: u64,
     pub(crate) reads_requested: u64,

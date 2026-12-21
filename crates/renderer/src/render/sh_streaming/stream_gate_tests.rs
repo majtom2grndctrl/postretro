@@ -120,8 +120,9 @@ fn request_builders_name_no_wgpu_and_the_stream_thread_never_submits() {
 /// handles: the wire batch each controller sends, the jobs and notes each
 /// drain asks the stream for, and the files that build them name no wgpu
 /// type. The stream thread never calls the queue: neither its module nor the
-/// jobs it builds submits, writes through a queue or names one; the frame
-/// thread submits through the one chokepoint.
+/// jobs it builds submits, names a queue, or writes a buffer or texture except
+/// through the job's `uploads` recorder (a queue reached through a renamed
+/// binding still shows as a bare `write_buffer(` or `write_texture(`).
 #[test]
 fn lightmap_and_probe_requests_name_no_wgpu_and_the_stream_never_calls_the_queue() {
     let level_loader = |path: &str| {
@@ -211,7 +212,21 @@ fn lightmap_and_probe_requests_name_no_wgpu_and_the_stream_never_calls_the_queue
     for (path, text) in &stream_side {
         let calls = needles_in(text, &QUEUE);
         assert!(calls.is_empty(), "{path} calls the queue: {calls:?}");
+        let writes = writes_outside_uploads(text);
+        assert!(
+            writes.is_empty(),
+            "{path} writes outside the uploads recorder: {writes:?}"
+        );
     }
+    // A write through a renamed queue binding is found; the jobs' own
+    // `uploads` chain, split across lines, is not.
+    assert_eq!(
+        writes_outside_uploads("let q = &gpu.queue;\nq.write_buffer(&b, 0, &d);\n"),
+        ["write_buffer("]
+    );
+    assert!(
+        writes_outside_uploads("uploads\n    .write_texture(a, b)\n    .map_err(f)?;\n").is_empty()
+    );
     // The scan finds a queue call put on the stream thread.
     assert_eq!(
         needles_in(
@@ -292,6 +307,26 @@ fn needles_in<'a>(text: &str, needles: &[&'a str]) -> Vec<&'a str> {
         .filter(|needle| {
             text.lines()
                 .any(|line| !line.trim_start().starts_with("//") && line.contains(needle))
+        })
+        .collect()
+}
+
+/// The buffer and texture write calls in `text` whose receiver is not
+/// `uploads`, the job's staging recorder: every other receiver is a queue (or
+/// something that reaches one) under a name the `QUEUE` needles cannot know.
+fn writes_outside_uploads(text: &str) -> Vec<&'static str> {
+    let code: String = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    ["write_buffer(", "write_texture(", "write_texture_mip("]
+        .into_iter()
+        .filter(|call| {
+            code.match_indices(call).any(|(at, _)| {
+                let receiver = code[..at].trim_end().strip_suffix('.');
+                !receiver.is_some_and(|before| before.trim_end().ends_with("uploads"))
+            })
         })
         .collect()
 }

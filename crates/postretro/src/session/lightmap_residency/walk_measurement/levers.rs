@@ -39,8 +39,9 @@ pub(crate) const SLICE_COUNT_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_SLICE_COUNT";
 pub(crate) const STEP_ORDER_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_STEP_ORDER";
 
 /// Every run's priced drain clock: nanoseconds a unit of each budget step,
-/// `waiters,cut,placement,room,band,clear`. Over the pinned clock it replaces
-/// the prices alone; with the budget lifted it needs [`BUDGET_US_ENV`]. See
+/// `waiters,cut,placement,room,band,clear`. Over the pinned or measure clock it
+/// replaces the prices alone; over the real-time default's lifted budget it
+/// needs [`BUDGET_US_ENV`] with it; `lifted` named outright refuses it. See
 /// [`resolve_drain_budget`].
 pub(crate) const UNIT_NS_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_UNIT_NS";
 
@@ -60,9 +61,10 @@ pub(crate) const PRICE_SCALE_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_PRICE_SCALE";
 
 /// The completed-reads walk's pinned clock (P37): each budget unit charged a
 /// fixed cost, so the budget cuts and a walk repeats exactly on any machine.
-/// The figures are plan.md's Measurements, *Task 10: step order on the
-/// completed-reads walk* (2026-12-20, stress map, release build): ns per unit
-/// on that build's lifted pairs-first walk, weighted over the drains where a
+/// The figures are the Measurements in
+/// `context/plans/in-progress/streaming-frame-bounds--lightmap-and-probes/plan.md`,
+/// *Task 10: step order on the completed-reads walk* (2026-12-20, stress map,
+/// release build): ns per unit on that build's lifted pairs-first walk, weighted over the drains where a
 /// step took a unit. Waiters 173; the placement steps 1145 (cut pairs, new
 /// pairs and band, which that walk timed as one); room holding 778; clearing
 /// 100 (nominal: the walk makes no reset). The budget, 9.2 µs, is the lifted
@@ -77,7 +79,8 @@ pub(crate) const PINNED_DRAIN_BUDGET: WalkDrainBudget = WalkDrainBudget {
 };
 
 /// Each budget step's cost a unit on the slower measured target: the Mac's,
-/// in process, from plan.md's *Task 10* walk, as [`PINNED_DRAIN_BUDGET`]
+/// in process, from the *Task 10* walk in
+/// `context/plans/in-progress/streaming-frame-bounds--lightmap-and-probes/plan.md`, as [`PINNED_DRAIN_BUDGET`]
 /// gives them.
 const SLOWER_TARGET_UNIT_NS: [u64; LIGHTMAP_BUDGET_STEPS] = [173, 1145, 1145, 778, 1145, 100];
 
@@ -235,7 +238,7 @@ pub(crate) fn parse_price_scale(value: &str) -> Result<WalkPriceScale, String> {
     Ok(WalkPriceScale { factor })
 }
 
-fn order_name(order: StepOrder) -> &'static str {
+pub(super) fn order_name(order: StepOrder) -> &'static str {
     match order {
         StepOrder::PairsFirst => "pairs-first",
         StepOrder::RoomFirst => "room-first",

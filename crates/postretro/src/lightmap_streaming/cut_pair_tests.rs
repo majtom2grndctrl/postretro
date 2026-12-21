@@ -2,7 +2,9 @@
 //! See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency, Streaming frame bounds)
 
 use log::Level;
-use postretro_level_loader::{LightmapDrainBatch, LightmapDrainOutcome};
+use postretro_level_loader::{
+    LightmapBlockClass, LightmapDrainBatch, LightmapDrainOutcome, LightmapTarget,
+};
 use postretro_test_log_capture::LogCapture;
 
 use super::*;
@@ -407,6 +409,157 @@ fn a_frame_budget_wait_past_the_ceiling_is_logged_and_counted() {
         Level::Warn,
         "block 2's pair, cut by the renderer's drain budget",
     );
+}
+
+/// [`two_cut`], then `drains` more batches that cut both pairs again: each
+/// pair's wait is then `drains`.
+fn cut_for(drains: u32) -> Rig {
+    let mut rig = two_cut();
+    for _ in 0..drains {
+        let batch = rig.portal(0, &[]).unwrap();
+        assert_eq!(batch.cut, vec![2, 1]);
+        let verdict = Verdict {
+            cut: &[2, 1],
+            ..Verdict::NONE
+        };
+        rig.controller
+            .apply_outcome(verdict.outcome(batch))
+            .unwrap();
+    }
+    assert_eq!(rig.controller.counters().cut_waits_past_ceiling, 0);
+    rig
+}
+
+// AC 23 (P39): a wait that passes the ceiling on the outcome that places
+// its pair is logged and counted once: the queue's walk never sees it.
+#[test]
+fn a_frame_budget_wait_placed_as_it_passes_the_ceiling_is_logged_and_counted() {
+    let capture = LogCapture::start();
+    let mut rig = cut_for(HOLD_CEILING_FRAMES);
+    let batch = rig.portal(0, &[]).unwrap();
+    assert_eq!(batch.cut, vec![2, 1]);
+    let verdict = Verdict {
+        installed: &[1, 2],
+        ..Verdict::NONE
+    };
+    rig.controller
+        .apply_outcome(verdict.outcome(batch))
+        .unwrap();
+    let counters = rig.controller.counters();
+    assert_eq!(counters.longest_cut_wait_frames, HOLD_CEILING_FRAMES + 1);
+    assert_eq!(counters.cut_waits_past_ceiling, 2, "each wait once");
+    for block in [1, 2] {
+        capture.assert_logged_once(
+            Level::Warn,
+            &format!("block {block}'s pair, cut by the renderer's drain budget"),
+        );
+    }
+}
+
+// AC 23 (P39): likewise a wait that passes the ceiling on the held outcome
+// that turns its pair into a hold waiter.
+#[test]
+fn a_frame_budget_wait_made_a_waiter_as_it_passes_the_ceiling_is_logged_and_counted() {
+    let capture = LogCapture::start();
+    let mut rig = cut_for(HOLD_CEILING_FRAMES);
+    let batch = rig.portal(0, &[]).unwrap();
+    assert_eq!(batch.cut, vec![2, 1]);
+    let verdict = Verdict {
+        deferred: &[1, 2],
+        held: true,
+        ..Verdict::NONE
+    };
+    rig.controller
+        .apply_outcome(verdict.outcome(batch))
+        .unwrap();
+    let counters = rig.controller.counters();
+    assert_eq!(counters.cut_to_waiter, 2);
+    assert_eq!(counters.cut_waits_past_ceiling, 2, "each wait once");
+    for block in [1, 2] {
+        capture.assert_logged_once(
+            Level::Warn,
+            &format!("block {block}'s pair, cut by the renderer's drain budget"),
+        );
+    }
+}
+
+// AC 18 (P11): a pair the budget cuts after a retarget demoted its block to
+// the band while the batch was out is no cut pair: it does not join the
+// cut queue, and is a deferral, offered and charged again.
+#[test]
+fn a_pair_cut_after_its_block_dropped_to_the_band_is_offered_and_charged_again() {
+    let mut rig = Rig::corridor(None);
+    for _ in 0..3 {
+        let batch = rig.portal(0, &[]).unwrap();
+        rig.install_all(&batch, headroom(1));
+        rig.complete_all();
+    }
+    // A portal frame draws cell 3: band block 3's pair rides at visible.
+    let batch = rig.portal(0, &[3]).unwrap();
+    assert_eq!(blocks_of(&batch), vec![3]);
+    let class = |rig: &Rig| rig.controller.target(3).map(|target| target.class);
+    assert_eq!(class(&rig), Some(LightmapBlockClass::Visible));
+    // Undrawn while the batch is out, block 3 drops back to the band.
+    assert!(rig.portal(0, &[]).is_none(), "the batch is outstanding");
+    assert_eq!(class(&rig), Some(LightmapBlockClass::Band));
+    let before = rig.controller.counters();
+    let verdict = Verdict {
+        cut: &[3],
+        ..Verdict::NONE
+    };
+    rig.controller
+        .apply_outcome(verdict.outcome(batch))
+        .unwrap();
+    let counters = rig.controller.counters();
+    assert_eq!(
+        (
+            counters.cut_pairs - before.cut_pairs,
+            counters.deferrals - before.deferrals
+        ),
+        (0, 1),
+        "a deferral, not a cut pair"
+    );
+    assert_eq!(rig.controller.phase(3), BlockPhase::Ready);
+
+    let batch = rig.portal(0, &[]).unwrap();
+    assert!(batch.cut.is_empty(), "{batch:?}");
+    let admission = rig.drain.admission(StreamResource::LightmapBlock);
+    assert_eq!(admission.admitted, 1, "offered and admitted: {admission:?}");
+    assert_eq!(blocks_of(&batch), vec![3]);
+}
+
+// The contract: an outcome may cut only a pair whose block was sent
+// mandatory or visible, never one sent band or with no target sent.
+#[test]
+fn an_outcome_cutting_a_pair_not_sent_mandatory_or_visible_is_refused() {
+    type Sent = fn(Option<LightmapTarget>) -> Option<LightmapTarget>;
+    let band: Sent = |sent| {
+        sent.map(|target| LightmapTarget {
+            class: LightmapBlockClass::Band,
+            ..target
+        })
+    };
+    let none: Sent = |_| None;
+    for sent in [band, none] {
+        let (mut rig, batch) = three_ready();
+        let slot = &mut rig.controller.slots[1];
+        slot.sent = sent(slot.sent);
+        let verdict = Verdict {
+            installed: &[0, 2],
+            cut: &[1],
+            ..Verdict::NONE
+        };
+        let error = rig
+            .controller
+            .apply_outcome(verdict.outcome(batch))
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("cut pair 1 was not sent mandatory or visible"),
+            "{error}"
+        );
+    }
 }
 
 // AC 17 (P10): a play batch never carries more pairs than the permit cap:

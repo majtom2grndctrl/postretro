@@ -55,8 +55,12 @@ const WARM_STAGING_BYTES: u64 = 4 * 1024 * 1024;
 const WARM_STAGING_BUFFERS: usize = 4;
 
 /// A play drain's frame-thread time for its budgeted steps: the lightmap's
-/// share of the frame's streaming budget (plan.md, *Owner decisions*). A
-/// settling drain, preload's or capture's, is lifted.
+/// 1.7 ms CPU share of the frame's streaming budget, less the 1.14 ms worst
+/// frame-thread work outside those steps (Mac, the slower machine). The
+/// figures are in the brief's plan.md (Measurements, "Figures for part 2",
+/// under "Checkpoint 2, permit returned at placement"):
+/// `context/plans/in-progress/streaming-frame-bounds--lightmap-and-probes/plan.md`.
+/// A settling drain, preload's or capture's, is lifted.
 pub const LIGHTMAP_DRAIN_TIME_BUDGET: std::time::Duration = std::time::Duration::from_micros(560);
 
 // The clearing ceiling is one warmed staging buffer of entries.

@@ -126,26 +126,26 @@ impl<const N: usize> FrameBudget<N> {
         self.deadline_ns.is_none() && self.ceilings.iter().all(|&c| c == u64::MAX)
     }
 
-    /// Whether `step` may take another unit: always its pass's first,
-    /// otherwise while its ceiling has room and the clock reads short of
-    /// the budget. Reads the clock.
+    /// Whether `step` may take another unit: while its ceiling, counted
+    /// over the whole drain, has room, and then always its pass's first,
+    /// otherwise while the clock reads short of the budget. Reads the clock.
     pub fn may_continue(&mut self, step: usize) -> bool {
-        if self.pass_units[step] == 0 {
-            return true;
+        if self.stopped_at_ceiling(step) {
+            return false;
         }
-        !self.stopped_at_ceiling(step) && !self.time_spent()
+        self.pass_units[step] == 0 || !self.time_spent()
     }
 
     /// [`Self::may_continue`] for a step of cheap units: a wall or scripted
     /// clock is read every [`CHEAP_UNITS_PER_CLOCK_READ`] units of the pass,
     /// a priced one every unit. The ceiling is checked every unit.
     pub fn may_continue_cheap(&mut self, step: usize) -> bool {
+        if self.stopped_at_ceiling(step) {
+            return false;
+        }
         let units = self.pass_units[step];
         if units == 0 {
             return true;
-        }
-        if self.stopped_at_ceiling(step) {
-            return false;
         }
         if !self.reads_free() && !units.is_multiple_of(CHEAP_UNITS_PER_CLOCK_READ) {
             return !self.spent;
@@ -154,7 +154,8 @@ impl<const N: usize> FrameBudget<N> {
     }
 
     /// A later pass of `step` in this drain: its first unit goes whatever
-    /// the clock reads.
+    /// the clock reads, though never past the step's ceiling, which counts
+    /// every pass.
     pub fn begin_pass(&mut self, step: usize) {
         self.pass_units[step] = 0;
     }
@@ -178,7 +179,8 @@ impl<const N: usize> FrameBudget<N> {
         self.units
     }
 
-    /// Steps a ceiling stopped with work left before the clock was spent.
+    /// Steps a ceiling stopped with work left where the clock would not
+    /// have stopped them.
     pub fn at_ceiling(&self) -> [bool; N] {
         self.at_ceiling
     }
@@ -231,12 +233,20 @@ impl<const N: usize> FrameBudget<N> {
         self.spent
     }
 
+    /// Whether `step` has taken its ceiling's units this drain. The stop is
+    /// noted as the ceiling's only when the clock would not have stopped the
+    /// step there too: a pass's first unit, which the clock never refuses,
+    /// or a clock that reads short of the budget. Reads the clock once, at
+    /// the stop.
     fn stopped_at_ceiling(&mut self, step: usize) -> bool {
-        let reached = self.units[step] >= self.ceilings[step];
-        if reached && !self.spent {
+        if self.units[step] < self.ceilings[step] {
+            return false;
+        }
+        let clock_stops = self.pass_units[step] > 0 && self.time_spent();
+        if !clock_stops {
             self.at_ceiling[step] = true;
         }
-        reached
+        true
     }
 }
 
@@ -364,6 +374,61 @@ mod tests {
             spent.at_ceiling(),
             [false, false],
             "the clock stopped it first"
+        );
+    }
+
+    // P10: a ceiling counts every pass of its step. A later pass of a step
+    // at its ceiling takes no first unit, so the step stays at the ceiling;
+    // the clock read short of the budget, so the stop is the ceiling's.
+    #[test]
+    fn a_later_pass_of_a_step_at_its_ceiling_takes_no_first_unit() {
+        let clock = ScriptedClock::new(0);
+        let mut budget = FrameBudget::<2>::open(&BudgetLimits {
+            time: Duration::from_nanos(100),
+            clock: BudgetClock::Scripted(clock.clone()),
+            ceilings: [3, u64::MAX],
+        });
+        assert_eq!(take(&mut budget, A), 3);
+        budget.begin_pass(A);
+        assert_eq!(take(&mut budget, A), 0, "no first unit past the ceiling");
+        budget.begin_pass(A);
+        assert!(!budget.may_continue_cheap(A), "cheap steps alike");
+        assert_eq!(budget.units()[A], 3);
+        assert_eq!(budget.at_ceiling(), [true, false]);
+    }
+
+    // P10: a later pass's first unit stopped at the ceiling on a spent clock
+    // is the ceiling's stop, since the clock never refuses a first unit; a
+    // stop within a pass on a spent clock is the clock's.
+    #[test]
+    fn a_ceiling_stop_is_noted_only_where_the_clock_would_not_have_stopped_the_step() {
+        let clock = ScriptedClock::new(0);
+        let limits = BudgetLimits {
+            time: Duration::from_nanos(100),
+            clock: BudgetClock::Scripted(clock.clone()),
+            ceilings: [2, u64::MAX],
+        };
+        // The clock is past the budget, unread, when the ceiling is reached
+        // within a pass: the clock would have stopped it.
+        let mut within = FrameBudget::<2>::open(&limits);
+        within.record(A);
+        within.record(A);
+        clock.set(1_000);
+        assert!(!within.may_continue(A));
+        assert_eq!(within.at_ceiling(), [false, false], "the clock's stop");
+        assert!(within.spent(), "read before the stop was named");
+
+        clock.set(0);
+        let mut first = FrameBudget::<2>::open(&limits);
+        first.record(A);
+        first.record(A);
+        clock.set(1_000);
+        first.begin_pass(A);
+        assert!(!first.may_continue(A));
+        assert_eq!(
+            first.at_ceiling(),
+            [true, false],
+            "a first unit: the ceiling's"
         );
     }
 

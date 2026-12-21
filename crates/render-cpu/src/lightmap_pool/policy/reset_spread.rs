@@ -10,8 +10,10 @@
 // address their rects, which still hold their own texels; the table mirror
 // (`table_mirror`) knows them. Each drain clears them oldest first on its time
 // budget, at most `RESET_CLEARS_PER_DRAIN`, each in the mirror at once, so the
-// clock times all of a clear's frame-thread work; any rect a new pair's upload
-// takes clears every old entry addressing it in the same submission. While old entries remain, no
+// clock times all of a clear's frame-thread work. While they remain, clearing
+// runs before the drain's pairs, so pairs that spend the clock cannot hold it
+// to one entry a drain. Any rect a new pair's upload takes clears every old
+// entry addressing it in the same submission. While old entries remain, no
 // repack runs and no chain is asked: either would move texels into rects old
 // entries address. A reset is also the reopen log's barrier: it takes the log
 // whole (`demand_pass::reopen_at_reset`).
@@ -29,9 +31,10 @@ use super::targets::Targets;
 use super::{BlockAddresses, BlockTableEntry, JournalOp, LightmapPoolModel, TableWrite};
 
 /// Old entries a drain clears at most, whatever its clock reads: the table
-/// entries one warmed 4 MiB lightmap staging buffer holds, the memory
-/// ledger's bound on what one drain hands the stream. A guard no level
-/// approaches; the time budget binds first.
+/// entries one warmed 4 MiB lightmap staging buffer holds. The clears share
+/// that buffer with the drain's payloads and table writes, so this count
+/// alone can fill it: a guard the time budget binds before, not the whole
+/// of the ledger's bound on what one drain hands the stream.
 pub const RESET_CLEARS_PER_DRAIN: usize = (4 << 20) / super::super::BLOCK_TABLE_ENTRY_BYTES;
 
 #[derive(Debug)]
@@ -379,13 +382,15 @@ impl LightmapPoolModel {
         self.reset.forced = forced;
     }
 
-    /// The oldest old entries, after the table writes: one unit each on the
-    /// drain's time budget, each cleared in the mirror at once and
-    /// journaled, its non-resident write in
-    /// [`DrainPlan::clears`](super::DrainPlan::clears). A clear's whole
-    /// frame-thread cost is in its unit, so the clock bounds it. An entry the
-    /// drain already writes, forced or moved, stays old until that write
-    /// lands; passing over it costs a unit too.
+    /// The oldest old entries: one unit each on the drain's time budget,
+    /// each cleared in the mirror at once and journaled, its non-resident
+    /// write in [`DrainPlan::clears`](super::DrainPlan::clears). A clear's
+    /// whole frame-thread cost is in its unit, so the clock bounds it. While
+    /// a spread runs it goes ahead of the drain's pairs, which may then write
+    /// an entry it cleared; the write goes out alone. Run after the table
+    /// writes, it passes over an entry the drain already writes, forced or
+    /// moved, which stays old until that write lands; passing costs a unit
+    /// too.
     pub(super) fn clear_old_entries(&mut self) {
         let Some(mirror) = &self.reset.mirror else {
             return;
@@ -430,6 +435,19 @@ impl LightmapPoolModel {
             #[cfg(test)]
             count(|w| w.units += 1);
         }
+    }
+
+    /// Clears the drain's own table writes supersede leave its plan: those
+    /// entries go out as the writes, and the mirror already holds each
+    /// cleared. Only clearing that ran ahead of the pairs leaves any. Work:
+    /// a search of the writes per clear.
+    pub(super) fn drop_written_clears(&mut self) {
+        let writes = &self.plan.table_writes;
+        self.plan.clears.retain(|clear| {
+            writes
+                .binary_search_by_key(&clear.index, |write| write.index)
+                .is_err()
+        });
     }
 
     /// Undo of [`JournalOp::ClearOld`].

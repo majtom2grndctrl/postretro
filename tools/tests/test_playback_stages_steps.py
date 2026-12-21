@@ -179,7 +179,8 @@ class StreamWaitAndCutsTests(unittest.TestCase):
         self.assertEqual(cuts["probes"], {"total": 4, "max": 3, "max_frame": 2})
         clears = self.view["reset_clears"]
         self.assertEqual(clears["entries"]["total"], 300)
-        self.assertEqual(clears["table_write_runs"]["max"], 4)
+        self.assertNotIn("table_write_runs", clears)
+        self.assertEqual(self.view["table_write_runs"]["max"], 4)
 
     def test_the_text_reads_each_new_figure(self):
         text = SR.render_stages_text(self.summary)
@@ -188,7 +189,8 @@ class StreamWaitAndCutsTests(unittest.TestCase):
                      "reset entries cleared: 300, most in a frame 300 (frame 2)",
                      "stream wait, lightmap: most pairs waiting 20 (frame 2), most batches out 2",
                      "stream wait, probes: most probes waiting 16 (frame 1)",
-                     "stream wait, SH: most clusters waiting 3 (frame 1), 1 frames ended"):
+                     "block table write runs, installs included: 4, most in a frame 4",
+                     "stream wait, SH, its own wider wait: most clusters waiting 3 (frame 1), 1 frames ended"):
             self.assertIn(line, text)
 
     def test_a_record_from_before_the_fields_reads_unrecorded(self):

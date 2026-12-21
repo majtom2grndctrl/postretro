@@ -47,6 +47,8 @@ pub(crate) struct ProbeResidencyCounters {
     /// Ready band reads a drain found no free slot for.
     pub(crate) yielded: u64,
     /// Ready probes a drain's time budget left unreached, each time it did.
+    /// Controller-level tests check cuts here; the session's plan counters
+    /// carry the same count for the playback row.
     pub(crate) cut: u64,
     /// Drawn-not-resident episodes, counted once per continuous episode in
     /// play.

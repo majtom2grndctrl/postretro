@@ -248,7 +248,9 @@ impl LightmapPoolModel {
         self.scratch.try_list.clear();
         self.scratch.band_ready.clear();
         self.scratch.seated_waiters.clear();
-        // Its only budgeted step is clearing, lifted while settling.
+        // Its only budgeted step is clearing: a held drain places no pairs
+        // and runs no room holding, the other steps the budget stops.
+        // Lifted while settling.
         self.open_budget(request.settling);
         // A drain that lands nothing and has no generation to slice applies
         // only a spread's slice: it makes no room.

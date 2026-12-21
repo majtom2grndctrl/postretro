@@ -57,7 +57,8 @@ impl ProbeResidencyController {
     ///
     /// The plan reads the clock between probes and stops at the first probe
     /// boundary past the budget, a pass of departures and one of installs,
-    /// each taking at least one probe whatever the clock reads. A departure
+    /// each taking at least one probe whatever the clock reads unless its
+    /// step's drain-wide ceiling is already reached. A departure
     /// it did not reach stays planned and leaves in a later drain; a ready
     /// probe it did not reach comes back in [`ProbeDrainPlan::cut`],
     /// uncommitted, with no eviction made for it, capacity victims included.

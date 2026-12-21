@@ -34,8 +34,9 @@ const _: () = assert!(!PROBE_PLAN_TIME_BUDGET.is_zero());
 
 /// The plan's budgeted steps. Each class runs a pass of each, departures
 /// then installs, and every pass takes its first unit whatever the clock
-/// reads: each class plans at least one departure and one install a drain
-/// when it has them.
+/// reads, short of the step's drain-wide ceiling: each class plans at least
+/// one departure and one install a drain when it has them and the ceiling
+/// has room.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProbePlanStep {
     /// One planned probe past its hysteresis, evicted.

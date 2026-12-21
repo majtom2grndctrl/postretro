@@ -131,25 +131,33 @@ fn waiters_seat_whole_on_a_spent_clock_and_their_time_spends_the_budget() {
 }
 
 // AC 18 (P11): cut pairs place before new pairs, in the controller's order,
-// and each takes its own first unit.
+// oldest cut first. While a cut pair the clock did not reach waits, the new
+// pairs' step takes no first unit; once every cut pair is placed, it does.
 #[test]
 fn cut_pairs_place_before_new_pairs_in_request_order() {
-    let mut h = roomy(8);
-    let set: Vec<LightmapTarget> = (0..8).map(mandatory).collect();
-    h.model.plan_drain(request(&set, &[], &[], &[]));
-    h.execute();
-    priced(&mut h.model, 2);
-    let cut = [6, 2, 4];
-    let ready = [6, 2, 4, 0, 1];
-    h.model.plan_drain(request(&[], &ready, &[], &cut));
-    let plan = h.model.plan();
-    let order: Vec<u32> = plan.uploads.iter().map(|upload| upload.block).collect();
+    let drain = |cut: &[u32], ready: &[u32]| {
+        let mut h = roomy(8);
+        let set: Vec<LightmapTarget> = (0..8).map(mandatory).collect();
+        h.model.plan_drain(request(&set, &[], &[], &[]));
+        h.execute();
+        priced(&mut h.model, 2);
+        h.model.plan_drain(request(&[], ready, &[], cut));
+        let plan = h.model.plan();
+        let order: Vec<u32> = plan.uploads.iter().map(|upload| upload.block).collect();
+        let cut = plan.cut.clone();
+        h.execute();
+        (order, cut)
+    };
+    let (order, cut) = drain(&[6, 2, 4], &[6, 2, 4, 0, 1]);
+    assert_eq!(order, vec![6, 2], "the cut pairs first, in order, and no new pair");
+    assert_eq!(cut[0], 4, "the third cut pair cut again first");
+    assert_eq!(sorted(&cut[1..]), vec![0, 1], "the new pairs wait behind it");
+
+    let (order, cut) = drain(&[6, 2], &[6, 2, 0, 1]);
     assert_eq!(&order[..2], &[6, 2], "the cut pairs first, in order");
-    assert_eq!(order.len(), 3, "two cut pairs, then the new pairs' first unit");
+    assert_eq!(order.len(), 3, "every cut pair placed: the new pairs' first unit");
     assert!([0, 1].contains(&order[2]));
-    assert_eq!(plan.cut[0], 4, "the third cut pair cut again first");
-    assert_eq!(plan.cut.len(), 2);
-    h.execute();
+    assert_eq!(cut.len(), 1);
 }
 
 // AC 23 (P39, the model's half): on a spent clock, cut pairs carried back in
@@ -237,23 +245,42 @@ fn a_settling_drain_ignores_the_budget_and_the_ceilings() {
 
 // The design's failure path: a reached pair that finds no room rolls the
 // reached pairs back, and every pair the clock did not cut, reached or not,
-// takes the failure path as before the budget; the clock's cuts stay cut,
-// owned back, and are no part of the chain's list.
+// takes the failure path as before the budget, so the chain plans room for
+// all of them. The clock's cuts stay cut, owned back: a cut pair the clock
+// did not reach keeps the new pairs behind it unreached, a new pair that
+// needs the repack among them, so nothing fails.
 #[test]
-fn a_failed_try_keeps_the_clocks_cuts_and_chains_the_rest() {
-    let mut h = crossed_layers(usize::MAX);
-    h.drain(&[mandatory(6), mandatory(7)], &[], &[]);
-    h.model.plan_off_thread();
-    priced(&mut h.model, 0);
+fn a_failed_try_chains_every_pair_the_clock_did_not_cut() {
+    let try_with = |cut: &[u32]| {
+        let mut h = crossed_layers(usize::MAX);
+        h.drain(&[mandatory(6), mandatory(7)], &[], &[]);
+        h.model.plan_off_thread();
+        priced(&mut h.model, 0);
+        h.model.plan_drain(request(&[], &[4, 6, 7], &[], cut));
+        h
+    };
     // The cut pairs' step takes 6, which fits, and the clock cuts 7; the new
-    // pairs' step takes 4, which needs the repack: the try fails.
-    h.model.plan_drain(request(&[], &[4, 6, 7], &[], &[6, 7]));
+    // pairs' step takes no first unit behind it, so 4, which needs the
+    // repack, is cut too.
+    let mut h = try_with(&[6, 7]);
     let plan = h.model.plan();
-    assert_eq!(plan.cut, vec![7], "{plan:?}");
-    assert_eq!(plan.deferred, vec![4, 6], "the chain's pairs wait for it");
+    assert_eq!(plan.installed, vec![6], "{plan:?}");
+    assert_eq!(plan.cut, vec![7, 4], "oldest cut first, then the new pair");
+    assert!(plan.deferred.is_empty());
+    assert!(!h.model.level_held());
+    assert!(h.model.take_plan_request().is_none(), "nothing failed");
+    h.execute();
+
+    // The cut pairs' step takes 4 first, which needs the repack: the try
+    // fails before the clock reaches 6 or 7, and all three take the chain.
+    let mut h = try_with(&[4, 6, 7]);
+    let plan = h.model.plan();
+    assert!(plan.cut.is_empty(), "{plan:?}");
+    assert_eq!(plan.deferred, vec![4, 6, 7], "the chain's pairs wait for it");
     assert!(plan.installed.is_empty() && plan.uploads.is_empty());
     assert!(h.model.level_held(), "the chain holds the level");
-    assert!(h.model.take_plan_request().is_some(), "a chain is asked for");
+    let chain = h.model.take_plan_request().expect("a chain is asked for");
+    assert_eq!(sorted(&chain.pairs), vec![4, 6, 7]);
 }
 
 // The order switch: with nothing the room-holding step and the first try

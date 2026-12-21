@@ -105,11 +105,13 @@ impl LightmapResidencyController {
         Ok(Some(batch))
     }
 
-    /// The batch carrying `admitted` ready pairs and every waiter its slice
-    /// allows, plus the next slice of target units. While the level's pools
-    /// hold still the batch is empty: the hold's next slice. Its deltas net
-    /// in `pending_delta`, and the batches after the hold carry them a slice
-    /// at a time. Marks the batch outstanding until [`Self::apply_outcome`].
+    /// The batch carrying `admitted` ready pairs, the cut pairs and every
+    /// waiter its slice allows (cut pairs also as the batches out allow:
+    /// `cut_pairs.rs`), plus the next slice of target units. While the
+    /// level's pools hold still the batch is empty: the hold's next slice.
+    /// Its deltas net in `pending_delta`, and the batches after the hold
+    /// carry them a slice at a time. Marks the batch outstanding until
+    /// [`Self::apply_outcome`].
     #[cfg(test)]
     pub(super) fn build_batch(
         &mut self,
@@ -207,9 +209,10 @@ impl LightmapResidencyController {
 
     /// Takes back ownership after the renderer consumed the outstanding
     /// batch. Every drained pair is installed, placed, refused (band only),
-    /// deferred, or failed exactly once; a placed one installs in a later
-    /// outcome, when its batch lands. Only resident, non-mandatory blocks may be
-    /// evicted. The whole outcome is validated before any state changes.
+    /// deferred, band-cut, or failed exactly once; a placed one installs in a
+    /// later outcome, when its batch lands. Only resident, non-mandatory
+    /// blocks may be evicted. The whole outcome is validated before any state
+    /// changes.
     pub(crate) fn apply_outcome(
         &mut self,
         outcome: LightmapDrainOutcome,
@@ -451,23 +454,23 @@ impl LightmapResidencyController {
         self.drain_outstanding = false;
         let reset = std::mem::take(&mut self.in_flight_reset);
         if reset {
-            // Owed again: what its slice sent goes back to unsent.
+            // Owed again: what its slice sent goes back to unsent, and the
+            // deltas queued against it while it was out net away.
             let slots = &mut self.slots;
             self.reset
                 .owe_again(|block| slots[block as usize].sent = None);
+            self.drop_pending_deltas();
         }
         // A reset batch's record is its slice. It also restores a sliced
         // block untargeted while the batch was out, which the reset's list no
         // longer holds; the reset owed again resends the rest, so nothing
-        // queues as a delta.
+        // queues as a delta. A delta batch's changes queue again, or net
+        // against a target changed back while the batch was out.
         let mut sent = std::mem::take(&mut self.in_flight_sent);
         for &(block, before) in &sent {
-            let slot = &mut self.slots[block as usize];
-            slot.sent = before;
-            if !reset && !slot.pending_delta {
-                slot.pending_delta = true;
-                self.pending_delta.push(block);
-            }
+            self.slots[block as usize].sent = before;
+            let target = self.slots[block as usize].target;
+            self.requeue_delta(block, target);
         }
         sent.clear();
         self.in_flight_sent = sent;
@@ -508,8 +511,8 @@ impl LightmapResidencyController {
         self.in_drain.sort_unstable();
         if *scratch != self.in_drain {
             return invalid(
-                "installed, placed, refused, deferred, and failed must account for every drained \
-                 pair once"
+                "installed, placed, refused, deferred, band-cut, and failed must account for every \
+                 drained pair once"
                     .into(),
             );
         }
@@ -617,15 +620,14 @@ impl LightmapResidencyController {
             {
                 return invalid(format!("cut pair {block} did not come back deferred"));
             }
-            let band = matches!(
+            let mandatory_or_visible = matches!(
                 self.slots[block as usize].sent,
-                Some(LightmapTarget {
-                    class: LightmapBlockClass::Band,
-                    ..
-                })
+                Some(LightmapTarget { class, .. }) if class != LightmapBlockClass::Band
             );
-            if band {
-                return invalid(format!("cut pair {block} is a band target"));
+            if !mandatory_or_visible {
+                return invalid(format!(
+                    "cut pair {block} was not sent mandatory or visible"
+                ));
             }
         }
         for &block in &outcome.band_cut {

@@ -1,7 +1,7 @@
 //! Lightmap residency controller: block targets, read requests, completions.
 //! See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
@@ -62,7 +62,7 @@ pub(crate) use slice_cost::TARGET_SLICE_ALLOTMENT_NS;
 pub(crate) use slot::BlockPhase;
 use slot::{BlockSlot, HeldRoom};
 pub(crate) use target_slice::TARGET_UNITS_PER_DRAIN;
-use target_slice::TargetSlice;
+use target_slice::{TargetSlice, UnitKey};
 #[cfg(test)]
 #[path = "bounded_walk_tests.rs"]
 mod bounded_walk_tests;
@@ -197,7 +197,10 @@ pub(crate) struct LightmapResidencyController {
     /// rides a later batch uncharged, ahead of new pairs (`cut_pairs.rs`).
     /// At most [`MAX_LIGHTMAP_PERMITS`] long, as each holds a permit.
     cut_queue: VecDeque<u32>,
-    pending_delta: Vec<u32>,
+    /// Blocks whose target differs from what the renderer last accepted,
+    /// keyed in slice order and netted as targets change: a slice takes the
+    /// first of them, so a drain's work is its slice and its own retargets.
+    pending_delta: BTreeSet<UnitKey>,
     /// Targeted blocks in request order; rebuilt only when targets change.
     request_order: Vec<u32>,
     request_order_stale: bool,
@@ -380,7 +383,7 @@ impl LightmapResidencyController {
             in_drain: Vec::new(),
             in_drain_waiters: Vec::new(),
             cut_queue: VecDeque::with_capacity(MAX_LIGHTMAP_PERMITS),
-            pending_delta: Vec::new(),
+            pending_delta: BTreeSet::new(),
             request_order: Vec::new(),
             request_order_stale: true,
             requests_due: true,
@@ -518,7 +521,7 @@ impl LightmapResidencyController {
     }
 
     /// The target units the next play drain's slice carries: the slice
-    /// allotment over the renderer's measured cost a unit, at least one,
+    /// allotment over the renderer's estimated cost a unit, at least one,
     /// and [`TARGET_UNITS_PER_DRAIN`] until a cost is measured. Fixed when a
     /// batch is built, so the renderer applies every unit it is sent.
     pub(crate) fn play_slice_size(&self) -> usize {
@@ -537,9 +540,9 @@ impl LightmapResidencyController {
     }
 
     /// The renderer's cost a target unit as the controller estimates it, in
-    /// picoseconds; `None` before the first measurement.
+    /// picoseconds: the slower target's measured cost before any reading.
     #[cfg(test)]
-    pub(crate) fn target_unit_cost_ps(&self) -> Option<u64> {
+    pub(crate) fn target_unit_cost_ps(&self) -> u64 {
         self.slice_cost.ps_per_unit()
     }
 
@@ -574,7 +577,6 @@ impl LightmapResidencyController {
             self.in_drain.capacity(),
             self.in_drain_waiters.capacity(),
             self.cut_queue.capacity(),
-            self.pending_delta.capacity(),
             self.request_order.capacity(),
             self.outcome_scratch.capacity(),
         ]);

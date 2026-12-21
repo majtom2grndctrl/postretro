@@ -70,6 +70,26 @@ fn a_target_change_undone_before_it_is_sent_never_goes_and_spends_no_unit() {
     assert!(slices.frame(A, &[]).0.is_empty(), "nothing went later");
 }
 
+// P40: a target change made while the backlog waits moves the block to its
+// new place in slice order. Block 1150, queued as a band set behind the
+// teleport's removes, turns visible when drawn: it goes with the visible
+// sets, ahead of the band sets queued before it.
+#[test]
+fn a_class_change_mid_backlog_moves_the_block_to_its_new_place_in_slice_order() {
+    let mut slices = Slices::settled_at_a();
+    let count = slices.size();
+    let first = slices.frame(B, &drawn_at_b()).0;
+    assert_eq!(first, removes(0..count as u32));
+    let drawn: Vec<u32> = drawn_at_b().into_iter().chain([1150]).collect();
+    let mut batches = vec![first];
+    batches.extend(slices.frames_until_sent(B, &drawn));
+    let mut expected = removes((0..380).chain(390..600));
+    expected.extend(sets(Mandatory, 600..900));
+    expected.extend(sets(Visible, (380..390).chain([1150])));
+    expected.extend(sets(Band, (900..1150).chain(1151..1200)));
+    assert_eq!(batches.concat(), expected);
+}
+
 /// An outcome reporting no pair for `batch`, its every target unit
 /// applied, the level `held` or not.
 fn empty_outcome(batch: &LightmapDrainBatch, held: bool) -> LightmapDrainOutcome {
@@ -216,8 +236,8 @@ fn a_set_play_slice_count_slices_at_that_count_and_settling_still_sends_every_un
 }
 
 // The slice-count lever's setter and variable live only in test code: a
-// production build slices play drains at `TARGET_UNITS_PER_DRAIN` and reads
-// no environment for it.
+// production build sizes play slices from the measured cost a unit against
+// the slice allotment, and reads no environment for it.
 #[test]
 fn the_play_slice_count_lever_is_test_only() {
     use crate::session::level_streaming::drain_cap_tests::{TEST, ungated_mentions};

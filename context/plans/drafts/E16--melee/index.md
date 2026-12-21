@@ -16,6 +16,7 @@ Verified facts: (by symbol or doc section)
   - `content/dev/models/cyberpunk_weapons/melee_baton` exists, unused, with no `muzzle`.
 Not verified:
   - How a declared melee hit is validated on the host (reach, arc and span against the host's own view of the swing).
+  - How a client that predicts a swing from its clip agrees with the host. Each peer resolves clips from its own content, and clips sit outside the co-op compatibility digest; `done/E10--clip-timed-attacks` says a client-predicted use must close that gap first.
   - How the host bounds a swing rate a client declares. A swing rate sets damage per second, so accepting any rate in range is weaker than the shot-cadence check fire has. `E16--stat-driven-weapon-timings` research names a rival, revision-stamped speeds.
 Decisions:
   - (owner, 2026-12-20) Hit timing comes from the swing clip's span; where it hits is the weapon's reach and arc, never the drawn blade. An animator moving a strike moves its hit window; widening a swing needs a wider arc.

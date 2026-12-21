@@ -86,6 +86,12 @@ The leg solver gives position only. Arms need four more things. Orientation: the
 
 Palm sockets are leaf joints because a socket in a skinned model must be a joint, and a rig's hand joint frame is not a palm frame. The solve runs in the arms model's space with both models under the same post-placement offsets, so the motion layer cannot change it.
 
+### Effects from clip events
+An activation's `emits` names reactions that run on every machine that presents the shot (`ActivationEmits`). A clip mark is different: it belongs to one view. The presentation commands (`playSound`, `rumble`, `flashScreen`, `vignette`, `screenShake`) act on a player's own screen and controller, so a body event running one would shake every observer. No reaction draws a particle or a prop at a point, so nothing suits a body event yet.
+
+### A client's own body
+`apply_local_weapon_attachments` (netcode `weapon_mounts.rs`) mounts the replicated weapon on the client's own body. If that body followed predicted actions, its shadow would play `draw` with the outgoing gun in hand. The record keeps clip and mount together, one round trip late in shadows and mirrors only.
+
 ### Motion-layer handover
 The motion layer resolves each group alone, so each action hands over alone. The test is "this weapon's view entry for the action resolves", which makes a missing clip fall back to the stand-in and keeps the lockout visible. The vault lower has no clip to hand to. Fire is not in the owner's list: the kick is scaled view feel and a clip is not, so they compose unless the author turns the kick off.
 
@@ -93,8 +99,8 @@ The motion layer resolves each group alone, so each action hands over alone. The
 One rule covers every case: fire what the clip time passed since the last evaluation. Fitted clips can pass many events in one step when the duration is short; loops wrap; cuts stop the window. Reload sounds have two possible sources per weapon, clip marks and state edges, so exactly one plays: marks where the view's reload clip resolves, edges otherwise. A pawn is heard from one place per machine: its view locally, its body elsewhere.
 
 ## Dev fixture
-- The dev player declares `rifle_hold`, `rifle_fire` and `rifle_reload` on `exo_red` from the library's `idle_aiming`, `firing_rifle` and `reloading`, and no draw or put-away state, so present and absent actions are both exercised.
-- The reference rifle carries the full `clips` block; the shotgun, a per-shell weapon, shares the body entries; the pistol stays rigid with no `clips`.
+- The dev player declares `rifle_hold`, `rifle_fire` and `rifle_reload` on `exo_red` from the library's `idle_aiming`, `firing_rifle` and `reloading`. Until real clips exist, `rifle_draw` and `rifle_put_away` reuse `reloading`, as `equipment-surface.ts` does for its draw, so both show in play.
+- The reference rifle carries the full `clips` block; the shotgun, a per-shell weapon, shares the body entries without draw or put-away, so absent actions are exercised too; the pistol stays rigid with no `clips`.
 - The dev player carries `arms`.
 - An NPC with a `wield` activity timed by `swap` and a `weaponSpeed.switch` other than 1.
 - Tests build their own small skinned models with events, spans, grips and palms, as the loader tests already build fixtures.
@@ -110,6 +116,11 @@ Polish, not needed for proof: clips for the other weapons, a `putAway` clip, bod
 ## Scripting surface in Luau
 
 ```luau
+local UI = require("postretro/ui")
+
+-- Runs on the reloading player's machine alone.
+local magSeated = defineReaction("magSeated", UI.rumble(0.3, 60))
+
 -- Body entries name states on the wielder, so every rifle can share them.
 local rifleBody = {
   idle = { state = "rifle_hold" },
@@ -131,7 +142,7 @@ local rifle = defineEntity({
             clip = "reload",
             events = {
               mag_out = { sound = "weapons/rifle_mag_out" },
-              mag_in = { sound = "weapons/rifle_mag_in" },
+              mag_in = { sound = "weapons/rifle_mag_in", emits = "magSeated" },
             },
           },
           draw = { clip = "draw" },
@@ -164,6 +175,8 @@ local player = defineEntity({
     },
   },
 })
+
+return defineMod({ --[[ … ]] reactions = { magSeated }, entities = { rifle, player } })
 ```
 
 ## Pinned orderings

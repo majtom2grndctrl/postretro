@@ -20,30 +20,32 @@ Requested capability (owner, 2026-12-20): authored weapon animation in both view
   | `idle` | otherwise, charging and activation waits included | loops |
 
   A fitted action cuts `fire` and `idle`; `fire` cuts `idle`.
-- **The weapon state ends an action; a clip never does** (owner, 2026-12-20: clips stretch to the latched duration, art never changes balance). A fitted clip's time is its length times elapsed over latched duration, read from the state's own timer on the game tick and presented between ticks with frame alpha. Nothing integrates it, so a stat that speeds the action speeds the clip and a change mid-action moves nothing. A state that ends early cuts its clip. A latched duration of 0 plays no clip and fires none of its events: a 0 lower skips `putAway`, a 0 raise skips `draw`, and both skip both. `fire` ends at its clip's end or at the next action, whichever comes first.
-- **Layers** (owner, 2026-12-20; the shape is session). A mesh's animation gains one *action layer* over today's states, which become the base layer. The base layer keeps everything it has: the locomotion selector, the replicated current state, the switch count the NPC clip clock reads, and that clock. The action layer holds one state or none, and covers the joints the model tags `upperBody`, or every joint on a model with no such tag. Layers compose before the pose modifiers, whose order is unchanged. Mounts follow the drawn pose, action layer included. Hit zones and the NPC muzzle pose keep reading the base layer unmodified (`entity_model.md` §7c asks each new arm motion to decide; hit-zone authority is an Epic 21 non-goal).
+- **The weapon state ends an action; a clip never does** (owner, 2026-12-20: clips stretch to the latched duration, art never changes balance). All clip time runs on the game tick. `fire` and `idle` advance at rate 1. A fitted clip needs no rate: its time is its length times elapsed over latched duration, read from the state's own timer on the game tick and presented between ticks with frame alpha. Nothing integrates that time, so a stat that speeds the action speeds the clip and a change mid-action moves nothing. A state that ends early cuts its clip. A latched duration of 0 plays no clip and fires none of its events: a 0 lower skips `putAway`, a 0 raise skips `draw`, and both skip both. `fire` ends at its clip's end or at the next action, whichever comes first.
+- **Layers** (owner, 2026-12-20; the shape is session). A mesh's animation gains one *action layer* over today's states, which become the base layer. The base layer keeps everything it has: the locomotion selector, the replicated current state, the switch count the NPC clip clock reads, and that clock. A viewmodel has no base layer: its action is its whole pose. The action layer holds one state or none, and covers the joints the model tags `upperBody`, or every joint on a model with no such tag. Layers compose before the pose modifiers, whose order is unchanged. Mounts follow the drawn pose, action layer included. Hit zones and the NPC muzzle pose keep reading the base layer unmodified (`entity_model.md` §7c asks each new arm motion to decide; hit-zone authority is an Epic 21 non-goal).
 - **Fades** (session). A change of action fades over the incoming entry's `crossfadeMs`, and an action that ends with none after it fades out over its own. A weapon that appears, by switch, pickup or spawn, starts on its pose with no fade: the model changed on that frame.
-- **The link** (session). A weapon's `clips` block names one entry per action for each view, all optional. A `view` entry names a clip in the weapon's own viewmodel. A `body` entry names a state the wielder's `mesh.animations` declares, so a character opts in once and every weapon of that kind shares it; the action layer reads that state's `clip` and `crossfadeMs` only. There is no graph and no blend space. `clips` is presentation: each peer resolves it from its own content by weapon archetype, and it never enters the tuning payload.
-- **Body actions are for player pawns** (session). The link drives the action layer where the engine already selects locomotion. An NPC's graph plays its fire and `wield` clips on the base layer, NPCs never reload, and a second clip source would move the drawn gun off the posed muzzle.
+- **The link** (session). A weapon's `clips` block names one entry per action for each view, all optional. A `view` entry names a clip in the weapon's own viewmodel. A `body` entry names a state the wielder's `mesh.animations` declares, so a character opts in once and every weapon of that kind shares it; the action layer reads that state's `clip` and `crossfadeMs` only. Declaring a state includes marking its clip with the event names the weapons use. A mount belongs to the wielder (`entity_model.md` §Components); an action belongs to the weapon, because its kind of handling and its sounds do. There is no graph and no blend space. `clips` is presentation: each peer resolves it from its own content by weapon archetype, and it never enters the tuning payload.
+- **Body actions are for player pawns** (session). This is a third exception to the rule that weapons don't branch on actor kind (`entity_model.md` §Components, Weapon vocabulary). An NPC's graph already plays its fire and `wield` clips on the base layer, and a second clip source would move the drawn gun off the posed muzzle. Only the driver is gated: the layer works on any mesh, so an NPC that gains reload can drive it once its muzzle reads the drawn pose.
 - **Who knows an action, and when.** Each peer draws a pawn from the best source it has:
 
   | Drawn pawn | Lower, raise | Reload | Shots |
   |---|---|---|---|
-  | Local pawn, host or single player | local state | local state | local shot events |
-  | Local pawn, connected client | predicted state | the record, about one round trip late (owner, accepted) | predicted shots, never a reconcile replay |
+  | Local view and body, host or single player | local state | local state | local shot events |
+  | Local view, connected client | predicted state | the record, about one round trip late (owner, accepted) | predicted shots, never a reconcile replay |
+  | Local body, connected client | the record | the record | predicted shots |
   | Another pawn, on a client | the record | the record | the Activate cue, at its host tick |
   | A client's pawn, on the host | the values the host puts in the record | same | that pawn's shot events |
 
-  A pawn's view and its body read the same row. On the owning client a predicted state outranks the record: the record supplies reload only, and one the client has cut, or that the host began before it processed the cutting input, never restarts the clip.
+  A connected client's own body, seen in its shadow and in mirrors, mounts the replicated weapon, never the predicted one (`networking.md` §Weapon placement is content), so its actions follow the record too. In the view a predicted state outranks the record: the record supplies reload only, and one the client has cut, or that the host began before it processed the cutting input, never restarts the clip.
 - **The record** (session). The host sends each player pawn's running fitted action to every recipient, owner included: its kind, the host tick it began and its latched duration. It is state on the pawn's record, not a cue, so a late joiner receives it and no end message can be lost. The host fills it from weapon state and the switch mirror alone, drawing nothing. A peer places the clip by the tick it presents that pawn on; where it has none (its own pawn, or before its render clock names a tick) it measures from the carrying snapshot's tick. A record that outlasts its duration holds the clip's last frame: a remote lower waits there for its repoint. A cleared record ends the action. A shot and a record that begin on one tick show the record's action.
-- **Events and spans** (owner, 2026-12-20). A clip event may carry `end`, making it a span; the loader keeps it. Each evaluation of a playing clip fires the events its clip time passed since the last one, in clip order, each once per pass: several in one step, an event at 0 on the start, an event at the clip's end on the completing step, and both sides of a loop wrap. An action cut short fires nothing past the cut. A peer that first sees an action part-way fires only what lies ahead.
-- **Sounds follow clip marks** (owner, 2026-12-20; routing is session). An entry's `events` map names a sound per event. A pawn's local view plays its view events as its own weapon sounds play today. Every other peer plays that pawn's body events at the pawn; the local pawn's own body is silent. Where a weapon's `view.reload` resolves, its events replace `reloadStart`, `reloadShell` and `reloadComplete` for that view; otherwise those keys play as today. `fire` and the other keys are untouched, and events add to them.
+- **Events and spans** (owner, 2026-12-20: spans are kept, events trigger sounds and effects; the firing rules are session). A clip event may carry `end`, making it a span; the loader keeps it. Each evaluation of a playing clip fires the events its clip time passed since the last one, in clip order, each once per pass: several in one step, an event at 0 on the start, an event at the clip's end on the completing step, and both sides of a loop wrap. An action cut short fires nothing past the cut. A peer that first sees an action part-way fires only what lies ahead.
+- **Sounds follow clip marks** (owner, 2026-12-20; routing is session). An entry's `events` map names a sound per event. A pawn's local view plays its view events as its own weapon sounds play today. Every other peer plays that pawn's body events at the pawn; the local pawn's own body is silent. Where a weapon's `view.reload` resolves, its events replace `reloadStart`, `reloadShell` and `reloadComplete` for that view; otherwise those keys play as today. `fire` and the other keys are untouched, and events add to them. Observers hear a reload only through body events; the reload keys stay local.
+- **Effects** (owner, 2026-12-20; the shape is session, Open questions). A `view` event may also name a reaction with `emits`, as an activation's `emits` does. It runs on that player's machine alone, and only its presentation commands do, the ones a player event can send to one player (`networking.md`, Player-addressed presentation commands); any other step is skipped with one warning, so a clip never changes gameplay. A name no reaction in the level has does nothing, as an activation's does. A `body` event takes no `emits`: those commands act on the watching player's own screen and controller, and no reaction draws an effect at a point in the world yet.
 - **Motion-layer handover** (owner, 2026-12-20, except fire). Per weapon and per action, a resolved view entry turns off the stand-in it replaces: `draw` the raise, `putAway` the lower, `reload` the dip, `idle` the drift. Either half of a switch may be authored alone, and each weapon plays its own half. The vault lower stays procedural on every weapon. A `fire` clip leaves `fireKick` on (session): the kick is view feel, and a weapon whose clip recoils sets `fireKick: false`. Clips play in full whatever the view-feel slider or reduced motion says.
 - **Skinned viewmodel** (session). The viewmodel samples its action's clip and fade each frame in place of the rigid pose. The weapon and the arms plan as one group, ahead of world instances, so a full palette never drops the local view. Each draws under its own palette key and keeps its fade state apart from any world entity's. A scripted-run capture with the viewmodel on draws both at its tick's clip time.
-- **Arms** (owner, 2026-12-20). A character's `arms` component names one arms model, drawn in the local first-person view with every offset the weapon takes after its own placement, the motion layer's included. So a lower never stretches them and the solve does not depend on that offset. They draw while the weapon in hand has a grip socket; a weapon with none, such as one with arms built into its own mesh, or no weapon, draws no shared arms. Epic 21's "no full-body IK beyond legs" non-goal excepts these arms.
+- **Arms** (owner, 2026-12-20: one shared model per character, moving with the weapon; the rest is session). A character's `arms` component names one arms model, drawn in the local first-person view with every offset the weapon takes after its own placement, the motion layer's included. So a lower never stretches them and the solve does not depend on that offset. They draw while the weapon in hand has a grip socket; a weapon with none, such as one with arms built into its own mesh, or no weapon, draws no shared arms. Epic 21's "no full-body IK beyond legs" non-goal excepts these arms.
 - **Hand IK** (owner, 2026-12-20: the weapon leads; the rest is session). Each hand's palm socket is placed on the weapon's matching grip socket, position and orientation. A grip on a joint moves with the weapon's clip, so a hand rides the magazine out. The elbow keeps the bend plane of the arms' own pose. A grip past reach straightens the arm toward it and stops short; one too close clamps; no bone stretches and no value is NaN. Fingers, and a hand with no grip, hold the arms model's `hold` clip. A `release_l` or `release_r` span on a view clip lets that hand go to the `hold` pose and has it back on the grip by the span's end; an action cut inside the span returns the hand with the fade.
 - **NPC `wield` at switch speed** (session). While a `wield` activity's clip times the swap, the host plays that state at its rate times the NPC's switch speed latched when the lower began, so the `swap` event comes sooner. The event still ends the lower while the NPC stays in the activity, and the composed timer when it leaves first. The scale is replicated with the animation state, since a client cannot evaluate the speed. A change mid-clip moves nothing.
-- **Mistakes** (session). Shape errors fail load in both parsers, named by descriptor and key path: an unknown key or action name, an entry without its `clip` or `state`, an empty name, a negative or non-finite `crossfadeMs`, an event entry without `sound`, `clips.view` on a weapon with no `viewmodel`, and `arms` on a descriptor that is not a player's. Asset errors warn once and play nothing, because models resolve after descriptors and a peer's content may differ: a view clip the viewmodel lacks (at level install; the entry counts as absent, so the stand-in and the sound keys return), a body state the wielder does not declare or whose clip is unresolved (once per character and weapon, a loadout weapon at load and any other at first wield), an event the clip lacks, a `release` span for a hand with no grip, an arms model that is not loaded, and an arms model missing a hand's chain or palm. A missing grip is no error.
+- **Mistakes** (session). Shape errors fail load in both parsers, named by descriptor and key path: an unknown key or action name, an entry without its `clip` or `state`, an empty name, a negative or non-finite `crossfadeMs`, an event entry with neither `sound` nor `emits`, `emits` on a body event, `clips.view` on a weapon with no `viewmodel`, and `arms` on a descriptor that is not a player's. Asset errors warn once and play nothing, because models resolve after descriptors and a peer's content may differ: a view clip the viewmodel lacks (at level install; the entry counts as absent, so the stand-in and the sound keys return), a body state the wielder does not declare or whose clip is unresolved (once per character and weapon, a loadout weapon at load and any other at first wield), an event the clip lacks, a `release` span for a hand with no grip, an arms model that is not loaded, and an arms model missing a hand's chain or palm. A missing grip is no error.
 - **Lifecycle.** A death, drop, level install or pawn change ends the action and clears the record. A respawn mid-switch leaves the switch and its clip running, as the motion layer's weight does. A hot reload re-resolves entries at once: an action in flight continues on the new clip at the same progress, or ends if its entry is gone; its latched duration stays.
 - **First art** (owner, 2026-12-20). This work makes it in Blender: the dev rifle with a split magazine, its clips and grips, and arms cut from `exo_red`. `research.md` §Art lists what proof needs and what is polish.
 - **Docs.** `docs/scripting-reference.md` gains `weapon.clips` and `components.arms`. `docs/character-animation.md` gains the asset contract below.
@@ -52,13 +54,20 @@ Requested capability (owner, 2026-12-20): authored weapon animation in both view
   - NPC bodies on the action layer, and third-person hand IK: the mount poses the weapon.
   - A charge clip (session): charging shows `idle`, and animated glow shows charge.
   - Start and end clips around a per-shell loop (session).
+  - A fire clip per action or firing mode (session): `fire` covers every shot of the weapon, alt-fire included. A later per-action entry can override it.
+  - Effects drawn in the world at a clip mark, such as an ejected casing: the engine has no such reaction.
   - Per-weapon finger poses (session): a later `arms` map can name a hold clip.
   - Replaying a fire clip, or any passed event, to a late joiner.
+  - Gameplay timed by a clip. Spans here are presentation. Each peer resolves clips from its own content, and clips sit outside the co-op compatibility digest, so a client that predicts from a clip must close that gap first (`done/E10--clip-timed-attacks`).
   - Predicted reload on a client.
 
 ### Scripting surface
 ```ts
-import { defineEntity, defineWeaponPlacement } from "postretro";
+import { defineEntity, defineMod, defineReaction, defineWeaponPlacement } from "postretro";
+import { rumble } from "postretro/ui";
+
+// Runs on the reloading player's machine alone.
+export const magSeated = defineReaction("magSeated", rumble(0.3, 60));
 
 // Body entries name states on the wielder, so every rifle can share them.
 const rifleBody = {
@@ -81,7 +90,7 @@ export const rifle = defineEntity({
             clip: "reload",
             events: {
               mag_out: { sound: "weapons/rifle_mag_out" },
-              mag_in: { sound: "weapons/rifle_mag_in" },
+              mag_in: { sound: "weapons/rifle_mag_in", emits: "magSeated" },
             },
           },
           draw: { clip: "draw" },
@@ -114,6 +123,8 @@ export const player = defineEntity({
     },
   },
 });
+
+export default defineMod({ /* … */ reactions: [magSeated], entities: [rifle, player] });
 ```
 
 | Field | Accepts | Omitted |
@@ -121,7 +132,8 @@ export const player = defineEntity({
 | `clips.view.<action>`, `clips.body.<action>` | an entry; actions `idle`, `fire`, `reload`, `draw`, `putAway` | no clip for that action in that view |
 | view `clip`, body `state` | non-empty name | required |
 | view `crossfadeMs` | finite, 0 or more | the engine's state default |
-| `events.<name>.sound` | sound key | required in its entry |
+| `events.<name>.sound` | sound key | no sound; an entry needs a `sound` or an `emits` |
+| view `events.<name>.emits` | reaction name, bounded as an activation's `emits` | no reaction |
 | `arms.model` | content-relative model path | required |
 | `arms.placement` | a weapon placement value | the model's origin at the eye |
 
@@ -152,7 +164,7 @@ Clip time and events
 - [ ] A per-shell reload plays `reload` once per shell with its events once per shell. Fire that cancels it mid-shell starts `fire` on that tick and no later reload event sounds. (P3)
 - [ ] A switch pressed mid-reload cuts the reload clip on the press tick, fires none of its later events, and starts `putAway`, or the procedural lower, from the current pose with no step. (P4)
 - [ ] With `lowerMs` 0, `raiseMs` 0, and both 0, the skipped clip plays no frame and fires no event, and the other half plays in full. (P5)
-- [ ] A `fire` clip longer than the gap between shots restarts on each shot; one shorter returns to `idle`.
+- [ ] A `fire` clip longer than the gap between shots restarts on each shot; one shorter returns to `idle`. Primary and secondary shots, in any firing mode, play the same clip.
 
 Layers
 - [ ] With no `clips` anywhere, every drawn palette, mount transform, hit-zone pose and NPC muzzle origin is bit-equal to today's, and the replicated animation state is unchanged.
@@ -166,9 +178,10 @@ Co-op
 - [ ] A client that joins mid-reload shows the body at the phase its render tick implies, fires only the events still ahead, and before its render clock names a tick measures from the carrying snapshot. (P7)
 - [ ] An observer's `fire` clip starts with the fire sound at the cue's tick; a record beginning on that tick wins; a late joiner gets no replay. (P8)
 - [ ] A remote client's switch shows on the host seat and on a third peer: put-away from the tick the host's mirror began the lower over the declared lower, held on its last frame until the repoint, then draw over the declared raise. A re-target mid-lower keeps the running put-away, and a resync shows neither. (P11)
-- [ ] The owning client's reload clip starts when the record arrives, at the phase the carrying snapshot implies, and runs the record's duration. A predicted switch or shot cuts it, and neither the same record nor a shell the host began before it processed that input restarts it. (P9)
+- [ ] In view, the owning client's reload clip starts when the record arrives, at the phase the carrying snapshot implies, and runs the record's duration. A predicted switch or shot cuts it, and neither the same record nor a shell the host began before it processed that input restarts it. (P9)
 - [ ] A switch the host refuses cuts the client's predicted clip, fades to `idle` with no step, and fires none of its later events. (P10)
-- [ ] The local pawn's body events are silent and its view events play once; an observer hears the body events at the pawn; with no `view.reload` the reload keys Decisions names play as today, and with one they are silent. No event sounds twice on one machine.
+- [ ] The local pawn's body events are silent and its view events play once; an observer hears the body events at the pawn; with no `view.reload` the reload keys Decisions names play as today, and with one they are silent. No event sounds twice on one machine. A mirror or shadow of a connected client's own body never plays `draw` while it still holds the outgoing weapon.
+- [ ] A view event's `emits` runs its reaction once, on the reloading player's machine and no other, in single player, on the host and on a client. A reaction holding a gameplay step runs its presentation commands, skips that step and warns once; an unknown name does nothing.
 - [ ] The record and the rate scale round-trip the wire codec on baseline and delta records; the wire and snapshot versions advance; a record carrying the action on a non-pawn class is refused as misplaced active-weapon metadata is.
 
 First person
@@ -203,6 +216,7 @@ Measured
 Non-binding. Derivation is in `research.md`.
 - **Phases, each provable alone.** 1, third person: the layer through sampling, mounts and the collect path; spans; the link for pawns; the record; observer and late-join presentation; body event sounds; the NPC rate scale. It needs no new art. 2, first-person clips: the skinned viewmodel, view entries, fitting, event sounds, the handover, capture. 3, arms and IK: the arms component, palm and grip sockets, the hand modifier, release spans.
 - **Strongest rival:** send weapon actions as reliable cues, as fire already goes, in place of state on the record. It adds no snapshot field. Rejected: a late joiner gets no replay of a cue, an end cue can arrive before its start is presented, and a held lower has no natural end message. Deriving instead of sending fails outright: reload is owner-private and a lower leaves no trace until the archetype flips.
+- **Rival for the body link:** action entries on the wielder's `mesh.mounts`, which already names each weapon a character carries. Rejected: every character repeats the map for every weapon, and a weapon's sounds move onto its wielder, against `audio.md` §4.
 - **First slice:** in single player, drive the action layer on the dev player body from local weapon state with the library's `reloading` clip. That falsifies the riskiest assumption: that a masked layer composes under the waist split, aim bend and foot IK, with the mounted rifle staying in the hand, without touching the base layer's clock or the hit-zone pose.
 - **Seams, by symbol.** `MeshAnimation` holds one state and one fade leg; `MeshSampleParams` one clip and one fade; `sample_instance` (renderer pose) and `sample_modified_world_pose` (attachments) are the two samplers that must agree. `animate_entity`, `posed_muzzle_world` and the hit-zone sampler stay on the base layer. `update_player_animation_locomotion` is the selector to sit beside. `collect_viewmodel` hard-codes the rigid sample, no pose inputs and no resample. `PaletteCache` keys omit the model and `SnapshotStore` keys by seed, so the arms need their own attachment index and the viewmodel its own fade key. `plan_mesh_frame_plans` plans the viewmodel after world instances of each priority. `PoseInputs` is `Copy` with foot probes only; `solve_two_bone` is private and takes no pole. `read_clip_events` drops `end`.
 - **Record.** `PendingLower` and `RaiseGate` in netcode host_switch_timing.rs hold what the host knows of a remote switch; the host runs no raising state for a client's pawn. The record can sit beside `active_weapon_archetype`, which already rides only pawn records with a presence flag. On the owning client, the acked command tick that rides each snapshot is one way to tell a shell the host began before the cancelling input.
@@ -211,16 +225,16 @@ Non-binding. Derivation is in `research.md`.
 - **Preload.** `weapon_presentation_models` and the player-model preload list must gain the arms model; there is no runtime loading.
 - **Not verified:** that a skinned viewmodel draws bind pose today (read, not run); that the viewmodel plan is never culled by bounds, which IK can leave; that a leaf joint added in Blender survives the model pipeline as a socket; how client and host tick numbers line up for the owner's stale-record test.
 - **Large files** this touches: `crates/postretro/src/main.rs`, `crates/model/src/gltf_loader.rs`, `crates/net/src/wire.rs`. New code goes in its own modules.
-- **At landing.** Update `entity_model.md` §7b and §7c, `rendering_pipeline.md` §9, `resource_management.md` §7, `networking.md` (§Wire/codec invariants, §Version gates, observer presentation) and `audio.md` §4; drop the stat-driven brief's NPC-lower exception from `entity_model.md`; amend the roadmap non-goal.
+- **At landing.** Update `entity_model.md` §7b and §7c, `rendering_pipeline.md` §9, `resource_management.md` §7, `networking.md` (§Wire/codec invariants, §Version gates, observer presentation) and `audio.md` §4; drop the stat-driven brief's NPC-lower exception from `entity_model.md` and add the actor-kind exception there; amend the roadmap non-goal, and note on Epic 12's Networked peer audio step that reload marks already reach other players.
 
 ## Open questions
-- Which effects a clip event may trigger besides a sound. The seed ruling says "sounds and effects". — owner — **blocks build**. Recommendation: sound only here; the event entry is a table, so an effect key joins it later without a rename.
+- The shape of clip effects: `emits` on a view event, presentation commands only, on that player's machine. — owner — **blocks build**. Recommendation: accept. It reuses the name and the reactions modders know, and no wire is needed. An effect in the world waits for a reaction that can draw one.
 - The Scripting surface's names: `clips`, `view`, `body`, `putAway`, `arms`, and the asset names `grip_*`, `palm_*`, `armL`, `handL`, `hold`, `release_*`. — owner — **blocks build**. Recommendation: accept as written; `clips` avoids `mesh.animations`, and the side suffixes follow `hand_l` and `legL`.
-- Whether observers should hear another player's reload at all; `audio.md` says no machine plays one today. — owner — **blocks build**. Recommendation: yes, from body events, since the clip is now visible.
+- Whether other players hear a reload; `audio.md` says no machine plays one today. — owner — **blocks build**. Recommendation: yes, from the body clip's marks, since the reload is now visible. A weapon with no marked body reload stays silent to them, as now.
 - The palm and grip frame convention. — owner — **blocks build** (third-party weapons and arms meet on it). Recommendation: as the asset contract states.
 - Whether the elbow needs an authored pole. — **delegated**: settle at the manual row, report.
 - The ease of a release span, and of the IK weight when a grip appears or goes. — **delegated**
-- How the owning client advances a host-started clip between snapshots. — **delegated**
+- How the owning client advances a host-started clip between snapshots. — **delegated**, provided the clip, the procedural dip and the HUD meter of one reload end together.
 - Whether an action shorter than its fade shortens the fade. — **delegated**
 
 ## Boundary inventory
@@ -230,7 +244,7 @@ Non-binding. Derivation is in `research.md`.
 | weapon clips block | `clips` on `WeaponDescriptor` | descriptor serde `"clips"`; not in the tuning payload | `weapon.clips` | same | n/a |
 | views | `view`, `body` | `"view"`, `"body"` | same | same | n/a |
 | actions | `idle`, `fire`, `reload`, `draw`, `put_away` | `"idle"`, `"fire"`, `"reload"`, `"draw"`, `"putAway"` | same | same | n/a |
-| entry fields | `clip`, `state`, `crossfade_ms`, `events`, `sound` | `"clip"`, `"state"`, `"crossfadeMs"`, `"events"`, `"sound"` | same | same | n/a |
+| entry fields | `clip`, `state`, `crossfade_ms`, `events`, `sound`, `emits` | `"clip"`, `"state"`, `"crossfadeMs"`, `"events"`, `"sound"`, `"emits"` | same | same | n/a |
 | arms component | new `Option` field on `EntityTypeDescriptor`, `arms` | `"arms"`: `"model"`, `"placement"` | `components.arms` | same | n/a |
 | clip span | `end` on `ClipEvent` | glTF animation `extras.events[].end`, seconds | n/a | n/a | n/a |
 | grip, palm sockets | socket names | glTF node `extras.socket`: `"grip_r"`, `"grip_l"`, `"palm_r"`, `"palm_l"` | n/a | n/a | n/a |

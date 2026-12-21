@@ -33,7 +33,7 @@ Decisions (owner, 2026-12-20):
   - First consumers: `lowerMs`, `raiseMs`, `reloadMs`. Melee attack speed joins with melee.
 Non-goals:
   - Predicting reloads on the client.
-  - Fire rate and `modeSwitchMs` (owner, 2026-12-20). The host judges each predicted shot's cadence, so fire rate is the harder case. The start rule must be able to carry it later.
+  - Fire rate (owner, 2026-12-20) and `modeSwitchMs` (session, not separately ruled). The host judges each predicted shot's cadence, so fire rate is the harder case. The start rule must be able to carry it later.
   - Stats beyond weapon timings (damage, spread); augments own the wider modifier system.
   - Server rewind.
 Proof:

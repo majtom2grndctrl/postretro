@@ -375,9 +375,9 @@ slot rather than slots of their own.
   `_p` or `_t`: a 1024×1024 slot across 11 mips is 5,592,404 bytes, against
   2,796,202 for `Rg8Unorm` and 1,398,101 for `R8Unorm`.
 - **Full slot:** all four channels are spent. Emissive alpha is reserved
-  (§4.5), so the next per-texel input takes diffuse alpha or a binding
-  consolidated out of the forward pass. A mip-aware exponent for specular
-  antialiasing still fits, baked into B.
+  (§4.5) and see-through textures claim diffuse alpha (§4.8), so the next
+  per-texel input takes a binding consolidated out of the forward pass. A
+  mip-aware exponent for specular antialiasing still fits, baked into B.
 - **Fallback:** no `_p` keeps the prefix `shininess` (§3, within 1–256); no
   `_t` keeps the raw-albedo highlight; neither keeps the slot's narrower form.
 - **PBR conversion:** `_p` is one minus roughness and `_t` is metallic, each
@@ -385,6 +385,23 @@ slot rather than slots of their own.
   lands on the same bytes. No tool generates either map: both are artistic
   choices. A converted material reflects its room only with an `_s` too
   (§5.4).
+
+### 4.8 See-Through Textures
+
+Decided, not yet built. A texture's class decides whether the brush wearing it is see-through. A static or mover brush with any see-through side is see-through as a whole. No entity class or editor flag says so: one fact for an author to get right.
+
+| Class | Declared by | Shots | Sight |
+|---|---|---|---|
+| Opaque | No diffuse texel under half alpha, or `surface = "opaque"` | Stop | Stop |
+| Cutout | A base-level diffuse texel under half alpha; no key forces it | Pass | Pass |
+| Translucent | `surface = "translucent"` in `materials.toml`, never alpha alone | Stop | Pass |
+
+- **Rules.** `shots` and `sight` override a see-through class per texture. Damage paths read `shots`, perception reads `sight`, and every other query, movement first, stops at every class.
+- **One baked table.** The compiler derives class and rules, and every peer reads them from the level (`build_pipeline.md` §PRL section IDs, id 64). Each triangle's shot rule joins the level content digest, because clients predict from it. Class and `sight` stay out.
+- **Structure.** A see-through brush leaves the BSP tree. It buries no face, seals no portal and holds back no leak, so opaque brushes must seal the space behind it. Its faces are still world faces: charted, lit and streamed.
+- **Light passes.** A see-through brush casts no shadow, baked or dynamic, its opaque-textured sides included, and appears in no baked reflection.
+- **Drawing.** Cutouts cut their holes in the depth pre-pass, so forward shades them under `Equal` and every depth reader sees them. Translucent faces and fluid surfaces share one sorted pass, where the unit in front draws over. Glass takes no probe reflection. Translucent `glass` takes a shallow Surface Depth; opaque `glass` stays flat (§3).
+- **Movers.** Same classes, in a second stride; until then a mover wearing one stays opaque. A see-through mover brush seals no portal. A shot that starts inside a mover brush is struck there only when every side of that brush stops shots.
 
 ---
 

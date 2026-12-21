@@ -2986,6 +2986,7 @@ type ImpactEffectWire =
   | { primitive: "setHealth", target: "@impact.target", args: { value: any, afterMs: number? } }
   | { primitive: "setLifeState", target: "@impact.target", args: { state: string, after_ms: number? } }
   | { primitive: "setState", target: "@impact.target", args: { name: string, value: any } }
+  | { primitive: "grantHealth", target: "@impact.target", args: { amount: any } }
   | { primitive: "grantHealth", target: "@impact.source", args: { amount: any } }
   | { primitive: "grantAmmo", target: "@impact.source", args: { type: string, amount: any } }
   | { primitive: "grantLayer", target: "@impact.source", args: { layer: DefenseLayer, amount: any? } }
@@ -3012,6 +3013,11 @@ export type TargetHandle = {
   --- Health writes preserve named life states. Literals must be finite, and
   --- non-finite IR arithmetic resolves to zero.
   setHealth: (self: TargetHandle, value: NumberValue, opts: { afterMs: number? }?) -> Effect,
+  --- Add health to the hit entity through the grant chokepoint pickups use, so
+  --- a mend weapon heals what it hits: `impact.target:grantHealth(impact.raw)`.
+  --- A target without health warns and skips; a settled stateless NPC refuses
+  --- revival. Health grants leave named life states in place.
+  grantHealth: (self: TargetHandle, amount: NumberValue) -> Effect,
   --- Whether the target NPC already occupies this state when the impact is evaluated.
   inLifeState: (self: TargetHandle, name: string) -> BoolRef,
   --- Enter an authored NPC life state. Omit `afterMs` for an immediate change; a present zero defers it.
@@ -3064,10 +3070,12 @@ export type SourceHandle = {
   adjustSentimentToward: (self: SourceHandle, toward: TargetHandle | SourceHandle, delta: NumberValue) -> Effect,
 }
 --- One impact's facts. `amount` is points dealt; `raw` is the incoming amount
---- after hit zones; `absorbed` is the layers' share; `broke` is true when this hit
---- emptied a layer; `type(damageType)` is true when the hit dealt that type;
---- `status(h)` is true when this impact is a tick of `h`.
-export type Impact = { target: TargetHandle, source: SourceHandle, amount: NumberRef, raw: NumberRef, absorbed: NumberRef, broke: BoolRef, type: (damageType: DamageType) -> BoolRef, status: (status: Status) -> BoolRef }
+--- after hit zones, before the friendly-fire row; `absorbed` is the layers'
+--- share; `broke` is true when this hit emptied a layer; `damageScale` is the
+--- friendly-fire row's damage scale on this hit, 1 with no row;
+--- `type(damageType)` is true when the hit dealt that type; `status(h)` is true
+--- when this impact is a tick of `h`.
+export type Impact = { target: TargetHandle, source: SourceHandle, amount: NumberRef, raw: NumberRef, absorbed: NumberRef, broke: BoolRef, damageScale: NumberRef, type: (damageType: DamageType) -> BoolRef, status: (status: Status) -> BoolRef }
 export type ImpactEvent = {
   kind: "impact",
   isOverride: boolean,

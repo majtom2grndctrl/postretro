@@ -134,6 +134,9 @@ IMPACT_TARGET = table.freeze({
     end
     return impactEffect("setHealth", args)
   end,
+  grantHealth = function(_self: TargetHandle, amount: NumberValue): Effect
+    return impactEffect("grantHealth", { amount = numberNode(amount) })
+  end,
   inLifeState = function(_self: TargetHandle, name: string): BoolRef
     return boolRef({ op = "input", name = "@impact.target.inLifeState:" .. name })
   end,
@@ -228,6 +231,7 @@ local IMPACT: Impact = table.freeze({
   raw = numberRef({ op = "input", name = "@impact.raw" }),
   absorbed = numberRef({ op = "input", name = "@impact.absorbed" }),
   broke = boolRef({ op = "input", name = "@impact.broke" }),
+  damageScale = numberRef({ op = "input", name = "@impact.damageScale" }),
   type = function(damageType: DamageType): BoolRef
     return boolRef({ op = "input", name = "@impact.type." .. impactTypeName(damageType) })
   end,

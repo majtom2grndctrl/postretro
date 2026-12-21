@@ -24,6 +24,8 @@ pub const IMPACT_RAW_INPUT: &str = "@impact.raw";
 pub const IMPACT_ABSORBED_INPUT: &str = "@impact.absorbed";
 /// This hit took some layer from above zero to zero.
 pub const IMPACT_BROKE_INPUT: &str = "@impact.broke";
+/// The friendly-fire row's damage scale on this hit, 1 when no row applies.
+pub const IMPACT_DAMAGE_SCALE_INPUT: &str = "@impact.damageScale";
 /// Prefix of the per-type Bools: `@impact.type.<name>` is true when the hit
 /// dealt that registered type, the mod's default included. Each binds against
 /// the registered vocabulary, so a type's identity never enters the IR.
@@ -32,7 +34,7 @@ pub const IMPACT_TYPE_INPUT_PREFIX: &str = "@impact.type.";
 /// hit is a tick of that registered status.
 pub const IMPACT_STATUS_INPUT_PREFIX: &str = "@impact.status.";
 
-pub const IMPACT_DISPATCH_INPUTS: [(&str, IrType); 7] = [
+pub const IMPACT_DISPATCH_INPUTS: [(&str, IrType); 8] = [
     (IMPACT_AMOUNT_INPUT, IrType::Number),
     (IMPACT_HEALTH_BEFORE_INPUT, IrType::Number),
     (IMPACT_HEALTH_AFTER_INPUT, IrType::Number),
@@ -40,6 +42,7 @@ pub const IMPACT_DISPATCH_INPUTS: [(&str, IrType); 7] = [
     (IMPACT_RAW_INPUT, IrType::Number),
     (IMPACT_ABSORBED_INPUT, IrType::Number),
     (IMPACT_BROKE_INPUT, IrType::Bool),
+    (IMPACT_DAMAGE_SCALE_INPUT, IrType::Number),
 ];
 
 /// Exact command-target token for the damaged entity in an impact dispatch.
@@ -91,7 +94,7 @@ pub struct ImpactDispatch {
 impl ImpactDispatch {
     /// Values for the numeric half of the impact dispatch scope, ordered by
     /// the fixed vocabulary so a later consumer can seed a bound scope directly.
-    pub fn ir_values(&self) -> [(&'static str, IrValue); 7] {
+    pub fn ir_values(&self) -> [(&'static str, IrValue); 8] {
         [
             (IMPACT_AMOUNT_INPUT, IrValue::Number(self.amount)),
             (
@@ -106,6 +109,10 @@ impl ImpactDispatch {
             (IMPACT_RAW_INPUT, IrValue::Number(self.raw)),
             (IMPACT_ABSORBED_INPUT, IrValue::Number(self.absorbed)),
             (IMPACT_BROKE_INPUT, IrValue::Bool(self.broke)),
+            (
+                IMPACT_DAMAGE_SCALE_INPUT,
+                IrValue::Number(self.damage_scale),
+            ),
         ]
     }
 }

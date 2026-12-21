@@ -923,6 +923,11 @@ fn impact_policy_surface_uses_author_ids_and_closed_effect_union() {
             "adjustSentimentToward: (self: TargetHandle, toward: TargetHandle | SourceHandle, delta: NumberValue) -> Effect,",
         ),
         (
+            "target.grantHealth",
+            "grantHealth(amount: NumberValue): Effect;",
+            "grantHealth: (self: TargetHandle, amount: NumberValue) -> Effect,",
+        ),
+        (
             "target.applyStatus",
             "applyStatus(status: Status): Effect;",
             "applyStatus: (self: TargetHandle, status: Status) -> Effect,",
@@ -980,13 +985,13 @@ fn impact_policy_surface_uses_author_ids_and_closed_effect_union() {
     }
     assert_eq!(
         ts.matches("): Effect;").count(),
-        16,
-        "TypeScript must expose exactly the sixteen closed impact-effect builders"
+        17,
+        "TypeScript must expose exactly the seventeen closed impact-effect builders"
     );
     assert_eq!(
         luau.matches("-> Effect").count(),
-        14,
-        "Luau must expose exactly the fourteen receiver-method impact-effect builders"
+        15,
+        "Luau must expose exactly the fifteen receiver-method impact-effect builders"
     );
     assert!(ts.contains("inLifeState(name: string): BoolRef;"));
     assert!(luau.contains("inLifeState: (self: TargetHandle, name: string) -> BoolRef,"));
@@ -994,6 +999,7 @@ fn impact_policy_surface_uses_author_ids_and_closed_effect_union() {
     // TypeScript intentionally keeps the wire union private behind the opaque
     // Effect brand; the SourceHandle signatures above are its public contract.
     for wire in [
+        "grantHealth\", target: \"@impact.target",
         "grantHealth\", target: \"@impact.source",
         "grantAmmo\", target: \"@impact.source",
         "grantLayer\", target: \"@impact.source",
@@ -1001,7 +1007,10 @@ fn impact_policy_surface_uses_author_ids_and_closed_effect_union() {
         "slot.set\", target: \"@impact.source",
         "setLifeState\", target: \"@impact.source",
     ] {
-        assert!(luau.contains(wire), "Luau grant wire must target source");
+        assert!(
+            luau.contains(wire),
+            "Luau impact wire arm `{wire}` is missing"
+        );
     }
 }
 

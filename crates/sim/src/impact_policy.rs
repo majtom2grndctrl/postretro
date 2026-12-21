@@ -48,6 +48,8 @@ mod source_life_state;
 mod source_life_state_ordering_tests;
 #[cfg(test)]
 mod source_life_state_tests;
+#[cfg(test)]
+mod target_grant_tests;
 
 /// The single consumer of the health chokepoint's impact-dispatch queue.
 ///
@@ -2129,7 +2131,7 @@ mod tests {
 
     #[test]
     fn impact_dispatch_point_never_becomes_an_ir_input() {
-        assert_eq!(IMPACT_DISPATCH_INPUTS.len(), 7);
+        assert_eq!(IMPACT_DISPATCH_INPUTS.len(), 8);
         let ctx = ScriptCtx::new();
         let target = target(&ctx, &["crate"]);
         let mut context = DamageContext::new("impact-policy-test", DamageProducer::InTick);
@@ -3275,32 +3277,44 @@ mod tests {
     }
 
     #[test]
-    fn source_grant_wire_requires_source_token_and_number_amount() {
+    fn grant_wire_requires_an_impact_token_and_number_amount() {
         let scope = EntityScope::impact(ScriptCtx::new());
 
-        for (primitive, args) in [
-            ("grantHealth", json!({ "amount": number(1.0) })),
+        // Health is the one grant a policy may address to its target.
+        for (primitive, args, target, expected) in [
+            (
+                "grantHealth",
+                json!({ "amount": number(1.0) }),
+                None,
+                "grantHealth must target @impact.target or @impact.source",
+            ),
             (
                 "grantAmmo",
                 json!({ "type": "cells", "amount": number(1.0) }),
+                None,
+                "grantAmmo must target @impact.source",
+            ),
+            (
+                "grantAmmo",
+                json!({ "type": "cells", "amount": number(1.0) }),
+                Some("@impact.target"),
+                "grantAmmo must target @impact.source",
             ),
         ] {
-            for target in [None, Some("@impact.target")] {
-                let mut effect = serde_json::json!({
-                    "primitive": primitive,
-                    "args": args,
-                });
-                if let Some(target) = target {
-                    effect["target"] = json!(target);
-                }
-                assert_eq!(
-                    bind_effect(&effect, &scope)
-                        .err()
-                        .expect("grant arm must reject wrong target"),
-                    format!("{primitive} must target @impact.source"),
-                    "grant arm accepted a non-source command target: {effect}",
-                );
+            let mut effect = serde_json::json!({
+                "primitive": primitive,
+                "args": args,
+            });
+            if let Some(target) = target {
+                effect["target"] = json!(target);
             }
+            assert_eq!(
+                bind_effect(&effect, &scope)
+                    .err()
+                    .expect("grant arm must reject wrong target"),
+                expected,
+                "grant arm accepted a command target it does not support: {effect}",
+            );
         }
 
         let health_boolean = json!({

@@ -2046,6 +2046,9 @@ mod member_builder_sdk;
 #[path = "impact_source_sdk_tests.rs"]
 mod impact_source_sdk;
 
+#[path = "impact_target_grant_sdk_tests.rs"]
+mod impact_target_grant_sdk;
+
 #[path = "assist_sdk_tests.rs"]
 mod assist_sdk;
 

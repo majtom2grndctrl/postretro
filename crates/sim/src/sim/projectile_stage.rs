@@ -16,7 +16,7 @@ use crate::emission::{Emitter, ImpactContact, WeaponEmission};
 use crate::scripting_systems::hit_zones::{
     EntityRayHit, HitZoneStore, nearest_entity_hit_ignoring,
 };
-use crate::sim::allegiance::AllegianceStamp;
+use crate::sim::allegiance::{AllegianceStamp, ShotAllegiance};
 use crate::sim::weapon_stage::apply_authorized_shot_impact_damage;
 use crate::weapon::{self, ActivationOutcome, DamagePayload, WeaponImpact};
 
@@ -163,6 +163,7 @@ pub fn advance(
     let mut contacts = Vec::new();
     advance_matching(
         registry,
+        friendly_fire,
         collision_world,
         hit_zone_store,
         anim_time,
@@ -323,9 +324,12 @@ pub(crate) fn finish_spawn_tick(
 /// Advance only locally-predicted connected-client projectiles. Their collision
 /// result is a declaration, never a local Health mutation. Standalone gameplay
 /// projectiles carry no prediction authority, while every `Some(shot_id)` is
-/// valid, including the first client's first shot (`0`).
+/// valid, including the first client's first shot (`0`). `friendly_fire` is
+/// the client's table, which decides the bodies a flight passes as the host's
+/// does.
 pub fn advance_predicted(
     registry: &Rc<RefCell<EntityRegistry>>,
+    friendly_fire: LiveFriendlyFire<'_>,
     collision_world: &CombinedCollisionWorld<'_>,
     hit_zone_store: &HitZoneStore,
     anim_time: f64,
@@ -334,6 +338,7 @@ pub fn advance_predicted(
 ) {
     advance_matching(
         registry,
+        friendly_fire,
         collision_world,
         hit_zone_store,
         anim_time,
@@ -376,6 +381,7 @@ pub fn advance_predicted(
 #[allow(clippy::too_many_arguments)]
 fn advance_matching(
     registry: &Rc<RefCell<EntityRegistry>>,
+    friendly_fire: LiveFriendlyFire<'_>,
     collision_world: &CombinedCollisionWorld<'_>,
     hit_zone_store: &HitZoneStore,
     anim_time: f64,
@@ -454,9 +460,17 @@ fn advance_matching(
             component.damage,
         );
         if let Some(mut impact) = enclosed.or_else(|| {
+            let registry = registry.borrow();
+            // The stamp frozen at launch decides the bodies the flight passes.
+            let allegiance = ShotAllegiance::new(
+                &registry,
+                friendly_fire,
+                AllegianceStamp::frozen(component.owner_pawn, component.owner_faction),
+                component.damage_type, // stat-seam: frozen at fire
+            );
             resolve_projectile_impact(
                 collision_world,
-                &registry.borrow(),
+                &registry,
                 hit_zone_store,
                 anim_time,
                 transform.position,
@@ -465,6 +479,7 @@ fn advance_matching(
                 component.radius,
                 Some(projectile_id),
                 component.owner_pawn,
+                allegiance,
                 component.damage,
             )
         }) {
@@ -573,6 +588,7 @@ pub fn resolve_projectile_impact(
     radius: f32,
     active_projectile: Option<EntityId>,
     owner_pawn: EntityId,
+    allegiance: ShotAllegiance<'_>,
     damage: f32,
 ) -> Option<WeaponImpact> {
     nearest_projectile_hit(
@@ -586,6 +602,7 @@ pub fn resolve_projectile_impact(
         radius,
         active_projectile,
         owner_pawn,
+        allegiance,
     )
     .map(|hit| match hit {
         NearestProjectileHit::World(world) => WeaponImpact {
@@ -625,6 +642,7 @@ fn nearest_projectile_hit(
     radius: f32,
     active_projectile: Option<EntityId>,
     owner_pawn: EntityId,
+    allegiance: ShotAllegiance<'_>,
 ) -> Option<NearestProjectileHit> {
     // A mover contact is a world contact: the same tie rule against entities.
     let world_hit = cast_sphere_exact_combined(collision_world, origin, radius, direction, range)
@@ -641,7 +659,10 @@ fn nearest_projectile_hit(
         direction,
         range,
         radius,
-        |id| projectile_collision_excludes(registry, active_projectile, owner_pawn, id),
+        |id| {
+            projectile_collision_excludes(registry, active_projectile, owner_pawn, id)
+                || allegiance.passes(registry, id)
+        },
     );
 
     match (world_hit, entity_hit) {
@@ -2347,6 +2368,7 @@ mod tests {
         let mut no_predicted_resolution = |_resolution: PredictedProjectileResolution| {};
         advance_predicted(
             &predicted_registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             &zones,
             0.0,
@@ -2385,6 +2407,7 @@ mod tests {
         );
         advance_predicted(
             &predicted_registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             &zones,
             0.0,
@@ -2437,6 +2460,7 @@ mod tests {
         let mut resolutions = Vec::new();
         advance_predicted(
             &registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             &zones,
             0.0,
@@ -2450,6 +2474,7 @@ mod tests {
 
         advance_predicted(
             &registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             &zones,
             0.0,
@@ -2515,6 +2540,7 @@ mod tests {
         let mut resolutions = Vec::new();
         advance_predicted(
             &registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             &zones,
             0.0,
@@ -2523,6 +2549,7 @@ mod tests {
         );
         advance_predicted(
             &registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             &zones,
             0.0,

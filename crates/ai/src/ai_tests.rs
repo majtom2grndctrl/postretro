@@ -2742,7 +2742,7 @@ fn projectile_peer_hit_reaches_retaliation_selection_in_the_same_simulation_tick
 }
 
 #[test]
-fn peer_projectile_lands_nothing_under_the_default_same_faction_row() {
+fn peer_projectile_passes_the_peer_under_the_default_same_faction_row() {
     let RaiderPeerShot {
         mut registry,
         events,
@@ -2752,10 +2752,10 @@ fn peer_projectile_lands_nothing_under_the_default_same_faction_row() {
         projectile,
     } = raider_peer_projectile_tick(&crossfire_sentiments());
 
-    // The projectile still contacts the peer; under the engine's
-    // `{ damage: 0 }` row the hit is a non-event.
-    assert_eq!(events.local_projectile_contacts.len(), 1);
-    assert!(!registry.exists(projectile));
+    // Under the engine's `{ damage: 0 }` row the shot passes the peer and
+    // flies on: it draws no contact and lands nothing.
+    assert!(events.local_projectile_contacts.is_empty());
+    assert!(registry.exists(projectile));
     assert_eq!(
         registry
             .get_component::<HealthComponent>(victim)

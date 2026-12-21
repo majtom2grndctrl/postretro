@@ -8,7 +8,7 @@ use postretro_net::wire;
 
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::shot_queries::{cast_sphere_exact_combined, mover_enclosing_point};
-use crate::sim::allegiance::AllegianceStamp;
+use crate::sim::allegiance::{AllegianceStamp, ShotAllegiance};
 
 /// Travel this close to the reach counts as having reached it.
 const REACH_EPSILON: f32 = 1.0e-4;
@@ -579,18 +579,25 @@ fn release(
             damage_type: shot.damage_type,
         }),
     };
+    // The shot's own stamp, never its pawn's live faction: a march may
+    // release after the pawn left.
+    let stamp = AllegianceStamp::frozen(shot.pawn, shot.pawn_faction);
     let impact = match outcome {
         MarchOutcome::Wait | MarchOutcome::Refused => return refused,
         MarchOutcome::HostContact(contact) => hit(contact.point, contact.normal, None, None),
         MarchOutcome::Declared(record) => {
-            // Keep the declared target only if it remains shot-eligible;
-            // otherwise the blast keeps the declared point and normal.
+            // Keep the declared target only if it remains shot-eligible and the
+            // shot stops on it under the live table; otherwise the blast keeps
+            // the declared point and normal.
+            let allegiance = ShotAllegiance::new(registry, friendly_fire, stamp, shot.damage_type);
             let target = (record.target != crate::PRESENTATION_CONTACT_TARGET)
                 .then(|| {
                     allocator.entity_for_network_id(postretro_net::wire::NetworkId(record.target))
                 })
                 .flatten()
-                .filter(|target| declared_target_live(registry, *target));
+                .filter(|target| {
+                    declared_target_live(registry, *target) && !allegiance.passes(registry, *target)
+                });
             let zone = target.and(record.zone.clone());
             hit(
                 Vec3::from_array(record.point),
@@ -601,9 +608,6 @@ fn release(
         }
     };
     let direction = shot.projectile_direction.unwrap_or(Vec3::ZERO);
-    // The shot's own stamp, never its pawn's live faction: a march may
-    // release after the pawn left.
-    let stamp = AllegianceStamp::frozen(shot.pawn, shot.pawn_faction);
     let attacker = registry.exists(shot.pawn).then_some(shot.pawn);
     // Splash replaces direct health damage, but a declared enemy still takes
     // the weapon's direct push, as from a host rocket.

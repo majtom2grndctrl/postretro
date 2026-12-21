@@ -339,6 +339,7 @@ fn run_local_weapon_command_inner(
             collision_world,
             environment,
             hit_zone_store,
+            friendly_fire,
             anim_time,
             shot,
         )
@@ -354,6 +355,7 @@ fn run_local_weapon_command_inner(
             collision_world,
             environment,
             hit_zone_store,
+            friendly_fire,
             anim_time,
             machine.authorization,
         )

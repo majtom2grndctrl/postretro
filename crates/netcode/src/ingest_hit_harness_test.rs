@@ -1022,6 +1022,7 @@ fn verify_npc_hitscan(
         &CombinedCollisionWorld::static_only(&host.world),
         &client,
         &HitZoneStore::new(),
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         0.0,
         TICK_DT,
     )

@@ -1957,6 +1957,7 @@ mod tests {
             &crate::collision::moving::CombinedCollisionWorld::static_only(&CollisionWorld::new()),
             postretro_collision::EnvironmentView::level_only(0.0),
             &HitZoneStore::new(),
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             0.0,
             result.authorization,
         );
@@ -2180,6 +2181,7 @@ mod tests {
             &crate::collision::moving::CombinedCollisionWorld::static_only(&wall_world()),
             postretro_collision::EnvironmentView::level_only(0.0),
             &HitZoneStore::new(),
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             0.0,
             result.authorization,
         );
@@ -2211,6 +2213,7 @@ mod tests {
             &crate::collision::moving::CombinedCollisionWorld::static_only(&CollisionWorld::new()),
             postretro_collision::EnvironmentView::level_only(0.0),
             &HitZoneStore::new(),
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             0.0,
             result.authorization,
         );
@@ -2242,6 +2245,7 @@ mod tests {
             &crate::collision::moving::CombinedCollisionWorld::static_only(&CollisionWorld::new()),
             postretro_collision::EnvironmentView::level_only(0.0),
             &HitZoneStore::new(),
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             0.0,
             result.authorization,
         );
@@ -2633,6 +2637,7 @@ mod tests {
                     &CollisionWorld::new(),
                 ),
                 &HitZoneStore::new(),
+                postretro_entities::LiveFriendlyFire::engine_defaults(),
                 0.0,
                 1.0 / 60.0,
             );
@@ -2741,6 +2746,7 @@ mod tests {
                     &CollisionWorld::new(),
                 ),
                 &HitZoneStore::new(),
+                postretro_entities::LiveFriendlyFire::engine_defaults(),
                 0.0,
                 1.0 / 60.0,
             );

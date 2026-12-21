@@ -1190,6 +1190,16 @@ record applies, with no damage or policy. A record naming an enemy behind a body
 just begun to stop shots lands, since validation checks no entity occlusion
 (§World-LOS-only validation). Splash needs no bit: the host picks splash receivers.
 
+**Bodies a friendly-fire row passes.** A shot passes a body when the row from its
+attacker's faction to the body's says so for its damage type (`entity_model.md`
+§Components, Allegiance). No wire field carries faction: an instance's faction never
+changes while it lives, so a client derives each replicated body's faction from its
+class by the host's spawn rule, and reads the table the host reads. Host resolution,
+projectile flight, client prediction and declaration validation ask one predicate, so
+every machine passes the same bodies. As for corpses, the host refuses a record naming
+a body it passes, with no damage or policy. A splash declaration naming one keeps its
+point and names no target.
+
 ### `shot_id`: the security spine
 
 A `shot_id` binds a hit declaration to a specific host-authorized fire. The host mints and

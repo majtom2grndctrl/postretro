@@ -64,6 +64,7 @@ fn client_declaration(fixture: &HitIngestFixture, predicted: &DoorPoses) -> wire
         &world,
         &fixture.registry,
         &fixture.hit_zone_store,
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         0.0,
         1.0 / 60.0,
     )

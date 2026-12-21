@@ -245,6 +245,7 @@ impl App {
             };
             let resolution = {
                 let registry = ctx.registry.borrow();
+                let data_registry = ctx.data_registry.borrow();
                 // The original immutable data remains usable after replacement/drop.
                 let component = queued.component;
                 weapon::resolve_client_shot(
@@ -273,6 +274,9 @@ impl App {
                         .as_ref()
                         .expect("live client session")
                         .hit_zone_store,
+                    // This client's digest-verified table, so prediction passes
+                    // the bodies the host's resolution passes.
+                    postretro_entities::LiveFriendlyFire::new(&data_registry.factions),
                     anim_time,
                     queued.shot.clone(),
                 )

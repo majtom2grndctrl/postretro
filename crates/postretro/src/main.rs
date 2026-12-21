@@ -4894,8 +4894,10 @@ impl App {
             let Some(session) = self.session.as_ref() else {
                 return;
             };
+            let data_registry = session.scripting.script_ctx.data_registry.borrow();
             sim::advance_predicted(
                 &session.scripting.script_ctx.registry,
+                postretro_entities::LiveFriendlyFire::new(&data_registry.factions),
                 // Predicted projectiles meet movers where this client's
                 // movement prediction has them, never the presented pose.
                 &collision::moving::CombinedCollisionWorld::new(

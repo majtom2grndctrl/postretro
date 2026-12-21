@@ -171,7 +171,7 @@ pub(crate) fn attach_descriptor_components(
         owned_components.insert(DescriptorComponentKind::Touchable);
     }
 
-    crate::sim::allegiance::stamp_spawn_faction(registry, id, spawn_path, descriptor);
+    crate::sim::allegiance::stamp_spawn_faction(registry, id, spawn_path, Some(descriptor));
 
     // A behavior graph materializes the engine-owned brain AND a movable
     // navigation agent (the tick drives the agent each tick).

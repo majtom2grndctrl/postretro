@@ -2744,9 +2744,10 @@ pub(crate) fn ingest_hit_declaration_for_test(
 }
 
 /// Validate and apply one declared record, returning whether it was accepted.
-/// A record the shot's friendly-fire row reduces to nothing is refused before
-/// it lands (pin P6). A record the health chokepoint took as damage on a
-/// player pawn adds that pawn to `damaged_pawns`.
+/// A record naming a body the shot passes under the host's live table is
+/// refused, as one the shot's row reduces to nothing is (pin P6), before it
+/// lands. A record the health chokepoint took as damage on a player pawn adds
+/// that pawn to `damaged_pawns`.
 #[allow(clippy::too_many_arguments)]
 fn apply_valid_hit_record(
     registry: &mut EntityRegistry,
@@ -2790,14 +2791,14 @@ fn apply_valid_hit_record(
         return false;
     }
     let stamp = crate::sim::allegiance::AllegianceStamp::frozen(shot.pawn, shot.pawn_faction);
-    let verdict = crate::sim::allegiance::allegiance_gate(
+    let verdict = crate::sim::allegiance::ShotAllegiance::new(
         registry,
         friendly_fire,
         stamp,
-        target,
         shot.damage_type,
-    );
-    if verdict.is_reduced_to_nothing() {
+    )
+    .verdict(registry, target);
+    if verdict.passes || verdict.is_reduced_to_nothing() {
         return false;
     }
 
@@ -7168,6 +7169,7 @@ mod tests {
             0.25,
             None,
             fixture.pawn,
+            crate::sim::allegiance::ShotAllegiance::unattributed(),
             100.0,
         )
         .expect("the local authoritative sweep reaches the wall");

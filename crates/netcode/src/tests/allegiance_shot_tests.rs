@@ -152,3 +152,30 @@ fn orphaned_rocket_keeps_its_launch_stamp() {
         assert!((100.0 - health(&fixture, teammate) - full * teammate_scale).abs() < 1.0e-4);
     }
 }
+
+// S1, S3: a client splash rocket declared onto a body its shot passes still
+// bursts at the declared point, but the body is no impact target: it draws no
+// impact and takes no direct push. A body the shot stops on stays the target.
+#[test]
+fn declared_splash_contact_drops_a_body_the_shot_passes() {
+    for (row, named) in [(None, false), (Some(1.0), true)] {
+        let mut fixture = splash_fixture();
+        let teammate = fixture.target;
+        set_faction(&mut fixture, teammate, PLAYER_FACTION_INDEX);
+        if let Some(damage) = row {
+            fixture.factions = same_faction_row(damage);
+        }
+        let declaration = fixture.declaration(vec![fixture.record(Vec3::new(4.0, 0.0, 0.0), None)]);
+
+        let (_, result) = fixture.march_result(7, &declaration);
+
+        let [contact] = result.contacts.as_slice() else {
+            panic!("one blast contact, got {:?}", result.contacts);
+        };
+        assert_eq!(
+            contact.hit == postretro_entities::ContactHit::Entity(teammate),
+            named,
+            "row {row:?}"
+        );
+    }
+}

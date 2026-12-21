@@ -64,6 +64,7 @@ fn fire(
         &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(world),
         registry,
         store,
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         0.0,
         0.0,
     )

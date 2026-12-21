@@ -58,6 +58,7 @@ fn client_hit(registry: &EntityRegistry) -> EntityId {
         &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
         registry,
         &HitZoneStore::new(),
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         0.0,
         1.0 / 60.0,
     )

@@ -26,20 +26,75 @@ pub fn allegiance_gate(
     victim: EntityId,
     damage_type: Option<u16>,
 ) -> FriendlyFireVerdict {
-    let Some(stamp) = stamp else {
-        return FriendlyFireVerdict::IDENTITY;
-    };
-    if stamp.attacker == victim {
-        return FriendlyFireVerdict::IDENTITY;
+    ShotAllegiance::new(registry, friendly_fire, stamp, damage_type).verdict(registry, victim)
+}
+
+/// One shot's friendly-fire read, built once per resolve so a shot's candidate
+/// walk captures the table once and allocates nothing per body. Host
+/// resolution, projectile flight, client prediction and the host's refusal of
+/// declared hits all ask it whether a body passes, so every machine passes the
+/// same bodies and picks the same victim.
+#[derive(Clone, Copy, Debug)]
+pub struct ShotAllegiance<'a> {
+    friendly_fire: LiveFriendlyFire<'a>,
+    stamp: Option<AllegianceStamp>,
+    /// The dealt type's vocabulary index, resolved as the chokepoint resolves it.
+    dealt: Option<u16>,
+}
+
+impl<'a> ShotAllegiance<'a> {
+    /// `stamp` and `damage_type` as for [`allegiance_gate`].
+    pub fn new(
+        registry: &EntityRegistry,
+        friendly_fire: LiveFriendlyFire<'a>,
+        stamp: Option<AllegianceStamp>,
+        damage_type: Option<u16>,
+    ) -> Self {
+        Self {
+            friendly_fire,
+            stamp,
+            dealt: registry.defense_vocabulary().dealt_type_index(damage_type),
+        }
     }
-    let Some(victim_faction) = entity_faction(registry, victim) else {
-        return FriendlyFireVerdict::IDENTITY;
-    };
-    let vocabulary = registry.defense_vocabulary();
-    let dealt = vocabulary
-        .dealt_type_index(damage_type)
-        .map(|index| vocabulary.damage_types[usize::from(index)].name.as_str());
-    friendly_fire.verdict(stamp.faction, victim_faction, dealt)
+
+    /// A shot whose producer names no attacker: it reads no row and passes no
+    /// body.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn unattributed() -> ShotAllegiance<'static> {
+        ShotAllegiance {
+            friendly_fire: LiveFriendlyFire::engine_defaults(),
+            stamp: None,
+            dealt: None,
+        }
+    }
+
+    pub fn verdict(&self, registry: &EntityRegistry, victim: EntityId) -> FriendlyFireVerdict {
+        let Some(stamp) = self.stamp else {
+            return FriendlyFireVerdict::IDENTITY;
+        };
+        if stamp.attacker == victim {
+            return FriendlyFireVerdict::IDENTITY;
+        }
+        let Some(victim_faction) = entity_faction(registry, victim) else {
+            return FriendlyFireVerdict::IDENTITY;
+        };
+        let dealt = self.dealt.and_then(|index| {
+            registry
+                .defense_vocabulary()
+                .damage_types
+                .get(usize::from(index))
+                .map(|declaration| declaration.name.as_str())
+        });
+        self.friendly_fire
+            .verdict(stamp.faction, victim_faction, dealt)
+    }
+
+    /// Whether this shot passes `body` rather than stopping on it: the one
+    /// shots predicate every machine's candidate filter and the host's
+    /// declared-hit refusal read.
+    pub fn passes(&self, registry: &EntityRegistry, body: EntityId) -> bool {
+        self.verdict(registry, body).passes
+    }
 }
 
 /// Land a hit that pushes nothing, an NPC contact strike or a status tick,
@@ -64,40 +119,44 @@ pub fn apply_gated_damage(
 }
 
 /// The faction an entity spawned from `descriptor` on `spawn_path` carries:
-/// the player faction for a player pawn, whatever its descriptor authors;
-/// else the authored faction; else the default enemy faction for a brain;
-/// else none, unaligned. Weapons and projectile presentations carry none.
-/// Host spawn and client materialize both decide it here.
+/// the player faction for a player pawn, whatever its descriptor authors or
+/// with none; else the authored faction; else the default enemy faction for a
+/// brain; else none, unaligned. Weapons and projectile presentations carry
+/// none. Host spawn and client materialize both decide it here, so a client
+/// derives each replicated entity's faction from its class with no wire field.
 pub fn spawn_faction(
     spawn_path: DescriptorSpawnPath,
-    descriptor: &EntityTypeDescriptor,
+    descriptor: Option<&EntityTypeDescriptor>,
 ) -> Option<f32> {
     match spawn_path {
         DescriptorSpawnPath::PlayerSpawn | DescriptorSpawnPath::NetworkSlot => {
             Some(PLAYER_FACTION_INDEX)
         }
-        DescriptorSpawnPath::MapPlacement | DescriptorSpawnPath::RuntimeSpawn => {
-            descriptor.faction.or_else(|| {
-                descriptor
-                    .behavior
-                    .is_some()
-                    .then_some(DEFAULT_ENEMY_FACTION_INDEX)
-            })
-        }
+        DescriptorSpawnPath::MapPlacement | DescriptorSpawnPath::RuntimeSpawn => descriptor
+            .and_then(|descriptor| {
+                descriptor.faction.or_else(|| {
+                    descriptor
+                        .behavior
+                        .is_some()
+                        .then_some(DEFAULT_ENEMY_FACTION_INDEX)
+                })
+            }),
         DescriptorSpawnPath::DefaultWeapon | DescriptorSpawnPath::ProjectilePresentation => None,
     }
 }
 
 /// Write [`spawn_faction`] into `entity`'s state; an unaligned spawn leaves
-/// the field unset.
+/// the field unset. A client re-arms its pawn on every owner record, so an
+/// unchanged faction writes nothing.
 pub fn stamp_spawn_faction(
     registry: &mut EntityRegistry,
     entity: EntityId,
     spawn_path: DescriptorSpawnPath,
-    descriptor: &EntityTypeDescriptor,
+    descriptor: Option<&EntityTypeDescriptor>,
 ) {
     if let Some(faction) = spawn_faction(spawn_path, descriptor)
         && let Ok(state) = registry.entity_state_mut(entity)
+        && state.get_opt(FACTION_STATE_FIELD) != Some(faction)
     {
         state.set(FACTION_STATE_FIELD, faction);
     }

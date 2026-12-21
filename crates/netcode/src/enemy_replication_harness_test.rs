@@ -2233,3 +2233,6 @@ mod enemy_corpse_replication_tests;
 
 #[path = "enemy_walk_rate_loopback_tests.rs"]
 mod enemy_walk_rate_loopback_tests;
+
+#[path = "allegiance_pass_loopback_tests.rs"]
+mod allegiance_pass_loopback_tests;

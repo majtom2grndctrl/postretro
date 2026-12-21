@@ -2438,6 +2438,7 @@ mod tests {
             ),
             &registry,
             &crate::scripting_systems::hit_zones::HitZoneStore::new(),
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             0.0,
             0.0,
         )

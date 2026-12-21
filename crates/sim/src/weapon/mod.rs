@@ -10,7 +10,7 @@ use postretro_entities::components::player_movement::PlayerMovementComponent;
 use postretro_entities::components::weapon::{UNKNOWN_WEAPON_CREDIT_SOURCE, WeaponComponent};
 use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::registry::{ComponentKind, ComponentValue, EntityId, EntityRegistry};
-use postretro_entities::{Emitter, ImpactContact, WeaponEmission};
+use postretro_entities::{Emitter, ImpactContact, LiveFriendlyFire, WeaponEmission};
 use postretro_foundation::{
     KnockbackDescriptor, ProjectileDescriptor, ResolutionMode, SplashDescriptor,
     WeaponPlacementDescriptor,
@@ -25,6 +25,7 @@ use crate::scripting_systems::hit_zones::nearest_entity_hit;
 use crate::scripting_systems::hit_zones::{
     EntityRayHit, HitZoneStore, nearest_entity_hit_ignoring,
 };
+use crate::sim::allegiance::{AllegianceStamp, ShotAllegiance};
 use postretro_collision::EnvironmentView;
 
 pub mod activation_prediction;
@@ -632,6 +633,7 @@ pub fn tick_resolved(
         &CombinedCollisionWorld::static_only(collision_world),
         EnvironmentView::level_only(0.0),
         hit_zone_store,
+        LiveFriendlyFire::engine_defaults(),
         anim_time,
         fire,
     );
@@ -652,6 +654,7 @@ pub fn tick_resolved_component(
     collision_world: &CombinedCollisionWorld<'_>,
     environment: EnvironmentView<'_>,
     hit_zone_store: &HitZoneStore,
+    friendly_fire: LiveFriendlyFire<'_>,
     anim_time: f64,
     fire: WeaponFireAuthorization,
 ) -> WeaponFireEvents {
@@ -667,6 +670,13 @@ pub fn tick_resolved_component(
     let muzzle_offset = stats.muzzle_offset;
     let credit_source = stats.credit_source.to_string();
     let damage_type = registry.damage_type_index(stats.damage_type);
+    // A hitscan or launch reads its shooter's faction on the fire tick.
+    let allegiance = ShotAllegiance::new(
+        registry,
+        friendly_fire,
+        owner_pawn.and_then(|pawn| AllegianceStamp::current(registry, pawn)),
+        damage_type,
+    );
     match fire {
         WeaponFireAuthorization::Accepted => {
             // A shell position is consumed whether it is a single exact-axis ray
@@ -692,6 +702,7 @@ pub fn tick_resolved_component(
                     collision_world,
                     registry,
                     hit_zone_store,
+                    allegiance,
                     anim_time,
                     range,
                 )
@@ -706,6 +717,7 @@ pub fn tick_resolved_component(
                 environment,
                 registry,
                 hit_zone_store,
+                allegiance,
                 anim_time,
                 damage,
                 knockback.as_ref(),
@@ -747,6 +759,7 @@ pub fn resolve_activation_shot(
     collision_world: &CombinedCollisionWorld<'_>,
     environment: EnvironmentView<'_>,
     hit_zone_store: &HitZoneStore,
+    friendly_fire: LiveFriendlyFire<'_>,
     anim_time: f64,
     shot: ResolvedWeaponShot,
 ) -> WeaponFireEvents {
@@ -761,6 +774,7 @@ pub fn resolve_activation_shot(
         collision_world,
         environment,
         hit_zone_store,
+        friendly_fire,
         anim_time,
         shot,
     )
@@ -779,6 +793,7 @@ pub fn resolve_activation_shot_owned(
     collision_world: &CombinedCollisionWorld<'_>,
     environment: EnvironmentView<'_>,
     hit_zone_store: &HitZoneStore,
+    friendly_fire: LiveFriendlyFire<'_>,
     anim_time: f64,
     shot: ResolvedWeaponShot,
 ) -> WeaponFireEvents {
@@ -796,6 +811,7 @@ pub fn resolve_activation_shot_owned(
         collision_world,
         environment,
         hit_zone_store,
+        friendly_fire,
         anim_time,
         WeaponFireAuthorization::Accepted,
     );
@@ -851,6 +867,7 @@ fn fire_hitscan(
     environment: EnvironmentView<'_>,
     registry: &EntityRegistry,
     hit_zone_store: &HitZoneStore,
+    allegiance: ShotAllegiance<'_>,
     anim_time: f64,
     damage: f32,
     knockback: Option<&KnockbackDescriptor>,
@@ -894,6 +911,7 @@ fn fire_hitscan(
                 );
                 let nearest = resolve_nearest_hit(NearestHitQuery {
                     owner_pawn,
+                    allegiance,
                     origin,
                     direction: pellet_direction,
                     collision_world,
@@ -991,6 +1009,7 @@ pub fn resolve_projectile_launch_pose(
     collision_world: &CombinedCollisionWorld<'_>,
     registry: &EntityRegistry,
     hit_zone_store: &HitZoneStore,
+    allegiance: ShotAllegiance<'_>,
     anim_time: f64,
     range: f32,
 ) -> (Vec3, Vec3) {
@@ -1015,9 +1034,12 @@ pub fn resolve_projectile_launch_pose(
         return (aim_origin, aim_direction);
     }
 
+    // The eye ray converges where the projectile would stop, past any body it
+    // passes.
     let convergence = resolve_nearest_hit_with_world(
         NearestHitQuery {
             owner_pawn,
+            allegiance,
             origin: aim_origin,
             direction: aim_direction,
             collision_world,
@@ -1160,9 +1182,11 @@ impl NearestHit {
 /// == world toi) the wall wins (`entity.toi < world.toi`); an entity behind a
 /// wall is never reached because its toi exceeds the wall's. Both the sim fire
 /// path (`fire_hitscan`) and the client prediction path (`resolve_client_shot`)
-/// resolve through here so the tie-break lives in one place.
+/// resolve through here so the tie-break, and the bodies a shot passes, live in
+/// one place.
 struct NearestHitQuery<'a> {
     owner_pawn: Option<EntityId>,
+    allegiance: ShotAllegiance<'a>,
     origin: Vec3,
     direction: Vec3,
     collision_world: &'a CombinedCollisionWorld<'a>,
@@ -1210,6 +1234,7 @@ fn resolve_nearest_hit_with_world(
 ) -> Option<NearestHit> {
     let NearestHitQuery {
         owner_pawn,
+        allegiance,
         origin,
         direction,
         collision_world: _,
@@ -1229,7 +1254,7 @@ fn resolve_nearest_hit_with_world(
         direction,
         range,
         0.0,
-        |candidate| owner_pawn == Some(candidate),
+        |candidate| owner_pawn == Some(candidate) || allegiance.passes(registry, candidate),
     );
 
     match (world_hit, entity_hit) {
@@ -1644,6 +1669,7 @@ pub(crate) mod tests {
             &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
             &registry,
             &zones,
+            ShotAllegiance::unattributed(),
             0.0,
             10.0,
         );
@@ -1663,6 +1689,7 @@ pub(crate) mod tests {
             &CombinedCollisionWorld::static_only(&wall_world()),
             &registry,
             &zones,
+            ShotAllegiance::unattributed(),
             0.0,
             10.0,
         );
@@ -1696,6 +1723,7 @@ pub(crate) mod tests {
             &CombinedCollisionWorld::static_only(&wall_world_at(-0.5)),
             &registry,
             &zones,
+            ShotAllegiance::unattributed(),
             0.0,
             range,
         );
@@ -1732,6 +1760,7 @@ pub(crate) mod tests {
             &CombinedCollisionWorld::static_only(&wall),
             &EntityRegistry::new(),
             &HitZoneStore::new(),
+            ShotAllegiance::unattributed(),
             0.0,
             10.0,
         );
@@ -1774,6 +1803,7 @@ pub(crate) mod tests {
             &CombinedCollisionWorld::static_only(&ground_world()),
             &EntityRegistry::new(),
             &HitZoneStore::new(),
+            ShotAllegiance::unattributed(),
             0.0,
             128.0,
         );
@@ -1824,6 +1854,7 @@ pub(crate) mod tests {
             &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
             &EntityRegistry::new(),
             &HitZoneStore::new(),
+            LiveFriendlyFire::engine_defaults(),
             0.0,
             0.0,
         )
@@ -1880,6 +1911,7 @@ pub(crate) mod tests {
             &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
             EnvironmentView::level_only(0.0),
             &HitZoneStore::new(),
+            LiveFriendlyFire::engine_defaults(),
             0.0,
             WeaponFireAuthorization::Accepted,
         );
@@ -1936,6 +1968,7 @@ pub(crate) mod tests {
             &CombinedCollisionWorld::static_only(&world),
             &registry,
             &store,
+            LiveFriendlyFire::engine_defaults(),
             0.0,
             0.0,
         )
@@ -1967,6 +2000,7 @@ pub(crate) mod tests {
             &CombinedCollisionWorld::static_only(&world),
             &registry,
             &store,
+            LiveFriendlyFire::engine_defaults(),
             0.0,
             0.016,
         );
@@ -2191,6 +2225,7 @@ pub(crate) mod tests {
             &CombinedCollisionWorld::static_only(&wall_world()),
             &EntityRegistry::new(),
             &HitZoneStore::new(),
+            LiveFriendlyFire::engine_defaults(),
             0.0,
             0.0,
         )
@@ -2468,6 +2503,7 @@ pub(crate) mod tests {
             &CombinedCollisionWorld::static_only(&wall_world()),
             &registry,
             &HitZoneStore::new(),
+            LiveFriendlyFire::engine_defaults(),
             0.0,
             0.0,
         )
@@ -2591,6 +2627,7 @@ pub(crate) mod tests {
             &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
             &registry,
             &HitZoneStore::new(),
+            LiveFriendlyFire::engine_defaults(),
             0.0,
             0.0,
         )
@@ -2645,6 +2682,7 @@ pub(crate) mod tests {
             &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
             &registry,
             &HitZoneStore::new(),
+            LiveFriendlyFire::engine_defaults(),
             0.0,
             0.0,
         )
@@ -2714,6 +2752,7 @@ pub(crate) mod tests {
             &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
             EnvironmentView::level_only(0.0),
             &zones,
+            LiveFriendlyFire::engine_defaults(),
             0.0,
             WeaponFireAuthorization::Accepted,
         );
@@ -2746,6 +2785,7 @@ pub(crate) mod tests {
             &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
             &registry,
             &zones,
+            LiveFriendlyFire::engine_defaults(),
             0.0,
             0.0,
         )
@@ -2773,6 +2813,7 @@ pub(crate) mod tests {
             &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
             &registry,
             &zones,
+            LiveFriendlyFire::engine_defaults(),
             0.0,
             0.0,
         )
@@ -2811,6 +2852,7 @@ pub(crate) mod tests {
             &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
             &registry,
             &HitZoneStore::new(),
+            LiveFriendlyFire::engine_defaults(),
             0.0,
             0.0,
         );
@@ -3307,6 +3349,7 @@ pub(crate) mod tests {
             &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
             &registry,
             &store,
+            LiveFriendlyFire::engine_defaults(),
             0.0,
             0.0,
         )

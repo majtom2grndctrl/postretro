@@ -23,7 +23,7 @@ use serde_json::json;
 
 use super::allegiance_tests::{
     DRONE_FACTION, HITSCAN_DAMAGE, ROCKET_DAMAGE, drone_row, drone_state, landed, set_faction,
-    spawn_body, spawn_drone, spawn_squad_member, typed_registry,
+    spawn_body, spawn_drone, spawn_squad_member, typed_registry, wall_behind_the_target,
 };
 use super::status_stage::run_status_stage;
 use super::status_tick_tests::{BURNING, burning, declarations};
@@ -166,19 +166,6 @@ fn advance(
         1.0 / 60.0,
         on_impact,
     );
-}
-
-/// A wall across the rocket's path at z = -6.
-fn wall_behind_the_target() -> CollisionWorld {
-    CollisionWorld::from_triangles_for_test(
-        vec![
-            Vec3::new(-5.0, -5.0, -6.0),
-            Vec3::new(5.0, -5.0, -6.0),
-            Vec3::new(5.0, 5.0, -6.0),
-            Vec3::new(-5.0, 5.0, -6.0),
-        ],
-        vec![[0, 1, 2], [0, 2, 3]],
-    )
 }
 
 // G6 (P3): a burn applied while its pair was hostile reads the row at each

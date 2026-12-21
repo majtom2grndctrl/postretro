@@ -231,6 +231,7 @@ fn descriptor_hit_credits_owner_and_despawns(meshless: bool) {
         ),
         &h.client_registry,
         &HitZoneStore::new(),
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         0.0,
         1.0 / 60.0,
     )

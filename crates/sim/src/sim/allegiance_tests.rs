@@ -327,6 +327,16 @@ pub(super) fn drone_row(
     knockback: Option<f32>,
     dispatch: Option<FriendlyFireDispatch>,
 ) -> FactionRegistry {
+    drone_table(FriendlyFireRowDescriptor {
+        damage,
+        knockback,
+        dispatch,
+        shots: None,
+    })
+}
+
+/// The squad → drones `row` as authored.
+pub(super) fn drone_table(row: FriendlyFireRowDescriptor) -> FactionRegistry {
     FactionRegistry::from_descriptors(
         ["squad", "raiders", "drones"]
             .map(|name| FactionDescriptor {
@@ -339,12 +349,7 @@ pub(super) fn drone_row(
         [FriendlyFireDescriptor {
             from_faction: "squad".to_string(),
             to_faction: "drones".to_string(),
-            row: FriendlyFireRowDescriptor {
-                damage,
-                knockback,
-                dispatch,
-                shots: None,
-            },
+            row,
         }],
         &FriendlyFireDefaultsDescriptor::default(),
     )
@@ -470,9 +475,23 @@ fn direct_hit(
     )
 }
 
+/// A wall across the rocket's path at z = -6.
+pub(super) fn wall_behind_the_target() -> CollisionWorld {
+    CollisionWorld::from_triangles_for_test(
+        vec![
+            Vec3::new(-5.0, -5.0, -6.0),
+            Vec3::new(5.0, -5.0, -6.0),
+            Vec3::new(5.0, 5.0, -6.0),
+            Vec3::new(-5.0, 5.0, -6.0),
+        ],
+        vec![[0, 1, 2], [0, 2, 3]],
+    )
+}
+
 /// A squad member's rocket in flight down -Z from z = -3 onto a drone at
 /// z = -5: a (0, 0, -4) direct push, then a 4 m blast dealing a flat 30 and a
-/// flat push of 6. Runs one projectile stage and returns its policy drains.
+/// flat push of 6. A rocket that passes the drone bursts on the wall behind
+/// it, a metre on. Runs one projectile stage and returns its policy drains.
 fn rocket_onto_drone(registry: &Rc<RefCell<EntityRegistry>>, factions: &FactionRegistry) -> usize {
     {
         let mut registry = registry.borrow_mut();
@@ -527,7 +546,7 @@ fn rocket_onto_drone(registry: &Rc<RefCell<EntityRegistry>>, factions: &FactionR
             )
             .unwrap();
     }
-    let world = CollisionWorld::new();
+    let world = wall_behind_the_target();
     let mut drains = 0;
     crate::sim::advance(
         registry,

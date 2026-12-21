@@ -7,6 +7,8 @@ pub mod allegiance;
 #[cfg(test)]
 mod allegiance_producer_tests;
 #[cfg(test)]
+mod allegiance_shot_tests;
+#[cfg(test)]
 mod allegiance_tests;
 pub mod assist;
 pub mod assist_pairs;

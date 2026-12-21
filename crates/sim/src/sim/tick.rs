@@ -684,6 +684,7 @@ where
         default_weapon_placement,
         &shot_world,
         hit_zone_store,
+        friendly_fire,
         anim_time,
         tick_dt,
     );

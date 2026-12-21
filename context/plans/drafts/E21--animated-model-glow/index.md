@@ -1,6 +1,6 @@
 # E21--animated-model-glow
 
-Seed for a `/build-session`, not a brief (proposed; owner has not ruled). Pulse, flicker and curves need nothing that is not on `main`; heat- and charge-driven glow needs `viewmodel-motion-layer` landed, whose local weapon signals it extends. Recheck the facts read at c54f2e35d against `main`.
+Seed for a `/build-session`, not a brief (owner, 2026-12-20). Pulse, flicker and curves need nothing that is not on `main`; heat- and charge-driven glow needs `viewmodel-motion-layer` landed, whose local weapon signals it extends. Recheck the facts read at c54f2e35d against `main`.
 
 ## Handoff
 ```markdown
@@ -30,7 +30,7 @@ To settle in the session's conversation:
   - How an author binds glow to heat or charge.
   - Whether the emissive-volume limiter fits a model instance as it stands.
 Open owner questions: none until then.
-Route: `/build-session` (proposed)
+Route: `/build-session`
 Why this route: the curve vocabulary, the limiter and static model glow already ship, so the decisions left are few and cheap to reverse. Static model glow was built the same way (done/model-materials-contract.md). Route to a brief instead if the limiter needs a new contract.
 Next action: the owner runs `/build-session` with this seed once `viewmodel-motion-layer` is on `main`. Coordinate limiter scope with `drafts/E23--photosensitivity-source-floor/`.
 ```

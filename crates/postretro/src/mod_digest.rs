@@ -471,6 +471,7 @@ pub(crate) mod tests {
         registry.replace_factions(
             manifest.factions.clone(),
             &mut FactionSentimentState::default(),
+            &mut postretro_entities::FriendlyFireState::default(),
         );
         registry.replace_global_reactions(manifest.reactions.clone());
         registry.replace_global_crossings(manifest.crossings.clone());

@@ -1,7 +1,7 @@
 // Friendly-fire rows: what a landed hit from one faction does to another.
 // See: context/lib/entity_model.md §Components (Allegiance)
 
-use super::{FactionRegistry, faction_index};
+use super::{FactionRegistry, FriendlyFireState, faction_index};
 
 /// Which hits a row lets register: impact policies, awareness, damage
 /// recency, retaliation and credit.
@@ -376,17 +376,25 @@ impl FactionRegistry {
     }
 }
 
-/// The friendly-fire read every hit producer takes, passed by value from the
-/// tick that owns the table so a live overlay can join the authored rows
-/// without changing a producer's signature.
+/// The friendly-fire read every hit producer takes: the live overlay over the
+/// authored table. Passed by value from the tick that owns both, so the
+/// overlay borrow is taken once per resolve, never per candidate.
 #[derive(Clone, Copy, Debug)]
 pub struct LiveFriendlyFire<'a> {
     baseline: &'a FactionRegistry,
+    overlay: &'a FriendlyFireState,
 }
 
 impl<'a> LiveFriendlyFire<'a> {
-    pub fn new(baseline: &'a FactionRegistry) -> Self {
-        Self { baseline }
+    pub fn new(baseline: &'a FactionRegistry, overlay: &'a FriendlyFireState) -> Self {
+        Self { baseline, overlay }
+    }
+
+    /// The authored table alone, for reads no script write can reach: focused
+    /// tests and paths that land no hit.
+    pub fn with_empty_overlay(baseline: &'a FactionRegistry) -> Self {
+        static EMPTY_OVERLAY: FriendlyFireState = FriendlyFireState::EMPTY;
+        Self::new(baseline, &EMPTY_OVERLAY)
     }
 
     /// A read with no authored rows: paths that land no hit (weapon equip)
@@ -398,7 +406,15 @@ impl<'a> LiveFriendlyFire<'a> {
             faction_sentiment_decay: 0.0,
             friendly_fire: FriendlyFireTable::ENGINE_DEFAULTS,
         };
-        LiveFriendlyFire::new(&ENGINE_DEFAULTS)
+        LiveFriendlyFire::with_empty_overlay(&ENGINE_DEFAULTS)
+    }
+
+    /// The row a hit from `attacker` onto `victim` faction reads: the live
+    /// row, else the authored one.
+    pub fn row(&self, attacker: f32, victim: f32) -> &'a FriendlyFireRow {
+        self.overlay
+            .get(attacker, victim)
+            .unwrap_or_else(|| self.baseline.friendly_fire_row(attacker, victim))
     }
 
     /// The verdict for a hit from `attacker` onto `victim` faction dealing
@@ -409,9 +425,7 @@ impl<'a> LiveFriendlyFire<'a> {
         victim: f32,
         damage_type: Option<&str>,
     ) -> FriendlyFireVerdict {
-        self.baseline
-            .friendly_fire_row(attacker, victim)
-            .verdict(damage_type)
+        self.row(attacker, victim).verdict(damage_type)
     }
 }
 
@@ -567,7 +581,7 @@ mod tests {
             .expect("table is valid");
         let drones = registry.index_for_name("drones").unwrap();
         let raiders = registry.index_for_name("raiders").unwrap();
-        let live = LiveFriendlyFire::new(&registry);
+        let live = LiveFriendlyFire::with_empty_overlay(&registry);
         assert_eq!(
             live.verdict(raiders, raiders, None),
             FriendlyFireVerdict::IDENTITY
@@ -585,7 +599,8 @@ mod tests {
             FriendlyFireVerdict::IDENTITY
         );
         assert_eq!(
-            LiveFriendlyFire::new(&FactionRegistry::default()).verdict(2.0, 2.0, None),
+            LiveFriendlyFire::with_empty_overlay(&FactionRegistry::default())
+                .verdict(2.0, 2.0, None),
             defaults.verdict(2.0, 2.0, None)
         );
     }
@@ -610,7 +625,7 @@ mod tests {
             )
             .expect("reserved names resolve");
         let drones = registry.index_for_name("drones").unwrap();
-        let live = LiveFriendlyFire::new(&registry);
+        let live = LiveFriendlyFire::with_empty_overlay(&registry);
         assert_eq!(
             live.verdict(PLAYER_FACTION_INDEX, drones, None)
                 .damage_scale,

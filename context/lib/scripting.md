@@ -200,7 +200,7 @@ Declarations establish slot schemas and defaults before saved values restore. Sa
 | Kind | Holds | Count |
 |---|---|---|
 | Character | per-owner `persist: true` slots, display name, whole carried loadout | `characterSlots` |
-| Run | its character, the level and checkpoint last reached, `persist: "run"` globals, faction sentiment | `runSlots` |
+| Run | its character, the level and checkpoint last reached, `persist: "run"` globals, faction sentiment, live friendly-fire rows | `runSlots` |
 | World | `persist: true` globals: progress no run resets | one per mod |
 
 A mod's `saves` block declares both counts, each capped at 16. A mod without one gets one character and one run, created and selected at boot; that run never ends. A per-owner slot cannot declare `persist: "run"`. A single-file save from before saves existed migrates once into that shape, world file last, so an interrupted migration retries. The menu reads the `saves.characters` and `saves.runs` lists and the selected indices `saves.character` and `saves.run` (-1 for none).
@@ -223,12 +223,14 @@ Per-owner values key by the selected character's id, never a session seat; that 
 
 When its session ends (`networking.md` §Slot lifecycle), a client applies the final character its host returned, saves its character only if it participated on that connection, then restores its store as single-player:
 
-- Replicated globals and faction sentiment return to its boot world.
+- Replicated globals, faction sentiment and live friendly-fire rows return to its boot world.
 - Per-owner values move from its session seat to seat 0. A slot that never replicates keeps the client's write; a replicated persisted one keeps the latest character. A value it never received or never held comes from its saved rows.
 - Non-replicated globals keep the client's writes.
 - Crossing watchers re-arm on the restored values without firing.
 
 Live faction sentiment saves with the run as a directional sparse set. Authored factions use their names. The player and default-enemy indices use engine-reserved keys in a namespace authored faction names cannot enter. Unknown or renamed authored names warn and drop without aborting the remaining restore.
+
+Live friendly-fire rows save the same way, in the run's `friendlyFire` section, each with every default written out and its `dispatch` types by name. A row naming an undeclared faction or damage type drops whole with one warning; its pair reads the table. A row equal to its pair's table row is never saved.
 
 ### Engine State SDK
 
@@ -528,7 +530,7 @@ dispatch (§12, Body order). Trigger `on_fire` /
 the tick-context slot table. Only slot writes have that in-tick trigger
 surface: a consequential system reaction that
 writes an engine-owned overlay rather than a tick-context slot — the runtime
-sentiment verbs — drains at frame-end from every source,
+sentiment verbs and `setFriendlyFire` — drains at frame-end from every source,
 trigger fires included, so it lands the next tick with no same-tick visibility.
 `setGhostAudio` is another target-less system reaction,
 from `postretro/audio`. Like ghost-link handle steps, it applies on the host
@@ -588,7 +590,7 @@ its connection establishes, leaves its modal stack untouched, and warns once
 per firing source and verb. The client still changes level, but only by
 following the host's relevel (`networking.md` §Slot lifecycle).
 
-**Save verbs.** `selectCharacter`, `createCharacter`, `deleteCharacter`, `continueRun`, `newRun` and `deleteRun` take a slot index. They are machine-local and run only at the frontend. In a played level and on a connected client each is refused with a warning, changing nothing. A host at its frontend may only Continue its own character's run or start a `newRun`; connected players follow into the level. Once `continueRun` or `newRun` queues its level, later verbs in that reaction are refused. A slot whose file this build cannot read stays occupied; only a delete touches it. `createCharacter` takes its name from `ui.textEntry` when its step fires, so a later step that empties the entry keeps the name. `newRun` needs a selected character and starts with it as it stands, resets run-scoped slots and faction sentiment, and writes only into an empty slot or that character's own run. A run whose character or level is gone refuses Continue. A failed run load ends the run and returns to the frontend. What each reload restores: §5.
+**Save verbs.** `selectCharacter`, `createCharacter`, `deleteCharacter`, `continueRun`, `newRun` and `deleteRun` take a slot index. They are machine-local and run only at the frontend. In a played level and on a connected client each is refused with a warning, changing nothing. A host at its frontend may only Continue its own character's run or start a `newRun`; connected players follow into the level. Once `continueRun` or `newRun` queues its level, later verbs in that reaction are refused. A slot whose file this build cannot read stays occupied; only a delete touches it. `createCharacter` takes its name from `ui.textEntry` when its step fires, so a later step that empties the entry keeps the name. `newRun` needs a selected character and starts with it as it stands, resets run-scoped slots, faction sentiment and live friendly-fire rows, and writes only into an empty slot or that character's own run. A run whose character or level is gone refuses Continue. A failed run load ends the run and returns to the frontend. What each reload restores: §5.
 
 `checkpoint(name)` is a host consequence. Inside a played level on the host or in single player, it makes the named spawn set active and saves (§5). Elsewhere it does nothing.
 

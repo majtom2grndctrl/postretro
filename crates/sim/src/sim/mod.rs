@@ -133,7 +133,7 @@ use postretro_entities::components::player_movement::PlayerMovementComponent;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::{
     ComponentKind, ComponentValue, EntityId, EntityRegistry, EntityTypeDescriptor, FactionRegistry,
-    FactionSentimentState, ScriptCtx, SlotTable,
+    FactionSentimentState, FriendlyFireState, ScriptCtx, SlotTable,
 };
 use postretro_foundation::{
     WeaponPlacementDescriptor,
@@ -625,6 +625,7 @@ where
         0,
         &factions,
         &faction_sentiment,
+        &FriendlyFireState::default(),
         None,
         &touch_edges,
         &touch_edges,
@@ -2002,6 +2003,7 @@ mod tests {
             0,
             &FactionRegistry::default(),
             &RefCell::new(FactionSentimentState::default()),
+            &Default::default(),
             None,
             &edges,
             &edges,
@@ -2130,6 +2132,7 @@ mod tests {
             0,
             &FactionRegistry::default(),
             &RefCell::new(FactionSentimentState::default()),
+            &Default::default(),
             None,
             &edges,
             &edges,
@@ -2254,6 +2257,7 @@ mod tests {
             0,
             &FactionRegistry::default(),
             &RefCell::new(FactionSentimentState::default()),
+            &Default::default(),
             None,
             &use_edges,
             &HashMap::new(),

@@ -196,20 +196,26 @@ pub enum SystemReactionCommand {
         /// of command selection or any persistent/wire format.
         dispatch_values: Vec<(String, IrValue)>,
     },
-    /// Set the live sentiment from one authored faction toward another. Names
-    /// cross this queue boundary so the app drain can resolve them against the
+    /// Set the live sentiment from one faction toward another. Names cross
+    /// this queue boundary so the app drain can resolve them against the
     /// current immutable faction registry at the frame-end write point.
     SetSentiment {
         from: String,
         to: String,
         value: f32,
     },
-    /// Add a delta to the live sentiment from one authored faction toward
-    /// another. An absent overlay pair starts from its authored baseline.
+    /// Add a delta to the live sentiment from one faction toward another. An absent overlay pair starts from its authored baseline.
     AdjustSentiment {
         from: String,
         to: String,
         delta: f32,
+    },
+    /// Write the live friendly-fire row from one faction toward another, by
+    /// name. The frame-end drain resolves the names and `dispatch` types.
+    SetFriendlyFire {
+        from: String,
+        to: String,
+        row: crate::data_registry::FriendlyFireRowDescriptor,
     },
     /// `setGhostAudio` from `postretro/audio`: a validated set of Ghost bus
     /// field targets. The host applies it at its next fixed tick, in call
@@ -628,6 +634,7 @@ pub enum SystemReactionKind {
     SetState,
     SetSentiment,
     AdjustSentiment,
+    SetFriendlyFire,
     SetGhostAudio,
     CellWrite,
     AppendText,
@@ -665,6 +672,7 @@ impl SystemReactionKind {
         Self::SetState,
         Self::SetSentiment,
         Self::AdjustSentiment,
+        Self::SetFriendlyFire,
         Self::SetGhostAudio,
         Self::CellWrite,
         Self::AppendText,
@@ -699,6 +707,7 @@ impl SystemReactionKind {
             Self::SetState => "setState",
             Self::SetSentiment => "setSentiment",
             Self::AdjustSentiment => "adjustSentiment",
+            Self::SetFriendlyFire => "setFriendlyFire",
             Self::SetGhostAudio => postretro_foundation::SET_GHOST_AUDIO,
             Self::CellWrite => "cellWrite",
             Self::AppendText => "appendText",
@@ -744,6 +753,7 @@ impl SystemReactionKind {
             | Self::Checkpoint
             | Self::SetSentiment
             | Self::AdjustSentiment
+            | Self::SetFriendlyFire
             | Self::SetGhostAudio => SystemReactionClass::HostConsequence,
             Self::SetState => SystemReactionClass::SlotWrite,
         }
@@ -813,6 +823,7 @@ impl SystemReactionCommand {
             | Self::Checkpoint { .. }
             | Self::SetSentiment { .. }
             | Self::AdjustSentiment { .. }
+            | Self::SetFriendlyFire { .. }
             | Self::SetGhostAudio(_) => SystemReactionClass::HostConsequence,
             Self::SetState { .. } => SystemReactionClass::SlotWrite,
         }

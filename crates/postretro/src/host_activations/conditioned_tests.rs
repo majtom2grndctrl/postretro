@@ -1160,6 +1160,7 @@ impl Fixture {
             0,
             &factions,
             &sentiment,
+            &Default::default(),
             None,
             &std::collections::HashMap::new(),
             &drops,

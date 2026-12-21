@@ -7,7 +7,7 @@ use crate::scripting::save_files::{LedgerDocument, SeatRecord};
 impl PersistedState {
     /// The store document a world file, a run file and one character compose
     /// into: world and run globals together, the character's per-owner rows
-    /// keyed by its claim, and the run's faction sentiment. Overlaying it is
+    /// keyed by its claim, and the run's faction sentiment and friendly fire. Overlaying it is
     /// how a selection, Continue or `newRun` reloads the store.
     pub fn from_ledger(
         world: Option<&LedgerDocument>,
@@ -39,6 +39,9 @@ impl PersistedState {
             faction_sentiment: run
                 .map(|document| document.faction_sentiment.clone())
                 .unwrap_or_default(),
+            friendly_fire: run
+                .map(|document| document.friendly_fire.clone())
+                .unwrap_or_default(),
         }
     }
 
@@ -50,6 +53,11 @@ impl PersistedState {
     /// Faction sentiment in its durable form.
     pub fn faction_sentiment(&self) -> &BTreeMap<String, BTreeMap<String, f32>> {
         &self.faction_sentiment
+    }
+
+    /// Live friendly-fire rows in their durable form.
+    pub fn friendly_fire(&self) -> &PersistedFriendlyFire {
+        &self.friendly_fire
     }
 
     /// One player's per-owner values by durable key.

@@ -1,8 +1,8 @@
 use super::*;
 use log::Level;
 use postretro_entities::{
-    FactionDescriptor, FactionRegistry, FactionSentimentDescriptor, NumericRange, SlotOwnership,
-    SlotRecord, SlotSchema, SlotType, SlotValue,
+    FactionDescriptor, FactionRegistry, FactionSentimentDescriptor, NumericRange, ScriptCtx,
+    SlotOwnership, SlotRecord, SlotSchema, SlotType, SlotValue,
 };
 use postretro_foundation::IrValue;
 use postretro_scripting_core::data_descriptors::{
@@ -103,9 +103,11 @@ fn sentiment_context() -> ScriptCtx {
         decay: None,
     }])
     .expect("fixture faction relationship is valid");
-    ctx.data_registry
-        .borrow_mut()
-        .replace_factions(factions, &mut ctx.faction_sentiment.borrow_mut());
+    ctx.data_registry.borrow_mut().replace_factions(
+        factions,
+        &mut ctx.faction_sentiment.borrow_mut(),
+        &mut ctx.friendly_fire.borrow_mut(),
+    );
     ctx
 }
 

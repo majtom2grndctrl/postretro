@@ -466,6 +466,7 @@ mod tests {
             ])
             .expect("startup faction snapshot is valid"),
             &mut ctx.faction_sentiment.borrow_mut(),
+            &mut ctx.friendly_fire.borrow_mut(),
         );
         ctx.faction_sentiment
             .borrow_mut()
@@ -542,8 +543,11 @@ mod tests {
         committed_descriptor.faction = Some(2.0);
         {
             let mut data_registry = ctx.data_registry.borrow_mut();
-            data_registry
-                .replace_factions(committed_factions, &mut ctx.faction_sentiment.borrow_mut());
+            data_registry.replace_factions(
+                committed_factions,
+                &mut ctx.faction_sentiment.borrow_mut(),
+                &mut ctx.friendly_fire.borrow_mut(),
+            );
             data_registry.replace_entity_types(vec![committed_descriptor.clone()]);
         }
 
@@ -640,8 +644,11 @@ mod tests {
         let ctx = ScriptCtx::new();
         {
             let mut data_registry = ctx.data_registry.borrow_mut();
-            data_registry
-                .replace_factions(committed_factions, &mut ctx.faction_sentiment.borrow_mut());
+            data_registry.replace_factions(
+                committed_factions,
+                &mut ctx.faction_sentiment.borrow_mut(),
+                &mut ctx.friendly_fire.borrow_mut(),
+            );
             data_registry.replace_entity_types(vec![committed_descriptor.clone()]);
         }
         let live_brain = {
@@ -745,7 +752,11 @@ mod tests {
         let ctx = ScriptCtx::new();
         {
             let mut data_registry = ctx.data_registry.borrow_mut();
-            data_registry.replace_factions(factions(), &mut ctx.faction_sentiment.borrow_mut());
+            data_registry.replace_factions(
+                factions(),
+                &mut ctx.faction_sentiment.borrow_mut(),
+                &mut ctx.friendly_fire.borrow_mut(),
+            );
             data_registry.replace_entity_types(vec![committed_descriptor.clone()]);
         }
         {

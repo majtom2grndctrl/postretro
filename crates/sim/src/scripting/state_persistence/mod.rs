@@ -22,12 +22,14 @@ use postretro_net::wire::{JoinSeedValue, PlayerClaimId};
 use postretro_scripting_core::store_identity::StoreIdentityLedger;
 
 mod client_session;
+mod friendly_fire;
 mod join_seed;
 mod ledger;
 #[cfg(test)]
 mod tests;
 
 pub use client_session::*;
+pub use friendly_fire::*;
 pub use join_seed::*;
 pub use ledger::{
     project_seat_per_owner_values, reset_mod_slots_for_reload, run_scoped_durable_keys,
@@ -135,6 +137,9 @@ pub struct PersistedState {
     /// engine identity keys. The nested map preserves pair direction.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     faction_sentiment: BTreeMap<String, BTreeMap<String, f32>>,
+    /// Live friendly-fire rows, keyed as `faction_sentiment` is.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    friendly_fire: PersistedFriendlyFire,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -231,6 +236,7 @@ pub fn collect_persisted_state(
             slots,
             per_owner: BTreeMap::new(),
             faction_sentiment: BTreeMap::new(),
+            friendly_fire: BTreeMap::new(),
         },
         warnings,
     }

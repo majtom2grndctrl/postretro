@@ -360,7 +360,7 @@ fn acquired_after_ticks(registry: &mut EntityRegistry, enemy: EntityId) -> Optio
     let sentiment = RefCell::new(postretro_entities::FactionSentimentState::default());
     let mut callback = |_: &mut EntityRegistry| {};
     let mut host = SimAiHost::new(
-        postretro_entities::LiveFriendlyFire::new(&factions),
+        postretro_entities::LiveFriendlyFire::with_empty_overlay(&factions),
         &mut callback,
     );
     // A first sighting, then the default 1 s awareness fill at 15 Hz checks.

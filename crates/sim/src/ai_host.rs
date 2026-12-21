@@ -212,6 +212,12 @@ impl<'a> SimAiHost<'a> {
     pub fn on_impact(&mut self, registry: &mut EntityRegistry) {
         self.invoke_on_impact(registry);
     }
+
+    /// The tick's table, for the test-only duplicate-crate bridge.
+    #[cfg(feature = "test-support")]
+    pub fn friendly_fire(&self) -> LiveFriendlyFire<'a> {
+        self.friendly_fire
+    }
 }
 
 impl AiHost for SimAiHost<'_> {

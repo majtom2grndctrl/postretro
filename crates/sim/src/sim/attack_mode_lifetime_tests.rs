@@ -222,6 +222,7 @@ impl World {
             0,
             &FactionRegistry::default(),
             &RefCell::new(FactionSentimentState::default()),
+            &Default::default(),
             None,
             &use_pressed,
             &drop_pressed,

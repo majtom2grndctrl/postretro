@@ -1178,6 +1178,134 @@ fn mod_without_saves_block_keeps_progress_and_sentiment() {
     );
 }
 
+/// Write player → player `row` at the drain, as `setFriendlyFire` does.
+fn set_friendly_fire(app: &App, row: postretro_entities::FriendlyFireRowDescriptor) {
+    let name = postretro_entities::PLAYER_FACTION_NAME;
+    crate::scripting_systems::system_reactions::apply_set_friendly_fire(
+        &script_ctx(app),
+        name,
+        name,
+        &row,
+    )
+    .expect("the reserved pair resolves");
+}
+
+fn friendly_fire_rows(app: &App) -> usize {
+    script_ctx(app).friendly_fire.borrow().iter().len()
+}
+
+/// Reach `second` in the selected run, which writes it with the live state.
+fn reach_second(app: &mut App) {
+    app.drain_level_requests();
+    app.enqueue_level_request(crate::startup::LevelRequest::Load(
+        crate::startup::LevelSource::Catalog("second".into()),
+    ));
+    app.drain_level_requests();
+}
+
+fn commit_damage_types(app: &App, names: &[&str]) {
+    use postretro_foundation::defense::{DamageTypeDeclaration, DefenseVocabulary};
+    script_ctx(app).data_registry.borrow_mut().defense = std::sync::Arc::new(DefenseVocabulary {
+        damage_types: names
+            .iter()
+            .map(|name| DamageTypeDeclaration {
+                name: name.to_string(),
+                matrix: Default::default(),
+            })
+            .collect(),
+        ..Default::default()
+    });
+}
+
+mod friendly_fire_overlay_lifecycle {
+    use super::*;
+
+    // F2: the live rows save with the run, Continue restores them, another
+    // character's empty run and a new run start from the table.
+    #[test]
+    fn a_run_save_restores_it_and_a_new_run_resets_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = frontend(dir.path());
+        character(&mut app, 0, "Vex");
+        save(&mut app);
+        app.handle_save_verb(new_run(0, "next"));
+        set_friendly_fire(
+            &app,
+            postretro_entities::FriendlyFireRowDescriptor::damage(0.5),
+        );
+        reach_second(&mut app);
+        let run = run_file(dir.path(), 0).expect("the run is written");
+        let row = &run.friendly_fire["@postretro.player"]["@postretro.player"];
+        assert_eq!((row.damage, row.knockback), (0.5, 0.5));
+
+        back_to_frontend(&mut app);
+        character(&mut app, 1, "Ash");
+        assert_eq!(friendly_fire_rows(&app), 0);
+        app.handle_save_verb(continue_run(0));
+        assert_eq!(friendly_fire_rows(&app), 1);
+
+        back_to_frontend(&mut app);
+        app.handle_save_verb(new_run(1, "next"));
+        assert_eq!(friendly_fire_rows(&app), 0, "a new run resets it");
+        assert!(run_file(dir.path(), 1).unwrap().friendly_fire.is_empty());
+    }
+}
+
+// L4, save half: a saved live row whose `dispatch` names a damage type the
+// mod later drops restores without that row, with one warning; the pair reads
+// its table row while another saved row restores.
+#[test]
+fn saved_row_naming_a_dropped_damage_type_restores_without_it() {
+    use postretro_entities::{
+        DEFAULT_ENEMY_FACTION_INDEX, FriendlyFireDispatch, FriendlyFireRowDescriptor,
+        PLAYER_FACTION_INDEX,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = frontend(dir.path());
+    commit_damage_types(&app, &["bullet", "mend"]);
+    character(&mut app, 0, "Vex");
+    save(&mut app);
+    app.handle_save_verb(new_run(0, "next"));
+    set_friendly_fire(
+        &app,
+        FriendlyFireRowDescriptor {
+            dispatch: Some(FriendlyFireDispatch::Types(vec!["mend".to_string()])),
+            ..FriendlyFireRowDescriptor::damage(0.0)
+        },
+    );
+    crate::scripting_systems::system_reactions::apply_set_friendly_fire(
+        &script_ctx(&app),
+        postretro_entities::PLAYER_FACTION_NAME,
+        postretro_entities::DEFAULT_ENEMY_FACTION_NAME,
+        &FriendlyFireRowDescriptor::damage(0.5),
+    )
+    .unwrap();
+    reach_second(&mut app);
+    back_to_frontend(&mut app);
+    character(&mut app, 1, "Ash");
+    commit_damage_types(&app, &["bullet"]);
+
+    let capture = postretro_test_log_capture::LogCapture::start();
+    app.handle_save_verb(select(0));
+    app.handle_save_verb(continue_run(0));
+    capture.assert_logged_once(
+        log::Level::Warn,
+        "state file friendly-fire row from `@postretro.player` to `@postretro.player` names damage type `mend`, which the mod no longer declares; ignoring it",
+    );
+    let ctx = script_ctx(&app);
+    let overlay = ctx.friendly_fire.borrow();
+    assert!(
+        overlay
+            .get(PLAYER_FACTION_INDEX, PLAYER_FACTION_INDEX)
+            .is_none()
+    );
+    assert!(
+        overlay
+            .get(PLAYER_FACTION_INDEX, DEFAULT_ENEMY_FACTION_INDEX)
+            .is_some()
+    );
+}
+
 struct NoExit;
 
 impl crate::startup::LoopExit for NoExit {

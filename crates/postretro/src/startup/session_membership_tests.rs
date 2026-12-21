@@ -734,3 +734,46 @@ fn exit_paths_leave_or_end_before_exit() {
         .expect("`exiting` saves");
     assert!(leave < save, "the leave or end runs before the exit saves");
 }
+
+// F6 (P10, app half): a client's own `setFriendlyFire` changes nothing
+// locally, and a leave returns the host's live rows to the client's authored
+// table.
+#[test]
+fn client_converges_on_host_friendly_fire_and_its_session_end_restores_the_table() {
+    use postretro_entities::{
+        FriendlyFireRow, FriendlyFireRowDescriptor, PLAYER_FACTION_INDEX, PLAYER_FACTION_NAME,
+    };
+    let mut app = client_app();
+    let ctx = script_ctx(&app);
+    run(
+        &mut app,
+        [SystemReactionCommand::SetFriendlyFire {
+            from: PLAYER_FACTION_NAME.to_string(),
+            to: PLAYER_FACTION_NAME.to_string(),
+            row: FriendlyFireRowDescriptor::damage(1.0),
+        }],
+    );
+    assert_eq!(ctx.friendly_fire.borrow().iter().len(), 0);
+
+    // The host's record, as the client applies it.
+    let baseline = ctx
+        .data_registry
+        .borrow()
+        .factions
+        .friendly_fire_row(PLAYER_FACTION_INDEX, PLAYER_FACTION_INDEX)
+        .clone();
+    ctx.friendly_fire
+        .borrow_mut()
+        .set(
+            PLAYER_FACTION_INDEX,
+            PLAYER_FACTION_INDEX,
+            FriendlyFireRow::from_descriptor(&FriendlyFireRowDescriptor::damage(1.0)).unwrap(),
+            &baseline,
+        )
+        .unwrap();
+
+    run(&mut app, [leave("ui:pause.leave")]);
+
+    assert_eq!(app.session_role(), SessionRole::SinglePlayer);
+    assert_eq!(ctx.friendly_fire.borrow().iter().len(), 0);
+}

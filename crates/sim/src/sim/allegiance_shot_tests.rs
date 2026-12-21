@@ -53,7 +53,7 @@ fn fire_through_drone(factions: &FactionRegistry, damage_type: &str) -> Lane {
         );
         (shooter, drone, raider)
     };
-    let friendly_fire = LiveFriendlyFire::new(factions);
+    let friendly_fire = LiveFriendlyFire::with_empty_overlay(factions);
     let world = CollisionWorld::new();
     let world = CombinedCollisionWorld::static_only(&world);
     let hit_zones = HitZoneStore::new();

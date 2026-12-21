@@ -33,6 +33,7 @@ pub fn simulate_started_tick_with_presentation_aim<AiResult>(
     descriptor_generation: u64,
     factions: &FactionRegistry,
     faction_sentiment: &RefCell<FactionSentimentState>,
+    friendly_fire: &FriendlyFireState,
     default_weapon_placement: Option<&WeaponPlacementDescriptor>,
     use_pressed: &HashMap<PlayerId, bool>,
     drop_pressed: &HashMap<PlayerId, bool>,
@@ -49,7 +50,7 @@ where
     AiResult: Into<AiTickResult>,
 {
     use cpu_stages::SimStage;
-    let friendly_fire = postretro_entities::LiveFriendlyFire::new(factions);
+    let friendly_fire = postretro_entities::LiveFriendlyFire::new(factions, friendly_fire);
     let cpu = postretro_stage_timing::StageFrame::new(timing);
     let tick_scope = cpu.scope(SimStage::Tick);
     // A status application inside the tick counts on this tick; outside it,

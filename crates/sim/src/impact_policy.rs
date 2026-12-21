@@ -1055,9 +1055,11 @@ mod tests {
             },
         ])
         .expect("test factions are valid");
-        ctx.data_registry
-            .borrow_mut()
-            .replace_factions(factions, &mut ctx.faction_sentiment.borrow_mut());
+        ctx.data_registry.borrow_mut().replace_factions(
+            factions,
+            &mut ctx.faction_sentiment.borrow_mut(),
+            &mut ctx.friendly_fire.borrow_mut(),
+        );
     }
 
     #[test]

@@ -303,7 +303,11 @@ fn declared_same_faction_row_restores_the_blast_on_allies() {
         Some(SHOOTER_FACTION),
     );
 
-    let blast = blast(&mut registry, LiveFriendlyFire::new(&factions), None);
+    let blast = blast(
+        &mut registry,
+        LiveFriendlyFire::with_empty_overlay(&factions),
+        None,
+    );
 
     assert!(blast.hit_accepted);
     assert_eq!((blast.drains, blast.dispatches), (1, 1));
@@ -466,7 +470,7 @@ fn direct_hit(
     };
     apply_authorized_weapon_impact_damage(
         registry,
-        LiveFriendlyFire::new(factions),
+        LiveFriendlyFire::with_empty_overlay(factions),
         weapon,
         Some(shooter),
         &impact,
@@ -550,7 +554,7 @@ fn rocket_onto_drone(registry: &Rc<RefCell<EntityRegistry>>, factions: &FactionR
     let mut drains = 0;
     crate::sim::advance(
         registry,
-        LiveFriendlyFire::new(factions),
+        LiveFriendlyFire::with_empty_overlay(factions),
         &CombinedCollisionWorld::static_only(&world),
         &HitZoneStore::new(),
         0.0,
@@ -675,7 +679,7 @@ fn half_row_scales_damage_and_push_and_composes_multipliers() {
     registry.set_component(drone, movement).unwrap();
     let blast = blast(
         &mut registry,
-        LiveFriendlyFire::new(&factions),
+        LiveFriendlyFire::with_empty_overlay(&factions),
         Some(PLASMA),
     );
     // 30 raw ×3 plasma ×0.5 row = 45 points; half the outward push of 6.

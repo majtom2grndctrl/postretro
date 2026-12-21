@@ -4411,6 +4411,7 @@ mod tests {
             0,
             &postretro_entities::FactionRegistry::default(),
             &RefCell::new(postretro_entities::FactionSentimentState::default()),
+            &Default::default(),
             None,
             &edges,
             &edges,

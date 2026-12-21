@@ -182,7 +182,7 @@ impl Session {
             );
             assert_eq!(outcome.slot_baselines.len(), records.len());
             self.replication
-                .apply_ack(client_id, sequence, &outcome.slot_baselines, None);
+                .apply_ack(client_id, sequence, &outcome.slot_baselines, None, None);
         }
         [
             self.host.splashes(),

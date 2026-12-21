@@ -119,6 +119,7 @@ An NPC's equipment set may override a declared layer's literal capacity per inst
 - **One check per victim per hit**, before knockback and the damage chokepoint, for every producer that names an attacker. The attacker's faction is stamped when its shot, projectile or status instance is created; the row is read when the hit lands. Hits with no attacker, and self-hits, skip it.
 - **Outcomes.** A hit the row reduces to nothing is a non-event. A registered hit whose damage scale is 0 runs impact policies only, so a heal never turns an ally toward its healer. Healing is a grant through the grant chokepoint, never negative damage.
 - **Parity.** Shot pass-through applies identically on the host, in client prediction and in hit validation.
+- **Live rows.** `setFriendlyFire` writes a host-only sparse overlay over the table at the frame-end drain, so the first tick after reads it; a write equal to the pair's table row leaves no overlay row. It replicates (`networking.md` §Admission and content parity), saves with the run and resets with a new run (`scripting.md` §5).
 - **Factions.** The player and default-enemy factions carry reserved names. A player pawn always carries the player faction. An entity with no faction is unaligned: hits to or from it skip the check.
 
 Authoring contract: `scripting.md` §2; live table: `networking.md` §Admission and content parity.

@@ -3488,9 +3488,10 @@ impl App {
     ///   reactions write at dispatch. A literal takes the readonly-gated JSON
     ///   write; an install-bound runtime value evaluates against live slots
     ///   (invalid/readonly/non-projectable IR warns and no-ops).
-    /// - `SetSentiment` / `AdjustSentiment` → resolve authored faction names
-    ///   against immutable content and mutate the live overlay after the tick;
-    ///   unknown names and malformed values warn and no-op.
+    /// - `SetSentiment` / `AdjustSentiment` / `SetFriendlyFire` → resolve
+    ///   faction names (reserved ones included) against immutable content and
+    ///   mutate the live overlay after the tick; unknown names, undeclared
+    ///   `dispatch` types and malformed values warn and no-op.
     /// - `AppendText` / `BackspaceText` / `ClearText` → the text-entry
     ///   surface's keystrokes (a reaction's text edit writes at dispatch).
     ///   Readonly-gated edits to a writable String slot, through the same
@@ -3816,6 +3817,19 @@ impl App {
                     ) {
                         log::warn!(
                             "[Scripting] adjustSentiment from `{from}` to `{to}` failed: {error}; skipping"
+                        );
+                    }
+                }
+                SystemReactionCommand::SetFriendlyFire { from, to, row } => {
+                    // Same frame-end route and host-only gate as `setSentiment`.
+                    if let Err(error) = scripting_systems::system_reactions::apply_set_friendly_fire(
+                        &script_ctx,
+                        &from,
+                        &to,
+                        &row,
+                    ) {
+                        log::warn!(
+                            "[Scripting] setFriendlyFire from `{from}` to `{to}` failed: {error}; skipping"
                         );
                     }
                 }
@@ -4638,6 +4652,8 @@ impl App {
                         &mut slot_table,
                         &script_ctx.data_registry.borrow().factions,
                         script_ctx.faction_sentiment.as_ref(),
+                        script_ctx.friendly_fire.as_ref(),
+                        &script_ctx.data_registry.borrow().defense,
                         &replication_identity,
                         client,
                         replication,
@@ -4895,9 +4911,10 @@ impl App {
                 return;
             };
             let data_registry = session.scripting.script_ctx.data_registry.borrow();
+            let friendly_fire = session.scripting.script_ctx.friendly_fire.borrow();
             sim::advance_predicted(
                 &session.scripting.script_ctx.registry,
-                postretro_entities::LiveFriendlyFire::new(&data_registry.factions),
+                postretro_entities::LiveFriendlyFire::new(&data_registry.factions, &friendly_fire),
                 // Predicted projectiles meet movers where this client's
                 // movement prediction has them, never the presented pose.
                 &collision::moving::CombinedCollisionWorld::new(
@@ -5087,6 +5104,8 @@ impl App {
             }
             let slot_table = script_ctx.slot_table.borrow();
             let faction_sentiment = script_ctx.faction_sentiment.borrow();
+            let friendly_fire = script_ctx.friendly_fire.borrow();
+            let data_registry = script_ctx.data_registry.borrow();
             let bindings = crate::scripting_systems::presentation_bindings::PresentationBindings {
                 lights: &session.light_bridge,
                 fog: &session.fog_volume_bridge,
@@ -5108,6 +5127,8 @@ impl App {
                 &registry,
                 &slot_table,
                 &faction_sentiment,
+                &friendly_fire,
+                &data_registry.defense,
                 self.ghost_bus.script_fields(),
                 &replication_identity,
                 server,
@@ -5853,10 +5874,11 @@ impl App {
         // producers of it: a status they apply counts on this tick.
         registry.set_status_applications_immediate(true);
         let data_registry = script_ctx.data_registry.borrow();
+        let friendly_fire = script_ctx.friendly_fire.borrow();
         let ingested = netcode::host_ingest_ready_hit_declarations(
             server,
             &mut registry,
-            postretro_entities::LiveFriendlyFire::new(&data_registry.factions),
+            postretro_entities::LiveFriendlyFire::new(&data_registry.factions, &friendly_fire),
             &self.collision_world,
             &identities.allocator(),
             owners,

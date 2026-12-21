@@ -691,6 +691,7 @@ impl Level {
             data_registry.entity_types_generation(),
             &data_registry.factions,
             ctx.faction_sentiment.as_ref(),
+            &Default::default(),
             data_registry.default_weapon_placement.as_ref(),
             &use_edges,
             &HashMap::new(),

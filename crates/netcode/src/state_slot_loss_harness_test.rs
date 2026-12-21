@@ -442,6 +442,7 @@ impl StateSlotHarness {
                     despawn_tombstones: Vec::new(),
                     slot_baselines: outcome.slot_baselines,
                     faction_sentiment_baseline: None,
+                    friendly_fire_baseline: None,
                 };
                 self.to_server
                     .enqueue(wire::encode(&ClientMessage::Ack(ack)));
@@ -465,6 +466,7 @@ impl StateSlotHarness {
                         ack.latest_snapshot_sequence,
                         &ack.slot_baselines,
                         ack.faction_sentiment_baseline,
+                        ack.friendly_fire_baseline,
                     );
                 }
                 ClientMessage::StateBaselineRefresh(StateBaselineRefreshRequest {
@@ -504,6 +506,7 @@ fn snapshot_with_state(
         state_schema_fingerprint: fingerprint,
         state_records,
         faction_sentiment_record: None,
+        friendly_fire_record: None,
         ghost_audio: None,
         input_playout: None,
         server_script_time: 0.0,

@@ -253,7 +253,7 @@ impl Scene {
         self.h.host_registry.take_impact_dispatches();
         let landed = crate::apply_valid_hit_record(
             &mut self.h.host_registry,
-            LiveFriendlyFire::new(table),
+            LiveFriendlyFire::with_empty_overlay(table),
             &CollisionWorld::new(),
             &self.h.allocator,
             &shot,
@@ -328,7 +328,7 @@ fn hitscan(
         &CombinedCollisionWorld::static_only(&CollisionWorld::new()),
         registry,
         &HitZoneStore::new(),
-        LiveFriendlyFire::new(table),
+        LiveFriendlyFire::with_empty_overlay(table),
         0.0,
         1.0 / 60.0,
     )
@@ -395,7 +395,7 @@ fn rocket_contact(
     }
     let world = CollisionWorld::new();
     let world = CombinedCollisionWorld::static_only(&world);
-    let friendly_fire = LiveFriendlyFire::new(table);
+    let friendly_fire = LiveFriendlyFire::with_empty_overlay(table);
     let mut contact = None;
     for _ in 0..8 {
         if predicted {

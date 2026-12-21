@@ -63,6 +63,18 @@ pub fn drain_friendly_fire_lua(
     apply(values, factions, defense, scope)
 }
 
+/// Parse a `setFriendlyFire` step's row: the manifest row's keys beside
+/// `pair_keys`, equally strict. `dispatch` types are checked by handle shape
+/// only; the frame-end drain resolves their names against the committed
+/// vocabulary.
+pub fn friendly_fire_row_from_json(
+    map: &Map<String, Value>,
+    pair_keys: &[&str],
+    path: &str,
+) -> Result<FriendlyFireRowDescriptor, String> {
+    read_row(map, pair_keys, path, None)
+}
+
 /// A player pawn always carries [`PLAYER_FACTION_NAME`], so a player
 /// descriptor, one with `components.movement`, authors no faction.
 pub fn player_descriptor_faction_error(canonical_name: Option<&str>) -> DescriptorError {
@@ -128,7 +140,7 @@ fn pair_rows(
                 map,
                 &PAIR_KEYS,
                 &format!("{path} from `{from_faction}` to `{to_faction}`"),
-                defense,
+                Some(defense),
             )?;
             Ok(FriendlyFireDescriptor {
                 from_faction,
@@ -156,7 +168,7 @@ fn default_rows(
         let path = format!("`friendlyFireDefaults.{key}`");
         match map.get(key) {
             None | Some(Value::Null) => Ok(None),
-            Some(Value::Object(row_map)) => read_row(row_map, &[], &path, defense).map(Some),
+            Some(Value::Object(row_map)) => read_row(row_map, &[], &path, Some(defense)).map(Some),
             Some(_) => Err(format!("{path} must be an object")),
         }
     };
@@ -167,12 +179,13 @@ fn default_rows(
 }
 
 /// Read one row's keys. Scale ranges are checked where the row resolves
-/// (`FriendlyFireRow::from_descriptor`), which names the row too.
+/// (`FriendlyFireRow::from_descriptor`), which names the row too. With a
+/// vocabulary, each `dispatch` type must be registered in it.
 fn read_row(
     map: &Map<String, Value>,
     pair_keys: &[&str],
     path: &str,
-    defense: &DefenseVocabulary,
+    defense: Option<&DefenseVocabulary>,
 ) -> Result<FriendlyFireRowDescriptor, String> {
     if let Some(key) = map
         .keys()
@@ -224,12 +237,16 @@ fn read_row(
     })
 }
 
-fn dispatch_type(entry: &Value, path: &str, defense: &DefenseVocabulary) -> Result<String, String> {
+fn dispatch_type(
+    entry: &Value,
+    path: &str,
+    defense: Option<&DefenseVocabulary>,
+) -> Result<String, String> {
     let handle = HandleRef::from_json(entry).map_err(|error| format!("{path}: {error}"))?;
     let name = handle
         .expect_damage_type()
         .map_err(|error| format!("{path}: {error}"))?;
-    if defense.type_index(name).is_none() {
+    if defense.is_some_and(|defense| defense.type_index(name).is_none()) {
         return Err(format!(
             "{path}: damage type `{name}` is not registered in `defineMod({{ damageTypes }})`"
         ));

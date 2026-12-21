@@ -298,6 +298,7 @@ fn launches(ticks_per_frame: usize, time_scale: f64, ticks: usize) -> Vec<Launch
             0,
             &factions,
             &sentiment,
+            &Default::default(),
             None,
             &no_edges,
             &no_edges,

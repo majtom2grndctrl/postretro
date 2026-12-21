@@ -446,9 +446,14 @@ impl ScriptRuntime {
             {
                 let mut data_registry = ctx.data_registry.borrow_mut();
                 let mut faction_sentiment = ctx.faction_sentiment.borrow_mut();
+                let mut friendly_fire = ctx.friendly_fire.borrow_mut();
                 data_registry.default_npc_life_states = next_default_npc_life_states;
                 data_registry.replace_entity_types(next_descriptors);
-                data_registry.replace_factions(next_factions, &mut faction_sentiment);
+                data_registry.replace_factions(
+                    next_factions,
+                    &mut faction_sentiment,
+                    &mut friendly_fire,
+                );
                 data_registry.replace_maps(next_maps);
                 // Fluids may change freely across reloads; the binary
                 // re-resolves the installed level's volumes against them.

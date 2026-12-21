@@ -74,9 +74,11 @@ fn burn_periods(registry: &mut EntityRegistry, factions: &FactionRegistry, perio
     let mut drains = 0;
     for _ in 0..periods * tick_ticks {
         registry.advance_host_tick();
-        run_status_stage(registry, LiveFriendlyFire::new(factions), &mut |_| {
-            drains += 1
-        });
+        run_status_stage(
+            registry,
+            LiveFriendlyFire::with_empty_overlay(factions),
+            &mut |_| drains += 1,
+        );
     }
     drains
 }
@@ -159,7 +161,7 @@ fn advance(
 ) {
     crate::sim::advance(
         registry,
-        LiveFriendlyFire::new(factions),
+        LiveFriendlyFire::with_empty_overlay(factions),
         &CombinedCollisionWorld::static_only(world),
         &HitZoneStore::new(),
         0.0,
@@ -397,7 +399,7 @@ fn unaligned_victim_and_attacker_take_full_hits() {
             };
             assert!(apply_authorized_weapon_impact_damage(
                 &mut registry,
-                LiveFriendlyFire::new(&factions),
+                LiveFriendlyFire::with_empty_overlay(&factions),
                 weapon,
                 Some(player),
                 &impact,

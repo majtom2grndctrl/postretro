@@ -82,7 +82,7 @@ fn friendly_fire_rows_name_reserved_factions_and_load_alike_in_both_runtimes() {
         }",
     );
     for manifest in &manifests {
-        let live = LiveFriendlyFire::new(&manifest.factions);
+        let live = LiveFriendlyFire::with_empty_overlay(&manifest.factions);
         let mend = live.verdict(PLAYER, DRONES, Some("mend"));
         assert!(mend.registers && !mend.passes && mend.damage_scale == 0.0);
         let bolt = live.verdict(PLAYER, DRONES, Some("bolt"));
@@ -114,7 +114,7 @@ fn mod_default_rows_apply_to_unlisted_pairs() {
          friendlyFire = { { fromFaction = 'raiders', toFaction = 'raiders', damage = 1 } }",
     );
     for manifest in &manifests {
-        let live = LiveFriendlyFire::new(&manifest.factions);
+        let live = LiveFriendlyFire::with_empty_overlay(&manifest.factions);
         for peers in [DEFAULT_ENEMY, DRONES] {
             let peer_shot = live.verdict(peers, peers, None);
             assert!(
@@ -133,7 +133,7 @@ fn mod_default_rows_apply_to_unlisted_pairs() {
     }
 
     for manifest in load_both("", "") {
-        let live = LiveFriendlyFire::new(&manifest.factions);
+        let live = LiveFriendlyFire::with_empty_overlay(&manifest.factions);
         let peer_shot = live.verdict(DEFAULT_ENEMY, DEFAULT_ENEMY, None);
         assert!(peer_shot.is_reduced_to_nothing() && peer_shot.passes);
         assert_eq!(

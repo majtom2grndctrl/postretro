@@ -227,7 +227,7 @@ fn actual_movement_ai_mover_and_death_producers_select_frame_origins() {
     let sentiment = std::cell::RefCell::new(postretro_entities::FactionSentimentState::default());
     let mut callback = |_: &mut postretro_entities::EntityRegistry| {};
     let mut host = SimAiHost::new(
-        postretro_entities::LiveFriendlyFire::new(&factions),
+        postretro_entities::LiveFriendlyFire::with_empty_overlay(&factions),
         &mut callback,
     );
     let inputs = || AiTickInputs {

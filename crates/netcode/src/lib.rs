@@ -401,7 +401,7 @@ use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::{
     ComponentKind, ComponentValue, EntityId, EntityRegistry, EntityTypeDescriptor, FactionRegistry,
-    FactionSentimentState, LiveFriendlyFire, SlotTable, Transform,
+    FactionSentimentState, FriendlyFireState, LiveFriendlyFire, SlotTable, Transform,
 };
 use postretro_foundation::{NavAgentParams, PlayerMovementComponent, WeaponPlacementDescriptor};
 use postretro_net::replication::ServerReplication;
@@ -1042,6 +1042,8 @@ pub fn client_receive_and_apply(
     slot_table: &mut SlotTable,
     factions: &FactionRegistry,
     faction_sentiment: &std::cell::RefCell<FactionSentimentState>,
+    friendly_fire: &std::cell::RefCell<FriendlyFireState>,
+    defense: &postretro_foundation::defense::DefenseVocabulary,
     replication_identity: &ReplicatedSlotIdentity<'_>,
     client: &mut NetClient,
     replication: &mut ClientReplication,
@@ -1178,6 +1180,12 @@ pub fn client_receive_and_apply(
                 faction_sentiment,
                 snapshot.faction_sentiment_record.as_ref(),
             );
+            let friendly_fire_baseline = state_slots.apply_friendly_fire(
+                factions,
+                defense,
+                friendly_fire,
+                snapshot.friendly_fire_record.as_ref(),
+            );
             frame_outcome.replicated_state_changed |= !state_outcome.fresh_slots.is_empty();
             frame_outcome
                 .owner_private_weapon
@@ -1185,6 +1193,7 @@ pub fn client_receive_and_apply(
             if let Some(ack) = outcome.ack.as_mut() {
                 ack.slot_baselines = state_outcome.slot_baselines;
                 ack.faction_sentiment_baseline = faction_sentiment_baseline;
+                ack.friendly_fire_baseline = friendly_fire_baseline;
             }
             for req in state_outcome.refresh_requests {
                 client.send_input(wire::encode(&wire::ClientMessage::StateBaselineRefresh(
@@ -4087,6 +4096,7 @@ mod tests {
             state_schema_fingerprint: [0u8; 32],
             state_records: Vec::new(),
             faction_sentiment_record: None,
+            friendly_fire_record: None,
             ghost_audio: None,
             server_script_time: 0.0,
             level_tick: 0,
@@ -4284,6 +4294,8 @@ mod tests {
             &slot_table,
             &faction_sentiment,
             &Default::default(),
+            &Default::default(),
+            &Default::default(),
             &ReplicatedSlotIdentity::default(),
             &mut server,
             &mut allocator,
@@ -4322,6 +4334,8 @@ mod tests {
             &registry,
             &slot_table,
             &faction_sentiment,
+            &Default::default(),
+            &Default::default(),
             &Default::default(),
             &ReplicatedSlotIdentity::default(),
             &mut server,
@@ -4378,6 +4392,8 @@ mod tests {
             &registry,
             &slot_table,
             &faction_sentiment,
+            &Default::default(),
+            &Default::default(),
             &Default::default(),
             &ReplicatedSlotIdentity::default(),
             &mut server,
@@ -5279,7 +5295,7 @@ mod tests {
             ingest_hit_declaration(
                 HostHitIngestContext {
                     registry: &mut self.registry,
-                    friendly_fire: LiveFriendlyFire::new(&self.factions),
+                    friendly_fire: LiveFriendlyFire::with_empty_overlay(&self.factions),
                     collision_world: &self.collision_world,
                     allocator: &self.allocator,
                     owners: &self.owners,
@@ -5403,7 +5419,7 @@ mod tests {
             );
             crate::splash_march::step_and_release(
                 &mut self.registry,
-                LiveFriendlyFire::new(&self.factions),
+                LiveFriendlyFire::with_empty_overlay(&self.factions),
                 &world,
                 &self.hit_zone_store,
                 &self.allocator,
@@ -7911,6 +7927,7 @@ mod tests {
                     state_schema_fingerprint: [0; 32],
                     state_records: Vec::new(),
                     faction_sentiment_record: None,
+                    friendly_fire_record: None,
                     ghost_audio: None,
                     server_script_time: 0.0,
                     level_tick: 0,
@@ -7991,6 +8008,7 @@ mod tests {
                 state_schema_fingerprint: [0; 32],
                 state_records: Vec::new(),
                 faction_sentiment_record: None,
+                friendly_fire_record: None,
                 ghost_audio: None,
                 server_script_time: 0.0,
                 level_tick: 0,
@@ -8124,6 +8142,7 @@ mod tests {
                 state_schema_fingerprint: [0; 32],
                 state_records: Vec::new(),
                 faction_sentiment_record: None,
+                friendly_fire_record: None,
                 ghost_audio: None,
                 server_script_time: 0.0,
                 level_tick: 0,
@@ -8138,6 +8157,7 @@ mod tests {
                 state_schema_fingerprint: [0; 32],
                 state_records: Vec::new(),
                 faction_sentiment_record: None,
+                friendly_fire_record: None,
                 ghost_audio: None,
                 server_script_time: 0.0,
                 level_tick: 0,
@@ -8465,6 +8485,7 @@ mod tests {
                 state_schema_fingerprint: [0u8; 32],
                 state_records: Vec::new(),
                 faction_sentiment_record: None,
+                friendly_fire_record: None,
                 ghost_audio: None,
                 server_script_time: 0.0,
                 level_tick: 0,
@@ -8746,6 +8767,7 @@ mod tests {
                     state_schema_fingerprint: [0u8; 32],
                     state_records: Vec::new(),
                     faction_sentiment_record: None,
+                    friendly_fire_record: None,
                     ghost_audio: None,
                     server_script_time: 0.0,
                     level_tick: 0,

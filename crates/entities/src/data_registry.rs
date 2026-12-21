@@ -19,11 +19,16 @@ use postretro_foundation::{
 };
 
 mod friendly_fire;
+mod friendly_fire_overlay;
 use friendly_fire::FriendlyFireTable;
 pub use friendly_fire::{
     FriendlyFireCompatibility, FriendlyFireDefaultsDescriptor, FriendlyFireDescriptor,
     FriendlyFireDispatch, FriendlyFireRow, FriendlyFireRowDescriptor, FriendlyFireShots,
     FriendlyFireVerdict, LiveFriendlyFire,
+};
+pub use friendly_fire_overlay::{
+    FriendlyFireMutationError, FriendlyFireState, MAX_FRIENDLY_FIRE_DISPATCH_TYPES,
+    MAX_FRIENDLY_FIRE_FACTION_INDEX, MAX_FRIENDLY_FIRE_OVERRIDES,
 };
 
 /// Engine-global reaction definition plus its optional level-tag scope.
@@ -654,6 +659,19 @@ impl FactionRegistry {
         }
     }
 
+    /// The name [`Self::resolve_name`] maps to `index`: a reserved name for the
+    /// built-ins, else the authored one.
+    pub fn resolved_name(&self, index: usize) -> Option<&str> {
+        match index {
+            0 => Some(PLAYER_FACTION_NAME),
+            1 => Some(DEFAULT_ENEMY_FACTION_NAME),
+            _ => self
+                .descriptors
+                .get(index - FIRST_AUTHORED_FACTION_INDEX as usize)
+                .map(|descriptor| descriptor.name.as_str()),
+        }
+    }
+
     pub fn descriptors(&self) -> &[FactionDescriptor] {
         &self.descriptors
     }
@@ -1106,14 +1124,18 @@ impl DataRegistry {
     /// that the name-to-index mapping is unchanged before calling this, while
     /// still allowing authored relationship overrides to refresh. Live values
     /// remain intact unless they now equal the refreshed baseline, in which case
-    /// they are no longer sparse overrides.
+    /// they are no longer sparse overrides. Friendly-fire rows also re-resolve
+    /// their `dispatch` types against [`Self::defense`], so commit the damage
+    /// vocabulary first.
     pub fn replace_factions(
         &mut self,
         factions: FactionRegistry,
         sentiment: &mut FactionSentimentState,
+        friendly_fire: &mut FriendlyFireState,
     ) {
         self.factions = factions;
         sentiment.rebase(&self.factions);
+        friendly_fire.rebase(&self.factions, &self.defense);
     }
 
     /// Replace the committed fluid declarations as one snapshot. Unlike
@@ -2062,21 +2084,33 @@ mod tests {
 
         let mut registry = DataRegistry::new();
         let mut sentiment = FactionSentimentState::default();
-        registry.replace_factions(old_factions, &mut sentiment);
+        registry.replace_factions(
+            old_factions,
+            &mut sentiment,
+            &mut FriendlyFireState::default(),
+        );
         sentiment.set(2.0, 3.0, -0.75, 0.25).unwrap();
         sentiment.set(3.0, 2.0, -0.5, -1.0).unwrap();
         let before_rebase_generation = sentiment.generation();
 
         // Regression: a staged baseline edit could leave an at-baseline live
         // entry that clients reject and therefore never acknowledge.
-        registry.replace_factions(refreshed_factions.clone(), &mut sentiment);
+        registry.replace_factions(
+            refreshed_factions.clone(),
+            &mut sentiment,
+            &mut FriendlyFireState::default(),
+        );
 
         assert_eq!(sentiment.get(2.0, 3.0), None);
         assert_eq!(sentiment.get(3.0, 2.0), Some(-0.5));
         assert_ne!(sentiment.generation(), before_rebase_generation);
 
         let normalized_generation = sentiment.generation();
-        registry.replace_factions(refreshed_factions, &mut sentiment);
+        registry.replace_factions(
+            refreshed_factions,
+            &mut sentiment,
+            &mut FriendlyFireState::default(),
+        );
         assert_eq!(sentiment.get(3.0, 2.0), Some(-0.5));
         assert_eq!(sentiment.generation(), normalized_generation);
     }
@@ -2273,7 +2307,11 @@ mod tests {
             name: "cabal".to_string(),
         }])
         .expect("valid faction declaration");
-        registry.replace_factions(factions, &mut FactionSentimentState::default());
+        registry.replace_factions(
+            factions,
+            &mut FactionSentimentState::default(),
+            &mut FriendlyFireState::default(),
+        );
         registry.populate_level(sample_level_reactions(), Vec::new(), &[]);
 
         registry.clear();

@@ -865,6 +865,7 @@ mod same_tick {
             0,
             &factions,
             &sentiment,
+            &Default::default(),
             None,
             &no_edges,
             &no_edges,

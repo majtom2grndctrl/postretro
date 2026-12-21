@@ -45,9 +45,11 @@ pub use data_registry::{
     DataRegistry, FactionCompatibilitySnapshot, FactionDescriptor, FactionRegistry,
     FactionRelationship, FactionSentimentDescriptor, FactionSentimentMutationError,
     FactionSentimentState, FriendlyFireCompatibility, FriendlyFireDefaultsDescriptor,
-    FriendlyFireDescriptor, FriendlyFireDispatch, FriendlyFireRow, FriendlyFireRowDescriptor,
-    FriendlyFireShots, FriendlyFireVerdict, LiveFactionSentiment, LiveFriendlyFire,
-    MAX_FACTION_SENTIMENT_INDEX, MAX_FACTION_SENTIMENT_OVERRIDES, PLAYER_FACTION_INDEX,
+    FriendlyFireDescriptor, FriendlyFireDispatch, FriendlyFireMutationError, FriendlyFireRow,
+    FriendlyFireRowDescriptor, FriendlyFireShots, FriendlyFireState, FriendlyFireVerdict,
+    LiveFactionSentiment, LiveFriendlyFire, MAX_FACTION_SENTIMENT_INDEX,
+    MAX_FACTION_SENTIMENT_OVERRIDES, MAX_FRIENDLY_FIRE_DISPATCH_TYPES,
+    MAX_FRIENDLY_FIRE_FACTION_INDEX, MAX_FRIENDLY_FIRE_OVERRIDES, PLAYER_FACTION_INDEX,
     PLAYER_FACTION_NAME, SAME_FACTION_DEFAULT_SENTIMENT, ScopedCrossing, ScopedReaction,
 };
 pub use engine_state_catalog::*;

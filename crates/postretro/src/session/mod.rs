@@ -1125,6 +1125,7 @@ impl ScriptingCore {
             // `sequence_registry` are disjoint fields, so all three coexist.
             let mut data_registry = self.script_ctx.data_registry.borrow_mut();
             let mut faction_sentiment = self.script_ctx.faction_sentiment.borrow_mut();
+            let mut friendly_fire = self.script_ctx.friendly_fire.borrow_mut();
             let descriptors = std::mem::take(&mut manifest.entities);
             // Source names parallel `entities` only until this one-time drain.
             // Keep the retained manifest internally consistent if a caller
@@ -1145,6 +1146,7 @@ impl ScriptingCore {
             data_registry.replace_factions(
                 std::mem::take(&mut manifest.factions),
                 &mut faction_sentiment,
+                &mut friendly_fire,
             );
             data_registry.replace_maps(std::mem::take(&mut manifest.maps));
             data_registry.replace_fluids(std::mem::take(&mut manifest.fluids));

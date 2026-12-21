@@ -1304,6 +1304,7 @@ fn teleport_same_tick_yaw_reaches_presentation_aims_and_a_remote_start_aim() {
         0,
         &factions,
         &sentiment,
+        &Default::default(),
         None,
         &std::collections::HashMap::new(),
         &std::collections::HashMap::new(),

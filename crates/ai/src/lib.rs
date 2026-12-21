@@ -478,13 +478,12 @@ macro_rules! test_tick_runner {
                 schedule: Default::default(),
                 cpu: None,
             };
+            let friendly_fire = host.friendly_fire();
             let mut on_impact = |registry: &mut $crate::__postretro_entities::EntityRegistry| {
                 host.on_impact(registry)
             };
-            let mut concrete_host = $crate::__postretro_sim::ai_host::SimAiHost::new(
-                $crate::__postretro_entities::LiveFriendlyFire::new(inputs.factions),
-                &mut on_impact,
-            );
+            let mut concrete_host =
+                $crate::__postretro_sim::ai_host::SimAiHost::new(friendly_fire, &mut on_impact);
             let result = $crate::run_ai_tick_with_host(
                 registry,
                 $runtime,
@@ -590,9 +589,31 @@ pub(crate) fn run_ai_tick_with_navigation_and_impact(
     runtime: &mut AiRuntime,
     tick_dt: f32,
     inputs: AiTickInputs<'_>,
+    on_impact: impl FnMut(&mut EntityRegistry),
+) -> AiTickResult {
+    let friendly_fire = LiveFriendlyFire::with_empty_overlay(inputs.factions);
+    run_ai_tick_with_friendly_fire_and_impact(
+        registry,
+        runtime,
+        tick_dt,
+        inputs,
+        friendly_fire,
+        on_impact,
+    )
+}
+
+/// [`run_ai_tick_with_navigation_and_impact`] reading `friendly_fire`, live
+/// rows included, for contact strikes.
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) fn run_ai_tick_with_friendly_fire_and_impact(
+    registry: &mut EntityRegistry,
+    runtime: &mut AiRuntime,
+    tick_dt: f32,
+    inputs: AiTickInputs<'_>,
+    friendly_fire: LiveFriendlyFire<'_>,
     mut on_impact: impl FnMut(&mut EntityRegistry),
 ) -> AiTickResult {
-    let mut host = SimAiHost::new(LiveFriendlyFire::new(inputs.factions), &mut on_impact);
+    let mut host = SimAiHost::new(friendly_fire, &mut on_impact);
     run_ai_tick_with_host(registry, runtime, tick_dt, inputs, &mut host)
 }
 

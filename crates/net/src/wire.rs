@@ -417,7 +417,8 @@ impl WeaponCuesMessage {
 /// Bumped to 28 for the rays-pass bit on entity records.
 /// Bumped to 29 for the envelope's per-recipient input-playout record.
 /// Bumped to 30 for optional NPC carried-equipment identities on entity records.
-pub const SNAPSHOT_VERSION: u16 = 30;
+/// Bumped to 31 for the envelope's friendly-fire sparse sync record.
+pub const SNAPSHOT_VERSION: u16 = 31;
 
 /// The highest [`WirePresentationBinding::kind`] byte a binding may carry.
 pub const MAX_PRESENTATION_BINDING_KIND: u8 = 3;
@@ -546,6 +547,10 @@ pub struct RawSnapshotMessage {
     /// from `state_records`: it is a dynamic set, not a static descriptor-backed
     /// slot. `None` means this snapshot carries no new faction-sentiment baseline.
     pub faction_sentiment_record: Option<crate::state_slots::RawFactionSentimentRecord>,
+    /// Host-authoritative sparse friendly-fire overlay update, beside the
+    /// sentiment record with its own baseline namespace. `None` means this
+    /// snapshot carries no new friendly-fire baseline.
+    pub friendly_fire_record: Option<crate::state_slots::RawFriendlyFireRecord>,
     /// The host's level-scoped Ghost bus script fields. The host sends the whole
     /// set in every snapshot; `None` means this envelope carries no record (an
     /// envelope a harness or tracker built without one), never "no fields set".
@@ -654,6 +659,9 @@ pub struct SnapshotMessage {
     /// Raw sparse faction-sentiment overlay record. It is validated by the engine
     /// alongside the installed faction registry before the overlay is replaced.
     pub faction_sentiment_record: Option<crate::state_slots::RawFactionSentimentRecord>,
+    /// Raw sparse friendly-fire overlay record, validated by the engine with
+    /// the installed faction registry and damage vocabulary.
+    pub friendly_fire_record: Option<crate::state_slots::RawFriendlyFireRecord>,
     /// The validated level-scoped ghost-audio record, as the raw envelope carried it.
     pub ghost_audio: Option<WireGhostAudioState>,
     pub server_script_time: f64,
@@ -925,6 +933,7 @@ impl RawSnapshotMessage {
             state_schema_fingerprint: self.state_schema_fingerprint,
             state_records: self.state_records.clone(),
             faction_sentiment_record: self.faction_sentiment_record.clone(),
+            friendly_fire_record: self.friendly_fire_record.clone(),
             ghost_audio: self.ghost_audio,
             server_script_time: self.server_script_time,
             level_tick: self.level_tick,
@@ -1107,6 +1116,9 @@ pub struct AckMessage {
     /// separate from static state-slot ids because the overlay has no descriptor.
     /// `None` leaves the server's known baseline unchanged.
     pub faction_sentiment_baseline: Option<u32>,
+    /// Latest complete friendly-fire overlay baseline the client applied.
+    /// `None` leaves the server's known baseline unchanged.
+    pub friendly_fire_baseline: Option<u32>,
 }
 
 /// Client -> server request to re-send a full baseline for one entity, carried on
@@ -1540,6 +1552,7 @@ mod tests {
             state_schema_fingerprint: [0u8; 32],
             state_records: Vec::new(),
             faction_sentiment_record: None,
+            friendly_fire_record: None,
             ghost_audio: None,
             input_playout: None,
         }
@@ -1619,8 +1632,10 @@ mod tests {
     #[test]
     fn raw_snapshot_with_state_records_round_trips() {
         use crate::state_slots::{
-            FACTION_SENTIMENT_RECORD_KIND_FULL_BASELINE, FactionSentimentPair,
-            RawFactionSentimentRecord, RawStateSlotRecord, STATE_RECORD_KIND_FULL_BASELINE,
+            FACTION_SENTIMENT_RECORD_KIND_FULL_BASELINE, FRIENDLY_FIRE_DISPATCH_TYPES,
+            FRIENDLY_FIRE_RECORD_KIND_FULL_BASELINE, FRIENDLY_FIRE_SHOTS_DERIVED,
+            FactionSentimentPair, FriendlyFireWireRow, RawFactionSentimentRecord,
+            RawFriendlyFireRecord, RawStateSlotRecord, STATE_RECORD_KIND_FULL_BASELINE,
             WireSlotValue,
         };
         let raw = RawSnapshotMessage {
@@ -1650,6 +1665,21 @@ mod tests {
                     value: -0.75,
                 }],
             }),
+            friendly_fire_record: Some(RawFriendlyFireRecord {
+                kind: FRIENDLY_FIRE_RECORD_KIND_FULL_BASELINE,
+                has_baseline_ref: false,
+                baseline_ref: 0,
+                baseline_id: 5,
+                rows: vec![FriendlyFireWireRow {
+                    from_idx: 0,
+                    to_idx: 2,
+                    damage: 0.0,
+                    knockback: 0.0,
+                    dispatch: FRIENDLY_FIRE_DISPATCH_TYPES,
+                    dispatch_types: vec![1],
+                    shots: FRIENDLY_FIRE_SHOTS_DERIVED,
+                }],
+            }),
             ghost_audio: None,
             input_playout: None,
         };
@@ -1661,6 +1691,7 @@ mod tests {
         assert_eq!(typed.state_schema_fingerprint, [9u8; 32]);
         assert_eq!(typed.state_records.len(), 1);
         assert!(typed.faction_sentiment_record.is_some());
+        assert_eq!(typed.friendly_fire_record, raw.friendly_fire_record);
     }
 
     #[test]
@@ -1881,6 +1912,7 @@ mod tests {
             despawn_tombstones: vec![(11, 4)],
             slot_baselines: vec![(1, 7), (2, 3)],
             faction_sentiment_baseline: Some(13),
+            friendly_fire_baseline: None,
         };
         assert!(round_trips(&ack));
         // An empty ack (no per-entity progress) is still a valid carrier.
@@ -1891,6 +1923,7 @@ mod tests {
             despawn_tombstones: Vec::new(),
             slot_baselines: Vec::new(),
             faction_sentiment_baseline: None,
+            friendly_fire_baseline: None,
         };
         assert!(round_trips(&empty));
     }
@@ -1928,6 +1961,7 @@ mod tests {
                 despawn_tombstones: vec![(4, 5)],
                 slot_baselines: vec![(6, 7)],
                 faction_sentiment_baseline: Some(8),
+                friendly_fire_baseline: None,
             }),
             ClientMessage::BaselineRefresh(BaselineRefreshRequest {
                 snapshot_sequence: 9,
@@ -2218,6 +2252,7 @@ mod tests {
             state_schema_fingerprint: [0u8; 32],
             state_records: Vec::new(),
             faction_sentiment_record: None,
+            friendly_fire_record: None,
             ghost_audio: None,
             input_playout: None,
         };
@@ -2265,6 +2300,7 @@ mod tests {
             state_schema_fingerprint: [0u8; 32],
             state_records: Vec::new(),
             faction_sentiment_record: None,
+            friendly_fire_record: None,
             ghost_audio: None,
             input_playout: None,
         };
@@ -2301,6 +2337,7 @@ mod tests {
             state_schema_fingerprint: [0u8; 32],
             state_records: Vec::new(),
             faction_sentiment_record: None,
+            friendly_fire_record: None,
             ghost_audio: None,
             input_playout: None,
         };
@@ -2359,6 +2396,7 @@ mod tests {
             state_schema_fingerprint: [0u8; 32],
             state_records: Vec::new(),
             faction_sentiment_record: None,
+            friendly_fire_record: None,
             ghost_audio: None,
             input_playout: None,
         };
@@ -2395,6 +2433,7 @@ mod tests {
             state_schema_fingerprint: [0u8; 32],
             state_records: Vec::new(),
             faction_sentiment_record: None,
+            friendly_fire_record: None,
             ghost_audio: None,
             input_playout: None,
         };
@@ -2440,6 +2479,7 @@ mod tests {
             state_schema_fingerprint: [0u8; 32],
             state_records: Vec::new(),
             faction_sentiment_record: None,
+            friendly_fire_record: None,
             ghost_audio: None,
             input_playout: None,
         };
@@ -2546,6 +2586,7 @@ mod tests {
             state_schema_fingerprint: [0u8; 32],
             state_records: Vec::new(),
             faction_sentiment_record: None,
+            friendly_fire_record: None,
             ghost_audio: None,
             input_playout: None,
         };
@@ -2582,6 +2623,7 @@ mod tests {
             state_schema_fingerprint: [0u8; 32],
             state_records: Vec::new(),
             faction_sentiment_record: None,
+            friendly_fire_record: None,
             ghost_audio: None,
             input_playout: None,
         };
@@ -2786,6 +2828,7 @@ mod tests {
             state_schema_fingerprint: [0u8; 32],
             state_records: Vec::new(),
             faction_sentiment_record: None,
+            friendly_fire_record: None,
             ghost_audio: None,
             input_playout: None,
         };
@@ -3045,6 +3088,7 @@ mod tests {
             state_schema_fingerprint: [0u8; 32],
             state_records: Vec::new(),
             faction_sentiment_record: None,
+            friendly_fire_record: None,
             ghost_audio: None,
             input_playout: None,
         };

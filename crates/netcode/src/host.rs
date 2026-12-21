@@ -3,7 +3,7 @@
 
 use super::*;
 use postretro_combat_model::{CarriedState, TuningPayload};
-use postretro_entities::FactionSentimentState;
+use postretro_entities::{FactionSentimentState, FriendlyFireState};
 
 /// Microseconds per server sim tick (60 Hz), used to derive the telemetry-only
 /// `server_echo_time_us` carried in a time-sync echo. Equal to the estimator's
@@ -125,6 +125,8 @@ pub fn host_replicate(
     registry: &EntityRegistry,
     slot_table: &SlotTable,
     faction_sentiment: &FactionSentimentState,
+    friendly_fire: &FriendlyFireState,
+    defense: &postretro_foundation::defense::DefenseVocabulary,
     ghost_audio: &postretro_foundation::GhostAudioOverride,
     replication_identity: &state_slots::ReplicatedSlotIdentity<'_>,
     server: &mut NetServer,
@@ -190,6 +192,7 @@ pub fn host_replicate(
     // Faction sentiment is host-authoritative runtime state, not a static slot.
     // Sample its complete sparse set once before per-client baseline/delta production.
     state_slots.ingest_faction_sentiment(faction_sentiment);
+    state_slots.ingest_friendly_fire(friendly_fire, defense);
     // The level-scoped Ghost bus fields ride every snapshot whole, so a late
     // joiner's first snapshot is its baseline and no ack path is needed.
     let ghost_audio = ghost_audio_to_wire(ghost_audio);
@@ -224,6 +227,7 @@ pub fn host_replicate(
             }
             raw.faction_sentiment_record =
                 state_slots.produce_faction_sentiment_for_client(client_id);
+            raw.friendly_fire_record = state_slots.produce_friendly_fire_for_client(client_id);
             raw.ghost_audio = Some(ghost_audio);
             // Taking the record restarts this recipient's depth mean, so each
             // record covers the host ticks since the previous one it was sent.

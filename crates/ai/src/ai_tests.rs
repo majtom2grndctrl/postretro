@@ -2040,9 +2040,11 @@ fn set_sentiment_flips_next_ai_tick_and_remains_directional() {
         },
     ])
     .expect("directed pairs resolve");
-    ctx.data_registry
-        .borrow_mut()
-        .replace_factions(factions, &mut ctx.faction_sentiment.borrow_mut());
+    ctx.data_registry.borrow_mut().replace_factions(
+        factions,
+        &mut ctx.faction_sentiment.borrow_mut(),
+        &mut ctx.friendly_fire.borrow_mut(),
+    );
     let mut registry = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
     let player = spawn_player(&mut registry, Vec3::new(5.0, 0.0, 0.0));
@@ -2651,6 +2653,7 @@ fn raider_peer_projectile_tick(factions: &FactionRegistry) -> RaiderPeerShot {
         0,
         factions,
         &RefCell::new(FactionSentimentState::default()),
+        &Default::default(),
         None,
         &no_edges,
         &no_edges,
@@ -2864,9 +2867,11 @@ impl FactionSentimentHarness {
     fn new(policy: ImpactEventDescriptor) -> Self {
         let ctx = ScriptCtx::new();
         let factions = faction_sentiment_fixture_factions();
-        ctx.data_registry
-            .borrow_mut()
-            .replace_factions(factions.clone(), &mut ctx.faction_sentiment.borrow_mut());
+        ctx.data_registry.borrow_mut().replace_factions(
+            factions.clone(),
+            &mut ctx.faction_sentiment.borrow_mut(),
+            &mut ctx.friendly_fire.borrow_mut(),
+        );
         let mut policies = ImpactPolicyRuntime::new(ctx.clone());
         policies.replace_global_events(vec![policy]);
         Self {
@@ -2945,6 +2950,7 @@ impl FactionSentimentHarness {
             0,
             &self.factions,
             self.ctx.faction_sentiment.as_ref(),
+            &Default::default(),
             None,
             &no_edges,
             &no_edges,
@@ -3211,6 +3217,7 @@ fn faction_sentiment_backstab_brawl_decay_reaction_persistence_and_fifo() {
     harness.ctx.data_registry.borrow_mut().replace_factions(
         harness.factions.clone(),
         &mut harness.ctx.faction_sentiment.borrow_mut(),
+        &mut harness.ctx.friendly_fire.borrow_mut(),
     );
     let mut restored = FactionSentimentState::default();
     assert!(
@@ -3363,6 +3370,7 @@ fn lethal_ready_remote_hit_quiesces_brain_before_same_tick_ai_outcomes() {
         0,
         &FactionRegistry::default(),
         &RefCell::new(FactionSentimentState::default()),
+        &Default::default(),
         None,
         &no_edges,
         &no_edges,
@@ -14173,6 +14181,111 @@ fn contact_strike_reads_the_row() {
             assert_eq!(brain.time_since_damage_ms, 0.0);
         }
     }
+}
+
+// F4: the scripting-surface betrayal steps, drained at frame end, turn a
+// drone on the players: it acquires one, and its strike lands.
+#[test]
+fn betrayal_steps_turn_a_drone() {
+    use crate::scripting_systems::system_reactions::apply_set_friendly_fire;
+    use postretro_entities::{PLAYER_FACTION_INDEX, PLAYER_FACTION_NAME};
+    let ctx = ScriptCtx::new();
+    let factions = FactionRegistry::from_descriptors(vec![FactionDescriptor {
+        name: "drones".to_string(),
+    }])
+    .expect("valid factions")
+    .with_sentiments([FactionSentimentDescriptor {
+        from_faction: "drones".to_string(),
+        to_faction: PLAYER_FACTION_NAME.to_string(),
+        sentiment: 1.0,
+        tolerance: None,
+        decay: None,
+    }])
+    .expect("the reserved name resolves")
+    .with_friendly_fire(
+        [FriendlyFireDescriptor {
+            from_faction: "drones".to_string(),
+            to_faction: PLAYER_FACTION_NAME.to_string(),
+            row: FriendlyFireRowDescriptor::damage(0.0),
+        }],
+        &FriendlyFireDefaultsDescriptor::default(),
+    )
+    .expect("the reserved name resolves");
+    ctx.data_registry.borrow_mut().replace_factions(
+        factions,
+        &mut ctx.faction_sentiment.borrow_mut(),
+        &mut ctx.friendly_fire.borrow_mut(),
+    );
+    let mut registry = EntityRegistry::new();
+    let mut runtime = AiRuntime::deciding_every_tick();
+    let mut graph = tuning();
+    graph.candidate_filter = None;
+    let drone = spawn_enemy(
+        &mut registry,
+        Vec3::ZERO,
+        brain_with(graph, TEST_IDLE_STATE),
+        50.0,
+    );
+    set_crossfire_faction(&mut registry, drone, 2.0);
+    let player = spawn_player(&mut registry, Vec3::new(1.0, 0.0, 0.0));
+    set_crossfire_faction(&mut registry, player, PLAYER_FACTION_INDEX);
+    let tick = |registry: &mut EntityRegistry, runtime: &mut AiRuntime| {
+        let data = ctx.data_registry.borrow();
+        let overlay = ctx.friendly_fire.borrow();
+        run_ai_tick_with_friendly_fire_and_impact(
+            registry,
+            runtime,
+            0.1,
+            AiTickInputs {
+                mover_nav: crate::nav::MoverNav::none(),
+                nav_graph: None,
+                collision_world: None,
+                descriptors: &[],
+                descriptor_generation: 0,
+                factions: &data.factions,
+                faction_sentiment: &ctx.faction_sentiment,
+                clips: None,
+                schedule: Default::default(),
+                cpu: None,
+            },
+            LiveFriendlyFire::new(&data.factions, &overlay),
+            |_| {},
+        )
+    };
+    let health = |registry: &EntityRegistry| {
+        registry
+            .get_component::<HealthComponent>(player)
+            .expect("the player lives")
+            .current
+    };
+
+    for _ in 0..3 {
+        tick(&mut registry, &mut runtime);
+    }
+    assert_eq!(enemy_acquired_target(&registry, drone), None);
+    assert_eq!(health(&registry), 100.0);
+
+    // `setFriendlyFire(drones.name, playerFaction, { damage: 1 })` and
+    // `setSentiment(drones.name, playerFaction, -1)`, as the drain applies them.
+    apply_set_friendly_fire(
+        &ctx,
+        "drones",
+        PLAYER_FACTION_NAME,
+        &FriendlyFireRowDescriptor::damage(1.0),
+    )
+    .expect("the betrayal row applies");
+    apply_set_sentiment(&ctx, "drones", PLAYER_FACTION_NAME, -1.0)
+        .expect("the betrayal sentiment applies");
+
+    let events = tick(&mut registry, &mut runtime).events;
+    assert_eq!(enemy_acquired_target(&registry, drone), Some(player));
+    assert!(
+        events
+            .iter()
+            .any(|event| event.address.as_deref() == Some(ENEMY_ATTACK_EVENT)),
+        "the drone strikes"
+    );
+    assert_eq!(health(&registry), 100.0 - TEST_ATTACK_DAMAGE);
 }
 
 // ---------------------------------------------------------------------------

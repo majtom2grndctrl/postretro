@@ -118,6 +118,7 @@ impl HostSimulation {
             0,
             &self.factions,
             &self.sentiment,
+            &Default::default(),
             None,
             &no_edges,
             &no_edges,
@@ -1169,7 +1170,7 @@ fn ready_remote_hit_reaches_retaliation_selection_in_the_same_simulation_tick() 
         let declaration = ready.pop().unwrap().declaration;
         assert_eq!(
             ingest_under(
-                postretro_entities::LiveFriendlyFire::new(&factions),
+                postretro_entities::LiveFriendlyFire::with_empty_overlay(&factions),
                 registry,
                 &ingest_world,
                 &allocator,
@@ -1286,7 +1287,7 @@ fn a_remote_shot_declared_before_death_lands_after_the_respawn_and_touches_no_le
         let declaration = ready.pop().unwrap().declaration;
         assert_eq!(
             ingest_under(
-                postretro_entities::LiveFriendlyFire::new(&factions),
+                postretro_entities::LiveFriendlyFire::with_empty_overlay(&factions),
                 registry,
                 &ingest_world,
                 &allocator,

@@ -17,7 +17,7 @@ By symbol, at d5567dead.
 - `viewFeel.slide` and `viewFeel.vault` are retired; `viewFeel.pose` rows replace them (view_feel/pose.rs, composed in frame_eye.rs). The vault row lives in view_feel/pose/vault_row.rs. `VaultViewInput::presented(elapsed_ms, duration_ms, tick_s, alpha, landing)` still presents progress `(1 − alpha)` of a tick behind. `vault_row::advance` computes the timing alone — join ramp, rewind (>5% drop), release from the last presented weight over the climb's time × `easeOut` (≥ 0.1 s), zero-length-frame hold — and returns `VaultWeights { live, release, hold }` before any values are known. `present` then takes the max weight and blends the release's and the live value sets by weight; `vault_row::eye_drop` reads the same `VaultWeights` and blends the release's eye drop early, and `pose::evaluate` calls it before `present`. Besides timing, `advance` snapshots `release_values` on a release and, on a join, takes the ledge-focus reference and zeroes `focus_deg`. The default shares are `VaultPoseRow::DEFAULT_EASE_IN`/`DEFAULT_EASE_OUT` (0.15/0.2, foundation view_pose.rs), the parser defaults for a row that omits them. `pose::evaluate` resets the row's state when `pose.vault` is absent.
 - The slide row is rate-based (`advance_rate_row`: exponential ease at `enterRate`/`exitRate` toward the state's current/not-current target), a second timing precedent beside the progress-weighted vault row.
 - movement.md §1 (Composition): pose pitch and roll turn the render camera only and never reach the viewmodel. The summed pose eye drop is on the eye offset, so it moves the render eye, the audio listener and the viewmodel together.
-- networking.md §tuning: view feel and movement/weapon sound keys are stripped from the tuning payload, so player view-feel settings survive a join and owners keep local sounds. Placement rides the payload only because fire authority consumes it. (This predates Read at; the first handoff missed it.)
+- networking.md §tuning: view feel and movement/weapon sound keys are stripped from the tuning payload, so player view-feel settings survive a join and owners keep local sounds. Placement rides the payload only because fire authority consumes it.
 - `vault_blocks_fire` (sim weapon/pawn_gate.rs) gates fire without entering Lowering. `allowFire: true` never closes it. `vault_spares_activation` keeps an opted-out charge charging through the gate.
 - Frame inputs at eye assembly (`ViewFeelDriver`, `FrameEyeInputs`, frame_eye.rs): velocity, grounded, movement state, vault, `TimedMovementEdge`s, presented aim, frame_dt and scale. On a connected client, edges come from forward prediction only, and reconcile replay emits none.
 - No per-frame look delta reaches the viewmodel. `look.yaw_delta/pitch_delta` live only in the gameplay-snapshot block. `presented_aim_pose` yaw includes mover carry yaw.
@@ -56,30 +56,32 @@ A raise that runs out zeroes its totals, as a snap to Idle does, so the state al
 
 On the repoint tick the incoming raise has elapsed 0, so its presented elapsed is negative and clamps to 0: the weapon holds fully lowered for the rest of that tick's share. That is the frame the model swaps on.
 
-A lower that finishes and repoints inside one tick (`lowerMs` 0, or a remaining time under one tick) never shows a `Lowering` state to a frame. The layer then sees `Raising` on a new weapon with weight 0 presented. Per the "never steps" decision it must not jump to 1. It ramps in as a join, and the weapon swaps at whatever weight is presented. With both durations 0 nothing is ever presented and the swap is instant, as today.
+A lower that finishes and repoints inside one tick (`lowerMs` 0, or a remaining time under one tick) never shows a `Lowering` state to a frame. The layer then sees `Raising` on a new weapon with weight 0 presented. The weight never steps, so it must not jump to 1. It ramps in as a join, and the weapon swaps at whatever weight is presented. With both durations 0 nothing is ever presented and the swap is instant, as today.
 
 ## Lowered weight lifecycle
 
-One shared presented-weight helper, three users.
+Every source draws the active weapon at the presented weight × that weapon's own `lowered`, so only the weight needs continuity. A weapon with `lowered: false` draws at rest while the weight runs on.
 
-| Event | Weight | Values |
-|---|---|---|
-| Lower starts from rest | `smoothstep(progress)` | outgoing weapon's `lowered` |
-| Lower restarts mid-raise at weight w0 | `w0 + (1 − w0) × smoothstep(progress)` | the values presented at the restart, crossfading to the new outgoing weapon's over progress |
-| Repoint (lower done, raise begins) | 1, then `1 − smoothstep(progress)` | start at the outgoing weapon's, crossfade to the incoming weapon's over raise progress |
-| Third-slot retarget during a lower | unchanged | unchanged |
-| Refusal, or a snap to Idle | release from the last presented weight over the active weapon's `raiseMs`, at least 0.1 s | the last presented values, faded |
-| Active weapon changes with no raise (drop mid-switch, pickup auto-switch) | any weight left releases the same way | the last presented values, faded |
-| Vault with fire blocked | envelope over presented vault progress | active weapon's `lowered` |
-| Switch and vault overlap | the larger weight | the two sets blended by weight |
-| Level install, pawn change, respawn | cleared to 0, no release | cleared |
-| Hot reload or a host tuning install mid-transition | unchanged; the running timer keeps its duration | the refreshed profile's, from the next frame |
+| Event | Weight |
+|---|---|
+| Lower starts from rest | `smoothstep(progress)` |
+| Lower restarts mid-raise at weight w0 | `w0 + (1 − w0) × smoothstep(progress)` |
+| Repoint (lower done, raise begins) | 1, then `1 − smoothstep(progress)` |
+| Third-slot retarget during a lower | unchanged |
+| Raise runs out | 0, with no release |
+| Refusal, or a snap to Idle | release from the last presented weight over 0.1 s |
+| Active weapon changes with no raise (drop mid-switch, pickup auto-switch) | any weight left releases the same way |
+| Vault with fire blocked | envelope over presented vault progress |
+| Switch and vault overlap | the larger weight |
+| Level install, pawn change | cleared to 0, no release |
+| Respawn | unchanged; the pawn and its running switch carry on |
+| Hot reload or a host tuning install mid-transition | unchanged; the running timer keeps its duration, and a changed profile shows from the next frame |
 
 The vault envelope is the pose row's (`vault_row::envelope`) with the weapon's own shares. Each ramp's share is raised so the ramp lasts at least 0.1 s of climb time, then capped at half the climb. The pose row instead lets a share of 0 snap up and leaves a share of 0 on the way down to the post-vault release; the weapon cannot, because the fire gate opens at the path's end and the weapon must be up by then.
 
 ## Channel model
 
-Each pose-like group is a placement-relative delta at full strength plus its timing. Deltas add to the resolved placement's `positionFromCenter` and `rotation` fields before the placement turns into a camera-space transform, so a zero delta leaves it untouched.
+Each pose-like group is a delta from the resolved placement at full strength, plus its timing. Today `viewmodel_camera_space_transform` adds bob to the placement offset unrotated and turns the model about its own origin (`sway_rotation * placement_rotation`). Pose-like deltas act the same way: positions add in camera axes, rotations compose outside the placement rotation about the weapon's origin. Adding a delta to placement's own rotation fields would tilt it with the weapon.
 
 | Channel | Signal | Model | State kept |
 |---|---|---|---|
@@ -90,7 +92,7 @@ Each pose-like group is a placement-relative delta at full strength plus its tim
 | Reload dip | reload active and progress | envelope over each reload cycle's progress × the group's delta, through the helper's join, rewind and release rules | the helper's |
 | Idle drift | weapon state is Idle | a slow two-axis oscillation scaled to the group's delta; its weight eases toward 1 while Idle and toward 0 otherwise | clock, weight |
 
-Look lag is an offset about the camera origin, composed outside placement like the sway rotation in `viewmodel_camera_space_transform`. The other channels' deltas sum.
+Look lag rotates about the camera origin, so it moves the weapon's origin too, unlike sway. The other channels' deltas sum. Together they reduce to one rigid camera-space transform, the value a later arms model takes.
 
 A per-shell reload restarts its progress each shell. The helper reads a drop past 5% as a new cycle, so each shell gets its own dip. At a shell boundary the old cycle's envelope is at 0, so nothing steps.
 

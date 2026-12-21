@@ -1,6 +1,6 @@
 # E21--animated-model-glow
 
-Seed `/draft-session` handoff, not yet a brief. In Epic 21's weapon-animation sequence; may draft any time after `viewmodel-motion-layer` is a brief, whose weapon signals it reads. Recheck the facts read at c54f2e35d against `main`.
+Seed for a short `/draft-session` that ends in a direct build. Pulse, flicker and curves need nothing that is not on `main`; heat- and charge-driven glow needs `viewmodel-motion-layer` landed, whose local weapon signals it extends. Recheck the facts read at c54f2e35d against `main`.
 
 ## Handoff
 ```markdown
@@ -13,18 +13,24 @@ Verified facts: (by symbol)
   - Per-instance `Instance` is 80 bytes; its z/w lanes are zero on world and viewmodel draws (ghost draws use them). The mesh shader already binds curve buffers for lights.
   - Reusable vocabulary: `EmissiveAnimation`, `LightAnimation`, SDK `pulse`/`fade`/`flicker`. `ValueClamp` is pub, `KeyedClamp` `pub(super)`; `GhostLookClamp` is the per-entity limiter precedent.
   - On a connected client, heat and charge state for the local weapon: charge is predicted; heat arrives with the owner projection about one round trip late.
+  - Emissive volumes already animate glow under a per-source limiter with its own judged input (`EmissiveFlashSource`, render-cpu emissive_flash.rs). A candidate to reuse, not proof it fits models.
+  - Model glow strength is a material uniform (`model_material_uniform_plan`, render-cpu material_plan.rs), so every instance of a model shares it.
 Not verified:
   - Whether glow animates per material, per model instance, or both.
 Decisions (owner, 2026-12-20):
   - All models, not just weapons. Pulse, flicker, custom curves, plus heat- and charge-driven glow.
   - Includes the flash-safety limiter.
-  - This brief adds heat and charge to the motion layer's local weapon signals, since it is their first consumer.
+  - This work adds heat and charge to the motion layer's local weapon signals, since it is their first consumer.
 Non-goals:
   - Per-object bloom control.
   - Static glow (shipped with model materials).
 Proof: to draft. Edges: a flicker the limiter must clamp; heat at 0 and at max; a client's late heat; reduced flashing on and off; many instances of one model pulsing out of phase.
-Open owner questions: per-material or per-instance animation, if source does not settle it.
-Route: brief
-Why this route: modder-facing animation surface on models, a per-instance GPU layout change and a photosensitivity contract.
-Next action: draft when the owner schedules it (Fable agent writes the first draft). Coordinate limiter scope with `drafts/E23--photosensitivity-source-floor/`.
+To settle in the draft session:
+  - Per-material or per-instance animation. Recommend per instance, so two of the same NPC do not pulse in step.
+  - How an author binds glow to heat or charge.
+  - Whether the emissive-volume limiter fits a model instance as it stands.
+Open owner questions: none until then.
+Route: direct build (proposed)
+Why this route: the curve vocabulary, the limiter and static model glow already ship, so the decisions left are few and cheap to reverse. Route to a brief instead if the limiter needs a new contract.
+Next action: run a short draft session once `viewmodel-motion-layer` lands, then build. Coordinate limiter scope with `drafts/E23--photosensitivity-source-floor/`.
 ```

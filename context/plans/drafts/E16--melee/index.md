@@ -1,6 +1,6 @@
 # E16--melee
 
-Seed `/draft-session` handoff, not yet a brief. Drafts after Epic 21's `E21--viewmodel-clips-and-hands` and `E21--third-person-weapon-actions`, and builds after `ready/E16--combat-allegiance/`. The roadmap's Epic 16 `melee` entry holds the 2026-12-15 rulings.
+Seed `/draft-session` handoff, not yet a brief. Third stride of Epic 21's weapon-animation sequence: drafts after `E21--weapon-clips-and-hands` is promoted, and builds after it lands and after `ready/E16--combat-allegiance/`. The roadmap's Epic 16 `melee` entry holds the 2026-12-15 rulings.
 
 ## Handoff
 ```markdown
@@ -35,5 +35,5 @@ Open owner questions (with recommendations to bring):
   - Is quick melee universal fists, or an equipped melee item?
 Route: brief (likely resumable)
 Why this route: a new resolution mode, weapon state-machine change, wire and prediction surface, and a modder-facing combo vocabulary.
-Next action: draft after third-person weapon actions is promoted (Fable agent writes the first draft).
+Next action: draft after `E21--weapon-clips-and-hands` is promoted (Fable agent writes the first draft).
 ```

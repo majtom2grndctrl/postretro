@@ -1,6 +1,6 @@
 # E16--stat-driven-weapon-timings
 
-Seed `/draft-session` handoff, not yet a brief. Co-op design settled beside `viewmodel-motion-layer` at the owner's request. Drafts after that brief, before `E21--viewmodel-clips-and-hands`.
+Seed `/draft-session` handoff, not yet a brief. Co-op design settled beside `viewmodel-motion-layer` at the owner's request. First stride of Epic 21's weapon-animation sequence: drafts once the motion layer is promoted, may build beside it, and lands before `E21--weapon-clips-and-hands`.
 
 ## Handoff
 ```markdown
@@ -10,7 +10,7 @@ Read at: main d5567dead.
 Verified facts: (by symbol or doc section)
   - Precedent: a defense-layer parameter is a literal or a Number expression over global slots, the entity's own per-entity state and, on a player, its seat's per-owner values. Only the host evaluates. "Leveling and gear raise a store slot the expression reads, so persistence and co-op stay single-source" (scripting.md §11, Adopters). Dash fields also take expressions, over a movement-local scope with no slots (movement.md).
   - A per-owner slot may be host-local or owner-private (scripting.md §5), so a client cannot always evaluate an expression that reads one.
-  - A transition latches its duration when it begins (`state_total_ms`, weapon_stage/state.rs). Reload reads `effective()`; switch begins and the host's mirror read the raw fields until `viewmodel-motion-layer` moves them.
+  - A transition latches its duration when it begins (`state_total_ms`, weapon_stage/state.rs). `effective()` projects `lowerMs`, `raiseMs` and `reloadMs`. Reload reads it; `begin_raising` and both `wieldable_equip_ticks` calls in host_switch_timing.rs read the raw fields.
   - The client owns its switch and the host mirrors it in client ticks, computing the repoint and raise gate from its own copy of the durations (networking.md, Remote equip follows client ticks; netcode host_switch_timing.rs). A `lowerMs` change between the two begins mistimes one lower (done/coop--host-switch-timing, Non-goals).
   - `ClientSwitchDeclaration` carries `declaration_id`, `slot`, `client_tick`, `kind`: no duration.
   - The host resends the whole tuning payload when any field changes (`host_resend_changed_tuning`), and a client installing a changed weapon row calls `cancel_activation` (`apply_net_wieldable_tuning`). A stat riding that row would cancel a charge or burst in progress.
@@ -20,7 +20,8 @@ Not verified:
   - Which owner-private channel should carry the evaluated timings.
   - Where the evaluated value lives: `effective()` takes no wielder, and a weapon can change hands.
   - What a melee swing start will carry; that brief is not drafted.
-Decisions (session, 2026-12-20; owner asked for the design, has not yet ruled on it):
+Decisions (owner, 2026-12-20):
+  - Every begin of a lower or raise reads its duration through one accessor, as reload does: players, NPCs and the host's mirror of a remote player. The stat applies there.
   - Only the host evaluates, as for defense layers, so an expression may read any slot the shield scope can, host-local ones included. NPCs read their own entity state, so an allied NPC can have stats too.
   - The host sends the owner its evaluated timings as owner-private values, outside the tuning row.
   - One rule: the peer that starts an action latches its duration and sends it with the start. A switch declaration carries the lower it began and the incoming weapon's raise, both latched at the press; the host uses those numbers and never its own. A melee swing will carry its playback rate the same way. Reloads and NPC actions start on the host, so nothing new crosses the wire for them.
@@ -32,6 +33,7 @@ Decisions (session, 2026-12-20; owner asked for the design, has not yet ruled on
   - First consumers: `lowerMs`, `raiseMs`, `reloadMs`. Melee attack speed joins with melee.
 Non-goals:
   - Predicting reloads on the client.
+  - Fire rate and `modeSwitchMs` (owner, 2026-12-20). The host judges each predicted shot's cadence, so fire rate is the harder case. The start rule must be able to carry it later.
   - Stats beyond weapon timings (damage, spread); augments own the wider modifier system.
   - Server rewind.
 Proof:
@@ -46,8 +48,7 @@ Proof:
     - A declared duration out of range is bounded; a faulting expression keeps its last good value.
     - An all-literal weapon behaves and costs as before.
   Manual: a co-op playtest at realistic latency with a switch-speed and a reload-speed pickup.
-Open owner questions:
-  - Should fire rate and `modeSwitchMs` take expressions too? Fire rate is the harder one: the host judges each predicted shot's cadence. Recommend: leave both out, and make sure the start rule can carry them.
+Open owner questions: none yet.
 Route: brief (likely resumable)
 Why this route: a modder-facing expression surface, a wire change and a prediction contract.
 Next action: draft after `viewmodel-motion-layer` is promoted (a Fable agent writes the first draft).

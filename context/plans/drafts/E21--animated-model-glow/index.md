@@ -1,6 +1,6 @@
 # E21--animated-model-glow
 
-Seed for a short `/draft-session` that ends in a direct build. Pulse, flicker and curves need nothing that is not on `main`; heat- and charge-driven glow needs `viewmodel-motion-layer` landed, whose local weapon signals it extends. Recheck the facts read at c54f2e35d against `main`.
+Seed for a `/build-session` (owner, 2026-12-20), not a brief. Pulse, flicker and curves need nothing that is not on `main`; heat- and charge-driven glow needs `viewmodel-motion-layer` landed, whose local weapon signals it extends. Recheck the facts read at c54f2e35d against `main`.
 
 ## Handoff
 ```markdown
@@ -25,12 +25,12 @@ Non-goals:
   - Per-object bloom control.
   - Static glow (shipped with model materials).
 Proof: to draft. Edges: a flicker the limiter must clamp; heat at 0 and at max; a client's late heat; reduced flashing on and off; many instances of one model pulsing out of phase.
-To settle in the draft session:
+To settle in the session's conversation:
   - Per-material or per-instance animation. Recommend per instance, so two of the same NPC do not pulse in step.
   - How an author binds glow to heat or charge.
   - Whether the emissive-volume limiter fits a model instance as it stands.
 Open owner questions: none until then.
-Route: direct build (proposed)
-Why this route: the curve vocabulary, the limiter and static model glow already ship, so the decisions left are few and cheap to reverse. Route to a brief instead if the limiter needs a new contract.
-Next action: run a short draft session once `viewmodel-motion-layer` lands, then build. Coordinate limiter scope with `drafts/E23--photosensitivity-source-floor/`.
+Route: `/build-session`
+Why this route: the curve vocabulary, the limiter and static model glow already ship, so the decisions left are few and cheap to reverse. Static model glow was built the same way (done/model-materials-contract.md). Route to a brief instead if the limiter needs a new contract.
+Next action: the owner runs `/build-session` with this seed once `viewmodel-motion-layer` is on `main`. Coordinate limiter scope with `drafts/E23--photosensitivity-source-floor/`.
 ```

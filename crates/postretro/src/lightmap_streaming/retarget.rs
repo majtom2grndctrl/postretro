@@ -95,6 +95,10 @@ impl LightmapResidencyController {
         self.slots[index].target = next;
         if next.is_some_and(|target| target.class != LightmapBlockClass::Band) {
             self.promote_in_hand(block);
+        } else if next.is_some() {
+            // Demoted to the band while cut: an ordinary ready band pair
+            // from now on, offered and charged again.
+            self.end_cut(block);
         }
         self.targets
             .set(block, next.map(|target| target.drain_class));

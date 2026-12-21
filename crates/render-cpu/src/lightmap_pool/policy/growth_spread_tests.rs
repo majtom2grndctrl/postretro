@@ -5,7 +5,10 @@ use postretro_level_format::lightmap_pool::LIGHTMAP_POOL_MARGIN;
 use postretro_level_loader::LightmapTarget;
 
 use super::capped_pool_fixtures::{CappedPool, CappedSize};
-use super::demand_pass::{ROOM_RETRIES_PER_DRAIN, demand_work};
+use super::demand_pass::demand_work;
+
+/// Mandatory targets past the capped pool, waiting without room.
+const ROOMLESS_TARGETS: usize = 192;
 use super::pool_test_fixtures::*;
 use super::*;
 
@@ -281,7 +284,7 @@ fn a_growth_after_a_jam_takes_the_last_failed_chains_size() {
     assert_eq!(h.drain_waiting(&[], &[], &[4], &[4]).installed, vec![4]);
 }
 
-/// The capped pool just compacted, `3 × ROOM_RETRIES_PER_DRAIN` mandatory
+/// The capped pool just compacted, [`ROOMLESS_TARGETS`] mandatory
 /// targets past it, and the tallest of them without room jammed: deferred
 /// last drain behind a generation that has since retired, the chain having
 /// sized its growth one layer up.
@@ -293,7 +296,7 @@ fn jammed(size: CappedSize) -> (LightmapPoolModel, u32) {
     model.spread_growth();
     let roomless: Vec<u32> = (0..model.block_count())
         .filter(|&block| model.target(block).is_none())
-        .take(3 * ROOM_RETRIES_PER_DRAIN)
+        .take(ROOMLESS_TARGETS)
         .collect();
     let set: Vec<LightmapTarget> = roomless.iter().map(|&block| mandatory(block)).collect();
     model.plan_drain(DrainRequest {
@@ -311,8 +314,8 @@ fn jammed(size: CappedSize) -> (LightmapPoolModel, u32) {
 }
 
 // AC 49's growth half (P40): a jam's growth drain packs no demand and walks
-// no whole pool for room: the targets still without room retry at most the
-// bound. The growth's slice drains walk nothing. Counted on the capped pool
+// no whole pool for room: it walks the targets still without room, which
+// the room-holding step tries on the drain's time budget. The growth's slice drains walk nothing. Counted on the capped pool
 // at N near 900 and twice that.
 #[test]
 fn a_growths_drains_walk_no_whole_pool_at_both_sizes() {
@@ -337,7 +340,7 @@ fn a_growths_drains_walk_no_whole_pool_at_both_sizes() {
         );
         assert_eq!(packs, 0, "{size:?}: no demand packed on the frame thread");
         assert!(
-            walked <= (2 * ROOM_RETRIES_PER_DRAIN) as u64,
+            walked <= (3 * ROOMLESS_TARGETS) as u64 && walked < items as u64,
             "{size:?}: {walked} items walked"
         );
 

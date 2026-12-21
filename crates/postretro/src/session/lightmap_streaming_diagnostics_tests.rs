@@ -202,7 +202,7 @@ fn log_line_reports_not_resident_misses_by_cause_in_block_frames() {
         log::Level::Info,
         "visible misses in block-frames (may overlap) 0 outside baked set, 1 not resident \
          (reach 0, in flight 1, permit 0, in-hand cap 0, budget 0, renderer drain 0, \
-         deferred 0, hold 0, stream 0, refused 0, failed 0)",
+         deferred 0, hold 0, stream 0, frame budget 0, refused 0, failed 0)",
     );
 }
 
@@ -318,7 +318,7 @@ fn log_line_reports_window_deltas_and_current_gauges() {
         line.contains(
             "visible misses in block-frames (may overlap) 1 outside baked set, 2 not \
              resident (reach 0, in flight 1, permit 0, in-hand cap 1, budget 0, renderer \
-             drain 0, deferred 0, hold 0, stream 0, refused 0, failed 0)"
+             drain 0, deferred 0, hold 0, stream 0, frame budget 0, refused 0, failed 0)"
         ),
         "{line}"
     );
@@ -438,6 +438,7 @@ fn lightmap_window_event_and_line_agree_on_the_miss_causes() {
             held_by_drain_budget: 1,
             waiting_on_hold: 2,
             waiting_on_stream: 4,
+            cut_by_frame_budget: 5,
             ..Default::default()
         },
         ..Default::default()
@@ -446,7 +447,7 @@ fn lightmap_window_event_and_line_agree_on_the_miss_causes() {
     capture.assert_logged_once(
         log::Level::Info,
         "12 not resident (reach 0, in flight 2, permit 0, in-hand cap 3, budget 1, \
-         renderer drain 0, deferred 0, hold 2, stream 4, refused 0, failed 0)",
+         renderer drain 0, deferred 0, hold 2, stream 4, frame budget 5, refused 0, failed 0)",
     );
     capture.assert_logged_once(log::Level::Info, "1 holds (2 pairs waited, 0 past ceiling)");
     let events = lightmap_windows(&hub);
@@ -462,6 +463,7 @@ fn lightmap_window_event_and_line_agree_on_the_miss_causes() {
     assert_eq!(delta["miss_deferred"], 0);
     assert_eq!(delta["miss_hold"], 2);
     assert_eq!(delta["miss_stream"], 4);
+    assert_eq!(delta["miss_frame_budget"], 5);
     assert_eq!(delta["holds"], 1);
     assert_eq!(delta["hold_deferrals"], 2);
     assert_eq!(delta["miss_refused"], 0);

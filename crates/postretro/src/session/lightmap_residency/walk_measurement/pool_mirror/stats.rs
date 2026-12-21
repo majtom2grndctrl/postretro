@@ -3,7 +3,9 @@
 //! See: context/lib/rendering_pipeline.md §4
 
 use postretro_level_format::lightmap::LIGHTMAP_POOL_LAYER_EDGE;
-use postretro_render_cpu::lightmap_pool::{PerPool, PlanCounts, PoolKind, PoolPlan, RepackKind};
+use postretro_render_cpu::lightmap_pool::{
+    DrainStep, PerPool, PlanCounts, PoolKind, PoolPlan, RepackKind,
+};
 
 use super::super::payload_hash::PayloadHash;
 /// One pool's share of a run.
@@ -110,9 +112,28 @@ pub(crate) struct PoolStats {
     pub(crate) payload_hash: PayloadHash,
     /// Repack chains asked for, landed and dropped, the preload's included.
     pub(crate) plans: PlanCounts,
+    /// The play drains' frame-thread nanoseconds and units by reported
+    /// drain step (`DrainStep`), over the drains in which that step took a
+    /// unit: the walk's ns per unit.
+    pub(crate) step_ns: [u64; DrainStep::COUNT],
+    pub(crate) step_units: [u64; DrainStep::COUNT],
+    /// Units each play drain that took any took, all steps together.
+    pub(crate) drain_units: Vec<u64>,
+    /// Pairs the drains' time budget cut, each time, and band pairs it cut.
+    pub(crate) cut_pairs: u64,
+    pub(crate) band_cuts: u64,
 }
 
 impl PoolStats {
+    /// Nanoseconds per unit of each reported step, `None` for a step that
+    /// took none.
+    pub(crate) fn ns_per_unit(&self) -> [Option<f64>; DrainStep::COUNT] {
+        std::array::from_fn(|step| {
+            (self.step_units[step] > 0)
+                .then(|| self.step_ns[step] as f64 / self.step_units[step] as f64)
+        })
+    }
+
     /// Growths of either pool.
     pub(crate) fn growths(&self) -> u64 {
         PoolKind::ALL

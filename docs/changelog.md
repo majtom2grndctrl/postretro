@@ -108,6 +108,9 @@ someone holding the previous version's bundle takes.
 - With `POSTRETRO_TELEMETRY`, each `lightmap_streaming_window` event counts
   the blocks that waited on the stream as `miss_stream` in `delta` and
   `total`.
+- With `POSTRETRO_TELEMETRY`, each `lightmap_streaming_window` event counts
+  the blocks the lightmap drain's time limit left for a later frame as
+  `miss_frame_budget` in `delta` and `total`.
 - With `POSTRETRO_TELEMETRY`, each `sh_streaming_window` event counts the
   probe clusters that waited on the stream as `miss_stream` in `delta` and
   `total`.

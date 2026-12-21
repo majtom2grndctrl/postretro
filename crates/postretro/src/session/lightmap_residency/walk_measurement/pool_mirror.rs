@@ -21,8 +21,9 @@ use postretro_level_loader::{
     LevelWorld, LightmapDrainBatch, LightmapDrainOutcome, LightmapStreamManifest,
 };
 use postretro_render_cpu::lightmap_pool::{
-    BlockMasks, LightmapPoolModel, PairLandings, PerPool, PlannedChain, PoolDemand, PoolKind,
-    StaticPool, StreamedPoolSizing, payload_mismatch, plan_streaming_pool,
+    BlockMasks, LightmapBudgetLimits, LightmapPoolModel, PairLandings, PerPool, PlannedChain,
+    PoolDemand, PoolKind, StaticPool, StepOrder, StreamedPoolSizing, payload_mismatch,
+    plan_streaming_pool,
 };
 
 mod stats;
@@ -274,6 +275,23 @@ impl PoolMirror {
         &self.model
     }
 
+    /// Plan play drains on `limits` from now on: the walk's priced clock.
+    /// `None`, the default, lifts the budget, as the bake-gap replay and the
+    /// level compiler's dry run plan.
+    pub(super) fn budget(mut self, limits: Option<LightmapBudgetLimits>) -> Self {
+        match limits {
+            Some(limits) => self.model.budget_drains(limits),
+            None => self.model.lift_drain_budget(),
+        }
+        self
+    }
+
+    /// Place drain steps in `order`.
+    pub(super) fn step_order(mut self, order: StepOrder) -> Self {
+        self.model.set_step_order(order);
+        self
+    }
+
     /// Land each play batch `drains` after the drain that asks for it.
     pub(super) fn land_after(mut self, drains: u64) -> Self {
         self.landing_drains = drains;
@@ -479,8 +497,23 @@ impl PoolMirror {
                 &[&payload.irradiance, &payload.direction, mask_a, mask_b],
             );
         }
+        let steps = self.model.drain_steps();
         let s = &mut self.stats;
         s.drains += 1;
+        for step in 0..steps.ns.len() {
+            // A drain whose step took no unit pays the step's fixed cost
+            // alone: left out, so the figure is the cost of a unit.
+            if steps.units[step] > 0 {
+                s.step_ns[step] += steps.ns[step];
+                s.step_units[step] += steps.units[step];
+            }
+        }
+        let units: u64 = steps.units.iter().sum();
+        if units > 0 {
+            s.drain_units.push(units);
+        }
+        s.cut_pairs += plan.cut.len() as u64;
+        s.band_cuts += plan.band_cut.len() as u64;
         s.installs += plan.installed.len() as u64;
         if submitted {
             s.submissions += 1;
@@ -562,13 +595,13 @@ impl PoolMirror {
             self.landed[block as usize] = false;
         }
         let plan = self.model.plan();
-        let deferred = if plan.deferred.is_empty() {
+        let deferred = if plan.deferred.is_empty() && plan.cut.is_empty() {
             Vec::new()
         } else {
             batch
                 .ready
                 .into_iter()
-                .filter(|prepared| plan.deferred.binary_search(&prepared.block).is_ok())
+                .filter(|prepared| plan.owned_back(prepared.block))
                 .collect()
         };
         LightmapDrainOutcome {
@@ -591,6 +624,8 @@ impl PoolMirror {
             },
             pool: plan.report,
             held: self.model.level_held(),
+            cut: plan.cut.clone(),
+            band_cut: plan.band_cut.clone(),
         }
     }
 }

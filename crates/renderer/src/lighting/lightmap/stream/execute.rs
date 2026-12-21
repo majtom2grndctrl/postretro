@@ -16,6 +16,8 @@ pub(super) struct Executed {
     pub(super) asked: bool,
     pub(super) uploads: u64,
     pub(super) table_writes: u64,
+    /// A reset's old entries cleared, written with the table writes.
+    pub(super) clears: u64,
     /// The uploads' payload bytes.
     pub(super) install_bytes: u64,
 }
@@ -78,8 +80,12 @@ impl LightmapStreamState {
         c.failed_installs += plan.failed.len() as u64;
         c.deferred_pairs += plan.deferred.len() as u64;
         c.evictions += plan.evicted.len() as u64;
-        c.table_entries_written += executed.table_writes;
+        c.table_entries_written += executed.table_writes + executed.clears;
         c.last_drain_table_writes = executed.table_writes;
+        c.entries_cleared += executed.clears;
+        c.last_drain_clears = executed.clears;
+        c.cut_pairs += plan.cut.len() as u64;
+        c.band_cuts += plan.band_cut.len() as u64;
         c.last_drain_uploads = executed.uploads;
         c.last_drain_install_bytes = executed.install_bytes;
         if executed.asked {
@@ -91,6 +97,7 @@ impl LightmapStreamState {
         let steps = self.model.drain_steps();
         for step in 0..steps.ns.len() {
             c.step_ns[step] += steps.ns[step];
+            c.step_units[step] += steps.units[step];
             c.step_ceiling_stops[step] += u64::from(steps.at_ceiling[step]);
         }
         for kind in PoolKind::ALL {

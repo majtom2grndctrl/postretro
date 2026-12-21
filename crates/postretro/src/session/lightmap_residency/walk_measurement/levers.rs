@@ -4,7 +4,10 @@
 
 use std::num::NonZeroU64;
 
-use postretro_render_cpu::lightmap_pool::{PerPool, PoolKind};
+use postretro_render_cpu::frame_budget::{BudgetClock, BudgetLimits};
+use postretro_render_cpu::lightmap_pool::{
+    LIGHTMAP_BUDGET_STEPS, LightmapBudgetLimits, LightmapBudgetStep, PerPool, PoolKind, StepOrder,
+};
 
 use crate::lightmap_streaming::controller::LightmapResidencyController;
 use crate::session::level_streaming::LevelStreaming;
@@ -22,6 +25,18 @@ pub(crate) const DRAIN_CAP_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_DRAIN_CAP";
 /// [`parse_in_hand_cap`].
 pub(crate) const IN_HAND_CAP_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_IN_HAND_CAP";
 
+/// Every run's drain step order: `pairs-first` (production) or `room-first`
+/// (the order before the frame budget). See [`parse_step_order`].
+pub(crate) const STEP_ORDER_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_STEP_ORDER";
+
+/// Every run's priced drain clock: nanoseconds a unit of each budget step,
+/// `waiters,cut,placement,room,band,clear`. Needs [`BUDGET_US_ENV`]. Unset,
+/// the walk's drains are lifted. See [`parse_unit_ns`].
+pub(crate) const UNIT_NS_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_UNIT_NS";
+
+/// The priced clock's budget a drain, in microseconds.
+pub(crate) const BUDGET_US_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_BUDGET_US";
+
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Levers {
     pub(super) lead_metres: f32,
@@ -33,6 +48,10 @@ pub(super) struct Levers {
     /// The lightmap in-hand total, the band taking half; `None` is
     /// production.
     pub(super) in_hand_cap: Option<WalkInHandCap>,
+    /// The drain step order when set; `None` is production's.
+    pub(super) step_order: Option<StepOrder>,
+    /// The priced drain clock; `None` lifts the budget.
+    pub(super) drain_budget: Option<WalkDrainBudget>,
 }
 
 /// The shipped levers: the run every lever sweep varies one lever from.
@@ -44,6 +63,8 @@ pub(super) const DEFAULT_LEVERS: Levers = Levers {
     },
     drain_cap: None,
     in_hand_cap: None,
+    step_order: None,
+    drain_budget: None,
 };
 
 impl Levers {
@@ -73,6 +94,108 @@ impl Levers {
         self.in_hand_cap
             .map_or_else(String::new, |cap| format!(" | in-hand cap {} MiB", cap.mib))
     }
+
+    /// The run label's step order and priced clock parts: empty when unset,
+    /// so an unset run's label is unchanged.
+    pub(super) fn drain_budget_label(&self) -> String {
+        let order = self.step_order.map_or_else(String::new, |order| {
+            format!(" | order {}", order_name(order))
+        });
+        let priced = self.drain_budget.map_or_else(String::new, |budget| {
+            let units: Vec<String> = budget.unit_ns.iter().map(u64::to_string).collect();
+            format!(
+                " | priced {} us at {} ns",
+                budget.budget_us,
+                units.join(",")
+            )
+        });
+        order + &priced
+    }
+}
+
+fn order_name(order: StepOrder) -> &'static str {
+    match order {
+        StepOrder::PairsFirst => "pairs-first",
+        StepOrder::RoomFirst => "room-first",
+    }
+}
+
+/// A walk's priced drain clock: each budget step's nanoseconds a unit, and
+/// the budget a drain.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct WalkDrainBudget {
+    pub(crate) unit_ns: [u64; LIGHTMAP_BUDGET_STEPS],
+    pub(crate) budget_us: f64,
+}
+
+impl WalkDrainBudget {
+    /// The model's limits: the priced clock, the budget and the
+    /// production ceilings.
+    pub(crate) fn limits(self) -> LightmapBudgetLimits {
+        BudgetLimits {
+            time: std::time::Duration::from_secs_f64(self.budget_us / 1e6),
+            clock: BudgetClock::UnitPriced(self.unit_ns),
+            ceilings: LightmapBudgetStep::CEILINGS,
+        }
+    }
+}
+
+/// The step order from [`STEP_ORDER_ENV`], when set.
+pub(super) fn step_order_from_env() -> Result<Option<StepOrder>, String> {
+    match std::env::var(STEP_ORDER_ENV) {
+        Ok(value) => parse_step_order(&value).map(Some),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(why) => Err(format!("{STEP_ORDER_ENV}: {why}")),
+    }
+}
+
+pub(crate) fn parse_step_order(value: &str) -> Result<StepOrder, String> {
+    match value.trim() {
+        "pairs-first" => Ok(StepOrder::PairsFirst),
+        "room-first" => Ok(StepOrder::RoomFirst),
+        other => Err(format!(
+            "{STEP_ORDER_ENV}: {other:?} is neither pairs-first nor room-first"
+        )),
+    }
+}
+
+/// The priced clock from [`UNIT_NS_ENV`] and [`BUDGET_US_ENV`]: both set,
+/// or neither.
+pub(super) fn drain_budget_from_env() -> Result<Option<WalkDrainBudget>, String> {
+    let read = |env: &str| match std::env::var(env) {
+        Ok(value) => Ok(Some(value)),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(why) => Err(format!("{env}: {why}")),
+    };
+    match (read(UNIT_NS_ENV)?, read(BUDGET_US_ENV)?) {
+        (None, None) => Ok(None),
+        (Some(units), Some(budget)) => parse_drain_budget(&units, &budget).map(Some),
+        _ => Err(format!("{UNIT_NS_ENV} and {BUDGET_US_ENV} go together")),
+    }
+}
+
+/// Six whole nanosecond prices and a positive budget in microseconds.
+pub(crate) fn parse_drain_budget(units: &str, budget: &str) -> Result<WalkDrainBudget, String> {
+    let prices: Vec<u64> = units
+        .split(',')
+        .map(|price| {
+            price
+                .trim()
+                .parse::<u64>()
+                .map_err(|_| format!("{UNIT_NS_ENV}: {price:?} is not whole nanoseconds"))
+        })
+        .collect::<Result<_, _>>()?;
+    let unit_ns: [u64; LIGHTMAP_BUDGET_STEPS] = prices
+        .try_into()
+        .map_err(|_| format!("{UNIT_NS_ENV}: six prices, waiters,cut,placement,room,band,clear"))?;
+    let budget_us: f64 = budget
+        .trim()
+        .parse()
+        .map_err(|_| format!("{BUDGET_US_ENV}: {budget:?} is not a number"))?;
+    if !(budget_us.is_finite() && budget_us > 0.0) {
+        return Err(format!("{BUDGET_US_ENV}: a budget is positive"));
+    }
+    Ok(WalkDrainBudget { unit_ns, budget_us })
 }
 
 /// A walk's play drain cap: the MiB asked for and the whole bytes it applies.
@@ -308,6 +431,46 @@ mod tests {
                 "{value:?}: {refusal}"
             );
         }
+    }
+
+    // P37: the shipped levers, which the bake-gap replay runs at, lift the
+    // drain budget and keep production's step order.
+    #[test]
+    fn the_default_levers_lift_the_drain_budget() {
+        assert!(DEFAULT_LEVERS.drain_budget.is_none());
+        assert!(DEFAULT_LEVERS.step_order.is_none());
+    }
+
+    #[test]
+    fn step_order_and_priced_clock_parse_and_label_only_when_set() {
+        assert_eq!(DEFAULT_LEVERS.drain_budget_label(), "");
+        assert_eq!(
+            parse_step_order("room-first").unwrap(),
+            StepOrder::RoomFirst
+        );
+        assert_eq!(
+            parse_step_order(" pairs-first ").unwrap(),
+            StepOrder::PairsFirst
+        );
+        assert!(
+            parse_step_order("first")
+                .unwrap_err()
+                .contains(STEP_ORDER_ENV)
+        );
+        let budget = parse_drain_budget("1,2,3,4,5,6", "280").unwrap();
+        assert_eq!(budget.unit_ns, [1, 2, 3, 4, 5, 6]);
+        assert_eq!(budget.limits().time, std::time::Duration::from_micros(280));
+        assert!(parse_drain_budget("1,2,3", "280").is_err());
+        assert!(parse_drain_budget("1,2,3,4,5,6", "0").is_err());
+        let levers = Levers {
+            step_order: Some(StepOrder::RoomFirst),
+            drain_budget: Some(budget),
+            ..DEFAULT_LEVERS
+        };
+        assert_eq!(
+            levers.drain_budget_label(),
+            " | order room-first | priced 280 us at 1,2,3,4,5,6 ns"
+        );
     }
 
     #[test]

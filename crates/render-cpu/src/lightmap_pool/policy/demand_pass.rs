@@ -27,12 +27,8 @@
 
 use postretro_level_format::lightmap_pool::{BlockPool, PoolKind, packing_order_key};
 
-use super::{DrainStep, JournalOp, LightmapPoolModel};
-
-/// Tried targets without room a changed drain tries again, per pool, once
-/// room was freed since their try. Targets that changed this drain are all
-/// tried, whatever their number: their count is the drain's own input.
-pub(super) const ROOM_RETRIES_PER_DRAIN: usize = 64;
+use super::drain_steps::LightmapBudgetStep;
+use super::{JournalOp, LightmapPoolModel};
 
 /// One entry of the reopen log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,16 +51,6 @@ pub(super) fn demand_work() -> [u64; 2] {
     DEMAND_WORK.with(std::cell::Cell::get)
 }
 
-// Pool passes that found more tried targets due a retry than the bound
-// lets it try: where the bounded pass may seat less than the whole walk.
-#[cfg(test)]
-thread_local!(static ROOM_BINDS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) });
-
-#[cfg(test)]
-pub(super) fn room_binds() -> u64 {
-    ROOM_BINDS.with(std::cell::Cell::get)
-}
-
 #[cfg_attr(not(test), allow(unused_variables))]
 pub(super) fn count_demand_work(packs: u64, items: usize) {
     #[cfg(test)]
@@ -75,19 +61,20 @@ pub(super) fn count_demand_work(packs: u64, items: usize) {
 }
 
 impl LightmapPoolModel {
-    /// A mandatory or visible target changed, or a block left the pool: room
-    /// for the changed targets, and the reopen, inline or logged.
-    pub(super) fn demand_pass(&mut self) {
+    /// A mandatory or visible target changed, or a block left the pool: the
+    /// reopen, inline or logged, ahead of the first try, whose chain reads
+    /// the gate; the room for the changed targets is the room-holding step's
+    /// ([`Self::hold_room_for_changed`]), before or after the first try.
+    pub(super) fn demand_reopen(&mut self) {
         #[cfg(test)]
         {
             self.demand_passes += 1;
         }
         let latched = self.plan_state.off_thread;
-        for kind in PoolKind::ALL {
-            if !latched {
+        if !latched {
+            for kind in PoolKind::ALL {
                 self.reopen_compaction(kind);
             }
-            self.hold_room_for_changed(kind);
         }
         if latched {
             if self.logs_reopens() {
@@ -101,32 +88,42 @@ impl LightmapPoolModel {
         }
     }
 
-    /// Room for every target that became roomless since the last pass, and
-    /// for up to [`ROOM_RETRIES_PER_DRAIN`] of those a free since their last
-    /// try may seat, tallest first. While no more than that many are due,
-    /// this seats exactly what reserving for every target without room
-    /// would: the rest would find none.
+    /// Room for every target that became roomless since the last pass, then
+    /// for those a free since their last try may seat, each group tallest
+    /// first: one candidate a unit, on the drain's time budget, a pass a
+    /// pool. Untried targets go first, so one the budget left untried is
+    /// tried in a later drain before older retries; it goes back to the
+    /// front of the untried queue. Unbudgeted, this seats what reserving
+    /// for every target without room would, the groups in that order. The
+    /// take and the sort run inside the step, before its first unit.
     pub(super) fn hold_room_for_changed(&mut self, kind: PoolKind) {
         #[cfg(test)]
         if self.whole_room_walk {
-            self.hold_room_for_demand(kind);
+            self.hold_room_for_demand_grouped(kind);
             return;
-        }
-        #[cfg(test)]
-        if self.pools[kind].roomless.retries_due() > ROOM_RETRIES_PER_DRAIN {
-            ROOM_BINDS.with(|binds| binds.set(binds.get() + 1));
         }
         let mut pending = std::mem::take(&mut self.scratch.unseated);
         pending.clear();
-        let more_due = self.pools[kind]
-            .roomless
-            .take_candidates(&mut pending, ROOM_RETRIES_PER_DRAIN);
-        if more_due {
-            self.note_ceiling(DrainStep::RoomHolding);
-        }
+        let untried = self.pools[kind].roomless.take_candidates(&mut pending);
         count_demand_work(0, pending.len());
-        self.sort_tallest_first(kind, &mut pending);
-        for &item in &pending {
+        let (fresh, retries) = pending.split_at_mut(untried);
+        self.sort_tallest_first(kind, fresh);
+        self.sort_tallest_first(kind, retries);
+        self.begin_pass(LightmapBudgetStep::RoomHolding);
+        self.room_left[kind] = false;
+        for at in 0..pending.len() {
+            if !self.may_continue(LightmapBudgetStep::RoomHolding) {
+                // Untried ones back to the front, in order, and tried in a
+                // later drain whatever its targets; due retries never left
+                // their queue.
+                for &item in pending[at..untried.max(at)].iter().rev() {
+                    self.pools[kind].roomless.return_untried(item);
+                }
+                self.room_left[kind] = at < untried;
+                break;
+            }
+            self.take_unit(LightmapBudgetStep::RoomHolding);
+            let item = pending[at];
             let cancel = self.plan_state.cancel.as_deref();
             let pool = &mut self.pools[kind];
             let (width, height) = pool.alloc_extent(item);

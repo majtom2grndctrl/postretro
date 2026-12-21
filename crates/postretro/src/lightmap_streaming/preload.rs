@@ -94,7 +94,9 @@ impl LightmapResidencyController {
         let ready: Vec<u32> = self.ready.keys().copied().collect();
         // The renderer installs every pair before a first frame, so it hears
         // every target in this one batch.
-        let batch = self.build_batch_sliced(ready, usize::MAX)?;
+        let mut batch = self.build_batch_sliced(ready, usize::MAX)?;
+        // A settling drain: the renderer's frame budget is lifted.
+        batch.settling = true;
         Ok((batch, reads))
     }
 
@@ -122,7 +124,8 @@ impl LightmapResidencyController {
         }
         // Capture's synchronous path lifts the target slice count, as
         // Settling does: every unit and every waiter goes.
-        self.build_batch_sliced(std::iter::empty(), usize::MAX)
-            .map(Some)
+        let mut batch = self.build_batch_sliced(std::iter::empty(), usize::MAX)?;
+        batch.settling = true;
+        Ok(Some(batch))
     }
 }

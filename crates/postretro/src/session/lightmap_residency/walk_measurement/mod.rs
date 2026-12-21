@@ -163,8 +163,8 @@ use baked_set::{cell_block_ranges, mandatory_blocks, mandatory_cells, mandatory_
 use busy_stats::BusyStats;
 use frame_driver::{FrameDriver, FrameInput};
 use levers::{
-    DEFAULT_LEVERS, Levers, POOL_LAYERS_ENV, drain_cap_from_env, in_hand_cap_from_env,
-    parse_pool_layers,
+    DEFAULT_LEVERS, Levers, POOL_LAYERS_ENV, drain_budget_from_env, drain_cap_from_env,
+    in_hand_cap_from_env, parse_pool_layers, step_order_from_env,
 };
 use mirror::{MirrorStats, WalkMirror};
 use modes::{ReadsMode, WalkModes, render_camera};
@@ -192,12 +192,13 @@ fn section_reads(counters: &PrlReadCounters) -> (u64, u64) {
 
 fn run_label(walk: &Walk, levers: Levers, modes: &WalkModes) -> String {
     format!(
-        "{} | L {} m | {}{}{} | {}",
+        "{} | L {} m | {}{}{}{} | {}",
         walk.kind.label(),
         levers.lead_metres,
         levers.pools_label(),
         levers.drain_cap_label(),
         levers.in_hand_cap_label(),
+        levers.drain_budget_label(),
         modes.label()
     )
 }
@@ -243,7 +244,9 @@ impl<'w> Rig<'w> {
             pool_sizing(world, levers.pool_layers),
             reads.retire_clock(),
         )
-        .land_after(pool_mirror::BATCH_LANDING_DRAINS);
+        .land_after(pool_mirror::BATCH_LANDING_DRAINS)
+        .budget(levers.drain_budget.map(|budget| budget.limits()))
+        .step_order(levers.step_order.unwrap_or_default());
         let mut level = LevelStreaming::default();
         if let Some(cap) = levers.drain_cap {
             cap.apply(&mut level);
@@ -673,9 +676,21 @@ fn lightmap_residency_walks_from_prl() {
         ),
         None => println!("lightmap in-hand cap: production"),
     }
+    let step_order = step_order_from_env().unwrap_or_else(|why| panic!("{why}"));
+    let drain_budget = drain_budget_from_env().unwrap_or_else(|why| panic!("{why}"));
+    match drain_budget {
+        Some(budget) => println!(
+            "lightmap drain budget: {} us on a priced clock, {:?} ns a unit \
+             (waiters, cut, placement, room, band, clear)",
+            budget.budget_us, budget.unit_ns
+        ),
+        None => println!("lightmap drain budget: lifted"),
+    }
     for config in &mut configs {
         config.drain_cap = drain_cap;
         config.in_hand_cap = in_hand_cap;
+        config.step_order = step_order;
+        config.drain_budget = drain_budget;
     }
     let mut records = Vec::new();
     for kind in WalkKind::ALL {

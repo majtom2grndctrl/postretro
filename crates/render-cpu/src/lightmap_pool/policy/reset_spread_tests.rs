@@ -201,8 +201,13 @@ impl ResetCost {
 /// the live pools over each reset `lent` names and through the next drain.
 /// Every drain runs on the rect mirror; the history runs until no old entry
 /// remains.
+/// The clearing ceiling these histories run at: a count, so each drain's
+/// work is the same on any machine. Production clears on its clock.
+const CLEARS: usize = 256;
+
 fn capped_history(size: CappedSize, resets: &[usize], lent: &[usize]) -> ResetCost {
-    let CappedPool { model, .. } = CappedPool::build(size);
+    let CappedPool { mut model, .. } = CappedPool::build(size);
+    model.set_reset_clears_ceiling(CLEARS);
     let mut side = Side::new(model, false);
     let targets = held_targets(&side.model);
     let mut cost = ResetCost {
@@ -260,7 +265,7 @@ fn capped_history(size: CappedSize, resets: &[usize], lent: &[usize]) -> ResetCo
 
 // AC 26 and AC 27 (P52, P43) counted: on the capped pool at about 900
 // residents and twice that, no drain of a reset clears more than
-// RESET_ENTRIES_PER_DRAIN, applies more than a slice of reset targets, or
+// its clearing ceiling, applies more than a slice of reset targets, or
 // searches more per upload at twice the residents than at once. The drains
 // the reset takes grow with the residents; the work in each does not.
 #[test]
@@ -270,9 +275,9 @@ fn a_reset_spreads_bounded_work_flat_across_sizes() {
     println!("reset at N: {base:?}");
     println!("reset at 2N: {doubled:?}");
     for cost in [&base, &doubled] {
-        assert!(cost.max_units <= RESET_ENTRIES_PER_DRAIN as u64, "{cost:?}");
+        assert!(cost.max_units <= CLEARS as u64, "{cost:?}");
         assert!(cost.max_targets <= 256, "{cost:?}");
-        assert!(cost.clear_drains >= cost.residents.div_ceil(RESET_ENTRIES_PER_DRAIN) - 1);
+        assert!(cost.clear_drains >= cost.residents.div_ceil(CLEARS) - 1);
         assert!(cost.uploads > 0, "pairs installed during the spread");
         assert_eq!(cost.fills, 0, "{cost:?}");
     }
@@ -323,7 +328,7 @@ fn back_to_back_resets_do_bounded_work_flat_across_sizes() {
         assert_eq!(cost.resets, resets.len());
         assert_eq!(cost.swaps, 1, "the lent reset swapped: {cost:?}");
         assert_eq!(cost.fills, 0, "no reset filled a per-item store: {cost:?}");
-        assert!(cost.max_units <= RESET_ENTRIES_PER_DRAIN as u64, "{cost:?}");
+        assert!(cost.max_units <= CLEARS as u64, "{cost:?}");
         assert!(cost.max_targets <= 256, "{cost:?}");
     }
     assert_flat(&base, &doubled);
@@ -333,7 +338,7 @@ fn back_to_back_resets_do_bounded_work_flat_across_sizes() {
 fn six_resident() -> (Side, [(u32, u32); 6]) {
     let extents = [(32, 32), (32, 32), (16, 64), (16, 64), (64, 16), (8, 8)];
     let mut model = test_model(extents.to_vec(), ALIGN, EDGE, 2, u32::MAX).unwrap();
-    model.set_reset_entries_per_drain(1);
+    model.set_reset_clears_ceiling(1);
     let mut side = Side::new(model, true);
     let set: Vec<LightmapTarget> = (0..6).map(mandatory).collect();
     side.drain(None, &set, &[], &[0, 1, 2, 3, 4, 5]);
@@ -362,9 +367,11 @@ fn a_reset_clears_old_entries_a_slice_a_drain_while_pairs_install() {
         let before = side.model.reset_entries_left();
         let plan = side.drain(None, &[], &[], &[4]);
         assert!(plan.evicted.is_empty());
-        assert_eq!(
-            side.model.drain_steps().at_ceiling[DrainStep::ResetClearing as usize],
-            side.model.reset_spreading(),
+        // Old entries left: the count stopped the clear. It may stop at an
+        // entry the drain's own writes clear, too.
+        assert!(
+            !side.model.reset_spreading()
+                || side.model.drain_steps().at_ceiling[DrainStep::ResetClearing as usize],
             "the count stopped the clear while old entries are left"
         );
         assert!(
@@ -530,7 +537,7 @@ fn no_chain_is_asked_while_a_reset_spreads() {
     // Four blocks fill the one layer; six need a growth.
     let extents = [(32, 32); 6];
     let mut model = test_model(extents.to_vec(), ALIGN, EDGE, 1, u32::MAX).unwrap();
-    model.set_reset_entries_per_drain(1);
+    model.set_reset_clears_ceiling(1);
     let mut side = Side::new(model, true);
     let four: Vec<LightmapTarget> = (0..4).map(mandatory).collect();
     side.drain(None, &four, &[], &[0, 1, 2, 3]);

@@ -117,7 +117,8 @@ const BATCHES_OUT: usize = 4;
 
 // AC 11 (P22): with builds held back, the payload bytes the stream holds are
 // those of the pairs placed, and it stages none. Built, the pairs' bytes are
-// gone and staging is a buffer a batch. With the batches out at their cap,
+// gone and staging is a buffer a batch, past which only a reset's clears
+// may stage (a drain's at most one warmed buffer's worth). With the batches out at their cap,
 // neither figure grows from N pairs to 4N. Landed, every buffer is free for
 // the next batch: 21 batches create only the cap's worth.
 #[test]
@@ -173,9 +174,15 @@ fn the_stream_holds_the_bytes_of_the_pairs_out_and_returns_them() {
             drop(park);
             thread.wait_idle();
             assert_eq!(stream.state.stream_payload_bytes(), 0, "built, they drop");
+            // Each batch stages its pair and its table entries, a reset's
+            // clears among them: the drains' clears add to the bound. This
+            // run clears none, its one reset finding an empty table.
+            let clear_bytes = stream.state.counters().entries_cleared
+                * postretro_render_cpu::lightmap_pool::BLOCK_TABLE_ENTRY_BYTES as u64;
+            assert_eq!(clear_bytes, 0);
             let staged = staging(&stream);
             assert!(
-                (BATCH_STAGING * out..=MOST_STAGING).contains(&staged),
+                (BATCH_STAGING * out..=MOST_STAGING + clear_bytes).contains(&staged),
                 "{pairs} pairs: {staged}"
             );
             while stream.state.stream_out() {
@@ -349,6 +356,7 @@ fn a_decline_and_an_unload_drop_the_batches_out() {
         stream.state.generation_high_water(),
     );
     next.model.plan_in_drain();
+    next.model.lift_drain_budget();
     next.attach_stream(&thread);
     next.set_landing_policy(LandingPolicy::Bounded);
     let submits = stream.queue.counts().submits;

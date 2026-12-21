@@ -18,7 +18,8 @@ impl LightmapResidencyController {
     /// pairs are out. A pair whose block's target change waits on a later
     /// slice is not offered either: it stays with the controller, its permit
     /// and bytes held, until the drain whose slice carries it. A waiter is
-    /// never offered, as it rides the first batch after the hold uncharged.
+    /// never offered, as it rides the first batch after the hold uncharged,
+    /// nor is a pair the renderer's frame budget cut (`cut_pairs.rs`).
     /// An offered or held-back pair is marked for this frame's miss cause.
     ///
     /// A `settling` drain's slice carries every unit. Nothing retargets
@@ -44,7 +45,9 @@ impl LightmapResidencyController {
                 Some(FrameMarks::HELD)
             } else if self.waits_on_slice(block, slice.as_ref()) {
                 Some(FrameMarks::SLICE_WAIT)
-            } else if self.slots[block as usize].waiting {
+            } else if self.slots[block as usize].waiting
+                || self.slots[block as usize].cut_since.is_some()
+            {
                 None
             } else if self.placed_out.len() >= MAX_PLACED_BATCHES_OUT {
                 Some(FrameMarks::STREAM_FULL)
@@ -146,6 +149,11 @@ impl LightmapResidencyController {
                     "waiter {block} was admitted: a waiter is never offered"
                 )));
             }
+            if self.slots[block as usize].cut_since.is_some() {
+                return Err(LightmapResidencyError::InvalidDrainOutcome(format!(
+                    "cut pair {block} was admitted: a cut pair is never offered"
+                )));
+            }
             if self.waits_on_slice(block, None) {
                 return Err(LightmapResidencyError::InvalidDrainOutcome(format!(
                     "block {block} was admitted ahead of its target change"
@@ -160,6 +168,8 @@ impl LightmapResidencyController {
             self.in_drain.push(block);
             batch.ready.push(prepared);
         }
+        // Cut pairs, uncharged: the renderer places them ahead of the new.
+        self.carry_cut_pairs(&mut batch);
         // Every waiter whose target change this batch or an earlier one sent
         // rides along uncharged: the shared drain never saw it. The rest wait
         // for the batch that carries theirs. A waiter is always ready and
@@ -170,6 +180,8 @@ impl LightmapResidencyController {
                 batch.waiters.push(block);
             }
         }
+        self.in_drain_waiters.clear();
+        self.in_drain_waiters.extend_from_slice(&batch.waiters);
         for &block in &batch.waiters {
             let prepared = self.ready.remove(&block).expect("a waiter is ready");
             let slot = &mut self.slots[block as usize];
@@ -193,7 +205,9 @@ impl LightmapResidencyController {
         outcome: LightmapDrainOutcome,
     ) -> Result<(), LightmapResidencyError> {
         self.validate_outcome(&outcome)?;
+        self.validate_cuts(&outcome)?;
         self.warn_growth(&outcome.pool);
+        self.apply_cuts(&outcome);
         for kind in PoolKind::ALL {
             for &item in &outcome.room_reserved[kind] {
                 self.set_room_reserved(kind, item, true);
@@ -299,6 +313,9 @@ impl LightmapResidencyController {
                 self.slots[block as usize].waiting = true;
                 self.mark_frame(block, FrameMarks::HELD);
                 self.counters.hold_deferrals += 1;
+            } else if self.slots[block as usize].cut_since.is_some() {
+                // Cut by the frame budget, not the pool: never offered or
+                // charged again, it rides a later batch.
             } else {
                 self.mark_frame(block, FrameMarks::DEFERRED);
                 self.counters.deferrals += 1;
@@ -316,8 +333,15 @@ impl LightmapResidencyController {
             self.unrefuse_with_room(before, headroom);
         }
         self.in_drain.clear();
+        self.in_drain_waiters.clear();
         self.in_flight_sent.clear();
         self.drain_outstanding = false;
+        debug_assert!(
+            self.cut_queue
+                .iter()
+                .all(|&block| !self.slots[block as usize].waiting),
+            "a cut pair is never a waiter"
+        );
         Ok(())
     }
 
@@ -407,6 +431,7 @@ impl LightmapResidencyController {
             self.demand.recheck_if_held(block);
         }
         self.in_drain.clear();
+        self.in_drain_waiters.clear();
         self.drain_outstanding = false;
         let reset = std::mem::take(&mut self.in_flight_reset);
         if reset {
@@ -457,6 +482,7 @@ impl LightmapResidencyController {
         scratch.extend(outcome.placed.iter().chain(&outcome.failed));
         scratch.extend(outcome.refused.iter().map(|refusal| refusal.block));
         scratch.extend(outcome.deferred.iter().map(|prepared| prepared.block));
+        scratch.extend(&outcome.band_cut);
         scratch.sort_unstable();
         self.in_drain.sort_unstable();
         if *scratch != self.in_drain {
@@ -541,6 +567,66 @@ impl LightmapResidencyController {
                     "block {block} is a mandatory or visible target and cannot be evicted"
                 ));
             }
+        }
+        Ok(())
+    }
+}
+
+impl LightmapResidencyController {
+    /// The outcome's cut lists: each cut pair is deferred, owned back, once,
+    /// and was sent mandatory or visible; each band cut was sent band; and
+    /// no waiter is cut.
+    fn validate_cuts(
+        &mut self,
+        outcome: &LightmapDrainOutcome,
+    ) -> Result<(), LightmapResidencyError> {
+        let invalid = |message: String| Err(LightmapResidencyError::InvalidDrainOutcome(message));
+        let scratch = &mut self.outcome_scratch;
+        scratch.clear();
+        scratch.extend(&outcome.cut);
+        scratch.sort_unstable();
+        if scratch.windows(2).any(|pair| pair[0] == pair[1]) {
+            return invalid("a cut pair repeats".into());
+        }
+        for &block in &outcome.cut {
+            if !outcome
+                .deferred
+                .iter()
+                .any(|prepared| prepared.block == block)
+            {
+                return invalid(format!("cut pair {block} did not come back deferred"));
+            }
+            let band = matches!(
+                self.slots[block as usize].sent,
+                Some(LightmapTarget {
+                    class: LightmapBlockClass::Band,
+                    ..
+                })
+            );
+            if band {
+                return invalid(format!("cut pair {block} is a band target"));
+            }
+        }
+        for &block in &outcome.band_cut {
+            let band = matches!(
+                self.slots[block as usize].sent,
+                Some(LightmapTarget {
+                    class: LightmapBlockClass::Band,
+                    ..
+                })
+            );
+            if !band {
+                return invalid(format!("band cut {block} is not a band target"));
+            }
+        }
+        let waiters = &self.in_drain_waiters;
+        if let Some(block) = outcome
+            .cut
+            .iter()
+            .chain(&outcome.band_cut)
+            .find(|block| waiters.binary_search(block).is_ok())
+        {
+            return invalid(format!("waiter {block} was cut: a waiter is never cut"));
         }
         Ok(())
     }

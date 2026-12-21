@@ -61,6 +61,8 @@ impl Worker {
             target_remove: remove,
             ready,
             waiters,
+            cut: &[],
+            settling: false,
         });
         self.gpu.execute(self.model.plan());
         if self.model.level_held() {

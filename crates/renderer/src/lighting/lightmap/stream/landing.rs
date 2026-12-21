@@ -1,6 +1,9 @@
 // The lightmap pools' lane on the renderer's stream thread: a drain asks for its batch, a later one lands it, and what each landing makes true.
 // See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency; Streaming frame bounds)
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use postretro_level_loader::PreparedLightmapBlock;
 use postretro_memory::HostRow;
 use postretro_render_cpu::lightmap_pool::{GrowthSlice, PairLandings, PerPool, PoolKind};
@@ -50,6 +53,9 @@ pub(super) struct LightmapStream {
     drains: u64,
     controller: u64,
     payload_row: HostRow,
+    /// Table write runs the stream thread's plan batches wrote, counted as
+    /// each builds: contiguous entries merged into one buffer write.
+    pub(super) table_runs: Arc<AtomicU64>,
 }
 
 impl Default for LightmapStream {
@@ -61,6 +67,7 @@ impl Default for LightmapStream {
             drains: 0,
             controller: 0,
             payload_row: HostRow::new("lightmap stream", "stream payloads"),
+            table_runs: Arc::default(),
         }
     }
 }
@@ -249,6 +256,7 @@ impl LightmapStreamState {
             self.counters.stream_batches += 1;
             self.counters.stream_build_ns += batch.build_nanos;
         }
+        self.counters.table_write_runs = self.stream.table_runs.load(Ordering::Relaxed);
     }
 
     fn swap_generation(&mut self, queue: &UploadQueue, kind: PoolKind) {
@@ -288,7 +296,10 @@ impl LightmapStreamState {
             .collect();
         let copies = PerPool::from_fn(|kind| plan.pools[kind].copies.clone());
         let moves = PoolKind::ALL.iter().any(|&kind| !copies[kind].is_empty());
-        let records = moves || !plan.uploads.is_empty() || !plan.table_writes.is_empty();
+        let records = moves
+            || !plan.uploads.is_empty()
+            || !plan.table_writes.is_empty()
+            || !plan.clears.is_empty();
         // A pair already resident installs with nothing to record, in its
         // turn like any other.
         let reports = !plan.installed.is_empty() || !plan.evicted.is_empty();
@@ -296,6 +307,7 @@ impl LightmapStreamState {
             asked: records || !slices.is_empty(),
             uploads: plan.uploads.len() as u64,
             table_writes: plan.table_writes.len() as u64,
+            clears: plan.clears.len() as u64,
             install_bytes: 0,
         };
         if !executed.asked && !reports {
@@ -343,6 +355,8 @@ impl LightmapStreamState {
                     uploads,
                     payload_bytes: bytes,
                     table_writes: plan.table_writes.clone(),
+                    clears: plan.clears.clone(),
+                    runs: self.stream.table_runs.clone(),
                     live: PerPool::from_fn(|kind| {
                         self.pools[kind]
                             .as_ref()

@@ -54,6 +54,17 @@ Left: a dropped growth's textures can outlive the upload lane's drop until the n
 
 - The burst figures are not a row-for-row cross-check on `sh-pool`'s: its showcase bake (id 51 hash `8ad8ec7850d2a53e`) no longer exists, and today's is `4ba66b640b1a0720`. Every checkpoint here uses the new one.
 - A mid-level reset on a play route → no play path makes one, so a throwaway trigger (outside the branch) restarts streaming at play frame 3000 of the stress far-point route.
+- Task 10's readings, settled by the integrating executor (2026-12-20) with each Decision's meaning kept:
+  - The failed first try's rollback is bounded by what the clock let it reach; checkpoint 3 measures that frame against the 1.7 ms share, untuned.
+  - Reset clearing gets no GPU-sized count: contiguous clears merge into one write with the table writes, a write winning at its index. Clears and write runs a drain are reported, and P22's stream bound includes clear bytes.
+  - The drain after a hold stays within its share: checkpoint 2's worst `waiters` step on any route is 0.036 ms with 32 seated; every 1.3–4.1 ms drain is `placement` from a failed first try.
+  - Untried targets go before due retries (P12); the take-and-sort runs inside room holding's timed span. Today's 64-retry count goes, as the Decision says, so lifted figures move.
+  - Cut pairs respect `MAX_PLACED_BATCHES_OUT`, as offered pairs do. P39's "within one drain per cut pair ahead of it" excludes holds and stream-full waits; its test runs a scenario with neither.
+  - Every cut pair becomes a waiter when a hold starts, not only those in the batch that starts it. A cut pair demoted to band becomes an ordinary band pair, offered and charged again.
+  - A cut pair the clock stops inside a jam's growth pass keeps the jam's stamp. This bends "never reads as a jam" for that one case, to avoid a loop of empty holds.
+  - The playback record keeps four step labels: cut, new and band pairs count in `placement`, with per-step unit counts added.
+  - The brief's order is the default everywhere, the compiler's dry run (lifted) included; today's order stays selectable (`StepOrder::RoomFirst`) for the comparison.
+  - When a failed first try asks a chain, pairs-first holds no room for that drain's changed targets: the chain packs the whole targeted demand.
 
 ## Delegated answers
 
@@ -175,6 +186,22 @@ Figures for part 2, from the slower machine for each:
 
 The Mac's first set on this build (`stream2`) is not comparable: it ran near 4.7 ms a frame on stress against 12 ms in every other set, baseline binary included, because the measuring agent's terminal was idle. It is repeated in the baseline's state (`stream2b`).
 
+### Task 10: step order on the completed-reads walk (2026-12-20)
+
+The stress map's completed-reads walk (P37), its 8 walks, release build. Priced clock (Q9): ns per unit measured on this build's lifted pairs-first walk, weighted over drains where the step took a unit: waiters 173, placement 1145, room holding 778, clearing 100 (nominal; the walk makes no reset). Budget 9.2 µs: the lifted walk's median 16 units a drain, halved, at 1145 ns. Logs under `target/measure/runs/task10/`.
+
+| build | late outside stream wait | of which far-point 4/1 (permit, hold) | holds (longest) | cut waits past 24 frames (longest) |
+|---|---|---|---|---|
+| part 1 final, 39081fe58 | 82 | 61 (5, 56) | – | – |
+| Task 9, cecf960f6 | 604 | 529 (489, 40) | – | – |
+| Task 10 lifted, room first | 719 | 644 (569, 75) | 343 | – |
+| Task 10 lifted, pairs first | 206 | 171 (94, 77) | 401 | – |
+| Task 10 priced, room first | 445 | 313 (200, 102) | 324 (14) | 409 (30) |
+| Task 10 priced, pairs first | 381 | 283 (150, 91) | 326 (15) | 0 (6) |
+
+- **Stop for the owner (the brief's walk row).** After the time budget the walk must not pass its after-stream-move count, 82. Every Task 10 variant does. The rise comes from Task 9: part 1's final commit gives 82, Task 9's 604, nearly all permit waits on the far-point walks. A pair behind an unsent slice waits with the controller and keeps its read permit (the slice Decision); a far-point jump's removes go first, so its sets wait drains, and the 32 permits sit on pairs that cannot place.
+- Pairs first beats room first on late block-frames and on cut waits; holds are even.
+
 ## AC-to-proof
 
 Numbered in the brief's order.
@@ -246,7 +273,7 @@ Task 1 is not the first slice. The riskiest premise, that one arrival-order stre
 | 8 | **Stream replay (checkpoint 2).** Task 2's set again on both targets. Judge starvation from each resource's stream-wait count. Report the probe share, lightmap's reduced share, the probes' GPU share, both time budgets and the budgeted steps' p99 on the slower target. Any stop in AC 42, or a budget its steps' p99 does not fit, waits for the owner. | integrating executor, Windows agent | 7 | done on both machines; permit ruling built. One loaded 1660 frame of 5.22 ms waits for the owner (AC 44). |
 | 8a | **Land part 1.** Owner playtest of the burst route and the stress map; `/preflight`, `/review-panel`, `/fix-review-findings`; §4 updated for what part 1 built; PR on the owner's word. | integrating executor, owner | 8 | done: gate, review panel and fixes, §4, playtest and AC 44 accepted; pushed for review as part 1's pull request. |
 | 9 | **Target slices.** Deltas and reset targets in slices of one count, removes first, then by rank; the wire contract's order; pairs, waiters and cut pairs held for an unsent delta. AC 24, 25. | worker (controller), integrating executor (model) | 8a | done. `TARGET_UNITS_PER_DRAIN` (256) covers deltas and reset targets; removes first, then sets by class, then block id; the reset's unsent side is kept by class (`reset_slices.rs`), so a batch walks its pending deltas and its own slice. The slice is fixed at the offer (`target_slice.rs`): a pair or waiter behind a later slice is not offered or sent, counts as awaiting the renderer drain, and is released once if its block leaves. The model applies removes before sets. Cut pairs take the same gate in Task 10. Proofs: `target_slice_tests` (8, one a 400-frame walk through `LateLandings`). §4's *Hold* and *Reset* bullets update at landing. |
-| 10 | **Lightmap time budget.** The shared budget type; the steps in the order under Owner rulings, with today's order measured beside it on the walk; cut pairs returned by identity with their own mark and bucket; ceilings from structural bounds; contiguous clears merged; the wait ceiling. AC 16–20, 23, 26, 28. | integrating executor | 9 | |
+| 10 | **Lightmap time budget.** The shared budget type; the steps in the order under Owner rulings, with today's order measured beside it on the walk; cut pairs returned by identity with their own mark and bucket; ceilings from structural bounds; contiguous clears merged; the wait ceiling. AC 16–20, 23, 26, 28. | integrating executor | 9 | done; the order is the owner's. `frame_budget.rs` (render-cpu) holds the clock (wall, scripted, unit-priced) and limits; the model's six budget steps (`LightmapBudgetStep`) report under the four `DrainStep` labels. `first_try.rs` seats waiters exempt, then cut pairs, then new pairs, all or nothing over the pairs the clock reached. Reset clearing stops at `RESET_CLEARS_PER_DRAIN`, one warmed staging buffer of entries. The renderer budgets play drains at 560 µs, wall clock; settling drains are lifted. Cut pairs and band cuts ride the wire (`batch.cut`, `outcome.cut`, `outcome.band_cut`); the controller queues cut pairs (`cut_pairs.rs`) and counts `cut_by_frame_budget` on every report surface, with a 24-frame wait ceiling logged. Proofs: `frame_budget::tests` (7), `budget_tests` (22), `room_hold_tests`, `stream/tests/frame_budget.rs` (5), `cut_pair_tests` (10), boundary contract (4). Pin tests still to write, with Task 12: P10 repack and growth bounds on frozen and spent clocks; a cut pair is not a jam and chains before growth; a waiter without room; `seats_alone` stopped by the clock; a jam's growth pass keeping its stamp; P39 through `LateLandings`; P43 behind an unsent delta; preload and session settling. The new clearing counters are not yet in the playback row (AC 43, Task 12). Order comparison under Measurements. |
 | 11 | **Probe time budget.** The plan stops between probes, commits what it reached, keeps the rest. AC 32. | worker | 10 | |
 | 12 | **Repeatable harnesses and gates.** Fixed-cost clock for the completed-reads walk; dry run and bake-gap gate shown unbudgeted; grep gates; report completion: lightmap's and the probes' stream-wait counts and batches out in the playback row and `stages`, the probes' from the renderer's batches out (P18; part 1 has them for SH alone in the row, and lightmap's wait in the telemetry window, log, debug tab and capture report). AC 22, 40, 41. | integrating executor | 10, 11 | |
 | 13 | **Preflight and review loop, part 2.** `/preflight`, `/review-panel`, `/fix-review-findings` until clean; the full gate once with `dev-tools` and `capture`, GPU required. | integrating executor | 12 | |

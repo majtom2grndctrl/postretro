@@ -28,8 +28,10 @@ use std::fmt;
 
 use postretro_level_format::lightmap::{LIGHTMAP_POOL_LAYER_EDGE, LightmapHeader};
 use postretro_level_loader::{LightmapDrainBatch, LightmapDrainOutcome};
+use postretro_render_cpu::frame_budget::{BudgetClock, BudgetLimits};
 use postretro_render_cpu::lightmap_pool::{
-    BLOCK_TABLE_ENTRY_BYTES, LightmapPoolModel, PerPool, PoolKind, payload_mismatch,
+    BLOCK_TABLE_ENTRY_BYTES, LightmapBudgetLimits, LightmapBudgetStep, LightmapPoolModel, PerPool,
+    PoolKind, RESET_CLEARS_PER_DRAIN, payload_mismatch,
 };
 
 pub use counters::LightmapStreamCounters;
@@ -51,6 +53,26 @@ const WARM_STAGING_BYTES: u64 = 4 * 1024 * 1024;
 /// Staging buffers warmed at level install: the most the pool held free at
 /// once at an acquire on the measured runs.
 const WARM_STAGING_BUFFERS: usize = 4;
+
+/// A play drain's frame-thread time for its budgeted steps: the lightmap's
+/// share of the frame's streaming budget (plan.md, *Owner decisions*). A
+/// settling drain, preload's or capture's, is lifted.
+pub(crate) const LIGHTMAP_DRAIN_TIME_BUDGET: std::time::Duration =
+    std::time::Duration::from_micros(560);
+
+// The clearing ceiling is one warmed staging buffer of entries.
+const _: () =
+    assert!(WARM_STAGING_BYTES as usize / BLOCK_TABLE_ENTRY_BYTES == RESET_CLEARS_PER_DRAIN);
+
+/// The renderer's play-drain limits: the wall clock, the time budget and the
+/// structural ceilings.
+pub(crate) fn lightmap_drain_limits() -> LightmapBudgetLimits {
+    BudgetLimits {
+        time: LIGHTMAP_DRAIN_TIME_BUDGET,
+        clock: BudgetClock::Wall,
+        ceilings: LightmapBudgetStep::CEILINGS,
+    }
+}
 
 /// A drain the renderer refused. No variant leaves any of the drain's own
 /// plan in the pools, the table or the model, and none of it was asked for,
@@ -228,6 +250,8 @@ impl LightmapStreamState {
         model.plan_off_thread();
         model.spread_growth();
         model.land_slices_later();
+        // Play drains run on the frame's time budget.
+        model.budget_drains(lightmap_drain_limits());
         let format = PoolFormat::from_header(&plan.header);
         let pools = PerPool::from_fn(|kind| {
             let pool = model.pool(kind);
@@ -559,12 +583,14 @@ impl LightmapStreamState {
     fn outcome(&mut self, batch: LightmapDrainBatch) -> LightmapDrainOutcome {
         let landed = self.stream.pairs.take_report();
         let plan = self.model.plan();
-        let (deferred, dropped) = match plan.deferred.is_empty() {
+        // Deferred and cut pairs go back owned; the rest, band cuts among
+        // them, drop.
+        let (deferred, dropped) = match plan.deferred.is_empty() && plan.cut.is_empty() {
             true => (Vec::new(), batch.ready),
             false => batch
                 .ready
                 .into_iter()
-                .partition(|prepared| plan.deferred.binary_search(&prepared.block).is_ok()),
+                .partition(|prepared| plan.owned_back(prepared.block)),
         };
         self.discard_pairs(dropped);
         // Batches land in order, so with any out this drain's is.
@@ -589,6 +615,17 @@ impl LightmapStreamState {
             },
             pool: plan.report,
             held: self.model.level_held(),
+            cut: plan.cut.clone(),
+            band_cut: plan.band_cut.clone(),
+        }
+    }
+
+    /// Plan play drains on `limits` from now on, or lifted with `None`.
+    #[cfg(test)]
+    pub(crate) fn set_drain_limits(&mut self, limits: Option<LightmapBudgetLimits>) {
+        match limits {
+            Some(limits) => self.model.budget_drains(limits),
+            None => self.model.lift_drain_budget(),
         }
     }
 

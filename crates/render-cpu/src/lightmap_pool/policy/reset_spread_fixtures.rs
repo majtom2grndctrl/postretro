@@ -117,7 +117,7 @@ impl RectMirror {
                 }
             }
         }
-        for write in &plan.table_writes {
+        for write in plan.writes() {
             self.table[write.index as usize - 1] = write.entry;
         }
     }
@@ -243,6 +243,8 @@ impl Side {
             target_remove: remove,
             ready,
             waiters: &[],
+            cut: &[],
+            settling: false,
         };
         match reset {
             Some(_) => self.model.plan_drain_from_empty(request),
@@ -301,7 +303,7 @@ impl ResetPair {
     ) -> Self {
         let mut spread = model();
         spread.set_repack_copies_per_drain(usize::MAX);
-        spread.set_reset_entries_per_drain(entries_per_drain);
+        spread.set_reset_clears_ceiling(entries_per_drain);
         let mut whole = model();
         whole.set_repack_copies_per_drain(usize::MAX);
         whole.whole_reset = true;

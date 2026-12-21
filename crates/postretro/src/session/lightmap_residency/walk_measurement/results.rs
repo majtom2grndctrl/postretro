@@ -105,6 +105,9 @@ pub(super) fn result_line(keys: &RunKeys<'_>, report: &RunReport) -> Value {
         "pools": keys.levers.pools_label(),
         "drain_cap_mib": keys.levers.drain_cap.map(|cap| cap.mib),
         "in_hand_cap_mib": keys.levers.in_hand_cap.map(|cap| cap.mib),
+        "step_order": keys.levers.step_order.map(|order| format!("{order:?}")),
+        "drain_budget_us": keys.levers.drain_budget.map(|budget| budget.budget_us),
+        "unit_ns": keys.levers.drain_budget.map(|budget| budget.unit_ns),
         "planar": keys.modes.planar,
         "modes": keys.modes.label(),
     });
@@ -156,9 +159,31 @@ pub(super) fn result_line(keys: &RunKeys<'_>, report: &RunReport) -> Value {
         "sh_decode_ms": quantiles(sh_workers.as_ref().map(|w| &w.decode_latency)),
         "sh_read_ms": quantiles(sh_workers.as_ref().map(|w| &w.read_latency)),
     });
+    let counters = report.counters.unwrap_or_default();
+    let budget_part = json!({
+        "lm_holds": counters.holds,
+        "lm_longest_hold_frames": counters.longest_hold_frames,
+        "lm_holds_past_ceiling": counters.holds_past_ceiling,
+        "lm_cut_pairs": counters.cut_pairs,
+        "lm_cut_again": counters.cut_again,
+        "lm_band_cuts": counters.band_cuts,
+        "lm_cut_to_waiter": counters.cut_to_waiter,
+        "lm_longest_cut_wait_frames": counters.longest_cut_wait_frames,
+        "lm_cut_waits_past_ceiling": counters.cut_waits_past_ceiling,
+        "lm_step_ns": pool.step_ns,
+        "lm_step_units": pool.step_units,
+        "lm_step_ns_per_unit": pool.ns_per_unit(),
+    });
     let tallies_part = Value::Object(report.tallies.json(sh));
     let mut line = serde_json::Map::new();
-    for part in [keys_part, lightmap_part, sh_part, decode_part, tallies_part] {
+    for part in [
+        keys_part,
+        lightmap_part,
+        sh_part,
+        decode_part,
+        budget_part,
+        tallies_part,
+    ] {
         if let Value::Object(fields) = part {
             line.extend(fields);
         }
@@ -181,6 +206,38 @@ pub(super) fn print_instruments(keys: &RunKeys<'_>, report: &RunReport) {
         report.causes_play.left_behind,
     );
     println!("   issuer: {}", report.issuer_busy.line());
+    let counters = report.counters.unwrap_or_default();
+    let per_unit = pool
+        .ns_per_unit()
+        .map(|ns| ns.map_or_else(|| "-".to_string(), |ns| format!("{ns:.0}")));
+    let mut drain_units = pool.drain_units.clone();
+    drain_units.sort_unstable();
+    let at = |q: f64| {
+        drain_units
+            .get(((drain_units.len() as f64 - 1.0) * q).round() as usize)
+            .copied()
+            .unwrap_or(0)
+    };
+    println!(
+        "   drain steps (waiters, placement, room holding, clearing): ns per unit {}; units {:?}; \
+         units a drain that took any, median {} p95 {} max {} over {} drains; holds {} (longest \
+         {} frames); cut pairs {} ({} again, {} to waiters, longest wait {} frames, {} past \
+         ceiling), band cuts {}",
+        per_unit.join(" / "),
+        pool.step_units,
+        at(0.5),
+        at(0.95),
+        at(1.0),
+        drain_units.len(),
+        counters.holds,
+        counters.longest_hold_frames,
+        counters.cut_pairs,
+        counters.cut_again,
+        counters.cut_to_waiter,
+        counters.longest_cut_wait_frames,
+        counters.cut_waits_past_ceiling,
+        counters.band_cuts,
+    );
     println!(
         "   lightmap decode: queue wait {}; decode {}",
         report.lightmap_decode.queue_wait.summary(),

@@ -91,6 +91,7 @@ fn model_plan(
         plan.evicted.iter().map(|eviction| eviction.block).collect(),
         plan.report,
     );
+    let (cut, band_cut) = (plan.cut.clone(), plan.band_cut.clone());
     let room_reserved = PerPool {
         lightmap: plan.pools.lightmap.room_reserved.clone(),
         mask: plan.pools.mask.room_reserved.clone(),
@@ -107,13 +108,17 @@ fn model_plan(
         deferred: batch
             .ready
             .into_iter()
-            .filter(|prepared| deferred_blocks.contains(&prepared.block))
+            .filter(|prepared| {
+                deferred_blocks.contains(&prepared.block) || cut.contains(&prepared.block)
+            })
             .collect(),
         evicted,
         room_reserved,
         room_returned,
         pool,
         held: model.level_held(),
+        cut,
+        band_cut,
     }
 }
 

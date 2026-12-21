@@ -108,8 +108,22 @@ pub struct LightmapStreamCounters {
     /// Frame-thread nanoseconds of the drains' bounded steps, by
     /// [`DrainStep`]; the rest of a drain is its fixed work.
     pub step_ns: [u64; DrainStep::COUNT],
+    /// Units each step took, by [`DrainStep`]: pairs tried or seated,
+    /// candidates tried, entries cleared.
+    pub step_units: [u64; DrainStep::COUNT],
     /// Drains in which a count stopped each step with work left.
     pub step_ceiling_stops: [u64; DrainStep::COUNT],
+    /// Mandatory and visible pairs the drain's time budget did not reach,
+    /// owned back to the controller, each time cut.
+    pub cut_pairs: u64,
+    /// Band pairs the time budget did not reach, released.
+    pub band_cuts: u64,
+    /// A reset's old entries cleared, all drains, and in the last drain.
+    pub entries_cleared: u64,
+    pub last_drain_clears: u64,
+    /// Buffer writes the table's entries took: a run of contiguous entries
+    /// is one. Counted as the stream thread builds each batch.
+    pub table_write_runs: u64,
 }
 
 impl LightmapStreamCounters {

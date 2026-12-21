@@ -1,11 +1,12 @@
-// Room per changed target with a bounded retry: the whole-pool walk it replaced as the reference (AC 6, AC 49's free half, P36, P40).
+// Room per changed target, its retries on the drain's time budget: the whole-pool walk it replaced as the reference (AC 6, AC 49's free half, AC 26, P12, P36, P40).
 // See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool)
 
 use postretro_level_loader::LightmapTarget;
 
 use super::capped_pool_fixtures::{CappedPool, CappedSize};
 use super::compaction_scale_tests::{Rng, SCALE_ALIGN, SCALE_EDGE, hallway_mix, scratch_layers};
-use super::demand_pass::{ROOM_RETRIES_PER_DRAIN, demand_work, room_binds};
+use super::demand_pass::demand_work;
+use crate::frame_budget::{BudgetClock, BudgetLimits};
 use super::pool_test_fixtures::*;
 use super::*;
 
@@ -50,6 +51,8 @@ fn request<'a>(set: &'a [LightmapTarget], remove: &'a [u32], ready: &'a [u32]) -
         target_remove: remove,
         ready,
         waiters: &[],
+        cut: &[],
+        settling: false,
     }
 }
 
@@ -120,7 +123,6 @@ impl RoomPair {
 // targets go without room, departures that free it, retirements, aborts.
 #[test]
 fn room_per_changed_target_equals_the_whole_walk_over_random_histories() {
-    let binds = room_binds();
     let mut drains = 0;
     for seed in 1..=96u64 {
         let mut rng = Rng::new(seed * 104_729);
@@ -171,18 +173,12 @@ fn room_per_changed_target_equals_the_whole_walk_over_random_histories() {
         drains += pair.drains;
     }
     assert!(drains > 4000, "{drains} drains");
-    assert_eq!(
-        room_binds(),
-        binds,
-        "no drain had more retries due than the bound"
-    );
 }
 
 // The hallway's scale: departures a few at a time, arrivals past what packs
 // with their pairs late, band blocks in the gaps.
 #[test]
 fn room_per_changed_target_equals_the_whole_walk_on_hallway_histories() {
-    let binds = room_binds();
     for seed in 1..=2 {
         let layers = 12;
         let mix = hallway_mix();
@@ -236,11 +232,6 @@ fn room_per_changed_target_equals_the_whole_walk_on_hallway_histories() {
             }
         }
     }
-    assert_eq!(
-        room_binds(),
-        binds,
-        "no drain had more retries due than the bound"
-    );
 }
 
 /// A capped pool just compacted, then `extra` mandatory targets past it whose
@@ -309,17 +300,22 @@ fn a_changed_drain_packs_no_demand_and_walks_no_whole_pool_at_both_sizes() {
                 .iter()
                 .map(|&k| model.pools[k].items().len())
                 .sum();
-            (work_of(&mut model, &arrivals, &[]), items)
+            let due: usize = PoolKind::ALL
+                .iter()
+                .map(|&k| model.pools[k].roomless.retries_due())
+                .sum();
+            (work_of(&mut model, &arrivals, &[]), items, due)
         };
-        let ([packs, walked], items) = run(true);
-        let ([whole_packs, whole_walked], _) = run(false);
+        let ([packs, walked], items, due) = run(true);
+        let ([whole_packs, whole_walked], _, _) = run(false);
         eprintln!(
             "AC 6 {size:?}: {items} pool items; bounded {packs} packs, {walked} items walked; \
              whole walk {whole_packs} packs, {whole_walked} items walked"
         );
         assert_eq!(packs, 0, "{size:?}: no demand packed on the frame thread");
+        // Each changed block's items, at most three, and the retries due.
         assert!(
-            walked <= (2 * (CHANGES + ROOM_RETRIES_PER_DRAIN)) as u64,
+            walked <= (3 * CHANGES + due) as u64 && walked < items as u64,
             "{size:?}: {walked} items walked"
         );
         assert_eq!(
@@ -333,44 +329,112 @@ fn a_changed_drain_packs_no_demand_and_walks_no_whole_pool_at_both_sizes() {
     }
 }
 
-// AC 49's free half (P40): a departure that frees room walks no whole pool;
-// the targets still without room retry at most the bound per pool per drain.
+// AC 49's free half (P40), AC 16 (P9): a departure that frees room walks no
+// whole pool: it takes the targets without room a free may seat, and tries
+// them on the drain's time budget. On a spent clock each pool's pass tries
+// one; unbudgeted, it reserves what the whole walk does. No count stops it.
 #[test]
-fn a_freeing_drain_retries_a_bounded_number_and_walks_no_whole_pool_at_both_sizes() {
-    const WAITING: usize = 3 * ROOM_RETRIES_PER_DRAIN;
+fn a_freeing_drain_tries_its_retries_on_the_budget_and_walks_no_whole_pool_at_both_sizes() {
+    const WAITING: usize = 192;
     const LEAVING: usize = 6;
     for size in [CappedSize::Base, CappedSize::Doubled] {
-        let run = |walk: bool| {
+        let run = |walk: bool, spent: bool| {
             let (mut model, roomless) = capped_with_roomless(size, WAITING, walk);
+            if spent {
+                model.budget_drains(BudgetLimits {
+                    time: std::time::Duration::ZERO,
+                    clock: BudgetClock::UnitPriced([1; LIGHTMAP_BUDGET_STEPS]),
+                    ceilings: LightmapBudgetStep::CEILINGS,
+                });
+            }
             let unseated = roomless
                 .iter()
                 .filter(|&&b| model.pools[POOL].room.slot(item(b)).is_none())
                 .count();
             let leaving = departures(&model, LEAVING);
             let work = work_of(&mut model, &[], &leaving);
-            let stopped = model.drain_steps().at_ceiling[DrainStep::RoomHolding as usize];
-            assert_eq!(stopped, !walk, "{size:?}: retries left for a later drain");
+            let steps = model.drain_steps();
+            assert!(
+                !steps.at_ceiling[DrainStep::RoomHolding as usize],
+                "{size:?}: no count stops room holding"
+            );
+            let tried = steps.budget_units[LightmapBudgetStep::RoomHolding as usize];
             let reserved = reserved(model.plan()).len();
-            (work, unseated, reserved)
+            (work, unseated, reserved, tried)
         };
-        let ([packs, walked], unseated, reserved) = run(false);
-        let ([_, whole_walked], _, whole_reserved) = run(true);
+        let ([packs, walked], unseated, reserved, _) = run(false, false);
+        let ([_, whole_walked], _, whole_reserved, _) = run(true, false);
+        let (_, _, spent_reserved, spent_tried) = run(false, true);
         eprintln!(
             "AC 49 {size:?}: {unseated} targets without room; freeing drain walked {walked} \
              items and reserved {reserved}; the whole walk walked {whole_walked} and reserved \
-             {whole_reserved}"
+             {whole_reserved}; on a spent clock it tried {spent_tried}"
         );
-        assert!(
-            unseated > ROOM_RETRIES_PER_DRAIN,
-            "{size:?}: the bound binds"
-        );
+        assert!(unseated > 2, "{size:?}: more wait than a spent clock tries");
         assert_eq!(packs, 0);
-        assert!(
-            walked <= (2 * (LEAVING + ROOM_RETRIES_PER_DRAIN)) as u64,
-            "{size:?}: {walked} items walked"
-        );
-        assert!(whole_walked > 2 * WAITING as u64);
+        assert!(walked < whole_walked, "{size:?}: {walked} items walked");
+        assert_eq!(reserved, whole_reserved, "{size:?}: unbudgeted, as the whole walk");
+        assert!(spent_tried <= 2 && spent_reserved <= 2, "{size:?}: one a pool pass");
     }
+}
+
+// AC 26 (P12): targets the budget left untried go first in a later drain,
+// ahead of retries due before them, and are not lost.
+#[test]
+fn an_untried_target_the_budget_left_goes_before_due_retries() {
+    let (mut model, roomless) = capped_with_roomless(CappedSize::Base, 192, false);
+    let tried = |model: &LightmapPoolModel| {
+        roomless
+            .iter()
+            .filter(|&&b| {
+                model.pools[POOL]
+                    .roomless
+                    .queue_of(item(b))
+                    .is_some_and(|(tried, _)| tried)
+            })
+            .count()
+    };
+    let waiting = tried(&model);
+    assert!(waiting > 0, "targets wait without room, tried");
+    // A teleport: blocks leave, which frees room and makes every tried
+    // target due, and new targets arrive, on a clock that allows one try a
+    // pool pass.
+    model.budget_drains(BudgetLimits {
+        time: std::time::Duration::ZERO,
+        clock: BudgetClock::UnitPriced([1; LIGHTMAP_BUDGET_STEPS]),
+        ceilings: LightmapBudgetStep::CEILINGS,
+    });
+    let fresh: Vec<u32> = (0..model.block_count())
+        .filter(|&block| model.target(block).is_none() && !roomless.contains(&block))
+        .take(5)
+        .collect();
+    let set: Vec<LightmapTarget> = fresh.iter().map(|&block| mandatory(block)).collect();
+    let leaving = departures(&model, 6);
+    model.plan_drain(request(&set, &leaving, &[]));
+    let untried = |model: &LightmapPoolModel| -> Vec<u32> {
+        fresh
+            .iter()
+            .copied()
+            .filter(|&b| {
+                model.pools[POOL]
+                    .roomless
+                    .queue_of(item(b))
+                    .is_some_and(|(tried, _)| !tried)
+            })
+            .collect()
+    };
+    let left = untried(&model);
+    assert_eq!(left.len(), fresh.len() - 1, "one tried, the rest left untried");
+    let due = model.pools[POOL].roomless.retries_due();
+    assert!(due > 0, "the departures made retries due");
+    // Each later drain, its targets unchanged, tries one more of them before
+    // any due retry.
+    for drain in 0..left.len() {
+        model.plan_drain(request(&[], &[], &[]));
+        assert_eq!(untried(&model).len(), left.len() - drain - 1);
+        assert_eq!(model.pools[POOL].roomless.retries_due(), due);
+    }
+    assert_roomless_exact(&model);
 }
 
 // A seat undone puts a tried item back in the tried queue with its stamp,

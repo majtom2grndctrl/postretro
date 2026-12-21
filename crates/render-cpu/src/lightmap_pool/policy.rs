@@ -5,6 +5,7 @@ mod compaction;
 mod copy_order;
 mod demand_pass;
 mod drain_steps;
+mod first_try;
 mod gated;
 mod growth;
 mod growth_spread;
@@ -36,7 +37,10 @@ use super::block_table_bytes;
 use super::{BlockAddresses, BlockPlacement, BlockTableEntry, MaskAddresses, Slot};
 use compaction::CompactionScratch;
 pub use copy_order::CopyOrderStats;
-pub use drain_steps::{DrainStep, DrainSteps};
+pub use drain_steps::{
+    DrainStep, DrainSteps, LIGHTMAP_BUDGET_STEPS, LightmapBudgetLimits, LightmapBudgetStep,
+    StepOrder,
+};
 pub use growth::POOL_POLICY_IDENTITY;
 pub use growth_spread::{GROWTH_LAYERS_PER_DRAIN, GrowthSlice};
 use journal::{JournalOp, Touched};
@@ -46,7 +50,7 @@ pub use plan::{
 };
 pub use pool_state::{PoolOccupancy, PoolState};
 use repack::RepackEntry;
-pub use reset_spread::RESET_ENTRIES_PER_DRAIN;
+pub use reset_spread::RESET_CLEARS_PER_DRAIN;
 use shared::Shared;
 pub use spread::REPACK_COPIES_PER_DRAIN;
 use targets::Targets;
@@ -67,6 +71,13 @@ pub struct DrainRequest<'a> {
     /// Block ids of `ready`'s pairs that waited a level hold, sorted: the
     /// mandatory and visible ones seat ahead of the drain's first try.
     pub waiters: &'a [u32],
+    /// Block ids of `ready`'s pairs the time budget cut in an earlier drain,
+    /// oldest cut first: they place, on the budget, ahead of newly admitted
+    /// pairs.
+    pub cut: &'a [u32],
+    /// A Settling drain, or capture's synchronous path: no time budget and
+    /// no ceiling.
+    pub settling: bool,
 }
 
 impl DrainRequest<'_> {
@@ -102,8 +113,22 @@ struct Scratch {
     /// Mandatory and visible pairs that waited a level hold, tallest first,
     /// until they seat ahead of the first try.
     waiting: Vec<u32>,
-    /// Those of them that seated.
+    /// Those of them that seated, and those that did not, which join the
+    /// first try.
     seated_waiters: Vec<u32>,
+    unseated_waiters: Vec<u32>,
+    /// Mandatory and visible pairs the budget cut in an earlier drain, in
+    /// the controller's order.
+    cut: Vec<u32>,
+    /// The first try's pairs, in order: unseated waiters, cut pairs, new
+    /// pairs; and the mandatory and visible pairs the clock cut there.
+    try_list: Vec<u32>,
+    clock_cut: Vec<u32>,
+    /// Pools a growth asks room held for, by the room-holding step.
+    room_due: PerPool<bool>,
+    /// The first try failed into a chain: asked of the worker, or a repack
+    /// in the drain.
+    chain_asked: bool,
     /// A mandatory or visible target changed, or a block left the pool:
     /// reservation work is due this drain. Nothing else asks for it.
     demand_changed: bool,
@@ -224,6 +249,18 @@ pub struct LightmapPoolModel {
     plan: DrainPlan,
     /// What the drain's bounded steps took (`drain_steps.rs`).
     steps: DrainSteps,
+    /// Play drains' time budget, once the caller opted in.
+    budget_limits: Option<LightmapBudgetLimits>,
+    /// The drain's budget, and whether it is open.
+    budget: crate::frame_budget::FrameBudget<LIGHTMAP_BUDGET_STEPS>,
+    budget_open: bool,
+    /// Where room holding runs in a drain.
+    step_order: StepOrder,
+    /// The drain in which a block's pair rode as a hold's waiter: never cut.
+    exempt_stamp: Vec<u64>,
+    /// Per pool, the budget left targets untried: the next drain holds room
+    /// for them whatever its targets.
+    room_left: PerPool<bool>,
     /// Passes reserving room for the demand, for the proof that a drain with
     /// unchanged targets runs none.
     #[cfg(test)]
@@ -303,6 +340,12 @@ impl LightmapPoolModel {
             scratch: Scratch::default(),
             plan: DrainPlan::default(),
             steps: DrainSteps::default(),
+            budget_limits: None,
+            budget: crate::frame_budget::FrameBudget::lifted(),
+            budget_open: false,
+            step_order: StepOrder::default(),
+            exempt_stamp: vec![0; count],
+            room_left: PerPool::default(),
             #[cfg(test)]
             demand_passes: 0,
         }
@@ -471,6 +514,12 @@ impl LightmapPoolModel {
         self.target(block).is_some_and(|t| !t.is_band())
     }
 
+    /// Whether `block`'s pair rides this drain as a hold's waiter, which no
+    /// budget or ceiling cuts.
+    fn is_exempt(&self, block: u32) -> bool {
+        self.exempt_stamp[block as usize] == self.drain
+    }
+
     /// Whether `block`'s pair is in this drain.
     fn is_pair(&self, block: u32) -> bool {
         self.pair_stamp[block as usize] == self.drain
@@ -509,6 +558,10 @@ impl LightmapPoolModel {
             s.band_ready.capacity(),
             s.waiting.capacity(),
             s.seated_waiters.capacity(),
+            s.unseated_waiters.capacity(),
+            s.cut.capacity(),
+            s.try_list.capacity(),
+            s.clock_cut.capacity(),
             s.unseated.capacity(),
             s.repack_pending.capacity(),
             s.repack_keep.capacity(),
@@ -524,6 +577,9 @@ impl LightmapPoolModel {
             p.deferred.capacity(),
             p.failed.capacity(),
             p.evicted.capacity(),
+            p.cut.capacity(),
+            p.band_cut.capacity(),
+            p.clears.capacity(),
         ]);
         capacities
     }

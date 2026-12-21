@@ -247,6 +247,9 @@ pub(crate) fn simulate_band(
     let mut model =
         LightmapPoolModel::new(blocks.demand.clone(), POOL_LAYER_EDGE, first_generation)
             .expect("aligned blocks that fit a pool layer");
+    // The dry run plans every drain whole: it never asks for a time budget,
+    // so its counts repeat on any machine.
+    debug_assert!(!model.budgets_drains());
     let mut targets = SimTargets {
         blocks,
         current: vec![None; block_count],
@@ -306,6 +309,8 @@ pub(crate) fn simulate_band(
             target_remove: &targets.remove,
             ready: &ready,
             waiters: &[],
+            cut: &[],
+            settling: false,
         });
         for &block in &plan.installed {
             let bytes = blocks.block_bytes[block as usize];

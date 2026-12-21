@@ -139,11 +139,16 @@ fn demand_arriving_over_drains_repacks_once() {
     let later = [mandatory(1), mandatory(2)];
     assert_eq!(repacks_placing(&mut h, &[1, 2], &later), 1);
 
-    // An empty pool: the targets' room is free as it stands, tallest first, so
-    // the same arrival takes no repack at all. One is a ceiling, not a floor.
-    let mut h = Harness::new(&ONE_LAYER_DEMAND, 1);
+    // An empty pool: under today's order the targets' room is held first,
+    // tallest first, so the same arrival takes no repack at all. Under the
+    // owner's order the first pair places before the room is held, and the
+    // demand may need its one repack. One is a ceiling, not a floor.
     let all = [mandatory(0), mandatory(1), mandatory(2)];
+    let mut h = Harness::new(&ONE_LAYER_DEMAND, 1);
+    h.model.set_step_order(StepOrder::RoomFirst);
     assert_eq!(repacks_placing(&mut h, &[0, 1, 2], &all), 0);
+    let mut h = Harness::new(&ONE_LAYER_DEMAND, 1);
+    assert!(repacks_placing(&mut h, &[0, 1, 2], &all) <= 1);
 }
 
 /// Two half-full layers no arrival fits: 32 + 20 wide each, so a 24-wide block

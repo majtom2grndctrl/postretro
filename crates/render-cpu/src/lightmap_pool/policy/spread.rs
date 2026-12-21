@@ -250,8 +250,11 @@ impl LightmapPoolModel {
              repack spreads"
         );
         self.scratch.never_refused.clear();
+        self.scratch.try_list.clear();
         self.scratch.band_ready.clear();
         self.scratch.seated_waiters.clear();
+        // Its only budgeted step is clearing, lifted while settling.
+        self.open_budget(request.settling);
         // A drain that lands nothing and has no generation to slice applies
         // only a spread's slice: it makes no room.
         let makes_no_room = !self.plan_offered() && !self.growth_pending();

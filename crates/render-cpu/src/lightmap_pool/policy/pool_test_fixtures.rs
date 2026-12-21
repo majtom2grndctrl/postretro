@@ -182,6 +182,8 @@ impl Harness {
             target_remove: remove,
             ready,
             waiters,
+            cut: &[],
+            settling: false,
         })
     }
 

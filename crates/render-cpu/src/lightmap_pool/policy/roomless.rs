@@ -126,26 +126,34 @@ impl Roomless {
         }
     }
 
-    /// Unlink every untried item, and name up to `retries` tried ones that a
-    /// free since their try may seat, into `out`. A tried candidate stays
+    /// Unlink every untried item, then name every tried one a free since its
+    /// try may seat, into `out`, untried first. A tried candidate stays
     /// linked, stamped, until its try: whatever takes it, a seat or a room
     /// hold, reads its stamp first, as a place does, so that step's undo
-    /// returns it to the tried queue. Work: what it names. Returns whether
-    /// `retries` left due items for a later drain.
-    pub(super) fn take_candidates(&mut self, out: &mut Vec<u32>, retries: usize) -> bool {
+    /// returns it to the tried queue. Work: what it names. Returns how many
+    /// untried items lead `out`'s new entries.
+    pub(super) fn take_candidates(&mut self, out: &mut Vec<u32>) -> usize {
+        let start = out.len();
         while self.untried.head != NIL {
             let item = self.untried.head;
             self.unlink(item);
             out.push(item);
         }
-        let mut taken = 0;
+        let untried = out.len() - start;
         let mut at = self.tried.head;
-        while taken < retries && at != NIL && self.link(at).tried_at < self.freed {
+        while at != NIL && self.link(at).tried_at < self.freed {
             out.push(at);
             at = self.link(at).next;
-            taken += 1;
         }
-        at != NIL && self.link(at).tried_at < self.freed
+        untried
+    }
+
+    /// An untried candidate the drain's budget did not reach: back at the
+    /// front of the untried queue, ahead of every later arrival. Constant
+    /// work.
+    pub(super) fn return_untried(&mut self, item: u32) {
+        debug_assert_eq!(self.link(item).queue, Queue::Out, "a taken candidate");
+        self.push_front(Queue::Untried, item);
     }
 
     /// `item`, taken as a candidate, found no room: it waits for a free, at

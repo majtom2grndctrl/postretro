@@ -10,6 +10,7 @@ pub mod flash_clamp;
 pub mod flash_limiter;
 pub mod fluid_surface;
 pub mod fog_mask;
+pub mod frame_budget;
 pub mod frame_uniforms;
 pub mod ghost_instance;
 pub mod ghost_transparency;

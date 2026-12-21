@@ -78,7 +78,14 @@ pub struct LightmapDrainBatch {
     /// level's hold, and ride this batch uncharged, outside the shared drain
     /// budget. Sorted by block id, unique, each one of `ready`.
     pub waiters: Vec<u32>,
-    /// A Settling drain: no world frame draws, so every ready batch lands.
+    /// The pairs of `ready` the renderer's frame budget cut in an earlier
+    /// drain, oldest cut first. They ride uncharged, outside the shared drain
+    /// budget, and the renderer places them, on its time budget, ahead of
+    /// newly admitted pairs. Each is one of `ready` and none is a waiter.
+    pub cut: Vec<u32>,
+    /// A Settling drain, or capture's synchronous path: no world frame
+    /// draws, so every ready batch lands and the renderer's time budget and
+    /// lightmap ceilings are lifted.
     pub settling: bool,
 }
 
@@ -134,6 +141,20 @@ impl LightmapDrainBatch {
             return Err(lightmap_stream_error(
                 "a waiter carries no ready pair in its drain batch",
             ));
+        }
+        let mut cut = std::collections::BTreeSet::new();
+        for &block in &self.cut {
+            if !ready.contains(&block) {
+                return Err(lightmap_stream_error(
+                    "a cut pair carries no ready pair in its drain batch",
+                ));
+            }
+            if self.waiters.binary_search(&block).is_ok() {
+                return Err(lightmap_stream_error("a cut pair is also a waiter"));
+            }
+            if !cut.insert(block) {
+                return Err(lightmap_stream_error("a cut pair repeats"));
+            }
         }
         Ok(())
     }
@@ -199,6 +220,16 @@ pub struct LightmapDrainOutcome {
     /// that cannot grow past the device's array-layer limit, which lasts
     /// until demand falls.
     pub deferred: Vec<PreparedLightmapBlock>,
+    /// The deferred pairs the renderer's frame budget did not reach,
+    /// mandatory or visible, in the order the drain would have placed them:
+    /// each is also in `deferred`, owned back. Not a deferral by the pool:
+    /// the controller neither offers nor charges them again. Under a
+    /// [`held`](Self::held) outcome they wait the hold out as its waiters.
+    pub cut: Vec<u32>,
+    /// Band pairs the frame budget did not reach, sorted. Their payloads are
+    /// dropped; the controller releases each, its permit and in-hand bytes
+    /// returned, to be read again.
+    pub band_cut: Vec<u32>,
     /// Pairs whose payload could not fill their block at install (a contract
     /// violation, not pressure). Payloads are dropped and entries stay
     /// non-resident; any class may land here. The controller treats them as
@@ -364,6 +395,25 @@ mod tests {
             ..Default::default()
         };
         assert!(!empty.carries_work());
+    }
+
+    // A cut pair names a pair the batch carries, once, and is no waiter;
+    // its order is the controller's, oldest cut first, not block order.
+    #[test]
+    fn lightmap_drain_contract_takes_cut_pairs_only_among_ready_and_apart_from_waiters() {
+        let mut b = batch();
+        b.ready = vec![prepared(5), prepared(3), prepared(6)];
+        b.waiters = vec![3];
+        b.cut = vec![6, 5];
+        b.validate_contract(8, [7; 32]).unwrap();
+
+        for cut in [vec![7], vec![3], vec![5, 5]] {
+            let mut bad = batch();
+            bad.ready = vec![prepared(5), prepared(3), prepared(6)];
+            bad.waiters = vec![3];
+            bad.cut = cut.clone();
+            assert!(bad.validate_contract(8, [7; 32]).is_err(), "{cut:?}");
+        }
     }
 
     #[test]

@@ -24,6 +24,8 @@ use crate::streaming::target_set::TargetSet;
 
 #[path = "counters.rs"]
 mod counters;
+#[path = "cut_pairs.rs"]
+mod cut_pairs;
 #[path = "drain.rs"]
 mod drain;
 #[path = "miss_causes.rs"]
@@ -57,6 +59,9 @@ use target_slice::TargetSlice;
 #[cfg(test)]
 #[path = "bounded_walk_tests.rs"]
 mod bounded_walk_tests;
+#[cfg(test)]
+#[path = "cut_pair_tests.rs"]
+mod cut_pair_tests;
 #[cfg(test)]
 #[path = "decode_tests.rs"]
 mod decode_tests;
@@ -144,6 +149,8 @@ const MAX_BLOCK_FAILURES: u8 = 2;
 /// out on the worker, its copy slices, and a growth up to its swap. A longer
 /// hold is logged and counted, never cut short. This is the only hold
 /// ceiling: comments and reports refer to it rather than repeat its value.
+/// A pair the renderer's frame budget cut shares it: a wait past it is
+/// logged and counted the same way.
 pub(crate) const HOLD_CEILING_FRAMES: u32 = 24;
 
 /// Session-local lightmap block policy. It owns demand, reads, and the
@@ -171,6 +178,12 @@ pub(crate) struct LightmapResidencyController {
     slots: Vec<BlockSlot>,
     ready: BTreeMap<u32, PreparedLightmapBlock>,
     in_drain: Vec<u32>,
+    /// The outstanding batch's waiters, sorted: no outcome cuts one.
+    in_drain_waiters: Vec<u32>,
+    /// Ready pairs the renderer's frame budget cut, oldest cut first: each
+    /// rides a later batch uncharged, ahead of new pairs (`cut_pairs.rs`).
+    /// At most [`MAX_LIGHTMAP_PERMITS`] long, as each holds a permit.
+    cut_queue: VecDeque<u32>,
     pending_delta: Vec<u32>,
     /// Targeted blocks in request order; rebuilt only when targets change.
     request_order: Vec<u32>,
@@ -329,6 +342,8 @@ impl LightmapResidencyController {
                     sent: None,
                     pending_delta: false,
                     waiting: false,
+                    cut_since: None,
+                    cut_wait_logged: false,
                     charge: PairCharge::None,
                     room_held: HeldRoom::default(),
                     optional_in_flight: false,
@@ -342,6 +357,8 @@ impl LightmapResidencyController {
             map,
             ready: BTreeMap::new(),
             in_drain: Vec::new(),
+            in_drain_waiters: Vec::new(),
+            cut_queue: VecDeque::with_capacity(MAX_LIGHTMAP_PERMITS),
             pending_delta: Vec::new(),
             request_order: Vec::new(),
             request_order_stale: true,
@@ -496,6 +513,8 @@ impl LightmapResidencyController {
         let mut capacities = self.demand.buffer_capacities().to_vec();
         capacities.extend([
             self.in_drain.capacity(),
+            self.in_drain_waiters.capacity(),
+            self.cut_queue.capacity(),
             self.pending_delta.capacity(),
             self.request_order.capacity(),
             self.outcome_scratch.capacity(),

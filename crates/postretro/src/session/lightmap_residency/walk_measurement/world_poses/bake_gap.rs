@@ -201,6 +201,8 @@ fn replay(
     frames: &[FramePose],
     modes: &WalkModes,
 ) -> (Vec<FrameResult>, String) {
+    // The default levers lift the drain budget: the gate's counts repeat on
+    // any machine.
     let mut rig = Rig::new(world, DEFAULT_LEVERS, modes.reads);
     let spawn_cell = world.locate_cell(spawn);
     assert!(

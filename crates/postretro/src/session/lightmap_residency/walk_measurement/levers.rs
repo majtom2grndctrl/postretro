@@ -1,8 +1,9 @@
-//! A residency walk's levers: the lead, each pool's size, the play drain cap
-//! and the lightmap in-hand cap.
+//! A residency walk's levers: the lead, each pool's size, the play drain cap,
+//! the lightmap in-hand cap, the play target slice count, and the drain step
+//! order and budget.
 //! See: context/lib/rendering_pipeline.md §4
 
-use std::num::NonZeroU64;
+use std::num::{IntErrorKind, NonZeroU64, NonZeroUsize};
 
 use postretro_render_cpu::frame_budget::{BudgetClock, BudgetLimits};
 use postretro_render_cpu::lightmap_pool::{
@@ -25,6 +26,11 @@ pub(crate) const DRAIN_CAP_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_DRAIN_CAP";
 /// Every run's lightmap in-hand pair byte total in place of production: see
 /// [`parse_in_hand_cap`].
 pub(crate) const IN_HAND_CAP_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_IN_HAND_CAP";
+
+/// Every run's play target slice count in place of production's
+/// [`TARGET_UNITS_PER_DRAIN`](crate::lightmap_streaming::controller::TARGET_UNITS_PER_DRAIN):
+/// see [`parse_slice_count`].
+pub(crate) const SLICE_COUNT_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_SLICE_COUNT";
 
 /// Every run's drain step order: `pairs-first` (production) or `room-first`
 /// (the order before the frame budget). See [`parse_step_order`].
@@ -70,6 +76,8 @@ pub(super) struct Levers {
     /// The lightmap in-hand total, the band taking half; `None` is
     /// production.
     pub(super) in_hand_cap: Option<WalkInHandCap>,
+    /// The target units a play drain's slice carries; `None` is production.
+    pub(super) slice_count: Option<WalkSliceCount>,
     /// The drain step order when set; `None` is production's.
     pub(super) step_order: Option<StepOrder>,
     /// The priced drain clock; `None` lifts the budget.
@@ -85,6 +93,7 @@ pub(super) const DEFAULT_LEVERS: Levers = Levers {
     },
     drain_cap: None,
     in_hand_cap: None,
+    slice_count: None,
     step_order: None,
     drain_budget: None,
 };
@@ -115,6 +124,14 @@ impl Levers {
     pub(super) fn in_hand_cap_label(&self) -> String {
         self.in_hand_cap
             .map_or_else(String::new, |cap| format!(" | in-hand cap {} MiB", cap.mib))
+    }
+
+    /// The run label's slice count part: empty at production, so an unset
+    /// run's label is unchanged.
+    pub(super) fn slice_count_label(&self) -> String {
+        self.slice_count.map_or_else(String::new, |slices| {
+            format!(" | slice count {}", slices.count)
+        })
     }
 
     /// The run label's step order and priced clock parts: empty when unset,
@@ -307,18 +324,51 @@ impl WalkInHandCap {
     }
 }
 
+/// A walk's play target slice count: the units a play drain's slice carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct WalkSliceCount {
+    pub(crate) count: NonZeroUsize,
+}
+
+impl WalkSliceCount {
+    /// Sets `controller`'s play slice count; settling still sends every unit.
+    pub(crate) fn apply(self, controller: &mut LightmapResidencyController) {
+        controller.set_play_slice_count(self.count);
+    }
+}
+
+/// The play target slice count from [`SLICE_COUNT_ENV`], when set.
+pub(super) fn slice_count_from_env() -> Result<Option<WalkSliceCount>, String> {
+    lever_from_env(SLICE_COUNT_ENV, parse_slice_count)
+}
+
+/// A positive whole count of target units.
+pub(crate) fn parse_slice_count(value: &str) -> Result<WalkSliceCount, String> {
+    let count = value
+        .trim()
+        .parse::<usize>()
+        .map_err(|why| match why.kind() {
+            IntErrorKind::PosOverflow => format!("{SLICE_COUNT_ENV}: {value:?} is too large"),
+            _ => format!("{SLICE_COUNT_ENV}: {value:?} is not a positive whole number"),
+        })?;
+    let count = NonZeroUsize::new(count).ok_or_else(|| {
+        format!("{SLICE_COUNT_ENV}: a zero count sends no target unit; unset it for production")
+    })?;
+    Ok(WalkSliceCount { count })
+}
+
 /// The play drain cap from [`DRAIN_CAP_ENV`], when set.
 pub(super) fn drain_cap_from_env() -> Result<Option<WalkDrainCap>, String> {
-    mib_from_env(DRAIN_CAP_ENV, parse_drain_cap)
+    lever_from_env(DRAIN_CAP_ENV, parse_drain_cap)
 }
 
 /// The lightmap in-hand cap from [`IN_HAND_CAP_ENV`], when set.
 pub(super) fn in_hand_cap_from_env() -> Result<Option<WalkInHandCap>, String> {
-    mib_from_env(IN_HAND_CAP_ENV, parse_in_hand_cap)
+    lever_from_env(IN_HAND_CAP_ENV, parse_in_hand_cap)
 }
 
 /// `env` through `parse` when set; `None` when unset.
-fn mib_from_env<T>(env: &str, parse: fn(&str) -> Result<T, String>) -> Result<Option<T>, String> {
+fn lever_from_env<T>(env: &str, parse: fn(&str) -> Result<T, String>) -> Result<Option<T>, String> {
     match std::env::var(env) {
         Ok(value) => parse(&value).map(Some),
         Err(std::env::VarError::NotPresent) => Ok(None),
@@ -350,6 +400,85 @@ pub(crate) fn parse_in_hand_cap(value: &str) -> Result<WalkInHandCap, String> {
 /// [`parse_cap_mib`](crate::session::level_streaming::parse_cap_mib).
 fn parse_mib(env: &str, value: &str, zero_why: &str) -> Result<(f64, NonZeroU64), String> {
     crate::session::level_streaming::parse_cap_mib(env, value, zero_why)
+}
+
+/// The levers every walk run takes from the environment over its own: see
+/// the module header of `walk_measurement` for each.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct EnvLevers {
+    drain_cap: Option<WalkDrainCap>,
+    in_hand_cap: Option<WalkInHandCap>,
+    slice_count: Option<WalkSliceCount>,
+    step_order: Option<StepOrder>,
+    drain_budget: Option<WalkDrainBudget>,
+}
+
+impl EnvLevers {
+    /// Every lever's variable for a walk in `reads`, printing what each run
+    /// takes. A refused value panics with its variable's name.
+    pub(super) fn read(reads: ReadsMode) -> Self {
+        let levers = Self::try_read(reads).unwrap_or_else(|why| panic!("{why}"));
+        levers.print();
+        levers
+    }
+
+    fn try_read(reads: ReadsMode) -> Result<Self, String> {
+        Ok(Self {
+            drain_cap: drain_cap_from_env()?,
+            in_hand_cap: in_hand_cap_from_env()?,
+            slice_count: slice_count_from_env()?,
+            step_order: step_order_from_env()?,
+            drain_budget: drain_budget_from_env(reads)?,
+        })
+    }
+
+    fn print(&self) {
+        match self.drain_cap {
+            Some(cap) => println!(
+                "play drain cap: {} MiB ({} bytes) in every walk run; the spawn step admits at \
+                 this cap, the walk has no settling",
+                cap.mib, cap.bytes
+            ),
+            None => println!("play drain cap: production"),
+        }
+        match self.in_hand_cap {
+            Some(cap) => println!(
+                "lightmap in-hand cap: {} MiB ({} bytes) in every run, the band half of it",
+                cap.mib, cap.bytes
+            ),
+            None => println!("lightmap in-hand cap: production"),
+        }
+        match self.slice_count {
+            Some(slices) => println!(
+                "lightmap play slice count: {} target units in every run",
+                slices.count
+            ),
+            None => println!("lightmap play slice count: production"),
+        }
+        match self.drain_budget {
+            Some(budget) => println!(
+                "lightmap drain budget: {} us on a priced clock, {:?} ns a unit \
+                 (waiters, cut, placement, room, band, clear){}",
+                budget.budget_us,
+                budget.unit_ns,
+                if budget == PINNED_DRAIN_BUDGET {
+                    ", pinned"
+                } else {
+                    ""
+                }
+            ),
+            None => println!("lightmap drain budget: lifted"),
+        }
+    }
+
+    /// `config` with these levers in place of its own.
+    pub(super) fn apply_to(&self, config: &mut Levers) {
+        config.drain_cap = self.drain_cap;
+        config.in_hand_cap = self.in_hand_cap;
+        config.slice_count = self.slice_count;
+        config.step_order = self.step_order;
+        config.drain_budget = self.drain_budget;
+    }
 }
 
 /// Each run's pool sizes from a comma-separated list. A run is `LIGHTMAP/MASK`
@@ -390,243 +519,4 @@ fn pool_figure(figure: &str) -> Result<Option<u32>, String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const BOUND: PerPool<u32> = PerPool {
-        lightmap: 27,
-        mask: 12,
-    };
-
-    fn pools(lightmap: Option<u32>, mask: Option<u32>) -> PerPool<Option<u32>> {
-        PerPool { lightmap, mask }
-    }
-
-    // A sweep can name each pool apart, and one pool alone.
-    #[test]
-    fn pool_layers_list_sets_each_pool_apart_and_leaves_the_rest_to_id_58() {
-        assert_eq!(
-            parse_pool_layers("34/15, 30, 28/, /15, bound", BOUND).unwrap(),
-            [
-                pools(Some(34), Some(15)),
-                pools(Some(30), None),
-                pools(Some(28), None),
-                pools(None, Some(15)),
-                pools(Some(27), Some(12)),
-            ]
-        );
-    }
-
-    #[test]
-    fn pool_layers_list_refuses_a_zero_or_unreadable_figure_by_name() {
-        for list in ["0/15", "34/0", "many", "34/15/2"] {
-            let why = parse_pool_layers(list, BOUND).unwrap_err();
-            assert!(why.contains(POOL_LAYERS_ENV), "{why}");
-        }
-    }
-
-    #[test]
-    fn run_label_names_what_each_pool_asked_for() {
-        assert_eq!(DEFAULT_LEVERS.pools_label(), "pools id58/id58");
-        let levers = Levers {
-            pool_layers: pools(Some(30), None),
-            ..DEFAULT_LEVERS
-        };
-        assert_eq!(levers.pools_label(), "pools 30/id58");
-    }
-
-    #[test]
-    fn drain_cap_accepts_positive_mib_as_whole_bytes() {
-        for (value, bytes) in [
-            ("8", 8 << 20),
-            ("4", 4 << 20),
-            ("16", 16 << 20),
-            (" 0.5 ", 512 << 10),
-            ("2.25", (2 << 20) + (256 << 10)),
-        ] {
-            let cap = parse_drain_cap(value).unwrap();
-            assert_eq!(cap.bytes.get(), bytes, "{value}");
-        }
-        assert_eq!(parse_drain_cap("16").unwrap().mib, 16.0);
-    }
-
-    /// Every value either cap refuses, with the reason its refusal names.
-    const REFUSED: [(&str, &str); 12] = [
-        ("0", "zero cap"),
-        ("0.0", "zero cap"),
-        ("-0", "zero cap"),
-        ("-4", "positive"),
-        ("", "not a number"),
-        ("eight", "not a number"),
-        ("8MiB", "not a number"),
-        ("inf", "not a number"),
-        ("NaN", "not a number"),
-        ("1e300", "too large"),
-        ("17592186044416", "too large"),
-        ("1e-12", "rounds to zero"),
-    ];
-
-    #[test]
-    fn drain_cap_refuses_zero_negative_non_numbers_and_overflow_by_name() {
-        for (value, why) in REFUSED {
-            let refusal = parse_drain_cap(value).unwrap_err();
-            assert!(
-                refusal.contains(DRAIN_CAP_ENV) && refusal.contains(why),
-                "{value:?}: {refusal}"
-            );
-        }
-    }
-
-    #[test]
-    fn run_label_names_a_drain_cap_only_when_set() {
-        assert_eq!(DEFAULT_LEVERS.drain_cap_label(), "");
-        let levers = Levers {
-            drain_cap: Some(parse_drain_cap("16").unwrap()),
-            ..DEFAULT_LEVERS
-        };
-        assert_eq!(levers.drain_cap_label(), " | drain cap 16 MiB");
-    }
-
-    #[test]
-    fn in_hand_cap_accepts_positive_mib_as_whole_bytes() {
-        for (value, bytes) in [
-            ("16", 16 << 20),
-            ("64", 64 << 20),
-            ("128", 128 << 20),
-            (" 0.5 ", 512 << 10),
-            ("2.25", (2 << 20) + (256 << 10)),
-        ] {
-            let cap = parse_in_hand_cap(value).unwrap();
-            assert_eq!(cap.bytes.get(), bytes, "{value}");
-        }
-        assert_eq!(parse_in_hand_cap("64").unwrap().mib, 64.0);
-    }
-
-    #[test]
-    fn in_hand_cap_refuses_zero_negative_non_numbers_and_overflow_by_name() {
-        for (value, why) in REFUSED {
-            let refusal = parse_in_hand_cap(value).unwrap_err();
-            assert!(
-                refusal.contains(IN_HAND_CAP_ENV) && refusal.contains(why),
-                "{value:?}: {refusal}"
-            );
-        }
-    }
-
-    // P37: the shipped levers, which the bake-gap replay runs at, lift the
-    // drain budget and keep production's step order.
-    #[test]
-    fn the_default_levers_lift_the_drain_budget() {
-        assert!(DEFAULT_LEVERS.drain_budget.is_none());
-        assert!(DEFAULT_LEVERS.step_order.is_none());
-    }
-
-    // P37 (AC 22): the completed-reads walk pins the fixed-cost clock by
-    // default and the real-time walk, which races disk reads, runs lifted;
-    // the levers override either, and `lifted` lifts the pinned clock.
-    #[test]
-    fn the_completed_reads_walk_pins_its_clock_and_the_real_time_walk_is_exempt() {
-        let resolve = |reads, mode, units, budget| resolve_drain_budget(reads, mode, units, budget);
-        assert_eq!(
-            resolve(ReadsMode::CompletedReads, None, None, None).unwrap(),
-            Some(PINNED_DRAIN_BUDGET)
-        );
-        assert_eq!(
-            resolve(ReadsMode::RealTime, None, None, None).unwrap(),
-            None
-        );
-        assert_eq!(
-            resolve(ReadsMode::CompletedReads, Some("lifted"), None, None).unwrap(),
-            None
-        );
-        assert_eq!(
-            resolve(ReadsMode::RealTime, Some(" pinned "), None, None).unwrap(),
-            Some(PINNED_DRAIN_BUDGET)
-        );
-        // Over the pinned clock each lever replaces its own half.
-        let priced = resolve(ReadsMode::CompletedReads, None, Some("1,2,3,4,5,6"), None)
-            .unwrap()
-            .unwrap();
-        assert_eq!(priced.unit_ns, [1, 2, 3, 4, 5, 6]);
-        assert_eq!(priced.budget_us, PINNED_DRAIN_BUDGET.budget_us);
-        let timed = resolve(ReadsMode::CompletedReads, None, None, Some("20"))
-            .unwrap()
-            .unwrap();
-        assert_eq!(timed.unit_ns, PINNED_DRAIN_BUDGET.unit_ns);
-        assert_eq!(timed.budget_us, 20.0);
-        // Over a lifted budget the two go together, as before the pin.
-        assert!(resolve(ReadsMode::RealTime, None, Some("1,2,3,4,5,6"), None).is_err());
-        assert_eq!(
-            resolve(ReadsMode::RealTime, None, Some("1,2,3,4,5,6"), Some("20"))
-                .unwrap()
-                .map(|budget| budget.budget_us),
-            Some(20.0)
-        );
-        for refused in [
-            resolve(
-                ReadsMode::CompletedReads,
-                Some("lifted"),
-                Some("1,2,3,4,5,6"),
-                None,
-            ),
-            resolve(ReadsMode::CompletedReads, Some("off"), None, None),
-            resolve(ReadsMode::CompletedReads, None, None, Some("0")),
-        ] {
-            assert!(refused.is_err(), "{refused:?}");
-        }
-        // The pinned clock prices every step and leaves the ceilings to
-        // production.
-        let limits = PINNED_DRAIN_BUDGET.limits();
-        assert!(
-            matches!(limits.clock, BudgetClock::UnitPriced(prices) if prices.iter().all(|&ns| ns > 0))
-        );
-        assert_eq!(limits.ceilings, LightmapBudgetStep::CEILINGS);
-        assert!(
-            limits.time.as_nanos().abs_diff(9_200) <= 1,
-            "{:?}",
-            limits.time
-        );
-    }
-
-    #[test]
-    fn step_order_and_priced_clock_parse_and_label_only_when_set() {
-        assert_eq!(DEFAULT_LEVERS.drain_budget_label(), "");
-        assert_eq!(
-            parse_step_order("room-first").unwrap(),
-            StepOrder::RoomFirst
-        );
-        assert_eq!(
-            parse_step_order(" pairs-first ").unwrap(),
-            StepOrder::PairsFirst
-        );
-        assert!(
-            parse_step_order("first")
-                .unwrap_err()
-                .contains(STEP_ORDER_ENV)
-        );
-        let budget = parse_drain_budget("1,2,3,4,5,6", "280").unwrap();
-        assert_eq!(budget.unit_ns, [1, 2, 3, 4, 5, 6]);
-        assert_eq!(budget.limits().time, std::time::Duration::from_micros(280));
-        assert!(parse_drain_budget("1,2,3", "280").is_err());
-        assert!(parse_drain_budget("1,2,3,4,5,6", "0").is_err());
-        let levers = Levers {
-            step_order: Some(StepOrder::RoomFirst),
-            drain_budget: Some(budget),
-            ..DEFAULT_LEVERS
-        };
-        assert_eq!(
-            levers.drain_budget_label(),
-            " | order room-first | priced 280 us at 1,2,3,4,5,6 ns"
-        );
-    }
-
-    #[test]
-    fn run_label_names_an_in_hand_cap_only_when_set() {
-        assert_eq!(DEFAULT_LEVERS.in_hand_cap_label(), "");
-        let levers = Levers {
-            in_hand_cap: Some(parse_in_hand_cap("16").unwrap()),
-            ..DEFAULT_LEVERS
-        };
-        assert_eq!(levers.in_hand_cap_label(), " | in-hand cap 16 MiB");
-    }
-}
+mod tests;

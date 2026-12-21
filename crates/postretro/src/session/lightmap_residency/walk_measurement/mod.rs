@@ -65,6 +65,15 @@
 // replaces the lightmap controller's in-hand pair byte total in every walk run
 // (not the bake-gap replay, as above); the band cap is half of it, as in
 // production. The label and `walk-result` line (`in_hand_cap_mib`, null when unset) carry it. It has no dev-tools slider.
+// `POSTRETRO_LIGHTMAP_WALK_SLICE_COUNT` (a positive whole count; zero,
+// non-numbers and overflow refused by name) replaces the target units a play
+// drain's slice carries, production's `TARGET_UNITS_PER_DRAIN`, in every walk
+// run (not the bake-gap replay); settling still sends every unit. The label
+// and `walk-result` line (`slice_count`, null when unset) carry it.
+// `tools/lightmap_walk_sweep.py` runs this test once per value of one lever
+// and tabulates late block-frames outside the stream wait with their median
+// and range: the walk repeats exactly but is chaotic in its levers, so judge a
+// hypothesis on a spread of values, not one run.
 // Drain budget (P37): the completed-reads walk pins a fixed-cost clock by
 // default (`levers::PINNED_DRAIN_BUDGET`, each budget unit at a measured
 // price), so its budget cuts and two runs place and cut the same pairs every
@@ -174,10 +183,7 @@ use crate::streaming::issuer_busy::IssuerBusyLog;
 use baked_set::{cell_block_ranges, mandatory_blocks, mandatory_cells, mandatory_set_sizes};
 use busy_stats::BusyStats;
 use frame_driver::{FrameDriver, FrameInput};
-use levers::{
-    DEFAULT_LEVERS, Levers, PINNED_DRAIN_BUDGET, POOL_LAYERS_ENV, drain_budget_from_env,
-    drain_cap_from_env, in_hand_cap_from_env, parse_pool_layers, step_order_from_env,
-};
+use levers::{DEFAULT_LEVERS, EnvLevers, Levers, POOL_LAYERS_ENV, parse_pool_layers};
 use mirror::{MirrorStats, WalkMirror};
 use modes::{ReadsMode, WalkModes, render_camera};
 use pool_mirror::{PoolMirror, pool_sizing};
@@ -204,12 +210,13 @@ fn section_reads(counters: &PrlReadCounters) -> (u64, u64) {
 
 fn run_label(walk: &Walk, levers: Levers, modes: &WalkModes) -> String {
     format!(
-        "{} | L {} m | {}{}{}{} | {}",
+        "{} | L {} m | {}{}{}{}{} | {}",
         walk.kind.label(),
         levers.lead_metres,
         levers.pools_label(),
         levers.drain_cap_label(),
         levers.in_hand_cap_label(),
+        levers.slice_count_label(),
         levers.drain_budget_label(),
         modes.label()
     )
@@ -250,6 +257,9 @@ impl<'w> Rig<'w> {
         session.controller.set_lead(lead);
         if let Some(cap) = levers.in_hand_cap {
             cap.apply(&mut session.controller);
+        }
+        if let Some(slices) = levers.slice_count {
+            slices.apply(&mut session.controller);
         }
         let mirror = PoolMirror::new(
             view.manifest,
@@ -678,44 +688,9 @@ fn lightmap_residency_walks_from_prl() {
             })
             .collect();
     }
-    let drain_cap = drain_cap_from_env().unwrap_or_else(|why| panic!("{why}"));
-    match drain_cap {
-        Some(cap) => println!(
-            "play drain cap: {} MiB ({} bytes) in every walk run; the spawn step admits at \
-             this cap, the walk has no settling",
-            cap.mib, cap.bytes
-        ),
-        None => println!("play drain cap: production"),
-    }
-    let in_hand_cap = in_hand_cap_from_env().unwrap_or_else(|why| panic!("{why}"));
-    match in_hand_cap {
-        Some(cap) => println!(
-            "lightmap in-hand cap: {} MiB ({} bytes) in every run, the band half of it",
-            cap.mib, cap.bytes
-        ),
-        None => println!("lightmap in-hand cap: production"),
-    }
-    let step_order = step_order_from_env().unwrap_or_else(|why| panic!("{why}"));
-    let drain_budget = drain_budget_from_env(modes.reads).unwrap_or_else(|why| panic!("{why}"));
-    match drain_budget {
-        Some(budget) => println!(
-            "lightmap drain budget: {} us on a priced clock, {:?} ns a unit \
-             (waiters, cut, placement, room, band, clear){}",
-            budget.budget_us,
-            budget.unit_ns,
-            if budget == PINNED_DRAIN_BUDGET {
-                ", pinned"
-            } else {
-                ""
-            }
-        ),
-        None => println!("lightmap drain budget: lifted"),
-    }
+    let env_levers = EnvLevers::read(modes.reads);
     for config in &mut configs {
-        config.drain_cap = drain_cap;
-        config.in_hand_cap = in_hand_cap;
-        config.step_order = step_order;
-        config.drain_budget = drain_budget;
+        env_levers.apply_to(config);
     }
     let mut records = Vec::new();
     for kind in WalkKind::ALL {

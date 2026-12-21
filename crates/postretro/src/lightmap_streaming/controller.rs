@@ -252,6 +252,9 @@ pub(crate) struct LightmapResidencyController {
     miss_epoch: u32,
     /// Where the latest request pass stopped, for the miss causes.
     request_verdict: RequestPassVerdict,
+    /// Target units a play drain's slice carries: [`TARGET_UNITS_PER_DRAIN`]
+    /// in production; only the walk harness's slice-count lever changes it.
+    play_slice_count: usize,
     /// The walk harness's in-hand pair byte total in place of
     /// [`MAX_IN_HAND_PAIR_BYTES`]; the band takes half. `None` is production.
     #[cfg(test)]
@@ -390,6 +393,7 @@ impl LightmapResidencyController {
             outcome_scratch: Vec::new(),
             miss_epoch: 0,
             request_verdict: RequestPassVerdict::default(),
+            play_slice_count: TARGET_UNITS_PER_DRAIN,
             #[cfg(test)]
             in_hand_cap_override: None,
         }
@@ -482,6 +486,13 @@ impl LightmapResidencyController {
     pub(crate) fn set_in_hand_cap_override(&mut self, bytes: Option<u64>) {
         self.in_hand_cap_override = bytes;
         self.requests_due = true;
+    }
+
+    /// Sets the target units a play drain's slice carries; settling still
+    /// sends every unit. The walk harness's slice-count lever.
+    #[cfg(test)]
+    pub(crate) fn set_play_slice_count(&mut self, count: std::num::NonZeroUsize) {
+        self.play_slice_count = count.get();
     }
 
     /// Pair bytes in hand before new requests wait.

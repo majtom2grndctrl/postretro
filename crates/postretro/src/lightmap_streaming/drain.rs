@@ -10,6 +10,15 @@ use crate::streaming::drain_budget::DrainItem;
 use crate::streaming::shared_drain::SharedDrain;
 
 impl LightmapResidencyController {
+    /// Target units a drain's slice carries: one play drain's count, or every
+    /// unit while settling.
+    fn slice_count(&self, settling: bool) -> usize {
+        match settling {
+            true => usize::MAX,
+            false => self.play_slice_count,
+        }
+    }
+
     /// Chooses this drain's target slice, then offers every ready pair the
     /// batch may carry to the shared drain as one item, so a pair is admitted
     /// or deferred whole. Nothing is offered while the renderer has not yet
@@ -34,7 +43,7 @@ impl LightmapResidencyController {
         if self.drain_outstanding {
             return Ok(());
         }
-        let slice = (!self.held).then(|| self.choose_slice(slice_count(settling)));
+        let slice = (!self.held).then(|| self.choose_slice(self.slice_count(settling)));
         self.offered_slice = slice;
         let epoch = self.miss_epoch;
         for &block in self.ready.keys() {
@@ -90,7 +99,7 @@ impl LightmapResidencyController {
         }
         let mut batch = self.build_batch_sliced(
             drain.admitted_keys(StreamResource::LightmapBlock),
-            slice_count(settling),
+            self.slice_count(settling),
         )?;
         batch.settling = settling;
         Ok(Some(batch))
@@ -106,7 +115,7 @@ impl LightmapResidencyController {
         &mut self,
         admitted: impl IntoIterator<Item = u32>,
     ) -> Result<LightmapDrainBatch, LightmapResidencyError> {
-        self.build_batch_sliced(admitted, TARGET_UNITS_PER_DRAIN)
+        self.build_batch_sliced(admitted, self.play_slice_count)
     }
 
     /// [`Self::build_batch`] with slices of up to `count` target units. It
@@ -629,14 +638,5 @@ impl LightmapResidencyController {
             return invalid(format!("waiter {block} was cut: a waiter is never cut"));
         }
         Ok(())
-    }
-}
-
-/// Target units a drain's slice carries: one play drain's count, or every
-/// unit while settling.
-fn slice_count(settling: bool) -> usize {
-    match settling {
-        true => usize::MAX,
-        false => TARGET_UNITS_PER_DRAIN,
     }
 }

@@ -6,7 +6,7 @@
 // the matrix as separate interleaved invocations into one file and take
 // medians per cell. `POSTRETRO_LIGHTMAP_WALK_TAG` labels an invocation (a
 // repeat index, a build name). Matrix keys: prl, walk, reads, sh, cores,
-// lead_m, pools, drain_cap_mib and in_hand_cap_mib (each null
+// lead_m, pools, drain_cap_mib, in_hand_cap_mib and slice_count (each null
 // when unset), planar, modes.
 //
 // `late_blocks` is the after-spawn total of drawn blocks still not resident
@@ -105,6 +105,7 @@ pub(super) fn result_line(keys: &RunKeys<'_>, report: &RunReport) -> Value {
         "pools": keys.levers.pools_label(),
         "drain_cap_mib": keys.levers.drain_cap.map(|cap| cap.mib),
         "in_hand_cap_mib": keys.levers.in_hand_cap.map(|cap| cap.mib),
+        "slice_count": keys.levers.slice_count.map(|slices| slices.count.get()),
         "step_order": keys.levers.step_order.map(|order| format!("{order:?}")),
         "drain_budget_us": keys.levers.drain_budget.map(|budget| budget.budget_us),
         "unit_ns": keys.levers.drain_budget.map(|budget| budget.unit_ns),
@@ -266,7 +267,9 @@ pub(super) fn print_instruments(keys: &RunKeys<'_>, report: &RunReport) {
 #[cfg(test)]
 mod tests {
     use super::super::cores::Cores;
-    use super::super::levers::{DEFAULT_LEVERS, parse_drain_cap, parse_in_hand_cap};
+    use super::super::levers::{
+        DEFAULT_LEVERS, parse_drain_cap, parse_in_hand_cap, parse_slice_count,
+    };
     use super::super::modes::Projection;
     use super::*;
 
@@ -322,5 +325,16 @@ mod tests {
         let line = line_with(capped);
         assert_eq!(line["in_hand_cap_mib"], json!(64.0));
         assert_eq!(line["drain_cap_mib"], Value::Null);
+    }
+
+    // The sweep helper reads each run's slice count back from its line.
+    #[test]
+    fn result_line_carries_the_slice_count_and_null_at_production() {
+        assert_eq!(line_with(DEFAULT_LEVERS)["slice_count"], Value::Null);
+        let sliced = Levers {
+            slice_count: Some(parse_slice_count("224").unwrap()),
+            ..DEFAULT_LEVERS
+        };
+        assert_eq!(line_with(sliced)["slice_count"], json!(224));
     }
 }

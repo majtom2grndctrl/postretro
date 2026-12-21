@@ -374,6 +374,55 @@ fn settling_and_the_preload_send_every_unit() {
     assert!(nothing_outstanding(&rig));
 }
 
+// The walk harness's slice-count lever: a controller set to another play
+// count slices a teleport's changes at that count, in the same order, and a
+// settling drain still sends every unit.
+#[test]
+fn a_set_play_slice_count_slices_at_that_count_and_settling_still_sends_every_unit() {
+    let count = std::num::NonZeroUsize::new(500).unwrap();
+    let mut slices = Slices::settled_at_a();
+    slices.rig.controller.set_play_slice_count(count);
+    let drawn = drawn_at_b();
+    let mut batches = Vec::new();
+    while batches.is_empty() || !nothing_outstanding(&slices.rig) {
+        assert!(batches.len() < 16, "the slices never end");
+        let batch = slices
+            .rig
+            .portal(B, &drawn)
+            .expect("no outcome outstanding");
+        batches.push(units(&batch));
+        slices.land(batch);
+    }
+    let lens: Vec<usize> = batches.iter().map(Vec::len).collect();
+    assert_eq!(lens, vec![500, 500, 200]);
+    assert_eq!(batches.concat(), teleport_units());
+
+    let mut slices = Slices::settled_at_a();
+    slices.rig.controller.set_play_slice_count(count);
+    let batch = slices.rig.settling_portal(B, &drawn).unwrap();
+    assert_eq!(units(&batch), teleport_units());
+    slices.land(batch);
+    assert!(nothing_outstanding(&slices.rig));
+}
+
+// The slice-count lever's setter and variable live only in test code: a
+// production build slices play drains at `TARGET_UNITS_PER_DRAIN` and reads
+// no environment for it.
+#[test]
+fn the_play_slice_count_lever_is_test_only() {
+    use crate::session::level_streaming::drain_cap_tests::{TEST, ungated_mentions};
+    let engine = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let seams = [
+        "set_play_slice_count",
+        "POSTRETRO_LIGHTMAP_WALK_SLICE_COUNT",
+    ];
+    let controller =
+        std::fs::read_to_string(engine.join("lightmap_streaming/controller.rs")).unwrap();
+    assert!(controller.contains(seams[0]));
+    let ungated = ungated_mentions(&engine, &[TEST], &seams);
+    assert!(ungated.is_empty(), "{ungated:#?}");
+}
+
 // P43: a ready pair whose block's change waits on a later slice is not
 // offered: it waits with the controller, its permit and bytes held, and is
 // admitted, charged once, in the drain whose slice carries the change. Drawn

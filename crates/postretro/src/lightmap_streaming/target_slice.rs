@@ -26,7 +26,9 @@ fn count_target_walk(slots: usize) {
 /// last accepted or an unsent target of the current reset: the renderer
 /// applies each the same way. Settling and capture's synchronous preload lift
 /// the count and send every unit: Settling presents no world frame, and a
-/// whole reset reserves its room in one pass.
+/// whole reset reserves its room in one pass. This is a controller's play
+/// count; only the walk harness's slice-count lever, in test builds, sets
+/// another.
 pub(crate) const TARGET_UNITS_PER_DRAIN: usize = 256;
 
 /// A unit's place in slice order: removes first, then sets by class

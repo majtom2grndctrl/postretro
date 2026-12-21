@@ -1,7 +1,6 @@
 import { equipmentSurfaceEntities, equipmentSurfaceReactions } from "./scripts/equipment-surface";
 import {
   becomes,
-  defineFaction,
   defineFluid,
   defineGhostStyle,
   defineMod,
@@ -9,8 +8,8 @@ import {
   getGameState,
   players,
   read,
-  sentiment,
 } from "postretro";
+import { defineFaction, friendlyFire, sentiment } from "postretro/combat";
 import { kingHill } from "./scripts/coop-hill";
 import { onStateCrossing } from "postretro/ui";
 import { armor, shield } from "./scripts/defenses";
@@ -341,7 +340,9 @@ export default defineMod({
   // Same-raider hits are neutral until damage exceeds the raider's local
   // tolerance; sentinel relations are directional hostile defaults so maps can
   // also stage cross-faction provokers. The per-archetype values in the entity
-  // module deliberately win over these pair fallbacks.
+  // module deliberately win over these pair fallbacks. Raiders hurt each other
+  // in full, so their crossfire can cross that tolerance; every other
+  // same-faction pair keeps the engine's default, where nothing lands.
   factions: [
     defineFaction(CROSSFIRE_RAIDERS_FACTION),
     defineFaction(CROSSFIRE_SENTINELS_FACTION),
@@ -393,6 +394,9 @@ export default defineMod({
       sentiment: -1,
       tolerance: RAIDER_TOLERANCE,
     }),
+  ],
+  friendlyFire: [
+    friendlyFire(CROSSFIRE_RAIDERS_FACTION, CROSSFIRE_RAIDERS_FACTION, { damage: 1 }),
   ],
   entities: [
     ...equipmentSurfaceEntities,

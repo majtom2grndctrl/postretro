@@ -584,32 +584,6 @@ function UiReactionsSdk.checkpoint(name: string): SystemReactionStep
   return { primitive = "checkpoint", args = { name = name } }
 end
 
---- Set the live sentiment from faction `from` toward faction `to` at the
---- frame-end game-logic drain. This replaces only that directional pair's live
---- value and never changes authored baseline content. Negative values degrade
---- the relationship; positive values bond it. Unknown faction names warn and
---- no-op when the reaction drains.
-function UiReactionsSdk.setSentiment(
-  from: string,
-  to: string,
-  value: number
-): SystemReactionStep
-  return { primitive = "setSentiment", args = { from = from, to = to, value = value } }
-end
-
---- Add `delta` to the live sentiment from faction `from` toward faction `to`
---- at the frame-end game-logic drain. It starts from the current live value,
---- or the authored baseline when this directional pair has not diverged.
---- Negative deltas degrade the relationship; positive deltas bond it. Unknown
---- faction names warn and no-op when the reaction drains.
-function UiReactionsSdk.adjustSentiment(
-  from: string,
-  to: string,
-  delta: number
-): SystemReactionStep
-  return { primitive = "adjustSentiment", args = { from = from, to = to, delta = delta } }
-end
-
 --- Append `text` to the current string value of the writable String slot `slot`
 --- at the game-logic stage (M13 Text Entry). Pure: returns a system reaction (a
 --- body on its own or a step in a sequence or array body), no engine side

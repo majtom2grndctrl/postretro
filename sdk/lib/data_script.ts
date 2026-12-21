@@ -404,12 +404,14 @@ export function defineEntity<T>(
  * `config.name`, `config.id`, and `config.version` are required. The id gates
  * multiplayer admission; the version is display-only and never compared. The
  * first committed id and version remain active across staged reloads. Optional
- * arrays include `entities`, `factions`, `sentiment`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`,
+ * arrays include `entities`, `factions`, `sentiment`, `friendlyFire`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`,
  * `reactions`, `events`, `crossings`, `triggerEvents`, `triggerPools`,
  * `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. Pure: no engine side
  * effects until the manifest is returned and validated. `factionSentimentDecay`
  * is an optional non-negative global return-to-baseline rate; it defaults to
  * zero (hold), and an individual sentiment row may override it with `decay`.
+ * `friendlyFireDefaults` holds the `sameFaction` and `crossFaction` rows a pair
+ * without its own `friendlyFire` row takes.
  */
 export function defineMod(
   config: ModManifestInput,
@@ -434,26 +436,6 @@ export function defineMod(
     manifest.attackTokens = config.attackTokens.map(attackTokenDeclarationOf);
   }
   return manifest as import("postretro").ModManifest;
-}
-
-/** Pure builder for a stable named faction declaration. Include the result in `defineMod({ factions: [...] })`; archetypes refer to it by `components.faction`. Names beginning with `@postretro.` are reserved by the engine. */
-export function defineFaction(name: string): import("postretro").FactionDescriptor {
-  return { name };
-}
-
-/** Build one directed faction relationship for `defineMod({ sentiment: [...] })`.
- * Negative values are hostile, zero is neutral, and positive is allied. An
- * optional non-negative `decay` rate overrides the manifest-wide return rate;
- * zero holds this relationship after it changes at runtime. */
-export function sentiment(
-  fromFaction: string,
-  toFaction: string,
-  values: Pick<
-    import("postretro").FactionSentimentDescriptor,
-    "sentiment" | "tolerance" | "decay"
-  >,
-): import("postretro").FactionSentimentDescriptor {
-  return { fromFaction, toFaction, ...values };
 }
 
 /** Configure one engine command for `defineMod({ input: { commands: [...] } })`:

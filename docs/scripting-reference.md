@@ -53,8 +53,8 @@ the manifest lacks any required field.
 
 **Imports and `require`.**
 
-- TypeScript: standard ES module `import` of relative paths. The script compiler bundles all relative imports into `start-script.js` at build time. Bare-specifier imports of `"postretro"`, `"postretro/ui"` and `"postretro/audio"` symbols are stripped (the symbols arrive as runtime globals).
-- Luau: `require("./path")` resolves relative to the mod root. `require("./actors/player")` reads `content/<mod>/actors/player.luau` (the `.luau` extension is appended automatically). `require("postretro")`, `require("postretro/ui")` and `require("postretro/audio")` return engine-owned SDK module tables before file lookup. `..` traversal and absolute paths are rejected. Module caching, init-file conventions, and upward search are not implemented.
+- TypeScript: standard ES module `import` of relative paths. The script compiler bundles all relative imports into `start-script.js` at build time. Bare-specifier imports of `"postretro"`, `"postretro/ui"`, `"postretro/audio"` and `"postretro/combat"` symbols are stripped (the symbols arrive as runtime globals).
+- Luau: `require("./path")` resolves relative to the mod root. `require("./actors/player")` reads `content/<mod>/actors/player.luau` (the `.luau` extension is appended automatically). `require("postretro")`, `require("postretro/ui")`, `require("postretro/audio")` and `require("postretro/combat")` return engine-owned SDK module tables before file lookup. `..` traversal and absolute paths are rejected. Module caching, init-file conventions, and upward search are not implemented.
 
 **Names from `const` bindings.** In TypeScript, `defineStore`, `definePresentationTemplate`, `defineImpactEvent`, `defineDamageType`, `defineDefenseLayer`, `defineAttackToken`, `defineAttack`, `defineAttackMode`, `defineStance` and `defineStatus` take their name from the binding they initialize: `export const progression = defineStore({ ... })` names the store `progression`. Prefer this form, so the name a map or another script uses is the identifier you import. It needs the call to be the whole initializer of a top-level `const`, `let` or `var`, exported or not. For `defineDamageType`, `defineAttack`, `defineAttackMode`, `defineStance` and `defineStatus` the first argument must also be an object literal (exactly one object-literal argument; `const held = { ... }; export const wet = defineStatus(held)` stays unnamed and throws); `defineDefenseLayer` and `defineAttackToken` take the binding when called with no arguments or with an object literal, so a variable passed as the options takes no name from the binding. `defineStore`, `definePresentationTemplate` and `defineImpactEvent` need only the call shape. Otherwise pass the name as the first argument. Inside an array, a function, a destructuring pattern or a re-export, pass the name as the first argument. Luau always passes it.
 
@@ -3663,6 +3663,13 @@ throw at the call. A row an `attacks` list drops logs one line naming it.
 
 ### Faction and hostility
 
+Allegiance authoring lives in the `postretro/combat` module
+(`require("postretro/combat")` in Luau): `defineFaction`, `sentiment`,
+`friendlyFire`, the built-in faction names `playerFaction` and
+`defaultEnemyFaction`, and the live verbs `setSentiment`, `adjustSentiment` and
+`setFriendlyFire`. None of them is on `postretro`, `postretro/ui` or a Luau
+bare global.
+
 Declare stable faction names in `defineMod({ factions: [...] })`, assign a brain
 archetype with `components.faction`, and declare directed relationships with
 `sentiment(fromFaction, toFaction, { sentiment, tolerance?, decay? })`. Negative
@@ -3676,15 +3683,18 @@ optional non-negative `decay` override. Both default to `0`, which holds live
 sentiment unchanged; a row override of `0` also holds that pair.
 
 `@postretro.` is reserved for engine identities. Manifest validation rejects a
-declared faction name in that namespace, but a `sentiment` row and
-`components.faction` may name the two built-in factions: `@postretro.player`,
-which every player pawn carries, and `@postretro.default-enemy`, which a brain
-without `components.faction` joins. A player descriptor, one with
+declared faction name in that namespace, but every faction-name argument may
+name the two built-in factions: `@postretro.player` (`playerFaction`), which
+every player pawn carries, and `@postretro.default-enemy`
+(`defaultEnemyFaction`), which a brain without `components.faction` joins. An
+NPC archetype may join the player faction; it is still an NPC. A player descriptor, one with
 `components.movement`, cannot declare `components.faction`. Decay always eases a changed live
 pair toward its immutable authored or compatibility baseline: a row's `decay`
 overrides `factionSentimentDecay`, and an omitted global and row both mean `0`.
 
 ```typescript
+import { defineFaction, sentiment } from "postretro/combat";
+
 defineMod({
   // ...
   factions: [defineFaction("cabal"), defineFaction("resistance")],
@@ -3754,7 +3764,9 @@ it off:
 
 ```typescript
 // Brutes infight: more than 10 damage from one brute inside 1.5 s starts a fight.
+// Same-faction hits land nothing by default, so the brutes' row lets them land.
 sentiment("brutes", "brutes", { sentiment: 0, tolerance: 10 }),
+friendlyFire("brutes", "brutes", { damage: 1 }),
 
 // Troopers never infight, whatever their faction rows say.
 defineEntity({
@@ -3776,10 +3788,132 @@ those enemies retaliate; to keep the relationship without infighting, give it a
 tolerance above any damage your weapons deal in 1.5 s, or set `windowMs: 0` on
 the behavior.
 
+Infighting also needs the hits to land. A same-faction hit lands nothing
+unless a `friendlyFire(...)` row or `friendlyFireDefaults.sameFaction` lets it
+(see [Friendly fire](#friendly-fire)).
+
 Separate factions do not need infighting to fight: an unlisted pair of
 different factions is hostile by default. A new faction attacks every other
 faction, the built-in enemy faction included, until a `sentiment(...)` row says
 otherwise.
+
+### Friendly fire
+
+Sentiment decides whom an NPC targets. A separate friendly-fire table decides
+what a hit that lands does. Each directed row, from the attacker's faction to
+the victim's, is built with `friendlyFire(fromFaction, toFaction, values)` and
+listed in `defineMod({ friendlyFire: [...] })`. A pair appears at most once.
+
+| Key | Meaning |
+|-----|---------|
+| `damage` | Required. Scales the hit's damage; finite and at least 0. |
+| `knockback` | Scales the hit's push. Omitted, it is `damage`. |
+| `dispatch` | Whether the hit registers: impact policies, awareness, damage recency, retaliation and credit. `true`, `false`, or a list of damage-type handles, so only hits of those types register. Omitted, it is `true` when `damage` is above 0. |
+| `shots` | `"pass"` or `"stop"`: whether a shot passes the victim's body to hit what is behind it. Omitted, a hit the row reduces to nothing (no damage, no push, no dispatch for its type) passes and any other stops. |
+
+A pair without its own row takes a default row. `friendlyFireDefaults`
+holds two, `sameFaction` and `crossFaction`, written with a row's keys.
+Omitted, the engine's are `{ damage: 0 }` for the same faction, so nothing
+lands and shots pass, and `{ damage: 1 }` across factions, so the hit lands in
+full. Doom-style crossfire, where peers block shots but take nothing, is
+`friendlyFireDefaults: { sameFaction: { damage: 0, shots: "stop" } }`.
+
+The table is checked once per victim for every hit that names an attacker:
+hitscan, pellets, projectiles, splash, NPC attacks and status ticks. A
+projectile or status carries its attacker's faction from when it was
+created, and reads the row when it lands. Hits with no attacker skip the
+table and land in full: mover crush, script damage and trap shots. So does a
+hit on yourself, which `selfDamage` governs, and a hit to or from an entity
+with no faction, such as a breakable prop. Any descriptor's
+`components.faction` puts its entities in the table, brain or not, so an
+escort or an objective prop can be protected; a player descriptor declares
+none, because every player pawn carries `playerFaction`.
+
+A registered hit whose damage scale is 0 runs impact policies and nothing
+else: it leaves awareness, damage recency and recharge alone, so a heal never
+turns an ally toward its healer. A weapon heals through `impact.target.grantHealth`
+and the `impact.damageScale` fact (see [Defense layers and damage types](#defense-layers-and-damage-types)), never through
+negative damage:
+
+```typescript
+import { defineDamageType, defineImpactEvent, defineMod, when } from "postretro";
+import { defineFaction, friendlyFire, playerFaction } from "postretro/combat";
+
+export const drones = defineFaction("drones");
+export const mend = defineDamageType({ health: 1 });
+
+// A protected ally hit by a mend weapon heals by the hit's amount.
+export const mending = defineImpactEvent("mending", {}, (impact) => [
+  when(impact.type(mend).and(impact.damageScale.eq(0)), [impact.target.grantHealth(impact.raw)]),
+]);
+
+export default defineMod({
+  name: "Example", id: "example", version: "1",
+  factions: [drones],
+  damageTypes: [mend],
+  events: [mending],
+  friendlyFire: [
+    friendlyFire(drones.name, playerFaction, { damage: 0 }),                   // nothing lands; shots pass
+    friendlyFire(playerFaction, drones.name, { damage: 0, dispatch: [mend] }), // only mend hits register
+    friendlyFire(playerFaction, playerFaction, { damage: 0, dispatch: [mend] }),
+  ],
+});
+```
+
+```lua
+local Postretro = require("postretro")
+local Combat = require("postretro/combat")
+
+local drones = Combat.defineFaction("drones")
+local mend = Postretro.defineDamageType("mend", { health = 1 })
+local mending = Postretro.defineImpactEvent("mending", {}, function(impact)
+  local isMend = impact.type(mend)
+  return {
+    Postretro.when(isMend["and"](isMend, impact.damageScale:eq(0)), { impact.target:grantHealth(impact.raw) }),
+  }
+end)
+
+return Postretro.defineMod({
+  name = "Example", id = "example", version = "1",
+  factions = { drones },
+  damageTypes = { mend },
+  events = { mending },
+  friendlyFire = {
+    Combat.friendlyFire(drones.name, Combat.playerFaction, { damage = 0 }),
+    Combat.friendlyFire(Combat.playerFaction, drones.name, { damage = 0, dispatch = { mend } }),
+    Combat.friendlyFire(Combat.playerFaction, Combat.playerFaction, { damage = 0, dispatch = { mend } }),
+  },
+})
+```
+
+Shots pass a body the same way on the host, in a co-op client's prediction
+and when the host checks a client's hit, so a teammate's shot passes you on
+every machine.
+
+**Changing a row in play.** `setFriendlyFire(from, to, values)` is a system
+reaction step that replaces the pair's live row with a row's keys and
+defaults. It applies at the end of the frame, so the first hit to read it
+lands on the next tick. The host owns the live table: it reaches every client,
+saves with the run and resets with a new run, and a connected client's own
+write changes nothing until the host's arrives. There is no reset verb: to
+restore a pair, set its authored values. An undeclared faction or `dispatch`
+damage type warns and changes nothing; a malformed row drops the reaction.
+
+```typescript
+import { defineReaction } from "postretro";
+import { playerFaction, setFriendlyFire, setSentiment } from "postretro/combat";
+
+// The drones turn on the players.
+export const betrayal = defineReaction("drones.betray", [
+  setFriendlyFire("drones", playerFaction, { damage: 1 }),
+  setSentiment("drones", playerFaction, -1),
+]);
+```
+
+A friendly-fire row or default row the manifest cannot read refuses the load,
+naming the row: an unknown faction, damage type or key, a row without
+`damage`, a `dispatch` that is neither a boolean nor a list of damage types, a
+negative or non-finite scale, an unknown `shots` value, or a duplicate pair.
 
 ### The no-target trap
 
@@ -5372,9 +5506,10 @@ omitted from the emitted `args` entirely when not supplied — they are never se
 | `checkpoint(name)` | `{ primitive: "checkpoint", args: { name } }` | Saves the active run at checkpoint `name`, then the character and the world file. Outside an active run it saves the character and the world file only. Run by the host or a single player; does nothing on a connected client or in the frontend backdrop. |
 | `leaveSession()` | `{ primitive: "leaveSession", args: {} }` | Leaves the co-op session on a connected client, which lands at the frontend as single-player. Membership only. See [Session membership](#session-membership). |
 | `endSession()` | `{ primitive: "endSession", args: {} }` | Ends the co-op session on a host, which stays in its level as single-player. Membership only. See [Session membership](#session-membership). |
-| `setSentiment(from, to, value)` | `{ primitive: "setSentiment", args: { from, to, value } }` | Sets the live directional `from` → `to` relationship. Negative values degrade it; positive values bond it. |
+| `setSentiment(from, to, value)` | `{ primitive: "setSentiment", args: { from, to, value } }` | Sets the live directional `from` → `to` relationship. Negative values degrade it; positive values bond it. Import it from `postretro/combat` (`require("postretro/combat")` in Luau). |
 | `setGhostAudio({ volume?, highPassHz?, lowPassHz?, drive?, periodMs? })` | `{ primitive: "setGhostAudio", args: { volume?, highPassHz?, lowPassHz?, drive?, periodMs? } }` | Changes the mod-wide Ghost bus mix. Import it from `postretro/audio` (`require("postretro/audio")` in Luau), not from the root module. Names no target: a whole body or a step. Each named field ramps on its own over `periodMs` (default 0); at least one of `volume`, `highPassHz`, `lowPassHz` or `drive` is required. See [ghost-links.md](ghost-links.md). |
-| `adjustSentiment(from, to, delta)` | `{ primitive: "adjustSentiment", args: { from, to, delta } }` | Adds `delta` to the live directional `from` → `to` relationship, starting from the authored baseline when unchanged. Negative deltas degrade it; positive deltas bond it. |
+| `adjustSentiment(from, to, delta)` | `{ primitive: "adjustSentiment", args: { from, to, delta } }` | Adds `delta` to the live directional `from` → `to` relationship, starting from the authored baseline when unchanged. Negative deltas degrade it; positive deltas bond it. Import it from `postretro/combat`. |
+| `setFriendlyFire(from, to, { damage, knockback?, dispatch?, shots? })` | `{ primitive: "setFriendlyFire", args: { from, to, damage, knockback?, dispatch?, shots? } }` | Replaces the live friendly-fire row from `from` toward `to`; see [Friendly fire](#friendly-fire). Import it from `postretro/combat`. |
 | `updateState(ref, value)` | `{ primitive: "setState", args: { slot: ref.slot, value } }` | Writes a global slot at the game-logic stage. Import it from the root `postretro` module (`require("postretro")` or the bare global in Luau), not from `postretro/ui`. Per-owner slots reject this legacy path. Literals use the normal readonly-gated coercion and range path. A `RuntimeValue` can read known projectable Number/Boolean slots, including readonly slots; its Number/Boolean output target must be writable. Unknown/nonprojectable inputs, readonly targets, and type-mismatched IR reject before firing. |
 | `appendText(ref, text)` | `{ primitive: "appendText", args: { slot: ref.slot, text } }` | Appends `text` to the current string value of a writable String state reference. |
 | `backspaceText(ref)` | `{ primitive: "backspaceText", args: { slot: ref.slot } }` | Removes the last character (one Unicode scalar value — never splits a UTF-8 sequence, but does not segment grapheme clusters). Empty is a silent no-op. |
@@ -5491,10 +5626,12 @@ operation (only `showDialog` carries the optional `onCommit`), and `closeDialog`
 pops. An unknown tree name warns and no-ops. A pop on an empty stack warns and
 no-ops.
 
-`setSentiment` and `adjustSentiment` take declared faction names and queue their
-write for the frame-end system-reaction drain, so AI observes it on the next
-fixed tick. Pairs are directional: `from` is the faction whose opinion changes,
-and `to` is the faction it changes toward. Unknown names and non-finite values
+`setSentiment`, `adjustSentiment` and `setFriendlyFire` take declared faction
+names, or `playerFaction` and `defaultEnemyFaction`, and queue their write for
+the frame-end system-reaction drain, so AI and hits observe it on the next
+fixed tick. Pairs are directional. For sentiment, `from` is the faction whose
+opinion changes and `to` the faction it changes toward; for friendly fire,
+`from` is the attacker's faction and `to` the victim's. Unknown names and non-finite values
 warn and no-op. The host owns this shared state; a connected client evaluates
 the reaction locally but makes no overlay write and sends no client-to-host
 reaction uplink.

@@ -56,6 +56,8 @@ The context is dropped after the data script completes. No live reference to the
 
 **Allegiance in policies.** `impact.target.grantHealth` adds health to the hit entity through the grant chokepoint, so a weapon can heal allies while it damages foes. It follows every chokepoint rule: clamp to max, a settled stateless NPC refuses revival, and named life states stay put. `impact.damageScale` is the friendly-fire row's damage scale on that hit (1 with no row); `impact.raw` stays the amount before the row. Target layer and ammo grants stay refused at bind: no consumer yet. The rest of allegiance is in progress (`in-progress/E16--combat-allegiance/`).
 
+**Allegiance authoring.** `postretro/combat` (§7) builds the manifest's `friendlyFire` rows, `{ fromFaction, toFaction, damage, knockback?, dispatch?, shots? }`, one per directed pair, and `friendlyFireDefaults: { sameFaction?, crossFaction? }`, written with a row's keys. One parser reads both runtimes' rows and `setFriendlyFire`'s `{ from, to, ...row }` step args alike (`scripting-core/src/data_descriptors/allegiance.rs`), so a `dispatch` list holds damage-type handles that lower as `{ kind, name }` and resolve by name. Every faction-name argument accepts the two reserved names. `shots` is the per-pair pass-through the host, client prediction and hit validation all read (`networking.md` §Combat authority, Bodies a friendly-fire row passes). Row semantics: `entity_model.md` §Components (Allegiance).
+
 **Trigger-pool composition.** `ModManifest.triggerPools` and `setupLevel`'s `triggerPools` use `{tag, arm XOR armPercentage, levels?}`. Drains warn and skip malformed entries and later duplicate tags. Each runtime accepts at most 4,096 array slots (JS `0..4095`, Luau `1..4096`); holes within that range are valid, while an oversized array warns and the whole field is ignored. For mod-global pools, empty/absent `levels` matches every level and non-empty values use exact, case-sensitive catalog-tag intersection. The active order is matching globals first, then level-local pools; a local pool with the same tag replaces the matching global. Level-local `levels` is retained for parity but does not filter the declaring level. One host-only arming pass runs at level install before `levelLoad`; its selection is neither script-observable nor wire behavior. Staged mod reload replaces global definitions and immediately recomposes active definitions without re-rolling the live level. The next install performs the new roll.
 
 **Mod-init context lifecycle.** Engine init runs `start-script.{ts,luau}` at the selected mod root (`content/<name>` for `--mod <name>`, the loaded map's derived content root, or the default dev root). TypeScript authors write `export default defineMod({...})`; `scripts-build` lowers that default export to the engine-reserved script-mode slot `globalThis.__postretroModManifest` before stripping module declarations. Luau authors `return defineMod({...})` from `start-script.luau`. `defineMod` is a pure SDK helper whose parameter is the generated `ModManifestInput` type and whose output is `ModManifest`. Importing a module that defines manifest data performs no FFI; only the default export / chunk return crosses into Rust. Entity-type registrations arrive as `entities: EntityTypeDescriptor[]` on the manifest; the engine drains them into the engine-global type registry after manifest validation. Store declarations, UI trees, passive presentation templates, theme data, map catalog entries, and frontend declarations arrive as manifest data, not import-time side effects, and commit only after script evaluation and manifest validation succeeds. UI trees and presentation templates use the same per-runtime widget bridge. Template validation then narrows the vocabulary to passive widgets and permits producer-stamped facts; ordinary UI trees reject fact sources. Rust clones and retains valid descriptors before the VM drops. A failed attempt changes neither registry. Repeated init after platform resume accepts identical store schemas without resetting values. They survive level loads. Each descriptor declares an optional `canonicalName`; the second dispatch sweep (see `build_pipeline.md §Built-in Classname Routing`) matches map placements only when that value belongs to a descriptor with a placeable component. Absence, or a descriptor with no placeable component, means the archetype is not directly placeable from a map source. Weapon-only descriptors still use `canonicalName` as equip targets for player/default weapon selection. The engine errors at init if: both `.js` and `.lua[u]` start-scripts exist; in release builds, neither exists; the TypeScript default manifest export is missing or not an object; the Luau chunk returns no manifest or a non-table value; manifest initialization throws; or the manifest is missing required `name`, `id`, or `version`. In debug builds, an absent start-script commits an empty mod snapshot without creating a mod-init context. Retained live slots stay intact and current declaration membership clears; a valid full ledger snapshot remains available for changed-key protection (or is `None` when absent). Domain scripts (actors, weapons, UI builders, map catalogs, etc.) are pulled in by the start-script via `import` (TS) or `require` (Luau) — there is no auto-scan.
@@ -334,11 +336,13 @@ The TypeScript declaration file declares both SDK module IDs:
 tree/state helpers, UI reactions, game-state refs used by UI, and theme token
 helpers. A third, `"postretro/audio"`, holds audio subsystem APIs:
 `setGhostAudio` first, then music layering. It is not re-exported from
-`"postretro"`. Moving `playSound` there is a later breaking change. Decided, not yet built (`ready/E16--combat-allegiance/`): a
-fourth, `"postretro/combat"`, holds allegiance authoring — factions, sentiment
-and friendly-fire rows, the built-in faction names, and the live sentiment and
-friendly-fire verbs. Those names leave `"postretro"`, `"postretro/ui"` and
-Luau's bare globals. A mod-root
+`"postretro"`. Moving `playSound` there is a later breaking change. A
+fourth, `"postretro/combat"` (`sdk/lib/combat.{ts,luau}`), holds allegiance
+authoring: `defineFaction`, `sentiment` and `friendlyFire` rows, the built-in
+faction names `playerFaction` and `defaultEnemyFaction`, and the live verbs
+`setSentiment`, `adjustSentiment` and `setFriendlyFire`. None of them is on
+`"postretro"`, `"postretro/ui"` or a Luau bare global; damage types and impact
+policies stay in `"postretro"`. A mod-root
 `tsconfig.json` covers `start-script.ts` and every script below it, and
 resolves every module ID to the same generated declaration file. The dev mod's
 config is a byte copy of `sdk/templates/tsconfig.json`; a script-compiler test
@@ -346,8 +350,9 @@ fails when they differ, a tool test pins the template's paths to the folder the
 tool writes, and `sdk-check` resolves them in a project made from a bundle. A config under
 `scripts/` alone leaves the start script in an inferred editor project with no
 SDK types. Luau exposes the same split through literal
-`require("postretro")`, `require("postretro/ui")` and
-`require("postretro/audio")` overloads in `postretro.d.luau`. Each new module
+`require("postretro")`, `require("postretro/ui")`,
+`require("postretro/audio")` and `require("postretro/combat")` overloads in
+`postretro.d.luau`. Each new module
 ID also joins the script compiler's specifier allowlist and build-side Luau
 `require`.
 

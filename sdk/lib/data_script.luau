@@ -724,12 +724,14 @@ end
 --- `config.name`, `config.id`, and `config.version` are required. The id gates
 --- multiplayer admission; the version is display-only and never compared. The
 --- first committed id and version remain active across staged reloads. Optional
---- arrays include `entities`, `factions`, `sentiment`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`,
+--- arrays include `entities`, `factions`, `sentiment`, `friendlyFire`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`,
 --- `reactions`, `events`, `crossings`, `triggerEvents`, `triggerPools`,
 --- `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. Pure: no engine side
 --- effects until the manifest is returned and validated. `factionSentimentDecay`
 --- is an optional non-negative global return-to-baseline rate; it defaults to
 --- zero (hold), and an individual sentiment row may override it with `decay`.
+--- `friendlyFireDefaults` holds the `sameFaction` and `crossFaction` rows a
+--- pair without its own `friendlyFire` row takes.
 function DataScriptSdk.defineMod<T>(config: T & { stores: any?, defenseLayers: any?, damageTypes: any?, statuses: any?, attackTokens: any? }): T
   if
     config.stores == nil
@@ -768,32 +770,6 @@ function DataScriptSdk.defineMod<T>(config: T & { stores: any?, defenseLayers: a
     manifest.attackTokens = resolved
   end
   return manifest
-end
-
---- Pure builder for a stable named faction declaration. Include the result in
---- `defineMod({ factions = { ... } })`; archetypes refer to the name through
---- `components.faction`. Names beginning with `@postretro.` are engine-reserved.
-function DataScriptSdk.defineFaction(name: string): FactionDescriptor
-  return { name = name }
-end
-
---- Build one directed faction relationship for `sentiment` in the returned
---- mod manifest. Negative sentiment is hostile, zero neutral, and positive
---- allied; the engine validates both faction names at manifest drain. An
---- optional non-negative `decay` rate overrides `factionSentimentDecay`; zero
---- holds this relationship after a runtime change.
-function DataScriptSdk.sentiment(
-  fromFaction: string,
-  toFaction: string,
-  values: { sentiment: number, tolerance: number?, decay: number? }
-): FactionSentimentDescriptor
-  return {
-    fromFaction = fromFaction,
-    toFaction = toFaction,
-    sentiment = values.sentiment,
-    tolerance = values.tolerance,
-    decay = values.decay,
-  }
 end
 
 --- Configure one engine command for `input.commands` in the returned mod

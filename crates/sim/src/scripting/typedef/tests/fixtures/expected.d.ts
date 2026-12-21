@@ -3371,12 +3371,8 @@ declare module "postretro" {
   export type WeaponEntityDescriptor = EntityTypeDescriptor & { components: EntityTypeComponents & { weapon: WeaponDescriptor } };
   /** Lowers `components.inventory.loadout` weapon references and `components.mesh.mounts[].item` weapon or gear references to their canonical names after validating each reference by value. Validates each behavior `action.wield` (closed keys, a weapon descriptor, a string `at`); the engine lowers that handle. */
   export function defineEntity<T>(descriptor: T & EntityTypeDescriptor): T;
-  /** Pure identity builder for the mod manifest consumed from the default export. `config.name`, `config.id`, and `config.version` are required. Peers must declare the same id to connect. `id` must match `[A-Za-z0-9_.-]{1,64}`; `:` is not allowed, and the id may not consist entirely of dots. `version` is displayed and never compared; neither field is a security mechanism. Optional arrays include `entities`, `factions`, `sentiment`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`, `reactions`, `events`, `crossings`, `triggerEvents`, `triggerPools`, `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. `factionSentimentDecay` is an optional non-negative return-to-baseline rate and defaults to zero (hold). */
+  /** Pure identity builder for the mod manifest consumed from the default export. `config.name`, `config.id`, and `config.version` are required. Peers must declare the same id to connect. `id` must match `[A-Za-z0-9_.-]{1,64}`; `:` is not allowed, and the id may not consist entirely of dots. `version` is displayed and never compared; neither field is a security mechanism. Optional arrays include `entities`, `factions`, `sentiment`, `friendlyFire`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`, `reactions`, `events`, `crossings`, `triggerEvents`, `triggerPools`, `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. `factionSentimentDecay` is an optional non-negative return-to-baseline rate and defaults to zero (hold). `friendlyFireDefaults` holds the `sameFaction` and `crossFaction` rows a pair without its own `friendlyFire` row takes. */
   export function defineMod(config: ModManifestInput): ModManifest;
-  /** Build a stable named faction declaration for `ModManifest.factions`. Entity archetypes refer to its name through `components.faction`; the engine assigns the numeric storage index at manifest commit. Names beginning with `@postretro.` are engine-reserved. */
-  export function defineFaction(name: string): FactionDescriptor;
-  /** Build one directed relationship for `ModManifest.sentiment`; negative sentiment is hostile, zero neutral, and positive allied. Optional non-negative `decay` overrides the global return-to-baseline rate; zero holds the pair. */
-  export function sentiment(fromFaction: string, toFaction: string, values: Pick<FactionSentimentDescriptor, "sentiment" | "tolerance" | "decay">): FactionSentimentDescriptor;
   /** Configure one engine command for `ModInput.commands`: its default bindings on each device class, and its label, category, order and visibility in the controls panel. Pure: returns one entry and registers nothing, so a result that is never listed configures nothing. List order is manifest order; a command listed again replaces its earlier entry in that entry's place, so its conflicts and `order` ties rank from there. */
   export function configureCommand(command: CommandId, settings?: ModInputCommandSettings & { command?: never }): ModInputCommand;
   /** Pure identity builder for a fluid declaration in `ModManifest.fluids`. A map's `fluid_volume` names it through its `fluid` key; declaration order assigns its index. A field out of range, or a repeated name, is rejected with a warning naming the field, and the first declaration stands. `status`, a status handle, is the exception: one naming a status `defineMod` does not register fails the load. */
@@ -4054,10 +4050,6 @@ declare module "postretro/ui" {
   export function deleteCharacter(index: number): SystemReactionStep;
   /** Reach checkpoint `name`: the host or single player saves the run at it, then the character and the world file (outside an active run, the character and world file only); a connected client changes nothing. The `player_spawn`s with `checkpoint=<name>` form its arrival set for Continue, respawns and late joiners. */
   export function checkpoint(name: string): SystemReactionStep;
-  /** Set the live sentiment from `from` toward `to` at frame end. The pair is directional and baseline content remains immutable. Negative values degrade the relationship; positive values bond it. Unknown faction names warn and no-op. */
-  export function setSentiment(from: string, to: string, value: number): SystemReactionStep;
-  /** Add `delta` to the current live sentiment from `from` toward `to` at frame end (or its authored baseline when unchanged). The pair is directional. Negative deltas degrade the relationship; positive deltas bond it. Unknown faction names warn and no-op. */
-  export function adjustSentiment(from: string, to: string, delta: number): SystemReactionStep;
   export function appendText(ref: Ref<string>, text: string): SystemReactionStep;
   export function backspaceText(ref: Ref<string>): SystemReactionStep;
   export function clearText(ref: Ref<string>): SystemReactionStep;
@@ -4082,4 +4074,32 @@ declare module "postretro/audio" {
 
   /** Change the mod-wide Ghost bus mix during play. Returns a system reaction: a body on its own, or a step in a sequence or array body (it names no target). Applies on the host at its next tick, in call order, and replicates; does nothing on a connected client. Each named field ramps on its own over `periodMs`; an omitted field keeps its value and any ramp in flight, and fields no script set follow the manifest `audio.ghost`. A non-finite or out-of-range field, a call naming no field, or targets that would leave `highPassHz` at or above `lowPassHz` warn and drop the reaction. */
   export function setGhostAudio(fields: GhostAudioFields): SystemReactionStep;
+}
+
+declare module "postretro/combat" {
+  import type {
+    FactionDescriptor,
+    FactionSentimentDescriptor,
+    FriendlyFireDescriptor,
+    FriendlyFireRow,
+    SystemReactionStep,
+  } from "postretro";
+
+  /** The faction every player pawn carries. Any faction-name argument accepts it. */
+  export const playerFaction: "@postretro.player";
+  /** The faction a brain without `components.faction` joins. Any faction-name argument accepts it. */
+  export const defaultEnemyFaction: "@postretro.default-enemy";
+
+  /** Build a stable named faction declaration for `ModManifest.factions`. Entity archetypes refer to its name through `components.faction`; the engine assigns the numeric storage index at manifest commit. Names beginning with `@postretro.` are engine-reserved. */
+  export function defineFaction(name: string): FactionDescriptor;
+  /** Build one directed relationship for `ModManifest.sentiment`; negative sentiment is hostile, zero neutral, and positive allied. Optional non-negative `decay` overrides the global return-to-baseline rate; zero holds the pair. Without a `tolerance` the row adds none of its own. */
+  export function sentiment(fromFaction: string, toFaction: string, values: Pick<FactionSentimentDescriptor, "sentiment" | "tolerance" | "decay">): FactionSentimentDescriptor;
+  /** Build one directed row for `ModManifest.friendlyFire`: what a landed hit from `fromFaction` does to `toFaction`. `damage` scales damage and is required; `knockback` defaults to `damage`; `dispatch` (`true`, `false` or a list of damage types) says which hits register and defaults to `damage > 0`; `shots` (`"pass"` or `"stop"`) defaults to passing a hit the row reduces to nothing. Each name is a declared faction, `playerFaction` or `defaultEnemyFaction`; a pair appears at most once. */
+  export function friendlyFire(fromFaction: string, toFaction: string, values: FriendlyFireRow): FriendlyFireDescriptor;
+  /** Set the live sentiment from `from` toward `to` at frame end. The pair is directional and baseline content remains immutable. Negative values degrade the relationship; positive values bond it. Unknown faction names warn and no-op. */
+  export function setSentiment(from: string, to: string, value: number): SystemReactionStep;
+  /** Add `delta` to the current live sentiment from `from` toward `to` at frame end (or its authored baseline when unchanged). The pair is directional. Negative deltas degrade the relationship; positive deltas bond it. Unknown faction names warn and no-op. */
+  export function adjustSentiment(from: string, to: string, delta: number): SystemReactionStep;
+  /** Replace the live friendly-fire row from `from` toward `to` at frame end; the first hit to read it lands on the next tick. `values` takes a manifest row's keys and defaults. Host-owned: it replicates, saves with the run and resets with a new run. A write equal to the pair's authored row leaves no live row. An unknown faction or `dispatch` damage type warns and no-ops; a malformed row drops the reaction. */
+  export function setFriendlyFire(from: string, to: string, values: FriendlyFireRow): SystemReactionStep;
 }

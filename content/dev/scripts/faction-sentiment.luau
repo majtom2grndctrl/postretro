@@ -4,7 +4,8 @@
 -- This module intentionally mirrors the TS fixture's descriptors so a Luau
 -- mod can demonstrate the same sympathetic-backstab-brawl loop.
 
-local ReferenceEnemy = require("./reference-enemy.luau")
+local Combat = require("postretro/combat")
+local ReferenceEnemy = require("./scripts/reference-enemy.luau")
 
 local M = {}
 
@@ -57,11 +58,11 @@ M.factionSentimentBackstab = defineImpactEvent(
 
 M.factionSentimentStoryBeat = defineReaction(
   "faction-sentiment.story-beat",
-  setSentiment(M.SENTIMENT_CABAL_FACTION, M.SENTIMENT_RESISTANCE_FACTION, -1)
+  Combat.setSentiment(M.SENTIMENT_CABAL_FACTION, M.SENTIMENT_RESISTANCE_FACTION, -1)
 )
 M.factionSentimentPlayerChoice = defineReaction(
   "faction-sentiment.player-choice",
-  adjustSentiment(M.SENTIMENT_RESISTANCE_FACTION, M.SENTIMENT_CABAL_FACTION, -0.25)
+  Combat.adjustSentiment(M.SENTIMENT_RESISTANCE_FACTION, M.SENTIMENT_CABAL_FACTION, -0.25)
 )
 M.factionSentimentReactions = {
   M.factionSentimentStoryBeat,

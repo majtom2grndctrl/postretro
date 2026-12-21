@@ -372,8 +372,6 @@ fn typescript_ui_module_declaration_is_generated() {
             && ui_module.contains("export function createLocalState")
             && ui_module.contains("export const ui:")
             && ui_module.contains("export function showDialog(")
-            && ui_module.contains("export function setSentiment(from: string, to: string, value: number): SystemReactionStep;")
-            && ui_module.contains("export function adjustSentiment(from: string, to: string, delta: number): SystemReactionStep;")
             && ui_module.contains("export function returnToFrontend(): SystemReactionStep;")
             && ui_module.contains("export function leaveSession(): SystemReactionStep;")
             && ui_module.contains("export function endSession(): SystemReactionStep;")
@@ -447,6 +445,69 @@ fn set_ghost_audio_is_declared_on_postretro_audio_and_not_the_root_module() {
         .map(|(block, _)| block)
         .expect("PostretroModule declaration");
     assert!(!root_module.contains("setGhostAudio"));
+}
+
+// F14: the allegiance names are declared by `postretro/combat` in both
+// outputs, with a literal Luau `require` overload, and nowhere else: not on
+// the root or UI module and not as Luau bare globals.
+#[test]
+fn allegiance_names_are_declared_on_postretro_combat_only() {
+    use crate::scripting::typedef::register_all;
+    use postretro_entities::ctx::ScriptCtx;
+    use postretro_scripting_core::luau_prelude::POSTRETRO_COMBAT_MODULE_EXPORTS;
+
+    let mut r = PrimitiveRegistry::new();
+    register_all(&mut r, ScriptCtx::new());
+    let ts = generate_typescript(&r);
+    let luau = generate_luau(&r);
+
+    let combat_module = ts_module_block(&ts, "postretro/combat");
+    let luau_combat = luau
+        .split_once("export type PostretroCombatModule = {\n")
+        .and_then(|(_, rest)| rest.split_once("\n}\n"))
+        .map(|(block, _)| block)
+        .expect("PostretroCombatModule declaration");
+    let luau_root = luau
+        .split_once("export type PostretroModule = {\n")
+        .and_then(|(_, rest)| rest.split_once("\n}\n"))
+        .map(|(block, _)| block)
+        .expect("PostretroModule declaration");
+    for export in POSTRETRO_COMBAT_MODULE_EXPORTS {
+        assert!(
+            combat_module.contains(&format!("export function {export}("))
+                || combat_module.contains(&format!("export const {export}: ")),
+            "TypeScript `postretro/combat` missing `{export}`:\n{combat_module}"
+        );
+        assert!(
+            luau_combat.contains(&format!("  {export}: ")),
+            "PostretroCombatModule missing `{export}`"
+        );
+        for module in ["postretro", "postretro/ui", "postretro/audio"] {
+            let block = ts_module_block(&ts, module);
+            assert!(
+                !block.contains(&format!("function {export}("))
+                    && !block.contains(&format!("const {export}: ")),
+                "`{module}` must not declare `{export}`"
+            );
+        }
+        assert!(
+            !luau_root.contains(&format!("  {export}: ")),
+            "PostretroModule must not carry `{export}`"
+        );
+        assert!(
+            !luau.contains(&format!("declare function {export}("))
+                && !luau.contains(&format!("declare {export}: ")),
+            "`{export}` is never a bare Luau global"
+        );
+    }
+    assert!(combat_module.contains("export const playerFaction: \"@postretro.player\";"));
+    assert!(combat_module.contains(
+        "export function setFriendlyFire(from: string, to: string, values: FriendlyFireRow): SystemReactionStep;"
+    ));
+    assert!(
+        luau.contains("& ((path: \"postretro/combat\") -> PostretroCombatModule)"),
+        "Luau require overload for postretro/combat missing"
+    );
 }
 
 /// The runtime-value vocabulary (scripting.md §11) is a closed union: every

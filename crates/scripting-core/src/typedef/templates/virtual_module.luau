@@ -2,8 +2,9 @@
 -- ---------------------------------------------------------------------------
 -- Luau SDK virtual modules. Runtime module tables contain values only; these
 -- structural aliases describe the read-only engine-owned singletons returned by
--- literal `require` calls. Root `postretro` excludes UI and audio authoring APIs;
--- `postretro/audio` holds audio subsystem builders; `postretro/ui`
+-- literal `require` calls. Root `postretro` excludes UI, audio and allegiance
+-- authoring APIs; `postretro/audio` holds audio subsystem builders;
+-- `postretro/combat` holds factions, sentiment and friendly fire; `postretro/ui`
 -- is typed directly from SDK function signatures instead of bare globals.
 
 --- Accessibility toggles a menu button may cycle.
@@ -131,10 +132,6 @@ export type PostretroUiModule = {
   deleteCharacter: (index: number) -> SystemReactionStep,
   --- Reach checkpoint `name`: the host or single player saves the run at it, then the character and the world file (outside an active run, the character and world file only); a connected client changes nothing. The `player_spawn`s with `checkpoint=<name>` form its arrival set for Continue, respawns and late joiners.
   checkpoint: (name: string) -> SystemReactionStep,
-  --- Set the live directional sentiment from `from` toward `to` at frame end. Negative values degrade the relationship; positive values bond it.
-  setSentiment: (from: string, to: string, value: number) -> SystemReactionStep,
-  --- Add `delta` to the current live directional sentiment from `from` toward `to` at frame end. Negative deltas degrade the relationship; positive deltas bond it.
-  adjustSentiment: (from: string, to: string, delta: number) -> SystemReactionStep,
   --- Open the engine keyboard modal. Optional `onCommit` fires when text entry commits. Optional `target` is the writable String slot the entry is for: the keyboard opens with its text, and commit copies the entry into it.
   openTextEntry: (onCommit: string?, target: Ref<string>?) -> SystemReactionStep,
   KEYBOARD_TREE: "keyboard",
@@ -162,6 +159,25 @@ export type GhostAudioFields = { volume: number?, highPassHz: number?, lowPassHz
 export type PostretroAudioModule = {
   --- Change the mod-wide Ghost bus mix during play. Returns a system reaction: a body on its own, or a step in a sequence or array body (it names no target). Applies on the host at its next tick and replicates; does nothing on a connected client. Each named field ramps on its own over `periodMs`; omitted fields keep their value and ramp. Out-of-range, non-finite, empty, or crossing-cutoff calls warn and drop.
   setGhostAudio: (fields: GhostAudioFields) -> SystemReactionStep,
+}
+
+export type PostretroCombatModule = {
+  --- The faction every player pawn carries. Any faction-name argument accepts it.
+  playerFaction: "@postretro.player",
+  --- The faction a brain without `components.faction` joins. Any faction-name argument accepts it.
+  defaultEnemyFaction: "@postretro.default-enemy",
+  --- Pure builder for a stable named faction declaration for `factions`. Archetypes refer to its name through `components.faction`. Names beginning with `@postretro.` are engine-reserved.
+  defineFaction: (name: string) -> FactionDescriptor,
+  --- Build one directed relationship for `sentiment`: negative hostile, zero neutral, positive allied. Optional non-negative `decay` overrides `factionSentimentDecay`; zero holds the pair. Without a `tolerance` the row adds none of its own.
+  sentiment: (fromFaction: string, toFaction: string, values: { sentiment: number, tolerance: number?, decay: number? }) -> FactionSentimentDescriptor,
+  --- Build one directed row for `friendlyFire`: what a landed hit from `fromFaction` does to `toFaction`. `damage` is required; `knockback` defaults to `damage`; `dispatch` (`true`, `false` or a list of damage types) defaults to `damage > 0`; `shots` (`"pass"` or `"stop"`) defaults to passing a hit the row reduces to nothing. A pair appears at most once.
+  friendlyFire: (fromFaction: string, toFaction: string, values: FriendlyFireRow) -> FriendlyFireDescriptor,
+  --- Set the live directional sentiment from `from` toward `to` at frame end. Negative values degrade the relationship; positive values bond it. Unknown faction names warn and no-op.
+  setSentiment: (from: string, to: string, value: number) -> SystemReactionStep,
+  --- Add `delta` to the current live directional sentiment from `from` toward `to` at frame end. Negative deltas degrade the relationship; positive deltas bond it. Unknown faction names warn and no-op.
+  adjustSentiment: (from: string, to: string, delta: number) -> SystemReactionStep,
+  --- Replace the live friendly-fire row from `from` toward `to` at frame end; the first hit to read it lands on the next tick. `values` takes a manifest row's keys and defaults. Host-owned: it replicates, saves with the run and resets with a new run. An unknown faction or `dispatch` damage type warns and no-ops; a malformed row drops the reaction.
+  setFriendlyFire: (from: string, to: string, values: FriendlyFireRow) -> SystemReactionStep,
 }
 
 export type PostretroModule = {
@@ -206,10 +222,6 @@ export type PostretroModule = {
   defineEntity: typeof(defineEntity),
   --- Pure identity builder for the mod manifest. `config.name`, `config.id`, and `config.version` are required.
   defineMod: typeof(defineMod),
-  --- Pure builder for a stable named faction declaration. Names beginning with `@postretro.` are engine-reserved.
-  defineFaction: typeof(defineFaction),
-  --- Build one directed faction relationship for a mod manifest.
-  sentiment: typeof(sentiment),
   --- Configure one engine command's default bindings and controls-panel presentation for a mod manifest's `input.commands`.
   configureCommand: typeof(configureCommand),
   --- Pure identity builder for a fluid declaration in a mod manifest's `fluids`.
@@ -283,4 +295,5 @@ export type PostretroModule = {
 declare require: ((path: "postretro") -> PostretroModule)
   & ((path: "postretro/ui") -> PostretroUiModule)
   & ((path: "postretro/audio") -> PostretroAudioModule)
+  & ((path: "postretro/combat") -> PostretroCombatModule)
   & ((path: string) -> any)

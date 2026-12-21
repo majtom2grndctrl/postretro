@@ -1546,7 +1546,7 @@ mod tests {
         .expect("QuickJS faction manifest should parse");
         let luau = run_mod_init_luau(
             &[],
-            "return defineMod({ name = 'Factions', id = 'factions', version = '1', factions = { defineFaction('cabal'), defineFaction('resistance') }, sentiment = { sentiment('cabal', 'resistance', { sentiment = -0.75, tolerance = 0.25 }) }, entities = {{ canonicalName = 'cabal_grunt', components = { faction = 'cabal' } }, { canonicalName = 'resistance_guard', components = { faction = 'resistance' } }} })",
+            "local Combat = require('postretro/combat') return defineMod({ name = 'Factions', id = 'factions', version = '1', factions = { Combat.defineFaction('cabal'), Combat.defineFaction('resistance') }, sentiment = { Combat.sentiment('cabal', 'resistance', { sentiment = -0.75, tolerance = 0.25 }) }, entities = {{ canonicalName = 'cabal_grunt', components = { faction = 'cabal' } }, { canonicalName = 'resistance_guard', components = { faction = 'resistance' } }} })",
             "factions.luau",
             Path::new("."),
         )

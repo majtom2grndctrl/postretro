@@ -468,7 +468,12 @@ fn validate_bare_sdk_imports(module: &swc_ecma_ast::Module, path: &Path) -> Resu
 /// Every engine SDK module id. Imports from these resolve to prelude globals
 /// and are stripped; the generated declarations type each one, and
 /// `sdk/templates/tsconfig.json` maps each one to them (`sdk_tsconfig_tests`).
-const BARE_SDK_SPECIFIERS: [&str; 3] = ["postretro", "postretro/ui", "postretro/audio"];
+const BARE_SDK_SPECIFIERS: [&str; 4] = [
+    "postretro",
+    "postretro/ui",
+    "postretro/audio",
+    "postretro/combat",
+];
 
 fn is_bare_sdk_specifier(specifier: &str) -> bool {
     BARE_SDK_SPECIFIERS.contains(&specifier)
@@ -1013,6 +1018,39 @@ mod tests {
         assert!(
             js.contains("setGhostAudio"),
             "bundled output dropped the audio call site: {js}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    // F14: the allegiance names resolve from `postretro/combat`, an SDK
+    // module id stripped to the prelude globals like `postretro/audio`.
+    #[test]
+    fn bundle_drops_postretro_combat_bare_specifier_imports() {
+        let dir = unique_tempdir("bare-combat");
+        let entry = dir.join("entry.ts");
+
+        fs::write(
+            &entry,
+            r#"
+            import { defineReaction } from "postretro";
+            import { playerFaction, setFriendlyFire } from "postretro/combat";
+            const betray = defineReaction("drones.betray", setFriendlyFire("drones", playerFaction, { damage: 1 }));
+            void betray;
+            "#,
+        )
+        .unwrap();
+
+        let canonical_entry = fs::canonicalize(&entry).unwrap();
+        let js = bundle_entry(&canonical_entry).expect("bundle should succeed");
+
+        assert!(
+            !js.contains("import ") && !js.contains("\"postretro/combat\""),
+            "bundled output still references the bare `postretro/combat` specifier: {js}"
+        );
+        assert!(
+            js.contains("setFriendlyFire") && js.contains("playerFaction"),
+            "bundled output dropped the combat call site: {js}"
         );
 
         let _ = fs::remove_dir_all(&dir);

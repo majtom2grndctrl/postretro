@@ -1891,11 +1891,12 @@ mod tests {
                 "Luau",
                 "start-script.luau",
                 r#"
+                    local Combat = require("postretro/combat")
                     return {
                         name = "Sentiment", id = "sentiment", version = "1",
                         factions = {{ name = "cabal" }, { name = "resistance" }},
                         factionSentimentDecay = 0.1,
-                        sentiment = {sentiment("cabal", "resistance", {
+                        sentiment = {Combat.sentiment("cabal", "resistance", {
                             sentiment = -0.75, tolerance = 0.25, decay = 0.25,
                         })},
                     }
@@ -2299,11 +2300,17 @@ mod tests {
         )
         .unwrap();
         fs::write(
+            dir.join("postretro/combat.luau"),
+            r#"error("shadow postretro/combat.luau was read")"#,
+        )
+        .unwrap();
+        fs::write(
             dir.join("start-script.luau"),
             r#"
             local root = require("postretro")
             local UI = require("postretro/ui")
             local Audio = require("postretro/audio")
+            local Combat = require("postretro/combat")
             assert(Audio.setGhostAudio({ volume = 0.5 }).primitive == "setGhostAudio", "Audio.setGhostAudio must be the SDK builder")
             assert(root.setGhostAudio == nil, "root module must not expose setGhostAudio")
             local helper = require("./helpers/entity")
@@ -2313,8 +2320,9 @@ mod tests {
             assert(UI.getGameState().player.health.slot == "player.health", "UI getGameState must expose refs")
             assert(root.Text == nil, "root module must not expose UI factories")
             assert(root.showDialog == nil, "root module must not expose UI reactions")
-            local stagedFaction = root.defineFaction("staged")
-            assert(stagedFaction.name == "staged", "root defineFaction must build a faction descriptor")
+            assert(root.defineFaction == nil, "root module must not expose defineFaction")
+            local stagedFaction = Combat.defineFaction("staged")
+            assert(stagedFaction.name == "staged", "Combat.defineFaction must build a faction descriptor")
             return {
                 name = "VirtualDeps",
                 id = "virtual-deps",
@@ -2352,7 +2360,8 @@ mod tests {
                 .iter()
                 .any(|path| path.ends_with("postretro")
                     || path.ends_with("postretro/ui")
-                    || path.ends_with("postretro/audio")),
+                    || path.ends_with("postretro/audio")
+                    || path.ends_with("postretro/combat")),
             "virtual module names must not be recorded as dependency paths"
         );
         assert!(
@@ -2366,6 +2375,12 @@ mod tests {
                 .dependency_paths
                 .contains(&dir.join("postretro/audio.luau").canonicalize().unwrap()),
             "shadow file for postretro/audio must not enter dependency output"
+        );
+        assert!(
+            !manifest
+                .dependency_paths
+                .contains(&dir.join("postretro/combat.luau").canonicalize().unwrap()),
+            "shadow file for postretro/combat must not enter dependency output"
         );
         assert!(
             !manifest

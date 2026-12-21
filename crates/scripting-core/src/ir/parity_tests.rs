@@ -486,32 +486,62 @@ fn fluent_predicate_crossings_lower_to_the_same_ir_in_both_runtimes() {
     );
 }
 
+// F14: every `postretro/combat` builder produces one shape in both runtimes,
+// and a `setFriendlyFire` step inside `defineReaction` keeps its `dispatch`
+// damage-type handles through lowering, so the step parses as the manifest
+// row does.
 #[test]
-fn faction_sentiment_reaction_builders_match_across_authoring_runtimes() {
-    // The TypeScript fixture travels through scripts-build before it reaches
-    // QuickJS; the Luau fixture loads the same public virtual UI module. Pin
-    // both exact camelCase primitive spellings and directional argument keys.
+fn allegiance_builders_match_across_authoring_runtimes() {
     const TYPESCRIPT_FIXTURE: &str = r#"
-        import { adjustSentiment, setSentiment } from "postretro/ui";
+        import { defineDamageType, defineReaction } from "postretro";
+        import {
+          adjustSentiment, defaultEnemyFaction, defineFaction, friendlyFire, playerFaction,
+          sentiment, setFriendlyFire, setSentiment,
+        } from "postretro/combat";
+        const mend = defineDamageType("mend", { health: 1 });
         JSON.stringify({
+          names: [playerFaction, defaultEnemyFaction],
+          faction: defineFaction("drones"),
+          sentiment: sentiment("drones", playerFaction, { sentiment: 1 }),
+          row: friendlyFire(playerFaction, "drones", { damage: 0, dispatch: [mend], shots: "stop" }),
           set: setSentiment("cabal", "resistance", -1),
           adjust: adjustSentiment("resistance", "cabal", 0.25),
+          betray: defineReaction("drones.betray", [
+            setFriendlyFire(playerFaction, "drones", { damage: 0, knockback: 0.5, dispatch: [mend] }),
+          ]),
         });
     "#;
     const LUAU_FIXTURE: &str = r#"
-        local Ui = require("postretro/ui")
+        local Postretro = require("postretro")
+        local Combat = require("postretro/combat")
+        local mend = Postretro.defineDamageType("mend", { health = 1 })
         return {
-          set = Ui.setSentiment("cabal", "resistance", -1),
-          adjust = Ui.adjustSentiment("resistance", "cabal", 0.25),
+          names = { Combat.playerFaction, Combat.defaultEnemyFaction },
+          faction = Combat.defineFaction("drones"),
+          sentiment = Combat.sentiment("drones", Combat.playerFaction, { sentiment = 1 }),
+          row = Combat.friendlyFire(Combat.playerFaction, "drones", { damage = 0, dispatch = { mend }, shots = "stop" }),
+          set = Combat.setSentiment("cabal", "resistance", -1),
+          adjust = Combat.adjustSentiment("resistance", "cabal", 0.25),
+          betray = Postretro.defineReaction("drones.betray", {
+            Combat.setFriendlyFire(Combat.playerFaction, "drones", { damage = 0, knockback = 0.5, dispatch = { mend } }),
+          }),
         }
     "#;
 
     let typescript = quickjs_fixture_value(TYPESCRIPT_FIXTURE);
     let luau = luau_fixture_value(LUAU_FIXTURE);
-    assert_eq!(typescript, luau, "TS and Luau sentiment reactions diverged");
+    assert_eq!(typescript, luau, "TS and Luau allegiance builders diverged");
+    let mend = serde_json::json!({ "kind": "damageType", "name": "mend" });
     assert_eq!(
         typescript,
         serde_json::json!({
+            "names": ["@postretro.player", "@postretro.default-enemy"],
+            "faction": { "name": "drones" },
+            "sentiment": { "fromFaction": "drones", "toFaction": "@postretro.player", "sentiment": 1 },
+            "row": {
+                "fromFaction": "@postretro.player", "toFaction": "drones",
+                "damage": 0, "dispatch": [mend], "shots": "stop",
+            },
             "set": {
                 "primitive": "setSentiment",
                 "args": { "from": "cabal", "to": "resistance", "value": -1 },
@@ -520,8 +550,30 @@ fn faction_sentiment_reaction_builders_match_across_authoring_runtimes() {
                 "primitive": "adjustSentiment",
                 "args": { "from": "resistance", "to": "cabal", "delta": 0.25 },
             },
+            "betray": {
+                "name": "drones.betray",
+                "sequence": [{
+                    "primitive": "setFriendlyFire",
+                    "args": {
+                        "from": "@postretro.player", "to": "drones",
+                        "damage": 0, "knockback": 0.5, "dispatch": [mend],
+                    },
+                }],
+            },
         }),
-        "sentiment builders must preserve their directional command wire shapes"
+        "allegiance builders must keep the manifest row and reaction step shapes"
+    );
+
+    let args = typescript["betray"]["sequence"][0]["args"]
+        .as_object()
+        .expect("step args are an object");
+    let row = crate::data_descriptors::friendly_fire_row_from_json(args, &["from", "to"], "step")
+        .expect("the step parses as a row");
+    assert_eq!(
+        row.dispatch,
+        Some(crate::data_registry::FriendlyFireDispatch::Types(vec![
+            "mend".to_string()
+        ]))
     );
 }
 

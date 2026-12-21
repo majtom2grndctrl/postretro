@@ -4,10 +4,14 @@
 use std::path::Path;
 
 use super::{run_mod_init_luau, run_mod_init_quickjs};
-use crate::data_registry::{FriendlyFireVerdict, LiveFriendlyFire};
+use crate::data_descriptors::friendly_fire_row_from_json;
+use crate::data_registry::{
+    FriendlyFireDispatch, FriendlyFireVerdict, LiveFriendlyFire, PLAYER_FACTION_NAME,
+};
 use crate::primitives_registry::PrimitiveRegistry;
 use crate::quickjs::{QuickJsConfig, QuickJsSubsystem};
 use crate::runtime::ModManifestResult;
+use postretro_entities::ReactionDescriptor;
 
 const PLAYER: f32 = 0.0;
 const DEFAULT_ENEMY: f32 = 1.0;
@@ -286,5 +290,42 @@ fn allegiance_load_refusals_name_the_row() {
             panic!("an authored faction under `@postretro.` must be refused");
         };
         assert!(error.to_string().contains("reserved engine namespace"));
+    }
+}
+
+// A `setFriendlyFire` step drained from a manifest reaction keeps its
+// `dispatch` damage-type handles, so the frame-end drain reads the listed
+// types by name.
+#[test]
+fn set_friendly_fire_step_keeps_dispatch_types_through_the_reaction_drain() {
+    let manifests = load_both(
+        "reactions: [defineReaction('drones.mend-only', [
+            setFriendlyFire(playerFaction, 'drones', { damage: 0, dispatch: [{ kind: 'damageType', name: 'mend' }] }),
+        ])]",
+        "reactions = { (function()
+            local Combat = require('postretro/combat')
+            return defineReaction('drones.mend-only', {
+              Combat.setFriendlyFire(Combat.playerFaction, 'drones', { damage = 0, dispatch = { { kind = 'damageType', name = 'mend' } } }),
+            })
+          end)() }",
+    );
+    for manifest in &manifests {
+        let reaction = manifest
+            .reactions
+            .iter()
+            .find(|scoped| scoped.reaction.name == "drones.mend-only")
+            .expect("the reaction drains");
+        let ReactionDescriptor::Sequence(steps) = &reaction.reaction.descriptor else {
+            panic!("a step list drains as a sequence");
+        };
+        assert_eq!(steps[0].primitive, "setFriendlyFire");
+        let args = steps[0].args.as_object().expect("step args are an object");
+        assert_eq!(args["from"], PLAYER_FACTION_NAME);
+        let row = friendly_fire_row_from_json(args, &["from", "to"], "step")
+            .expect("the drained step parses as a row");
+        assert_eq!(
+            row.dispatch,
+            Some(FriendlyFireDispatch::Types(vec!["mend".to_string()]))
+        );
     }
 }

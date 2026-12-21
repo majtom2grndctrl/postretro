@@ -291,7 +291,7 @@ impl Session {
     }
 }
 
-// F15, co-op half: one player's mend hit heals a wounded teammate by the
+// Co-op half: one player's mend hit heals a wounded teammate by the
 // sidearm's damage, the teammate's client reads it on the next snapshot, and
 // a bullet from the same player passes the teammate and deals it nothing.
 #[test]

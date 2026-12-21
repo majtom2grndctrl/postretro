@@ -528,6 +528,9 @@ pub fn host_handle_transport_disconnect(
     if let (Some(seats), Some(pawn)) = (seat_table, previous_pawn) {
         seats.harvest_pawn(registry, pawn, life_state_names);
     }
+    // A rocket the client declared before leaving lands as declared: its
+    // waiting declaration binds before the client's declarations go.
+    pending_hit_declarations.bind_leaving_client_marches(open_shots, client_id);
     if let Some(pawn) = previous_pawn {
         pending_hit_declarations.remove_pawn_shots(allocator, pawn);
     }

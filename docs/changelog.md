@@ -34,9 +34,28 @@ someone holding the previous version's bundle takes.
    graph whose initial activity, or an initial it seats from there, is such an
    attack. Give the attack a mode with a `projectile`, or the rest another
    row.
+5. **Import the combat verbs from `postretro/combat`.** `defineFaction`,
+   `sentiment`, `setSentiment` and `adjustSentiment` moved there from
+   `postretro` and `postretro/ui`, and from the Luau bare globals: in Luau,
+   `require("postretro/combat")`. An existing project adds a
+   `postretro/combat` entry to its tsconfig `paths`, as `sdk/templates/tsconfig.json`
+   does. See "Friendly fire" in `docs/scripting-reference.md`.
+6. **Declare a same-faction row if your mod relied on infighting.** By
+   default a hit between two members of one faction now lands nothing and its
+   shot passes the body, where before it landed. Declare the row, e.g.
+   `friendlyFire(raiders, raiders, { damage: 1 })`. Players are in the player
+   faction, so co-op teammate damage is off by default.
 
 ### Added
 
+- Friendly fire. `friendlyFire(from, to, { damage, knockback?, dispatch?,
+  shots? })` rows and `friendlyFireDefaults` in `defineMod` decide what a hit
+  between factions does, and whether its shot passes the body. The
+  `setFriendlyFire` reaction step rewrites a pair's row in play.
+  `impact.target.grantHealth` heals a protected ally, and `impact.damageScale`
+  reads the row's scale on a hit. A sentiment row's `tolerance` is optional,
+  and both sentiment and friendly-fire rows accept `playerFaction` and
+  `defaultEnemyFaction`. See "Friendly fire" in `docs/scripting-reference.md`.
 - NPC equipment sets. An archetype declares named sets of carried weapons, worn
   gear (`defineGear`) and defense-layer capacities with `defineEquipment`. The
   `equipment` key on an enemy placement or an `entity_spawner` picks a set;

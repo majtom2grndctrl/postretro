@@ -1124,7 +1124,8 @@ declares a type named `fire`.
 - **One instance per status and applier.** The applier is the applying hit's
   damager, or with none its source: `fluid.lava` for lava, `script.applyStatus`
   for a reaction. Two players burning one enemy each own an instance: each
-  ticks, stacks and lasts on its own and credits its own player.
+  ticks, stacks and lasts on its own and credits its own player. Hits from
+  different factions whose damagers have left keep separate instances too.
 - **One application per applier per tick.** Eight pellets from one shotgun
   blast, or a rocket and its splash, apply once.
 - **`"refresh"`** resets the time left. **`"stack"`** adds a stack up to
@@ -3670,8 +3671,9 @@ Allegiance authoring lives in the `postretro/combat` module
 `setFriendlyFire`. None of them is on `postretro`, `postretro/ui` or a Luau
 bare global.
 
-Declare stable faction names in `defineMod({ factions: [...] })`, assign a brain
-archetype with `components.faction`, and declare directed relationships with
+Declare stable faction names in `defineMod({ factions: [...] })`, assign any
+archetype a faction with `components.faction` (brain or not; see
+[Friendly fire](#friendly-fire)), and declare directed relationships with
 `sentiment(fromFaction, toFaction, { sentiment, tolerance?, decay? })`. Negative
 sentiment is hostile, zero neutral, and positive allied. Relationships are
 directional: declare both rows when each faction's view differs. `components.tolerance`
@@ -3896,8 +3898,11 @@ defaults. It applies at the end of the frame, so the first hit to read it
 lands on the next tick. The host owns the live table: it reaches every client,
 saves with the run and resets with a new run, and a connected client's own
 write changes nothing until the host's arrives. There is no reset verb: to
-restore a pair, set its authored values. An undeclared faction or `dispatch`
-damage type warns and changes nothing; a malformed row drops the reaction.
+restore a pair, set its authored values. A write equal to the pair's authored
+or default row (the mod's, or the engine's when the pair has no row of its own)
+leaves no live row. An undeclared faction or `dispatch` damage type warns and
+changes nothing; a malformed row skips that step, and the reaction's other
+steps still run.
 
 ```typescript
 import { defineReaction } from "postretro";
@@ -3913,7 +3918,8 @@ export const betrayal = defineReaction("drones.betray", [
 A friendly-fire row or default row the manifest cannot read refuses the load,
 naming the row: an unknown faction, damage type or key, a row without
 `damage`, a `dispatch` that is neither a boolean nor a list of damage types, a
-negative or non-finite scale, an unknown `shots` value, or a duplicate pair.
+`dispatch` list of more than 256 distinct types, a negative or non-finite
+scale, an unknown `shots` value, or a duplicate pair.
 
 ### The no-target trap
 
@@ -5679,7 +5685,9 @@ holds the player's per-owner `persist: true` slots, their display name and
 everything they carry: health, weapons, magazines, ammo and defense layers. Gear
 always belongs to the character, so it goes with them into any run and to any
 co-op host. A run holds the level and checkpoint it last reached, the
-`persist: "run"` global slots and faction sentiment. The mod's world file holds
+`persist: "run"` global slots, faction sentiment and live friendly-fire rows.
+A run ended at the frontend keeps its live sentiment and friendly-fire rows
+until the next new run, Continue, or the end of the session. The mod's world file holds
 `persist: true` global slots, which no run resets.
 
 Declare how many slots of each the menu offers with a `saves` block:
@@ -5700,8 +5708,9 @@ return defineMod({
 The engine caps each count at 16 and warns when it clamps one. A mod without a
 `saves` block gets one character and one run, created and selected
 automatically, and its run lasts the whole time the game runs. Every existing
-mod keeps its progress that way, faction sentiment included. Such a mod saves
-its run-scoped globals and faction sentiment at level starts and checkpoints
+mod keeps its progress that way, faction sentiment and live friendly-fire rows
+included. Such a mod saves its run-scoped globals, faction sentiment and live
+friendly-fire rows at level starts and checkpoints
 only; changes since the last of them are lost at quit or return to the
 frontend.
 

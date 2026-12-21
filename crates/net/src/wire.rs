@@ -1676,7 +1676,7 @@ mod tests {
                     damage: 0.0,
                     knockback: 0.0,
                     dispatch: FRIENDLY_FIRE_DISPATCH_TYPES,
-                    dispatch_types: vec![1],
+                    dispatch_types: vec!["mend".to_string()],
                     shots: FRIENDLY_FIRE_SHOTS_DERIVED,
                 }],
             }),

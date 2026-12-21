@@ -69,6 +69,17 @@ fn apply_player_viewer_role(
 /// rides no wire field: an instance's faction cannot change while it lives, so
 /// the client derives it from the class through the host's own rule, and both
 /// machines' shots pass the same bodies.
+/// Stamp a pawn the wire classifies as one (it carries movement, the host's
+/// own pawn rule), whatever the client's copy of its descriptor holds.
+fn stamp_client_pawn_faction(registry: &mut EntityRegistry, id: EntityId) {
+    crate::sim::allegiance::stamp_spawn_faction(
+        registry,
+        id,
+        DescriptorSpawnPath::NetworkSlot,
+        None,
+    );
+}
+
 fn stamp_client_faction(
     entity_class: &str,
     descriptors: &[EntityTypeDescriptor],
@@ -128,13 +139,7 @@ pub(super) fn materialize_armed_local_pawn(
 ) -> bool {
     let entity_class = armed.entity_class.as_deref().unwrap_or("player");
     let entity_class = decode_replicated_descriptor_class(entity_class).canonical_name();
-    stamp_client_faction(
-        entity_class,
-        descriptors,
-        registry,
-        armed.entity_id,
-        DescriptorSpawnPath::NetworkSlot,
-    );
+    stamp_client_pawn_faction(registry, armed.entity_id);
     let had_mesh = registry
         .has_component_kind(armed.entity_id, postretro_entities::ComponentKind::Mesh)
         .unwrap_or(false);
@@ -233,13 +238,7 @@ pub(super) fn materialize_armed_remote_player(
     agent_params: Option<NavAgentParams>,
 ) -> bool {
     let entity_class = decode_replicated_descriptor_class(&remote.entity_class).canonical_name();
-    stamp_client_faction(
-        entity_class,
-        descriptors,
-        registry,
-        remote.entity_id,
-        DescriptorSpawnPath::NetworkSlot,
-    );
+    stamp_client_pawn_faction(registry, remote.entity_id);
     let materialized =
         crate::scripting::builtins::net_descriptor::materialize_net_mesh_presentation(
             entity_class,

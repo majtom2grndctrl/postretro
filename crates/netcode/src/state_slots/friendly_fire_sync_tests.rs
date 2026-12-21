@@ -149,7 +149,7 @@ fn damage(ctx: &ScriptCtx, from: f32, to: f32, damage_type: Option<&str>) -> (f3
 mod friendly_fire_overlay_lifecycle {
     use super::*;
 
-    // F2 (P2): two writes to a pair in one frame keep the later on the host
+    // Two writes to a pair in one frame keep the later on the host
     // and in the record; a loopback client sees it, then the next change.
     #[test]
     fn host_writes_reach_a_loopback_client_and_the_later_write_stands() {
@@ -200,7 +200,7 @@ mod friendly_fire_overlay_lifecycle {
     }
 }
 
-// F6 (P10, netcode half): a client's own write waits for the host; a late
+// A client's own write waits for the host; a late
 // joiner's first record carries the host's rows; a host clear clears it.
 #[test]
 fn client_converges_on_host_friendly_fire() {
@@ -254,7 +254,7 @@ fn client_converges_on_host_friendly_fire() {
     assert_eq!(client.friendly_fire.borrow().iter().len(), 0);
 }
 
-// F5 (P9): restoring a pair's table row, authored or default, leaves no
+// Restoring a pair's table row, authored or default, leaves no
 // overlay row in the record or the save; a refresh that makes an authored
 // row equal a live one drops it and keeps diverged ones.
 #[test]
@@ -361,7 +361,7 @@ fn overlay_drops_rows_equal_to_baseline() {
     assert_eq!(damage(&client, RAIDERS, DRONES, None), (0.25, true));
 }
 
-// F7 (P11): a reload that reorders the damage types keeps a live row on the
+// A reload that reorders the damage types keeps a live row on the
 // same type on the host and a loopback client; one that drops its type
 // removes the row with one warning.
 #[test]
@@ -371,7 +371,7 @@ fn overlay_rebases_dispatch_types_by_name() {
     let mut apply = ClientStateApply::new();
     write(&net.host, "drones", "drones", mend_only());
     let first = net.deliver(CLIENT_A, &mut apply, &client).unwrap();
-    assert_eq!(first.rows[0].dispatch_types, [1]);
+    assert_eq!(first.rows[0].dispatch_types, ["mend"]);
 
     let reload = |net: &mut Loopback, apply: &mut ClientStateApply, types: &[&str]| {
         commit(&net.host, factions(None), types);
@@ -381,7 +381,7 @@ fn overlay_rebases_dispatch_types_by_name() {
     };
     reload(&mut net, &mut apply, &["mend", "bullet"]);
     let reordered = net.deliver(CLIENT_A, &mut apply, &client).unwrap();
-    assert_eq!(reordered.rows[0].dispatch_types, [0]);
+    assert_eq!(reordered.rows[0].dispatch_types, ["mend"]);
     for machine in [&net.host, &client] {
         assert_eq!(damage(machine, DRONES, DRONES, Some("mend")), (0.0, true));
         assert_eq!(
@@ -410,19 +410,51 @@ fn overlay_rebases_dispatch_types_by_name() {
     }
 }
 
+// The digest does not cover the damage-type vocabulary, so peers may declare
+// it in different orders: a live `dispatch` row still names the same type on
+// the client, and the client acks it.
 #[test]
-fn client_refuses_a_record_naming_unknown_indices() {
+fn dispatch_types_resolve_by_name_across_vocabulary_orders() {
     let mut net = Loopback::new(&["bullet", "mend"]);
+    let client = machine(&["mend", "bullet"]);
+    let mut apply = ClientStateApply::new();
+    write(&net.host, "drones", "drones", mend_only());
+    let record = net.deliver(CLIENT_A, &mut apply, &client).unwrap();
+    assert_eq!(record.rows[0].dispatch_types, ["mend"]);
+    assert_eq!(damage(&client, DRONES, DRONES, Some("mend")), (0.0, true));
+    assert_eq!(
+        damage(&client, DRONES, DRONES, Some("bullet")),
+        (0.0, false)
+    );
+    assert!(net.record(CLIENT_A).is_none(), "the applied set is acked");
+}
+
+// A damage type the client does not declare rejects the whole record: no row
+// applies, not even a well-formed one ahead of it, and the set stays unacked.
+#[test]
+fn client_refuses_a_record_naming_undeclared_damage_types() {
+    let mut net = Loopback::new(&["bullet", "mend"]);
+    write(
+        &net.host,
+        PLAYER_FACTION_NAME,
+        "drones",
+        FriendlyFireRowDescriptor::damage(1.0),
+    );
     write(&net.host, "drones", "drones", mend_only());
     let client = machine(&["bullet"]);
     let mut apply = ClientStateApply::new();
     let capture = LogCapture::start();
-    net.deliver(CLIENT_A, &mut apply, &client);
+    let record = net.deliver(CLIENT_A, &mut apply, &client).unwrap();
+    assert_eq!(record.rows.len(), 2);
     capture.assert_logged_once(
         Level::Warn,
-        "names unknown damage type index 1; keeping existing overlay",
+        "names undeclared damage type `mend`; keeping existing overlay",
     );
     assert_eq!(client.friendly_fire.borrow().iter().len(), 0);
+    assert_eq!(
+        damage(&client, PLAYER_FACTION_INDEX, DRONES, None),
+        (0.0, false)
+    );
     assert!(
         net.record(CLIENT_A).is_some(),
         "an unapplied set stays unacked"

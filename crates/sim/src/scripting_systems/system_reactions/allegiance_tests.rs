@@ -145,7 +145,7 @@ fn friendly_fire_drain_writes_the_live_row_and_restoring_the_table_leaves_none()
     assert_eq!(ctx.friendly_fire.borrow().iter().len(), 0);
 }
 
-// F4, sim half: every allegiance verb resolves the reserved names.
+// Sim half: every allegiance verb resolves the reserved names.
 #[test]
 fn reserved_faction_names_resolve_in_verbs() {
     let ctx = context();

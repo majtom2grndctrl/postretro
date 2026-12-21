@@ -14,8 +14,9 @@ pub const MAX_FRIENDLY_FIRE_OVERRIDES: usize = 4096;
 /// Highest faction index a live row can name: the snapshot record carries u16.
 pub const MAX_FRIENDLY_FIRE_FACTION_INDEX: usize = u16::MAX as usize;
 
-/// Most damage types one live row's `dispatch` may list. Bounds the snapshot
-/// record a client decodes.
+/// Most damage types one row's `dispatch` may list, live or authored. Bounds
+/// the snapshot record a client decodes; the authored table holds to it too
+/// (`FactionRegistry::with_friendly_fire`).
 pub const MAX_FRIENDLY_FIRE_DISPATCH_TYPES: usize = 256;
 
 static NEXT_FRIENDLY_FIRE_GENERATION: AtomicU64 = AtomicU64::new(1);
@@ -191,8 +192,8 @@ impl FriendlyFireState {
             override_.row
                 != *baseline.friendly_fire_row(override_.from as f32, override_.to as f32)
         });
-        // Unconditional: a reload that only reorders damage types changes the
-        // indices the snapshot record carries for unchanged rows.
+        // Unconditional: the snapshot lowering checks each row's damage types
+        // against the reloaded vocabulary, so its cached record must rebuild.
         self.mark_mutated();
     }
 
@@ -385,7 +386,7 @@ mod tests {
         assert_eq!(state.iter().len(), MAX_FRIENDLY_FIRE_OVERRIDES);
     }
 
-    // P9: a refresh that makes an authored row equal a live one drops that
+    // A refresh that makes an authored row equal a live one drops that
     // overlay row; a diverged one stays.
     #[test]
     fn rebase_drops_rows_equal_to_the_refreshed_table_and_keeps_diverged_ones() {
@@ -408,8 +409,8 @@ mod tests {
         assert_eq!(state.get(RAIDERS, DRONES), Some(&row(0.25)));
     }
 
-    // P11 entities half: a dropped type removes the whole row with one warning;
-    // a reorder keeps it, naming the same type.
+    // A dropped type removes the whole row with one warning; a reorder keeps it,
+    // naming the same type.
     #[test]
     fn rebase_drops_rows_naming_undeclared_damage_types() {
         let mut registry = DataRegistry::new();

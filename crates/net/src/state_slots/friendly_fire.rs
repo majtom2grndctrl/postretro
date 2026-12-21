@@ -14,6 +14,9 @@ pub const FRIENDLY_FIRE_RECORD_KIND_DELTA: u16 = 1;
 pub const MAX_FRIENDLY_FIRE_ROWS: usize = 4096;
 /// Most damage types one row's `dispatch` list carries.
 pub const MAX_FRIENDLY_FIRE_ROW_DISPATCH_TYPES: usize = 256;
+/// Longest damage-type name a `dispatch` list carries, in UTF-8 bytes. Mirrors
+/// the engine's damage-type name bound; netcode asserts the two agree.
+pub const MAX_FRIENDLY_FIRE_DISPATCH_TYPE_NAME_BYTES: usize = 64;
 
 pub const FRIENDLY_FIRE_DISPATCH_NONE: u8 = 0;
 pub const FRIENDLY_FIRE_DISPATCH_ALL: u8 = 1;
@@ -25,8 +28,10 @@ pub const FRIENDLY_FIRE_SHOTS_STOP: u8 = 1;
 /// Pass exactly the hits the row reduces to nothing.
 pub const FRIENDLY_FIRE_SHOTS_DERIVED: u8 = 2;
 
-/// One directed diverged row. Faction and damage-type indices are content
-/// identities both peers share through the digest; saves hold names instead.
+/// One directed diverged row. Faction indices are content identities both
+/// peers share through the mod digest. Damage types cross by name: the digest
+/// does not cover the damage-type vocabulary, so peers may declare it in a
+/// different order or set, and an index would name a different type.
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct FriendlyFireWireRow {
     pub from_idx: u16,
@@ -34,9 +39,9 @@ pub struct FriendlyFireWireRow {
     pub damage: f32,
     pub knockback: f32,
     pub dispatch: u8,
-    /// Strictly ascending damage-type indices under
+    /// Strictly ascending damage-type names under
     /// [`FRIENDLY_FIRE_DISPATCH_TYPES`]; empty otherwise.
-    pub dispatch_types: Vec<u16>,
+    pub dispatch_types: Vec<String>,
     pub shots: u8,
 }
 
@@ -55,8 +60,9 @@ pub struct RawFriendlyFireRecord {
     pub rows: Vec<FriendlyFireWireRow>,
 }
 
-/// A record whose wire-local facts hold. The engine still checks its indices
-/// against the installed faction registry and damage vocabulary.
+/// A record whose wire-local facts hold. The engine still checks its faction
+/// indices against the installed faction registry and its damage-type names
+/// against the installed vocabulary.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FriendlyFireRecord {
     FullBaseline {
@@ -154,7 +160,7 @@ impl std::fmt::Display for FriendlyFireValidationError {
 impl std::error::Error for FriendlyFireValidationError {}
 
 impl RawFriendlyFireRecord {
-    /// Validate before the engine resolves any index. One malformed row
+    /// Validate before the engine resolves any index or name. One malformed row
     /// rejects the whole record, keeping the client's overlay as it was.
     pub fn validate(&self) -> Result<FriendlyFireRecord, FriendlyFireValidationError> {
         if self.rows.len() > MAX_FRIENDLY_FIRE_ROWS {
@@ -225,6 +231,9 @@ fn validate_row(row: &FriendlyFireWireRow) -> Result<(), FriendlyFireValidationE
             let types = &row.dispatch_types;
             if types.is_empty()
                 || types.len() > MAX_FRIENDLY_FIRE_ROW_DISPATCH_TYPES
+                || types.iter().any(|name| {
+                    name.is_empty() || name.len() > MAX_FRIENDLY_FIRE_DISPATCH_TYPE_NAME_BYTES
+                })
                 || types.windows(2).any(|pair| pair[0] >= pair[1])
             {
                 return Err(FriendlyFireValidationError::InvalidDispatchTypes { from_idx, to_idx });
@@ -253,9 +262,13 @@ mod tests {
             damage: 0.0,
             knockback: 0.0,
             dispatch: FRIENDLY_FIRE_DISPATCH_TYPES,
-            dispatch_types: vec![1, 4],
+            dispatch_types: names(&["bullet", "mend"]),
             shots: FRIENDLY_FIRE_SHOTS_DERIVED,
         }
+    }
+
+    fn names(list: &[&str]) -> Vec<String> {
+        list.iter().map(|name| name.to_string()).collect()
     }
 
     fn full(rows: Vec<FriendlyFireWireRow>) -> RawFriendlyFireRecord {
@@ -291,6 +304,9 @@ mod tests {
                 rows: Vec::new(),
             })
         );
+        let mut longest = row(0, 2);
+        longest.dispatch_types = vec!["x".repeat(MAX_FRIENDLY_FIRE_DISPATCH_TYPE_NAME_BYTES)];
+        assert!(full(vec![longest]).validate().is_ok());
     }
 
     #[test]
@@ -316,11 +332,21 @@ mod tests {
             FriendlyFireValidationError::UnknownDispatch { .. }
         ));
         for mutate in [
-            (|row: &mut FriendlyFireWireRow| row.dispatch_types = vec![4, 1])
+            (|row: &mut FriendlyFireWireRow| row.dispatch_types = names(&["mend", "bullet"]))
                 as fn(&mut FriendlyFireWireRow),
+            |row| row.dispatch_types = names(&["mend", "mend"]),
+            |row| row.dispatch_types = names(&["", "mend"]),
+            |row| {
+                row.dispatch_types =
+                    vec!["x".repeat(MAX_FRIENDLY_FIRE_DISPATCH_TYPE_NAME_BYTES + 1)]
+            },
             |row| row.dispatch_types.clear(),
             |row| row.dispatch = FRIENDLY_FIRE_DISPATCH_ALL,
-            |row| row.dispatch_types = (0..=MAX_FRIENDLY_FIRE_ROW_DISPATCH_TYPES as u16).collect(),
+            |row| {
+                row.dispatch_types = (0..=MAX_FRIENDLY_FIRE_ROW_DISPATCH_TYPES)
+                    .map(|index| format!("t{index:04}"))
+                    .collect()
+            },
         ] {
             assert!(matches!(
                 rejects(mutate),

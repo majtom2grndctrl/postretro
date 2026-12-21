@@ -8,13 +8,13 @@ use postretro_entities::{
     FriendlyFireShots, FriendlyFireState, MAX_FRIENDLY_FIRE_DISPATCH_TYPES,
     MAX_FRIENDLY_FIRE_OVERRIDES,
 };
-use postretro_foundation::defense::DefenseVocabulary;
+use postretro_foundation::defense::{DEFENSE_NAME_MAX_BYTES, DefenseVocabulary};
 use postretro_net::state_slots::{
     FRIENDLY_FIRE_DISPATCH_ALL, FRIENDLY_FIRE_DISPATCH_NONE, FRIENDLY_FIRE_DISPATCH_TYPES,
     FRIENDLY_FIRE_RECORD_KIND_DELTA, FRIENDLY_FIRE_RECORD_KIND_FULL_BASELINE,
     FRIENDLY_FIRE_SHOTS_DERIVED, FRIENDLY_FIRE_SHOTS_PASS, FRIENDLY_FIRE_SHOTS_STOP,
-    FriendlyFireWireRow, MAX_FRIENDLY_FIRE_ROW_DISPATCH_TYPES, MAX_FRIENDLY_FIRE_ROWS,
-    RawFriendlyFireRecord,
+    FriendlyFireWireRow, MAX_FRIENDLY_FIRE_DISPATCH_TYPE_NAME_BYTES,
+    MAX_FRIENDLY_FIRE_ROW_DISPATCH_TYPES, MAX_FRIENDLY_FIRE_ROWS, RawFriendlyFireRecord,
 };
 
 use super::sparse_overlay::{SparseOverlayReplication, accept_overlay_record};
@@ -23,9 +23,9 @@ use super::{ClientStateApply, HostStateReplication};
 pub(super) type FriendlyFireReplication = SparseOverlayReplication<FriendlyFireWireRow>;
 
 impl HostStateReplication {
-    /// Lower the host's live friendly-fire overlay once per snapshot frame,
-    /// resolving `dispatch` type names to `defense` indices. Unchanged frames
-    /// reuse the last lowering.
+    /// Lower the host's live friendly-fire overlay once per snapshot frame.
+    /// `dispatch` types cross by name; `defense` only confirms the host
+    /// declares each one. Unchanged frames reuse the last lowering.
     pub(crate) fn ingest_friendly_fire(
         &mut self,
         friendly_fire: &FriendlyFireState,
@@ -63,15 +63,17 @@ impl HostStateReplication {
     }
 }
 
+// The engine's caps and the wire's must agree, or a row could lower past the wire's limit.
+const _: () = {
+    assert!(MAX_FRIENDLY_FIRE_OVERRIDES == MAX_FRIENDLY_FIRE_ROWS);
+    assert!(MAX_FRIENDLY_FIRE_DISPATCH_TYPES == MAX_FRIENDLY_FIRE_ROW_DISPATCH_TYPES);
+    assert!(DEFENSE_NAME_MAX_BYTES == MAX_FRIENDLY_FIRE_DISPATCH_TYPE_NAME_BYTES);
+};
+
 fn lower_rows(
     friendly_fire: &FriendlyFireState,
     defense: &DefenseVocabulary,
 ) -> Result<Vec<FriendlyFireWireRow>, String> {
-    debug_assert_eq!(MAX_FRIENDLY_FIRE_OVERRIDES, MAX_FRIENDLY_FIRE_ROWS);
-    debug_assert_eq!(
-        MAX_FRIENDLY_FIRE_DISPATCH_TYPES,
-        MAX_FRIENDLY_FIRE_ROW_DISPATCH_TYPES
-    );
     let index = |index: usize| {
         u16::try_from(index)
             .map_err(|_| format!("faction index {index} cannot fit the u16 wire representation"))
@@ -82,20 +84,14 @@ fn lower_rows(
             let (dispatch, dispatch_types) = match row.dispatch() {
                 FriendlyFireDispatch::None => (FRIENDLY_FIRE_DISPATCH_NONE, Vec::new()),
                 FriendlyFireDispatch::All => (FRIENDLY_FIRE_DISPATCH_ALL, Vec::new()),
+                // Canonical rows already hold names sorted and unique.
                 FriendlyFireDispatch::Types(names) => {
-                    let mut types = names
-                        .iter()
-                        .map(|name| {
-                            defense
-                                .type_index(name)
-                                .and_then(|index| u16::try_from(index).ok())
-                                .ok_or_else(|| {
-                                    format!("damage type `{name}` has no u16 vocabulary index")
-                                })
-                        })
-                        .collect::<Result<Vec<_>, _>>()?;
-                    types.sort_unstable();
-                    (FRIENDLY_FIRE_DISPATCH_TYPES, types)
+                    if let Some(missing) =
+                        names.iter().find(|name| defense.type_index(name).is_none())
+                    {
+                        return Err(format!("damage type `{missing}` is not declared"));
+                    }
+                    (FRIENDLY_FIRE_DISPATCH_TYPES, names.clone())
                 }
             };
             Ok(FriendlyFireWireRow {
@@ -117,9 +113,11 @@ fn lower_rows(
 
 impl ClientStateApply {
     /// Validate and atomically replace the client's friendly-fire overlay
-    /// from one host record. Indices resolve against this client's faction
-    /// registry and damage vocabulary, which the digest keeps equal to the
-    /// host's. Nothing touches the live overlay until every row resolves.
+    /// from one host record. Faction indices resolve against this client's
+    /// faction registry, which the digest keeps equal to the host's. Damage
+    /// types arrive by name and must be ones this client declares; the digest
+    /// does not cover that vocabulary. Nothing touches the live overlay until
+    /// every row resolves, and an unapplied record is not acked.
     pub(crate) fn apply_friendly_fire(
         &mut self,
         factions: &FactionRegistry,
@@ -173,18 +171,16 @@ fn apply_row(
     let dispatch = match wire.dispatch {
         FRIENDLY_FIRE_DISPATCH_NONE => FriendlyFireDispatch::None,
         FRIENDLY_FIRE_DISPATCH_ALL => FriendlyFireDispatch::All,
-        _ => FriendlyFireDispatch::Types(
-            wire.dispatch_types
+        _ => {
+            if let Some(missing) = wire
+                .dispatch_types
                 .iter()
-                .map(|&index| {
-                    defense
-                        .damage_types
-                        .get(usize::from(index))
-                        .map(|declaration| declaration.name.clone())
-                        .ok_or_else(|| format!("names unknown damage type index {index}"))
-                })
-                .collect::<Result<_, _>>()?,
-        ),
+                .find(|name| defense.type_index(name).is_none())
+            {
+                return Err(format!("names undeclared damage type `{missing}`"));
+            }
+            FriendlyFireDispatch::Types(wire.dispatch_types.clone())
+        }
     };
     let shots = match wire.shots {
         FRIENDLY_FIRE_SHOTS_PASS => FriendlyFireShots::Pass,

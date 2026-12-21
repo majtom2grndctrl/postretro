@@ -196,6 +196,7 @@ fn splash_march_scale_row() {
             postretro_entities::LiveFriendlyFire::engine_defaults(),
             &combined,
             &hit_zones,
+            0.0,
             &allocator,
             &mut open_shots,
             tick,

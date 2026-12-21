@@ -1,7 +1,8 @@
 // Player pawns and player-faction NPCs under the allegiance gate: every pawn
 // spawn path writes `@postretro.player`, so a teammate's hits read the
 // player → player row and an impact's sentiment step reaches each pawn; an
-// NPC that joins the player faction stays an NPC.
+// NPC that joins the player faction stays an NPC; a body without player
+// movement on a player spawn path is no pawn and takes a placement's faction.
 // See: context/lib/entity_model.md §Components (Allegiance)
 
 use std::cell::RefCell;
@@ -13,12 +14,12 @@ use postretro_collision::EnvironmentView;
 use postretro_combat_model::CarriedState;
 use postretro_entities::components::health::HealthComponent;
 use postretro_entities::components::inventory::Inventory;
-use postretro_entities::provenance::DescriptorProvenance;
+use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
 use postretro_entities::{
-    EntityId, EntityRegistry, FactionDescriptor, FactionRegistry, FriendlyFireDefaultsDescriptor,
-    FriendlyFireDescriptor, FriendlyFireRowDescriptor, GroupKind, GroupTarget,
-    ImpactEventDescriptor, LiveFriendlyFire, PLAYER_FACTION_INDEX, PLAYER_FACTION_NAME, ScriptCtx,
-    Transform,
+    DEFAULT_ENEMY_FACTION_INDEX, EntityId, EntityRegistry, FactionDescriptor, FactionRegistry,
+    FriendlyFireDefaultsDescriptor, FriendlyFireDescriptor, FriendlyFireRowDescriptor, GroupKind,
+    GroupTarget, ImpactEventDescriptor, LiveFriendlyFire, PLAYER_FACTION_INDEX,
+    PLAYER_FACTION_NAME, ScriptCtx, Transform,
 };
 use postretro_foundation::{HealthDescriptor, HitboxDescriptor, PlayerMovementDescriptor};
 use postretro_scripting_core::data_descriptors::EntityTypeDescriptor;
@@ -26,7 +27,7 @@ use postretro_scripting_core::group_resolution::resolve_group;
 use postretro_scripting_core::reaction_dispatch::ProgressTracker;
 use serde_json::json;
 
-use super::allegiance::entity_faction;
+use super::allegiance::{entity_faction, spawn_faction};
 use super::allegiance_producer_tests::{advance, launch_rocket};
 use super::allegiance_tests::{ROCKET_DAMAGE, set_faction, wall_behind_the_target};
 use super::tests::{trigger_movement, weapon_component};
@@ -240,7 +241,7 @@ fn teammate_hits(
     taken
 }
 
-// F10: the host's own pawn, a joining client's net-slot pawn, and each of
+// The host's own pawn, a joining client's net-slot pawn, and each of
 // them again after a level change carry `@postretro.player`, though their
 // descriptor authors a `behavior`. Under the engine's same-faction row a
 // teammate's hitscan, pellets, rocket and blast take nothing from each; under
@@ -286,7 +287,114 @@ fn every_pawn_carries_the_player_faction() {
     }
 }
 
-// F10: an impact policy's `adjustSentimentToward` on each pawn moves the
+// A `player_spawn` or network slot naming a descriptor without player
+// movement spawns a body, not a pawn: the wire classifies it a world body, so
+// the host takes the placement rule a client derives for it (the authored
+// faction, the default enemy faction for a brain, else none), never the
+// player faction.
+#[test]
+fn body_without_movement_on_a_player_path_takes_the_placement_faction() {
+    /// A declared mod faction's index.
+    const DRONES: f32 = DEFAULT_ENEMY_FACTION_INDEX + 1.0;
+    let grunt = behavior_enemy_descriptor("grunt");
+    let mut drone = behavior_enemy_descriptor("drone_body");
+    drone.faction = Some(DRONES);
+    let mut prop = behavior_enemy_descriptor("prop_body");
+    prop.behavior = None;
+    let descriptors = [
+        pawn_descriptor(),
+        grunt.clone(),
+        drone.clone(),
+        prop.clone(),
+    ];
+    let mut registry = EntityRegistry::new();
+    for (descriptor, expected) in [
+        (&grunt, Some(DEFAULT_ENEMY_FACTION_INDEX)),
+        (&drone, Some(DRONES)),
+        (&prop, None),
+    ] {
+        let class = descriptor.canonical_name.as_deref().unwrap();
+        assert_eq!(
+            spawn_faction(DescriptorSpawnPath::MapPlacement, Some(descriptor)),
+            expected,
+            "the client's rule for `{class}`"
+        );
+        for spawn_path in [
+            DescriptorSpawnPath::PlayerSpawn,
+            DescriptorSpawnPath::NetworkSlot,
+        ] {
+            assert_eq!(
+                spawn_faction(spawn_path, Some(descriptor)),
+                expected,
+                "`{class}` on {spawn_path:?}"
+            );
+        }
+        let start = placement(PLAYER_START_CLASSNAME, &[("entity_class", class)]);
+        let host = spawn_from_player_starts_with_carried_loadout(
+            std::slice::from_ref(&start),
+            &descriptors,
+            &mut registry,
+            None,
+            None,
+        )
+        .expect("a player_spawn naming the body spawns it")
+        .pawn;
+        let slot = spawn_net_slot_pawn_with_carried_loadout(
+            &start,
+            &descriptors,
+            &mut registry,
+            None,
+            None,
+        )
+        .expect("a network slot naming the body spawns it");
+        for (body, role) in [(host, "player_spawn"), (slot, "network slot")] {
+            assert_eq!(
+                entity_faction(&registry, body),
+                expected,
+                "`{class}` at a {role}"
+            );
+        }
+    }
+    // A pawn with no descriptor, which only a client materializes, keeps the
+    // player faction; a movement descriptor on a player path is a pawn.
+    for spawn_path in [
+        DescriptorSpawnPath::PlayerSpawn,
+        DescriptorSpawnPath::NetworkSlot,
+    ] {
+        assert_eq!(spawn_faction(spawn_path, None), Some(PLAYER_FACTION_INDEX));
+        assert_eq!(
+            spawn_faction(spawn_path, Some(&descriptors[0])),
+            Some(PLAYER_FACTION_INDEX)
+        );
+    }
+}
+
+// A body whose spawn faction is none clears a faction it holds, so a client
+// that re-materializes it under an unaligned class matches the host.
+#[test]
+fn unaligned_stamp_clears_a_held_faction() {
+    let mut prop = behavior_enemy_descriptor("prop_body");
+    prop.behavior = None;
+    let mut registry = EntityRegistry::new();
+    let body = registry.spawn(Transform::default());
+    set_faction(&mut registry, body, DEFAULT_ENEMY_FACTION_INDEX);
+    super::allegiance::stamp_spawn_faction(
+        &mut registry,
+        body,
+        DescriptorSpawnPath::MapPlacement,
+        Some(&prop),
+    );
+    assert_eq!(entity_faction(&registry, body), None);
+    super::allegiance::stamp_spawn_faction(
+        &mut registry,
+        body,
+        DescriptorSpawnPath::NetworkSlot,
+        None,
+    );
+    assert_eq!(entity_faction(&registry, body), Some(PLAYER_FACTION_INDEX));
+}
+
+// An impact policy's `adjustSentimentToward` on each pawn moves the
 // player faction's sentiment toward its attacker's faction.
 #[test]
 fn impact_sentiment_step_reaches_every_pawn() {
@@ -360,7 +468,7 @@ fn impact_sentiment_step_reaches_every_pawn() {
     }
 }
 
-// F9: an NPC authored into `@postretro.player` is still an NPC: `npcs()`
+// An NPC authored into `@postretro.player` is still an NPC: `npcs()`
 // resolves it and `players()` does not, and its death settles as an NPC's,
 // firing no `playerDied`.
 #[test]

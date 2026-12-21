@@ -486,7 +486,7 @@ fn fluent_predicate_crossings_lower_to_the_same_ir_in_both_runtimes() {
     );
 }
 
-// F14: every `postretro/combat` builder produces one shape in both runtimes,
+// Every `postretro/combat` builder produces one shape in both runtimes,
 // and a `setFriendlyFire` step inside `defineReaction` keeps its `dispatch`
 // damage-type handles through lowering, so the step parses as the manifest
 // row does.

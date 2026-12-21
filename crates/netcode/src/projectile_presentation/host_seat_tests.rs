@@ -343,6 +343,7 @@ impl HostSeatRig {
             postretro_entities::LiveFriendlyFire::engine_defaults(),
             world,
             &crate::scripting_systems::hit_zones::HitZoneStore::new(),
+            0.0,
             &self.allocator,
             &mut self.open_shots,
             self.tick,

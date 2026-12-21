@@ -413,10 +413,9 @@ impl App {
 
     /// Restore a left client's store as single-player: the host's replicated
     /// world, faction sentiment and friendly-fire rows return to the client's
-    /// boot world, its
-    /// character lands on the single-player seat, and slots that never
-    /// replicate keep its writes. Crossing watchers re-arm on the restored
-    /// values, so the restore fires none.
+    /// boot world, its character lands on the single-player seat, and slots
+    /// that never replicate keep its writes. Crossing watchers re-arm on the
+    /// restored values, so the restore fires none.
     fn restore_store_after_leave(
         &mut self,
         (session_seat, character_on_seat): (Option<postretro_foundation::Seat>, bool),

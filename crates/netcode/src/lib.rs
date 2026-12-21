@@ -2250,6 +2250,9 @@ fn cleanup_remote_pawn_owned_state(
     // Pawn and sibling weapon are one runtime ownership unit. Despawning both
     // prevents a non-cancellable reload from surviving without the reserve-owning
     // pawn that must finish its transfer.
+    // A declaration still waiting binds to its march first, so a rocket the
+    // client declared lands as declared.
+    pending_hit_declarations.bind_leaving_client_marches(open_shots, client_id);
     pending_hit_declarations.remove_client(client_id);
     open_shots.remove_client(client_id);
     open_shots.remove_pawn(pawn);
@@ -2602,7 +2605,10 @@ fn ingest_hit_declaration(
         };
     }
 
-    // A direct projectile presents its first valid declared contact.
+    // A direct projectile presents its first valid declared contact. A body
+    // the shot passes, or one its row reduces to nothing, draws no impact:
+    // the contact keeps its point and names no target, as a splash blast's
+    // does.
     let projectile_record = if open.shot.is_projectile {
         declaration
             .records
@@ -2616,7 +2622,15 @@ fn ingest_hit_declaration(
     if let Some(record) = projectile_record {
         let target = context
             .allocator
-            .entity_for_network_id(NetworkId(record.target));
+            .entity_for_network_id(NetworkId(record.target))
+            .filter(|target| {
+                shot_lands_on(
+                    &*context.registry,
+                    context.friendly_fire,
+                    &open.shot,
+                    *target,
+                )
+            });
         contacts.push(emission::ImpactContact::new(
             Vec3::from_array(record.point),
             declared_normal(record),
@@ -2738,6 +2752,7 @@ pub(crate) fn ingest_hit_declaration_for_test(
             friendly_fire,
             &world,
             hit_zone_store,
+            0.0,
             allocator,
             open_shots,
             tick,
@@ -2754,7 +2769,7 @@ pub(crate) fn ingest_hit_declaration_for_test(
 
 /// Validate and apply one declared record, returning whether it was accepted.
 /// A record naming a body the shot passes under the host's live table is
-/// refused, as one the shot's row reduces to nothing is (pin P6), before it
+/// refused, as one the shot's row reduces to nothing is, before it
 /// lands. A record the health chokepoint took as damage on a player pawn adds
 /// that pawn to `damaged_pawns`.
 #[allow(clippy::too_many_arguments)]
@@ -2800,14 +2815,8 @@ fn apply_valid_hit_record(
         return false;
     }
     let stamp = crate::sim::allegiance::AllegianceStamp::frozen(shot.pawn, shot.pawn_faction);
-    let verdict = crate::sim::allegiance::ShotAllegiance::new(
-        registry,
-        friendly_fire,
-        stamp,
-        shot.damage_type,
-    )
-    .verdict(registry, target);
-    if verdict.passes || verdict.is_reduced_to_nothing() {
+    let verdict = shot_verdict(registry, friendly_fire, shot, target);
+    if !verdict_lands(verdict) {
         return false;
     }
 
@@ -2850,6 +2859,39 @@ fn apply_valid_hit_record(
         damaged_pawns.push(target);
     }
     true
+}
+
+/// The friendly-fire verdict for `shot` on `target`: the shot's frozen stamp
+/// and damage type against the host's live table.
+fn shot_verdict(
+    registry: &EntityRegistry,
+    friendly_fire: LiveFriendlyFire<'_>,
+    shot: &AuthorizedShot,
+    target: EntityId,
+) -> postretro_entities::FriendlyFireVerdict {
+    crate::sim::allegiance::ShotAllegiance::new(
+        registry,
+        friendly_fire,
+        crate::sim::allegiance::AllegianceStamp::frozen(shot.pawn, shot.pawn_faction),
+        shot.damage_type,
+    )
+    .verdict(registry, target)
+}
+
+/// A hit lands on a body the shot neither passes nor is reduced to nothing on.
+fn verdict_lands(verdict: postretro_entities::FriendlyFireVerdict) -> bool {
+    !verdict.passes && !verdict.is_reduced_to_nothing()
+}
+
+/// Whether a declared record's `target` may stand as the shot's impact
+/// target under the host's live table.
+fn shot_lands_on(
+    registry: &EntityRegistry,
+    friendly_fire: LiveFriendlyFire<'_>,
+    shot: &AuthorizedShot,
+    target: EntityId,
+) -> bool {
+    verdict_lands(shot_verdict(registry, friendly_fire, shot, target))
 }
 
 fn attacker_eye(registry: &EntityRegistry, attacker: EntityId) -> Option<Vec3> {
@@ -4732,6 +4774,7 @@ mod tests {
             postretro_entities::LiveFriendlyFire::engine_defaults(),
             &world,
             &fixture.hit_zone_store,
+            0.0,
             &fixture.allocator,
             &mut fixture.open_shots,
             tick,
@@ -5422,6 +5465,7 @@ mod tests {
                 LiveFriendlyFire::with_empty_overlay(&self.factions),
                 &world,
                 &self.hit_zone_store,
+                0.0,
                 &self.allocator,
                 &mut self.open_shots,
                 tick,

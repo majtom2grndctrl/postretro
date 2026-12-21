@@ -735,7 +735,7 @@ fn exit_paths_leave_or_end_before_exit() {
     assert!(leave < save, "the leave or end runs before the exit saves");
 }
 
-// F6 (P10, app half): a client's own `setFriendlyFire` changes nothing
+// A client's own `setFriendlyFire` changes nothing
 // locally, and a leave returns the host's live rows to the client's authored
 // table.
 #[test]

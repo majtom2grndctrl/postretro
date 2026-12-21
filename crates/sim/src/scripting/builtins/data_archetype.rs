@@ -537,8 +537,9 @@ pub(super) fn descriptor_body_frame(
 /// needs a movement record on one of the same two paths), so the host's body
 /// frame agrees with what a client materializes. A player path alone is not a
 /// pawn: `entity_class` may name any descriptor, and one without movement (an
-/// AI behaviour, a prop) has no camera and fronts its model `+Z`.
-fn descriptor_is_player_pawn(
+/// AI behaviour, a prop) has no camera and fronts its model `+Z`, and takes a
+/// placement's faction (`sim::allegiance::spawn_faction`).
+pub(crate) fn descriptor_is_player_pawn(
     descriptor: &EntityTypeDescriptor,
     spawn_path: DescriptorSpawnPath,
 ) -> bool {

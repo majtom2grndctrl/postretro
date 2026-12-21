@@ -1,7 +1,8 @@
 //! A connected client's shots through the allegiance gate on the host: the
 //! declared hit and the splash march read the stamp frozen on the shot at
-//! FIRE, a hit its row reduces to nothing reports no accepted hit, and a
-//! leaving client's rocket in flight still lands as theirs.
+//! FIRE, a hit its row reduces to nothing reports no accepted hit, a body the
+//! live table passes draws no impact, and a leaving client's rocket in flight
+//! still lands as theirs.
 //! See: context/lib/entity_model.md §Components (Allegiance) ·
 //! context/lib/networking.md §Combat authority
 
@@ -49,7 +50,12 @@ fn same_faction_row(damage: f32) -> FactionRegistry {
 
 /// A client splash rocket flying +X at a wall at x = 8, its march open.
 fn splash_fixture() -> HitIngestFixture {
-    let mut fixture = HitIngestFixture::new(wall_at_x(8.0));
+    splash_fixture_in(wall_at_x(8.0))
+}
+
+/// A client splash rocket flying +X through `world`, its march open.
+fn splash_fixture_in(world: CollisionWorld) -> HitIngestFixture {
+    let mut fixture = HitIngestFixture::new(world);
     fixture.configure_projectile_splash(0.0);
     fixture.shot_mut().range = 30.0;
     player_shooter(&mut fixture);
@@ -57,7 +63,7 @@ fn splash_fixture() -> HitIngestFixture {
     fixture
 }
 
-// P6: a declared hit the shot's row reduces to nothing is refused before it
+// A declared hit the shot's row reduces to nothing is refused before it
 // lands, so it never reports an accepted hit; the same declaration onto a
 // hostile lands.
 #[test]
@@ -83,7 +89,7 @@ fn reduced_to_nothing_declared_hit_reports_no_accepted_hit() {
     }
 }
 
-// G5 (P6): a teammate's rocket whose blast holds only protected bodies runs
+// A teammate's rocket whose blast holds only protected bodies runs
 // no impact dispatch and reports no accepted hit; one that also holds a
 // hostile lands on the hostile alone and reports it.
 #[test]
@@ -117,7 +123,47 @@ fn protected_only_blast_reports_no_accepted_hit() {
     }
 }
 
-// G7 (P3): a client leaves with its rocket in flight, before declaring it.
+/// Client 7 leaves through the host's disconnect path, its pawn going with
+/// it. `pending` holds whatever declarations of its arrived and still wait.
+fn client_leaves(fixture: &mut HitIngestFixture, pending: &mut PendingHitDeclarations) {
+    let pawn = fixture.pawn;
+    let _ = host_handle_transport_disconnect(
+        &mut fixture.registry,
+        &mut fixture.allocator,
+        &mut ReplicableSet::new(),
+        &mut ServerReplication::new(),
+        &mut state_slots::HostStateReplication::new(),
+        &mut SlotPawns::new(),
+        &mut HostCommandQueues::new(),
+        &mut fixture.owners,
+        &mut WeaponOwners::new(),
+        &mut fixture.open_shots,
+        pending,
+        &mut std::collections::HashSet::new(),
+        &mut HashMap::new(),
+        None,
+        7,
+        Some(pawn),
+        &[],
+    );
+    assert!(!fixture.registry.exists(pawn), "the client's pawn leaves");
+}
+
+/// March the orphaned rocket from `from` until it releases.
+fn orphan_release(fixture: &mut HitIngestFixture, from: u32) -> crate::splash_march::Released {
+    (from..from + 40)
+        .find_map(|tick| fixture.march_tick(tick).pop())
+        .expect("the orphaned march lands")
+}
+
+fn names(result: &HitDeclarationResult, body: EntityId) -> bool {
+    result
+        .contacts
+        .iter()
+        .any(|contact| contact.hit == postretro_entities::ContactHit::Entity(body))
+}
+
+// A client leaves with its rocket in flight, before declaring it.
 // The march flies on and lands at its own contact as that client's shot:
 // nothing on a former teammate, full on a hostile as far from the blast, and
 // no verdict to send. A row changed while it flies applies when it lands.
@@ -129,21 +175,14 @@ fn orphaned_rocket_keeps_its_launch_stamp() {
         set_faction(&mut fixture, teammate, PLAYER_FACTION_INDEX);
         let hostile = fixture.spawn_splash_target(Vec3::new(7.0, 0.0, -0.5));
         set_faction(&mut fixture, hostile, DEFAULT_ENEMY_FACTION_INDEX);
-        let (pawn, fire_tick) = (fixture.pawn, fixture.shot_mut().fire_tick);
+        let fire_tick = fixture.shot_mut().fire_tick;
 
         fixture.march_tick(fire_tick + 1);
-        fixture.open_shots.remove_client(7);
-        fixture.open_shots.remove_pawn(pawn);
-        fixture
-            .registry
-            .despawn(pawn)
-            .expect("the client's pawn leaves");
+        client_leaves(&mut fixture, &mut PendingHitDeclarations::new());
         if let Some(damage) = row {
             fixture.factions = same_faction_row(damage);
         }
-        let released = (fire_tick + 2..fire_tick + 30)
-            .find_map(|tick| fixture.march_tick(tick).pop())
-            .expect("the orphaned march lands");
+        let released = orphan_release(&mut fixture, fire_tick + 2);
 
         assert_eq!(released.client_id, None, "no client to send a verdict to");
         assert!(released.result.hit_accepted);
@@ -153,7 +192,7 @@ fn orphaned_rocket_keeps_its_launch_stamp() {
     }
 }
 
-// S1, S3: a client splash rocket declared onto a body its shot passes still
+// A client splash rocket declared onto a body its shot passes still
 // bursts at the declared point, but the body is no impact target: it draws no
 // impact and takes no direct push. A body the shot stops on stays the target.
 #[test]
@@ -176,6 +215,157 @@ fn declared_splash_contact_drops_a_body_the_shot_passes() {
             contact.hit == postretro_entities::ContactHit::Entity(teammate),
             named,
             "row {row:?}"
+        );
+    }
+}
+
+// An undeclared orphaned rocket strikes the first body its row stops on, as a
+// host rocket does: a hostile in open space, with no wall within splash reach,
+// takes the blast in full after the shooter leaves, and is the impact target.
+#[test]
+fn orphaned_rocket_strikes_a_hostile_in_open_space() {
+    let mut fixture = splash_fixture_in(CollisionWorld::new());
+    let hostile = fixture.spawn_splash_target(Vec3::new(6.0, 0.0, 0.0));
+    set_faction(&mut fixture, hostile, DEFAULT_ENEMY_FACTION_INDEX);
+    let fire_tick = fixture.shot_mut().fire_tick;
+
+    fixture.march_tick(fire_tick + 1);
+    client_leaves(&mut fixture, &mut PendingHitDeclarations::new());
+    let released = orphan_release(&mut fixture, fire_tick + 2);
+
+    assert_eq!(released.client_id, None, "no client to send a verdict to");
+    assert!(
+        released.result.hit_accepted,
+        "the blast lands on the hostile"
+    );
+    assert!(
+        names(&released.result, hostile),
+        "the hostile is the impact"
+    );
+    assert!(
+        100.0 - health(&fixture, hostile) > 99.0,
+        "the hostile takes the blast in full"
+    );
+}
+
+// An undeclared orphaned rocket passes a former teammate its row passes and
+// strikes the hostile behind: the teammate draws no impact and takes nothing.
+#[test]
+fn orphaned_rocket_passes_a_teammate_to_strike_the_hostile_behind() {
+    let mut fixture = splash_fixture_in(CollisionWorld::new());
+    let teammate = fixture.spawn_splash_target(Vec3::new(3.0, 0.0, 0.0));
+    set_faction(&mut fixture, teammate, PLAYER_FACTION_INDEX);
+    let hostile = fixture.spawn_splash_target(Vec3::new(6.0, 0.0, 0.0));
+    set_faction(&mut fixture, hostile, DEFAULT_ENEMY_FACTION_INDEX);
+    let fire_tick = fixture.shot_mut().fire_tick;
+
+    fixture.march_tick(fire_tick + 1);
+    client_leaves(&mut fixture, &mut PendingHitDeclarations::new());
+    let released = orphan_release(&mut fixture, fire_tick + 2);
+
+    assert!(released.result.hit_accepted);
+    assert!(
+        names(&released.result, hostile),
+        "the hostile is the impact"
+    );
+    assert!(
+        !names(&released.result, teammate),
+        "the teammate draws none"
+    );
+    assert_eq!(health(&fixture, teammate), 100.0);
+    assert!(
+        100.0 - health(&fixture, hostile) > 99.0,
+        "the hostile takes the blast in full"
+    );
+}
+
+// A declaration that arrived before its client left but had not bound yet
+// still binds: the orphaned rocket lands where the client declared it, on the
+// hostile it named, not at the host's own contact at the wall.
+#[test]
+fn orphaned_rocket_lands_a_declaration_that_had_not_bound() {
+    let mut fixture = splash_fixture();
+    // Off the path, and out of splash reach of the wall at x = 8.
+    let hostile = fixture.spawn_splash_target(Vec3::new(5.0, 0.0, 0.3));
+    set_faction(&mut fixture, hostile, DEFAULT_ENEMY_FACTION_INDEX);
+    let hostile_net = fixture.allocator.stamp(hostile);
+    let fire_tick = fixture.shot_mut().fire_tick;
+    let declaration = fixture.declaration(vec![wire::HitRecord {
+        normal: [-1.0, 0.0, 0.0],
+        target: hostile_net.0,
+        point: [5.0, 0.0, 0.0],
+        zone: None,
+    }]);
+    let mut pending = PendingHitDeclarations::new();
+    assert!(pending.push_at(7, declaration, fire_tick));
+
+    client_leaves(&mut fixture, &mut pending);
+    assert_eq!(pending.len(), 0, "the client's declarations go with it");
+    let released = orphan_release(&mut fixture, fire_tick + 1);
+
+    assert_eq!(released.client_id, None);
+    assert_eq!(
+        released.result.projectile_contact,
+        Some(Vec3::new(5.0, 0.0, 0.0)),
+        "the blast lands at the declared point"
+    );
+    assert!(names(&released.result, hostile), "the declared hostile");
+    assert!(released.result.hit_accepted);
+    assert!(health(&fixture, hostile) < 100.0);
+}
+
+// A client declares a direct rocket on a drone under the table it holds; the
+// host's live table passes the drone. The declaration lands nothing, and its
+// impact keeps the contact point but names no drone, so no peer's impact cue
+// draws on it. A hostile declared the same way stays the impact.
+#[test]
+fn direct_projectile_declaration_on_a_passed_body_draws_no_impact_on_it() {
+    for (faction, named) in [
+        (PLAYER_FACTION_INDEX, false),
+        (DEFAULT_ENEMY_FACTION_INDEX, true),
+    ] {
+        let mut fixture = HitIngestFixture::new(CollisionWorld::new());
+        fixture.mint_shot_from_live_weapon();
+        fixture.shot_mut().is_projectile = true;
+        player_shooter(&mut fixture);
+        let drone = fixture.target;
+        set_faction(&mut fixture, drone, faction);
+        let mut hit = fixture.record(Vec3::new(4.0, 0.5, 0.0), None);
+        hit.normal = [-1.0, 0.0, 0.0];
+        let mut pending = PendingHitDeclarations::new();
+        assert!(pending.push_at(7, fixture.declaration(vec![hit]), 100));
+
+        let intake = host_intake_at(&mut fixture, &mut pending, 110);
+
+        assert_eq!(intake.hit_accepted, named, "faction {faction}");
+        assert_eq!(health(&fixture, drone) < 100.0, named);
+        let [impact] = intake.impacts.as_slice() else {
+            panic!("one impact, got {}", intake.impacts.len());
+        };
+        let emission::Emitter::Contacts(contacts) = &impact.emitter else {
+            panic!("a contact impact");
+        };
+        assert_eq!(
+            contacts
+                .iter()
+                .map(|contact| contact.point)
+                .collect::<Vec<_>>(),
+            vec![Vec3::new(4.0, 0.5, 0.0)],
+            "the contact point stands"
+        );
+        assert_eq!(
+            contacts
+                .iter()
+                .any(|contact| contact.hit == postretro_entities::ContactHit::Entity(drone)),
+            named,
+            "faction {faction}"
+        );
+        assert_eq!(
+            observer_cue_contacts(&fixture, &intake)
+                .iter()
+                .any(|contact| contact.target == Some(fixture.target_net)),
+            named,
+            "faction {faction}"
         );
     }
 }

@@ -517,14 +517,14 @@ fn protected_body_passes_shots_everywhere(class: &str) {
     assert!(scene.host_health(HOSTILE) < raider_health);
 }
 
-// S1: a protected drone passes a hitscan and a projectile on the host and in
+// A protected drone passes a hitscan and a projectile on the host and in
 // a loopback client's prediction, and only the hostile's declaration lands.
 #[test]
 fn protected_drone_passes_shots_everywhere() {
     protected_body_passes_shots_everywhere(DRONE);
 }
 
-// F13: a brainless prop authored into the drones' faction is protected and
+// A brainless prop authored into the drones' faction is protected and
 // passes shots everywhere, as a drone does; a prop with no faction stops a
 // shot and breaks.
 #[test]
@@ -547,7 +547,7 @@ fn faction_prop_is_protected_and_passes_shots() {
     );
 }
 
-// S2 (P4): the client predicts with the table it holds while the host has
+// The client predicts with the table it holds while the host has
 // changed the row. A declaration naming the drone the host's table now
 // passes is refused; one naming the raider behind a drone that now stops
 // shots lands, since validation checks no entity occlusion.
@@ -580,7 +580,7 @@ fn declaration_validates_against_the_live_table() {
     assert!(scene.host_health(HOSTILE) < raider_health);
 }
 
-// S3: under the engine's same-faction row a client's hitscan and projectile
+// Under the engine's same-faction row a client's hitscan and projectile
 // pass its teammate's pawn and name the raider behind, which the host lands.
 // A shot down a lane holding only a breakable still stops on it.
 #[test]

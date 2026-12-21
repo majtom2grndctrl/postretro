@@ -242,7 +242,7 @@ impl Demo {
     }
 }
 
-// F15: a player's mend hit on a drone heals it by the sidearm's damage
+// A player's mend hit on a drone heals it by the sidearm's damage
 // (`impact.raw`) and clamps at max health; on a raider it damages; the hits
 // read `impact.damageScale` 0 and 1; a settled stateless drone stays down;
 // and a stream of mend hits leaves a shielded drone's recharge stamp alone,

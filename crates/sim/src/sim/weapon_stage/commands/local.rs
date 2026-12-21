@@ -30,7 +30,7 @@ pub(in crate::sim) fn run_local_weapon_command(
         &CombinedCollisionWorld::static_only(collision_world),
         EnvironmentView::level_only(0.0),
         hit_zone_store,
-        // Nor authored factions.
+        // The headless wrapper reads only the engine's default rows, no authored factions.
         LiveFriendlyFire::engine_defaults(),
         anim_time,
         tick_dt,

@@ -316,7 +316,7 @@ declare module "postretro" {
     mesh?: MeshDescriptor | null;
     /** Hit points plus an optional hitscan hitbox. A descriptor carrying this is directly map-placeable by canonicalName. */
     health?: HealthDescriptor | null;
-    /** Optional named faction declared in `ModManifest.factions`. The manifest resolves the name to engine-owned interim index storage; guards must use `brain.targetHostile`, never this numeric state. */
+    /** Optional faction name: one `ModManifest.factions` declares, or a reserved one (`@postretro.player`, `@postretro.default-enemy`). Written at spawn for any descriptor, brain or not; unset means unaligned, except a descriptor with `behavior`, which defaults to the default-enemy faction. Refused on a player descriptor, whose pawn always carries the player faction. The manifest resolves the name to engine-owned interim index storage; guards must use `brain.targetHostile`, never this numeric state. */
     faction?: string | null;
     /** Optional finite retaliation tolerance for this brain-bearing archetype. Candidate guards read only the resolved `candidate.tolerance` relationship fact, never engine-owned state storage. */
     tolerance?: number | null;
@@ -1717,7 +1717,7 @@ declare module "postretro" {
     name: string;
   };
 
-  /** One directed relationship from `fromFaction` toward `toFaction`. Negative sentiment is hostile, zero is neutral, and positive is allied. Both endpoint names must be declared in `ModManifest.factions`. */
+  /** One directed relationship from `fromFaction` toward `toFaction`. Negative sentiment is hostile, zero is neutral, and positive is allied. Each endpoint name is a faction `ModManifest.factions` declares or a reserved one (`@postretro.player`, `@postretro.default-enemy`). */
   export type FactionSentimentDescriptor = {
     /** Evaluating faction name (the directional source). */
     fromFaction: string;
@@ -1741,7 +1741,7 @@ declare module "postretro" {
   /** Which hits register: impact policies, awareness, damage recency, retaliation and credit. `true` registers every hit, `false` none, and a list of damage-type handles only hits of those types. */
   export type FriendlyFireDispatch = boolean | ReadonlyArray<DamageType>;
 
-  /** What a landed hit does, written with a row's keys. Used for `ModManifest.friendlyFireDefaults`. */
+  /** What a landed hit does, written with a row's keys. Used for `ModManifest.friendlyFireDefaults` and as the `values` of `friendlyFire()` and `setFriendlyFire()` from `postretro/combat`. */
   export type FriendlyFireRow = {
     /** Damage scale: finite and >= 0. Required. */
     damage: number;
@@ -4100,6 +4100,6 @@ declare module "postretro/combat" {
   export function setSentiment(from: string, to: string, value: number): SystemReactionStep;
   /** Add `delta` to the current live sentiment from `from` toward `to` at frame end (or its authored baseline when unchanged). The pair is directional. Negative deltas degrade the relationship; positive deltas bond it. Unknown faction names warn and no-op. */
   export function adjustSentiment(from: string, to: string, delta: number): SystemReactionStep;
-  /** Replace the live friendly-fire row from `from` toward `to` at frame end; the first hit to read it lands on the next tick. `values` takes a manifest row's keys and defaults. Host-owned: it replicates, saves with the run and resets with a new run. A write equal to the pair's authored row leaves no live row. An unknown faction or `dispatch` damage type warns and no-ops; a malformed row drops the reaction. */
+  /** Replace the live friendly-fire row from `from` toward `to` at frame end; the first hit to read it lands on the next tick. `values` takes a manifest row's keys and defaults. Host-owned: it replicates, saves with the run and resets with a new run. A write equal to the pair's authored or default row leaves no live row. An unknown faction or `dispatch` damage type warns and no-ops; a malformed row skips that step and the reaction's other steps still run. */
   export function setFriendlyFire(from: string, to: string, values: FriendlyFireRow): SystemReactionStep;
 }

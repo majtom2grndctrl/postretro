@@ -222,6 +222,31 @@ impl PendingHitDeclarations {
             .retain(|pending| pending.client_id != client_id);
     }
 
+    /// A leaving client's declaration that arrived but had not bound yet binds
+    /// to its splash shot's march, as ingest binds it, so the rocket it
+    /// declared lands as declared once orphaned. Call before the client's
+    /// declarations are dropped; any other declaration is left for that.
+    pub(crate) fn bind_leaving_client_marches(
+        &self,
+        open_shots: &mut OpenAuthorizedShots,
+        client_id: u64,
+    ) {
+        for pending in self
+            .declarations
+            .iter()
+            .filter(|pending| pending.client_id == client_id)
+        {
+            let shot_id = crate::wire_convert::shot_id_from_wire(pending.declaration.shot_id);
+            let owned = open_shots
+                .shots
+                .get(&shot_id)
+                .is_some_and(|open| open.owner_client_id == client_id);
+            if owned && open_shots.bind_splash_declaration(shot_id, &pending.declaration) {
+                open_shots.retire(shot_id);
+            }
+        }
+    }
+
     pub(crate) fn remove_pawn_shots(&mut self, allocator: &NetworkIdAllocator, pawn: EntityId) {
         let Some(pawn_net) = allocator.network_id_for_entity(pawn) else {
             return;

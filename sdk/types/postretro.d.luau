@@ -315,7 +315,7 @@ export type EntityTypeComponents = {
   mesh: MeshDescriptor?,
   --- Hit points plus an optional hitscan hitbox. A descriptor carrying this is directly map-placeable by canonicalName.
   health: HealthDescriptor?,
-  --- Optional named faction declared in `ModManifest.factions`. The manifest resolves the name to engine-owned interim index storage; guards must use `brain.targetHostile`, never this numeric state.
+  --- Optional faction name: one `ModManifest.factions` declares, or a reserved one (`@postretro.player`, `@postretro.default-enemy`). Written at spawn for any descriptor, brain or not; unset means unaligned, except a descriptor with `behavior`, which defaults to the default-enemy faction. Refused on a player descriptor, whose pawn always carries the player faction. The manifest resolves the name to engine-owned interim index storage; guards must use `brain.targetHostile`, never this numeric state.
   faction: string?,
   --- Optional finite retaliation tolerance for this brain-bearing archetype. Candidate guards read only the resolved `candidate.tolerance` relationship fact, never engine-owned state storage.
   tolerance: number?,
@@ -1716,7 +1716,7 @@ export type FactionDescriptor = {
   name: string,
 }
 
---- One directed relationship from `fromFaction` toward `toFaction`. Negative sentiment is hostile, zero is neutral, and positive is allied. Both endpoint names must be declared in `ModManifest.factions`.
+--- One directed relationship from `fromFaction` toward `toFaction`. Negative sentiment is hostile, zero is neutral, and positive is allied. Each endpoint name is a faction `ModManifest.factions` declares or a reserved one (`@postretro.player`, `@postretro.default-enemy`).
 export type FactionSentimentDescriptor = {
   --- Evaluating faction name (the directional source).
   fromFaction: string,
@@ -1740,7 +1740,7 @@ export type FriendlyFireShots =
 --- Which hits register: impact policies, awareness, damage recency, retaliation and credit. `true` registers every hit, `false` none, and a list of damage-type handles only hits of those types.
 export type FriendlyFireDispatch = boolean | {DamageType}
 
---- What a landed hit does, written with a row's keys. Used for `ModManifest.friendlyFireDefaults`.
+--- What a landed hit does, written with a row's keys. Used for `ModManifest.friendlyFireDefaults` and as the `values` of `friendlyFire()` and `setFriendlyFire()` from `postretro/combat`.
 export type FriendlyFireRow = {
   --- Damage scale: finite and >= 0. Required.
   damage: number,
@@ -3066,7 +3066,8 @@ export type TargetHandle = {
   --- Add health to the hit entity through the grant chokepoint pickups use, so
   --- a mend weapon heals what it hits: `impact.target:grantHealth(impact.raw)`.
   --- A target without health warns and skips; a settled stateless NPC refuses
-  --- revival. Health grants leave named life states in place.
+  --- revival. Health grants leave named life states in place. Target layer and
+  --- ammo grants do not exist.
   grantHealth: (self: TargetHandle, amount: NumberValue) -> Effect,
   --- Whether the target NPC already occupies this state when the impact is evaluated.
   inLifeState: (self: TargetHandle, name: string) -> BoolRef,
@@ -3120,7 +3121,7 @@ export type SourceHandle = {
   adjustSentimentToward: (self: SourceHandle, toward: TargetHandle | SourceHandle, delta: NumberValue) -> Effect,
 }
 --- One impact's facts. `amount` is points dealt; `raw` is the incoming amount
---- after hit zones, before the friendly-fire row; `absorbed` is the layers'
+--- after hit zones, before the friendly-fire row, type and layers; `absorbed` is the layers'
 --- share; `broke` is true when this hit emptied a layer; `damageScale` is the
 --- friendly-fire row's damage scale on this hit, 1 with no row;
 --- `type(damageType)` is true when the hit dealt that type; `status(h)` is true
@@ -4577,7 +4578,7 @@ export type PostretroCombatModule = {
   setSentiment: (from: string, to: string, value: number) -> SystemReactionStep,
   --- Add `delta` to the current live directional sentiment from `from` toward `to` at frame end. Negative deltas degrade the relationship; positive deltas bond it. Unknown faction names warn and no-op.
   adjustSentiment: (from: string, to: string, delta: number) -> SystemReactionStep,
-  --- Replace the live friendly-fire row from `from` toward `to` at frame end; the first hit to read it lands on the next tick. `values` takes a manifest row's keys and defaults. Host-owned: it replicates, saves with the run and resets with a new run. An unknown faction or `dispatch` damage type warns and no-ops; a malformed row drops the reaction.
+  --- Replace the live friendly-fire row from `from` toward `to` at frame end; the first hit to read it lands on the next tick. `values` takes a manifest row's keys and defaults. Host-owned: it replicates, saves with the run and resets with a new run. A write equal to the pair's authored or default row leaves no live row. An unknown faction or `dispatch` damage type warns and no-ops; a malformed row skips that step and the reaction's other steps still run.
   setFriendlyFire: (from: string, to: string, values: FriendlyFireRow) -> SystemReactionStep,
 }
 

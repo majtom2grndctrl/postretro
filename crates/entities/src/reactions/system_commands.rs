@@ -204,7 +204,8 @@ pub enum SystemReactionCommand {
         to: String,
         value: f32,
     },
-    /// Add a delta to the live sentiment from one faction toward another. An absent overlay pair starts from its authored baseline.
+    /// Add a delta to the live sentiment from one faction toward another. An
+    /// absent overlay pair starts from its authored baseline.
     AdjustSentiment {
         from: String,
         to: String,

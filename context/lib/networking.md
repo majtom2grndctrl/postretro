@@ -138,7 +138,7 @@ The app gate splits by **mutability**, not by subject. A value belongs to the ea
 
 **Content parity** carries everything derived from loaded content: a mod compatibility digest, the identity of the installed level, and that level's content digest. Every one of these is *designed* to become true later — a level digest at the next install, a mod digest at the next reload. So a parity mismatch **never closes the connection**. It holds the slot below participating, names which of the three diverged, and clears itself when the values agree, whichever peer moved. A parity match is necessary, not sufficient: the slot still waits for both peers to reveal the level (*Slot lifecycle*, the revealed term).
 
-Faction declarations and directional relationships are parity-gated mod content, refreshed with the mod digest after content commits. Declaration order remains meaningful because it establishes shared faction identities. Equivalent relationship encodings, including omitted or no-op overrides, canonicalize before comparison. The parity-gated content is the authored *baseline*; runtime-mutable live sentiment is host-authoritative **state**, not content — it replicates like mover phase and stays out of the content-parity digest, so a live-sentiment divergence never gates participation. Its writes are host-only by design: the host mutates and replicates, and a connected client converges on the host's values rather than writing its own. The live overlay admits only faction indices representable as `u16` and at most 4,096 diverged pairs. A write outside that transport envelope fails before changing host state. Snapshot production caches the lowered sparse set by overlay mutation generation, so unchanged frames do not rebuild it. Friendly-fire rows take the same split. Authored and default rows are parity-gated content; the live overlay `setFriendlyFire` writes is host-written state with its own envelope of 4,096 diverged rows, riding the snapshot as its own sparse record beside sentiment's, with the same baseline and ack rules and generation cache. A row equal to its pair's table row, authored or default, is absent, so restoring a baseline sends and saves nothing. The overlay holds `dispatch` damage types by name: the record lowers them to vocabulary indices, valid because peers share the digest-gated order, and a content refresh rebases the overlay by name, dropping with a warning a row whose faction or type the mod no longer declares and any row now equal to its table row. Clients evaluate the table under the last record, so shot pass-through predicts as the host resolves it.
+Faction declarations and directional relationships are parity-gated mod content, refreshed with the mod digest after content commits. Declaration order remains meaningful because it establishes shared faction identities. Equivalent relationship encodings, including omitted or no-op overrides, canonicalize before comparison. The parity-gated content is the authored *baseline*; runtime-mutable live sentiment is host-authoritative **state**, not content — it replicates like mover phase and stays out of the content-parity digest, so a live-sentiment divergence never gates participation. Its writes are host-only by design: the host mutates and replicates, and a connected client converges on the host's values rather than writing its own. The live overlay admits only faction indices representable as `u16` and at most 4,096 diverged pairs. A write outside that transport envelope fails before changing host state. Snapshot production caches the lowered sparse set by overlay mutation generation, so unchanged frames do not rebuild it. Friendly-fire rows take the same split. Authored and default rows are parity-gated content; the live overlay `setFriendlyFire` writes is host-written state with its own envelope of 4,096 diverged rows, riding the snapshot as its own sparse record beside sentiment's, with the same baseline and ack rules and generation cache. A row equal to its pair's table row, authored or default, is absent, so restoring a baseline sends and saves nothing. The overlay holds `dispatch` damage types by name, and the record carries them by name, as saves do. Faction indices cross as indices because the mod digest gates faction order; the digest does not cover the damage-type vocabulary, so peers may declare it in a different order or set, and an index would name a different type. A client rejects the whole record, unapplied and unacked, when a row names a type it does not declare, as it does for an unknown faction index. A content refresh rebases the overlay by name, dropping with a warning a row whose faction or type the mod no longer declares and any row now equal to its table row. Clients evaluate the table under the last record, so shot pass-through predicts as the host resolves it.
 When a content refresh changes a relationship baseline without changing faction identity, the preserved live overlay rebases before replication resets: values equal to the refreshed baseline leave the sparse set, while genuinely diverged values remain live.
 
 This overturns the earlier rule that a connection was bound to its content fingerprint for its lifetime, with a content change closing it. **Content divergence is a diagnostic to a still-connected peer, not a disconnect.** Closing would also race the design's own timing: a client's declaration for one level can still be in flight when the host installs the next, so a host that closed on mismatch would tear down a peer it had already demoted a frame earlier.
@@ -1140,8 +1140,9 @@ the impact it saw without choosing where the blast lands off that path.
 
 - **March.** Each host tick, where host projectiles advance, the host steps each open
   client splash shot's frozen path one tick against that tick's world, with movers at
-  that tick's pose. It tests world contacts only and never steps on the FIRE tick. A
-  step that starts with the shot's centre inside a mover's hull is struck where it is.
+  that tick's pose. It tests world contacts only, unless its client left undeclared
+  (*Leaving*), and never steps on the FIRE tick. A step that starts with the shot's
+  centre inside a mover's hull is struck where it is.
 - **Credit.** The first valid declared contact counts when it lies within an on-path
   tolerance of the host's frozen path. A late start's contact usually does not. FIRE
   fixes the tolerance: projectile radius, plus the launched muzzle's offset from the eye
@@ -1160,10 +1161,14 @@ the impact it saw without choosing where the blast lands off that path.
 - **Release.** With the declaration in hand, the blast lands before AI on the first tick
   the march reaches its deciding point.
 - **Leaving.** A client that leaves with a splash rocket in flight keeps it: the march
-  flies on and lands as that client's shot, read for the faction frozen on it at FIRE.
-  It lands where the client declared, or with no declaration at the host's own march
-  contact, and sends no verdict. The client's other open shots go with it, since only
-  its declaration could land them.
+  flies on and lands as that client's shot, read for the faction frozen on it at FIRE
+  against the live table on the tick it lands. A declaration that arrived but had not
+  bound binds as the client leaves, and the rocket lands where the client declared.
+  With no declaration, no client picks the point: the march sweeps bodies as well as
+  the world, as a host rocket does. It passes each body the shot's row passes and
+  bursts on the first it stops on, which is the impact target. The release sends no
+  verdict. The client's other open shots go with it, since only its declaration could
+  land them.
 - **Observers.** A client splash rocket's display flight steps with the march and
   ends at the deciding point. It never moves backward: a declared point behind it
   leaves it where it stands, and a refusal ends it where the march stopped. Like
@@ -1177,9 +1182,9 @@ the impact it saw without choosing where the blast lands off that path.
   at its end pose, and a cue landing only after that body retired adds burst and
   sound, unflashed.
 
-Entities never cut the host path short, so a direct hit the host's flight passes by
-still detonates. The client selects only which point on the host's path counts. One
-authoritative blast still reaches every peer.
+Entities never cut a connected client's host path short, so a direct hit the host's
+flight passes by still detonates. The client selects only which point on the host's
+path counts. One authoritative blast still reaches every peer.
 
 **Corpses that pass shots.** The host
 resolves one bit per entity, true only for an NPC corpse whose life state lets shots pass
@@ -1197,8 +1202,8 @@ changes while it lives, so a client derives each replicated body's faction from 
 class by the host's spawn rule, and reads the table the host reads. Host resolution,
 projectile flight, client prediction and declaration validation ask one predicate, so
 every machine passes the same bodies. As for corpses, the host refuses a record naming
-a body it passes, with no damage or policy. A splash declaration naming one keeps its
-point and names no target.
+a body it passes, with no damage or policy. A projectile declaration naming one, direct
+or splash, keeps its point and names no target, so the body draws no impact.
 
 ### `shot_id`: the security spine
 
@@ -1470,6 +1475,8 @@ The per-recipient input-playout record on the snapshot envelope (§Host input co
 Attack modes advance `WIRE_VERSION` to 47, the application protocol to 17, `PRLH`, and the tuning epoch to 20. The press lane gains the selection press and the carried loadout each slot's mode name. The appended `AttackModeAcknowledged` server message moves the protocol. The tuning payload gains each weapon's modes, routes, `modeSwitchMs` and interned mode numbers, and each slot's host instance and applied mode. The owner-private `player.attackMode` slot changes only the state-schema fingerprint, and `SNAPSHOT_VERSION` holds at 29. Peers on PRLG or at 46 are refused at handshake.
 
 The NPC carried-equipment record field advances `WIRE_VERSION` to 48 and `SNAPSHOT_VERSION` to 30; wire 47 is refused at handshake.
+
+The friendly-fire live-row snapshot record and `AckMessage.friendly_fire_baseline` advance `WIRE_VERSION` to 49 and `SNAPSHOT_VERSION` to 31; wire 48 is refused at handshake.
 
 ## Current contract
 

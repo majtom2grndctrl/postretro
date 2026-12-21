@@ -706,7 +706,7 @@ fn declared_point_just_inside_the_tolerance_counts_and_just_outside_does_not() {
 
 // ---- C12 ----
 
-// A leaving client's rocket flies on (E16 G7): its march outlives the client
+// A leaving client's rocket flies on: its march outlives the client
 // and its pawn, orphaned, and lands at the host's own contact.
 #[test]
 fn march_state_ends_with_its_shot_outlives_its_client_and_survives_a_respawn() {

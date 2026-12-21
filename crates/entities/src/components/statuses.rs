@@ -1,7 +1,7 @@
 // Live status instances: a dense, registry-owned table of the entities that
-// carry at least one, keyed by status and applier, plus the off-tick
-// applications latched to the next fixed tick. Bookkeeping only; the sim's
-// status stage deals the damage.
+// carry at least one, keyed by status, applier and stamped faction, plus the
+// off-tick applications latched to the next fixed tick. Bookkeeping only; the
+// sim's status stage deals the damage.
 // See: context/lib/entity_model.md §Components (Status effects)
 
 use postretro_foundation::status::{MAX_STATUS_INSTANCES, StatusDeclaration, StatusStacking};
@@ -10,7 +10,10 @@ use super::allegiance::AllegianceStamp;
 use crate::registry::EntityId;
 
 /// Who applied an instance: the applying impact's damager, or with none the
-/// applying source id. Separate appliers keep separate instances.
+/// applying source id. Separate appliers keep separate instances, and so do
+/// one applier's applications stamped with different factions
+/// (`StatusInstance::keyed_by`): two departed damagers of different factions
+/// share a source id but not an instance, so each tick reads its own row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StatusApplier {
     Entity(EntityId),
@@ -28,7 +31,8 @@ pub struct StatusInstance {
     /// credit.
     pub source: u16,
     /// The applying hit's stamp, so each tick reads its pair's row after the
-    /// applier left (pin P5). A refresh keeps the creating application's.
+    /// applier left. Its faction is part of the instance key; a refresh keeps
+    /// the creating application's attacker.
     pub stamp: Option<AllegianceStamp>,
     pub stacks: u8,
     /// Creation order, unique per table.
@@ -42,6 +46,22 @@ pub struct StatusInstance {
 }
 
 impl StatusInstance {
+    /// Whether an application of `status` by `applier` stamped `stamp` lands
+    /// on this instance: the instance key is status, applier and the stamp's
+    /// faction. A live damager's faction does not change, so for an entity
+    /// applier the faction never splits its instances; a source applier's
+    /// does, so a refresh never carries one faction's row onto another's hit.
+    fn keyed_by(
+        &self,
+        status: u16,
+        applier: StatusApplier,
+        stamp: Option<AllegianceStamp>,
+    ) -> bool {
+        self.status == status
+            && self.applier == applier
+            && self.stamp.map(|stamp| stamp.faction) == stamp.map(|stamp| stamp.faction)
+    }
+
     /// Expiry rank for replacement: until-cleared outranks every timed one.
     fn time_left_rank(&self) -> u64 {
         self.expires.unwrap_or(u64::MAX)
@@ -87,9 +107,14 @@ impl StatusSet {
             .fold(0, |bits, instance| bits | (1 << instance.status))
     }
 
-    fn find_mut(&mut self, status: u16, applier: StatusApplier) -> Option<&mut StatusInstance> {
+    fn find_mut(
+        &mut self,
+        status: u16,
+        applier: StatusApplier,
+        stamp: Option<AllegianceStamp>,
+    ) -> Option<&mut StatusInstance> {
         self.instances_mut()
-            .find(|instance| instance.status == status && instance.applier == applier)
+            .find(|instance| instance.keyed_by(status, applier, stamp))
     }
 
     /// Insert in creation (serial) order: a new instance goes last, a revived
@@ -292,7 +317,7 @@ impl StatusTable {
         tick: u64,
     ) -> StatusApplyOutcome {
         if let Some(index) = self.set_index(slot, entity)
-            && let Some(instance) = self.sets[index].find_mut(status, applier)
+            && let Some(instance) = self.sets[index].find_mut(status, applier, stamp)
         {
             if instance.last_applied == tick {
                 return StatusApplyOutcome::Deduplicated;
@@ -300,7 +325,7 @@ impl StatusTable {
             refresh(instance, declaration, tick);
             return StatusApplyOutcome::Refreshed;
         }
-        let (instance, outcome) = match self.take_expired(entity, status, applier, tick) {
+        let (instance, outcome) = match self.take_expired(entity, status, applier, stamp, tick) {
             Some(mut instance) => {
                 // Same serial and phase: the instance continues.
                 refresh(&mut instance, declaration, tick);
@@ -339,20 +364,21 @@ impl StatusTable {
         outcome
     }
 
-    /// Take the instance of `status` by `applier` on `entity` that this
-    /// tick's stage ended by expiry, if `tick` is that stage's tick.
+    /// Take the instance of `status` by `applier` stamped `stamp` on `entity`
+    /// that this tick's stage ended by expiry, if `tick` is that stage's tick.
     fn take_expired(
         &mut self,
         entity: EntityId,
         status: u16,
         applier: StatusApplier,
+        stamp: Option<AllegianceStamp>,
         tick: u64,
     ) -> Option<StatusInstance> {
         if tick != self.expired_tick {
             return None;
         }
         let at = self.expired.iter().position(|(held, instance)| {
-            *held == entity && instance.status == status && instance.applier == applier
+            *held == entity && instance.keyed_by(status, applier, stamp)
         })?;
         Some(self.expired.swap_remove(at).1)
     }

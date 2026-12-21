@@ -172,7 +172,7 @@ fn row(
     }
 }
 
-// S1, host half: under `{ damage: 0 }` the host's hitscan and rocket pass the
+// Host half: under `{ damage: 0 }` the host's hitscan and rocket pass the
 // drone and stop on the raider behind it.
 #[test]
 fn protected_drone_passes_host_shots() {
@@ -181,7 +181,7 @@ fn protected_drone_passes_host_shots() {
     assert_eq!(lane.projectile, Some(lane.raider));
 }
 
-// S4: `shots: "stop"`, and a row that lets a push or a registration through,
+// `shots: "stop"`, and a row that lets a push or a registration through,
 // each stop both shots on the drone.
 #[test]
 fn stopping_rows_block_both_shot_kinds() {
@@ -196,7 +196,7 @@ fn stopping_rows_block_both_shot_kinds() {
     }
 }
 
-// S5: under `dispatch: [mend]` a bullet reduces to nothing and passes the
+// Under `dispatch: [mend]` a bullet reduces to nothing and passes the
 // drone, while a mend hit registers and stops on it.
 #[test]
 fn type_list_row_passes_per_damage_type() {

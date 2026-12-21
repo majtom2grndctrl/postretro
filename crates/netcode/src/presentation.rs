@@ -843,6 +843,7 @@ mod tests {
             postretro_entities::LiveFriendlyFire::engine_defaults(),
             &world,
             &hit_zones,
+            0.0,
             &allocator,
             &mut open_shots,
             intake_tick,

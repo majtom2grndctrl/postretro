@@ -1023,7 +1023,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    // F14: the allegiance names resolve from `postretro/combat`, an SDK
+    // The allegiance names resolve from `postretro/combat`, an SDK
     // module id stripped to the prelude globals like `postretro/audio`.
     #[test]
     fn bundle_drops_postretro_combat_bare_specifier_imports() {

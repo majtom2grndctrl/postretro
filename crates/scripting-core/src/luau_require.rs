@@ -635,7 +635,7 @@ mod tests {
         );
     }
 
-    // F14: the allegiance names resolve from `require("postretro/combat")`, a
+    // The allegiance names resolve from `require("postretro/combat")`, a
     // read-only engine singleton a mod file cannot shadow, and from nowhere
     // else: not the root module, not `postretro/ui`, not bare globals.
     #[test]

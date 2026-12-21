@@ -7,8 +7,8 @@ use crate::scripting::save_files::{LedgerDocument, SeatRecord};
 impl PersistedState {
     /// The store document a world file, a run file and one character compose
     /// into: world and run globals together, the character's per-owner rows
-    /// keyed by its claim, and the run's faction sentiment and friendly fire. Overlaying it is
-    /// how a selection, Continue or `newRun` reloads the store.
+    /// keyed by its claim, and the run's faction sentiment and friendly fire.
+    /// Overlaying it is how a selection, Continue or `newRun` reloads the store.
     pub fn from_ledger(
         world: Option<&LedgerDocument>,
         run: Option<&LedgerDocument>,

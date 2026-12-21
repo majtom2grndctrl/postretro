@@ -898,7 +898,8 @@ export type TargetHandle = {
   --- Add health to the hit entity through the grant chokepoint pickups use, so
   --- a mend weapon heals what it hits: `impact.target:grantHealth(impact.raw)`.
   --- A target without health warns and skips; a settled stateless NPC refuses
-  --- revival. Health grants leave named life states in place.
+  --- revival. Health grants leave named life states in place. Target layer and
+  --- ammo grants do not exist.
   grantHealth: (self: TargetHandle, amount: NumberValue) -> Effect,
   --- Whether the target NPC already occupies this state when the impact is evaluated.
   inLifeState: (self: TargetHandle, name: string) -> BoolRef,
@@ -952,7 +953,7 @@ export type SourceHandle = {
   adjustSentimentToward: (self: SourceHandle, toward: TargetHandle | SourceHandle, delta: NumberValue) -> Effect,
 }
 --- One impact's facts. `amount` is points dealt; `raw` is the incoming amount
---- after hit zones, before the friendly-fire row; `absorbed` is the layers'
+--- after hit zones, before the friendly-fire row, type and layers; `absorbed` is the layers'
 --- share; `broke` is true when this hit emptied a layer; `damageScale` is the
 --- friendly-fire row's damage scale on this hit, 1 with no row;
 --- `type(damageType)` is true when the hit dealt that type; `status(h)` is true

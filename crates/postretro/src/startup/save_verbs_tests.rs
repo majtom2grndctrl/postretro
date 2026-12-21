@@ -1220,7 +1220,7 @@ fn commit_damage_types(app: &App, names: &[&str]) {
 mod friendly_fire_overlay_lifecycle {
     use super::*;
 
-    // F2: the live rows save with the run, Continue restores them, another
+    // The live rows save with the run, Continue restores them, another
     // character's empty run and a new run start from the table.
     #[test]
     fn a_run_save_restores_it_and_a_new_run_resets_it() {
@@ -1251,7 +1251,7 @@ mod friendly_fire_overlay_lifecycle {
     }
 }
 
-// L4, save half: a saved live row whose `dispatch` names a damage type the
+// Save half: a saved live row whose `dispatch` names a damage type the
 // mod later drops restores without that row, with one warning; the pair reads
 // its table row while another saved row restores.
 #[test]

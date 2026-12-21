@@ -74,9 +74,10 @@ export function adjustSentiment(from: string, to: string, delta: number): System
  * at the frame-end game-logic drain, so the first hit to read it lands on the
  * next tick. `values` takes a manifest row's keys and defaults. The host owns
  * the live table: it replicates, saves with the run and resets with a new run.
- * A write equal to the pair's authored row leaves no live row; there is no
- * reset verb. An unknown faction or `dispatch` damage type warns and no-ops
- * when the reaction drains; a malformed row drops the reaction.
+ * A write equal to the pair's authored or default row leaves no live row;
+ * there is no reset verb. An unknown faction or `dispatch` damage type warns
+ * and no-ops when the reaction drains; a malformed row skips that step and the
+ * reaction's other steps still run.
  */
 export function setFriendlyFire(
   from: string,

@@ -1,7 +1,10 @@
 // Friendly-fire rows: what a landed hit from one faction does to another.
 // See: context/lib/entity_model.md §Components (Allegiance)
 
-use super::{FactionRegistry, FriendlyFireState, faction_index};
+use super::{
+    FactionRegistry, FriendlyFireMutationError, FriendlyFireState,
+    MAX_FRIENDLY_FIRE_DISPATCH_TYPES, faction_index,
+};
 
 /// Which hits a row lets register: impact policies, awareness, damage
 /// recency, retaliation and credit.
@@ -194,22 +197,36 @@ impl FriendlyFireRow {
                     .is_ok()
             }),
         };
-        let reduced_to_nothing = self.damage == 0.0 && self.knockback == 0.0 && !registers;
-        FriendlyFireVerdict {
+        let mut verdict = FriendlyFireVerdict {
             damage_scale: self.damage,
             knockback_scale: self.knockback,
             registers,
-            passes: match self.shots {
-                FriendlyFireShots::Pass => true,
-                FriendlyFireShots::Stop => false,
-                FriendlyFireShots::Derived => reduced_to_nothing,
-            },
-        }
+            passes: false,
+        };
+        verdict.passes = match self.shots {
+            FriendlyFireShots::Pass => true,
+            FriendlyFireShots::Stop => false,
+            FriendlyFireShots::Derived => verdict.is_reduced_to_nothing(),
+        };
+        verdict
     }
 }
 
 /// Scales are finite and non-negative; a negative zero folds to zero so it
 /// hashes as the zero it behaves as.
+/// An authored row, held to the live overlay's `dispatch` cap so the table
+/// never holds a row a live write could not restore. Counts the
+/// deduplicated list, as the overlay does.
+fn authored_row(descriptor: &FriendlyFireRowDescriptor) -> Result<FriendlyFireRow, String> {
+    let row = FriendlyFireRow::from_descriptor(descriptor)?;
+    if let FriendlyFireDispatch::Types(names) = row.dispatch()
+        && names.len() > MAX_FRIENDLY_FIRE_DISPATCH_TYPES
+    {
+        return Err(FriendlyFireMutationError::TooManyDispatchTypes(names.len()).to_string());
+    }
+    Ok(row)
+}
+
 fn canonical_scale(key: &str, value: f32) -> Result<f32, String> {
     if !value.is_finite() || value < 0.0 {
         return Err(format!("`{key}` must be finite and >= 0, got {value}"));
@@ -311,7 +328,8 @@ impl FactionRegistry {
     /// Replace the friendly-fire table with directed rows between declared or
     /// reserved factions ([`Self::resolve_name`]) and the mod's default rows.
     /// Fails, naming the row, on an undeclared faction, a duplicate directed
-    /// pair or an invalid scale.
+    /// pair, an invalid scale or a `dispatch` list longer than a live row may
+    /// hold ([`MAX_FRIENDLY_FIRE_DISPATCH_TYPES`]).
     pub fn with_friendly_fire(
         mut self,
         rows: impl AsRef<[FriendlyFireDescriptor]>,
@@ -319,7 +337,7 @@ impl FactionRegistry {
     ) -> Result<Self, String> {
         let default_row = |label: &str, row: &Option<FriendlyFireRowDescriptor>, engine| {
             row.as_ref().map_or(Ok(engine), |row| {
-                FriendlyFireRow::from_descriptor(row)
+                authored_row(row)
                     .map_err(|error| format!("friendly-fire default `{label}`: {error}"))
             })
         };
@@ -341,8 +359,7 @@ impl FactionRegistry {
                 "friendly-fire row from `{}` to `{}`",
                 entry.from_faction, entry.to_faction
             );
-            let row = FriendlyFireRow::from_descriptor(&entry.row)
-                .map_err(|error| format!("{label}: {error}"))?;
+            let row = authored_row(&entry.row).map_err(|error| format!("{label}: {error}"))?;
             let resolve = |name: &str| {
                 self.resolve_name(name)
                     .and_then(faction_index)
@@ -672,5 +689,49 @@ mod tests {
             )
             .unwrap_err();
         assert!(bad_default.contains("sameFaction"), "{bad_default}");
+    }
+
+    #[test]
+    fn table_refuses_a_dispatch_list_over_the_live_cap() {
+        let listing = |count: usize| FriendlyFireRowDescriptor {
+            dispatch: Some(FriendlyFireDispatch::Types(
+                (0..count).map(|index| format!("t{index}")).collect(),
+            )),
+            ..FriendlyFireRowDescriptor::damage(0.0)
+        };
+        factions()
+            .with_friendly_fire(
+                [pair(
+                    "drones",
+                    "raiders",
+                    listing(MAX_FRIENDLY_FIRE_DISPATCH_TYPES),
+                )],
+                &FriendlyFireDefaultsDescriptor::default(),
+            )
+            .expect("a list at the cap loads");
+        let long = factions()
+            .with_friendly_fire(
+                [pair(
+                    "drones",
+                    "raiders",
+                    listing(MAX_FRIENDLY_FIRE_DISPATCH_TYPES + 1),
+                )],
+                &FriendlyFireDefaultsDescriptor::default(),
+            )
+            .unwrap_err();
+        assert!(
+            long.starts_with("friendly-fire row from `drones` to `raiders`: `dispatch` lists 257"),
+            "{long}"
+        );
+        let long_default = factions()
+            .with_friendly_fire(
+                Vec::<FriendlyFireDescriptor>::new(),
+                &FriendlyFireDefaultsDescriptor {
+                    same_faction: None,
+                    cross_faction: Some(listing(MAX_FRIENDLY_FIRE_DISPATCH_TYPES + 1)),
+                },
+            )
+            .unwrap_err();
+        assert!(long_default.contains("crossFaction"), "{long_default}");
     }
 }

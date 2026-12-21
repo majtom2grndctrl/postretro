@@ -57,7 +57,7 @@ fn player_onto_drone(ctx: &ScriptCtx) -> f32 {
 mod friendly_fire_overlay_lifecycle {
     use super::*;
 
-    // F2 (P1, P2): a reaction's write waits for the frame-end drain, and the
+    // A reaction's write waits for the frame-end drain, and the
     // later of two writes to one pair stands.
     #[test]
     fn reaction_writes_land_at_the_frame_end_drain() {
@@ -88,7 +88,7 @@ mod friendly_fire_overlay_lifecycle {
     }
 }
 
-// F8: an undeclared faction or `dispatch` type warns once and changes no row.
+// An undeclared faction or `dispatch` type warns once and changes no row.
 #[test]
 fn set_friendly_fire_refuses_unknown_names() {
     let (mut app, ctx) = app();

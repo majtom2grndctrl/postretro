@@ -8,9 +8,9 @@ use super::entity_state::EntityStateComponent;
 use crate::registry::{EntityId, EntityRegistry};
 
 /// Frozen when the shot, projectile or status instance is created, so a hit
-/// landing after its attacker left still reads its row (pins P3, P5). `None`
-/// wherever one is carried means no attacker, or an unaligned one: the hit
-/// reads no row.
+/// landing after its attacker left still reads its row.
+/// `None` wherever one is carried means no attacker, or an unaligned one: the
+/// hit reads no row.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AllegianceStamp {
     /// May have left. The gate compares it with the victim only, so a self-hit

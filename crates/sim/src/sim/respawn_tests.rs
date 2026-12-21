@@ -566,7 +566,7 @@ fn respawn_last_request_wins_and_adjacent_state_write_does_not_resurrect_early()
     assert!(rig.ctx.pending_respawns.borrow().is_empty());
 }
 
-// F10: a scripted respawn relocates the pawn it was given, so the player
+// A scripted respawn relocates the pawn it was given, so the player
 // faction its spawn wrote survives a death and respawn.
 #[test]
 fn scripted_respawn_keeps_the_player_faction() {

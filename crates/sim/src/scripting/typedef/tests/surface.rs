@@ -447,7 +447,7 @@ fn set_ghost_audio_is_declared_on_postretro_audio_and_not_the_root_module() {
     assert!(!root_module.contains("setGhostAudio"));
 }
 
-// F14: the allegiance names are declared by `postretro/combat` in both
+// The allegiance names are declared by `postretro/combat` in both
 // outputs, with a literal Luau `require` overload, and nowhere else: not on
 // the root or UI module and not as Luau bare globals.
 #[test]

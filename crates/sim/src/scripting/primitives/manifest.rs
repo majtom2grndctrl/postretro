@@ -194,7 +194,7 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
         .finish();
     registry
         .register_type("FactionSentimentDescriptor")
-        .doc("One directed relationship from `fromFaction` toward `toFaction`. Negative sentiment is hostile, zero is neutral, and positive is allied. Both endpoint names must be declared in `ModManifest.factions`.")
+        .doc("One directed relationship from `fromFaction` toward `toFaction`. Negative sentiment is hostile, zero is neutral, and positive is allied. Each endpoint name is a faction `ModManifest.factions` declares or a reserved one (`@postretro.player`, `@postretro.default-enemy`).")
         .field("fromFaction", "String", "Evaluating faction name (the directional source).")
         .field("toFaction", "String", "Offered candidate faction name (the directional destination).")
         .field("sentiment", "f32", "Finite directional sentiment: negative hostile, zero neutral, positive allied.")
@@ -214,7 +214,7 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
         .finish();
     registry
         .register_type("FriendlyFireRow")
-        .doc("What a landed hit does, written with a row's keys. Used for `ModManifest.friendlyFireDefaults`.")
+        .doc("What a landed hit does, written with a row's keys. Used for `ModManifest.friendlyFireDefaults` and as the `values` of `friendlyFire()` and `setFriendlyFire()` from `postretro/combat`.")
         .field("damage", "f32", "Damage scale: finite and >= 0. Required.")
         .field("knockback?", "f32", "Knockback scale: finite and >= 0. Omitted: `damage`.")
         .field("dispatch?", "FriendlyFireDispatch", "Which hits register. Omitted: every hit when `damage` > 0, none otherwise. A registered hit at damage 0 runs impact policies only.")

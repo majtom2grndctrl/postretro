@@ -1300,7 +1300,7 @@ mod tests {
         assert!(bare.is_nil(), "setGhostAudio is never a bare global");
     }
 
-    // F14: the allegiance names resolve from `postretro/combat` only; they
+    // The allegiance names resolve from `postretro/combat` only; they
     // are not bare globals and not on the root or UI module.
     #[test]
     fn combat_module_export_inventory_matches_the_evaluated_module() {

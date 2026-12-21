@@ -170,7 +170,7 @@ pub(super) fn advance(
     );
 }
 
-// G6 (P3): a burn applied while its pair was hostile reads the row at each
+// A burn applied while its pair was hostile reads the row at each
 // tick. Once the pair is protected its ticks deal nothing and run no policy,
 // while the applier lives and after it leaves; the stamp outlives the applier.
 #[test]
@@ -218,7 +218,7 @@ fn status_ticks_read_the_row_at_landing() {
     );
 }
 
-// G8 (P5): a rocket that lands after its player left applies a burn to a
+// A rocket that lands after its player left applies a burn to a
 // teammate through an impact policy. The burn carries the rocket's stamp, so
 // under a same-faction row of 0.5 the blast and each burn tick deal half.
 #[test]
@@ -293,7 +293,64 @@ fn orphaned_rocket_burn_carries_the_rocket_stamp() {
     );
 }
 
-// G9: script damage, a trap's shot and a burn applied by a script name no
+// Two burns whose damagers both left share a credit source but carry
+// different factions' stamps. Each keeps its own instance, so a teammate's
+// burn ticks under the same-faction row of 0.5 and an enemy's in full; one
+// refreshing the other would tick both under the first stamp's row.
+#[test]
+fn orphaned_burns_of_different_factions_keep_separate_instances() {
+    let factions = defaults(Some(FriendlyFireRowDescriptor::damage(0.5)), None);
+    let mut registry = EntityRegistry::new();
+    install_burning(&mut registry);
+    let player = spawn_body(&mut registry, Vec3::ZERO, Some(PLAYER_FACTION_INDEX));
+    let teammate = spawn_body(
+        &mut registry,
+        Vec3::new(4.0, 0.0, 0.0),
+        Some(PLAYER_FACTION_INDEX),
+    );
+    let enemy = spawn_body(
+        &mut registry,
+        Vec3::new(8.0, 0.0, 0.0),
+        Some(DEFAULT_ENEMY_FACTION_INDEX),
+    );
+    let stamps = [teammate, enemy].map(|attacker| AllegianceStamp::current(&registry, attacker));
+    for attacker in [teammate, enemy] {
+        registry.despawn(attacker).expect("the damager leaves");
+    }
+    let source = registry.intern_status_source("weapon.test.incendiary");
+    for stamp in stamps {
+        registry.apply_status(
+            player,
+            BURNING,
+            StatusApplier::Source(source),
+            source,
+            stamp,
+        );
+    }
+
+    let burns: Vec<_> = registry
+        .statuses()
+        .sets()
+        .iter()
+        .filter(|set| set.entity == player)
+        .flat_map(|set| set.instances().copied())
+        .collect();
+    assert_eq!(burns.len(), 2, "one instance per stamped faction");
+    assert_eq!(
+        burns.iter().map(|burn| burn.stamp).collect::<Vec<_>>(),
+        stamps,
+        "each instance keeps its own stamp"
+    );
+
+    assert_eq!(burn_periods(&mut registry, &factions, 2), 4);
+    assert_eq!(
+        health(&registry, player),
+        100.0 - 2.0 * BURN_DAMAGE * 0.5 - 2.0 * BURN_DAMAGE,
+        "each burn ticks on its own row"
+    );
+}
+
+// Script damage, a trap's shot and a burn applied by a script name no
 // attacker and read no row, even where every row lands nothing and the trap
 // shares its victim's faction. Mover crush builds the same attackerless
 // context and takes no friendly-fire table at all.
@@ -364,7 +421,7 @@ fn attackerless_producers_skip_the_gate() {
     }
 }
 
-// G10: under the engine's defaults and under mod defaults that land nothing,
+// Under the engine's defaults and under mod defaults that land nothing,
 // an unaligned prop takes a player's hitscan, a player's rocket and a
 // monster's rocket in full; a rocket whose owner is unaligned lands in full
 // on a drone and on a player.
@@ -451,7 +508,7 @@ fn unaligned_victim_and_attacker_take_full_hits() {
     }
 }
 
-// G11: your own rocket damages and lifts you under `selfDamage` while the
+// Your own rocket damages and lifts you under `selfDamage` while the
 // player → player row lands nothing on the teammate beside you; your own
 // burn ticks on you in full.
 #[test]

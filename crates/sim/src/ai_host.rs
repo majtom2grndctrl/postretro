@@ -35,7 +35,9 @@ pub trait AiHost {
     /// Land a contact strike synchronously through the allegiance gate, read
     /// for `context.attacker`'s faction now, and the contextual health
     /// chokepoint. Every later host call in this AI batch must observe the
-    /// resulting health and lifecycle state.
+    /// resulting health and lifecycle state. A strike the row reduces to
+    /// nothing still counts as a fired attack: the swing happens (cooldown,
+    /// count and cue commit) and only its hit is a non-event.
     fn apply_contact_damage(
         &mut self,
         registry: &mut EntityRegistry,

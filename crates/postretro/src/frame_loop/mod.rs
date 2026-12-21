@@ -1110,6 +1110,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                         friendly_fire,
                         projectile_world,
                         hit_zone_store,
+                        frame_anim_time,
                         &identities.allocator(),
                         open_shots,
                         *tick,

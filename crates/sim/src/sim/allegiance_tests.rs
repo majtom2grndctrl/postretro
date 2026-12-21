@@ -564,7 +564,7 @@ fn rocket_onto_drone(registry: &Rc<RefCell<EntityRegistry>>, factions: &FactionR
     drains
 }
 
-// G1 (P8): a blast holding a protected drone and a hostile lands on the
+// A blast holding a protected drone and a hostile lands on the
 // hostile alone; the drone's every hit-facing field stays as it was.
 #[test]
 fn protected_blast_receiver_is_untouched() {
@@ -599,7 +599,7 @@ fn protected_blast_receiver_is_untouched() {
     assert!(raider.velocity.x > 0.0, "the raider is pushed outward");
 }
 
-// G1 (P7): a knockback-only row pushes the drone by the rocket's direct hit
+// A knockback-only row pushes the drone by the rocket's direct hit
 // and again by its blast, and lands nothing else.
 #[test]
 fn knockback_only_row_pushes_on_direct_and_blast() {
@@ -634,7 +634,7 @@ fn knockback_only_row_pushes_on_direct_and_blast() {
     assert!(registry.take_impact_dispatches().is_empty());
 }
 
-// G2: a half row halves a direct hit's damage and push, and a blast's, after
+// A half row halves a direct hit's damage and push, and a blast's, after
 // the hit zone and damage type have scaled it; the hit still registers.
 #[test]
 fn half_row_scales_damage_and_push_and_composes_multipliers() {
@@ -690,7 +690,7 @@ fn half_row_scales_damage_and_push_and_composes_multipliers() {
     assert_eq!((blast.drains, blast.dispatches), (1, 1));
 }
 
-// G3: `dispatch: false` lands the damage and push but nothing registers: no
+// `dispatch: false` lands the damage and push but nothing registers: no
 // awareness, recency, retaliation, contributor ledger or impact dispatch.
 #[test]
 fn dispatch_false_damages_without_registering() {
@@ -717,7 +717,7 @@ fn dispatch_false_damages_without_registering() {
     assert!(registry.take_impact_dispatches().is_empty());
 }
 
-// G3: under `dispatch: [mend]` a bullet damages the drone without
+// Under `dispatch: [mend]` a bullet damages the drone without
 // registering, and a mend hit damages it and registers.
 #[test]
 fn dispatch_type_list_registers_listed_types_only() {
@@ -762,7 +762,7 @@ fn dispatch_type_list_registers_listed_types_only() {
     assert_eq!(dispatches[0].damage_type, Some(MEND));
 }
 
-// F12: a registered hit at damage scale 0 only publishes its impact dispatch,
+// A registered hit at damage scale 0 only publishes its impact dispatch,
 // for impact policies. On a drone holding a target and on one holding none,
 // health, push, ledger, awareness, recency, bearing, last-known position and
 // the shield's recharge stamp stay as they were.

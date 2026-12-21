@@ -12,6 +12,8 @@ use postretro_entities::{
 use postretro_foundation::{DamagePayload, FACTION_STATE_FIELD};
 use postretro_scripting_core::data_descriptors::EntityTypeDescriptor;
 
+use crate::scripting::builtins::data_archetype::descriptor_is_player_pawn;
+
 pub use postretro_entities::components::allegiance::{AllegianceStamp, entity_faction};
 
 /// The friendly-fire verdict for one hit on `victim`. `stamp` is the attacker
@@ -99,7 +101,10 @@ impl<'a> ShotAllegiance<'a> {
 
 /// Land a hit that pushes nothing, an NPC contact strike or a status tick,
 /// through the gate and the damage chokepoint. Returns what the chokepoint
-/// returns; a hit the row reduces to nothing never reaches it.
+/// returns; a hit the row reduces to nothing never reaches it and returns
+/// `false`. That return says only whether the hit landed: a contact strike
+/// reduced to nothing still counts as a fired attack
+/// (`AiHost::apply_contact_damage`).
 pub fn apply_gated_damage(
     registry: &mut EntityRegistry,
     friendly_fire: LiveFriendlyFire<'_>,
@@ -122,42 +127,60 @@ pub fn apply_gated_damage(
 /// the player faction for a player pawn, whatever its descriptor authors or
 /// with none; else the authored faction; else the default enemy faction for a
 /// brain; else none, unaligned. Weapons and projectile presentations carry
-/// none. Host spawn and client materialize both decide it here, so a client
-/// derives each replicated entity's faction from its class with no wire field.
+/// none. A player path alone is not a pawn: a `player_spawn` or network slot
+/// whose descriptor has no player movement (an AI body, a prop) takes the
+/// placement rule, as the wire classifies it a world body and a client stamps
+/// it so. A pawn with no descriptor, which only a client materializes, keeps
+/// the player faction. Host spawn and client materialize both decide it here,
+/// so a client derives each replicated entity's faction from its class with no
+/// wire field.
 pub fn spawn_faction(
     spawn_path: DescriptorSpawnPath,
     descriptor: Option<&EntityTypeDescriptor>,
 ) -> Option<f32> {
     match spawn_path {
-        DescriptorSpawnPath::PlayerSpawn | DescriptorSpawnPath::NetworkSlot => {
+        DescriptorSpawnPath::PlayerSpawn | DescriptorSpawnPath::NetworkSlot
+            if descriptor
+                .is_none_or(|descriptor| descriptor_is_player_pawn(descriptor, spawn_path)) =>
+        {
             Some(PLAYER_FACTION_INDEX)
         }
-        DescriptorSpawnPath::MapPlacement | DescriptorSpawnPath::RuntimeSpawn => descriptor
-            .and_then(|descriptor| {
-                descriptor.faction.or_else(|| {
-                    descriptor
-                        .behavior
-                        .is_some()
-                        .then_some(DEFAULT_ENEMY_FACTION_INDEX)
-                })
-            }),
+        DescriptorSpawnPath::PlayerSpawn
+        | DescriptorSpawnPath::NetworkSlot
+        | DescriptorSpawnPath::MapPlacement
+        | DescriptorSpawnPath::RuntimeSpawn => descriptor.and_then(|descriptor| {
+            descriptor.faction.or_else(|| {
+                descriptor
+                    .behavior
+                    .is_some()
+                    .then_some(DEFAULT_ENEMY_FACTION_INDEX)
+            })
+        }),
         DescriptorSpawnPath::DefaultWeapon | DescriptorSpawnPath::ProjectilePresentation => None,
     }
 }
 
-/// Write [`spawn_faction`] into `entity`'s state; an unaligned spawn leaves
-/// the field unset. A client re-arms its pawn on every owner record, so an
-/// unchanged faction writes nothing.
+/// Write [`spawn_faction`] into `entity`'s state; an unaligned spawn clears
+/// the field, so a client that re-materializes a body under an unaligned
+/// class matches the host. A client re-arms its pawn on every owner record,
+/// so an unchanged faction writes nothing.
 pub fn stamp_spawn_faction(
     registry: &mut EntityRegistry,
     entity: EntityId,
     spawn_path: DescriptorSpawnPath,
     descriptor: Option<&EntityTypeDescriptor>,
 ) {
-    if let Some(faction) = spawn_faction(spawn_path, descriptor)
-        && let Ok(state) = registry.entity_state_mut(entity)
-        && state.get_opt(FACTION_STATE_FIELD) != Some(faction)
-    {
-        state.set(FACTION_STATE_FIELD, faction);
+    let faction = spawn_faction(spawn_path, descriptor);
+    let Ok(state) = registry.entity_state_mut(entity) else {
+        return;
+    };
+    if state.get_opt(FACTION_STATE_FIELD) == faction {
+        return;
+    }
+    match faction {
+        Some(faction) => state.set(FACTION_STATE_FIELD, faction),
+        None => {
+            state.remove(FACTION_STATE_FIELD);
+        }
     }
 }

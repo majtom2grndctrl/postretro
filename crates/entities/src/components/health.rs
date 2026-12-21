@@ -58,8 +58,8 @@ pub struct DamageContext {
     /// Whether this hit registers: the contributor ledger, damage perception
     /// and impact dispatch. `false` still drains layers and health.
     pub registers: bool,
-    /// The hit's allegiance stamp, which a status its impact applies inherits
-    /// (pin P5). `None` for a hit with no attacker or an unaligned one.
+    /// The hit's allegiance stamp, which a status its impact applies inherits.
+    /// `None` for a hit with no attacker or an unaligned one.
     pub stamp: Option<AllegianceStamp>,
 }
 

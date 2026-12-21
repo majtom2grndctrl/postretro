@@ -473,6 +473,7 @@ fn marched_splash_cue_names_its_march_resolution_tick_when_the_declaration_binds
             postretro_entities::LiveFriendlyFire::engine_defaults(),
             &world,
             &hit_zones,
+            0.0,
             &host.allocator,
             &mut host.open,
             tick,

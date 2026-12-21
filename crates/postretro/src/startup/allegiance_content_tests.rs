@@ -39,7 +39,7 @@ fn policy(manifest: &ModManifestResult, id: &str) -> Vec<serde_json::Value> {
         .unwrap_or_else(|| panic!("no impact event `{id}`"))
 }
 
-// D2 and the crossfire migration: content/dev loads from its new imports,
+// The crossfire migration: content/dev loads from its new imports,
 // raiders hurt raiders in full through their declared row, and the
 // sentiment-allied cabal and resistance still hurt each other in full under
 // the engine's cross-faction default, so the backstab content keeps working.
@@ -71,7 +71,7 @@ fn dev_manifest_keeps_raider_crossfire_and_allied_cross_faction_damage() {
     }
 }
 
-// F14: the Luau faction-sentiment twin takes its sentiment verbs from
+// The Luau faction-sentiment twin takes its sentiment verbs from
 // `require("postretro/combat")` and builds the same reactions content/dev's
 // TypeScript twin does.
 #[test]
@@ -136,7 +136,7 @@ fn luau_mend_weapon() -> ModManifestResult {
     run_manifest("start-script.luau", &source).expect("Luau twin initializes")
 }
 
-// F14, F15: the Scripting surface example runs as a content/dev mod in both
+// The Scripting surface example runs as a content/dev mod in both
 // runtimes, importing from `postretro/combat`, and both twins declare the same
 // friendly-fire table, mending policy, betrayal reaction and mend sidearm.
 #[test]

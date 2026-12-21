@@ -2753,7 +2753,7 @@ fn projectile_peer_hit_reaches_retaliation_selection_in_the_same_simulation_tick
     assert_eq!(brain.retaliation_acquired_target, Some(attacker));
 }
 
-// D1: under the engine's same-faction row a monster's projectile passes its
+// Under the engine's same-faction row a monster's projectile passes its
 // peer, drawing no contact, dealing nothing and starting no retaliation, and
 // lands on the player behind it. Default-faction monsters and the crossfire
 // raiders without their declared row behave alike.
@@ -14125,7 +14125,7 @@ fn contact_attack_counts_toward_the_struck_enemys_damage_in_activity() {
     );
 }
 
-// G4: a raider hostile to the sentinels by sentiment, whose friendly-fire row
+// A raider hostile to the sentinels by sentiment, whose friendly-fire row
 // toward them is `{ damage: 0 }`, still strikes a sentinel in reach; the strike
 // lands nothing. The same strike under the engine's cross-faction row lands.
 #[test]
@@ -14217,7 +14217,7 @@ fn contact_strike_reads_the_row() {
     }
 }
 
-// F4: the scripting-surface betrayal steps, drained at frame end, turn a
+// The scripting-surface betrayal steps, drained at frame end, turn a
 // drone on the players: it acquires one, and its strike lands.
 #[test]
 fn betrayal_steps_turn_a_drone() {
@@ -14322,7 +14322,7 @@ fn betrayal_steps_turn_a_drone() {
     assert_eq!(health(&registry), 100.0 - TEST_ATTACK_DAMAGE);
 }
 
-// F1: an NPC in `@postretro.player`, and one in a faction at sentiment +1
+// An NPC in `@postretro.player`, and one in a faction at sentiment +1
 // toward it, never takes the nearer player as a candidate; each acquires a
 // hostile monster farther away, and the monster acquires it over the player.
 #[test]

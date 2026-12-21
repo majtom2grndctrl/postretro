@@ -167,7 +167,7 @@ Organized as five milestones along dependency seams. Shipped: the impact-policy 
 
 ### Weapon Feel
 
-- [ ] **ADS** — an aim-down-sights view/FOV transition plus an accuracy modifier (the `adsSpeed` stat already exists).
+- [ ] **ADS** — an aim-down-sights view and FOV transition plus an accuracy modifier. Each weapon authors its aim time, and a player stat speeds it up (owner, 2026-12-21), as an entry beside `switch` and `reload` in the wielder's `weaponSpeed` block (`ready/E16--stat-driven-weapon-timings/`). No such stat exists yet. Aiming is a held state of its own, not a weapon state, because a player fires while aiming. The weapon and arms move to the sights through the viewmodel motion layer. Drafts after melee, which adds to the same block.
 - [ ] **scope rendering** — zoom / picture-in-picture optic rendering (renderer work).
 - [ ] **aim assist** — autoaim / aim-assist on the input/aim layer (controller support).
 - [ ] **generalized fire bloom** — bloom and spread as an authored property of any shot, not a hitscan-only rule. Today only hitscan shots grow bloom (`apply_bloom_shot` gated on resolution); projectiles converge on the crosshair and never sample the cone. A projectile opts in to sample the cone and grow bloom, and projectile weapons and attack modes (`E16--persistent-firing-modes`) inherit it through their projectile. Owner request 2026-12-09; not yet drafted.
@@ -251,7 +251,7 @@ Owner sequence, 2026-12-20. Animation is the substrate Epic 16 melee layers on. 
 2. Weapon clips and hands.
 3. Epic 16 melee, which also needs combat allegiance.
 
-Animated model glow fits any time after the motion layer. Briefs draft one at a time, in order; the next draft starts once the previous brief is promoted, without waiting for its build. A Fable agent writes each first draft from its seed, then the orchestrating session runs validation and review.
+Animated model glow fits any time after the motion layer. Briefs draft one at a time, in order; the next draft starts once the previous brief is promoted, without waiting for its build. A Fable agent writes each first draft from its seed, then the orchestrating session runs validation and review. Drafting is paused after weapon clips and hands until the owner resumes it (owner, 2026-12-21).
 
 - [ ] **Viewmodel motion layer** — procedural viewmodel motion with no art: lower and raise, look lag, fire kick, landing kick, and a reload dip and idle drift that authored clips replace. Weapon actions (switch, vault lower, reload) always play in full; view-feel channels scale with the player's settings. Ready: `ready/viewmodel-motion-layer/`.
 - [ ] **Weapon clips and hands** — one animation system plays authored weapon-action clips in both views, picked by weapon state: idle, fire, reload, draw and put away. Co-op partners see a player fire and reload over running legs; today a player's body plays only locomotion clips (`entity_model.md` §7b). In first person, one arms model per character has IK pulling each hand to grip points on the weapon: the weapon leads and the hands follow, so a new weapon needs grip points, not its own arm animation. Clips stretch to the action's duration, stats included. Builds animation layers, clip time on the game tick with a playback rate, clip spans, and clip events that trigger sounds and effects. Third person proves the system first, on clips that exist; arms and IK come last. Seed: `drafts/E21--weapon-clips-and-hands/`.

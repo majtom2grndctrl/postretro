@@ -175,3 +175,7 @@ Acceptance rows cite these by id.
 | P12 | A payload that differs only in switch speed | lands mid-charge, mid-burst, mid-lower, mid-raise | Nothing cancels, nothing is rebuilt, the running transition keeps its end |
 | P13 | A payload delayed past a switch | host re-evaluates, client presses, payload lands | Both peers time that switch by the old speed; the next uses the new |
 | P14 | A switch that ends without its raise | press latches a raise; then a refusal at begin, or a drop of the outgoing weapon | The latched raise is discarded; the next switch latches its own |
+| P15 | A raise cut short, then a faster raise of the same weapon | slow raise running, switch away or drop, speed rises or a faster wielder picks it up, raise again | Fire is admitted when the new raise ends. What is left of the old raise's minimum cooldown adds nothing; recovery owed from the weapon's own shot still holds |
+| P16 | A weapon's baseline changes while a lower runs | press, hot reload or tuning resend changes `lowerMs` and `raiseMs`, repoint | The lower and the raise after it keep the milliseconds latched at the press; the next switch uses the new baselines |
+| P17 | First payload against the pawn's baseline | payload then baseline; or baseline then payload | The first switch composes from the payload's speed in both orders |
+| P18 | A superseded declaration's refusal | press to B, re-target to C, B's refusal lands, repoint | The refusal discards nothing of C's; C raises by its own latch |

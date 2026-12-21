@@ -211,6 +211,20 @@ The stress map's completed-reads walk (P37), its 8 walks, release build. Priced 
 - **Stop for the owner (the brief's walk row).** After the time budget the walk must not pass its after-stream-move count, 82. Every Task 10 variant does. The rise comes from Task 9: part 1's final commit gives 82, Task 9's 604, nearly all permit waits on the far-point walks. A pair behind an unsent slice waits with the controller and keeps its read permit (the slice Decision); a far-point jump's removes go first, so its sets wait drains, and the 32 permits sit on pairs that cannot place.
 - Pairs first beats room first on late block-frames and on cut waits; holds are even.
 
+### Slices on the walk (2026-12-20)
+
+Throwaway switches on 2b3fad0c9; patches and logs under `target/measure/` (`slices-*.patch`, `runs/slices/`). Late block-frames outside the stream wait; priced is Task 10's clock.
+
+| target slice count | 192 | 224 | 256 | 288 | 320 | 512 | 896 | 960 | 1024 | 1088 | 1152 | unsliced |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| lifted | 1096 | 155 | 206 | 245 | 795 | 231 | 118 | 148 | 156 | 156 | 82 | 82 |
+| priced | 533 | 292 | 381 | 372 | 250 | 310 | 261 | 393 | 393 | 393 | 393 | 393 |
+
+- Pairs behind an unsent slice hold none of the permits on any late frame; the permits sit with a hold's waiters and the batch just built. No Task 9 defect: no pair or permit is stranded, every slice-waiting pair is offered within 5 drains, nothing reaches the renderer ahead of its delta.
+- Lifted, slicing costs the whole rise over 82: room is held slice by slice and packs worse, so holds rise (267 unsliced, 401 at 256), and a hold's 32 waiters keep every permit while drawn blocks wait. Around 256 the walk is unstable (155 to 1096 between 192 and 320); from about 900 it stays near the unsliced figure.
+- Priced, the walk's budget alone gives 393 unsliced: no slice count brings it near 82, which was counted with no budget.
+- Measured and set aside: no read until the block's slice is sent (225 lifted, 950 priced); a slice-waiting pair returns its permit (117–574 lifted, 569–654 priced); no pair until the whole backlog is sent (breaks "rides the batch that carries the delta"); room held only on a batch that leaves nothing unsent (changes §4 *Hold*; 185–845 lifted).
+
 ## AC-to-proof
 
 Numbered in the brief's order.

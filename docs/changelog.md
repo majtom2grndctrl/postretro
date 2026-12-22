@@ -37,6 +37,13 @@ someone holding the previous version's bundle takes.
 
 ### Added
 
+- Font weight and italics for UI text. `Text` takes `fontWeight`, a theme
+  token or a number, and `fontStyle: "italic"`. Themes gain a `fontWeight`
+  group with `regular` and `strong`, and Inter and JetBrains Mono now draw at
+  every weight they come in. A family in `fonts` may give one file per weight,
+  and its italics, or one variable font file. The family name you write is now
+  the one that counts, where a font whose own name differed was skipped before.
+  See "Font files" in `docs/scripting-reference.md`.
 - NPC equipment sets. An archetype declares named sets of carried weapons, worn
   gear (`defineGear`) and defense-layer capacities with `defineEquipment`. The
   `equipment` key on an enemy placement or an `entity_spawner` picks a set;

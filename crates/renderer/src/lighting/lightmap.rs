@@ -208,7 +208,7 @@ impl LightmapResources {
                 )
             }
             StaticPool::Streaming(plan) => {
-                let mut state = LightmapStreamState::new(device, plan, generation_floor);
+                let mut state = LightmapStreamState::new(device, queue, plan, generation_floor);
                 state.warm_staging(device);
                 mask_pool_bound = state.shadowmask().is_some();
                 let shadowmask = match state.shadowmask() {

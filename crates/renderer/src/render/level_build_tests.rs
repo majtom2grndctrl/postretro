@@ -35,8 +35,9 @@ use crate::render::level_resource_set::PreviousLevelSet;
 use crate::render::level_resource_set_tests::{capture, hash, spot_light};
 use crate::render::queue_writes::QueueWrites;
 use crate::render::renderer_textures::tests::{chain, with_one_triangle, write_prm};
+use crate::render::upload_thread::UploadThread;
 use crate::render::upload_thread::tests::wait_for;
-use crate::render::upload_thread::{UPLOAD_SUBMIT_CHUNK_BYTES, UploadThread};
+use crate::render::upload_writes::UPLOAD_SUBMIT_CHUNK_BYTES;
 use crate::render::{LevelGeometryShStorage, sh_streaming};
 
 /// Poll `pending` until it reports, failing after a bound; its outcome is
@@ -83,7 +84,7 @@ pub(in crate::render) fn smoke_registration() -> SpriteCollectionRegistration {
     }
 }
 
-fn no_extras() -> GeometryExtras<'static> {
+pub(in crate::render) fn no_extras() -> GeometryExtras<'static> {
     GeometryExtras {
         volumes: &[],
         reflection_probes: None,

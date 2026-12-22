@@ -1190,7 +1190,7 @@ impl BuildShared {
                     model_creations,
                     token: Arc::clone(&self.context.token),
                     #[cfg(test)]
-                    unsubmitted_at_delivery: super::upload_thread::unsubmitted_bytes_on_this_thread(
+                    unsubmitted_at_delivery: super::upload_writes::unsubmitted_bytes_on_this_thread(
                     ),
                 }));
             }

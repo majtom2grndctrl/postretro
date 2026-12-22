@@ -24,6 +24,7 @@ mod tests;
 mod textures;
 
 use crate::render::gpu_create::GpuCreate;
+use crate::render::queue_writes::QueueWrites;
 use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 use std::fmt;
 
@@ -235,8 +236,15 @@ impl LightmapStreamState {
     /// Build the model and each pool's first generation: `layers() + 1` array
     /// layers for a pool that has layers (the spare included, never a second
     /// pool; a pool with none has no generation and no spare), and the whole table,
-    /// every real block non-resident and entry 0 the "none" entry.
-    pub(crate) fn new(device: &GpuDevice, plan: &StreamingPoolPlan, generation_floor: u64) -> Self {
+    /// every real block non-resident and entry 0 the "none" entry. Every pool
+    /// layer is zeroed through `writes`, so on the upload thread no frame
+    /// clears one.
+    pub(crate) fn new(
+        device: &GpuDevice,
+        writes: &dyn QueueWrites,
+        plan: &StreamingPoolPlan,
+        generation_floor: u64,
+    ) -> Self {
         // The spare layer takes one of the device's array layers. Level data
         // cannot reach the `expect` below: only `plan_streaming_pool` builds a
         // `StreamingPoolPlan`, after its `place_pool` placed these same
@@ -263,12 +271,10 @@ impl LightmapStreamState {
         let pools = PerPool::from_fn(|kind| {
             let pool = model.pool(kind);
             (pool.layers() > 0).then(|| {
-                PoolGeneration::new(PoolTextures::new(
-                    device,
-                    kind,
-                    format,
-                    pool.spare_layer() + 1,
-                ))
+                let array_layers = pool.spare_layer() + 1;
+                let textures = PoolTextures::new(device, kind, format, array_layers);
+                textures.zero_layers(0, array_layers, writes);
+                PoolGeneration::new(textures)
             })
         });
         let table_bytes = model.table_bytes();

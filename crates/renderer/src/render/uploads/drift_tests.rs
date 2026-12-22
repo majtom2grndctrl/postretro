@@ -39,7 +39,7 @@ fn renderer_direct_uploads_and_submissions_have_lifecycle_owners() {
 }
 
 #[test]
-fn renderer_uses_only_the_shared_staging_pool() {
+fn renderer_maps_staging_only_in_the_frames_pool_and_the_upload_threads_blocks() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let (_, errors) = scan(&load_sources(&root));
     assert!(
@@ -47,6 +47,39 @@ fn renderer_uses_only_the_shared_staging_pool() {
         "upload mechanism drift:\n{}",
         errors.join("\n")
     );
+}
+
+/// Every function that writes textures on the raw queue: the raw queue's own
+/// router, two that take the queue the main thread alone holds, and the
+/// frame writer's.
+const MAIN_THREAD_TEXTURE_WRITES: [(&str, &str, &str); 4] = [
+    ("render/queue_writes.rs", "Queue", "write_texture"),
+    ("render/splash_pass.rs", "BootSplashPass", "install_logo"),
+    ("render/ui/mod.rs", "", "upload_ui_texture"),
+    ("render/uploads/mod.rs", "UploadQueue", "write_texture_mip"),
+];
+
+// A raw texture write holds wgpu's pending-writes lock, which every submit
+// takes, while it allocates and copies: on the upload thread it stalls frames.
+// So the raw-queue sites are the main thread's own, by name.
+#[test]
+fn raw_queue_texture_writes_stay_on_the_main_thread() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let (sites, _) = scan(&load_sources(&root));
+    let mut raw: Vec<_> = sites
+        .iter()
+        .filter(|site| site.receiver == Receiver::RawQueue && site.method == "write_texture")
+        .map(|site| {
+            (
+                site.path.as_str(),
+                site.owner.as_str(),
+                site.function.as_str(),
+            )
+        })
+        .collect();
+    raw.sort_unstable();
+    raw.dedup();
+    assert_eq!(raw, MAIN_THREAD_TEXTURE_WRITES);
 }
 
 fn fixture(source: &str) -> Vec<Source> {
@@ -320,7 +353,7 @@ fn drift_scanner_restores_staged_receivers_between_match_arms_and_if_branches() 
 #[test]
 fn drift_scanner_admits_only_the_upload_thread_flush_and_its_job_queue() {
     let sources = vec![Source {
-        path: "render/upload_thread.rs".into(),
+        path: "render/upload_writes.rs".into(),
         syntax: syn::parse_file(
             r#"
             fn flush_staged_writes(queue: &wgpu::Queue) { queue.submit(std::iter::empty()); }
@@ -344,13 +377,16 @@ fn drift_scanner_classifies_routed_writes_and_admits_only_the_metered_writer() {
     let parse = |source: &str| syn::parse_file(source).unwrap();
     let sources = vec![
         Source {
-            path: "render/upload_thread.rs".into(),
+            path: "render/upload_writes.rs".into(),
             syntax: parse(
                 r#"
                 struct ChunkedWrites { queue: wgpu::Queue }
                 impl QueueWrites for ChunkedWrites {
                     fn write_buffer(&self, b: &wgpu::Buffer, o: u64, d: &[u8]) {
                         self.queue.write_buffer(b, o, d);
+                    }
+                    fn write_texture(&self, t: Info, d: &[u8]) {
+                        self.queue.write_texture(t, d, l, s);
                     }
                 }
                 struct Other { queue: wgpu::Queue }
@@ -376,6 +412,7 @@ fn drift_scanner_classifies_routed_writes_and_admits_only_the_metered_writer() {
         vec![
             &Receiver::RawQueue,
             &Receiver::RawQueue,
+            &Receiver::RawQueue,
             &Receiver::Named(QUEUE_WRITES.into()),
             &Receiver::Named(QUEUE_WRITES.into()),
         ]
@@ -387,7 +424,7 @@ fn drift_scanner_classifies_routed_writes_and_admits_only_the_metered_writer() {
     let errors = violations(&sites);
     assert_eq!(
         errors.len(),
-        3,
-        "only the metered writer is classified; a routed write still needs its own lifecycle class: {errors:?}"
+        4,
+        "only the metered writer's buffer write is classified; a routed write still needs its own lifecycle class: {errors:?}"
     );
 }

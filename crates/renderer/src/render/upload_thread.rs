@@ -2,24 +2,17 @@
 // See: context/lib/boot_sequence.md §2 · context/lib/rendering_pipeline.md §1, §4 (Bounded lightmap pool)
 
 use crate::render::GpuDevice;
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
 use std::sync::mpsc;
 use std::thread::JoinHandle;
+use std::time::Duration;
 
-use super::queue_writes::QueueWrites;
+use super::upload_writes::ChunkedWrites;
+#[cfg(feature = "test-seams")]
+use super::upload_writes::{UploadWriteLedger, UploadWrites};
 
-/// The most queue-write bytes one upload-thread submit carries. Every byte a
-/// job stages on the queue is metered as it is staged: its
-/// [`QueueWrites`] buffer and texture writes, the initial data of a texture
-/// created through `GpuCreate::new_texture_with_data`, and the contents of a
-/// buffer created through `GpuCreate::new_buffer_init` at the size wgpu
-/// pads them to (it stages them on the queue's pending writes when it unmaps
-/// the buffer). One that would
-/// push the pending batch past this submits the batch first, so every batch
-/// stays within it except a single write larger than the chunk, which is its
-/// own batch. Bounds the flush any one submit (and the frame after it) pays.
-pub const UPLOAD_SUBMIT_CHUNK_BYTES: u64 = 32 * 1024 * 1024;
+/// How long the thread waits for another job before it drops its staging:
+/// past any gap between one load's jobs, so a load builds the set once.
+const STAGING_IDLE: Duration = Duration::from_secs(1);
 
 /// What a job sees on the upload thread: a clone of the renderer's device,
 /// and the metered writer every write goes through (the raw queue stays
@@ -27,224 +20,8 @@ pub const UPLOAD_SUBMIT_CHUNK_BYTES: u64 = 32 * 1024 * 1024;
 /// the main thread installs its result.
 pub struct UploadContext {
     pub device: GpuDevice,
-    /// The upload thread's queue writes, submitted in bounded batches.
+    /// The upload thread's writes, submitted in bounded batches.
     pub(crate) writes: ChunkedWrites,
-}
-
-/// The upload thread's byte-counting writer: stages each write on the queue
-/// and submits the pending batch before a write would carry it past
-/// [`UPLOAD_SUBMIT_CHUNK_BYTES`]. Every job ends with [`Self::flush`], so a
-/// job's writes are submitted before its result is delivered (pin P13).
-/// Clones share one pending batch: the thread's creation meter
-/// ([`meter_initial_buffer_data`]) holds one, so buffer contents count into
-/// the same batch as the job's writes.
-#[derive(Clone)]
-pub(crate) struct ChunkedWrites {
-    queue: wgpu::Queue,
-    chunk_bytes: u64,
-    pending: Rc<Cell<u64>>,
-    /// Every metered and submitted byte, shared with the owning renderer so
-    /// the app's tests can read the writer's state against a frame (P13).
-    #[cfg(feature = "test-seams")]
-    ledger: std::sync::Arc<UploadWriteLedger>,
-    /// Each submitted batch's bytes, oldest first; tests read and clear it.
-    #[cfg(test)]
-    batches: Rc<RefCell<Vec<u64>>>,
-}
-
-// The upload thread's writer, installed when the thread starts: what the
-// creation chokepoint meters a buffer's initial contents through. Unset on
-// every other thread.
-thread_local! {
-    static THREAD_WRITES: RefCell<Option<ChunkedWrites>> = const { RefCell::new(None) };
-}
-
-/// Drops the upload thread's writer while thread-locals are still alive, on a
-/// normal exit or an unwind. Left to the thread-local destructor, dropping
-/// its queue would reach wgpu's own thread-locals, which may already be
-/// destroyed by then: a panic in a thread-local destructor aborts the process.
-/// Observed: without this guard the test binaries aborted with `0xc0000409`
-/// (`STATUS_STACK_BUFFER_OVERRUN`) as the upload thread exited, from a
-/// wgpu-core thread-local `AccessError` panic while the destructor dropped
-/// the queue.
-struct ClearThreadWrites;
-
-impl Drop for ClearThreadWrites {
-    fn drop(&mut self) {
-        let _ = THREAD_WRITES.try_with(|writes| writes.borrow_mut().take());
-    }
-}
-
-/// Meter `bytes` of a buffer's initial contents through the calling thread's
-/// upload writer, before the buffer is created: on the upload thread they
-/// count toward its submit chunk like any queued write (the pending batch
-/// submits first when they would carry it past the chunk); on any other
-/// thread this does nothing, and the contents ride that thread's next
-/// submit. Only the creation chokepoint (`GpuCreate::new_buffer_init`)
-/// calls it, with the contents' length.
-pub(super) fn meter_initial_buffer_data(bytes: u64) {
-    // wgpu sizes the buffer, and so the staged copy, up to the copy alignment
-    // (empty contents stay zero).
-    let staged = bytes.next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT);
-    THREAD_WRITES.with(|writes| {
-        if let Some(writes) = writes.borrow().as_ref() {
-            writes.meter(staged);
-        }
-    });
-}
-
-impl ChunkedWrites {
-    fn new(
-        queue: wgpu::Queue,
-        #[cfg(feature = "test-seams")] ledger: std::sync::Arc<UploadWriteLedger>,
-    ) -> Self {
-        Self {
-            queue,
-            chunk_bytes: UPLOAD_SUBMIT_CHUNK_BYTES,
-            pending: Rc::new(Cell::new(0)),
-            #[cfg(feature = "test-seams")]
-            ledger,
-            #[cfg(test)]
-            batches: Default::default(),
-        }
-    }
-
-    /// Submit the pending batch first when `bytes` more would carry it past
-    /// the chunk; then count them in.
-    fn meter(&self, bytes: u64) {
-        let pending = self.pending.get();
-        if pending > 0 && pending.saturating_add(bytes) > self.chunk_bytes {
-            self.flush();
-        }
-        self.pending.set(self.pending.get().saturating_add(bytes));
-        #[cfg(feature = "test-seams")]
-        self.ledger.staged(bytes);
-        #[cfg(test)]
-        UNSUBMITTED.with(|unsubmitted| unsubmitted.set(self.pending.get()));
-    }
-
-    /// Submit every staged write. A batch with no bytes still submits, so a
-    /// job's writes staged outside this writer flush too.
-    pub(crate) fn flush(&self) {
-        flush_staged_writes(&self.queue);
-        let bytes = self.pending.replace(0);
-        #[cfg(feature = "test-seams")]
-        self.ledger.submitted(bytes);
-        #[cfg(test)]
-        UNSUBMITTED.with(|unsubmitted| unsubmitted.set(0));
-        #[cfg(test)]
-        if bytes > 0 {
-            self.batches.borrow_mut().push(bytes);
-        }
-        #[cfg(not(any(test, feature = "test-seams")))]
-        let _ = bytes;
-    }
-
-    /// The batches submitted so far, emptied.
-    #[cfg(test)]
-    pub(crate) fn take_batches(&self) -> Vec<u64> {
-        std::mem::take(&mut *self.batches.borrow_mut())
-    }
-}
-
-/// One upload thread's writes, counted where they are metered and where
-/// they are submitted. Test seam: the app's acquire-skip test reads it
-/// against the first frame that presents (pin P13).
-#[cfg(feature = "test-seams")]
-#[derive(Debug, Default)]
-pub struct UploadWriteLedger {
-    staged_bytes: std::sync::atomic::AtomicU64,
-    submitted_bytes: std::sync::atomic::AtomicU64,
-    submits: std::sync::atomic::AtomicU64,
-}
-
-/// A reading of an [`UploadWriteLedger`].
-#[cfg(feature = "test-seams")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct UploadWrites {
-    /// Bytes the writer staged on the queue.
-    pub staged_bytes: u64,
-    /// Bytes an upload-thread submit carried.
-    pub submitted_bytes: u64,
-    /// Upload-thread submits (every job ends with one).
-    pub submits: u64,
-}
-
-#[cfg(feature = "test-seams")]
-impl UploadWrites {
-    /// Bytes staged on the queue and not yet submitted by the upload thread.
-    pub fn unsubmitted_bytes(&self) -> u64 {
-        self.staged_bytes - self.submitted_bytes
-    }
-}
-
-#[cfg(feature = "test-seams")]
-impl UploadWriteLedger {
-    fn staged(&self, bytes: u64) {
-        self.staged_bytes
-            .fetch_add(bytes, std::sync::atomic::Ordering::AcqRel);
-    }
-
-    fn submitted(&self, bytes: u64) {
-        // The submit itself precedes this count, so a reader that sees the
-        // bytes counted sees them submitted.
-        self.submitted_bytes
-            .fetch_add(bytes, std::sync::atomic::Ordering::AcqRel);
-        self.submits
-            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-    }
-
-    /// The writer's counts now. Submitted bytes read first, so a write
-    /// racing the read never shows as submitted before it is staged.
-    pub fn read(&self) -> UploadWrites {
-        let submits = self.submits.load(std::sync::atomic::Ordering::Acquire);
-        let submitted_bytes = self
-            .submitted_bytes
-            .load(std::sync::atomic::Ordering::Acquire);
-        let staged_bytes = self.staged_bytes.load(std::sync::atomic::Ordering::Acquire);
-        UploadWrites {
-            staged_bytes,
-            submitted_bytes,
-            submits,
-        }
-    }
-}
-
-// The upload thread's writer's unsubmitted bytes, mirrored where a job's
-// delivery (on the same thread) can read them.
-#[cfg(test)]
-thread_local! {
-    static UNSUBMITTED: Cell<u64> = const { Cell::new(0) };
-}
-
-/// The calling thread's upload writer's unsubmitted bytes (zero off the
-/// upload thread).
-#[cfg(test)]
-pub(crate) fn unsubmitted_bytes_on_this_thread() -> u64 {
-    UNSUBMITTED.with(Cell::get)
-}
-
-impl QueueWrites for ChunkedWrites {
-    fn write_buffer(&self, buffer: &wgpu::Buffer, offset: wgpu::BufferAddress, data: &[u8]) {
-        self.meter(data.len() as u64);
-        self.queue.write_buffer(buffer, offset, data);
-    }
-
-    fn write_texture(
-        &self,
-        texture: wgpu::TexelCopyTextureInfo<'_>,
-        data: &[u8],
-        data_layout: wgpu::TexelCopyBufferLayout,
-        size: wgpu::Extent3d,
-    ) {
-        self.meter(data.len() as u64);
-        self.queue.write_texture(texture, data, data_layout, size);
-    }
-
-    fn queue_for_initial_data(&self, bytes: u64) -> &wgpu::Queue {
-        self.meter(bytes);
-        &self.queue
-    }
 }
 
 /// Why an upload job produced no result.
@@ -253,6 +30,9 @@ pub enum UploadError {
     /// A wgpu validation or out-of-memory error raised inside the job,
     /// captured by the job's error scope instead of wgpu's panicking default.
     Wgpu(String),
+    /// A texture write could not be staged: a staging block failed to map
+    /// again, or the GPU stopped giving them back.
+    Staging(String),
     /// The job panicked; the thread caught it and keeps serving.
     Panicked(String),
     /// The upload thread is gone, so the job's result will never arrive.
@@ -263,6 +43,7 @@ impl std::fmt::Display for UploadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Wgpu(error) => write!(f, "upload job raised a wgpu error: {error}"),
+            Self::Staging(error) => write!(f, "upload job could not stage a write: {error}"),
             Self::Panicked(message) => write!(f, "upload job panicked: {message}"),
             Self::ThreadGone => write!(f, "upload thread is gone"),
         }
@@ -291,6 +72,20 @@ fn run_in_play(lane: &InPlayLane, context: &UploadContext) {
     }
 }
 
+/// The next queued job, or `None` once the owner dropped the channel. A
+/// thread left without one for [`STAGING_IDLE`] drops the staging it holds,
+/// so the load that needed it is over, cancelled or not.
+fn next_job(jobs: &mpsc::Receiver<Job>, writes: &ChunkedWrites) -> Option<Job> {
+    while writes.holds_staging() {
+        match jobs.recv_timeout(STAGING_IDLE) {
+            Ok(job) => return Some(job),
+            Err(mpsc::RecvTimeoutError::Timeout) => writes.release_staging(),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+        }
+    }
+    jobs.recv().ok()
+}
+
 /// One thread that runs GPU creation jobs in submission order, the in-play
 /// lane's ahead of the rest.
 pub struct UploadThread {
@@ -314,22 +109,20 @@ impl UploadThread {
         let handle = std::thread::Builder::new()
             .name("render-upload".into())
             .spawn(move || {
-                let context = UploadContext {
-                    device,
-                    writes: ChunkedWrites::new(
-                        queue,
-                        #[cfg(feature = "test-seams")]
-                        thread_ledger,
-                    ),
-                };
+                let writes = ChunkedWrites::new(
+                    device.clone(),
+                    queue,
+                    #[cfg(feature = "test-seams")]
+                    thread_ledger,
+                );
+                let context = UploadContext { device, writes };
                 // Buffers created with contents on this thread meter through
                 // the jobs' own writer.
-                THREAD_WRITES.with(|writes| *writes.borrow_mut() = Some(context.writes.clone()));
-                let _clear_writes = ClearThreadWrites;
+                let _thread_writes = context.writes.install_on_thread();
                 // A closed channel (the owner dropped) ends the thread. Each
                 // in-play job sends a wake after it is queued, so none waits
                 // on a later job to run.
-                while let Ok(job) = receiver.recv() {
+                while let Some(job) = next_job(&receiver, &context.writes) {
                     run_in_play(&thread_in_play, &context);
                     job(&context);
                 }
@@ -539,14 +332,17 @@ fn run_job<T>(
     // Scopes pop in reverse push order.
     let out_of_memory = pollster::block_on(out_of_memory.pop());
     let validation = pollster::block_on(validation.pop());
-    match validation.or(out_of_memory) {
-        Some(error) if result.is_ok() => Err(UploadError::Wgpu(error.to_string())),
-        _ => result,
+    // Taken whatever the job's outcome, so it never reads as the next job's.
+    let staging = context.writes.take_failure();
+    let result = result?;
+    // A wgpu error explains a staging failure it caused, so it reports first.
+    if let Some(error) = validation.or(out_of_memory) {
+        return Err(UploadError::Wgpu(error.to_string()));
     }
-}
-
-fn flush_staged_writes(queue: &wgpu::Queue) {
-    queue.submit(std::iter::empty());
+    match staging {
+        Some(error) => Err(UploadError::Staging(error)),
+        None => Ok(result),
+    }
 }
 
 /// A caught panic's message, for an [`UploadError::Panicked`].

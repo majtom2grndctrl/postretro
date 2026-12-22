@@ -5,8 +5,13 @@ use super::scanner::{Source, expression_attrs, item_attrs, load_sources, test_on
 use std::path::Path;
 use syn::visit::{self, Visit};
 
-/// The one file allowed to call wgpu's creation methods directly.
+/// The one file allowed to call wgpu's creation methods directly, all but
+/// [`STAGES_ON_THE_QUEUE`].
 const CHOKEPOINT: &str = "render/gpu_create.rs";
+
+/// Forbidden everywhere: it writes its data with the raw queue's
+/// `write_texture`, which the upload thread must never call.
+const STAGES_ON_THE_QUEUE: &str = "create_texture_with_data";
 
 fn creation_method(name: &str) -> bool {
     matches!(
@@ -149,15 +154,16 @@ impl<'ast> Visit<'ast> for Gate<'_> {
 fn bypasses(sources: &[Source]) -> Vec<Bypass> {
     let mut found = Vec::new();
     for source in sources {
-        if source.path == CHOKEPOINT {
-            continue;
-        }
         let mut gate = Gate {
             path: &source.path,
             bypasses: Vec::new(),
         };
         gate.visit_file(&source.syntax);
-        found.extend(gate.bypasses);
+        found.extend(
+            gate.bypasses
+                .into_iter()
+                .filter(|bypass| source.path != CHOKEPOINT || bypass.method == STAGES_ON_THE_QUEUE),
+        );
     }
     found
 }
@@ -282,4 +288,9 @@ fn chokepoint_gate_skips_test_code_helpers_and_the_chokepoint_itself() {
         "impl GpuCreate for GpuDevice { fn new_buffer(&self, desc: &wgpu::BufferDescriptor) -> GpuBuffer { track_buffer(self, self.create_buffer(desc), desc.label) } }",
     ));
     assert!(exempt.is_empty(), "{exempt:?}");
+    let staged = bypasses(&fixture(
+        CHOKEPOINT,
+        "fn with_data(d: &GpuDevice) { d.create_texture_with_data(queue, desc, order, data); }",
+    ));
+    assert_eq!(staged.len(), 1, "the chokepoint may not stage on the queue");
 }

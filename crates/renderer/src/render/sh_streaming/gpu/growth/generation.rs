@@ -63,9 +63,9 @@ pub(in crate::render::sh_streaming) struct DenseGeneration {
     pub(in crate::render::sh_streaming) grid_info: GpuBuffer,
 }
 
-/// One write of a generation's zeroing: a whole array layer of a dense
+/// One item of a generation's zeroing: a whole array layer of a dense
 /// texture, or a range of a sparse buffer. A layer is never split: wgpu
-/// would clear the rest of an uninitialized layer itself, outside any bound.
+/// clears an uninitialized layer whole or not at all.
 #[derive(Clone)]
 pub(in crate::render::sh_streaming) enum ZeroItem {
     Layer {
@@ -96,54 +96,21 @@ impl ZeroItem {
         }
     }
 
-    /// Write zeros over it through `writes` (the upload thread's metered
-    /// queue writes).
+    /// Zero it through `writes` (the upload thread's), nothing having
+    /// written it.
     pub(in crate::render::sh_streaming) fn zero(
         &self,
         writes: &dyn crate::render::queue_writes::QueueWrites,
     ) {
         match self {
-            Self::Layer {
-                texture,
-                format,
-                layer,
-            } => {
-                let size = texture.size();
-                let (block_width, block_height) = format.block_dimensions();
-                let block_bytes = format
-                    .block_copy_size(None)
-                    .expect("SH pool formats have one aspect");
-                let bytes_per_row = size.width.div_ceil(block_width) * block_bytes;
-                let rows = size.height.div_ceil(block_height);
-                let zeros = vec![0u8; bytes_per_row as usize * rows as usize];
-                writes.write_texture(
-                    wgpu::TexelCopyTextureInfo {
-                        texture,
-                        mip_level: 0,
-                        origin: wgpu::Origin3d {
-                            x: 0,
-                            y: 0,
-                            z: *layer,
-                        },
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    &zeros,
-                    wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(bytes_per_row),
-                        rows_per_image: Some(rows),
-                    },
-                    wgpu::Extent3d {
-                        depth_or_array_layers: 1,
-                        ..size
-                    },
-                );
+            Self::Layer { texture, layer, .. } => {
+                writes.zero_new_layers(texture, *layer..*layer + 1);
             }
             Self::Buffer {
                 buffer,
                 offset,
                 size,
-            } => writes.write_buffer(buffer, *offset, &vec![0u8; *size as usize]),
+            } => writes.zero_new_buffer(buffer, *offset..*offset + *size),
         }
     }
 }

@@ -92,6 +92,7 @@ mod streaming_spend;
 pub(crate) mod texture_bytes;
 mod ui;
 mod upload_thread;
+mod upload_writes;
 pub(crate) mod uploads;
 
 #[cfg(test)]
@@ -206,6 +207,8 @@ mod glossy_overlay_weights_frame_test;
 #[cfg(test)]
 mod glossy_probe_mips_gpu_test;
 mod level_build;
+#[cfg(test)]
+pub(crate) mod level_pool_zeroing_tests;
 mod level_resource_set;
 #[cfg(test)]
 mod level_resource_set_tests;
@@ -313,11 +316,11 @@ use postretro_render_data::material::Material;
 use postretro_render_data::material::TextureMaterial;
 use postretro_visibility::{CameraCullVisibility, VisibleCells};
 pub use renderer_resources::{LevelInstallError, lightmap_family_inputs};
-pub use upload_thread::UPLOAD_SUBMIT_CHUNK_BYTES;
-#[cfg(feature = "test-seams")]
-pub use upload_thread::UploadWrites;
 pub(crate) use upload_thread::{UploadContext, UploadSubmitter, UploadThread};
 pub use upload_thread::{UploadError, UploadRetirement};
+pub use upload_writes::UPLOAD_SUBMIT_CHUNK_BYTES;
+#[cfg(feature = "test-seams")]
+pub use upload_writes::UploadWrites;
 
 pub use crate::lighting::lightmap::{
     LIGHTMAP_DRAIN_TIME_BUDGET, LightmapDrainPhase, LightmapResidencyDrainError,

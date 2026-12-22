@@ -145,6 +145,11 @@ impl ProbePool {
             ),
         };
         let slots = if tiles.is_some() { slots } else { 0 };
+        if slots > 0 {
+            for texture in [&colour, &distance] {
+                queue.zero_new_layers(texture, 0..texture.depth_or_array_layers());
+            }
+        }
         let colour_view = array_view(&colour, labels.colour);
         let distance_view = array_view(&distance, labels.distance);
         let header = section.map_or(FluidProbeTableHeader::zeroed(), |section| {
@@ -169,21 +174,24 @@ impl ProbePool {
             contents: &empty_probe_table(header, rows),
             usage: test_readable(table_usage | wgpu::BufferUsages::COPY_DST),
         });
-        // Zeroed at creation; the sums pass writes every resident slot's sums
+        // Zeroed below; the sums pass writes every resident slot's sums
         // before any fragment reads them.
         let sums = device.new_buffer(&wgpu::BufferDescriptor {
             label: Some(labels.sums),
             size: sums_bytes as u64,
-            usage: test_readable(sums_usage),
+            usage: test_readable(sums_usage | wgpu::BufferUsages::COPY_DST),
             mapped_at_creation: false,
         });
-        // Zeroed at creation: every probe non-resident.
+        // Zeroed below: every probe non-resident.
         let map = device.new_buffer(&wgpu::BufferDescriptor {
             label: Some(labels.map),
             size: probe_count.max(1) as u64 * MAP_ENTRY_BYTES,
             usage: test_readable(wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST),
             mapped_at_creation: false,
         });
+        for buffer in [&sums, &map] {
+            queue.zero_new_buffer(buffer, 0..buffer.size());
+        }
         let sums_group = sums_layout.filter(|_| slots > 0).map(|layout| {
             device.new_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(labels.sums_group),
@@ -485,7 +493,7 @@ pub(crate) fn buffer_row(
 /// Tests also read buffers back and prefill them.
 fn test_readable(usage: wgpu::BufferUsages) -> wgpu::BufferUsages {
     #[cfg(test)]
-    let usage = usage | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST;
+    let usage = usage | wgpu::BufferUsages::COPY_SRC;
     usage
 }
 

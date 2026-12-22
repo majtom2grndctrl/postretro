@@ -223,6 +223,18 @@ impl AnimatedLightmapResources {
         Self::from_plan(device, plan, animation, Some(pipelines), debug_config)
     }
 
+    /// Zero both atlases, before anything writes one, so on the upload thread
+    /// the first compose clears neither.
+    pub(crate) fn zero_new(&self, writes: &dyn super::queue_writes::QueueWrites) {
+        for texture in self
+            .atlas_texture
+            .iter()
+            .chain(&self.direction_atlas_texture)
+        {
+            writes.zero_new_layers(texture, 0..texture.depth_or_array_layers());
+        }
+    }
+
     /// The GPU half: create the atlases, buffers and bind group `plan` sized.
     /// Only a dispatching atlas reaches the pipeline, and with none it errs.
     pub(crate) fn from_plan(
@@ -283,8 +295,8 @@ impl AnimatedLightmapResources {
         let atlas_bytes = atlas.atlas_bytes;
         let tile_capacity = atlas.tile_capacity;
 
-        // No `COPY_DST` needed — wgpu zero-initializes and the compose pass
-        // overwrites every texel the forward pass will sample.
+        // `COPY_DST` is for `zero_new` alone: the compose pass overwrites
+        // every texel the forward pass will sample.
         let atlas_texture = device.new_texture(&wgpu::TextureDescriptor {
             label: Some("Animated LM Atlas"),
             // One array layer per compact page; pages are square.
@@ -297,7 +309,9 @@ impl AnimatedLightmapResources {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba16Float,
-            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::STORAGE_BINDING
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
 
@@ -329,7 +343,9 @@ impl AnimatedLightmapResources {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::STORAGE_BINDING
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
 

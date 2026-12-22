@@ -32,16 +32,18 @@ pub(super) fn direct_class(site: &Site) -> Option<&'static str> {
         }
         // The upload thread's own queue timeline: it submits each job's staged
         // writes before handing the job's result back.
-        ("render/upload_thread.rs", "", "flush_staged_writes")
+        ("render/upload_writes.rs", "", "flush_staged_writes")
             if site.receiver == Receiver::RawQueue && site.method == "submit" =>
         {
             Some("off-main upload flush")
         }
         // Off-main level-build writes: the upload thread's metered writer
-        // stages each write on its raw queue and submits in bounded batches
-        // through `flush_staged_writes`. Its callers stay classified below.
-        ("render/upload_thread.rs", "ChunkedWrites", "write_buffer" | "write_texture")
-            if site.receiver == Receiver::RawQueue && site.method != "submit" =>
+        // stages each buffer write on its raw queue and submits in bounded
+        // batches through `flush_staged_writes`. Its callers stay classified
+        // below. Buffers only: a raw texture write holds the lock every
+        // submit takes, so its texture writes copy from staging blocks.
+        ("render/upload_writes.rs", "ChunkedWrites", "write_buffer")
+            if site.receiver == Receiver::RawQueue && site.method == "write_buffer" =>
         {
             Some("off-main build write (metered, chunked submits)")
         }
@@ -51,6 +53,13 @@ pub(super) fn direct_class(site: &Site) -> Option<&'static str> {
             if site.receiver == Receiver::RawQueue && site.method != "submit" =>
         {
             Some("install write routing (direct)")
+        }
+        // A new texture's initial data, through its creator's writer.
+        ("render/gpu_create.rs", "", "write_initial_data")
+            if site.receiver == Receiver::Named(QUEUE_WRITES.into())
+                && site.method == "write_texture" =>
+        {
+            Some("load (initial data of a new texture)")
         }
         // A `test-seams` fault for the app's failure tests: one deliberately
         // invalid build write (past a buffer's end) through the upload
@@ -86,24 +95,6 @@ pub(super) fn direct_class(site: &Site) -> Option<&'static str> {
             if site.receiver == Receiver::Named(QUEUE_WRITES.into()) =>
         {
             Some("load (clean first generation)")
-        }
-        // A growing lightmap pool's layers no slice copies, zeroed by an
-        // upload-thread job through its metered writer, a bounded count a
-        // drain, before the generation is offered to the frame thread.
-        ("lighting/lightmap/stream/textures.rs", "PoolTextures", "zero_layers")
-            if site.receiver == Receiver::Named(QUEUE_WRITES.into())
-                && site.method == "write_texture" =>
-        {
-            Some("off-main growth zeroing (upload thread, metered)")
-        }
-        // A growing SH generation's every dense layer and sparse range,
-        // zeroed by upload-thread jobs through their metered writer, at most
-        // the zero bound a job, before the generation reaches the frame
-        // thread (`sh_streaming/growth/lane.rs`).
-        ("render/sh_streaming/gpu/growth/generation.rs", "ZeroItem", "zero")
-            if site.receiver == Receiver::Named(QUEUE_WRITES.into()) =>
-        {
-            Some("off-main growth zeroing (upload thread, metered)")
         }
         // A probe pool's install and eviction writes, issued through the
         // caller's writer: tiles, a slot's row and a probe's map entry on the

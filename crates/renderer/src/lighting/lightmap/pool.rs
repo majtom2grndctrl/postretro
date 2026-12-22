@@ -302,8 +302,7 @@ pub(crate) fn block_copy_regions(
 }
 
 /// Create the pool textures and write every block at its placements, in its
-/// stored format with no decode. Unwritten texels stay wgpu's zero
-/// initialization. Runs once per level install; the payloads drop after.
+/// stored format with no decode. Unwritten texels are zero. Runs once per level install; the payloads drop after.
 pub(crate) fn upload_static_pool(
     device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,
@@ -321,6 +320,14 @@ pub(crate) fn upload_static_pool(
             .filter(|masks| masks.layer_count > 0)
             .map(|masks| device.new_texture(&shadowmask_descriptor(masks.layer_count))),
     };
+    // A block covers part of its layer, which wgpu would clear in whichever
+    // submit carries the block; zeroed here, the clears spread out instead.
+    for texture in [&textures.irradiance, &textures.direction]
+        .into_iter()
+        .chain(&textures.shadowmask)
+    {
+        queue.zero_new_layers(texture, 0..texture.depth_or_array_layers());
+    }
     for (block, ((&extent, &placement), payload)) in plan
         .extents
         .iter()

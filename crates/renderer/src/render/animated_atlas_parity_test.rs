@@ -417,6 +417,11 @@ fn run(
     )
     .expect("parity scene builds a real compact atlas");
     assert!(resources.is_active(), "the scene must compose");
+    // As a load's build does on the upload thread, before the first compose.
+    let writes = super::upload_writes::tests::writer(&ctx.device, &ctx.queue);
+    resources.zero_new(&writes);
+    writes.flush();
+    assert!(writes.take_zeroed().len() >= 2, "both atlases");
 
     let table = animated_block_table_bytes(Some(section)).expect("a valid section packs");
     let table_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {

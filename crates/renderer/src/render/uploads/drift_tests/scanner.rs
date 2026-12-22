@@ -657,6 +657,13 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
     }
 }
 
+/// The only files that map staging: the frame's pool, and the upload thread's
+/// fixed set of blocks.
+const STAGING_OWNERS: [&str; 2] = [
+    "render/uploads/staging_pool.rs",
+    "render/upload_writes/staging_blocks.rs",
+];
+
 pub(super) fn scan(sources: &[Source]) -> (Vec<Site>, Vec<String>) {
     let mut types = Types::default();
     for source in sources {
@@ -677,7 +684,7 @@ pub(super) fn scan(sources: &[Source]) -> (Vec<Site>, Vec<String>) {
         scanner.visit_file(&source.syntax);
         sites.extend(scanner.sites);
         for (mechanism, line) in scanner.mechanisms {
-            if mechanism == "StagingBelt" || source.path != "render/uploads/staging_pool.rs" {
+            if mechanism == "StagingBelt" || !STAGING_OWNERS.contains(&source.path.as_str()) {
                 mechanisms.push(format!("{}:{line} forbidden {mechanism}", source.path));
             }
         }

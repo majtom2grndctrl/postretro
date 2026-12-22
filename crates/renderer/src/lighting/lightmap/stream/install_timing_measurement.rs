@@ -62,7 +62,7 @@ fn lightmap_drain_install_timing() {
         first_generation_layers: PerPool::both(1),
         max_array_layers: ctx.device.limits().max_texture_array_layers,
     };
-    let mut state = LightmapStreamState::new(&ctx.device, &plan, 0);
+    let mut state = LightmapStreamState::new(&ctx.device, &ctx.queue, &plan, 0);
     // The measurement times whole drains.
     state.model.lift_drain_budget();
     let pair_bytes = {

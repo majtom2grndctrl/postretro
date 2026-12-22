@@ -774,7 +774,7 @@ pub fn materialize_net_pawn_hit_volume(
     agent_params: Option<NavAgentParams>,
 ) {
     if let Some(descriptor) = find_descriptor(descriptors, entity_class) {
-        attach_net_hit_volume(descriptor, registry, id, agent_params);
+        attach_net_hit_volume(descriptor, registry, id, agent_params, true);
     }
 }
 
@@ -785,6 +785,7 @@ fn attach_net_hit_volume(
     registry: &mut EntityRegistry,
     id: EntityId,
     agent_params: Option<NavAgentParams>,
+    on_pawn: bool,
 ) -> bool {
     use postretro_entities::components::health::HealthComponent;
     use postretro_entities::components::hit_volume::HitVolumeComponent;
@@ -801,7 +802,7 @@ fn attach_net_hit_volume(
     };
     hitbox.offset -= ai_capsule_center_from_feet_offset(descriptor, agent_params);
     registry
-        .set_component(id, HitVolumeComponent { hitbox })
+        .set_component(id, HitVolumeComponent { hitbox, on_pawn })
         .is_ok()
 }
 
@@ -847,7 +848,7 @@ pub fn materialize_net_descriptor_presentation(
     {
         complete &= registry.set_component(id, emitter.clone()).is_ok();
     }
-    complete &= attach_net_hit_volume(descriptor, registry, id, agent_params);
+    complete &= attach_net_hit_volume(descriptor, registry, id, agent_params, false);
     complete
 }
 

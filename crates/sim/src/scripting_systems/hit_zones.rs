@@ -2620,6 +2620,7 @@ mod tests {
                         half_extents: Vec3::ONE,
                         offset: Vec3::ZERO,
                     },
+                    on_pawn: false,
                 },
             )
             .unwrap();
@@ -2659,6 +2660,7 @@ mod tests {
                         half_extents: Vec3::ONE,
                         offset: Vec3::Y,
                     },
+                    on_pawn: false,
                 },
             )
             .unwrap();
@@ -2706,6 +2708,7 @@ mod tests {
                         half_extents: Vec3::ONE,
                         offset: Vec3::ZERO,
                     },
+                    on_pawn: false,
                 },
             )
             .unwrap();

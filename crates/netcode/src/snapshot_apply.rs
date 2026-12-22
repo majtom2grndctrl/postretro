@@ -59,9 +59,9 @@ pub(super) fn materialize_snapshot_presentation(
     // the shared descriptor table is in scope (the net-facing apply is descriptor-blind).
     // The host-stamped class distinguishes pawn paths from descriptor-world copies,
     // even when both descriptors author Movement. A display copy receives Mesh, Light,
-    // Emitter, and query-only HitVolume, but never authority components. A remote
-    // pawn's mounts follow its active weapon; an NPC's follow its replicated
-    // carried equipment. The local pawn's weapon attachment above and
+    // Emitter, and query-only HitVolume, but never authority components; a remote
+    // pawn receives Mesh and HitVolume. A pawn's mounts follow its active weapon;
+    // an NPC's follow its replicated carried equipment. The local pawn's weapon attachment above and
     // retired-projectile flashes (the caller's) use separate paths.
     // Materialization is idempotent and unknown-class-tolerant, so failed
     // presentation still interpolates transform.
@@ -400,7 +400,7 @@ mod tests {
                 max: 48.0,
                 hitbox: Some(HitboxDescriptor {
                     half_extents: [0.5, 1.0, 0.5],
-                    offset: None,
+                    offset: Some([0.0, 0.3, 0.0]),
                 }),
                 zone_multipliers: Default::default(),
                 ..Default::default()
@@ -563,10 +563,14 @@ mod tests {
             }
             // Regression: without it a client's shot met nothing on another
             // player whose model carries no hit zones.
-            assert_eq!(
-                registry.has_component_kind(pawn, ComponentKind::HitVolume),
-                Ok(true)
-            );
+            for (copy, source, on_pawn) in [(pawn, host_pawn, true), (remote, host_world, false)] {
+                let volume = registry
+                    .get_component::<postretro_entities::components::hit_volume::HitVolumeComponent>(copy)
+                    .unwrap();
+                let health = host.get_component::<HealthComponent>(source).unwrap();
+                assert_eq!(Some(volume.hitbox), health.hitbox, "the host's box");
+                assert_eq!(volume.on_pawn, on_pawn);
+            }
             snapshot.sequence += 1;
             let complete = replication.apply_snapshot(&mut registry, &snapshot);
             assert!(

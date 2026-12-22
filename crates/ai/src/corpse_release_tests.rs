@@ -3,24 +3,20 @@
 
 use super::*;
 
-/// Every dev archetype with an attacking brain that a map can place or spawn,
-/// save the unplaced `*_surface` documentation fixtures.
-const FIGHTERS: [&str; 14] = [
-    "limitator",
-    "rifle_trooper",
-    "rifle_warrior",
-    "drone_companion",
-    "cannon_brute",
-    "shadow_hunter",
-    "reference_enemy",
-    "reference_enemy_shielded",
-    "crossfire_raider",
-    "crossfire_sentinel",
-    "faction_sentiment_cabal",
-    "faction_sentiment_resistance",
-    "equipment_surface_grunt",
-    "e10_horde_enemy",
-];
+/// Every archetype the dev mod registers whose behavior declares an attack.
+fn fighters(manifest: &ModManifestResult) -> Vec<String> {
+    manifest
+        .entities
+        .iter()
+        .filter(|entity| {
+            entity
+                .behavior
+                .as_ref()
+                .is_some_and(|behavior| !behavior.attacks.is_empty())
+        })
+        .map(|entity| entity.canonical_name.clone().expect("a named archetype"))
+        .collect()
+}
 
 const NOTICE_TICKS: usize = 300;
 
@@ -46,8 +42,10 @@ impl Shipped {
 #[test]
 fn shipped_fighters_leave_a_corpse_for_a_living_target_farther_away() {
     let manifest = dev_manifest();
+    let fighters = fighters(&manifest);
+    assert!(fighters.len() > 14, "{fighters:?}");
     let mut stuck = Vec::new();
-    for name in FIGHTERS {
+    for name in &fighters {
         let mut shipped = Shipped::new(manifest.clone(), Vec3::new(4.0, 0.0, 0.0));
         let enemy = shipped.spawn(name);
         let first = shipped.player;

@@ -230,8 +230,8 @@ pub(super) fn materialize_armed_local_pawn(
 /// hit volume, and writes the player faction a shot reads to pass the body or
 /// stop on it. A remote client never gains a simulation copy of another
 /// player's movement, weapon, or health state.
-/// Unknown classes and meshless descriptors remain transform-only, while a repeated
-/// call preserves the existing mesh animation state.
+/// An unknown class stays transform-only, a meshless descriptor takes only its hit
+/// volume, and a repeated call preserves the existing mesh animation state.
 pub(super) fn materialize_armed_remote_player(
     remote: &RemoteEntityMaterialize,
     descriptors: &[EntityTypeDescriptor],

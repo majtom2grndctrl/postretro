@@ -84,6 +84,7 @@ M.stanceSurfaceEntity = defineEntity({
     behavior = {
       initial = "idle",
       moveSpeed = 3,
+      candidateFilter = candidate.died["not"](candidate.died),
       activities = {
         idle = { animation = "idle", motion = "hold" },
         engage = {
@@ -121,6 +122,7 @@ M.stanceSurfaceEntity = defineEntity({
         },
       },
       transitions = {
+        ["*"] = { { to = "idle", when = brain.targetDied } },
         idle = { { to = "engage", when = brain.hasTarget } },
         engage = { { to = "idle", when = noTarget } },
       },

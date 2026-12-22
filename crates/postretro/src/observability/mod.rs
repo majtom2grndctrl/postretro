@@ -529,6 +529,7 @@ mod tests {
                         half_extents: Vec3::ONE,
                         offset: Vec3::ZERO,
                     },
+                    on_pawn: false,
                 },
             ),
             ComponentKind::Projectile => ComponentValue::Projectile(ProjectileComponent {

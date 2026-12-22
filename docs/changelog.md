@@ -189,6 +189,9 @@ someone holding the previous version's bundle takes.
   passed through every other player whose model carries no hit zones, whatever
   the mod allowed. The shot now meets the player's `health.hitbox`, and friendly
   fire decides whether it stops there.
+- The reference `stance_reference_enemy` no longer picks up a corpse as its
+  target again after leaving it. If you copied its behavior, add
+  `candidateFilter: candidate.died.not()`.
 
 ## 0.3.0 — 2026-12-12
 

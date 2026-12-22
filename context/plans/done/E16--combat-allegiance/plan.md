@@ -52,6 +52,11 @@ read at: 447e4847
   - Corpse-fix gate: ai 714, netcode 1474, sim 2479, scripting-core 1288, engine 3338 pass; clippy and fmt clean.
 - Owner re-ran M1 at `d2a5c889`: passes.
 - Owner played the wider corpse fix at `b02dd05e`: passes. Landed 2026-12-22.
+- Review of the playtest fixes (one fresh agent, after `origin/main` was merged at `20728b82`): no blocking finding. Fixed:
+  - Three more archetypes kept or re-took a corpse: `positional_sound_grunt`, `stance_surface_brute` and the SDK's `stance_reference_enemy`. The corpse test now derives its list from the dev manifest.
+  - A meshless player class's status emitter sat off-centre on clients. `HitVolumeComponent.on_pawn` marks a pawn copy, in place of the mesh's body frame.
+  - The baseline test compares each copy's box with the host's, at a non-zero offset; the emitter test gained its host half; two stale comments.
+  - Left: a hitbox resized by a host hot reload does not reach live client copies, as for enemy copies before.
 
 ## Corrections
 No false Decision premise. Path and research claims that moved, each with the approach taken:

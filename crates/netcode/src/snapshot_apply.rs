@@ -567,7 +567,11 @@ mod tests {
                 let volume = registry
                     .get_component::<postretro_entities::components::hit_volume::HitVolumeComponent>(copy)
                     .unwrap();
-                let health = host.get_component::<HealthComponent>(source).unwrap();
+                let health = host
+                    .get_component::<postretro_entities::components::health::HealthComponent>(
+                        source,
+                    )
+                    .unwrap();
                 assert_eq!(Some(volume.hitbox), health.hitbox, "the host's box");
                 assert_eq!(volume.on_pawn, on_pawn);
             }

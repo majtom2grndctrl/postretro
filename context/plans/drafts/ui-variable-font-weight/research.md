@@ -6,7 +6,13 @@ Read at f9d6d107. cosmic-text 0.19.0 and glyphon 0.12.0 are the pinned versions,
 - Source: `Font::new`, `swash_image` and `FontMatchKey` read the `wght` axis and no other. `CacheKey` carries `font_weight`, and no other axis value.
 - Probe: variable Inter at 100, 400, 550, 700 and 900 gives widths 167.23, 174.30, 177.29, 180.31 and 185.39. Glyph coverage rises at each step.
 - Probe: variable JetBrains Mono at 900 draws exactly as at 800, the top of its range. Its width never changes, because it is monospaced.
-- Probe: a static face asked for a weight it lacks draws unchanged, in its own family, also when another loaded family could supply the weight. No warning reaches the author.
+
+## Unsupported weights
+- Source: cosmic-text considers the requested family only when a face matches the weight exactly or its `wght` range holds it. Otherwise it tries the platform fallback list first (`FontFallbackIter`, `common_fallback`): Noto Sans then DejaVu Sans on Linux, Segoe UI on Windows.
+- Probe: with a bold face named DejaVu Sans loaded, static JetBrains Mono at 700 draws in DejaVu Sans. With that face at class 900, variable JetBrains Mono at 900 does too, and at 800 it draws in its own family.
+- With no fallback-list family loaded, the same requests draw in their own family. A test without such a face passes falsely.
+- By the same rule a mod's static display face of weight class 900 is exposed today, because every string asks for 400. That case was not run.
+- Probe: static Regular and Bold faces sharing one family name resolve correctly at 400 and 700, and 600 picks Bold.
 
 ## Embedded fonts
 | File | Static, today | Variable | Axes |

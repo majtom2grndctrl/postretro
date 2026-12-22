@@ -238,7 +238,7 @@ impl Renderer {
             probes.discard_classes(batch.classes);
             return Ok(report);
         }
-        probes.attach_stream(&full.stream_thread);
+        probes.attach_stream(device, &full.stream_thread);
         probes.drain(device, queue, batch)
     }
 

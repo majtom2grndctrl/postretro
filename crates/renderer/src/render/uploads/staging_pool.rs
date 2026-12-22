@@ -1,6 +1,7 @@
 // Recycled mapped staging buffers shared by frame and residency uploads.
 // See: context/lib/rendering_pipeline.md §1, §4
 
+use super::surplus_staging::SurplusStaging;
 use crate::render::gpu_create::GpuCreate;
 use crate::render::{GpuBuffer, GpuDevice};
 use postretro_memory::{Family, Lifetime};
@@ -16,9 +17,13 @@ pub(crate) const MAX_POOLED_STAGING_BYTES: u64 = 64 * 1024 * 1024;
 struct FreeBuffers {
     buffers: Vec<GpuBuffer>,
     bytes: u64,
+    /// The pool is gone: a buffer still to return is surplus.
+    closed: bool,
 }
 struct PoolState {
     free: Mutex<FreeBuffers>,
+    /// Where every buffer the pool gives up goes to be freed.
+    surplus: Arc<SurplusStaging>,
     live: AtomicU64,
     created: AtomicU64,
     acquired: AtomicU64,
@@ -53,7 +58,7 @@ pub(super) struct PoolAllocationCounts {
 // Test builds count renderer logic around GPU calls, excluding allocations
 // owned by wgpu (especially map_async's boxed callback).
 #[inline]
-fn gpu_call<T>(call: impl FnOnce() -> T) -> T {
+pub(super) fn gpu_call<T>(call: impl FnOnce() -> T) -> T {
     #[cfg(test)]
     {
         super::allocation_tests::exclude_wgpu(call)
@@ -72,20 +77,26 @@ pub(crate) struct StagingPool {
     lifetime: Lifetime,
 }
 
-impl Default for StagingPool {
-    fn default() -> Self {
-        Self::bounded(MIN_STAGING_BYTES, MAX_POOLED_STAGING_BYTES, 64)
-    }
-}
-
 impl StagingPool {
-    pub(crate) fn bounded(minimum: u64, max_bytes: u64, max_buffers: usize) -> Self {
+    /// A stream's pool, whose surplus `device`'s stream thread frees.
+    pub(crate) fn new(device: &GpuDevice) -> Self {
+        Self::bounded(device, MIN_STAGING_BYTES, MAX_POOLED_STAGING_BYTES, 64)
+    }
+
+    pub(crate) fn bounded(
+        device: &GpuDevice,
+        minimum: u64,
+        max_bytes: u64,
+        max_buffers: usize,
+    ) -> Self {
         Self {
             state: Arc::new(PoolState {
                 free: Mutex::new(FreeBuffers {
                     buffers: Vec::with_capacity(max_buffers),
                     bytes: 0,
+                    closed: false,
                 }),
+                surplus: Arc::clone(device.surplus_staging()),
                 live: AtomicU64::new(0),
                 created: AtomicU64::new(0),
                 acquired: AtomicU64::new(0),
@@ -149,10 +160,10 @@ impl StagingPool {
                 && requested_class <= self.state.max_bytes / 2
                 && size > self.state.max_bytes.saturating_sub(requested_class)
             {
-                self.state.live.fetch_sub(1, Ordering::Relaxed);
-                gpu_call(|| drop(buffer));
+                self.state.give_up(buffer);
                 continue;
             }
+            self.state.surplus.release_place();
             return buffer;
         }
         drop(free);
@@ -182,6 +193,7 @@ impl StagingPool {
                 break;
             }
             let buffer = self.create(device, class);
+            self.state.surplus.hold_place();
             let mut free = self
                 .state
                 .free
@@ -191,8 +203,7 @@ impl StagingPool {
             if free.buffers.len() >= self.state.max_buffers
                 || class > self.state.max_bytes.saturating_sub(free.bytes)
             {
-                self.state.live.fetch_sub(1, Ordering::Relaxed);
-                gpu_call(|| drop(buffer));
+                self.state.give_up(buffer);
                 break;
             }
             free.bytes += class;
@@ -239,6 +250,7 @@ impl StagingPool {
 
     #[inline]
     fn recycle_inner(&self, buffer: GpuBuffer) {
+        self.state.surplus.hold_place();
         let state = Arc::clone(&self.state);
         let remapped = gpu_call(|| buffer.clone());
         gpu_call(|| {
@@ -303,6 +315,35 @@ impl StagingPool {
     }
 }
 
+impl Drop for StagingPool {
+    /// Give up every free buffer now, and each one out as it returns: the
+    /// callback that returns the last would otherwise free them all.
+    fn drop(&mut self) {
+        let buffers = {
+            let mut free = self
+                .state
+                .free
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            free.closed = true;
+            free.bytes = 0;
+            std::mem::take(&mut free.buffers)
+        };
+        for buffer in buffers {
+            self.state.give_up(buffer);
+        }
+    }
+}
+
+impl PoolState {
+    /// Hand a buffer that is free or returning to the thread that frees it.
+    #[inline]
+    fn give_up(&self, buffer: GpuBuffer) {
+        self.live.fetch_sub(1, Ordering::Relaxed);
+        self.surplus.hand_over(buffer);
+    }
+}
+
 /// [`StagingPool::counts`] from anywhere: acquired, created and live.
 #[derive(Clone)]
 #[cfg_attr(not(any(test, feature = "dev-tools")), allow(dead_code))]
@@ -337,7 +378,8 @@ fn return_mapped(
 ) {
     let mut free = state.free.lock().unwrap_or_else(PoisonError::into_inner);
     let size = gpu_call(|| remapped.size());
-    if result.is_ok() && size <= state.max_bytes {
+    let keepable = result.is_ok() && !free.closed;
+    if keepable && size <= state.max_bytes {
         // Small retained classes must not permanently exclude a larger steady workload.
         // Keep equal/larger classes: they can already serve this returning buffer's batch.
         while free.buffers.len() >= state.max_buffers
@@ -355,19 +397,17 @@ fn return_mapped(
             };
             let evicted = free.buffers.swap_remove(index);
             free.bytes -= gpu_call(|| evicted.size());
-            state.live.fetch_sub(1, Ordering::Relaxed);
-            gpu_call(|| drop(evicted));
+            state.give_up(evicted);
         }
     }
-    if result.is_ok()
+    if keepable
         && free.buffers.len() < state.max_buffers
         && size <= state.max_bytes.saturating_sub(free.bytes)
     {
         free.bytes += size;
         free.buffers.push(remapped);
     } else {
-        state.live.fetch_sub(1, Ordering::Relaxed);
-        gpu_call(|| drop(remapped));
+        state.give_up(remapped);
     }
 }
 

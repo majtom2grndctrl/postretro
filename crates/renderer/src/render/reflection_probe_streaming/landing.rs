@@ -68,7 +68,7 @@ fn stream_failed(error: StreamFailed) -> ReflectionProbeStreamFailed {
 impl ReflectionProbeResources {
     /// Open these pools' lane on the renderer's stream thread, once. Pools no
     /// drain fills open none.
-    pub(crate) fn attach_stream(&mut self, thread: &StreamThread) {
+    pub(crate) fn attach_stream(&mut self, device: &GpuDevice, thread: &StreamThread) {
         let Some(stream) = self.stream.as_mut() else {
             return;
         };
@@ -76,7 +76,7 @@ impl ReflectionProbeResources {
             return;
         }
         let lane = thread.open_lane(
-            StagingPool::default(),
+            StagingPool::new(device),
             WHOLE_BATCH,
             INSTALL_LABEL,
             HostRow::new("probe stream", "stream scratch"),
@@ -93,7 +93,7 @@ impl ReflectionProbeResources {
                 .is_some_and(|stream| !stream.landing.has_lane())
             && let Ok(thread) = StreamThread::spawn(device.clone())
         {
-            self.attach_stream(&thread);
+            self.attach_stream(device, &thread);
         }
     }
 

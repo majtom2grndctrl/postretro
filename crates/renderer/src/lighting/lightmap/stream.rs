@@ -197,8 +197,8 @@ pub(crate) struct LightmapStreamState {
     table: GpuBuffer,
     /// The batches out on the renderer's stream thread (`landing.rs`).
     stream: LightmapStream,
-    /// Warmed at level install, then the stream lane's.
-    staging: StagingPool,
+    /// Warmed at level install, until the stream lane takes it.
+    staging: Option<StagingPool>,
     /// What landings changed outside the state since the last drain that
     /// succeeded.
     landed_effects: DrainEffects,
@@ -322,7 +322,7 @@ impl LightmapStreamState {
             high_water: PerPool::from_fn(|_| PoolPeaks::default()),
             table,
             stream: LightmapStream::default(),
-            staging: StagingPool::default(),
+            staging: Some(StagingPool::new(device)),
             landed_effects: DrainEffects::default(),
             failed_scratch: Vec::new(),
             counters,
@@ -345,8 +345,9 @@ impl LightmapStreamState {
     /// creation off the frame and play's drains reuse instead of creating (a
     /// drain after a hold stages its waiters whole).
     pub(crate) fn warm_staging(&mut self, device: &GpuDevice) {
-        self.staging
-            .warm(device, WARM_STAGING_BYTES, WARM_STAGING_BUFFERS);
+        if let Some(staging) = self.staging.as_mut() {
+            staging.warm(device, WARM_STAGING_BYTES, WARM_STAGING_BUFFERS);
+        }
     }
 
     fn live_texture(&self, plane: PoolPlane) -> Option<&GpuTexture> {

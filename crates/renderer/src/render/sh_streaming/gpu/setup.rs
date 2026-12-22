@@ -293,7 +293,7 @@ impl StreamingGpuPools {
             probe_occlusion_enabled,
             sparse_capacities: sparse_capacities.clone(),
             growth: PoolGrowthCounters::default(),
-            staging: Some(StagingPool::default()),
+            staging: Some(StagingPool::new(device)),
             upload_scratch: Vec::new(),
             upload_scratch_row: postretro_memory::HostRow::new("sh streaming", "upload scratch"),
             span_fill: Some(span_fill),

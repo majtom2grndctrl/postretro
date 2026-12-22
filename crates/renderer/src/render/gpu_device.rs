@@ -6,6 +6,8 @@ use std::sync::Arc;
 
 use postretro_memory::Ledger;
 
+use super::uploads::surplus_staging::SurplusStaging;
+
 /// A `wgpu::Device` and the memory ledger every creation on it records into.
 /// It derefs to the device, so `&GpuDevice` passes where `&wgpu::Device` is
 /// expected; creation goes through [`super::gpu_create::GpuCreate`], which is
@@ -21,6 +23,8 @@ use postretro_memory::Ledger;
 pub(crate) struct GpuDevice {
     device: wgpu::Device,
     ledger: Arc<Ledger>,
+    /// The staging buffers its pools gave up, for its stream thread to free.
+    surplus_staging: Arc<SurplusStaging>,
 }
 
 impl GpuDevice {
@@ -29,11 +33,16 @@ impl GpuDevice {
         Self {
             device,
             ledger: Arc::new(Ledger::new()),
+            surplus_staging: Arc::default(),
         }
     }
 
     pub(crate) fn ledger(&self) -> &Arc<Ledger> {
         &self.ledger
+    }
+
+    pub(crate) fn surplus_staging(&self) -> &Arc<SurplusStaging> {
+        &self.surplus_staging
     }
 }
 

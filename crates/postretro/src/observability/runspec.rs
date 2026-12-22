@@ -145,6 +145,9 @@ pub(crate) struct DumpSpec {
     pub cap: usize,
     /// Whether the output document includes the per-tick event lists.
     pub events: bool,
+    /// Whether a batch document includes the state slots. A live document never
+    /// carries them.
+    pub slots: bool,
     /// Whether the output includes the baked cell-visibility relation.
     pub cell_visibility: bool,
     /// Live-only: the latest closed CPU stage timing window. Wall-clock timing
@@ -166,6 +169,7 @@ impl Default for DumpSpec {
             entities: None,
             cap: DEFAULT_DUMP_CAP,
             events: true,
+            slots: true,
             cell_visibility: false,
             cpu_timing: false,
             memory: false,
@@ -360,6 +364,7 @@ mod tests {
                 entities: None,
                 cap: 500,
                 events: true,
+                slots: false,
                 cell_visibility: true,
             },
         }

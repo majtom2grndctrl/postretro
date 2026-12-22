@@ -158,6 +158,10 @@ someone holding the previous version's bundle takes.
 - With `POSTRETRO_TELEMETRY`, each `sh_streaming_window` event counts the
   probe clusters that waited on the stream as `miss_stream` in `delta` and
   `total`.
+- A headless run's document has a `slots` section: the values in your mod's
+  stores and the `player.*` values a HUD binds to, after the last tick. Set
+  `"slots": false` in the runspec's `dump` to leave it out. See
+  `docs/agent-runs.md`.
 
 ### Changed
 
@@ -182,6 +186,10 @@ someone holding the previous version's bundle takes.
   their baked direct light, which `prl-build` warns about when it withholds
   it, shows them under ambient and dynamic lights only; a second, older path
   stood in before.
+- `out_of_frame`, in a headless document and in a live channel's `dump`, names
+  more of what is missing. A headless run now says it has no UI, and that
+  reactions to gameplay events, `wait`s, state crossings and commands to the app
+  never run. A live dump no longer lists gaps that only a headless run has.
 
 ### Fixed
 

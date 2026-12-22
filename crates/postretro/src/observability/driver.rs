@@ -39,7 +39,7 @@ use postretro_scripting_core::state_crossings::CrossingDetector;
 
 use super::{
     AimCommand, CommandEntry, TickEventRecord, build_output_document, build_player_summary,
-    parse_runspec, to_deterministic_json,
+    parse_runspec, slot_dump, to_deterministic_json,
 };
 
 /// Fixed game-logic tick length. Pinned to `1/60` s exactly (NOT
@@ -442,13 +442,20 @@ fn run_headless_inner(
         anim_time += TICK_DT as f64;
     }
 
-    // 7. Serialize. Build the player summary and full document, then emit through
+    // 7. Publish the `player.*` slots from the pawn. Play does this at each frame's
+    //    end; here only the dump reads them, so once after the last tick is enough.
+    session
+        .scripting
+        .player_hud_state
+        .tick_for_role_and_report_sampled_weapon(false, None);
+
+    // 8. Serialize. Build the player summary and full document, then emit through
     //    the deterministic serializer so two identical runs are byte-identical.
     let player = {
         let registry_ref = registry.borrow();
         build_player_summary(&registry_ref, last_facing_yaw)
     };
-    let doc = {
+    let mut doc = {
         let registry_ref = registry.borrow();
         build_output_document(
             runspec.map.clone(),
@@ -460,6 +467,9 @@ fn run_headless_inner(
             player,
         )?
     };
+    if runspec.dump.slots {
+        doc.slots = Some(slot_dump(&script_ctx.slot_table.borrow()));
+    }
     Ok(to_deterministic_json(&doc)?)
 }
 

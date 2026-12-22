@@ -55,6 +55,12 @@ What a headless run does not do:
 - It draws nothing and plays no sound.
 - Trigger volumes never fire. Their entities are in the dump, but nothing evaluates them.
 - It has no "use" input, so the player cannot press buttons or open doors that need use.
+- Reactions named for a gameplay event, such as a jump or a weapon firing, never run, though `events` still lists the events. `levelLoad` reactions, `npcEvents` and impact policies do run.
+- A reaction with a `wait` stops there: the steps after it never run.
+- State crossings never fire, so a reaction that waits for a store value to cross a threshold does nothing.
+- Commands that scripts send to the app never run: sounds, screen effects, opening a menu, loading a level, saving.
+- The `player.*` slots are brought up to date once, after the last tick. A script that reads one during the run can see an old value.
+- There is no HUD and no menu. To check a number the HUD shows, read it from `slots` (below).
 - Baked map lights are level data, not entities, so they are not in the dump.
 
 The document lists these gaps itself, under `out_of_frame` (below).
@@ -125,6 +131,7 @@ A command whose `tick` is at or past `ticks` never runs. The engine logs a warni
 | `entities` | list of integers | every entity | Keep only these entity ids, as the document prints them. |
 | `cap` | integer | 1000 | Most records to print. The rest are counted in `truncated`. `0` prints none and counts them all. |
 | `events` | bool | `true` | Include the per-tick event lists. |
+| `slots` | bool | `true` | Include the state slots: your stores' values and the `player.*` values a HUD binds to. |
 | `cell_visibility` | bool | `false` | Include the level's baked cell-to-cell visibility. |
 | `cpu_timing`, `memory` | bool | `false` | Live channel only. A runspec that sets either is refused. |
 
@@ -150,10 +157,11 @@ A successful run prints one JSON document to stdout and nothing else. An abridge
   ],
   "map": "content/base/maps/arena.prl",
   "out_of_frame": {
-    "absent_headless": ["map_lights"],
-    "present_not_dumped": ["collision_geometry", "mover_geometry", "hit_zones", "trigger_evaluation"]
+    "absent_headless": ["map_lights", "ui"],
+    "present_not_dumped": ["collision_geometry", "mover_geometry", "hit_zones", "trigger_evaluation", "event_reactions", "state_crossings", "reaction_waits", "system_commands", "engine_slots"]
   },
   "player": { "entity": 1, "facing_yaw": 0.0, "health": { "current": 100.0, "max": 100.0 }, "position": [0.0, 0.9, 0.0] },
+  "slots": { "player.ammo": null, "player.health": 100.0, "progression.xp": 25.0 },
   "ticks_run": 180,
   "truncated": 0
 }
@@ -168,7 +176,10 @@ A successful run prints one JSON document to stdout and nothing else. An abridge
 | `events` | With `dump.events` on, one entry per tick, empty lists included: `tick`, then `movement`, `ai`, `weapon` and `death`, each a list of the event names that fired that tick. |
 | `player` | The local player at the end of the run: `entity`, `position`, `facing_yaw` in radians, and `health` (`current`, `max`) when the player has health. Absent when no player spawned. |
 | `cell_visibility` | With `dump.cell_visibility` on: `component_ids`, one reachability group per cell of the level (cells in different groups can never see each other), and `coupled_pairs`, the pairs of cells that can, each with `cell_a`, `cell_b`, `distance` and `aperture`. |
-| `out_of_frame` | What this document leaves out, so a missing thing is never mistaken for "there is none". `absent_headless` lists what does not exist in a headless run at all; `present_not_dumped` lists what exists but is not printed. |
+| `slots` | With `dump.slots` on: every slot in your mod's stores, and every `player.*` slot, by its full name, as it stands after the last tick. `null` means the slot holds no value, such as `player.ammo` with a weapon that uses none, or `player.weaponCooldownMs`, which only a co-op guest has. A slot kept per player shows the local player's value. |
+| `out_of_frame` | What this document leaves out, so a missing thing is never mistaken for "there is none". `absent_headless` lists what does not exist in a headless run at all; `present_not_dumped` lists what exists but is not printed or not run. |
+
+The names in `present_not_dumped` that are not self-explanatory: `trigger_evaluation`, `event_reactions`, `state_crossings`, `reaction_waits` and `system_commands` are the parts of play a headless run skips (above). `engine_slots` is every engine slot outside `player.*`, such as `screen.flash`, `options.*` and `session.*`. The engine does not keep those up to date in a headless run, so their values would mislead.
 
 The document carries no schema name or version field.
 
@@ -197,7 +208,7 @@ The engine's log goes to stderr, never stdout. It shows only errors unless you s
 {
   "map": "content/base/maps/arena.prl",
   "ticks": 120,
-  "dump": { "component": "transform", "cap": 0, "events": false }
+  "dump": { "component": "transform", "cap": 0, "events": false, "slots": false }
 }
 ```
 
@@ -205,7 +216,7 @@ The engine's log goes to stderr, never stdout. It shows only errors unless you s
 bin/postretro run --headless check-spawn.json > spawn.json
 ```
 
-`cap: 0` and `events: false` keep the document small: `spawn.json` holds just the player summary, so `player.position` is where the player stood after two seconds of doing nothing. Run it again after a rebuild and diff the two files.
+`cap: 0`, `events: false` and `slots: false` keep the document small: `spawn.json` holds just the player summary, so `player.position` is where the player stood after two seconds of doing nothing. Run it again after a rebuild and diff the two files.
 
 ---
 
@@ -413,7 +424,9 @@ The engine answers at the start of its next frame, before game logic runs. The r
 `dump` is the headless output document, with these differences:
 
 - `map` names the running level: `path:` and the map's path inside the mod folder, such as `path:maps/arena.prl`, or the level's catalog id.
-- `ticks_run` is always 0, and `events` is always empty. `out_of_frame.present_not_dumped` adds `events` to say so; read events with the `events` verb.
+- `ticks_run` is always 0, and `events` is always empty; read events with the `events` verb.
+- `slots` is never present, whatever `spec.slots` says.
+- `out_of_frame` describes the live game: `absent_headless` is empty, and `present_not_dumped` lists `collision_geometry`, `mover_geometry`, `hit_zones`, `events`, `slots` and `ui`.
 - `player.facing_yaw` is the camera's yaw, in radians.
 - `memory` is always present. Without `spec.memory` it reads `{"availability":"not-requested","reason":"dump-memory-unset"}`. With it, `availability` is `available`, `level` is `installed` or `no-level`, and `snapshot` holds the figures. `unavailable` means there was no renderer to read.
 - `cpu_timing` is present only when asked. Its `availability` is `available` with a `window`, `not-requested` without `POSTRETRO_CPU_TIMING=1` in the engine's environment, or `not-yet-windowed` before the first window closes.

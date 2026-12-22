@@ -1,7 +1,7 @@
 # E26--map-cli-rigid-transforms — plan of record
 
 mode: resumable
-status: approved
+status: done
 read at: c39a4365
 
 Baseline at c39a4365: `cargo test -p postretro-cli` passes.
@@ -29,7 +29,7 @@ Approved as written: Verbs 23 is dropped, and the three answers below stand.
 - Added in review, not in the brief: `rotate`, `mirror` and `clone` refuse a result past 524288 on an axis, where the tool reads no solid and named wrong brushes with exit 0; an object already past may stay so. One `clone` makes at most 100000 copies. `move` is unchanged.
 - Added in review: `clone --resolve` does not copy the note it removes.
 - Linked copies of an off-grid point entity past 1000 on an axis can refuse as "no longer copies": an `origin` keeps six significant digits, so each copy rounds by up to 0.005 and two can part by the link proof's 0.01. `move` refused the same before this brief. Nothing is written.
-- `build_pipeline.md` §Read surface and §Edit verbs already state this brief's contract, marked not yet built. Landing removes those marks and corrects any detail the build changes.
+- `build_pipeline.md` §Read surface and §Edit verbs already state this brief's contract, marked not yet built. Landing removed those marks and added the reach limit, the unknown-class refusal and the protected-key rule.
 - `help.rs`, `docs/map-agent-guide.md`, `cut_tests.rs` and `push_tests.rs` state or test that a turned instance refuses. Tasks 1, 2 and 7 change them.
 
 ## Delegated answers

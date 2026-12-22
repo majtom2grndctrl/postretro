@@ -1017,6 +1017,13 @@ export type PresentationOverlay = {
 --- one per source kind.
 export type PresentationOverlays = PresentationOverlay | {PresentationOverlay}
 
+--- Files for one style of a font family: one path, or a map from weight (a whole
+--- number from 1 to 1000) to path. A plain path to a variable file supplies its
+--- whole weight range; a plain path to a static file supplies the one weight that
+--- file declares. A file under a weight key draws only at that weight. Paths are
+--- relative to the mod root.
+export type FontFiles = string | { [number]: string }
+
 --- Crossing condition: fires when the watched slot crosses the threshold in
 --- one direction. Exactly one of `below`/`above` is given. `max` is the
 --- denominator the threshold is a fraction of; omit it for a raw-value
@@ -1649,7 +1656,7 @@ export type ModManifestInput = {
   presentationTemplates: {PresentationTemplate}?,
   presentationOverlays: PresentationOverlays?,
   theme: ThemeTokens?,
-  fonts: { [string]: string }?,
+  fonts: { [string]: FontFiles | { normal: FontFiles, italic: FontFiles? } }?,
   uiImages: { [string]: string }?,
   loading: ModLoading?,
   maps: {ModMapEntry}?,
@@ -1917,6 +1924,10 @@ export type ThemeTokenTree<Leaf> = { [string]: Leaf | ThemeTokenTree<Leaf> }
 export type ThemeDefinition = {
   color: ThemeTokenTree<ThemeColorValue>?,
   font: ThemeTokenTree<string>?,
+  --- Font weight tokens: whole numbers from 1 to 1000. `regular` (engine default
+  --- 400) draws all text that names no weight; `strong` (700) is the shared name
+  --- for emphasis.
+  fontWeight: ThemeTokenTree<number>?,
   spacing: ThemeTokenTree<number>?,
 }
 --- Runtime-authenticated SDK token records. These Luau aliases are structural
@@ -1924,6 +1935,7 @@ export type ThemeDefinition = {
 --- by `getDesignTokens(theme)`.
 export type ColorToken = { __postretroToken: "color", token: string }
 export type FontToken = { __postretroToken: "font", token: string }
+export type FontWeightToken = { __postretroToken: "fontWeight", token: string }
 export type SpacingToken = { __postretroToken: "spacing", token: string }
 --- Luau cannot express the exact nested token shape derived from a concrete
 --- `defineTheme` argument. This open tree preserves token category safety while
@@ -1932,12 +1944,15 @@ export type DesignTokenTree<Token> = Token & { [string]: DesignTokenTree<Token> 
 export type DesignTokens = {
   color: DesignTokenTree<ColorToken>,
   font: DesignTokenTree<FontToken>,
+  fontWeight: DesignTokenTree<FontWeightToken>,
   spacing: DesignTokenTree<SpacingToken>,
 }
 --- Manifest-compatible flat theme maps returned from `defineTheme`.
 export type DefinedTheme = {
   colors: { [string]: ThemeColorValue },
   fonts: { [string]: string },
+  --- Present only when the theme declares a `fontWeight` group.
+  fontWeights: { [string]: number }?,
   spacing: { [string]: number },
 }
 declare function defineTheme(theme: ThemeDefinition): DefinedTheme
@@ -2063,7 +2078,10 @@ export type ReactionHandleRef = { name: string }
 export type WidgetDescriptor = { [string]: any }
 
 --- Props for `Text`. `content` is `LocalizedText`. `fontSize` defaults to 12; `color` to opaque white.
-export type TextProps = { content: LocalizedText, fontSize: number?, color: WidgetColor?, font: FontToken?, bind: TextBindProp?, styleRanges: StyleRangesProp?, id: string?, focusNeighbors: FocusNeighborsProp?, visibleWhen: Predicate?, role: WidgetRole?, mask: boolean? }
+--- `fontWeight` is a token from `getDesignTokens(theme)` or a whole number from 1 to 1000. Prefer a token: a
+--- theme cannot restyle a number. Omitted, the text draws at the theme's `regular` weight. `fontStyle` defaults
+--- to `"normal"`; a family with no italic file draws `"italic"` as its upright file slanted.
+export type TextProps = { content: LocalizedText, fontSize: number?, color: WidgetColor?, font: FontToken?, fontWeight: (FontWeightToken | number)?, fontStyle: ("normal" | "italic")?, bind: TextBindProp?, styleRanges: StyleRangesProp?, id: string?, focusNeighbors: FocusNeighborsProp?, visibleWhen: Predicate?, role: WidgetRole?, mask: boolean? }
 --- A `text` leaf. An optional `bind` resolves the rendered string from a store slot; `styleRanges` recolors by value.
 declare function Text(props: TextProps): WidgetDescriptor
 

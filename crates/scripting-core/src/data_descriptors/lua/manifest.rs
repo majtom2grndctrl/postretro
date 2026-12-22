@@ -803,7 +803,7 @@ pub fn drain_theme_lua(table: &Table, scope: &str) -> Result<ModThemeTokens, Des
     Ok(ModThemeTokens {
         colors: f32_array4_map_from_lua(&theme_table, "colors")?,
         fonts: string_map_from_lua(&theme_table, "fonts")?,
-        font_weights: HashMap::new(),
+        font_weights: font_weight_tokens_from_lua(&theme_table)?,
         spacing: f32_map_from_lua(&theme_table, "spacing")?,
     })
 }
@@ -871,27 +871,6 @@ pub fn menu_camera_from_lua(table: &Table) -> Result<MenuCamera, DescriptorError
             "frontend.camera.pitch",
         )?,
     })
-}
-
-/// Drain the optional `fonts` (family → TTF path) map from a Luau manifest
-/// table. A malformed `fonts` field is logged and degraded to empty.
-pub fn drain_fonts_lua(table: &Table, scope: &str) -> Result<ModFontAssets, DescriptorError> {
-    let raw: LuaValue = table.get("fonts").map_err(lua_err)?;
-    match raw {
-        LuaValue::Nil => Ok(ModFontAssets::default()),
-        LuaValue::Table(_) => Ok(ModFontAssets {
-            families: string_map_from_lua(table, "fonts")?
-                .into_iter()
-                .map(|(family, path)| (family, FontFamilyFiles::single(path)))
-                .collect(),
-        }),
-        _ => {
-            log::warn!(
-                "[Scripting] {scope}: `fonts` must be a family→path table; ignoring the field"
-            );
-            Ok(ModFontAssets::default())
-        }
-    }
 }
 
 /// Drain the optional mod map catalog from a Luau manifest table. Mirrors

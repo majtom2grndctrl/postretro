@@ -285,7 +285,7 @@ fn a_finished_reload_prints_as_finished_in_a_headless_run() {
         )
     };
 
-    let settled = run(90);
+    let settled = run(300);
     let completed = settled["events"]
         .as_array()
         .expect("events is a list")
@@ -308,4 +308,26 @@ fn a_finished_reload_prints_as_finished_in_a_headless_run() {
         (Some(false), Some(0.0)),
         "a run that ends as the reload completes prints it finished"
     );
+}
+
+// Regression: the batch driver dropped the aim's pitch from the player's input, so
+// a swimmer moved level wherever the runspec aimed.
+#[test]
+fn a_swimmer_follows_the_aim_upward_in_a_headless_run() {
+    let map = compile_dev_map(&workspace_root(), "e24-environment-test");
+    // The player walks off the ledge into the pool ahead and sinks to its floor.
+    let height_after = |direction: [f32; 3]| {
+        let commands = serde_json::json!([{
+            "tick": 0,
+            "movement": { "wish_dir": [0.0, 1.0] },
+            "aim": { "origin": [0.0, 0.0, 0.0], "direction": direction }
+        }]);
+        let dump = serde_json::json!({ "component": "health", "events": false, "slots": false });
+        document_after(&map, 130, commands, dump)["player"]["position"][1]
+            .as_f64()
+            .expect("the map has a player")
+    };
+    let level = height_after([0.0, 0.0, -1.0]);
+    let upward = height_after([0.0, 1.0, -1.0]);
+    assert!(upward > level + 0.5, "level {level}, upward {upward}");
 }

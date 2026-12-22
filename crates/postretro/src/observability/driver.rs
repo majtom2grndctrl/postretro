@@ -357,14 +357,13 @@ fn run_headless_inner(
         );
 
         // Play passes its camera's; here the runspec's aim is the player's view.
-        // Only the drawn pose of the player's body reads the pair, never
-        // gameplay; movement takes the yaw alone.
+        // Movement reads it as the facing, and the drawn pose of the player's body
+        // as where they look.
         let camera_aim = camera_aim_at(&runspec.commands, tick);
-        let (_, facing_yaw) = camera_aim;
 
         let movement = match active {
-            Some(entry) => entry.movement_input(facing_yaw),
-            None => neutral_movement(facing_yaw),
+            Some(entry) => entry.movement_input(camera_aim),
+            None => neutral_movement(camera_aim),
         };
         // `fire` is a held/level signal: `active` is this tick's level, `pressed`
         // is the rising edge across consecutive ticks.
@@ -673,8 +672,8 @@ fn fire_button_state(fire_active: bool, prev_fire_active: bool) -> FireButtonSta
 }
 
 /// Neutral movement intent for ticks before the first command (or gaps the
-/// vocabulary treats as neutral), carrying the driver-derived facing yaw.
-fn neutral_movement(facing_yaw: f32) -> MovementInput {
+/// vocabulary treats as neutral), carrying the driver-derived facing.
+fn neutral_movement((facing_pitch, facing_yaw): (f32, f32)) -> MovementInput {
     MovementInput {
         wish_dir: Vec2::ZERO,
         jump_pressed: false,
@@ -684,7 +683,7 @@ fn neutral_movement(facing_yaw: f32) -> MovementInput {
         use_pressed: false,
         drop_pressed: false,
         facing_yaw,
-        facing_pitch: 0.0,
+        facing_pitch,
     }
 }
 
@@ -1005,12 +1004,13 @@ mod tests {
     }
 
     #[test]
-    fn neutral_movement_is_zeroed_but_carries_yaw() {
-        let movement = neutral_movement(0.75);
+    fn neutral_movement_is_zeroed_but_carries_the_facing() {
+        let movement = neutral_movement((0.5, 0.75));
         assert_eq!(movement.wish_dir, Vec2::ZERO);
         assert!(!movement.jump_pressed);
         assert!(!movement.running);
         assert_eq!(movement.facing_yaw, 0.75);
+        assert_eq!(movement.facing_pitch, 0.5);
     }
 
     fn entry(tick: u32, fire: bool, aim: Option<AimCommand>) -> CommandEntry {

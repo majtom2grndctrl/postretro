@@ -55,14 +55,14 @@ What a headless run does not do:
 - It draws nothing and plays no sound.
 - Trigger volumes never fire. Their entities are in the dump, but nothing evaluates them.
 - It has no "use" input, so the player cannot press buttons or open doors that need use.
-- Reactions named for a gameplay event, such as a jump or a weapon firing, never run, though `events` still lists the events. `levelLoad` reactions, `npcEvents` and impact policies do run.
+- Reactions named for a gameplay event, such as a jump or a weapon firing, never run, though `events` still lists movement, weapon, NPC and death events. It lists no mover events. `levelLoad` reactions, `npcEvents` and impact policies do run.
 - Player events, the reactions a mod attaches with `players().on(...)`, never run.
 - A reaction with a `wait` stops there: the steps after it never run.
 - State crossings never fire, so a reaction that waits for a store value to cross a threshold does nothing.
-- Commands that scripts send to the app never run: sounds, screen effects, opening a menu, loading a level, saving.
+- Commands that scripts send to the app never run: sounds, screen effects, opening a menu, loading a level, saving. Neither do the steps that change how factions treat each other: `setSentiment`, `adjustSentiment` and `setFriendlyFire`. `impact.target.adjustSentimentToward(...)` in an impact policy does run.
 - A script cannot respawn a player, and cannot arm or disarm a teleporter. A teleporter still moves whoever walks into it, but its `on("teleport", …)` reactions never run.
 - Level seams and ghost links do nothing: crossing a seam leads nowhere, nothing shows through a ghost link, and a script's commands to either have no effect.
-- A mover never closes itself after its `auto_close_ms`.
+- A mover's `auto_close_ms` does nothing. A `once` mover stays open, and a `ping_pong` mover turns back without holding open.
 - It never slows down an NPC that is out of every player's sight. In play, such an NPC with no target thinks twice a second; here it thinks on every tick, so it can act at a slightly different time.
 - There is no HUD and no menu. To check a number the HUD shows, read it from `slots` (below).
 - Animations of lights, fog volumes, emissive volumes and emitters never advance or finish, and a light on a mover does not follow it. The map's lights are entities, as in play: the dump lists them as the map or your scripts last set them.
@@ -121,7 +121,7 @@ Each entry takes effect on its `tick` (counted from 0) and holds until the next 
 | Key | Type | Meaning |
 |---|---|---|
 | `origin` | `[x, y, z]` | The world position shots start from. It is a fixed point, not an offset from the player: the engine does not move it as the player moves, so set it to the player's eye position yourself. |
-| `direction` | `[x, y, z]` | The look and shot direction; it need not be unit length. The player turns to face its horizontal heading. Straight up or down has none, so the player keeps the heading they had, or yaw 0 if no earlier aim gave one. |
+| `direction` | `[x, y, z]` | The look and shot direction; it need not be unit length. A swimmer who moves forward follows it up or down. The player turns to face its horizontal heading. Straight up or down has none, so the player keeps the heading they had, or yaw 0 if no earlier aim gave one. |
 
 Until an entry sets `aim`, the player faces yaw 0 and shoots from the world origin toward −z.
 

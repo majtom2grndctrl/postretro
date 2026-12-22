@@ -155,7 +155,7 @@ pub(crate) fn install_world_cpu_with_models(
         .presentation_override_validator
         .set(Some(crate::netcode::validate_presentation_override));
 
-    // Fog volumes — one entity per record. Runs after the windowed light-bridge
+    // Fog volumes — one entity per record. Runs after the caller's light-bridge
     // populate so the first fog entity-id lands after the light entities.
     {
         let mut registry = script_ctx.registry.borrow_mut();

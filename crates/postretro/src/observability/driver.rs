@@ -131,9 +131,10 @@ fn run_headless_inner(
     require_headless_mod_manifest(session.scripting.script_runtime.mod_manifest().is_some())?;
     session.scripting.drain_manifest_registrations();
 
-    // 5. World install, segments A then B back-to-back (headless creates no light
-    //    entities, so the documented fog-first entity-id shape holds). The model
-    //    sweep uploads nothing — headless has no renderer — but fills the clip
+    // 5. World install, segments A then B, with the map lights' entities between
+    //    them as in play: they take the first registry ids, so an entity here has
+    //    the id it has in play. A looping clip's phase comes from that id. The
+    //    model sweep uploads nothing — headless has no renderer — but fills the clip
     //    tables from its own parses, because the sim reads them: an NPC's
     //    animation switches, its aim and every hit zone's pose. Every
     //    session-owned bridge/store the sweep touches is a fresh local instance
@@ -191,6 +192,16 @@ fn run_headless_inner(
                 .map(|(fluid, status)| (fluid.as_str(), status.as_deref())),
         );
     }
+    // Nothing updates this bridge: a script finds and changes the lights, but no
+    // light animation advances or settles.
+    let mut light_bridge = crate::scripting_systems::light_bridge::LightBridge::new();
+    light_bridge.populate_from_level_with_influences(
+        &world.lights,
+        &world.light_influences,
+        world.animation_descriptors(),
+        &mut script_ctx.registry.borrow_mut(),
+        0, // no renderer, so no scripted-sample buffer to address
+    );
     let mut fog_volume_bridge = FogVolumeBridge::new();
     let mut emissive_volume_bridge =
         crate::scripting_systems::emissive_volume_bridge::EmissiveVolumeBridge::new();
@@ -265,6 +276,12 @@ fn run_headless_inner(
         &mut collision_world.teleporters,
         &script_ctx.registry.borrow(),
     );
+    crate::startup::lifecycle::resolve_carried_light_bindings_after_mover_spawn(
+        &world.kinematic_geometry,
+        &products.spawned_mover_entities,
+        &light_bridge,
+        &mut script_ctx.registry.borrow_mut(),
+    );
     let mover_colliders = products.mover_colliders;
     let mut mover_tick_states = products.mover_tick_states;
     let mut nav_graph = nav_graph;
@@ -307,6 +324,14 @@ fn run_headless_inner(
     // their progress events become observable in the following tick's dump.
     let mut pending_death_events: Vec<String> = Vec::new();
 
+    // Stamp the installed level's states before a tick changes one, as a windowed
+    // reveal that draws before its first tick does. A switch out of an unstamped
+    // state cuts where it should fade.
+    postretro_entities::components::mesh::resolve_pending_animation_stamps(
+        &mut registry.borrow_mut(),
+        anim_time,
+    );
+
     for tick in 0..runspec.ticks {
         // Headless has no frame concept, so the scheduler's monotonic frame
         // counter advances once per tick. Install-time enrollment stamps counter
@@ -334,6 +359,12 @@ fn run_headless_inner(
             .map(|aim| yaw_from_direction(aim.direction))
             .unwrap_or(0.0);
         last_facing_yaw = facing_yaw;
+        // Play passes its camera's; here the runspec's aim is the player's view.
+        // Only the drawn pose of the player's body reads it, never gameplay.
+        let camera_aim = (
+            effective_aim.map_or(0.0, |aim| pitch_from_direction(aim.direction)),
+            facing_yaw,
+        );
 
         let movement = match active {
             Some(entry) => entry.movement_input(facing_yaw),
@@ -394,7 +425,7 @@ fn run_headless_inner(
             environment,
             mod_block_during_reload,
             anim_time,
-            (0.0, 0.0), // no camera headless
+            camera_aim,
             &mut progress_tracker,
             postretro_ai::tick_runner!(&mut ai_runtime),
             &mover_colliders,
@@ -645,6 +676,16 @@ fn yaw_from_direction(direction: [f32; 3]) -> f32 {
         return 0.0;
     }
     (-direction[0]).atan2(-direction[2])
+}
+
+/// The pitch of an aim direction, positive looking up, as the camera's. Neutral
+/// for a direction that carries no aim, as in [`yaw_from_direction`].
+fn pitch_from_direction(direction: [f32; 3]) -> f32 {
+    let dir = Vec3::from_array(direction);
+    if dir == Vec3::ZERO || !dir.is_finite() {
+        return 0.0;
+    }
+    dir.y.atan2(dir.x.hypot(dir.z))
 }
 
 /// Warn (stderr) about any command authored at a tick the run never reaches —
@@ -911,6 +952,19 @@ mod tests {
     fn yaw_from_non_finite_direction_is_neutral() {
         assert_eq!(yaw_from_direction([f32::NAN, 0.0, -1.0]), 0.0);
         assert_eq!(yaw_from_direction([f32::INFINITY, 0.0, -1.0]), 0.0);
+    }
+
+    #[test]
+    fn pitch_from_direction_is_positive_up_and_ignores_heading_and_length() {
+        let up = pitch_from_direction([-3.0, 3.0, 0.0]);
+        assert!((up - std::f32::consts::FRAC_PI_4).abs() < 1e-6, "got {up}");
+        let down = pitch_from_direction([0.0, -2.0, 2.0]);
+        assert!(
+            (down + std::f32::consts::FRAC_PI_4).abs() < 1e-6,
+            "got {down}"
+        );
+        assert_eq!(pitch_from_direction([0.0, 0.0, 0.0]), 0.0);
+        assert_eq!(pitch_from_direction([f32::NAN, 1.0, 0.0]), 0.0);
     }
 
     #[test]

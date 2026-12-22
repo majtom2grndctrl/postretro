@@ -7,12 +7,11 @@ use super::*;
 /// Segment A of the CPU world install (renderer-free): seed world gravity and
 /// the map's corpse budget, then build the runtime navigation graph from the
 /// baked navmesh section (`None` when the map has no navmesh bake). Split from
-/// segment B ([`install_world_cpu`]) so the windowed path can run its renderer
-/// texture/UV/geometry upload and the light-bridge populate BETWEEN the two:
-/// light entities must take registry ids before the fog entities segment B
-/// creates (both bridges key dirty tracking on `EntityId`). Headless calls A
-/// then B back-to-back — no light entities exist, so the fog ids land first,
-/// the documented headless entity-id shape.
+/// segment B ([`install_world_cpu`]) so a caller can populate the light bridge
+/// BETWEEN the two, and the windowed path its renderer texture/UV/geometry
+/// upload: light entities must take registry ids before the fog entities segment
+/// B creates (both bridges key dirty tracking on `EntityId`). Headless populates
+/// its lights there too, so its entity ids are play's.
 pub(crate) fn install_world_gravity_and_nav(
     world: &postretro_level_loader::LevelWorld,
     script_ctx: &postretro_entities::ScriptCtx,

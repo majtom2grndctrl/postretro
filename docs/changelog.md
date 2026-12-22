@@ -190,9 +190,10 @@ someone holding the previous version's bundle takes.
   more of what is missing. A headless run now says it has no UI, and that
   reactions to gameplay events, `wait`s, state crossings and commands to the app
   never run. A live dump no longer lists gaps that only a headless run has.
-- A headless run's dump changes on a level with an animated model, or whose NPCs
-  use equipment sets or factions, since those now take effect (see Fixed, below).
-  Record any dump you compare against again.
+- A headless run's dump changes on a level with a light or an animated model, or
+  whose NPCs use equipment sets or factions, since those now take effect (see
+  Fixed, below). Entity ids move up by the number of lights in the map. Record
+  any dump you compare against again.
 
 ### Fixed
 
@@ -203,6 +204,12 @@ someone holding the previous version's bundle takes.
 - Models animate in a headless run. An NPC draws, aims and flinches as in play,
   shoots from its weapon's muzzle, and takes hits where its animated body is.
   Before, every model stayed at its rest pose and an NPC shot from its eye.
+- A headless run has the map's lights as entities, as play does, so a script can
+  find and change them, and `out_of_frame` no longer lists `map_lights`. Before,
+  `getMapEntities("light")` found none, and every entity had a different id than
+  in play.
+- The player's body faces and aims where a headless run's `aim` points. Before,
+  it stayed aimed at yaw 0.
 - In co-op, a joining player's shots can hit another player. In 0.3.0 they
   passed through every other player whose model carries no hit zones, whatever
   the mod allowed. The shot now meets the player's `health.hitbox`, and friendly

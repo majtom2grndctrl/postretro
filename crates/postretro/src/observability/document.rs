@@ -134,10 +134,8 @@ impl OutOfFrame {
     /// Batch headless declaration. Constant across runs.
     pub(crate) fn headless() -> Self {
         Self {
-            // Baked map lights live in level data, not the entity registry, so
-            // they are simply absent from a headless entity dump. UI trees
-            // register, but nothing composes, lays out or drives them.
-            absent_headless: names(&["map_lights", "ui"]),
+            // UI trees register, but nothing composes, lays out or drives them.
+            absent_headless: names(&["ui"]),
             present_not_dumped: names(&[
                 // Not entity components, so the dump does not carry them.
                 "collision_geometry",
@@ -557,10 +555,7 @@ mod tests {
         assert_eq!(doc.map, "content/dev/maps/x.prl");
         assert_eq!(doc.ticks_run, 42);
         assert!(doc.cell_visibility.is_none());
-        assert_eq!(
-            doc.out_of_frame.absent_headless,
-            vec!["map_lights".to_string(), "ui".to_string()]
-        );
+        assert_eq!(doc.out_of_frame.absent_headless, vec!["ui".to_string()]);
         assert_eq!(
             doc.out_of_frame.present_not_dumped,
             vec![

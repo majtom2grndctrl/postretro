@@ -162,10 +162,43 @@ fn npcs_animate_in_a_headless_run() {
         animation(1, "squad_a"),
         (Some("idle".to_string()), Some(0.0))
     );
+    let document = components_after(&map, 1, "mesh", shot.clone());
+    let drawing = components_tagged(&document, "squad_b").next();
+    assert_eq!(
+        drawing.expect("one squad_b NPC")["animation"]["previous_state"],
+        "idle",
+        "a switch on the first tick fades out of the spawn state"
+    );
     let (state, entered_at) = animation(6, "squad_a");
     assert_ne!(state.as_deref(), Some("idle"), "the hit NPC reacts");
     assert!(
         entered_at > Some(0.0),
         "{state:?} entered at {entered_at:?}"
+    );
+}
+
+// Regression: the batch driver created no map-light entities. Every later entity
+// had another id than in play, and with it another phase in its looping clips.
+#[test]
+fn map_lights_take_the_first_entity_ids_in_a_headless_run() {
+    let map = compile_dev_map(&workspace_root(), "npc-equipment-test");
+    let ids = |component: &str| -> Vec<u64> {
+        components_after(&map, 1, component, serde_json::json!([]))["entities"]
+            .as_array()
+            .expect("entities is a list")
+            .iter()
+            .map(|record| record["entity"].as_u64().expect("an entity id"))
+            .collect()
+    };
+
+    let lights = ids("light");
+    assert_eq!(lights.len(), 2, "the map places two lights");
+    let first_other = ids("transform")
+        .into_iter()
+        .filter(|id| !lights.contains(id))
+        .min();
+    assert!(
+        lights.iter().max() < first_other.as_ref(),
+        "lights {lights:?}, first other entity {first_other:?}"
     );
 }

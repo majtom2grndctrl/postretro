@@ -62,7 +62,7 @@ What a headless run does not do:
 - The `player.*` slots are brought up to date once, after the last tick. A script that reads one during the run can see an old value.
 - It never slows down an NPC that is out of every player's sight. In play, such an NPC with no target thinks twice a second; here it thinks on every tick, so it can act at a slightly different time.
 - There is no HUD and no menu. To check a number the HUD shows, read it from `slots` (below).
-- Baked map lights are level data, not entities, so they are not in the dump.
+- Light animations never advance or finish, and a light on a mover does not follow it. The map's lights are entities, as in play: the dump lists them as the map or your scripts last set them.
 
 The document lists these gaps itself, under `out_of_frame` (below).
 
@@ -158,7 +158,7 @@ A successful run prints one JSON document to stdout and nothing else. An abridge
   ],
   "map": "content/base/maps/arena.prl",
   "out_of_frame": {
-    "absent_headless": ["map_lights", "ui"],
+    "absent_headless": ["ui"],
     "present_not_dumped": ["collision_geometry", "mover_geometry", "hit_zones", "trigger_evaluation", "event_reactions", "state_crossings", "reaction_waits", "system_commands", "engine_slots"]
   },
   "player": { "entity": 1, "facing_yaw": 0.0, "health": { "current": 100.0, "max": 100.0 }, "position": [0.0, 0.9, 0.0] },

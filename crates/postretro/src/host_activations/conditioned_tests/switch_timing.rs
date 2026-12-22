@@ -920,3 +920,6 @@ mod teardown;
 
 #[path = "switch_timing_reload_hold.rs"]
 mod reload_hold;
+
+#[path = "switch_timing_presentation.rs"]
+mod presentation;

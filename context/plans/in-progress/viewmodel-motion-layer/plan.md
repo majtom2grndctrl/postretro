@@ -32,6 +32,7 @@ Every source symbol Decisions and Path cite was re-read at `d4144a6a`. No Decisi
 
 - New code lives in `crates/postretro/src/viewmodel/` (asset lookup and transforms, moved from main.rs) with `viewmodel/motion/` for the layer: one module each for signals, switch weight, vault lower, reload dip, look lag, kick, idle drift and composition. The shared presented-weight helper lives in `view_feel/`. `frame_loop/mod.rs` gets the call only.
 - Ran out or ended early: totals are zeroed in both cases, so the layer compares the last seen remaining time, or vault progress, with the ticks elapsed since. Exhausted means 0 with no release; anything else releases.
+- The lower's last tick is never drawn: the repoint swaps the model in it. The weight therefore reaches 1 on the swap frame by at most that tick's share (about 0.03 at 150 ms and 60 Hz). Row 7's "does not step" is judged against one tick of motion.
 - Vault weight follows progress through the path's end and reads `allow_fire`, not `vault_blocks_fire`: the gate can open a tick before the vault state ends.
 - Kick springs hold an offset, not a weight, so a repoint keeps settling from what was presented (P9).
 - The offset is one rigid camera-space transform. At rest the base transform is returned untouched, not multiplied by an identity, for bit equality.
@@ -101,7 +102,7 @@ Test names are planned. "Conditioned" is the connected-client harness (`Fixture:
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | First slice: extract the presented-weight helper with `view_feel::pose::tests` green, then drive the switch lower through it on a connected-client harness | worker, integrating executor reviews | — | |
+| 1 | First slice: extract the presented-weight helper with `view_feel::pose::tests` green, then drive the switch lower through it on a connected-client harness | worker, integrating executor reviews | — | done: both assumptions held. `view_feel::pose::tests` unedited and green; `predicted_switch_lowers_smoothly_before_the_host_confirms`, `refused_switch_releases_the_lowered_weight_without_a_step`; 124 focused tests pass |
 | 2 | Split: move the viewmodel asset and transform functions, with their tests, out of main.rs. Behaviour-preserving, own commit | worker | 1 | |
 | 3 | Duration defaults 150/200: serde default, "defaults to 0" text, typedefs, fixtures, NPC and switch tests (rows 42, 43) | worker | 2 | |
 | 4 | Profile surface: types, shared validator, both parsers, builder, manifest key, hot reload, typedefs, per-group resolver (rows 34–37, 40) | worker | 3 | |

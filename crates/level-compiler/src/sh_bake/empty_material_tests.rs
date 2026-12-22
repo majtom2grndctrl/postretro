@@ -145,6 +145,7 @@ fn empty_name_material_stage_preserves_legacy_empty_base_and_delta_bakes() {
         let crate::texture_mips::MaterialBake { keys, stats, .. } = bake_materials_into(
             &geometry.texture_names.names,
             &TextureIndex::of_root(&room.dir.path().join("textures")),
+            &|_| Default::default(),
             &sidecars,
             &mut report,
             true,
@@ -176,6 +177,7 @@ fn actual_material_names_without_static_faces_preserve_empty_bakes_and_empty_fac
         let crate::texture_mips::MaterialBake { keys, stats, .. } = bake_materials_into(
             &names,
             &TextureIndex::of_root(&room.dir.path().join("textures")),
+            &|_| Default::default(),
             &sidecars,
             &mut report,
             true,

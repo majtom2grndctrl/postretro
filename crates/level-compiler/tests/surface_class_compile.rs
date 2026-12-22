@@ -1,12 +1,16 @@
 //! The class pass through the real compiler CLI: the class table by texture
 //! name, a fluid-only texture's opaque entry, the Build Summary's see-through
-//! lines, warm builds after a PNG or `materials.toml` edit, and what a refused
+//! lines, each class's sidecar, warm builds after a PNG or `materials.toml`
+//! edit, and what a refused
 //! build and a missing or broken diffuse leave behind.
 //! See: context/lib/build_pipeline.md §Compiler pipeline
 
 mod coloured_bounce_support;
 
+use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::Path;
+use std::time::SystemTime;
 
 use coloured_bounce_support::fixtures::{
     Appearance, box_brush, box_brush_sides, mover_entity, room_map, without_fluid, write_texture,
@@ -17,6 +21,7 @@ use coloured_bounce_support::{
 };
 use postretro_level_compiler::texture_mips::bake_world_texture_mips;
 use postretro_level_format::SectionId;
+use postretro_level_format::prm::cache_filename_for_key;
 use postretro_level_format::surface_class::{
     SurfaceClass, SurfaceClassSection, SurfaceRule, TextureSurface,
 };
@@ -111,6 +116,38 @@ fn surface(bake: &Bake, name: &str) -> TextureSurface {
         .position(|candidate| candidate == name)
         .unwrap_or_else(|| panic!("no texture `{name}` in {names:?}"));
     table.texture(index)
+}
+
+/// The sidecar key the build packed for `name`.
+fn key(bake: &Bake, name: &str) -> [u8; 32] {
+    let packed =
+        TextureCacheKeysSection::from_bytes(bake.section(SectionId::TextureCacheKeys)).unwrap();
+    let names = bake.names();
+    let index = names.iter().position(|candidate| candidate == name);
+    packed.keys[index.unwrap_or_else(|| panic!("no texture `{name}` in {names:?}"))]
+}
+
+/// The bytes of the sidecar the build packed for `name`.
+fn sidecar<'a>(bake: &'a Bake, name: &str) -> &'a [u8] {
+    &bake.sidecars[&format!("{}.prm", cache_filename_for_key(&key(bake, name)))]
+}
+
+/// A diffuse with no sibling is addressed by its PNG's own hash, as it was
+/// before any texture had a class.
+fn opaque_key(fixture: &Fixture, stem: &str) -> [u8; 32] {
+    *blake3::hash(&std::fs::read(fixture.texture(stem)).unwrap()).as_bytes()
+}
+
+/// When each sidecar of the shared root was last written.
+fn sidecar_writes(fixture: &Fixture) -> BTreeMap<OsString, SystemTime> {
+    std::fs::read_dir(fixture.materials("cached"))
+        .unwrap()
+        .map(|entry| {
+            let entry = entry.unwrap();
+            let written = entry.metadata().unwrap().modified().unwrap();
+            (entry.file_name(), written)
+        })
+        .collect()
 }
 
 /// The Build Summary's see-through block, without its header.
@@ -216,14 +253,18 @@ fn a_warm_build_after_a_png_or_toml_edit_equals_a_cold_one() {
     paint(&fixture, "fence", 255);
     let filled = step("filled", (3, 1));
     assert_eq!(surface(&filled, FENCE), TextureSurface::Opaque);
+    assert_eq!(key(&filled, FENCE), opaque_key(&fixture, "fence"));
     paint(&fixture, "fence", 0);
     let holed = step("holed", (4, 0));
     assert_eq!(surface(&holed, FENCE).class(), SurfaceClass::Cutout);
+    assert_ne!(key(&holed, FENCE), opaque_key(&fixture, "fence"));
 
     // So does `materials.toml` alone, and a rule changes only the table.
     materials(&fixture, "[\"bounce/fence\"]\nsurface = \"opaque\"\n");
     let kept = step("kept", (4, 0));
     assert_eq!(surface(&kept, FENCE), TextureSurface::Opaque);
+    assert_eq!(key(&kept, FENCE), opaque_key(&fixture, "fence"));
+    assert!(sidecar(&kept, FENCE) != sidecar(&holed, FENCE));
     materials(&fixture, "[\"bounce/fence\"]\nshots = \"stop\"\n");
     let plate = step("plate", (4, 0));
     assert_eq!(surface(&plate, FENCE).shots(), SurfaceRule::Stop);
@@ -234,6 +275,81 @@ fn a_warm_build_after_a_png_or_toml_edit_equals_a_cold_one() {
             "a rule changes the class table and no other section: {id}"
         );
     }
+}
+
+#[test]
+fn a_rule_edit_bakes_no_sidecar_and_misses_no_cache_entry() {
+    let fixture = fixture();
+    // A light that shadows through the distance field, so the build bakes one.
+    fixture.edit_map(|map| {
+        map + "{\n\"classname\" \"light\"\n\"_shadow_type\" \"sdf\"\n\"origin\" \"64 -64 96\"\n\
+               \"light\" \"300\"\n\"_falloff_range\" \"256\"\n}\n"
+    });
+    cached(&fixture);
+    let before = cached(&fixture);
+    let writes = sidecar_writes(&fixture);
+
+    for (rule, entry) in [("shots", "shots = \"stop\""), ("sight", "sight = \"stop\"")] {
+        materials(&fixture, &format!("[\"bounce/fence\"]\n{entry}\n"));
+        let edited = cached(&fixture);
+        let of = |ruled: &str| match ruled == rule {
+            true => SurfaceRule::Stop,
+            false => SurfaceRule::Pass,
+        };
+        let fence = surface(&edited, FENCE);
+        assert_eq!((fence.shots(), fence.sight()), (of("shots"), of("sight")));
+        for (id, bytes) in &edited.sections {
+            assert_eq!(
+                before.sections[id] == *bytes,
+                *id != SectionId::SurfaceClass as u32,
+                "{rule} changes the class table and no other section: {id}"
+            );
+        }
+
+        assert_eq!(sidecar_writes(&fixture), writes, "{rule} bakes no sidecar");
+        let tally = cache_tally(&edited.log);
+        println!("{rule}: {tally:?}");
+        assert_eq!(tally, cache_tally(&before.log), "{rule}: {}", edited.log);
+        for stage in ["lightmap_section", "sh_base_volume", "sdf_atlas", "navmesh"] {
+            let (hits, misses) = tally.get(stage).copied().unwrap_or_default();
+            assert!(hits > 0 && misses == 0, "{rule}: {stage} in {tally:?}");
+        }
+    }
+}
+
+#[test]
+fn identical_pixels_under_two_names_bake_by_each_names_class() {
+    let fixture = fixture();
+    std::fs::copy(fixture.texture("fence"), fixture.texture("pane")).unwrap();
+    let shared = opaque_key(&fixture, "fence");
+
+    materials(&fixture, "[\"bounce/pane\"]\nsurface = \"opaque\"\n");
+    let bake = cold(&fixture, "forced");
+    assert_eq!(surface(&bake, FENCE).class(), SurfaceClass::Cutout);
+    assert_eq!(surface(&bake, PANE), TextureSurface::Opaque);
+    assert_eq!(key(&bake, PANE), shared);
+    let cutout = key(&bake, FENCE);
+    assert_ne!(cutout, shared);
+    assert_eq!(key(&bake, FENCE_SPELLING), cutout, "one class, one bundle");
+    assert!(sidecar(&bake, PANE) != sidecar(&bake, FENCE));
+
+    // The opaque sidecar is the one the mip bake gives the texture alone.
+    let alone = fixture.root().join("alone");
+    let textures = fixture.root().join("textures");
+    bake_world_texture_mips(&[PANE.to_owned()], &textures, &alone).unwrap();
+    let alone = sidecars(&alone);
+    assert_eq!(alone.len(), 1);
+    assert!(alone[&format!("{}.prm", cache_filename_for_key(&shared))] == sidecar(&bake, PANE));
+
+    materials(&fixture, "[\"bounce/pane\"]\nsurface = \"translucent\"\n");
+    let bake = cold(&fixture, "glass");
+    assert_eq!(surface(&bake, PANE).class(), SurfaceClass::Translucent);
+    let glass = key(&bake, PANE);
+    assert!(
+        glass != shared && glass != cutout,
+        "a third class, a third key"
+    );
+    assert!(!sidecar(&bake, PANE).is_empty());
 }
 
 #[test]

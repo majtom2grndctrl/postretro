@@ -7,22 +7,28 @@
 //! `content/dev/maps/<map>.map` with exactly [`FLAGS`], a `--baked-root` of
 //! its own, and `POSTRETRO_LIGHTMAP_REACH_VERIFY=1`. A data-script map needs
 //! that commit's `scripts-build` beside its `prl-build`. Each test compiles
-//! one map the same way with the current compiler and compares every section;
-//! filter by map name to run the maps in pieces.
+//! one map the same way with the current compiler and compares every section,
+//! and every sidecar with the baseline's `<map>-baked/`; filter by map name to
+//! run the maps in pieces. The half-alpha test bakes its own small room with
+//! the baseline's compiler, `bin/prl-build` in that directory.
 //!
 //! See: context/lib/build_pipeline.md §PRL section IDs
 
-mod prl_build_support;
+mod coloured_bounce_support;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
-use postretro_level_format::surface_class::{SURFACE_CLASS_VERSION, SurfaceClassSection};
+use postretro_level_format::surface_class::{
+    SURFACE_CLASS_VERSION, SurfaceClass, SurfaceClassSection,
+};
 use postretro_level_format::texture_names::TextureNamesSection;
 use postretro_level_format::{SectionId, read_container, read_section_data};
 
-use prl_build_support::{BuildDir, prl_build};
+use coloured_bounce_support::fixtures::{Appearance, box_brush, room_map};
+use coloured_bounce_support::prl_build_support::{BuildDir, prl_build};
+use coloured_bounce_support::{Bake, Fixture, current_compiler, sidecars, write_png};
 
 const BASELINE_ENV: &str = "POSTRETRO_SEE_THROUGH_BASELINE_DIR";
 
@@ -51,11 +57,15 @@ fn sections(prl: &Path) -> Sections {
     (meta.header.version, sections)
 }
 
-fn baseline(map: &str) -> PathBuf {
+fn baseline_dir() -> PathBuf {
     let dir = std::env::var(BASELINE_ENV).unwrap_or_else(|_| {
         panic!("set {BASELINE_ENV} to the PRLs from before see-through surfaces (see this file's header)")
     });
-    let prl = PathBuf::from(dir).join(format!("{map}.prl"));
+    PathBuf::from(dir)
+}
+
+fn baseline(map: &str) -> PathBuf {
+    let prl = baseline_dir().join(format!("{map}.prl"));
     assert!(prl.is_file(), "no baseline for {map} at {}", prl.display());
     prl
 }
@@ -124,8 +134,29 @@ fn assert_byte_identical(map: &str) {
         !before.1.contains_key(&SURFACE_CLASS),
         "{map}: the baseline already has a SurfaceClass table"
     );
+    let recorded = sidecars(&baseline_dir().join(format!("{map}-baked")));
+    // One recorded bake shared a root with other maps: it has no sidecars of
+    // its own to compare.
+    assert_eq!(
+        recorded.is_empty(),
+        map == "vault-test",
+        "{map}: recorded sidecars"
+    );
     let out = BuildDir::temp();
     let after = sections(&compile(map, out.path()));
+    if !recorded.is_empty() {
+        let baked = sidecars(&out.path().join(format!("{map}-baked")));
+        println!("{map}: {} sidecars compared", recorded.len());
+        assert!(
+            baked.keys().eq(recorded.keys()),
+            "{map}: sidecar keys {:?} -> {:?}",
+            recorded.keys(),
+            baked.keys()
+        );
+        for (name, bytes) in &recorded {
+            assert!(baked[name] == *bytes, "{map}: sidecar {name} differs");
+        }
+    }
 
     let found = differences(&before, &after);
     println!("{map}: {} sections compared, {found:?}", before.1.len());
@@ -146,6 +177,73 @@ fn assert_byte_identical(map: &str) {
     );
     // The entries follow the version word and the count.
     assert!(table[6..].iter().all(|&byte| byte == 0));
+}
+
+/// The current compiler against the baseline's on a room with one brush whose
+/// diffuse holds a single texel of the lowest alpha still solid, then of the
+/// highest that is a hole.
+#[test]
+#[ignore = "opt-in comparison: set POSTRETRO_SEE_THROUGH_BASELINE_DIR to a directory with the prl-build from before see-through surfaces"]
+fn one_texel_at_half_alpha_compiles_as_before_and_one_under_it_is_a_hole() {
+    const PLATE: &str = "bounce/plate";
+    let before = baseline_dir().join(format!("bin/prl-build{}", std::env::consts::EXE_SUFFIX));
+    assert!(
+        before.is_file(),
+        "no baseline compiler {}",
+        before.display()
+    );
+    let plate = box_brush([40, -32, 0], [48, 32, 64], PLATE);
+    let map = room_map(Appearance::RedWall, true, false).replacen(
+        "\"classname\" \"worldspawn\"\n",
+        &format!("\"classname\" \"worldspawn\"\n{plate}\n"),
+        1,
+    );
+    let fixture = Fixture::new(&map, true);
+    let paint = |alpha: u8| {
+        write_png(&fixture.texture("plate"), |texel| {
+            [120, 90, 60, if texel == 37 { alpha } else { 255 }]
+        });
+    };
+    let bake = |compiler: &Path, label: &str| -> Bake {
+        fixture.bake(compiler, label, "info", &["--no-cache"])
+    };
+    let classes = |bake: &Bake| {
+        SurfaceClassSection::from_bytes(bake.section(SectionId::SurfaceClass))
+            .unwrap()
+            .textures
+    };
+
+    paint(128);
+    let old = bake(&before, "solid-before");
+    let mut new = bake(&current_compiler(), "solid");
+    assert!(
+        classes(&new)
+            .iter()
+            .all(|surface| !surface.is_see_through())
+    );
+    new.sections.remove(&SURFACE_CLASS);
+    assert!(new.sections.keys().eq(old.sections.keys()));
+    for (id, bytes) in &old.sections {
+        assert!(new.sections[id] == *bytes, "section {id} differs");
+    }
+    assert!(new.sidecars == old.sidecars, "sidecar keys and bytes");
+
+    paint(127);
+    let holed = bake(&current_compiler(), "holed");
+    let plate = holed.names().iter().position(|name| name == PLATE).unwrap();
+    for (index, surface) in classes(&holed).iter().enumerate() {
+        let wanted = match index == plate {
+            true => SurfaceClass::Cutout,
+            false => SurfaceClass::Opaque,
+        };
+        assert_eq!(surface.class(), wanted);
+    }
+    let line = format!("{PLATE}: cutout, from alpha holes");
+    assert!(holed.log.contains(&line), "{}", holed.log);
+    assert!(
+        holed.sections != new.sections,
+        "the see-through brush leaves the solid bake"
+    );
 }
 
 macro_rules! byte_identity {

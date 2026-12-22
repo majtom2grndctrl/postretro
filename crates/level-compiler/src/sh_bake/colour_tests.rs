@@ -50,6 +50,7 @@ impl Room {
         let bake = bake_materials_into(
             &self.pipeline.geometry.texture_names.names,
             &TextureIndex::of_root(&self.dir.path().join("textures")),
+            &|_| Default::default(),
             &self.dir.path().join("materials"),
             &mut StageTextureBytes::new(),
             true,

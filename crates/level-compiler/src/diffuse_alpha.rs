@@ -5,15 +5,13 @@
 use std::path::Path;
 
 use crate::cache::{CacheKey, StageCache};
+use crate::texture_mips::HOLE_ALPHA_MAX;
 
 /// Cache stage for one diffuse file's [`LowestAlpha`].
 pub(crate) const DIFFUSE_ALPHA_STAGE_ID: &str = "diffuse_alpha";
 /// Bump when [`LowestAlpha`] changes meaning, or an image decoder update
 /// changes the alpha it reads from the same bytes.
 pub(crate) const DIFFUSE_ALPHA_STAGE_VERSION: u32 = 1;
-
-/// The largest 8-bit alpha that is a hole: under one half, the pre-pass's cut.
-const HOLE_ALPHA_MAX: u8 = 127;
 
 /// The lowest alpha of any texel in an image, at the 8 bits the material bake
 /// stores.

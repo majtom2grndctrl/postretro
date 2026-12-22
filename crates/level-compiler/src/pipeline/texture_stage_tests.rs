@@ -29,6 +29,7 @@ fn material_stage_rejects_bad_saturation_before_baking_any_texture() {
             let error = bake_world_materials_at(
                 &names,
                 &TextureIndex::of_root(&textures),
+                &SurfaceClasses::default(),
                 &prm_root,
                 no_materials_toml(),
                 saturation,
@@ -45,6 +46,7 @@ fn material_stage_rejects_bad_saturation_before_baking_any_texture() {
     bake_world_materials_at(
         &["panels/red".to_owned()],
         &TextureIndex::of_root(&textures),
+        &SurfaceClasses::default(),
         &prm_root,
         no_materials_toml(),
         1.0,
@@ -94,6 +96,7 @@ fn material_stage_gives_a_texture_the_same_mean_whatever_its_neighbours() {
     let first = bake_world_materials_at(
         &first_names,
         &TextureIndex::of_root(&textures),
+        &SurfaceClasses::default(),
         &prm_root,
         no_materials_toml(),
         1.0,
@@ -102,6 +105,7 @@ fn material_stage_gives_a_texture_the_same_mean_whatever_its_neighbours() {
     let second = bake_world_materials_at(
         &second_names,
         &TextureIndex::of_root(&textures),
+        &SurfaceClasses::default(),
         &prm_root,
         no_materials_toml(),
         1.0,
@@ -300,6 +304,7 @@ fn only_the_qualified_name_resolves_its_bundle_and_materials_toml_strength() {
     let mut stage = bake_world_materials_at(
         &names,
         &TextureIndex::of_root(&textures),
+        &SurfaceClasses::default(),
         &prm_root,
         toml,
         1.0,
@@ -311,6 +316,7 @@ fn only_the_qualified_name_resolves_its_bundle_and_materials_toml_strength() {
         &[],
         &textures,
         &TextureIndex::of_root(&textures),
+        &SurfaceClasses::default(),
         &prm_root,
         &mut stage,
     )

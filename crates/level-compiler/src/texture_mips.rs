@@ -12,6 +12,7 @@ use postretro_level_format::prm_accounting::{MaterialBytes, TextureByteSummary, 
 use postretro_level_format::sprite_collection::{
     SpriteSlot, collection_frame_paths, sprite_collection_key_from_frame_bytes,
 };
+use postretro_level_format::surface_class::SurfaceClass;
 
 use crate::bake_math;
 
@@ -25,6 +26,7 @@ mod probe;
 #[cfg(test)]
 pub(crate) mod probe_test_metrics;
 mod resolution;
+mod see_through;
 mod specular_slot;
 mod world;
 #[cfg(test)]
@@ -40,6 +42,9 @@ pub(crate) use world::{MaterialBake, bake_materials_into};
 pub(crate) use resolution::TextureIndex;
 #[allow(unused_imports)]
 pub(crate) use resolution::normalize_map_texture_name;
+// The class pass reads it in the binary; the helper library classes nothing.
+#[allow(unused_imports)]
+pub(crate) use see_through::HOLE_ALPHA_MAX;
 
 use bake::{
     build_diffuse_chain, build_normal_bc5_chain, build_specular_chain, build_surface_chain,

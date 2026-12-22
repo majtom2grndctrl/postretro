@@ -12,6 +12,7 @@ use super::{StageId, begin_stage, finish_stage, stage_units};
 use crate::emissive_textures::build_emissive_textures;
 use crate::materials_toml::MaterialsToml;
 use crate::reporter::{Reporter, Timings, UnitKind};
+use crate::surface_classes::SurfaceClasses;
 use crate::surface_materials::stats::{
     BOUNCE_SATURATION, BounceMaterials, EmissiveGlow, validate_saturation,
 };
@@ -46,15 +47,24 @@ impl MaterialStageResult {
 pub(super) fn bake_world_materials(
     names: &[String],
     textures: &TextureIndex,
+    classes: &SurfaceClasses,
     prm_root: &Path,
     materials_toml: MaterialsToml,
 ) -> anyhow::Result<MaterialStageResult> {
-    bake_world_materials_at(names, textures, prm_root, materials_toml, BOUNCE_SATURATION)
+    bake_world_materials_at(
+        names,
+        textures,
+        classes,
+        prm_root,
+        materials_toml,
+        BOUNCE_SATURATION,
+    )
 }
 
 fn bake_world_materials_at(
     names: &[String],
     textures: &TextureIndex,
+    classes: &SurfaceClasses,
     prm_root: &Path,
     materials_toml: MaterialsToml,
     saturation: f32,
@@ -67,7 +77,14 @@ fn bake_world_materials_at(
         stats,
         glow,
         units,
-    } = texture_mips::bake_materials_into(names, textures, prm_root, &mut texture_bytes, true)?;
+    } = texture_mips::bake_materials_into(
+        names,
+        textures,
+        &|name| classes.surface(name).class(),
+        prm_root,
+        &mut texture_bytes,
+        true,
+    )?;
     // SH hits index the table by texture index, so one record per name is the contract.
     anyhow::ensure!(
         stats.len() == names.len(),
@@ -89,12 +106,14 @@ fn bake_world_materials_at(
 /// Bake the fluid, model and sprite tail, then resolve every TextureNames
 /// entry's glow strength and colour for the Emissive section. Also hands
 /// back the tail's per-texture units: the TextureMips stage's.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn bake_remaining_textures(
     input: &Path,
     texture_names: &[String],
     map_entities: &[map_data::MapEntityRecord],
     texture_root: &Path,
     textures: &TextureIndex,
+    classes: &SurfaceClasses,
     prm_root: &Path,
     materials: &mut MaterialStageResult,
 ) -> anyhow::Result<(Vec<EmissiveTexture>, texture_mips::TextureUnits)> {
@@ -110,6 +129,8 @@ pub(super) fn bake_remaining_textures(
         let fluid = texture_mips::bake_materials_into(
             fluid_names,
             textures,
+            // A fluid may spell a brush's texture its own way: one class.
+            &|name| classes.surface(name).class(),
             prm_root,
             &mut materials.texture_bytes,
             false,
@@ -176,13 +197,15 @@ pub(super) fn run_materials(
     args: &Args,
     texture_names: &[String],
     textures: &TextureIndex,
+    classes: &SurfaceClasses,
     materials_toml: MaterialsToml,
     reporter: &Arc<dyn Reporter>,
     timings: &mut Timings,
 ) -> anyhow::Result<(PathBuf, MaterialStageResult)> {
     let stage_start = begin_stage(reporter.as_ref(), StageId::Materials);
     let prm_root = resolve_prm_root(&args.input, args.baked_root.as_deref());
-    let material_stage = bake_world_materials(texture_names, textures, &prm_root, materials_toml)?;
+    let material_stage =
+        bake_world_materials(texture_names, textures, classes, &prm_root, materials_toml)?;
     // One unit per world texture: a stored sidecar served it, or it baked.
     stage_units::settled(
         reporter.as_ref(),
@@ -208,6 +231,7 @@ pub(super) struct TextureMipsInputs<'a> {
     pub(super) map_entities: &'a [map_data::MapEntityRecord],
     pub(super) texture_root: &'a Path,
     pub(super) textures: &'a TextureIndex,
+    pub(super) classes: &'a SurfaceClasses,
     pub(super) prm_root: &'a Path,
     pub(super) material_stage: MaterialStageResult,
     pub(super) reporter: &'a Arc<dyn Reporter>,
@@ -232,6 +256,7 @@ pub(super) fn run_texture_mips(inputs: TextureMipsInputs<'_>) -> anyhow::Result<
         map_entities,
         texture_root,
         textures,
+        classes,
         prm_root,
         mut material_stage,
         reporter,
@@ -244,6 +269,7 @@ pub(super) fn run_texture_mips(inputs: TextureMipsInputs<'_>) -> anyhow::Result<
         map_entities,
         texture_root,
         textures,
+        classes,
         prm_root,
         &mut material_stage,
     )?;

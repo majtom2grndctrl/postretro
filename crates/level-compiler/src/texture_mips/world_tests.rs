@@ -61,6 +61,7 @@ impl Fixture {
         let bake = bake_materials_into(
             names,
             &TextureIndex::of_root(&self.textures),
+            &|_| SurfaceClass::Opaque,
             &self.cache,
             &mut bytes,
             true,
@@ -73,6 +74,7 @@ impl Fixture {
         bake_materials_into(
             names,
             &TextureIndex::of_root(&self.textures),
+            &|_| SurfaceClass::Opaque,
             &self.cache,
             &mut StageTextureBytes::new(),
             true,
@@ -206,6 +208,7 @@ fn material_stage_counts_each_texture_cached_when_its_sidecar_serves_it() {
         bake_materials_into(
             &names,
             &TextureIndex::of_root(&fixture.textures),
+            &|_| SurfaceClass::Opaque,
             &fixture.cache,
             &mut StageTextureBytes::new(),
             true,
@@ -503,6 +506,7 @@ fn material_stage_propagates_source_decode_and_dimension_failures_without_sideca
                 bake_materials_into(
                     &names,
                     &TextureIndex::of_root(&fixture.textures),
+                    &|_| SurfaceClass::Opaque,
                     &fixture.cache,
                     &mut StageTextureBytes::new(),
                     collect_stats,
@@ -564,6 +568,7 @@ fn material_stage_and_fluid_tail_match_full_name_byte_accounting_cold_and_warm()
         } = bake_materials_into(
             &names[..3],
             &TextureIndex::of_root(&fixture.textures),
+            &|_| SurfaceClass::Opaque,
             &fixture.cache,
             &mut split_bytes,
             true,
@@ -575,6 +580,7 @@ fn material_stage_and_fluid_tail_match_full_name_byte_accounting_cold_and_warm()
         let tail = bake_materials_into(
             &names[3..],
             &TextureIndex::of_root(&fixture.textures),
+            &|_| SurfaceClass::Opaque,
             &fixture.cache,
             &mut split_bytes,
             false,
@@ -614,6 +620,7 @@ fn material_stage_and_fluid_tail_match_full_name_byte_accounting_cold_and_warm()
         let empty = bake_materials_into(
             &[],
             &TextureIndex::of_root(&fixture.textures),
+            &|_| SurfaceClass::Opaque,
             &fixture.cache,
             &mut split_bytes,
             false,
@@ -965,6 +972,7 @@ impl SlotCase {
         let bake = bake_materials_into(
             &names,
             &TextureIndex::of_root(&fixture.textures),
+            &|_| SurfaceClass::Opaque,
             &fixture.cache,
             &mut StageTextureBytes::new(),
             true,
@@ -1168,6 +1176,7 @@ fn smoothness_and_tint_dimensions_must_match_the_diffuse_and_slot_siblings() {
         let error = bake_materials_into(
             &["stone/cobble".to_owned()],
             &TextureIndex::of_root(&fixture.textures),
+            &|_| SurfaceClass::Opaque,
             &fixture.cache,
             &mut StageTextureBytes::new(),
             true,

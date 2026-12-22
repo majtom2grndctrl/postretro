@@ -16,7 +16,9 @@ use crate::materials_toml::{AuthoredRule, AuthoredSurface, MaterialEntry, Materi
 use crate::texture_mips::{TextureIndex, normalize_map_texture_name};
 
 /// The class and rules of every texture on a static or mover brush side, by
-/// normalized name: every spelling of one texture shares one entry.
+/// normalized name: every spelling of one texture shares one entry. The
+/// default holds none, so every texture is opaque.
+#[derive(Default)]
 pub(crate) struct SurfaceClasses {
     /// The see-through textures alone, in name order; any other name is opaque.
     see_through: BTreeMap<String, SeeThroughTexture>,

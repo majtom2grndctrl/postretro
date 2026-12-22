@@ -583,6 +583,7 @@ fn production_bounce_materials(map: &str, fx: &FixturePipeline) -> Option<Bounce
     match bake_materials_into(
         names,
         &TextureIndex::of_root(&texture_root),
+        &|_| Default::default(),
         scratch.path(),
         &mut bytes,
         true,

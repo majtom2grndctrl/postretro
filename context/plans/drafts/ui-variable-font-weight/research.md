@@ -1,0 +1,30 @@
+# ui-variable-font-weight — research
+
+Read at f9d6d107. cosmic-text 0.19.0 and glyphon 0.12.0 are the pinned versions, and cosmic-text 0.19.0 is the latest release on crates.io (2026-12-22). "Probe" is a throwaway program outside the repo that ran cosmic-text 0.19.0 with an isolated font database, "Hamburg" at 40 px unless noted. It did not run glyphon or the engine.
+
+## Text stack
+- Source: `Font::new`, `swash_image` and `FontMatchKey` read the `wght` axis and no other. `CacheKey` carries `font_weight`, and no other axis value.
+- Probe: variable Inter at 100, 400, 550, 700 and 900 gives widths 167.23, 174.30, 177.29, 180.31 and 185.39. Glyph coverage rises at each step.
+- Probe: variable JetBrains Mono at 900 draws exactly as at 800, the top of its range. Its width never changes, because it is monospaced.
+- Probe: a static face asked for a weight it lacks draws unchanged, in its own family, also when another loaded family could supply the weight. No warning reaches the author.
+
+## Embedded fonts
+| File | Static, today | Variable | Axes |
+|---|---|---|---|
+| Inter | 411,640 B | 876,576 B | `wght` 100–900, `opsz` 14–32 (default 14) |
+| JetBrains Mono | 114,904 B | 187,208 B | `wght` 100–800 |
+
+- Together the variable files add 537,240 B.
+- Files probed: `ofl/inter/Inter[opsz,wght].ttf` and `ofl/jetbrainsmono/JetBrainsMono[wght].ttf` from `google/fonts`. Version strings match the embedded cuts (4.001 and 2.211). Both families use the OFL texts already in `core/licenses/`.
+- Probe: at weight 400 the widths match the static cuts exactly, over Latin, Cyrillic, Greek, kerning and ligature strings at 12–40 px.
+- Probe: coverage at 400 differs by about 1% for Inter (397,515 against 393,591), so pixel-exact text goldens may move.
+- Variable Inter maps 3 fewer codepoints than the static cut (2849 against 2852). The three are `♪` U+266A, `♫` U+266B and the som sign U+20C0. JetBrains Mono loses none.
+
+## Host fonts
+- Source: `build_font_system` starts from `FontSystem::new()`, which scans host fonts, then adds the embedded faces.
+- Probe: with a static Inter of weight class 700 loaded first, Inter at 700 draws from that static face. A 600 face captures 600 the same way.
+- Probe: a host Inter Regular already wins over the embedded one at 400 today. The first loaded face wins a tie. By the same rule the engine's face would win over a mod's file of the same family; that case follows from the tie rule and was not run.
+
+## Why the token, not the widget
+- The first recommendation in conversation was a token weight plus an optional widget override. Grounding reversed it. Font props accept tokens only, and `ready/E23--accessibility` U2 moves dev content off literals so variants can restyle it. A literal weight would work against both.
+- `getDesignTokens` treats nested objects as groups. Today `{ family: "Inter" }` defines a token named `<path>.family`, and a numeric `weight` is an error. No content in the repo uses a font token named `family`.

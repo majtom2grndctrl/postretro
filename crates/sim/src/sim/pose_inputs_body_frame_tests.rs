@@ -287,6 +287,55 @@ fn view_body_foot_probes_plant_the_drawn_feet_on_a_step() {
     assert_eq!(probed.aim_pitch, 0.1);
 }
 
+// Shots pass a grate; a foot over one still plants on it, through both the
+// static probe and the one that also reads movers.
+#[test]
+fn foot_over_a_grate_plants_on_the_grate_not_the_floor_beneath() {
+    use crate::collision::moving::MoverCollider;
+    use crate::collision::test_movers::{DoorPoses, door_slab};
+    use crate::collision::test_surfaces::{SurfacedLevel, TextureSurface, fence};
+
+    let world = SurfacedLevel::default()
+        .with_box(
+            Vec3::new(-20.0, -0.1, -20.0),
+            Vec3::new(20.0, 0.0, 20.0),
+            fence(),
+        )
+        .with_box(
+            Vec3::new(-20.0, -1.1, -20.0),
+            Vec3::new(20.0, -1.0, 20.0),
+            TextureSurface::Opaque,
+        )
+        .build();
+    let model_to_world = Mat4::from_translation(MODEL_ORIGIN);
+    let far_door = [door_slab(1, 0.1, 2.0, 1.0)];
+    let poses = DoorPoses::default().place(1, Vec3::new(50.0, 0.0, 0.0), Quat::IDENTITY);
+    for movers in [&[] as &[MoverCollider], &far_door] {
+        let probe = super::probe_foot(
+            0,
+            &[Mat4::from_translation(FOOT_L)],
+            &model_to_world,
+            &model_to_world.inverse(),
+            FOOT_PLANTING_REACH,
+            FOOT_PENETRATION_ALLOWANCE,
+            &world,
+            movers,
+            &poses,
+        );
+        assert!(
+            probe.hit,
+            "{} movers: the foot finds the grate",
+            movers.len()
+        );
+        assert!(
+            (probe.contact_height + MODEL_ORIGIN.y).abs() < EPS,
+            "{} movers: contact {} on the grate",
+            movers.len(),
+            probe.contact_height
+        );
+    }
+}
+
 // Acceptance (body-space seams): on a slope whose normal is not vertical, the
 // probe's model-space normal is the world normal in the drawn body's frame.
 #[test]

@@ -5,9 +5,9 @@ use glam::{Vec2, Vec3};
 use parry3d::shape::Capsule;
 
 use crate::collision::moving::{
-    CombinedCastHit, CombinedCollisionWorld, cast_capsule_combined_parry, cast_ray_combined_parry,
+    CombinedCastHit, CombinedCollisionWorld, cast_capsule_combined_parry, cast_ray_combined,
 };
-use crate::collision::{CollisionCapsule, SKIN_DISTANCE, STEP_UP_LIFT_MARGIN};
+use crate::collision::{CollisionCapsule, SKIN_DISTANCE, STEP_UP_LIFT_MARGIN, StopRule};
 use crate::movement::SubstrateResult;
 use crate::movement::mover_carry::{
     apply_mover_carry, displace_from_movers, ground_ref_from_hit, mover_release_velocity,
@@ -461,13 +461,14 @@ pub(super) fn cast_ray_query(
     dir: Vec3,
     max_toi: f32,
 ) -> Option<CombinedCastHit> {
-    cast_ray_combined_parry(
+    cast_ray_combined(
         collision.static_world,
         collision.movers,
         collision.poses,
         origin,
         dir,
         max_toi,
+        StopRule::EveryClass,
     )
 }
 

@@ -14,7 +14,7 @@ use std::cmp::Ordering;
 use glam::Vec3;
 use postretro_foundation::GroundRef;
 
-use crate::collision::{CapsulePlacement, CollisionWorld};
+use crate::collision::{CapsulePlacement, CollisionWorld, StopRule};
 use crate::nav::{NavGraph, NavScratch, distance_xz};
 
 mod placement_cache;
@@ -84,15 +84,20 @@ pub struct CombatQuery<'a> {
 }
 
 impl CombatQuery<'_> {
-    /// Slot sight from `eye` to the target, through static geometry and
-    /// movers at this tick's pose. Placement stays static.
+    /// Slot sight from `eye` to the target, past the static surfaces that pass
+    /// sight and against movers at this tick's pose. Placement stays static.
     pub(crate) fn slot_sees_target(&self, eye: Vec3) -> bool {
         let world = crate::collision::moving::CombinedCollisionWorld::new(
             self.collision_world,
             self.mover_nav.movers,
             self.mover_nav.poses,
         );
-        crate::collision::shot_queries::line_of_sight_combined(eye, self.target_aim, &world)
+        crate::collision::shot_queries::line_of_sight_combined(
+            eye,
+            self.target_aim,
+            &world,
+            StopRule::Sight,
+        )
     }
 }
 

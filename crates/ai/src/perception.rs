@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use glam::Vec3;
 
 use super::targeting::TargetPawn;
+use crate::collision::StopRule;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::shot_queries::line_of_sight_combined;
 use crate::nav::NavGraph;
@@ -133,7 +134,7 @@ pub(super) fn raw_target_perception(
 ) -> Option<RawTargetPerception> {
     let target_aim = target_aim(registry, target)?;
     let visible = collision_world
-        .map(|world| line_of_sight_combined(enemy_eye, target_aim, world))
+        .map(|world| line_of_sight_combined(enemy_eye, target_aim, world, StopRule::Sight))
         .unwrap_or(true);
     Some(RawTargetPerception {
         target: target.entity,
@@ -172,7 +173,7 @@ pub(super) fn perceive_target(
             };
             let enemy_eye = enemy_eye(registry, enemy, enemy_position, nav_graph);
             let visible = collision_world
-                .map(|world| line_of_sight_combined(enemy_eye, target_aim, world))
+                .map(|world| line_of_sight_combined(enemy_eye, target_aim, world, StopRule::Sight))
                 .unwrap_or(true);
             RawTargetPerception {
                 target: target.entity,

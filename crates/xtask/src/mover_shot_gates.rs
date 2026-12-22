@@ -2,8 +2,10 @@
 // splash and sight site calls a combined (static plus mover) query, static
 // line of sight stays in host hit validation, no consumer branches on a hit's
 // source, client shots read the predicted mover table, and the human docs no
-// longer say movers pass shots, splash or sight. Run by preflight's
-// `cargo test`, beside the other surface gates.
+// longer say movers pass shots, splash or sight. Every one of those calls also
+// names the static surfaces that stop it: damage by the shot rule, perception
+// by the sight rule. Run by preflight's `cargo test`, beside the other surface
+// gates.
 // See: context/lib/networking.md §Combat authority, §World-LOS-only validation ·
 //      context/lib/entity_model.md §Components (Splash), §7c
 
@@ -78,6 +80,23 @@ const STATIC_ONLY_WORLDS: &[(&str, &str)] = &[
 /// The only production home of static line of sight outside physics: host
 /// hit validation (`networking.md` §World-LOS-only validation).
 const VALIDATION_SOURCE: &str = "crates/netcode/src/lib.rs";
+
+/// Queries whose last argument names the static surfaces that stop them.
+const RULED_QUERIES: &[&str] = &[
+    "cast_ray_combined(",
+    "cast_sphere_exact_combined(",
+    "line_of_sight_combined(",
+    "line_of_sight(",
+];
+const SHOT_RULE: &str = "StopRule::Shots";
+const SIGHT_RULE: &str = "StopRule::Sight";
+
+/// Shot and sight sources that ask for sight; every other one, host hit
+/// validation included, resolves damage.
+const SIGHT_SOURCES: &[&str] = &[
+    "crates/ai/src/perception.rs",
+    "crates/sim/src/combat_positioning.rs",
+];
 
 /// Reads of a hit's source that no shot, splash or sight consumer may branch on.
 const SOURCE_READS: &[&str] = &[".source()", ".is_mover()", "CollisionSource"];
@@ -299,6 +318,50 @@ fn static_line_of_sight_remains_only_in_host_hit_validation() {
         stray.is_empty(),
         "static line of sight outside validation: {stray:?}"
     );
+}
+
+#[test]
+fn damage_queries_name_the_shot_rule_and_perception_queries_the_sight_rule() {
+    let root = workspace_root();
+    let mut entries = SHOT_AND_SIGHT_SOURCES.to_vec();
+    entries.push(VALIDATION_SOURCE);
+    let mut wrong = Vec::new();
+    let mut ruled_sources = Vec::new();
+    for path in sources(&root, &entries) {
+        let Some(text) = production_text(&path) else {
+            continue;
+        };
+        let file = relative(&root, &path);
+        let expected = if SIGHT_SOURCES.contains(&file.as_str()) {
+            SIGHT_RULE
+        } else {
+            SHOT_RULE
+        };
+        for query in RULED_QUERIES {
+            for at in calls(&text, query) {
+                let arguments = call_arguments(&text, at + query.len());
+                let rule = arguments.trim_end().trim_end_matches(',').trim_end();
+                if !rule.ends_with(expected) {
+                    wrong.push(format!(
+                        "{file}:{}: {query} without {expected}",
+                        line_of(&text, at)
+                    ));
+                }
+                ruled_sources.push(file.clone());
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "shot or sight queries name another rule:\n{}",
+        wrong.join("\n")
+    );
+    for file in SIGHT_SOURCES.iter().chain([&VALIDATION_SOURCE]) {
+        assert!(
+            ruled_sources.iter().any(|source| source == file),
+            "{file} no longer casts under a rule"
+        );
+    }
 }
 
 #[test]

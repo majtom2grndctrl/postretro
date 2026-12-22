@@ -46,6 +46,26 @@ fn slot_behind_a_closed_mover_scores_no_sight_and_one_through_the_gap_is_clear()
     }
 }
 
+#[test]
+fn slot_sees_past_the_static_surfaces_that_pass_sight() {
+    use crate::collision::test_surfaces::{SurfacedLevel, TextureSurface, fence, glass};
+
+    let nav_graph = open_nav_graph();
+    let slot = Vec3::new(0.0, REST_Y, 0.0);
+    for (surface, sees) in [
+        (fence(), true),
+        (glass(), true),
+        (TextureSurface::Opaque, false),
+    ] {
+        let world = SurfacedLevel::default()
+            .with_pane(Vec3::X, 2.0, 0.1, surface)
+            .build();
+        let target = Vec3::new(4.0, REST_Y, 0.0);
+        let query = query_with(1, &nav_graph, &world, slot, target, None, &[]);
+        assert_eq!(query.slot_sees_target(slot), sees, "{surface:?}");
+    }
+}
+
 /// With a closed door across some candidate lines, the cached and uncached
 /// batches agree, and every slot that survives grounds where it does with no
 /// mover at all.

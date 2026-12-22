@@ -101,9 +101,9 @@ fn rebuilt_client_fire_converges_on_a_closed_door_not_the_wall_behind() {
 // ---- Projectiles and splash (H2, H4, H5; client half of C2) ----
 
 /// Rockets fly -Z from the origin at 10 m/s; each test step is 0.1 s.
-const STEP: f32 = 0.1;
+pub(super) const STEP: f32 = 0.1;
 
-struct Rig {
+pub(super) struct Rig {
     registry: Rc<RefCell<EntityRegistry>>,
     static_world: CollisionWorld,
     movers: Vec<MoverCollider>,
@@ -111,7 +111,7 @@ struct Rig {
 }
 
 impl Rig {
-    fn new(static_world: CollisionWorld) -> Self {
+    pub(super) fn new(static_world: CollisionWorld) -> Self {
         Self {
             registry: Rc::new(RefCell::new(EntityRegistry::new())),
             static_world,
@@ -133,7 +133,11 @@ impl Rig {
         );
     }
 
-    fn target(&self, position: Vec3) -> EntityId {
+    pub(super) fn registry(&self) -> &Rc<RefCell<EntityRegistry>> {
+        &self.registry
+    }
+
+    pub(super) fn target(&self, position: Vec3) -> EntityId {
         let mut registry = self.registry.borrow_mut();
         let target = registry.spawn(Transform {
             position,
@@ -159,7 +163,7 @@ impl Rig {
         target
     }
 
-    fn health(&self, target: EntityId) -> f32 {
+    pub(super) fn health(&self, target: EntityId) -> f32 {
         self.registry
             .borrow()
             .get_component::<HealthComponent>(target)
@@ -167,7 +171,7 @@ impl Rig {
             .current
     }
 
-    fn rocket(
+    pub(super) fn rocket(
         &self,
         position: Vec3,
         direction: Vec3,
@@ -226,7 +230,11 @@ impl Rig {
         projectile
     }
 
-    fn edit_rocket(&self, rocket: EntityId, edit: impl FnOnce(&mut ProjectileComponent)) {
+    pub(super) fn edit_rocket(
+        &self,
+        rocket: EntityId,
+        edit: impl FnOnce(&mut ProjectileComponent),
+    ) {
         let mut registry = self.registry.borrow_mut();
         let mut component = registry
             .get_component::<ProjectileComponent>(rocket)
@@ -236,12 +244,12 @@ impl Rig {
         registry.set_component(rocket, component).unwrap();
     }
 
-    fn world(&self) -> CombinedCollisionWorld<'_> {
+    pub(super) fn world(&self) -> CombinedCollisionWorld<'_> {
         CombinedCollisionWorld::new(&self.static_world, &self.movers, &self.poses)
     }
 
     /// One host step; returns this step's contact points.
-    fn step(&self) -> Vec<Vec3> {
+    pub(super) fn step(&self) -> Vec<Vec3> {
         advance(
             &self.registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
@@ -256,7 +264,7 @@ impl Rig {
         .collect()
     }
 
-    fn exists(&self, id: EntityId) -> bool {
+    pub(super) fn exists(&self, id: EntityId) -> bool {
         self.registry.borrow().exists(id)
     }
 }

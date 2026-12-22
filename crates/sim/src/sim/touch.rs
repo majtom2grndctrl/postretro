@@ -2841,6 +2841,41 @@ mod tests {
         assert!(position.distance(Vec3::new(0.0, 0.1 + SKIN_DISTANCE, -1.0)) < 1.0e-5);
     }
 
+    #[test]
+    fn drop_over_a_grate_rests_on_the_grate_not_the_floor_beneath() {
+        use crate::collision::test_surfaces::{SurfacedLevel, TextureSurface, fence};
+
+        let world = SurfacedLevel::default()
+            .with_box(
+                Vec3::new(-20.0, -0.1, -20.0),
+                Vec3::new(20.0, 0.0, 20.0),
+                fence(),
+            )
+            .with_box(
+                Vec3::new(-20.0, -1.1, -20.0),
+                Vec3::new(20.0, -1.0, 20.0),
+                TextureSurface::Opaque,
+            )
+            .build();
+        let pawn_transform = Transform {
+            position: Vec3::new(0.0, 1.2, 0.0),
+            rotation: Quat::IDENTITY,
+            scale: Vec3::ONE,
+        };
+
+        let position = resolve_drop_position(
+            &world,
+            &pawn_transform,
+            pawn_transform.position,
+            0.4,
+            0.8,
+            0.1,
+        )
+        .expect("the grate ahead receives the dropped item");
+
+        assert!(position.distance(Vec3::new(0.0, 0.1 + SKIN_DISTANCE, -1.0)) < 1.0e-5);
+    }
+
     // Regression: vertical lift left dropped spheres intersecting inclined floors.
     #[test]
     fn drop_on_inclined_walkable_floor_offsets_along_normal_with_clearance() {

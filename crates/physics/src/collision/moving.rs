@@ -11,7 +11,7 @@ use parry3d::shape::{Capsule as ParryCapsule, TriMesh};
 
 use super::skin_cast::cast_shapes_skin;
 use super::{
-    COS_WALKABLE, CollisionCapsule, CollisionMeshError, CollisionWorld, SKIN_DISTANCE,
+    COS_WALKABLE, CollisionCapsule, CollisionMeshError, CollisionWorld, SKIN_DISTANCE, StopRule,
     cast_capsule_parry_to, cast_ray_parry, inclusive_query_limit, within_limit,
 };
 use postretro_entities::Transform;
@@ -386,6 +386,9 @@ fn cast_capsule_movers_targeted<const BROAD_PHASE: bool>(
     nearest
 }
 
+/// Cast a ray against static geometry and every mover at its pose; the nearest
+/// contact wins. `rule` names the static surfaces that stop it; a mover always
+/// does.
 pub fn cast_ray_combined(
     static_world: &CollisionWorld,
     movers: &[MoverCollider],
@@ -393,19 +396,9 @@ pub fn cast_ray_combined(
     origin: Vec3,
     dir: Vec3,
     max_toi: f32,
+    rule: StopRule,
 ) -> Option<CombinedCastHit> {
-    cast_ray_combined_parry(static_world, movers, poses, origin, dir, max_toi)
-}
-
-pub(crate) fn cast_ray_combined_parry(
-    static_world: &CollisionWorld,
-    movers: &[MoverCollider],
-    poses: &(impl MoverPoseSource + ?Sized),
-    origin: Vec3,
-    dir: Vec3,
-    max_toi: f32,
-) -> Option<CombinedCastHit> {
-    cast_ray_combined_with::<true>(static_world, movers, poses, origin, dir, max_toi)
+    cast_ray_combined_with::<true>(static_world, movers, poses, origin, dir, max_toi, rule)
 }
 
 fn cast_ray_combined_with<const BROAD_PHASE: bool>(
@@ -415,8 +408,9 @@ fn cast_ray_combined_with<const BROAD_PHASE: bool>(
     origin: Vec3,
     dir: Vec3,
     max_toi: f32,
+    rule: StopRule,
 ) -> Option<CombinedCastHit> {
-    let mut nearest = cast_ray_parry(static_world, origin, dir, max_toi).map(static_ray_hit);
+    let mut nearest = cast_ray_parry(static_world, origin, dir, max_toi, rule).map(static_ray_hit);
     let ray = Ray::new(origin, dir);
     let ray_motion = dir * max_toi;
 
@@ -1218,8 +1212,10 @@ mod tests {
         let origin = Vec3::new(0.0, 2.0, 0.0);
         let dir = Vec3::NEG_Y;
 
-        let direct = cast_ray_parry(&world, origin, dir, 10.0).unwrap();
-        let combined = cast_ray_combined_parry(&world, &[], &poses, origin, dir, 10.0).unwrap();
+        let direct = cast_ray_parry(&world, origin, dir, 10.0, StopRule::EveryClass).unwrap();
+        let combined =
+            cast_ray_combined(&world, &[], &poses, origin, dir, 10.0, StopRule::EveryClass)
+                .unwrap();
 
         assert_eq!(combined.source, CollisionSource::Static);
         assert!((combined.time_of_impact - direct.time_of_impact).abs() < EPS);
@@ -1238,6 +1234,7 @@ mod tests {
             Vec3::new(0.0, 2.0, 0.0),
             Vec3::NEG_Y,
             10.0,
+            StopRule::EveryClass,
         )
         .expect("engine-native combined ray should hit the floor");
 
@@ -1255,18 +1252,19 @@ mod tests {
         let eye = Vec3::Y;
         let aim = Vec3::new(2.0, 1.0, 0.0);
 
-        let combined = cast_ray_combined_parry(
+        let combined = cast_ray_combined(
             &world,
             &movers,
             &poses,
             eye,
             Vec3::new(1.0, 0.0, 0.0),
             eye.distance(aim),
+            StopRule::Sight,
         )
         .expect("the mover blocks the combined ray");
         assert_eq!(combined.source, CollisionSource::Mover(42));
         assert!(
-            super::super::line_of_sight(eye, aim, &world),
+            super::super::line_of_sight(eye, aim, &world, StopRule::Sight),
             "LOS uses static geometry only and must not call the combined query"
         );
     }
@@ -1301,13 +1299,14 @@ mod tests {
             Vec3::new(0.0, 0.15, 0.0),
         );
 
-        let hit = cast_ray_combined_parry(
+        let hit = cast_ray_combined(
             &world,
             &movers,
             &poses,
             Vec3::new(0.0, 5.0, 0.0),
             Vec3::NEG_Y,
             10.0,
+            StopRule::EveryClass,
         )
         .unwrap();
 
@@ -1350,13 +1349,14 @@ mod tests {
         let mut poses = TestPoseSource::default();
         poses.insert(42, Vec3::new(0.0, -3.0, 0.0), Vec3::Y, Vec3::Y * 0.1);
 
-        let hit = cast_ray_combined_parry(
+        let hit = cast_ray_combined(
             &world,
             &movers,
             &poses,
             Vec3::new(0.0, 5.0, 0.0),
             Vec3::NEG_Y,
             10.0,
+            StopRule::EveryClass,
         )
         .unwrap();
 

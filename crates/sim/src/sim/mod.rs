@@ -80,6 +80,8 @@ mod projectile_stage;
 mod remote_presence_tests;
 #[cfg(test)]
 mod scheduled_tick_tests;
+#[cfg(test)]
+mod see_through_shot_tick_tests;
 pub mod splash;
 pub mod touch;
 #[cfg(any(test, feature = "test-support"))]
@@ -96,7 +98,7 @@ use crate::ai_host::{AiTickInputs, AiTickResult, SimAiHost};
 use crate::collision::moving::{
     CombinedCollisionWorld, MoverCollider, MoverPoseSource, cast_ray_combined,
 };
-use crate::collision::{COS_WALKABLE, CollisionWorld, cast_ray};
+use crate::collision::{COS_WALKABLE, CollisionWorld, StopRule, cast_ray};
 use crate::kinematic_mover::{self, MoverTickStateTable};
 use crate::movement::MovementInput;
 use crate::nav::NavGraph;

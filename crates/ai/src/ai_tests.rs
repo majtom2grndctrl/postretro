@@ -13996,6 +13996,8 @@ mod decide;
 mod awareness;
 #[path = "mover_sight_tests.rs"]
 mod mover_sight;
+#[path = "see_through_sight_tests.rs"]
+mod see_through_sight;
 
 #[path = "tier_tests.rs"]
 mod tier;

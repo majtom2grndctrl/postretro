@@ -16,6 +16,7 @@ use std::path::PathBuf;
 use glam::{DMat3, DVec3};
 
 use super::face_carry_tests::in_mod;
+use super::linked_tests::proves;
 use super::tests::{Bench, changed_lines, json};
 use crate::map::document::{Document, Face, Surface, SurfaceField};
 use crate::map::edit::transform::centres;
@@ -310,6 +311,92 @@ fn standard_lock_writes_the_fields_trenchbroom_saved() {
                 "{after}, normal {landed}:\nours   {ours:?}\ntheirs {:?}",
                 theirs.surface
             );
+        }
+    }
+}
+
+/// `verb args` on the box TrenchBroom turned and flipped about its centre,
+/// against the map it saved: every face in its order, its points as written,
+/// and its fields.
+fn assert_writes_the_lines_saved(verb: &str, args: &[&str], after: &str) {
+    let before = saved("f4-before");
+    let selected = ["brush[64,32,0..192,160,128]"];
+    let theirs = parse(&saved(after));
+    // About the centre as typed, and as the default pivot.
+    for about in [args, &args[..1]] {
+        let (_root, bench) = in_project(&before, EVERY_DEFAULT);
+        let output = bench.run(verb, &[&selected[..], about].concat());
+        assert_eq!(output.code, 0, "{verb} {about:?}: {output:?}");
+        let ours = parse(&bench.text());
+        let (ours, theirs) = (faces(&ours), faces(&theirs));
+        assert_eq!(ours.len(), theirs.len());
+        for ((_, ours), (_, theirs)) in ours.into_iter().zip(theirs) {
+            assert_eq!(ours.points, theirs.points, "{after}");
+            assert!(
+                same(&ours.surface, &theirs.surface),
+                "{after}:\nours   {:?}\ntheirs {:?}",
+                ours.surface,
+                theirs.surface
+            );
+        }
+    }
+}
+
+#[test]
+fn rotate_writes_the_lines_trenchbroom_saved() {
+    for (turn, after) in [("90", "f4-quarter"), ("180", "f4-half")] {
+        assert_writes_the_lines_saved("rotate", &[turn, "--about", "128,96,64"], after);
+    }
+}
+
+#[test]
+fn mirror_writes_the_lines_trenchbroom_saved() {
+    for (axis, at) in [("x", "128"), ("y", "96"), ("z", "64")] {
+        let after = format!("f4-flip-{axis}");
+        assert_writes_the_lines_saved("mirror", &[axis, "--about", at], &after);
+    }
+}
+
+/// The links TrenchBroom made, one Valve 220 with a quarter turn and a
+/// mirror, one Standard at 30 degrees: a member turned or flipped, and a
+/// whole instance, leave copies that prove, and only the whole instance's
+/// transformation changes.
+#[test]
+fn rotate_and_mirror_keep_links_trenchbroom_saved() {
+    let placements = |text: &str| -> Vec<Option<String>> {
+        let held = parse(text);
+        let groups = held.entities.iter().skip(1);
+        groups
+            .map(|group| group.property("_tb_transformation").map(str::to_string))
+            .collect()
+    };
+    for map in ["f2-before", "f3-before"] {
+        let before = saved(map);
+        assert!(proves(&before));
+        for (verb, last) in [
+            ("rotate", "90"),
+            ("rotate", "180"),
+            ("rotate", "270"),
+            ("mirror", "x"),
+            ("mirror", "y"),
+            ("mirror", "z"),
+        ] {
+            for (selected, regrouped) in [(SOURCE, 0), ("group#1", 1)] {
+                // Off the box's centre, where a flip would change nothing.
+                let about = if verb == "rotate" { "16,-8,0" } else { "24" };
+                let (_root, bench) = in_project(&before, EVERY_DEFAULT);
+                let output = bench.run(verb, &[selected, last, "--about", about]);
+                assert_eq!(output.code, 0, "{map} {verb} {last} {selected}: {output:?}");
+                let after = bench.text();
+                assert_ne!(after, before);
+                assert!(proves(&after), "{map} {verb} {last} {selected}: {after}");
+                let changed = placements(&before)
+                    .into_iter()
+                    .zip(placements(&after))
+                    .filter(|(read, wrote)| read != wrote)
+                    .count();
+                assert_eq!(changed, regrouped, "{map} {verb} {last} {selected}");
+            }
         }
     }
 }

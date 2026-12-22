@@ -1,24 +1,21 @@
 //! What the verbs that carry whole objects by a rigid motion share: the
 //! selection with its copies in every linked instance, the order motions
-//! compose in, the operations on each entity, brush and group, the faces a
-//! linked copy takes from its source, and the grid and lock tests.
+//! compose in, the operations on each entity, brush and group, and the lock
+//! test. The faces a linked copy takes from its source are `linked_sync`'s;
+//! the grid test is `grid_test`'s.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 use std::collections::{HashMap, HashSet};
 
 use super::Session;
-use super::exact_args::point_text;
-use super::face_carry::{self, BrushIndex, Difference};
 use super::linked::Links;
+use super::linked_sync::sync_copies;
 use super::remove::{mirrored, outermost};
-use crate::map::document::{Brush, NodeId};
+use crate::map::document::NodeId;
 use crate::map::edit::lock::{Hit, shape_of};
 use crate::map::edit::ops::parse_vector;
-use crate::map::edit::transform::{centres, moved_points};
 use crate::map::edit::uv;
-use crate::map::exact::{ExactMotion, Point, Q, Solid, on_grid, printed};
-use crate::map::geometry::{Hull, Plane};
 use crate::map::index::Index;
 use crate::map::merge::linked::Motion;
 use crate::map::query::diff::textures::TextureSizes;
@@ -28,6 +25,8 @@ use crate::map::view::{ObjectId, Owner};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Verb {
     Move,
+    Rotate,
+    Mirror,
     Clone,
 }
 
@@ -35,6 +34,8 @@ impl Verb {
     fn name(self) -> &'static str {
         match self {
             Self::Move => "move",
+            Self::Rotate => "rotate",
+            Self::Mirror => "mirror",
             Self::Clone => "clone",
         }
     }
@@ -55,14 +56,26 @@ pub(super) struct Work {
 /// frame; a whole instance goes alone. Each object once, with the outermost
 /// container that takes it along. A member that also goes with a whole
 /// instance comes before that instance: its own motion stands in the frame
-/// as read, and the instance's then carries the frame.
+/// as read, and the instance's then carries the frame. A region of several
+/// entities goes as its entities: each may be another's linked copy.
 pub(super) fn expand(
     session: &mut Session<'_>,
     selected: &[ObjectId],
     motion: &Motion,
 ) -> Vec<Work> {
+    let selected: Vec<ObjectId> = selected
+        .iter()
+        .flat_map(|&object| match object {
+            ObjectId::Region(region) => session.index.meta.regions[region]
+                .entities
+                .iter()
+                .map(|&entity| ObjectId::Entity(entity))
+                .collect(),
+            _ => vec![object],
+        })
+        .collect();
     let mut work: Vec<Work> = Vec::new();
-    for object in outermost(&session.index, selected) {
+    for object in outermost(&session.index, &selected) {
         let held = |work: &[Work], object| work.iter().any(|done| done.object == object);
         if held(&work, object) {
             continue;
@@ -177,8 +190,8 @@ pub(super) struct Parts {
 }
 
 impl Parts {
-    /// The parts of `work`, in its order. An object no motion carries is a problem, and so is an instance
-    /// inside another link's.
+    /// The parts of `work`, in its order. An object no motion carries is a
+    /// problem, and so is an instance inside another link's.
     pub(super) fn of(session: &mut Session<'_>, work: &[Work], verb: Verb) -> Self {
         let mut parts = Self::default();
         for held in work {
@@ -258,7 +271,8 @@ impl Parts {
         }
     }
 
-    /// The brush entities `work` carries brush by brush, but whole.
+    /// The brush entities `work` carries brush by brush, but whole and by
+    /// one motion.
     fn whole_entities(&mut self, index: &Index<'_>, work: &[Work]) {
         let view = &index.view;
         let mut held: HashMap<usize, (usize, Work)> = HashMap::new();
@@ -267,12 +281,11 @@ impl Parts {
             if let ObjectId::Brush(brush) = work.object
                 && let Owner::Entity(entity) = view.brushes[brush].owner
             {
-                held.entry(entity)
-                    .or_insert_with(|| {
-                        order.push(entity);
-                        (0, *work)
-                    })
-                    .0 += 1;
+                let (count, first) = held.entry(entity).or_insert_with(|| {
+                    order.push(entity);
+                    (0, *work)
+                });
+                *count += usize::from(first.motion == work.motion);
             }
         }
         let whole = order.into_iter().filter_map(|entity| {
@@ -345,7 +358,10 @@ pub(super) fn land(session: &mut Session<'_>, parts: &Parts, sizes: &TextureSize
     }
     let size = |texture: &str| sizes.size(texture);
     for part in &parts.brushes {
-        if let Err(reason) = session.run.transform_brush(part.id, &part.motion, size) {
+        let held = unturnable_faces(session, part);
+        if !held.is_empty() {
+            session.problems.extend(held);
+        } else if let Err(reason) = session.run.transform_brush(part.id, &part.motion, size) {
             session.problems.push(reason);
         }
     }
@@ -374,192 +390,38 @@ pub(super) fn land(session: &mut Session<'_>, parts: &Parts, sizes: &TextureSize
     }
 }
 
+/// A refusal for each face of `part`'s brush whose held rotation field a
+/// turn or mirror cannot turn, named as read. None for a shift, whose faces
+/// the run's last check names: it finds them by the normals a shift keeps.
+/// A face held at scale zero keeps its fields, so its rotation is not read.
+fn unturnable_faces(session: &Session<'_>, part: &Part) -> Vec<String> {
+    let ObjectId::Brush(brush) = part.object else {
+        return Vec::new();
+    };
+    if part.motion.is_shift() {
+        return Vec::new();
+    }
+    let view = &session.index.view;
+    let (entity, held) = view.brushes[brush].source;
+    let lines = &view.document.entities[entity].brushes[held].faces;
+    view.brushes[brush]
+        .faces
+        .clone()
+        .filter_map(|face| {
+            let surface = &lines[view.faces[face].line].surface;
+            let alignment = uv::Alignment::read(surface).filter(|_| uv::wraps(surface))?;
+            let advice = uv::unturnable_advice(alignment.attributes.rotation)?;
+            let named = session.describe(ObjectId::Face(face));
+            Some(format!("{named}: {advice}"))
+        })
+        .collect()
+}
+
 /// `parts` without a node's second entry: one that takes two motions lands
 /// once.
 fn once(parts: &[Part]) -> impl Iterator<Item = &Part> {
     let mut seen = HashSet::new();
     parts.iter().filter(move |part| seen.insert(part.id))
-}
-
-/// Refuse each vertex on `grid` that `motion`, the selected objects' own,
-/// takes off it. A vertex already off the grid may stay off it. A brush that
-/// goes as a linked copy is not tested: its instance may stand anywhere.
-pub(super) fn grid_test(
-    session: &mut Session<'_>,
-    parts: &Parts,
-    motion: &ExactMotion,
-    grid: &Option<Q>,
-) {
-    let Some(step) = grid else {
-        return;
-    };
-    let lies = |point: &Point| point.0.iter().all(|value| on_grid(value, step));
-    let document = session.index.view.document;
-    for part in parts.brushes.iter().filter(|part| !part.copy) {
-        let Some((entity, held)) = document.brush_position(part.read) else {
-            continue;
-        };
-        let off = vertices(&document.entities[entity].brushes[held])
-            .into_iter()
-            .filter(lies)
-            .map(|vertex| (motion.point(&vertex), vertex))
-            .find(|(landed, _)| !lies(landed));
-        if let Some((landed, vertex)) = off {
-            let problem = format!(
-                "{}: vertex {} would land on {}, off grid {}; pass a finer --grid, or --grid none",
-                session.describe(part.object),
-                point_text(&vertex),
-                point_text(&landed),
-                printed(step).unwrap_or_default(),
-            );
-            session.problems.push(problem);
-        }
-    }
-}
-
-/// The vertices of `brush`, read exactly where it is a sound solid so read,
-/// else as the lock test reads them.
-fn vertices(brush: &Brush) -> Vec<Point> {
-    if let Ok(solid) = Solid::of_brush(brush) {
-        return solid.vertices().into_iter().cloned().collect();
-    }
-    let planes: Vec<Option<Plane>> = brush
-        .faces
-        .iter()
-        .map(|face| Plane::from_points(&face.points))
-        .collect();
-    let read = |value: f64| Q::from_float(value);
-    Hull::of(&planes)
-        .iter()
-        .flat_map(|hull| &hull.faces)
-        .flat_map(|face| &face.polygon)
-        .filter_map(|point| Some(Point([read(point.x)?, read(point.y)?, read(point.z)?])))
-        .collect()
-}
-
-/// One face of a moved brush and its copy in another linked instance.
-struct Sync<'d> {
-    /// The source brush as read, and its part.
-    source: (&'d Brush, Part),
-    line: usize,
-    /// The copy brush as read, its part, and the face's line in it.
-    copy: (&'d Brush, Part, usize),
-    /// From the source's instance into the copy's.
-    motion: Motion,
-    /// The copy's face and the source's, as read, and what the copy held
-    /// otherwise than the source's carried, for the run's note.
-    differed: Option<(usize, usize, Difference)>,
-}
-
-/// Give each face of a brush moved as a linked copy the moved source face
-/// carried into its frame with texture lock, as TrenchBroom's linked sync
-/// writes it: the sync re-clones the moved source instance into each other
-/// instance through `brush.transform(…, true)` (`LinkedGroupUtils.cpp`).
-/// The copy's own motion keeps the texture where it lies, but
-/// turns a Valve 220 rotation field by the angle from the copy's own `u` to
-/// `v`, which a mirror reverses, where the sync turns the source's. The
-/// points stay as the copy's motion left them. A copy brush the run moves
-/// some other way as well, inside a whole instance it moves, keeps its
-/// motions. A copy face that, as read, drew its texture differently from the
-/// source's carried, or held other flags, is noted, as a face verb's carry notes it.
-fn sync_copies(session: &mut Session<'_>, sizes: &TextureSizes, brushes: &[Part]) {
-    if !brushes.iter().any(|part| part.copy) {
-        return;
-    }
-    let document = &session.opening.input.maps[0].document;
-    // Each brush by its node as read, when it takes one motion.
-    let mut single: HashMap<NodeId, Option<Part>> = HashMap::new();
-    for &part in brushes {
-        single
-            .entry(part.read)
-            .and_modify(|held| *held = None)
-            .or_insert(Some(part));
-    }
-    let moved_once = |id: NodeId| single.get(&id).copied().flatten();
-    let mut syncs: Vec<Sync<'_>> = Vec::new();
-    let mut faces = BrushIndex::default();
-    for &part in brushes {
-        if part.motion.is_still() || part.copy || moved_once(part.read).is_none() {
-            continue;
-        }
-        let Some((entity, at)) = document.brush_position(part.read) else {
-            continue;
-        };
-        let Some(place) = session.links.place(entity) else {
-            continue;
-        };
-        let source = &document.entities[entity].brushes[at];
-        for line in 0..source.faces.len() {
-            // A link that does not prove copies has refused the run already.
-            let Ok(counterparts) = session.links.face_counterparts(document, place, at, line)
-            else {
-                continue;
-            };
-            let held = faces.face(&session.index, (entity, at), line);
-            let differing =
-                face_carry::differing(&session.index, &mut faces, held, &counterparts, sizes);
-            for (counterpart, differed) in counterparts.iter().zip(differing) {
-                let copy = &document.entities[counterpart.copy.entity].brushes[counterpart.brush];
-                let Some(copy_part) = moved_once(copy.id).filter(|part| part.copy) else {
-                    continue;
-                };
-                let differed = differed.map(|difference| {
-                    let copy = faces.held_face(&session.index, counterpart);
-                    (copy.face, held.face, difference)
-                });
-                syncs.push(Sync {
-                    source: (source, part),
-                    line,
-                    copy: (copy, copy_part, counterpart.line),
-                    motion: counterpart.copy.motion,
-                    differed,
-                });
-            }
-        }
-    }
-    for sync in syncs {
-        let (source_read, source_part) = sync.source;
-        let (copy_read, copy_part, copy_line) = sync.copy;
-        let moved = |part: Part| {
-            let (entity, held) = session.run.doc.brush_position(part.id)?;
-            Some(session.run.doc.entities[entity].brushes[held].clone())
-        };
-        let (Some(source), Some(copy)) = (moved(source_part), moved(copy_part)) else {
-            continue;
-        };
-        let (Some(line), Some(copy_line)) = (
-            moved_line(source_read, &source, sync.line, &source_part.motion),
-            moved_line(copy_read, &copy, copy_line, &copy_part.motion),
-        ) else {
-            continue;
-        };
-        let face = &source.faces[line];
-        let centre = centres(&source.faces)[line];
-        let size = sizes.size(&face.surface.texture);
-        let mut synced = copy.faces[copy_line].clone();
-        let surface = uv::transform_onto(face, centre, &sync.motion, &synced.points, size);
-        if synced.surface == surface {
-            continue;
-        }
-        synced.surface = surface;
-        synced.source.text = None;
-        if let Err(reason) = session.run.replace_face(copy.id, copy_line, synced) {
-            session.problems.push(reason);
-            continue;
-        }
-        if let Some((copy, source, difference)) = sync.differed {
-            let note = face_carry::differed(session, copy, source, difference);
-            session.notes.notes.push(note);
-        }
-    }
-}
-
-/// Where face `line` of `read` lands in `moved`, the brush carried by
-/// `motion` and its faces re-sorted: the line that holds its points as the
-/// motion writes them.
-fn moved_line(read: &Brush, moved: &Brush, line: usize, motion: &Motion) -> Option<usize> {
-    let points = moved_points(&read.faces[line].points, motion);
-    moved.faces.iter().position(|face| face.points == points)
 }
 
 /// Texture lock wraps a moved face's offsets by its texture's size, and by

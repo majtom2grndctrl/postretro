@@ -61,12 +61,42 @@ pub(super) fn turned(degrees: f64, shift: DVec3) -> Placed {
     }
 }
 
+/// `linear` about `pivot`.
+pub(super) fn about(linear: DMat3, pivot: DVec3) -> Placed {
+    Placed {
+        linear,
+        shift: pivot - linear * pivot,
+    }
+}
+
+/// A quarter turn about the vertical through `pivot`, +x to +y.
+pub(super) fn quarter_about(pivot: DVec3) -> Placed {
+    about(quarter().linear, pivot)
+}
+
+/// A mirror across the plane normal to `axis` through `coordinate` on it.
+pub(super) fn mirror_across(axis: usize, coordinate: f64) -> Placed {
+    let mut flip = DVec3::ONE;
+    flip[axis] = -1.0;
+    let mut on_plane = DVec3::ZERO;
+    on_plane[axis] = coordinate;
+    about(DMat3::from_diagonal(flip), on_plane)
+}
+
 impl Placed {
+    /// `self` after `first`.
+    pub(super) fn after(&self, first: &Self) -> Self {
+        Self {
+            linear: self.linear * first.linear,
+            shift: self.point(first.shift),
+        }
+    }
+
     pub(super) fn point(&self, point: DVec3) -> DVec3 {
         self.linear * point + self.shift
     }
 
-    fn motion(&self) -> Motion {
+    pub(super) fn motion(&self) -> Motion {
         Motion {
             rotation: self.linear,
             translation: self.shift,
@@ -104,7 +134,8 @@ impl Placed {
         carried
     }
 
-    fn text(&self) -> String {
+    /// As `_tb_transformation` states it.
+    pub(super) fn text(&self) -> String {
         let (r, t) = (self.linear.transpose(), self.shift);
         let row = |row: DVec3, shift: f64| format!("{} {} {} {shift}", row.x, row.y, row.z);
         format!(
@@ -117,7 +148,7 @@ impl Placed {
 
     /// `text`, one brush's face lines, carried here as TrenchBroom's linked
     /// sync writes it.
-    fn brush(&self, text: &str) -> String {
+    pub(super) fn brush(&self, text: &str) -> String {
         let document = parse(&map(&[worldspawn(&[text.to_string()])]));
         let faces = &document.entities[0].brushes[0].faces;
         let mut carried: Vec<Face> = faces
@@ -270,9 +301,13 @@ fn number(face: &Face, at: usize) -> f64 {
     }
 }
 
-/// A Valve 220 face's texture coordinate at `point`, offsets included, as
-/// TrenchBroom computes it: along each axis over its scale, plus its offset.
+/// A face's texture coordinate at `point`, offsets included, as TrenchBroom
+/// computes it: along each axis over its scale, plus its offset.
 pub(super) fn texture_coordinate(face: &Face, point: DVec3) -> [f64; 2] {
+    if !face.surface.states_axes() {
+        let axes = uv::texture_axes(face).expect("a face with a plane");
+        return [0, 1].map(|at| point.dot(axes[at]) / number(face, 3 + at) + number(face, at));
+    }
     let axis = |at: usize| DVec3::new(number(face, at), number(face, at + 1), number(face, at + 2));
     [
         point.dot(axis(1)) / number(face, 13) + number(face, 4),
@@ -286,12 +321,19 @@ pub(super) fn texture_coordinate(face: &Face, point: DVec3) -> [f64; 2] {
 /// coordinate modulo [`SIZE`], within the precision a face line is written
 /// at.
 pub(super) fn assert_carried(text: &str, source: usize, copy: usize, placed: Placed) {
-    let document = parse(text);
-    let count = document.entities[source].brushes.len();
+    assert_moved((text, source), (text, copy), placed);
+}
+
+/// [`assert_carried`] between two maps, each with a document entity: the
+/// brushes a run read and the brushes it wrote.
+pub(super) fn assert_moved(read: (&str, usize), wrote: (&str, usize), placed: Placed) {
+    let ((read, source), (text, copy)) = (read, wrote);
+    let (read, document) = (parse(read), parse(text));
+    let count = read.entities[source].brushes.len();
     assert_eq!(document.entities[copy].brushes.len(), count, "{text}");
     for brush in 0..count {
         let copies = polygons(&document, copy, brush);
-        let faces = polygons(&document, source, brush);
+        let faces = polygons(&read, source, brush);
         assert_eq!(faces.len(), copies.len(), "brush {brush} of entity {copy}");
         for (face, polygon) in faces {
             let carried: Vec<DVec3> = polygon.iter().map(|&vertex| placed.point(vertex)).collect();

@@ -80,6 +80,13 @@ it there before saving, or that save undoes the edit. The next run warns if
 a later save dropped the edit. An edit inside a TrenchBroom linked group
 lands in every instance of its link, each in its own frame.";
 
+const TURN_OPTIONS: &str = "  --about <x,y,z | coordinate>\n\
+\x20            the point rotate turns about, or where on its axis mirror's\n\
+\x20            plane lies\n\
+\x20 --grid <step|none>\n\
+\x20            a vertex on this grid must land on it (default 1); one off\n\
+\x20            it may stay off, and none skips the test";
+
 const CUT_OPTIONS: &str = "  --texture <name>\n\
 \x20            the texture on every face the cut exposes\n\
 \x20 --grid <step|none>\n\
@@ -209,6 +216,31 @@ fn edit_verb(name: &str) -> Option<String> {
              each copy's faces the moved face carried into the copy's frame, and\n\
              notes a copy that drew its texture differently.",
             "",
+        ),
+        "rotate" => (
+            "postretro map rotate <map> <term>… <90|180|270> [--about x,y,z]\n      \
+             [--grid <step|none>] [--all] [--dry-run] [--resolve <note>]\n      \
+             [--force-lock] [--json]",
+            "Turn entities, brushes and groups about the vertical, counter-clockwise\n\
+             seen from above: 90 takes +x to +y. The whole selection turns about one\n\
+             pivot. Without --about it is TrenchBroom's: the centre of the\n\
+             selection's bounds snapped to --grid, or a lone point entity's own\n\
+             origin; the report names it. Entities, groups, textures, locked\n\
+             regions and linked instances go as `move` takes them, and an entity's\n\
+             facing turns; a class whose facing rule is unknown refuses.",
+            TURN_OPTIONS,
+        ),
+        "mirror" => (
+            "postretro map mirror <map> <term>… <x|y|z> [--about <coordinate>]\n      \
+             [--grid <step|none>] [--all] [--dry-run] [--resolve <note>]\n      \
+             [--force-lock] [--json]",
+            "Flip entities, brushes and groups across the plane normal to an axis.\n\
+             Without --about the plane is TrenchBroom's: through the centre of the\n\
+             selection's bounds, snapped to half of --grid; the report names it.\n\
+             Entities, groups, textures, locked regions and linked instances go as\n\
+             `move` takes them, and an entity's facing flips; a class whose facing\n\
+             rule is unknown refuses.",
+            TURN_OPTIONS,
         ),
         "clone" => (
             "postretro map clone <map> <term>… --by <x,y,z> [--count <n>]\n      \
@@ -429,7 +461,9 @@ fn edit_verb(name: &str) -> Option<String> {
     let mut text = format!("{about}\n\n{EDIT_AFTER}\n\nUSAGE:\n  {usage}\n\n{SELECTION}\n\n");
     if matches!(
         name,
-        "retexture"
+        "rotate"
+            | "mirror"
+            | "retexture"
             | "face set"
             | "face align"
             | "face copy"

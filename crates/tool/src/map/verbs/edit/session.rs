@@ -279,21 +279,17 @@ impl<'a> Session<'a> {
             let held_rotation = read
                 .and_then(|face| uv::Alignment::read(&face.surface))
                 .map(|alignment| alignment.attributes.rotation)
-                .and_then(|rotation| Some((uv::unturnable(rotation)?, rotation.is_finite())));
+                .and_then(|rotation| {
+                    Some((uv::unturnable_advice(rotation)?, rotation.is_finite()))
+                });
             let problem = match (fault, held_rotation) {
                 (None, _) => format!(
                     "{named}: the edit would move its points past the largest number a map can \
                      hold"
                 ),
-                // A held rotation that is not finite faults whatever field
-                // the edit reaches: `face set` turns Valve 220 axes by the
-                // rotation's change, which from it is not a number, so only
-                // `face align reset`, which writes fresh axes, clears it.
-                (Some(_), Some((reason, false))) => {
-                    format!("{named}: its {reason}; give it one with face align reset first")
-                }
-                (Some(("rotation", _)), Some((reason, true))) => {
-                    format!("{named}: its {reason}; set one with face set rotation=<angle> first")
+                (Some(_), Some((advice, false)))
+                | (Some(("rotation", _)), Some((advice, true))) => {
+                    format!("{named}: {advice}")
                 }
                 (Some((field, value)), _) => format!(
                     "{named}: the edit would write {} for its {field}, which no map can hold",

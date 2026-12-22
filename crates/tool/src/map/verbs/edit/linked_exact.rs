@@ -172,7 +172,7 @@ fn planes(brush: &crate::map::document::Brush) -> Option<Vec<(Point, Q)>> {
 }
 
 /// A point entity's `origin` as the decimals written.
-fn origin(entity: &Entity) -> Option<Point> {
+pub(super) fn origin(entity: &Entity) -> Option<Point> {
     let words: Vec<Q> = entity
         .property("origin")?
         .split_whitespace()

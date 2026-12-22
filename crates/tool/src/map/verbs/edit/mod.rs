@@ -1,11 +1,12 @@
-//! The edit verbs: `set`, `unset`, `add`, `remove`, `move`, the face verbs
-//! `retexture`, `rename-texture`, `face set`, `face align` and `face copy`,
-//! and the geometry verbs `brush`, `push`, `clip`, `carve`, `intersect`,
-//! which make brushes and reshape them. Each opens one map and reads the
-//! project manifest above it, resolves its selection once against the file
-//! as read, runs its operations as one transaction, reports every object it
-//! changed, and writes atomically unless `--dry-run`. `rename-texture`
-//! alone runs over many maps, each its own transaction, saved as one batch.
+//! The edit verbs: `set`, `unset`, `add`, `remove`, the rigid verbs `move`,
+//! `rotate` and `mirror`, the face verbs `retexture`, `rename-texture`,
+//! `face set`, `face align` and `face copy`, and the geometry verbs `brush`,
+//! `push`, `clip`, `carve`, `intersect`, which make brushes and reshape them.
+//! Each opens one map and reads the project manifest above it, resolves its
+//! selection once against the file as read, runs its operations as one
+//! transaction, reports every object it changed, and writes atomically unless
+//! `--dry-run`. `rename-texture` alone runs over many maps, each its own
+//! transaction, saved as one batch.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -23,6 +24,7 @@ mod face_carry;
 #[cfg(test)]
 mod face_carry_tests;
 mod faces;
+mod grid_test;
 mod light;
 #[cfg(test)]
 mod light_tests;
@@ -30,6 +32,7 @@ mod light_tests;
 mod link_fixture;
 mod linked;
 mod linked_exact;
+mod linked_sync;
 #[cfg(test)]
 mod linked_tests;
 #[cfg(test)]
@@ -40,6 +43,9 @@ mod moves_tests;
 mod new_face_report;
 #[cfg(test)]
 mod new_face_tests;
+mod pivot;
+#[cfg(test)]
+mod pivot_tests;
 mod refs;
 #[cfg(test)]
 mod refs_tests;
@@ -63,6 +69,11 @@ mod style_tests;
 pub(crate) mod tests;
 #[cfg(test)]
 mod trenchbroom_tests;
+mod turn;
+#[cfg(test)]
+mod turn_linked_tests;
+#[cfg(test)]
+mod turn_tests;
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -90,6 +101,8 @@ pub(crate) const EDIT_VERBS: &[&str] = &[
     "add",
     "remove",
     "move",
+    "rotate",
+    "mirror",
     "clone",
     "retexture",
     "rename-texture",
@@ -127,8 +140,8 @@ impl Seams<'static> {
 pub(in crate::map::verbs) fn switches(verb: &str) -> &'static [&'static str] {
     match verb {
         "set" | "add" => &["--dry-run", "--undeclared", "--force-lock", "--with-refs"],
-        "clone" | "retexture" | "rename-texture" | "face" | "brush" | "push" | "clip" | "carve"
-        | "intersect" => &["--dry-run", "--force-lock"],
+        "rotate" | "mirror" | "clone" | "retexture" | "rename-texture" | "face" | "brush"
+        | "push" | "clip" | "carve" | "intersect" => &["--dry-run", "--force-lock"],
         _ => &["--dry-run", "--force-lock", "--with-refs"],
     }
 }
@@ -148,6 +161,7 @@ pub(in crate::map::verbs) fn valued(verb: &str) -> &'static [&'static str] {
             "--sides",
             "--wall",
         ],
+        "rotate" | "mirror" => &["--resolve", "--about", "--grid"],
         "clone" => &["--resolve", "--by", "--count", "--grid"],
         "face" => &["--resolve", "--wrap"],
         "push" => &["--resolve", "--by", "--grid"],
@@ -169,6 +183,8 @@ pub(in crate::map::verbs) fn execute(
         "add" => add::add(args, seams),
         "remove" => remove::remove(args, seams),
         "move" => moves::move_(args, seams),
+        "rotate" => turn::rotate(args, seams),
+        "mirror" => turn::mirror(args, seams),
         "clone" => clone::clone(args, seams),
         "retexture" => retexture::retexture(args, seams),
         "rename-texture" => rename_texture::rename_texture(args, seams),

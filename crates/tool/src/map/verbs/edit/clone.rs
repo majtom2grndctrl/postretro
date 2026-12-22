@@ -6,7 +6,8 @@
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 use super::copies::Copier;
-use super::rigid::{Parts, Verb, Work, expand, goes_within, grid_test, land};
+use super::grid_test::grid_test;
+use super::rigid::{Parts, Verb, Work, expand, goes_within, land};
 use super::{Seams, Session, exact_args, open, path_and_rest, stacked};
 use crate::map::exact::{ExactMotion, Point, Q};
 use crate::map::output::Output;

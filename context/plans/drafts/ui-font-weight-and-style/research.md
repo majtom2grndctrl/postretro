@@ -1,4 +1,4 @@
-# ui-variable-font-weight — research
+# ui-font-weight-and-style — research
 
 Read at f9d6d107. cosmic-text 0.19.0 and glyphon 0.12.0 are the pinned versions, and cosmic-text 0.19.0 is the latest release on crates.io (2026-12-22). "Probe" is a throwaway program outside the repo that ran cosmic-text 0.19.0 with an isolated font database, "Hamburg" at 40 px unless noted. It did not run glyphon or the engine.
 

@@ -24,7 +24,7 @@
 //
 // Map-placeable via `"classname" "limitator"`.
 
-import { attackTurnFree, brain, defineAttack, defineEntity, defineStance } from "postretro";
+import { attackTurnFree, brain, candidate, defineAttack, defineEntity, defineStance } from "postretro";
 import { ranged } from "./attack-tokens";
 import { rifleBurst, rifleLong, squadRifleEntity } from "./enemy-rifle";
 
@@ -287,6 +287,9 @@ export const limitatorEntity = defineEntity({
       // The strafe ring and reposition slots sit at this radius, the shoot
       // standoff, so the squad circles at its firing distance.
       engagementRadius: STANDOFF_DISTANCE,
+      // The engine leaves a dead target to the graph: this and the
+      // `targetDied` row turn it from a corpse to the next living target.
+      candidateFilter: candidate.died.not(),
       activities: {
         idle: { animation: "idle", motion: "hold" },
         // The composite's `walk` names the graph's locomotion clip, so the
@@ -420,6 +423,7 @@ export const limitatorEntity = defineEntity({
       transitions: {
         "*": [
           { to: "idle", when: brain.hasTarget.not() },
+          { to: "idle", when: brain.targetDied },
           // A selected neutral target is an engine-admitted over-tolerance
           // retaliator, so it remains engageable like an ordinary hostile.
         ],

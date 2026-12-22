@@ -9575,6 +9575,7 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
                 (
                     "*".to_string(),
                     vec![
+                        edge("patrol", brain_input(BRAIN_TARGET_DIED_INPUT)),
                         edge(
                             "patrol",
                             IrNode::And {
@@ -9729,7 +9730,9 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
                 ),
             ]),
         },
-        candidate_filter: None,
+        candidate_filter: Some(IrNode::Not {
+            x: Box::new(brain_input(CANDIDATE_DIED_INPUT)),
+        }),
         retaliation: None,
         patrol: Some(PatrolDescriptor {
             points: vec![[0.0, 0.0], [6.0, 0.0], [6.0, 6.0]],

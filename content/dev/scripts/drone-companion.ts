@@ -7,7 +7,7 @@
 //
 // Map-placeable via `"classname" "drone_companion"`.
 
-import { brain, candidate, defineEntity } from "postretro";
+import { defineEntity } from "postretro";
 import { drones } from "./mend-weapon";
 import { rifleTrooperEntity } from "./rifle-squads";
 
@@ -27,16 +27,6 @@ export const droneCompanionEntity = defineEntity({
       // The horde shell's lanes are narrower than the trooper's 6 m strafe
       // ring, which mostly falls in the walls.
       engagementRadius: 3,
-      // It fights one monster after another. The engine leaves a dead target
-      // to the graph: without these it aims at the corpse and never fires.
-      candidateFilter: candidate.died.not(),
-      transitions: {
-        ...trooperBehavior.transitions,
-        "*": [
-          { to: "idle", when: brain.targetDied },
-          ...(trooperBehavior.transitions?.["*"] ?? []),
-        ],
-      },
     },
   },
 });

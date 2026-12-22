@@ -342,6 +342,8 @@ mod tests {
                 &mut table,
                 &FactionRegistry::default(),
                 &RefCell::new(FactionSentimentState::default()),
+                &Default::default(),
+                &Default::default(),
                 &crate::state_slots::ReplicatedSlotIdentity::default(),
                 &mut net,
                 &mut replication,

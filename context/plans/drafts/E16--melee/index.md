@@ -1,6 +1,6 @@
 # E16--melee
 
-Seed `/draft-session` handoff, not yet a brief. Third stride of Epic 21's weapon-animation sequence: drafts after `E21--weapon-clips-and-hands` is promoted, and builds after it lands and after `in-progress/E16--combat-allegiance/`. The roadmap's Epic 16 `melee` entry holds the 2026-12-15 rulings.
+Seed `/draft-session` handoff, not yet a brief. Third stride of Epic 21's weapon-animation sequence: drafts after `E21--weapon-clips-and-hands` is promoted, and builds after it lands and after `done/E16--combat-allegiance/`. The roadmap's Epic 16 `melee` entry holds the 2026-12-15 rulings.
 
 ## Handoff
 ```markdown

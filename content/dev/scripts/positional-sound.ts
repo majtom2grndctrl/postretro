@@ -5,7 +5,7 @@
 // Keys under `fixtures/` are generated placeholder tones kept for tests and
 // dev play; weapon keys name curated clips.
 
-import { activation, brain, defineAttack, defineEntity, defineReaction } from "postretro";
+import { activation, brain, candidate, defineAttack, defineEntity, defineReaction } from "postretro";
 import { ballistic } from "./damage-types";
 import type { EmitterParams } from "postretro";
 import { playSound } from "postretro/ui";
@@ -58,6 +58,7 @@ export const positionalSoundGruntEntity = defineEntity({
     behavior: {
       initial: "idle",
       moveSpeed: 3,
+      candidateFilter: candidate.died.not(),
       activities: {
         idle: { animation: "idle", motion: "hold" },
         alerted: {
@@ -67,7 +68,7 @@ export const positionalSoundGruntEntity = defineEntity({
           sound: "fixtures/growl",
         },
       },
-      transitions: { idle: [{ to: "alerted", when: brain.hasTarget }], "*": [] },
+      transitions: { idle: [{ to: "alerted", when: brain.hasTarget }], "*": [{ to: "idle", when: brain.targetDied }] },
     },
   },
 });

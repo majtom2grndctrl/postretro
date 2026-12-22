@@ -88,7 +88,7 @@ pub(crate) fn durable_player(reg: &mut EntityRegistry, position: Vec3) -> Entity
 }
 
 /// One of `manifest`'s archetypes, spawned facing +X with its shipped
-/// behavior graph and its descriptor's mesh, built as level load builds it.
+/// behavior graph and its descriptor's mesh, if any, built as level load builds it.
 /// The mesh's model loads into
 /// `clips` from `content/dev`, its clip library bound, and each state's clip
 /// resolves against it as level load resolves it, so clip-timed attacks and
@@ -105,15 +105,14 @@ pub(crate) fn spawn_shipped(
         .behavior
         .as_ref()
         .unwrap_or_else(|| panic!("`{name}` ships a behavior graph"));
-    let mesh = shipped
-        .mesh
-        .as_ref()
-        .unwrap_or_else(|| panic!("`{name}` ships a mesh"));
     let enemy = spawn_enemy(reg, position, BrainComponent::from_graph(graph), 100.0);
     // Steering runs at the descriptor's `moveSpeed`, as level load attaches it.
     let mut agent = reg.get_component::<AgentComponent>(enemy).unwrap().clone();
     agent.move_speed = graph.move_speed;
     reg.set_component(enemy, agent).unwrap();
+    let Some(mesh) = shipped.mesh.as_ref() else {
+        return enemy;
+    };
     if clips.get_by_name(&mesh.model).is_none() {
         let content = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/dev");
         clips.insert_from_load(&mesh.model, &content, ModelLoadWarningOwner::GameSide);

@@ -3,6 +3,17 @@
 
 #[cfg(test)]
 mod activity_speed_tests;
+pub mod allegiance;
+#[cfg(test)]
+mod allegiance_dev_fixture_tests;
+#[cfg(test)]
+mod allegiance_pawn_tests;
+#[cfg(test)]
+mod allegiance_producer_tests;
+#[cfg(test)]
+mod allegiance_shot_tests;
+#[cfg(test)]
+mod allegiance_tests;
 pub mod assist;
 pub mod assist_pairs;
 mod assist_pass;
@@ -126,7 +137,7 @@ use postretro_entities::components::player_movement::PlayerMovementComponent;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::{
     ComponentKind, ComponentValue, EntityId, EntityRegistry, EntityTypeDescriptor, FactionRegistry,
-    FactionSentimentState, ScriptCtx, SlotTable,
+    FactionSentimentState, FriendlyFireState, ScriptCtx, SlotTable,
 };
 use postretro_foundation::{
     WeaponPlacementDescriptor,
@@ -618,6 +629,7 @@ where
         0,
         &factions,
         &faction_sentiment,
+        &FriendlyFireState::default(),
         None,
         &touch_edges,
         &touch_edges,
@@ -650,6 +662,7 @@ pub use reload::{
 };
 pub use weapon_stage::{
     apply_authorized_shot_impact_damage, apply_authorized_weapon_impact_damage,
+    apply_gated_weapon_impact,
 };
 
 pub use host_movement::drop_vault_if_barred;
@@ -788,6 +801,43 @@ mod tests {
     use postretro_entities::{
         DescriptorComponentKind, DescriptorMapOverride, DescriptorProvenance, DescriptorSpawnPath,
     };
+
+    /// A brain that holds still, enough for the chokepoint to record perception.
+    pub(super) fn idle_brain() -> BrainComponent {
+        BrainComponent::from_graph(&BehaviorGraphDescriptor {
+            ai: Default::default(),
+            knockback: Default::default(),
+            envelope: BehaviorGraphEnvelope {
+                rest_exits: Default::default(),
+                initial: "idle".to_string(),
+                activities: BTreeMap::from([(
+                    "idle".to_string(),
+                    BehaviorActivityDescriptor {
+                        pose: None,
+                        stagger_to: None,
+                        passes: None,
+                        sound: None,
+                        animation: None,
+                        motion: Some(MotionVerb::Hold),
+                        action: None,
+                        on_enter: None,
+                        facing: None,
+                        reposition: None,
+                        attack_turn: None,
+                        speed: None,
+                        layers: Default::default(),
+                    },
+                )]),
+                transitions: Default::default(),
+            },
+            candidate_filter: None,
+            retaliation: None,
+            patrol: None,
+            attacks: Default::default(),
+            engagement_radius: None,
+            move_speed: 1.0,
+        })
+    }
 
     /// A direct-graph brain staged directly into its `alert` state.
     fn alert_brain(move_speed: f32) -> BrainComponent {
@@ -1957,6 +2007,7 @@ mod tests {
             0,
             &FactionRegistry::default(),
             &RefCell::new(FactionSentimentState::default()),
+            &Default::default(),
             None,
             &edges,
             &edges,
@@ -2085,6 +2136,7 @@ mod tests {
             0,
             &FactionRegistry::default(),
             &RefCell::new(FactionSentimentState::default()),
+            &Default::default(),
             None,
             &edges,
             &edges,
@@ -2209,6 +2261,7 @@ mod tests {
             0,
             &FactionRegistry::default(),
             &RefCell::new(FactionSentimentState::default()),
+            &Default::default(),
             None,
             &use_edges,
             &HashMap::new(),
@@ -3260,6 +3313,7 @@ mod tests {
             let mut registry = registry.borrow_mut();
             apply_authorized_weapon_impact_damage(
                 &mut registry,
+                postretro_entities::LiveFriendlyFire::engine_defaults(),
                 weapon_id,
                 Some(attacker),
                 &impact,

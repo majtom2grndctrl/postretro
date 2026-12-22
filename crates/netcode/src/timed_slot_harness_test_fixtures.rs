@@ -384,6 +384,7 @@ impl TimedSlotHarness {
                     ack.latest_snapshot_sequence,
                     &ack.slot_baselines,
                     ack.faction_sentiment_baseline,
+                    ack.friendly_fire_baseline,
                 ),
                 ClientMessage::StateBaselineRefresh(req) => {
                     self.base
@@ -704,6 +705,7 @@ impl TimedSlotHarness {
                     despawn_tombstones: Vec::new(),
                     slot_baselines: outcome.slot_baselines,
                     faction_sentiment_baseline: None,
+                    friendly_fire_baseline: None,
                 })));
             for request in outcome.refresh_requests {
                 self.base

@@ -47,6 +47,7 @@ fn shot(registry: &EntityRegistry, weapon: &mut WeaponComponent) -> WeaponFireEv
         &crate::collision::moving::CombinedCollisionWorld::static_only(&CollisionWorld::new()),
         EnvironmentView::new(-9.81, &EnvironmentVolumes::default(), &[]),
         &HitZoneStore::new(),
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         0.0,
         WeaponFireAuthorization::Accepted,
     )

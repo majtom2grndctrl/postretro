@@ -92,16 +92,25 @@ impl OpenAuthorizedShots {
         })
     }
 
+    /// A leaving client's open shots go: only its declaration could land
+    /// them. Its splash marches fly on, orphaned, so a rocket in flight still
+    /// lands ([`SplashMarch::orphan`]).
     pub(crate) fn remove_client(&mut self, client_id: u64) {
         self.shots
             .retain(|_, shot| shot.owner_client_id != client_id);
-        self.marches
-            .retain(|_, march| march.owner_client_id != client_id);
+        for march in self
+            .marches
+            .values_mut()
+            .filter(|march| march.owner_client_id == Some(client_id))
+        {
+            march.orphan();
+        }
     }
 
+    /// A removed pawn's open shots go. Its marches are its client's, which
+    /// [`Self::remove_client`] orphans.
     pub(crate) fn remove_pawn(&mut self, pawn: EntityId) {
         self.shots.retain(|_, shot| shot.shot.pawn != pawn);
-        self.marches.retain(|_, march| march.shot.pawn != pawn);
     }
 
     /// A march outlives its open shot only while bound to a declaration, and
@@ -211,6 +220,31 @@ impl PendingHitDeclarations {
     pub(crate) fn remove_client(&mut self, client_id: u64) {
         self.declarations
             .retain(|pending| pending.client_id != client_id);
+    }
+
+    /// A leaving client's declaration that arrived but had not bound yet binds
+    /// to its splash shot's march, as ingest binds it, so the rocket it
+    /// declared lands as declared once orphaned. Call before the client's
+    /// declarations are dropped; any other declaration is left for that.
+    pub(crate) fn bind_leaving_client_marches(
+        &self,
+        open_shots: &mut OpenAuthorizedShots,
+        client_id: u64,
+    ) {
+        for pending in self
+            .declarations
+            .iter()
+            .filter(|pending| pending.client_id == client_id)
+        {
+            let shot_id = crate::wire_convert::shot_id_from_wire(pending.declaration.shot_id);
+            let owned = open_shots
+                .shots
+                .get(&shot_id)
+                .is_some_and(|open| open.owner_client_id == client_id);
+            if owned && open_shots.bind_splash_declaration(shot_id, &pending.declaration) {
+                open_shots.retire(shot_id);
+            }
+        }
     }
 
     pub(crate) fn remove_pawn_shots(&mut self, allocator: &NetworkIdAllocator, pawn: EntityId) {

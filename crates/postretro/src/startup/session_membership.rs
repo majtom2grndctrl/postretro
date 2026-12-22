@@ -412,10 +412,10 @@ impl App {
     }
 
     /// Restore a left client's store as single-player: the host's replicated
-    /// world and faction sentiment return to the client's boot world, its
-    /// character lands on the single-player seat, and slots that never
-    /// replicate keep its writes. Crossing watchers re-arm on the restored
-    /// values, so the restore fires none.
+    /// world, faction sentiment and friendly-fire rows return to the client's
+    /// boot world, its character lands on the single-player seat, and slots
+    /// that never replicate keep its writes. Crossing watchers re-arm on the
+    /// restored values, so the restore fires none.
     fn restore_store_after_leave(
         &mut self,
         (session_seat, character_on_seat): (Option<postretro_foundation::Seat>, bool),
@@ -443,19 +443,32 @@ impl App {
             log::warn!("[State] {warning}");
         }
         {
-            let factions = script_ctx.data_registry.borrow();
+            use crate::scripting::state_persistence::{
+                overlay_persisted_faction_sentiment, overlay_persisted_friendly_fire,
+                persisted_state_version_is_supported,
+            };
+            let data_registry = script_ctx.data_registry.borrow();
             let mut sentiment = script_ctx.faction_sentiment.borrow_mut();
             *sentiment = Default::default();
-            if let Some(boot) = session.persisted_state.as_ref().filter(|boot| {
-                crate::scripting::state_persistence::persisted_state_version_is_supported(boot)
-            }) {
-                for warning in
-                    crate::scripting::state_persistence::overlay_persisted_faction_sentiment(
-                        &mut sentiment,
-                        &factions.factions,
-                        boot,
-                    )
-                {
+            let mut friendly_fire = script_ctx.friendly_fire.borrow_mut();
+            *friendly_fire = Default::default();
+            if let Some(boot) = session
+                .persisted_state
+                .as_ref()
+                .filter(|boot| persisted_state_version_is_supported(boot))
+            {
+                for warning in overlay_persisted_faction_sentiment(
+                    &mut sentiment,
+                    &data_registry.factions,
+                    boot,
+                )
+                .into_iter()
+                .chain(overlay_persisted_friendly_fire(
+                    &mut friendly_fire,
+                    &data_registry.factions,
+                    &data_registry.defense,
+                    boot,
+                )) {
                     log::warn!("[State] {warning}");
                 }
             }

@@ -19,6 +19,7 @@ import {
   coopHealthWeaponEntity,
   coopHeatTestEntity,
 } from "./coop-presentation-entities";
+import { mendPistolEntity } from "./mend-weapon";
 
 // exo_red's third-person mounts: each bake is fitted to exo_red's `hand_r`
 // with `postretro solve-weapon-mount`, kept beside its weapon's viewmodel
@@ -106,6 +107,8 @@ export const playerEntity = defineEntity({
         { item: wieldableFixturePressEntity, attachments: exoRedMount("shotgun") },
         { item: coopHealthWeaponEntity, attachments: exoRedMount("smg") },
         { item: coopHeatTestEntity, attachments: exoRedMount("smg") },
+        // A copy of the reference pistol, so it shares the pistol's bake.
+        { item: mendPistolEntity, attachments: exoRedMount("pistol") },
       ],
       animations: {
         idle: { clip: "idle", loop: true, crossfadeMs: 50 },

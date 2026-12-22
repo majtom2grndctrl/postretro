@@ -25,13 +25,13 @@ use super::status_tick_tests::{World, spawn};
 use super::teleport_tick_tests::{Rig, classic};
 use crate::impact_policy::ImpactPolicyRuntime;
 
-fn dev_scripts() -> PathBuf {
+pub(super) fn dev_scripts() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/dev/scripts")
 }
 
 /// Run `source` as a mod root's start script through a fresh runtime, as
 /// mod init does at boot.
-fn run_manifest(file_name: &str, source: &str) -> ModManifestResult {
+pub(super) fn run_manifest(file_name: &str, source: &str) -> ModManifestResult {
     let ctx = ScriptCtx::new();
     let mut primitives = PrimitiveRegistry::new();
     crate::scripting::primitives::register_all(&mut primitives, ctx.clone());
@@ -243,7 +243,7 @@ impl Demo {
     fn apply_off_tick(&self, target: EntityId, status: u16) {
         let mut registry = self.registry();
         let source = registry.intern_status_source("script.applyStatus");
-        registry.apply_status(target, status, StatusApplier::Source(source), source);
+        registry.apply_status(target, status, StatusApplier::Source(source), source, None);
     }
 }
 

@@ -322,7 +322,7 @@ fn a_kind_switch_clears_the_outgoing_values_on_the_client() {
             &records,
         );
         assert_eq!(outcome.slot_baselines.len(), records.len());
-        host.apply_ack(CLIENT_A, sequence, &outcome.slot_baselines, None);
+        host.apply_ack(CLIENT_A, sequence, &outcome.slot_baselines, None, None);
         let applied = Applied(
             RESOURCE_SLOTS.map(|name| (name, client_table.get(name).unwrap().value.clone())),
         );

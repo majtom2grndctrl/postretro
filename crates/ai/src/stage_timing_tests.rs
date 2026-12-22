@@ -137,6 +137,7 @@ impl Scene {
             0,
             &FactionRegistry::default(),
             &RefCell::new(FactionSentimentState::default()),
+            &Default::default(),
             None,
             &no_edges,
             &no_edges,

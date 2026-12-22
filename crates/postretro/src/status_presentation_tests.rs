@@ -110,7 +110,7 @@ fn ignite(registry: &mut EntityRegistry, entities: &[EntityId], status: u16) {
     registry.set_status_applications_immediate(true);
     let source = registry.intern_status_source("weapon.incendiary");
     for &entity in entities {
-        registry.apply_status(entity, status, StatusApplier::Source(source), source);
+        registry.apply_status(entity, status, StatusApplier::Source(source), source, None);
     }
 }
 
@@ -277,7 +277,13 @@ fn status_emitter_sits_at_the_same_body_centre_on_host_and_client() {
     client.set_presence_status_names(&["burning".to_string()]);
     let copy = client.spawn(body);
     client
-        .set_component(copy, HitVolumeComponent { hitbox })
+        .set_component(
+            copy,
+            HitVolumeComponent {
+                hitbox,
+                on_pawn: false,
+            },
+        )
         .unwrap();
     client
         .set_component(copy, StatusPresenceComponent { bits: 0b1 })
@@ -295,6 +301,42 @@ fn status_emitter_sits_at_the_same_body_centre_on_host_and_client() {
             attached.origin
         );
     }
+}
+
+// A pawn's status emitter sits at its capsule centre on every machine: the
+// host's pawn holds movement, a client's copy, meshless here, only the hit
+// volume marked as a pawn's. The hitbox's authored offset moves neither.
+#[test]
+fn status_emitter_sits_at_a_pawns_centre_on_host_and_client() {
+    let position = Vec3::new(2.0, 1.0, -1.0);
+    let hitbox = Hitbox {
+        half_extents: Vec3::new(0.2, 0.8, 0.2),
+        offset: Vec3::new(0.0, 0.3, 0.0),
+    };
+    let body = Transform {
+        position,
+        ..Transform::default()
+    };
+    let mut host = EntityRegistry::new();
+    let pawn = host.spawn(body);
+    host.set_component(pawn, health(Some(hitbox))).unwrap();
+    host.set_component(
+        pawn,
+        postretro_foundation::PlayerMovementComponent::from_descriptor(
+            &crate::mod_digest::tests::movement_descriptor(),
+        ),
+    )
+    .unwrap();
+    assert_eq!(super::body_centre(&host, pawn), position);
+
+    let mut client = EntityRegistry::new();
+    let copy = client.spawn(body);
+    let volume = HitVolumeComponent {
+        hitbox,
+        on_pawn: true,
+    };
+    client.set_component(copy, volume).unwrap();
+    assert_eq!(super::body_centre(&client, copy), position);
 }
 
 // Regression: an entity despawned by the frame-end pass, after presentation

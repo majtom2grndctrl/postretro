@@ -53,7 +53,8 @@ impl SaveDir {
 #[derive(Clone, Debug, PartialEq)]
 pub enum SlotFile {
     Empty,
-    Occupied(LedgerDocument),
+    /// Boxed: a document is large beside the empty variants.
+    Occupied(Box<LedgerDocument>),
     /// A file this build cannot read. It stays on disk and occupies its slot
     /// until deleted; nothing but a delete touches it.
     Unreadable,
@@ -75,7 +76,7 @@ impl SlotFile {
 /// Read one slot's file. An unreadable file warns once here, naming its path.
 pub fn read_slot(path: &Path) -> SlotFile {
     match read_document(path) {
-        Ok(Some(document)) => SlotFile::Occupied(document),
+        Ok(Some(document)) => SlotFile::Occupied(Box::new(document)),
         Ok(None) => SlotFile::Empty,
         Err(error) => {
             log::warn!(

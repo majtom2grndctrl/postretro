@@ -259,6 +259,7 @@ mod tests {
                         half_extents: Vec3::splat(20.0),
                         offset: Vec3::Y * 100.0,
                     },
+                    on_pawn: false,
                 },
             )
             .unwrap();

@@ -1756,6 +1756,7 @@ impl ClientReplication {
             // The faction overlay is acknowledged only after its separate sparse-set
             // apply succeeds in `client_receive_and_apply`.
             faction_sentiment_baseline: None,
+            friendly_fire_baseline: None,
         });
         outcome
     }
@@ -3302,6 +3303,7 @@ mod tests {
             state_schema_fingerprint: [0u8; 32],
             state_records: Vec::new(),
             faction_sentiment_record: None,
+            friendly_fire_record: None,
             ghost_audio: None,
             server_script_time: 0.0,
             level_tick: 0,

@@ -105,6 +105,7 @@ fn shot_through(
                     credit_source: "probe".into(),
                     owner_pawn: shooter,
                     owner_life: 0,
+                    owner_faction: None,
                     owner_weapon: shooter,
                     attackerless: false,
                     spawned: false,
@@ -124,6 +125,7 @@ fn shot_through(
     };
     let contacts = postretro_sim::sim::advance(
         &registry,
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
             &CollisionWorld::default(),
         ),
@@ -187,6 +189,7 @@ fn a_splash_on_a_ghost_damages_nothing_while_one_on_the_real_member_does() {
     let blast = |registry: &mut EntityRegistry, center: Vec3| {
         postretro_sim::sim::splash::emit_splash_damage(
             registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &HitZoneStore::default(),
             &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
                 &CollisionWorld::default(),
@@ -356,7 +359,10 @@ fn acquired_after_ticks(registry: &mut EntityRegistry, enemy: EntityId) -> Optio
     let factions = postretro_entities::FactionRegistry::default();
     let sentiment = RefCell::new(postretro_entities::FactionSentimentState::default());
     let mut callback = |_: &mut EntityRegistry| {};
-    let mut host = SimAiHost::new(&mut callback);
+    let mut host = SimAiHost::new(
+        postretro_entities::LiveFriendlyFire::with_empty_overlay(&factions),
+        &mut callback,
+    );
     // A first sighting, then the default 1 s awareness fill at 15 Hz checks.
     for _ in 0..1 + 16 * 4 {
         let _ = postretro_ai::run_ai_tick_with_host(

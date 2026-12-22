@@ -389,6 +389,7 @@ impl World {
             0,
             &FactionRegistry::default(),
             &self.ctx.faction_sentiment,
+            &Default::default(),
             None,
             &edges,
             &edges,

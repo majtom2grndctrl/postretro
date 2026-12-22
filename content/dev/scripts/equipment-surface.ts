@@ -3,7 +3,7 @@
 // hand bake, so both fire from its muzzle socket; `limitator_back` is the same
 // gun solved flat against `spine_upper`.
 import {
-  activation, brain, carries, defineAttack, defineAttackMode, defineEntity,
+  activation, brain, candidate, carries, defineAttack, defineAttackMode, defineEntity,
   defineEquipment, defineGear, defineReaction, npcs, wields,
 } from "postretro";
 import { ballistic } from "./damage-types";
@@ -102,6 +102,7 @@ export const equipmentSurfaceGrunt = defineEntity({
     equipment: [{ set: rifleKit, weight: 3 }, { set: plasmaKit }, { set: disarmedKit, weight: 0 }],
     behavior: {
       initial: "idle", moveSpeed: 3,
+      candidateFilter: candidate.died.not(),
       activities: {
         idle: { animation: "idle", motion: "hold" },
         kite: { animation: "walk", motion: "strafe" },
@@ -113,7 +114,7 @@ export const equipmentSurfaceGrunt = defineEntity({
         jab: { animation: "shoot", motion: "hold", action: { attack: equipmentJab } },
       },
       transitions: {
-        "*": [{ to: "idle", when: brain.hasTarget.not() }],
+        "*": [{ to: "idle", when: brain.hasTarget.not() }, { to: "idle", when: brain.targetDied }],
         idle: [
           { to: "kite", when: carries(equipmentSurfacePlasma).and(brain.hasTarget).and(brain.targetDistance.lt(6)) },
           { to: "drawRifle", when: carries(equipmentSurfaceRifle).and(wields(equipmentSurfaceRifle).not()).and(brain.targetDistance.gt(12)) },

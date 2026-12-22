@@ -256,6 +256,9 @@ M.referenceEnemyEntity = defineEntity({
       moveSpeed = 3,
       attacks = { jab, slam, lunge, charge, combo, leap, claw },
       engagementRadius = CLOSE_STANDOFF,
+      -- The engine leaves a dead target to the graph: this and the
+      -- `targetDied` row turn it from a corpse to the next living target.
+      candidateFilter = candidate.died["not"](candidate.died),
       patrol = {
         mode = "pingPong",
         points = { { 0, 0 }, { 6, 0 }, { 6, 6 } },
@@ -355,6 +358,7 @@ M.referenceEnemyEntity = defineEntity({
       },
       transitions = {
         ["*"] = {
+          { to = "patrol", when = brain.targetDied },
           -- A missing target is not enough to stand down: recent damage can
           -- still point at an unreached memory.
           {

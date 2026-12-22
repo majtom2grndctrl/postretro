@@ -86,6 +86,7 @@ pub fn presentation_command_to_wire(
         | SystemReactionCommand::SetState { .. }
         | SystemReactionCommand::SetSentiment { .. }
         | SystemReactionCommand::AdjustSentiment { .. }
+        | SystemReactionCommand::SetFriendlyFire { .. }
         | SystemReactionCommand::SetGhostAudio(_)
         | SystemReactionCommand::CellWrite { .. }
         | SystemReactionCommand::AppendText { .. }

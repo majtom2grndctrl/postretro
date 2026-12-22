@@ -251,7 +251,7 @@ impl App {
         let hosting = self.session_role() == SessionRole::Host;
         let session = self.session.as_mut().expect("gated on a session");
         let document = match session.saves.run_slots().get(index) {
-            Some(SlotFile::Occupied(document)) => document.clone(),
+            Some(SlotFile::Occupied(document)) => (**document).clone(),
             Some(SlotFile::Unreadable) => return Err(format!("run slot {index} cannot be read")),
             Some(SlotFile::Empty) => return Err(format!("run slot {index} is empty")),
             None => return Err(format!("run slot {index} is not declared")),

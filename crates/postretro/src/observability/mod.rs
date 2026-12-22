@@ -529,6 +529,7 @@ mod tests {
                         half_extents: Vec3::ONE,
                         offset: Vec3::ZERO,
                     },
+                    on_pawn: false,
                 },
             ),
             ComponentKind::Projectile => ComponentValue::Projectile(ProjectileComponent {
@@ -549,6 +550,7 @@ mod tests {
                 credit_source: "test.projectile".to_string(),
                 owner_pawn: EntityId::from_raw(1),
                 owner_life: 0,
+                owner_faction: None,
                 owner_weapon: EntityId::from_raw(2),
                 attackerless: false,
                 spawned: false,

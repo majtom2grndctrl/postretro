@@ -537,8 +537,9 @@ pub(super) fn descriptor_body_frame(
 /// needs a movement record on one of the same two paths), so the host's body
 /// frame agrees with what a client materializes. A player path alone is not a
 /// pawn: `entity_class` may name any descriptor, and one without movement (an
-/// AI behaviour, a prop) has no camera and fronts its model `+Z`.
-fn descriptor_is_player_pawn(
+/// AI behaviour, a prop) has no camera and fronts its model `+Z`, and takes a
+/// placement's faction (`sim::allegiance::spawn_faction`).
+pub(crate) fn descriptor_is_player_pawn(
     descriptor: &EntityTypeDescriptor,
     spawn_path: DescriptorSpawnPath,
 ) -> bool {
@@ -2387,29 +2388,87 @@ mod tests {
         );
     }
 
+    // A pawn carries the player faction from every pawn spawn path, over its
+    // descriptor's behavior and any faction it authors, and no tolerance.
     #[test]
-    fn player_spawn_keeps_engine_relationship_state_absent() {
+    fn player_spawn_paths_stamp_the_player_faction() {
+        let mut descriptor = player_with_movement("player");
+        descriptor.behavior = behavior_enemy_descriptor("player").behavior;
+        descriptor.faction = Some(3.0);
+        let descriptors = vec![descriptor];
         let mut reg = EntityRegistry::new();
-        let descriptors = vec![player_with_movement("player")];
 
         spawn_from_player_starts(&[spawn_point(&[])], &descriptors, &mut reg, None);
-
         let local = reg
             .local_player_pawn()
             .expect("player spawn should mark the selected local pawn");
-        let state = reg
-            .entity_state_mut(local)
-            .expect("player pawn carries entity state");
-        assert_eq!(
-            state.get(FACTION_STATE_FIELD),
-            postretro_entities::PLAYER_FACTION_INDEX,
-            "player pawn does not receive the default-enemy fallback"
-        );
-        assert_eq!(
-            state.get_opt(ARCHETYPE_TOLERANCE_STATE_FIELD),
+        let slot = crate::scripting::builtins::net_descriptor::spawn_net_slot_pawn(
+            &spawn_point(&[]),
+            &descriptors,
+            &mut reg,
             None,
-            "player pawns never inherit a brain archetype tolerance"
+        )
+        .expect("the net-slot pawn spawns");
+
+        for pawn in [local, slot] {
+            let state = reg
+                .entity_state_mut(pawn)
+                .expect("player pawn carries entity state");
+            assert_eq!(
+                state.get_opt(FACTION_STATE_FIELD),
+                Some(postretro_entities::PLAYER_FACTION_INDEX)
+            );
+            assert_eq!(
+                state.get_opt(ARCHETYPE_TOLERANCE_STATE_FIELD),
+                None,
+                "player pawns never inherit a brain archetype tolerance"
+            );
+        }
+    }
+
+    // A brainless descriptor carries its authored faction; one without stays
+    // unaligned, its field unset.
+    #[test]
+    fn brainless_descriptor_spawn_writes_only_an_authored_faction() {
+        let mut escort = stub_descriptor("escort_crate");
+        escort.health = Some(
+            postretro_scripting_core::data_descriptors::HealthDescriptor {
+                max: 50.0,
+                ..Default::default()
+            },
         );
+        let mut barrel = escort.clone();
+        barrel.canonical_name = Some("barrel".to_string());
+        escort.faction = Some(4.0);
+        let mut reg = EntityRegistry::new();
+
+        apply_data_archetype_dispatch(
+            &[placement("escort_crate", &[]), placement("barrel", &[])],
+            &[escort, barrel],
+            &HashSet::new(),
+            &mut reg,
+            None,
+        );
+
+        let ids = reg
+            .iter_with_kind(ComponentKind::Health)
+            .map(|(id, _)| id)
+            .collect::<Vec<_>>();
+        let mut factions = std::collections::BTreeMap::new();
+        for id in ids {
+            let name = reg
+                .get_component::<DescriptorProvenance>(id)
+                .expect("descriptor spawns record provenance")
+                .canonical_name
+                .clone();
+            let faction = reg
+                .entity_state_mut(id)
+                .expect("descriptor spawns carry entity state")
+                .get_opt(FACTION_STATE_FIELD);
+            factions.insert(name, faction);
+        }
+        assert_eq!(factions.get("escort_crate"), Some(&Some(4.0)));
+        assert_eq!(factions.get("barrel"), Some(&None), "unaligned");
     }
 
     // A spawn point is a place, not a pawn: N spawns and one player is one pawn.

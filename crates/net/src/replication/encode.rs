@@ -274,6 +274,7 @@ impl ServerReplication {
             state_schema_fingerprint: [0u8; 32],
             state_records: Vec::new(),
             faction_sentiment_record: None,
+            friendly_fire_record: None,
             ghost_audio: None,
             // Per recipient: the host sets it after this encode.
             input_playout: None,

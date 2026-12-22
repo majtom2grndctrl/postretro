@@ -52,6 +52,7 @@ fn fire_along_x(
         world,
         EnvironmentView::level_only(0.0),
         &HitZoneStore::new(),
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         0.0,
         WeaponFireAuthorization::Accepted,
     )
@@ -152,6 +153,7 @@ fn launch_pose(world: &CombinedCollisionWorld<'_>) -> (Vec3, Vec3) {
         world,
         &EntityRegistry::new(),
         &HitZoneStore::new(),
+        crate::sim::allegiance::ShotAllegiance::unattributed(),
         0.0,
         10.0,
     )
@@ -205,6 +207,7 @@ fn client_predicted_launch_reads_the_door_in_its_prediction() {
             &CombinedCollisionWorld::new(&static_world, &movers, poses),
             &EntityRegistry::new(),
             &HitZoneStore::new(),
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             0.0,
             1.0 / 60.0,
         )

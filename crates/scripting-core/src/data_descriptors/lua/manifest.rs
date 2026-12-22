@@ -1025,10 +1025,10 @@ pub fn drain_faction_sentiments_lua(
         let value: LuaValue = array.get(index as i64 + 1).map_err(lua_err)?;
         let entry = lua_table(value, "sentiment entry")?;
         let sentiment = get_required_f32_lua(&entry, "sentiment")?;
-        let tolerance = get_required_f32_lua(&entry, "tolerance")?;
+        let tolerance = get_optional_f32_lua(&entry, "tolerance")?;
         let decay = get_optional_f32_lua(&entry, "decay")?;
         if !sentiment.is_finite()
-            || !tolerance.is_finite()
+            || tolerance.is_some_and(|tolerance| !tolerance.is_finite())
             || decay.is_some_and(|decay| !decay.is_finite() || decay < 0.0)
         {
             return Err(DescriptorError::InvalidShape {

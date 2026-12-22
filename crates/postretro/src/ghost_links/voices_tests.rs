@@ -211,6 +211,7 @@ impl Level {
             credit_source: "rocket".to_string(),
             owner_pawn: owner,
             owner_life: 0,
+            owner_faction: None,
             owner_weapon: owner,
             attackerless: false,
             spawned: false,

@@ -59,7 +59,7 @@ pub(crate) fn apply_status_to(registry: &mut EntityRegistry, targets: &[EntityId
         if !has_health(registry, target, APPLY_STATUS) {
             continue;
         }
-        registry.apply_status(target, status, StatusApplier::Source(source), source);
+        registry.apply_status(target, status, StatusApplier::Source(source), source, None);
     }
 }
 

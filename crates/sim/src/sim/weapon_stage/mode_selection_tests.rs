@@ -230,6 +230,7 @@ impl Rig {
             &CombinedCollisionWorld::static_only(&world),
             EnvironmentView::level_only(0.0),
             &HitZoneStore::new(),
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             0.0,
             DT,
             &mut |_| {},

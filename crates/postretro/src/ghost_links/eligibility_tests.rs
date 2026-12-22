@@ -194,6 +194,7 @@ impl Scene {
                     credit_source: weapon.to_string(),
                     owner_pawn: owner,
                     owner_life: 0,
+                    owner_faction: None,
                     // An enemy's projectile carries the enemy as its damage
                     // provenance, never a weapon entity.
                     owner_weapon: owner,

@@ -201,6 +201,7 @@ fn persisted_state_roundtrips_per_owner_entries() {
             )]),
         )]),
         faction_sentiment: BTreeMap::new(),
+        friendly_fire: BTreeMap::new(),
     };
 
     let serialized = serde_json::to_vec(&persisted).unwrap();
@@ -282,6 +283,7 @@ fn faction_sentiment_roundtrips_authored_and_reserved_directional_pairs() {
         slots: BTreeMap::new(),
         per_owner: BTreeMap::new(),
         faction_sentiment: BTreeMap::new(),
+        friendly_fire: BTreeMap::new(),
     };
     assert!(collect_persisted_faction_sentiment(&mut persisted, &source, &factions).is_empty());
     assert_eq!(persisted.faction_sentiment.len(), 4);
@@ -343,6 +345,7 @@ fn faction_sentiment_decayed_to_baseline_is_absent_from_save() {
         slots: BTreeMap::new(),
         per_owner: BTreeMap::new(),
         faction_sentiment: BTreeMap::new(),
+        friendly_fire: BTreeMap::new(),
     };
     assert!(collect_persisted_faction_sentiment(&mut persisted, &sentiment, &factions).is_empty());
     assert!(persisted.faction_sentiment.is_empty());
@@ -369,6 +372,7 @@ fn faction_sentiment_restore_drops_unresolved_names_and_keeps_other_pairs() {
                 BTreeMap::from([("cabal".to_string(), 0.5)]),
             ),
         ]),
+        friendly_fire: BTreeMap::new(),
     };
 
     let mut restored = FactionSentimentState::default();
@@ -516,6 +520,7 @@ fn overlay_ignores_unknown_mismatched_and_invalid_enum_entries() {
         ]),
         per_owner: BTreeMap::new(),
         faction_sentiment: BTreeMap::new(),
+        friendly_fire: BTreeMap::new(),
     };
 
     let warnings = overlay_persisted_state(
@@ -556,6 +561,7 @@ fn overlay_ignores_bad_version_and_non_finite_rust_values() {
             )]),
         )]),
         faction_sentiment: BTreeMap::new(),
+        friendly_fire: BTreeMap::new(),
     };
     assert_eq!(
         overlay_persisted_state(
@@ -584,6 +590,7 @@ fn overlay_ignores_bad_version_and_non_finite_rust_values() {
         )]),
         per_owner: BTreeMap::new(),
         faction_sentiment: BTreeMap::new(),
+        friendly_fire: BTreeMap::new(),
     };
     assert_eq!(
         overlay_persisted_state(
@@ -610,6 +617,7 @@ fn overlay_ignores_bad_version_and_non_finite_rust_values() {
         )]),
         per_owner: BTreeMap::new(),
         faction_sentiment: BTreeMap::new(),
+        friendly_fire: BTreeMap::new(),
     };
     assert_eq!(
         overlay_persisted_state(
@@ -660,6 +668,7 @@ fn overlay_clamps_finite_out_of_range_numbers() {
         )]),
         per_owner: BTreeMap::new(),
         faction_sentiment: BTreeMap::new(),
+        friendly_fire: BTreeMap::new(),
     };
 
     let warnings = overlay_persisted_state(
@@ -731,6 +740,7 @@ fn per_owner_roundtrip_restores_only_the_matching_player_and_preserves_others() 
             )]),
         )]),
         faction_sentiment: BTreeMap::new(),
+        friendly_fire: BTreeMap::new(),
     };
     let client_document = collected_per_owner_only_state(Some(&retained), collected.per_owner);
     assert_eq!(
@@ -793,6 +803,7 @@ fn connected_local_only_restore_uses_the_assigned_roster_seat() {
             ),
         ]),
         faction_sentiment: BTreeMap::new(),
+        friendly_fire: BTreeMap::new(),
     };
     let mut table = SlotTable::new();
     declare_fixture(&mut table);
@@ -870,6 +881,7 @@ fn per_owner_overlay_applies_global_validation_and_skips_runtime_only_slots() {
             ),
         ]),
         faction_sentiment: BTreeMap::new(),
+        friendly_fire: BTreeMap::new(),
     };
 
     let warnings = overlay_persisted_state(
@@ -915,6 +927,7 @@ fn per_owner_overlay_applies_global_validation_and_skips_runtime_only_slots() {
             )]),
         )]),
         faction_sentiment: BTreeMap::new(),
+        friendly_fire: BTreeMap::new(),
     };
     assert_eq!(
         overlay_persisted_state(
@@ -958,6 +971,7 @@ fn client_save_document_keeps_its_boot_world_and_replaces_its_own_rows() {
             ]),
         )]),
         faction_sentiment: BTreeMap::new(),
+        friendly_fire: BTreeMap::new(),
     };
     let saved = collected_per_owner_only_state(
         Some(&retained),
@@ -1016,6 +1030,7 @@ fn boot_world(local_id: [u8; 16], xp: f64) -> PersistedState {
             )]),
         )]),
         faction_sentiment: BTreeMap::new(),
+        friendly_fire: BTreeMap::new(),
     }
 }
 
@@ -1267,6 +1282,7 @@ fn save_and_overlay_reject_readonly_or_non_persistent_targets() {
         ]),
         per_owner: BTreeMap::new(),
         faction_sentiment: BTreeMap::new(),
+        friendly_fire: BTreeMap::new(),
     };
     let warnings = overlay_persisted_state(
         &mut table,
@@ -1368,6 +1384,7 @@ fn deleted_ledger_entry_discards_saved_value_by_its_durable_key() {
         )]),
         per_owner: BTreeMap::new(),
         faction_sentiment: BTreeMap::new(),
+        friendly_fire: BTreeMap::new(),
     };
 
     let warnings = overlay_persisted_state(
@@ -1397,6 +1414,7 @@ fn v1_document_is_ignored_after_the_durable_key_format_bump() {
             slots: BTreeMap::from([("game.score".to_string(), PersistedValue::Number(42.0))]),
             per_owner: BTreeMap::new(),
             faction_sentiment: BTreeMap::new(),
+            friendly_fire: BTreeMap::new(),
         },
         Some(&fixture_identity()),
         &identity_membership(Some(&fixture_identity())),
@@ -1544,6 +1562,7 @@ fn join_seed_uses_only_the_local_players_retained_values() {
             ),
         ]),
         faction_sentiment: BTreeMap::new(),
+        friendly_fire: BTreeMap::new(),
     };
 
     assert_eq!(
@@ -1617,4 +1636,67 @@ fn join_seed_rejects_out_of_range_numbers_instead_of_clamping_them() {
         table.get("game.xp").unwrap().per_seat_value(Seat(7)),
         Some(&SlotValue::Number(0.0))
     );
+}
+
+// Live friendly-fire rows save by name with every default written out and
+// overlay back as the same rows; the run document carries them as a section.
+#[test]
+fn friendly_fire_rows_round_trip_by_name_through_a_run_document() {
+    use crate::scripting::save_files::LedgerDocument;
+    use postretro_entities::{
+        FriendlyFireDispatch, FriendlyFireRow, FriendlyFireRowDescriptor, FriendlyFireState,
+    };
+    use postretro_foundation::defense::{DamageTypeDeclaration, DefenseVocabulary};
+    let factions = faction_fixture();
+    let defense = DefenseVocabulary {
+        damage_types: vec![DamageTypeDeclaration {
+            name: "mend".to_string(),
+            matrix: Default::default(),
+        }],
+        ..Default::default()
+    };
+    let cabal = factions.index_for_name("cabal").unwrap();
+    let mut live = FriendlyFireState::default();
+    let mend = FriendlyFireRow::from_descriptor(&FriendlyFireRowDescriptor {
+        dispatch: Some(FriendlyFireDispatch::Types(vec!["mend".to_string()])),
+        ..FriendlyFireRowDescriptor::damage(0.0)
+    })
+    .unwrap();
+    let half = FriendlyFireRow::from_descriptor(&FriendlyFireRowDescriptor::damage(0.5)).unwrap();
+    for (from, to, row) in [
+        (cabal, PLAYER_FACTION_INDEX, &mend),
+        (PLAYER_FACTION_INDEX, cabal, &half),
+    ] {
+        live.set(from, to, row.clone(), factions.friendly_fire_row(from, to))
+            .unwrap();
+    }
+
+    let mut state = PersistedState::from_ledger(None, None, None);
+    assert!(collect_persisted_friendly_fire(&mut state, &live, &factions).is_empty());
+    let json = serde_json::to_value(state.friendly_fire()).unwrap();
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "cabal": { "@postretro.player": {
+                "damage": 0.0, "knockback": 0.0, "dispatch": ["mend"], "shots": "derived"
+            } },
+            "@postretro.player": { "cabal": {
+                "damage": 0.5, "knockback": 0.5, "dispatch": true, "shots": "stop"
+            } },
+        })
+    );
+    let run = LedgerDocument {
+        friendly_fire: state.friendly_fire().clone(),
+        ..LedgerDocument::default()
+    };
+    let reread = LedgerDocument::from_slice(&run.to_vec().unwrap()).unwrap();
+    assert_eq!(reread, run);
+
+    let restored_state = PersistedState::from_ledger(None, Some(&reread), None);
+    let mut restored = FriendlyFireState::default();
+    assert!(
+        overlay_persisted_friendly_fire(&mut restored, &factions, &defense, &restored_state)
+            .is_empty()
+    );
+    assert_eq!(restored, live);
 }

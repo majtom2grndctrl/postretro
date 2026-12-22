@@ -442,6 +442,7 @@ impl StateSlotHarness {
                     despawn_tombstones: Vec::new(),
                     slot_baselines: outcome.slot_baselines,
                     faction_sentiment_baseline: None,
+                    friendly_fire_baseline: None,
                 };
                 self.to_server
                     .enqueue(wire::encode(&ClientMessage::Ack(ack)));
@@ -465,6 +466,7 @@ impl StateSlotHarness {
                         ack.latest_snapshot_sequence,
                         &ack.slot_baselines,
                         ack.faction_sentiment_baseline,
+                        ack.friendly_fire_baseline,
                     );
                 }
                 ClientMessage::StateBaselineRefresh(StateBaselineRefreshRequest {
@@ -504,6 +506,7 @@ fn snapshot_with_state(
         state_schema_fingerprint: fingerprint,
         state_records,
         faction_sentiment_record: None,
+        friendly_fire_record: None,
         ghost_audio: None,
         input_playout: None,
         server_script_time: 0.0,
@@ -607,6 +610,7 @@ fn enemy_projectile_damages_connected_pawn_through_host_health_replication() {
     assert!(
         crate::sim::advance(
             &registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&world),
             &hit_zones,
             0.0,
@@ -618,6 +622,7 @@ fn enemy_projectile_damages_connected_pawn_through_host_health_replication() {
     );
     let contacts = crate::sim::advance(
         &registry,
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&world),
         &hit_zones,
         0.0,
@@ -746,6 +751,7 @@ fn host_splash_damage_converges_to_connected_pawn_over_conditioned_health_replic
     let mut ignored_impact_effects = |_: &mut EntityRegistry| {};
     let _ = crate::sim::advance(
         &registry,
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&world),
         &hit_zones,
         0.0,
@@ -754,6 +760,7 @@ fn host_splash_damage_converges_to_connected_pawn_over_conditioned_health_replic
     );
     let contacts = crate::sim::advance(
         &registry,
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&world),
         &hit_zones,
         0.0,

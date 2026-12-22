@@ -685,36 +685,6 @@ export function checkpoint(name: string): import("../data_script").SystemReactio
 }
 
 /**
- * Set the live sentiment from faction `from` toward faction `to` at the
- * frame-end game-logic drain. This replaces only that directional pair's live
- * value; it never changes the authored baseline. Negative values degrade the
- * relationship, while positive values bond it. Unknown faction names warn and
- * no-op when the reaction drains.
- */
-export function setSentiment(
-  from: string,
-  to: string,
-  value: number,
-): import("../data_script").SystemReactionStep {
-  return { primitive: "setSentiment", args: { from, to, value } };
-}
-
-/**
- * Add `delta` to the live sentiment from faction `from` toward faction `to`
- * at the frame-end game-logic drain. It reads the current live value, falling
- * back to the authored baseline when this directional pair has not diverged.
- * Negative deltas degrade the relationship; positive deltas bond it. Unknown
- * faction names warn and no-op when the reaction drains.
- */
-export function adjustSentiment(
-  from: string,
-  to: string,
-  delta: number,
-): import("../data_script").SystemReactionStep {
-  return { primitive: "adjustSentiment", args: { from, to, delta } };
-}
-
-/**
  * Append `text` to the current string value of the writable String slot `slot`
  * at the game-logic stage (M13 Text Entry). Pure — returns a system reaction (a
  * body on its own or a step in a sequence or array body), no engine side

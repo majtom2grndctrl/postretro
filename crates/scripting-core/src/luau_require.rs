@@ -455,8 +455,6 @@ mod tests {
                 "carries",
                 "wields",
                 "defineMod",
-                "defineFaction",
-                "sentiment",
                 "configureCommand",
                 "defineFluid",
                 "defineGhostStyle",
@@ -559,8 +557,6 @@ mod tests {
                 "createCharacter",
                 "deleteCharacter",
                 "checkpoint",
-                "setSentiment",
-                "adjustSentiment",
                 "appendText",
                 "backspaceText",
                 "clearText",
@@ -632,6 +628,58 @@ mod tests {
         assert_eq!(volume, 0.9, "the body copies the author's fields");
         assert!(same, "repeated audio require must return the same table");
         assert!(!write_ok, "postretro/audio module table must reject writes");
+        assert_eq!(
+            tracker.dependency_paths(),
+            Vec::<PathBuf>::new(),
+            "virtual SDK requires must not be recorded as file dependencies"
+        );
+    }
+
+    // The allegiance names resolve from `require("postretro/combat")`, a
+    // read-only engine singleton a mod file cannot shadow, and from nowhere
+    // else: not the root module, not `postretro/ui`, not bare globals.
+    #[test]
+    fn combat_virtual_module_exposes_the_allegiance_names_only_through_its_own_id() {
+        let dir = temp_mod_root("sdk_combat_virtual_module");
+        fs::create_dir_all(dir.join("postretro")).unwrap();
+        fs::write(
+            dir.join("postretro/combat.luau"),
+            "return { defineFaction = function() return { shadow = true } end, shadow = true }\n",
+        )
+        .unwrap();
+
+        let tracker = LuauRequireTracker::new(&dir).unwrap();
+        let lua = build_lua_state_with_require_tracking(&[], None, Some(&dir), Some(&tracker))
+            .expect("lua state");
+
+        let (faction, player, same, write_ok): (String, String, bool, bool) = lua
+            .load(
+                r#"
+                local Combat = require("postretro/combat")
+                local root = require("postretro")
+                local UI = require("postretro/ui")
+                assert(Combat.shadow == nil, "mod-root postretro/combat.luau shadowed the engine module")
+                for _, name in { "defineFaction", "sentiment", "friendlyFire", "setSentiment", "adjustSentiment", "setFriendlyFire", "playerFaction", "defaultEnemyFaction" } do
+                  assert(root[name] == nil, "root module must not expose " .. name)
+                  assert(UI[name] == nil, "postretro/ui must not expose " .. name)
+                  assert(rawget(_G, name) == nil, name .. " must not be a bare global")
+                end
+                local writeOk = pcall(function()
+                  Combat.defineFaction = nil
+                end)
+                return Combat.defineFaction("drones").name, Combat.playerFaction, Combat == require("postretro/combat"), writeOk
+                "#,
+            )
+            .eval()
+            .expect("postretro/combat resolves");
+
+        assert_eq!(faction, "drones");
+        assert_eq!(player, "@postretro.player");
+        assert!(same, "repeated combat require must return the same table");
+        assert!(
+            !write_ok,
+            "postretro/combat module table must reject writes"
+        );
         assert_eq!(
             tracker.dependency_paths(),
             Vec::<PathBuf>::new(),

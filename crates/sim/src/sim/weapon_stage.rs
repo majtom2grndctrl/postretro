@@ -22,7 +22,10 @@ pub(super) use commands::{
 };
 pub use commands::{ProjectileSource, projectile_model_body_rotation, spawn_projectile};
 pub(crate) use impact::apply_authorized_splash_impact_damage;
-pub use impact::{apply_authorized_shot_impact_damage, apply_authorized_weapon_impact_damage};
+pub use impact::{
+    apply_authorized_shot_impact_damage, apply_authorized_weapon_impact_damage,
+    apply_gated_weapon_impact,
+};
 pub(super) use resource::tick_weapon_resources;
 pub(crate) use state::{finish_lowering, transition_to_idle};
 
@@ -1954,6 +1957,7 @@ mod tests {
             &crate::collision::moving::CombinedCollisionWorld::static_only(&CollisionWorld::new()),
             postretro_collision::EnvironmentView::level_only(0.0),
             &HitZoneStore::new(),
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             0.0,
             result.authorization,
         );
@@ -2177,6 +2181,7 @@ mod tests {
             &crate::collision::moving::CombinedCollisionWorld::static_only(&wall_world()),
             postretro_collision::EnvironmentView::level_only(0.0),
             &HitZoneStore::new(),
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             0.0,
             result.authorization,
         );
@@ -2208,6 +2213,7 @@ mod tests {
             &crate::collision::moving::CombinedCollisionWorld::static_only(&CollisionWorld::new()),
             postretro_collision::EnvironmentView::level_only(0.0),
             &HitZoneStore::new(),
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             0.0,
             result.authorization,
         );
@@ -2239,6 +2245,7 @@ mod tests {
             &crate::collision::moving::CombinedCollisionWorld::static_only(&CollisionWorld::new()),
             postretro_collision::EnvironmentView::level_only(0.0),
             &HitZoneStore::new(),
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             0.0,
             result.authorization,
         );
@@ -2630,6 +2637,7 @@ mod tests {
                     &CollisionWorld::new(),
                 ),
                 &HitZoneStore::new(),
+                postretro_entities::LiveFriendlyFire::engine_defaults(),
                 0.0,
                 1.0 / 60.0,
             );
@@ -2738,6 +2746,7 @@ mod tests {
                     &CollisionWorld::new(),
                 ),
                 &HitZoneStore::new(),
+                postretro_entities::LiveFriendlyFire::engine_defaults(),
                 0.0,
                 1.0 / 60.0,
             );
@@ -4402,6 +4411,7 @@ mod tests {
             0,
             &postretro_entities::FactionRegistry::default(),
             &RefCell::new(postretro_entities::FactionSentimentState::default()),
+            &Default::default(),
             None,
             &edges,
             &edges,
@@ -5250,6 +5260,7 @@ mod tests {
 
         apply_authorized_weapon_impact_damage(
             &mut registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             weapon_id,
             None,
             &impact,
@@ -5258,6 +5269,8 @@ mod tests {
         );
         super::impact::apply_authorized_splash_impact_damage(
             &mut registry,
+            postretro_entities::FriendlyFireVerdict::IDENTITY,
+            None,
             weapon_id,
             None,
             None,
@@ -5451,7 +5464,12 @@ mod tests {
         let mut inventory = Inventory::default();
         inventory.wieldables[0] = Some(weapon_id);
         registry.set_component(attacker, inventory).unwrap();
-        apply_weapon_impact_damage(&mut registry, Some(attacker), &impact);
+        apply_weapon_impact_damage(
+            &mut registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
+            Some(attacker),
+            &impact,
+        );
 
         let health = registry.get_component::<HealthComponent>(target).unwrap();
         assert!((health.current - 75.0).abs() < f32::EPSILON);
@@ -5503,7 +5521,12 @@ mod tests {
         let mut inventory = Inventory::default();
         inventory.wieldables[0] = Some(weapon_id);
         registry.set_component(attacker, inventory).unwrap();
-        apply_weapon_impact_damage(&mut registry, Some(attacker), &impact);
+        apply_weapon_impact_damage(
+            &mut registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
+            Some(attacker),
+            &impact,
+        );
 
         let health = registry.get_component::<HealthComponent>(target).unwrap();
         assert!((health.current - 100.0).abs() < f32::EPSILON);
@@ -5654,6 +5677,7 @@ mod tests {
                         credit_source: "death-ordering".into(),
                         owner_pawn: attacker,
                         owner_life: 0,
+                        owner_faction: None,
                         owner_weapon: weapon,
                         attackerless: false,
                         spawned: false,

@@ -126,12 +126,21 @@ Transport, replication, prediction/reconciliation, state-slot replication, sessi
 
 ## Epic 16: Combat
 
-Organized as five milestones along dependency seams. Shipped: the impact-policy substrate and impact-derived death, combat presentation, resource grants, ammo, the weapon state machine, switching/inventory, pickup, client-authoritative hits, pellet spread, projectiles, enemy ranged projectiles, AoE/splash, knockback, and spread/recoil. Design intent: `context/research/weapon-model.md` and `context/research/combat-events.md`. Combat networking folds into the specs that introduce each authoritative interaction.
+Organized as milestones along dependency seams. Shipped: the impact-policy substrate and impact-derived death, combat presentation, resource grants, ammo, the weapon state machine, switching/inventory, pickup, client-authoritative hits, pellet spread, projectiles, enemy ranged projectiles, AoE/splash, knockback, and spread/recoil. Design intent: `context/research/weapon-model.md` and `context/research/combat-events.md`. Combat networking folds into the specs that introduce each authoritative interaction.
 
 ### Combat Feedback & Economy
 
 - [x] **Status effects, fluid hazards and script-damage policies** — every impact runs its policies, script damage included, so scripted traps play authored deaths. Author-named statuses (burn, shock, corrode) tick through the damage chokepoint and credit their applier. A fluid applies a status to player pawns (lava, slime). Done (`plans/done/E16--status-effects-and-hazards/`).
 - [ ] **`onDamage` per-attack aggregate** *(demand-gated)* — a per-attack reduction over impact facts (sums, counts, per-bucket). Impact policies, kill credit and the per-tick status dedupe cover known cases. Threading the shot id to the damage chokepoint belongs to `drafts/E10--stealth-opener/`.
+
+### Hit Effects
+
+Owner request 2026-12-21: blood flies off a body, and chips and dust fly out of a wall. Items build in order; the first two share a brief, since blood needs both. Cosmetic and local to each peer. Not yet drafted.
+
+- [ ] **Effects by what was hit** — the struck surface's material or the struck character picks the burst: blood from a body, sparks from metal, dust and chips from concrete. Today every contact throws the same built-in burst. The engine ships defaults; mods author their own. Open: how each peer learns what was hit.
+- [ ] **Cut-out sprites** — an alpha-tested sprite that writes depth, so dark blood and dust cover what is behind them. Today's sprites are additive and only brighten; sparks and glow stay additive. Cut-out sprites need no sort, so the particle pool can still reorder freely. Open: how they draw against water and see-through glass.
+- [ ] **3D chips** — small solid blocks tumble off a struck surface, with a cap sized for hordes. Chosen over height maps on sprites: a sprite always faces the camera, so parallax has almost nothing to show. Rigid-body debris belongs to Destruction (Future).
+- [ ] **Surface decals** — blood spatter and bullet marks that stay on world surfaces, picked the same way as the burst.
 
 ### Weapon Systems
 
@@ -386,6 +395,16 @@ Water-surface briefs outside a numbered epic.
 - [x] **reflection-probe bake optimisation** — the probe stage caches per probe: each probe keeps its whole encoded tiles, the stable faces its rays reached, and a record of what each primary ray hit. A no-op build does no probe work. A light edit re-shades only the probes whose summaries name a changed input, with no primary ray. A brush edit re-traces only the rays it crosses; an edit past the dense-change cutoff (half the triangles) captures whole. Warm builds equal cold byte for byte, `--release` never reads the probe cache, and a re-saved map with brushes reordered hits every entry. The prefilter's per-texel work stays bounded per doubling (5.29×, then 4.72×), and the stage's peak memory follows workers, not probe count. Capture reach was built and retired (owner, 2026-12-09): on a production-style map it clipped few rays and saved no time. On `stress-warren-mini-glossy` (256 probes, 128², dev): cold 15.8 s, no-op 1.3 s, one-brush 11.1 s, one-light 11.2 s. Recorded limits: an edit that moves a probe leaves its old parts for the sweep; a distant edit can still re-frame probes sharing a glossy facing; undoing an edit costs about what the edit did. Done (`plans/done/reflection-probe-bake-optimisation`).
 - [x] **reflection-probe streaming** — probes stream per class through the shared issuer and drain. A per-cell fit replaces the level's 256 cap (ceilings water 256, world-face 1024), and each load's water and world-face pools are sized from a compiled bound (E25 U3). A non-resident probe renders as unbound and fades in over 0.25 s on install, and glossy reflections end at a 24 m reflection distance. Glossy reflections are now on by default; `prl-build --no-glossy-reflections` opts out. On `stress-warren-mini-glossy` (532 world probes, bound 88, 110 slots) the world pool is 1.53 MB streamed against 7.26 MB all-resident at 128², with no GPU-time change on the 5300M or the GTX 1660 Super (DX12, Vulkan). A camera outside every cell demands no world-face probe, a content rule: wrap a hull around vista shots. Owner walks outstanding at landing: the reflection-distance boundary, the glossy look A/B at 128 and 512, and interior pop and teleport fade-in. Done (`plans/done/reflection-probe-streaming`).
 - **reflection-probe seams: retired (owner, 2026-11-22).** Probe blending is not the path. Capture exclusion plus SSR solves its motivating case, pillars built into water. Crossfades cannot fix near geometry: two capture points see it from different sides, so the band doubles or smears it, and the IP rules forbid filling one probe's capture shadow from another. Probe boundaries go behind occluders, as an authoring rule (Control switches probes at wall corners, never in open floor). Near geometry goes to capture exclusion plus a screen-space layer. A glossy floor around a freestanding monument follows water's rules (`glossy-world-reflections`): a compile-time size rule keeps small brushes out of the floor's probe, and glossy floors carry their own screen-space layer. The seams draft and its blend-cost spike stay on branch `claude/probe-streaming-brief-364a5e` for the record.
+
+---
+
+## See-Through Surfaces
+
+Fences, grates and glass, outside a numbered epic.
+
+- [ ] **See-through surfaces** — a brush or mover whose texture has alpha holes is a fence: players walk on it, and see and shoot through it. A texture marked translucent is glass: seen through, lit and shot-proof. A height map gives holes and cracks visible inner walls. Builds after Epic 16's combat allegiance. Ready: `ready/see-through-surfaces/`.
+- [ ] **Shadows through cutouts** — a fence casts a shadow with its holes in it, baked and dynamic. Until then a fence casts none. Not yet drafted.
+- [ ] **Probe reflections on glass** — glass reflects the room from the baked reflection probes. Not yet drafted.
 
 ---
 

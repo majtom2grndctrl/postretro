@@ -22,12 +22,13 @@ pub use accessibility::implicit_role;
 pub use envelope::{AnchoredTree, CaptureMode, TreeBackground};
 pub use focus::{FocusKind, FocusNeighbors, FocusPolicy, RepeatPolicy};
 pub use image::ImageWidget;
+pub use postretro_foundation::{FontStyle, FontWeight};
 pub use predicate_compare::{
     CompareOp, PredicateCompare, unknown_compare_op_reason, validate_predicate_compare,
 };
 pub use values::{
-    Align, BindSource, Border, BoundScalar, CellInit, ColorValue, Easing, LocalState, Predicate,
-    PredicateValue, ScalarValue, SpacingValue, TextTween,
+    Align, BindSource, Border, BoundScalar, CellInit, ColorValue, Easing, FontWeightValue,
+    LocalState, Predicate, PredicateValue, ScalarValue, SpacingValue, TextTween,
 };
 pub use widgets::{
     AnnounceWidget, BarExitFade, BarMax, BarMaxStateRef, BarWidget, ButtonWidget, ContainerWidget,

@@ -16,8 +16,8 @@
 
 import type { CommandId } from "postretro";
 import type { LocalizedText } from "./text";
-import type { ColorToken, FontToken, SpacingToken } from "./theme";
-import { __unwrapThemeToken } from "./theme";
+import type { ColorToken, FontToken, FontWeightToken, SpacingToken, TokenCategory } from "./theme";
+import { __isFontWeight, __unwrapThemeToken } from "./theme";
 import { buildPredicateCompare } from "./predicate_compare";
 
 // --- Shared wire-shape aliases ----------------------------------------------
@@ -290,7 +290,7 @@ function requireFiniteF32Number(value: unknown, field: string, factory: string):
 
 function unwrapToken(
   value: unknown,
-  category: "color" | "font" | "spacing",
+  category: TokenCategory,
   field: string,
   factory: string,
 ): string | undefined {
@@ -376,6 +376,20 @@ function requireFontToken(value: unknown, field: string, factory: string): strin
     throw new Error(`${factory}: \`${field}\` must be a font token object, not a raw string`);
   }
   throw new Error(`${factory}: \`${field}\` must be a font token`);
+}
+
+function requireFontWeight(value: unknown, field: string, factory: string): number | string {
+  const token = unwrapToken(value, "fontWeight", field, factory);
+  if (token !== undefined) {
+    return token;
+  }
+  if (typeof value === "string") {
+    throw new Error(`${factory}: \`${field}\` must be a fontWeight token object, not a raw string`);
+  }
+  if (!__isFontWeight(value)) {
+    throw new Error(`${factory}: \`${field}\` must be a whole number from 1 to 1000 or a fontWeight token`);
+  }
+  return value;
 }
 
 function validateEasing(value: unknown, field: string, factory: string): void {
@@ -673,6 +687,14 @@ export type TextProps = {
   fontSize?: number;
   color?: WidgetColor;
   font?: FontToken;
+  /**
+   * How heavy the text draws: a token from `getDesignTokens(theme)`, or a whole
+   * number from 1 to 1000. Prefer a token: a theme cannot restyle a number.
+   * Omitted, the text draws at the theme's `regular` weight.
+   */
+  fontWeight?: FontWeightToken | number;
+  /** Upright or italic. Omitted means `"normal"`. */
+  fontStyle?: "normal" | "italic";
   bind?: TextBindProp;
   styleRanges?: StyleRangesProp;
   id?: string;
@@ -685,8 +707,9 @@ export type TextProps = {
 
 /**
  * A `text` leaf. `content` is the literal/fallback string; `fontSize` defaults to
- * 12 (logical px); `color` defaults to opaque white. An optional `bind` resolves
- * the rendered string from a store slot; `styleRanges` recolors by value.
+ * 12 (logical px); `color` defaults to opaque white; `fontWeight` and `fontStyle`
+ * pick a face of `font`. An optional `bind` resolves the rendered string from a
+ * store slot; `styleRanges` recolors by value.
  * `mask: true` draws one `*` per character (grapheme) instead, for a password
  * field, and keeps the content from screen readers.
  * Mirrors `descriptor.rs` `TextWidget`.
@@ -703,6 +726,15 @@ export function Text(props: TextProps): WidgetDescriptor {
   applyFocusFields(out, props, "Text");
   if (props.font !== undefined) {
     out.font = requireFontToken(props.font, "font", "Text");
+  }
+  if (props.fontWeight !== undefined) {
+    out.fontWeight = requireFontWeight(props.fontWeight, "fontWeight", "Text");
+  }
+  if (props.fontStyle !== undefined) {
+    if (props.fontStyle !== "normal" && props.fontStyle !== "italic") {
+      throw new Error('Text: `fontStyle` must be "normal" or "italic"');
+    }
+    out.fontStyle = props.fontStyle;
   }
   const bind = buildBind(props.bind, "Text", "text");
   if (bind !== undefined) out.bind = bind;

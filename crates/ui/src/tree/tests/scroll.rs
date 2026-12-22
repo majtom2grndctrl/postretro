@@ -44,7 +44,7 @@ fn menu(body: &str) -> AnchoredTree {
 struct Harness {
     tree: AnchoredTree,
     ui: UiTree,
-    fs: cosmic_text::FontSystem,
+    fs: crate::text::FontSystem,
     slots: HashMap<String, SlotValue>,
 }
 

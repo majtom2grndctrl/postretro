@@ -2,17 +2,19 @@
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency)
 
 use super::eviction_split::{EvictionSplit, EvictionStep, SplitLap};
-use super::gpu::{WORD_SPAN_MAX_GAP, WordRun, bridge_word_runs, capture_moment_texels};
+#[cfg(test)]
+use super::gpu::WORD_SPAN_MAX_GAP;
+use super::gpu::{WordRun, bridge_word_runs, capture_moment_texels};
 use super::requests::{WordRequest, merge_word_runs};
 use super::*;
 
-/// How a batch's word spans bridge unchanged words: `promotion` and
-/// `eviction` join one cluster's own changed words, `across` joins the runs
-/// of different clusters. A bridged word is copied from the mirror, which
-/// equals the GPU outside the changed set (`WORD_SPAN_MAX_GAP`).
+/// How a batch's compose spans bridge unchanged words: `eviction` joins one
+/// cluster's own zeroed words, `across` joins the runs of different clusters.
+/// A bridged word is copied from the mirror, which equals the GPU outside the
+/// changed set. A promotion changes no compose word: its
+/// sampled words travel in the moment texels alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct WordSpanRule {
-    pub(super) promotion: u32,
     pub(super) eviction: u32,
     pub(super) across: u32,
 }
@@ -20,7 +22,6 @@ pub(super) struct WordSpanRule {
 /// The per-cluster packing every writer used before batches shared a pack.
 #[cfg(test)]
 pub(super) const PER_CLUSTER_SPANS: WordSpanRule = WordSpanRule {
-    promotion: WORD_SPAN_MAX_GAP,
     eviction: WORD_SPAN_MAX_GAP,
     across: WORD_SPAN_MAX_GAP,
 };
@@ -32,11 +33,8 @@ pub(super) const PER_CLUSTER_SPANS: WordSpanRule = WordSpanRule {
 /// against wider gaps on the synthetic cohort (`eviction_gap_table`).
 pub(super) const EVICTION_WORD_SPAN_MAX_GAP: u32 = 0;
 
-/// A batch keeps a promoted cluster's own bridges, bridges no eviction, and
-/// joins clusters only where their runs touch: promotion alone stages no more
-/// than it did per cluster, and one promoted cluster stages exactly that.
+/// A batch bridges no eviction, and joins clusters only where their runs touch.
 pub(super) const BATCH_SPANS: WordSpanRule = WordSpanRule {
-    promotion: WORD_SPAN_MAX_GAP,
     eviction: EVICTION_WORD_SPAN_MAX_GAP,
     across: 0,
 };
@@ -54,8 +52,8 @@ pub(super) struct SentWords {
 /// once when the request's last writer is done (`stage_word_changes`).
 #[derive(Default)]
 pub(super) struct DrainWordChanges {
+    /// The compose words evictions zeroed.
     compose_runs: Vec<WordRun>,
-    sampled_runs: Vec<WordRun>,
     /// Every sampled-word and moment change in order, so the last per probe
     /// wins as it did across per-cluster writes.
     samples: Vec<(u32, u16, u16)>,
@@ -73,14 +71,14 @@ pub(super) struct DrainWordChanges {
 }
 
 impl DrainWordChanges {
-    /// Every recorded change carries a sample; compose runs come with one.
+    /// Every recorded change carries a sample; an eviction's runs come with
+    /// theirs.
     pub(super) fn is_empty(&self) -> bool {
         self.samples.is_empty()
     }
 
     fn clear(&mut self) {
         self.compose_runs.clear();
-        self.sampled_runs.clear();
         self.samples.clear();
         self.evicted = false;
     }
@@ -138,14 +136,35 @@ pub(super) struct WordStagingProbe {
     pub(super) image: Option<WordImage>,
 }
 
-/// CPU stand-ins for the compose and sampled word buffers and the moment
-/// texture, one texel per dense index.
+/// CPU stand-ins for the compose word buffer and the moment texture, one
+/// texel per dense index, its sampled word in B/A.
 #[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct WordImage {
     pub(super) compose: Vec<u32>,
-    pub(super) sampled: Vec<u32>,
     pub(super) moments: Vec<[u16; 4]>,
+}
+
+#[cfg(test)]
+impl WordImage {
+    /// The image of a GPU that holds these mirrors, its texels' moments zero.
+    pub(super) fn of_mirrors(compose: &[u32], sampled: &[u32]) -> Self {
+        Self {
+            compose: compose.to_vec(),
+            moments: sampled
+                .iter()
+                .map(|&word| [0, 0, word as u16, (word >> 16) as u16])
+                .collect(),
+        }
+    }
+
+    /// The word the sampler would read at every probe.
+    pub(super) fn sampled_words(&self) -> Vec<u32> {
+        self.moments
+            .iter()
+            .map(|texel| u32::from(texel[2]) | u32::from(texel[3]) << 16)
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -192,27 +211,21 @@ impl ShResidencyState {
         }
         let rule = self.word_changes.rule();
         let changes = &mut self.word_changes;
-        changes.scratch.clear();
-        changes
-            .scratch
-            .extend(samples.iter().map(|&(dense, _, _)| dense));
-        let first = changes.sampled_runs.len();
-        bridge_word_runs(
-            &mut changes.scratch,
-            if evicted {
-                rule.eviction
-            } else {
-                rule.promotion
-            },
-            self.sampled_words.len().min(self.compose_words.len()),
-            &mut changes.sampled_runs,
-        )?;
         if evicted {
-            // An eviction zeroes both mirrors at the same probes.
-            let (_, runs) = changes.sampled_runs.split_at(first);
-            changes.compose_runs.extend_from_slice(runs);
+            changes.scratch.clear();
+            changes
+                .scratch
+                .extend(samples.iter().map(|&(dense, _, _)| dense));
+            let first = changes.compose_runs.len();
+            bridge_word_runs(
+                &mut changes.scratch,
+                rule.eviction,
+                self.sampled_words.len().min(self.compose_words.len()),
+                &mut changes.compose_runs,
+            )?;
             changes.evicted = true;
-            self.eviction_split.count_runs(runs.len());
+            self.eviction_split
+                .count_runs(changes.compose_runs.len() - first);
         }
         changes.samples.extend_from_slice(samples);
         #[cfg(test)]
@@ -220,7 +233,7 @@ impl ShResidencyState {
             changes
                 .probe
                 .changed
-                .extend(changes.scratch.iter().copied());
+                .extend(samples.iter().map(|&(dense, _, _)| dense));
             if changes.probe.per_cluster_reference {
                 return self.stage_word_changes(request, references);
             }
@@ -275,18 +288,16 @@ impl ShResidencyState {
                     .map(|(dense, &(mean, mean_sq))| (dense, mean, mean_sq)),
             );
         }
-        let first = changes.sampled_runs.len();
+        let first = changes.compose_runs.len();
         for &(begin, end) in released {
-            match changes.sampled_runs[first..].last_mut() {
+            match changes.compose_runs[first..].last_mut() {
                 Some((_, last_end)) if begin - *last_end <= rule.eviction => *last_end = end,
-                _ => changes.sampled_runs.push((begin, end)),
+                _ => changes.compose_runs.push((begin, end)),
             }
         }
-        // An eviction zeroes both mirrors at the same probes.
-        let (_, runs) = changes.sampled_runs.split_at(first);
-        changes.compose_runs.extend_from_slice(runs);
         changes.evicted = true;
-        self.eviction_split.count_runs(runs.len());
+        self.eviction_split
+            .count_runs(changes.compose_runs.len() - first);
         #[cfg(test)]
         changes
             .probe
@@ -338,21 +349,9 @@ impl ShResidencyState {
         let mut split = EvictionSplit::default();
         let mut lap = SplitLap::start();
         let mut compose_runs = std::mem::take(&mut changes.compose_runs);
-        let mut sampled_runs = std::mem::take(&mut changes.sampled_runs);
-        // A request that only evicts zeroes both mirrors at the same runs:
-        // merge them once.
-        let same = compose_runs == sampled_runs;
-        merge_word_runs(&mut sampled_runs, rule.across);
-        if same {
-            compose_runs.clone_from(&sampled_runs);
-        } else {
-            merge_word_runs(&mut compose_runs, rule.across);
-        }
+        merge_word_runs(&mut compose_runs, rule.across);
         let mut piece = WordRequest::default();
-        let words = piece
-            .compose
-            .capture(&self.compose_words, &compose_runs)
-            .and_then(|()| piece.sampled.capture(&self.sampled_words, &sampled_runs));
+        let words = piece.compose.capture(&self.compose_words, &compose_runs);
         lap.charge(&mut split, EvictionStep::CaptureWords);
         let captured = words.and_then(|()| {
             capture_moment_texels(&self.sampled_words, &changes.samples, grid, references)
@@ -360,17 +359,15 @@ impl ShResidencyState {
         lap.charge(&mut split, EvictionStep::CaptureTexels);
         if changes.evicted {
             split.count_capture(
-                sampled_runs.len(),
+                compose_runs.len(),
                 references.tile_count(),
                 references.entry_count(),
             );
             self.eviction_split.absorb(split);
         }
-        // Keep the run vectors' storage for the next request.
+        // Keep the run vector's storage for the next request.
         compose_runs.clear();
-        sampled_runs.clear();
         changes.compose_runs = compose_runs;
-        changes.sampled_runs = sampled_runs;
         piece.moments = captured?;
         Ok(piece)
     }
@@ -384,12 +381,7 @@ impl ShResidencyState {
         probe.copies += packed.copy_count();
         probe.moment_copies += packed.moment_copy_count();
         if let Some(image) = probe.image.as_mut() {
-            packed.apply_to(
-                &mut image.compose,
-                &mut image.sampled,
-                &mut image.moments,
-                self.grid_dimensions,
-            );
+            packed.apply_to(&mut image.compose, &mut image.moments, self.grid_dimensions);
         }
         Ok(())
     }

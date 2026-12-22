@@ -69,6 +69,7 @@ mod declaration_list;
 mod equipment_lowering;
 mod error;
 mod fluids;
+mod fonts;
 mod ghost_flag;
 mod ghost_styles;
 mod input_block;
@@ -144,6 +145,8 @@ pub(crate) use charge_interrupts::*;
 pub(crate) use equipment_lowering::equipment_entries_from_json;
 pub use error::*;
 pub use fluids::{drain_fluids_js, drain_fluids_lua};
+pub(crate) use fonts::*;
+pub use fonts::{drain_fonts_js, drain_fonts_lua};
 pub(crate) use ghost_flag::*;
 pub use ghost_styles::{drain_ghost_styles_js, drain_ghost_styles_lua};
 pub(crate) use life_states::*;
@@ -168,7 +171,8 @@ pub use postretro_entities::data_descriptors::{
 };
 pub use postretro_foundation::data_descriptors::LightDescriptor;
 pub use postretro_foundation::data_descriptors::types::{
-    behavior::*, combat::*, fluid::*, ghost_style::*, knockback::*, manifest::*, movement::*,
+    behavior::*, combat::*, fluid::*, font::*, ghost_style::*, knockback::*, manifest::*,
+    movement::*,
 };
 
 pub use js::audio_profile::*;

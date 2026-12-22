@@ -19,13 +19,16 @@ const pauseTheme = defineTheme({
     primary: "JetBrains Mono",
     mono: "JetBrains Mono",
   },
+  fontWeight: {
+    strong: 700,
+  },
   spacing: {
     m: 8,
     l: 16,
   },
 });
 
-const { color, font, spacing } = getDesignTokens(pauseTheme);
+const { color, font, fontWeight, spacing } = getDesignTokens(pauseTheme);
 
 export const pauseMenu = defineUiTree({
   name: "pauseMenu",
@@ -50,6 +53,7 @@ export const pauseMenu = defineUiTree({
         Text({
           content: "PAUSED",
           font: font.mono,
+          fontWeight: fontWeight.strong,
           color: color.ok,
         }),
         // The frontend's grammar: boxed controls, and the footer's way back,

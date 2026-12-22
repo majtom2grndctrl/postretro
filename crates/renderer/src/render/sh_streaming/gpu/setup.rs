@@ -138,14 +138,6 @@ impl StreamingGpuPools {
                 | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
-        let sampled_indirection = device.new_buffer(&wgpu::BufferDescriptor {
-            label: Some("Streamed SH Sampled Indirection Mirror"),
-            size: indirection_len,
-            usage: wgpu::BufferUsages::STORAGE
-                | wgpu::BufferUsages::COPY_DST
-                | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        });
 
         let grid_info = create_grid_info(
             device,
@@ -211,8 +203,7 @@ impl StreamingGpuPools {
             })
             .ok_or(ShResidencyDrainError::SlotOverflow)?;
         let fixed_metadata_bytes = indirection_len
-            .checked_mul(2)
-            .and_then(|bytes| bytes.checked_add(96))
+            .checked_add(96)
             .and_then(|bytes| {
                 bytes.checked_add(texture_bytes(
                     wgpu::TextureFormat::Rgba16Uint,
@@ -272,7 +263,6 @@ impl StreamingGpuPools {
             direct_intermediate: dense.direct_intermediate,
             depth_moments,
             compose_indirection,
-            sampled_indirection,
             grid_info,
             indirect_compose,
             direct_compose,

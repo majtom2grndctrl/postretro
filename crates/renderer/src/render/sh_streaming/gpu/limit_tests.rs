@@ -1,4 +1,5 @@
 //! GPU-backed SH growth limit and drain transaction proofs.
+use super::shared_storage_tests::gpu_sampled_words;
 use super::*;
 use crate::render::GpuDevice;
 
@@ -326,11 +327,7 @@ fn sh_growth_dense_clamps_and_limit_precedes_retirement() {
         f.drain_many(&device, &queue, &[]).unwrap();
         assert!(f.state.sampleable.contains(&0));
         assert_eq!(
-            first_buffer_word(
-                &device,
-                &queue,
-                &f.state.gpu.as_ref().unwrap().sampled_indirection
-            ),
+            gpu_sampled_words(&f, &device, &queue)[0],
             2 | 4 | (layers << 5)
         );
         finish_retirement(&mut f, &device);
@@ -484,14 +481,7 @@ fn sh_growth_sparse_clamps_every_family_and_preflights_the_whole_transaction() {
             f.compose(&device, &queue);
             f.drain_many(&device, &queue, &[]).unwrap();
             assert!(f.state.sampleable.contains(&0));
-            assert_ne!(
-                first_buffer_word(
-                    &device,
-                    &queue,
-                    &f.state.gpu.as_ref().unwrap().sampled_indirection
-                ),
-                0
-            );
+            assert_ne!(gpu_sampled_words(&f, &device, &queue)[0], 0);
             finish_retirement(&mut f, &device);
             // Demand past the bound clamps to it; only the need can refuse.
             let needed = (
@@ -715,14 +705,7 @@ fn sh_growth_keeps_dense_commit_when_sparse_refuses_and_classifies_later_cluster
         first_texture_pixel(&device, &queue, &f.state.gpu.as_ref().unwrap().total),
         marker
     );
-    assert_ne!(
-        first_buffer_word(
-            &device,
-            &queue,
-            &f.state.gpu.as_ref().unwrap().sampled_indirection
-        ),
-        0
-    );
+    assert_ne!(gpu_sampled_words(&f, &device, &queue)[0], 0);
     assert!(f.state.sampleable.contains(&0));
     assert_eq!(f.state.installed.len(), 1);
     retirement.store(true, Ordering::Release);
@@ -1128,33 +1111,6 @@ fn loader_validated_chunk(f: &UploadOrderSh) -> postretro_level_loader::Prepared
         generation: prepared.generation,
         content_tag: prepared.content_tag,
     }
-}
-
-fn first_buffer_word(device: &GpuDevice, queue: &UploadQueue, source: &wgpu::Buffer) -> u32 {
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("SH sampled-indirection proof readback"),
-        size: 4,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut encoder = device.create_command_encoder(&Default::default());
-    encoder.copy_buffer_to_buffer(source, 0, &buffer, 0, 4);
-    queue.submit([encoder.finish()]);
-    let (send, receive) = std::sync::mpsc::channel();
-    buffer
-        .slice(..)
-        .map_async(wgpu::MapMode::Read, move |result| {
-            send.send(result).unwrap();
-        });
-    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    receive.recv().unwrap().unwrap();
-    let word = u32::from_le_bytes(
-        buffer.slice(..).get_mapped_range().unwrap()[..4]
-            .try_into()
-            .unwrap(),
-    );
-    buffer.unmap();
-    word
 }
 
 #[test]

@@ -13,7 +13,7 @@ const FALLBACK_MARKER: &str = "FALLBACK HUD HP --";
 const FALLBACK_HEALTH: &str = "FALLBACK HUD HP 42";
 const FALLBACK_OPEN_SEATS: &str = "OPEN SEATS 6";
 
-fn font_system() -> cosmic_text::FontSystem {
+fn font_system() -> crate::text::FontSystem {
     crate::text::build_font_system()
 }
 
@@ -101,12 +101,7 @@ fn fallback_hud_uses_mono_theme_font() {
     );
 
     let mut fs = font_system();
-    let (mono_w, _) = measure_run(
-        &mut fs,
-        FALLBACK_HEALTH,
-        label.font_size,
-        UI_MONO_FONT_FAMILY,
-    );
+    let (mono_w, _) = measure_run(&mut fs, FALLBACK_HEALTH, label.font_size, label.face());
     assert!(
         mono_w > 0.0,
         "mono fallback text must measure to a visible width",

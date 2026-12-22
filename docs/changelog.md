@@ -199,6 +199,14 @@ someone holding the previous version's bundle takes.
 - The reference `stance_reference_enemy` no longer picks up a corpse as its
   target again after leaving it. If you copied its behavior, add
   `candidateFilter: candidate.died.not()`.
+- A packaged Luau mod keeps its shared modules. `postretro dist` left out every
+  `.luau` file under `scripts/`, so a level script that required one loaded with
+  none of its behavior, and a start script that required one stopped the game
+  from starting. All of the mod's `.luau` files now ship, as readable source.
+  Package your game again to pick this up.
+- `postretro dist` ships the levels named in a file your `start-script.luau`
+  requires. Before, only paths written in the start script itself counted, and
+  the others were left out with no error.
 
 ## 0.3.0 — 2026-12-12
 

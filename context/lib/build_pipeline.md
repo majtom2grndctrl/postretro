@@ -1267,8 +1267,8 @@ The seam is stage 1. Building release binaries needs cargo; stages 2 through 7 a
 The stages run in this order, and the order is a contract other tooling reads:
 
 1. **Release binaries.** `postretro-engine`, `prl-build`, and `scripts-build` at `--release`, with no non-default features, so a payload carries no dev-tools, observability, or capture surface. This is the one stage that needs cargo, and the one stage the tool does not own: it receives the resulting paths.
-2. **Entry-script bundle.** The mod root's `start-script.ts` bundles through `scripts-build` into scratch, or its `start-script.luau` copies into scratch verbatim. Exactly one of the two may be present: `dist` has no rule for picking an entry language and refuses to invent one, which is stricter than the pair the engine itself rejects at init (`scripting.md` §2).
-3. **Level-set resolution.** Reads the shipped set out of the script stage 2 emitted (§Shipped level set).
+2. **Entry-script bundle.** The mod root's `start-script.ts` bundles through `scripts-build` into scratch, or its `start-script.luau` copies into scratch verbatim, its modules left to the payload (§Shipped scripts). Exactly one of the two may be present: `dist` has no rule for picking an entry language and refuses to invent one, which is stricter than the pair the engine itself rejects at init (`scripting.md` §2).
+3. **Level-set resolution.** Reads the shipped set out of the script stage 2 emitted and the modules a Luau one requires (§Shipped level set).
 4. **Model-texture bake.** Every glTF under the mod's `models/` bakes its material bundles into the project's materials tree. prl-build bakes model textures only for `prop_mesh` placements (§Baked texture mips), so a mod declaring its rigs, viewmodels, and enemies in script reaches a payload with no sidecar for them and renders placeholders without failing. The same walk refuses a skinned model whose `clipLibrary` is missing or resolves outside the mod root (`resource_management.md` §7).
 5. **Payload assembly.** Deletes the payload root, then writes the engine binary, the launcher, the engine-owned `core/` tree, and the mod tree, with source-only and stale generated files excluded.
 6. **Level bakes.** One `prl-build --release` per resolved level, written straight into the payload.
@@ -1296,6 +1296,12 @@ A payload reproduces the tree the engine expects, rooted at the payload director
 `core/` holds what the engine owns and a mounted game never replaces, so it sits outside `content/` and `--mod` never redirects it. It is deliberately one path component, which keeps it outside the two-component shape a mod root must have (§Baked texture mips) — engine assets are not a mod. Stage 5 copies it from the **install root**, never from the project: a game repository carries no engine assets, and a project that happens to hold a directory of that name does not get to stand in for the engine's. The install root is named by `--install-root <dir>` or derived from the tool's own executable location; a checkout is the one layout that derivation cannot see, so `xtask` names the workspace explicitly.
 
 Content paths resolve cwd-relative (`ui.md` §5), so the payload is correct only as a whole tree with the working directory pinned to its root. Flattening it, or moving `core/`, breaks paths the engine hardcodes. The launcher pins that directory rather than trusting the caller's, so a shortcut or a launch from elsewhere resolves the same, and passes no map argument, so the mod's frontend drives the first screen (`boot_sequence.md` §1).
+
+### Shipped scripts
+
+TypeScript ships bundled: each emitted script carries its imports, so a payload holds no `.ts`, and no `.js` but the entry. **Luau ships as files.** The entry script and each level's embedded script stay unbundled, and the engine reads the modules they `require` from the mod root at run time (`scripting.md` §2), so a payload carries every `.luau` file in the mod, whatever the entry language: a TypeScript mod may give a level a Luau data script. A module left out fails no stage, because every bake reads the source tree; the level then loads with none of its behavior, or mod init fails.
+
+A level's own Luau script therefore ships twice, embedded and as a file nothing reads. Telling modules from entries would need a scan of `require` calls, which a computed path defeats.
 
 ### Authoring launch
 
@@ -1351,9 +1357,9 @@ Compiler scratch is the other build leftover: `prl-build`'s `.<name>.prl.pack-*.
 
 ### Shipped level set
 
-The levels a payload ships are the `maps/<name>.prl` string literals in the entry script stage 2 emitted, found by a textual scan. The mod's catalog is the record of which levels the mod offers, and the emitted bundle carries every catalog `path` as a literal; the maps directory holds fixtures, feature demos, and capture rigs under the same extension as the sources behind offered levels, and tells them apart by nothing.
+The levels a payload ships are the `maps/<name>.prl` string literals in the entry script stage 2 emitted, found by a textual scan. A bundled TypeScript entry already holds its imports' literals; for a Luau entry the scan also reads each module reached through a literal `require("...")`, directly or through another module. The mod's catalog is the record of which levels the mod offers, and the emitted bundle carries every catalog `path` as a literal; the maps directory holds fixtures, feature demos, and capture rigs under the same extension as the sources behind offered levels, and tells them apart by nothing.
 
-That scan is the whole of the visibility. A catalog path assembled at runtime rather than written as a literal ships nothing and reports nothing — no stage ever saw the level, so no check fires and the recipient gets a menu button that loads nothing. The exposure is accepted, not mitigated.
+That scan is the whole of the visibility. A catalog path assembled at runtime rather than written as a literal ships nothing and reports nothing — no stage ever saw the level, so no check fires and the recipient gets a menu button that loads nothing. A Luau catalog module required by a computed path is missed the same way. The exposure is accepted, not mitigated.
 
 Each resolved level bakes from `content/<mod>/maps/<stem>.map` at default flags. A manifest `[[recipes]]` entry exists for a level whose source or compiler flags that default cannot infer; it is keyed by output path, and a recipe matching no scanned literal is reported as an orphan rather than passing silently.
 

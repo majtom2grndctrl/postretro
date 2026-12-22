@@ -19,6 +19,7 @@ use crate::flag::match_flag;
 use crate::project::{Project, ProjectLocation};
 
 pub(crate) mod launcher;
+mod luau_modules;
 pub(crate) mod payload;
 pub(crate) mod remove;
 pub(crate) mod resolve;
@@ -52,7 +53,7 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
     let engine = cli.binaries.resolve(Helper::ReleaseEngine)?;
 
     let (entry_ext, entry_script) = stages::emit_entry_script(&project, &scripts_build)?;
-    let resolved = stages::resolve_levels(&entry_script, &project)?;
+    let resolved = stages::resolve_levels(entry_ext, &entry_script, &project)?;
     let state = RunState {
         entry_ext,
         entry_script,

@@ -152,6 +152,13 @@ A payload is correct only as a whole tree with the working directory pinned to
 its root. The launcher does that pinning itself, so it works from a shortcut or
 a double-click. Do not flatten the folder, and do not move `core/`.
 
+Your scripts ship in two ways. TypeScript is bundled: the payload holds one
+compiled `start-script.js`, each level carries its own compiled script, and no
+`.ts` file ships. Luau is not bundled, so **every `.luau` file in your mod ships
+as readable source**, and `require` finds your modules in the payload where it
+found them in development. Keep a `.luau` file you do not want to ship outside
+the mod folder.
+
 ## Choose the levels and bake recipes
 
 The shipped level set is the `maps/<name>.prl` paths written **literally** in
@@ -163,6 +170,10 @@ script names no level, like the bundle's empty starter, is refused.
 A path the script assembles at runtime rather than writing as a literal ships
 nothing and reports nothing — no stage ever saw the level, so the recipient gets
 a menu entry that loads nothing. Write catalog paths as plain string literals.
+
+The catalog may sit in a file of its own that the start script imports. In Luau,
+load that file with a plain string, as in `require("./scripts/catalog")`: a path
+built at runtime hides the file, and its levels, from the tool.
 
 Add a `[[recipes]]` entry to `postretro.toml` when a level needs a non-default
 map source or extra bake arguments. The `output` must match the catalog literal

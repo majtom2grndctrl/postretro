@@ -154,18 +154,12 @@ pub(super) fn should_exclude(path: &Path, mod_root: &Path, emitted: EntryExt) ->
         return true;
     }
 
-    if extension(path) != Some("luau") {
-        return false;
-    }
-
-    let Ok(relative) = path.strip_prefix(mod_root) else {
-        return false;
-    };
-    if relative.starts_with("scripts") {
-        return true;
-    }
-
-    emitted == EntryExt::Js && relative.components().count() == 1
+    // Any other Luau file may be a module a shipped script requires, and the
+    // engine reads those from the mod root at run time. An embedded level script
+    // ships beside them unread: telling the two apart would take a `require` scan
+    // that computed paths defeat.
+    emitted == EntryExt::Js
+        && path.strip_prefix(mod_root) == Ok(Path::new(EntryExt::Luau.file_name()))
 }
 
 /// Copy a content tree while excluding source-only and stale generated files.
@@ -766,29 +760,26 @@ mod tests {
         }
     }
 
+    /// Only the entry script is language-dependent. Any other Luau file may be a
+    /// module a shipped script requires at run time.
     #[test]
-    fn should_exclude_scopes_luau_to_the_mod_entry_branch_and_scripts_directory() {
+    fn should_exclude_drops_no_luau_but_a_start_script_the_entry_replaces() {
         let root = mod_root();
-        assert!(should_exclude(
-            &root.join("start-script.luau"),
-            &root,
-            EntryExt::Js
-        ));
-        assert!(!should_exclude(
-            &root.join("start-script.luau"),
-            &root,
-            EntryExt::Luau
-        ));
-        assert!(should_exclude(
-            &root.join("scripts/level.luau"),
-            &root,
-            EntryExt::Js
-        ));
-        assert!(should_exclude(
-            &root.join("scripts/level.luau"),
-            &root,
-            EntryExt::Luau
-        ));
+        let entry = root.join("start-script.luau");
+        assert!(should_exclude(&entry, &root, EntryExt::Js));
+        assert!(!should_exclude(&entry, &root, EntryExt::Luau));
+        for module in [
+            "helpers.luau",
+            "scripts/level.luau",
+            "scripts/start-script.luau",
+        ] {
+            for emitted in [EntryExt::Js, EntryExt::Luau] {
+                assert!(
+                    !should_exclude(&root.join(module), &root, emitted),
+                    "{module} with {emitted:?}"
+                );
+            }
+        }
     }
 
     #[test]

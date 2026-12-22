@@ -154,8 +154,8 @@ where
 }
 
 /// The main-thread sweep: parse each model once, on this thread, then
-/// `upload` (the renderer upload and clip-table build, or a headless no-op)
-/// and the hit-zone build both read the same parses.
+/// `upload` (the renderer upload and clip-table build, or headless the clip
+/// tables alone) and the hit-zone build both read the same parses.
 #[cfg(any(test, feature = "observability"))]
 pub(crate) fn install_parsed_models(
     models: &[String],

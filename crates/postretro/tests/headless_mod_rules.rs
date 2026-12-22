@@ -1,5 +1,6 @@
 // A headless batch run simulates under the mod's own declarations: its entity
-// descriptors, its factions and its models' animation clips reach every tick.
+// descriptors, its factions and its models' animation clips reach every tick,
+// and its per-player stores and the `player.*` slots end up as play leaves them.
 // See: context/lib/entity_model.md §7c · docs/agent-runs.md
 
 use std::process::Command;
@@ -24,6 +25,18 @@ fn components_after(
     component: &str,
     commands: serde_json::Value,
 ) -> serde_json::Value {
+    let dump = serde_json::json!({ "component": component, "events": false, "slots": false });
+    document_after(map, ticks, commands, dump)
+}
+
+/// The document `--headless` prints for `ticks` ticks of `map` under `commands`,
+/// filtered by `dump`.
+fn document_after(
+    map: &std::path::Path,
+    ticks: u32,
+    commands: serde_json::Value,
+    dump: serde_json::Value,
+) -> serde_json::Value {
     let temp = tempfile::tempdir().expect("create runspec directory");
     let runspec = temp.path().join("runspec.json");
     std::fs::write(
@@ -32,7 +45,7 @@ fn components_after(
             "map": map.display().to_string(),
             "ticks": ticks,
             "commands": commands,
-            "dump": { "component": component, "events": false, "slots": false }
+            "dump": dump
         })
         .to_string(),
     )
@@ -200,5 +213,99 @@ fn map_lights_take_the_first_entity_ids_in_a_headless_run() {
     assert!(
         lights.iter().max() < first_other.as_ref(),
         "lights {lights:?}, first other entity {first_other:?}"
+    );
+}
+
+// Regression: the batch driver gave the player no seat, so an impact policy could
+// not resolve whose per-player slot to write and `slots` kept the default.
+#[test]
+fn a_paid_kill_moves_the_players_own_slot_in_a_headless_run() {
+    let map = compile_dev_map(&workspace_root(), "e10-enemy-death-horde");
+    // Seven shotgun shots a magazine at a dormant enemy, a metre from its chest,
+    // with time to reload between magazines.
+    const MAGAZINES: u32 = 5;
+    const SHOTS: u32 = 7;
+    const SHOT_TICKS: u32 = 50;
+    const MAGAZINE_TICKS: u32 = 650;
+    let mut commands = vec![serde_json::json!({
+        "tick": 0,
+        "aim": { "origin": [-8.23, 1.2, -5.52], "direction": [0, 0, 1] },
+        "fire": true
+    })];
+    for magazine in 0..MAGAZINES {
+        let start = magazine * MAGAZINE_TICKS;
+        for shot in 0..SHOTS {
+            let tick = start + shot * SHOT_TICKS;
+            if tick > 0 {
+                commands.push(serde_json::json!({ "tick": tick, "fire": true }));
+            }
+            commands.push(serde_json::json!({ "tick": tick + 3 }));
+        }
+        let reload = start + SHOTS * SHOT_TICKS;
+        commands.push(serde_json::json!({ "tick": reload, "reload": true }));
+        commands.push(serde_json::json!({ "tick": reload + 1 }));
+    }
+    let ticks = (MAGAZINES - 1) * MAGAZINE_TICKS + SHOTS * SHOT_TICKS + 2;
+    let document = document_after(
+        &map,
+        ticks,
+        commands.into(),
+        serde_json::json!({ "component": "health", "events": false }),
+    );
+
+    // The policy removes the corpse once a later shot tears it apart.
+    let living: Vec<_> = components_tagged(&document, "e10-story-ordinary")
+        .filter(|health| health["current"].as_f64() > Some(0.0))
+        .collect();
+    assert!(living.is_empty(), "the shots kill the enemy: {living:?}");
+    let xp = &document["slots"]["progression.xp"];
+    assert!(xp.as_f64() > Some(0.0), "the kill pays XP: {xp}");
+}
+
+// Regression: the batch driver never retired the reload endpoints the `player.*`
+// slots show for one frame, so a finished reload printed as still running.
+#[test]
+fn a_finished_reload_prints_as_finished_in_a_headless_run() {
+    let map = compile_dev_map(&workspace_root(), "npc-equipment-test");
+    let run = |ticks: u32| {
+        let commands = serde_json::json!([
+            { "tick": 0, "fire": true },
+            { "tick": 1 },
+            { "tick": 30, "reload": true },
+            { "tick": 31 }
+        ]);
+        let dump = serde_json::json!({ "component": "weapon" });
+        document_after(&map, ticks, commands, dump)
+    };
+    let reload_slots = |document: &serde_json::Value| {
+        let slots = &document["slots"];
+        (
+            slots["player.reloadActive"].as_bool(),
+            slots["player.reloadProgress"].as_f64(),
+        )
+    };
+
+    let settled = run(90);
+    let completed = settled["events"]
+        .as_array()
+        .expect("events is a list")
+        .iter()
+        .find(|record| {
+            record["weapon"]
+                .as_array()
+                .is_some_and(|names| names.iter().any(|name| name == "reload_completed"))
+        })
+        .and_then(|record| record["tick"].as_u64())
+        .expect("the reload completes") as u32;
+    assert_eq!(reload_slots(&settled), (Some(false), Some(0.0)));
+
+    // `completed` ticks stop one short of the tick that ends the reload.
+    let (active, progress) = reload_slots(&run(completed));
+    assert_eq!(active, Some(true), "the slot follows a running reload");
+    assert!(progress > Some(0.0), "{progress:?}");
+    assert_eq!(
+        reload_slots(&run(completed + 1)),
+        (Some(false), Some(0.0)),
+        "a run that ends as the reload completes prints it finished"
     );
 }

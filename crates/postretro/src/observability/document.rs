@@ -143,14 +143,26 @@ impl OutOfFrame {
                 "hit_zones",
                 // Installed, but the batch tick loop never runs them: trigger
                 // volumes are never evaluated, gameplay events are listed but
-                // fire no reaction, state crossings are never detected, a
-                // reaction's `wait` is refused, and commands queued for the
-                // app are never drained.
+                // fire no reaction, player events are never checked, state
+                // crossings are never detected, and a reaction's `wait` is
+                // refused.
                 "trigger_evaluation",
                 "event_reactions",
+                "player_events",
                 "state_crossings",
                 "reaction_waits",
+                // Script commands no batch stage drains. The last two also
+                // stand for the feature's own per-frame work.
                 "system_commands",
+                "player_respawns",
+                "teleporter_commands",
+                "level_seams",
+                "ghost_links",
+                // Armed and counted only with a trigger context.
+                "mover_auto_close",
+                // Lights, fog volumes, emissive volumes and emitters: the
+                // bridges that advance and settle them run in the frame loop.
+                "effect_animation",
                 // Engine slots `slot_dump` leaves out.
                 "engine_slots",
             ]),
@@ -564,9 +576,16 @@ mod tests {
                 "hit_zones".to_string(),
                 "trigger_evaluation".to_string(),
                 "event_reactions".to_string(),
+                "player_events".to_string(),
                 "state_crossings".to_string(),
                 "reaction_waits".to_string(),
                 "system_commands".to_string(),
+                "player_respawns".to_string(),
+                "teleporter_commands".to_string(),
+                "level_seams".to_string(),
+                "ghost_links".to_string(),
+                "mover_auto_close".to_string(),
+                "effect_animation".to_string(),
                 "engine_slots".to_string(),
             ]
         );

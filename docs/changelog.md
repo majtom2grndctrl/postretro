@@ -194,9 +194,12 @@ someone holding the previous version's bundle takes.
   it, shows them under ambient and dynamic lights only; a second, older path
   stood in before.
 - `out_of_frame`, in a headless document and in a live channel's `dump`, names
-  more of what is missing. A headless run now says it has no UI, and that
-  reactions to gameplay events, `wait`s, state crossings and commands to the app
-  never run. A live dump no longer lists gaps that only a headless run has.
+  more of what is missing. A headless run now says it has no UI, and names
+  these parts of play it skips: reactions to gameplay events, player events,
+  `wait`s, state crossings, commands to the app, player respawns, teleporter
+  commands, level seams, ghost links, a mover's auto-close, and the animation of
+  lights, fog volumes, emissive volumes and emitters. A live dump no longer lists gaps
+  that only a headless run has.
 - A headless run's dump changes on a level with a light or an animated model, or
   whose NPCs use equipment sets or factions, since those now take effect (see
   Fixed, below). Entity ids move up by the number of lights in the map. Record
@@ -217,6 +220,11 @@ someone holding the previous version's bundle takes.
   in play.
 - The player's body faces and aims where a headless run's `aim` points. Before,
   it stayed aimed at yaw 0.
+- A headless run's `aim` straight up or down keeps the player's heading. Before,
+  it turned the player to face +z.
+- An impact policy can change a per-player store value in a headless run, such
+  as XP paid for a kill. Before, the engine skipped the write and the value kept
+  its default.
 - In co-op, a joining player's shots can hit another player. In 0.3.0 they
   passed through every other player whose model carries no hit zones, whatever
   the mod allowed. The shot now meets the player's `health.hitbox`, and friendly

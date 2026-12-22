@@ -58,14 +58,20 @@ fn identical_batch_runs_are_byte_identical_whatever_the_cpu_timing_env() {
         assert_eq!(run.stdout, runs[0].stdout, "batch dump bytes differ");
     }
 
-    // Same bake: the slots match the final pawn. No batch tick publishes
-    // `player.maxHealth`, so it is set only if the driver publishes at the end.
+    // Same bake: the slots match the final pawn.
     let document: serde_json::Value =
         serde_json::from_slice(&runs[0].stdout).expect("stdout is one JSON document");
     let pawn = &document["player"]["health"];
     assert!(pawn["current"].is_number(), "spawner-test has a player");
     assert_eq!(document["slots"]["player.health"], pawn["current"]);
     assert_eq!(document["slots"]["player.maxHealth"], pawn["max"]);
+    // The tick itself publishes health, for impact policies to read. The wielded
+    // weapon reaches its slots only when the driver publishes them.
+    assert_eq!(
+        document["slots"]["player.weapon.current"],
+        "reference_shotgun"
+    );
+    assert_eq!(document["slots"]["player.weaponResource"], "ammo");
 }
 
 #[test]

@@ -56,15 +56,19 @@ What a headless run does not do:
 - Trigger volumes never fire. Their entities are in the dump, but nothing evaluates them.
 - It has no "use" input, so the player cannot press buttons or open doors that need use.
 - Reactions named for a gameplay event, such as a jump or a weapon firing, never run, though `events` still lists the events. `levelLoad` reactions, `npcEvents` and impact policies do run.
+- Player events, the reactions a mod attaches with `players().on(...)`, never run.
 - A reaction with a `wait` stops there: the steps after it never run.
 - State crossings never fire, so a reaction that waits for a store value to cross a threshold does nothing.
 - Commands that scripts send to the app never run: sounds, screen effects, opening a menu, loading a level, saving.
-- The `player.*` slots are brought up to date once, after the last tick. A script that reads one during the run can see an old value.
+- A script cannot respawn a player, and cannot arm or disarm a teleporter. A teleporter still moves whoever walks into it, but its `on("teleport", …)` reactions never run.
+- Level seams and ghost links do nothing: crossing a seam leads nowhere, nothing shows through a ghost link, and a script's commands to either have no effect.
+- A mover never closes itself after its `auto_close_ms`.
 - It never slows down an NPC that is out of every player's sight. In play, such an NPC with no target thinks twice a second; here it thinks on every tick, so it can act at a slightly different time.
 - There is no HUD and no menu. To check a number the HUD shows, read it from `slots` (below).
-- Light animations never advance or finish, and a light on a mover does not follow it. The map's lights are entities, as in play: the dump lists them as the map or your scripts last set them.
+- Animations of lights, fog volumes, emissive volumes and emitters never advance or finish, and a light on a mover does not follow it. The map's lights are entities, as in play: the dump lists them as the map or your scripts last set them.
+- The player's `mesh` record does not list the weapon the player holds, which play mounts on the body. An NPC's does.
 
-The document lists these gaps itself, under `out_of_frame` (below).
+The document names the parts of play it skips, and the missing HUD and menus, under `out_of_frame` (below). The other limits are only listed here.
 
 ### Runspec
 
@@ -117,7 +121,7 @@ Each entry takes effect on its `tick` (counted from 0) and holds until the next 
 | Key | Type | Meaning |
 |---|---|---|
 | `origin` | `[x, y, z]` | The world position shots start from. It is a fixed point, not an offset from the player: the engine does not move it as the player moves, so set it to the player's eye position yourself. |
-| `direction` | `[x, y, z]` | The look and shot direction; it need not be unit length. The player turns to face its horizontal heading. |
+| `direction` | `[x, y, z]` | The look and shot direction; it need not be unit length. The player turns to face its horizontal heading. Straight up or down has none, so the player keeps the heading they had, or yaw 0 if no earlier aim gave one. |
 
 Until an entry sets `aim`, the player faces yaw 0 and shoots from the world origin toward −z.
 
@@ -159,7 +163,7 @@ A successful run prints one JSON document to stdout and nothing else. An abridge
   "map": "content/base/maps/arena.prl",
   "out_of_frame": {
     "absent_headless": ["ui"],
-    "present_not_dumped": ["collision_geometry", "mover_geometry", "hit_zones", "trigger_evaluation", "event_reactions", "state_crossings", "reaction_waits", "system_commands", "engine_slots"]
+    "present_not_dumped": ["collision_geometry", "mover_geometry", "hit_zones", "trigger_evaluation", "event_reactions", "player_events", "state_crossings", "reaction_waits", "system_commands", "player_respawns", "teleporter_commands", "level_seams", "ghost_links", "mover_auto_close", "effect_animation", "engine_slots"]
   },
   "player": { "entity": 1, "facing_yaw": 0.0, "health": { "current": 100.0, "max": 100.0 }, "position": [0.0, 0.9, 0.0] },
   "slots": { "player.ammo": null, "player.health": 100.0, "progression.xp": 25.0 },
@@ -180,7 +184,7 @@ A successful run prints one JSON document to stdout and nothing else. An abridge
 | `slots` | With `dump.slots` on: every slot in your mod's stores, and every `player.*` slot, by its full name, as it stands after the last tick. `null` means the slot holds no value, such as `player.ammo` with a weapon that uses none, or `player.weaponCooldownMs`, which only a co-op guest has. A slot kept per player shows the local player's value. |
 | `out_of_frame` | What this document leaves out, so a missing thing is never mistaken for "there is none". `absent_headless` lists what does not exist in a headless run at all; `present_not_dumped` lists what exists but is not printed or not run. |
 
-The names in `present_not_dumped` that are not self-explanatory: `trigger_evaluation`, `event_reactions`, `state_crossings`, `reaction_waits` and `system_commands` are the parts of play a headless run skips (above). `engine_slots` is every engine slot outside `player.*`, such as `screen.flash`, `options.*` and `session.*`. The engine does not keep those up to date in a headless run, so their values would mislead.
+The names in `present_not_dumped` that are not self-explanatory: `trigger_evaluation`, `event_reactions`, `player_events`, `state_crossings`, `reaction_waits`, `system_commands`, `player_respawns`, `teleporter_commands`, `level_seams`, `ghost_links` and `mover_auto_close` are the parts of play a headless run skips (above). `effect_animation` is the animation of lights, fog volumes, emissive volumes and emitters, which stands still. `engine_slots` is every engine slot outside `player.*`, such as `screen.flash`, `options.*` and `session.*`. The engine does not keep those up to date in a headless run, so their values would mislead.
 
 The document carries no schema name or version field.
 

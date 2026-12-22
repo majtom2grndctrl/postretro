@@ -82,8 +82,8 @@ pub(crate) fn bind_installed_first_player(
 }
 
 /// Borrowed handles segment B ([`install_world_cpu`]) reads or mutates. Bundled
-/// so the windowed caller and a future headless caller pass one context rather
-/// than ~18 positional args; every field is a live borrow held only for the one
+/// so the windowed install and the headless driver pass one context rather than a
+/// long run of positional args; every field is a live borrow held only for the one
 /// call. The registry, data registry, and slot table are reached through
 /// `script_ctx`'s `RefCell`s at runtime, so borrowing them never conflicts with
 /// the session field borrows below.

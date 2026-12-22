@@ -1,5 +1,6 @@
 // The ledge rule for body spacing: a shove never carries a grounded body over a
-// drop taller than its step height, and slides it along the edge instead.
+// drop taller than its step height, and slides it along the edge instead. Shared
+// by the player and agent sweeps.
 // See: context/lib/movement.md §6 (Body spacing)
 
 use glam::{Quat, Vec3};
@@ -21,24 +22,71 @@ const SIDE_REFINEMENTS: u32 = 4;
 /// edge would creep sideways and let whoever presses it slip past.
 const SQUARE_ON: f32 = 0.1;
 
-/// The part of `shove`, m/s over a step of `dt`, that keeps a grounded body on
-/// its floor. `walk` is where the body's own velocity takes it in that step,
-/// which the rule never judges: walking off a ledge stays the body's choice.
+/// One run of a body's sweep for the tick.
+pub(super) struct Swept<T> {
+    /// Where the sweep began, mover carry and displacement included.
+    pub(super) from: Vec3,
+    pub(super) to: Vec3,
+    pub(super) outcome: T,
+}
+
+/// Sweep a grounded body's tick with as much of `shove`, m/s over a step of
+/// `dt`, as leaves it on its floor: the whole, else the most that runs along the
+/// edge, else none. `walk` is the body's own velocity.
 ///
-/// Whole when the floor carries on. Else the most of it that runs along the
-/// edge, or nothing.
-pub(super) fn hold_shove_at_ledge(
+/// Judged where the sweep ends, since a wall can turn a shove toward the drop,
+/// or hold it back from one. Without a shove nothing is judged: walking off a
+/// ledge stays the body's choice.
+///
+/// `sweep` runs the tick with a given shove from the same starting state each
+/// time. The last run is the one returned.
+pub(super) fn sweep_held_at_ledge<T>(
     collision: &CombinedCollisionWorld<'_>,
     capsule: CollisionCapsule,
-    position: Vec3,
+    step: StepParams,
     walk: Vec3,
+    shove: Vec3,
+    dt: f32,
+    mut sweep: impl FnMut(Vec3) -> Swept<T>,
+) -> T {
+    let whole = sweep(shove);
+    if shove == Vec3::ZERO || ends_on_floor(collision, capsule, &whole, step) {
+        return whole.outcome;
+    }
+    let along = part_along_edge(collision, capsule, whole.from + walk * dt, shove, dt, step);
+    if along != Vec3::ZERO && along != shove {
+        let slid = sweep(along);
+        if ends_on_floor(collision, capsule, &slid, step) {
+            return slid.outcome;
+        }
+    }
+    sweep(Vec3::ZERO).outcome
+}
+
+/// Whether the floor carries on under the end of a sweep. Looked for from the
+/// height it began at, so a drop it already snapped down still counts.
+fn ends_on_floor<T>(
+    collision: &CombinedCollisionWorld<'_>,
+    capsule: CollisionCapsule,
+    swept: &Swept<T>,
+    step: StepParams,
+) -> bool {
+    let above = Vec3::new(swept.to.x, swept.to.y.max(swept.from.y), swept.to.z);
+    floor_carries_on(collision, capsule, above, step)
+}
+
+/// The most of `shove` that runs along the edge it would cross from `from`, by
+/// floor probes alone: a guess the sweep then proves.
+fn part_along_edge(
+    collision: &CombinedCollisionWorld<'_>,
+    capsule: CollisionCapsule,
+    from: Vec3,
     shove: Vec3,
     dt: f32,
     step: StepParams,
 ) -> Vec3 {
-    let from = position + walk * dt;
     let supported = |shove: Vec3| floor_carries_on(collision, capsule, from + shove * dt, step);
-    if shove == Vec3::ZERO || supported(shove) {
+    if supported(shove) {
         return shove;
     }
     let turned = |angle: f32| {

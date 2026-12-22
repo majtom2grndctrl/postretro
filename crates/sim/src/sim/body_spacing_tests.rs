@@ -19,15 +19,11 @@ use crate::scripting_systems::hit_zones::HitZoneStore;
 const DT: f32 = 1.0 / 60.0;
 const PLAYER_RADIUS: f32 = 0.2;
 const NPC_RADIUS: f32 = 0.35;
-/// Deepest a mesh reaches ahead of its capsule centre at rest, metres: the
-/// player rigs, and the deepest NPC model.
-const PLAYER_TORSO_DEPTH: f32 = 0.19;
-const NPC_TORSO_DEPTH: f32 = 0.36;
-/// Where a mesh starts to dissolve near the camera:
-/// `postretro_render_cpu::near_dissolve::NEAR_DISSOLVE_WHOLE`.
-const NEAR_DISSOLVE_WHOLE: f32 = 0.2;
-/// Deepest one tick of pressing into a body that gives way reaches, metres.
-const PRESS_ALLOWANCE: f32 = 0.05;
+/// Deepest a sustained press stands inside the distance, metres, with a millimetre
+/// for rounding. The engine crate checks these depths against the band where a
+/// mesh dissolves near the camera.
+const NPC_PRESS_DEPTH: f32 = 0.05 + 0.001;
+const TEAMMATE_PRESS_DEPTH: f32 = 0.1 + 0.001;
 /// Centre of every scene, well inside the 64 m nav graph.
 const MID: Vec2 = Vec2::new(32.0, 32.0);
 
@@ -323,7 +319,7 @@ fn teammate_distance() -> f32 {
     min_body_distance(PLAYER_RADIUS, PLAYER_RADIUS)
 }
 
-// B1. The press itself reaches a few centimetres in, which is what moves the NPC.
+// B1. The press itself reaches a little way in, which is what moves the NPC.
 #[test]
 fn a_player_moving_at_an_npc_stops_at_its_distance_at_any_speed() {
     let toward = walk(1.0, 0.0);
@@ -357,7 +353,7 @@ fn a_player_moving_at_an_npc_stops_at_its_distance_at_any_speed() {
             assert!(rig.at(player).x < rig.at(npc).x, "{gait}: passed through");
         }
         assert!(
-            nearest >= npc_distance() - PRESS_ALLOWANCE,
+            nearest >= npc_distance() - NPC_PRESS_DEPTH,
             "{gait}: came within {nearest} m"
         );
         assert!(nearest <= npc_distance(), "{gait}: never reached the NPC");
@@ -470,10 +466,9 @@ fn a_pushed_npc_gives_way_slowly_and_smoothly() {
     }
 }
 
-// B3. Back to a wall, nobody gives way, and a torso stays out of the band where
-// it would dissolve in front of the camera pressed against it.
+// B3. Back to a wall, nobody gives way.
 #[test]
-fn a_body_against_a_wall_holds_and_never_reaches_the_camera() {
+fn a_body_against_a_wall_holds_at_the_press_depth() {
     let wall = || {
         Scene::default()
             .floor((-500.0, 500.0), 0.0)
@@ -486,19 +481,21 @@ fn a_body_against_a_wall_holds_and_never_reaches_the_camera() {
     let mut mates = Rig::new(wall());
     let shover = mates.player(-2.0, 0.0);
     let still = mates.player(0.0, 0.0);
-    for (rig, mover, other, depth) in [
-        (&mut rig, player, npc, NPC_TORSO_DEPTH),
-        (&mut mates, shover, still, PLAYER_TORSO_DEPTH),
+    for (rig, mover, other, deepest) in [
+        (&mut rig, player, npc, npc_distance() - NPC_PRESS_DEPTH),
+        (
+            &mut mates,
+            shover,
+            still,
+            teammate_distance() - TEAMMATE_PRESS_DEPTH,
+        ),
     ] {
         let mut nearest = f32::INFINITY;
         for _ in 0..240 {
             rig.tick(&[(mover, walk(1.0, 0.0))]);
             nearest = nearest.min(rig.distance(mover, other));
         }
-        assert!(
-            nearest - depth >= NEAR_DISSOLVE_WHOLE,
-            "sank to {nearest} m"
-        );
+        assert!(nearest >= deepest, "sank to {nearest} m");
         let settled = rig.at(mover);
         rig.run(30, &[(mover, walk(1.0, 0.0))]);
         assert!(rig.at(mover).distance(settled) < 0.01, "still advancing");
@@ -507,7 +504,7 @@ fn a_body_against_a_wall_holds_and_never_reaches_the_camera() {
 
 // The deepest two players get: both pressing.
 #[test]
-fn players_pressing_into_each_other_stay_out_of_each_others_cameras() {
+fn players_pressing_into_each_other_sink_no_deeper_than_one_pressing() {
     for running in [false, true] {
         let mut rig = Rig::new(open_floor());
         let left = rig.player(-2.0, 0.0);
@@ -523,7 +520,7 @@ fn players_pressing_into_each_other_stay_out_of_each_others_cameras() {
             nearest = nearest.min(rig.distance(left, right));
         }
         assert!(
-            nearest - PLAYER_TORSO_DEPTH >= NEAR_DISSOLVE_WHOLE,
+            nearest >= teammate_distance() - TEAMMATE_PRESS_DEPTH,
             "met {nearest} m apart"
         );
     }

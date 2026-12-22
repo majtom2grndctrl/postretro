@@ -8,10 +8,10 @@ use glam::{Vec2, Vec3};
 use postretro_foundation::{GroundRef, PlayerMovementComponent};
 
 use crate::collision::moving::CombinedCollisionWorld;
+use crate::movement::SubstrateResult;
 use crate::movement::body_capsule;
-use crate::movement::mover_carry::apply_mover_carry;
-use crate::movement::shove_ledge::hold_shove_at_ledge;
-use crate::movement::substrate::player_step_params;
+use crate::movement::shove_ledge::{Swept, sweep_held_at_ledge};
+use crate::movement::substrate::{integrate_collision, player_step_params};
 
 /// Clearance past the wider body's own radius, in metres: how far a camera at a
 /// player's centre stays from the skin of whoever it is pressed against. With it
@@ -113,8 +113,9 @@ impl NearBodies {
         len: 0,
     };
 
-    /// The up to [`MAX_NEAR_BODIES`] candidates nearest to touching `reader`,
-    /// nearest first. Equal distances order by position, so the pick never
+    /// The up to [`MAX_NEAR_BODIES`] candidates nearest to touching `reader`:
+    /// those at its height first, then those just above or below, each nearest
+    /// first. Equal distances order by position, then id, so the pick never
     /// depends on the order candidates arrive in.
     ///
     /// Each id only names its body: the reader's own is skipped, and the order
@@ -129,7 +130,13 @@ impl NearBodies {
             horizontal(body.centre - reader.centre).length()
                 - min_body_distance(reader.radius, body.radius)
         };
+        // Not touching heights: only a reader that stands up within the tick, or
+        // a body it rises to, can meet these.
+        let apart = |body: &SpacedBody| {
+            (body.centre.y - reader.centre.y).abs() >= reader.half_extent + body.half_extent
+        };
         let mut near = Self::EMPTY;
+        let mut ids = [0; MAX_NEAR_BODIES];
         for (id, body) in candidates {
             let above = (body.centre.y - reader.centre.y).abs();
             let clear = clearance(&body);
@@ -139,19 +146,29 @@ impl NearBodies {
             {
                 continue;
             }
-            let place = near.as_slice().partition_point(|kept| {
-                clearance(&kept.body)
-                    .total_cmp(&clear)
-                    .then(kept.body.centre.x.total_cmp(&body.centre.x))
-                    .then(kept.body.centre.z.total_cmp(&body.centre.z))
-                    .is_le()
-            });
+            let place = near
+                .as_slice()
+                .iter()
+                .zip(&ids)
+                .take_while(|(kept, kept_id)| {
+                    let kept = &kept.body;
+                    apart(kept)
+                        .cmp(&apart(&body))
+                        .then(clearance(kept).total_cmp(&clear))
+                        .then(kept.centre.x.total_cmp(&body.centre.x))
+                        .then(kept.centre.z.total_cmp(&body.centre.z))
+                        .then((**kept_id).cmp(&id))
+                        .is_le()
+                })
+                .count();
             if place >= MAX_NEAR_BODIES {
                 continue;
             }
             near.len = (near.len + 1).min(MAX_NEAR_BODIES as u8);
             let end = near.len as usize;
             near.bodies.copy_within(place..end - 1, place + 1);
+            ids.copy_within(place..end - 1, place + 1);
+            ids[place] = id;
             near.bodies[place] = NearBody {
                 body,
                 leaves_toward_positive_x: reader_id > id,
@@ -244,17 +261,21 @@ pub(super) fn space_motion(
     })
 }
 
-/// Apply spacing to a player about to sweep. Its own velocity keeps what spacing
-/// leaves of it; the returned part, resistance and shove, moves it through this
-/// tick's sweep and is gone afterwards.
+/// What moves a player for this tick only, m/s.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(super) struct Spacing {
+    resistance: Vec3,
+    shove: Vec3,
+}
+
+/// Apply spacing to a player about to sweep: its own velocity keeps what spacing
+/// leaves of it, and [`sweep_spaced`] moves it by the rest.
 pub(super) fn space_player(
     component: &mut PlayerMovementComponent,
-    collision: &CombinedCollisionWorld<'_>,
     position: Vec3,
-    carry_ground: GroundRef,
     bodies: &[NearBody],
     dt: f32,
-) -> Vec3 {
+) -> Spacing {
     let capsule = body_capsule(component);
     let reader = SpacedBody {
         centre: position,
@@ -263,7 +284,7 @@ pub(super) fn space_player(
         kind: BodyKind::Player,
     };
     let Some(motion) = space_motion(&reader, component.velocity, bodies, dt) else {
-        return Vec3::ZERO;
+        return Spacing::default();
     };
     // Out of the protected layers first: they rejoin next tick, and one left
     // running into a body would come back as a kick away from it.
@@ -271,20 +292,89 @@ pub(super) fn space_player(
     let blocked = drop_blocked(&mut component.push_velocity, blocked);
     drop_blocked(&mut component.knockback_velocity, blocked);
     component.velocity = motion.own;
-    let shove = if component.is_grounded() {
-        hold_shove_at_ledge(
+    Spacing {
+        resistance: motion.resistance,
+        shove: motion.shove,
+    }
+}
+
+/// [`integrate_collision`] with `spacing` on top, which leaves no momentum. A
+/// shove holds a grounded player at a ledge.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn sweep_spaced(
+    component: &mut PlayerMovementComponent,
+    collision: &CombinedCollisionWorld<'_>,
+    dt: f32,
+    position: Vec3,
+    previous_ground: GroundRef,
+    carry_ground: GroundRef,
+    jumped: bool,
+    spacing: Spacing,
+) -> (Vec3, SubstrateResult) {
+    let Spacing { resistance, shove } = spacing;
+    let sweep = |component: &mut PlayerMovementComponent, shove: Vec3| {
+        integrate_collision(
+            component,
             collision,
-            capsule,
-            apply_mover_carry(position, carry_ground, collision),
-            motion.own + motion.resistance,
-            motion.shove,
             dt,
-            player_step_params(component),
+            position,
+            previous_ground,
+            carry_ground,
+            jumped,
+            resistance + shove,
         )
-    } else {
-        motion.shove
     };
-    motion.resistance + shove
+    if shove == Vec3::ZERO || !component.is_grounded() {
+        return sweep(component, shove);
+    }
+    let start = SweptState::of(component);
+    sweep_held_at_ledge(
+        collision,
+        body_capsule(component),
+        player_step_params(component),
+        component.velocity + resistance,
+        shove,
+        dt,
+        |shove| {
+            start.restore(component);
+            let (to, result) = sweep(component, shove);
+            Swept {
+                from: result.checked_start,
+                to,
+                outcome: (to, result),
+            }
+        },
+    )
+}
+
+/// Everything [`integrate_collision`] writes on a player, so a refused shove can
+/// be swept again from the start. The component itself owns heap data.
+struct SweptState {
+    velocity: Vec3,
+    knockback_velocity: Vec3,
+    push_velocity: Vec3,
+    ground: GroundRef,
+    air_ticks: u32,
+}
+
+impl SweptState {
+    fn of(component: &PlayerMovementComponent) -> Self {
+        Self {
+            velocity: component.velocity,
+            knockback_velocity: component.knockback_velocity,
+            push_velocity: component.push_velocity,
+            ground: component.ground,
+            air_ticks: component.air_ticks,
+        }
+    }
+
+    fn restore(&self, component: &mut PlayerMovementComponent) {
+        component.velocity = self.velocity;
+        component.knockback_velocity = self.knockback_velocity;
+        component.push_velocity = self.push_velocity;
+        component.ground = self.ground;
+        component.air_ticks = self.air_ticks;
+    }
 }
 
 /// Take `blocked`, the velocity a limit removed, out of `layer` as far as the

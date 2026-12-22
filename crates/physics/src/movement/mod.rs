@@ -29,13 +29,13 @@ pub use push::steady_drift_velocity;
 pub use vault_path::{vault_clock, vault_path_ms, vault_path_ticks};
 
 use crate::collision::moving::CombinedCollisionWorld;
-use crate::movement::body_spacing::NearBody;
+use crate::movement::body_spacing::{NearBody, Spacing, sweep_spaced};
 use crate::movement::carry::CarryRule;
 use crate::movement::dispatch::{
     apply_environment_transition, apply_vault_entry, dispatch_state_intent,
 };
 use crate::movement::environment::resolve_at_tick_start;
-use crate::movement::substrate::{advance_forgiveness, derive_jump_edges, integrate_collision};
+use crate::movement::substrate::{advance_forgiveness, derive_jump_edges};
 use postretro_collision::EnvironmentView;
 use postretro_foundation::{GroundRef, MovementState, MovementStateKind, PlayerMovementComponent};
 
@@ -468,15 +468,15 @@ pub fn tick_with_immersion_and_armed(
     // sliding and knockback all stop at another body. A vault's path was probed
     // clear of the world and ignores bodies.
     let spacing = if vaulting || bodies.is_empty() {
-        Vec3::ZERO
+        Spacing::default()
     } else {
-        body_spacing::space_player(component, &collision, position, carry_ground, bodies, dt)
+        body_spacing::space_player(component, position, bodies, dt)
     };
 
     // 7 + 8. Shared physics substrate: sweep-and-slide, step-up, floor-push,
     // ground-stick, and collision-state/landing resolution. States change
     // intent (steps 1–6 above), not collision.
-    let (current_pos, substrate) = integrate_collision(
+    let (current_pos, substrate) = sweep_spaced(
         component,
         &collision,
         dt,

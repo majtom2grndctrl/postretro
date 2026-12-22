@@ -254,7 +254,7 @@ The decision is host-only, off the wire and digest; a client reconciles to the h
 
 ### Body spacing
 
-Players in play and living NPCs keep a minimum distance, so a camera never enters another body. `movement::body_spacing` owns the distance and the rule; who takes up space is one predicate in `sim`.
+Players in play and living NPCs keep a minimum distance, which keeps torsos out of the camera in ordinary movement. Not always: a vault ignores bodies, bodies spawned on one spot part over several ticks, and a reaching limb goes further than a torso. The near-camera dissolve hides the inside of a mesh then (`rendering_pipeline.md` §9). `movement::body_spacing` owns the distance and the rule; who takes up space is one predicate in `sim`.
 
 - **Distance.** Centre to centre on the ground plane: `max(a + b, max(a, b) + 0.3 m)` for collision radii `a` and `b`, the same from either side. An engine floor, never authored. Anything that needs a melee reach, standoff or lunge stop derives it from the one function.
 - **Who.** Living NPCs, and players in play (`scripting.md` §5, the life state's `occupancy`). Not corpses, downed players or NPCs held in an inventory. Bodies whose heights do not overlap ignore each other: no body stands on another's head by this rule.
@@ -262,7 +262,7 @@ Players in play and living NPCs keep a minimum distance, so a camera never enter
 - **Pressing.** A player may press in at a small fixed speed, and the overlap pushes both back in proportion. So an NPC gives way at about 1 m/s and a still teammate at about 1.5 m/s, settling with no bounce; one against a wall holds. The settled overlap keeps a torso outside the band where meshes dissolve near the camera. Retune press speeds against that band.
 - **NPCs never push players.** An NPC closes to the distance and stops. It gives way to a pressing player, but never into a second one.
 - **A shove leaves no momentum.** The outward part moves a body through this tick's sweep, up steps and slopes included, then is gone. It is never state and never on the wire.
-- **Ledges.** A shove never carries a grounded body over a drop taller than its step height. It keeps the part that runs along the edge. A body's own motion is never held.
+- **Ledges.** A shove never carries a grounded body over a drop taller than its step height. It keeps the part that runs along the edge. Judged where the tick's sweep really ends, not where the shove aims: a wall can turn a shove over the edge, or stop it short. A body's own motion is never held.
 - **One moment.** Host movement reads one snapshot of every body, taken before any pawn moves, so step order never shows. Two closing players each take half the gap. Agents step later and read players where they ended up.
 - **Pure.** The rule depends on its arguments alone: the body, its velocity and the nearest few others. With none near enough, the tick is bit-identical to one with no bodies.
 - **Clients predict it.** A joined client applies the same rule to its own pawn, against bodies where it draws them (`networking.md` §Current contract, Predicted body spacing).

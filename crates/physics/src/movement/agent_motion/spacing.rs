@@ -7,7 +7,6 @@ use glam::Vec3;
 use super::{AgentCapsule, CombinedCollisionWorld};
 use crate::movement::body_spacing::{BodyKind, NearBodies, SpacedBody, drop_blocked, space_motion};
 use crate::movement::mover_carry::apply_mover_carry;
-use crate::movement::shove_ledge::hold_shove_at_ledge;
 use postretro_foundation::GroundRef;
 
 /// Hold one step's `desired` velocity to spacing against `players`, read where
@@ -41,17 +40,5 @@ pub fn space_from_players(
     let motion = space_motion(&agent, *desired, players.as_slice(), dt)?;
     drop_blocked(knockback, *desired - motion.own);
     *desired = motion.own;
-    Some(if ground.is_grounded() {
-        hold_shove_at_ledge(
-            collision,
-            shape,
-            agent.centre,
-            *desired,
-            motion.shove,
-            dt,
-            capsule.step_params(),
-        )
-    } else {
-        motion.shove
-    })
+    Some(motion.shove)
 }

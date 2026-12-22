@@ -31,6 +31,8 @@ mod life_state_display;
 mod life_state_eye;
 #[cfg(test)]
 mod presentation_budget_measurement_tests;
+#[cfg(test)]
+mod press_camera_tests;
 mod respawn_placements;
 mod spawn_pose;
 #[cfg(test)]

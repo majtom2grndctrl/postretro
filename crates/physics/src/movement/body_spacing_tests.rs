@@ -4,8 +4,13 @@
 
 use glam::{Vec2, Vec3};
 use postretro_collision::EnvironmentView;
-use postretro_foundation::{MovementStateKind, PlayerMovementComponent, PlayerMovementDescriptor};
+use postretro_foundation::{
+    GroundRef, MovementStateKind, PlayerMovementComponent, PlayerMovementDescriptor,
+};
 
+use super::agent_motion::{
+    AgentCapsule, SlideResult, collide_and_slide_in_parts, space_from_players,
+};
 use super::body_spacing::{
     BodyKind, MAX_NEAR_BODIES, NearBodies, NearBody, SpacedBody, min_body_distance, space_motion,
 };
@@ -13,7 +18,8 @@ use super::environment_tests::{descriptor, idle_input};
 use super::overlap_tests::{Geometry, rest_y, toward_x, walk};
 use super::vault_tests::{ground_auto, ledge_world, vault_descriptor};
 use super::{MovementInput, tick_with_immersion_and_armed};
-use crate::collision::CollisionWorld;
+use crate::collision::moving::CombinedCollisionWorld;
+use crate::collision::{CollisionWorld, SKIN_DISTANCE};
 
 const DT: f32 = 1.0 / 60.0;
 const ENV: EnvironmentView<'static> = EnvironmentView::level_only(-20.0);
@@ -131,6 +137,33 @@ fn nearest_keeps_the_closest_bodies_whatever_order_they_arrive_in() {
     assert_eq!(distances.len(), MAX_NEAR_BODIES);
     assert!(distances.is_sorted(), "{distances:?}");
     assert_eq!(distances[..3], [0.5, 0.5, 1.0]);
+}
+
+// A crowd one floor away must not hide the one body in the way.
+#[test]
+fn nearest_puts_bodies_at_the_readers_height_before_a_crowd_above() {
+    let reader = player_at(Vec3::ZERO);
+    let ahead = npc_at(Vec3::new(3.0, 0.0, 0.0));
+    let mut bodies = vec![npc_at(Vec3::new(0.0, 2.5, 0.0)); MAX_NEAR_BODIES + 1];
+    bodies.push(ahead);
+    let picked = near(&reader, &bodies);
+    assert_eq!(picked.as_slice().len(), MAX_NEAR_BODIES);
+    assert_eq!(picked.as_slice()[0].body, ahead);
+}
+
+// A client reads its candidates from a map, in no fixed order. Bodies on one spot
+// differ only in which way the reader leaves them, by id.
+#[test]
+fn nearest_breaks_a_full_tie_by_id_whatever_order_bodies_arrive_in() {
+    let body = player_at(Vec3::ZERO);
+    let stacked: Vec<(u64, SpacedBody)> = (0..12).map(|id| (id, body)).collect();
+    let forward = NearBodies::nearest(5, &body, stacked.iter().copied());
+    let backward = NearBodies::nearest(5, &body, stacked.iter().rev().copied());
+    assert_eq!(forward, backward);
+    // The lowest ids stay: five below the reader's own, three above.
+    let below = NearBodies::nearest(5, &body, [(0, body)]).as_slice()[0];
+    let lower = forward.as_slice().iter().filter(|near| **near == below);
+    assert_eq!(lower.count(), 5);
 }
 
 #[test]
@@ -298,6 +331,123 @@ fn a_shove_stops_at_a_drop_and_slides_along_it() {
     let slid = shoved(&mut component, &world, start, angled, 180);
     assert!(component.is_grounded() && slid.y > 0.9, "fell to {slid:?}");
     assert!(slid.z > edge + 1.0, "stuck at the edge at {slid:?}");
+}
+
+const EDGE: f32 = 2.0;
+
+/// Floor up to [`EDGE`], a drop beyond it, and a wall across the edge that faces
+/// back along it, turned `angle` from square: whoever is pushed along -Z next to
+/// the edge meets the wall and is turned outward.
+fn wall_across_a_ledge(angle: f32) -> CollisionWorld {
+    let along = Vec2::from_angle(-angle) * 6.0;
+    let foot = Vec2::new(EDGE, 0.0);
+    Geometry::default()
+        .floor((-50.0, EDGE), 0.0)
+        .floor((EDGE, 50.0), -4.0)
+        .wall(
+            foot - along,
+            foot + along,
+            (-4.0, 4.0),
+            Vec3::new(angle.sin(), 0.0, angle.cos()),
+        )
+        .build()
+}
+
+/// Walls and shoves that meet beside a ledge: a shallow, an even and a steep turn
+/// outward, pushed straight along the edge, outward and inward.
+fn turned_shoves() -> impl Iterator<Item = (CollisionWorld, Vec3)> {
+    [0.3_f32, 0.8, 1.2].into_iter().flat_map(|angle| {
+        [-0.3, 0.0, 0.5].map(|out| {
+            let heading = Vec3::new(out, 0.0, -1.0).normalize();
+            (wall_across_a_ledge(angle), heading)
+        })
+    })
+}
+
+#[test]
+fn a_wall_never_turns_a_shove_over_a_ledge() {
+    for (world, heading) in turned_shoves() {
+        let (mut component, start) = standing(&world, Vec2::new(EDGE - 0.05, 2.0));
+        let held = shoved(&mut component, &world, start, heading, 180);
+        assert!(component.is_grounded() && held.y > 0.9, "fell to {held:?}");
+        assert!(held.x <= EDGE, "turned out over the drop to {held:?}");
+        assert!(held.z < 1.0, "never reached the wall at {held:?}");
+    }
+}
+
+/// Step an idle NPC while a player keeps 0.4 m behind it along `heading`, `ticks`
+/// host ticks a step as a dormant agent does.
+fn shoved_npc(
+    collision: &CombinedCollisionWorld<'_>,
+    start: Vec3,
+    heading: Vec3,
+    ticks: u32,
+    steps: u32,
+) -> SlideResult {
+    let capsule = AgentCapsule {
+        radius: 0.35,
+        half_height: 0.55,
+        step_height: 0.4,
+    };
+    let dt = DT * ticks as f32;
+    let mut at = SlideResult {
+        position: start,
+        ground: GroundRef::World,
+        velocity: Vec3::ZERO,
+        overlap: None,
+        walled_by_moving_mover: None,
+    };
+    for _ in 0..steps {
+        let players = near(
+            &npc_at(at.position),
+            &[player_at(at.position - heading * 0.4)],
+        );
+        let (mut desired, mut knockback) = (Vec3::ZERO, Vec3::ZERO);
+        let shove = space_from_players(
+            collision,
+            &capsule,
+            at.position,
+            at.ground,
+            &mut desired,
+            &mut knockback,
+            &players,
+            dt,
+        )
+        .expect("a player this near shoves");
+        at = collide_and_slide_in_parts(
+            collision,
+            &capsule,
+            at.position,
+            at.ground,
+            desired,
+            shove,
+            at.velocity.y,
+            &mut knockback,
+            ENV,
+            dt,
+            ticks,
+        );
+        assert!(at.overlap.is_none(), "embedded at {at:?}");
+    }
+    at
+}
+
+#[test]
+fn a_wall_never_turns_an_npcs_shove_over_a_ledge() {
+    let start = Vec3::new(EDGE - 0.05, 0.9 + SKIN_DISTANCE, 2.0);
+    for (world, heading) in turned_shoves() {
+        for ticks in [1, 4] {
+            let collision = CombinedCollisionWorld::static_only(&world);
+            let at = shoved_npc(&collision, start, heading, ticks, 180);
+            let held = at.position;
+            assert!(
+                at.ground.is_grounded() && held.y > 0.8,
+                "{ticks}-tick steps: fell to {held:?}"
+            );
+            assert!(held.x <= EDGE, "turned out over the drop to {held:?}");
+            assert!(held.z < 1.2, "never reached the wall at {held:?}");
+        }
+    }
 }
 
 #[test]

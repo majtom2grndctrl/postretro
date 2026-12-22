@@ -107,6 +107,7 @@ Left: a dropped growth's textures can outlive the upload lane's drop until the n
   - The probe tile count in the GPU limits struct is the plan's install ceiling, which settling lifts as it lifts the other ceilings; the permits still bound it.
   - Not built: a playback-row field for the time a slice takes to apply. AC 43 wants the worst one; `DrainSteps` and the outcome carry it.
   - The 4 `should_panic` contract tests in `spread_tests` rest on debug assertions and fail under `--release`; run render-cpu's suites in the dev profile.
+- **Checkpoint 3's code, reviewed (2026-12-21):** the phase timers and both allowances, one solo reviewer over the diff from 0dd0865d8, no must-fix. Fixed: the stages report judges `lightmap_drain` against the 1.7 ms share, not 3; a record whose drains applied no target unit reads "none applied"; the report's new lines are documented; `slice_cost.rs` says an overrun can last up to four drains, halving each time, when a large backlog turns cold after a warm stretch. By arithmetic from 70 ns a unit, a backlog of thousands of units at 1 µs would pass the share on two drains in a row; the worst slice measured is 0.51 ms, at 903 units. No ceiling on units was added: that is a design change.
 
 ## Delegated answers
 

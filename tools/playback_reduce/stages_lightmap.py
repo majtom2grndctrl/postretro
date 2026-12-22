@@ -7,15 +7,15 @@ installed; and late block-frames."""
 from .common import is_int, nearest_rank
 from .stages_sh import cpu_value
 
-# The lightmap drain's frame-thread share (`rendering_pipeline.md` §4,
-# Streaming frame bounds: Shares).
-LIGHTMAP_CPU_SHARE_NS = 3_000_000
+# The lightmap drain's frame-thread share, less what the probes' share takes
+# (`rendering_pipeline.md` §4, Streaming frame bounds: Shares).
+LIGHTMAP_CPU_SHARE_NS = 1_700_000
 # `ceiling_stops` for a record whose field is present and null.
 NOT_STREAMED = "not_streamed"
 # Per-frame integers, `drain.<name>`: what the time budgets cut, what a reset
 # cleared, the block table's write runs (every merged write, installs
-# included), and each resource's stream wait and batches out after the frame's
-# drain. The four lightmap counts are plain integers (0, never null); the
+# included), the target units applied, and each resource's stream wait and
+# batches out after the frame's drain. The lightmap counts are plain integers (0, never null); the
 # probe fields are null where probes do not stream. `probe_plan_steps_ns` is a
 # time in nanoseconds, not a count; it sits here because it is validated the
 # same way.
@@ -113,8 +113,9 @@ def fixed(row):
 
 def worst_fixed(route):
     """The frames with the most fixed work, each with its phases and the
-    target units it applied; `unphased` is the fixed work no phase timed, the
-    drain's own entry and exit. None for a record without phases."""
+    target units it applied; `unphased` is the fixed work no phase timed: the
+    drain's own entry and exit, and the steps of a drain the device refused,
+    which the record leaves out. None for a record without phases."""
     entries = []
     for row in route:
         phases, outside = drain_value(row, "lightmap_phases_ns"), fixed(row)
@@ -177,9 +178,12 @@ def streaming_steps(route, cpu_on):
         "lightmap_fixed_ns": figures(over_frames(route, fixed)) if cpu_on else None,
         "lightmap_phases_ns": phases or None,
         "lightmap_worst_fixed": worst_fixed(route) if cpu_on else None,
-        # Over the drains that applied any.
+        # Over the drains that applied any; None where none did, which
+        # `lightmap_target_units_recorded` tells from a record without them.
         "lightmap_target_units": figures(over_frames(
             route, lambda row: drain_value(row, "lightmap_target_units") or None)),
+        "lightmap_target_units_recorded": any(
+            drain_value(row, "lightmap_target_units") is not None for row in route),
         "lightmap_over_share": {"share": LIGHTMAP_CPU_SHARE_NS, "timed": len(share),
                                 "over": sum(1 for _, ns in share if ns > LIGHTMAP_CPU_SHARE_NS)}
         if share else None,
@@ -258,7 +262,8 @@ def render_streaming_steps(view, ns_ms, table):
                    + f", unphased {ns_ms(entry['unphased_ns'])}), "
                    f"{entry['target_units']} target units")
     units = view.get("lightmap_target_units")
-    out.append("  target units a drain that applied any: " + ("unrecorded" if units is None else
+    none = "none applied" if view.get("lightmap_target_units_recorded") else "unrecorded"
+    out.append("  target units a drain that applied any: " + (none if units is None else
                f"median {units['median']}, p99 {units['p99']}, most {units['max']} "
                f"(frame {units['max_frame']}), {units['n']} drains"))
     out.append("  drains a count stopped with work left: lightmap "

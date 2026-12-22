@@ -11,7 +11,7 @@ use super::TARGET_UNITS_PER_DRAIN;
 /// Frame-thread nanoseconds a target unit is taken to cost before one is
 /// measured: about the dearest an ordinary teleport's units read on the
 /// slower measured target, 0.5 to 1 µs each in a burst after a quiet stretch
-/// (the showcase burst, in the engine). Warm units cost far less, about
+/// (the showcase burst, in the engine). A small slice has read 1.5 µs. Warm units cost far less, about
 /// 0.1 µs on the stress map, and the estimate falls to what it reads.
 /// Readings: context/plans/in-progress/streaming-frame-bounds--lightmap-and-probes/plan.md
 /// (Checkpoint 3: the fixed-work spike and the slice allotment).
@@ -22,7 +22,9 @@ pub(crate) const STARTING_NS_PER_TARGET_UNIT: u64 = 1_000;
 /// lightmap's measured CPU slack (owner ruling, checkpoint 3). A slice
 /// carries this over the estimated cost a unit. The renderer applies every
 /// unit it is sent, so this sizes a slice and does not cut one short: units
-/// dearer than the estimate overrun it by their ratio, for that drain.
+/// dearer than the estimate overrun it by their ratio. A backlog that fills
+/// every slice halves the overrun each drain as the estimate doubles, so one
+/// turning cold after a warm 0.1 µs overruns for up to four.
 pub(crate) const TARGET_SLICE_ALLOTMENT_NS: u64 =
     TARGET_UNITS_PER_DRAIN as u64 * STARTING_NS_PER_TARGET_UNIT;
 
@@ -49,8 +51,9 @@ const RISE_FACTOR: u64 = 2;
 /// settles, and one slow reading taken whole would shrink slices for the
 /// many drains a fall takes. The wall clock a unit's cost is read on is noisy in one
 /// direction: preemption, a cache miss or a busy core stretch a reading,
-/// and nothing shortens one. Rising fast keeps a slower or loaded machine
-/// within its share within a drain or two of the change. Capping a rise at
+/// and nothing shortens one. Rising fast brings a slower or loaded machine
+/// back within the allotment in a few drains, one for each doubling of its
+/// cost. Capping a rise at
 /// twice keeps one preempted reading from collapsing every slice to a unit
 /// for the many drains a slow fall takes to recover; a real slowdown still
 /// arrives in a few doublings. Falling slowly keeps one quick reading from

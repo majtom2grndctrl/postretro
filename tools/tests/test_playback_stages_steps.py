@@ -58,7 +58,7 @@ class StreamingStepsTests(unittest.TestCase):
         self.assertEqual((placement["n"], placement["max"]), (2, 2_000_000),
                          "a drain that never ran the step is not counted")
         self.assertIsNone(self.view["lightmap_steps_ns"]["waiters"])
-        self.assertEqual(self.view["lightmap_over_share"]["over"], 1)
+        self.assertEqual(self.view["lightmap_over_share"]["over"], 2, "frames 2 and 3")
 
     def test_count_stops_installs_and_lateness_total_over_the_route(self):
         self.assertEqual(self.view["lightmap_ceiling_stops"]["room_holding"], 1)
@@ -133,6 +133,15 @@ class StreamingStepsTests(unittest.TestCase):
         with self.assertRaises(S.ReduceError):
             S.summarize_stages(record(rows))
 
+    def test_a_record_whose_drains_applied_no_target_unit_says_so(self):
+        rows = streamed_rows()
+        for r in rows:
+            r["drain"]["lightmap_target_units"] = 0
+        summary = S.summarize_stages(record(rows))
+        self.assertIsNone(summary["streaming_steps"]["lightmap_target_units"])
+        self.assertIn("target units a drain that applied any: none applied",
+                      SR.render_stages_text(summary))
+
     def test_a_record_without_phases_names_no_worst_fixed_frame(self):
         self.assertIsNone(self.view["lightmap_worst_fixed"])
         self.assertIsNone(self.view["lightmap_phases_ns"])
@@ -141,7 +150,7 @@ class StreamingStepsTests(unittest.TestCase):
 
     def test_the_text_reads_each_figure(self):
         text = SR.render_stages_text(self.summary)
-        for line in ("lightmap_drain over its 3.000 ms share: 1 of 5 frames",
+        for line in ("lightmap_drain over its 1.700 ms share: 2 of 5 frames",
                      "lightmap waiters 0, placement 0, room_holding 1, reset_clearing 0",
                      "installed, lightmap pairs: 40, most in a frame 32 (frame 2)",
                      "late block-frames: 8, most in a frame 6 (frame 2)"):

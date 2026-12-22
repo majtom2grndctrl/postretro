@@ -278,8 +278,10 @@ mark, no gap.
   `gpu.sh_upload_us` when rows carry GPU times; a drain that did not run, or
   whose column the record predates, adds nothing to its frame's sum.
 * Streaming steps: the lightmap drain's bounded steps (`lightmap_steps_ns`),
-  its time outside them, the drains a count stopped each step in with work
-  left, SH's included, pairs and probes installed, and late block-frames.
+  its time outside them, by phase and on the five frames with the most
+  (`unphased` is what no phase timed), the target units its drains applied,
+  the drains a count stopped each step in with work left, SH's included, pairs
+  and probes installed, and late block-frames.
 * Absent is not zero. With CPU timing off the stages read unavailable with the
   header's reason; a column that ran on no unmarked route frame says so.
 * The ten worst intervals, each with its charged frame's CPU split and drain

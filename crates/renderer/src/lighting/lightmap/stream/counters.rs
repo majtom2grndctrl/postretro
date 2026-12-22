@@ -117,7 +117,8 @@ pub struct LightmapStreamCounters {
     /// Drains in which a count stopped each step with work left.
     pub step_ceiling_stops: [u64; DrainStep::COUNT],
     /// Frame-thread nanoseconds of the drains' fixed work, by
-    /// [`LightmapDrainPhase`]; zero without `dev-tools`.
+    /// [`LightmapDrainPhase`]; zero without `dev-tools`. A drain the device
+    /// refused adds its phases here but not its steps or target units.
     pub phase_ns: [u64; LightmapDrainPhase::COUNT],
     /// Target units the drains applied: every one their batches carried.
     pub target_units: u64,

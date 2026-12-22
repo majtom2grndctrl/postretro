@@ -325,6 +325,27 @@ GTX 1660 Super, `dev-tools` release, kit README's Checkpoint 3 section: 6 pilot,
 - Fixed work, worst: 2.06 ms (5.23 in the pilot) on glossy 512, 1.16 ms on the burst; p99 0.34 ms on stress. Probe drain outside its plan, worst: 0.61 ms (showcase far-point). On the ruling's formula, share less budget less worst fixed work, the burst alone leaves the slice allotment about nothing, so the spike's cause comes before the allotment is set.
 - Added for this (2026-12-21): the row's `lightmap_phases_ns` and `lightmap_target_units`, and the reducer's five worst frames by fixed work. Timed in `dev-tools` builds only.
 
+### Checkpoint 3: the fixed-work spike and the slice allotment (Mac, 2026-12-21)
+
+The timers' build (e83da137a) on the Mac, all runs valid, agent's turn closed. Both builds on checkpoint 2's start script, which its binary needs. Data: `target/measure/runs/spike`, `diag`, `trial`.
+
+- **The spike is submission, and part 1 has it too.** Eight glossy 512 runs each, interleaved: frames with over 1 ms of fixed work, 16 on this build and 19 on checkpoint 2's (6f8a20030); worst 3.30 and 2.55 ms. Submitting a landed batch takes 0.2 ms at the median and up to 3.18 ms; everything else outside the budgeted steps stays under 0.2 ms there. It looks like a wait in the submit call, not work; what it waits on is unknown. The 1660's cause is inferred from this, not timed.
+- **A second frame over the share: landing a compaction.** Applying a chain the planning worker returned took 1.90 and 2.12 ms of planning on the stress map (two of eight stress far-point and reset runs at the current allotment), 1.59 ms at worst in the trial below. Independent of slice size.
+- **The slices were far smaller than ruled.** The allotment, 256 × 67 ns = 17 µs, came from the walk harness on the stress map. In the engine the stress map costs about 0.1 µs a unit, but a burst after a quiet stretch costs 0.5 to 1 µs, so slices fell from 128 units to 16 and a teleport's changes took 30 to 44 drains. All of one burst teleport's changes together cost 0.34 to 0.53 ms.
+- **Trial: an allotment of 256 µs**, what 256 units cost at the burst's dearest, about 1 µs; the estimator starts there, so a slice still carries 256 until a cost is measured. Uncommitted: `target/measure/allotment-trial.patch`. Three interleaved runs a row, current / trial:
+
+| Route | Late lightmap block-frames | Worst `lightmap_drain`, ms | Worst slice apply, ms |
+|---|---|---|---|
+| Burst | 4,589, 3,783, 3,678 / 1,636, 1,646, 1,632 | 0.61 / 0.86 | 0.06 / 0.25 |
+| Stress teleport | 2,576, 2,414, 2,741 / 2,394, 2,354, 2,436 | 0.57 / 0.71 | 0.09 / 0.14 |
+| Stress far-point | 457, 340, 687 / 281, 261, 268 | 1.92 / 1.30 | 0.11 / 0.22 |
+| Glossy 512 teleport | 392, 391, 404 / 391, 385, 420 | 1.11 / 1.15 | 0.10 / 0.06 |
+| Reset, stress far-point | 1,070, 953, 960 / 959, 946, 946 | 1.58 / 1.59 | 0.08 / 0.26 |
+
+- No trial run passes the 1.7 ms share; held drains fall on every stress row. Its cost: the placement step passes its 0.56 ms budget further, 1.17 ms at worst against 0.74, on a few drains a run (three to five on far-point, four to fourteen on the reset).
+- On the ruling's formula with the worst submit waits counted as work the slack is negative; without them, 1.7 less 0.56 less about 0.6 ms leaves about 0.5 ms. The owner decides the allotment.
+- Probe drain outside its plan, worst on the Mac: 0.82 ms (glossy 512), against 0.61 on the 1660 and the provisional 1.04. The plan's steps took at most 0.10 ms.
+
 ### Research: how streaming systems bound residency work (2026-12-20)
 
 A short web pass (sources in the session; primary talks for id Tech, Granite and Frostbite budgets not found, so those are unverified).

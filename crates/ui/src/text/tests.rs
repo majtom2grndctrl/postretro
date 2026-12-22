@@ -285,7 +285,8 @@ fn a_substitution_warns_once_per_request_until_the_next_theme_install() {
         for _ in 0..3 {
             for (name, value, style) in [
                 ("Titles", 700, FontStyle::Normal),
-                ("Titles", 900, FontStyle::Italic),
+                ("Titles", 900, FontStyle::Normal),
+                ("Titles", 700, FontStyle::Italic),
                 ("Titles", 400, FontStyle::Normal),
                 (UI_FONT_FAMILY, 650, FontStyle::Normal),
             ] {
@@ -295,7 +296,8 @@ fn a_substitution_warns_once_per_request_until_the_next_theme_install() {
     };
     let expected = [
         "[UI] font 'Titles' has no normal 700 file; drawing normal 400 instead",
-        "[UI] font 'Titles' has no italic 900 file; drawing normal 400, slanted instead",
+        "[UI] font 'Titles' has no normal 900 file; drawing normal 400 instead",
+        "[UI] font 'Titles' has no italic 700 file; drawing normal 400, slanted instead",
     ];
     draw_all(&mut fonts);
     assert_warnings(&capture, &expected);
@@ -378,16 +380,31 @@ fn a_variable_file_under_one_weight_draws_only_there() {
     );
 }
 
+/// Where `tag`'s directory record starts, and the bytes its table covers.
+fn table_record(bytes: &[u8], tag: &[u8; 4]) -> (usize, std::ops::Range<usize>) {
+    let read = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+    let record = (12..)
+        .step_by(16)
+        .find(|&at| &bytes[at..at + 4] == tag)
+        .expect("the table is listed");
+    let start = read(record + 8);
+    (record, start..start + read(record + 12))
+}
+
 #[test]
 fn an_unusable_file_is_skipped_and_the_rest_of_its_family_serves() {
     let dir = tempfile::tempdir().expect("temp dir");
     std::fs::write(dir.path().join("400.ttf"), fixture_bytes(REGULAR)).expect("write font");
     std::fs::write(dir.path().join("bad.ttf"), b"not a font").expect("write font");
-    // Intact name tables and nothing after them.
+    // Both keep the name table, which is all the font database reads.
     let mut cut = fixture_bytes(BOLD);
-    cut.truncate(cut.len() / 8);
+    cut.truncate(table_record(&cut, b"name").1.end);
     std::fs::write(dir.path().join("cut.ttf"), cut).expect("write font");
-    for bold in ["absent.ttf", "bad.ttf", "cut.ttf"] {
+    let mut unmapped = fixture_bytes(BOLD);
+    let (record, _) = table_record(&unmapped, b"cmap");
+    unmapped[record..record + 4].copy_from_slice(b"xxxx");
+    std::fs::write(dir.path().join("unmapped.ttf"), unmapped).expect("write font");
+    for bold in ["absent.ttf", "bad.ttf", "cut.ttf", "unmapped.ttf"] {
         let mut fonts = fonts_with_host_fallbacks();
         let files = FontFamilyFiles {
             normal: FontFiles::ByWeight(BTreeMap::from([

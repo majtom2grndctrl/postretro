@@ -696,8 +696,8 @@ mod tests {
     /// Regression guard for the boot panic at the renderer full-ready guard
     /// (`renderer_splash.rs`: "renderer full-init must complete before full-ready
     /// paths run"). `run_deferred_mod_init` drains the mod manifest's theme
-    /// payload through `set_ui_theme`, which touches `Renderer::full`. It MUST run only after `finish_renderer_full_init` has
-    /// built it. Session construction is CPU-side and stays ahead of full-init.
+    /// payload through `set_ui_theme`, which touches `Renderer::full`. It MUST run
+    /// only after `finish_renderer_full_init` has built it. Session construction is CPU-side and stays ahead of full-init.
     #[test]
     fn splash_frame_one_full_init_precedes_full_ready_mod_init() {
         let steps = splash_frame_one_step_order();

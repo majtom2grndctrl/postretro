@@ -1,5 +1,6 @@
 // glyphon shaped-text half of the UI pass: the glyph atlas and one retained
-// renderer per text span, with change-gated prepare and atlas reclaim. glyphon's pipeline records into the UI pass alongside `mod.rs`'s.
+// renderer per text span, with change-gated prepare and atlas reclaim.
+// glyphon's pipeline records into the UI pass alongside `mod.rs`'s.
 // See: context/lib/ui.md §5
 
 use crate::render::GpuDevice;
@@ -632,6 +633,40 @@ fn text_bounds(clip: Option<[f32; 4]>, viewport: [u32; 2]) -> TextBounds {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use postretro_ui::descriptor::{FontStyle, FontWeight};
+    use postretro_ui::text::FaceRequest;
+
+    /// Layout reserves what the renderer shapes, across the engine's variable
+    /// families and one file standing in for every weight and style.
+    #[test]
+    fn a_shaped_line_is_as_wide_as_the_layout_measured_it() {
+        let mut fonts = postretro_ui::text::build_embedded_font_system();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../content/dev/fonts/chakra-petch");
+        let files = postretro_scripting_core::data_descriptors::FontFamilyFiles::single(
+            "ChakraPetch-Regular.ttf",
+        );
+        assert!(fonts.register_mod_family(&root, "Titles", &files));
+        let mut buffers = Vec::new();
+        for family in ["Inter", "JetBrains Mono", "Titles"] {
+            for value in [1.0, 100.0, 400.0, 650.0, 700.0, 900.0, 1000.0] {
+                for style in [FontStyle::Normal, FontStyle::Italic] {
+                    let weight = FontWeight::try_from(value).expect("a valid weight");
+                    let face = FaceRequest {
+                        family,
+                        weight,
+                        style,
+                    };
+                    let text = UiText::new("Reactor core", [0.0; 2], 24.0, [255; 4], face);
+                    let measured =
+                        postretro_ui::text::measure_run(&mut fonts, &text.content, 24.0, face).0;
+                    shape_span(&mut fonts, &mut buffers, &[text], [1280, 720]);
+                    let shaped = buffers[0].layout_runs().next().expect("one line").line_w;
+                    assert_eq!(shaped, measured, "{family} {value} {style:?}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn a_clipped_text_run_is_bounded_by_its_scroll_viewport_within_the_layer() {

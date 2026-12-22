@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use cosmic_text::fontdb;
+use cosmic_text::skrifa::raw::TableProvider;
 use cosmic_text::skrifa::{FontRef, MetadataProvider, Tag};
 use postretro_scripting_core::data_descriptors::{FontFamilyFiles, FontFiles};
 use postretro_scripting_core::ui::descriptor::{FontStyle, FontWeight};
@@ -108,6 +109,11 @@ impl FontSystem {
             .first()
             .copied()?;
         let mut info = parsed.face(id)?.clone();
+        // The database reads only a file's name tables, so a file damaged past
+        // them would otherwise register and then draw nothing of its own.
+        if !is_whole((*bytes).as_ref(), info.index) {
+            return None;
+        }
         let (lightest, heaviest) = weights(DeclaredWeights {
             variable: weight_axis((*bytes).as_ref(), info.index),
             single: FontWeight::nearest_to(info.weight.0),
@@ -126,16 +132,6 @@ impl FontSystem {
         // width before style.
         info.stretch = fontdb::Stretch::Normal;
         let id = self.cosmic.db_mut().push_face_info(info);
-        // The database reads only a file's name tables, so a file damaged past
-        // them would otherwise register and then never draw.
-        if self
-            .cosmic
-            .get_font(id, fontdb::Weight(weight.get()))
-            .is_none()
-        {
-            self.cosmic.db_mut().remove_face(id);
-            return None;
-        }
         Some(Face {
             alias,
             weights: lightest..=heaviest,
@@ -146,8 +142,22 @@ impl FontSystem {
 
 fn warn_if_malformed(face: &Option<Face>, family: &str, path: &str) {
     if face.is_none() {
-        log::warn!("[UI] mod font '{family}' file '{path}' holds no usable font; skipping it");
+        log::warn!(
+            "[UI] mod font '{family}' file '{path}' is damaged, or has no family and PostScript name; skipping it"
+        );
     }
+}
+
+/// Whether every table lies inside the file and the ones shaping cannot do
+/// without can be read.
+fn is_whole(bytes: &[u8], index: u32) -> bool {
+    let Ok(font) = FontRef::from_index(bytes, index) else {
+        return false;
+    };
+    let in_bounds = font.table_directory.table_records().iter().all(|record| {
+        u64::from(record.offset()) + u64::from(record.length()) <= bytes.len() as u64
+    });
+    in_bounds && font.head().is_ok() && font.hmtx().is_ok() && font.charmap().has_map()
 }
 
 fn weight_axis(bytes: &[u8], index: u32) -> Option<(FontWeight, FontWeight)> {

@@ -336,7 +336,7 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
         .field(
             "fonts?",
             "FontFamilyMap",
-            "Font files: family name → its files. Optional; changing them requires an engine restart. A family is one path, a map from weight to path, or `{ normal, italic }` with either form on each side; `normal` is required. These keys name the font, whatever the file says about itself. A bad key inside a family warns and is skipped; a family with no usable upright file warns and is skipped alone.",
+            "Font files: family name → its files. Optional; changing them requires an engine restart. A family is one path, a map from weight to path, or `{ normal, italic }` with either form on each side; `normal` is required, and style keys never mix with weight keys. These keys name the font, whatever the file says about itself. A bad key inside a family warns and is skipped; a family with no usable upright file warns and is skipped alone.",
         )
         .field(
             "uiImages?",

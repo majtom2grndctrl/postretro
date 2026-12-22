@@ -167,52 +167,104 @@ fn frame(app: &mut App) -> image::RgbaImage {
     image::RgbaImage::from_raw(SIZE[0], SIZE[1], pixels).expect("a full frame")
 }
 
-/// The rightmost lit column among `rows` in the frame's left half.
-fn ink_right_edge(frame: &image::RgbaImage, rows: std::ops::Range<u32>) -> u32 {
-    (0..SIZE[0] / 2)
-        .rev()
-        .find(|&x| rows.clone().any(|y| frame.get_pixel(x, y).0[1] > 128))
-        .expect("the word draws")
+/// The first and last lit columns among `rows` in the given columns.
+fn ink_edges(
+    frame: &image::RgbaImage,
+    columns: std::ops::Range<u32>,
+    rows: std::ops::Range<u32>,
+) -> [u32; 2] {
+    let lit = |x: &u32| rows.clone().any(|y| frame.get_pixel(*x, y).0[1] > 128);
+    let mut edges = columns.filter(lit);
+    let first = edges.next().expect("the word draws");
+    [first, edges.next_back().expect("the word has width")]
 }
+
+fn rendering_app(test: &str, boot_state: BootState) -> Option<App> {
+    let renderer =
+        crate::level_load::test_support::offscreen_renderer_sized_or_skip(test, SIZE[0], SIZE[1])?;
+    let mut app = test_app();
+    app.renderer = Some(renderer);
+    app.boot_state = boot_state;
+    app.content_root = dev_content();
+    app.session.as_mut().expect("a session").font_system = build_embedded_font_system();
+    Some(app)
+}
+
+fn open_dialog(app: &mut App) {
+    let stack = &mut app.session.as_mut().expect("a session").modal_stack;
+    stack.push_named("dialog", None);
+}
+
+const LEFT: std::ops::Range<u32> = 0..SIZE[0] / 2;
+const RIGHT: std::ops::Range<u32> = SIZE[0] / 2..SIZE[0];
+const TOP: std::ops::Range<u32> = 0..SIZE[1] / 2;
+const BOTTOM: std::ops::Range<u32> = SIZE[1] / 2..SIZE[1];
 
 // P1: neither edit touches a tree's structure, so only the theme and
 // descriptor gates stand between a stale layout and the player.
 #[test]
-fn a_staged_reload_of_weight_or_style_remeasures_and_redraws_open_text() {
-    let Some(renderer) = crate::level_load::test_support::offscreen_renderer_sized_or_skip(
-        "a_staged_reload_of_weight_or_style_remeasures_and_redraws_open_text",
-        SIZE[0],
-        SIZE[1],
-    ) else {
+fn a_staged_reload_of_weight_or_style_redraws_the_hud_and_frontend_menu() {
+    let test = "a_staged_reload_of_weight_or_style_redraws_the_hud_and_frontend_menu";
+    let Some(mut app) = rendering_app(test, BootState::Frontend) else {
         return;
     };
-    let mut app = test_app();
-    app.renderer = Some(renderer);
-    app.boot_state = BootState::Frontend;
-    app.session.as_mut().expect("a session").font_system = build_embedded_font_system();
-    // The HUD's word is at the top, the menu's at the bottom.
-    let trees = [0..SIZE[1] / 2, SIZE[1] / 2..SIZE[1]];
-
     reload(&mut app, &reload_mod(400, "normal", ""));
     let light = frame(&mut app);
     reload(&mut app, &reload_mod(900, "normal", ""));
     let heavy = frame(&mut app);
-    for rows in trees.clone() {
-        assert!(
-            ink_right_edge(&heavy, rows.clone()) > ink_right_edge(&light, rows),
-            "the heavier word is wider in both trees",
-        );
-    }
-
     reload(&mut app, &reload_mod(900, "italic", ""));
     let slanted = frame(&mut app);
-    for rows in trees {
+    for rows in [TOP, BOTTOM] {
+        assert!(
+            ink_edges(&heavy, LEFT, rows.clone())[1] > ink_edges(&light, LEFT, rows.clone())[1],
+            "the heavier word is wider in both trees",
+        );
         let differs = rows
-            .flat_map(|y| (0..SIZE[0] / 2).map(move |x| (x, y)))
+            .flat_map(|y| LEFT.map(move |x| (x, y)))
             .any(|(x, y)| slanted.get_pixel(x, y) != heavy.get_pixel(x, y));
         assert!(differs, "the slant redraws in both trees");
     }
 }
+
+// The dialog hangs from the right edge: a word that grew without a new layout
+// would run past its old box instead of starting further left.
+#[test]
+fn a_staged_reload_of_a_weight_token_remeasures_an_open_modal() {
+    let test = "a_staged_reload_of_a_weight_token_remeasures_an_open_modal";
+    let Some(mut app) = rendering_app(test, BootState::Running) else {
+        return;
+    };
+    reload(&mut app, &reload_mod(400, "normal", ""));
+    open_dialog(&mut app);
+    let light = ink_edges(&frame(&mut app), RIGHT, TOP);
+    reload(&mut app, &reload_mod(900, "normal", ""));
+    let heavy = ink_edges(&frame(&mut app), RIGHT, TOP);
+    assert!(heavy[0] < light[0], "{heavy:?} starts left of {light:?}");
+    assert!(heavy[1].abs_diff(light[1]) <= 2, "{heavy:?} {light:?}");
+}
+
+// P3, through the reload that installs the theme.
+#[test]
+fn a_reload_lets_a_substitution_warn_once_more() {
+    let test = "a_reload_lets_a_substitution_warn_once_more";
+    let Some(mut app) = rendering_app(test, BootState::Running) else {
+        return;
+    };
+    let source = reload_mod(700, "normal", REGULAR_ONLY).replace("sign: 'Inter'", "sign: 'Sign'");
+    let manifest = initialize("start-script.js", source.as_bytes());
+    app.install_mod_ui_theme_and_fonts(manifest.theme, manifest.fonts);
+    let capture = LogCapture::start();
+    for _ in 0..2 {
+        reload(&mut app, &source);
+        capture.clear();
+        frame(&mut app);
+        frame(&mut app);
+        capture.assert_logged_once(log::Level::Warn, SUBSTITUTED);
+    }
+}
+
+const REGULAR_ONLY: &str = "Sign: { 400: 'fonts/chakra-petch/ChakraPetch-Regular.ttf' }";
+const SUBSTITUTED: &str = "[UI] font 'Sign' has no normal 700 file; drawing normal 400 instead";
 
 fn drawn_style(app: &App, tree: &str) -> Option<FontStyle> {
     let stack = &app.session.as_ref().expect("a session").modal_stack;
@@ -232,25 +284,21 @@ fn an_open_modal_takes_a_reloaded_style_when_it_reopens() {
     let mut app = test_app();
     app.boot_state = BootState::Running;
     reload(&mut app, &reload_mod(700, "normal", ""));
-    let push = |app: &mut App| {
-        let stack = &mut app.session.as_mut().expect("a session").modal_stack;
-        stack.push_named("dialog", None);
-    };
-    push(&mut app);
+    open_dialog(&mut app);
     reload(&mut app, &reload_mod(700, "italic", ""));
     assert_eq!(drawn_style(&app, "dialog"), Some(FontStyle::Normal));
     app.session.as_mut().expect("a session").modal_stack.pop();
-    push(&mut app);
+    open_dialog(&mut app);
     assert_eq!(drawn_style(&app, "dialog"), Some(FontStyle::Italic));
 }
 
-// P2: staged reloads never carry font files, so a weight a reload adds has no
-// face until the next start.
+// P2: staged reloads never carry font files, so a weight or family a reload
+// adds has no face until the next start.
 #[test]
-fn a_reload_that_adds_a_font_file_keeps_the_boot_faces_until_restart() {
-    let regular = "Sign: { 400: 'fonts/chakra-petch/ChakraPetch-Regular.ttf' }";
+fn a_reload_that_adds_font_files_keeps_the_boot_faces_until_restart() {
     let with_bold = "Sign: { 400: 'fonts/chakra-petch/ChakraPetch-Regular.ttf', \
-                     700: 'fonts/chakra-petch/ChakraPetch-Bold.ttf' }";
+                     700: 'fonts/chakra-petch/ChakraPetch-Bold.ttf' }, \
+                     Added: 'fonts/chakra-petch/ChakraPetch-Regular.ttf'";
     let source =
         |fonts: &str| reload_mod(700, "normal", fonts).replace("sign: 'Inter'", "sign: 'Sign'");
     let mut app = test_app();
@@ -269,18 +317,23 @@ fn a_reload_that_adds_a_font_file_keeps_the_boot_faces_until_restart() {
         let fonts = &mut app.session.as_mut().expect("a session").font_system;
         measure_run(fonts, "Reactor core breach", 40.0, face).0
     };
-    let substituted = "[UI] font 'Sign' has no normal 700 file; drawing normal 400 instead";
+    let added_is_registered = |app: &App| {
+        let session = app.session.as_ref().expect("a session");
+        session.font_system.family_is_registered("Added")
+    };
 
-    install(&mut app, regular);
+    install(&mut app, REGULAR_ONLY);
     reload(&mut app, &source(with_bold));
     let capture = LogCapture::start();
     let (at_400, at_700) = (width(&mut app, 400), width(&mut app, 700));
     assert_eq!(at_700, at_400, "700 draws the 400 file");
-    capture.assert_logged_once(log::Level::Warn, substituted);
+    capture.assert_logged_once(log::Level::Warn, SUBSTITUTED);
+    assert!(!added_is_registered(&app));
 
     install(&mut app, with_bold);
     capture.clear();
     let (at_400, at_700) = (width(&mut app, 400), width(&mut app, 700));
     assert_ne!(at_700, at_400, "the new file draws after a restart");
-    capture.assert_not_logged(log::Level::Warn, substituted);
+    capture.assert_not_logged(log::Level::Warn, SUBSTITUTED);
+    assert!(added_is_registered(&app));
 }

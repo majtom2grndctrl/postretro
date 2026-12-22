@@ -106,8 +106,8 @@ impl FontFamilyFiles {
     }
 }
 
-/// Font assets declared by `ModManifest.fonts`: family name → files. The boot
-/// and level-load callers register them with the session's font system.
+/// Font assets declared by `ModManifest.fonts`: family name → files. Mod
+/// init registers them with the session's font system.
 /// See: context/lib/ui.md §5.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModFontAssets {

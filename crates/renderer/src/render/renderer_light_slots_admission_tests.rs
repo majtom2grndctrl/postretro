@@ -447,6 +447,7 @@ fn planned_instance(
         dynamic_shadow_visible: !mirror.is_only(),
         mirror,
         ghost_look: None,
+        skips_near_dissolve: false,
     }
 }
 

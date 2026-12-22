@@ -211,6 +211,8 @@ mod level_resource_set;
 mod level_resource_set_tests;
 mod material_plan;
 mod model_cache;
+#[cfg(test)]
+mod near_dissolve_frame_test;
 mod pipeline_layout;
 #[cfg(test)]
 mod reflection_probe_drain_frame_test;

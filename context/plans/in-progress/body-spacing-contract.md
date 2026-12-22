@@ -46,9 +46,9 @@ Read at `882df7b4`.
 
 Automated:
 
-- [ ] A1. The composed skinned shader passes naga validation, and both fragment entries dissolve.
-- [ ] A2. CPU twin: nothing survives at the near plane, everything survives from 0.20 m, coverage never falls as depth grows. Constants pinned equal to the shader's.
-- [ ] A3. A viewmodel instance packs the opt-out; world instances pack zeros.
+- [x] A1. The composed skinned shader passes naga validation, and both fragment entries dissolve.
+- [x] A2. CPU twin: nothing survives at the near plane, everything survives from 0.20 m, coverage never falls as depth grows. Constants pinned equal to the shader's.
+- [x] A3. A viewmodel instance packs the opt-out; world instances pack zeros.
 - [ ] B1. A player walking, sprinting and dashing at an NPC never ends a tick inside the distance; walking past at just over it is unimpeded.
 - [ ] B2. An NPC chasing a still player stops at the distance and never moves the player.
 - [ ] B3. A player walking into a still teammate moves them; the same walk into a teammate against a wall stops.

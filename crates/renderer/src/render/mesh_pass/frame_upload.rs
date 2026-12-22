@@ -14,13 +14,16 @@ use crate::render::UNIFORM_SIZE;
 
 /// Pack one instance's SSBO bytes (model matrix column-major + base index +
 /// receiver-bias scale). The scale occupies `Instance.base_and_pad.y` as f32
-/// bits, preserving the WGSL record's 80-byte stride. A ghost's look packs into
-/// the otherwise-zero `zw` lanes (`skinned_ghost.wgsl`).
+/// bits, preserving the WGSL record's 80-byte stride. The `zw` lanes belong to
+/// the pass that draws the instance: a ghost's packed look
+/// (`skinned_ghost.wgsl`), else `z` nonzero where the near-camera dissolve
+/// skips it (`skinned_mesh.wgsl`).
 pub(super) fn build_instance_entry(
     model: glam::Mat4,
     base_index: u32,
     shadow_bias_scale: f32,
     ghost_look: Option<GhostInstanceLook>,
+    skips_near_dissolve: bool,
 ) -> [u8; INSTANCE_ENTRY_SIZE] {
     let mut bytes = [0u8; INSTANCE_ENTRY_SIZE];
     let cols = model.to_cols_array();
@@ -28,14 +31,15 @@ pub(super) fn build_instance_entry(
         let off = i * 4;
         bytes[off..off + 4].copy_from_slice(&v.to_ne_bytes());
     }
-    // Base index at offset 64 (x) and bias scale bits at 68 (y). z/w carry a
-    // ghost's look and stay zero otherwise.
+    // Base index at offset 64 (x) and bias scale bits at 68 (y).
     bytes[64..68].copy_from_slice(&base_index.to_ne_bytes());
     bytes[68..72].copy_from_slice(&shadow_bias_scale.to_bits().to_ne_bytes());
     if let Some(look) = ghost_look {
         let [z, w] = look.pack();
         bytes[72..76].copy_from_slice(&z.to_ne_bytes());
         bytes[76..80].copy_from_slice(&w.to_ne_bytes());
+    } else {
+        bytes[72..76].copy_from_slice(&u32::from(skips_near_dissolve).to_ne_bytes());
     }
     bytes
 }
@@ -127,6 +131,7 @@ impl MeshPass {
                         inst.palette_base,
                         inst.shadow_bias_scale,
                         inst.ghost_look,
+                        inst.skips_near_dissolve,
                     );
                     queue.write_buffer(
                         instance_buffer,

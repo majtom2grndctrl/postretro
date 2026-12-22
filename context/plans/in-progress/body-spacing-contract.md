@@ -10,8 +10,8 @@ Read at `882df7b4`.
 2. **Spacing is a centre-to-centre distance on the ground plane.** `max(r_self + r_other, r_other + 0.3 m)`, where `r` is the collision capsule radius. At default sizes: player to NPC 0.7 m, player to player 0.5 m. NPC to NPC keeps today's separation pass.
 3. **Spacing is a velocity limit applied before the collision sweep, never a position write.** The part of a body's velocity that would take it inside the distance is removed, so it slides around. The tick overlap invariant (`movement.md` §1) then holds unchanged.
 4. **NPCs never push players.** An NPC stops at the distance. A horde can surround a player but not shove one off a ledge.
-5. **Players barely move NPCs.** A player stops at the distance. The NPC takes only its ordinary separation push, so walking forward never carries a target out of a melee swing.
-6. **Teammates shove each other.** A player walking into a teammate slows and pushes them, so nobody can hold a doorway. A teammate can therefore push you off a ledge.
+5. **NPCs give way slowly.** A player pressing into an NPC pushes it back well below walking speed and follows at the same pace. A horde cannot lock a player in, and the target stays at the minimum distance, inside a melee swing. An NPC with its back to a wall holds.
+6. **Teammates shove each other.** A player walking into a teammate slows and pushes them, so nobody can hold a doorway. A shove stops at a drop the pushed player could not step back up. *Recommended; owner's call pending.*
 7. **No special cases for speed.** Dash, slide, sprint, leap and knockback all stop at the distance. A vault follows its path and ignores bodies.
 8. **Who takes part.** Living NPCs and players in play. Not corpses, not `down` bodies, not bodies held in an inventory.
 9. **Bodies that start too close separate at a bounded speed**, through the sweep. Shared spawns and teleport arrivals resolve this way; telefrag stays a non-goal.
@@ -51,10 +51,11 @@ Automated:
 - [x] A3. A viewmodel instance packs the opt-out; world instances pack zeros.
 - [ ] B1. A player walking, sprinting and dashing at an NPC never ends a tick inside the distance; walking past at just over it is unimpeded.
 - [ ] B2. An NPC chasing a still player stops at the distance and never moves the player.
-- [ ] B3. A player walking into a still teammate moves them; the same walk into a teammate against a wall stops.
+- [ ] B3. A player walking into a still teammate moves them; the same walk into a teammate against a wall, or at a ledge, stops.
 - [ ] B4. Two bodies on one spot separate in open floor and in a corner, with no static overlap.
 - [ ] B5. A corpse, a `down` body and a body one floor up have no effect.
 - [ ] B6. A jab-range NPC still reaches and hits a still player.
+- [ ] B7. A player ringed by chasing NPCs on open floor walks out.
 - [ ] C1. With still bodies, prediction and host agree: no correction in the relay harness.
 - [ ] C2. Walking against a moving NPC under the dev lag profile: every correction smooths, none snaps.
 - [ ] C3. Replay of an unchanged history reproduces the prediction exactly.
@@ -68,4 +69,4 @@ Manual, owner:
 
 ## Open
 
-- None blocking track A. Decisions 4–6 await the owner's read before track B.
+- Track A is built. Tracks B and C await the owner's read of the decisions, and the ledge rule in decision 6.

@@ -191,7 +191,7 @@ fn an_aspect_change_at_the_same_scale_relays_out_and_rebuilds() {
     let tree = anchored_button(Anchor::BottomRight, [0.0, 0.0]);
     let mut ui = UiTree::from_descriptor(&tree, &theme());
     let mut fs = font_system();
-    let frame = |ui: &mut UiTree, fs: &mut cosmic_text::FontSystem, device| {
+    let frame = |ui: &mut UiTree, fs: &mut crate::text::FontSystem, device| {
         ui.build_draw_data_retained(device, fs, &no_images(), &no_slots(), &no_cells(), 0.0)
     };
     let narrow = frame(&mut ui, &mut fs, [1280, 720]);

@@ -8,6 +8,8 @@
 //
 // See: context/lib/ui.md §5
 
+use postretro_ui::text::{FaceRequest, UI_FONT_FAMILY};
+
 use super::text::TEXT_RECLAIM_CADENCE;
 use super::tree::UiDrawData;
 use super::{TextPrepareStats, UiComposition, UiInstance, UiPass, UiText};
@@ -27,7 +29,7 @@ fn text(content: &str, position: [f32; 2], font_size: f32) -> UiText {
         position,
         font_size,
         WHITE,
-        postretro_ui::text::UI_FONT_FAMILY,
+        FaceRequest::regular(UI_FONT_FAMILY),
     )
 }
 
@@ -549,12 +551,13 @@ fn font_registration_prepares_every_span_once() {
     ];
     rig.frame(&layers);
 
-    // A rejected registration still moves the generation: `false` can follow
-    // faces added under another family name.
-    let registered =
-        rig.pass
-            .register_font(&mut rig.font_system, "NotAFace", b"not a font".to_vec());
-    assert!(!registered);
+    // Neither run names the new family, but it can supply characters both lack.
+    let registered = rig.font_system.register_mod_family(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui/assets/fonts"),
+        "Extra",
+        &postretro_scripting_core::data_descriptors::FontFamilyFiles::single("InterVariable.ttf"),
+    );
+    assert!(registered);
     let after = rig.frame(&layers);
     assert_eq!(after.prepared, vec![(0, 0), (1, 0)]);
     assert_eq!(rig.frame(&layers).stats, TextPrepareStats::default());

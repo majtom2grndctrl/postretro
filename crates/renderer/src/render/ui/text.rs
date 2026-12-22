@@ -1,15 +1,14 @@
-// glyphon shaped-text half of the UI pass: the embedded font, the glyph atlas,
-// and one retained renderer per text span, with change-gated prepare and atlas
-// reclaim. glyphon's pipeline records into the UI pass alongside `mod.rs`'s.
+// glyphon shaped-text half of the UI pass: the glyph atlas and one retained
+// renderer per text span, with change-gated prepare and atlas reclaim. glyphon's pipeline records into the UI pass alongside `mod.rs`'s.
 // See: context/lib/ui.md §5
 
 use crate::render::GpuDevice;
+#[cfg(debug_assertions)]
 use std::collections::HashSet;
 
 use glyphon::{
-    Attrs, Buffer as TextBuffer, Cache as GlyphCache, Color as GlyphColor, Family, Metrics,
-    PrepareError, Resolution, Shaping, SwashCache, TextArea, TextAtlas, TextBounds, TextRenderer,
-    Viewport,
+    Buffer as TextBuffer, Cache as GlyphCache, Color as GlyphColor, Metrics, PrepareError,
+    Resolution, Shaping, SwashCache, TextArea, TextAtlas, TextBounds, TextRenderer, Viewport,
 };
 
 use postretro_ui::UiText;
@@ -50,9 +49,6 @@ pub(crate) struct UiTextRenderer {
     /// vertex buffer instead of allocating them again.
     slots: Vec<Vec<TextSlot>>,
     depth_stencil: wgpu::DepthStencilState,
-    /// Bumped by every `register_font`: a new face can change how any span
-    /// shapes, so every span's key moves.
-    font_generation: u64,
     /// Encodes with text since the last trim, saturating.
     encodes_since_reclaim: u32,
     /// Debug-only guard: counts UI encodes since the last submitted UI command
@@ -158,9 +154,13 @@ fn same_text(a: &UiText, b: &UiText) -> bool {
         font_size,
         color,
         family,
+        weight,
+        style,
     } = a;
     *content == b.content
         && *family == b.family
+        && *weight == b.weight
+        && *style == b.style
         && *color == b.color
         && font_size.to_bits() == b.font_size.to_bits()
         && position.map(f32::to_bits) == b.position.map(f32::to_bits)
@@ -217,7 +217,6 @@ impl UiTextRenderer {
             text_atlas,
             slots: Vec::new(),
             depth_stencil,
-            font_generation: 0,
             encodes_since_reclaim: 0,
             #[cfg(debug_assertions)]
             encode_count: 0,
@@ -249,32 +248,6 @@ impl UiTextRenderer {
         {
             self.encode_count = 0;
         }
-    }
-
-    /// Register a font face at runtime from owned TTF/OTF bytes (the net-new
-    /// runtime counterpart to `build_font_system`'s compile-time `include_bytes!`
-    /// faces). Hands the bytes to cosmic-text's font database — `load_font_data`
-    /// takes ownership, the same call the embedded faces use — so a subsequent
-    /// `Family::Name(family)` shape resolves to this face. `family` is the family
-    /// name the asset declares in its TTF `name` table; it is logged for diagnosis
-    /// but the database keys faces by their own embedded name table, so the
-    /// caller's declared family must match what the file actually contains for a
-    /// `font` token to resolve to it. Returns `false` if the bytes register no
-    /// face under `family` (a malformed/empty file or a family-name mismatch), so
-    /// the caller can surface a load-time diagnostic and skip rather than leave a
-    /// `font` token silently resolving to a system fallback.
-    pub fn register_font(
-        &mut self,
-        font_system: &mut FontSystem,
-        family: &str,
-        ttf_bytes: Vec<u8>,
-    ) -> bool {
-        // Every call moves the generation: a `false` return can still have
-        // added faces under another family name.
-        self.font_generation += 1;
-        let before = font_face_ids_for_family(font_system, family);
-        font_system.db_mut().load_font_data(ttf_bytes);
-        font_family_gained_face(font_system, family, &before)
     }
 
     /// Run the composition's prepare phase. A span whose key matches its slot's
@@ -317,10 +290,11 @@ impl UiTextRenderer {
         );
 
         self.encodes_since_reclaim = self.encodes_since_reclaim.saturating_add(1);
+        let font_generation = font_system.generation();
         let mut any_changed = false;
         let mut none_unchanged = true;
         for span in spans {
-            match self.span_state(span, viewport) {
+            match self.span_state(span, viewport, font_generation) {
                 SpanState::Unchanged => none_unchanged = false,
                 SpanState::Changed => any_changed = true,
                 SpanState::KnownFailing => {}
@@ -372,7 +346,12 @@ impl UiTextRenderer {
         stats
     }
 
-    fn span_state(&self, span: &TextSpan<'_>, viewport: [u32; 2]) -> SpanState {
+    fn span_state(
+        &self,
+        span: &TextSpan<'_>,
+        viewport: [u32; 2],
+        font_generation: u64,
+    ) -> SpanState {
         let Some(slot) = self
             .slots
             .get(span.layer)
@@ -380,7 +359,7 @@ impl UiTextRenderer {
         else {
             return SpanState::Changed;
         };
-        slot_state(slot, span, viewport, self.font_generation)
+        slot_state(slot, span, viewport, font_generation)
     }
 
     /// Prepare each span whose key moved, or every span when `force`. Stops at
@@ -394,6 +373,7 @@ impl UiTextRenderer {
         spans: &[TextSpan<'_>],
         pass: PreparePass,
     ) -> Result<(), PrepareError> {
+        let font_generation = font_system.generation();
         for span in spans {
             debug_assert_eq!(
                 span.texts.len(),
@@ -409,7 +389,7 @@ impl UiTextRenderer {
             let slot = &mut self.slots[span.layer][span.span];
             slot.drawn = true;
 
-            let state = slot_state(slot, span, pass.viewport, self.font_generation);
+            let state = slot_state(slot, span, pass.viewport, font_generation);
             if state == SpanState::Unchanged && !pass.force {
                 continue;
             }
@@ -442,7 +422,7 @@ impl UiTextRenderer {
             match slot.renderer.prepare_with_depth(
                 device,
                 queue,
-                font_system,
+                font_system.cosmic_mut(),
                 &mut self.text_atlas,
                 &self.viewport,
                 areas,
@@ -450,7 +430,7 @@ impl UiTextRenderer {
                 |metadata| depths.get(metadata).copied().unwrap_or(0.0),
             ) {
                 Ok(()) => {
-                    slot.key.store(span, pass.viewport, self.font_generation);
+                    slot.key.store(span, pass.viewport, font_generation);
                     slot.key_valid = true;
                     slot.failed_after_trim = false;
                 }
@@ -460,7 +440,7 @@ impl UiTextRenderer {
                     if state != SpanState::KnownFailing {
                         log::warn!("[Renderer] UI text prepare failed after atlas recovery: {e}");
                     }
-                    slot.key.store(span, pass.viewport, self.font_generation);
+                    slot.key.store(span, pass.viewport, font_generation);
                     slot.failed_after_trim = true;
                 }
                 Err(e) => return Err(e),
@@ -598,7 +578,7 @@ struct PreparePass {
 }
 
 /// Shape each `UiText` of one span into a glyphon `Buffer`, selecting the line's
-/// own `family` at its device-pixel font size. Glyph metadata is the text's
+/// own face at its device-pixel font size. Glyph metadata is the text's
 /// index within the span, which the depth lookup reads, so a span's prepare
 /// never depends on texts outside it.
 fn shape_span(
@@ -610,18 +590,18 @@ fn shape_span(
     buffers.clear();
     for (i, t) in texts.iter().enumerate() {
         let metrics = Metrics::new(t.font_size, t.font_size * LINE_HEIGHT_FACTOR);
-        let mut buffer = TextBuffer::new(font_system, metrics);
+        let mut buffer = TextBuffer::new(font_system.cosmic_mut(), metrics);
         // Bound the layout box to the UI layer (surface extent): glyphon needs a finite
         // layout size to resolve the run (an unbounded box has nothing to lay
         // glyphs against).
         buffer.set_size(Some(viewport[0] as f32), Some(viewport[1] as f32));
         buffer.set_text(
             &t.content,
-            &Attrs::new().family(Family::Name(&t.family)).metadata(i),
+            &font_system.attrs(t.face()).metadata(i),
             Shaping::Advanced,
             None,
         );
-        buffer.shape_until_scroll(font_system, false);
+        buffer.shape_until_scroll(font_system.cosmic_mut(), false);
         buffers.push(buffer);
     }
 }
@@ -647,26 +627,6 @@ fn text_bounds(clip: Option<[f32; 4]>, viewport: [u32; 2]) -> TextBounds {
         right: ((clip[0] + clip[2]).ceil() as i32).clamp(left, right),
         bottom: ((clip[1] + clip[3]).ceil() as i32).clamp(top, bottom),
     }
-}
-
-fn font_face_ids_for_family(font_system: &FontSystem, family: &str) -> HashSet<String> {
-    font_system
-        .db()
-        .faces()
-        .filter(|face| face.families.iter().any(|(name, _)| name == family))
-        .map(|face| face.id.to_string())
-        .collect()
-}
-
-fn font_family_gained_face(
-    font_system: &FontSystem,
-    family: &str,
-    before: &HashSet<String>,
-) -> bool {
-    font_face_ids_for_family(font_system, family)
-        .difference(before)
-        .next()
-        .is_some()
 }
 
 #[cfg(test)]
@@ -695,18 +655,6 @@ mod tests {
             outside.left, outside.right,
             "an off-layer clip draws no glyph"
         );
-    }
-
-    #[test]
-    fn font_delta_validation_rejects_malformed_bytes_when_family_already_exists() {
-        let mut font_system = postretro_ui::text::build_font_system();
-        let family = postretro_ui::text::UI_FONT_FAMILY;
-        let before = font_face_ids_for_family(&font_system, family);
-        assert!(!before.is_empty(), "engine family should be preloaded");
-
-        font_system.db_mut().load_font_data(b"not a font".to_vec());
-
-        assert!(!font_family_gained_face(&font_system, family, &before));
     }
 
     /// The gate works around glyphon's direct writes without owning them: no

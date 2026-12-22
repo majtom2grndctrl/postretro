@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use postretro_foundation::FontWeight;
+use postretro_foundation::{FontWeight, ModThemeTokens};
 use serde::{Deserialize, Serialize};
 
 /// Resolved theme: flat token tables keyed by token name. Widgets (in
@@ -29,6 +29,24 @@ pub struct UiTheme {
     font_weights: HashMap<String, FontWeight>,
     /// Token name → logical px.
     spacing: HashMap<String, f32>,
+}
+
+impl From<ModThemeTokens> for ThemeDescriptor {
+    fn from(tokens: ModThemeTokens) -> Self {
+        // Destructured so a category added to the manifest cannot be dropped here.
+        let ModThemeTokens {
+            colors,
+            fonts,
+            font_weights,
+            spacing,
+        } = tokens;
+        Self {
+            colors,
+            fonts,
+            font_weights,
+            spacing,
+        }
+    }
 }
 
 impl UiTheme {

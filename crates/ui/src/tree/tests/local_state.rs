@@ -5,7 +5,7 @@ use super::common::*;
 use log::Level;
 use postretro_test_log_capture::LogCapture;
 
-fn fs() -> cosmic_text::FontSystem {
+fn fs() -> crate::text::FontSystem {
     crate::text::build_font_system()
 }
 

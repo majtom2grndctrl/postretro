@@ -366,22 +366,6 @@ impl UiPass {
         &self.white_bind_group
     }
 
-    /// Install a runtime font face into the session-owned shaped-text
-    /// `FontSystem` (the net-new runtime path; the embedded primary/mono faces
-    /// are registered once by `postretro_ui::text::build_font_system`). Delegates
-    /// to `text::UiTextRenderer::register_font`; returns `false` if the bytes
-    /// register no face under `family`, so the renderer caller can surface a
-    /// load-time diagnostic and skip rather than leave a `font` token resolving
-    /// to a system fallback.
-    pub fn register_font(
-        &mut self,
-        font_system: &mut FontSystem,
-        family: &str,
-        ttf_bytes: Vec<u8>,
-    ) -> bool {
-        self.text.register_font(font_system, family, ttf_bytes)
-    }
-
     /// Mark the command buffer containing the UI encode as submitted. The debug
     /// text guard resets here, not at `encode` entry, so two UI encodes recorded
     /// before one submit trip the guard, whether or not either prepared a span.

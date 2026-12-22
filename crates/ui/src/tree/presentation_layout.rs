@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use cosmic_text::FontSystem;
+use crate::text::FontSystem;
 use postretro_entities::{PresentationFact, PresentationFacts, SlotValue};
 use taffy::prelude::{Display, NodeId, TaffyTree};
 

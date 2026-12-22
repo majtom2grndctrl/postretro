@@ -12,8 +12,8 @@ use taffy::prelude::{
 use taffy::style::Overflow;
 
 use super::super::descriptor::{
-    BindSource, Border, ButtonWidget, ContainerWidget, GridWidget, ImageWidget, PanelWidget,
-    RingWidget, ScalarValue, SliderWidget, TextBind, TextWidget, Widget,
+    BindSource, Border, ButtonWidget, ContainerWidget, FontStyle, GridWidget, ImageWidget,
+    PanelWidget, RingWidget, ScalarValue, SliderWidget, TextBind, TextWidget, Widget,
 };
 use super::super::style_ranges::StyleEffectState;
 use super::super::theme::UiTheme;
@@ -22,7 +22,7 @@ use super::draw::mask_text;
 use super::node_context::{NodeContext, NumberPresentation, RingScalar, ValueText};
 use super::style::{
     build_node_style_ranges, container_base_style, resolve_border, resolve_color, resolve_font,
-    resolve_spacing,
+    resolve_font_weight, resolve_spacing,
 };
 use super::widget_meta::local_state_scope;
 
@@ -78,6 +78,8 @@ pub fn build_node(
             font_size,
             color,
             font,
+            font_weight,
+            font_style,
             bind,
             style_ranges,
             mask,
@@ -109,6 +111,8 @@ pub fn build_node(
                         // `None` → the `primary` token, `Some(name)` → that token,
                         // unknown → `primary` + one warn.
                         family: resolve_font(font, theme),
+                        weight: resolve_font_weight(font_weight.as_ref(), theme),
+                        style: font_style.unwrap_or_default(),
                         bind_scope: bind_scope_for(bind.as_ref().map(|b| &b.source), scope),
                         bind: bind.clone(),
                         number_presentation: None,
@@ -250,6 +254,8 @@ fn build_button(
                 font_size: INTERACTIVE_LABEL_FONT_SIZE,
                 color: INTERACTIVE_LABEL_COLOR,
                 family: resolve_font(&None, theme),
+                weight: resolve_font_weight(None, theme),
+                style: FontStyle::Normal,
                 // A button label is static text — no slot bind, tween, or format.
                 bind_scope: None,
                 bind: None,
@@ -366,6 +372,8 @@ fn build_slider(
                 font_size: INTERACTIVE_LABEL_FONT_SIZE,
                 color: INTERACTIVE_LABEL_COLOR,
                 family: resolve_font(&None, theme),
+                weight: resolve_font_weight(None, theme),
+                style: FontStyle::Normal,
                 bind_scope,
                 bind: Some(bind),
                 number_presentation,

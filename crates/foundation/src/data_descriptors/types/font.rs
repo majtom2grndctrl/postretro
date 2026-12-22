@@ -22,6 +22,12 @@ impl FontWeight {
     pub fn get(self) -> u16 {
         self.0
     }
+
+    /// The nearest weight to a number a font file declares, which may lie
+    /// outside the authored range.
+    pub fn nearest_to(declared: u16) -> Self {
+        Self(declared.clamp(Self::MIN, Self::MAX))
+    }
 }
 
 impl TryFrom<f64> for FontWeight {

@@ -671,8 +671,8 @@ mod tests {
     /// presents, each named for its call site. Mirrors the source so a reorder
     /// forces a diff here — the splash-frame-one twin of `boot_mark_order_valid_path`.
     /// `finish_renderer_full_init` builds `Renderer::full`; `run_deferred_mod_init`
-    /// then installs the mod theme/fonts via `set_ui_theme`/`register_ui_font`,
-    /// which are full-ready renderer paths that panic if `full` is not yet built,
+    /// then installs the mod theme via `set_ui_theme`, a full-ready renderer path
+    /// that panics if `full` is not yet built,
     /// and applies the manifest's bloom render profile onto that renderer.
     /// See: context/lib/boot_sequence.md §1, rendering_pipeline §7.8.
     fn splash_frame_one_step_order() -> Vec<&'static str> {
@@ -695,9 +695,8 @@ mod tests {
 
     /// Regression guard for the boot panic at the renderer full-ready guard
     /// (`renderer_splash.rs`: "renderer full-init must complete before full-ready
-    /// paths run"). `run_deferred_mod_init` drains the mod manifest's theme/font
-    /// payload through `set_ui_theme` / `register_ui_font`, both of which touch
-    /// `Renderer::full`. They MUST run only after `finish_renderer_full_init` has
+    /// paths run"). `run_deferred_mod_init` drains the mod manifest's theme
+    /// payload through `set_ui_theme`, which touches `Renderer::full`. It MUST run only after `finish_renderer_full_init` has
     /// built it. Session construction is CPU-side and stays ahead of full-init.
     #[test]
     fn splash_frame_one_full_init_precedes_full_ready_mod_init() {

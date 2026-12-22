@@ -53,7 +53,7 @@ pub fn theme() -> UiTheme {
 /// A headless `FontSystem` (embedded Inter face registered, no GPU). Text
 /// nodes measure through this in `build_draw_data`, so every layout test
 /// supplies one — cosmic-text shaping runs fully on the CPU.
-pub fn font_system() -> cosmic_text::FontSystem {
+pub fn font_system() -> crate::text::FontSystem {
     crate::text::build_font_system()
 }
 

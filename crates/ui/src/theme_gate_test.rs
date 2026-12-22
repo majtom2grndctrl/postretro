@@ -29,7 +29,7 @@ use super::layout::Anchor;
 use super::theme::{ThemeDescriptor, UiTheme};
 use super::tree::UiTree;
 
-fn font_system() -> cosmic_text::FontSystem {
+fn font_system() -> crate::text::FontSystem {
     crate::text::build_font_system()
 }
 
@@ -72,7 +72,7 @@ impl RetainedGate {
         descriptor: &AnchoredTree,
         generation: u64,
         theme: &UiTheme,
-        fs: &mut cosmic_text::FontSystem,
+        fs: &mut crate::text::FontSystem,
     ) -> [u8; 4] {
         let needs_build = self.descriptor != *descriptor || self.generation != generation;
         if needs_build {

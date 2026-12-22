@@ -30,7 +30,7 @@ use super::tree::{ImageSizes, UiDrawData, UiTree};
 
 const EPS: f32 = 1e-3;
 
-fn font_system() -> cosmic_text::FontSystem {
+fn font_system() -> crate::text::FontSystem {
     crate::text::build_font_system()
 }
 

@@ -247,14 +247,14 @@ fn render_cross_layer_panel(ctx: &GpuCtx, alpha: f32) -> Readback {
         OCCLUDED_TEXT_OFFSET,
         FONT_SIZE,
         [255, 255, 255, 255],
-        postretro_ui::text::UI_FONT_FAMILY,
+        postretro_ui::text::FaceRequest::regular(postretro_ui::text::UI_FONT_FAMILY),
     ));
     lower.texts.push(UiText::new(
         "LOWER SURVIVES",
         LOWER_VISIBLE_OFFSET,
         FONT_SIZE,
         [255, 255, 255, 255],
-        postretro_ui::text::UI_FONT_FAMILY,
+        postretro_ui::text::FaceRequest::regular(postretro_ui::text::UI_FONT_FAMILY),
     ));
 
     let mut upper = UiDrawData::default();
@@ -268,7 +268,7 @@ fn render_cross_layer_panel(ctx: &GpuCtx, alpha: f32) -> Readback {
         S1_OFFSET,
         FONT_SIZE,
         [255, 255, 255, 255],
-        postretro_ui::text::UI_FONT_FAMILY,
+        postretro_ui::text::FaceRequest::regular(postretro_ui::text::UI_FONT_FAMILY),
     ));
 
     let layers = [lower, upper];

@@ -3,14 +3,22 @@
 //!
 //! See: context/lib/testing_guide.md
 
-use glam::DVec3;
+use glam::{DMat3, DVec3};
 use num_traits::Zero;
 
 use super::super::exact_args::box_solid;
+use super::super::face_carry_tests::in_mod;
+use super::super::link_fixture::{
+    BLOCK, Placed, ROOF, SIZE, TEXTURES, WEDGE, assert_exact_instances, block, mirror, quarter,
+    roof, rooms, still, turned, wedge,
+};
+use super::super::moves_tests::standard;
 use super::super::tests::{Bench, json};
-use crate::map::document::{Brush, Document, Surface};
-use crate::map::edit::translate::translate_brush;
-use crate::map::exact::{Point, Q, Solid};
+use crate::map::document::{Brush, Document, Face, Surface};
+use crate::map::edit::transform::{centres, transform_brush};
+use crate::map::edit::uv;
+use crate::map::exact::{ExactMotion, Plane, Point, Q, Solid, face_points};
+use crate::map::merge::linked::Motion;
 use crate::map::output::Output;
 use crate::map::query::diff::textures::NOT_FOUND;
 use crate::map::style::face_line;
@@ -654,7 +662,7 @@ fn booths(second: &str, extra: &[[f64; 6]], after: &[String]) -> String {
 const SHIFTED: &str = "1 0 0 200 0 1 0 0 0 0 1 0 0 0 0 1";
 
 #[test]
-fn linked_cuts_land_in_every_instance_and_refuse_what_cannot() {
+fn linked_cuts_land_in_every_instance_and_refuse_a_brush_selected_with_its_copy() {
     // `clip x=8` in the first instance lands at x=208 in the second.
     let before = booths(SHIFTED, &[], &[]);
     let bench = Bench::new(&before);
@@ -665,6 +673,9 @@ fn linked_cuts_land_in_every_instance_and_refuse_what_cannot() {
     let document = parse(&bench.text());
     assert_same(&solids(&document, 1), &[boxed("8,0,0", "32,32,32")]);
     assert_same(&solids(&document, 2), &[boxed("208,0,0", "232,32,32")]);
+    let along = ExactMotion::turning(&DMat3::IDENTITY)
+        .expect("no turn")
+        .shifted_by(at("200,0,0"));
     for verb in ["carve", "intersect"] {
         let bench = Bench::new(&before);
         ok(&bench.run(verb, &["brush[0,0,0..32,32,32]", "16,-8,-8..40,40,40"]));
@@ -672,7 +683,7 @@ fn linked_cuts_land_in_every_instance_and_refuse_what_cannot() {
         let (first, second) = (solids(&document, 1), solids(&document, 2));
         assert_eq!(first.len(), second.len(), "{verb}");
         for (a, b) in first.iter().zip(&second) {
-            assert!(a.translated(&at("200,0,0")).same_as(b), "{verb}");
+            assert!(a.moved(&along).same_as(b), "{verb}");
         }
     }
 
@@ -688,25 +699,6 @@ fn linked_cuts_land_in_every_instance_and_refuse_what_cannot() {
             "16,-8,-8..40,40,40",
         ],
         &["its copy", "link:booth"],
-    );
-
-    // A quarter-turned instance refuses; so does a copy 0.00005 off.
-    let turned = booths("0 -1 0 232 1 0 0 0 0 0 1 0 0 0 0 1", &[], &[]);
-    let bench = Bench::new(&turned);
-    refuses(
-        &bench,
-        "clip",
-        &["brush[0,0,0..32,32,32]", "x=8"],
-        &["turned or mirrored", "link:booth"],
-    );
-    let off = before.replace("( 232 32 32 )", "( 232.00005 32 32 )");
-    assert_ne!(off, before);
-    let bench = Bench::new(&off);
-    refuses(
-        &bench,
-        "clip",
-        &["brush[0,0,0..32,32,32]", "x=8", "--grid", "none"],
-        &["link:booth"],
     );
 }
 
@@ -739,7 +731,11 @@ fn a_linked_copys_exposed_face_carries_the_selected_one_with_texture_lock() {
     // the Valve rotation turns as the lock turns it, where a fresh face
     // would read 0.
     let mut twin = selected.clone();
-    translate_brush(&mut twin, DVec3::new(200.0, 0.0, 0.0), |_| NOT_FOUND);
+    transform_brush(
+        &mut twin,
+        &Motion::shift(DVec3::new(200.0, 0.0, 0.0)),
+        |_| NOT_FOUND,
+    );
     let (copy, twin, selected) = (exposed(copy), exposed(&twin), exposed(selected));
     assert_eq!(copy.len(), 1, "{copy:?}");
     assert_eq!(copy, twin);
@@ -1020,4 +1016,342 @@ fn clip_names_an_unwritable_cut_face_by_its_brush() {
     );
     let output = bench.run("clip", &[WALL, "x=256", "--keep", "back"]);
     assert!(!output.stderr.contains(":+x'"), "{}", output.stderr);
+}
+
+/// Two placements the first instance reaches by a quarter turn and a mirror.
+fn placements() -> [Placed; 2] {
+    [quarter(), mirror()]
+}
+
+/// `text` in a project whose new faces take an offset, a rotation and a
+/// scale, every fixture texture found.
+fn in_kit(text: &str) -> (tempfile::TempDir, Bench) {
+    let (root, bench) = in_mod(text, &TEXTURES);
+    std::fs::write(
+        root.path().join("postretro.toml"),
+        "[package]\nname = \"cut-tests\"\nmod = \"cut\"\n\n\
+         [trenchbroom.face_defaults]\noffset = [16, 8]\nrotation = 30\nscale = [2, 1]\n",
+    )
+    .expect("the manifest writes");
+    (root, bench)
+}
+
+fn plane(face: &Face) -> Plane {
+    Plane::from_points(&face_points(face).expect("exact points")).expect("a plane")
+}
+
+/// The face lines of `entity`'s brushes but the one at `cutter`.
+fn faces_but(document: &Document, entity: usize, cutter: Option<usize>) -> Vec<Face> {
+    let brushes = document.entities[entity].brushes.iter().enumerate();
+    brushes
+        .filter(|(at, _)| Some(*at) != cutter)
+        .flat_map(|(_, held)| held.faces.clone())
+        .collect()
+}
+
+/// In each of three instances, a face the run left on a plane a brush but
+/// the one at `cutter` held before holds the line it had there; returns how
+/// many faces stand on new planes.
+fn assert_kept_lines(before: &str, after: &str, cutter: Option<usize>) -> usize {
+    let (before, after) = (parse(before), parse(after));
+    let mut fresh = 0;
+    for entity in 1..=3 {
+        let held = faces_but(&before, entity, cutter);
+        for face in faces_but(&after, entity, None) {
+            let mut on = held.iter().filter(|old| plane(old) == plane(&face));
+            match on.next() {
+                None => fresh += 1,
+                Some(first) => assert!(
+                    first.source.text == face.source.text
+                        || on.any(|old| old.source.text == face.source.text),
+                    "{face:?}"
+                ),
+            }
+        }
+    }
+    fresh
+}
+
+/// A cut in one instance lands in every other, a quarter-turned and a
+/// mirrored one among them, whichever instance the run names: the first
+/// instance is left what the same cut there leaves, and each copy holds its
+/// brushes carried, solid for solid and texel for texel.
+#[test]
+fn geometry_verbs_land_in_turned_instances() {
+    let text = rooms(&[block(), wedge(), roof()], &[], &placements(), &[]);
+    assert_exact_instances(&text, 0, &placements());
+    let solid = |brush: usize| solids(&parse(&text), 1).swap_remove(brush);
+    let front = |plane: [&str; 3]| {
+        Plane::from_points(&plane.map(at))
+            .expect("a plane")
+            .flipped()
+    };
+
+    // Across x; across the block's corner on a grid; and through no vertex a
+    // number states, so each copy's face keeps the typed points.
+    let axial = ["48,0,0", "48,0,1", "48,1,0"];
+    let oblique = ["40,-24,8", "40,-24,9", "72,40,8"];
+    let thirds = ["40,19,0", "40,19,1", "50,-11,0"];
+    let typed = |plane: [&str; 3]| {
+        plane.map(|point| {
+            let words: Vec<f64> = point.split(',').map(|n| n.parse().expect("n")).collect();
+            <[f64; 3]>::try_from(words).expect("three numbers")
+        })
+    };
+    for (from, placed) in [still(), quarter(), mirror()].into_iter().enumerate() {
+        let pick =
+            |held: ([f64; 3], [f64; 3])| format!("brush[{}]", placed.corners(held.0, held.1));
+        let run = |verb: &str, args: &[&str]| -> Vec<Solid> {
+            let (_root, bench) = in_kit(&text);
+            let mut all = args.to_vec();
+            all.extend(["--texture", "kit/d"]);
+            ok(&bench.run(verb, &all));
+            let after = bench.text();
+            assert_exact_instances(&after, 0, &placements());
+            let cutter = args.contains(&"--cutter").then_some(2);
+            let fresh = assert_kept_lines(&text, &after, cutter);
+            assert!(
+                fresh > 0 && fresh.is_multiple_of(3),
+                "{verb} {args:?}: {fresh}"
+            );
+            solids(&parse(&after), 1)
+        };
+
+        for (brush, held, points) in [
+            (0, BLOCK, axial),
+            (0, BLOCK, oblique),
+            (0, BLOCK, thirds),
+            (1, WEDGE, ["160,0,0", "160,0,1", "160,1,0"]),
+        ] {
+            let (back, ahead) = solid(brush).split(&front(points).flipped());
+            let (back, ahead) = (back.expect("a back"), ahead.expect("a front"));
+            let [a, b, c] = placed.plane(typed(points));
+            for (keep, left) in [
+                ("front", vec![ahead.clone()]),
+                ("back", vec![back.clone()]),
+                ("both", vec![back.clone(), ahead.clone()]),
+            ] {
+                let args = [&pick(held), &a, &b, &c, "--keep", keep, "--grid", "none"];
+                let written = run("clip", &args);
+                assert_same(&written[brush..brush + left.len()], &left);
+            }
+        }
+
+        // A box through the block's floor, one across the wedge's slope, and
+        // one through both, the whole group selected.
+        let whole = format!("group#{}", from + 1);
+        for (selection, low, high, brushes) in [
+            (pick(BLOCK), [32.0, -8.0, 0.0], [56.0, 24.0, 40.0], vec![0]),
+            (pick(WEDGE), [160.0, 0.0, 0.0], [192.0, 16.0, 64.0], vec![1]),
+            (whole, [64.0, 12.0, 10.0], [144.0, 28.0, 30.0], vec![0, 1]),
+        ] {
+            let cutter = still().corners(low, high);
+            let (a, b) = cutter.split_once("..").expect("a box");
+            let cutter = boxed(a, b);
+            let words = [selection.as_str(), &placed.corners(low, high)];
+            let written = run("carve", &words);
+            assert_carved(&written, &[solid(0), solid(1), solid(2)], &brushes, &cutter);
+            if let [brush] = brushes[..] {
+                let written = run("intersect", &words);
+                let kept = solid(brush).intersection(&cutter).expect("an overlap");
+                assert_same(&written[brush..=brush], &[kept]);
+            }
+        }
+
+        // The roof cuts and goes, from every instance.
+        let words = [&pick(BLOCK), "--cutter", &pick(ROOF)];
+        let written = run("carve", &words);
+        assert_carved(&written, &[solid(0), solid(1)], &[0], &solid(2));
+        let written = run("intersect", &words);
+        let kept = solid(0).intersection(&solid(2)).expect("an overlap");
+        assert_same(&written, &[kept, solid(1)]);
+    }
+}
+
+/// `written` is `sources` less `cutter` in each of `cut`: pieces of the
+/// sources that share no volume, tile what the cutter leaves, and leave the
+/// other sources whole.
+fn assert_carved(written: &[Solid], sources: &[Solid], cut: &[usize], cutter: &Solid) {
+    let mut left = total(sources);
+    for &source in cut {
+        let overlap = sources[source].intersection(cutter).expect("an overlap");
+        left -= overlap.volume;
+    }
+    assert_eq!(total(written), left);
+    let carved = |source: &Solid| cut.iter().any(|&at| sources[at].same_as(source));
+    for (index, piece) in written.iter().enumerate() {
+        let source = sources.iter().find(|source| piece.within(source));
+        let source = source.unwrap_or_else(|| panic!("{piece:?} is outside every source"));
+        if carved(source) {
+            assert!(piece.intersection(cutter).is_none(), "{piece:?}");
+        } else {
+            assert!(piece.same_as(source), "{piece:?}");
+        }
+        for other in &written[index + 1..] {
+            if other.within(source) {
+                assert!(piece.intersection(other).is_none());
+            }
+        }
+    }
+}
+
+/// The new faces a brush cutter leaves take its faces' textures, each on the
+/// plane the cutter held in that instance.
+#[test]
+fn a_turned_copys_cut_takes_the_cutters_textures() {
+    let text = rooms(&[block(), roof()], &[], &placements(), &[]);
+    for placed in [still(), quarter(), mirror()] {
+        let (_root, bench) = in_kit(&text);
+        let pick =
+            |held: ([f64; 3], [f64; 3])| format!("brush[{}]", placed.corners(held.0, held.1));
+        ok(&bench.run("carve", &[&pick(BLOCK), "--cutter", &pick(ROOF)]));
+        let after = bench.text();
+        assert_exact_instances(&after, 0, &placements());
+        // Pieces meet on a cutter plane from either side.
+        let on = |document: &Document, texture: &str| -> Vec<Plane> {
+            faces_but(document, 1, None)
+                .iter()
+                .filter(|face| face.surface.texture == texture)
+                .map(plane)
+                .collect()
+        };
+        for texture in ["kit/d", "kit/e"] {
+            let slope = on(&parse(&text), texture).remove(0);
+            let cut = on(&parse(&after), texture);
+            assert!(cut.contains(&slope.flipped()), "{texture}: {cut:?}");
+            assert!(
+                cut.iter()
+                    .all(|held| held == &slope || held == &slope.flipped()),
+                "{texture}: {cut:?}"
+            );
+        }
+    }
+}
+
+/// No exact motion carries an instance turned off the axes, or a copy
+/// 0.00005 from its place: each verb refuses, names the link and writes
+/// nothing, and so does a cutter alone in such a link.
+#[test]
+fn an_inexact_instance_refuses_geometry() {
+    let wall = entity(
+        4,
+        &[("classname", "func_wall")],
+        &[plain([0.0, 0.0, 16.0], [96.0, 4.0, 32.0])],
+    );
+    let brushes = [block(), roof()];
+    let after = std::slice::from_ref(&wall);
+    let thirty = turned(30.0, DVec3::new(512.0, 0.0, 0.0));
+    let thirty = rooms(&brushes, &[], &[quarter(), thirty], after);
+    let exact = rooms(&brushes, &[], &placements(), after);
+    let off = exact.replace("( 536 ", "( 536.00005 ");
+    assert_ne!(off, exact);
+
+    let pick = |held: ([f64; 3], [f64; 3])| format!("brush[{}]", still().corners(held.0, held.1));
+    let (block, roof) = (pick(BLOCK), pick(ROOF));
+    let cutter = "32,-8,0..56,24,40";
+    let runs: [(&str, Vec<&str>); 6] = [
+        ("clip", vec![&block, "x=48"]),
+        ("carve", vec![&block, cutter]),
+        ("carve", vec![&block, "--cutter", &roof]),
+        ("carve", vec!["brush[0,0,16..96,4,32]", "--cutter", &roof]),
+        ("intersect", vec![&block, cutter]),
+        ("intersect", vec![&block, "--cutter", &roof]),
+    ];
+    for (text, reason) in [(&thirty, "quarter turn"), (&off, "no exact motion")] {
+        let bench = Bench::new(text);
+        for (verb, args) in &runs {
+            let mut args = args.clone();
+            args.extend(["--grid", "none"]);
+            refuses(&bench, verb, &args, &[reason, "link:room"]);
+        }
+        let output = bench.run_brush(
+            "box",
+            &[
+                "0,0,64..32,32,96",
+                "--texture",
+                "kit/a",
+                "--into",
+                "group#1",
+                "--grid",
+                "none",
+            ],
+        );
+        assert_eq!(output.code, 1, "{output:?}");
+        assert!(
+            output.stderr.contains(reason) && output.stderr.contains("link:room"),
+            "{}",
+            output.stderr
+        );
+        assert_eq!(&bench.text(), text);
+    }
+}
+
+/// After a carve every vertex of each copy, on faces kept and new, has the
+/// texel of the vertex it copies on Valve 220. On Standard each copy's new
+/// face holds the fields TrenchBroom's own transform gives the edited
+/// instance's.
+#[test]
+fn carve_in_turned_instances_keeps_each_vertexs_texel() {
+    let runs = [(BLOCK, "--cutter"), (WEDGE, "160,0,0..192,16,64")];
+    let brushes = [block(), wedge(), roof()];
+    let roof = format!("brush[{}]", still().corners(ROOF.0, ROOF.1));
+    let cutter = |tool: &str| (tool == "--cutter").then_some(2);
+    let run = |text: &str, held: ([f64; 3], [f64; 3]), tool: &str| -> String {
+        let (_root, bench) = in_kit(text);
+        let selected = format!("brush[{}]", still().corners(held.0, held.1));
+        let mut args = vec![selected.as_str(), tool];
+        if tool == "--cutter" {
+            args.push(&roof);
+        }
+        ok(&bench.run("carve", &args));
+        let after = bench.text();
+        assert!(assert_kept_lines(text, &after, cutter(tool)) > 0);
+        after
+    };
+    let valve = rooms(&brushes, &[], &placements(), &[]);
+    let standard = rooms(
+        &brushes.each_ref().map(|brush| standard(brush)),
+        &[],
+        &placements(),
+        &[],
+    );
+    for (held, tool) in runs {
+        assert_exact_instances(&run(&valve, held, tool), 0, &placements());
+
+        let after = parse(&run(&standard, held, tool));
+        for (copy, placed) in placements().into_iter().enumerate() {
+            let motion = placed.exact();
+            let before = parse(&standard);
+            let old: Vec<Plane> = faces_but(&before, 2 + copy, cutter(tool))
+                .iter()
+                .map(plane)
+                .collect();
+            let (ours, theirs) = (
+                &after.entities[1].brushes,
+                &after.entities[2 + copy].brushes,
+            );
+            assert_eq!(ours.len(), theirs.len());
+            for (edited, carried) in ours.iter().zip(theirs) {
+                let centres = centres(&edited.faces);
+                for face in &carried.faces {
+                    assert!(!face.surface.states_axes(), "{face:?}");
+                    if old.contains(&plane(face)) {
+                        continue;
+                    }
+                    let source = edited
+                        .faces
+                        .iter()
+                        .position(|held| plane(held).moved(&motion) == plane(face))
+                        .expect("the edited brush has the face");
+                    let expected = uv::transform(
+                        &edited.faces[source],
+                        centres[source],
+                        &motion.approx(),
+                        [SIZE; 2],
+                    );
+                    assert_eq!(face.surface, expected);
+                }
+            }
+        }
+    }
 }

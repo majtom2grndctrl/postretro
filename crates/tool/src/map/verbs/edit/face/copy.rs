@@ -27,7 +27,7 @@ use super::super::{Session, open, refused};
 use super::report::{FaceReport, Realigned};
 use super::{path_and_rest, realign_faces};
 use crate::map::document::Face;
-use crate::map::edit::translate::centres;
+use crate::map::edit::transform::centres;
 use crate::map::edit::uv::{self, WrapStyle};
 use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;

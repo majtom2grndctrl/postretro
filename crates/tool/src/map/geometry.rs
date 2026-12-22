@@ -24,7 +24,7 @@ const MIN_VOLUME: f64 = 1e-6;
 /// Half-size of the quad each face starts from before clipping.
 const BASE_QUAD_EXTENT: f64 = 2_097_152.0;
 /// A vertex beyond this was never clipped: the planes do not close.
-const MAX_COORDINATE: f64 = 524_288.0;
+pub(crate) const MAX_COORDINATE: f64 = 524_288.0;
 
 /// The points `p` with `normal · p == distance`; the brush lies where
 /// `normal · p <= distance`.

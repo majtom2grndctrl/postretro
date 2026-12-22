@@ -1,6 +1,5 @@
 //! What the geometry verbs ask of exact solids: which side of a plane, a
-//! split, an overlap, containment, a translation, the hull of points, the
-//! grid.
+//! split, an overlap, containment, the hull of points, the grid.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -125,22 +124,6 @@ impl Solid {
                 .iter()
                 .all(|plane| !plane.offset(vertex).is_positive())
         })
-    }
-
-    pub(crate) fn translated(&self, by: &Point) -> Solid {
-        Solid {
-            planes: self
-                .planes
-                .iter()
-                .map(|plane| plane.translated(by))
-                .collect(),
-            faces: self
-                .faces
-                .iter()
-                .map(|face| face.iter().map(|vertex| vertex.add(by)).collect())
-                .collect(),
-            volume: self.volume.clone(),
-        }
     }
 
     /// The same solid: the same planes, in any order.

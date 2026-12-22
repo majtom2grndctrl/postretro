@@ -1151,7 +1151,7 @@ fn linked_move_carries_the_moved_face_into_each_copy() {
     use glam::{DMat3, DVec3};
 
     use crate::map::document::Face;
-    use crate::map::edit::{translate, uv};
+    use crate::map::edit::{transform, uv};
     use crate::map::geometry::Plane;
     use crate::map::merge::linked::Motion;
     use crate::map::query::diff::textures::TextureSizes;
@@ -1175,7 +1175,7 @@ fn linked_move_carries_the_moved_face_into_each_copy() {
     };
 
     let source = &after.entities[1].brushes[0];
-    let source_centres = translate::centres(&source.faces);
+    let source_centres = transform::centres(&source.faces);
     let instances = [
         // The quarter turn, then 512 along x; the copy moves 0, 8, 8.
         (
@@ -1199,7 +1199,9 @@ fn linked_move_carries_the_moved_face_into_each_copy() {
         };
         let copy = &after.entities[entity].brushes[0];
         let mut own_move = before.entities[entity].brushes[0].clone();
-        translate::translate_brush(&mut own_move, moved_by, |texture| sizes.size(texture));
+        transform::transform_brush(&mut own_move, &Motion::shift(moved_by), |texture| {
+            sizes.size(texture)
+        });
         for (line, face) in source.faces.iter().enumerate() {
             let carried = uv::transform(face, source_centres[line], &motion, size(face));
             let turned_normal = rotation_matrix * normal(face);

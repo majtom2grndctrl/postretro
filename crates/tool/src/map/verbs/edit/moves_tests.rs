@@ -9,10 +9,11 @@ use glam::DVec3;
 
 use super::Seams;
 use super::linked::Links;
-use super::moves::once_each;
+use super::rigid::{Work, once_each};
 use super::tests::{Bench, Fixed, json};
 use crate::map::editor::Detection;
 use crate::map::index::Index;
+use crate::map::merge::linked::Motion;
 use crate::map::output::Output;
 use crate::map::test_maps::{cuboid, entity, map, parse, plain, worldspawn};
 use crate::map::view::{ObjectId, Owner};
@@ -365,19 +366,23 @@ fn move_once_each_drops_a_brush_whose_entity_moves() {
         .find(|&brush| view.brushes[brush].owner == Owner::World)
         .map(ObjectId::Brush)
         .expect("a world brush");
-    let delta = DVec3::new(0.0, 8.0, 0.0);
-    let work = vec![
-        (ObjectId::Entity(doors[1]), delta),
-        (ObjectId::Entity(doors[0]), delta),
-        (ObjectId::Entity(doors[2]), delta),
-        (brush_of(doors[0]), delta),
-        (brush_of(doors[1]), delta),
-        (brush_of(doors[2]), delta),
-        (world, delta),
-    ];
-    let kept: Vec<ObjectId> = once_each(&index, &links, work)
+    let work = [
+        ObjectId::Entity(doors[1]),
+        ObjectId::Entity(doors[0]),
+        ObjectId::Entity(doors[2]),
+        brush_of(doors[0]),
+        brush_of(doors[1]),
+        brush_of(doors[2]),
+        world,
+    ]
+    .map(|object| Work {
+        object,
+        motion: Motion::shift(DVec3::new(0.0, 8.0, 0.0)),
+        copy: None,
+    });
+    let kept: Vec<ObjectId> = once_each(&index, &links, work.to_vec())
         .into_iter()
-        .map(|(object, _)| object)
+        .map(|held| held.object)
         .collect();
     assert_eq!(
         kept,

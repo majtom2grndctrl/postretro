@@ -1,21 +1,20 @@
-//! A brush translated as TrenchBroom 2026.2 translates it with texture lock
-//! on: each face's three stored points move and snap within 0.001, its
-//! texture fields follow the general texture lock (`edit::uv`) for a pure
-//! translation, and the faces re-sort by plane. On a Valve 220 face that
-//! keeps the axes and the texel under the face centre, and turns the
-//! rotation field by the angle from `u` to `v`, as TrenchBroom's lock does
-//! on any transform.
+//! A brush under a rigid motion as TrenchBroom 2026.2 transforms it with
+//! texture lock on: each face's three stored points move and snap within
+//! 0.001, a mirror swaps its last two, its texture fields follow the general
+//! texture lock (`edit::uv`), and the faces re-sort by plane. A pure
+//! translation of a Valve 220 face keeps the axes and the texel under the
+//! face centre, and turns the rotation field by the angle from `u` to `v`,
+//! as TrenchBroom's lock does on any transform.
 //!
 //! The file also exports `locked_surface`, one face's texture fields for a
-//! brush moved (used by `push` and by faces carried into linked copies),
-//! `centres`, the point texture lock holds still, and `face_order`, the
-//! plane sort `exact/write.rs` reuses.
+//! brush shifted (`push`), `centres`, the point texture lock holds still, and
+//! `face_order`, the plane sort `exact/write.rs` reuses.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 use std::cmp::Ordering;
 
-use glam::{DMat3, DVec3};
+use glam::DVec3;
 
 use super::uv::{self, parallel};
 use crate::map::document::{Brush, Face, Surface};
@@ -36,24 +35,31 @@ pub(crate) fn lock_rotation(rotation: f64, axes: [DVec3; 2], normal: DVec3) -> f
     ))
 }
 
-/// `face` moved by `delta`; `centre` is its centre before the move, `size`
-/// its texture's size as TrenchBroom finds it.
-fn translate_face(face: &Face, delta: DVec3, centre: DVec3, size: Size) -> Face {
-    let mut moved = face.clone();
-    for point in &mut moved.points {
-        let shifted = *point + delta;
-        *point = DVec3::new(
-            vm::correct(shifted.x, 0),
-            vm::correct(shifted.y, 0),
-            vm::correct(shifted.z, 0),
-        );
+/// The points of a face line after `motion`, as TrenchBroom writes them:
+/// each snapped to a whole number within 0.001, the last two swapped under a
+/// mirror so they still wind clockwise seen from outside.
+pub(crate) fn moved_points(points: &[DVec3; 3], motion: &Motion) -> [DVec3; 3] {
+    let mut moved = points.map(|point| {
+        let moved = motion.point(point);
+        DVec3::new(
+            vm::correct(moved.x, 0),
+            vm::correct(moved.y, 0),
+            vm::correct(moved.z, 0),
+        )
+    });
+    if motion.mirrors() {
+        moved.swap(1, 2);
     }
+    moved
+}
+
+/// `face` after `motion`; `centre` is its centre before it, `size` its
+/// texture's size as TrenchBroom finds it.
+fn transform_face(face: &Face, motion: &Motion, centre: DVec3, size: Size) -> Face {
+    let mut moved = face.clone();
+    moved.points = moved_points(&face.points, motion);
     moved.source.text = None;
-    let motion = Motion {
-        rotation: DMat3::IDENTITY,
-        translation: delta,
-    };
-    moved.surface = uv::transform(face, centre, &motion, size);
+    moved.surface = uv::transform(face, centre, motion, size);
     moved
 }
 
@@ -99,22 +105,22 @@ pub(crate) fn face_order(a: &Face, b: &Face) -> Ordering {
 }
 
 /// Face line `line` of a brush holding `faces`, with its texture fields as
-/// `move` writes them for the whole brush moved by `delta`: texture lock
+/// `move` writes them for the whole brush shifted by `delta`: texture lock
 /// about the face's centre in that brush. Its points are left to the caller.
 pub(crate) fn locked_surface(faces: &[Face], line: usize, delta: DVec3, size: Size) -> Surface {
     let centre = centres(faces)[line];
-    translate_face(&faces[line], delta, centre, size).surface
+    uv::transform(&faces[line], centre, &Motion::shift(delta), size)
 }
 
-/// Move `brush` by `delta` with texture lock, `size` giving each texture's
+/// Carry `brush` by `motion` with texture lock, `size` giving each texture's
 /// size. Its label and the text around it stay; every face line reprints.
-pub(crate) fn translate_brush(brush: &mut Brush, delta: DVec3, size: impl Fn(&str) -> Size) {
+pub(crate) fn transform_brush(brush: &mut Brush, motion: &Motion, size: impl Fn(&str) -> Size) {
     let centres = centres(&brush.faces);
     let mut faces: Vec<Face> = brush
         .faces
         .iter()
         .zip(centres)
-        .map(|(face, centre)| translate_face(face, delta, centre, size(&face.surface.texture)))
+        .map(|(face, centre)| transform_face(face, motion, centre, size(&face.surface.texture)))
         .collect();
     // Leads stay in place; the faces under them re-sort.
     let leads: Vec<String> = faces.iter().map(|face| face.source.lead.clone()).collect();
@@ -231,7 +237,9 @@ mod tests {
             for brush in brushes() {
                 for delta in REGRESSION_DELTAS {
                     let mut moved = brush.clone();
-                    translate_brush(&mut moved, delta, |texture| sizes.size(texture));
+                    transform_brush(&mut moved, &Motion::shift(delta), |texture| {
+                        sizes.size(texture)
+                    });
                     for face in &moved.faces {
                         output.update(crate::map::style::face_line(face, "\n").as_bytes());
                         lines += 1;
@@ -246,7 +254,7 @@ mod tests {
             fresh.insert(format!("{input}\t{output}\n"));
         }
         if let Some(path) = std::env::var_os("POSTRETRO_TRANSLATION_GOLDEN_RECORD") {
-            let mut text = String::from("# Dev-map brushes moved by `move` (edit/translate.rs).\n");
+            let mut text = String::from("# Dev-map brushes moved by `move` (edit/transform.rs).\n");
             text.extend(fresh);
             std::fs::write(path, text).expect("the record writes");
             return;
@@ -266,7 +274,7 @@ mod tests {
             );
             let document = crate::map::document::Document::parse(text).expect("a face line");
             let floor = &document.entities[0].brushes[0].faces[0];
-            let moved = translate_face(floor, delta, centre, size);
+            let moved = transform_face(floor, &Motion::shift(delta), centre, size);
             match moved.surface.fields[4] {
                 crate::map::document::SurfaceField::Number(value) => value,
                 ref other => panic!("{other:?}"),

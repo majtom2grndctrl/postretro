@@ -109,6 +109,28 @@ fn every_command_reading_the_manifest_refuses_an_unknown_key_with_its_close_matc
             ][..],
             &["run", "--install-root", "."][..],
             &["map", "refs", "content/base/maps/a.map", "door"][..],
+            &[
+                "map",
+                "rotate",
+                "content/base/maps/a.map",
+                "class:info_null",
+                "90",
+            ][..],
+            &[
+                "map",
+                "mirror",
+                "content/base/maps/a.map",
+                "class:info_null",
+                "x",
+            ][..],
+            &[
+                "map",
+                "clone",
+                "content/base/maps/a.map",
+                "class:info_null",
+                "--by",
+                "64,0,0",
+            ][..],
         ] {
             let output = postretro(&project.root, args);
             let stderr = text(&output.stderr);
@@ -118,6 +140,8 @@ fn every_command_reading_the_manifest_refuses_an_unknown_key_with_its_close_matc
                 stderr.contains(&format!("did you mean {suggested}?")) || suggested.is_empty(),
                 "{stderr}"
             );
+            let map = fs::read_to_string(project.root.join("content/base/maps/a.map")).unwrap();
+            assert_eq!(map, MAP, "{extra}{args:?} writes nothing");
         }
     }
 }

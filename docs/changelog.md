@@ -99,6 +99,14 @@ someone holding the previous version's bundle takes.
   in every instance, turned and mirrored ones included. `show` on a face
   gives its alignment as numbers: texels per map unit and repeats across the
   face. See "Retexturing and aligning faces" in `docs/map-agent-guide.md`.
+- `postretro map` turns, mirrors and copies. `rotate` turns entities, brushes
+  and groups by quarter turns about the vertical, `mirror` flips them across
+  an axis plane, and `clone` copies them along a step, `--count` times. An
+  entity's facing turns with it, textures stay locked, and without `--about`
+  the pivot is TrenchBroom's. A copied group takes the ids TrenchBroom's
+  Duplicate gives, so a copy of a linked instance stays linked. A copy that
+  exactly duplicates another object, or that copies a locked region, refuses.
+  See "Turning, mirroring and cloning" in `docs/map-agent-guide.md`.
 - `--lightmap-first-generation <lightmap>,<mask>` starts each streamed
   level's lightmap and mask pools at those layer counts, so a camera-route run
   shows what a pool's growth, and the compactions after it, cost. A player
@@ -180,6 +188,12 @@ someone holding the previous version's bundle takes.
   of the `postretro.toml` above the map, where it took scale `1 1` before.
   Offset and rotation come from that table too. The report names each field's
   source. See "New-face alignment" in `docs/map-agent-guide.md`.
+- `postretro map`'s `brush --into`, `push`, `clip`, `carve` and `intersect`
+  land in every instance of a linked group turned by quarter turns or
+  mirrored, where such an instance refused the run before. One at any other
+  angle still refuses.
+- A `label:` term with a `*` or `?` that no label equals names the form that
+  matches many, `key:label=<glob>`, in every `postretro map` command.
 - `postretro map move` warns when a moved face's texture is not found, or
   its PNG cannot be read, since its offsets then wrap by 1. A moved Standard
   face's offsets are now the ones TrenchBroom 2026.2 writes; before, about one

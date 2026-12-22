@@ -7,6 +7,7 @@
 
 #[cfg(test)]
 mod measure;
+mod motion;
 mod ops;
 mod solid;
 #[cfg(test)]
@@ -21,6 +22,7 @@ use num_traits::{One, Signed, Zero};
 use crate::map::document::Face;
 use crate::map::style;
 
+pub(crate) use motion::ExactMotion;
 pub(crate) use ops::{Side, hull, on_grid};
 pub(crate) use solid::{Solid, Unsound};
 pub(crate) use write::{Dialect, as_printed, faces, faces_with, new_surface};

@@ -18,6 +18,13 @@ Read at f9d6d107. cosmic-text 0.19.0 and glyphon 0.12.0 are the pinned versions,
 - Source: `register_font` accepts a file only when the family name inside it matches the manifest key, and weight comes from the file.
 - Probe: a file registered through `push_face_info` under a new family and weight draws as declared, though its own metadata named another family at weight 400. A variable file declared at 400 draws at 400. A host bold fallback face was loaded and never chosen.
 
+## Italics
+- Source: `override_fake_italic` in cosmic-text's `shape.rs` sets the slant flag when italic is asked for and the chosen face is upright. The flag is part of `CacheKey`, and glyphon keys its atlas by `CacheKey`.
+- Probe, with upright and italic faces at 400 and 700 declared under one family: each combination draws from its own face. Upright 174.30 and 180.31 wide, italic 176.45 and 182.36.
+- Probe: with no italic face, italic text draws the upright face slanted. Layout width stays 174.30, and the glyph boxes widen from 145 to 176 px in total, so the last letter overhangs its measured width.
+- Probe: with italic at 400 only, a request for italic 700 picks the italic face.
+- Google Fonts ships each family's variable italic as a second file: Inter 906,596 B, JetBrains Mono 191,556 B.
+
 ## Embedded fonts
 | File | Static, today | Variable | Axes |
 |---|---|---|---|

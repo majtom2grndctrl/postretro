@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use cosmic_text::FontSystem;
+use crate::text::FontSystem;
 use postretro_entities::{PresentationFact, PresentationFacts, SlotValue};
 use taffy::prelude::{Display, NodeId, TaffyTree};
 
@@ -487,6 +487,8 @@ mod tests {
             id: None,
             focus_neighbors: Default::default(),
             font: None,
+            font_weight: None,
+            font_style: None,
             bind: Some(TextBind {
                 source: BindSource::Fact {
                     fact: name.to_string(),

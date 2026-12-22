@@ -3,6 +3,7 @@
 // Pure serde data — no rendering, no taffy, no retained tree.
 // See: context/lib/ui.md
 
+use postretro_foundation::FontStyle;
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 
 use super::super::style_ranges::StyleRanges;
@@ -10,8 +11,8 @@ use super::accessibility::Role;
 use super::focus::{FocusNeighbors, FocusPolicy, RepeatPolicy};
 use super::image::ImageWidget;
 use super::values::{
-    Align, BindSource, Border, ColorValue, Easing, LocalState, Predicate, ScalarValue,
-    SpacingValue, TextTween,
+    Align, BindSource, Border, ColorValue, Easing, FontWeightValue, LocalState, Predicate,
+    ScalarValue, SpacingValue, TextTween,
 };
 
 /// One node in the UI widget tree. Internally tagged on `kind` (`"text"`,
@@ -87,6 +88,12 @@ pub struct TextWidget {
     /// text keeps its old wire form exactly (the key is omitted, not `null`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font: Option<String>,
+    /// Theme weight token or literal weight. Absent draws at the `regular` token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_weight: Option<FontWeightValue>,
+    /// Absent draws upright.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_style: Option<FontStyle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bind: Option<TextBind>,
     /// Optional continuous value→style map (M13 Goal E). When present, the

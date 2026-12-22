@@ -234,22 +234,4 @@ impl Renderer {
         full.ui_theme = theme;
         full.ui_theme_generation = full.ui_theme_generation.wrapping_add(1);
     }
-
-    /// Install a runtime UI font face from owned TTF/OTF bytes into the
-    /// session-owned `FontSystem` (the net-new runtime path behind
-    /// `UiPass`/glyphon; the engine's primary/mono faces are embedded at compile
-    /// time by `postretro_ui::text::build_font_system`). Returns `false` when the
-    /// bytes register no face under `family` (a malformed file or a family-name
-    /// mismatch), so the caller surfaces a named diagnostic and skips rather than
-    /// leaving a `font` token silently resolving to a system fallback.
-    pub fn register_ui_font(
-        &mut self,
-        font_system: &mut postretro_ui::text::FontSystem,
-        family: &str,
-        ttf_bytes: Vec<u8>,
-    ) -> bool {
-        self.full_mut()
-            .ui
-            .register_font(font_system, family, ttf_bytes)
-    }
 }

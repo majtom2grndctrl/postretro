@@ -30,7 +30,7 @@ use super::tree::{ImageSizes, UiDrawData, UiTree};
 
 const EPS: f32 = 1e-3;
 
-fn font_system() -> cosmic_text::FontSystem {
+fn font_system() -> crate::text::FontSystem {
     crate::text::build_font_system()
 }
 
@@ -67,6 +67,8 @@ fn text(content: &str, font_size: f32) -> Widget {
         font_size,
         color: ColorValue::Literal([1.0, 1.0, 1.0, 1.0]),
         font: None,
+        font_weight: None,
+        font_style: None,
         bind: None,
         style_ranges: None,
         id: None,

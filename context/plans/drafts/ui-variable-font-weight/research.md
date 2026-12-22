@@ -14,6 +14,10 @@ Read at f9d6d107. cosmic-text 0.19.0 and glyphon 0.12.0 are the pinned versions,
 - By the same rule a mod's static display face of weight class 900 is exposed today, because every string asks for 400. That case was not run.
 - Probe: static Regular and Bold faces sharing one family name resolve correctly at 400 and 700, and 600 picks Bold.
 
+## Files that mislabel themselves
+- Source: `register_font` accepts a file only when the family name inside it matches the manifest key, and weight comes from the file.
+- Probe: a file registered through `push_face_info` under a new family and weight draws as declared, though its own metadata named another family at weight 400. A variable file declared at 400 draws at 400. A host bold fallback face was loaded and never chosen.
+
 ## Embedded fonts
 | File | Static, today | Variable | Axes |
 |---|---|---|---|

@@ -93,8 +93,9 @@ compose the motion. Texture lock is always on, as in move. region:<name>
 takes every entity of the region. A whole linked instance goes alone; a
 member of one goes in every instance, each in its own frame. An object
 in a locked region refuses, and so does one the motion takes into it. A
-result past 524288 on an axis refuses: the tool reads no solid there.
-Worldspawn, layers and faces refuse.";
+result past 524288 on an axis refuses, as the tool reads no solid there,
+unless the object stood past it already. Worldspawn, layers and faces
+refuse.";
 
 const TURN_OPTIONS: &str = "  --about <x,y,z | coordinate>\n\
 \x20            the point rotate turns about, or where on its axis mirror's\n\
@@ -104,7 +105,7 @@ const TURN_OPTIONS: &str = "  --about <x,y,z | coordinate>\n\
 \x20            (default 1); one already off it may stay off. none skips the\n\
 \x20            test. rotate's default pivot snaps to this grid, or not at\n\
 \x20            all under none; mirror's default plane to half of it, or\n\
-\x20            to 0.125 under none";
+\x20            to 0.125 under none; to a grid of 0.125 or finer as it is";
 
 const CUT_OPTIONS: &str = "  --texture <name>\n\
 \x20            the texture on every face the cut exposes\n\
@@ -282,13 +283,13 @@ fn edit_verb(name: &str) -> Option<String> {
              Refused: a copy that exactly duplicates another object, as a rerun\n\
              would make; a copy of a locked region, whatever the flags; a copy that\n\
              lands in one, without --force-lock; a copy that nests linked groups;\n\
-             a copy past 524288 on an axis, where the tool reads no solid;\n\
+             a copy that passes 524288 on an axis, where the tool reads no solid;\n\
              worldspawn, layers and faces. The source may stand in a locked region.\n\
              A note --resolve removes is not copied.",
             "  --by <x,y,z>\n\
              \x20            the step from each copy to the next\n\
              \x20 --count <n>\n\
-             \x20            how many copies (default 1)\n\
+             \x20            how many copies (default 1, at most 100000)\n\
              \x20 --grid <step|none>\n\
              \x20            refuse a vertex on this grid that a copy takes off it\n\
              \x20            (default 1); none skips the test",

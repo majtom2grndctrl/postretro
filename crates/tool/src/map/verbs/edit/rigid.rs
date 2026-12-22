@@ -233,9 +233,16 @@ impl Parts {
         work: &[Work],
         verb: Verb,
     ) -> Self {
+        // What a chosen group carries whole goes with it, chosen or not.
+        let whole: Vec<Work> = work
+            .iter()
+            .filter(|held| held.copy.is_none() && matches!(held.object, ObjectId::Group(_)))
+            .copied()
+            .collect();
         let mut parts = Self {
             chosen: without_regions(&session.index, selected)
                 .into_iter()
+                .filter(|&object| !goes_within(&session.index, &whole, object))
                 .collect(),
             ..Self::default()
         };

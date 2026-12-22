@@ -21,7 +21,7 @@ use crate::map::view::{Bounds, Container, Group, ObjectId, Owner, View};
 
 /// How far apart two objects, points or planes at one place may lie:
 /// TrenchBroom writes a coordinate this near a whole number as that number.
-const SAME_PLACE: f64 = 0.001;
+pub(super) const SAME_PLACE: f64 = 0.001;
 /// How far apart the unit normals of one plane may lie.
 const SAME_NORMAL: f64 = 1e-6;
 

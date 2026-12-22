@@ -863,7 +863,7 @@ fn help_lists_the_rigid_verbs() {
                 "--all",
             ],
             &[
-                "how many copies (default 1)",
+                "how many copies (default 1, at most 100000)",
                 "clone, then rotate the copy the report names",
                 "a copy that exactly duplicates another object",
                 "a copy of a locked region, whatever the flags",

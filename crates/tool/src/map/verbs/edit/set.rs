@@ -11,7 +11,6 @@ use super::{Notes, Opening, Seams, Session, entity_node, open, path_and_rest};
 use crate::map::document::{Document, Entity};
 use crate::map::edit::Transaction;
 use crate::map::edit::decimal::Decimal;
-use crate::map::edit::facing;
 use crate::map::fgd::{self, KeyType, ValueCheck};
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
@@ -444,8 +443,6 @@ fn mirror(
         .expect("an entity or a group");
     let source_name = session.describe(source_object);
     let link = session.links.links[class.place.link].id.clone();
-    // This run may be replacing a facing no turn can carry.
-    let unturnable = facing::holds_non_finite(&source.properties);
     for counterpart in &class.counterparts {
         let copy = &document.entities[counterpart.entity];
         let Some(object) = session.object_of(counterpart.entity) else {
@@ -460,20 +457,18 @@ fn mirror(
             in_frame(result.classname(), properties, key, linear)
         };
         for key in &unprotected {
-            let earlier = if unturnable {
-                Ok(source.property(key).map(str::to_string))
-            } else {
-                carried(&source.properties, key)
-            };
-            let (wanted, earlier) = match (carried(&result.properties, key), earlier) {
-                (Ok(wanted), Ok(earlier)) => (wanted, earlier),
-                (Err(reason), _) | (_, Err(reason)) => {
+            let wanted = match carried(&result.properties, key) {
+                Ok(wanted) => wanted,
+                Err(reason) => {
                     session
                         .problems
                         .push(format!("{name}: in `link:{link}`: {reason}"));
                     continue;
                 }
             };
+            // This run may be replacing a facing no turn can carry.
+            let earlier = carried(&source.properties, key)
+                .unwrap_or_else(|_| source.property(key).map(str::to_string));
             let current = session
                 .run
                 .entity(copy.id)

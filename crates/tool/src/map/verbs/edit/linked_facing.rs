@@ -1,6 +1,6 @@
 //! The facing a rigid verb leaves an entity. One that goes as a linked copy
 //! takes its leader's turned facing carried into its frame, not a turn of
-//! its own, unless it protects the key.
+//! its own, unless an instance protects the key.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -79,14 +79,17 @@ pub(super) fn of(
             _ => {}
         }
     }
-    // The key TrenchBroom turns on either: they differ where one holds a key
-    // the other lacks.
-    let mut turning: Vec<&String> = Vec::new();
-    for (key, _) in led.iter().chain(own.iter().flatten()) {
-        if !protected.contains(key) && !turning.contains(&key) {
-            turning.push(key);
-        }
-    }
+    // The key TrenchBroom turns on either, and any the copy alone holds,
+    // which would go on facing it elsewhere.
+    let turned = |key: &str| {
+        let turns = |facing: Option<&(String, String)>| facing.is_some_and(|(held, _)| held == key);
+        turns(led.as_ref()) || own.as_ref().is_ok_and(|own| turns(own.as_ref()))
+    };
+    let alone = |key: &str| copy.property(key).is_some() && source.property(key).is_none();
+    let turning = facing::FACING_KEYS
+        .into_iter()
+        .filter(|key| turned(key) || (led.is_some() && alone(key)))
+        .filter(|key| !protected.iter().any(|held| held == key));
     for key in turning {
         let wanted = in_frame(class, &result, key, lead.frame.rotation)?;
         let had = in_frame(class, &source.properties, key, lead.frame.rotation)?;
@@ -96,12 +99,12 @@ pub(super) fn of(
                 node: part.id,
                 copy: part.object,
                 leader: session.object_of(leader).expect("a member's leader"),
-                key: key.clone(),
+                key: key.to_string(),
                 held: held.map(str::to_string),
                 had,
             });
         }
-        facing.keys.push((key.clone(), wanted));
+        facing.keys.push((key.to_string(), wanted));
     }
     Ok(facing)
 }

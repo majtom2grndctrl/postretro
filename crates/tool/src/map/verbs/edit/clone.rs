@@ -16,6 +16,9 @@ use crate::map::verbs::args::Args;
 use crate::map::verbs::{Refusal, usage};
 use crate::map::view::ObjectId;
 
+/// Where a row nothing else bounds stops, short of filling memory.
+const MOST_COPIES: u32 = 100_000;
+
 pub(super) fn clone(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let (path, terms) = path_and_rest(args, "clone")?;
     if terms.is_empty() {
@@ -66,8 +69,15 @@ pub(super) fn clone(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     if !session.problems.is_empty() {
         return session.finish(seams);
     }
-    // Copies that do not step stack on their sources, the first as the rest.
-    let count = if step.is_zero() { 1 } else { count };
+    // Copies that hardly step stack on each other, the first two as the rest.
+    let stacks = step.approx().abs().max_element() <= stacked::SAME_PLACE;
+    let count = if stacks { count.min(2) } else { count };
+    if count > MOST_COPIES {
+        session.problems.push(format!(
+            "--count {count} is past {MOST_COPIES}, the most copies one clone makes"
+        ));
+        return session.finish(seams);
+    }
 
     // What lies inside an instance comes first, with its counterparts, every
     // copy of it: a copied instance then holds what every instance gains.
@@ -86,7 +96,12 @@ pub(super) fn clone(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
             let motion = motion(number).approx();
             let work: Vec<Work> = work.iter().map(|held| held.by(&motion)).collect();
             let parts = copier.copy(&mut session, &work, number);
+            reach::refuse_gained(&mut session, &parts);
             land(&mut session, &parts, &sizes);
+            // The first copy to refuse answers for the row.
+            if !session.problems.is_empty() {
+                break;
+            }
         }
         copier.settle(&mut session);
     }

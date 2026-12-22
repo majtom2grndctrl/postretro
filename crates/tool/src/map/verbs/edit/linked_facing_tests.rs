@@ -184,6 +184,18 @@ fn a_copy_facing_by_another_key_takes_the_sources() {
     assert_eq!(held(&after, "angle"), some(["120", "210", "60"]));
     assert_eq!(held(&after, "mangle"), [None, None, None]);
     assert_eq!(sync_notes(&notes).len(), 2, "{notes:?}");
+
+    // Every one of them, a value no turn can carry included.
+    for own in [
+        vec![("angles", "0 10 0"), ("mangle", "0 45 0")],
+        vec![("mangle", "nan 0 0")],
+    ] {
+        let text = spawns(&[vec![("angle", "30"), PICKED], own, vec![("angle", "150")]]);
+        let (after, _) = run(&text, "rotate", &["label:pick", "90"]);
+        assert_eq!(held(&after, "angle"), some(["120", "210", "60"]));
+        assert_eq!(held(&after, "angles"), [None, None, None]);
+        assert_eq!(held(&after, "mangle"), [None, None, None]);
+    }
 }
 
 /// A shift turns no facing, so it carries none: `move` leaves a copy that
@@ -264,6 +276,16 @@ fn a_copy_in_an_instance_that_also_turns_ends_with_both() {
     let notes = sync_notes(&notes);
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(notes[0].contains("it now holds 300"), "{notes:?}");
+
+    // Protected, it turns once, with its instance: `group:lamps` names the
+    // copy too, but the instance takes it along.
+    let own = "\"angle\" \"10\"\n";
+    let protected = format!("{own}\"_tb_protected_properties\" \"angle\"\n");
+    let text = text.replace(own, &protected);
+    let (after, notes) = run(&text, "rotate", &["--all", "group:lamps", "90"]);
+    let angles = [5, 7].map(|at| value(&after, at, "angle"));
+    assert_eq!(angles, ["120", "100"].map(|angle| Some(angle.to_string())));
+    assert!(sync_notes(&notes).is_empty(), "{notes:?}");
 }
 
 /// `clone` copies each key as its source holds it, in every instance.

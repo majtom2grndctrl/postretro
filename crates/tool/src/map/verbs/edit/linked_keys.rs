@@ -11,8 +11,9 @@ use crate::map::document::Entity;
 use crate::map::edit::facing;
 
 /// The union of `_tb_protected_properties` over `copies`, one member in
-/// every instance, selected or not: TrenchBroom's sync reads it so, and
-/// leaves a key any copy protects to each copy.
+/// every instance, selected or not: a key any copy protects is left to each
+/// copy. TrenchBroom's sync unites only the source's list and the copy's it
+/// writes, so it would still write a copy that neither protects.
 pub(super) fn protected_keys<'d>(copies: impl Iterator<Item = &'d Entity>) -> Vec<String> {
     let mut keys: Vec<String> = Vec::new();
     for entity in copies {

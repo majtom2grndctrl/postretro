@@ -27,6 +27,7 @@ mod face_carry;
 mod face_carry_tests;
 mod faces;
 mod grid_test;
+mod group_ids;
 mod light;
 #[cfg(test)]
 mod light_tests;
@@ -83,6 +84,7 @@ mod turn;
 mod turn_linked_tests;
 #[cfg(test)]
 mod turn_tests;
+mod written;
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -100,8 +102,8 @@ use crate::map::view::ObjectId;
 
 pub(in crate::map::verbs) use face::COMMANDS as FACE_COMMANDS;
 use session::check_lock;
-pub(crate) use session::record_write;
 pub(super) use session::{Common, Notes, Session};
+pub(crate) use written::record_write;
 
 /// Every edit verb but `merge-brushes`, for dispatch and help.
 pub(crate) const EDIT_VERBS: &[&str] = &[

@@ -13,6 +13,8 @@ use super::Session;
 use super::rigid::{Part, Parts, once};
 use crate::map::document::NodeId;
 use crate::map::edit::facing::carried_origin;
+use crate::map::edit::lock::shape_of;
+use crate::map::edit::ops::parse_vector;
 use crate::map::exact::{Point, Q};
 use crate::map::geometry::MAX_COORDINATE;
 use crate::map::merge::linked::Motion;
@@ -55,7 +57,8 @@ pub(super) fn refuse_landing(session: &mut Session<'_>, parts: &Parts) {
 
 /// Refuse a row of `count` copies of `parts`, each a `step` past the last,
 /// that would leave the limit, naming the first copy to. Copies move alike,
-/// so where the row ends answers for all of it.
+/// so where the row ends answers for all of it, but for what a copied
+/// instance gains on the way: see [`refuse_gained`].
 pub(super) fn refuse_row(session: &mut Session<'_>, parts: &Parts, step: &Point, count: u32) {
     let mut first: Option<(u32, Part)> = None;
     for part in parts.points.iter().chain(&parts.brushes) {
@@ -77,11 +80,36 @@ pub(super) fn refuse_row(session: &mut Session<'_>, parts: &Parts, step: &Point,
             number: Some(number),
             ..part
         };
-        let problem = problem(session, &copy);
-        session
-            .problems
-            .push(format!("{problem}; pass a smaller --count or --by"));
+        let problem = row_problem(session, &copy);
+        session.problems.push(problem);
     }
+}
+
+/// Refuse each member copy this run made that `parts`, a copied group's,
+/// copy again past the limit: it stands a member's steps from its source
+/// before the group's.
+pub(super) fn refuse_gained(session: &mut Session<'_>, parts: &Parts) {
+    let gained = |part: &&Part| matches!(part.object, ObjectId::Group(_));
+    let mut problems = Vec::new();
+    for part in parts.points.iter().chain(&parts.brushes).filter(gained) {
+        let origin = || parse_vector(session.run.entity(part.read)?.property("origin")?);
+        let points: Vec<DVec3> = match session.run.brush(part.read) {
+            Some(brush) => shape_of(brush).map_or(Vec::new(), |hull| hull.vertices().collect()),
+            None => origin().into_iter().collect(),
+        };
+        if points
+            .iter()
+            .any(|&point| is_past(part.motion.point(point)))
+        {
+            problems.push(row_problem(session, part));
+        }
+    }
+    session.problems.append(&mut problems);
+}
+
+fn row_problem(session: &Session<'_>, part: &Part) -> String {
+    let problem = problem(session, part);
+    format!("{problem}; pass a smaller --count or --by")
 }
 
 fn problem(session: &Session<'_>, part: &Part) -> String {

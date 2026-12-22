@@ -288,13 +288,13 @@ Text output prints the same entry as `added: 'group#301'`, with its `source` bel
 | Verb | Default |
 |---|---|
 | `rotate` | The centre of the selection's bounds, snapped to `--grid`. A point entity selected alone turns about its own origin. |
-| `mirror` | The plane through the centre of the selection's bounds, snapped to half of `--grid`. |
+| `mirror` | The plane through the centre of the selection's bounds, snapped to half of `--grid`, or to `--grid` itself at 0.125 or finer. |
 
 With `--grid none`, `rotate` takes the centre unsnapped, and `mirror` snaps to 0.125. A point entity counts by its box in the FGD, or by 8 units each way when it has none. `mirror` and `rotate` carry that box, so an entity whose box is not centred on its origin, such as a `player_spawn` mirrored across z, keeps its box, not its origin, at the mirrored place.
 
 **The grid.** A brush vertex on `--grid` (default 1) that the motion takes off it refuses, naming the vertex and where it would land. A vertex already off the grid may stay off it, so a cylinder still turns. A default pivot never takes a vertex off the grid; an `--about` or a `--by` can, as the pivot at 300.5 does above. `--grid none` skips the test. Inside a linked group only the instance you selected is tested. `move` has no grid test, and an entity's origin is never tested.
 
-**The map's edge.** The tool reads no solid past 524288 on any axis, so `rotate`, `mirror` and `clone` refuse a result there; `clone` names the first copy that would pass it.
+**The map's edge.** The tool reads no solid past 524288 on any axis, so `rotate`, `mirror` and `clone` refuse a result there, unless the object stood past it already; `clone` names the first copy that would pass it. One `clone` makes at most 100000 copies of its selection.
 
 **Facing.** An entity's `angle`, `angles` or `mangle` turns and flips with it, as TrenchBroom writes it, and so do those of a group's members at any depth. A brush entity's turns only when all of its brushes go. A class whose facing rule is unknown, such as one the engine's FGD does not declare, refuses and is named; so does a value that is not finite.
 

@@ -31,18 +31,10 @@ pub(crate) fn carried_origin(motion: &Motion, classname: &str, origin: DVec3) ->
 }
 
 /// The facing keys TrenchBroom may rewrite on a transform.
-pub(crate) fn is_facing_key(key: &str) -> bool {
-    matches!(key, ANGLE | ANGLES | MANGLE)
-}
+pub(crate) const FACING_KEYS: [&str; 3] = [ANGLE, ANGLES, MANGLE];
 
-/// Whether a facing key of `properties` holds a number that is not finite,
-/// which [`turned`] refuses to turn.
-pub(crate) fn holds_non_finite(properties: &[(String, String)]) -> bool {
-    let facing = properties.iter().filter(|(key, _)| is_facing_key(key));
-    facing
-        .flat_map(|(_, value)| value.split_whitespace())
-        .filter_map(|token| token.parse::<f64>().ok())
-        .any(|number| !number.is_finite())
+pub(crate) fn is_facing_key(key: &str) -> bool {
+    FACING_KEYS.contains(&key)
 }
 
 /// The value an absent facing key `key` reads as: no turn.

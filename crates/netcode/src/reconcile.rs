@@ -222,6 +222,7 @@ pub(crate) fn reconcile_local_pawn_with_mover_history(
                 &replay_collision,
                 environment,
                 dt,
+                entry.bodies.as_slice(),
                 |index| {
                     base_collision
                         .static_world
@@ -656,6 +657,110 @@ mod tests {
             CorrectionClass::Teleport,
             "small correction is smoothed"
         );
+    }
+
+    /// Predict ten ticks into bodies that move and change number, reconcile from
+    /// the host state the prediction started at, and return the predicted and the
+    /// reconciled pawn. `forget_bodies` drops the recorded bodies first.
+    fn predict_past_bodies_and_reconcile(
+        forget_bodies: bool,
+    ) -> [(Transform, PlayerMovementComponent); 2] {
+        use crate::movement::body_spacing::{BodyKind, NearBodies, SpacedBody};
+        let world = floor_world();
+        let environment = postretro_collision::EnvironmentView::level_only(GRAVITY);
+        let mut registry = EntityRegistry::new();
+        let mut prediction = ClientPrediction::new();
+        let id = spawn_armed_pawn(&mut registry, &mut prediction, NetworkId(7));
+        // Tick 0 is acked, so the host state is the pawn as it left that tick.
+        let mut prev = prediction
+            .predict_tick(
+                forward_command(0, false),
+                (
+                    *registry.get_component::<Transform>(id).unwrap(),
+                    component(),
+                ),
+                &world,
+                environment,
+                DT,
+            )
+            .unwrap();
+        let host = prev.clone();
+        for tick in 1..=10u32 {
+            let body = |kind, x: f32, z: f32| SpacedBody {
+                centre: START + Vec3::new(x, 0.0, z + 0.03 * tick as f32),
+                radius: 0.35,
+                half_extent: 0.9,
+                kind,
+            };
+            // The second body appears half way, nearer than the first.
+            let candidates = [
+                (1, body(BodyKind::Npc, 0.2, -1.2)),
+                (9, body(BodyKind::Player, -0.3, -0.9)),
+            ];
+            let own = postretro_sim::body_spacing::player_body(&prev.1, prev.0.position);
+            let near = NearBodies::nearest(
+                5,
+                &own,
+                candidates.into_iter().take(if tick > 5 { 2 } else { 1 }),
+            );
+            let (transform, movement, _) = prediction
+                .predict_tick_with_events_and_armed(
+                    forward_command(tick, false),
+                    prev,
+                    &world,
+                    environment,
+                    DT,
+                    near,
+                    |_| false,
+                )
+                .unwrap();
+            prev = (transform, movement);
+        }
+        registry.set_component(id, prev.0).unwrap();
+        registry.set_component(id, prev.1.clone()).unwrap();
+        if forget_bodies {
+            prediction.forget_bodies_for_test();
+        }
+        reconcile_local_pawn(
+            &mut registry,
+            &mut prediction,
+            id,
+            host.0,
+            Some(&movement_state_to_wire(&host.1, 0.0)),
+            Some(0),
+            &world,
+            environment,
+            DT,
+        )
+        .expect("armed pawn reconciles");
+        let reconciled = (
+            *registry.get_component::<Transform>(id).unwrap(),
+            registry
+                .get_component::<PlayerMovementComponent>(id)
+                .unwrap()
+                .clone(),
+        );
+        [prev, reconciled]
+    }
+
+    // C3: replaying an unchanged history from an unchanged host state gives back
+    // the prediction bit for bit, though the bodies moved and changed every tick.
+    #[test]
+    fn replay_reads_the_bodies_each_tick_was_predicted_with() {
+        let [predicted, replayed] = predict_past_bodies_and_reconcile(false);
+        assert_eq!(
+            predicted.0.position.to_array().map(f32::to_bits),
+            replayed.0.position.to_array().map(f32::to_bits)
+        );
+        assert_eq!(
+            predicted.1.velocity.to_array().map(f32::to_bits),
+            replayed.1.velocity.to_array().map(f32::to_bits)
+        );
+        assert_eq!(predicted, replayed);
+
+        // The bodies are what the replay needs: without them it lands elsewhere.
+        let [predicted, replayed] = predict_past_bodies_and_reconcile(true);
+        assert!((predicted.0.position - replayed.0.position).length() > 0.1);
     }
 
     // --- Ordinary correction: seeds a nonzero, decaying presentation offset; the

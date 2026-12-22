@@ -6201,6 +6201,7 @@ impl App {
         let Some(netcode::NetEndpoint::Client {
             client,
             prediction,
+            replication,
             tuning,
             ..
         }) = self
@@ -6233,6 +6234,7 @@ impl App {
             netcode::ClientPredictionTickContext {
                 command: &command,
                 collision: &combined_collision,
+                replication,
                 environment_volumes: &self.environment_volumes,
                 host_tuning: tuning.as_deref(),
                 tick_dt,

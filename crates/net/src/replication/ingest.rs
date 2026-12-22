@@ -25,7 +25,8 @@ impl ServerReplication {
                         && existing.npc_equipment == snap.npc_equipment
                         && existing.projectile_presentation == snap.projectile_presentation
                         && existing.presentation_binding == snap.presentation_binding
-                        && existing.rays_pass == snap.rays_pass =>
+                        && existing.rays_pass == snap.rays_pass
+                        && existing.takes_up_space == snap.takes_up_space =>
                 {
                     // Unchanged pose/movement mirrors: keep the baseline id so acked
                     // clients are omitted (the owner's pawn is still sent until its
@@ -57,6 +58,7 @@ impl ServerReplication {
                     existing.projectile_presentation = snap.projectile_presentation;
                     existing.presentation_binding = snap.presentation_binding;
                     existing.rays_pass = snap.rays_pass;
+                    existing.takes_up_space = snap.takes_up_space;
                     self.next_baseline_id = self.next_baseline_id.wrapping_add(1);
                 }
                 None => {
@@ -75,6 +77,7 @@ impl ServerReplication {
                             projectile_presentation: snap.projectile_presentation,
                             presentation_binding: snap.presentation_binding,
                             rays_pass: snap.rays_pass,
+                            takes_up_space: snap.takes_up_space,
                         },
                     );
                 }

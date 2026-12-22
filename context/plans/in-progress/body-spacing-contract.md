@@ -68,9 +68,9 @@ Automated:
 - [x] B5. A corpse, a `down` body and a body one floor up have no effect.
 - [x] B6. A jab-range NPC still reaches and hits a still player.
 - [x] B7. A player ringed by chasing NPCs on open floor walks out.
-- [ ] C1. With still bodies, prediction and host agree: no correction in the relay harness.
-- [ ] C2. Walking against a moving NPC under the dev lag profile: every correction smooths, none snaps.
-- [ ] C3. Replay of an unchanged history reproduces the prediction exactly.
+- [x] C1. With still bodies, prediction and host agree: no correction in the relay harness.
+- [x] C2. Walking against a moving NPC under the dev lag profile: every correction smooths, none snaps.
+- [x] C3. Replay of an unchanged history reproduces the prediction exactly.
 
 Manual, owner:
 

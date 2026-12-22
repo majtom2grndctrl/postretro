@@ -265,6 +265,7 @@ Players in play and living NPCs keep a minimum distance, so a camera never enter
 - **Ledges.** A shove never carries a grounded body over a drop taller than its step height. It keeps the part that runs along the edge. A body's own motion is never held.
 - **One moment.** Host movement reads one snapshot of every body, taken before any pawn moves, so step order never shows. Two closing players each take half the gap. Agents step later and read players where they ended up.
 - **Pure.** The rule depends on its arguments alone: the body, its velocity and the nearest few others. With none near enough, the tick is bit-identical to one with no bodies.
+- **Clients predict it.** A joined client applies the same rule to its own pawn, against bodies where it draws them (`networking.md` §Current contract, Predicted body spacing).
 - **Movers win.** Spacing limits a body's own motion only. Carry, displacement and an agent stepping clear of a pinning mover ignore it.
 
 ### Teleport

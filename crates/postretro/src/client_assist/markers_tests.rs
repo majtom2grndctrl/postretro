@@ -85,6 +85,7 @@ fn record(
         projectile_presentation: None,
         presentation_binding: None,
         rays_pass: false,
+        takes_up_space: None,
         components: vec![
             ComponentPayload::Transform(WireTransform {
                 position: [x, 0.0, 0.0],

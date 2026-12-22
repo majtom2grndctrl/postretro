@@ -95,6 +95,9 @@ mod mover_correction_metrics;
 #[cfg(test)]
 mod mover_correction_metrics_tests;
 mod mover_history;
+mod near_bodies;
+#[cfg(test)]
+mod near_bodies_tests;
 mod presentation_gate;
 #[cfg(test)]
 mod presentation_tests;
@@ -119,6 +122,7 @@ pub use assist_retention::{AssistPairEntry, AssistProgressSample, RemoteAssistFa
 use bindings::{ClientBindings, RegionBinding, is_presentation_payload};
 pub use ghost_links::GhostLinkUpdate;
 use late_baselines::LateBaselineHistory;
+use near_bodies::TakenUpSpace;
 use postretro_entities::presentation_binding::PresentationBindingResolver;
 use postretro_entities::presentation_binding::{PresentationBindingKey, PresentationBindingKind};
 use presentation_gate::{GateVerdict, PresentationGate};
@@ -520,6 +524,8 @@ pub struct ClientReplication {
     /// Remote pawns' life-state id and `assistable` bool from their movement
     /// payloads; see [`Self::remote_assist_facts`].
     remote_assist: RemoteAssistRetention,
+    /// The space each identity takes up; see [`Self::near_bodies`].
+    taken_up_space: TakenUpSpace,
     /// Descriptor capsule radius per remote player avatar. The avatar carries no
     /// movement component, so presentation seats its feet-authored mesh on the
     /// sole of a capsule of this radius and the replicated live half-height.
@@ -863,6 +869,7 @@ impl ClientReplication {
         self.remote_presentation_complete.clear();
         self.remote_player_locomotion.clear();
         self.remote_assist.clear();
+        self.taken_up_space.clear();
         self.remote_player_capsule_radii.clear();
         self.presented_player_inputs = ClientPresentationInputs::default();
         self.local_pawn = None;
@@ -928,6 +935,7 @@ impl ClientReplication {
         self.remote_presentation_complete.clear();
         self.remote_player_locomotion.clear();
         self.remote_assist.clear();
+        self.taken_up_space.clear();
         self.remote_player_capsule_radii.clear();
         self.presented_player_inputs = ClientPresentationInputs::default();
         self.local_pawn = None;
@@ -1506,6 +1514,7 @@ impl ClientReplication {
                     projectile_presentation,
                     presentation_binding,
                     rays_pass,
+                    takes_up_space,
                 } => {
                     let nid = NetworkId(*network_id);
                     if self.bindings.is_presentation_rejected(nid) {
@@ -1560,6 +1569,7 @@ impl ClientReplication {
                             *projectile_presentation,
                         );
                         self.retain_replicated_rays_pass(registry, nid, *rays_pass);
+                        self.taken_up_space.retain(nid, *takes_up_space);
                         acked_baselines.push((*network_id, *baseline_id));
                         self.maybe_surface_active_weapon_attachment(
                             NetworkId(*network_id),
@@ -1612,6 +1622,7 @@ impl ClientReplication {
                     projectile_presentation,
                     presentation_binding,
                     rays_pass,
+                    takes_up_space,
                 } => {
                     let nid = NetworkId(*network_id);
                     if self.bindings.is_presentation_rejected(nid) {
@@ -1679,6 +1690,7 @@ impl ClientReplication {
                             *projectile_presentation,
                         );
                         self.retain_replicated_rays_pass(registry, nid, *rays_pass);
+                        self.taken_up_space.retain(nid, *takes_up_space);
                         acked_baselines.push((*network_id, *new_baseline_id));
                     }
                     // A metadata-only resend still carries the refreshed reconcile
@@ -2290,6 +2302,7 @@ impl ClientReplication {
         self.remote_enemy_walk_playback.remove(&network_id);
         self.remote_player_locomotion.remove(&network_id);
         self.remote_assist.forget(network_id);
+        self.taken_up_space.forget(network_id);
         self.remote_player_capsule_radii.remove(&network_id);
         self.presented_player_inputs.aim_pitches.remove(&network_id);
         self.presented_player_inputs
@@ -3266,6 +3279,7 @@ mod tests {
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
+            takes_up_space: None,
             components,
         }
     }
@@ -3291,6 +3305,7 @@ mod tests {
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
+            takes_up_space: None,
             components,
         }
     }
@@ -4402,6 +4417,7 @@ mod tests {
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
+            takes_up_space: None,
             components: vec![
                 transform_payload(x),
                 movement_payload_with_velocity_and_pitch([12.0, 0.0, 4.0], aim_pitch),
@@ -7243,6 +7259,7 @@ mod tests {
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
+            takes_up_space: None,
             components,
         }
     }
@@ -7267,6 +7284,7 @@ mod tests {
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
+            takes_up_space: None,
             components,
         }
     }
@@ -7499,6 +7517,7 @@ mod tests {
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
+            takes_up_space: None,
             components,
         }
     }
@@ -7523,6 +7542,7 @@ mod tests {
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
+            takes_up_space: None,
             components,
         }
     }

@@ -38,15 +38,20 @@ pub fn spaced_body(registry: &EntityRegistry, entity: EntityId) -> Option<Spaced
         let movement = registry
             .get_component::<PlayerMovementComponent>(entity)
             .ok()?;
-        return Some(SpacedBody {
-            centre,
-            radius: movement.capsule.radius,
-            half_extent: movement.capsule.half_height + movement.capsule.radius,
-            kind: BodyKind::Player,
-        });
+        return Some(player_body(movement, centre));
     }
     let agent = registry.get_component::<AgentComponent>(entity).ok()?;
     Some(agent_body(agent, centre))
+}
+
+/// A player's body standing at `centre`.
+pub fn player_body(movement: &PlayerMovementComponent, centre: Vec3) -> SpacedBody {
+    SpacedBody {
+        centre,
+        radius: movement.capsule.radius,
+        half_extent: movement.capsule.half_height + movement.capsule.radius,
+        kind: BodyKind::Player,
+    }
 }
 
 /// An agent's body standing at `centre`.

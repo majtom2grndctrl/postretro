@@ -749,7 +749,10 @@ impl Fixture {
             let mut command = command.clone();
             command.movement.facing_pitch = self.aim_pitch;
             let netcode::NetEndpoint::Client {
-                prediction, tuning, ..
+                prediction,
+                replication,
+                tuning,
+                ..
             } = &mut receive.endpoint
             else {
                 unreachable!("the receive endpoint is a client");
@@ -761,6 +764,7 @@ impl Fixture {
                 netcode::ClientPredictionTickContext {
                     command: &command,
                     collision: &self.world,
+                    replication,
                     environment_volumes: &no_volumes,
                     host_tuning: tuning.as_deref(),
                     tick_dt: DT,

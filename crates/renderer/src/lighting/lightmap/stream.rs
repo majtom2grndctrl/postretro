@@ -61,7 +61,7 @@ const WARM_STAGING_BUFFERS: usize = 4;
 /// frame-thread work outside those steps (Mac, the slower machine). The
 /// figures are in the brief's plan.md (Measurements, "Figures for part 2",
 /// under "Checkpoint 2, permit returned at placement"):
-/// `context/plans/in-progress/streaming-frame-bounds--lightmap-and-probes/plan.md`.
+/// `context/plans/done/streaming-frame-bounds--lightmap-and-probes/plan.md`.
 /// A settling drain, preload's or capture's, is lifted.
 pub const LIGHTMAP_DRAIN_TIME_BUDGET: std::time::Duration = std::time::Duration::from_micros(560);
 

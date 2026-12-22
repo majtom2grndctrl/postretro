@@ -61,7 +61,7 @@ pub(crate) const PRICE_SCALE_ENV: &str = "POSTRETRO_LIGHTMAP_WALK_PRICE_SCALE";
 /// The completed-reads walk's pinned clock (P37): each budget unit charged a
 /// fixed cost, so the budget cuts and a walk repeats exactly on any machine.
 /// The figures are the Measurements in
-/// `context/plans/in-progress/streaming-frame-bounds--lightmap-and-probes/plan.md`,
+/// `context/plans/done/streaming-frame-bounds--lightmap-and-probes/plan.md`,
 /// *Task 10: step order on the completed-reads walk* (2026-12-20, stress map,
 /// release build): ns per unit on that build's lifted pairs-first walk,
 /// weighted over the drains where a step took a unit. Waiters 173; the
@@ -80,7 +80,7 @@ pub(crate) const PINNED_DRAIN_BUDGET: WalkDrainBudget = WalkDrainBudget {
 
 /// Each budget step's cost a unit on the slower measured target: the Mac's,
 /// in process, from the *Task 10* walk in
-/// `context/plans/in-progress/streaming-frame-bounds--lightmap-and-probes/plan.md`, as [`PINNED_DRAIN_BUDGET`]
+/// `context/plans/done/streaming-frame-bounds--lightmap-and-probes/plan.md`, as [`PINNED_DRAIN_BUDGET`]
 /// gives them.
 const SLOWER_TARGET_UNIT_NS: [u64; LIGHTMAP_BUDGET_STEPS] = [173, 1145, 1145, 778, 1145, 100];
 

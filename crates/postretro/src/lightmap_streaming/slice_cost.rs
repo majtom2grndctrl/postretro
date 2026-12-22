@@ -3,7 +3,7 @@
 //! slice allotment, so a faster machine sends larger slices and a slower or
 //! loaded one stays within lightmap's share.
 //! See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool: Reset) ·
-//! context/plans/in-progress/streaming-frame-bounds--lightmap-and-probes/plan.md
+//! context/plans/done/streaming-frame-bounds--lightmap-and-probes/plan.md
 //! (Owner rulings, "Target slices follow the clock")
 
 use super::TARGET_UNITS_PER_DRAIN;
@@ -13,7 +13,7 @@ use super::TARGET_UNITS_PER_DRAIN;
 /// slower measured target, 0.5 to 1 µs each in a burst after a quiet stretch
 /// (the showcase burst, in the engine). A small slice has read 1.5 µs. Warm units cost far less, about
 /// 0.1 µs on the stress map, and the estimate falls to what it reads.
-/// Readings: context/plans/in-progress/streaming-frame-bounds--lightmap-and-probes/plan.md
+/// Readings: context/plans/done/streaming-frame-bounds--lightmap-and-probes/plan.md
 /// (Checkpoint 3: the fixed-work spike and the slice allotment).
 pub(crate) const STARTING_NS_PER_TARGET_UNIT: u64 = 1_000;
 

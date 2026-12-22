@@ -6,7 +6,7 @@ the engine binary) repeats exactly in completed-reads mode, but its outcome is
 chaotic in its levers: nearby slice counts differ several-fold in late
 block-frames, so one run per hypothesis proves little. (The brief's plan.md,
 "Slices on the walk", in
-context/plans/in-progress/streaming-frame-bounds--lightmap-and-probes/plan.md,
+context/plans/done/streaming-frame-bounds--lightmap-and-probes/plan.md,
 holds the figures.) This script judges a hypothesis on a
 spread of runs instead: it runs the walk once per value of one named lever,
 saves each run's log, reads back every `walk-result {json}` line and prints,

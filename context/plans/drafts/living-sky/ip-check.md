@@ -45,6 +45,7 @@ Dates are release or publication years, some from general knowledge. Confirm bef
 | S3 | Switch times come from the authored maps. No code, compiler included, detects facades, rooms, floors or windows, or generates a window layer to composite through a cutout. |
 | S4 | The stutter hash only jitters the timing of an authored switch. It never decides which windows are lit. |
 | S5 | One control number drives switching. Never build a texture from a timing tree of animations. |
+| S9 | A presence map stores order alone. Edge width, softness and speed never come from the map's values: they are fixed or authored numbers. |
 | S6 | The flash limiter acts only on control values and sweep starts. It never reads, classifies or recolours rendered frames. |
 | S7 | Layers composite in list order. No cloud layer tests level or skyline depth. |
 | S8 | A bake treats a sky face as the end of a ray, with a colour, as Half-Life and Quake III did. |
@@ -56,7 +57,9 @@ The limiter is a safety measure. Capping one number does not prove the picture m
 - US9582929B2: claims against cloud planes and their light.
 - US6999093B1: the colour-table limitation, and status.
 - US10621950B2, and any live flash-mitigation filing.
-- CN118142175A and CN116637366A, if China matters.
+- CN118142175A: claims against texels vanishing by an authored order (the collapsing tower, clearing clouds). Matters more since presence joined glow.
+- CN116637366A, if China matters.
+- Not screened yet: baked sky light scaled live by a control; a baked reflection read by direction where its distance is a miss.
 
 ## Searches with nothing on point
 English and some Chinese queries: parallax cloud skyboxes; cloud normal-map lighting by game companies; texel-quantised lighting; still-lattice clouds; cylindrical skylines; sky brushes in light bakes.

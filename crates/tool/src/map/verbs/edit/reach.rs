@@ -87,7 +87,7 @@ pub(super) fn refuse_row(session: &mut Session<'_>, parts: &Parts, step: &Point,
 
 /// Refuse each member copy this run made that `parts`, a copied group's,
 /// copy again past the limit: it stands a member's steps from its source
-/// before the group's.
+/// before the group's. One line says it of each group.
 pub(super) fn refuse_gained(session: &mut Session<'_>, parts: &Parts) {
     let gained = |part: &&Part| matches!(part.object, ObjectId::Group(_));
     let mut problems = Vec::new();
@@ -97,11 +97,18 @@ pub(super) fn refuse_gained(session: &mut Session<'_>, parts: &Parts) {
             Some(brush) => shape_of(brush).map_or(Vec::new(), |hull| hull.vertices().collect()),
             None => origin().into_iter().collect(),
         };
+        // A member already past copies past: see `within_reach`.
+        if points.iter().any(|&point| is_past(point)) {
+            continue;
+        }
         if points
             .iter()
             .any(|&point| is_past(part.motion.point(point)))
         {
-            problems.push(row_problem(session, part));
+            let problem = row_problem(session, part);
+            if !problems.contains(&problem) {
+                problems.push(problem);
+            }
         }
     }
     session.problems.append(&mut problems);

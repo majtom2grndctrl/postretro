@@ -33,8 +33,8 @@ pub(super) struct Differing {
 }
 
 /// What `part`'s motion leaves of its entity's facing. `chosen` is what the
-/// user selected. A copy's comes from its leader as read, so it does not
-/// hang on which of the two lands first.
+/// user selected and no group carries. A copy's comes from its leader as
+/// read, so it does not hang on which of the two lands first.
 pub(super) fn of(
     session: &Session<'_>,
     part: &Part,
@@ -79,16 +79,17 @@ pub(super) fn of(
             _ => {}
         }
     }
-    // The key TrenchBroom turns on either, and any the copy alone holds,
-    // which would go on facing it elsewhere.
+    // The key TrenchBroom turns on either. Where one turns, or the copy's own
+    // cannot, any the copy alone holds goes too: it would face it elsewhere.
     let turned = |key: &str| {
         let turns = |facing: Option<&(String, String)>| facing.is_some_and(|(held, _)| held == key);
         turns(led.as_ref()) || own.as_ref().is_ok_and(|own| turns(own.as_ref()))
     };
     let alone = |key: &str| copy.property(key).is_some() && source.property(key).is_none();
+    let turns = led.is_some() || !matches!(own, Ok(None));
     let turning = facing::FACING_KEYS
         .into_iter()
-        .filter(|key| turned(key) || (led.is_some() && alone(key)))
+        .filter(|key| turned(key) || (turns && alone(key)))
         .filter(|key| !protected.iter().any(|held| held == key));
     for key in turning {
         let wanted = in_frame(class, &result, key, lead.frame.rotation)?;

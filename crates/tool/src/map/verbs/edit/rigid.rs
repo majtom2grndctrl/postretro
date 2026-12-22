@@ -219,7 +219,8 @@ pub(super) struct Parts {
     /// turns.
     pub(super) entities: Vec<Part>,
     pub(super) groups: Vec<Part>,
-    /// What the user selected.
+    /// What the user selected, but for what a selected group holds and
+    /// carries whole.
     chosen: HashSet<ObjectId>,
 }
 

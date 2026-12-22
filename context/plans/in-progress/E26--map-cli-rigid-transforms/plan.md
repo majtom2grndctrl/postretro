@@ -28,6 +28,7 @@ Approved as written: Verbs 23 is dropped, and the three answers below stand.
 - Decisions, facing in a link → the entity-edits contract as `set` keeps it: an unprotected facing key ends as the source's result in the copy's frame and a differing copy is noted; a key any instance protects turns only on what the run selected. That "any instance" is wider than TrenchBroom, whose sync unites the source's list with the one target's (`preserveEntityProperties`), not every target's as `done/E26--map-cli-entity-edits/research.md` O18 records. So a copy that does not protect the key itself, beside one that does, turns and keeps its old facing. `set` has the same rule; changing it is the owner's.
 - Added in review, not in the brief: `rotate`, `mirror` and `clone` refuse a result past 524288 on an axis, where the tool reads no solid and named wrong brushes with exit 0; an object already past may stay so. One `clone` makes at most 100000 copies. `move` is unchanged.
 - Added in review: `clone --resolve` does not copy the note it removes.
+- Linked copies of an off-grid point entity past 1000 on an axis can refuse as "no longer copies": an `origin` keeps six significant digits, so each copy rounds by up to 0.005 and two can part by the link proof's 0.01. `move` refused the same before this brief. Nothing is written.
 - `build_pipeline.md` §Read surface and §Edit verbs already state this brief's contract, marked not yet built. Landing removes those marks and corrects any detail the build changes.
 - `help.rs`, `docs/map-agent-guide.md`, `cut_tests.rs` and `push_tests.rs` state or test that a turned instance refuses. Tasks 1, 2 and 7 change them.
 
@@ -123,3 +124,15 @@ The integrating executor owns shared contracts, Cargo runs, commits and this fil
 | 7 | `--help`, `docs/map-agent-guide.md` with its clone-a-row and clone-then-rotate patterns, guide and bundle tests, manifest-refusal test. Surface 1–3. | worker | 2, 4, 5, 6 | done: guide section "Turning, mirroring and cloning"; proofs `agent_guide_prints_doc_and_its_commands_exit_as_stated`, `guide_clones_a_row_with_one_command`, `guide_clone_then_rotate_takes_the_descriptor_from_the_report`, `help_lists_the_rigid_verbs`, `rigid_verbs_run_from_a_binary_without_sdk` |
 
 Tasks 2 and 6 run beside 3 and 4: they share no file with them but `verbs/edit/mod.rs`, which the integrating executor merges.
+
+## Review and gate
+
+| Round | Read | Found | Acted on |
+|---|---|---|---|
+| 1 | the whole branch | linked copies' facing, `--resolve` order, slow large counts, landing past the readable limit, wording | all, in `12f10f5a` |
+| 2 | `12f10f5a` | no must-fix; 5 should-fix, 7 nits | all but those judged as they stand, in `9aaff5fa` |
+| 3 | `9aaff5fa` | 1 must-fix (a tiny step wrote two copies of the count asked), 2 should-fix, 6 nits | all but the two modules that import each other's types, in the commit that adds this table |
+
+Gate, on the branch merged with `origin/main`: workspace tests 20,018 passed and renderer tests 1,889 passed, none failed; clippy, fmt, release check, crate graph and the Python tool tests pass. Round 3's fixes touch `crates/tool` alone; its tests (1,097 and the bundle tests), clippy, fmt and release check pass after them.
+
+`move` before and after the brief: 700 runs over 115 maps, the same bytes and reports.

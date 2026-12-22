@@ -9,7 +9,7 @@ use super::face_carry_tests::in_mod;
 use super::link_fixture::{mirror, rooms};
 use super::tests::Bench;
 use super::turn_tests::{group, light, refuses};
-use crate::map::test_maps::{entity, map, plain, worldspawn};
+use crate::map::test_maps::{entity, map, parse, plain, worldspawn};
 
 const PAST: &str = "would land past 524288";
 
@@ -111,9 +111,32 @@ fn a_count_nothing_else_bounds_has_a_limit() {
         let args = [source, "--by", step, "--count", count, "--grid", "none"];
         clone_tests::refuses(&bench, &args, &["is past 100000, the most copies"]);
     }
-    // A step too short to part two copies stacks them.
-    let args = ["light@0,0,128", "--by", "0.0001,0,0", "--count", &most];
-    clone_tests::refuses(&bench, &args, &["copy 1 of ", "exactly duplicate"]);
+}
+
+// Regression: a step within the stack test's tolerance wrote two copies of
+// the count asked, with exit 0, where rounding or texture lock parted them.
+#[test]
+fn a_tiny_step_writes_every_copy_or_refuses() {
+    let block = plain([0.5; 3], [64.5; 3]);
+    let text = map(&[
+        worldspawn(&[block]),
+        light(1, "128 0 0", &[]),
+        group(2, "2", &[], &[]),
+    ]);
+    for step in ["0.001,0,0", "0.0005,0,0", "0.0001,0,0"] {
+        for source in ["kind:brush", "class:light", "group#2"] {
+            let bench = Bench::new(&text);
+            let args = [source, "--by", step, "--count", "5", "--grid", "none"];
+            let output = bench.run("clone", &args);
+            let added = values(&bench.text(), "light", "origin").len() - 1
+                + values(&bench.text(), "func_group", "_tb_id").len()
+                - 1
+                + parse(&bench.text()).entities[0].brushes.len()
+                - 1;
+            let wanted = if output.code == 0 { 5 } else { 0 };
+            assert_eq!(added, wanted, "{source} by {step}: {output:?}");
+        }
+    }
 }
 
 /// A copy of one brush of two does not stand on its source's like, so the
@@ -144,7 +167,27 @@ fn a_member_copied_again_with_its_instance_past_the_limit_refuses() {
         &[&args[..], &["2"]].concat(),
         &["copy 1 of 'group#2'", PAST],
     );
+    let output = bench.run("clone", &[&args[..], &["2"]].concat());
+    assert_eq!(output.stderr.matches(PAST).count(), 1, "{output:?}");
     ok(&bench.run("clone", &[&args[..], &["1"]].concat()));
+}
+
+/// The counterpart of a member past the limit copies past it too, inside an
+/// instance the run copies.
+#[test]
+fn a_member_already_past_the_limit_copies_with_its_instance() {
+    let block = plain([0.0; 3], [64.0, 32.0, 16.0]);
+    let id = "\"_tb_id\" \"2\"\n";
+    let hall = group(3, "9", &[], &[]);
+    let text = rooms(
+        &[block],
+        &[("player_spawn", "600000 8 24")],
+        &[mirror()],
+        &[hall],
+    )
+    .replace(id, &format!("{id}\"_tb_group\" \"9\"\n"));
+    let (_root, bench) = in_mod(&text, &["wall"]);
+    ok(&bench.run("clone", &["group:*", "--all", "--by", "64,128,0"]));
 }
 
 /// A fault every copy shares is said once.

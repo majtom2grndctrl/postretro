@@ -3,10 +3,12 @@
 //!
 //! See: context/lib/testing_guide.md
 
-use glam::DVec3;
+use std::f64::consts::FRAC_PI_2;
+
+use glam::{DMat3, DVec3};
 
 use super::face_carry_tests::in_mod;
-use super::link_fixture::{Placed, mirror, quarter, rooms, still};
+use super::link_fixture::{Placed, about, mirror, quarter, rooms, still};
 use super::linked_tests::proves;
 use super::tests::Bench;
 use super::turn_tests::{group, notes, ok, value};
@@ -198,6 +200,33 @@ fn a_copy_facing_by_another_key_takes_the_sources() {
     }
 }
 
+// Regression: a copy of a light with no facing kept, of several facing keys
+// of its own, all but the one it turned by, and then faced by another.
+#[test]
+fn a_copy_of_a_member_with_no_facing_loses_every_facing() {
+    let lights = |own: &[(&'static str, &'static str)]| {
+        placed_members(|at, placed| {
+            let origin = placed.motion().point(DVec3::new(16.0, 8.0, 24.0));
+            let (origin, id) = (origin_value(origin), (at + 1).to_string());
+            let mut all = vec![("classname", "light"), ("origin", origin.as_str())];
+            all.extend([vec![PICKED], own.to_vec(), vec![]][at].iter());
+            all.push(("_tb_group", id.as_str()));
+            entity(4 + at, &all, &[])
+        })
+    };
+    for own in [
+        &[("angles", "0 10 0"), ("mangle", "0 45 0")][..],
+        &[("angle", "10"), ("mangle", "90 0 0")],
+        &[("mangle", "nan 0 0")],
+    ] {
+        let (after, notes) = run(&lights(own), "rotate", &["label:pick", "90"]);
+        for key in ["angle", "angles", "mangle"] {
+            assert_eq!(held(&after, key), [None, None, None], "{own:?}");
+        }
+        assert_eq!(sync_notes(&notes).len(), own.len(), "{notes:?}");
+    }
+}
+
 /// A shift turns no facing, so it carries none: `move` leaves a copy that
 /// faces otherwise as it is.
 #[test]
@@ -305,4 +334,26 @@ fn a_cloned_member_keeps_each_copys_own_facing() {
         .collect();
     angles.sort_unstable();
     assert_eq!(angles, ["10", "10", "30", "30", "77", "77"]);
+}
+
+// Regression: `set` refused a copy whose frame stands the facing it replaces
+// upright, though it carries the new one.
+#[test]
+fn set_replaces_a_facing_a_copy_cannot_hold() {
+    let tipped = about(DMat3::from_rotation_y(FRAC_PI_2), DVec3::ZERO);
+    let lamps = [("1", still(), "0"), ("2", tipped, "45")].map(|(id, placed, angle)| {
+        let origin = placed.motion().tidy().point(DVec3::new(16.0, 8.0, 24.0));
+        let keys = [
+            ("classname", "light"),
+            ("origin", &origin_value(origin)),
+            ("angle", angle),
+            ("_tb_group", id),
+        ];
+        entity(3, &keys, &[])
+    });
+    let text = rooms(&floor(), &[], &[tipped], &lamps);
+    assert!(proves(&text), "{text}");
+    let (after, _) = run(&text, "set", &["light@16,8,24", "angle=90", "--undeclared"]);
+    let angles = [3, 4].map(|at| value(&after, at, "angle"));
+    assert_eq!(angles, ["90", "90"].map(|angle| Some(angle.to_string())));
 }

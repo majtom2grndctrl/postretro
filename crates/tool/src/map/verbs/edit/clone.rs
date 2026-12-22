@@ -16,7 +16,7 @@ use crate::map::verbs::args::Args;
 use crate::map::verbs::{Refusal, usage};
 use crate::map::view::ObjectId;
 
-/// Where a row nothing else bounds stops, short of filling memory.
+/// The most copies of its selection one run makes: a longer row is a slip.
 const MOST_COPIES: u32 = 100_000;
 
 pub(super) fn clone(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
@@ -69,9 +69,8 @@ pub(super) fn clone(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     if !session.problems.is_empty() {
         return session.finish(seams);
     }
-    // Copies that hardly step stack on each other, the first two as the rest.
-    let stacks = step.approx().abs().max_element() <= stacked::SAME_PLACE;
-    let count = if stacks { count.min(2) } else { count };
+    // Copies that do not step stack on each other, the first two as the rest.
+    let count = if step.is_zero() { count.min(2) } else { count };
     if count > MOST_COPIES {
         session.problems.push(format!(
             "--count {count} is past {MOST_COPIES}, the most copies one clone makes"

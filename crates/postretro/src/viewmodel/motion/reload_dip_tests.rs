@@ -251,8 +251,9 @@ fn cancelled_reload_releases_and_switch_takes_over() {
 #[test]
 fn reload_after_a_cancelled_one_leaves_its_release_alone() {
     let dip = reload_dip(0.2, 0.2);
+    // An instant switch, so nothing but the dip moves the weapon.
     let reloads = |ms| {
-        weapon(50, 50)
+        weapon(0, 0)
             .with(dip)
             .reloading(ReloadStyle::Magazine, ms, 3)
     };

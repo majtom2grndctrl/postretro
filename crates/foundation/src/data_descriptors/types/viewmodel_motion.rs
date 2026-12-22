@@ -2,6 +2,8 @@
 // state, look, shots and landings, and how its tiers resolve.
 // See: context/lib/movement.md §1 (Viewmodel motion)
 
+use std::ops::Add;
+
 use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
@@ -113,6 +115,28 @@ impl ViewmodelMotionPose {
         let ViewmodelMotionOffset { right, up, forward } = self.position_from_center;
         let ViewmodelMotionRotation { yaw, pitch, roll } = self.rotation;
         author_axes_to_camera_space([right, up, forward], [yaw, pitch, roll])
+    }
+}
+
+/// Two deltas at once: positions and angles sum per axis, so the sum is still
+/// one shift and one turn about the weapon's origin.
+impl Add for ViewmodelMotionPose {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        let (offset, rotation) = (self.position_from_center, self.rotation);
+        Self {
+            position_from_center: ViewmodelMotionOffset {
+                right: offset.right + other.position_from_center.right,
+                up: offset.up + other.position_from_center.up,
+                forward: offset.forward + other.position_from_center.forward,
+            },
+            rotation: ViewmodelMotionRotation {
+                yaw: rotation.yaw + other.rotation.yaw,
+                pitch: rotation.pitch + other.rotation.pitch,
+                roll: rotation.roll + other.rotation.roll,
+            },
+        }
     }
 }
 

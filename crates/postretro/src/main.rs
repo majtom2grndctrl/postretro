@@ -4729,37 +4729,20 @@ impl App {
         &mut self,
         client_sounds: &mut Vec<postretro_audio::SoundRequest>,
     ) {
-        use postretro_entities::components::weapon::WeaponComponent;
-
         let Some(session) = self.session.as_ref() else {
             return;
         };
         let script_ctx = &session.scripting.script_ctx;
         let registry = script_ctx.registry.borrow();
         let projection = netcode::client_weapon_projection(session.net_endpoint.as_ref());
-        let held_at = |slot: usize| {
-            let pawn = registry.local_player_movement_pawn()?;
-            let inventory = registry.get_component::<Inventory>(pawn).ok()?;
-            let weapon = inventory.wieldables.get(slot).copied().flatten()?;
-            let component = registry.get_component::<WeaponComponent>(weapon).ok()?;
-            Some((inventory, weapon, component))
-        };
-        let reading = sound_events::ReloadReading::from_projection(&projection, |slot| {
-            let (inventory, weapon, component) = held_at(slot)?;
-            let ammo_stats = component.effective().ammo?;
-            Some(sound_events::ProjectedWeapon {
-                weapon,
-                wielded: inventory.active_slot == slot && inventory.switch_target.is_none(),
-                style: ammo_stats.reload_style,
-                capacity: ammo_stats.capacity,
-            })
-        });
+        let reading = self.client_reload_reading(&registry);
         let reload_weapon = match reading {
             sound_events::ReloadReading::Sample(sample) => Some(sample.weapon),
             _ => None,
         };
         let overheat = sound_events::OverheatReading::from_projection(&projection, |slot| {
-            let (inventory, weapon, component) = held_at(slot)?;
+            let (inventory, weapon, component) =
+                sound_events::local_weapon_in_slot(&registry, slot)?;
             component.heat?;
             Some(sound_events::ProjectedHeatWeapon {
                 weapon,

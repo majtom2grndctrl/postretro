@@ -3,14 +3,17 @@
 
 use glam::{Mat4, Vec3};
 use postretro_entities::components::mesh::{MeshAttachment, MeshComponent};
+use postretro_entities::components::weapon::WeaponComponent;
+use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_foundation::{
-    ENGINE_LOWERED_POSE, ViewmodelMotionDescriptor, ViewmodelMotionOffset, ViewmodelMotionPose,
-    ViewmodelVaultShares, WeaponPlacementDescriptor,
+    ENGINE_LOWERED_POSE, ReloadStyle, ViewmodelMotionDescriptor, ViewmodelMotionOffset,
+    ViewmodelMotionPose, ViewmodelVaultShares, WeaponPlacementDescriptor,
 };
 
 use super::super::test_rig::*;
 use super::*;
 use crate::alloc_probe::AllocSnapshot;
+use crate::sound_events::ReloadSample;
 use crate::viewmodel::motion::FrameClock;
 use crate::viewmodel::transform::viewmodel_world_transform;
 
@@ -208,11 +211,21 @@ fn lowered_false_and_missing_viewmodel_switches() {
 
 #[test]
 fn unauthored_content_lowers_to_the_engine_pose_only() {
-    let mut rig = Rig::new(&[weapon(150, 200); 2]);
+    let mut rig = Rig::new(&[weapon(150, 200).reloading(ReloadStyle::Magazine, 200, 3); 2]);
     assert!(rig.movement(rig.pawn).view_feel.is_none());
-    for frame in rig.play_for(20, &TICK_FRAMES) {
-        assert_eq!(frame.offset, ViewmodelOffset::REST, "nothing else moves it");
+    let mut reloading = 0;
+    for tick in 0..20 {
+        let press = if tick == 5 {
+            Press::Reload
+        } else {
+            Press::Nothing
+        };
+        for frame in rig.play_host(press, &TICK_FRAMES) {
+            assert_eq!(frame.offset, ViewmodelOffset::REST, "nothing else moves it");
+        }
+        reloading += usize::from(rig.hand().unwrap().reload.is_some());
     }
+    assert!(reloading > 5, "a reload included");
     let mut frames = rig.play(Some(1), &TICK_FRAMES);
     frames.extend(rig.play_for(60, &TICK_FRAMES));
     let mut moved = 0;
@@ -250,7 +263,8 @@ fn mod_default_pose_lowers_a_weapon_that_authors_none() {
 fn weapon_actions_ignore_the_scale() {
     use crate::options::{OsPreferences, PlayerOptions, ResolvedAccessibility};
 
-    // A view feel that visibly scales, over a vault and a switch at once.
+    // A view feel that visibly scales, over a reload, then a vault and a switch
+    // at once.
     let mut player = vaulter(700.0);
     player.view_feel = Some(pose_row(0.2, 0.3));
     let run = |slider: f32, reduce_motion: bool| {
@@ -260,14 +274,22 @@ fn weapon_actions_ignore_the_scale() {
         let scale = ResolvedAccessibility::resolve(&options, &OsPreferences::default())
             .presented_view_feel_scale();
 
-        let mut rig = Rig::with_player(TICK_60, &[weapon(150, 200); 2], &player);
+        let held =
+            weapon(150, 200)
+                .with(reload_dip(0.2, 0.2))
+                .reloading(ReloadStyle::Magazine, 250, 3);
+        let mut rig = Rig::with_player(TICK_60, &[held; 2], &player);
         let mut view_feel = crate::view_feel::ViewFeelState::default();
         let (mut followed, mut descriptor) = (None, None);
         rig.walk = true;
         let mut displacements = Vec::new();
         let mut views = Vec::new();
         for tick in 0..70 {
-            rig.tick((tick == 20).then_some(1));
+            if tick == 1 {
+                rig.host_tick(Press::Reload);
+            } else {
+                rig.tick((tick == 20).then_some(1));
+            }
             rig.frame(0.5);
             let driver = crate::frame_eye::view_feel_driver(
                 &rig.ctx.registry.borrow(),
@@ -305,6 +327,13 @@ fn weapon_actions_ignore_the_scale() {
     assert!(
         shown_full.iter().any(|(_, moved)| moved.length() > 0.4),
         "the weapon lowers"
+    );
+    let dipped = |offset: &ViewmodelOffset| offset.apply(Mat4::IDENTITY).w_axis.x;
+    assert!(
+        shown_full
+            .iter()
+            .any(|(offset, _)| dipped(offset) > 0.9 * DIP_RIGHT),
+        "and dips through its reload"
     );
     for (slider, reduce_motion) in [(0.0, false), (1.0, true)] {
         let (scale, views, shown) = run(slider, reduce_motion);
@@ -395,7 +424,9 @@ fn active_motion_leaves_aim_eye_muzzle_and_mount_unchanged() {
 fn host_signals_ignore_other_pawns() {
     for others_act in [true, false] {
         let mut rig = Rig::new(&[weapon(150, 200); 2]);
-        let (other, _) = rig.spawn_pawn(&vaulter(420.0), 2);
+        let (other, others_weapons) = rig.spawn_pawn(&vaulter(420.0), 2);
+        // A dip that would show any reload read at once.
+        rig.ctx.data_registry.borrow_mut().default_viewmodel_motion = Some(reload_dip(0.0, 0.0));
         rig.walk = !others_act;
         let mut peak = 0.0_f32;
         let mut other_acted = false;
@@ -412,6 +443,8 @@ fn host_signals_ignore_other_pawns() {
                     == postretro_foundation::MovementStateKind::Vault;
             if others_act {
                 assert_eq!(rig.hand().unwrap().equip, None);
+                assert_eq!(rig.hand().unwrap().reload, None);
+                assert_eq!(rig.motion.offset(), ViewmodelOffset::REST);
                 let clock = FrameClock {
                     tick_dt: TICK_60,
                     ticks: 1,
@@ -422,6 +455,27 @@ fn host_signals_ignore_other_pawns() {
             }
         }
         assert_eq!(other_acted, others_act);
+        if others_act {
+            let mut reloading = rig
+                .ctx
+                .registry
+                .borrow()
+                .get_component::<WeaponComponent>(others_weapons[1])
+                .unwrap()
+                .clone();
+            reloading.state = WieldableState::Reloading;
+            reloading.state_total_ms = 500;
+            reloading.state_remaining_ms = 250;
+            let mut registry = rig.ctx.registry.borrow_mut();
+            registry
+                .set_component(others_weapons[1], reloading)
+                .unwrap();
+            assert!(weapon_in_hand(&registry, other).unwrap().reload.is_some());
+            drop(registry);
+            for frame in rig.play(None, &TICK_FRAMES) {
+                assert_eq!(frame.offset, ViewmodelOffset::REST);
+            }
+        }
         if others_act {
             assert_eq!(peak, 0.0);
         } else {
@@ -460,8 +514,13 @@ fn change_of_followed_pawn_starts_from_rest() {
         alpha: 0.999,
         frame_dt: TICK_60,
     };
-    rig.motion
-        .advance(&registry, &Default::default(), None, clock);
+    rig.motion.advance(
+        &registry,
+        &Default::default(),
+        None,
+        ReloadReading::Absent,
+        clock,
+    );
     assert_eq!(rig.motion, ViewmodelMotion::default());
 }
 
@@ -525,14 +584,38 @@ fn layer_advance_allocates_nothing() {
     assert!(control.allocs_since() >= 1, "the probe sees an allocation");
     drop(boxed);
 
-    // Mid-lower inside a vault, a repoint, and the raise after it.
+    // Mid-lower inside a vault, a repoint and the raise after it, then a reload
+    // this peer runs and one a host replicates.
     let mut player = vaulter(700.0);
     player.view_feel = Some(pose_row(0.2, 0.3));
-    let mut rig = Rig::with_player(TICK_60, &[weapon(150, 200); 2], &player);
+    let held = weapon(150, 200)
+        .with(reload_dip(0.2, 0.2))
+        .reloading(ReloadStyle::Magazine, 200, 3);
+    let mut rig = Rig::with_player(TICK_60, &[held; 2], &player);
     rig.walk_into_vault();
     let mut peak = 0.0_f32;
-    for tick in 0..40 {
-        rig.tick((tick == 3).then_some(1));
+    let mut dips = [0.0_f32; 2];
+    for tick in 0..100 {
+        if tick == 50 {
+            rig.host_tick(Press::Reload);
+        } else {
+            rig.tick((tick == 3).then_some(1));
+        }
+        let replicating = tick >= 75;
+        let host_reload = if replicating {
+            ReloadReading::Sample(ReloadSample {
+                weapon: rig.weapons[1],
+                wielded: true,
+                style: ReloadStyle::Magazine,
+                capacity: 8,
+                active: true,
+                progress: ((tick - 75) / 2) as f32 / 12.0,
+                ammo: 5.0,
+                reserve: None,
+            })
+        } else {
+            ReloadReading::Absent
+        };
         let registry = rig.ctx.registry.borrow();
         let content = rig.ctx.data_registry.borrow();
         let clock = FrameClock {
@@ -543,10 +626,14 @@ fn layer_advance_allocates_nothing() {
         };
         let probe = AllocSnapshot::arm();
         rig.motion
-            .advance(&registry, &content, Some(rig.pawn), clock);
+            .advance(&registry, &content, Some(rig.pawn), host_reload, clock);
         let allocs = probe.allocs_since();
         assert_eq!(allocs, 0, "tick {tick}");
         peak = peak.max(rig.motion.lowered_weight());
+        let across = rig.motion.offset().apply(Mat4::IDENTITY).w_axis.x / DIP_RIGHT;
+        let dip = &mut dips[usize::from(replicating)];
+        *dip = dip.max(across);
     }
     assert_eq!(peak, 1.0);
+    assert!(dips.iter().all(|dip| *dip > 0.9), "{dips:?}");
 }

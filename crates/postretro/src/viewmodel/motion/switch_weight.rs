@@ -4,14 +4,14 @@
 use postretro_entities::EntityId;
 
 use super::FrameClock;
-use super::signals::{EquipPhase, EquipTimer, WeaponInHand};
+use super::signals::{Equip, EquipPhase, StateTimer, WeaponInHand};
 use crate::view_feel::presented_weight::{LiveWeight, MIN_RELEASE_S, PresentedWeight, smoothstep};
 
 /// The equip transition being followed, as last frame read it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Followed {
     weapon: EntityId,
-    timer: EquipTimer,
+    equip: Equip,
     /// Where a lower rises from. A raise always starts fully lowered.
     from: f32,
 }
@@ -42,17 +42,17 @@ impl SwitchWeight {
     ) -> f32 {
         let last = self.followed.take();
         let last_weapon = std::mem::replace(&mut self.weapon, hand.map(|hand| hand.weapon));
-        let equip = hand.and_then(|hand| hand.equip.map(|timer| (hand.weapon, timer)));
+        let equip = hand.and_then(|hand| hand.equip.map(|equip| (hand.weapon, equip)));
         let live = match equip {
-            Some((weapon, timer)) => {
+            Some((weapon, Equip { phase, timer })) => {
                 // A timer that ran backwards is a new transition: a refusal and
                 // a press can land between two frames.
                 let running = last.filter(|last| {
                     last.weapon == weapon
-                        && last.timer.phase == timer.phase
-                        && timer.elapsed_ms() >= last.timer.elapsed_ms()
+                        && last.equip.phase == phase
+                        && timer.elapsed_ms() >= last.equip.timer.elapsed_ms()
                 });
-                Some(match timer.phase {
+                Some(match phase {
                     EquipPhase::Lowering => self.lower(weapon, timer, running, presented, clock),
                     EquipPhase::Raising => self.raise(weapon, timer, running, clock),
                 })
@@ -77,7 +77,7 @@ impl SwitchWeight {
     fn lower(
         &mut self,
         weapon: EntityId,
-        timer: EquipTimer,
+        timer: StateTimer,
         running: Option<Followed>,
         presented: f32,
         clock: FrameClock,
@@ -91,7 +91,10 @@ impl SwitchWeight {
         );
         self.followed = Some(Followed {
             weapon,
-            timer,
+            equip: Equip {
+                phase: EquipPhase::Lowering,
+                timer,
+            },
             from,
         });
         let progress = timer
@@ -108,13 +111,16 @@ impl SwitchWeight {
     fn raise(
         &mut self,
         weapon: EntityId,
-        timer: EquipTimer,
+        timer: StateTimer,
         running: Option<Followed>,
         clock: FrameClock,
     ) -> f32 {
         self.followed = Some(Followed {
             weapon,
-            timer,
+            equip: Equip {
+                phase: EquipPhase::Raising,
+                timer,
+            },
             from: 1.0,
         });
         let progress = timer
@@ -148,7 +154,7 @@ fn finished_unseen(
         return hand.switched_from == last_weapon;
     }
     last.is_some_and(|last| {
-        last.timer.phase == EquipPhase::Raising && last.timer.ran_out_over(clock)
+        last.equip.phase == EquipPhase::Raising && last.equip.timer.ran_out_over(clock)
     })
 }
 

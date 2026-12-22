@@ -8,7 +8,7 @@ pub(crate) const MIN_RELEASE_S: f32 = 0.1;
 
 /// Progress drop, as a share of the cycle, that reads as a new cycle rather
 /// than a reconcile nudging the current one.
-const RESTART_PROGRESS_DROP: f32 = 0.05;
+pub(crate) const RESTART_PROGRESS_DROP: f32 = 0.05;
 
 pub(crate) fn smoothstep(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
@@ -179,8 +179,10 @@ pub(crate) struct CycleWeight {
     weight: PresentedWeight,
     /// Progress last frame, while a cycle runs.
     progress: Option<f32>,
-    /// Time since the weight started following this cycle, seconds.
-    join_elapsed_s: f32,
+    /// Share of the ramp onto this cycle that has run. A share, not a time, so
+    /// a cycle whose length is still being measured changes the ramp's speed
+    /// and never its position.
+    join_share: f32,
 }
 
 impl CycleWeight {
@@ -204,19 +206,21 @@ impl CycleWeight {
             self.weight.begin_release();
         }
         if joined {
-            self.join_elapsed_s = 0.0;
+            self.join_share = 0.0;
         }
         self.progress = cycle.map(|cycle| cycle.progress);
-        self.join_elapsed_s += frame_dt.max(0.0);
         let live = cycle.map(|cycle| {
             let ease_in_s = cycle.length_s * cycle.shares.ease_in;
-            let join = if ease_in_s > 0.0 {
-                smoothstep(self.join_elapsed_s / ease_in_s)
+            self.join_share = if ease_in_s > 0.0 {
+                self.join_share + frame_dt.max(0.0) / ease_in_s
             } else {
                 1.0
             };
             LiveWeight {
-                weight: cycle.shares.envelope(cycle.progress).min(join),
+                weight: cycle
+                    .shares
+                    .envelope(cycle.progress)
+                    .min(smoothstep(self.join_share)),
                 release_s: (cycle.length_s * cycle.shares.ease_out).max(MIN_RELEASE_S),
             }
         });

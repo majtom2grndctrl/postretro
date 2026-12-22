@@ -923,3 +923,6 @@ mod reload_hold;
 
 #[path = "switch_timing_presentation.rs"]
 mod presentation;
+
+#[path = "switch_timing_reload_dip.rs"]
+mod reload_dip;

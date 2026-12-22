@@ -1,8 +1,8 @@
-// Test rig: the whole motion layer over a pawn that really switches, drops and
-// vaults, presented on one timeline of frames.
+// Test rig: the whole motion layer over a pawn that really switches, drops,
+// vaults and reloads, presented on one timeline of frames.
 // See: context/lib/testing_guide.md
 
-use glam::{Vec2, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::provenance::{
@@ -10,8 +10,10 @@ use postretro_entities::provenance::{
 };
 use postretro_entities::{EntityId, EntityTypeDescriptor, ScriptCtx, Transform};
 use postretro_foundation::{
-    MovementStateKind, PlayerMovementComponent, PlayerMovementDescriptor, PoseChannels, PoseParams,
-    VaultEntry, VaultParams, VaultPoseRow, VaultTrigger, ViewFeelParams, ViewmodelMotionDescriptor,
+    AmmoResource, MovementStateKind, PlayerMovementComponent, PlayerMovementDescriptor,
+    PoseChannels, PoseParams, ReloadStyle, VaultEntry, VaultParams, VaultPoseRow, VaultTrigger,
+    ViewFeelParams, ViewmodelMotionDescriptor, ViewmodelMotionGroup, ViewmodelMotionOffset,
+    ViewmodelMotionPose, ViewmodelMotionRotation, ViewmodelReloadDip, WeaponResource,
 };
 use postretro_physics::collision::CollisionWorld;
 use postretro_physics::movement::{MovementInput, tick_with_immersion_and_armed};
@@ -21,6 +23,7 @@ use super::layer::ViewmodelMotion;
 use super::offset::ViewmodelOffset;
 use super::signals::{WeaponInHand, weapon_in_hand};
 use crate::sim;
+use crate::sound_events::ReloadReading;
 use crate::viewmodel::test_support::weapon_viewmodel_descriptor;
 
 pub(super) const TICK_60: f32 = 1.0 / 60.0;
@@ -36,12 +39,49 @@ const LEDGE_TOP: f32 = 1.0;
 /// Room ahead of the pawn, so a vault begins some ticks into a walk.
 const RUN_UP: f32 = 1.5;
 
+const MAGAZINE: u32 = 8;
+const ROUNDS: &str = "rounds";
+
+/// A dip along +X, which no lowered pose in these tests uses, so the offset's X
+/// reads its weight alone.
+pub(super) const DIP_RIGHT: f32 = 0.2;
+
+pub(super) fn reload_dip(ease_in: f32, ease_out: f32) -> ViewmodelMotionDescriptor {
+    ViewmodelMotionDescriptor {
+        reload_dip: Some(ViewmodelMotionGroup::On(ViewmodelReloadDip {
+            pose: ViewmodelMotionPose {
+                position_from_center: ViewmodelMotionOffset {
+                    right: DIP_RIGHT,
+                    up: -0.1,
+                    forward: 0.0,
+                },
+                rotation: ViewmodelMotionRotation {
+                    roll: 12.0,
+                    ..Default::default()
+                },
+            },
+            ease_in,
+            ease_out,
+        })),
+        ..Default::default()
+    }
+}
+
+/// How a weapon reloads, and how many rounds it starts short.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Reload {
+    pub(super) style: ReloadStyle,
+    pub(super) ms: u32,
+    pub(super) missing: u32,
+}
+
 /// One weapon the rig's pawn carries, as local content authors it.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Weapon {
     pub(super) lower_ms: u32,
     pub(super) raise_ms: u32,
     pub(super) motion: Option<ViewmodelMotionDescriptor>,
+    pub(super) reload: Option<Reload>,
 }
 
 pub(super) fn weapon(lower_ms: u32, raise_ms: u32) -> Weapon {
@@ -49,6 +89,7 @@ pub(super) fn weapon(lower_ms: u32, raise_ms: u32) -> Weapon {
         lower_ms,
         raise_ms,
         motion: None,
+        reload: None,
     }
 }
 
@@ -58,12 +99,27 @@ impl Weapon {
         self
     }
 
+    pub(super) fn reloading(mut self, style: ReloadStyle, ms: u32, missing: u32) -> Self {
+        self.reload = Some(Reload { style, ms, missing });
+        self
+    }
+
     pub(super) fn descriptor(self, name: &str) -> EntityTypeDescriptor {
         let mut entity = weapon_viewmodel_descriptor(name, Some("models/w.glb"), None);
         let weapon = entity.weapon.as_mut().unwrap();
         weapon.lower_ms = self.lower_ms;
         weapon.raise_ms = self.raise_ms;
         weapon.viewmodel_motion = self.motion;
+        weapon.resource = self.reload.map(|reload| {
+            WeaponResource::Ammo(AmmoResource {
+                ammo_type: ROUNDS.to_owned(),
+                magazine: MAGAZINE,
+                cost_per_shot: 1,
+                reserve: 0,
+                reload_ms: reload.ms,
+                reload_style: reload.style,
+            })
+        });
         entity
     }
 }
@@ -134,6 +190,15 @@ fn ledge_world() -> CollisionWorld {
     )
 }
 
+/// What the local player presses for one authoritative tick.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Press {
+    Nothing,
+    Reload,
+    Fire,
+    Select(usize),
+}
+
 pub(super) struct Rig {
     pub(super) ctx: ScriptCtx,
     pub(super) pawn: EntityId,
@@ -180,6 +245,15 @@ impl Rig {
             ctx,
         };
         (rig.pawn, rig.weapons) = rig.spawn_pawn(player, weapons.len());
+        for (slot, weapon) in weapons.iter().enumerate() {
+            let mut live = rig.live_weapon(slot);
+            live.magazine -= weapon.reload.map_or(0, |reload| reload.missing);
+            rig.ctx
+                .registry
+                .borrow_mut()
+                .set_component(rig.weapons[slot], live)
+                .unwrap();
+        }
         rig.ctx
             .registry
             .borrow_mut()
@@ -235,6 +309,9 @@ impl Rig {
             held.push(entity);
         }
         registry.set_component(pawn, inventory).unwrap();
+        let mut reserve = postretro_entities::AmmoReserve::new();
+        reserve.credit(ROUNDS, 100);
+        registry.set_component(pawn, reserve).unwrap();
         (pawn, held)
     }
 
@@ -291,6 +368,67 @@ impl Rig {
         );
     }
 
+    /// One authoritative tick of the local pawn, as a host or a single player
+    /// runs it: the only kind that starts a reload or fires.
+    pub(super) fn host_tick(&mut self, press: Press) {
+        let button = |pressed| crate::weapon::FireButtonState {
+            pressed,
+            active: pressed,
+        };
+        let command = sim::SimCommand {
+            attack_mode_selector: Default::default(),
+            attack_mode_press: None,
+            assist_held: false,
+            input_tick: self.ticks,
+            movement: MovementInput {
+                wish_dir: if self.walk { Vec2::X } else { Vec2::ZERO },
+                jump_pressed: false,
+                dash_pressed: false,
+                running: false,
+                crouch_intent: false,
+                facing_yaw: 0.0,
+                facing_pitch: 0.0,
+                use_pressed: false,
+                drop_pressed: false,
+            },
+            fire_button: button(press == Press::Fire),
+            secondary_button: button(false),
+            activation: Default::default(),
+            reload: press == Press::Reload,
+            firing_slot: 0,
+            select_slot: match press {
+                Press::Select(slot) => Some(slot),
+                _ => None,
+            },
+            use_pressed: false,
+            drop_pressed: false,
+        };
+        let _ = sim::simulate_tick(
+            self.ctx.registry.clone(),
+            &self.world,
+            &self.hit_zones,
+            None,
+            postretro_collision::EnvironmentView::level_only(-20.32),
+            None,
+            0.0,
+            &mut Default::default(),
+            postretro_ai::tick_runner!(&mut postretro_ai::AiRuntime::new()),
+            &[],
+            &mut Default::default(),
+            &[],
+            &command,
+            |_| sim::PostMovementCommand {
+                aim_origin: Vec3::ZERO,
+                aim_direction: Vec3::X,
+            },
+            self.tick_dt,
+            None,
+            |_| {},
+        );
+        self.ticks += 1;
+        self.ticks_since_frame += 1;
+    }
+
     /// The frame that shows `alpha` of the way from the previous tick to the
     /// latest one. Returns the weight it presents.
     pub(super) fn frame(&mut self, alpha: f32) -> f32 {
@@ -313,6 +451,8 @@ impl Rig {
             &registry,
             &content,
             crate::followed_player_pawn(&registry),
+            // A host simulates its own reload; no one replicates it one.
+            ReloadReading::Absent,
             clock,
         );
         self.motion.lowered_weight()
@@ -322,6 +462,16 @@ impl Rig {
     /// weight.
     pub(super) fn play(&mut self, select: Option<usize>, alphas: &[f32]) -> Vec<Shown> {
         self.tick(select);
+        self.show(alphas)
+    }
+
+    /// [`Self::play`] over an authoritative tick.
+    pub(super) fn play_host(&mut self, press: Press, alphas: &[f32]) -> Vec<Shown> {
+        self.host_tick(press);
+        self.show(alphas)
+    }
+
+    fn show(&mut self, alphas: &[f32]) -> Vec<Shown> {
         alphas
             .iter()
             .map(|&alpha| {
@@ -483,6 +633,18 @@ pub(super) struct Shown {
     pub(super) weapon: Option<EntityId>,
     /// Whether an equip transition is running.
     pub(super) switching: bool,
+}
+
+impl Shown {
+    /// The offset's shift in camera axes, metres.
+    pub(super) fn shift(&self) -> Vec3 {
+        self.offset.apply(Mat4::IDENTITY).w_axis.truncate()
+    }
+
+    /// The weight of a [`reload_dip`].
+    pub(super) fn dip(&self) -> f32 {
+        self.shift().x / DIP_RIGHT
+    }
 }
 
 /// Assert no frame moves further than smoothsteps this long could, all running

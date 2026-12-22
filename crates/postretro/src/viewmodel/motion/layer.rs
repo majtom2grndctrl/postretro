@@ -4,15 +4,18 @@
 use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::{DataRegistry, EntityId, EntityRegistry};
 use postretro_foundation::{
-    PlayerMovementComponent, ResolvedViewmodelMotion, ViewmodelMotionGroup,
+    PlayerMovementComponent, ResolvedViewmodelMotion, ViewmodelMotionGroup, ViewmodelMotionPose,
     resolve_viewmodel_motion,
 };
 
 use super::FrameClock;
+use super::host_reload_clock::HostReloadClock;
 use super::offset::ViewmodelOffset;
-use super::signals::{fire_blocking_vault, weapon_in_hand};
+use super::reload_dip::ReloadDip;
+use super::signals::{fire_blocking_vault, reload_cycle, weapon_in_hand};
 use super::switch_weight::SwitchWeight;
 use super::vault_lower::{VaultLower, vault_shares};
+use crate::sound_events::ReloadReading;
 
 /// Everything the layer carries between frames. Not tick state: nothing in the
 /// simulation, the aim or the camera reads it.
@@ -24,19 +27,23 @@ pub(crate) struct ViewmodelMotion {
     vault: VaultLower,
     /// How far the weapon in hand is lowered, 0..=1, whatever lowers it.
     lowered_weight: f32,
+    host_reload: HostReloadClock,
+    reload_dip: ReloadDip,
     offset: ViewmodelOffset,
 }
 
 impl ViewmodelMotion {
     /// Advance by one frame over `pawn`'s active weapon. Call it once per
     /// frame, after the frame's ticks and whether or not a weapon is drawn, so
-    /// `clock.ticks` always counts from the last call. A change of pawn starts
-    /// from rest.
+    /// `clock.ticks` always counts from the last call. `host_reload` is what the
+    /// host replicated of the pawn's reload, absent on a peer that simulates its
+    /// own. A change of pawn starts from rest.
     pub(crate) fn advance(
         &mut self,
         registry: &EntityRegistry,
         content: &DataRegistry,
         pawn: Option<EntityId>,
+        host_reload: ReloadReading,
         clock: FrameClock,
     ) {
         if self.pawn != pawn {
@@ -65,12 +72,19 @@ impl ViewmodelMotion {
         let vault = self.vault.advance(vault, shares, clock);
         self.lowered_weight = switch.max(vault);
 
-        self.offset = match profile.map(|profile| profile.lowered) {
-            Some(ViewmodelMotionGroup::On(pose)) => {
-                ViewmodelOffset::from_pose(pose.scaled(self.lowered_weight))
-            }
-            Some(ViewmodelMotionGroup::Off) | None => ViewmodelOffset::REST,
+        let lowered = match profile.map(|profile| profile.lowered) {
+            Some(ViewmodelMotionGroup::On(pose)) => pose.scaled(self.lowered_weight),
+            Some(ViewmodelMotionGroup::Off) | None => ViewmodelMotionPose::default(),
         };
+
+        let reload = reload_cycle(hand, host_reload, &mut self.host_reload, clock);
+        let dip = self.reload_dip.advance(
+            reload,
+            profile.map_or(ViewmodelMotionGroup::Off, |profile| profile.reload_dip),
+            clock.frame_dt,
+        );
+
+        self.offset = ViewmodelOffset::from_pose(lowered + dip);
     }
 
     /// What this frame's weapon transform takes on top of its placement.

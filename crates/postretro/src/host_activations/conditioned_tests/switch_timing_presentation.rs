@@ -8,11 +8,11 @@ use crate::viewmodel::motion::layer::ViewmodelMotion;
 use crate::viewmodel::motion::signals::weapon_in_hand;
 
 /// Four evenly paced frames a tick, offset from the tick edges.
-const ALPHAS: [f32; 4] = [0.125, 0.375, 0.625, 0.875];
-const FRAME_DT: f32 = DT / ALPHAS.len() as f32;
+pub(super) const ALPHAS: [f32; 4] = [0.125, 0.375, 0.625, 0.875];
+pub(super) const FRAME_DT: f32 = DT / ALPHAS.len() as f32;
 const EPS: f32 = 1.0e-5;
 
-fn active_slot(fixture: &Fixture) -> usize {
+pub(super) fn active_slot(fixture: &Fixture) -> usize {
     fixture
         .local
         .borrow()
@@ -25,8 +25,12 @@ fn resolutions(fixture: &Fixture) -> &[netcode::CurrentSwitchResolution] {
     &fixture.switch_receive.as_ref().unwrap().resolutions
 }
 
-/// The frames the client draws between this tick and the next.
-fn present_tick(fixture: &Fixture, motion: &mut ViewmodelMotion) -> [f32; ALPHAS.len()] {
+/// Four evenly paced frames a tick, as `read` finds the layer after each.
+pub(super) fn present_frames<T>(
+    fixture: &Fixture,
+    motion: &mut ViewmodelMotion,
+    read: impl Fn(&ViewmodelMotion) -> T,
+) -> [T; ALPHAS.len()] {
     let registry = fixture.local.borrow();
     let mut content = postretro_entities::DataRegistry::default();
     content.entities = fixture.client_descriptors().to_vec();
@@ -35,6 +39,7 @@ fn present_tick(fixture: &Fixture, motion: &mut ViewmodelMotion) -> [f32; ALPHAS
             &registry,
             &content,
             Some(fixture.local_actors.pawn),
+            crate::sound_events::ReloadReading::for_local_pawn(&fixture.projection, &registry),
             FrameClock {
                 tick_dt: DT,
                 ticks: u32::from(frame == 0),
@@ -42,8 +47,13 @@ fn present_tick(fixture: &Fixture, motion: &mut ViewmodelMotion) -> [f32; ALPHAS
                 frame_dt: FRAME_DT,
             },
         );
-        motion.lowered_weight()
+        read(motion)
     })
+}
+
+/// The lowered weights the client draws between this tick and the next.
+fn present_tick(fixture: &Fixture, motion: &mut ViewmodelMotion) -> [f32; ALPHAS.len()] {
+    present_frames(fixture, motion, ViewmodelMotion::lowered_weight)
 }
 
 /// The most a smoothstep over `duration_s` moves in one frame.

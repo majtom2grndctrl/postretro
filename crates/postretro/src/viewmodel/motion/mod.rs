@@ -2,8 +2,10 @@
 // tick state.
 // See: context/lib/movement.md §1
 
+mod host_reload_clock;
 pub(crate) mod layer;
 pub(crate) mod offset;
+mod reload_dip;
 pub(crate) mod signals;
 mod switch_weight;
 mod vault_lower;

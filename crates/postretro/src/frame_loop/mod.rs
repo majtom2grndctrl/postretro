@@ -1985,6 +1985,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             &registry,
             &script_ctx.data_registry.borrow(),
             followed_player_pawn(&registry),
+            app.client_reload_reading(&registry),
             FrameClock {
                 tick_dt,
                 ticks,

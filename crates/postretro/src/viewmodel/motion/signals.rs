@@ -8,6 +8,8 @@ use postretro_entities::{EntityId, EntityRegistry};
 use postretro_foundation::PlayerMovementComponent;
 
 use super::FrameClock;
+use super::host_reload_clock::HostReloadClock;
+use crate::sound_events::ReloadReading;
 use crate::view_feel::pose::VaultViewInput;
 
 /// How far a countdown may miss a whole millisecond and still have reached it:
@@ -20,25 +22,24 @@ pub(crate) enum EquipPhase {
     Raising,
 }
 
-/// A running equip transition's timer as the latest tick left it. The total is
-/// the one the transition latched when it began, never the authored duration.
+/// A timed weapon state's timer as the latest tick left it. The total is the one
+/// the state latched when it began, never the authored duration.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct EquipTimer {
-    pub(crate) phase: EquipPhase,
+pub(crate) struct StateTimer {
     pub(crate) total_ms: u32,
     pub(crate) remaining_ms: u32,
     /// Fraction of a millisecond already elapsed.
     pub(crate) elapsed_sub_ms: f64,
 }
 
-impl EquipTimer {
+impl StateTimer {
     pub(crate) fn elapsed_ms(&self) -> f64 {
         f64::from(self.total_ms.saturating_sub(self.remaining_ms)) + self.elapsed_sub_ms
     }
 
-    /// Share of the transition this frame shows. The timer keeps no
+    /// Share of the state's time this frame shows. The timer keeps no
     /// previous-tick copy, so the frame shows it `(1 − alpha)` of a tick behind
-    /// the latest tick. `None` for a transition with no duration.
+    /// the latest tick. `None` for a state with no duration.
     pub(crate) fn presented_progress(&self, tick_dt: f32, alpha: f32) -> Option<f32> {
         if self.total_ms == 0 {
             return None;
@@ -59,13 +60,44 @@ impl EquipTimer {
         remaining_ms
             <= f64::from(clock.ticks) * f64::from(clock.tick_dt) * 1000.0 + COUNTDOWN_TOLERANCE_MS
     }
+
+    /// Whether the state began in the ticks since the last frame. The tick that
+    /// begins one already counts toward it.
+    fn began_within(&self, clock: FrameClock) -> bool {
+        clock.ticks > 0
+            && self.elapsed_ms()
+                <= f64::from(clock.ticks) * f64::from(clock.tick_dt) * 1000.0
+                    + COUNTDOWN_TOLERANCE_MS
+    }
+}
+
+/// A running equip transition.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Equip {
+    pub(crate) phase: EquipPhase,
+    pub(crate) timer: StateTimer,
+}
+
+/// A reload as this frame presents it. Each shell of a per-shell reload is a
+/// cycle of its own.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ReloadCycle {
+    /// 0..=1.
+    pub(crate) progress: f32,
+    pub(crate) length_s: f32,
+    /// Whether it began since the last frame. Progress alone can hide that
+    /// when a shell is short beside the frame or the host's samples.
+    pub(crate) begins: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct WeaponInHand {
     pub(crate) weapon: EntityId,
     /// The equip transition it is in, if any.
-    pub(crate) equip: Option<EquipTimer>,
+    pub(crate) equip: Option<Equip>,
+    /// The reload this peer's own weapon machine runs, if any. A connected
+    /// client's runs none; see [`reload_cycle`].
+    pub(crate) reload: Option<StateTimer>,
     /// The weapon the latest switch left, while that switch stands: a refusal
     /// or a drop clears it, a raise that finishes does not.
     pub(crate) switched_from: Option<EntityId>,
@@ -77,26 +109,46 @@ pub(crate) fn weapon_in_hand(registry: &EntityRegistry, pawn: EntityId) -> Optio
     let inventory = registry.get_component::<Inventory>(pawn).ok()?;
     let weapon = inventory.active_wieldable()?;
     let component = registry.get_component::<WeaponComponent>(weapon).ok()?;
-    let phase = match component.state {
-        WieldableState::Lowering => Some(EquipPhase::Lowering),
-        WieldableState::Raising => Some(EquipPhase::Raising),
-        WieldableState::Idle
-        | WieldableState::Charging(_)
-        | WieldableState::Executing(_)
-        | WieldableState::Reloading
-        | WieldableState::ShellLoading => None,
+    let timer = StateTimer {
+        total_ms: component.state_total_ms,
+        remaining_ms: component.state_remaining_ms,
+        elapsed_sub_ms: component.state_elapsed_sub_ms,
+    };
+    let equip = |phase| Some(Equip { phase, timer });
+    let (equip, reload) = match component.state {
+        WieldableState::Lowering => (equip(EquipPhase::Lowering), None),
+        WieldableState::Raising => (equip(EquipPhase::Raising), None),
+        WieldableState::Reloading | WieldableState::ShellLoading => (None, Some(timer)),
+        WieldableState::Idle | WieldableState::Charging(_) | WieldableState::Executing(_) => {
+            (None, None)
+        }
     };
     Some(WeaponInHand {
         weapon,
-        equip: phase.map(|phase| EquipTimer {
-            phase,
-            total_ms: component.state_total_ms,
-            remaining_ms: component.state_remaining_ms,
-            elapsed_sub_ms: component.state_elapsed_sub_ms,
-        }),
+        equip,
+        reload,
         switched_from: inventory
             .switch_origin
             .and_then(|slot| inventory.wieldables.get(slot).copied().flatten()),
+    })
+}
+
+/// The reload the weapon in hand is running: this peer's own where it runs one,
+/// else the one the host replicated, on `host_clock`, about a round trip late.
+pub(crate) fn reload_cycle(
+    hand: Option<WeaponInHand>,
+    host: ReloadReading,
+    host_clock: &mut HostReloadClock,
+    clock: FrameClock,
+) -> Option<ReloadCycle> {
+    let replicated = host_clock.advance(hand, host, clock.frame_dt);
+    let Some(timer) = hand.and_then(|hand| hand.reload) else {
+        return replicated;
+    };
+    Some(ReloadCycle {
+        progress: timer.presented_progress(clock.tick_dt, clock.alpha)?,
+        length_s: timer.total_ms as f32 / 1000.0,
+        begins: timer.began_within(clock),
     })
 }
 

@@ -110,7 +110,7 @@ Test names are planned. "Conditioned" is the connected-client harness (`Fixture:
 | 3 | Duration defaults 150/200: serde default, "defaults to 0" text, typedefs, fixtures, NPC and switch tests (rows 42, 43) | worker | 2 | done: suites of foundation, scripting-core, sim, ai, netcode, combat-model and engine pass; fixtures that mean an instant switch author 0, no assertion changed |
 | 4 | Profile surface: types, shared validator, both parsers, builder, manifest key, hot reload, typedefs, per-group resolver (rows 34–37, 40) | worker | 3 | done: both VMs parse the example to one typed profile, one validator serves both surfaces; foundation, scripting-core, entities, sim, ai, netcode, combat-model, script-compiler and engine suites pass |
 | 5 | Switching: signals read point, raise, release, repoint, vault lower, composition, `redraw` wiring, fallback gate (rows 1–19, 28–31, 33, 38, 39, 41, 44, 46) | worker; executor owns the `redraw` seam | 4 | done: engine suite 3647 passed; eleven deliberate breaks each fail a test; look lag's clause of row 29 waits for task 7 |
-| 6 | Reload dip, with the client smoother (rows 24–26, 45) | worker | 5 | |
+| 6 | Reload dip, with the client smoother (rows 24–26, 45) | worker | 5 | done: engine suite 3665 passed; dip read through one slot test shared with reload sounds; six deliberate breaks each fail a test |
 | 7 | Look lag, fire and landing kicks, idle drift, scaling (rows 20–23, 27, 32) | worker | 6 | |
 | 8 | Dev content strengths, `docs/scripting-reference.md`, stale fallback comments (rows 47, 51 prepared) | integrating executor | 7 | |
 

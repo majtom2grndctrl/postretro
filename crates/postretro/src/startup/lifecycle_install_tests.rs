@@ -1357,6 +1357,7 @@ fn level_install_returns_the_first_person_weapon_to_rest() {
         &registry,
         &postretro_entities::DataRegistry::new(),
         Some(pawn),
+        crate::sound_events::ReloadReading::Absent,
         FrameClock {
             tick_dt: 1.0 / 60.0,
             ticks: 1,

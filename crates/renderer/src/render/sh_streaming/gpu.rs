@@ -175,7 +175,6 @@ pub(super) struct StreamingGpuPools {
     pub(super) direct_intermediate: Option<ComposedPool>,
     pub(super) depth_moments: GpuTexture,
     pub(super) compose_indirection: GpuBuffer,
-    pub(super) sampled_indirection: GpuBuffer,
     pub(super) grid_info: GpuBuffer,
     indirect_compose: StreamingIndirectCompose,
     direct_compose: Option<StreamingDirectCompose>,

@@ -132,7 +132,8 @@ fn eviction_per_run_requests_what_the_per_word_reference_requests() {
 }
 
 /// Every buffer and texel an eviction writes, as the GPU holds them: compose
-/// and sampled words, moment texels, and each sparse family's row pairs.
+/// words, sampled words (the texels' B/A), moment texels, and each sparse
+/// family's row pairs.
 fn eviction_targets(f: &UploadOrderSh, device: &GpuDevice, queue: &UploadQueue) -> Vec<Vec<u32>> {
     use super::depth_tile_texel_tests::texels;
     use super::shared_storage_tests::{gpu_compose_words, gpu_sampled_words, read_words};
@@ -151,7 +152,7 @@ fn eviction_targets(f: &UploadOrderSh, device: &GpuDevice, queue: &UploadQueue) 
             .collect(),
     ];
     assert_eq!(landed[0], f.state.compose_words, "compose buffer = mirror");
-    assert_eq!(landed[1], f.state.sampled_words, "sampled buffer = mirror");
+    assert_eq!(landed[1], f.state.sampled_words, "sampled texels = mirror");
     for section in [27, DIRECT_DELTA_SECTION, ANIMATED_DIRECT_DELTA_SECTION] {
         if let Ok(buffer) = pools.row_pair_target(section, 0) {
             landed.push(read_words(

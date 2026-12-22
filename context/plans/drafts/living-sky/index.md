@@ -279,7 +279,7 @@ end)
 - [ ] One reaction that moves three controls with waits lands each on the host's timeline on every peer.
 - [ ] Two ramps on one control in one tick: the later wins, from the value at that tick. A zero `periodMs` lands at once.
 - [ ] A client that joins mid-ramp and one that joins after it both show the host's value. A client's own call changes nothing.
-- [ ] a level restart during a ramp returns to start values on every peer.
+- [ ] A level restart during a ramp returns to start values on every peer.
 - [ ] Across a seamless seam a half-finished blackout goes on where skies in both levels use that control, the same sky or not; where the next level's skies do not use it, nothing carries.
 - [ ] Limiter on: a control toggled every tick flashes at most three times in any second, and sweeps fired every tick start at most three. Limiter off: both pass unchanged. The replicated value is the script's in both.
 

@@ -1144,8 +1144,8 @@ fn linked_point_only_light_angle_minus_one_is_a_yaw() {
 /// sync writes them. In the quarter-turned instance that is what the copy's
 /// own move wrote; in the mirrored one each Valve 220 rotation field is the
 /// carried source's, where the copy's own move turned it by the angle from
-/// its own `u` to `v`, half a turn away. A face edit after it finds every
-/// copy in step and flags none.
+/// its own `u` to `v`, half a turn away. A face edit after it flags no
+/// copy.
 #[test]
 fn linked_move_carries_the_moved_face_into_each_copy() {
     use glam::{DMat3, DVec3};
@@ -1157,9 +1157,10 @@ fn linked_move_carries_the_moved_face_into_each_copy() {
     use crate::map::query::diff::textures::TextureSizes;
 
     let bench = Bench::new(&rooms([&[]; 3]));
-    // Every copy face takes the source's carried, so the instances start in
-    // step.
+    // Every copy face takes the source's carried, its rotation field too, so
+    // the instances start as a sync leaves them.
     ok(&bench.run("retexture", &["brush[0,0,0..64,32,16]", "stone/b"]));
+    ok(&bench.run_face("set", &["brush[0,0,0..64,32,16]", "offset=0.5,0.5"]));
     let before = parse(&bench.text());
     ok(&bench.run("move", &["brush[0,0,0..64,32,16]", "8,0,8"]));
     let text = bench.text();
@@ -1234,7 +1235,8 @@ fn linked_move_carries_the_moved_face_into_each_copy() {
 
 /// A move inside a linked instance whose copy face held another alignment
 /// than the moved face carried gives it the carried face whole, as a face
-/// verb's carry does, and notes that copy; copies in step are not noted.
+/// verb's carry does, and notes that copy; copies that draw alike are not
+/// noted.
 #[test]
 fn linked_move_notes_a_copy_whose_alignment_differed() {
     let bench = Bench::new(&rooms([&[]; 3]));
@@ -1260,7 +1262,9 @@ fn linked_move_notes_a_copy_whose_alignment_differed() {
     let notes = notes(&output);
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(
-        notes[0].contains("this linked copy's alignment differed from 'brush[0,0,0..64,32,16]:"),
+        notes[0].contains(
+            "this linked copy drew its texture differently from 'brush[0,0,0..64,32,16]:"
+        ),
         "{notes:?}"
     );
     assert!(proves(&bench.text()), "{}", bench.text());

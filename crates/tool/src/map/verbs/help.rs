@@ -110,9 +110,9 @@ align reset is the exception: it writes the rotation a new face of the
 texture takes, as the verbs that make faces do, with no reduction.
 region:<name> refuses: in:<name> selects the faces of what lies in the
 region. A face in a TrenchBroom linked group changes in every instance,
-turned and mirrored ones included, carried by texture lock; a copy whose
-alignment differed takes the carried face whole and is noted. A link
-whose instances are not proved copies refuses, naming it. A changed face
+turned and mirrored ones included, carried by texture lock; a copy that
+drew its texture differently takes the carried face whole and is noted. A
+link whose instances are not proved copies refuses, naming it. A changed face
 whose brush, or a linked copy's, lies in a locked region refuses. The
 report counts the faces changed and how many took each field: axes,
 offset, rotation, scale, and for face copy texture.";
@@ -207,7 +207,7 @@ fn edit_verb(name: &str) -> Option<String> {
              region:<name> moves every entity of the region. A move into or out\n\
              of a locked region refuses. A move inside a linked instance gives\n\
              each copy's faces the moved face carried into the copy's frame, and\n\
-             notes a copy whose alignment differed.",
+             notes a copy that drew its texture differently.",
             "",
         ),
         "retexture" => (
@@ -232,11 +232,11 @@ fn edit_verb(name: &str) -> Option<String> {
              break or trailing backslash, or one holding whitespace other than\n\
              spaces and tabs, is a bad argument (exit 2). A face in a TrenchBroom\n\
              linked group changes in every instance, turned and mirrored ones\n\
-             included, carried by texture lock; a copy whose alignment differed\n\
-             takes the carried face whole and is noted, and the counts include\n\
-             every copy. A link whose instances are not proved copies refuses,\n\
-             naming it. A changed face whose brush, or a linked copy's, lies in a\n\
-             locked region refuses.",
+             included, carried by texture lock; a copy that drew its texture\n\
+             differently takes the carried face whole and is noted, and the\n\
+             counts include every copy. A link whose instances are not proved\n\
+             copies refuses, naming it. A changed face whose brush, or a linked\n\
+             copy's, lies in a locked region refuses.",
             "",
         ),
         "face set" => (

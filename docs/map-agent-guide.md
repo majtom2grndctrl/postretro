@@ -383,7 +383,7 @@ A Standard face takes the source's fields as they are. Copying from a neighbouri
 
 A missing or unreadable texture gives no size, texels or repeats, and a brush that is not a closed solid gives no repeats. A number too large to print, such as a scale past the largest a map's float holds, reads `null`.
 
-**Linked groups.** A face edit inside a linked instance lands in every instance, turned and mirrored ones included, carried by texture lock as TrenchBroom's sync leaves it: the `fit` above on the cap in `group#212` also fits its copy in `group#300`, which `show` then reads. A copy whose alignment differed takes the carried face whole, and the report notes it. A link whose instances are no longer copies of each other refuses, naming it. A selected face in another instance of the `face copy` source's link stands for its copy in the source's instance, as in TrenchBroom.
+**Linked groups.** A face edit inside a linked instance lands in every instance, turned and mirrored ones included, carried by texture lock as TrenchBroom's sync leaves it: the `fit` above on the cap in `group#212` also fits its copy in `group#300`, which `show` then reads. A copy that drew its texture differently takes the carried face whole, and the report notes it. A Valve 220 `rotation` that differs by itself draws the same, so it is not noted. A link whose instances are no longer copies of each other refuses, naming it. A selected face in another instance of the `face copy` source's link stands for its copy in the source's instance, as in TrenchBroom.
 
 **Offsets.** A carried or copied face's offsets wrap by its texture's size. A texture not found, or whose PNG cannot be read, warns, naming it, and its offsets wrap by 1.
 

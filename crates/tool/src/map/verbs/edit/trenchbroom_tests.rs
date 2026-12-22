@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use glam::{DMat3, DVec3};
 
 use super::face_carry_tests::in_mod;
-use super::tests::Bench;
+use super::tests::{Bench, changed_lines, json};
 use crate::map::document::{Document, Face, Surface, SurfaceField};
 use crate::map::edit::translate::centres;
 use crate::map::edit::uv;
@@ -149,6 +149,36 @@ fn a_new_face_takes_the_alignment_trenchbroom_gives_it() {
             );
         }
     }
+}
+
+/// `retexture` of one wall of the source changes only the name on each copy.
+/// TrenchBroom's save holds the same names, and turns each copy's rotation
+/// field, which it does not draw from. The copies hold the fields
+/// TrenchBroom gave them when they were placed, never a sync's, and still
+/// draw as the source, so none is flagged.
+#[test]
+fn a_linked_retexture_changes_only_the_names_trenchbroom_changed() {
+    let before = saved("f2-before");
+    let (_root, bench) = in_project(&before, EVERY_DEFAULT);
+    let output = bench.run(
+        "retexture",
+        &[&format!("{SOURCE}:-x"), "kit/stone_b", "--json"],
+    );
+    assert_eq!(output.code, 0, "{output:?}");
+    assert_eq!(json(&output)["notes"], serde_json::json!([]));
+    let ours = bench.text();
+    let changed = changed_lines(&before, &ours);
+    assert_eq!(changed.len(), 3, "{changed:?}");
+    for (old, new) in &changed {
+        assert_eq!(*new, old.replacen("kit/stone_a", "kit/stone_b", 1));
+    }
+    let names = |text: &str| -> Vec<String> {
+        faces(&parse(text))
+            .into_iter()
+            .map(|(_, face)| face.surface.texture.clone())
+            .collect()
+    };
+    assert_eq!(names(&ours), names(&saved("f2-retexture")));
 }
 
 /// `face set rotation` on one face of a link's instance, the face and its

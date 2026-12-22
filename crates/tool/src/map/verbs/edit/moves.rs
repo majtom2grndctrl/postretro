@@ -198,8 +198,8 @@ struct Sync<'d> {
     copy: (&'d Brush, DVec3, usize),
     /// From the source's instance into the copy's.
     motion: Motion,
-    /// The copy's face and the source's, as read, when the copy's alignment
-    /// differed from the source's carried, for the run's note.
+    /// The copy's face and the source's, as read, when the copy drew its
+    /// texture differently from the source's carried, for the run's note.
     differed: Option<(usize, usize)>,
 }
 
@@ -212,8 +212,8 @@ struct Sync<'d> {
 /// `v`, which a mirror reverses, where the sync turns the source's. The
 /// points stay as the copy's move left them. A copy brush the run moves
 /// some other way as well, inside a whole instance it moves, keeps its
-/// moves. A copy face whose alignment differed from the source's carried,
-/// as read, is noted, as a face verb's carry notes it.
+/// moves. A copy face that, as read, drew its texture differently from the
+/// source's carried is noted, as a face verb's carry notes it.
 fn sync_copies(
     session: &mut Session<'_>,
     sizes: &TextureSizes,

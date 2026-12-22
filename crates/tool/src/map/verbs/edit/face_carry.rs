@@ -18,8 +18,9 @@ use crate::map::edit::translate::centres;
 use crate::map::edit::uv;
 use crate::map::index::Index;
 use crate::map::merge::linked::Motion;
-use crate::map::query::diff::textures::TextureSizes;
+use crate::map::query::diff::textures::{Lookup, TextureSizes};
 use crate::map::view::ObjectId;
+use crate::map::vm;
 
 /// Apply `edit` to each face of `faces`, the map as read in file order as
 /// [`super::faces::select`] gives them, and carry the result into every
@@ -91,10 +92,9 @@ pub(super) fn apply(
             edited: &edited,
         };
         let copies = copy_faces(&session.index, &mut brushes, &copies);
-        let mut synced_from = vec![None; copies.len()];
-        for (at, copy) in copies.iter().enumerate() {
+        for copy in &copies {
             carried.insert(copy.held.face);
-            let result = carry(session, &source, &copies, at, &mut synced_from, sizes);
+            let result = carry(session, &source, copy, sizes);
             if land(session, copy.held, copy.placed.read, result) {
                 landed.push(copy.held);
             }
@@ -104,10 +104,10 @@ pub(super) fn apply(
 }
 
 /// For each of `counterparts`, the copies of face `source` in the other
-/// instances of its link, whether that copy held another alignment as
-/// read: neither `source` carried into its frame, nor in step with it
-/// through another instance ([`in_step`]). A sync gives such a copy the
-/// whole carried face, and the run notes it ([`differed`]).
+/// instances of its link, whether that copy, as read, drew its texture
+/// differently from `source` carried into its frame ([`draws_alike`]). A
+/// sync gives such a copy the whole carried face, and the run notes it
+/// ([`differed`]).
 pub(super) fn differing(
     index: &Index<'_>,
     brushes: &mut BrushIndex,
@@ -116,21 +116,20 @@ pub(super) fn differing(
     sizes: &TextureSizes,
 ) -> Vec<bool> {
     let source = Placed::of(index, source);
-    let copies = copy_faces(index, brushes, counterparts);
-    let mut synced_from = vec![None; copies.len()];
-    (0..copies.len())
-        .map(|at| {
-            let before = source.carried(copies[at].motion, sizes);
-            standing(&source, &before, &copies, at, &mut synced_from, sizes) == Standing::Differed
+    copy_faces(index, brushes, counterparts)
+        .iter()
+        .map(|copy| {
+            let before = source.carried(copy.motion, sizes);
+            standing(&source, &before, copy, sizes) == Standing::Differed
         })
         .collect()
 }
 
-/// The note for linked copy `copy`, whose alignment differed from `source`
-/// carried into its frame, taking the whole carried face.
+/// The note for linked copy `copy`, which drew its texture differently from
+/// `source` carried into its frame, taking the whole carried face.
 pub(super) fn differed(session: &Session<'_>, copy: usize, source: usize) -> String {
     format!(
-        "{}: this linked copy's alignment differed from {} carried into its frame; it now \
+        "{}: this linked copy drew its texture differently from {} carried into its frame; it now \
          takes the whole carried face, as TrenchBroom's next sync from that face would leave it",
         session.describe(ObjectId::Face(copy)),
         session.describe(ObjectId::Face(source)),
@@ -226,56 +225,46 @@ fn as_motion(motion: Rigid) -> Motion {
 enum Standing {
     /// It held the source face carried into its frame ([`agrees`]).
     Agrees,
-    /// It and the source held one instance's face carried, that instance
-    /// a copy: itself or a third ([`in_step`]).
-    InStep,
-    /// It held another alignment.
+    /// It held other numbers that draw the same ([`draws_alike`]).
+    DrawsAlike,
+    /// It drew its texture differently.
     Differed,
 }
 
-/// How copy `at` of `copies` stood to `source` as read; `before` is
-/// `source` carried into the copy's frame, and `synced_from` as [`in_step`]
-/// takes it.
+/// How `copy` stood to `source` as read; `before` is `source` carried into
+/// the copy's frame.
 fn standing(
     source: &Placed<'_>,
     before: &Surface,
-    copies: &[CopyFace<'_>],
-    at: usize,
-    synced_from: &mut [Option<bool>],
+    copy: &CopyFace<'_>,
     sizes: &TextureSizes,
 ) -> Standing {
-    if agrees(&copies[at].placed, source, before) {
+    if agrees(&copy.placed, source, before) {
         Standing::Agrees
-    } else if in_step(source, copies, at, synced_from, sizes) {
-        Standing::InStep
+    } else if draws_alike(&copy.placed, source, before, sizes) {
+        Standing::DrawsAlike
     } else {
         Standing::Differed
     }
 }
 
-/// Copy `at` of `copies` after the edit to `source`'s face. The whole
-/// edited face goes through texture lock: axes, offsets and rotation
-/// carried, and for Standard scale; name, Valve scale and trailing fields
-/// the source's. A copy that holds the source face carried keeps its own
-/// text wherever the edit changed nothing. One in step with it through an
-/// instance it was synced from ([`in_step`]) takes the whole carried face,
-/// as TrenchBroom's sync from the source leaves it: its own fields may
-/// differ from the source's carried, since a carry depends on its path, so
-/// mixing them with the edit's would misalign the texture. Only an edit
-/// that leaves every carried field as it was leaves it its own text: a
-/// rename between textures that wrap alike, not one to a texture of
-/// another size, or between found and missing, whose carried offsets wrap
-/// anew, as TrenchBroom's sync wraps them. One that held another alignment
-/// takes the whole carried face too, and the report says so.
+/// `copy` after the edit to `source`'s face. The whole edited face goes
+/// through texture lock: axes, offsets and rotation carried, and for
+/// Standard scale; name, Valve scale and trailing fields the source's. A
+/// copy that holds the source face carried keeps its own text wherever the
+/// edit changed nothing. One that holds other numbers for the same drawing
+/// takes the whole carried face, as TrenchBroom's sync from the source
+/// leaves it, since its own fields beside the edit's could misalign the
+/// texture. Only an edit that leaves every carried field as it was, and the
+/// size offsets wrap by, leaves it its own text: a rename between textures
+/// of one size. One that drew its texture differently takes the whole
+/// carried face too, and the report says so.
 fn carry(
     session: &mut Session<'_>,
     source: &Source<'_>,
-    copies: &[CopyFace<'_>],
-    at: usize,
-    synced_from: &mut [Option<bool>],
+    copy: &CopyFace<'_>,
     sizes: &TextureSizes,
 ) -> Face {
-    let copy = &copies[at];
     let motion = as_motion(copy.motion);
     let texture = &source.edited.surface.texture;
     let lookup = sizes.lookup(texture);
@@ -286,13 +275,13 @@ fn carry(
     }
     let after = uv::transform(source.edited, source.placed.centre, &motion, lookup.wrap());
     let before = source.placed.carried(copy.motion, sizes);
-    match standing(&source.placed, &before, copies, at, synced_from, sizes) {
+    match standing(&source.placed, &before, copy, sizes) {
         Standing::Agrees => return kept_where_unchanged(copy.placed.read, &before, &after),
-        Standing::InStep => {
-            // A rename between textures that wrap alike carries every
-            // field unchanged, so nothing is mixed; a rename that rewraps
-            // the offsets takes the whole carried face.
-            if before.fields == after.fields {
+        Standing::DrawsAlike => {
+            // The copy's offsets may sit whole textures from the carried
+            // ones, which another size would not draw the same.
+            let wrapped_by = sizes.size(&source.placed.read.surface.texture);
+            if before.fields == after.fields && wrapped_by == lookup.wrap() {
                 return kept_where_unchanged(copy.placed.read, &before, &after);
             }
         }
@@ -307,36 +296,78 @@ fn carry(
     face
 }
 
-/// Whether copy `at` and the source face hold one instance's face carried
-/// into each, as TrenchBroom's sync from that instance leaves them, where
-/// that instance is a copy: the copy itself, or a third. A carry does not
-/// undo itself, so the source's face carried into the copy's frame need not
-/// give back what the copy holds: a Valve 220 rotation field turns by the
-/// angle from `u` to `v` on every carry, and offsets round anew.
-/// `synced_from` memoises, per copy, whether the source holds that copy's
-/// face carried.
-fn in_step(
-    source: &Placed<'_>,
-    copies: &[CopyFace<'_>],
-    at: usize,
-    synced_from: &mut [Option<bool>],
+/// Texels two alignments may part by and still draw alike: the tolerance
+/// TrenchBroom's own tests compare texture coordinates within.
+const ALIKE_TEXELS: f64 = vm::ALMOST_ZERO;
+/// How far the texture may part over one map unit, relative to its texels
+/// per unit: a little over an `f32` step of a rotation near 360, the
+/// coarsest of the fields a Standard face's projection is computed from.
+const ALIKE_PROJECTION: f64 = 1e-6;
+
+/// Whether `held`, as read, draws its texture as `carried`, face `from`
+/// carried into its frame, would: the same name and trailing fields, the
+/// same texels per unit along the same directions, and texture coordinates at its centre that
+/// differ by whole textures. TrenchBroom turns a Valve 220 rotation field
+/// by the angle from `u` to `v` on every texture-locked motion, a copy's own
+/// placing included, and draws nothing from it, so copies it placed or
+/// synced hold rotations that no other carry gives; they draw alike.
+/// Offsets a whole texture apart count only for a texture whose size is
+/// known.
+fn draws_alike(
+    held: &Placed<'_>,
+    from: &Placed<'_>,
+    carried: &Surface,
     sizes: &TextureSizes,
 ) -> bool {
-    let copy = &copies[at];
-    (0..copies.len()).any(|from| {
-        let other = &copies[from];
-        let back = other.motion.inverse();
-        let source_agrees = *synced_from[from].get_or_insert_with(|| {
-            agrees(source, &other.placed, &other.placed.carried(back, sizes))
-        });
-        source_agrees
-            && (from == at
-                || agrees(
-                    &copy.placed,
-                    &other.placed,
-                    &other.placed.carried(copy.motion.after(&back), sizes),
-                ))
+    // The fields after the scales, a face's flags, are not drawn from, but a
+    // copy that loses its own is worth the note.
+    let trailing = |surface: &Surface| {
+        let after_scales = uv::rotation_field(surface) + 3;
+        surface.fields.get(after_scales..).map(<[_]>::to_vec)
+    };
+    if held.read.surface.texture != carried.texture
+        || trailing(&held.read.surface) != trailing(carried)
+    {
+        return false;
+    }
+    let mut other = held.read.clone();
+    other.surface = carried.clone();
+    let (Some(ours), Some(theirs)) = (drawn(held.read), drawn(&other)) else {
+        return false;
+    };
+    let size = match sizes.lookup(&carried.texture) {
+        Lookup::Found(size) => Some(size),
+        Lookup::Missing | Lookup::Unreadable(_) => None,
+    };
+    let reach = held.reach().max(from.reach());
+    let texels = ALIKE_TEXELS.max(2.0 * f64::from(f32::EPSILON) * reach);
+    (0..2).all(|at| {
+        let ((a, a_offset), (b, b_offset)) = (ours[at], theirs[at]);
+        let apart = (held.centre.dot(a - b) + (a_offset - b_offset)).abs();
+        let apart = match size {
+            Some(size) if size[at] > 0 => {
+                let size = f64::from(size[at]);
+                let over = apart.rem_euclid(size);
+                over.min(size - over)
+            }
+            _ => apart,
+        };
+        (a - b).length() <= ALIKE_PROJECTION * a.length().max(b.length()) && apart <= texels
     })
+}
+
+/// What `face` draws its texture from, per texture axis: the axis over its
+/// scale as drawn, and its offset. `None` when a field it reads is not a
+/// number.
+fn drawn(face: &Face) -> Option<[(glam::DVec3, f64); 2]> {
+    let axes = uv::texture_axes(face)?;
+    let attributes = uv::Alignment::read(&face.surface)?.attributes;
+    Some([0, 1].map(|at| {
+        (
+            axes[at] / f64::from(uv::drawn_scale(attributes.scale[at])),
+            f64::from(attributes.offset[at]),
+        )
+    }))
 }
 
 /// `copy` with each field, and the name, the edit changed in the carried

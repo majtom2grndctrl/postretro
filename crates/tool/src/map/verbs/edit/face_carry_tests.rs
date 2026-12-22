@@ -351,7 +351,7 @@ fn face_edits_carry_into_turned_and_mirrored_instances() {
         for copy in [TURNED_FACE, MIRRORED_FACE] {
             assert!(
                 flagged.iter().any(|note| note.contains(copy)
-                    && note.contains("alignment differed from")
+                    && note.contains("drew its texture differently from")
                     && note.contains(SOURCE_FACE)),
                 "{verb}: {flagged:?}"
             );
@@ -443,8 +443,9 @@ fn with_u_offset(line: &str, offset: &str) -> String {
 
 /// A copy that holds the source's
 /// face carried keeps its own text and changes only in the name, its
-/// numbers compared within one `f32` step; a copy whose alignment differed
-/// takes the whole carried face and is flagged.
+/// numbers compared within one `f32` step; a copy that drew its texture
+/// differently takes the whole carried face and is flagged; one that drew it
+/// the same from other numbers takes it unflagged.
 #[test]
 fn carry_replaces_a_differing_copy_and_flags_it() {
     let (_root, bench) = in_mod(&rooms(), &TEXTURES);
@@ -492,11 +493,9 @@ fn carry_replaces_a_differing_copy_and_flags_it() {
     assert!(proves(&after));
 
     // `face set scale=2,2` where the turned copy's rotation field differed
-    // from the carried source's, its axes the same: that copy takes the
-    // whole carried face and is flagged; the agreeing mirrored copy changes
-    // only in its scales. Not 90: a carry turns a Valve 220 rotation field
-    // by the angle from `u` to `v`, here 270, so a turned copy at 90 is the
-    // face the source's 0 was carried from, in step with it.
+    // from the carried source's, its axes the same: a Valve 220 face draws
+    // nothing from the field, so that copy takes the whole carried face
+    // unflagged; the agreeing mirrored copy changes only in its scales.
     let turned_line = line_starting(&after, "( 480 0 0 )", "stone/b");
     let mut words: Vec<&str> = turned_line.split(' ').collect();
     words[28] = "180";
@@ -509,9 +508,7 @@ fn carry_replaces_a_differing_copy_and_flags_it() {
     assert_eq!(words[29..], ["0.5", "2"], "{mirrored_line}");
     words.splice(29.., ["2", "2"]);
     assert!(scaled.contains(&words.join(" ")), "{scaled}");
-    let flagged = notes(&output);
-    assert_eq!(flagged.len(), 1, "{flagged:?}");
-    assert!(flagged[0].contains(TURNED_FACE), "{flagged:?}");
+    assert!(notes(&output).is_empty(), "{:?}", notes(&output));
     let turned_now = line_starting(&scaled, "( 480 0 0 )", "stone/b");
     assert_eq!(
         turned_now.split(' ').nth(28),
@@ -548,7 +545,7 @@ fn carry_compares_rotations_modulo_a_turn() {
 
 /// A face edit that leaves the selected face as it is still carries it into
 /// copies that differed, and its note says the copies were synced; once
-/// they are in step, the same edit changes nothing and says only that the
+/// they hold it, the same edit changes nothing and says only that the
 /// face was left.
 #[test]
 fn unchanged_source_notes_its_synced_copies() {
@@ -1003,13 +1000,13 @@ fn close(a: &[SurfaceField], b: &[SurfaceField]) -> bool {
 
 /// A Standard link turned 0°, 30° and 60°, last synced from the third
 /// instance. A Standard carry off a quarter turn depends on its path, so
-/// the second instance does not hold the first's face carried, and is in
-/// step with it only through an instance it was synced from. An offset
-/// edit to the first gives the second the whole carried face, as
-/// TrenchBroom's sync from the first writes it, rather than its own
-/// rotation and scale beside the carry's offsets, and notes nothing.
+/// the second instance draws its texture differently from the first's face
+/// carried. An offset edit to the first gives the second the whole carried
+/// face, as TrenchBroom's sync from the first writes it, rather than its own
+/// rotation and scale beside the carry's offsets, and notes the copy, whose
+/// texture visibly turns.
 #[test]
-fn an_in_step_copy_takes_the_whole_carried_face_silently() {
+fn a_standard_copy_synced_by_another_path_takes_the_carry_and_is_flagged() {
     let text = super::moves_tests::standard(&rooms_by_thirty());
     let (_root, bench) = in_mod(&text, &TEXTURES);
     synced_from_the_third(&bench);
@@ -1025,7 +1022,13 @@ fn an_in_step_copy_takes_the_whole_carried_face_silently() {
     );
 
     let output = offset_on_the_first(&bench);
-    assert!(notes(&output).is_empty(), "{:?}", notes(&output));
+    assert!(
+        notes(&output)
+            .iter()
+            .any(|note| note.contains("drew its texture differently")),
+        "{:?}",
+        notes(&output)
+    );
     let after = parse(&bench.text());
     let in_second = mark(&after, 2).0;
     let expected = carried_between(&after, &bench, (1, 0.0), 30.0);
@@ -1039,12 +1042,11 @@ fn an_in_step_copy_takes_the_whole_carried_face_silently() {
 
 /// The same link in Valve 220, where every carry turns the rotation field
 /// by the angle from `u` to `v`: synced from the third instance, the first
-/// and second hold its face carried, but neither holds the other's
-/// carried, so only the third instance's face, carried from the third into
-/// each, finds the second in step with the first. It takes the whole
-/// carried face, unnoted.
+/// and second hold its face carried, and neither holds the rotation the
+/// other's carried would. The second draws as the first's carried face, so
+/// it takes that face whole, unnoted.
 #[test]
-fn a_copy_in_step_through_a_third_instance_takes_the_carry() {
+fn a_valve_copy_synced_by_another_path_takes_the_carry_unflagged() {
     let (_root, bench) = in_mod(&rooms_by_thirty(), &TEXTURES);
     synced_from_the_third(&bench);
     let synced = parse(&bench.text());
@@ -1072,14 +1074,14 @@ fn a_copy_in_step_through_a_third_instance_takes_the_carry() {
     assert!(proves(&bench.text()), "{}", bench.text());
 }
 
-/// [`rooms_by_thirty`] synced from the third instance, so the second is in
-/// step with the first. A retexture of the first's marked face to a
+/// [`rooms_by_thirty`] synced from the third instance, so the second draws
+/// as the first's face carried. A retexture of the first's marked face to a
 /// texture 8 texels square, not 64, wraps the carried offsets anew: the
 /// second takes the whole face carried at the new size, as TrenchBroom's
 /// sync writes it, not its own offsets wrapped by the old, and nothing is
 /// noted.
 #[test]
-fn a_retexture_to_another_size_rewraps_an_in_step_copy() {
+fn a_retexture_to_another_size_rewraps_a_copy_that_draws_alike() {
     let (root, bench) = in_mod(&rooms_by_thirty(), &TEXTURES);
     write_png(&root.path().join("textures/stone/small.png"), 8, 8);
     synced_from_the_third(&bench);
@@ -1117,4 +1119,58 @@ fn a_retexture_to_another_size_rewraps_an_in_step_copy() {
         assert!(offset.abs() < 8.0, "{offset}");
     }
     assert!(proves(&bench.text()), "{}", bench.text());
+}
+
+/// A copy whose offset sits a whole texture from the carried one draws the
+/// same: a rename to a texture of its size leaves its alignment text and
+/// flags nothing. Half a texture away it draws differently, and is flagged.
+/// So is a whole texture away when the size is not known.
+#[test]
+fn a_whole_texture_offset_draws_alike() {
+    let (_root, bench) = in_mod(&rooms(), &TEXTURES);
+    ok(&bench.run("retexture", &[SOURCE_FACE, "stone/b"]));
+    let carried = bench.text();
+    let line = line_starting(&carried, "( 480 0 0 )", "stone/b");
+    for (offset, flags) in [("72.5", false), ("40.5", true)] {
+        let moved = with_u_offset(&line, offset);
+        bench.replace(&carried.replace(&line, &moved));
+        let output = bench.run("retexture", &[SOURCE_FACE, "stone/c", "--json"]);
+        ok(&output);
+        assert_eq!(!notes(&output).is_empty(), flags, "{:?}", notes(&output));
+        let kept = if flags { &line } else { &moved };
+        let expected = kept.replacen(" stone/b ", " stone/c ", 1);
+        assert!(bench.text().contains(&expected), "{}", bench.text());
+    }
+
+    let (_root, bench) = in_mod(&carried, &[]);
+    ok(&bench.run("retexture", &[SOURCE_FACE, "stone/unfound"]));
+    let unfound = bench.text();
+    let line = line_starting(&unfound, "( 480 0 0 )", "stone/unfound");
+    let offset: f64 = line
+        .split(' ')
+        .nth(20)
+        .expect("an offset")
+        .parse()
+        .expect("a number");
+    let moved = with_u_offset(&line, &format!("{}", offset + 64.0));
+    bench.replace(&unfound.replace(&line, &moved));
+    let output = bench.run_face("set", &[SOURCE_FACE, "scale=2,2", "--json"]);
+    ok(&output);
+    assert_eq!(notes(&output).len(), 1, "{:?}", notes(&output));
+}
+
+/// A copy that draws the same but holds flags after its scales takes the
+/// source's, none, and is flagged.
+#[test]
+fn a_copy_that_loses_its_flags_is_flagged() {
+    let (_root, bench) = in_mod(&rooms(), &TEXTURES);
+    ok(&bench.run("retexture", &[SOURCE_FACE, "stone/b"]));
+    let carried = bench.text();
+    let line = line_starting(&carried, "( 480 0 0 )", "stone/b");
+    bench.replace(&carried.replace(&line, &format!("{line} 1 2 3")));
+    let output = bench.run_face("set", &[SOURCE_FACE, "scale=2,2", "--json"]);
+    ok(&output);
+    let flagged = notes(&output);
+    assert_eq!(flagged.len(), 1, "{flagged:?}");
+    assert!(flagged[0].contains(TURNED_FACE), "{flagged:?}");
 }

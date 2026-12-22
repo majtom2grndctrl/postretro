@@ -101,7 +101,7 @@ postretro map show maps/e1m1.map 'brush[0,0,16..512,16,192]:+y'
 **Linked groups**
 - [ ] In a three-instance link, one instance a quarter turn and one mirrored: `face set`, `face align` and `retexture` in one instance land in all three. Every vertex of each copy's face has the texture coordinate of the matching vertex of the edited face, modulo texture size, within the precision the face line is written at. The instances still prove copies.
 - [ ] `offset+=16,0` selecting one face in two instances of a link shifts it by 16 once, in every instance (research LK-1).
-- [ ] A copy whose alignment before a `face set` matches no state TrenchBroom's sync from an instance of its link would leave, such as a rotation field set by hand, takes the whole carried face and is flagged (research LK-2).
+- [ ] A copy that draws its texture differently, before a `face set`, from the source's face carried into its frame takes the whole carried face and is flagged. One that draws the same, its Valve 220 rotation field or a whole-texture offset aside, takes it unflagged (research LK-2; owner, 2026-12-21).
 - [ ] `rename-texture` over a turned linked instance changes only texture names in every instance (research LK-3); over a link whose instances are not proved copies it renames in every instance and refuses nothing (research LK-7).
 - [ ] In a link with one instance turned 30° about the vertical: a Valve face edit lands in it with the projection invariant holding (research VX-1); a Standard face edit lands with the fields TrenchBroom v2026.2 writes for that carry, read from a map TrenchBroom saved.
 - [ ] A face edit in a link whose instances are not proved copies refuses and names the link.

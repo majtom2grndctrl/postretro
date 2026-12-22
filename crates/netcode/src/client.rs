@@ -1569,7 +1569,13 @@ impl ClientReplication {
                             *projectile_presentation,
                         );
                         self.retain_replicated_rays_pass(registry, nid, *rays_pass);
-                        self.taken_up_space.retain(nid, *takes_up_space);
+                        let presented_tick = self.presented_tick();
+                        self.taken_up_space.retain(
+                            nid,
+                            *takes_up_space,
+                            snapshot.server_tick,
+                            presented_tick,
+                        );
                         acked_baselines.push((*network_id, *baseline_id));
                         self.maybe_surface_active_weapon_attachment(
                             NetworkId(*network_id),
@@ -1690,7 +1696,13 @@ impl ClientReplication {
                             *projectile_presentation,
                         );
                         self.retain_replicated_rays_pass(registry, nid, *rays_pass);
-                        self.taken_up_space.retain(nid, *takes_up_space);
+                        let presented_tick = self.presented_tick();
+                        self.taken_up_space.retain(
+                            nid,
+                            *takes_up_space,
+                            snapshot.server_tick,
+                            presented_tick,
+                        );
                         acked_baselines.push((*network_id, *new_baseline_id));
                     }
                     // A metadata-only resend still carries the refreshed reconcile

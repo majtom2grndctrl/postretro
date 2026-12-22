@@ -255,6 +255,7 @@ fn a_body_goes_when_the_host_says_so() {
     session.set_health(mate, 100.0);
     session.set_health(npc, 100.0);
     session.send(16);
+    session.draw(16.0);
     assert_eq!(kinds(&session), both, "back in play");
 
     // Its own pawn down: it keeps no distance from anyone.
@@ -283,9 +284,61 @@ fn a_body_goes_when_the_host_says_so() {
 
     session.npc(SPOT + Vec3::X, 0.35, 1.8);
     session.send(26);
+    session.draw(26.0);
     assert_eq!(kinds(&session), [BodyKind::Npc]);
     session.client.reset_for_level_unload();
     assert!(kinds(&session).is_empty(), "the level unloaded");
+}
+
+/// A teammate back in play is still drawn where they went down until the render
+/// tick reaches the record that brought them back. Nothing is solid there
+/// meanwhile, nor where a new enemy is not drawn yet.
+#[test]
+fn a_body_that_starts_to_take_up_space_waits_to_be_drawn_there() {
+    let mut session = Session::new();
+    let pawn = session.own_pawn(SPOT);
+    let mate = session.player(SPOT + Vec3::X);
+    session.send(10);
+    assert_eq!(session.read(pawn).as_slice().len(), 1, "no clock yet");
+    session.draw(4.0);
+    let read = session.read(pawn);
+    assert_eq!(
+        read.as_slice().len(),
+        1,
+        "the clock starts behind: {read:?}"
+    );
+    session.draw(10.0);
+
+    session.set_health(mate, 0.0);
+    session.send(12);
+    assert_eq!(session.read(pawn), NearBodies::EMPTY, "down at once");
+
+    let respawned = SPOT - Vec3::X;
+    session.set_health(mate, 100.0);
+    session.host.set_component(mate, at(respawned)).unwrap();
+    session.npc(SPOT + Vec3::Z, 0.35, 1.8);
+    session.send(20);
+    session.draw(19.0);
+    assert_eq!(session.read(pawn), NearBodies::EMPTY, "not drawn there yet");
+    // A record that changes nothing keeps the wait where it was.
+    session.send(22);
+    session.draw(20.0);
+    let read = session.read(pawn);
+    assert_eq!(read.as_slice().len(), 2);
+    assert!(
+        read.as_slice()
+            .iter()
+            .any(|near| near.body.centre.distance(respawned) < 1.0e-4),
+        "{read:?}"
+    );
+
+    // Its own pawn is drawn where it is predicted, so it never waits.
+    session.set_health(pawn, 0.0);
+    session.send(24);
+    assert_eq!(session.read(pawn), NearBodies::EMPTY);
+    session.set_health(pawn, 100.0);
+    session.send(26);
+    assert_eq!(session.read(pawn).as_slice().len(), 2);
 }
 
 /// The size on the wire is the live one: a teammate who crouches frees the height

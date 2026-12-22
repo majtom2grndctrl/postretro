@@ -16,21 +16,54 @@ use crate::rider_rebase::{PresentedMover, rebase_rider};
 use postretro_sim::body_spacing::player_body;
 
 /// Each identity's space from its newest accepted record, the local pawn's
-/// included. Like the shot rule it does not wait for the render tick: who is
-/// solid is the host's newest word.
+/// included.
 #[derive(Debug, Default)]
 pub(super) struct TakenUpSpace {
-    bodies: HashMap<NetworkId, WireSpacedBody>,
+    bodies: HashMap<NetworkId, TakenUp>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct TakenUp {
+    body: WireSpacedBody,
+    /// The server tick of the record that first said so.
+    since: u32,
+}
+
+impl TakenUp {
+    /// Whether a remote drawn at `presented_tick` is drawn taking up space. Until
+    /// the render tick reaches [`Self::since`] it is drawn where it stood before,
+    /// so a respawned teammate would be solid where they went down.
+    fn is_drawn(&self, presented_tick: Option<f64>) -> bool {
+        presented_tick.is_none_or(|tick| tick >= f64::from(self.since))
+    }
 }
 
 impl TakenUpSpace {
-    pub(super) fn retain(&mut self, network_id: NetworkId, space: Option<WireSpacedBody>) {
-        match space {
-            Some(body) => {
-                self.bodies.insert(network_id, body);
-            }
-            None => self.forget(network_id),
-        }
+    /// Keep what the record of `server_tick` says. Giving up space holds at once,
+    /// like the shot rule: a corpse never blocks the way it no longer blocks on
+    /// the host.
+    pub(super) fn retain(
+        &mut self,
+        network_id: NetworkId,
+        space: Option<WireSpacedBody>,
+        server_tick: u32,
+        presented_tick: Option<f64>,
+    ) {
+        let Some(body) = space else {
+            self.forget(network_id);
+            return;
+        };
+        // With no render clock everyone is drawn at their newest pose. The clock
+        // then starts behind that record, which must not free the body again.
+        let since = if presented_tick.is_some() {
+            server_tick
+        } else {
+            0
+        };
+        self.bodies
+            .entry(network_id)
+            .and_modify(|taken| taken.body = body)
+            .or_insert(TakenUp { body, since });
     }
 
     pub(super) fn forget(&mut self, network_id: NetworkId) {
@@ -57,18 +90,21 @@ impl ClientReplication {
     ) -> NearBodies {
         let own = self
             .local_pawn
-            .and_then(|local| Some((local, self.taken_up_space.bodies.get(&local)?)));
+            .and_then(|local| Some((local, self.taken_up_space.bodies.get(&local)?.body)));
         let Some((local, own)) = own else {
             return NearBodies::EMPTY;
         };
+        let presented_tick = self.presented_tick();
         NearBodies::nearest(
             own.order.into(),
             &player_body(movement, centre),
             self.taken_up_space
                 .bodies
                 .iter()
-                .filter(|(network_id, _)| **network_id != local)
-                .filter_map(|(network_id, space)| {
+                .filter(|(network_id, taken)| {
+                    **network_id != local && taken.is_drawn(presented_tick)
+                })
+                .filter_map(|(network_id, TakenUp { body: space, .. })| {
                     Some((
                         space.order.into(),
                         SpacedBody {

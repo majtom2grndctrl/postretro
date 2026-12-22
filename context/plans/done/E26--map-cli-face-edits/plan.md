@@ -1,7 +1,7 @@
 # E26--map-cli-face-edits — plan of record
 
 mode: resumable
-status: approved
+status: done
 read at: 981b3e487
 
 ## Owner rule — compatible with TrenchBroom, not a replica of it (2026-12-13)

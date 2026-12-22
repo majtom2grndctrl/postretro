@@ -31,13 +31,11 @@ fn fixture() -> ModManifestResult {
     let mut runtime = ScriptRuntime::new(&primitives, &ScriptRuntimeConfig::default(), &ctx)
         .expect("script runtime constructs");
     let mod_root = tempfile::tempdir().expect("temp mod root");
-    for (from, to) in [
-        ("identity.json", "identity.json"),
-        ("scripts/font-weight-fixture.luau", "start-script.luau"),
-    ] {
-        std::fs::copy(dev_content().join(from), mod_root.path().join(to))
-            .unwrap_or_else(|error| panic!("{from} copies: {error}"));
-    }
+    std::fs::copy(
+        dev_content().join("scripts/font-weight-fixture.luau"),
+        mod_root.path().join("start-script.luau"),
+    )
+    .expect("the fixture script copies");
     runtime
         .run_mod_init(mod_root.path())
         .expect("the fixture initializes");

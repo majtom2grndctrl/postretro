@@ -33,11 +33,6 @@ fn initialize(file_name: &str, source: &[u8]) -> ModManifestResult {
     let mut runtime = ScriptRuntime::new(&primitives, &ScriptRuntimeConfig::default(), &ctx)
         .expect("script runtime constructs");
     let mod_root = tempfile::tempdir().expect("temp mod root");
-    std::fs::copy(
-        dev_content().join("identity.json"),
-        mod_root.path().join("identity.json"),
-    )
-    .expect("content/dev's identity ledger copies");
     std::fs::write(mod_root.path().join(file_name), source).expect("start script writes");
     runtime
         .run_mod_init(mod_root.path())

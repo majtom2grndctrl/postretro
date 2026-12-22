@@ -88,7 +88,7 @@ Traced from source, and run through the real `scripts-build` with a small protot
 - Colour, images, order maps, strip placement, moon and city glow feed the light cache key. Speed, cycle, edge and wind do not.
 
 ## 7. API choices
-Settled by the owner: controls are their own named definitions, shared by the mod, and own their verbs; reusable layers are `defineSkyLayer` functions with listed props; names come from the `const`. Rivals passed over: controls declared inside a sky and handed to a `setup` function (each name twice), typed strings (mistakes surface far from their cause), a sky that owns the verbs (a level script must import the whole sky), and a type in place of `defineSkyLayer` (no name for warnings, and no place to catch an error).
+Settled by the owner: controls are their own named definitions, shared by the mod, and own their verbs; reusable layers are `defineSkyLayer` functions with listed props; names come from the `const`. Rivals passed over: controls declared inside a sky and handed to a `setup` function (each name twice), typed strings (mistakes surface far from their cause), a sky that owns the verbs (a level script must import the whole sky), a type in place of `defineSkyLayer` (no name for warnings, and no place to catch an error), and `defineMod({ skies })` in place of `skies.ts` (the build would have to evaluate the whole start script).
 
 Each block shows the proposed shape first. Conventions the choices weigh: `defineFluid` and `defineGhostStyle` are identity functions over plain data; `defineTheme` keeps nested tokens and `getDesignTokens` returns typed references that only UI resolves; `defineStore` types its keys; ghost-link handles own verbs that return steps; UI theme colours are linear RGB.
 
@@ -103,26 +103,24 @@ glowControl: "power", glowOrder: "skies/near_power", glowCycle: "skies/near_life
 presenceControl: "tower", presenceOrder: "skies/near_fall",
 ```
 
-### A3. Where skies are registered
-```ts
-// skies.ts alone. The build and the engine read one small module, and one place lists skies.
-export default [rooftop, alley];
-
-// Also in defineMod, beside fluids and ghost styles. Familiar, but the build would have to
-// evaluate the whole start script, or the author would list each sky twice.
-export default defineMod({ skies: [rooftop, alley] });
-```
-
 ### A5. Words
+The owner found the first set muddy. Two words were already taken: `attackMode.cycle()` switches a weapon's mode, and a light's `ramp` is a one-shot change over time. `sweep` named both a pattern and a control's verb.
 
-| Proposed | Means | Others considered |
-|---|---|---|
-| `reveal` | on until the control falls past it | `wipe`, `dissolve`, `ordered` |
-| `sweep` | on only as the control passes | `band`, `pulse`, `trace` |
-| `cycle` | on for part of a repeating loop | `loop`, `blink` |
-| `ramp` | a number that follows a control | `follow`, `mix`, `range` |
-| `presence` | whether a texel is there | `cover`, `visible`, `mask` |
-| `skyPlane`, `skyStrip` | layer constructors | `cloudLayer`, `skyline`, `horizon` |
+Rule for the new set: the property says what changes, the helper says what decides it, and the pair reads as a phrase.
+
+| First | Proposed | Means | Also weighed |
+|---|---|---|---|
+| `reveal(c, { order })` | `drivenBy(c, { order })` | texels switch as the control falls past each one's painted place | `follow`, `dissolve` |
+| `ramp(c, a, b)` | `drivenBy(c, { from, to })` | a number that moves with the control | `follow`, `mix` |
+| `sweep(c, …)` | `streak(c, …)` | a texel is lit only as the control passes it | `trace` (ray tracing), `pulse` (taken by lights) |
+| `cycle({ map })` | `blink({ order })` | on, off, repeat, with no control | `loop`, `twinkle`, `schedule` |
+| `presence` | `visible` | whether a texel is there | `opacity` (a number elsewhere in the SDK) |
+| `skyPlane` | `overheadLayer` | a flat sheet above | `cloudLayer` (stars use it too) |
+| `skyStrip` | `horizonLayer` | an image round the horizon | `skyline` (dust uses it too) |
+| `edge` | `transition` | how a texel switches: stutter, fade, cut | `style` |
+| `control.sweep` | `control.play` | run 0 to 1 once, then rest at 0 | `fire`, `run` |
+
+`order` then names every painted map: black goes first, white last. The full example type-checks in these words, and giving `drivenBy` the wrong form for its property fails.
 
 ### A6. Painting "never"
 Transparent paint keeps every grey for timing, and an image editor shows it at a glance. White held back needs no alpha channel, but an artist who paints white for "last" gets "never".

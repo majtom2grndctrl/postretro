@@ -20,7 +20,7 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 
 **Authoring**
 - **Skies are defined in script** (owner), so an author can share tokens, build shared layers and derive variants. A definition returns plain data. Nothing in it runs per frame.
-- **The build reads them through the helper that already evaluates level scripts.** One module at the mod root lists the mod's skies; the helper evaluates that module alone, so a fault elsewhere in the mod cannot take the sky down. `prl-build` links no script engine.
+- **The build reads them through the helper that already evaluates level scripts.** `skies.ts` at the mod root lists the mod's skies (owner); the helper evaluates that module alone, so a fault elsewhere in the mod cannot take the sky down. `prl-build` links no script engine.
 - **One validator, both readers.** Compiler and engine check the same data by the same code, in a crate with no script engine. The skip map comes from there too, so live preview skips as a baked level does.
 - **Everything is named by its `const`** (owner), as damage types are: a control, a sky layer, a sky. `materials.toml` uses the sky's name. Luau passes the name first.
 - **One bad layer costs one layer** (owner). A script error inside a `defineSkyLayer` function becomes a note in the data; the validator drops that layer and warns with its name. Without this, an error would reach any level script that imports the sky, stop the build, and in play cost the level all its reactions. An error outside a layer function follows the importing script's own rules.
@@ -86,7 +86,7 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 - A quality option: decided from the measured cost, not before it.
 
 ### Scripting surface
-**The shape is settled; open questions A1, A3, A5, A6 and A7 are the owner's next picks.** `research.md` §7 shows each rival in code. `defineReaction`, `wait`, `playSound` and `screenShake` already exist.
+**The shape is settled; open questions A1, A5, A6 and A7 are the owner's next picks.** `research.md` §7 shows each rival in code. `defineReaction`, `wait`, `playSound` and `screenShake` already exist.
 
 Tokens are ordinary values. Controls and layers are defined once and shared:
 
@@ -326,8 +326,7 @@ end)
 
 ## Open questions
 - **A1.** How does a layer say what a control does: bindings on the property (`glow: reveal(power)`, proposed), or flat keys on the layer? — owner — **blocks build**
-- **A3.** Where are skies registered: `skies.ts` alone at the mod root (proposed), or also in `defineMod`, as fluids are? — owner — **blocks build**
-- **A5.** The words themselves: `reveal`, `sweep`, `cycle`, `ramp`, `presence`, `skyPlane`, `skyStrip` — owner — **blocks build**
+- **A5.** The words. `research.md` §7 proposes a set to replace the one in the example above: `drivenBy`, `streak`, `blink`, `visible`, `overheadLayer`, `horizonLayer`, `transition`, `control.play`. — owner — **blocks build**
 - **A6.** How does an artist paint "never"? Transparent in the map (proposed), or white held back to mean it? — owner — **blocks build**
 - **A7.** What colour is lightning, and does it light the cloud round it as in the mockup? Nothing in the API says. Proposed: a `color` on `sweep`, white by default, that also lights nearby cloud texels. — owner — **blocks build**
 - Do the claims of US10380790B2 / EP3238179A1 (window lighting) and US9582929B2 (sky lighting) read on this design? No claim text was reachable when `ip-check.md` was written — owner: owner, once the claims are read — **blocks build**

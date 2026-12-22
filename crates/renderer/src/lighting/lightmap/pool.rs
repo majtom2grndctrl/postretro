@@ -302,7 +302,8 @@ pub(crate) fn block_copy_regions(
 }
 
 /// Create the pool textures and write every block at its placements, in its
-/// stored format with no decode. Unwritten texels are zero. Runs once per level install; the payloads drop after.
+/// stored format with no decode. Unwritten texels are zero. Runs once per
+/// level install; the payloads drop after.
 pub(crate) fn upload_static_pool(
     device: &GpuDevice,
     queue: &dyn crate::render::queue_writes::QueueWrites,

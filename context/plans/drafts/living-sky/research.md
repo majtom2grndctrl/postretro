@@ -34,6 +34,30 @@ Differences to expect: the mockup hashes stutter per texel; the brief seeds it f
 - A bounce ray that meets a face gathers light there by the face's albedo (`sample_radiance_rgb`). An unmarked sky face would bounce sunlight in its placeholder PNG's colour. `SKY_COLOR` is the value for a ray that meets nothing; a sky face is met, so the second stride needs no change to it.
 - Section ids: 63 is `ready/E25--seamless-seam`'s, 64 is `see-through-surfaces`'. 65 is free.
 
+### Script lifecycle
+Traced from source, and run through the real `scripts-build` with a small prototype in TypeScript and Luau.
+
+| Where a sky module is evaluated | When | What it needs |
+|---|---|---|
+| Sky read, build helper | every bake of a level with sky faces | the whole sky |
+| Sky read, engine | development, on save | the whole sky |
+| Light membership, build helper | every bake whose level script imports a sky | `set` and `sweep` only |
+| Level script, engine | every level load, **shipped game included** | `set` and `sweep` only |
+| Start script, engine | if a mod-wide reaction imports a sky | `set` and `sweep` only |
+
+- Importing a sky for `set` brings its whole module along. If `defineSky` runs its function at once, an error in a layer throws inside the level script. That stops the build, and in a running game costs the level all its reactions. Prototype: exit 1. This breaks two Decisions: a broken sky never stops the build, and a shipped game never evaluates a sky.
+- Held back until a sky is read, the same broken sky leaves the level script building (exit 0), and the function runs zero times there. `defineStore` and the damage types already keep a declaration beside the handle in a side table.
+- Still fatal by the level script's own rules: a syntax error, or a throw at the top level of an imported module.
+- A function argument is not new. `defineImpactEvent(filter, (impact) => [...])` runs once at definition with symbolic references, takes its name from its binding, and ships in both languages. A `defineStore` slot's `accumulate` takes one too.
+- `defineSkyLayer` returns a function, as no other `define*` does. It never leaves the script engine: only the layers it returned become data. Layers carried `cloudDeck` and `downtown` as origins for warnings.
+- Both languages gave identical data. An omitted prop vanishes in both.
+- Luau has no module cache, so requiring a sky twice gives two handles. They must match by name, never by identity. This rules out controls made apart from a sky (A2).
+- Luau writes defaults as `props.height or 300`, and does not refuse an unknown prop.
+- The build evaluator pins the clock and `Math.random`; the engine does not. A sky read must pin them in both, or preview and bake differ.
+- A baked level keeps the control names it was built with. Renaming a control needs a rebuild, and the existing staleness check watches only the entry script.
+- Work this adds: `postretro/sky` in the import check, both Luau preludes and the typings; a binding-name rule for `defineSkyLayer`.
+- `scripting.md` §1 gives the model: a `define*` call reads as setup, as in Vue's Composition API. `setup` is the matching word for the function `defineSky` takes.
+
 ## 4. Textures
 - `.prm` slots are diffuse, specular, normal, emissive, with fixed formats (`format_allowed_for_slot`) and mips. Order and cycle maps fit none: block compression or filtering changes when a texel acts.
 - Forward fragment sits at 16 of 16 sampled textures and 8 of 8 storage buffers. A sky needs its own pipeline layout.

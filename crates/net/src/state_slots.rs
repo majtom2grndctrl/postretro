@@ -26,6 +26,9 @@ use std::collections::HashMap;
 
 use bitcode::{Decode, Encode};
 
+mod friendly_fire;
+pub use friendly_fire::*;
+
 /// Deterministic wire identity for one replicated state slot. Assigned by the
 /// engine from the sorted replicated-slot schema; the dotted slot name never
 /// crosses the wire in a per-tick record. The inner `u16` is encoded transparently.

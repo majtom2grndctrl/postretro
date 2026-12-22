@@ -1221,6 +1221,7 @@ fn a_column_past_the_near_distance_takes_the_bursts_later_shots() {
         for _ in 0..120 {
             crate::sim::advance(
                 &registry,
+                postretro_entities::LiveFriendlyFire::engine_defaults(),
                 &CombinedCollisionWorld::static_only(shots_world),
                 &HitZoneStore::new(),
                 0.0,

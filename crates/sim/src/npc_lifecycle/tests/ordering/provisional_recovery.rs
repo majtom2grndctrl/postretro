@@ -241,6 +241,7 @@ fn stateless_npc_recovers_on_a_later_pellet_after_splash_in_the_same_tick() {
         };
         assert!(crate::sim::splash::emit_splash_damage(
             &mut registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &zones,
             &CombinedCollisionWorld::static_only(&world),
             Vec3::ZERO,
@@ -261,6 +262,7 @@ fn stateless_npc_recovers_on_a_later_pellet_after_splash_in_the_same_tick() {
         assert_eq!(pellet.target, id);
         assert!(apply_authorized_weapon_impact_damage(
             &mut registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             weapon,
             Some(pawn),
             &WeaponImpact {

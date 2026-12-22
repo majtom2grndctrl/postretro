@@ -15,6 +15,7 @@ pub fn resolve_client_shot(
     environment: EnvironmentView<'_>,
     registry: &EntityRegistry,
     hit_zone_store: &HitZoneStore,
+    friendly_fire: LiveFriendlyFire<'_>,
     anim_time: f64,
     shot: ResolvedWeaponShot,
 ) -> ClientFireResolution {
@@ -38,6 +39,7 @@ pub fn resolve_client_shot(
         collision_world,
         environment,
         hit_zone_store,
+        friendly_fire,
         anim_time,
         shot,
     );
@@ -89,6 +91,7 @@ pub fn resolve_test_client_shot(
     collision_world: &CombinedCollisionWorld<'_>,
     registry: &EntityRegistry,
     hit_zone_store: &HitZoneStore,
+    friendly_fire: LiveFriendlyFire<'_>,
     anim_time: f64,
     frame_dt: f32,
 ) -> Option<ClientFireResolution> {
@@ -124,6 +127,7 @@ pub fn resolve_test_client_shot(
         EnvironmentView::level_only(0.0),
         registry,
         hit_zone_store,
+        friendly_fire,
         anim_time,
         shot,
     ))

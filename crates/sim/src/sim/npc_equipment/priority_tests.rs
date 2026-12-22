@@ -108,6 +108,7 @@ fn tick(
         0,
         &FactionRegistry::default(),
         &RefCell::new(FactionSentimentState::default()),
+        &Default::default(),
         None,
         &HashMap::new(),
         &HashMap::new(),

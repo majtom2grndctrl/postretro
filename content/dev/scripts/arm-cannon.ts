@@ -26,6 +26,7 @@ import {
   activation,
   attackTurnFree,
   brain,
+  candidate,
   defineAttack,
   defineAttackMode,
   defineEntity,
@@ -201,6 +202,9 @@ export const cannonBruteEntity: EntityTypeDescriptor = defineEntity({
       initial: "idle",
       moveSpeed: 3,
       engagementRadius: STANDOFF_DISTANCE,
+      // The engine leaves a dead target to the graph: this and the
+      // `targetDied` row turn it from a corpse to the next living target.
+      candidateFilter: candidate.died.not(),
       activities: {
         idle: { animation: "idle", motion: "hold" },
         engage: {
@@ -298,7 +302,10 @@ export const cannonBruteEntity: EntityTypeDescriptor = defineEntity({
         retreat: { animation: "run", motion: "moveToAnchor" },
       },
       transitions: {
-        "*": [{ to: "idle", when: brain.hasTarget.not() }],
+        "*": [
+          { to: "idle", when: brain.hasTarget.not() },
+          { to: "idle", when: brain.targetDied },
+        ],
         idle: [
           {
             to: "engage",

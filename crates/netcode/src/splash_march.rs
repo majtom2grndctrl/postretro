@@ -1,5 +1,7 @@
 // Host march of a connected client's splash shot: one world-contact step per
-// host tick against that tick's poses, the on-path credit rule, and release.
+// host tick against that tick's poses (bodies too once its client left
+// undeclared, from the cursor at the leave), the on-path credit rule, and
+// release.
 // See: context/lib/networking.md §Combat authority (march and credit)
 
 use glam::Vec3;
@@ -8,12 +10,15 @@ use postretro_net::wire;
 
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::shot_queries::{cast_sphere_exact_combined, mover_enclosing_point};
+use crate::scripting_systems::hit_zones::HitZoneStore;
+use crate::sim::allegiance::{AllegianceStamp, ShotAllegiance};
+use postretro_entities::{EntityId, EntityRegistry, LiveFriendlyFire};
 
 /// Travel this close to the reach counts as having reached it.
 const REACH_EPSILON: f32 = 1.0e-4;
 
 /// How far beyond a declared world point a host surface still counts as at
-/// it (P18): float noise between the client's cast and the host's of one
+/// it: float noise between the client's cast and the host's of one
 /// surface. Any wider, and a point declared short of a wall the cursor has
 /// not reached yet would take the blast in open air.
 const AT_POINT_SLACK: f32 = 0.1;
@@ -22,7 +27,8 @@ const AT_POINT_SLACK: f32 = 0.1;
 #[derive(Debug, Clone)]
 pub struct SplashMarch {
     pub(crate) shot: AuthorizedShot,
-    pub(crate) owner_client_id: u64,
+    /// `None` once its client left ([`Self::orphan`]).
+    pub(crate) owner_client_id: Option<u64>,
     /// Distance along the frozen path the march has cleared.
     pub(crate) travelled: f32,
     /// The host's own first world contact; the march stops there.
@@ -36,13 +42,31 @@ pub struct SplashMarch {
     pub(crate) first_step_tick: Option<u32>,
     /// The host tick its contact was found on.
     pub(crate) contact_tick: Option<u32>,
+    /// Its client left undeclared while it waited at a world contact found
+    /// without bodies: the next step sweeps the segment from the cursor to
+    /// that contact for bodies ([`Self::sweep_bodies_before_contact`]).
+    pub(crate) body_sweep_pending: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct MarchContact {
     pub(crate) distance: f32,
     pub(crate) point: Vec3,
     pub(crate) normal: Vec3,
+    /// The body struck. Only an undeclared orphaned march sweeps bodies
+    /// ([`BoundDeclaration::Undeclared`]); every other contact is world.
+    pub(crate) target: Option<EntityId>,
+    /// The hit zone struck on `target`, as a host rocket's impact keeps it.
+    pub(crate) zone: Option<String>,
+}
+
+/// What an undeclared orphaned march's body sweep reads on one tick: the
+/// tick's registry and hit zones, posed at `anim_time`, and the live table.
+pub(crate) struct MarchBodies<'a> {
+    pub(crate) registry: &'a EntityRegistry,
+    pub(crate) friendly_fire: LiveFriendlyFire<'a>,
+    pub(crate) hit_zone_store: &'a HitZoneStore,
+    pub(crate) anim_time: f64,
 }
 
 /// What a splash declaration's first valid record says, judged once on arrival.
@@ -53,6 +77,12 @@ pub(crate) enum BoundDeclaration {
     /// The first valid record lies off the host path: the host's own march
     /// contact decides.
     OffPath,
+    /// Its client left before declaring, so no point was chosen: the march's
+    /// own first contact decides, bodies included, as a host rocket's flight
+    /// finds it. Bodies the shot passes under the live table are passed. Path
+    /// the cursor cleared before the leave stays world-only: bodies' poses
+    /// now cannot stand in for where they stood then.
+    Undeclared,
     /// The first valid record, on the host path `distance` along it.
     OnPath {
         distance: f32,
@@ -80,14 +110,32 @@ impl SplashMarch {
         let exhausted = !flight.valid();
         Some(Self {
             shot,
-            owner_client_id,
+            owner_client_id: Some(owner_client_id),
             travelled: 0.0,
             contact: None,
             exhausted,
             declaration: None,
             first_step_tick: None,
             contact_tick: None,
+            body_sweep_pending: false,
         })
+    }
+
+    /// Its client left. The rocket flies on and lands as that client's shot,
+    /// by its frozen stamp: where the client declared it, or with no
+    /// declaration at its own first contact, world or body
+    /// ([`BoundDeclaration::Undeclared`]). Its release sends no verdict. A
+    /// march already waiting at a world contact for the declaration found it
+    /// without bodies, so its next step sweeps that last segment for them.
+    pub(crate) fn orphan(&mut self) {
+        self.owner_client_id = None;
+        if self.declaration.is_none() {
+            self.declaration = Some(BoundDeclaration::Undeclared);
+            self.body_sweep_pending = self
+                .contact
+                .as_ref()
+                .is_some_and(|contact| contact.target.is_none());
+        }
     }
 
     /// Whether the march has stopped casting: it found its contact or ran out.
@@ -97,7 +145,7 @@ impl SplashMarch {
 
     /// Where the march's cursor stands on its frozen path.
     pub(crate) fn cursor(&self) -> Vec3 {
-        match self.contact {
+        match &self.contact {
             Some(contact) => contact.point,
             None => {
                 self.shot.fire_origin
@@ -107,14 +155,26 @@ impl SplashMarch {
     }
 
     /// One host tick of travel against this tick's world, testing world
-    /// contacts only. Never steps on the FIRE tick, as a host-spawned
+    /// contacts only, unless the march is undeclared and orphaned: then
+    /// `bodies` too. Never steps on the FIRE tick, as a host-spawned
     /// projectile does not.
-    pub(crate) fn step(&mut self, world: &CombinedCollisionWorld<'_>, current_tick: u32) {
-        if self.resolved() || current_tick == self.shot.fire_tick {
+    pub(crate) fn step(
+        &mut self,
+        world: &CombinedCollisionWorld<'_>,
+        bodies: &MarchBodies<'_>,
+        current_tick: u32,
+    ) {
+        if current_tick == self.shot.fire_tick {
+            return;
+        }
+        if std::mem::take(&mut self.body_sweep_pending) {
+            self.sweep_bodies_before_contact(world, bodies);
+        }
+        if self.resolved() {
             return;
         }
         self.first_step_tick.get_or_insert(current_tick);
-        self.advance_cursor(world);
+        self.advance_cursor(world, bodies);
         if self.contact.is_some() {
             self.contact_tick = Some(current_tick);
         }
@@ -152,8 +212,36 @@ impl SplashMarch {
         }
     }
 
+    /// An orphaned march waiting at a world contact it found without bodies:
+    /// sweep the segment from the cursor to that contact with the shot's
+    /// frozen allegiance, and strike the first body there the row stops on.
+    /// The contact's tick stands: the cursor reached that body by then.
+    fn sweep_bodies_before_contact(
+        &mut self,
+        world: &CombinedCollisionWorld<'_>,
+        bodies: &MarchBodies<'_>,
+    ) {
+        let Some(held) = self.contact.as_ref() else {
+            return;
+        };
+        let Some(flight) = Flight::of(&self.shot) else {
+            return;
+        };
+        let length = held.distance - self.travelled;
+        if length <= 0.0 {
+            return;
+        }
+        if let Some(body) =
+            flight.contact_or_body_ahead(world, bodies, &self.shot, self.travelled, length)
+            && body.target.is_some()
+            && body.distance <= held.distance
+        {
+            self.contact = Some(body);
+        }
+    }
+
     /// One tick's cursor travel and contact search.
-    fn advance_cursor(&mut self, world: &CombinedCollisionWorld<'_>) {
+    fn advance_cursor(&mut self, world: &CombinedCollisionWorld<'_>, bodies: &MarchBodies<'_>) {
         let Some(flight) = Flight::of(&self.shot) else {
             self.exhausted = true;
             return;
@@ -167,12 +255,19 @@ impl SplashMarch {
                 distance: self.travelled,
                 point: position,
                 normal: -flight.direction,
+                target: None,
+                zone: None,
             });
             return;
         }
         let remaining = (flight.reach - self.travelled).max(0.0);
         let segment = flight.step.min(remaining);
-        if let Some(contact) = flight.contact_ahead(world, self.travelled, segment) {
+        let contact = if matches!(self.declaration, Some(BoundDeclaration::Undeclared)) {
+            flight.contact_or_body_ahead(world, bodies, &self.shot, self.travelled, segment)
+        } else {
+            flight.contact_ahead(world, self.travelled, segment)
+        };
+        if let Some(contact) = contact {
             self.contact = Some(contact);
             return;
         }
@@ -251,21 +346,23 @@ impl SplashMarch {
         };
         match declaration {
             BoundDeclaration::Empty => MarchOutcome::Refused,
-            BoundDeclaration::OffPath => match (self.contact, self.exhausted) {
-                (Some(contact), _) => MarchOutcome::HostContact(contact),
-                (None, true) => MarchOutcome::Refused,
-                (None, false) => MarchOutcome::Wait,
-            },
+            BoundDeclaration::OffPath | BoundDeclaration::Undeclared => {
+                match (&self.contact, self.exhausted) {
+                    (Some(contact), _) => MarchOutcome::HostContact(contact.clone()),
+                    (None, true) => MarchOutcome::Refused,
+                    (None, false) => MarchOutcome::Wait,
+                }
+            }
             BoundDeclaration::OnPath { distance, record } => {
                 let world_record = record.target == crate::PRESENTATION_CONTACT_TARGET;
-                match self.contact {
+                match &self.contact {
                     // A host contact nearer than the declared point wins with
                     // its own surface; so does one at a declared world point.
                     Some(contact)
                         if contact.distance < *distance
                             || (world_record && contact.distance <= distance + AT_POINT_SLACK) =>
                     {
-                        MarchOutcome::HostContact(contact)
+                        MarchOutcome::HostContact(contact.clone())
                     }
                     // A contact beyond it means the march covered it.
                     Some(_) => MarchOutcome::Declared(record.clone()),
@@ -331,13 +428,59 @@ impl Flight {
             distance: travelled + toi,
             point: position + self.direction * toi,
             normal: hit.normal,
+            target: None,
+            zone: None,
+        })
+    }
+
+    /// The first world or body contact within `length` ahead of `travelled`,
+    /// through the host projectile's own query: the shot's frozen stamp and
+    /// damage type read against the live table, so bodies its row passes are
+    /// passed and the first it stops on is struck.
+    fn contact_or_body_ahead(
+        &self,
+        world: &CombinedCollisionWorld<'_>,
+        bodies: &MarchBodies<'_>,
+        shot: &AuthorizedShot,
+        travelled: f32,
+        length: f32,
+    ) -> Option<MarchContact> {
+        let position = self.origin + self.direction * travelled;
+        let allegiance = ShotAllegiance::new(
+            bodies.registry,
+            bodies.friendly_fire,
+            AllegianceStamp::frozen(shot.pawn, shot.pawn_faction),
+            shot.damage_type,
+        );
+        let impact = crate::sim::resolve_projectile_impact(
+            world,
+            bodies.registry,
+            bodies.hit_zone_store,
+            bodies.anim_time,
+            position,
+            self.direction,
+            length,
+            self.radius,
+            None,
+            shot.pawn,
+            allegiance,
+            shot.damage,
+        )?;
+        let toi = (impact.point - position).dot(self.direction).max(0.0);
+        Some(MarchContact {
+            distance: travelled + toi,
+            point: impact.point,
+            normal: impact.normal,
+            target: impact.target,
+            zone: impact.zone,
         })
     }
 }
 
 /// One march's release: who fired it, and what the host settled.
 pub(crate) struct Released {
-    pub(crate) client_id: u64,
+    /// `None` for an orphaned march, whose client left.
+    pub(crate) client_id: Option<u64>,
     pub(crate) shot_id: postretro_combat_model::ShotId,
     /// Where the march's cursor stood when it released.
     pub(crate) cursor: Vec3,
@@ -410,13 +553,16 @@ impl MarchRelease {
 /// the Projectiles stage, before host projectiles advance and before AI.
 /// `on_march_release` hears every release, refusals included, so the
 /// observer flight can end where the march did, and names the shot's
-/// projectile presentation for its impact cue.
+/// projectile presentation for its impact cue. `anim_time` poses hit zones
+/// for an orphaned march's body sweep, as it does for host projectiles.
 #[allow(clippy::too_many_arguments)]
 pub fn host_step_splash_marches(
     server: &mut crate::NetServer,
     registry: &mut postretro_entities::EntityRegistry,
+    friendly_fire: postretro_entities::LiveFriendlyFire<'_>,
     world: &CombinedCollisionWorld<'_>,
     hit_zone_store: &crate::scripting_systems::hit_zones::HitZoneStore,
+    anim_time: f64,
     allocator: &crate::NetworkIdAllocator,
     open_shots: &mut crate::OpenAuthorizedShots,
     current_tick: u32,
@@ -430,8 +576,10 @@ pub fn host_step_splash_marches(
     let mut accepted_any_hit = false;
     for released in step_and_release(
         registry,
+        friendly_fire,
         world,
         hit_zone_store,
+        anim_time,
         allocator,
         open_shots,
         current_tick,
@@ -456,10 +604,13 @@ pub fn host_step_splash_marches(
 
 /// The march half of [`host_step_splash_marches`]: each released blast's
 /// result, in release order, without sending anything.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn step_and_release(
     registry: &mut postretro_entities::EntityRegistry,
+    friendly_fire: postretro_entities::LiveFriendlyFire<'_>,
     world: &CombinedCollisionWorld<'_>,
     hit_zone_store: &crate::scripting_systems::hit_zones::HitZoneStore,
+    anim_time: f64,
     allocator: &crate::NetworkIdAllocator,
     open_shots: &mut crate::OpenAuthorizedShots,
     current_tick: u32,
@@ -488,7 +639,16 @@ pub(crate) fn step_and_release(
         if current_tick == march.shot.fire_tick {
             continue;
         }
-        march.step(world, current_tick);
+        march.step(
+            world,
+            &MarchBodies {
+                registry: &*registry,
+                friendly_fire,
+                hit_zone_store,
+                anim_time,
+            },
+            current_tick,
+        );
         let outcome = march.outcome();
         if outcome == MarchOutcome::Wait {
             continue;
@@ -500,6 +660,7 @@ pub(crate) fn step_and_release(
         let deciding_tick = march.deciding_tick(&outcome, current_tick);
         let result = release(
             registry,
+            friendly_fire,
             world,
             hit_zone_store,
             allocator,
@@ -521,8 +682,10 @@ pub(crate) fn step_and_release(
 
 /// The one authoritative blast at the deciding point. Occlusion and the
 /// entity set read this release tick's world.
+#[allow(clippy::too_many_arguments)]
 fn release(
     registry: &mut postretro_entities::EntityRegistry,
+    friendly_fire: postretro_entities::LiveFriendlyFire<'_>,
     world: &CombinedCollisionWorld<'_>,
     hit_zone_store: &crate::scripting_systems::hit_zones::HitZoneStore,
     allocator: &crate::NetworkIdAllocator,
@@ -557,21 +720,33 @@ fn release(
         outcome: ActivationOutcome::Hit(DamagePayload {
             amount: shot.damage,
             impulse: Vec3::ZERO,
-            damage_type: None,
+            damage_type: shot.damage_type,
         }),
     };
+    // The shot's own stamp, never its pawn's live faction: a march may
+    // release after the pawn left.
+    let stamp = AllegianceStamp::frozen(shot.pawn, shot.pawn_faction);
     let impact = match outcome {
         MarchOutcome::Wait | MarchOutcome::Refused => return refused,
-        MarchOutcome::HostContact(contact) => hit(contact.point, contact.normal, None, None),
+        // A body an orphaned march struck is the impact target, as a host
+        // rocket's is, so the weapon's direct push composes with splash.
+        MarchOutcome::HostContact(contact) => {
+            hit(contact.point, contact.normal, contact.target, contact.zone)
+        }
         MarchOutcome::Declared(record) => {
-            // Keep the declared target only if it remains shot-eligible;
-            // otherwise the blast keeps the declared point and normal.
+            // Keep the declared target only if it remains shot-eligible and the
+            // shot lands on it under the live table, as a direct projectile's
+            // declaration does: a body it passes or reduces to nothing is
+            // dropped, and the blast keeps the declared point and normal.
             let target = (record.target != crate::PRESENTATION_CONTACT_TARGET)
                 .then(|| {
                     allocator.entity_for_network_id(postretro_net::wire::NetworkId(record.target))
                 })
                 .flatten()
-                .filter(|target| declared_target_live(registry, *target));
+                .filter(|target| {
+                    declared_target_live(registry, *target)
+                        && crate::shot_lands_on(registry, friendly_fire, shot, *target)
+                });
             let zone = target.and(record.zone.clone());
             hit(
                 Vec3::from_array(record.point),
@@ -582,6 +757,7 @@ fn release(
         }
     };
     let direction = shot.projectile_direction.unwrap_or(Vec3::ZERO);
+    let attacker = registry.exists(shot.pawn).then_some(shot.pawn);
     // Splash replaces direct health damage, but a declared enemy still takes
     // the weapon's direct push, as from a host rocket.
     if impact.target.is_some()
@@ -595,13 +771,15 @@ fn release(
                 knockback.upward_bias,
                 direction,
             ),
-            damage_type: None,
+            damage_type: shot.damage_type,
         });
         crate::sim::apply_authorized_shot_impact_damage(
             registry,
+            friendly_fire,
             shot.weapon,
-            Some(shot.pawn),
+            attacker,
             Some(shot.pawn_life),
+            stamp,
             &direct_push,
             shot.credit_source.clone(),
             0.0,
@@ -610,6 +788,7 @@ fn release(
     let mut damaged_pawns = Vec::new();
     let hit_accepted = crate::sim::splash::emit_shot_splash_damage(
         registry,
+        friendly_fire,
         hit_zone_store,
         world,
         impact.point,
@@ -625,6 +804,7 @@ fn release(
         shot.pawn,
         Some(shot.pawn_life),
         true,
+        stamp,
         shot.credit_source.clone(),
         shot.damage_type,
         on_impact,

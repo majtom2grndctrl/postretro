@@ -83,9 +83,9 @@ fn status_presence_payload_matches_host_at_serialize() {
 
     registry.set_status_applications_immediate(true);
     let source = registry.intern_status_source("weapon.incendiary");
-    registry.apply_status(enemy, 1, StatusApplier::Source(source), source);
+    registry.apply_status(enemy, 1, StatusApplier::Source(source), source, None);
     assert_eq!(presence(&registry, &set, &mut allocator), [0b10]);
-    registry.apply_status(enemy, 0, StatusApplier::Source(source), source);
+    registry.apply_status(enemy, 0, StatusApplier::Source(source), source, None);
     assert_eq!(presence(&registry, &set, &mut allocator), [0b11]);
     registry.clear_status(enemy, 0);
     registry.clear_status(enemy, 1);
@@ -203,6 +203,7 @@ fn snapshot(sequence: u32, records: Vec<EntityRecord>) -> SnapshotMessage {
         state_schema_fingerprint: [0u8; 32],
         state_records: Vec::new(),
         faction_sentiment_record: None,
+        friendly_fire_record: None,
         ghost_audio: None,
         server_script_time: 0.0,
         level_tick: 0,

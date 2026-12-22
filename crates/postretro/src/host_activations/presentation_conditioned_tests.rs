@@ -1756,6 +1756,7 @@ fn conditioned_client_dummy_hit_commits_host_damage_owner_credit_and_despawn() {
         ),
         &client_ctx.registry.borrow(),
         &postretro_sim::scripting_systems::hit_zones::HitZoneStore::new(),
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         0.0,
         DT as f32,
     )
@@ -1805,6 +1806,7 @@ fn conditioned_client_dummy_hit_commits_host_damage_owner_credit_and_despawn() {
             shot_id,
             pawn,
             pawn_life: 0,
+            pawn_faction: None,
             weapon,
             fire_tick: h.tick,
             damage: 48.0,
@@ -1871,6 +1873,7 @@ fn conditioned_client_dummy_hit_commits_host_damage_owner_credit_and_despawn() {
     let accepted = netcode::host_flush_pending_hit_declarations(
         &mut h.server,
         &mut ctx.registry.borrow_mut(),
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         &h.host.collision_world,
         &h.allocator,
         &h.owners,

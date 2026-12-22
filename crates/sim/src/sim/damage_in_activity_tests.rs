@@ -197,6 +197,7 @@ fn spawn_projectile_from(
                 credit_source: "test.projectile".to_string(),
                 owner_pawn,
                 owner_life,
+                owner_faction: None,
                 owner_weapon,
                 attackerless: false,
                 spawned: false,

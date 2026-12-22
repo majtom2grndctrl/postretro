@@ -26,6 +26,10 @@ pub struct AuthorizedShot {
     /// after the pawn respawned touches no NPC's meter or attacker ledger.
     /// Host authority data; never on the wire.
     pub pawn_life: u32,
+    /// `pawn`'s faction at FIRE, `None` when unaligned: the shot's hits read
+    /// the row for it after the pawn respawned or left. Host authority data;
+    /// never on the wire.
+    pub pawn_faction: Option<f32>,
     pub weapon: EntityId,
     pub fire_tick: u32,
     pub damage: f32,

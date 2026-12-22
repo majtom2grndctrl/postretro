@@ -215,6 +215,11 @@ const UI_THEME_LUAU_SRC: &str = include_str!("../../../sdk/lib/ui/theme.luau");
 /// `require("postretro")`.
 const AUDIO_LUAU_SRC: &str = include_str!("../../../sdk/lib/audio.luau");
 
+/// SDK library prelude — `combat.luau` returns the allegiance builders, verbs
+/// and built-in faction names for the `postretro/combat` virtual module only:
+/// never bare globals, never on `require("postretro")`.
+const COMBAT_LUAU_SRC: &str = include_str!("../../../sdk/lib/combat.luau");
+
 /// SDK library prelude — `game_state.luau` captures the temporary frozen
 /// engine-state reference tree bridge and returns `getGameState`.
 const GAME_STATE_LUAU_SRC: &str = include_str!("../../../sdk/lib/game_state.luau");
@@ -254,8 +259,6 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "scopeReactions",
     "defineEntity",
     "defineMod",
-    "defineFaction",
-    "sentiment",
     "configureCommand",
     "defineFluid",
     "defineGhostStyle",
@@ -288,8 +291,7 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
 /// rest are system-reaction body constructors that pair with `defineReaction` to
 /// emit `playSound` / `rumble` / `flashScreen` / `vignette` / `screenShake`,
 /// the UI-stack (`showDialog` /
-/// `openMenu` / `closeDialog`) primitives, live directional
-/// faction-sentiment writes (`setSentiment` / `adjustSentiment`),
+/// `openMenu` / `closeDialog`) primitives,
 /// the text-entry helpers (`openTextEntry` wraps `showDialog` for the engine
 /// keyboard; `KEYBOARD_TREE` is its registry name constant), reserved button
 /// actions (`CLOSE_DIALOG_ACTION`, `EXIT_TO_DESKTOP_ACTION`,
@@ -330,8 +332,6 @@ pub(super) const UI_REACTIONS_FIELDS: &[&str] = &[
     "createCharacter",
     "deleteCharacter",
     "checkpoint",
-    "setSentiment",
-    "adjustSentiment",
     "appendText",
     "backspaceText",
     "clearText",
@@ -402,6 +402,19 @@ const AUDIO_FIELDS: &[&str] = &["setGhostAudio"];
 /// Authoritative runtime export names for `require("postretro/audio")`.
 pub const POSTRETRO_AUDIO_MODULE_EXPORTS: &[&str] = &["setGhostAudio"];
 
+/// Authoritative runtime export names for `require("postretro/combat")`: the
+/// whole of `combat.luau`'s table.
+pub const POSTRETRO_COMBAT_MODULE_EXPORTS: &[&str] = &[
+    "playerFaction",
+    "defaultEnemyFaction",
+    "defineFaction",
+    "sentiment",
+    "friendlyFire",
+    "setSentiment",
+    "adjustSentiment",
+    "setFriendlyFire",
+];
+
 /// Authoritative runtime export names for `require("postretro/ui")`.
 pub const POSTRETRO_UI_MODULE_EXPORTS: &[&str] = &[
     "Text",
@@ -467,8 +480,6 @@ pub const POSTRETRO_UI_MODULE_EXPORTS: &[&str] = &[
     "createCharacter",
     "deleteCharacter",
     "checkpoint",
-    "setSentiment",
-    "adjustSentiment",
     "appendText",
     "backspaceText",
     "clearText",
@@ -500,8 +511,6 @@ pub const POSTRETRO_ROOT_MODULE_EXPORTS: &[&str] = &[
     "scopeReactions",
     "defineEntity",
     "defineMod",
-    "defineFaction",
-    "sentiment",
     "configureCommand",
     "defineFluid",
     "defineGhostStyle",
@@ -810,8 +819,9 @@ pub fn evaluate_prelude(
             source_name: "sdk/lib/ui/state.luau".to_string(),
         })?;
 
-    // Evaluate `audio.luau` for the `postretro/audio` virtual module only.
+    // Evaluate `audio.luau` and `combat.luau` for their virtual modules only.
     let audio_sdk = eval_sdk_table(lua, AUDIO_LUAU_SRC, "audio.luau")?;
+    let combat_sdk = eval_sdk_table(lua, COMBAT_LUAU_SRC, "combat.luau")?;
 
     // Step 7: evaluate `runtime.luau` and promote its table to global `runtime`.
     // The builders are pure (no primitive dependency), so ordering relative to
@@ -877,6 +887,7 @@ pub fn evaluate_prelude(
                 ui_state_sdk,
                 ui_theme_sdk,
                 audio_sdk,
+                combat_sdk,
             },
         )?;
     }
@@ -902,6 +913,7 @@ struct LuauSdkExportInventory {
     ui_state_sdk: Table,
     ui_theme_sdk: Table,
     audio_sdk: Table,
+    combat_sdk: Table,
 }
 
 fn populate_virtual_modules(
@@ -982,6 +994,19 @@ fn populate_virtual_modules(
         "audio.luau",
     )?;
     virtual_modules.register_from_table(lua, "postretro/audio", audio_module)?;
+
+    let combat_module = lua
+        .create_table()
+        .map_err(|e| ScriptError::InvalidArgument {
+            reason: format!("failed to allocate `postretro/combat` virtual module inventory: {e}"),
+        })?;
+    copy_fields_to_table(
+        &combat_module,
+        &inventory.combat_sdk,
+        POSTRETRO_COMBAT_MODULE_EXPORTS,
+        "combat.luau",
+    )?;
+    virtual_modules.register_from_table(lua, "postretro/combat", combat_module)?;
 
     let root_module = lua
         .create_table()
@@ -1273,6 +1298,38 @@ mod tests {
         );
         let bare: mlua::Value = lua.globals().get("setGhostAudio").unwrap();
         assert!(bare.is_nil(), "setGhostAudio is never a bare global");
+    }
+
+    // The allegiance names resolve from `postretro/combat` only; they
+    // are not bare globals and not on the root or UI module.
+    #[test]
+    fn combat_module_export_inventory_matches_the_evaluated_module() {
+        let lua = Lua::new();
+        let modules = LuauVirtualModuleRegistry::new();
+        evaluate_prelude(&lua, Some(&modules)).expect("SDK prelude must evaluate");
+        let combat = modules
+            .get("postretro/combat")
+            .expect("postretro/combat is registered");
+        let actual = combat
+            .pairs::<String, mlua::Value>()
+            .map(|entry| entry.map(|(field, _)| field))
+            .collect::<Result<BTreeSet<_>, _>>()
+            .expect("string-keyed module");
+        let expected = POSTRETRO_COMBAT_MODULE_EXPORTS
+            .iter()
+            .map(|field| (*field).to_string())
+            .collect::<BTreeSet<_>>();
+        assert_eq!(actual, expected);
+        let root = modules.get("postretro").unwrap();
+        let ui = modules.get("postretro/ui").unwrap();
+        for name in POSTRETRO_COMBAT_MODULE_EXPORTS {
+            let bare: mlua::Value = lua.globals().get(*name).unwrap();
+            assert!(bare.is_nil(), "`{name}` is never a bare global");
+            for (module, table) in [("postretro", &root), ("postretro/ui", &ui)] {
+                let field: mlua::Value = table.get(*name).unwrap();
+                assert!(field.is_nil(), "`{module}` must not export `{name}`");
+            }
+        }
     }
 
     #[test]

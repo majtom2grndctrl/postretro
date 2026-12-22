@@ -301,7 +301,7 @@ fn write_slot(path: &std::path::Path, slot: &mut SlotFile, document: LedgerDocum
     }
     match write_document(path, &document) {
         Ok(()) => {
-            *slot = SlotFile::Occupied(document);
+            *slot = SlotFile::Occupied(Box::new(document));
             true
         }
         Err(error) => {
@@ -326,7 +326,8 @@ impl SaveSlots {
     }
 
     /// Write the selected run at a level start or checkpoint: the level it
-    /// reached, the checkpoint, its live run-scoped globals and sentiment, and
+    /// reached, the checkpoint, its live run-scoped globals, sentiment and
+    /// friendly-fire rows, and
     /// the save time. Everything else the run file held, unknown sections
     /// included, is kept.
     pub(crate) fn save_run_progress(
@@ -372,6 +373,7 @@ impl SaveSlots {
             run,
             slots: live.slots,
             faction_sentiment: live.faction_sentiment,
+            friendly_fire: live.friendly_fire,
             ..previous
         })
     }
@@ -506,6 +508,7 @@ impl SaveSlots {
                 }),
                 slots: live.slots,
                 faction_sentiment: live.faction_sentiment,
+                friendly_fire: live.friendly_fire,
                 ..LedgerDocument::default()
             },
         )

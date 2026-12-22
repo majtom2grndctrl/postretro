@@ -129,7 +129,8 @@ fn e16_ts_and_luau_mods_produce_identical_vocabulary_manifests() {
             "corrosive",
             "flechette",
             "fire",
-            "acid"
+            "acid",
+            "mend"
         ]
     );
     assert_eq!(ts.defense.default_damage_type, Some(0), "ballistic");
@@ -295,7 +296,7 @@ fn dev_mod_loads_clean_with_e16_content() {
 
 // Every dev-mod weapon names its type: the plasma bolt plasma, the
 // rocket explosive, the elemental rifle shock, the incendiary rifle fire, the
-// rest ballistic.
+// mend sidearm mend, the rest ballistic.
 #[test]
 fn dev_weapons_name_their_damage_types() {
     let manifest = dev_manifest();
@@ -311,6 +312,7 @@ fn dev_weapons_name_their_damage_types() {
             "reference_rocket" => "explosive",
             "elemental_rifle" => "shock",
             "incendiary_rifle" => "fire",
+            "mend_pistol" => "mend",
             _ => "ballistic",
         };
         let handle = weapon

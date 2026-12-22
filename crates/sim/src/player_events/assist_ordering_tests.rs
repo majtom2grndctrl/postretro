@@ -116,6 +116,7 @@ fn simulate(world: &World, state: &mut AssistState, assist_held: bool) -> TickEv
         0,
         &FactionRegistry::default(),
         &world.script_ctx.faction_sentiment,
+        &Default::default(),
         None,
         &edges,
         &edges,

@@ -868,6 +868,7 @@ type ImpactEffectWire =
   | { primitive: "setHealth", target: "@impact.target", args: { value: any, afterMs: number? } }
   | { primitive: "setLifeState", target: "@impact.target", args: { state: string, after_ms: number? } }
   | { primitive: "setState", target: "@impact.target", args: { name: string, value: any } }
+  | { primitive: "grantHealth", target: "@impact.target", args: { amount: any } }
   | { primitive: "grantHealth", target: "@impact.source", args: { amount: any } }
   | { primitive: "grantAmmo", target: "@impact.source", args: { type: string, amount: any } }
   | { primitive: "grantLayer", target: "@impact.source", args: { layer: DefenseLayer, amount: any? } }
@@ -894,6 +895,12 @@ export type TargetHandle = {
   --- Health writes preserve named life states. Literals must be finite, and
   --- non-finite IR arithmetic resolves to zero.
   setHealth: (self: TargetHandle, value: NumberValue, opts: { afterMs: number? }?) -> Effect,
+  --- Add health to the hit entity through the grant chokepoint pickups use, so
+  --- a mend weapon heals what it hits: `impact.target:grantHealth(impact.raw)`.
+  --- A target without health warns and skips; a settled stateless NPC refuses
+  --- revival. Health grants leave named life states in place. Target layer and
+  --- ammo grants do not exist.
+  grantHealth: (self: TargetHandle, amount: NumberValue) -> Effect,
   --- Whether the target NPC already occupies this state when the impact is evaluated.
   inLifeState: (self: TargetHandle, name: string) -> BoolRef,
   --- Enter an authored NPC life state. Omit `afterMs` for an immediate change; a present zero defers it.
@@ -946,10 +953,12 @@ export type SourceHandle = {
   adjustSentimentToward: (self: SourceHandle, toward: TargetHandle | SourceHandle, delta: NumberValue) -> Effect,
 }
 --- One impact's facts. `amount` is points dealt; `raw` is the incoming amount
---- after hit zones; `absorbed` is the layers' share; `broke` is true when this hit
---- emptied a layer; `type(damageType)` is true when the hit dealt that type;
---- `status(h)` is true when this impact is a tick of `h`.
-export type Impact = { target: TargetHandle, source: SourceHandle, amount: NumberRef, raw: NumberRef, absorbed: NumberRef, broke: BoolRef, type: (damageType: DamageType) -> BoolRef, status: (status: Status) -> BoolRef }
+--- after hit zones, before the friendly-fire row, type and layers; `absorbed` is the layers'
+--- share; `broke` is true when this hit emptied a layer; `damageScale` is the
+--- friendly-fire row's damage scale on this hit, 1 with no row;
+--- `type(damageType)` is true when the hit dealt that type; `status(h)` is true
+--- when this impact is a tick of `h`.
+export type Impact = { target: TargetHandle, source: SourceHandle, amount: NumberRef, raw: NumberRef, absorbed: NumberRef, broke: BoolRef, damageScale: NumberRef, type: (damageType: DamageType) -> BoolRef, status: (status: Status) -> BoolRef }
 export type ImpactEvent = {
   kind: "impact",
   isOverride: boolean,
@@ -1289,22 +1298,15 @@ declare function defineEntity<T>(descriptor: T & EntityTypeDescriptor): T
 --- declare the same id to connect. `id` must match `[A-Za-z0-9_.-]{1,64}`;
 --- `:` is not allowed, and the id may not consist entirely of dots.
 --- `version` is displayed and never compared; neither field is a
---- security mechanism. Optional arrays include `entities`, `factions`, `sentiment`, `fluids`, `ghostStyles`, `maps`, `uiTrees`,
+--- security mechanism. Optional arrays include `entities`, `factions`, `sentiment`, `friendlyFire`, `fluids`, `ghostStyles`, `maps`, `uiTrees`,
 --- `presentationTemplates`, `reactions`, `events`, `crossings`, `triggerEvents`,
 --- `triggerPools`, `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one
 --- descriptor or an array of them, at most one per source kind.
 --- `factionSentimentDecay` is an optional non-negative return-to-baseline
---- rate and defaults to zero (hold).
+--- rate and defaults to zero (hold). `friendlyFireDefaults` holds the
+--- `sameFaction` and `crossFaction` rows a pair without its own
+--- `friendlyFire` row takes.
 declare function defineMod(config: ModManifestInput): ModManifest
---- Pure builder for a stable named faction declaration. Include the result in
---- `defineMod({ factions = { ... } })`; archetypes refer to its name through
---- `components.faction`. Names beginning with `@postretro.` are engine-reserved.
-declare function defineFaction(name: string): FactionDescriptor
---- Build one directed relationship for `sentiment` in the returned mod
---- manifest. Negative sentiment is hostile, zero neutral, positive allied.
---- Optional non-negative `decay` overrides the global return rate; zero holds
---- this pair after a runtime change.
-declare function sentiment(fromFaction: string, toFaction: string, values: { sentiment: number, tolerance: number, decay: number? }): FactionSentimentDescriptor
 --- Configure one engine command for `input.commands` in the returned mod
 --- manifest: its default bindings on each device class, and its label,
 --- category, order and visibility in the controls panel. Pure: returns one
@@ -1528,18 +1530,6 @@ declare function deleteCharacter(index: number): SystemReactionStep
 --- SystemReactionStep.
 declare function checkpoint(name: string): SystemReactionStep
 
---- Set the live sentiment from faction `from` toward faction `to` at frame end.
---- The pair is directional and baseline content remains immutable. Negative
---- values degrade the relationship; positive values bond it. Unknown faction
---- names warn and no-op.
-declare function setSentiment(from: string, to: string, value: number): SystemReactionStep
-
---- Add `delta` to the current live sentiment from faction `from` toward
---- faction `to` at frame end, or its authored baseline when unchanged. The
---- pair is directional. Negative deltas degrade the relationship; positive
---- deltas bond it. Unknown faction names warn and no-op.
-declare function adjustSentiment(from: string, to: string, delta: number): SystemReactionStep
-
 --- System reaction (M13 Text Entry): append `text` to the current string
 --- value of the writable String slot `slot` at the game-logic stage. Readonly-
 --- gated through the same writable-slot gate as `setState` -- a readonly slot
@@ -1643,6 +1633,8 @@ export type ModManifestInput = {
   factions: {FactionDescriptor}?,
   sentiment: {FactionSentimentDescriptor}?,
   factionSentimentDecay: number?,
+  friendlyFire: {FriendlyFireDescriptor}?,
+  friendlyFireDefaults: FriendlyFireDefaults?,
   fluids: {FluidDescriptor}?,
   ghostStyles: {GhostStyleDescriptor}?,
   uiTrees: {ModUiTree}?,

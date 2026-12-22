@@ -475,6 +475,7 @@ impl Host {
             0,
             &Default::default(),
             &RefCell::new(Default::default()),
+            &Default::default(),
             None,
             &edges,
             &edges,

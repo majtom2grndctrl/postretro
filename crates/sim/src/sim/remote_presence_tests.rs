@@ -168,6 +168,7 @@ impl Fixture {
             0,
             &FactionRegistry::default(),
             &RefCell::new(FactionSentimentState::default()),
+            &Default::default(),
             None,
             &edges,
             &edges,

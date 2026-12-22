@@ -183,7 +183,7 @@ impl Session {
                 "the client's schema matches the host's: no batch drops"
             );
             self.replication
-                .apply_ack(*client_id, sequence, &outcome.slot_baselines, None);
+                .apply_ack(*client_id, sequence, &outcome.slot_baselines, None, None);
             fires.push(machine.ready_fires());
         }
         fires

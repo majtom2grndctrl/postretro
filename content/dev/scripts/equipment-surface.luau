@@ -107,6 +107,7 @@ M.equipmentSurfaceGrunt = P.defineEntity({
     equipment = { { set = M.rifleKit, weight = 3 }, { set = M.plasmaKit }, { set = M.disarmedKit, weight = 0 } },
     behavior = {
       initial = "idle", moveSpeed = 3,
+      candidateFilter = P.candidate.died["not"](P.candidate.died),
       activities = {
         idle = { animation = "idle", motion = "hold" },
         kite = { animation = "walk", motion = "strafe" },
@@ -118,7 +119,7 @@ M.equipmentSurfaceGrunt = P.defineEntity({
         jab = { animation = "shoot", motion = "hold", action = { attack = equipmentJab } },
       },
       transitions = {
-        ["*"] = { { to = "idle", when = noTarget } },
+        ["*"] = { { to = "idle", when = noTarget }, { to = "idle", when = P.brain.targetDied } },
         idle = {
           { to = "kite", when = closePlasma },
           { to = "drawRifle", when = drawRifle },

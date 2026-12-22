@@ -10,7 +10,7 @@
 //
 // Map-placeable via `"classname" "shadow_hunter"`.
 
-import { brain, defineAttack, defineEntity } from "postretro";
+import { brain, candidate, defineAttack, defineEntity } from "postretro";
 import { melee } from "./attack-tokens";
 
 const DETECTION_RANGE = 30;
@@ -77,6 +77,9 @@ export const shadowHunterEntity = defineEntity({
       initial: "idle",
       moveSpeed: 5,
       engagementRadius: CLAW_RANGE,
+      // The engine leaves a dead target to the graph: this and the
+      // `targetDied` row turn it from a corpse to the next living target.
+      candidateFilter: candidate.died.not(),
       activities: {
         idle: { animation: "idle", motion: "hold" },
         alert: { animation: "snarl", motion: "hold" },
@@ -107,7 +110,10 @@ export const shadowHunterEntity = defineEntity({
         retreat: { animation: "run", motion: "moveToAnchor" },
       },
       transitions: {
-        "*": [{ to: "idle", when: brain.hasTarget.not() }],
+        "*": [
+          { to: "idle", when: brain.hasTarget.not() },
+          { to: "idle", when: brain.targetDied },
+        ],
         idle: [
           {
             to: "alert",

@@ -78,6 +78,7 @@ impl Observer {
                         half_extents: Vec3::ONE,
                         offset: Vec3::ZERO,
                     },
+                    on_pawn: false,
                 },
             )
             .unwrap();

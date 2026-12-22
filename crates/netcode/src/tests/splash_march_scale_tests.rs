@@ -124,6 +124,7 @@ fn host_rocket(registry: &mut EntityRegistry, owner: EntityId, origin: Vec3) {
                 credit_source: "weapon.test.scale".to_string(),
                 owner_pawn: owner,
                 owner_life: 0,
+                owner_faction: None,
                 owner_weapon: owner,
                 attackerless: false,
                 spawned: false,
@@ -192,8 +193,10 @@ fn splash_march_scale_row() {
         let started = Instant::now();
         let released = crate::splash_march::step_and_release(
             &mut registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &combined,
             &hit_zones,
+            0.0,
             &allocator,
             &mut open_shots,
             tick,
@@ -219,7 +222,15 @@ fn splash_march_scale_row() {
         let poses = door_poses(tick);
         let combined = CombinedCollisionWorld::new(&world, &movers, &poses);
         let started = Instant::now();
-        let contacts = crate::sim::advance(&registry, &combined, &hit_zones, 0.0, DT, &mut |_| {});
+        let contacts = crate::sim::advance(
+            &registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
+            &combined,
+            &hit_zones,
+            0.0,
+            DT,
+            &mut |_| {},
+        );
         let elapsed = started.elapsed();
         std::hint::black_box(contacts);
         if tick > WARM_TICKS {

@@ -320,6 +320,7 @@ impl FullSession {
             self.descriptor_generation,
             &FactionRegistry::default(),
             &RefCell::new(FactionSentimentState::default()),
+            &Default::default(),
             None,
             &HashMap::from([(player, use_press)]),
             &HashMap::from([(player, drop)]),

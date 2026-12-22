@@ -32,6 +32,12 @@ impl EntityStateComponent {
     pub fn set(&mut self, name: impl Into<String>, value: f32) {
         self.values.insert(name.into(), value);
     }
+
+    /// Clear a field so it reads as never written. Returns the value it held.
+    /// Engine-owned optional state uses this when absence carries meaning.
+    pub fn remove(&mut self, name: &str) -> Option<f32> {
+        self.values.remove(name)
+    }
 }
 
 #[cfg(test)]
@@ -55,5 +61,14 @@ mod tests {
         state.set("hits", 3.0);
         assert_number_approx_eq(state.get("hits"), 3.0);
         assert_eq!(state.get_opt("hits"), Some(3.0));
+    }
+
+    #[test]
+    fn removed_field_reads_as_never_written() {
+        let mut state = EntityStateComponent::default();
+        state.set("hits", 3.0);
+        assert_eq!(state.remove("hits"), Some(3.0));
+        assert_eq!(state.get_opt("hits"), None);
+        assert_eq!(state.remove("hits"), None);
     }
 }

@@ -3,6 +3,9 @@
 //! See: context/lib/boot_sequence.md §1 · §4
 
 #[cfg(test)]
+#[path = "allegiance_drain_tests.rs"]
+mod allegiance_drain_tests;
+#[cfg(test)]
 #[path = "attack_mode_content_tests.rs"]
 mod attack_mode_content_tests;
 #[cfg(test)]

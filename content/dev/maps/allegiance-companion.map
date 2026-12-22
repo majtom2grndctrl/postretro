@@ -1,0 +1,192 @@
+// Game: Postretro
+// Format: Standard
+// Allegiance co-op playtest: players fight horde waves beside drone companions,
+// with a mend sidearm before each start. Green switch: a wave. Blue switch:
+// `allegiance.betrayal` turns the drones on the players. The E10 horde shell:
+// two staggered, full-height baffles split the east and west wave lanes.
+{
+"classname" "worldspawn"
+"data_script" "../scripts/allegiance-companion.ts"
+"corpse_budget" "8"
+"ai_wake_lead" "0"
+"wad" ""
+"_tb_mod" "dev"
+"_tb_def" "external:../../../sdk/TrenchBroom/postretro.fgd"
+{
+( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 640 0 0 ) ( 640 0 1 ) ( 640 1 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 -16 ) ( 1 0 -16 ) ( 0 1 -16 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) DebugTextures/debug_floor_grey 0 0 0 1 1
+}
+{
+( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 640 0 0 ) ( 640 0 1 ) ( 640 1 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 192 ) ( 1 0 192 ) ( 0 1 192 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+( 0 0 208 ) ( 0 1 208 ) ( 1 0 208 ) DebugTextures/debug_ceiling_grey 0 0 0 1 1
+}
+{
+( 0 0 0 ) ( 0 1 0 ) ( 0 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 16 0 0 ) ( 16 0 1 ) ( 16 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+{
+( 624 0 0 ) ( 624 1 0 ) ( 624 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 640 0 0 ) ( 640 0 1 ) ( 640 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+{
+( 16 0 0 ) ( 16 1 0 ) ( 16 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 624 0 0 ) ( 624 0 1 ) ( 624 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 0 0 1 ) ( 1 0 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 16 0 ) ( 1 16 0 ) ( 0 16 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+{
+( 16 0 0 ) ( 16 1 0 ) ( 16 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 624 0 0 ) ( 624 0 1 ) ( 624 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 512 0 ) ( 0 512 1 ) ( 1 512 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 528 0 ) ( 1 528 0 ) ( 0 528 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+{
+( 304 0 0 ) ( 304 1 0 ) ( 304 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 336 0 0 ) ( 336 0 1 ) ( 336 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 16 0 ) ( 0 16 1 ) ( 1 16 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 392 0 ) ( 1 392 0 ) ( 0 392 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+{
+( 424 0 0 ) ( 424 1 0 ) ( 424 0 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 456 0 0 ) ( 456 0 1 ) ( 456 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 140 0 ) ( 0 140 1 ) ( 1 140 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 512 0 ) ( 1 512 0 ) ( 0 512 1 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+( 0 0 192 ) ( 0 1 192 ) ( 1 0 192 ) DebugTextures/debug_wall_grey 0 0 0 1 1
+}
+}
+{
+"classname" "player_spawn"
+"origin" "72 124 24"
+"angles" "0 0 0"
+}
+{
+"classname" "player_spawn"
+"origin" "72 208 24"
+"angles" "0 0 0"
+}
+// One mend sidearm in front of each start: walk over it to pick it up.
+{
+"classname" "mend_pistol"
+"origin" "112 124 16"
+"angles" "0 0 0"
+}
+{
+"classname" "mend_pistol"
+"origin" "112 208 16"
+"angles" "0 0 0"
+}
+// Green switch: release a twelve-enemy horde wave.
+{
+"classname" "switch"
+"name" "wave_switch"
+"on_fire" "allegiance.wave"
+"fire_mode" "multiple"
+"rearm_ms" "1500"
+{
+( 16 0 0 ) ( 16 1 0 ) ( 16 0 1 ) DebugTextures/debug_wall_green 0 0 0 1 1
+( 32 0 0 ) ( 32 0 1 ) ( 32 1 0 ) DebugTextures/debug_wall_green 0 0 0 1 1
+( 0 76 0 ) ( 0 76 1 ) ( 1 76 0 ) DebugTextures/debug_wall_green 0 0 0 1 1
+( 0 108 0 ) ( 1 108 0 ) ( 0 108 1 ) DebugTextures/debug_wall_green 0 0 0 1 1
+( 0 0 46 ) ( 1 0 46 ) ( 0 1 46 ) DebugTextures/debug_wall_green 0 0 0 1 1
+( 0 0 78 ) ( 0 1 78 ) ( 1 0 78 ) DebugTextures/debug_wall_green 0 0 0 1 1
+}
+}
+// Blue switch: the drones turn on the players.
+{
+"classname" "switch"
+"name" "betrayal_switch"
+"on_fire" "allegiance.betrayal"
+"fire_mode" "multiple"
+"rearm_ms" "1500"
+{
+( 16 0 0 ) ( 16 1 0 ) ( 16 0 1 ) DebugTextures/debug_wall_blue 0 0 0 1 1
+( 32 0 0 ) ( 32 0 1 ) ( 32 1 0 ) DebugTextures/debug_wall_blue 0 0 0 1 1
+( 0 148 0 ) ( 0 148 1 ) ( 1 148 0 ) DebugTextures/debug_wall_blue 0 0 0 1 1
+( 0 180 0 ) ( 1 180 0 ) ( 0 180 1 ) DebugTextures/debug_wall_blue 0 0 0 1 1
+( 0 0 46 ) ( 1 0 46 ) ( 0 1 46 ) DebugTextures/debug_wall_blue 0 0 0 1 1
+( 0 0 78 ) ( 0 1 78 ) ( 1 0 78 ) DebugTextures/debug_wall_blue 0 0 0 1 1
+}
+}
+// Drone companions between the starts and the wave lanes. `enemy` is the dev death-lifecycle tag, not an allegiance.
+{
+"classname" "drone_companion"
+"origin" "152 140 0"
+"angles" "0 0 0"
+"_tags" "enemy allegiance-drone"
+}
+{
+"classname" "drone_companion"
+"origin" "152 192 0"
+"angles" "0 0 0"
+"_tags" "enemy allegiance-drone"
+}
+// Each fan extends north from its origin. One lane sits beyond the baffles.
+{
+"classname" "entity_spawner"
+"origin" "218 112 0"
+"angles" "0 0 0"
+"archetype" "e10_horde_enemy"
+"count" "6"
+"_tags" "allegiance-wave-spawner"
+"spawned_tags" "enemy allegiance-wave"
+}
+{
+"classname" "entity_spawner"
+"origin" "520 216 0"
+"angles" "0 0 0"
+"archetype" "e10_horde_enemy"
+"count" "6"
+"_tags" "allegiance-wave-spawner"
+"spawned_tags" "enemy allegiance-wave"
+}
+{
+"classname" "light"
+"origin" "148 180 150"
+"light" "420"
+"_falloff_range" "360"
+"_color" "255 218 182"
+}
+{
+"classname" "light"
+"origin" "146 414 150"
+"light" "420"
+"_falloff_range" "320"
+"_color" "198 220 255"
+}
+{
+"classname" "light"
+"origin" "380 274 150"
+"light" "280"
+"_falloff_range" "280"
+"_color" "255 184 136"
+}
+{
+"classname" "light"
+"origin" "544 300 150"
+"light" "420"
+"_falloff_range" "360"
+"_color" "255 218 182"
+}

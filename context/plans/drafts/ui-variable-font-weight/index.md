@@ -67,8 +67,7 @@ Text({ content: "Ammo" });                 // `primary` at `regular`
 - **Docs.** `docs/scripting-reference.md` §Factories and §Registering trees, theme, and fonts; `ui.md` §2 at promotion.
 
 ## Open questions
-- Weight only, with the other axes as a non-goal? Recommended: yes. — owner — **blocks build**
-- Embed both variable fonts for about 0.5 MB? Recommended: yes. The rival keeps the static cuts, and mods bring their own variable fonts. — owner — **blocks build**
+- None.
 
 ## Boundary inventory
 Both runtimes ship every row.

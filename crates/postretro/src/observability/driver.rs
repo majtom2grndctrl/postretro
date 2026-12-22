@@ -132,10 +132,12 @@ fn run_headless_inner(
     session.scripting.drain_manifest_registrations();
 
     // 5. World install, segments A then B back-to-back (headless creates no light
-    //    entities, so the documented fog-first entity-id shape holds). The mesh
-    //    upload hook is a no-op — headless has no renderer, so clip tables stay
-    //    empty. Every session-owned bridge/store the sweep touches is a fresh
-    //    local instance here.
+    //    entities, so the documented fog-first entity-id shape holds). The model
+    //    sweep uploads nothing — headless has no renderer — but fills the clip
+    //    tables from its own parses, because the sim reads them: an NPC's
+    //    animation switches, its aim and every hit zone's pose. Every
+    //    session-owned bridge/store the sweep touches is a fresh local instance
+    //    here.
     let script_ctx = session.scripting.script_ctx.clone();
     // As first mod init does: the mod's `occupancy` references declare their
     // families before the level binds crossings and accumulators against them.
@@ -248,7 +250,11 @@ fn run_headless_inner(
         install_world_cpu(
             handles,
             &mut timings,
-            |_models, _clip_tables| {
+            |models, clip_tables| {
+                for model in models {
+                    crate::startup::lifecycle::model_clip_entry(&model.result)
+                        .insert_into(clip_tables, &model.handle);
+                }
                 crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
             },
             |_first_player| {},
@@ -416,10 +422,34 @@ fn run_headless_inner(
             crate::sim::TimingGate::OFF,
         );
         drop(friendly_fire);
+        // As the windowed tick does: meshes spawned this tick bind their clips,
+        // then NPC mounts follow this tick's equips and hand swaps.
+        bind_spawned_mesh_clips(
+            &registry,
+            &session.scripting.spawn_context,
+            &mesh_clip_tables,
+            &hit_zone_store,
+            &tick_events.dropped_item_meshes,
+        );
+        postretro_sim::scripting::builtins::npc_mounts::drain_equipment_changes(
+            &mut registry.borrow_mut(),
+            &data_registry.entities,
+            &mesh_clip_tables,
+            &hit_zone_store,
+        );
         drop(data_registry);
         run_headless_post_tick_reactions(
             &mut session.scripting,
             tick_events.npc_progress.iter().cloned(),
+        );
+        // A `spawnFromSpawner` in one of those reactions binds its clips on
+        // this tick too.
+        bind_spawned_mesh_clips(
+            &registry,
+            &session.scripting.spawn_context,
+            &mesh_clip_tables,
+            &hit_zone_store,
+            &[],
         );
         // Script impacts that landed after the tick evaluate before the
         // removal pass, as the frame loop's do.
@@ -472,6 +502,13 @@ fn run_headless_inner(
             });
         }
 
+        // In play the frame that draws this tick stamps the states it entered,
+        // at the tick's own clock. Without the stamp a clip never leaves its
+        // first frame, and the hit zones posed from it never move.
+        postretro_entities::components::mesh::resolve_pending_animation_stamps(
+            &mut registry.borrow_mut(),
+            anim_time,
+        );
         anim_time += TICK_DT as f64;
     }
 
@@ -504,6 +541,25 @@ fn run_headless_inner(
         doc.slots = Some(slot_dump(&script_ctx.slot_table.borrow()));
     }
     Ok(to_deterministic_json(&doc)?)
+}
+
+/// Bind clip indices for the meshes spawned since the last call, and for
+/// `dropped` items. Every archetype's clip table was filled at install.
+fn bind_spawned_mesh_clips(
+    registry: &Rc<RefCell<EntityRegistry>>,
+    spawn_context: &postretro_sim::spawner::SpawnContext,
+    clip_tables: &MeshClipTables,
+    hit_zone_store: &HitZoneStore,
+    dropped: &[postretro_entities::EntityId],
+) {
+    let mut spawned = spawn_context.take_pending_mesh_clip_resolves();
+    spawned.extend(dropped.iter().copied());
+    crate::resolve_mesh_entity_bindings_for_entities(
+        &mut registry.borrow_mut(),
+        clip_tables,
+        hit_zone_store,
+        spawned,
+    );
 }
 
 fn run_headless_post_tick_reactions(

@@ -99,9 +99,8 @@ impl App {
         // script, the data-archetype sweep (incl. player spawn), the mesh sweep's
         // CPU half, and the `levelLoad` fire — all renderer-free. The one
         // renderer-coupled step (each model's renderer entry + clip-table build)
-        // is injected as the model sweep so it stays windowed; a headless caller
-        // passes a no-op and its clip tables stay empty (the documented headless
-        // shape).
+        // is injected as the model sweep so it stays windowed; the headless driver
+        // passes one that fills the clip tables alone.
         // Cloned so the segment-B handles do not alias a `self.content_root`
         // borrow held across the call.
         let install_content_root = self.content_root.clone();

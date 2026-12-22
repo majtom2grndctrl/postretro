@@ -123,8 +123,8 @@ pub(crate) trait ModelSweep {
 }
 
 /// A sweep over parsed models: each handle is parsed here, the closure gets
-/// the parses (the renderer upload and clip tables; a headless caller passes
-/// a no-op), and the hit zones install from the same parses
+/// the parses (the renderer upload and clip tables; the headless driver
+/// fills the clip tables alone), and the hit zones install from the same parses
 /// (`install_parsed_models`). Only `install_world_cpu` builds one.
 #[cfg(any(test, feature = "observability"))]
 pub(crate) struct ParsedModelSweep<F>(pub(crate) F);

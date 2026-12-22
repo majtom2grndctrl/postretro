@@ -1,5 +1,5 @@
 // A headless batch run simulates under the mod's own declarations: its entity
-// descriptors and its factions reach every tick.
+// descriptors, its factions and its models' animation clips reach every tick.
 // See: context/lib/entity_model.md §7c · docs/agent-runs.md
 
 use std::process::Command;
@@ -13,6 +13,17 @@ use support::{compile_dev_map, workspace_root};
 /// The document `--headless` prints for `ticks` ticks of `map` with no input,
 /// holding only the `brain` components.
 fn brains_after(map: &std::path::Path, ticks: u32) -> serde_json::Value {
+    components_after(map, ticks, "brain", serde_json::json!([]))
+}
+
+/// The document `--headless` prints for `ticks` ticks of `map` under `commands`,
+/// holding only the `component` components.
+fn components_after(
+    map: &std::path::Path,
+    ticks: u32,
+    component: &str,
+    commands: serde_json::Value,
+) -> serde_json::Value {
     let temp = tempfile::tempdir().expect("create runspec directory");
     let runspec = temp.path().join("runspec.json");
     std::fs::write(
@@ -20,7 +31,8 @@ fn brains_after(map: &std::path::Path, ticks: u32) -> serde_json::Value {
         serde_json::json!({
             "map": map.display().to_string(),
             "ticks": ticks,
-            "dump": { "component": "brain", "events": false, "slots": false }
+            "commands": commands,
+            "dump": { "component": component, "events": false, "slots": false }
         })
         .to_string(),
     )
@@ -39,7 +51,7 @@ fn brains_after(map: &std::path::Path, ticks: u32) -> serde_json::Value {
     serde_json::from_slice(&run.stdout).expect("stdout is one JSON document")
 }
 
-fn brains_tagged<'a>(
+fn components_tagged<'a>(
     document: &'a serde_json::Value,
     tag: &'a str,
 ) -> impl Iterator<Item = &'a serde_json::Value> {
@@ -86,7 +98,7 @@ fn an_armed_npc_switches_weapon_and_fires_in_a_headless_run() {
         .collect();
     let seen: Vec<String> = runs
         .iter()
-        .flat_map(|run| brains_tagged(run, "squad_b").map(activity))
+        .flat_map(|run| components_tagged(run, "squad_b").map(activity))
         .collect();
     assert_eq!(seen.len(), runs.len(), "the map places one squad_b NPC");
     assert!(seen.iter().any(|name| name == "snipe"), "{seen:?}");
@@ -106,10 +118,54 @@ fn an_armed_npc_switches_weapon_and_fires_in_a_headless_run() {
 fn an_npc_the_mod_allies_with_the_player_leaves_them_alone_in_a_headless_run() {
     let map = compile_dev_map(&workspace_root(), "allegiance-companion");
     let document = brains_after(&map, 180);
-    let drones: Vec<_> = brains_tagged(&document, "allegiance-drone").collect();
+    let drones: Vec<_> = components_tagged(&document, "allegiance-drone").collect();
     assert!(!drones.is_empty(), "the map places drone companions");
     for drone in drones {
         assert_eq!(activity(drone), "idle");
         assert!(drone["acquired_target"].is_null(), "{drone}");
     }
+}
+
+// Regression: the batch driver filled no clip table and stamped no animation
+// state. Every NPC stayed in its idle state at the model's rest pose, so a hit
+// never made one react and its hit zones never moved.
+#[test]
+fn npcs_animate_in_a_headless_run() {
+    let map = compile_dev_map(&workspace_root(), "npc-equipment-test");
+    // From the player spawn's eye to the chest of the one `squad_a` NPC.
+    let shot = serde_json::json!([{
+        "tick": 0,
+        "aim": { "origin": [-9.75, 1.6, -2.44], "direction": [0.2576, -0.0238, -0.9660] },
+        "fire": true
+    }]);
+    let animation = |ticks: u32, tag: &str| {
+        let document = components_after(&map, ticks, "mesh", shot.clone());
+        let found: Vec<_> = components_tagged(&document, tag)
+            .map(|mesh| {
+                let animation = &mesh["animation"];
+                (
+                    animation["current_state"].as_str().map(str::to_string),
+                    animation["entered_at"].as_f64(),
+                )
+            })
+            .collect();
+        assert_eq!(found.len(), 1, "the map places one {tag} NPC");
+        found.into_iter().next().expect("one NPC")
+    };
+
+    // `squad_b` spawns drawing its rifle, on the run's first tick.
+    assert_eq!(
+        animation(1, "squad_b"),
+        (Some("draw_rifle".to_string()), Some(0.0))
+    );
+    assert_eq!(
+        animation(1, "squad_a"),
+        (Some("idle".to_string()), Some(0.0))
+    );
+    let (state, entered_at) = animation(6, "squad_a");
+    assert_ne!(state.as_deref(), Some("idle"), "the hit NPC reacts");
+    assert!(
+        entered_at > Some(0.0),
+        "{state:?} entered at {entered_at:?}"
+    );
 }

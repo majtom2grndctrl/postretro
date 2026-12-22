@@ -150,6 +150,8 @@ Rows the hub's U3 pins do not hold. Each is a test; the Acceptance row cites its
 | P63 | Author code over the limit | B's data script or `levelLoad` runs 40 ms | It runs whole on its frame; one warning names the stage and its time; the stepper resumes the next frame |
 | P64 | Arming at the stepper's end | swap → the carried player stands in one of B's triggers and in its return seam through the stepper | Nothing map-placed of B's fires or ticks before the last frame; there, reactions, crossings, triggers and seams arm as at install, D11's latch holds the return seam, and `levelLoad` fires once |
 | P65 | Map queries under early spawns | B has archetype placements in its seam's cells → swap; separately, a loading-screen install of B | B's data script gets the same `getMapEntities` results both ways; the early-spawned placements are absent from them |
+| P66 | Both loads want the clock | A's lightmap drain spends its budget for several frames while B's settle set has ready pairs → A goes idle | B takes no unit on a spent frame, and its pairs keep their permits; B's drains resume on the first frame with time left; an open door waits meanwhile, bounded by D8 |
+| P67 | Guard makes a sized growth wait | B held → A's mandatory demand needs a growth → the size returns → the guard refuses beside B | No generation is created and the hold ends in that drain; A keeps installing what fits; B releases with one warning; A's growth starts once B's pools leave the ledger; the waiters count as misses throughout |
 
 ## 8. Rivals weighed
 
@@ -157,6 +159,8 @@ Beyond those the brief keeps in Path:
 - A read issuer and cap per load. Rejected: a frame could install two caps' worth, and A's urgent reads would queue behind B's.
 - Windows with no shrink, so only B is window-sized. Rejected by the owner: heavy levels would always fall to the fit guard.
 - Composing B before commit from spawn state. Rejected: it needs a second light and mover input path and misses `levelLoad` changes.
+- A time budget per load, or B's settle at settling rates beside A (2026-12-22). Rejected by the owner: two loads would spend two levels' streaming time in one frame, the hitch the frame bounds removed.
+- Window resizes charged to the install cap (this brief until 2026-12-22). Rejected by the owner: the cap counts decoded bytes read from disk, a resize copies on the GPU, and growth already has its own slice limits.
 - A second pose resolver for bundles. Rejected: two resolvers drift, and a drifted pose settles the wrong view.
 - Probe pools inside windows. Rejected: probe pools never resize today, and a resize would reopen the probe IP check.
 - A regrow that starts only when the view leaves the window. Rejected: the first cell past the window can need more than the window bound, so the regrow would either warn through the growth net or draw mandatory misses; starting at the region's edge spends the hop ring as margin.

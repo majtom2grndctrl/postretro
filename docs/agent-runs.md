@@ -60,6 +60,7 @@ What a headless run does not do:
 - State crossings never fire, so a reaction that waits for a store value to cross a threshold does nothing.
 - Commands that scripts send to the app never run: sounds, screen effects, opening a menu, loading a level, saving.
 - The `player.*` slots are brought up to date once, after the last tick. A script that reads one during the run can see an old value.
+- It never slows down an NPC that is out of every player's sight. In play, such an NPC with no target thinks twice a second; here it thinks on every tick, so it can act at a slightly different time.
 - There is no HUD and no menu. To check a number the HUD shows, read it from `slots` (below).
 - Baked map lights are level data, not entities, so they are not in the dump.
 

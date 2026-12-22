@@ -10,6 +10,7 @@
 // See: context/lib/boot_sequence.md §3, context/plans/done/agentic-observability
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -27,7 +28,7 @@ use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::scripting_systems::mesh_anim::MeshClipTables;
 use crate::scripting_systems::trigger_volume_bridge::TriggerVolumeBridge;
 use crate::session::{HeadlessSession, require_headless_mod_manifest};
-use crate::sim::{PostMovementCommand, SimCommand, simulate_tick};
+use crate::sim::{PostMovementCommand, SimCommand, simulate_tick_with_presentation_aim};
 use crate::startup::StartupTimings;
 use crate::startup::lifecycle::{
     WorldInstallHandles, install_world_cpu, install_world_gravity_and_nav,
@@ -192,8 +193,8 @@ fn run_headless_inner(
     let mut emissive_volume_bridge =
         crate::scripting_systems::emissive_volume_bridge::EmissiveVolumeBridge::new();
     // Trigger volumes are populated for parity with the windowed install, but the
-    // tick loop passes no `TriggerTickContext` to `simulate_tick`, so the trigger
-    // system never evaluates them headless (declared out-of-frame in the dump).
+    // tick loop passes no `TriggerTickContext`, so the trigger system never
+    // evaluates them headless (declared out-of-frame in the dump).
     let mut trigger_volume_bridge = TriggerVolumeBridge::new();
     // The sweep plumbing requires a modal-stack handle even though headless has no
     // UI; the level-scope tree registrations it receives are simply never rendered.
@@ -270,10 +271,23 @@ fn run_headless_inner(
     }
 
     // 6. Tick loop. Persistent per-run state: the registry handle, the progress
-    //    tracker (above), the AI-warning set, the mover tick states, and the
-    //    animation clock advanced by dt each tick.
+    //    tracker (above), the AI-warning set, the mover tick states, item touch
+    //    and assist, and the animation clock advanced by dt each tick.
     let registry = script_ctx.registry.clone();
     let mut ai_runtime = postretro_ai::AiRuntime::new();
+    let mut touch_system = crate::sim::touch::TouchSystem::default();
+    let mut assist_state = crate::sim::assist::AssistState::default();
+    // As the level install does, once the level's descriptors are in place.
+    assist_state.rebind(&script_ctx);
+    let mod_block_during_reload = session
+        .scripting
+        .script_runtime
+        .mod_manifest()
+        .map(|manifest| manifest.switching)
+        .unwrap_or_default()
+        .block_during_reload;
+    // The runspec has no use or drop verb.
+    let no_player_edges = HashMap::new();
     let mut anim_time: f64 = 0.0;
     let mut prev_fire_active = false;
     // Seeded from tick 0's effective aim (not just `0.0`) so a `ticks: 0` run —
@@ -362,14 +376,19 @@ fn run_headless_inner(
             },
         };
 
-        let tick_events = simulate_tick(
+        // The mod's own declarations and live overlays, as the windowed tick reads
+        // them: both borrows span the tick and end before its reactions run.
+        let data_registry = script_ctx.data_registry.borrow();
+        let friendly_fire = script_ctx.friendly_fire.borrow();
+        let tick_events = simulate_tick_with_presentation_aim(
             registry.clone(),
             &collision_world,
             &hit_zone_store,
             nav_graph.as_ref(),
             environment,
-            None,
+            mod_block_during_reload,
             anim_time,
+            (0.0, 0.0), // no camera headless
             &mut progress_tracker,
             postretro_ai::tick_runner!(&mut ai_runtime),
             &mover_colliders,
@@ -378,12 +397,26 @@ fn run_headless_inner(
             &command,
             post_movement,
             TICK_DT,
+            &mut touch_system,
+            &mut assist_state,
+            &data_registry.entities,
+            data_registry.entity_types_generation(),
+            &data_registry.factions,
+            script_ctx.faction_sentiment.as_ref(),
+            &friendly_fire,
+            data_registry.default_weapon_placement.as_ref(),
+            &no_player_edges,
+            &no_player_edges,
             // No trigger context headless: trigger volumes are populated but the
             // host-authoritative trigger stage is not driven (no use/overlap
             // routing), so triggers stay inert — declared out-of-frame in the dump.
             None,
+            |_, _, _| {}, // no remote hits headless
             |registry| session.scripting.evaluate_pending_in_tick_impacts(registry),
+            crate::sim::TimingGate::OFF,
         );
+        drop(friendly_fire);
+        drop(data_registry);
         run_headless_post_tick_reactions(
             &mut session.scripting,
             tick_events.npc_progress.iter().cloned(),

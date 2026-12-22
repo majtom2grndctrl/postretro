@@ -224,3 +224,8 @@ required-features = ["capture"]
 name = "headless_byte_identity"
 path = "tests/headless_byte_identity.rs"
 required-features = ["observability"]
+
+[[test]]
+name = "headless_mod_rules"
+path = "tests/headless_mod_rules.rs"
+required-features = ["observability"]

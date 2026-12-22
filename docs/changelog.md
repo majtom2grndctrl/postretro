@@ -190,9 +190,16 @@ someone holding the previous version's bundle takes.
   more of what is missing. A headless run now says it has no UI, and that
   reactions to gameplay events, `wait`s, state crossings and commands to the app
   never run. A live dump no longer lists gaps that only a headless run has.
+- A headless run's dump changes on a level whose NPCs use equipment sets or
+  factions, since those now take effect (see Fixed, below). Record any dump you
+  compare against again.
 
 ### Fixed
 
+- A headless run now follows your mod's entity and faction declarations. NPCs
+  with an equipment set fire and switch their weapons, and sentiment and friendly
+  fire apply. Before, such an NPC fought as if unarmed, and every NPC treated the
+  player as an enemy.
 - In co-op, a joining player's shots can hit another player. In 0.3.0 they
   passed through every other player whose model carries no hit zones, whatever
   the mod allowed. The shot now meets the player's `health.hitbox`, and friendly

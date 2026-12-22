@@ -10,6 +10,7 @@ use std::sync::OnceLock;
 use taffy::prelude::NodeId;
 
 use super::super::style_ranges::evaluate;
+use super::super::text::FaceRequest;
 use super::super::theme::UiTheme;
 use super::super::{UiInstance, UiRingInstance, UiText};
 use postretro_entities::SlotValue;
@@ -408,6 +409,8 @@ fn collect_node(
             font_size,
             color,
             family,
+            weight,
+            style,
             bind_scope,
             bind,
             number_presentation,
@@ -507,11 +510,13 @@ fn collect_node(
                 [rect[0], rect[1]],
                 font_size * scale,
                 linear_rgba_to_srgb_u8(color),
-                // The theme-resolved family carried on the node (from the
-                // widget's `font` token, or `primary` when it names none), so the
-                // drawn line shapes against the same registered face the
-                // measure seam sized it with.
-                family.clone(),
+                // The theme-resolved face carried on the node, so the drawn
+                // line shapes against the one the measure seam sized it with.
+                FaceRequest {
+                    family,
+                    weight: *weight,
+                    style: *style,
+                },
             ));
         }
         None => {}

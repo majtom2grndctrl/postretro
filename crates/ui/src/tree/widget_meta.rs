@@ -5,7 +5,6 @@
 
 use std::collections::HashMap;
 
-use cosmic_text::FontSystem;
 use taffy::prelude::{NodeId, Size, Style, TaffyTree};
 use taffy::{LayoutInput, LayoutOutput};
 
@@ -15,7 +14,7 @@ use super::super::descriptor::{
 use super::ImageSizes;
 use super::draw::{FocusNeighbors, NodeInteraction};
 use super::node_context::{BarExitFadeState, NodeContext, VisibilityState};
-use crate::text::measure_run;
+use crate::text::{FaceRequest, FontSystem, measure_run};
 
 /// The single taffy measure-seam chokepoint: wrap `measure_node` in taffy's
 /// `compute_leaf_layout` so style-driven sizing (explicit sizes, min/max,
@@ -57,6 +56,8 @@ fn measure_node(
             content,
             font_size,
             family,
+            weight,
+            style,
             last_resolved,
             ..
         }) => {
@@ -65,10 +66,15 @@ fn measure_node(
             // literal `content` — the fresh/splash path never resolves, so it
             // always measures the literal, unchanged from before.
             let measured = last_resolved.as_deref().unwrap_or(content);
-            // Shape against the node's theme-resolved family so a node measures
-            // against the same face it draws with (a monospace run sizes
-            // differently from the proportional body face).
-            let (width, height) = measure_run(font_system, measured, *font_size, family);
+            // Shape against the node's theme-resolved face so a node measures
+            // against the same one it draws with (a monospace or strong run
+            // sizes differently from the regular body face).
+            let face = FaceRequest {
+                family,
+                weight: *weight,
+                style: *style,
+            };
+            let (width, height) = measure_run(font_system, measured, *font_size, face);
             // Honor any axis taffy has already pinned (e.g. an explicit/stretched
             // size); measure only the unconstrained axes.
             Size {

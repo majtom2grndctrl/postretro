@@ -2,7 +2,7 @@
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency).
 
 use super::*;
-use crate::render::sh_streaming::requests::{MomentTexel, WordRequest, WordSpans};
+use crate::render::sh_streaming::requests::{MomentTexel, WordRequest};
 use postretro_render_cpu::sh_depth_tiles::ProbeDepthTileReferences;
 
 /// One copy region of the depth-moment volume: `rows` texel rows of equal
@@ -27,7 +27,7 @@ pub(in crate::render::sh_streaming) struct WordUploadSpan {
 }
 
 /// Longest run of unchanged words a span re-uploads to join its neighbors.
-/// Each word mirror equals its GPU buffer outside the changed set (every
+/// The compose mirror equals its GPU buffer outside the changed set (every
 /// mutation is uploaded in the drain that makes it, and a rolled-back install
 /// uploads nothing), so a filled gap rewrites identical values. One copy
 /// command costs far more than a kilobyte of staging.
@@ -95,48 +95,42 @@ pub(super) fn pack_word_upload_spans(
     Ok(word_spans_from_runs(words, &mut runs, WORD_SPAN_MAX_GAP))
 }
 
-/// One batch's compose words, sampled words and moment texels, packed from
-/// the mirrors as they stand when packed.
+/// One batch's compose words and moment texels, packed from the mirrors as
+/// they stand when packed.
 pub(in crate::render::sh_streaming) struct PackedWordChanges {
     pub(in crate::render::sh_streaming) compose: Vec<WordUploadSpan>,
-    pub(in crate::render::sh_streaming) sampled: Vec<WordUploadSpan>,
     pub(in crate::render::sh_streaming) moments: Vec<MomentUploadSpan>,
 }
 
 #[cfg(test)]
 impl PackedWordChanges {
     pub(in crate::render::sh_streaming) fn staged_bytes(&self) -> u64 {
-        let words = self.compose.iter().chain(&self.sampled);
+        let words = self.compose.iter().map(|span| span.bytes.len());
         let moments = self.moments.iter().map(|span| span.bytes.len());
-        (words.map(|span| span.bytes.len()).sum::<usize>() + moments.sum::<usize>()) as u64
+        (words.sum::<usize>() + moments.sum::<usize>()) as u64
     }
 
     pub(in crate::render::sh_streaming) fn copy_count(&self) -> u64 {
-        (self.compose.len() + self.sampled.len() + self.moments.len()) as u64
+        (self.compose.len() + self.moments.len()) as u64
     }
 
     pub(in crate::render::sh_streaming) fn moment_copy_count(&self) -> u64 {
         self.moments.len() as u64
     }
 
-    /// Land these copies on CPU stand-ins for the compose and sampled word
-    /// buffers and the moment texture (one texel per dense index).
+    /// Land these copies on CPU stand-ins for the compose word buffer and the
+    /// moment texture (one texel per dense index).
     pub(in crate::render::sh_streaming) fn apply_to(
         &self,
         compose: &mut [u32],
-        sampled: &mut [u32],
         moments: &mut [[u16; 4]],
         grid: [u32; 3],
     ) {
-        let land = |spans: &[WordUploadSpan], words: &mut [u32]| {
-            for span in spans {
-                for (index, word) in span.bytes.as_chunks::<4>().0.iter().enumerate() {
-                    words[span.dense_start as usize + index] = u32::from_le_bytes(*word);
-                }
+        for span in &self.compose {
+            for (index, word) in span.bytes.as_chunks::<4>().0.iter().enumerate() {
+                compose[span.dense_start as usize + index] = u32::from_le_bytes(*word);
             }
-        };
-        land(&self.compose, compose);
-        land(&self.sampled, sampled);
+        }
         for span in &self.moments {
             let width = span.row_bytes() / 8;
             for (index, texel) in span.bytes.as_chunks::<8>().0.iter().enumerate() {
@@ -152,24 +146,21 @@ impl PackedWordChanges {
     }
 }
 
-/// Pack one request's captured words and texels into copy spans: each
-/// mirror's spans as captured, and the texels last-per-probe, stacked.
+/// Pack one request's captured words and texels into copy spans: the compose
+/// spans as captured, and the texels last-per-probe, stacked.
 pub(in crate::render::sh_streaming) fn pack_word_request(
     request: &WordRequest,
     grid: [u32; 3],
 ) -> Result<PackedWordChanges, ShResidencyDrainError> {
-    let spans = |words: &WordSpans| {
-        words
+    Ok(PackedWordChanges {
+        compose: request
+            .compose
             .iter()
             .map(|(start, values)| WordUploadSpan {
                 dense_start: start,
                 bytes: u32_bytes(values),
             })
-            .collect()
-    };
-    Ok(PackedWordChanges {
-        compose: spans(&request.compose),
-        sampled: spans(&request.sampled),
+            .collect(),
         moments: stack_moment_texels(&request.moments, grid)?,
     })
 }

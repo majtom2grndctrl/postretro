@@ -1,21 +1,25 @@
 // UI theme authoring helpers.
 //
-// Authors declare nested singular token groups (`color`, `font`, `spacing`).
-// The returned value keeps the runtime manifest wire shape: enumerable flat
-// `colors`, `fonts`, and `spacing` maps. The nested token tree is SDK-only
-// metadata for `getDesignTokens`.
+// Authors declare nested singular token groups (`color`, `font`,
+// `fontWeight`, `spacing`). The returned value keeps the runtime manifest wire
+// shape: enumerable flat `colors`, `fonts`, `fontWeights`, and `spacing` maps,
+// with `fontWeights` only when the theme declares weights. The nested token tree
+// is SDK-only metadata for `getDesignTokens`.
 
 export type ThemeColorValue = readonly [number, number, number, number];
 
+export type TokenCategory = "color" | "font" | "fontWeight" | "spacing";
+
 declare const themeTokenBrand: unique symbol;
 
-export type ThemeToken<Category extends "color" | "font" | "spacing"> = Readonly<{
+export type ThemeToken<Category extends TokenCategory> = Readonly<{
   __postretroToken: Category;
   token: string;
   readonly [themeTokenBrand]: Category;
 }>;
 export type ColorToken = ThemeToken<"color">;
 export type FontToken = ThemeToken<"font">;
+export type FontWeightToken = ThemeToken<"fontWeight">;
 export type SpacingToken = ThemeToken<"spacing">;
 
 export type ThemeTokenTree<Leaf> = {
@@ -25,9 +29,12 @@ export type ThemeTokenTree<Leaf> = {
 export type ThemeDefinition = {
   readonly color?: ThemeTokenTree<ThemeColorValue>;
   readonly font?: ThemeTokenTree<string>;
+  /** Whole numbers from 1 to 1000. */
+  readonly fontWeight?: ThemeTokenTree<number>;
   readonly spacing?: ThemeTokenTree<number>;
   readonly colors?: never;
   readonly fonts?: never;
+  readonly fontWeights?: never;
   readonly tokens?: never;
 };
 
@@ -72,6 +79,7 @@ type DesignTokenGroup<Tree, Leaf, Token> = [Tree] extends [undefined]
 export type DesignTokens<T extends ThemeDefinition> = {
   readonly color: DesignTokenGroup<T["color"], ThemeColorValue, ColorToken>;
   readonly font: DesignTokenGroup<T["font"], string, FontToken>;
+  readonly fontWeight: DesignTokenGroup<T["fontWeight"], number, FontWeightToken>;
   readonly spacing: DesignTokenGroup<T["spacing"], number, SpacingToken>;
 };
 
@@ -80,12 +88,13 @@ declare const definedThemeBrand: unique symbol;
 export type DefinedTheme<T extends ThemeDefinition> = {
   readonly colors: FlatTokenMap<T["color"], ThemeColorValue, ThemeColorValue>;
   readonly fonts: FlatTokenMap<T["font"], string, string>;
+  readonly fontWeights?: FlatTokenMap<T["fontWeight"], number, number>;
   readonly spacing: FlatTokenMap<T["spacing"], number, number>;
   readonly [definedThemeBrand]: T;
 };
 
 const designTokensByTheme = new WeakMap<object, DesignTokens<ThemeDefinition>>();
-const tokenMetadataByLeaf = new WeakMap<object, { category: "color" | "font" | "spacing"; token: string }>();
+const tokenMetadataByLeaf = new WeakMap<object, { category: TokenCategory; token: string }>();
 const designTokensMetadata = Symbol("postretroDesignTokens");
 const SPECIAL_THEME_KEYS = new Set(["__proto__", "prototype", "constructor"]);
 
@@ -100,7 +109,7 @@ function assertDefinitionObject(value: unknown): asserts value is Record<Propert
 }
 
 function assertNoUnsupportedFields(theme: Record<PropertyKey, unknown>): void {
-  for (const key of ["colors", "fonts", "tokens"] as const) {
+  for (const key of ["colors", "fonts", "fontWeights", "tokens"] as const) {
     if (Object.prototype.hasOwnProperty.call(theme, key)) {
       throw new Error(`defineTheme: \`${key}\` is unsupported`);
     }
@@ -121,7 +130,7 @@ function assertValidKey(key: PropertyKey, category: string, path: string): asser
 
 function assertThemeGroupObject(
   value: unknown,
-  category: "color" | "font" | "spacing",
+  category: TokenCategory,
   path: string,
 ): asserts value is Record<PropertyKey, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -133,6 +142,11 @@ function assertThemeGroupObject(
     const location = path.length === 0 ? category : `${category}.${path}`;
     throw new Error(`defineTheme: ${location} must be a plain object`);
   }
+}
+
+/** The range `FontWeight` accepts in `postretro-foundation`. */
+export function __isFontWeight(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 1000;
 }
 
 function isFiniteNumber(value: unknown): value is number {
@@ -164,6 +178,16 @@ function validateFontLeaf(value: unknown, path: string): string | undefined {
   return value;
 }
 
+function validateFontWeightLeaf(value: unknown, path: string): number | undefined {
+  if (typeof value !== "number") {
+    return undefined;
+  }
+  if (!__isFontWeight(value)) {
+    throw new Error(`defineTheme: fontWeight.${path} must be a whole number from 1 to 1000`);
+  }
+  return value;
+}
+
 function validateSpacingLeaf(value: unknown, path: string): number | undefined {
   if (typeof value !== "number") {
     return undefined;
@@ -174,7 +198,7 @@ function validateSpacingLeaf(value: unknown, path: string): number | undefined {
   return value;
 }
 
-function tokenLeaf<Category extends "color" | "font" | "spacing">(
+function tokenLeaf<Category extends TokenCategory>(
   category: Category,
   token: string,
 ): ThemeToken<Category> {
@@ -188,7 +212,7 @@ function tokenLeaf<Category extends "color" | "font" | "spacing">(
 
 export function __unwrapThemeToken(
   value: unknown,
-  category: "color" | "font" | "spacing",
+  category: TokenCategory,
 ): string | undefined {
   if (value === null || typeof value !== "object") {
     return undefined;
@@ -197,12 +221,12 @@ export function __unwrapThemeToken(
   return metadata?.category === category ? metadata.token : undefined;
 }
 
-function missingTokenError(category: "color" | "font" | "spacing", path: string, key: string): Error {
+function missingTokenError(category: TokenCategory, path: string, key: string): Error {
   const fullPath = path.length === 0 ? key : `${path}.${key}`;
   return new Error(`getDesignTokens: unknown ${category} token \`${fullPath}\``);
 }
 
-function finalizeTokenTree<Category extends "color" | "font" | "spacing">(
+function finalizeTokenTree<Category extends TokenCategory>(
   target: Record<string, unknown>,
   category: Category,
   path: string,
@@ -236,7 +260,7 @@ function finalizeTokenTree<Category extends "color" | "font" | "spacing">(
   });
 }
 
-function flattenThemeGroup<Leaf, Category extends "color" | "font" | "spacing">(
+function flattenThemeGroup<Leaf, Category extends TokenCategory>(
   group: unknown,
   category: Category,
   readLeaf: (value: unknown, path: string) => Leaf | undefined,
@@ -301,17 +325,20 @@ export function defineTheme<const T extends ThemeDefinition>(theme: T): DefinedT
 
   const color = flattenThemeGroup(theme.color, "color", validateColorLeaf);
   const font = flattenThemeGroup(theme.font, "font", validateFontLeaf);
+  const fontWeight = flattenThemeGroup(theme.fontWeight, "fontWeight", validateFontWeightLeaf);
   const spacing = flattenThemeGroup(theme.spacing, "spacing", validateSpacingLeaf);
 
   const defined = {
     colors: color.flat,
     fonts: font.flat,
+    ...(theme.fontWeight === undefined ? {} : { fontWeights: fontWeight.flat }),
     spacing: spacing.flat,
   } as DefinedTheme<T>;
 
   const designTokens = {
     color: color.tokens,
     font: font.tokens,
+    fontWeight: fontWeight.tokens,
     spacing: spacing.tokens,
   } as DesignTokens<T>;
 

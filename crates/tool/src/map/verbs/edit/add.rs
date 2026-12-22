@@ -7,11 +7,10 @@
 
 use glam::DVec3;
 
-use super::linked::carried_origin;
 use super::set::{assignment, owned, suggest, unwritable};
 use super::{Opening, Seams, Session, open, path_and_rest};
 use crate::map::document::{Brush, NodeId};
-use crate::map::edit::facing;
+use crate::map::edit::facing::{self, carried_origin};
 use crate::map::edit::ops::typed_vector;
 use crate::map::fgd::{self, ClassKind, ValueCheck};
 use crate::map::index::Index;
@@ -364,7 +363,7 @@ fn mirror(
             }
             place_point(session, &new, carried);
         }
-        match facing::turned(classname, &copy, counterpart.motion.linear) {
+        match facing::turned(classname, &copy, counterpart.motion.rotation) {
             Ok(None) => {}
             Ok(Some((key, value))) => match copy.iter_mut().find(|(name, _)| *name == key) {
                 Some(held) => held.1 = value,

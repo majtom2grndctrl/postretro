@@ -13,7 +13,7 @@ use num_traits::Zero;
 
 use super::linked::{Links, Place};
 use crate::map::document::{Document, Entity, Face, Surface};
-use crate::map::edit::translate::centres;
+use crate::map::edit::transform::centres;
 use crate::map::edit::uv;
 use crate::map::exact::{ExactMotion, Plane, Point, Q, decimal, face_points};
 use crate::map::fgd;
@@ -46,7 +46,7 @@ impl Links {
         copies
             .into_iter()
             .map(|copy| {
-                let turning = ExactMotion::turning(&copy.motion.linear).ok_or_else(|| {
+                let turning = ExactMotion::turning(&copy.motion.rotation).ok_or_else(|| {
                     format!(
                         "an instance of `link:{}` is turned against the selected one by no \
                          quarter turn or mirror along the axes, and no exact geometry carries \

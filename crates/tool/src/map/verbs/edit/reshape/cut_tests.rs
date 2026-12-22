@@ -9,8 +9,9 @@ use num_traits::Zero;
 use super::super::exact_args::box_solid;
 use super::super::tests::{Bench, json};
 use crate::map::document::{Brush, Document, Surface};
-use crate::map::edit::translate::translate_brush;
+use crate::map::edit::transform::transform_brush;
 use crate::map::exact::{Point, Q, Solid};
+use crate::map::merge::linked::Motion;
 use crate::map::output::Output;
 use crate::map::query::diff::textures::NOT_FOUND;
 use crate::map::style::face_line;
@@ -739,7 +740,11 @@ fn a_linked_copys_exposed_face_carries_the_selected_one_with_texture_lock() {
     // the Valve rotation turns as the lock turns it, where a fresh face
     // would read 0.
     let mut twin = selected.clone();
-    translate_brush(&mut twin, DVec3::new(200.0, 0.0, 0.0), |_| NOT_FOUND);
+    transform_brush(
+        &mut twin,
+        &Motion::shift(DVec3::new(200.0, 0.0, 0.0)),
+        |_| NOT_FOUND,
+    );
     let (copy, twin, selected) = (exposed(copy), exposed(&twin), exposed(selected));
     assert_eq!(copy.len(), 1, "{copy:?}");
     assert_eq!(copy, twin);

@@ -9,8 +9,9 @@ use num_traits::Zero;
 use super::super::exact_args::{box_solid, plane_direction};
 use super::super::tests::{Bench, json};
 use crate::map::document::{Brush, Document, Entity, SurfaceField};
-use crate::map::edit::translate::translate_brush;
+use crate::map::edit::transform::transform_brush;
 use crate::map::exact::{Plane, Point, Q, Solid, face_points, hull};
+use crate::map::merge::linked::Motion;
 use crate::map::output::Output;
 use crate::map::query::diff::textures::NOT_FOUND;
 use crate::map::style::face_line;
@@ -924,7 +925,11 @@ fn into_a_link_a_fraction_apart_lands_in_each_instance_with_texture_lock() {
         &document.entities[2].brushes[1],
     );
     let mut twin = selected.clone();
-    translate_brush(&mut twin, DVec3::new(200.5, 0.0, 0.0), |_| NOT_FOUND);
+    transform_brush(
+        &mut twin,
+        &Motion::shift(DVec3::new(200.5, 0.0, 0.0)),
+        |_| NOT_FOUND,
+    );
     assert_eq!(face_lines(copy), face_lines(&twin));
     assert!(
         copy.faces

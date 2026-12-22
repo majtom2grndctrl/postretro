@@ -18,7 +18,7 @@ use glam::{DMat3, DVec3};
 use super::face_carry_tests::in_mod;
 use super::tests::{Bench, changed_lines, json};
 use crate::map::document::{Document, Face, Surface, SurfaceField};
-use crate::map::edit::translate::centres;
+use crate::map::edit::transform::centres;
 use crate::map::edit::uv;
 use crate::map::merge::linked::Motion;
 use crate::map::test_maps::parse;

@@ -8,7 +8,7 @@ use super::super::face_carry_tests::in_mod;
 use super::super::link_fixture::{assert_instances, mirror, quarter, rooms, turned};
 use super::super::tests::{Bench, json};
 use crate::map::document::Document;
-use crate::map::edit::translate::face_order;
+use crate::map::edit::transform::face_order;
 use crate::map::exact::{Point, Solid};
 use crate::map::output::Output;
 use crate::map::test_maps::{cuboid, entity, map, parse, plain, worldspawn};

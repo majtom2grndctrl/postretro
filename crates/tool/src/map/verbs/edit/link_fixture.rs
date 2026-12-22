@@ -6,12 +6,11 @@
 
 use glam::{DMat3, DVec3};
 
-use super::linked::Rigid;
-use super::linked::carried_origin;
 use super::linked_tests::proves;
 use crate::map::document::{Document, Face, SurfaceField};
+use crate::map::edit::facing::carried_origin;
 use crate::map::edit::ops::parse_vector;
-use crate::map::edit::translate::{centres, face_order};
+use crate::map::edit::transform::{centres, face_order};
 use crate::map::edit::uv;
 use crate::map::geometry::{Hull, Plane};
 use crate::map::merge::linked::Motion;
@@ -136,12 +135,8 @@ pub(super) fn rooms(
         };
         entities.push(entity(entities.len(), &keys, &carried));
         for &(class, origin) in points {
-            let motion = Rigid {
-                linear: placed.linear,
-                translation: placed.shift,
-            };
             let origin = parse_vector(origin).expect("an origin");
-            let origin = carried_origin(&motion, class, origin).expect("a known class");
+            let origin = carried_origin(&placed.motion(), class, origin).expect("a known class");
             entities.push(entity(
                 entities.len(),
                 &[

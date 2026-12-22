@@ -471,7 +471,7 @@ fn mirror(
             session.lock(object);
         }
         let name = session.describe(object);
-        let linear = counterpart.motion.linear;
+        let linear = counterpart.motion.rotation;
         // A facing key turns into the copy's frame, as a re-clone would.
         let in_frame =
             |properties: &[(String, String)], key: &str| -> Result<Option<String>, String> {

@@ -1,19 +1,34 @@
 //! How TrenchBroom 2026.2 turns an entity's facing key when it transforms
 //! the entity: `EntityRotation.cpp` (`entityRotationInfo`,
-//! `entityRotation`, `applyEntityRotation`) and `Entity::transform`. A
-//! linked copy carried into a rotated or mirrored instance takes its facing
-//! this way.
+//! `entityRotation`, `applyEntityRotation`) and `Entity::transform`; and
+//! where that puts its `origin`. An entity a motion turns, and a linked copy
+//! carried into a rotated or mirrored instance, take both this way.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 use glam::{DMat3, DVec3};
 
 use crate::map::fgd::{self, ClassKind};
+use crate::map::merge::linked::Motion;
 use crate::map::vm;
 
 const ANGLE: &str = "angle";
 const ANGLES: &str = "angles";
 const MANGLE: &str = "mangle";
+
+/// Where `motion` puts a point entity of `classname` at `origin`: as its
+/// definition box's centre, as `Entity::transform` does. `None` when the
+/// motion turns it and the class's box is unknown.
+pub(crate) fn carried_origin(motion: &Motion, classname: &str, origin: DVec3) -> Option<DVec3> {
+    if motion.is_shift() {
+        return Some(origin + motion.translation);
+    }
+    let class = fgd::engine().class(classname)?;
+    let centre = class.size.map_or(DVec3::ZERO, |(min, max)| {
+        (DVec3::from_array(min) + DVec3::from_array(max)) / 2.0
+    });
+    Some(motion.point(origin + centre) - centre)
+}
 
 /// The facing keys TrenchBroom may rewrite on a transform.
 pub(crate) fn is_facing_key(key: &str) -> bool {

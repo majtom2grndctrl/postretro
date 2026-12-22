@@ -7,6 +7,7 @@ use glam::DVec3;
 
 use super::{Post, Transaction};
 use crate::map::document::Document;
+use crate::map::merge::linked::Motion;
 use crate::map::style;
 use crate::map::test_maps::{entity, map, parse, plain, worldspawn};
 
@@ -19,7 +20,7 @@ fn transaction_key_set_then_move_writes_both() {
     let light = before.entities[1].id;
     let mut run = Transaction::new(&before);
     run.set_key(light, "light", "300").expect("set");
-    run.translate_origin(light, DVec3::new(0.0, 128.0, 0.0))
+    run.transform_point_entity(light, &Motion::shift(DVec3::new(0.0, 128.0, 0.0)))
         .expect("move");
     // The second operation sees the first's result.
     assert_eq!(run.entity(light).unwrap().property("light"), Some("300"));
@@ -159,7 +160,7 @@ fn a_move_whose_result_overflows_refuses_and_changes_nothing() {
     let far = DVec3::new(1e308, 0.0, 0.0);
     let mut run = Transaction::new(&before);
     let error = run
-        .translate_origin(light, far)
+        .transform_point_entity(light, &Motion::shift(far))
         .expect_err("an origin past f64 refuses");
     assert!(error.contains("largest number"), "{error}");
     assert_eq!(
@@ -167,9 +168,10 @@ fn a_move_whose_result_overflows_refuses_and_changes_nothing() {
         Some("1.7e308 0 0")
     );
     // One far move of a group fits; a second would write `inf`.
-    run.translate_group(group, far).expect("1e308 is a number");
+    run.transform_group(group, &Motion::shift(far))
+        .expect("1e308 is a number");
     let error = run
-        .translate_group(group, far)
+        .transform_group(group, &Motion::shift(far))
         .expect_err("a transformation past f64 refuses");
     assert!(error.contains("largest number"), "{error}");
     let done = run.finish().expect("the run checks");
@@ -180,7 +182,9 @@ fn a_move_whose_result_overflows_refuses_and_changes_nothing() {
     let brush = before.entities[0].brushes[0].id;
     let mut run = Transaction::new(&before);
     let error = run
-        .translate_brush(brush, DVec3::new(1e39, 0.0, 0.0), |_| [64, 64])
+        .transform_brush(brush, &Motion::shift(DVec3::new(1e39, 0.0, 0.0)), |_| {
+            [64, 64]
+        })
         .expect_err("an offset past f32 refuses");
     assert!(error.contains("largest number"), "{error}");
     let done = run.finish().expect("the run checks");
@@ -217,8 +221,10 @@ fn removing_an_entity_drops_what_the_run_required_of_its_brushes() {
     let note = before.entities[1].id;
     let brush = before.entities[1].brushes[0].id;
     let mut run = Transaction::new(&before);
-    run.translate_brush(brush, DVec3::new(0.0, 0.0, 8.0), |_| [64, 64])
-        .expect("move");
+    run.transform_brush(brush, &Motion::shift(DVec3::new(0.0, 0.0, 8.0)), |_| {
+        [64, 64]
+    })
+    .expect("move");
     run.remove_entity(note).expect("remove");
     let done = run.finish().expect("the run checks");
     assert_eq!(done.doc.entities.len(), 1);

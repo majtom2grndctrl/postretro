@@ -944,7 +944,7 @@ fn mark(document: &Document, entity: usize) -> (Face, DVec3) {
         .expect("a marked face");
     (
         faces[line].clone(),
-        crate::map::edit::translate::centres(faces)[line],
+        crate::map::edit::transform::centres(faces)[line],
     )
 }
 

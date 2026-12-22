@@ -16,7 +16,7 @@ use num_traits::{Signed, ToPrimitive, Zero};
 
 use super::{Held, copies, line_on, made_off_grid, planed, push_once, sound, write};
 use crate::map::document::{Face, Node, NodeId};
-use crate::map::edit::translate::locked_surface;
+use crate::map::edit::transform::locked_surface;
 use crate::map::edit::uv;
 use crate::map::exact::{ExactMotion, Plane, Point, Q, Solid, as_printed, face_points};
 use crate::map::output::Output;

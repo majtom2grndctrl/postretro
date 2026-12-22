@@ -2,9 +2,9 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use super::linked::Rigid;
 use super::{Opening, Seams, Session, entity_node, open, path_and_rest};
 use crate::map::index::Index;
+use crate::map::merge::linked::Motion;
 use crate::map::output::Output;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::{Refusal, usage};
@@ -140,7 +140,7 @@ fn run(
 pub(super) fn mirrored(
     session: &Session<'_>,
     object: ObjectId,
-) -> Result<Vec<(ObjectId, Rigid)>, String> {
+) -> Result<Vec<(ObjectId, Motion)>, String> {
     let view = &session.index.view;
     let (entity, brush) = match object {
         ObjectId::Entity(entity) => (view.entities[entity].source, None),

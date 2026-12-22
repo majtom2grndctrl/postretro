@@ -14,7 +14,7 @@ pub(crate) mod report;
 pub(crate) mod solids;
 #[cfg(test)]
 mod tests;
-pub(crate) mod translate;
+pub(crate) mod transform;
 pub(crate) mod uv;
 
 use super::document::{Document, Entity, Label, NodeId, Surface};

@@ -47,6 +47,7 @@ mod reshape;
 mod retexture;
 #[cfg(test)]
 mod retexture_tests;
+mod rigid;
 mod session;
 mod set;
 #[cfg(test)]

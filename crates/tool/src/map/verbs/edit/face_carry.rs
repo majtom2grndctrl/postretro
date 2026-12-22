@@ -11,10 +11,10 @@
 use std::collections::{HashMap, HashSet};
 
 use super::faces::HeldFace;
-use super::linked::{FaceCounterpart, Rigid};
+use super::linked::FaceCounterpart;
 use super::{Opening, Session};
 use crate::map::document::{Document, Face, Surface, SurfaceField};
-use crate::map::edit::translate::centres;
+use crate::map::edit::transform::centres;
 use crate::map::edit::uv;
 use crate::map::index::Index;
 use crate::map::merge::linked::Motion;
@@ -232,7 +232,7 @@ struct CopyFace<'f> {
     held: HeldFace,
     placed: Placed<'f>,
     /// From the source's instance into this one.
-    motion: Rigid,
+    motion: Motion,
 }
 
 impl CopyFace<'_> {
@@ -240,11 +240,7 @@ impl CopyFace<'_> {
     /// onto this copy's points with texture lock, its offsets wrapped by
     /// `size`.
     fn carry(&self, face: &Face, centre: glam::DVec3, size: Size) -> Surface {
-        let motion = Motion {
-            rotation: self.motion.linear,
-            translation: self.motion.translation,
-        };
-        uv::transform_onto(face, centre, &motion, &self.placed.read.points, size)
+        uv::transform_onto(face, centre, &self.motion, &self.placed.read.points, size)
     }
 }
 

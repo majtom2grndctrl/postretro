@@ -60,6 +60,7 @@ Rows are numbered in the brief's order.
 - The build container has only a software GPU, whose storage-buffer limit is below the engine's floor. Tests that need the full renderer ran on a local build with that floor lowered; the change was never committed.
 - Full suite at the real floor: 21,087 passed, 323 failed. 322 stop at the floor. With it lowered, 320 of them pass; two water tests and the one other failure, a streaming cost test, fail the same way at f6faf9b2.
 - Clippy, fmt, the crate graph and both reducer tests pass. `cargo check --release` passes.
+- After merging `main` at landing: 21,469 passed, 324 failed. 322 stop at the floor. With it lowered, the same two water tests and the streaming cost test fail as before. `a_growth_behind_a_retired_generation_creates_nothing_until_its_drop`, new from `main`, failed once in the full run, then passed alone six times and in the lowered run. Every other gate passes.
 
 ## Review
 Four lenses: one tracer, one contract verifier, one adversarial tester, one hygiene pass. No must-fix findings.

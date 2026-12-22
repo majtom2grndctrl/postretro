@@ -95,7 +95,7 @@ Test names are planned. "Conditioned" is the connected-client harness (`Fixture:
 | 43 | NPC controller switch tests, omitted and 0 | achievable as stated |
 | 44 | `host_signals_ignore_other_pawns` | achievable as stated |
 | 45 | `client_reload_sample_for_another_slot_is_ignored` | achievable as stated |
-| 46 | Conditioned: `predicted_switch_lowers_before_the_host_confirms`; fallback-window test | achievable as stated |
+| 46 | Conditioned: `predicted_switch_lowers_smoothly_before_the_host_confirms`; fallback-window test | achievable as stated |
 | 47 | owner, in-engine | manual |
 | 48 | owner, in-engine | manual |
 | 49 | owner, in-engine | manual |

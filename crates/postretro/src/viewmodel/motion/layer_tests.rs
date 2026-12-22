@@ -348,6 +348,7 @@ fn weapon_actions_ignore_the_scale() {
         rig.walk = true;
         let mut displacements = Vec::new();
         let mut views = Vec::new();
+        let mut switched_in_a_climb = false;
         for tick in 0..70 {
             if tick == 1 {
                 rig.host_tick(Press::Reload);
@@ -355,6 +356,8 @@ fn weapon_actions_ignore_the_scale() {
                 rig.tick((tick == 20).then_some(1));
             }
             rig.frame(0.5);
+            let equips = rig.hand().is_some_and(|hand| hand.equip.is_some());
+            switched_in_a_climb |= rig.vaulting() && equips;
             let driver = crate::frame_eye::view_feel_driver(
                 &rig.ctx.registry.borrow(),
                 1.7,
@@ -384,6 +387,7 @@ fn weapon_actions_ignore_the_scale() {
             let rest = draw(ViewmodelOffset::REST);
             displacements.push((offset, (draw(offset).w_axis - rest.w_axis).truncate()));
         }
+        assert!(switched_in_a_climb, "both lower the weapon at once");
         (scale, views, displacements)
     };
     let (full, views_full, shown_full) = run(1.0, false);
@@ -479,7 +483,6 @@ fn active_motion_leaves_aim_eye_muzzle_and_mount_unchanged() {
                         .get_component::<MeshComponent>(rig.pawn)
                         .unwrap()
                         .clone(),
-                    rig.live_weapon(0).muzzle_offset,
                 ));
             }
         }

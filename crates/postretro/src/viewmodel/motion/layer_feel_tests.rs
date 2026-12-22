@@ -2,45 +2,14 @@
 // it governs.
 
 use glam::{Mat4, Quat, Vec3};
-use postretro_foundation::{ReloadStyle, WeaponPlacementDescriptor};
+use postretro_foundation::ReloadStyle;
 
 use super::super::test_rig::*;
 use super::tests::{busy_tick, busy_weapon, moving, presented_scale};
 use super::*;
-use crate::camera::{HFOV, RenderCamera};
-use crate::frame_eye::FrameEye;
 use crate::life_state_eye::LookTurn;
+use crate::viewmodel::test_support::swaying_eye;
 use crate::viewmodel::transform::viewmodel_world_transform;
-
-/// An eye that bobs, sways and rolls, and a weapon held askew.
-fn swaying_eye() -> (FrameEye, WeaponPlacementDescriptor) {
-    let eye_offset = Vec3::new(0.03, -0.05, 0.02);
-    let position = Vec3::new(6.0, 2.0, 4.0);
-    let eye = FrameEye {
-        camera: RenderCamera::with_base_hfov(
-            position,
-            16.0 / 9.0,
-            0.4,
-            -0.2,
-            0.1,
-            eye_offset,
-            0.0,
-            HFOV,
-        ),
-        camera_right: crate::camera_right_for_yaw(0.4),
-        eye_offset,
-        roll: 0.1,
-        yaw_offset: 0.2,
-        pitch_offset: -0.3,
-    };
-    let mut placement = WeaponPlacementDescriptor::default();
-    placement.offset.right = 0.3;
-    placement.offset.up = -0.2;
-    placement.offset.forward = 0.6;
-    placement.rotation.yaw = 40.0;
-    placement.rotation.roll = 30.0;
-    (eye, placement)
-}
 
 #[test]
 fn offset_with_every_channel_active_reproduces_the_drawn_transform() {

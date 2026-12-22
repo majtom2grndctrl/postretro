@@ -676,7 +676,7 @@ export type ViewmodelReloadDip = {
   easeOut: number?,
 }
 
---- A slow swing toward a pose and back while the weapon is idle.
+--- A slow sway to either side of the weapon's placement, as far as the pose each way, while the weapon is idle.
 export type ViewmodelIdleDrift = {
   --- Optional offset from the weapon's placement, in metres along the camera's axes. Omit fields for 0.
   positionFromCenter: ViewmodelMotionOffset?,
@@ -714,7 +714,7 @@ export type ViewmodelMotionDescriptor = {
   lookLag: ViewmodelLookLagGroup?,
   --- A kick per accepted shot. Off unless a tier sets it.
   fireKick: ViewmodelKickGroup?,
-  --- A kick per landing, scaled by how hard it is. Off unless a tier sets it.
+  --- A kick per landing, the same however hard it is. Off unless a tier sets it.
   landingKick: ViewmodelKickGroup?,
   --- A dip held through a reload. Off unless a tier sets it.
   reloadDip: ViewmodelReloadDipGroup?,

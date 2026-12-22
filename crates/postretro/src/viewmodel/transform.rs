@@ -167,28 +167,9 @@ mod tests {
         );
     }
 
-    fn frame_eye(eye_offset: Vec3, roll: f32, yaw_offset: f32, pitch_offset: f32) -> FrameEye {
-        FrameEye {
-            camera: crate::camera::RenderCamera::new(
-                Vec3::new(6.0, 2.0, 4.0),
-                16.0 / 9.0,
-                0.4,
-                -0.2,
-                roll,
-                eye_offset,
-                0.0,
-            ),
-            camera_right: crate::camera_right_for_yaw(0.4),
-            eye_offset,
-            roll,
-            yaw_offset,
-            pitch_offset,
-        }
-    }
-
     #[test]
     fn viewmodel_world_transform_keeps_shared_shader_positions_in_world_space() {
-        let eye = frame_eye(Vec3::ZERO, 0.0, 0.0, 0.0);
+        let eye = crate::viewmodel::test_support::frame_eye(Vec3::ZERO, 0.0, 0.0, 0.0);
         let view = eye.camera.view_matrix;
         let placement = resolve_weapon_placement(None, None, None, None);
         let camera_space = viewmodel_camera_space_transform(
@@ -215,19 +196,7 @@ mod tests {
     /// A tilted placement under bob, sway and roll, and its transform with no
     /// motion layer.
     fn swaying_weapon() -> (FrameEye, WeaponPlacementDescriptor, glam::Mat4) {
-        let eye = frame_eye(Vec3::new(0.03, -0.05, 0.02), 0.1, 0.2, -0.3);
-        let placement = WeaponPlacementDescriptor {
-            offset: postretro_foundation::PlacementOffset {
-                right: 0.3,
-                up: -0.2,
-                forward: 0.6,
-            },
-            rotation: postretro_foundation::PlacementRotation {
-                yaw: 40.0,
-                pitch: -25.0,
-                roll: 30.0,
-            },
-        };
+        let (eye, placement) = crate::viewmodel::test_support::swaying_eye();
         let without = viewmodel_camera_space_transform(
             eye.camera_right,
             eye.eye_offset,

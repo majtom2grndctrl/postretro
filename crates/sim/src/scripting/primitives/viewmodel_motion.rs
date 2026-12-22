@@ -17,7 +17,7 @@ pub(super) fn register_types(registry: &mut PrimitiveRegistry) {
         .field("vault?", "ViewmodelVaultGroup", "How a vault that blocks fire times the lower. A vault with `allowFire` true never lowers the weapon. `false` keeps the weapon up through a vault; fire stays blocked.")
         .field("lookLag?", "ViewmodelLookLagGroup", "How far the weapon trails the player's look. Off unless a tier sets it.")
         .field("fireKick?", "ViewmodelKickGroup", "A kick per accepted shot. Off unless a tier sets it.")
-        .field("landingKick?", "ViewmodelKickGroup", "A kick per landing, scaled by how hard it is. Off unless a tier sets it.")
+        .field("landingKick?", "ViewmodelKickGroup", "A kick per landing, the same however hard it is. Off unless a tier sets it.")
         .field("reloadDip?", "ViewmodelReloadDipGroup", "A dip held through a reload. Off unless a tier sets it.")
         .field("idleDrift?", "ViewmodelIdleDriftGroup", "A slow drift while the weapon is idle. Off unless a tier sets it.")
         .finish();
@@ -93,7 +93,7 @@ fn register_groups(registry: &mut PrimitiveRegistry) {
         .finish();
     registry
         .register_type("ViewmodelIdleDrift")
-        .doc("A slow swing toward a pose and back while the weapon is idle.")
+        .doc("A slow sway to either side of the weapon's placement, as far as the pose each way, while the weapon is idle.")
         .field("positionFromCenter?", "ViewmodelMotionOffset", POSITION_DOC)
         .field("rotation?", "ViewmodelMotionRotation", ROTATION_DOC)
         .field(

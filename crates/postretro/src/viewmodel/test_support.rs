@@ -1,7 +1,10 @@
-// Weapon descriptor and placement fixtures shared by first-person weapon tests.
+// Weapon descriptor, placement and eye fixtures shared by first-person weapon tests.
 // See: context/lib/testing_guide.md
 
+use glam::Vec3;
 use postretro_foundation::WeaponPlacementDescriptor;
+
+use crate::frame_eye::FrameEye;
 
 pub(crate) fn weapon_viewmodel_descriptor(
     canonical_name: &str,
@@ -70,4 +73,37 @@ pub(crate) fn placement(right: f32, up: f32, forward: f32, yaw: f32) -> WeaponPl
             ..Default::default()
         },
     }
+}
+
+pub(crate) fn frame_eye(
+    eye_offset: Vec3,
+    roll: f32,
+    yaw_offset: f32,
+    pitch_offset: f32,
+) -> FrameEye {
+    FrameEye {
+        camera: crate::camera::RenderCamera::new(
+            Vec3::new(6.0, 2.0, 4.0),
+            16.0 / 9.0,
+            0.4,
+            -0.2,
+            roll,
+            eye_offset,
+            0.0,
+        ),
+        camera_right: crate::camera_right_for_yaw(0.4),
+        eye_offset,
+        roll,
+        yaw_offset,
+        pitch_offset,
+    }
+}
+
+/// An eye that bobs, sways and rolls, and a weapon held askew.
+pub(crate) fn swaying_eye() -> (FrameEye, WeaponPlacementDescriptor) {
+    let eye = frame_eye(Vec3::new(0.03, -0.05, 0.02), 0.1, 0.2, -0.3);
+    let mut placement = placement(0.3, -0.2, 0.6, 40.0);
+    placement.rotation.pitch = -25.0;
+    placement.rotation.roll = 30.0;
+    (eye, placement)
 }

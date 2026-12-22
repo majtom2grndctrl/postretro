@@ -249,6 +249,44 @@ fn cancelled_reload_releases_and_switch_takes_over() {
 }
 
 #[test]
+fn reload_after_a_cancelled_one_leaves_its_release_alone() {
+    let dip = reload_dip(0.2, 0.2);
+    let reloads = |ms| {
+        weapon(50, 50)
+            .with(dip)
+            .reloading(ReloadStyle::Magazine, ms, 3)
+    };
+    for tick_hz in TICK_RATES_HZ {
+        for (first_ms, second_ms) in [(500, 2500), (2500, 500)] {
+            // The next reload starts inside the slow weapon's release, and
+            // after the quick one's is over.
+            for wait_s in [0.12, 0.25, 0.4] {
+                let label = format!("{tick_hz} Hz, {first_ms} then {second_ms} ms, {wait_s} s");
+                let mut rig = rig_at(tick_hz, &[reloads(first_ms), reloads(second_ms)]);
+                let from = last(&reload_for(&mut rig, tick_hz, first_ms as f32 * 0.0005).1);
+                assert!((from.dip() - 1.0).abs() < EPS, "{label}");
+                let mut frames = vec![from];
+                frames.extend(rig.play_host(Press::Select(1), &TICK_FRAMES));
+                for _ in 1..(wait_s * tick_hz) as u32 {
+                    frames.extend(rig.play_host(Press::Nothing, &TICK_FRAMES));
+                }
+                frames.extend(rig.play_host(Press::Reload, &TICK_FRAMES));
+                assert!(rig.hand().unwrap().reload.is_some(), "{label}: reloads");
+                for _ in 0..(0.3 * tick_hz) as u32 {
+                    frames.extend(rig.play_host(Press::Nothing, &TICK_FRAMES));
+                }
+                // Both weapons' shortest ramp is a fifth of the quick reload.
+                for pair in frames.windows(2) {
+                    let bound = 1.5 * (pair[1].at_s - pair[0].at_s) / 0.1 + EPS;
+                    let moved = (pair[1].dip() - pair[0].dip()).abs();
+                    assert!(moved <= bound, "{label}: {pair:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn hot_reload_of_the_dip_mid_reload_keeps_the_reload_and_releases_when_off() {
     let held =
         weapon(150, 200)

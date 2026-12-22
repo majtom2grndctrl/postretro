@@ -46,7 +46,11 @@ pub(crate) struct PresentedWeight {
     /// The weight a release started from, and how long it has run.
     release_from: f32,
     release_elapsed_s: f32,
+    /// How long that release runs, fixed as it begins: a source that starts
+    /// meanwhile, or after it is over, must not move it along its ease.
     release_s: f32,
+    /// How long a release from the latest live source would run.
+    live_release_s: f32,
 }
 
 impl PresentedWeight {
@@ -55,10 +59,11 @@ impl PresentedWeight {
     }
 
     /// Ease the weight last presented back to 0, counting from this frame, over
-    /// the `release_s` of the latest live source.
+    /// the `release_s` of the source that was live last.
     pub(crate) fn begin_release(&mut self) {
         self.release_from = self.presented;
         self.release_elapsed_s = 0.0;
+        self.release_s = self.live_release_s;
     }
 
     /// The weight last presented, for a source that starts from it. Ends any
@@ -103,7 +108,7 @@ impl PresentedWeight {
     /// the larger weight.
     pub(crate) fn follow(&mut self, live: Option<LiveWeight>, frame_dt: f32) -> WeightFrame {
         if let Some(live) = live {
-            self.release_s = live.release_s;
+            self.live_release_s = live.release_s;
         }
         let frame_dt = frame_dt.max(0.0);
         self.release_elapsed_s += frame_dt;
@@ -260,6 +265,45 @@ mod tests {
             .map(|_| ended_early.follow(None, FRAME).presented)
             .last();
         assert_eq!(last, Some(0.0));
+    }
+
+    #[test]
+    fn a_release_keeps_its_own_length_under_a_cycle_of_another() {
+        let cycle = |length_s: f32, progress: f32| {
+            Some(Cycle {
+                progress,
+                length_s,
+                shares: EaseShares {
+                    ease_in: 0.2,
+                    ease_out: 0.2,
+                },
+            })
+        };
+        for (ended_s, next_s) in [(0.5, 2.5), (2.5, 0.5)] {
+            let mut alone = CycleWeight::default();
+            for frame in 0..60 {
+                alone.advance(cycle(ended_s, frame as f32 / 120.0), FRAME);
+            }
+            assert_eq!(alone.weight.presented(), 1.0);
+            alone.advance(None, FRAME);
+            // Joined early in the release, late in it, and after it is over.
+            for joined_at in [1, 5, 40] {
+                let mut alone = alone;
+                for _ in 0..joined_at {
+                    alone.advance(None, FRAME);
+                }
+                let mut joined = alone;
+                for frame in 0..60 {
+                    let next = cycle(next_s, frame as f32 * FRAME / next_s.max(1.0));
+                    let released = alone.advance(None, FRAME).weight.release;
+                    assert_eq!(
+                        joined.advance(next, FRAME).weight.release,
+                        released,
+                        "{ended_s} s then {next_s} s, joined at {joined_at}, frame {frame}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

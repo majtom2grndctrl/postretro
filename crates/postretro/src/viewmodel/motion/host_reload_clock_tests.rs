@@ -3,7 +3,9 @@
 
 use postretro_foundation::ReloadStyle;
 
+use super::super::reload_dip::ReloadDip;
 use super::super::signals::{Equip, StateTimer};
+use super::super::test_rig::{DIP_RIGHT, reload_dip};
 use super::*;
 use crate::sound_events::ReloadSample;
 
@@ -278,5 +280,48 @@ fn sample_the_slot_test_refuses_ends_the_clock_and_starts_none() {
             assert_eq!(clock.advance(Some(hand()), refused, FRAME_S), None);
             assert_eq!(clock, HostReloadClock::default());
         }
+    }
+}
+
+#[test]
+fn reload_soon_after_a_cancelled_one_dips_without_a_step() {
+    let group = reload_dip(0.2, 0.2).reload_dip.unwrap();
+    let length_s = 0.45;
+    // The shot that cancels lands mid-shell; the next reload follows inside the
+    // release, just past it, and well past it.
+    for wait_s in [0.05, 0.12, 0.2] {
+        let mut clock = HostReloadClock::default();
+        let mut dip = ReloadDip::default();
+        let mut last = 0.0;
+        let mut highest = 0.0_f32;
+        let mut run = |clock: &mut HostReloadClock, seconds: f32, active: bool| {
+            for frame in 0..(seconds / FRAME_S) as u32 {
+                // Eight frames a snapshot.
+                let progress = (frame / 8 * 8) as f32 * FRAME_S / length_s;
+                let reading = ReloadReading::Sample(ReloadSample {
+                    active,
+                    ..sample(progress)
+                });
+                let cycle = clock.advance(Some(hand()), reading, FRAME_S);
+                let right = dip
+                    .advance(cycle, group, FRAME_S)
+                    .position_from_center
+                    .right;
+                let weight = right / DIP_RIGHT;
+                // The clock's fastest over the ease-in: 2.7 times the host's
+                // rate, and a smoothstep's steepest slope is 1.5.
+                let bound = 1.5 * 2.7 * FRAME_S / (0.2 * length_s);
+                assert!(
+                    (weight - last).abs() <= bound,
+                    "{wait_s} s, frame {frame}: {last} to {weight}"
+                );
+                last = weight;
+                highest = highest.max(weight);
+            }
+            highest
+        };
+        assert!(run(&mut clock, 0.225, true) > 0.95, "dips in full");
+        run(&mut clock, wait_s, false);
+        run(&mut clock, 0.4, true);
     }
 }

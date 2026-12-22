@@ -1,7 +1,7 @@
 import { defineMod, defineViewmodelMotion } from "postretro";
 import type { ModManifest, ViewmodelMotionDescriptor, WeaponDescriptor } from "postretro";
 
-// The Scripting surface example: every group with the fields it takes.
+// Every group with the fields it takes.
 const rifleMotion = defineViewmodelMotion({
   lowered: { positionFromCenter: { up: -0.45 }, rotation: { pitch: -20 } },
   vault: { easeIn: 0.1, easeOut: 0.1 },

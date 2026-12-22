@@ -1424,8 +1424,8 @@ defineEntity({
 | `creditSource` | `string` (optional) | Combat attribution source id for damage caused by this weapon. Must be non-empty ASCII, at most 64 bytes, and use only `A-Z`, `a-z`, `0-9`, `_`, `.`, `:`, or `-`. If omitted, the engine uses the resolved canonical weapon name; if no canonical name is available, it uses a stable engine fallback. |
 | `resource` | `{ kind: "ammo", … }`, `{ kind: "heat", … }`, or `{ kind: "cell", … }` (optional) | What each shot spends. Omit the block for unlimited fire. The three kinds are described below the table. |
 | `modes`, `defaultMode`, `modeSwitchMs` | attack modes (optional) | The configurations the player switches this weapon between. See [Attack modes](#attack-modes). |
-| `lowerMs` | `number` | Whole milliseconds this weapon takes to leave the hand in a switch. Default `150`; `0` swaps at once. See [Switching time](#switching-time). |
-| `raiseMs` | `number` | Whole milliseconds this weapon takes to come up before it can fire. Default `200`; `0` is ready on the next tick. |
+| `lowerMs` | `number` (optional) | Whole milliseconds this weapon takes to leave the hand in a switch. Default `150`; `0` swaps at once. See [Switching time](#switching-time). |
+| `raiseMs` | `number` (optional) | Whole milliseconds this weapon takes to come up before it can fire. Default `200`; `0` is ready on the next tick. |
 | `viewmodelMotion` | `ViewmodelMotionDescriptor` (optional) | How the first-person weapon moves. See [First-person weapon motion](#first-person-weapon-motion). |
 
 ### Weapon activations
@@ -2046,8 +2046,9 @@ Each of these fails load with a message that names the field path, such as:
 A switch lowers the weapon in hand for its `lowerMs`, swaps, then raises the
 new weapon for its `raiseMs`. Neither weapon fires until the raise ends. A
 weapon that sets neither takes 150 ms to lower and 200 ms to raise. The same
-defaults apply to every wielder, so an NPC's weapon switches at the same pace
-as a player's. For an instant switch, set both to `0` on both weapons.
+defaults apply to every wielder, NPCs included; an NPC activity whose clip has a
+`swap` event [swaps on that event](#availability-and-explicit-switching)
+instead. For an instant switch, set both to `0` on both weapons.
 
 Picking a third weapon while one is lowering changes where the switch ends, not
 how long the lower takes. In co-op the host's durations apply to everyone.

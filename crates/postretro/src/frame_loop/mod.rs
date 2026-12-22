@@ -1990,7 +1990,12 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 look: look_turn,
                 weapon_events: &pending_weapon_script_events,
                 movement_events: &pending_movement_events,
-                view_feel_scale,
+                // A camera route shows no view feel, the weapon's included, so
+                // every run of it draws the weapon alike.
+                view_feel_scale: match playing_route_hfov {
+                    Some(_) => 0.0,
+                    None => view_feel_scale,
+                },
                 clock: FrameClock {
                     tick_dt,
                     ticks,

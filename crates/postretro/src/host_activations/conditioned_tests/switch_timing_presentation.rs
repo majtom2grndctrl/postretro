@@ -1,5 +1,5 @@
-// The first-person switch weight, read from a connected client's own registry
-// while its predicted switch crosses a conditioned link.
+// First-person weapon motion as a connected client shows it, from its own
+// registry and content, while the host answers over a conditioned link.
 // See: context/lib/movement.md §1
 
 use super::*;

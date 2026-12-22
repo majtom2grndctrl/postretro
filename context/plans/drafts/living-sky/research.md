@@ -38,6 +38,9 @@ Differences to expect: the mockup hashes stutter per texel; the brief seeds it f
 - `.prm` slots are diffuse, specular, normal, emissive, with fixed formats (`format_allowed_for_slot`) and mips. Order and cycle maps fit none: block compression or filtering changes when a texel acts.
 - Forward fragment sits at 16 of 16 sampled textures and 8 of 8 storage buffers. A sky needs its own pipeline layout.
 - Example sky, decoded: planes of 256² and strips of 768×112, four or five images each: about 3 MiB. The 32 MiB bound is ten of those.
+- The mockup's stand-in art, zstd level 7: 2.28 MiB to 0.20 MiB. Skyline images shrink 12 to 110 times; cloud normals hardly at all (128 KB to 115 KB). Painted art will differ.
+- Three quarters of the near skyline image is empty, so skipping by tile has room to pay.
+- BC1, 3, 4, 5 and 7 are fixed-rate and lossy in general. They would cut GPU memory four times or less on a set this small.
 
 ## 5. Control
 - `setGhostAudio` is the precedent for a level-wide setter with no target: a system reaction; host applies at its next tick in call order; ramps by `periodMs` on script time; one level-scoped envelope record; a client rebases a ramp only when the host's changes; level unload restores the declared value (`networking.md` §Current contract, `scripting.md` §10.4).

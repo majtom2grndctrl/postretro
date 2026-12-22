@@ -2036,7 +2036,8 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
     let brush_assembly = brush_assembly_for_retained_hulls(&world_hulls, &assembly_by_brush_id);
     let area_lights = area_lights_for_retained_hulls(&world_hulls, pending_area_lights);
     let brush_capture_override = reflection_capture_overrides.for_retained_hulls(&world_hulls);
-    let brush_source_labels = brush_sources::brush_source_labels(&geo_map, &world_hulls, &entities);
+    let brush_sources = brush_sources::brush_sources(&geo_map, &world_hulls);
+    let brush_source_labels = brush_sources::brush_source_labels(&brush_sources, &entities);
     let brush_owner_digests = brush_sources::brush_owner_digests(&geo_map, &world_hulls);
     let brush_volumes: Vec<BrushVolume> =
         world_hulls.into_iter().map(|(_, volume)| volume).collect();
@@ -2089,6 +2090,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         assemblies,
         brush_assembly,
         brush_capture_override,
+        brush_sources,
         brush_source_labels,
         brush_owner_digests,
         entity_brushes: entity_brushes_summary,

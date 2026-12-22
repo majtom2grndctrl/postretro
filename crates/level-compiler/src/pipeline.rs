@@ -220,6 +220,7 @@ fn run_after_parsing(
     } = partition_stage::run_partitioning(
         &map_data,
         &see_through_brushes,
+        &surface_classes,
         args.verbose,
         args.fail_on_leak,
         &reporter,
@@ -784,6 +785,7 @@ fn run_after_parsing(
         &mut geo_result,
         animated_face_blocks.as_ref(),
         &map_data,
+        &see_through_brushes,
         &mut timings,
     );
     let digested_environment_volumes = Digested::new(&environment_volumes_section);

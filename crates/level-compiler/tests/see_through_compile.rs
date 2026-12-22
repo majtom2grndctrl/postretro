@@ -1,6 +1,7 @@
-//! The `see-through-fence` dev map: a brush wearing a cutout texture keeps its
-//! faces and joins no tree, so the two rooms its doorway joins stay open. The
-//! same map with an opaque texture in the fence's place seals the doorway.
+//! The `see-through-fence` dev map: a brush wearing a cutout or translucent
+//! texture keeps its faces and joins no tree, so the two rooms its doorway
+//! joins stay open and water shows against it. The same map with an opaque
+//! texture in the fence's place seals the doorway and hides that water.
 //! See: context/lib/build_pipeline.md §Compiler pipeline
 
 mod prl_build_support;
@@ -10,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use postretro_level_format::bvh::BvhSection;
 use postretro_level_format::cells::CellsSection;
+use postretro_level_format::environment_volumes::EnvironmentVolumesSection;
 use postretro_level_format::geometry::GeometrySection;
 use postretro_level_format::portals::PortalsSection;
 use postretro_level_format::surface_class::{
@@ -32,14 +34,39 @@ struct Level {
     bvh: BvhSection,
     cells: CellsSection,
     portals: PortalsSection,
+    environment: EnvironmentVolumesSection,
 }
 
 fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// `materials.toml` making [`OPAQUE`] translucent.
+const POLISHED_GLASS: &str = "[\"test/metal_polished\"]\nsurface = \"translucent\"\n";
+
+/// Water in the far room, 40 units deep, standing against the fence.
+const TANK: &str = "{
+\"classname\" \"fluid_volume\"
+\"fluid\" \"water\"
+{
+( 96 0 0 ) ( 96 1 0 ) ( 96 0 1 ) test/concrete_grimey 0 0 0 1 1
+( 160 0 0 ) ( 160 0 1 ) ( 160 1 0 ) test/concrete_grimey 0 0 0 1 1
+( 0 268 0 ) ( 0 268 1 ) ( 1 268 0 ) test/concrete_grimey 0 0 0 1 1
+( 0 400 0 ) ( 1 400 0 ) ( 0 400 1 ) test/concrete_grimey 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/concrete_grimey 0 0 0 1 1
+( 0 0 40 ) ( 0 1 40 ) ( 1 0 40 ) test/concrete_grimey 0 0 0 1 1
+}
+}
+";
+
 /// Compile the fixture with the fence brush wearing `texture`.
 fn compile_wearing(texture: &str) -> Level {
+    compile(texture, "", "")
+}
+
+/// Compile the fixture with the fence brush wearing `texture`, `materials` as
+/// the mod's `materials.toml` and `entities` after the map's own.
+fn compile(texture: &str, materials: &str, entities: &str) -> Level {
     let source = workspace().join("content/dev/maps/see-through-fence.map");
     let map = std::fs::read_to_string(&source).expect("read the fixture");
     assert_eq!(map.matches(&format!(") {FENCE} ")).count(), 6, "one brush");
@@ -48,7 +75,10 @@ fn compile_wearing(texture: &str) -> Level {
     let maps = dir.path().join("maps");
     std::fs::create_dir(&maps).unwrap();
     let input = maps.join("fence.map");
-    std::fs::write(&input, map.replace(FENCE, texture)).unwrap();
+    std::fs::write(&input, map.replace(FENCE, texture) + entities).unwrap();
+    if !materials.is_empty() {
+        std::fs::write(dir.path().join("materials.toml"), materials).unwrap();
+    }
     let output = dir.path().join("fence.prl");
     let run = prl_build()
         .arg(&input)
@@ -82,6 +112,8 @@ fn compile_wearing(texture: &str) -> Level {
         bvh: BvhSection::from_bytes(&section(SectionId::Bvh)).unwrap(),
         cells: CellsSection::from_bytes(&section(SectionId::Cells)).unwrap(),
         portals: PortalsSection::from_bytes(&section(SectionId::Portals)).unwrap(),
+        environment: EnvironmentVolumesSection::from_bytes(&section(SectionId::EnvironmentVolumes))
+            .unwrap(),
     }
 }
 
@@ -208,6 +240,62 @@ fn a_cutout_fence_emits_its_charted_faces_and_leaves_its_doorway_open() {
     assert!((planes[0] - 260.0).abs() < 0.01 && (planes[1] - 268.0).abs() < 0.01);
 
     assert!(level.rooms_join(), "a cutout fence seals no doorway");
+}
+
+#[test]
+fn a_translucent_pane_filling_the_doorway_leaves_it_open() {
+    let level = compile(OPAQUE, POLISHED_GLASS, "");
+    let pane = level.texture(OPAQUE);
+    assert_eq!(
+        level.classes.texture(pane).class(),
+        SurfaceClass::Translucent
+    );
+    let faces = level.geometry.faces.iter();
+    assert_eq!(
+        faces
+            .filter(|face| face.texture_index as usize == pane)
+            .count(),
+        2,
+        "one face per side of the pane"
+    );
+    assert!(level.rooms_join(), "a pane seals no doorway");
+}
+
+#[test]
+fn water_against_a_pane_keeps_the_face_an_opaque_brush_hides() {
+    // Area of the water's surface on the pane's far side, in square units.
+    let against_the_brush = |materials: &str| -> f32 {
+        let level = compile(OPAQUE, materials, TANK);
+        assert_eq!(level.environment.volumes.len(), 1);
+        level.environment.volumes[0]
+            .surface_faces
+            .iter()
+            .map(|face| {
+                let at: Vec<[f32; 3]> = face
+                    .vertices
+                    .iter()
+                    .map(|vertex| vertex.position.map(|v| v / UNIT))
+                    .collect();
+                // Map y runs along engine -x.
+                if at.iter().any(|v| (v[0] + 268.0).abs() > 0.01) {
+                    return 0.0;
+                }
+                let twice: f32 = (0..at.len())
+                    .map(|i| {
+                        let (a, b) = (at[i], at[(i + 1) % at.len()]);
+                        a[1] * b[2] - b[1] * a[2]
+                    })
+                    .sum();
+                twice.abs() / 2.0
+            })
+            .sum()
+    };
+    let behind_glass = against_the_brush(POLISHED_GLASS);
+    assert!(
+        (behind_glass - 64.0 * 40.0).abs() < 1.0,
+        "the water shows through the pane: {behind_glass}"
+    );
+    assert_eq!(against_the_brush(""), 0.0, "an opaque brush hides it");
 }
 
 #[test]

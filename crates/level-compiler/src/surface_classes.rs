@@ -104,6 +104,17 @@ impl SurfaceClasses {
             .collect()
     }
 
+    /// The first see-through texture `brush` wears, by normalized name: what
+    /// a report calls the reason the brush seals nothing. `None` for an opaque
+    /// brush.
+    pub(crate) fn see_through_texture(&self, brush: &BrushVolume) -> Option<String> {
+        brush
+            .sides
+            .iter()
+            .map(|side| normalize_map_texture_name(&side.texture))
+            .find(|name| self.see_through.contains_key(name))
+    }
+
     /// The class table over `texture_names`, in their order.
     pub(crate) fn section(&self, texture_names: &[String]) -> SurfaceClassSection {
         SurfaceClassSection {

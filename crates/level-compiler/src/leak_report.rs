@@ -50,9 +50,10 @@ fn report(args: &Args) -> anyhow::Result<Value> {
         &MaterialsToml::load(&content_root_for_map(&args.input)),
         None,
     );
+    let see_through = surface_classes.see_through_brushes(&map_data.brush_volumes);
     let partition = runtime_cells::partition_with_occluders(
         &map_data.brush_volumes,
-        &surface_classes.see_through_brushes(&map_data.brush_volumes),
+        &see_through,
         &map_data.kinematic_movers,
         pitch_m,
     )?;
@@ -65,19 +66,33 @@ fn report(args: &Args) -> anyhow::Result<Value> {
         &partition.result.tree,
         &partition.void_reach,
         &map_data.brush_volumes,
+        &see_through,
         map_data
             .leak_seeds
             .iter()
             .map(|seed| seed.point)
             .chain(from.iter().copied()),
     );
-    Ok(records(&check, &map_data, &args.leak_from, args.format))
+    Ok(records(
+        &check,
+        &map_data,
+        &surface_classes,
+        &args.leak_from,
+        args.format,
+    ))
 }
 
 /// The report: the probe's outcome, then one record per seed, entity seeds
 /// in file order, then `--leak-from` points in argument order; every point
-/// in map units.
-fn records(check: &LeakCheck, map_data: &MapData, from: &[DVec3], format: MapFormat) -> Value {
+/// in map units. A leak whose way out crosses see-through brushes lists them:
+/// each one's place in the file and the texture that makes it see-through.
+fn records(
+    check: &LeakCheck,
+    map_data: &MapData,
+    surface_classes: &SurfaceClasses,
+    from: &[DVec3],
+    format: MapFormat,
+) -> Value {
     let units = |point: DVec3| -> Value {
         let at = engine_to_map_units(point, format);
         json!([at.x, at.y, at.z])
@@ -98,12 +113,26 @@ fn records(check: &LeakCheck, map_data: &MapData, from: &[DVec3], format: MapFor
         };
         let (name, path) = match outcome {
             SeedOutcome::Sealed => ("sealed", Vec::new()),
-            SeedOutcome::Leaks { path } => ("leaks", path.iter().map(|&p| units(p)).collect()),
+            SeedOutcome::Leaks { path, .. } => ("leaks", path.iter().map(|&p| units(p)).collect()),
             SeedOutcome::Outside => ("outside", Vec::new()),
             SeedOutcome::Solid => ("solid", Vec::new()),
         };
         record["outcome"] = json!(name);
         record["path"] = Value::Array(path);
+        if let SeedOutcome::Leaks { see_through, .. } = outcome
+            && !see_through.is_empty()
+        {
+            let brush_json = |&brush: &usize| {
+                let texture = surface_classes.see_through_texture(&map_data.brush_volumes[brush]);
+                let source = map_data.brush_sources[brush];
+                json!({
+                    "entity": source.map(|source| source.entity),
+                    "brush": source.map(|source| source.brush),
+                    "texture": texture,
+                })
+            };
+            record["see_through"] = see_through.iter().map(brush_json).collect();
+        }
         seeds.push(record);
     }
     json!({

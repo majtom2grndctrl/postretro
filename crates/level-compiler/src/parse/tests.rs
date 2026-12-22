@@ -632,6 +632,20 @@ fn switch_reach_clamps_each_face_to_the_free_space_in_front_of_it() {
     assert!((switch.aabb_min[2] - (hull_min[2] - margin) * unit).abs() < 1e-5);
 }
 
+/// A pane or fence is as solid to a hand as a wall: the reach is measured
+/// before any texture is classed, so what a brush wears cannot change it.
+#[test]
+fn switch_reach_clamps_at_a_pane_as_at_an_opaque_wall() {
+    let reach = |texture: &str| {
+        let map = parse_inline_map(&corner_mounted_switch_map().replace("wall_tex", texture))
+            .expect("corner-mounted switch must compile");
+        assert_eq!(map.brush_volumes[0].sides[0].texture, texture);
+        let switch = &map.trigger_volumes[0];
+        (switch.aabb_min, switch.aabb_max)
+    };
+    assert_eq!(reach("glass_pane"), reach("wall_tex"));
+}
+
 /// The corner fixture with its west wall authored as a `kinematic_mover` — a
 /// console mounted beside a blast door rather than beside static brushwork.
 /// Geometry, and therefore the expected clamp, is identical to

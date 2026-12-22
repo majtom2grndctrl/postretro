@@ -22,7 +22,11 @@ fn box_brush_with_sides(min: DVec3, max: DVec3, texture: &str) -> BrushVolume {
     )
 }
 
-fn box_brush_with_sides_per_face(min: DVec3, max: DVec3, textures: [&str; 6]) -> BrushVolume {
+pub(super) fn box_brush_with_sides_per_face(
+    min: DVec3,
+    max: DVec3,
+    textures: [&str; 6],
+) -> BrushVolume {
     // Winding chosen so the polygon normal matches the outward face normal (right-hand rule).
     let sides = vec![
         // +X
@@ -1072,7 +1076,7 @@ fn a_brush_within_the_classification_tolerance_buries_nothing() {
 
 /// One node splitting at x = 1 (front x > 1 into leaf 1, back into leaf 0),
 /// two open leaves, each its own pocket.
-fn split_at_x_one_tree() -> BspTree {
+pub(super) fn split_at_x_one_tree() -> BspTree {
     let leaf = || BspLeaf {
         face_indices: Vec::new(),
         bounds: Aabb {
@@ -1112,6 +1116,7 @@ fn list_strip(tree: &BspTree, x_max: f64, exterior: &HashSet<usize>) -> pocket_l
         &BspChild::Node(0),
         &floor_strip(x_max),
         (DVec3::Z, 0.0),
+        false,
         &PocketScope {
             node_is_tier: &node_is_tier,
             pockets: &pockets,

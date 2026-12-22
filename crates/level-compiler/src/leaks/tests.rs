@@ -33,6 +33,7 @@ fn check_fixture(name: &str, from: &[[f64; 3]]) -> (MapData, LeakCheck) {
         &partition.result.tree,
         &partition.void_reach,
         &map.brush_volumes,
+        &vec![false; map.brush_volumes.len()],
         map.leak_seeds.iter().map(|seed| seed.point).chain(
             from.iter()
                 .map(|&point| map_units_to_engine(DVec3::from(point), MapFormat::IdTech2)),
@@ -41,13 +42,18 @@ fn check_fixture(name: &str, from: &[[f64; 3]]) -> (MapData, LeakCheck) {
     (map, check)
 }
 
+/// The brush namer of a map with no see-through brush.
+fn no_brush(brush: usize) -> String {
+    panic!("no way out crosses a see-through brush, yet brush {brush} is named")
+}
+
 fn units(point: DVec3) -> DVec3 {
     engine_to_map_units(point, MapFormat::IdTech2)
 }
 
 fn path_in_units(outcome: &SeedOutcome) -> Vec<DVec3> {
     match outcome {
-        SeedOutcome::Leaks { path } => path.iter().map(|&point| units(point)).collect(),
+        SeedOutcome::Leaks { path, .. } => path.iter().map(|&point| units(point)).collect(),
         other => panic!("expected a leak, got {other:?}"),
     }
 }
@@ -159,20 +165,20 @@ fn build_warns_once_per_leaking_entity_by_its_authored_origin() {
     let (spawn, spawn_check) = check_fixture("spawn", &[]);
     let (sealed, sealed_check) = check_fixture("sealed", &[]);
     let capture = LogCapture::start();
-    warn_leaks(&spawn_check, &spawn.leak_seeds);
+    warn_leaks(&spawn_check, &spawn.leak_seeds, &no_brush);
     capture.assert_logged_once(
         log::Level::Warn,
         "Leak: entity 1 'player_spawn' at origin \"64 64 24\" is reachable from outside",
     );
     capture.clear();
-    warn_leaks(&sealed_check, &sealed.leak_seeds);
+    warn_leaks(&sealed_check, &sealed.leak_seeds, &no_brush);
     capture.assert_not_logged(log::Level::Warn, "Leak:");
 }
 
 #[test]
 fn fail_on_leak_fails_a_leak_and_passes_a_sealed_map() {
     let (map, check) = check_fixture("opened", &[]);
-    let error = fail_on_leak(&check, &map.leak_seeds).expect_err("a leak fails");
+    let error = fail_on_leak(&check, &map.leak_seeds, &no_brush).expect_err("a leak fails");
     assert!(
         error
             .to_string()
@@ -180,7 +186,7 @@ fn fail_on_leak_fails_a_leak_and_passes_a_sealed_map() {
         "{error}"
     );
     let (map, check) = check_fixture("sealed", &[]);
-    fail_on_leak(&check, &map.leak_seeds).expect("a sealed map passes");
+    fail_on_leak(&check, &map.leak_seeds, &no_brush).expect("a sealed map passes");
 }
 
 /// One plane on x = 0: leaf 0 behind it, leaf 1 in front. The probe lands
@@ -217,15 +223,15 @@ fn two_leaf_tree(front_solid: bool) -> BspTree {
 fn probe_in_solid_tests_no_seed_and_fails_the_gate_naming_why() {
     let tree = two_leaf_tree(true);
     let reach = void_reach(&tree, &[]);
-    let check = check(&tree, &reach, &[], [DVec3::new(-5.0, 5.0, 5.0)]);
+    let check = check(&tree, &reach, &[], &[], [DVec3::new(-5.0, 5.0, 5.0)]);
     assert!(check.probe_in_solid);
     assert!(check.outcomes.is_empty());
 
     let capture = LogCapture::start();
-    warn_leaks(&check, &[]);
+    warn_leaks(&check, &[], &no_brush);
     capture.assert_not_logged(log::Level::Warn, "Leak:");
 
-    let error = fail_on_leak(&check, &[]).expect_err("a gate that cannot tell fails");
+    let error = fail_on_leak(&check, &[], &no_brush).expect_err("a gate that cannot tell fails");
     assert!(
         error.to_string().contains("outside probe landed in solid"),
         "{error}"

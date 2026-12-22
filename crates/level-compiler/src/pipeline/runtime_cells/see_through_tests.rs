@@ -2,10 +2,14 @@
 // their sides still project into open space, and solid brushes cut them.
 // See: context/lib/build_pipeline.md §Compiler pipeline
 
-use super::test_fixtures::{MapText, engine};
+use std::collections::BTreeSet;
+
+use super::test_fixtures::{MapText, P, engine};
 use super::{ShippedCells, quake_pitch_m};
+use crate::buried_lights::BuriedLights;
 use crate::map_data::{Face, MapData};
 use crate::map_format::MapFormat;
+use crate::partition::find_leaf_for_point;
 
 const HALL: [f64; 3] = [400.0, 400.0, 200.0];
 
@@ -37,6 +41,40 @@ fn faces_of(cells: &ShippedCells, brush: usize) -> Vec<&Face> {
         .iter()
         .filter(|face| face.brush_index == brush)
         .collect()
+}
+
+/// A hall split into a south and a north room by a full-height wall, `y` 496
+/// to 528, with one doorway `x` 482 to 542 and 100 units tall. Its brushes
+/// are 0 to 8, so the next one added is 9.
+fn two_rooms() -> MapText {
+    let mut map = MapText::new();
+    map.hall([P, P, 256.0])
+        .solid([0.0, 496.0, 0.0], [482.0, 528.0, 256.0])
+        .solid([542.0, 496.0, 0.0], [P, 528.0, 256.0])
+        .solid([482.0, 496.0, 100.0], [542.0, 528.0, 256.0]);
+    map
+}
+
+/// The runtime cell of a Quake-unit point.
+fn cell_at(cells: &ShippedCells, q: [f64; 3]) -> usize {
+    find_leaf_for_point(&cells.runtime.cells.tree, engine(q))
+}
+
+/// Whether portals lead from the south room of [`two_rooms`] to the north.
+fn rooms_join(cells: &ShippedCells) -> bool {
+    let north = cell_at(cells, [500.0, 700.0, 60.0]);
+    let mut reached = BTreeSet::from([cell_at(cells, [500.0, 300.0, 60.0])]);
+    loop {
+        let before = reached.len();
+        for portal in &cells.runtime.portals {
+            if reached.contains(&portal.front_leaf) || reached.contains(&portal.back_leaf) {
+                reached.extend([portal.front_leaf, portal.back_leaf]);
+            }
+        }
+        if reached.len() == before {
+            return reached.contains(&north);
+        }
+    }
 }
 
 /// A free-standing box shows all six sides, whole, though no leaf was ever
@@ -132,4 +170,67 @@ fn a_map_of_see_through_brushes_alone_builds_an_empty_tree() {
     )
     .expect("the partition builds");
     assert!(partition.result.tree.leaves.is_empty());
+}
+
+#[test]
+fn a_pane_filling_a_doorway_leaves_the_rooms_joined_by_a_portal() {
+    let mut map = two_rooms();
+    map.solid([482.0, 496.0, 0.0], [542.0, 528.0, 100.0]);
+    assert!(rooms_join(&cells_with(&map, &[9]).1));
+    assert!(
+        !rooms_join(&cells_with(&map, &[]).1),
+        "the same brush opaque seals the doorway"
+    );
+}
+
+#[test]
+fn a_fence_through_a_doorway_shows_a_face_in_each_rooms_cell() {
+    let mut map = two_rooms();
+    map.solid([508.0, 400.0, 0.0], [516.0, 624.0, 90.0]);
+    let (_, cells) = cells_with(&map, &[9]);
+    let runtime = &cells.runtime.cells;
+
+    let full = &cells.partition.result;
+    let mut listed = BTreeSet::new();
+    for (leaf, cell) in full.tree.leaves.iter().zip(&runtime.leaf_cell) {
+        for &face in &leaf.face_indices {
+            if full.faces[face].brush_index == 9 {
+                listed.insert(*cell);
+            }
+        }
+    }
+    let south = cell_at(&cells, [507.0, 440.0, 60.0]);
+    let north = cell_at(&cells, [507.0, 584.0, 60.0]);
+    assert_ne!(south, north, "the wall parts the rooms' cells");
+    assert!(
+        listed.contains(&south) && listed.contains(&north),
+        "cells {south} and {north} each list the fence: {listed:?}"
+    );
+}
+
+#[test]
+fn the_part_of_a_fence_embedded_in_a_wall_shows_no_face() {
+    let mut map = two_rooms();
+    map.solid([400.0, 508.0, 0.0], [624.0, 516.0, 100.0]);
+    let (_, cells) = cells_with(&map, &[9]);
+    let shown: f64 = faces_of(&cells, 9).into_iter().map(area_q).sum();
+    // The floor and the lintel bury its underside and top.
+    assert!(
+        (shown - 2.0 * 60.0 * 100.0).abs() < 0.1,
+        "only the doorway's 60 units of each side show: {shown}"
+    );
+}
+
+#[test]
+fn a_light_inside_a_see_through_brush_is_not_buried() {
+    let mut map = MapText::new();
+    map.hall(HALL)
+        .solid([100.0, 100.0, 40.0], [164.0, 164.0, 96.0])
+        .light([132.0, 132.0, 68.0], 300.0);
+    let buried = |see_through: &[usize]| {
+        let (map_data, cells) = cells_with(&map, see_through);
+        BuriedLights::classify(&cells.partition.result.tree, &map_data.lights).is_buried(0)
+    };
+    assert!(!buried(&[6]));
+    assert!(buried(&[]), "the same brush opaque buries it");
 }

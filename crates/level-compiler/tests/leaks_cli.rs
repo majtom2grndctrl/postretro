@@ -149,6 +149,40 @@ fn leak_only_run_writes_nothing_creates_nothing_and_reads_no_stdin() {
     }
 }
 
+/// Close the window of `map`'s leaking room, which starts at `y0` map units
+/// along its east wall, with a brush wearing `fences/grate`, the first brush
+/// of the map.
+fn plug_window(map: &Path, y0: i32) {
+    let text = std::fs::read_to_string(map)
+        .expect("the fixture reads")
+        .replace("\r\n", "\n");
+    let y1 = y0 + 64;
+    let grate = format!(
+        "{{
+( 256 0 0 ) ( 256 1 0 ) ( 256 0 1 ) fences/grate 0 0 0 1 1
+( 272 0 0 ) ( 272 0 1 ) ( 272 1 0 ) fences/grate 0 0 0 1 1
+( 0 {y0} 0 ) ( 0 {y0} 1 ) ( 1 {y0} 0 ) fences/grate 0 0 0 1 1
+( 0 {y1} 0 ) ( 1 {y1} 0 ) ( 0 {y1} 1 ) fences/grate 0 0 0 1 1
+( 0 0 32 ) ( 1 0 32 ) ( 0 1 32 ) fences/grate 0 0 0 1 1
+( 0 0 96 ) ( 0 1 96 ) ( 1 0 96 ) fences/grate 0 0 0 1 1
+}}
+"
+    );
+    let world = "\"classname\" \"worldspawn\"\n";
+    assert_eq!(text.matches(world).count(), 1);
+    let plugged = text.replacen(world, &format!("{world}{grate}"), 1);
+    std::fs::write(map, plugged).expect("the map writes");
+}
+
+/// Write the grate's diffuse: opaque but for one texel of `alpha`.
+fn paint_grate(dir: &Path, alpha: u8) {
+    let diffuse = dir.join("textures/fences/grate.png");
+    std::fs::create_dir_all(diffuse.parent().unwrap()).expect("a textures folder");
+    let mut image = image::RgbaImage::from_pixel(8, 8, image::Rgba([90, 90, 90, 255]));
+    image.get_pixel_mut(3, 3).0[3] = alpha;
+    image.save(&diffuse).expect("the diffuse writes");
+}
+
 // The leak-only mode seals and opens what a build does: a brush that fills
 // the hall's window seals it in an opaque texture and leaves it open in one
 // with alpha holes. Reading the textures writes nothing.
@@ -156,24 +190,7 @@ fn leak_only_run_writes_nothing_creates_nothing_and_reads_no_stdin() {
 fn leak_only_run_leaves_a_window_open_behind_a_see_through_brush() {
     let dir = fixture_dir("leak-only-fence");
     let map = place(&dir, "opened");
-    let text = std::fs::read_to_string(&map)
-        .expect("the fixture reads")
-        .replace("\r\n", "\n");
-    let grate = "{
-( 256 0 0 ) ( 256 1 0 ) ( 256 0 1 ) fences/grate 0 0 0 1 1
-( 272 0 0 ) ( 272 0 1 ) ( 272 1 0 ) fences/grate 0 0 0 1 1
-( 0 96 0 ) ( 0 96 1 ) ( 1 96 0 ) fences/grate 0 0 0 1 1
-( 0 160 0 ) ( 1 160 0 ) ( 0 160 1 ) fences/grate 0 0 0 1 1
-( 0 0 32 ) ( 1 0 32 ) ( 0 1 32 ) fences/grate 0 0 0 1 1
-( 0 0 96 ) ( 0 1 96 ) ( 1 0 96 ) fences/grate 0 0 0 1 1
-}
-";
-    let world = "\"classname\" \"worldspawn\"\n";
-    assert_eq!(text.matches(world).count(), 1);
-    let plugged = text.replacen(world, &format!("{world}{grate}"), 1);
-    std::fs::write(&map, plugged).expect("the map writes");
-    let diffuse = dir.join("textures/fences/grate.png");
-    std::fs::create_dir_all(diffuse.parent().unwrap()).expect("a textures folder");
+    plug_window(&map, 96);
     let toml = dir.join("materials.toml");
     let cache = dir.join("absent-cache");
 
@@ -183,9 +200,7 @@ fn leak_only_run_leaves_a_window_open_behind_a_see_through_brush() {
         (0, "surface = \"opaque\"", "sealed"),
         (200, "surface = \"translucent\"", "leaks"),
     ] {
-        let mut image = image::RgbaImage::from_pixel(8, 8, image::Rgba([90, 90, 90, 255]));
-        image.get_pixel_mut(3, 3).0[3] = alpha;
-        image.save(&diffuse).expect("the diffuse writes");
+        paint_grate(&dir, alpha);
         std::fs::write(&toml, format!("[\"fences/grate\"]\n{keys}\n")).expect("toml writes");
         let before = snapshot(&dir);
         let mut command = prl_build();
@@ -199,9 +214,46 @@ fn leak_only_run_leaves_a_window_open_behind_a_see_through_brush() {
             records["seeds"][0]["outcome"], expected,
             "alpha {alpha}, `{keys}`: {records}"
         );
+        // A leak names the brush: the first of the map's first entity.
+        let named = match expected {
+            "leaks" => serde_json::json!([
+                {"entity": 0, "brush": 0, "texture": "fences/grate"}
+            ]),
+            _ => serde_json::Value::Null,
+        };
+        assert_eq!(records["seeds"][0]["see_through"], named, "{records}");
         assert!(snapshot(&dir) == before, "the leak-only run changed a file");
         assert!(!cache.exists(), "the leak-only run made a cache");
     }
+}
+
+#[test]
+fn a_build_names_the_see_through_brush_a_leak_goes_through_and_the_gate_fails_on_it() {
+    let dir = fixture_dir("build-fence");
+    // The hall keeps its light, so the build has a lit room left to bake.
+    let map = place(&dir, "annex-lit");
+    plug_window(&map, 608);
+    let warning = "Its way out crosses a see-through brush, which seals nothing: \
+                   entity 0 'worldspawn' brush 0 ('fences/grate')";
+
+    paint_grate(&dir, 0);
+    let output = build(&map, &[]);
+    assert!(output.status.success(), "{}", logs(&output));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(stdout.matches(warning).count(), 1, "{}", logs(&output));
+    let output = build(&map, &["--fail-on-leak"]);
+    assert!(!output.status.success(), "{}", logs(&output));
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("through see-through entity 0 'worldspawn' brush 0 ('fences/grate')"),
+        "{}",
+        logs(&output)
+    );
+
+    paint_grate(&dir, 255);
+    let output = build(&map, &["--fail-on-leak"]);
+    assert!(output.status.success(), "{}", logs(&output));
+    assert!(!logs(&output).contains("Leak:"), "{}", logs(&output));
 }
 
 #[test]

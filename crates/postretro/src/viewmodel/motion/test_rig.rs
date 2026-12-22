@@ -1,5 +1,5 @@
 // Test rig: the whole motion layer over a pawn that really switches, drops,
-// vaults and reloads, presented on one timeline of frames.
+// vaults, reloads, fires and lands, presented on one timeline of frames.
 // See: context/lib/testing_guide.md
 
 use glam::{Mat4, Vec2, Vec3};
@@ -8,22 +8,26 @@ use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::provenance::{
     DescriptorComponentKind, DescriptorProvenance, DescriptorSpawnPath,
 };
-use postretro_entities::{EntityId, EntityTypeDescriptor, ScriptCtx, Transform};
+use postretro_entities::{
+    EntityId, EntityTypeDescriptor, MovementEmission, ScriptCtx, Transform, WeaponEmission,
+};
 use postretro_foundation::{
-    AmmoResource, MovementStateKind, PlayerMovementComponent, PlayerMovementDescriptor,
-    PoseChannels, PoseParams, ReloadStyle, VaultEntry, VaultParams, VaultPoseRow, VaultTrigger,
-    ViewFeelParams, ViewmodelMotionDescriptor, ViewmodelMotionGroup, ViewmodelMotionOffset,
-    ViewmodelMotionPose, ViewmodelMotionRotation, ViewmodelReloadDip, WeaponResource,
+    ActivationLane, ActivationStepDescriptor, ActivationToken, AmmoResource, MovementStateKind,
+    PlayerMovementComponent, PlayerMovementDescriptor, PoseChannels, PoseParams, ReloadStyle,
+    ShotId, VaultEntry, VaultParams, VaultPoseRow, VaultTrigger, ViewFeelParams,
+    ViewmodelIdleDrift, ViewmodelKick, ViewmodelLookLag, ViewmodelMotionDescriptor,
+    ViewmodelMotionGroup, ViewmodelMotionOffset, ViewmodelMotionPose, ViewmodelMotionRotation,
+    ViewmodelReloadDip, WeaponResource,
 };
 use postretro_physics::collision::CollisionWorld;
 use postretro_physics::movement::{MovementInput, tick_with_immersion_and_armed};
 
-use super::FrameClock;
 use super::layer::ViewmodelMotion;
 use super::offset::ViewmodelOffset;
 use super::signals::{WeaponInHand, weapon_in_hand};
+use super::{FrameClock, FrameInputs};
+use crate::life_state_eye::LookTurn;
 use crate::sim;
-use crate::sound_events::ReloadReading;
 use crate::viewmodel::test_support::weapon_viewmodel_descriptor;
 
 pub(super) const TICK_60: f32 = 1.0 / 60.0;
@@ -67,6 +71,68 @@ pub(super) fn reload_dip(ease_in: f32, ease_out: f32) -> ViewmodelMotionDescript
     }
 }
 
+pub(super) fn look_lag(yaw: f32, pitch: f32, settle_rate: f32) -> ViewmodelMotionDescriptor {
+    ViewmodelMotionDescriptor {
+        look_lag: Some(ViewmodelMotionGroup::On(ViewmodelLookLag {
+            yaw,
+            pitch,
+            settle_rate,
+        })),
+        ..Default::default()
+    }
+}
+
+/// A pose that moves one axis of each kind.
+pub(super) fn delta(forward: f32, pitch: f32) -> ViewmodelMotionPose {
+    ViewmodelMotionPose {
+        position_from_center: ViewmodelMotionOffset {
+            forward,
+            ..Default::default()
+        },
+        rotation: ViewmodelMotionRotation {
+            pitch,
+            ..Default::default()
+        },
+    }
+}
+
+pub(super) fn fire_kick(pose: ViewmodelMotionPose, tension: f32) -> ViewmodelMotionDescriptor {
+    ViewmodelMotionDescriptor {
+        fire_kick: Some(ViewmodelMotionGroup::On(ViewmodelKick { pose, tension })),
+        ..Default::default()
+    }
+}
+
+pub(super) fn landing_kick(pose: ViewmodelMotionPose, tension: f32) -> ViewmodelMotionDescriptor {
+    ViewmodelMotionDescriptor {
+        landing_kick: Some(ViewmodelMotionGroup::On(ViewmodelKick { pose, tension })),
+        ..Default::default()
+    }
+}
+
+pub(super) fn idle_drift(pose: ViewmodelMotionPose, frequency: f32) -> ViewmodelMotionDescriptor {
+    ViewmodelMotionDescriptor {
+        idle_drift: Some(ViewmodelMotionGroup::On(ViewmodelIdleDrift {
+            pose,
+            frequency,
+        })),
+        ..Default::default()
+    }
+}
+
+/// Every channel at once, each strong enough to see.
+pub(super) fn every_channel() -> ViewmodelMotionDescriptor {
+    ViewmodelMotionDescriptor {
+        lowered: None,
+        vault: None,
+        look_lag: look_lag(4.0, 3.0, 10.0).look_lag,
+        fire_kick: fire_kick(delta(-0.05, 3.0), 12.0).fire_kick,
+        landing_kick: landing_kick(delta(0.0, -4.0), 8.0).landing_kick,
+        reload_dip: reload_dip(0.2, 0.2).reload_dip,
+        idle_drift: idle_drift(delta(0.03, 2.0), 1.0).idle_drift,
+    }
+}
+
 /// How a weapon reloads, and how many rounds it starts short.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Reload {
@@ -82,14 +148,17 @@ pub(super) struct Weapon {
     pub(super) raise_ms: u32,
     pub(super) motion: Option<ViewmodelMotionDescriptor>,
     pub(super) reload: Option<Reload>,
+    /// Pellets a shot throws; 0 leaves it at one.
+    pub(super) pellets: u32,
+    /// Gap in ms between the three shots of one press. 0 fires one.
+    pub(super) burst_ms: u32,
 }
 
 pub(super) fn weapon(lower_ms: u32, raise_ms: u32) -> Weapon {
     Weapon {
         lower_ms,
         raise_ms,
-        motion: None,
-        reload: None,
+        ..Weapon::default()
     }
 }
 
@@ -110,6 +179,14 @@ impl Weapon {
         weapon.lower_ms = self.lower_ms;
         weapon.raise_ms = self.raise_ms;
         weapon.viewmodel_motion = self.motion;
+        weapon.pellet_count = self.pellets.max(1);
+        if self.burst_ms > 0 {
+            let shot = weapon.primary.steps[0].clone();
+            let wait = ActivationStepDescriptor::Wait {
+                duration_ms: self.burst_ms as f32,
+            };
+            weapon.primary.steps = vec![shot.clone(), wait.clone(), shot.clone(), wait, shot];
+        }
         weapon.resource = self.reload.map(|reload| {
             WeaponResource::Ammo(AmmoResource {
                 ammo_type: ROUNDS.to_owned(),
@@ -206,6 +283,12 @@ pub(super) struct Rig {
     pub(super) motion: ViewmodelMotion,
     /// Walk into the ledge, so the pawn vaults.
     pub(super) walk: bool,
+    /// The player's look the next frame applies.
+    pub(super) look: LookTurn,
+    pub(super) view_feel_scale: f32,
+    /// What the ticks since the last frame emitted.
+    pub(super) weapon_events: Vec<WeaponEmission>,
+    pub(super) movement_events: Vec<MovementEmission>,
     tick_dt: f32,
     world: CollisionWorld,
     hit_zones: crate::scripting_systems::hit_zones::HitZoneStore,
@@ -236,6 +319,10 @@ impl Rig {
             weapons: Vec::new(),
             motion: ViewmodelMotion::default(),
             walk: false,
+            look: LookTurn::default(),
+            view_feel_scale: 1.0,
+            weapon_events: Vec::new(),
+            movement_events: Vec::new(),
             tick_dt,
             world: ledge_world(),
             hit_zones: Default::default(),
@@ -254,11 +341,7 @@ impl Rig {
                 .set_component(rig.weapons[slot], live)
                 .unwrap();
         }
-        rig.ctx
-            .registry
-            .borrow_mut()
-            .mark_local_player_pawn(rig.pawn)
-            .unwrap();
+        rig.follow(rig.pawn);
         // One frame at rest, as before any test starts.
         assert_eq!(rig.frame_after(0.0, tick_dt), 0.0);
         rig
@@ -371,6 +454,16 @@ impl Rig {
     /// One authoritative tick of the local pawn, as a host or a single player
     /// runs it: the only kind that starts a reload or fires.
     pub(super) fn host_tick(&mut self, press: Press) {
+        self.host_tick_beside(press, None);
+    }
+
+    /// The same, beside a connected client's pawn and the weapon it presses
+    /// fire with.
+    pub(super) fn host_tick_beside(
+        &mut self,
+        press: Press,
+        remote_shooter: Option<(EntityId, EntityId)>,
+    ) {
         let button = |pressed| crate::weapon::FireButtonState {
             pressed,
             active: pressed,
@@ -403,7 +496,31 @@ impl Rig {
             use_pressed: false,
             drop_pressed: false,
         };
-        let _ = sim::simulate_tick(
+        let start = ActivationToken {
+            start_tick: self.ticks,
+            lane: ActivationLane::Primary,
+        };
+        let remote = remote_shooter.map(|(pawn, weapon)| {
+            let mut command = command.clone();
+            command.fire_button = button(true);
+            command.activation.initiation = Some(start);
+            sim::RemotePawnCommand {
+                reload_press_tick: None,
+                equip: Default::default(),
+                real_command: true,
+                rejected_activation: None,
+                pawn,
+                owner_client_id: 7,
+                weapon: Some(weapon),
+                shot_id: Some(ShotId::from_parts(42, self.ticks, start.lane, 0)),
+                fire_tick: self.ticks,
+                client_tick: self.ticks,
+                aim_pitch: 0.0,
+                start_aim: None,
+                command,
+            }
+        });
+        let events = sim::simulate_tick(
             self.ctx.registry.clone(),
             &self.world,
             &self.hit_zones,
@@ -415,7 +532,7 @@ impl Rig {
             postretro_ai::tick_runner!(&mut postretro_ai::AiRuntime::new()),
             &[],
             &mut Default::default(),
-            &[],
+            remote.as_slice(),
             &command,
             |_| sim::PostMovementCommand {
                 aim_origin: Vec3::ZERO,
@@ -425,6 +542,12 @@ impl Rig {
             None,
             |_| {},
         );
+        crate::append_tick_weapon_script_events(
+            &mut self.weapon_events,
+            events.weapon,
+            events.reload,
+        );
+        self.movement_events.extend(events.movement);
         self.ticks += 1;
         self.ticks_since_frame += 1;
     }
@@ -450,11 +573,16 @@ impl Rig {
         self.motion.advance(
             &registry,
             &content,
-            crate::followed_player_pawn(&registry),
-            // A host simulates its own reload; no one replicates it one.
-            ReloadReading::Absent,
-            clock,
+            FrameInputs {
+                look: std::mem::take(&mut self.look),
+                weapon_events: &self.weapon_events,
+                movement_events: &self.movement_events,
+                view_feel_scale: self.view_feel_scale,
+                ..FrameInputs::quiet(crate::followed_player_pawn(&registry), clock)
+            },
         );
+        self.weapon_events.clear();
+        self.movement_events.clear();
         self.motion.lowered_weight()
     }
 
@@ -471,20 +599,25 @@ impl Rig {
         self.show(alphas)
     }
 
-    fn show(&mut self, alphas: &[f32]) -> Vec<Shown> {
+    pub(super) fn show(&mut self, alphas: &[f32]) -> Vec<Shown> {
         alphas
             .iter()
             .map(|&alpha| {
-                let weight = self.frame(alpha);
-                Shown {
-                    at_s: (self.shown * f64::from(self.tick_dt)) as f32,
-                    weight,
-                    offset: self.motion.offset(),
-                    weapon: self.hand().map(|hand| hand.weapon),
-                    switching: self.hand().is_some_and(|hand| hand.equip.is_some()),
-                }
+                self.frame(alpha);
+                self.last_shown()
             })
             .collect()
+    }
+
+    /// What the last frame presented.
+    pub(super) fn last_shown(&self) -> Shown {
+        Shown {
+            at_s: (self.shown * f64::from(self.tick_dt)) as f32,
+            weight: self.motion.lowered_weight(),
+            offset: self.motion.offset(),
+            weapon: self.hand().map(|hand| hand.weapon),
+            switching: self.hand().is_some_and(|hand| hand.equip.is_some()),
+        }
     }
 
     pub(super) fn play_for(&mut self, ticks: u32, alphas: &[f32]) -> Vec<Shown> {
@@ -518,6 +651,22 @@ impl Rig {
             .registry
             .borrow_mut()
             .set_component(self.pawn, movement)
+            .unwrap();
+    }
+
+    /// Lift a pawn `height` off the floor, to fall and land.
+    pub(super) fn lift(&self, pawn: EntityId, height: f32) {
+        let mut registry = self.ctx.registry.borrow_mut();
+        let mut transform = *registry.get_component::<Transform>(pawn).unwrap();
+        transform.position.y += height;
+        registry.set_component(pawn, transform).unwrap();
+    }
+
+    pub(super) fn follow(&self, pawn: EntityId) {
+        self.ctx
+            .registry
+            .borrow_mut()
+            .mark_local_player_pawn(pawn)
             .unwrap();
     }
 

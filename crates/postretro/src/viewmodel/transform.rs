@@ -244,7 +244,8 @@ mod tests {
         let (eye, placement, without) = swaying_weapon();
         let today = eye.camera.view_matrix.inverse() * without;
         // Off, and a pose at zero weight, whose deltas come out as -0.
-        let zero_weight = ViewmodelOffset::from_pose(ENGINE_LOWERED_POSE.scaled(0.0));
+        let zero_weight = ViewmodelOffset::from_pose(ENGINE_LOWERED_POSE.scaled(0.0))
+            .swung(Quat::from_rotation_y(-0.0) * Quat::from_rotation_x(-0.0));
         for offset in [ViewmodelOffset::REST, zero_weight] {
             let drawn = viewmodel_world_transform(&eye, &placement, offset);
             assert_eq!(
@@ -304,12 +305,35 @@ mod tests {
             rotation(turned).angle_between(camera_turn * rotation(base)) < 1.0e-3,
             "the turn is about the camera's axes, outside placement and sway"
         );
+
+        // A swing carries the weapon round the camera: turned as far, and as
+        // far from the eye, but across the screen.
+        let swing = Quat::from_rotation_y(-0.1);
+        let swung = ViewmodelOffset::REST.swung(swing).apply(base);
+        assert!((origin(swung) - swing * origin(base)).length() < 1.0e-6);
+        assert!(origin(swung).x - origin(base).x > 0.05, "to the right");
+        assert!((origin(swung).length() - origin(base).length()).abs() < 1.0e-6);
+        assert!(rotation(swung).angle_between(swing * rotation(base)) < 1.0e-3);
+
+        // It comes last: what moved along the screen's axes swings with it.
+        let raised = offset(
+            ViewmodelMotionOffset {
+                up: 0.1,
+                ..Default::default()
+            },
+            Default::default(),
+        );
+        assert!(
+            (origin(raised.swung(swing).apply(base)) - swing * origin(raised.apply(base))).length()
+                < 1.0e-6
+        );
     }
 
     #[test]
     fn offset_value_reproduces_the_drawn_transform() {
         let (eye, placement, without) = swaying_weapon();
-        let offset = ViewmodelOffset::from_pose(ENGINE_LOWERED_POSE.scaled(0.6));
+        let offset = ViewmodelOffset::from_pose(ENGINE_LOWERED_POSE.scaled(0.6))
+            .swung(Quat::from_rotation_y(0.1) * Quat::from_rotation_x(-0.05));
         let drawn = eye.camera.view_matrix * viewmodel_world_transform(&eye, &placement, offset);
 
         // The value alone is rigid, and taken whole it carries any point fixed

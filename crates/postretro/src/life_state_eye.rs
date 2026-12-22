@@ -107,14 +107,31 @@ fn look_allowed(registry: &EntityRegistry) -> bool {
         .unwrap_or(true)
 }
 
+/// How far the player's own look turned the camera this frame, radians.
+/// Positive is left and up.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) struct LookTurn {
+    pub(crate) yaw: f32,
+    pub(crate) pitch: f32,
+}
+
+/// Turn the camera by the player's look, where the life state allows it, and
+/// return the turn it took: what the pitch limit refuses is left out. Carry, a
+/// teleport and a respawn turn the camera elsewhere and never show up here.
 pub(crate) fn apply_look(
     registry: &EntityRegistry,
     camera: &mut crate::camera::Camera,
     yaw: f32,
     pitch: f32,
-) {
-    if look_allowed(registry) {
-        camera.rotate(yaw, pitch);
+) -> LookTurn {
+    if !look_allowed(registry) {
+        return LookTurn::default();
+    }
+    let pitch_before = camera.pitch;
+    camera.rotate(yaw, pitch);
+    LookTurn {
+        yaw,
+        pitch: camera.pitch - pitch_before,
     }
 }
 
@@ -198,7 +215,8 @@ mod tests {
     fn life_look_input_freezes_yaw_pitch_and_undeclared_view_still_turns() {
         let (mut registry, pawn) = fixture();
         let mut camera = crate::camera::Camera::new(Vec3::ZERO, 0.0, 0.0);
-        apply_look(&registry, &mut camera, 0.1, 0.2);
+        let turn = |yaw, pitch| LookTurn { yaw, pitch };
+        assert_eq!(apply_look(&registry, &mut camera, 0.1, 0.2), turn(0.1, 0.2));
         let before = (camera.yaw, camera.pitch);
         let movement = movement_mut(&mut registry, pawn);
         postretro_foundation::enter_life_state(
@@ -210,12 +228,33 @@ mod tests {
             },
             7,
         );
-        apply_look(&registry, &mut camera, 0.3, 0.4);
+        assert_eq!(
+            apply_look(&registry, &mut camera, 0.3, 0.4),
+            LookTurn::default(),
+            "a look the life state refuses turned nothing"
+        );
         assert_eq!((camera.yaw, camera.pitch), before);
         movement_mut(&mut registry, pawn).life_state = postretro_foundation::UNDECLARED_LIFE_STATE;
         apply_look(&registry, &mut camera, 0.3, 0.4);
         assert_ne!((camera.yaw, camera.pitch), before);
     }
+
+    #[test]
+    fn apply_look_returns_only_what_the_pitch_limit_let_through() {
+        let (registry, _) = fixture();
+        for up in [1.0, -1.0] {
+            let mut camera = crate::camera::Camera::new(Vec3::ZERO, 0.0, 0.0);
+            apply_look(&registry, &mut camera, 0.0, up * 1.5);
+            let reached = camera.pitch;
+            let into_the_limit = apply_look(&registry, &mut camera, 0.2, up * 0.5);
+            assert_eq!(into_the_limit.yaw, 0.2);
+            assert_eq!(into_the_limit.pitch, camera.pitch - reached);
+            assert!(into_the_limit.pitch.abs() < 0.1, "{into_the_limit:?}");
+            let against_it = apply_look(&registry, &mut camera, 0.0, up * 0.5);
+            assert_eq!(against_it, LookTurn::default());
+        }
+    }
+
     #[test]
     fn life_eye_arrival_frame_steps_fit_normal_key_crouch_and_stand_envelopes() {
         use postretro_foundation::{LifeStatePosture, LifeStateProfile, enter_life_state};

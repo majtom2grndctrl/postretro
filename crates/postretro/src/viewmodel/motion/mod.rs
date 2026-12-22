@@ -2,8 +2,16 @@
 // tick state.
 // See: context/lib/movement.md §1
 
+use postretro_entities::{EntityId, MovementEmission, WeaponEmission};
+
+use crate::life_state_eye::LookTurn;
+use crate::sound_events::ReloadReading;
+
 mod host_reload_clock;
+mod idle_drift;
+mod kick;
 pub(crate) mod layer;
+mod look_lag;
 pub(crate) mod offset;
 mod reload_dip;
 pub(crate) mod signals;
@@ -26,9 +34,44 @@ pub(crate) struct FrameClock {
     pub(crate) frame_dt: f32,
 }
 
+/// What one frame gives the layer beside the registry and the content.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FrameInputs<'a> {
+    /// The local pawn, if there is one.
+    pub(crate) pawn: Option<EntityId>,
+    /// What the host replicated of the pawn's reload, absent on a peer that
+    /// simulates its own.
+    pub(crate) host_reload: ReloadReading,
+    /// What the player's look alone turned the camera by.
+    pub(crate) look: LookTurn,
+    /// The frame's emissions, every pawn's: the ones its fire and landing
+    /// sounds read.
+    pub(crate) weapon_events: &'a [WeaponEmission],
+    pub(crate) movement_events: &'a [MovementEmission],
+    /// The presented view-feel scale, 0 under reduced motion.
+    pub(crate) view_feel_scale: f32,
+    pub(crate) clock: FrameClock,
+}
+
 impl FrameClock {
     /// How far behind the latest tick this frame presents, seconds.
     fn behind_s(&self) -> f32 {
         (1.0 - self.alpha.clamp(0.0, 1.0)) * self.tick_dt
+    }
+}
+
+#[cfg(test)]
+impl FrameInputs<'_> {
+    /// A frame on which nothing happens, with view feel in full.
+    pub(crate) fn quiet(pawn: Option<EntityId>, clock: FrameClock) -> Self {
+        Self {
+            pawn,
+            host_reload: ReloadReading::Absent,
+            look: LookTurn::default(),
+            weapon_events: &[],
+            movement_events: &[],
+            view_feel_scale: 1.0,
+            clock,
+        }
     }
 }

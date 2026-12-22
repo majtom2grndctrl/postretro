@@ -13,7 +13,8 @@ use postretro_foundation::{
 use super::super::test_rig::*;
 use super::*;
 use crate::alloc_probe::AllocSnapshot;
-use crate::sound_events::ReloadSample;
+use crate::life_state_eye::LookTurn;
+use crate::sound_events::{ReloadReading, ReloadSample};
 use crate::viewmodel::motion::FrameClock;
 use crate::viewmodel::transform::viewmodel_world_transform;
 
@@ -29,6 +30,65 @@ fn vault(group: ViewmodelMotionGroup<ViewmodelVaultShares>) -> ViewmodelMotionDe
         vault: Some(group),
         ..Default::default()
     }
+}
+
+/// The view-feel scale the options menu presents at these settings.
+pub(super) fn presented_scale(slider: f32, reduce_motion: bool) -> f32 {
+    use crate::options::{OsPreferences, PlayerOptions, ResolvedAccessibility};
+
+    let mut options = PlayerOptions::default();
+    options.view_feel_scale = slider;
+    options.accessibility.reduce_motion = Some(reduce_motion);
+    ResolvedAccessibility::resolve(&options, &OsPreferences::default()).presented_view_feel_scale()
+}
+
+/// Which channels hold the weapon off its placement, before any scale: lower,
+/// reload dip, look lag, fire kick, landing kick, idle drift. A frame with no
+/// length moves none of them, so it reads what each one presents.
+pub(super) fn moving(motion: &ViewmodelMotion) -> [bool; 6] {
+    let ViewmodelMotion {
+        lowered_weight,
+        mut reload_dip,
+        look_lag,
+        mut fire_kick,
+        mut landing_kick,
+        mut idle_drift,
+        ..
+    } = *motion;
+    let off = |pose: ViewmodelMotionPose| pose != ViewmodelMotionPose::default();
+    [
+        lowered_weight > 0.0,
+        off(reload_dip.advance(None, ViewmodelMotionGroup::Off, 0.0)),
+        look_lag.swing(1.0) != glam::Quat::IDENTITY,
+        off(fire_kick.advance(0, ViewmodelMotionGroup::Off, 0.0)),
+        off(landing_kick.advance(0, ViewmodelMotionGroup::Off, 0.0)),
+        off(idle_drift.advance(false, ViewmodelMotionGroup::Off, 0.0)),
+    ]
+}
+
+/// Tick a rig whose weapons take [`every_channel`] through a second in which
+/// every one of them moves at once: a landing, a per-shell reload that a shot
+/// cancels, and a switch, all while the player turns.
+pub(super) fn busy_tick(rig: &mut Rig, tick: u32) {
+    if tick == 20 {
+        rig.lift(rig.pawn, 0.5);
+    }
+    rig.look = LookTurn {
+        yaw: 0.03,
+        pitch: -0.02,
+    };
+    rig.host_tick(match tick {
+        30 => Press::Reload,
+        34 => Press::Fire,
+        35 => Press::Select(1),
+        _ => Press::Nothing,
+    });
+}
+
+pub(super) fn busy_weapon() -> Weapon {
+    weapon(150, 200)
+        .with(every_channel())
+        .reloading(ReloadStyle::PerShell, 500, 3)
 }
 
 fn weights(frames: &[Shown]) -> Vec<f32> {
@@ -213,19 +273,29 @@ fn lowered_false_and_missing_viewmodel_switches() {
 fn unauthored_content_lowers_to_the_engine_pose_only() {
     let mut rig = Rig::new(&[weapon(150, 200).reloading(ReloadStyle::Magazine, 200, 3); 2]);
     assert!(rig.movement(rig.pawn).view_feel.is_none());
-    let mut reloading = 0;
-    for tick in 0..20 {
-        let press = if tick == 5 {
-            Press::Reload
-        } else {
-            Press::Nothing
+    let (mut reloading, mut shots, mut landings) = (0, 0, 0);
+    rig.lift(rig.pawn, 0.25);
+    for tick in 0..30 {
+        let press = match tick {
+            5 => Press::Reload,
+            25 => Press::Fire,
+            _ => Press::Nothing,
         };
-        for frame in rig.play_host(press, &TICK_FRAMES) {
+        rig.look = LookTurn {
+            yaw: 0.05,
+            pitch: -0.05,
+        };
+        let pawn = rig.pawn;
+        rig.host_tick(press);
+        shots += shots_by(pawn, &rig.weapon_events);
+        landings += landings_of(pawn, &rig.movement_events);
+        for frame in rig.show(&TICK_FRAMES) {
             assert_eq!(frame.offset, ViewmodelOffset::REST, "nothing else moves it");
         }
         reloading += usize::from(rig.hand().unwrap().reload.is_some());
     }
     assert!(reloading > 5, "a reload included");
+    assert_eq!((shots, landings), (1, 1), "a shot and a landing too");
     let mut frames = rig.play(Some(1), &TICK_FRAMES);
     frames.extend(rig.play_for(60, &TICK_FRAMES));
     let mut moved = 0;
@@ -261,24 +331,18 @@ fn mod_default_pose_lowers_a_weapon_that_authors_none() {
 
 #[test]
 fn weapon_actions_ignore_the_scale() {
-    use crate::options::{OsPreferences, PlayerOptions, ResolvedAccessibility};
-
     // A view feel that visibly scales, over a reload, then a vault and a switch
     // at once.
     let mut player = vaulter(700.0);
     player.view_feel = Some(pose_row(0.2, 0.3));
     let run = |slider: f32, reduce_motion: bool| {
-        let mut options = PlayerOptions::default();
-        options.view_feel_scale = slider;
-        options.accessibility.reduce_motion = Some(reduce_motion);
-        let scale = ResolvedAccessibility::resolve(&options, &OsPreferences::default())
-            .presented_view_feel_scale();
-
+        let scale = presented_scale(slider, reduce_motion);
         let held =
             weapon(150, 200)
                 .with(reload_dip(0.2, 0.2))
                 .reloading(ReloadStyle::Magazine, 250, 3);
         let mut rig = Rig::with_player(TICK_60, &[held; 2], &player);
+        rig.view_feel_scale = scale;
         let mut view_feel = crate::view_feel::ViewFeelState::default();
         let (mut followed, mut descriptor) = (None, None);
         rig.walk = true;
@@ -352,7 +416,7 @@ fn active_motion_leaves_aim_eye_muzzle_and_mount_unchanged() {
 
     let muzzle = Vec3::new(0.0, 0.05, -0.6);
     let run = |advance: bool| {
-        let mut rig = Rig::new(&[weapon(150, 200); 2]);
+        let mut rig = Rig::new(&[busy_weapon(); 2]);
         let mut holder = MeshComponent::stateless("models/pawn.glb".into());
         holder.attachments = vec![MeshAttachment::unresolved(
             "hand_r".into(),
@@ -366,14 +430,22 @@ fn active_motion_leaves_aim_eye_muzzle_and_mount_unchanged() {
         let mut app = crate::startup::lifecycle::tests::test_app();
         app.session.as_mut().unwrap().scripting.script_ctx = rig.ctx.clone();
         let mut lowest = 0.0_f32;
+        let mut all_moving = false;
         let mut seen = Vec::new();
         rig.walk = true;
         for tick in 0..60 {
-            rig.tick((tick == 3).then_some(1));
+            busy_tick(&mut rig, tick);
+            rig.look = crate::life_state_eye::apply_look(
+                &rig.ctx.registry.borrow(),
+                &mut app.camera,
+                rig.look.yaw,
+                rig.look.pitch,
+            );
             for alpha in TICK_FRAMES {
                 if advance {
                     rig.frame(alpha);
                     app.viewmodel_motion = rig.motion;
+                    all_moving |= moving(&rig.motion) == [true; 6];
                 }
                 lowest = lowest.min(app.viewmodel_motion.offset().apply(Mat4::IDENTITY).w_axis.y);
                 let aim = app.render_aim_pose(app.presented_aim_pose(alpha));
@@ -411,10 +483,11 @@ fn active_motion_leaves_aim_eye_muzzle_and_mount_unchanged() {
                 ));
             }
         }
-        (lowest, seen)
+        (lowest, all_moving, seen)
     };
-    let (active, with) = run(true);
-    let (rest, without) = run(false);
+    let (active, all_moving, with) = run(true);
+    let (rest, _, without) = run(false);
+    assert!(all_moving, "every channel at once");
     assert!(active < -0.4 && rest == 0.0, "lowered by {active}");
     assert!(with.iter().any(|frame| frame.3.is_some()));
     assert_eq!(with, without);
@@ -517,9 +590,7 @@ fn change_of_followed_pawn_starts_from_rest() {
     rig.motion.advance(
         &registry,
         &Default::default(),
-        None,
-        ReloadReading::Absent,
-        clock,
+        FrameInputs::quiet(None, clock),
     );
     assert_eq!(rig.motion, ViewmodelMotion::default());
 }
@@ -589,17 +660,21 @@ fn layer_advance_allocates_nothing() {
     let mut player = vaulter(700.0);
     player.view_feel = Some(pose_row(0.2, 0.3));
     let held = weapon(150, 200)
-        .with(reload_dip(0.2, 0.2))
+        .with(every_channel())
         .reloading(ReloadStyle::Magazine, 200, 3);
     let mut rig = Rig::with_player(TICK_60, &[held; 2], &player);
     rig.walk_into_vault();
     let mut peak = 0.0_f32;
     let mut dips = [0.0_f32; 2];
+    let mut moved = [false; 6];
     for tick in 0..100 {
-        if tick == 50 {
-            rig.host_tick(Press::Reload);
-        } else {
-            rig.tick((tick == 3).then_some(1));
+        match tick {
+            // Off the ledge it climbed onto, to land.
+            65 => rig.lift(rig.pawn, 0.5),
+            50 => rig.host_tick(Press::Reload),
+            90 => rig.host_tick(Press::Fire),
+            66.. => rig.host_tick(Press::Nothing),
+            _ => rig.tick((tick == 3).then_some(1)),
         }
         let replicating = tick >= 75;
         let host_reload = if replicating {
@@ -624,11 +699,25 @@ fn layer_advance_allocates_nothing() {
             alpha: 0.5,
             frame_dt: TICK_60,
         };
+        let inputs = FrameInputs {
+            host_reload,
+            look: LookTurn {
+                yaw: 0.02,
+                pitch: 0.02,
+            },
+            weapon_events: &rig.weapon_events,
+            movement_events: &rig.movement_events,
+            ..FrameInputs::quiet(Some(rig.pawn), clock)
+        };
         let probe = AllocSnapshot::arm();
-        rig.motion
-            .advance(&registry, &content, Some(rig.pawn), host_reload, clock);
+        rig.motion.advance(&registry, &content, inputs);
         let allocs = probe.allocs_since();
         assert_eq!(allocs, 0, "tick {tick}");
+        rig.weapon_events.clear();
+        rig.movement_events.clear();
+        for (moved, moves) in moved.iter_mut().zip(moving(&rig.motion)) {
+            *moved |= moves;
+        }
         peak = peak.max(rig.motion.lowered_weight());
         let across = rig.motion.offset().apply(Mat4::IDENTITY).w_axis.x / DIP_RIGHT;
         let dip = &mut dips[usize::from(replicating)];
@@ -636,4 +725,5 @@ fn layer_advance_allocates_nothing() {
     }
     assert_eq!(peak, 1.0);
     assert!(dips.iter().all(|dip| *dip > 0.9), "{dips:?}");
+    assert_eq!(moved, [true; 6], "every channel ran");
 }

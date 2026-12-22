@@ -227,6 +227,9 @@ mod predict_reconcile_harness_fluid_tables;
 // E24 co-op swim parity: swim entry, exit, fluid jump and its latch through reconcile.
 #[cfg(test)]
 mod predict_reconcile_harness_swim;
+// A predicted landing emits once, however often a reconcile replays it.
+#[cfg(test)]
+mod predict_reconcile_harness_landing;
 // Co-op vault parity: a predicted mantle replayed from acked baselines.
 #[cfg(test)]
 mod predict_reconcile_harness_riders;

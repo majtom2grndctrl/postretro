@@ -18,7 +18,7 @@ use crate::input::{Action, ButtonState};
 use crate::netcode::frame_order;
 use crate::startup::BootState;
 use crate::viewmodel::asset::{client_viewmodel, host_viewmodel};
-use crate::viewmodel::motion::FrameClock;
+use crate::viewmodel::motion::{FrameClock, FrameInputs};
 use crate::viewmodel::transform::viewmodel_world_transform;
 use crate::{
     App, GamepadPollVotes, append_tick_weapon_script_events, apply_mover_yaw_carry,
@@ -405,7 +405,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     // cannot move while a modal owns input. The reveal frame's look is
     // neutral too, so it presents the settled orientation even under a
     // stick held through the hold.
-    let gameplay_snapshot = {
+    let (gameplay_snapshot, look_turn) = {
         let session = app.session.as_mut().expect("running session installed");
         let drained_look = session.input_system.drain_look_inputs();
         let look = if ui_captures_gameplay || reveal_frame {
@@ -460,13 +460,13 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             .set_pending_weapon_slot(pending_weapon_slot);
         // Apply look rotation once at render rate, not once per tick —
         // so zero-tick frames still consume accumulated mouse motion.
-        crate::life_state_eye::apply_look(
+        let look_turn = crate::life_state_eye::apply_look(
             &session.scripting.script_ctx.registry.borrow(),
             &mut app.camera,
             look.yaw_delta(frame_dt),
             look.pitch_delta(frame_dt),
         );
-        gameplay_snapshot
+        (gameplay_snapshot, look_turn)
     };
 
     // The script tranche lives on `Session` (built post-first-pixel).
@@ -1984,13 +1984,19 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
         app.viewmodel_motion.advance(
             &registry,
             &script_ctx.data_registry.borrow(),
-            followed_player_pawn(&registry),
-            app.client_reload_reading(&registry),
-            FrameClock {
-                tick_dt,
-                ticks,
-                alpha: frame_result.alpha,
-                frame_dt,
+            FrameInputs {
+                pawn: followed_player_pawn(&registry),
+                host_reload: app.client_reload_reading(&registry),
+                look: look_turn,
+                weapon_events: &pending_weapon_script_events,
+                movement_events: &pending_movement_events,
+                view_feel_scale,
+                clock: FrameClock {
+                    tick_dt,
+                    ticks,
+                    alpha: frame_result.alpha,
+                    frame_dt,
+                },
             },
         );
     }

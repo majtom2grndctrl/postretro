@@ -4,7 +4,7 @@
 use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
-use postretro_entities::{EntityId, EntityRegistry};
+use postretro_entities::{Emitter, EntityId, EntityRegistry, MovementEmission, WeaponEmission};
 use postretro_foundation::PlayerMovementComponent;
 
 use super::FrameClock;
@@ -93,6 +93,9 @@ pub(crate) struct ReloadCycle {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct WeaponInHand {
     pub(crate) weapon: EntityId,
+    /// Whether this peer's own weapon machine has it idle. A connected
+    /// client's stays idle through a reload; see [`reload_cycle`].
+    pub(crate) idle: bool,
     /// The equip transition it is in, if any.
     pub(crate) equip: Option<Equip>,
     /// The reload this peer's own weapon machine runs, if any. A connected
@@ -125,6 +128,7 @@ pub(crate) fn weapon_in_hand(registry: &EntityRegistry, pawn: EntityId) -> Optio
     };
     Some(WeaponInHand {
         weapon,
+        idle: component.state == WieldableState::Idle,
         equip,
         reload,
         switched_from: inventory
@@ -150,6 +154,30 @@ pub(crate) fn reload_cycle(
         length_s: timer.total_ms as f32 / 1000.0,
         begins: timer.began_within(clock),
     })
+}
+
+/// The shots `pawn` fired this frame, over the emissions the fire sound reads:
+/// one per shot, however many pellets it threw. On a host they include every
+/// shooter's. On a client they are its own predicted shots alone, without the
+/// pulls it presents as dry or silent.
+pub(crate) fn shots_by(pawn: EntityId, emissions: &[WeaponEmission]) -> u32 {
+    emissions
+        .iter()
+        .filter(|emission| emission.address == "activate" && is_from(pawn, &emission.emitter))
+        .count() as u32
+}
+
+/// The landings `pawn` made this frame, over the emissions the landing sound
+/// reads. A client's come from forward prediction, never from a replay.
+pub(crate) fn landings_of(pawn: EntityId, emissions: &[MovementEmission]) -> u32 {
+    emissions
+        .iter()
+        .filter(|emission| emission.address == "landed" && is_from(pawn, &emission.emitter))
+        .count() as u32
+}
+
+fn is_from(pawn: EntityId, emitter: &Emitter) -> bool {
+    matches!(emitter, Emitter::Entity { id, .. } if *id == pawn)
 }
 
 /// The pawn's vault as this frame presents it, while that vault blocks fire.

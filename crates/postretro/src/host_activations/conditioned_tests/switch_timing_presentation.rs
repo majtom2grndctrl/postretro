@@ -3,9 +3,9 @@
 // See: context/lib/movement.md §1
 
 use super::*;
-use crate::viewmodel::motion::FrameClock;
 use crate::viewmodel::motion::layer::ViewmodelMotion;
 use crate::viewmodel::motion::signals::weapon_in_hand;
+use crate::viewmodel::motion::{FrameClock, FrameInputs};
 
 /// Four evenly paced frames a tick, offset from the tick edges.
 pub(super) const ALPHAS: [f32; 4] = [0.125, 0.375, 0.625, 0.875];
@@ -38,13 +38,20 @@ pub(super) fn present_frames<T>(
         motion.advance(
             &registry,
             &content,
-            Some(fixture.local_actors.pawn),
-            crate::sound_events::ReloadReading::for_local_pawn(&fixture.projection, &registry),
-            FrameClock {
-                tick_dt: DT,
-                ticks: u32::from(frame == 0),
-                alpha: ALPHAS[frame],
-                frame_dt: FRAME_DT,
+            FrameInputs {
+                host_reload: crate::sound_events::ReloadReading::for_local_pawn(
+                    &fixture.projection,
+                    &registry,
+                ),
+                ..FrameInputs::quiet(
+                    Some(fixture.local_actors.pawn),
+                    FrameClock {
+                        tick_dt: DT,
+                        ticks: u32::from(frame == 0),
+                        alpha: ALPHAS[frame],
+                        frame_dt: FRAME_DT,
+                    },
+                )
             },
         );
         read(motion)

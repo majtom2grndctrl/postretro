@@ -12,6 +12,7 @@ const FRAME_S: f32 = 1.0 / 240.0;
 fn hand() -> WeaponInHand {
     WeaponInHand {
         weapon: EntityId::from_raw(1),
+        idle: true,
         equip: None,
         reload: None,
         switched_from: None,

@@ -4,8 +4,8 @@
 
 use glam::Mat4;
 use postretro_foundation::{
-    ReloadStyle, ViewmodelMotionDescriptor, ViewmodelMotionGroup, ViewmodelMotionPose,
-    ViewmodelReloadDip,
+    ReloadStyle, ViewmodelIdleDrift, ViewmodelMotionDescriptor, ViewmodelMotionGroup,
+    ViewmodelMotionPose, ViewmodelReloadDip,
 };
 
 use super::presentation::{ALPHAS, FRAME_DT, active_slot, present_frames};
@@ -18,30 +18,45 @@ const ACROSS: f32 = 0.2;
 /// The fixture idles through every tick before it.
 const PRESS: u32 = 90;
 
-/// Four weapons that dip alike on the client, and a host whose first one is
-/// `missing` rounds short and reloads in `ms`.
+/// Four weapons that dip alike on the client, over [`moving_fixture`]'s reload.
 fn reloading_fixture(
     link: LinkConfig,
     switch_ms: u32,
-    (style, ms, missing): (ReloadStyle, u32, u32),
+    reload: (ReloadStyle, u32, u32),
     (ease_in, ease_out): (f32, f32),
+) -> Fixture {
+    let motion = ViewmodelMotionDescriptor {
+        reload_dip: Some(ViewmodelMotionGroup::On(ViewmodelReloadDip {
+            pose: across(),
+            ease_in,
+            ease_out,
+        })),
+        ..Default::default()
+    };
+    moving_fixture(link, switch_ms, reload, motion)
+}
+
+fn across() -> ViewmodelMotionPose {
+    let mut pose = ViewmodelMotionPose::default();
+    pose.position_from_center.right = ACROSS;
+    pose
+}
+
+/// Four weapons that move alike on the client, and a host whose first one is
+/// `missing` rounds short and reloads in `ms`.
+fn moving_fixture(
+    link: LinkConfig,
+    switch_ms: u32,
+    (style, ms, missing): (ReloadStyle, u32, u32),
+    motion: ViewmodelMotionDescriptor,
 ) -> Fixture {
     let fixture =
         Fixture::with_switch_timing_and_client_content(switch_ms, switch_ms, link, |descriptors| {
-            let mut pose = ViewmodelMotionPose::default();
-            pose.position_from_center.right = ACROSS;
             for weapon in descriptors
                 .iter_mut()
                 .filter_map(|descriptor| descriptor.weapon.as_mut())
             {
-                weapon.viewmodel_motion = Some(ViewmodelMotionDescriptor {
-                    reload_dip: Some(ViewmodelMotionGroup::On(ViewmodelReloadDip {
-                        pose,
-                        ease_in,
-                        ease_out,
-                    })),
-                    ..Default::default()
-                });
+                weapon.viewmodel_motion = Some(motion);
             }
         });
     let mut registry = fixture.host.borrow_mut();
@@ -283,5 +298,60 @@ fn client_reload_sample_for_another_slot_is_ignored() {
         }
         assert!(mismatched > 12, "{label}: {mismatched}");
         assert_eq!(last, 0.0, "{label}");
+    }
+}
+
+// The client's own weapon stays idle through a reload the host runs, so only
+// the replicated sample says the weapon is busy.
+#[test]
+fn client_idle_drift_stops_through_the_hosts_reload() {
+    use crate::viewmodel::motion::signals::weapon_in_hand;
+
+    /// Once the drift is all the way in.
+    const RELOAD: u32 = PRESS + 60;
+
+    // Up and down is a quarter cycle behind X, so read the two together.
+    let mut pose = across();
+    pose.position_from_center.up = ACROSS;
+    let motion = ViewmodelMotionDescriptor {
+        idle_drift: Some(ViewmodelMotionGroup::On(ViewmodelIdleDrift {
+            pose,
+            frequency: 0.5,
+        })),
+        ..Default::default()
+    };
+    for (link_name, link) in links() {
+        let spec = (ReloadStyle::Magazine, 1500, 3);
+        let mut fixture = moving_fixture(link, 150, spec, motion);
+        let mut motion = ViewmodelMotion::default();
+        let (mut reloading_ticks, mut stopped, mut last) = (0, 0, None::<f32>);
+        for tick in PRESS..RELOAD + 240 {
+            let mut command = neutral();
+            command.reload = tick == RELOAD;
+            fixture.step(tick, command);
+            let sizes = present_frames(&fixture, &mut motion, |motion| {
+                let moved = motion.offset().apply(Mat4::IDENTITY).w_axis;
+                moved.truncate().length() / ACROSS
+            });
+            for size in sizes {
+                if let Some(last) = last {
+                    // Out over 0.15 s and in over 0.5 s, each a smoothstep.
+                    let bound = 1.5 * FRAME_DT / 0.15 + 1.0e-4;
+                    assert!((size - last).abs() <= bound, "{link_name}, tick {tick}");
+                }
+                last = Some(size);
+            }
+            let hand = weapon_in_hand(&fixture.local.borrow(), fixture.local_actors.pawn);
+            assert!(hand.unwrap().idle, "{link_name}: the client's own is idle");
+            if sample(&fixture).is_some_and(|sample| sample.active) {
+                reloading_ticks += 1;
+                stopped += u32::from(sizes == [0.0; 4]);
+            } else if reloading_ticks == 0 && tick >= RELOAD - 1 {
+                assert!(sizes[3] > 0.99, "{link_name}: drifts until the host says");
+            }
+        }
+        assert!(reloading_ticks > 60, "{link_name}: {reloading_ticks}");
+        assert!(stopped + 12 > reloading_ticks, "{link_name}: {stopped}");
+        assert!(last.unwrap() > 0.99, "{link_name}: and drifts again after");
     }
 }

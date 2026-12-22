@@ -15,7 +15,7 @@ use postretro_foundation::{
 };
 
 mod bob;
-mod impulse;
+pub(crate) mod impulse;
 pub(crate) mod pose;
 pub(crate) mod presented_weight;
 mod sway;

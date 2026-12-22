@@ -1332,8 +1332,8 @@ fn streamed_sh_install_error_rejects_the_load_instead_of_panicking() {
 
 #[test]
 fn level_install_returns_the_first_person_weapon_to_rest() {
-    use crate::viewmodel::motion::FrameClock;
     use crate::viewmodel::motion::layer::ViewmodelMotion;
+    use crate::viewmodel::motion::{FrameClock, FrameInputs};
     use postretro_entities::components::inventory::Inventory;
     use postretro_entities::components::weapon::WeaponComponent;
 
@@ -1356,14 +1356,15 @@ fn level_install_returns_the_first_person_weapon_to_rest() {
     app.viewmodel_motion.advance(
         &registry,
         &postretro_entities::DataRegistry::new(),
-        Some(pawn),
-        crate::sound_events::ReloadReading::Absent,
-        FrameClock {
-            tick_dt: 1.0 / 60.0,
-            ticks: 1,
-            alpha: 0.5,
-            frame_dt: 1.0 / 60.0,
-        },
+        FrameInputs::quiet(
+            Some(pawn),
+            FrameClock {
+                tick_dt: 1.0 / 60.0,
+                ticks: 1,
+                alpha: 0.5,
+                frame_dt: 1.0 / 60.0,
+            },
+        ),
     );
     assert!(app.viewmodel_motion.lowered_weight() > 0.3);
 

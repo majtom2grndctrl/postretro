@@ -13,23 +13,36 @@ pub(crate) struct ViewmodelOffset {
     shift: Vec3,
     /// Turns the weapon about its own origin.
     turn: Quat,
+    /// Swings the shifted and turned weapon about the camera.
+    swing: Quat,
 }
 
 impl ViewmodelOffset {
     pub(crate) const REST: Self = Self {
         shift: Vec3::ZERO,
         turn: Quat::IDENTITY,
+        swing: Quat::IDENTITY,
     };
 
     pub(crate) fn from_pose(pose: ViewmodelMotionPose) -> Self {
         let (shift, turn) = pose.camera_space();
-        Self { shift, turn }
+        Self {
+            shift,
+            turn,
+            swing: Quat::IDENTITY,
+        }
+    }
+
+    /// The same offset, swung about the camera by `swing`.
+    pub(crate) fn swung(self, swing: Quat) -> Self {
+        Self { swing, ..self }
     }
 
     /// The rigid camera-space transform this value is for a weapon whose
     /// origin sits at `weapon_origin`.
     fn transform(self, weapon_origin: Vec3) -> Mat4 {
-        Mat4::from_rotation_translation(self.turn, weapon_origin + self.shift)
+        Mat4::from_quat(self.swing)
+            * Mat4::from_rotation_translation(self.turn, weapon_origin + self.shift)
             * Mat4::from_translation(-weapon_origin)
     }
 

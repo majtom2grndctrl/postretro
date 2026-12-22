@@ -76,6 +76,43 @@ fn a_placed_pair_is_sampleable_only_from_the_drain_that_lands_it() {
     assert_eq!(stream.state.counters().installs, 2);
 }
 
+// AC 40: a drain's fixed work splits into exclusive phases, apart from its
+// budgeted steps, so the two together never pass the drain's own wall time,
+// and its target units are counted.
+#[test]
+fn a_drains_phases_and_steps_stay_within_its_wall_time() {
+    use super::super::LightmapDrainPhase as Phase;
+    let Some((mut stream, thread)) =
+        play_stream("a_drains_phases_and_steps_stay_within_its_wall_time")
+    else {
+        return;
+    };
+    let batch = stream.reset((0..8).map(mandatory).collect(), stream.pairs(&[0, 1]));
+    let empty = stream.empty();
+    let mut wall = 0;
+    for (drain, batch) in [batch, empty].into_iter().enumerate() {
+        thread.wait_idle();
+        let before = stream.state.counters();
+        let started = std::time::Instant::now();
+        stream.drain(batch);
+        wall += started.elapsed().as_nanos() as u64;
+        let counters = stream.state.counters();
+        let ran =
+            |phase: Phase| counters.phase_ns[phase as usize] > before.phase_ns[phase as usize];
+        // Drain 0 has nothing to land, so a coarse clock may read its submit
+        // as zero.
+        assert!(drain == 0 || ran(Phase::Submit), "drain {drain}");
+        assert_eq!(ran(Phase::Targets), drain == 0, "drain {drain}");
+    }
+    let counters = stream.state.counters();
+    assert_eq!(counters.target_units, 8);
+    let timed: u64 = counters.phase_ns.iter().chain(&counters.step_ns).sum();
+    assert!(
+        timed <= wall,
+        "phases and steps are exclusive: {timed} of {wall}"
+    );
+}
+
 // AC 1 (install half): at N and 4N pairs the frame thread stages no byte,
 // makes no staging buffer and records nothing; the stream thread does it all.
 #[test]
@@ -117,7 +154,8 @@ const BATCHES_OUT: usize = 4;
 
 // AC 11 (P22): with builds held back, the payload bytes the stream holds are
 // those of the pairs placed, and it stages none. Built, the pairs' bytes are
-// gone and staging is a buffer a batch. With the batches out at their cap,
+// gone and staging is a buffer a batch, past which only a reset's clears
+// may stage (a drain's at most one warmed buffer's worth). With the batches out at their cap,
 // neither figure grows from N pairs to 4N. Landed, every buffer is free for
 // the next batch: 21 batches create only the cap's worth.
 #[test]
@@ -173,9 +211,15 @@ fn the_stream_holds_the_bytes_of_the_pairs_out_and_returns_them() {
             drop(park);
             thread.wait_idle();
             assert_eq!(stream.state.stream_payload_bytes(), 0, "built, they drop");
+            // Each batch stages its pair and its table entries, a reset's
+            // clears among them: the drains' clears add to the bound. This
+            // run clears none, its one reset finding an empty table.
+            let clear_bytes = stream.state.counters().entries_cleared
+                * postretro_render_cpu::lightmap_pool::BLOCK_TABLE_ENTRY_BYTES as u64;
+            assert_eq!(clear_bytes, 0);
             let staged = staging(&stream);
             assert!(
-                (BATCH_STAGING * out..=MOST_STAGING).contains(&staged),
+                (BATCH_STAGING * out..=MOST_STAGING + clear_bytes).contains(&staged),
                 "{pairs} pairs: {staged}"
             );
             while stream.state.stream_out() {
@@ -197,6 +241,33 @@ fn the_stream_holds_the_bytes_of_the_pairs_out_and_returns_them() {
         "every landed batch's buffer came back for a later one"
     );
     stream.assert_samples_own_texels();
+}
+
+// AC 40 (P18): the stream-wait gauge counts the pairs placed whose batch is
+// out, and the batches out, from the renderer's own queue; each landing takes
+// its batch's pairs off it.
+#[test]
+fn the_stream_wait_counts_the_pairs_and_batches_out_until_each_lands() {
+    let Some((mut stream, thread)) =
+        play_stream("the_stream_wait_counts_the_pairs_and_batches_out_until_each_lands")
+    else {
+        return;
+    };
+    let wait = |stream: &Stream| {
+        let counters = stream.state.counters();
+        (counters.stream_wait_pairs, counters.batches_out)
+    };
+    assert_eq!(wait(&stream), (0, 0));
+    let park = thread.park();
+    stream.drain(stream.reset((0..8).map(mandatory).collect(), stream.pairs(&[0, 1])));
+    stream.drain(stream.delta(vec![], vec![], stream.pairs(&[2])));
+    assert_eq!(wait(&stream), (3, 2), "two drains' pairs out, a batch each");
+    drop(park);
+    thread.wait_idle();
+    assert_eq!(stream.drain(stream.empty()).installed, vec![0, 1]);
+    assert_eq!(wait(&stream), (1, 1));
+    assert_eq!(stream.drain(stream.empty()).installed, vec![2]);
+    assert_eq!(wait(&stream), (0, 0));
 }
 
 // AC 5 and P13: a play drain lands one batch, the oldest; a settling drain
@@ -349,6 +420,7 @@ fn a_decline_and_an_unload_drop_the_batches_out() {
         stream.state.generation_high_water(),
     );
     next.model.plan_in_drain();
+    next.model.lift_drain_budget();
     next.attach_stream(&thread);
     next.set_landing_policy(LandingPolicy::Bounded);
     let submits = stream.queue.counts().submits;

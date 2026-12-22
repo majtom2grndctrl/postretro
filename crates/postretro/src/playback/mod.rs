@@ -23,6 +23,8 @@ use postretro_camera_route::PoseFile;
 use postretro_level_format::lightmap_pool::PerPool;
 use postretro_renderer::{PlaybackDrainCounters, PresentChoice};
 
+use crate::probe_streaming::plan_budget::ProbePlanCounters;
+
 use crate::app::world_less_frame::HeldLevelView;
 use crate::camera::RenderCamera;
 use crate::session::level_streaming::DrainAdmission;
@@ -123,6 +125,9 @@ struct ActivePlayback {
     admission: DrainAdmission,
     /// The renderer's drain counters as the current world frame began.
     drain_before: PlaybackDrainCounters,
+    /// The probe plans' counters as the current world frame began; `None`
+    /// when probes do not stream.
+    probe_plan_before: Option<ProbePlanCounters>,
 }
 
 impl Playback {
@@ -229,6 +234,7 @@ impl Playback {
             frame_interval_us: None,
             admission: DrainAdmission::default(),
             drain_before: PlaybackDrainCounters::default(),
+            probe_plan_before: None,
         }));
         Ok(playback)
     }

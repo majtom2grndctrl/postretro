@@ -180,7 +180,12 @@ fn a_new_generation_starts_from_an_empty_residency_without_reporting_evictions()
         "the new controller never read block 1"
     );
     let counters = stream.state.counters();
-    assert_eq!(counters.last_drain_table_writes, 3);
+    // Block 2's entry, and 0's and 1's cleared: written with the drain's
+    // writes or as its clears.
+    assert_eq!(
+        counters.last_drain_table_writes + counters.last_drain_clears,
+        3
+    );
     assert_eq!(counters.evictions, before.evictions);
     assert_eq!(
         counters.pool_texture_sets,

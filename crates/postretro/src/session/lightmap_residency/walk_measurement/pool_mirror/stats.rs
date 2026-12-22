@@ -3,7 +3,9 @@
 //! See: context/lib/rendering_pipeline.md §4
 
 use postretro_level_format::lightmap::LIGHTMAP_POOL_LAYER_EDGE;
-use postretro_render_cpu::lightmap_pool::{PerPool, PlanCounts, PoolKind, PoolPlan, RepackKind};
+use postretro_render_cpu::lightmap_pool::{
+    DrainStep, PerPool, PlanCounts, PoolKind, PoolPlan, RepackKind,
+};
 
 use super::super::payload_hash::PayloadHash;
 /// One pool's share of a run.
@@ -110,9 +112,68 @@ pub(crate) struct PoolStats {
     pub(crate) payload_hash: PayloadHash,
     /// Repack chains asked for, landed and dropped, the preload's included.
     pub(crate) plans: PlanCounts,
+    /// The play drains' frame-thread nanoseconds and units by reported
+    /// drain step (`DrainStep`), over the drains in which that step took a
+    /// unit: the walk's ns per unit.
+    pub(crate) step_ns: [u64; DrainStep::COUNT],
+    pub(crate) step_units: [u64; DrainStep::COUNT],
+    /// Units each play drain that took any took, all steps together.
+    pub(crate) drain_units: Vec<u64>,
+    /// Target units the play drains applied, the wall-clock nanoseconds that
+    /// took whatever price the controller was charged, and the most one
+    /// drain applied: the measurement of the cost a unit.
+    pub(crate) target_units: u64,
+    pub(crate) target_apply_wall_ns: u64,
+    pub(crate) largest_target_slice: u64,
+    /// The settled-entry preload's target units and their wall time.
+    pub(crate) preload_target_units: u64,
+    pub(crate) preload_target_apply_wall_ns: u64,
+    /// Pairs the drains' time budget cut, each time, and band pairs it cut.
+    pub(crate) cut_pairs: u64,
+    pub(crate) band_cuts: u64,
+    /// Every drain's placements and cuts in drain order, the preload's
+    /// first: what two runs of one walk compare (P37).
+    pub(crate) drain_log: Vec<DrainPlacements>,
+}
+
+/// What one drain placed and what its time budget cut, each in the model's
+/// order.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct DrainPlacements {
+    pub(crate) placed: Vec<u32>,
+    pub(crate) cut: Vec<u32>,
+    pub(crate) band_cut: Vec<u32>,
+}
+
+/// The first drain at which two runs' logs part, with both drains; `None`
+/// when they agree drain for drain.
+pub(crate) fn first_parting(
+    first: &[DrainPlacements],
+    second: &[DrainPlacements],
+) -> Option<(usize, Option<DrainPlacements>, Option<DrainPlacements>)> {
+    let drains = first.len().max(second.len());
+    (0..drains).find_map(|drain| {
+        let (a, b) = (first.get(drain), second.get(drain));
+        (a != b).then(|| (drain, a.cloned(), b.cloned()))
+    })
 }
 
 impl PoolStats {
+    /// Nanoseconds per unit of each reported step, `None` for a step that
+    /// took none.
+    pub(crate) fn ns_per_unit(&self) -> [Option<f64>; DrainStep::COUNT] {
+        std::array::from_fn(|step| {
+            (self.step_units[step] > 0)
+                .then(|| self.step_ns[step] as f64 / self.step_units[step] as f64)
+        })
+    }
+
+    /// Wall-clock nanoseconds a target unit took to apply over the play
+    /// drains, weighted by units; `None` with none applied.
+    pub(crate) fn target_apply_ns_per_unit(&self) -> Option<f64> {
+        (self.target_units > 0).then(|| self.target_apply_wall_ns as f64 / self.target_units as f64)
+    }
+
     /// Growths of either pool.
     pub(crate) fn growths(&self) -> u64 {
         PoolKind::ALL

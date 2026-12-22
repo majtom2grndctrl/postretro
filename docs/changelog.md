@@ -118,9 +118,24 @@ someone holding the previous version's bundle takes.
   probe batch with the `probe` site. The schema stays
   `postretro.camera_route_playback.v2`, and no field is removed. See "The
   report" in `docs/camera-routes.md`.
+- Camera-route report rows also carry, in `drain`, what the streaming time
+  limits left for later and what waits on the background thread. For the
+  lightmap: `lightmap_cut_pairs`, `lightmap_band_cuts`,
+  `lightmap_entries_cleared`, `lightmap_table_write_runs`,
+  `lightmap_stream_wait` and `lightmap_batches_out`, and the drain's time
+  outside its limited steps by phase, `lightmap_phases_ns`, with the changes
+  to wanted blocks it applied, `lightmap_target_units`. For the reflection
+  probes: `probe_stream_wait`, `probe_batches_out`, `probe_plan_steps_ns`,
+  `probe_plan_cut` and `probe_plan_steps_at_ceiling`. The `stages` report
+  reads them beside the drain times. The schema stays
+  `postretro.camera_route_playback.v2`, and no field is removed. See "The
+  report" in `docs/camera-routes.md`.
 - With `POSTRETRO_TELEMETRY`, each `lightmap_streaming_window` event counts
   the blocks that waited on the stream as `miss_stream` in `delta` and
   `total`.
+- With `POSTRETRO_TELEMETRY`, each `lightmap_streaming_window` event counts
+  the blocks the lightmap drain's time limit left for a later frame as
+  `miss_frame_budget` in `delta` and `total`.
 - With `POSTRETRO_TELEMETRY`, each `sh_streaming_window` event counts the
   probe clusters that waited on the stream as `miss_stream` in `delta` and
   `total`.

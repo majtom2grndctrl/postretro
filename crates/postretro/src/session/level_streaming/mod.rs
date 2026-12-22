@@ -2,6 +2,8 @@
 //! blocks and reflection probes.
 //! See: context/lib/rendering_pipeline.md §4
 
+#[cfg(test)]
+mod budget_gate_tests;
 mod drain_cap;
 #[cfg(test)]
 mod drain_cap_seed_tests;

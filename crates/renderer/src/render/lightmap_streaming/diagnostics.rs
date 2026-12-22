@@ -29,7 +29,9 @@ pub struct LightmapMissBuckets {
     /// Ready, offered to this frame's drain, and past the shared budget's cut.
     pub held_by_drain_budget: u64,
     /// Ready or drained, but not offered to this frame's drain: the renderer
-    /// had not returned the previous lightmap batch.
+    /// had not returned the previous lightmap batch, or the pair's block
+    /// waits on a later target slice, so the controller holds the pair for
+    /// the batch that carries its target change.
     pub awaiting_renderer_drain: u64,
     /// This frame's latest drain to carry it handed it back unplaced: a pool
     /// it must grow was retiring, or growth would pass the device limit.
@@ -44,6 +46,11 @@ pub struct LightmapMissBuckets {
     /// not offered, as many batches of placed pairs being out as the
     /// controller allows.
     pub waiting_on_stream: u64,
+    /// A mandatory or visible pair the renderer's frame budget did not
+    /// reach, waiting with the controller to place ahead of new pairs: in
+    /// this bucket alone until it places. Or a band pair in the frame its
+    /// cut released it.
+    pub cut_by_frame_budget: u64,
     /// A band pair the pool refused, or whose read waits for band headroom.
     pub refused: u64,
     /// Its read, decode or install failed, or its drain rolled back, this
@@ -62,6 +69,7 @@ impl LightmapMissBuckets {
             + self.deferred_by_pool
             + self.waiting_on_hold
             + self.waiting_on_stream
+            + self.cut_by_frame_budget
             + self.refused
             + self.failed
     }

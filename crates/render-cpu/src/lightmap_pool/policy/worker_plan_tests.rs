@@ -63,6 +63,8 @@ fn request<'a>(
         target_remove: remove,
         ready,
         waiters,
+        cut: &[],
+        settling: false,
     }
 }
 

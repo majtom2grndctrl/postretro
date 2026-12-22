@@ -8,7 +8,9 @@ use super::*;
 pub(crate) struct LightmapResidencyCounters {
     pub(crate) baked_recomputes: u64,
     pub(crate) residency_lookups: u64,
-    /// `target_set` plus `target_remove` entries emitted (reset excluded).
+    /// Delta units sent: `target_set` plus `target_remove` entries against
+    /// what the renderer last accepted. A reset's targets are excluded,
+    /// its first slice in `target_reset` and its later slices as sets.
     pub(crate) target_deltas: u64,
     pub(crate) drains: u64,
     pub(crate) reads_requested: u64,
@@ -21,6 +23,19 @@ pub(crate) struct LightmapResidencyCounters {
     /// Pairs a held outcome handed back: each waits the hold out and rides
     /// the next batch after it uncharged. Not in `deferrals`.
     pub(crate) hold_deferrals: u64,
+    /// Mandatory and visible pairs the renderer's frame budget cut, each at
+    /// its first cut; and cuts of a pair already cut, which keeps its place.
+    pub(crate) cut_pairs: u64,
+    pub(crate) cut_again: u64,
+    /// Band pairs the frame budget cut, released.
+    pub(crate) band_cuts: u64,
+    /// Cut pairs a held outcome made hold waiters.
+    pub(crate) cut_to_waiter: u64,
+    /// Longest ended frame-budget wait, in drains from its first cut.
+    pub(crate) longest_cut_wait_frames: u32,
+    /// Frame-budget waits that passed [`HOLD_CEILING_FRAMES`], each logged
+    /// once as it passed: reported, not enforced.
+    pub(crate) cut_waits_past_ceiling: u64,
     /// Level holds begun: outcomes that held the level's pools still after
     /// a drain that did not.
     pub(crate) holds: u64,

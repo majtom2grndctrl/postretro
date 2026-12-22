@@ -1,7 +1,7 @@
 // GPU proofs of a growth spread across drains: the generation built on the upload thread, live layers copied a bounded slice a drain, every layer written before the swap, generations dropped off the frame thread, and a reset during growth, the pool's next creation waiting for a dropped one still out.
 // See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool)
 
-use postretro_render_cpu::lightmap_pool::GROWTH_LAYERS_PER_DRAIN;
+use postretro_render_cpu::streaming_gpu_limits::streaming_gpu_limits;
 
 use super::super::growth::{CreationHold, GenerationEvent};
 use super::*;
@@ -94,11 +94,11 @@ fn a_growth_copies_a_bounded_slice_a_drain_and_samples_own_texels_on_both_sides_
             let copied = slice.map_or(0, |slice| slice.count);
             most_copied = most_copied.max(copied);
             assert!(
-                copied <= GROWTH_LAYERS_PER_DRAIN,
+                copied <= streaming_gpu_limits().growth_layers_per_drain,
                 "{live}: {copied} layers copied"
             );
             assert!(
-                zeroed <= u64::from(GROWTH_LAYERS_PER_DRAIN),
+                zeroed <= u64::from(streaming_gpu_limits().growth_layers_per_drain),
                 "{live}: {zeroed} zeroed"
             );
             if slice.is_some_and(|slice| slice.swap) {
@@ -156,7 +156,7 @@ fn a_growth_copies_a_bounded_slice_a_drain_and_samples_own_texels_on_both_sides_
             writes
                 .slices
                 .iter()
-                .all(|&count| count <= GROWTH_LAYERS_PER_DRAIN)
+                .all(|&count| count <= streaming_gpu_limits().growth_layers_per_drain)
         );
         assert!(writes.swapped && writes.zeroed_off_frame_thread);
 

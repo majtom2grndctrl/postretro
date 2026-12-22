@@ -226,6 +226,20 @@ partial. The script's docstring defines the selection and the samples format.
 Its tests run with
 `python3 -m unittest discover -s tools/tests -p "test_playback_trace_*.py"`.
 
+### `lightmap_walk_sweep.py`
+
+Runs the lightmap residency walk measurement (an ignored engine-binary test)
+once per value of one lever, such as `POSTRETRO_LIGHTMAP_WALK_SLICE_COUNT`,
+saves each run's log, and tabulates late block-frames outside the stream wait,
+holds and each walk's figure, then the median and range across the values. The
+walk repeats exactly but swings widely between nearby lever values, so a
+hypothesis is judged on the spread. Standard library only. Run with
+`python3 -I tools/lightmap_walk_sweep.py --lever <ENV> --values a,b,c --prl
+<level.prl> --out <dir>`; `--env K=V` fixes other levers, `--reads` picks the
+read mode (default `completed`), `--cargo-prefix` wraps cargo, and
+`--summarize-only` re-reads existing logs. Its tests run with
+`python3 -m unittest discover -s tools/tests -p test_lightmap_walk_sweep.py`.
+
 ### `texture-tool/`
 
 Rust PNG processor that writes a whole world-material bundle — diffuse, `_s`

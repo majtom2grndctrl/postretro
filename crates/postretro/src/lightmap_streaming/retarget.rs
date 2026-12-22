@@ -81,15 +81,23 @@ impl LightmapResidencyController {
             (true, false) => self.residency.remove_mandatory(self.map.facts(block)),
             _ => {}
         }
-        let was_unsent = self.reset.is_unsent(block);
-        match (previous.is_some(), next.is_some()) {
-            (false, true) => self.reset.target(block),
-            (true, false) => self.reset.untarget(block),
+        match (previous, next) {
+            (None, Some(next)) => self.reset.target(block, next.class),
+            (Some(_), None) => self.reset.untarget(block),
+            (Some(previous), Some(next)) if previous.class != next.class => {
+                self.reset.reclass(block, next.class);
+            }
             _ => {}
         }
+        // The drain's chosen slice no longer describes the targets.
+        self.offered_slice = None;
         self.slots[index].target = next;
         if next.is_some_and(|target| target.class != LightmapBlockClass::Band) {
             self.promote_in_hand(block);
+        } else if next.is_some() {
+            // Demoted to the band while cut: an ordinary ready band pair
+            // from now on, offered and charged again.
+            self.end_cut(block);
         }
         self.targets
             .set(block, next.map(|target| target.drain_class));
@@ -119,11 +127,9 @@ impl LightmapResidencyController {
             // that carries the removal.
             _ => {}
         }
-        // An unsent block's target rides its reset slice.
-        if !self.slots[index].pending_delta && !was_unsent && !self.reset.is_unsent(block) {
-            self.slots[index].pending_delta = true;
-            self.pending_delta.push(block);
-        }
+        // Its delta moves to the new target's place in slice order, or nets
+        // away; an unsent block's target rides its reset slice.
+        self.requeue_delta(block, previous);
         self.request_order_stale = true;
         self.requests_due = true;
     }

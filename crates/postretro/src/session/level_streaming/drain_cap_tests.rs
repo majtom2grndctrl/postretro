@@ -260,6 +260,7 @@ fn renderer_returns_batch(level: &mut LevelStreaming) {
     if let Some(batch) = lightmap.take_drain_batch_for_renderer() {
         lightmap
             .apply_outcome(LightmapDrainOutcome {
+                target_units_applied: lightmap.controller().units_sent(),
                 installed: batch.ready.iter().map(|prepared| prepared.block).collect(),
                 pool: headroom(8),
                 ..LightmapDrainOutcome::default()

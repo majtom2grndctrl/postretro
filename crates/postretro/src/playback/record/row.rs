@@ -6,14 +6,15 @@
 use postretro_render_cpu::lightmap_pool::DrainStep;
 use postretro_renderer::cpu_stages::RenderStage;
 use postretro_renderer::{
-    PlaybackDrainCounters, PlaybackGpuSample, PlaybackGpuSpan, PlaybackPoolCounters,
-    PlaybackStepCounters, ShDrainCounters, ShDrainPhase, ShLimitedStep,
+    LightmapDrainPhase, PlaybackDrainCounters, PlaybackGpuSample, PlaybackGpuSpan,
+    PlaybackPoolCounters, PlaybackStepCounters, ShDrainCounters, ShDrainPhase, ShLimitedStep,
 };
 use postretro_stage_timing::{FrameRecord, StageKind, StageSet};
 use serde::Serialize;
 use serde::ser::SerializeMap;
 
 use crate::cpu_timing::{FrameStage, StreamingStage, derived};
+use crate::probe_streaming::plan_budget::{PROBE_PLAN_STEPS, ProbePlanCounters, ProbePlanStep};
 use crate::session::level_streaming::DrainAdmission;
 use crate::sh_streaming::controller::ShStreamFacts;
 use crate::streaming::request::StreamResource;
@@ -177,9 +178,44 @@ pub(crate) struct RowDrain {
     /// its fixed work. `null` when the level's lightmap does not stream.
     pub(crate) lightmap_steps_ns: Option<RowByLabel<{ DrainStep::COUNT }, u64>>,
     pub(crate) lightmap_steps_at_ceiling: Option<RowByLabel<{ DrainStep::COUNT }, bool>>,
+    /// That fixed work's time per phase, and the target units the drain
+    /// applied, whose time is the `targets` phase. `null` phases when the
+    /// level's lightmap does not stream.
+    pub(crate) lightmap_phases_ns: Option<RowByLabel<{ LightmapDrainPhase::COUNT }, u64>>,
+    pub(crate) lightmap_target_units: u64,
+    /// Mandatory and visible lightmap pairs the drain's time budget cut,
+    /// each time it cut one, and band pairs it cut, which are released.
+    pub(crate) lightmap_cut_pairs: u64,
+    pub(crate) lightmap_band_cuts: u64,
+    /// A reset's old lightmap table entries the frame's drains cleared, and
+    /// the table writes the stream thread built from cleared and written
+    /// entries, a run of contiguous entries one write, counted as it builds.
+    pub(crate) lightmap_entries_cleared: u64,
+    pub(crate) lightmap_table_write_runs: u64,
+    /// After the frame's drain, from the renderer's batches out: lightmap
+    /// pairs placed whose batch has not landed (the stream wait), and those
+    /// batches, a drain's requests one. `null` when the level's lightmap
+    /// does not stream.
+    pub(crate) lightmap_stream_wait: Option<u64>,
+    pub(crate) lightmap_batches_out: Option<u64>,
     /// Probe-class records whose install or eviction landed.
     pub(crate) probe_installed: u64,
     pub(crate) probe_evicted: u64,
+    /// After the frame's drain, from the renderer's batches out, never the
+    /// landed state: probe-class installs placed whose batch has not landed,
+    /// and those batches; an eviction out is no batch. `null` when probes
+    /// do not stream.
+    pub(crate) probe_stream_wait: Option<u64>,
+    pub(crate) probe_batches_out: Option<u64>,
+    /// The probe plan's budgeted steps over the frame's plans: their
+    /// frame-thread time (both classes' departure and install passes, with
+    /// the commit of what they reached; the rest of `probe_drain` is outside
+    /// them), the ready probes the budget cut, and per step whether a count
+    /// stopped it with work left before the clock. `null` when probes do
+    /// not stream.
+    pub(crate) probe_plan_steps_ns: Option<u64>,
+    pub(crate) probe_plan_cut: Option<u64>,
+    pub(crate) probe_plan_steps_at_ceiling: Option<RowByLabel<{ PROBE_PLAN_STEPS }, bool>>,
     /// Lightmap blocks the frame drew while not installed; `null` when the
     /// level's lightmap does not stream.
     pub(crate) lightmap_late_block_frames: Option<u32>,
@@ -416,11 +452,40 @@ impl RowDrain {
             lightmap_steps_at_ceiling: steps.map(|steps| {
                 RowByLabel::new(step_labels, steps.ceiling_stops.map(|stops| stops > 0))
             }),
+            lightmap_phases_ns: after.lightmap_phases_ns.map(|ns| {
+                let earlier = before.lightmap_phases_ns.unwrap_or_default();
+                RowByLabel::new(
+                    LightmapDrainPhase::ALL.map(LightmapDrainPhase::label),
+                    std::array::from_fn(|phase| ns[phase].saturating_sub(earlier[phase])),
+                )
+            }),
+            lightmap_target_units: after
+                .lightmap_target_units
+                .saturating_sub(before.lightmap_target_units),
+            lightmap_cut_pairs: after
+                .lightmap_cut_pairs
+                .saturating_sub(before.lightmap_cut_pairs),
+            lightmap_band_cuts: after
+                .lightmap_band_cuts
+                .saturating_sub(before.lightmap_band_cuts),
+            lightmap_entries_cleared: after
+                .lightmap_entries_cleared
+                .saturating_sub(before.lightmap_entries_cleared),
+            lightmap_table_write_runs: after
+                .lightmap_table_write_runs
+                .saturating_sub(before.lightmap_table_write_runs),
+            lightmap_stream_wait: after.lightmap_stream_wait.map(|wait| wait.items),
+            lightmap_batches_out: after.lightmap_stream_wait.map(|wait| wait.batches),
             probe_installed: after
                 .probes
                 .installed
                 .saturating_sub(before.probes.installed),
             probe_evicted: after.probes.evicted.saturating_sub(before.probes.evicted),
+            probe_stream_wait: after.probe_stream_wait.map(|wait| wait.items),
+            probe_batches_out: after.probe_stream_wait.map(|wait| wait.batches),
+            probe_plan_steps_ns: None,
+            probe_plan_cut: None,
+            probe_plan_steps_at_ceiling: None,
             lightmap_late_block_frames: late.0,
             sh_late_cluster_frames: late.1,
             sh_evicted_clusters: sh_counts.evicted_clusters,
@@ -467,6 +532,27 @@ impl RowDrain {
                 )
             }),
         }
+    }
+
+    /// The probe plans' work between the frame's two counter reads; `after`
+    /// `None` when probes do not stream. A session new this frame (none at
+    /// the frame's start) counts from zero; one replaced mid-frame leaves the
+    /// frame reading zero, since the new counters sit below the old read.
+    pub(crate) fn with_probe_plan(
+        mut self,
+        before: Option<ProbePlanCounters>,
+        after: Option<ProbePlanCounters>,
+    ) -> Self {
+        let plans = after.map(|after| after.since(before.unwrap_or_default()));
+        self.probe_plan_steps_ns = plans.map(|plans| plans.steps_ns);
+        self.probe_plan_cut = plans.map(|plans| plans.cut);
+        self.probe_plan_steps_at_ceiling = plans.map(|plans| {
+            RowByLabel::new(
+                ProbePlanStep::ALL.map(ProbePlanStep::label),
+                plans.ceiling_stops.map(|stops| stops > 0),
+            )
+        });
+        self
     }
 
     /// The SH controller's stream facts after the frame's drain; `None`

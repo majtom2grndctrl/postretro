@@ -67,6 +67,7 @@ fn install_and_defer(
 ) {
     rig.controller
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
             installed: installed.to_vec(),
             deferred: batch
                 .ready
@@ -206,6 +207,7 @@ fn rig_with_band_block_3_refused() -> Rig {
     assert_eq!(blocks_of(&batch), vec![3]);
     rig.controller
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
             refused: vec![refusal(3)],
             pool: headroom(1),
             ..LightmapDrainOutcome::default()
@@ -271,6 +273,7 @@ fn drawn_block_whose_read_install_or_drain_failed_is_failed() {
     rig.portal(6, &[6]).unwrap();
     rig.controller
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
             installed: vec![5],
             failed: vec![6],
             pool: headroom(8),

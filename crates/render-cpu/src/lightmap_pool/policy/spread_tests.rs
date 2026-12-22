@@ -7,6 +7,7 @@
 use postretro_level_format::lightmap::LightmapBlockPayload;
 use postretro_level_loader::{LightmapDrainBatch, PreparedLightmapBlock};
 
+use crate::streaming_gpu_limits::streaming_gpu_limits;
 use super::capped_pool_fixtures::{CappedPool, CappedSize};
 use super::parked_checks::ModelSnapshot;
 use super::parked_test_fixtures::Rects;
@@ -128,8 +129,8 @@ fn a_spread_repack_records_at_most_its_bound_a_drain_and_every_entry_samples_its
 #[test]
 fn a_repack_within_the_bound_completes_in_the_drain_that_applies_it() {
     let (total, landed) = whole();
-    assert!(total <= REPACK_COPIES_PER_DRAIN);
-    for bound in [total, REPACK_COPIES_PER_DRAIN] {
+    assert!(total <= streaming_gpu_limits().repack_copies_per_drain);
+    for bound in [total, streaming_gpu_limits().repack_copies_per_drain] {
         let mut h = crossed_layers(bound);
         let plan = h.drain(&[], &[], &[4]);
         assert_eq!(copies(plan), total);
@@ -329,7 +330,7 @@ struct SliceWork {
 /// copies in all and each slice drain's work.
 fn spread_on_rects(pool: &mut CappedPool) -> (usize, Vec<SliceWork>) {
     pool.model
-        .set_repack_copies_per_drain(REPACK_COPIES_PER_DRAIN);
+        .set_repack_copies_per_drain(streaming_gpu_limits().repack_copies_per_drain);
     let mut rects = Rects::of(&pool.model.residents_of(POOL));
     let plan = pool.plan_compaction();
     assert!(matches!(
@@ -337,7 +338,7 @@ fn spread_on_rects(pool: &mut CappedPool) -> (usize, Vec<SliceWork>) {
         Some(RepackKind::Compaction(_))
     ));
     assert!(plan.uploads.is_empty());
-    assert!(copies(plan) <= REPACK_COPIES_PER_DRAIN);
+    assert!(copies(plan) <= streaming_gpu_limits().repack_copies_per_drain);
     for eviction in &plan.evicted {
         rects.remove(item(eviction.block));
     }
@@ -382,7 +383,7 @@ fn spread_on_rects(pool: &mut CappedPool) -> (usize, Vec<SliceWork>) {
 // print and are never asserted.
 #[test]
 fn slice_drains_on_the_capped_pool_do_work_bounded_by_the_slice_at_both_sizes() {
-    let bound = REPACK_COPIES_PER_DRAIN;
+    let bound = streaming_gpu_limits().repack_copies_per_drain;
     let mut most = Vec::new();
     for size in [CappedSize::Base, CappedSize::Doubled] {
         let mut pool = CappedPool::build(size);

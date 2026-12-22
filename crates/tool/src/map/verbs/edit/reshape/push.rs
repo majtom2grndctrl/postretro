@@ -4,23 +4,29 @@
 //! by exactly the plane's move along it, unsnapped; its texture fields follow
 //! `move`'s texture lock for the move along its normal. Each other face keeps
 //! its line, and one the push leaves with no part of the brush is dropped and
-//! noted.
+//! noted. In a linked copy the pushed face takes the selected brush's pushed
+//! face carried into the copy's frame.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
+
+use std::collections::HashMap;
 
 use glam::DVec3;
 use num_traits::{Signed, ToPrimitive, Zero};
 
 use super::{Held, copies, line_on, made_off_grid, planed, push_once, sound, write};
-use crate::map::document::{Face, Node};
-use crate::map::edit::translate::locked_surface;
+use crate::map::document::{Face, Node, NodeId};
+use crate::map::edit::transform::locked_surface;
 use crate::map::edit::uv;
-use crate::map::exact::{Plane, Point, Q, Solid, as_printed, face_points};
+use crate::map::exact::{ExactMotion, Plane, Point, Q, Solid, as_printed, face_points};
 use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::edit::brush::{off_grid_problem, plane_text};
 use crate::map::verbs::edit::exact_args::{grid, number, point};
+use crate::map::verbs::edit::face_carry::{BrushIndex, differed, differing};
+use crate::map::verbs::edit::faces::HeldFace;
+use crate::map::verbs::edit::linked_exact::Carried;
 use crate::map::verbs::edit::{Seams, Session, open, path_and_rest};
 use crate::map::verbs::{Refusal, usage};
 use crate::map::view::ObjectId;
@@ -40,6 +46,10 @@ struct Push {
     plane: Plane,
     face: ObjectId,
     by: Point,
+    /// On a linked copy that, as read, drew its texture or held its flags
+    /// otherwise than the selected face carried there: the note that it now
+    /// takes the carried face.
+    differed: Option<String>,
 }
 
 pub(in crate::map::verbs::edit) fn push(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
@@ -68,7 +78,7 @@ pub(in crate::map::verbs::edit) fn push(args: &Args, seams: &Seams<'_>) -> Resul
     let mut session = Session::new(&opening, args);
     let selected = session.select(&terms, args.all)?;
 
-    let pushes = plan(&mut session, &selected, &by);
+    let pushes = plan(&mut session, &selected, &by, &sizes);
     // Each brush once, its faces in selection order.
     let mut brushes: Vec<Held> = Vec::new();
     for push in &pushes {
@@ -76,16 +86,41 @@ pub(in crate::map::verbs::edit) fn push(args: &Args, seams: &Seams<'_>) -> Resul
             brushes.push(push.held);
         }
     }
+    // Of a link's instances, the first brush leads: each copy's pushed faces
+    // take its pushed faces, carried.
+    let mut leads: HashMap<NodeId, (NodeId, ExactMotion)> = HashMap::new();
+    let mut written: HashMap<NodeId, Vec<Face>> = HashMap::new();
     for held in brushes {
         let faces: Vec<&Push> = pushes.iter().filter(|push| push.held == held).collect();
-        reshape(&mut session, held, &faces, &grid, &sizes);
+        let carried = leads
+            .get(&held.id)
+            .and_then(|(lead, motion)| Some(Carried::new(written.get(lead)?.clone(), motion)));
+        let Some(lines) = reshape(&mut session, held, &faces, carried.as_ref(), &grid, &sizes)
+        else {
+            continue;
+        };
+        // A link that does not carry has refused the run in `plan`.
+        if !leads.contains_key(&held.id)
+            && let Ok(found) = copies(&session, held)
+        {
+            for (copy, motion) in found {
+                leads.insert(copy.id, (held.id, motion));
+            }
+        }
+        written.insert(held.id, lines);
     }
     session.finish(seams)
 }
 
 /// Every face the selection names, then its copy in each other instance of
 /// a link, each once.
-fn plan(session: &mut Session<'_>, selected: &[ObjectId], by: &By) -> Vec<Push> {
+fn plan(
+    session: &mut Session<'_>,
+    selected: &[ObjectId],
+    by: &By,
+    sizes: &TextureSizes,
+) -> Vec<Push> {
+    let mut index = BrushIndex::default();
     let mut pushes: Vec<Push> = Vec::new();
     for &object in selected {
         let ObjectId::Face(face) = object else {
@@ -153,9 +188,16 @@ fn plan(session: &mut Session<'_>, selected: &[ObjectId], by: &By) -> Vec<Push> 
             plane: plane.clone(),
             face: object,
             by: vector.clone(),
+            differed: None,
         });
-        for (copy, shift) in found {
-            let moved = plane.translated(&shift);
+        let notes = differences(
+            session,
+            &mut index,
+            HeldFace::at(&session.index, face),
+            sizes,
+        );
+        for ((copy, motion), differed) in found.into_iter().zip(notes) {
+            let moved = plane.moved(&motion);
             let Some(line) = line_on(copy.brush(session), &moved) else {
                 let problem = format!(
                     "{}'s copy {} has no face on its plane",
@@ -169,11 +211,41 @@ fn plan(session: &mut Session<'_>, selected: &[ObjectId], by: &By) -> Vec<Push> 
                 held: copy,
                 plane: moved,
                 face: face_object(session, copy, line),
-                by: vector.clone(),
+                by: motion.vector(&vector),
+                differed,
             });
         }
     }
     pushes
+}
+
+/// For each linked copy of `face`, in instance order, the note that it drew
+/// differently as read, when it did.
+fn differences(
+    session: &Session<'_>,
+    index: &mut BrushIndex,
+    face: HeldFace,
+    sizes: &TextureSizes,
+) -> Vec<Option<String>> {
+    let Some(place) = session.links.place(face.entity) else {
+        return Vec::new();
+    };
+    let document = session.index.view.document;
+    let at = session.index.view.brushes[face.brush].source.1;
+    let Ok(copies) = session
+        .links
+        .face_counterparts(document, place, at, face.line)
+    else {
+        return Vec::new();
+    };
+    differing(&session.index, index, face, &copies, sizes)
+        .into_iter()
+        .zip(&copies)
+        .map(|(difference, copy)| {
+            let copy = index.held_face(&session.index, copy);
+            Some(differed(session, copy.face, face.face, difference?))
+        })
+        .collect()
 }
 
 /// Face line `line` of `held` as the run names it.
@@ -190,17 +262,18 @@ fn face_object(session: &Session<'_>, held: Held, line: usize) -> ObjectId {
 }
 
 /// Push `faces` of `held` in order, each reading what the last left, and
-/// write the brush once.
+/// write the brush once. `carried` holds the lead brush's lines after its
+/// own push, for a linked copy. Returns the brush's lines, or `None` when it
+/// refuses.
 fn reshape(
     session: &mut Session<'_>,
     held: Held,
     faces: &[&Push],
+    carried: Option<&Carried>,
     grid: &Option<Q>,
     sizes: &TextureSizes,
-) {
-    let Some(first) = sound(session, held) else {
-        return;
-    };
+) -> Option<Vec<Face>> {
+    let first = sound(session, held)?;
     let source = held.brush(session).clone();
     let mut current = planed(&source);
     let mut solid = first.clone();
@@ -210,7 +283,7 @@ fn reshape(
             session.problems.push(format!(
                 "{face}: an earlier push in this run erased this face; push it in a run of its own"
             ));
-            return;
+            return None;
         };
         let moved = push.plane.translated(&push.by);
         if moved == push.plane {
@@ -226,7 +299,7 @@ fn reshape(
             session.problems.push(format!(
                 "{face}: a pushed point needs more digits than a map number states"
             ));
-            return;
+            return None;
         };
         // Texture lock wraps the pushed face's offsets by its texture's
         // size, by one texel when it cannot find it, as `move` warns.
@@ -246,16 +319,25 @@ fn reshape(
                      no part of {}",
                     session.describe(held.object)
                 ));
-                return;
+                return None;
             }
             Err(_) => {
                 session.problems.push(format!(
                     "{face}: the push reaches or passes the brush's opposite side; to delete \
                      the brush, use remove"
                 ));
-                return;
+                return None;
             }
         };
+        let mut line = line;
+        if let Some(surface) =
+            carried.and_then(|carried| carried.surface(&moved, &line.points, sizes))
+        {
+            line.surface = surface;
+        }
+        if let Some(note) = &push.differed {
+            session.notes.notes.push(note.clone());
+        }
         current[at] = (moved, line);
         let mut kept = Vec::with_capacity(current.len());
         for (plane, line) in current {
@@ -283,16 +365,17 @@ fn reshape(
     if let Some(vertex) = made_off_grid(&first, &solid, grid) {
         let problem = off_grid_problem(&session.describe(held.object), &vertex, grid);
         session.problems.push(problem);
-        return;
+        return None;
     }
+    let lines = current.iter().map(|(_, line)| line.clone()).collect();
     if solid.same_as(&first) {
-        return;
+        return Some(lines);
     }
     // `current` holds every plane of the trimmed solid, so `write` never asks
     // for a face it lacks and the fallback is not reached; `current` is
     // non-empty because `sound` accepted a solid, which has planes.
     let fallback = current[0].1.surface.clone();
-    write(session, held, solid, &current, &[], |_, _| fallback.clone());
+    write(session, held, solid, &current, &[], |_, _| fallback.clone()).then_some(lines)
 }
 
 /// Face `at` of `current` moved with its plane by `by`: its points along the

@@ -10,7 +10,7 @@ use glam::DVec3;
 
 use super::{Plane, Point, Solid, printed};
 use crate::map::document::{Document, Face, Node, Surface, SurfaceField};
-use crate::map::edit::translate::face_order;
+use crate::map::edit::transform::face_order;
 use crate::map::edit::uv::{Attributes, from_f32, parallel};
 use crate::map::vm;
 

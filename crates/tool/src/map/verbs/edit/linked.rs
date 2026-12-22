@@ -8,66 +8,18 @@
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use glam::{DMat3, DVec3};
+use glam::DVec3;
 
 use crate::map::document::{Document, Entity};
-use crate::map::edit::facing;
+use crate::map::edit::facing::{self, carried_origin};
 use crate::map::edit::ops::parse_vector;
-use crate::map::fgd;
-use crate::map::merge::linked::{FaceOrder, match_instances_where};
+use crate::map::merge::linked::{FaceOrder, Motion, match_instances_where};
 use crate::map::scope::LinkSet;
 use crate::map::view::containers::GROUP_CLASS;
 use crate::map::view::{ObjectId, View};
 
 /// Slack on an origin carried from one instance to another.
 const ORIGIN_EPSILON: f64 = 0.01;
-
-/// `p → linear * p + translation`, a rotation or mirror and a shift.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Rigid {
-    pub(super) linear: DMat3,
-    pub(super) translation: DVec3,
-}
-
-impl Rigid {
-    pub(super) fn point(&self, point: DVec3) -> DVec3 {
-        self.linear * point + self.translation
-    }
-
-    pub(super) fn vector(&self, vector: DVec3) -> DVec3 {
-        self.linear * vector
-    }
-
-    pub(super) fn inverse(&self) -> Self {
-        let linear = self.linear.inverse();
-        Self {
-            linear,
-            translation: -(linear * self.translation),
-        }
-    }
-
-    /// `self` after `first`.
-    pub(super) fn after(&self, first: &Self) -> Self {
-        Self {
-            linear: self.linear * first.linear,
-            translation: self.point(first.translation),
-        }
-    }
-
-    /// The linear part with float noise below 1e-9 snapped off, so a quarter
-    /// turn reads as exact.
-    fn tidy(mut self) -> Self {
-        let mut columns = self.linear.to_cols_array();
-        for value in &mut columns {
-            let rounded = value.round();
-            if (*value - rounded).abs() < 1e-9 {
-                *value = rounded;
-            }
-        }
-        self.linear = DMat3::from_cols_array(&columns);
-        self
-    }
-}
 
 /// One instance: its group (view index) and every document entity inside
 /// it, the group first, in file order. A member's index in `members` is its
@@ -94,7 +46,7 @@ pub(super) struct Link {
 #[derive(Debug)]
 struct Proof {
     /// Per instance, the motion onto the first.
-    motions: Vec<Rigid>,
+    motions: Vec<Motion>,
     /// Per instance, which of its faces is each face of the first's.
     orders: Vec<FaceOrder>,
 }
@@ -114,7 +66,7 @@ pub(super) struct Counterpart {
     pub(super) instance: usize,
     /// Document entity index.
     pub(super) entity: usize,
-    pub(super) motion: Rigid,
+    pub(super) motion: Motion,
 }
 
 /// The same face in another instance: its brush's index in the copy
@@ -377,19 +329,15 @@ fn prove(document: &Document, link: &Link) -> Result<Proof, String> {
         .iter()
         .flat_map(|instance| &instance.members)
         .all(|&member| document.entities[member].brushes.is_empty());
-    let accept = |place: usize, motion: &crate::map::merge::linked::Motion| {
+    let accept = |place: usize, motion: &Motion| {
         // Tidied as `counterparts` tidies, so a quarter turn from a product
         // of placements meets the exact identity tests downstream.
-        let rigid = Rigid {
-            linear: motion.rotation,
-            translation: motion.translation,
-        }
-        .tidy();
+        let motion = motion.tidy();
         let members = &link.instances[place].members;
         members.len() == reference.len()
             && members.iter().zip(reference).all(|(&copy, &original)| {
                 carries(
-                    &rigid,
+                    &motion,
                     &document.entities[copy],
                     &document.entities[original],
                     brushless,
@@ -398,13 +346,7 @@ fn prove(document: &Document, link: &Link) -> Result<Proof, String> {
     };
     match_instances_where(document, &set, accept)
         .map(|matches| Proof {
-            motions: matches
-                .iter()
-                .map(|found| Rigid {
-                    linear: found.motion.rotation,
-                    translation: found.motion.translation,
-                })
-                .collect(),
+            motions: matches.iter().map(|found| found.motion).collect(),
             orders: matches.into_iter().map(|found| found.order).collect(),
         })
         .ok_or_else(|| {
@@ -419,7 +361,7 @@ fn prove(document: &Document, link: &Link) -> Result<Proof, String> {
 /// Whether `motion` carries `copy` onto `original`: the same class, and a
 /// point entity's origin onto the other's. In a link with no brush to
 /// prove its placements, the facing too.
-fn carries(motion: &Rigid, copy: &Entity, original: &Entity, brushless: bool) -> bool {
+fn carries(motion: &Motion, copy: &Entity, original: &Entity, brushless: bool) -> bool {
     if copy.classname() != original.classname() {
         return false;
     }
@@ -445,7 +387,7 @@ fn carries(motion: &Rigid, copy: &Entity, original: &Entity, brushless: bool) ->
 /// either side lacks reads as unturned on both, so the answer does not
 /// hang on which instance comes first in the file. The key TrenchBroom
 /// turns is compared after the turn; any other facing key stays as it is.
-fn faces_alike(motion: &Rigid, copy: &Entity, original: &Entity) -> bool {
+fn faces_alike(motion: &Motion, copy: &Entity, original: &Entity) -> bool {
     let classname = copy.classname();
     let mut keys: Vec<String> = [copy, original]
         .into_iter()
@@ -460,7 +402,7 @@ fn faces_alike(motion: &Rigid, copy: &Entity, original: &Entity) -> bool {
             filled.push((key.clone(), facing::unturned(key).to_string()));
         }
     }
-    let Ok(turned) = facing::turned(classname, &filled, motion.linear) else {
+    let Ok(turned) = facing::turned(classname, &filled, motion.rotation) else {
         return false;
     };
     if let Some((key, _)) = &turned
@@ -512,18 +454,4 @@ fn close_angles(classname: &str, key: &str, a: &str, b: &str) -> bool {
         }),
         _ => false,
     }
-}
-
-/// Where `motion` puts a point entity of `classname` at `origin`: as its
-/// definition box's centre, as `Entity::transform` does. `None` when the
-/// motion turns it and the class's box is unknown.
-pub(super) fn carried_origin(motion: &Rigid, classname: &str, origin: DVec3) -> Option<DVec3> {
-    if motion.linear == DMat3::IDENTITY {
-        return Some(origin + motion.translation);
-    }
-    let class = fgd::engine().class(classname)?;
-    let centre = class.size.map_or(DVec3::ZERO, |(min, max)| {
-        (DVec3::from_array(min) + DVec3::from_array(max)) / 2.0
-    });
-    Some(motion.point(origin + centre) - centre)
 }

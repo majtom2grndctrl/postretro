@@ -64,10 +64,10 @@ pub(super) fn brush_cutter(
 /// Whether the cutter stays out of the work: a cutter that is also
 /// selected, or is a selected brush's copy, refuses.
 pub(super) fn unselected(session: &mut Session<'_>, cutter: &Cutter, work: &[Work]) -> bool {
-    let Some((held, by)) = work.iter().find(|(held, _)| cutter.removed.contains(held)) else {
+    let Some((held, from)) = work.iter().find(|(held, _)| cutter.removed.contains(held)) else {
         return true;
     };
-    let problem = match by {
+    let problem = match from {
         None if *held == cutter.held => format!(
             "the --cutter {} is also selected; a cutter cuts the selection and goes",
             session.describe(cutter.held.object)

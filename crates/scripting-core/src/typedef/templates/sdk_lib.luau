@@ -1024,6 +1024,11 @@ export type PresentationOverlays = PresentationOverlay | {PresentationOverlay}
 --- relative to the mod root.
 export type FontFiles = string | { [number]: string }
 
+--- One font family: the files for its upright style alone, or
+--- `{ normal, italic }`. `normal` is required, and style keys never mix with
+--- weight keys.
+export type FontFamily = FontFiles | { normal: FontFiles, italic: FontFiles? }
+
 --- Crossing condition: fires when the watched slot crosses the threshold in
 --- one direction. Exactly one of `below`/`above` is given. `max` is the
 --- denominator the threshold is a fraction of; omit it for a raw-value
@@ -1656,7 +1661,7 @@ export type ModManifestInput = {
   presentationTemplates: {PresentationTemplate}?,
   presentationOverlays: PresentationOverlays?,
   theme: ThemeTokens?,
-  fonts: { [string]: FontFiles | { normal: FontFiles, italic: FontFiles? } }?,
+  fonts: { [string]: FontFamily }?,
   uiImages: { [string]: string }?,
   loading: ModLoading?,
   maps: {ModMapEntry}?,

@@ -1825,7 +1825,7 @@ export type ModManifest = {
   --- Theme token overrides (colors/fonts/fontWeights/spacing). Optional; merged per-token into the engine default.
   theme: ThemeTokens?,
   --- Font files: family name → its files. Optional; changing them requires an engine restart. A family is one path, a map from weight to path, or `{ normal, italic }` with either form on each side; `normal` is required, and style keys never mix with weight keys. These keys name the font, whatever the file says about itself. A bad key inside a family warns and is skipped; a family with no usable upright file warns and is skipped alone.
-  fonts: { [string]: FontFiles | { normal: FontFiles, italic: FontFiles? } }?,
+  fonts: { [string]: FontFamily }?,
   --- UI images: image name → PNG path relative to the mod root. Optional. Each loads into the UI image registry under its name, so any tree can show it with `Image({ asset: name })` or a `Tree` `background`. Most load at mod init and after a hot reload; an image only loading trees draw (a map's `loadingTree`, `loading.tree`, or your `loadingScreen`) loads in the background while its loading screen shows and is released when the load ends, unless a level's own trees draw it too. Names beginning `engine/` are reserved. A reserved name, a non-string value, a path that leaves the mod, a missing file, or an undecodable PNG warns and skips that entry.
   uiImages: { [string]: string }?,
   --- Mod-wide loading screen. Optional; omission shows the engine fallback loading screen.
@@ -3144,6 +3144,11 @@ export type PresentationOverlays = PresentationOverlay | {PresentationOverlay}
 --- relative to the mod root.
 export type FontFiles = string | { [number]: string }
 
+--- One font family: the files for its upright style alone, or
+--- `{ normal, italic }`. `normal` is required, and style keys never mix with
+--- weight keys.
+export type FontFamily = FontFiles | { normal: FontFiles, italic: FontFiles? }
+
 --- Crossing condition: fires when the watched slot crosses the threshold in
 --- one direction. Exactly one of `below`/`above` is given. `max` is the
 --- denominator the threshold is a fraction of; omit it for a raw-value
@@ -3556,7 +3561,7 @@ export type ModManifestInput = {
   presentationTemplates: {PresentationTemplate}?,
   presentationOverlays: PresentationOverlays?,
   theme: ThemeTokens?,
-  fonts: { [string]: FontFiles | { normal: FontFiles, italic: FontFiles? } }?,
+  fonts: { [string]: FontFamily }?,
   uiImages: { [string]: string }?,
   loading: ModLoading?,
   maps: {ModMapEntry}?,

@@ -46,5 +46,13 @@ const unknownStyle = Text({ content: "x", fontStyle: "oblique" });
 const pluralGroup = defineTheme({ fontWeights: { strong: 700 } });
 // @ts-expect-error A weight key is a number, not a name.
 const namedWeight: ModManifest["fonts"] = { Pixel: { bold: "fonts/b.ttf" } };
+// @ts-expect-error `italic` needs a `normal` beside it.
+const italicAlone: ModManifest["fonts"] = { Chronicle: { italic: "fonts/i.ttf" } };
+// @ts-expect-error A family is split by style or by weight, never both.
+const mixedKeys: ModManifest["fonts"] = { Chronicle: { normal: "fonts/n.ttf", 700: "fonts/b.ttf" } };
+// @ts-expect-error `italic` does not sit beside weight keys either.
+const italicBesideWeight: ModManifest["fonts"] = { Chronicle: { italic: "fonts/i.ttf", 400: "fonts/n.ttf" } };
+// @ts-expect-error A style holds a path or a weight map, not another style.
+const nestedStyle: ModManifest["fonts"] = { Chronicle: { normal: { normal: "fonts/n.ttf" } } };
 
-export { texts, mod, plain, fontAsWeight, weightAsFont, rawStringWeight, unknownStyle, pluralGroup, namedWeight };
+export { texts, mod, plain, fontAsWeight, weightAsFont, rawStringWeight, unknownStyle, pluralGroup, namedWeight, italicAlone, mixedKeys, italicBesideWeight, nestedStyle };

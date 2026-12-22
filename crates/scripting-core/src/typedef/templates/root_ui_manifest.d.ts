@@ -63,4 +63,6 @@
   /** `ModManifest.presentationOverlays`: one overlay, or an array with at most one per source kind. */
   export type PresentationOverlays = PresentationOverlay | readonly PresentationOverlay[];
   /** Files for one style of a font family: one path, or a map from weight (a whole number from 1 to 1000) to path. A plain path to a variable file supplies its whole weight range; a plain path to a static file supplies the one weight that file declares. A file under a weight key draws only at that weight. Paths are relative to the mod root. */
-  export type FontFiles = string | { [weight: number]: string };
+  export type FontFiles = string | { [weight: number]: string; normal?: never; italic?: never };
+  /** One font family: the files for its upright style alone, or `{ normal, italic }`. `normal` is required, and style keys never mix with weight keys. */
+  export type FontFamily = FontFiles | { normal: FontFiles; italic?: FontFiles; [weight: number]: never };

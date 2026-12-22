@@ -1826,7 +1826,7 @@ declare module "postretro" {
     /** Theme token overrides (colors/fonts/fontWeights/spacing). Optional; merged per-token into the engine default. */
     theme?: ThemeTokens;
     /** Font files: family name → its files. Optional; changing them requires an engine restart. A family is one path, a map from weight to path, or `{ normal, italic }` with either form on each side; `normal` is required, and style keys never mix with weight keys. These keys name the font, whatever the file says about itself. A bad key inside a family warns and is skipped; a family with no usable upright file warns and is skipped alone. */
-    fonts?: { readonly [family: string]: FontFiles | { normal: FontFiles; italic?: FontFiles } };
+    fonts?: { readonly [family: string]: FontFamily };
     /** UI images: image name → PNG path relative to the mod root. Optional. Each loads into the UI image registry under its name, so any tree can show it with `Image({ asset: name })` or a `Tree` `background`. Most load at mod init and after a hot reload; an image only loading trees draw (a map's `loadingTree`, `loading.tree`, or your `loadingScreen`) loads in the background while its loading screen shows and is released when the load ends, unless a level's own trees draw it too. Names beginning `engine/` are reserved. A reserved name, a non-string value, a path that leaves the mod, a missing file, or an undecodable PNG warns and skips that entry. */
     uiImages?: { readonly [name: string]: string };
     /** Mod-wide loading screen. Optional; omission shows the engine fallback loading screen. */
@@ -3318,7 +3318,9 @@ declare module "postretro" {
   /** `ModManifest.presentationOverlays`: one overlay, or an array with at most one per source kind. */
   export type PresentationOverlays = PresentationOverlay | readonly PresentationOverlay[];
   /** Files for one style of a font family: one path, or a map from weight (a whole number from 1 to 1000) to path. A plain path to a variable file supplies its whole weight range; a plain path to a static file supplies the one weight that file declares. A file under a weight key draws only at that weight. Paths are relative to the mod root. */
-  export type FontFiles = string | { [weight: number]: string };
+  export type FontFiles = string | { [weight: number]: string; normal?: never; italic?: never };
+  /** One font family: the files for its upright style alone, or `{ normal, italic }`. `normal` is required, and style keys never mix with weight keys. */
+  export type FontFamily = FontFiles | { normal: FontFiles; italic?: FontFiles; [weight: number]: never };
   /** An entity descriptor returned by `defineEntity` that declares a weapon block and can be referenced from an inventory loadout or from `mesh.mounts[].item`. */
   export type WeaponEntityDescriptor = EntityTypeDescriptor & { components: EntityTypeComponents & { weapon: WeaponDescriptor } };
   /** Lowers `components.inventory.loadout` weapon references and `components.mesh.mounts[].item` weapon or gear references to their canonical names after validating each reference by value. Validates each behavior `action.wield` (closed keys, a weapon descriptor, a string `at`); the engine lowers that handle. */

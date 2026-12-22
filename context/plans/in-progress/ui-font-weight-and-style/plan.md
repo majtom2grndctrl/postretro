@@ -64,4 +64,5 @@ Rows are numbered in the brief's order.
 ## Review
 Four lenses: one tracer, one contract verifier, one adversarial tester, one hygiene pass. No must-fix findings.
 - Fixed: a font file damaged past its name tables registered with no warning, and its test never reached the check. Tests that would pass with P3's re-arm or per-weight warnings broken. Missing cover for an open modal and for a family a reload adds. Reference text that promised an SDK `strong` a theme had not declared. A missing changelog entry. Stale theme category counts in `ui.md`.
-- Left for the owner: TypeScript accepts a family with `italic` but no `normal`, or with style and weight keys mixed. The drain skips both with a warning. A stricter type would change the Boundary inventory.
+- Owner ruling after review: TypeScript rejects a family with `italic` but no `normal`, or with style and weight keys mixed, through a named `FontFamily` type. Boundary inventory updated; negative cases in `sdk/type-tests/font-weight.ts`.
+- Luau declares `FontFamily` without the stricter rule. `luau-analyze`'s old solver accepts both mistakes. A type that rejects them there makes its new solver reject valid families too. The drain's warning covers Luau.

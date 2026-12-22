@@ -7781,7 +7781,8 @@ them out: a plain list counts from 1, so its first file would be weight 1.
   to a static font supplies the one weight the file declares.
 - A file under a weight key draws only at that weight, a variable font included.
 - `normal` is required when you give `italic`, and `normal` / `italic` cannot sit
-  beside weight keys. A family that breaks either rule is skipped with a warning.
+  beside weight keys. A family that breaks either rule is skipped with a warning,
+  and TypeScript reports it as a type error.
 - Your names win over the file's own: the family, weight, and style you write are
   the ones that draw, whatever the file says about itself. Nothing warns if a path
   points at the wrong font, so check the result on screen.

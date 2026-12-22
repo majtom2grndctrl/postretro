@@ -103,7 +103,7 @@ Test names are planned. "Conditioned" is the connected-client harness (`Fixture:
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
 | 1 | First slice: extract the presented-weight helper with `view_feel::pose::tests` green, then drive the switch lower through it on a connected-client harness | worker, integrating executor reviews | — | done: both assumptions held. `view_feel::pose::tests` unedited and green; `predicted_switch_lowers_smoothly_before_the_host_confirms`, `refused_switch_releases_the_lowered_weight_without_a_step`; 124 focused tests pass |
-| 2 | Split: move the viewmodel asset and transform functions, with their tests, out of main.rs. Behaviour-preserving, own commit | worker | 1 | |
+| 2 | Split: move the viewmodel asset and transform functions, with their tests, out of main.rs. Behaviour-preserving, own commit | worker | 1 | done: 7 tests moved and pass; engine suite 3616 passed |
 | 3 | Duration defaults 150/200: serde default, "defaults to 0" text, typedefs, fixtures, NPC and switch tests (rows 42, 43) | worker | 2 | |
 | 4 | Profile surface: types, shared validator, both parsers, builder, manifest key, hot reload, typedefs, per-group resolver (rows 34–37, 40) | worker | 3 | |
 | 5 | Switching: signals read point, raise, release, repoint, vault lower, composition, `redraw` wiring, fallback gate (rows 1–19, 28–31, 33, 38, 39, 41, 44, 46) | worker; executor owns the `redraw` seam | 4 | |

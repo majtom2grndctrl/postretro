@@ -18,17 +18,17 @@ use winit::event_loop::ActiveEventLoop;
 use crate::input::{Action, ButtonState};
 use crate::netcode::frame_order;
 use crate::startup::BootState;
+use crate::viewmodel::asset::{local_viewmodel_asset, viewmodel_asset_for_archetype};
+use crate::viewmodel::transform::viewmodel_world_transform;
 use crate::{
     App, GamepadPollVotes, append_tick_weapon_script_events, apply_mover_yaw_carry,
     build_post_movement_command, build_sim_command, camera, cpu_timing,
     follow_camera_to_local_pawn, followed_player_pawn, frame_eye, frontend_root_is_pushed,
     gameplay_capture_gate_for_frame, gameplay_snapshot_for_capture_state, has_player_pawn,
-    impact_effects, input, local_active_wieldable, local_player_ground, local_viewmodel_asset,
-    local_wieldable_occupancy, maybe_save_connected_client_per_owner_state, netcode, poll_gamepad,
-    rebuild_blocked_portals, render, render_preparation, resolve_crouch_intent,
-    resolve_mesh_entity_bindings_for_entities, resolve_sprint_intent, scripting_systems, sim,
-    sound_events, trigger_system, view_feel, viewmodel_asset_for_archetype,
-    viewmodel_world_transform,
+    impact_effects, input, local_active_wieldable, local_player_ground, local_wieldable_occupancy,
+    maybe_save_connected_client_per_owner_state, netcode, poll_gamepad, rebuild_blocked_portals,
+    render, render_preparation, resolve_crouch_intent, resolve_mesh_entity_bindings_for_entities,
+    resolve_sprint_intent, scripting_systems, sim, sound_events, trigger_system, view_feel,
 };
 #[cfg(feature = "dev-tools")]
 use crate::{

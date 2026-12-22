@@ -147,6 +147,8 @@ fn playback_row_drain_columns_carry_lightmap_steps_installs_and_probe_records() 
             ns: [10, 20, 30, 40],
             ceiling_stops: [0, 0, 3, 0],
         }),
+        lightmap_phases_ns: Some([5; 8]),
+        lightmap_target_units: 256,
         probes: ProbeDrainCounters {
             installed: 5,
             evicted: 2,
@@ -160,6 +162,8 @@ fn playback_row_drain_columns_carry_lightmap_steps_installs_and_probe_records() 
             ns: [10, 1_020, 130, 41],
             ceiling_stops: [0, 0, 3, 1],
         }),
+        lightmap_phases_ns: Some([2_005, 5, 5, 105, 5, 5, 5, 6]),
+        lightmap_target_units: 640,
         probes: ProbeDrainCounters {
             installed: 21,
             evicted: 5,
@@ -188,6 +192,14 @@ fn playback_row_drain_columns_carry_lightmap_steps_installs_and_probe_records() 
         "an earlier frame's stop is not this frame's"
     );
     assert_eq!(
+        row["lightmap_phases_ns"],
+        serde_json::json!({
+            "submit": 2_000, "stream_land": 0, "pool_growth": 0, "targets": 100,
+            "plan": 0, "stream_send": 0, "outcome": 0, "other": 1
+        })
+    );
+    assert_eq!(row["lightmap_target_units"], 384);
+    assert_eq!(
         (&row["probe_installed"], &row["probe_evicted"]),
         (&16.into(), &3.into())
     );
@@ -206,6 +218,7 @@ fn playback_row_drain_columns_carry_lightmap_steps_installs_and_probe_records() 
         "absent, never zero"
     );
     assert!(unstreamed["lightmap_steps_at_ceiling"].is_null());
+    assert!(unstreamed["lightmap_phases_ns"].is_null());
 }
 
 // AC 40 and 43 (P18): the row carries what the lightmap budget cut and a

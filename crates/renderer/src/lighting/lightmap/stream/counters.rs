@@ -3,6 +3,8 @@
 
 use postretro_render_cpu::lightmap_pool::{DrainStep, PerPool};
 
+use super::drain_phases::LightmapDrainPhase;
+
 /// Cumulative and last-drain figures of the renderer's streamed lightmap and
 /// mask pools. Plain values: callers never see a pool slot or a GPU handle.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -114,6 +116,11 @@ pub struct LightmapStreamCounters {
     pub step_units: [u64; DrainStep::COUNT],
     /// Drains in which a count stopped each step with work left.
     pub step_ceiling_stops: [u64; DrainStep::COUNT],
+    /// Frame-thread nanoseconds of the drains' fixed work, by
+    /// [`LightmapDrainPhase`]; zero without `dev-tools`.
+    pub phase_ns: [u64; LightmapDrainPhase::COUNT],
+    /// Target units the drains applied: every one their batches carried.
+    pub target_units: u64,
     /// Mandatory and visible pairs the drain's time budget did not reach,
     /// owned back to the controller, each time cut.
     pub cut_pairs: u64,

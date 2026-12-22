@@ -10,7 +10,7 @@ use postretro_render_cpu::lightmap_pool::{GrowthSlice, PairLandings, PerPool, Po
 
 use super::execute::Executed;
 use super::install_job::{GrowthJob, PlanJob, payload_bytes};
-use super::{LightmapResidencyDrainError, LightmapStreamState};
+use super::{LightmapDrainPhase, LightmapResidencyDrainError, LightmapStreamState};
 use crate::render::GpuDevice;
 use crate::render::stream_thread::{PayloadHold, StreamJob, StreamThread};
 use crate::render::uploads::stream_landing::{LandingPolicy, StreamFailed, StreamLanding};
@@ -227,7 +227,9 @@ impl LightmapStreamState {
             .landing
             .land_batches(Some(queue), stream.policy, limit)
             .map_err(stream_failed)?;
+        self.end_phase(LightmapDrainPhase::Submit);
         self.apply_landed(queue, landed);
+        self.end_phase(LightmapDrainPhase::StreamLand);
         Ok(())
     }
 

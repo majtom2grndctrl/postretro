@@ -5,6 +5,7 @@
 #[cfg(test)]
 mod compaction_timing_measurement;
 mod counters;
+mod drain_phases;
 mod execute;
 mod growth;
 #[cfg(test)]
@@ -35,6 +36,7 @@ use postretro_render_cpu::lightmap_pool::{
 };
 
 pub use counters::LightmapStreamCounters;
+pub use drain_phases::LightmapDrainPhase;
 use growth::GrowthLane;
 use landing::LightmapStream;
 use plan_worker::PlanWorker;
@@ -201,6 +203,8 @@ pub(crate) struct LightmapStreamState {
     landed_effects: DrainEffects,
     failed_scratch: Vec<u32>,
     counters: LightmapStreamCounters,
+    /// Where the drain's phase clock last stopped (`drain_phases.rs`).
+    phase_mark: Option<std::time::Instant>,
     /// Each pool whose deferral at the device's layer limit was logged for this
     /// level.
     device_limit_warned: PerPool<bool>,
@@ -316,6 +320,7 @@ impl LightmapStreamState {
             landed_effects: DrainEffects::default(),
             failed_scratch: Vec::new(),
             counters,
+            phase_mark: None,
             device_limit_warned: PerPool::both(false),
             post_hold_due: false,
             planner: PlanWorker::spawn(),
@@ -413,6 +418,7 @@ impl LightmapStreamState {
         // thread counts here (tests); the stream thread counts its own.
         #[cfg(test)]
         let _streaming = crate::render::uploads::work_counters::scope();
+        self.open_phases();
         batch
             .validate_contract(self.model.block_count(), self.content_tag)
             .map_err(|error| LightmapResidencyDrainError::InvalidBatch(error.to_string()))?;
@@ -433,6 +439,7 @@ impl LightmapStreamState {
             self.stream.forget_controller();
         }
         let was_held = self.model.level_held();
+        self.end_phase(LightmapDrainPhase::Other);
         self.land_stream(queue, batch.settling)?;
         if was_held && !from_empty {
             self.model.hold_through_next_drain();
@@ -458,6 +465,7 @@ impl LightmapStreamState {
         // offered. Nothing here waits on either.
         self.offer_plan_results();
         self.growth.poll(&mut self.model, &mut self.counters);
+        self.end_phase(LightmapDrainPhase::PoolGrowth);
         let plans_before = self.model.plan_counts();
         let started = std::time::Instant::now();
         if from_empty {
@@ -465,9 +473,11 @@ impl LightmapStreamState {
         } else {
             self.model.plan_batch(&batch);
         }
+        self.end_plan_phase();
         self.fail_mismatched_payloads(&batch);
         let waiters = WaiterLoad::of(&batch);
         let held = (was_held && !from_empty) || self.model.level_held();
+        self.end_phase(LightmapDrainPhase::Other);
         let executed = match self.execute(device, queue, &mut batch.ready, held) {
             Ok(executed) => executed,
             Err(error) => {
@@ -475,20 +485,26 @@ impl LightmapStreamState {
                 return Err(error);
             }
         };
+        self.end_phase(LightmapDrainPhase::StreamSend);
         self.generation = batch.generation;
         self.record_drain(executed, started);
+        self.end_phase(LightmapDrainPhase::Other);
         // Nothing can fail the drain now: its chain and growth requests go out,
         // never before. The peaks read first, so they hold a generation this
         // drain received and then drops.
         self.hand_out_plan(plans_before);
         self.observe_pool_high_water();
         self.hand_out_growth(device, queue);
+        self.end_phase(LightmapDrainPhase::PoolGrowth);
         self.record_hold(&batch, waiters, was_held && !from_empty);
         self.warn_device_limit_once();
         // What landed stands even in a drain that failed after it, so a
         // failed drain leaves its effects to the next.
         let effects = std::mem::take(&mut self.landed_effects);
-        Ok((self.outcome(batch), effects))
+        self.end_phase(LightmapDrainPhase::Other);
+        let outcome = self.outcome(batch);
+        self.end_phase(LightmapDrainPhase::Outcome);
+        Ok((outcome, effects))
     }
 
     /// Count the level hold this drain left, and what the first batch after

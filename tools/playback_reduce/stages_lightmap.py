@@ -21,7 +21,12 @@ NOT_STREAMED = "not_streamed"
 # same way.
 COUNTS = ("lightmap_cut_pairs", "lightmap_band_cuts", "lightmap_entries_cleared",
           "lightmap_table_write_runs", "lightmap_stream_wait", "lightmap_batches_out",
+          "lightmap_target_units",
           "probe_stream_wait", "probe_batches_out", "probe_plan_steps_ns", "probe_plan_cut")
+# Per-label times, null where the lightmap does not stream.
+TIMES = ("lightmap_steps_ns", "lightmap_phases_ns")
+# Worst frames by fixed work shown with their phases.
+WORST_FIXED = 5
 # Per-step flag objects: a count stopped the step with work left.
 CEILING_FLAGS = ("lightmap_steps_at_ceiling", "probe_plan_steps_at_ceiling")
 
@@ -31,16 +36,18 @@ def drain_value(row, name):
 
 
 def validate_lightmap(row, where, error):
-    """`drain.lightmap_steps_ns` is null or an object of integers; the
+    """The step and phase times are null or an object of integers; the
     ceiling flags are null or an object of booleans."""
     drain = row.get("drain") or {}
-    steps = drain.get("lightmap_steps_ns")
-    if steps is not None:
-        if not isinstance(steps, dict):
-            raise error(f"{where}: `drain.lightmap_steps_ns` is not an object")
-        for label, value in steps.items():
+    for name in TIMES:
+        times = drain.get(name)
+        if times is None:
+            continue
+        if not isinstance(times, dict):
+            raise error(f"{where}: `drain.{name}` is not an object")
+        for label, value in times.items():
             if not is_int(value):
-                raise error(f"{where}: `drain.lightmap_steps_ns.{label}` is not an integer")
+                raise error(f"{where}: `drain.{name}.{label}` is not an integer")
     for name in CEILING_FLAGS:
         stops = drain.get(name)
         if stops is None:
@@ -104,6 +111,21 @@ def fixed(row):
     return None if drain is None or steps is None else drain - steps
 
 
+def worst_fixed(route):
+    """The frames with the most fixed work, each with its phases and the
+    target units it applied; `unphased` is the fixed work no phase timed, the
+    drain's own entry and exit. None for a record without phases."""
+    entries = []
+    for row in route:
+        phases, outside = drain_value(row, "lightmap_phases_ns"), fixed(row)
+        if phases is not None and outside is not None:
+            entries.append({"frame": row["frame"], "fixed_ns": outside, "phases_ns": phases,
+                            "unphased_ns": outside - sum(phases.values()),
+                            "target_units": drain_value(row, "lightmap_target_units")})
+    entries.sort(key=lambda entry: (-entry["fixed_ns"], entry["frame"]))
+    return entries[:WORST_FIXED] or None
+
+
 def probe_fixed(row):
     """The probe drain's time outside its plan's budgeted steps."""
     drain, steps = cpu_value(row, "probe_drain"), drain_value(row, "probe_plan_steps_ns")
@@ -144,11 +166,20 @@ def streaming_steps(route, cpu_on):
                  route, lambda row, step=step:
                  (drain_value(row, "lightmap_steps_ns") or {}).get(step) or None))
              for step in labels(route, "lightmap_steps_ns")}
+    phases = {phase: figures(over_frames(
+                  route, lambda row, phase=phase:
+                  (drain_value(row, "lightmap_phases_ns") or {}).get(phase) or None))
+              for phase in labels(route, "lightmap_phases_ns")}
     share = over_frames(route, lambda row: cpu_value(row, "lightmap_drain"))
     return {
         "lightmap_steps_ns": steps or None,
         "lightmap_budgeted_ns": figures(over_frames(route, budgeted)),
         "lightmap_fixed_ns": figures(over_frames(route, fixed)) if cpu_on else None,
+        "lightmap_phases_ns": phases or None,
+        "lightmap_worst_fixed": worst_fixed(route) if cpu_on else None,
+        # Over the drains that applied any.
+        "lightmap_target_units": figures(over_frames(
+            route, lambda row: drain_value(row, "lightmap_target_units") or None)),
         "lightmap_over_share": {"share": LIGHTMAP_CPU_SHARE_NS, "timed": len(share),
                                 "over": sum(1 for _, ns in share if ns > LIGHTMAP_CPU_SHARE_NS)}
         if share else None,
@@ -203,8 +234,10 @@ def render_streaming_steps(view, ns_ms, table):
     rows = [(f"lightmap {step}", entry)
             for step, entry in (view["lightmap_steps_ns"] or {}).items()]
     rows += [("lightmap bounded steps", view["lightmap_budgeted_ns"]),
-             ("lightmap fixed work", view["lightmap_fixed_ns"]),
-             ("probe_drain", view["probe_drain_ns"]),
+             ("lightmap fixed work", view["lightmap_fixed_ns"])]
+    rows += [(f"lightmap fixed: {phase}", entry)
+             for phase, entry in (view.get("lightmap_phases_ns") or {}).items()]
+    rows += [("probe_drain", view["probe_drain_ns"]),
              ("probe plan steps", view.get("probe_plan_steps_ns")),
              ("probe fixed work", view.get("probe_fixed_ns"))]
     for name, entry in rows:
@@ -218,6 +251,16 @@ def render_streaming_steps(view, ns_ms, table):
     if share is not None:
         out.append(f"  lightmap_drain over its {ns_ms(share['share'])} ms share: {share['over']} "
                    f"of {share['timed']} frames")
+    for entry in view.get("lightmap_worst_fixed") or ():
+        parts = sorted(entry["phases_ns"].items(), key=lambda part: -part[1])[:3]
+        out.append(f"  lightmap fixed work, frame {entry['frame']}: {ns_ms(entry['fixed_ns'])} ms ("
+                   + ", ".join(f"{phase} {ns_ms(ns)}" for phase, ns in parts)
+                   + f", unphased {ns_ms(entry['unphased_ns'])}), "
+                   f"{entry['target_units']} target units")
+    units = view.get("lightmap_target_units")
+    out.append("  target units a drain that applied any: " + ("unrecorded" if units is None else
+               f"median {units['median']}, p99 {units['p99']}, most {units['max']} "
+               f"(frame {units['max_frame']}), {units['n']} drains"))
     out.append("  drains a count stopped with work left: lightmap "
                f"{stops_text(view['lightmap_ceiling_stops'])}")
     out.append("  drains a count stopped before the clock: probe plan "

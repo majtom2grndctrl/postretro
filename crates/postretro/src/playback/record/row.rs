@@ -6,8 +6,8 @@
 use postretro_render_cpu::lightmap_pool::DrainStep;
 use postretro_renderer::cpu_stages::RenderStage;
 use postretro_renderer::{
-    PlaybackDrainCounters, PlaybackGpuSample, PlaybackGpuSpan, PlaybackPoolCounters,
-    PlaybackStepCounters, ShDrainCounters, ShDrainPhase, ShLimitedStep,
+    LightmapDrainPhase, PlaybackDrainCounters, PlaybackGpuSample, PlaybackGpuSpan,
+    PlaybackPoolCounters, PlaybackStepCounters, ShDrainCounters, ShDrainPhase, ShLimitedStep,
 };
 use postretro_stage_timing::{FrameRecord, StageKind, StageSet};
 use serde::Serialize;
@@ -178,6 +178,11 @@ pub(crate) struct RowDrain {
     /// its fixed work. `null` when the level's lightmap does not stream.
     pub(crate) lightmap_steps_ns: Option<RowByLabel<{ DrainStep::COUNT }, u64>>,
     pub(crate) lightmap_steps_at_ceiling: Option<RowByLabel<{ DrainStep::COUNT }, bool>>,
+    /// That fixed work's time per phase, and the target units the drain
+    /// applied, whose time is the `targets` phase. `null` phases when the
+    /// level's lightmap does not stream.
+    pub(crate) lightmap_phases_ns: Option<RowByLabel<{ LightmapDrainPhase::COUNT }, u64>>,
+    pub(crate) lightmap_target_units: u64,
     /// Mandatory and visible lightmap pairs the drain's time budget cut,
     /// each time it cut one, and band pairs it cut, which are released.
     pub(crate) lightmap_cut_pairs: u64,
@@ -447,6 +452,16 @@ impl RowDrain {
             lightmap_steps_at_ceiling: steps.map(|steps| {
                 RowByLabel::new(step_labels, steps.ceiling_stops.map(|stops| stops > 0))
             }),
+            lightmap_phases_ns: after.lightmap_phases_ns.map(|ns| {
+                let earlier = before.lightmap_phases_ns.unwrap_or_default();
+                RowByLabel::new(
+                    LightmapDrainPhase::ALL.map(LightmapDrainPhase::label),
+                    std::array::from_fn(|phase| ns[phase].saturating_sub(earlier[phase])),
+                )
+            }),
+            lightmap_target_units: after
+                .lightmap_target_units
+                .saturating_sub(before.lightmap_target_units),
             lightmap_cut_pairs: after
                 .lightmap_cut_pairs
                 .saturating_sub(before.lightmap_cut_pairs),

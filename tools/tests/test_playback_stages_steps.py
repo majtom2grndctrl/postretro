@@ -110,6 +110,35 @@ class StreamingStepsTests(unittest.TestCase):
         with self.assertRaises(S.ReduceError):
             S.summarize_stages(record(rows))
 
+    def test_the_worst_fixed_work_names_its_phases_and_target_units(self):
+        rows = streamed_rows()
+        for r in rows:
+            r["drain"].update(lightmap_phases_ns={"submit": 0, "targets": 0, "plan": 0},
+                              lightmap_target_units=0)
+        rows[3]["drain"].update(
+            lightmap_phases_ns={"submit": 1_200_000, "targets": 50_000, "plan": 100_000},
+            lightmap_target_units=512)
+        summary = S.summarize_stages(record(rows))
+        view = summary["streaming_steps"]
+        worst = view["lightmap_worst_fixed"][0]
+        self.assertEqual((worst["frame"], worst["fixed_ns"], worst["unphased_ns"],
+                          worst["target_units"]), (3, 1_400_000, 50_000, 512))
+        self.assertEqual(view["lightmap_phases_ns"]["submit"]["max_frame"], 3)
+        self.assertEqual((view["lightmap_target_units"]["n"],
+                          view["lightmap_target_units"]["max"]), (1, 512))
+        text = SR.render_stages_text(summary)
+        self.assertIn("lightmap fixed work, frame 3: 1.400 ms (submit 1.200, plan 0.100, "
+                      "targets 0.050, unphased 0.050), 512 target units", text)
+        rows[3]["drain"]["lightmap_phases_ns"]["submit"] = 1.5
+        with self.assertRaises(S.ReduceError):
+            S.summarize_stages(record(rows))
+
+    def test_a_record_without_phases_names_no_worst_fixed_frame(self):
+        self.assertIsNone(self.view["lightmap_worst_fixed"])
+        self.assertIsNone(self.view["lightmap_phases_ns"])
+        self.assertIn("target units a drain that applied any: unrecorded",
+                      SR.render_stages_text(self.summary))
+
     def test_the_text_reads_each_figure(self):
         text = SR.render_stages_text(self.summary)
         for line in ("lightmap_drain over its 3.000 ms share: 1 of 5 frames",

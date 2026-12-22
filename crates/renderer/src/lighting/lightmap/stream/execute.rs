@@ -100,6 +100,7 @@ impl LightmapStreamState {
             c.step_units[step] += steps.units[step];
             c.step_ceiling_stops[step] += u64::from(steps.at_ceiling[step]);
         }
+        c.target_units += steps.target_units;
         for kind in PoolKind::ALL {
             let pool = &plan.pools[kind];
             // A repack counts once, in the drain that plans it.

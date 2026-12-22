@@ -42,6 +42,11 @@ pub struct PlaybackDrainCounters {
     /// The lightmap drain's bounded steps; `None` when the level's lightmap
     /// does not stream.
     pub lightmap_steps: Option<PlaybackStepCounters>,
+    /// The lightmap drain's fixed work, in nanoseconds by phase; `None` when
+    /// the level's lightmap does not stream.
+    pub lightmap_phases_ns: Option<[u64; LightmapDrainPhase::COUNT]>,
+    /// Target units the lightmap drains applied.
+    pub lightmap_target_units: u64,
     /// Mandatory and visible pairs the lightmap drains' time budget cut,
     /// each time, and band pairs it cut.
     pub lightmap_cut_pairs: u64,
@@ -170,6 +175,7 @@ impl PlaybackDrainCounters {
             ns: counters.step_ns,
             ceiling_stops: counters.step_ceiling_stops,
         });
+        let lightmap_phases_ns = lightmap.map(|(_, counters)| counters.phase_ns);
         let lightmap_stream_wait = lightmap.map(|(_, counters)| PlaybackStreamWait {
             items: counters.stream_wait_pairs,
             batches: counters.batches_out,
@@ -189,6 +195,8 @@ impl PlaybackDrainCounters {
             lightmap_installs: counters.installs,
             lightmap_waiter_pairs: counters.waiter_pairs,
             lightmap_steps,
+            lightmap_phases_ns,
+            lightmap_target_units: counters.target_units,
             lightmap_cut_pairs: counters.cut_pairs,
             lightmap_band_cuts: counters.band_cuts,
             lightmap_entries_cleared: counters.entries_cleared,

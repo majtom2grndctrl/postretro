@@ -76,6 +76,41 @@ fn a_placed_pair_is_sampleable_only_from_the_drain_that_lands_it() {
     assert_eq!(stream.state.counters().installs, 2);
 }
 
+// AC 40: a drain's fixed work splits into exclusive phases, apart from its
+// budgeted steps, so the two together never pass the drain's own wall time,
+// and its target units are counted.
+#[test]
+fn a_drains_phases_and_steps_stay_within_its_wall_time() {
+    use super::super::LightmapDrainPhase as Phase;
+    let Some((mut stream, thread)) =
+        play_stream("a_drains_phases_and_steps_stay_within_its_wall_time")
+    else {
+        return;
+    };
+    let batch = stream.reset((0..8).map(mandatory).collect(), stream.pairs(&[0, 1]));
+    let empty = stream.empty();
+    let mut wall = 0;
+    for (drain, batch) in [batch, empty].into_iter().enumerate() {
+        thread.wait_idle();
+        let before = stream.state.counters();
+        let started = std::time::Instant::now();
+        stream.drain(batch);
+        wall += started.elapsed().as_nanos() as u64;
+        let counters = stream.state.counters();
+        let ran =
+            |phase: Phase| counters.phase_ns[phase as usize] > before.phase_ns[phase as usize];
+        assert!(ran(Phase::Submit) && ran(Phase::Outcome), "drain {drain}");
+        assert_eq!(ran(Phase::Targets), drain == 0, "drain {drain}");
+    }
+    let counters = stream.state.counters();
+    assert_eq!(counters.target_units, 8);
+    let timed: u64 = counters.phase_ns.iter().chain(&counters.step_ns).sum();
+    assert!(
+        timed <= wall,
+        "phases and steps are exclusive: {timed} of {wall}"
+    );
+}
+
 // AC 1 (install half): at N and 4N pairs the frame thread stages no byte,
 // makes no staging buffer and records nothing; the stream thread does it all.
 #[test]

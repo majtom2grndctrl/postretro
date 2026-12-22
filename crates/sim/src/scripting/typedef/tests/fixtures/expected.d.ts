@@ -1401,12 +1401,14 @@ declare module "postretro" {
     runSlots: number;
   };
 
-  /** Theme token maps supplied via `ModManifest.theme`. Three category-scoped maps: colors (linear-RGBA), fonts (registered family name), spacing (logical px). Each is optional; overrides merge per-token into the engine default. */
+  /** Theme token maps supplied via `ModManifest.theme`. Four category-scoped maps: colors (linear-RGBA), fonts (registered family name), font weights (whole numbers from 1 to 1000), spacing (logical px). Each is optional; overrides merge per-token into the engine default. */
   export type ThemeTokens = {
     /** Color tokens: token name → linear-RGBA `[r, g, b, a]`. Optional. */
     colors?: { readonly [token: string]: readonly [number, number, number, number] };
     /** Font tokens: token name → registered family name. Optional. */
     fonts?: { readonly [token: string]: string };
+    /** Font weight tokens: token name → whole number from 1 to 1000. Optional. Text that names no weight draws at `regular` (engine default 400); `strong` (700) is the shared name for emphasis. A bad token warns and is skipped. */
+    fontWeights?: { readonly [token: string]: number };
     /** Spacing tokens: token name → logical px. Optional. */
     spacing?: { readonly [token: string]: number };
   };
@@ -1821,10 +1823,10 @@ declare module "postretro" {
     presentationTemplates?: ReadonlyArray<PresentationTemplate>;
     /** Fact-driven passive overlays: one descriptor, or an array with at most one per source kind (`damagedEnemies`, `assistableTeammates`). A repeated kind keeps the first and warns; a malformed descriptor is skipped with a warning. The declaration is host-local: in single player it is local, and in co-op the host selects damaged enemies for every machine while assistable-teammate markers are derived on each machine. */
     presentationOverlays?: PresentationOverlays;
-    /** Theme token overrides (colors/fonts/spacing). Optional; merged per-token into the engine default. */
+    /** Theme token overrides (colors/fonts/fontWeights/spacing). Optional; merged per-token into the engine default. */
     theme?: ThemeTokens;
-    /** Font assets: family name → TTF asset path. Optional; changing custom font assets requires an engine restart. */
-    fonts?: { readonly [token: string]: string };
+    /** Font files: family name → its files. Optional; changing them requires an engine restart. A family is one path, a map from weight to path, or `{ normal, italic }` with either form on each side; `normal` is required. These keys name the font, whatever the file says about itself. A bad key inside a family warns and is skipped; a family with no usable upright file warns and is skipped alone. */
+    fonts?: { readonly [family: string]: FontFiles | { normal: FontFiles; italic?: FontFiles } };
     /** UI images: image name → PNG path relative to the mod root. Optional. Each loads into the UI image registry under its name, so any tree can show it with `Image({ asset: name })` or a `Tree` `background`. Most load at mod init and after a hot reload; an image only loading trees draw (a map's `loadingTree`, `loading.tree`, or your `loadingScreen`) loads in the background while its loading screen shows and is released when the load ends, unless a level's own trees draw it too. Names beginning `engine/` are reserved. A reserved name, a non-string value, a path that leaves the mod, a missing file, or an undecodable PNG warns and skips that entry. */
     uiImages?: { readonly [name: string]: string };
     /** Mod-wide loading screen. Optional; omission shows the engine fallback loading screen. */
@@ -3315,6 +3317,8 @@ declare module "postretro" {
   };
   /** `ModManifest.presentationOverlays`: one overlay, or an array with at most one per source kind. */
   export type PresentationOverlays = PresentationOverlay | readonly PresentationOverlay[];
+  /** Files for one style of a font family: one path, or a map from weight (a whole number from 1 to 1000) to path. A plain path to a variable file supplies its whole weight range; a plain path to a static file supplies the one weight that file declares. A file under a weight key draws only at that weight. Paths are relative to the mod root. */
+  export type FontFiles = string | { [weight: number]: string };
   /** An entity descriptor returned by `defineEntity` that declares a weapon block and can be referenced from an inventory loadout or from `mesh.mounts[].item`. */
   export type WeaponEntityDescriptor = EntityTypeDescriptor & { components: EntityTypeComponents & { weapon: WeaponDescriptor } };
   /** Lowers `components.inventory.loadout` weapon references and `components.mesh.mounts[].item` weapon or gear references to their canonical names after validating each reference by value. Validates each behavior `action.wield` (closed keys, a weapon descriptor, a string `at`); the engine lowers that handle. */
@@ -3673,22 +3677,26 @@ declare module "postretro/ui" {
   export type ThemeColorValue = readonly [number, number, number, number];
   const themeTokenBrand: unique symbol;
   /** Runtime-authenticated SDK token record. Widget factories unwrap only records produced by `getDesignTokens(theme)`, not hand-built lookalikes. */
-  export type ThemeToken<Category extends "color" | "font" | "spacing"> = Readonly<{
+  export type ThemeToken<Category extends "color" | "font" | "fontWeight" | "spacing"> = Readonly<{
     __postretroToken: Category;
     token: string;
     readonly [themeTokenBrand]: Category;
   }>;
   export type ColorToken = ThemeToken<"color">;
   export type FontToken = ThemeToken<"font">;
+  export type FontWeightToken = ThemeToken<"fontWeight">;
   export type SpacingToken = ThemeToken<"spacing">;
   export type ThemeTokenTree<Leaf> = { readonly [key: string]: Leaf | ThemeTokenTree<Leaf> };
   /** Nested singular token groups accepted by `defineTheme`. */
   export type ThemeDefinition = {
     readonly color?: ThemeTokenTree<ThemeColorValue>;
     readonly font?: ThemeTokenTree<string>;
+    /** Font weight tokens: whole numbers from 1 to 1000. `regular` (engine default 400) draws all text that names no weight; `strong` (700) is the shared name for emphasis. */
+    readonly fontWeight?: ThemeTokenTree<number>;
     readonly spacing?: ThemeTokenTree<number>;
     readonly colors?: never;
     readonly fonts?: never;
+    readonly fontWeights?: never;
     readonly tokens?: never;
   };
   export type JoinThemePath<Prefix extends string, Key extends string> = Prefix extends "" ? Key : `${Prefix}.${Key}`;
@@ -3707,6 +3715,7 @@ declare module "postretro/ui" {
   export type DesignTokens<T extends ThemeDefinition> = {
     readonly color: DesignTokenGroup<T["color"], ThemeColorValue, ColorToken>;
     readonly font: DesignTokenGroup<T["font"], string, FontToken>;
+    readonly fontWeight: DesignTokenGroup<T["fontWeight"], number, FontWeightToken>;
     readonly spacing: DesignTokenGroup<T["spacing"], number, SpacingToken>;
   };
   const definedThemeBrand: unique symbol;
@@ -3714,6 +3723,8 @@ declare module "postretro/ui" {
   export type DefinedTheme<T extends ThemeDefinition> = {
     readonly colors: FlatTokenMap<T["color"], ThemeColorValue, ThemeColorValue>;
     readonly fonts: FlatTokenMap<T["font"], string, string>;
+    /** Present only when the theme declares a `fontWeight` group. */
+    readonly fontWeights?: FlatTokenMap<T["fontWeight"], number, number>;
     readonly spacing: FlatTokenMap<T["spacing"], number, number>;
     readonly [definedThemeBrand]: T;
   };
@@ -3825,7 +3836,23 @@ declare module "postretro/ui" {
   export function present(template: PresentationTemplate, value: NumberValue): Effect;
 
   /** Props for `Text`. `content` is the fallback/display string; `fontSize` is a finite logical-px number defaulting to 12; `color` is an RGBA tuple or color token defaulting to white. `bind` may replace rendered content from state; `styleRanges` recolors by normalized value. */
-  export type TextProps = { content: LocalizedText; fontSize?: number; color?: WidgetColor; font?: FontToken; bind?: TextBindProp; styleRanges?: StyleRangesProp; id?: string; focusNeighbors?: FocusNeighborsProp; visibleWhen?: Predicate; role?: WidgetRole; mask?: boolean };
+  export type TextProps = {
+    content: LocalizedText;
+    fontSize?: number;
+    color?: WidgetColor;
+    font?: FontToken;
+    /** How heavy the text draws: a `fontWeight` token from `getDesignTokens(theme)`, or a whole number from 1 to 1000. Prefer a token: a theme cannot restyle a number. Omitted, the text draws at the theme's `regular` weight. */
+    fontWeight?: FontWeightToken | number;
+    /** Upright (`"normal"`, the default) or italic. A family with no italic file draws its upright file slanted. */
+    fontStyle?: "normal" | "italic";
+    bind?: TextBindProp;
+    styleRanges?: StyleRangesProp;
+    id?: string;
+    focusNeighbors?: FocusNeighborsProp;
+    visibleWhen?: Predicate;
+    role?: WidgetRole;
+    mask?: boolean;
+  };
   /** Build a `text` widget descriptor. Pure: returns data retained by Rust after manifest/setup load. */
   export function Text(props: TextProps): WidgetDescriptor;
   /** Props for `Panel`. `fill` is required RGBA/token color; `border` is optional 9-slice data; `bind` may replace fill from a numeric RGBA state value. */

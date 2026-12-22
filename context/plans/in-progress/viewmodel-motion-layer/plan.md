@@ -1,7 +1,7 @@
 # viewmodel-motion-layer — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: d4144a6a
 branch: claude/busy-cori-dag7gr
 

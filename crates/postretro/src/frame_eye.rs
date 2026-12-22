@@ -97,8 +97,9 @@ pub(crate) fn view_feel_driver(
     })
 }
 
-/// The local pawn's vault as this frame presents it.
-fn presented_vault(
+/// The local pawn's vault as this frame presents it, for the camera's pose row
+/// and the first-person weapon alike: it needs no authored `view_feel`.
+pub(crate) fn presented_vault(
     registry: &EntityRegistry,
     component: &PlayerMovementComponent,
     tick_dt: f32,

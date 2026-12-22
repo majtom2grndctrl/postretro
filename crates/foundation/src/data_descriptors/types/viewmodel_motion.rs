@@ -2,7 +2,10 @@
 // state, look, shots and landings, and how its tiers resolve.
 // See: context/lib/movement.md §1 (Viewmodel motion)
 
+use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
+
+use super::combat::author_axes_to_camera_space;
 
 /// One group of a profile as authored: a value, or `false`, which turns the
 /// group off and stops it inheriting. An omitted group is `None` around this.
@@ -84,6 +87,33 @@ pub struct ViewmodelMotionPose {
     pub position_from_center: ViewmodelMotionOffset,
     #[serde(default)]
     pub rotation: ViewmodelMotionRotation,
+}
+
+impl ViewmodelMotionPose {
+    /// The delta at `weight` of full strength.
+    pub fn scaled(self, weight: f32) -> Self {
+        let offset = self.position_from_center;
+        let rotation = self.rotation;
+        Self {
+            position_from_center: ViewmodelMotionOffset {
+                right: offset.right * weight,
+                up: offset.up * weight,
+                forward: offset.forward * weight,
+            },
+            rotation: ViewmodelMotionRotation {
+                yaw: rotation.yaw * weight,
+                pitch: rotation.pitch * weight,
+                roll: rotation.roll * weight,
+            },
+        }
+    }
+
+    /// The delta in camera space, by the conversion placement uses.
+    pub fn camera_space(self) -> (Vec3, Quat) {
+        let ViewmodelMotionOffset { right, up, forward } = self.position_from_center;
+        let ViewmodelMotionRotation { yaw, pitch, roll } = self.rotation;
+        author_axes_to_camera_space([right, up, forward], [yaw, pitch, roll])
+    }
 }
 
 /// Metres, each finite. `forward` is toward the aim, camera-space -Z.

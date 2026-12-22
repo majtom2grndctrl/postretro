@@ -10,7 +10,6 @@ use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use glam::Vec3;
-use postretro_foundation::resolve_weapon_placement;
 use postretro_scripting_core::reaction_dispatch::dispatch_deferred_named_events_with_sequences;
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 use winit::event_loop::ActiveEventLoop;
@@ -18,7 +17,8 @@ use winit::event_loop::ActiveEventLoop;
 use crate::input::{Action, ButtonState};
 use crate::netcode::frame_order;
 use crate::startup::BootState;
-use crate::viewmodel::asset::{local_viewmodel_asset, viewmodel_asset_for_archetype};
+use crate::viewmodel::asset::{client_viewmodel, host_viewmodel};
+use crate::viewmodel::motion::FrameClock;
 use crate::viewmodel::transform::viewmodel_world_transform;
 use crate::{
     App, GamepadPollVotes, append_tick_weapon_script_events, apply_mover_yaw_carry,
@@ -1977,6 +1977,22 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             descriptor: &mut app.view_feel_descriptor,
         },
     );
+    // Beside the eye, so every frame that ticked advances it exactly once,
+    // whether or not it goes on to draw a weapon.
+    {
+        let registry = script_ctx.registry.borrow();
+        app.viewmodel_motion.advance(
+            &registry,
+            &script_ctx.data_registry.borrow(),
+            followed_player_pawn(&registry),
+            FrameClock {
+                tick_dt,
+                ticks,
+                alpha: frame_result.alpha,
+                frame_dt,
+            },
+        );
+    }
     let render_camera = eye.camera;
     let view_proj = render_camera.view_projection;
     // The render eye and matrix are assembled together.
@@ -2551,52 +2567,24 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                         replication,
                         tuning,
                         ..
-                    }) => local_viewmodel_asset(&registry, local_pawn, &descriptors.entities)
-                        .and_then(|(weapon, model, _, active_slot)| {
-                            Some((
-                                weapon.to_raw(),
-                                model,
-                                tuning.as_deref()?.placement_for_slot(active_slot)?.clone(),
-                            ))
-                        })
-                        .or_else(|| {
-                            let archetype = replication.local_active_weapon_archetype()?;
-                            let (model, _) =
-                                viewmodel_asset_for_archetype(archetype, &descriptors.entities)?;
-                            let placement = tuning
-                                .as_deref()?
-                                .placement_for_archetype(archetype)?
-                                .clone();
-                            Some((local_pawn.to_raw(), model, placement))
-                        }),
-                    _ => local_viewmodel_asset(&registry, local_pawn, &descriptors.entities).map(
-                        |(weapon, model, placement, _)| {
-                            (
-                                weapon.to_raw(),
-                                model,
-                                resolve_weapon_placement(
-                                    descriptors.default_weapon_placement.as_ref(),
-                                    None,
-                                    placement.as_ref(),
-                                    None,
-                                ),
-                            )
-                        },
+                    }) => client_viewmodel(
+                        &registry,
+                        local_pawn,
+                        &descriptors.entities,
+                        tuning.as_deref(),
+                        replication.local_active_weapon_archetype(),
                     ),
+                    _ => host_viewmodel(&registry, local_pawn, &descriptors),
                 };
-                if let Some((weapon_seed, model, placement)) = viewmodel {
+                if let Some(viewmodel) = viewmodel {
                     session.mesh_render.collect_viewmodel(
-                        model,
+                        viewmodel.model,
                         viewmodel_world_transform(
-                            render_camera.view_matrix,
-                            eye.camera_right,
-                            eye.eye_offset,
-                            eye.roll,
-                            eye.yaw_offset,
-                            eye.pitch_offset,
-                            &placement,
+                            &eye,
+                            &viewmodel.placement,
+                            app.viewmodel_motion.offset(),
                         ),
-                        weapon_seed,
+                        viewmodel.seed.to_raw(),
                     );
                 }
             }

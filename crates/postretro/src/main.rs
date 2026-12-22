@@ -1019,6 +1019,10 @@ pub(crate) struct App {
     /// invalidates movement-state effects while preserving independent bob,
     /// tilt, and sway continuity for the same followed pawn.
     view_feel_descriptor: Option<postretro_foundation::ViewFeelParams>,
+    /// First-person weapon motion, advanced once per render frame. It drops its
+    /// own state when the followed pawn changes, and a descriptor refresh or
+    /// tuning install clears nothing. See: context/lib/movement.md §1
+    viewmodel_motion: viewmodel::motion::layer::ViewmodelMotion,
 
     /// Parallel to `input_system`; same key events, debug actions only.
     /// See: context/lib/input.md §8

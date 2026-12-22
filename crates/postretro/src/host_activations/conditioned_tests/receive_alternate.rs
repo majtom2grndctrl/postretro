@@ -135,6 +135,13 @@ pub(super) fn descriptor_named(
 }
 
 impl Fixture {
+    /// The client's own content; empty for a fixture that installs none.
+    pub(super) fn client_descriptors(&self) -> &[EntityTypeDescriptor] {
+        self.receive
+            .as_ref()
+            .map_or(&[], |receive| &receive.client_descriptors)
+    }
+
     fn with_received_dev_weapon(canonical: &str) -> Self {
         let (ctx, entities) = dev_mod_descriptors();
         let weapon = descriptor_named(&entities, canonical);

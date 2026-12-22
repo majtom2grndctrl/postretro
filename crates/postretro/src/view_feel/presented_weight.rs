@@ -68,6 +68,37 @@ impl PresentedWeight {
         self.presented
     }
 
+    /// Let go of everything: the next frame starts from neutral.
+    pub(crate) fn rest(&mut self) {
+        *self = Self::default();
+    }
+
+    /// The source moved under the weight. [`Self::follow_handover`] eases from
+    /// the weight last presented onto it over `over_s`, counting from this
+    /// frame.
+    pub(crate) fn begin_handover(&mut self, over_s: f32) {
+        self.begin_release();
+        self.release_s = over_s;
+    }
+
+    /// Advance by one frame toward `target`, exactly on it once the latest
+    /// handover has run. Unlike [`Self::follow`], which presents the larger of
+    /// two overlapping weights, a handover leaves one value for another, so it
+    /// never dips between two equal ones.
+    pub(crate) fn follow_handover(&mut self, target: f32, frame_dt: f32) -> f32 {
+        let frame_dt = frame_dt.max(0.0);
+        self.release_elapsed_s += frame_dt;
+        let share = if self.release_elapsed_s < self.release_s {
+            smoothstep(self.release_elapsed_s / self.release_s)
+        } else {
+            1.0
+        };
+        if frame_dt > 0.0 {
+            self.presented = self.release_from * (1.0 - share) + target * share;
+        }
+        self.presented
+    }
+
     /// Advance by one frame. A release and a live source overlapping present
     /// the larger weight.
     pub(crate) fn follow(&mut self, live: Option<LiveWeight>, frame_dt: f32) -> WeightFrame {
@@ -225,6 +256,25 @@ mod tests {
             .map(|_| ended_early.follow(None, FRAME).presented)
             .last();
         assert_eq!(last, Some(0.0));
+    }
+
+    #[test]
+    fn a_handover_leaves_one_value_for_another_and_holds_between_equal_ones() {
+        let mut weight = PresentedWeight::default();
+        assert_eq!(weight.follow_handover(0.8, FRAME), 0.8, "none running");
+
+        weight.begin_handover(0.1);
+        assert_eq!(weight.follow_handover(0.2, 0.0), 0.8, "holds in no time");
+        assert!((weight.follow_handover(0.2, 0.05) - 0.5).abs() < 1.0e-6);
+        assert_eq!(weight.follow_handover(0.2, 0.051), 0.2);
+
+        weight.begin_handover(0.1);
+        assert!((weight.follow_handover(0.2, 0.05) - 0.2).abs() < 1.0e-6);
+
+        weight.begin_handover(0.0);
+        assert_eq!(weight.follow_handover(1.0, FRAME), 1.0, "no time to take");
+        weight.rest();
+        assert_eq!(weight, PresentedWeight::default());
     }
 
     #[test]

@@ -4,6 +4,9 @@
 use glam::{Quat, Vec3};
 use postretro_foundation::WeaponPlacementDescriptor;
 
+use super::motion::offset::ViewmodelOffset;
+use crate::frame_eye::FrameEye;
+
 /// Camera-space placement of the first-person model. World camera yaw/pitch
 /// intentionally do not appear here: [`viewmodel_world_transform`] applies the
 /// render camera afterward. Render-rate bob, sway, and tilt are composed at this
@@ -32,33 +35,32 @@ fn viewmodel_camera_space_transform(
     )
 }
 
-/// Convert camera-relative weapon placement to a world transform. The dedicated
-/// viewmodel camera later applies the same view matrix with its tight projection,
-/// preserving camera-space clip placement while shared mesh shading receives a
-/// genuine world position.
+/// Convert camera-relative weapon placement to a world transform, with the
+/// motion layer's `motion` on top. The dedicated viewmodel camera later applies
+/// the same view matrix with its tight projection, preserving camera-space clip
+/// placement while shared mesh shading receives a genuine world position.
 pub(crate) fn viewmodel_world_transform(
-    view_matrix: glam::Mat4,
-    camera_right: Vec3,
-    view_feel_eye_offset: Vec3,
-    view_feel_roll: f32,
-    view_feel_yaw: f32,
-    view_feel_pitch: f32,
+    eye: &FrameEye,
     placement: &WeaponPlacementDescriptor,
+    motion: ViewmodelOffset,
 ) -> glam::Mat4 {
-    view_matrix.inverse()
-        * viewmodel_camera_space_transform(
-            camera_right,
-            view_feel_eye_offset,
-            view_feel_roll,
-            view_feel_yaw,
-            view_feel_pitch,
+    eye.camera.view_matrix.inverse()
+        * motion.apply(viewmodel_camera_space_transform(
+            eye.camera_right,
+            eye.eye_offset,
+            eye.roll,
+            eye.yaw_offset,
+            eye.pitch_offset,
             placement,
-        )
+        ))
 }
 
 #[cfg(test)]
 mod tests {
-    use postretro_foundation::{LEGACY_WEAPON_PLACEMENT, resolve_weapon_placement};
+    use postretro_foundation::{
+        ENGINE_LOWERED_POSE, LEGACY_WEAPON_PLACEMENT, ViewmodelMotionOffset, ViewmodelMotionPose,
+        ViewmodelMotionRotation, resolve_weapon_placement,
+    };
 
     use super::*;
 
@@ -165,17 +167,39 @@ mod tests {
         );
     }
 
+    fn frame_eye(eye_offset: Vec3, roll: f32, yaw_offset: f32, pitch_offset: f32) -> FrameEye {
+        FrameEye {
+            camera: crate::camera::RenderCamera::new(
+                Vec3::new(6.0, 2.0, 4.0),
+                16.0 / 9.0,
+                0.4,
+                -0.2,
+                roll,
+                eye_offset,
+                0.0,
+            ),
+            camera_right: crate::camera_right_for_yaw(0.4),
+            eye_offset,
+            roll,
+            yaw_offset,
+            pitch_offset,
+        }
+    }
+
     #[test]
     fn viewmodel_world_transform_keeps_shared_shader_positions_in_world_space() {
-        let view = glam::camera::rh::view::look_at_mat4(
-            Vec3::new(6.0, 2.0, 4.0),
-            Vec3::new(5.0, 2.5, 3.0),
-            Vec3::Y,
-        );
+        let eye = frame_eye(Vec3::ZERO, 0.0, 0.0, 0.0);
+        let view = eye.camera.view_matrix;
         let placement = resolve_weapon_placement(None, None, None, None);
-        let camera_space =
-            viewmodel_camera_space_transform(Vec3::X, Vec3::ZERO, 0.0, 0.0, 0.0, &placement);
-        let world = viewmodel_world_transform(view, Vec3::X, Vec3::ZERO, 0.0, 0.0, 0.0, &placement);
+        let camera_space = viewmodel_camera_space_transform(
+            eye.camera_right,
+            Vec3::ZERO,
+            0.0,
+            0.0,
+            0.0,
+            &placement,
+        );
+        let world = viewmodel_world_transform(&eye, &placement, ViewmodelOffset::REST);
         let model_point = Vec3::new(0.1, 0.2, -0.3).extend(1.0);
 
         assert!(
@@ -186,5 +210,128 @@ mod tests {
             (world.w_axis.truncate() - camera_space.w_axis.truncate()).length() > 1.0,
             "shared shader world_position must not receive raw camera-space coordinates",
         );
+    }
+
+    /// A tilted placement under bob, sway and roll, and its transform with no
+    /// motion layer.
+    fn swaying_weapon() -> (FrameEye, WeaponPlacementDescriptor, glam::Mat4) {
+        let eye = frame_eye(Vec3::new(0.03, -0.05, 0.02), 0.1, 0.2, -0.3);
+        let placement = WeaponPlacementDescriptor {
+            offset: postretro_foundation::PlacementOffset {
+                right: 0.3,
+                up: -0.2,
+                forward: 0.6,
+            },
+            rotation: postretro_foundation::PlacementRotation {
+                yaw: 40.0,
+                pitch: -25.0,
+                roll: 30.0,
+            },
+        };
+        let without = viewmodel_camera_space_transform(
+            eye.camera_right,
+            eye.eye_offset,
+            eye.roll,
+            eye.yaw_offset,
+            eye.pitch_offset,
+            &placement,
+        );
+        (eye, placement, without)
+    }
+
+    #[test]
+    fn rest_transform_is_bit_equal() {
+        let (eye, placement, without) = swaying_weapon();
+        let today = eye.camera.view_matrix.inverse() * without;
+        // Off, and a pose at zero weight, whose deltas come out as -0.
+        let zero_weight = ViewmodelOffset::from_pose(ENGINE_LOWERED_POSE.scaled(0.0));
+        for offset in [ViewmodelOffset::REST, zero_weight] {
+            let drawn = viewmodel_world_transform(&eye, &placement, offset);
+            assert_eq!(
+                drawn.to_cols_array().map(f32::to_bits),
+                today.to_cols_array().map(f32::to_bits)
+            );
+        }
+    }
+
+    #[test]
+    fn offsets_act_in_camera_axes_on_rotated_placement() {
+        let (_, _, base) = swaying_weapon();
+        let origin = |transform: glam::Mat4| transform.w_axis.truncate();
+        let rotation = |transform: glam::Mat4| Quat::from_mat4(&transform);
+        let offset = |position, rotation| {
+            ViewmodelOffset::from_pose(ViewmodelMotionPose {
+                position_from_center: position,
+                rotation,
+            })
+        };
+
+        for (position, axis) in [
+            ((0.1, 0.0, 0.0), Vec3::X),
+            ((0.0, 0.1, 0.0), Vec3::Y),
+            ((0.0, 0.0, 0.1), Vec3::NEG_Z),
+        ] {
+            let moved = offset(
+                ViewmodelMotionOffset {
+                    right: position.0,
+                    up: position.1,
+                    forward: position.2,
+                },
+                Default::default(),
+            )
+            .apply(base);
+            assert!(
+                (origin(moved) - origin(base) - axis * 0.1).length() < 1.0e-6,
+                "straight along {axis} on screen, whatever the placement's tilt"
+            );
+            assert!(rotation(moved).angle_between(rotation(base)) < 1.0e-3);
+        }
+
+        let turned = offset(
+            Default::default(),
+            ViewmodelMotionRotation {
+                yaw: 20.0,
+                pitch: -35.0,
+                roll: 10.0,
+            },
+        )
+        .apply(base);
+        assert!((origin(turned) - origin(base)).length() < 1.0e-6);
+        let camera_turn = Quat::from_rotation_y(20_f32.to_radians())
+            * Quat::from_rotation_x(-35_f32.to_radians())
+            * Quat::from_rotation_z(10_f32.to_radians());
+        assert!(
+            rotation(turned).angle_between(camera_turn * rotation(base)) < 1.0e-3,
+            "the turn is about the camera's axes, outside placement and sway"
+        );
+    }
+
+    #[test]
+    fn offset_value_reproduces_the_drawn_transform() {
+        let (eye, placement, without) = swaying_weapon();
+        let offset = ViewmodelOffset::from_pose(ENGINE_LOWERED_POSE.scaled(0.6));
+        let drawn = eye.camera.view_matrix * viewmodel_world_transform(&eye, &placement, offset);
+
+        // The value alone is rigid, and taken whole it carries any point fixed
+        // to the weapon where the drawn weapon carries it.
+        let rigid = drawn * without.inverse();
+        for point in [Vec3::ZERO, Vec3::new(0.1, 0.2, -0.3)] {
+            let held = without.transform_point3(point);
+            assert!(
+                (offset
+                    .apply(without)
+                    .transform_point3(point)
+                    .distance(drawn.transform_point3(point)))
+                    < 1.0e-5
+            );
+            assert!(
+                rigid
+                    .transform_point3(held)
+                    .distance(drawn.transform_point3(point))
+                    < 1.0e-4
+            );
+        }
+        assert!((rigid.determinant() - 1.0).abs() < 1.0e-4);
+        assert!((drawn.w_axis - without.w_axis).length() > 0.2, "it moved");
     }
 }

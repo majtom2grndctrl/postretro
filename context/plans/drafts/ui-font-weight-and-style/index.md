@@ -29,6 +29,7 @@ The owner requests a capability: font weight and italics in the UI layer, from v
 - **The engine embeds upright variable Inter and JetBrains Mono in place of the static cuts.** The default weight stays 400 and widths there are identical, so no layout moves. The binary grows by about 0.5 MB. Their italics would add about 1.1 MB (`research.md` §Embedded fonts) and are left out: a slanted sans or mono is close to its real italic, and a mod can ship the files.
 - **Weight is the only axis.** The text stack handles no other (`research.md` §Text stack), so width, optical size, and italic through a `slnt` or `ital` axis are non-goals. Other axes stay at their defaults.
 - **Other non-goals.** Binding or tweening weight, since each step adds glyphs to the atlas and shifts layout. Mixed weights or styles inside one `Text`. Text styles that bundle family, weight and size, which can come later over these tokens. Weight and style props on `Button` and `Slider`, which have no font prop either.
+- **Scroll containers still clip at their edges.** Italic letters overhang their measured width, so the last one can be cut in a container with no padding. Authors add padding, and the docs say so.
 - **A bold title proves it.** A committed fixture mod draws a `strong` title and an italic line over `regular` text, in the engine's family and in a family with separate files. The dev mod's pause title and HUD values use `strong`. The engine's `core/ui` screens do not change.
 - **Placement.** Weight and style are descriptor data, resolved from theme and widget at tree build beside the family. Which face supplies them is the engine's to decide, in one place that layout and drawing both use. Undo cost: `fontWeight`, `fontStyle` and the `fonts` forms are authored formats.
 
@@ -94,8 +95,8 @@ In Luau the weight keys are numbers: `Pixel = { [400] = "…", [700] = "…" }`.
 
 ### Manual
 - [ ] Dev mod: the pause title and HUD values read visibly heavier than the text around them, with clean edges at 720p and at native resolution. Nothing overlaps or shifts when values change.
-- [ ] Fixture mod: the bold and italic lines look right in the engine's family and in the one with separate files, and italic text is not cut off at its last letter, inside a scroll container included.
-- [ ] The scripting reference shows every `fonts` form and both `Text` props, says a theme cannot restyle a literal weight, and recommends tokens.
+- [ ] Fixture mod: the bold and italic lines look right in the engine's family and in the one with separate files, and italic text is not cut off at its last letter, inside a scroll container with padding included.
+- [ ] The scripting reference shows every `fonts` form and both `Text` props, says a theme cannot restyle a literal weight, and recommends tokens. Its scrolling section tells authors to pad a scroll container that holds italic text.
 - [ ] The release binary's size change is measured and reported.
 
 ## Path

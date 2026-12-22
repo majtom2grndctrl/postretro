@@ -1,0 +1,28 @@
+diff --git a/crates/postretro/src/session/level_streaming/hooks.rs b/crates/postretro/src/session/level_streaming/hooks.rs
+index a8406cd21..7da4046d4 100644
+--- a/crates/postretro/src/session/level_streaming/hooks.rs
++++ b/crates/postretro/src/session/level_streaming/hooks.rs
+@@ -73,6 +73,23 @@ impl crate::session::Session {
+         let cpu = frame.cpu;
+         let now_seconds = frame.monotonic_seconds;
+         renderer.begin_streaming_drains();
++        // MEASUREMENT ONLY, never merged: restart the level's streaming at
++        // one play frame, so the next drains reset the pools from empty.
++        {
++            use std::sync::atomic::{AtomicU64, Ordering};
++            static PLAYED: AtomicU64 = AtomicU64::new(0);
++            static AT: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
++            let at = *AT.get_or_init(|| {
++                std::env::var("POSTRETRO_MEASURE_STREAM_RESTART_FRAME").ok()?.parse().ok()
++            });
++            if let Some(at) = at
++                && !frame.settling
++                && PLAYED.fetch_add(1, Ordering::Relaxed) == at
++            {
++                log::warn!("[Measure] restarting level streaming at play frame {at}");
++                self.clear_level_streaming();
++            }
++        }
+         let probe_mode = landing_mode(frame.settling, now_seconds);
+         let sh_batch = self.prepare_streaming_drains(sh_manifest, level, renderer, frame)?;
+         let admission = self.level_streaming.admission();

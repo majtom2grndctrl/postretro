@@ -4,14 +4,18 @@
 use postretro_level_format::lightmap_pool::LIGHTMAP_POOL_MARGIN;
 use postretro_level_loader::LightmapTarget;
 
+use crate::streaming_gpu_limits::streaming_gpu_limits;
 use super::capped_pool_fixtures::{CappedPool, CappedSize};
-use super::demand_pass::{ROOM_RETRIES_PER_DRAIN, demand_work};
+use super::demand_pass::demand_work;
+
+/// Mandatory targets past the capped pool, waiting without room.
+const ROOMLESS_TARGETS: usize = 192;
 use super::pool_test_fixtures::*;
 use super::*;
 
 /// One block fills one 64² layer: `live` mandatory blocks fill the pool's
 /// `live` layers, and the rest wait to be targeted. Growth spreads.
-fn full_pool(live: u32, blocks: u32) -> Harness {
+pub(super) fn full_pool(live: u32, blocks: u32) -> Harness {
     let mut h = Harness::new(&vec![(EDGE, EDGE); blocks as usize], live);
     h.model.spread_growth();
     let set: Vec<LightmapTarget> = (0..live).map(mandatory).collect();
@@ -22,7 +26,7 @@ fn full_pool(live: u32, blocks: u32) -> Harness {
 }
 
 /// Drain an empty held batch and run its plan on the mirror.
-fn held_drain(h: &mut Harness) -> &DrainPlan {
+pub(super) fn held_drain(h: &mut Harness) -> &DrainPlan {
     assert!(h.model.level_held(), "a held drain carries nothing");
     h.drain(&[], &[], &[])
 }
@@ -58,7 +62,7 @@ fn assert_within_live_layers(model: &LightmapPoolModel) {
 fn a_growth_asks_for_its_generation_then_copies_a_bounded_slice_a_drain_and_swaps() {
     for live in [4, 16] {
         let mut h = full_pool(live, live + 4);
-        h.model.set_growth_layers_per_drain(GROWTH_LAYERS_PER_DRAIN);
+        h.model.set_growth_layers_per_drain(streaming_gpu_limits().growth_layers_per_drain);
         let headroom = h.model.plan().report[POOL].band_headroom_texels;
         let pair = live;
         let plan = h.drain(&[mandatory(pair)], &[], &[pair]);
@@ -91,7 +95,7 @@ fn a_growth_asks_for_its_generation_then_copies_a_bounded_slice_a_drain_and_swap
             drains += 1;
             let slice = plan.pools[POOL].growth_slice.expect("a slice a drain");
             assert_eq!(slice.first, copied, "slices copy in order");
-            assert!(slice.count <= GROWTH_LAYERS_PER_DRAIN, "{slice:?}");
+            assert!(slice.count <= streaming_gpu_limits().growth_layers_per_drain, "{slice:?}");
             copied += slice.count;
             assert_eq!(plan.report[POOL].grew, slice.swap);
             if slice.swap {
@@ -103,7 +107,7 @@ fn a_growth_asks_for_its_generation_then_copies_a_bounded_slice_a_drain_and_swap
             assert!(h.model.level_held());
         }
         assert_eq!(copied, live);
-        assert_eq!(drains, live.div_ceil(GROWTH_LAYERS_PER_DRAIN) as usize);
+        assert_eq!(drains, live.div_ceil(streaming_gpu_limits().growth_layers_per_drain) as usize);
         assert!(!h.model.level_held(), "the swap ends the hold");
         assert_eq!(h.model.pool(POOL).texture_allocations(), 2);
 
@@ -281,7 +285,7 @@ fn a_growth_after_a_jam_takes_the_last_failed_chains_size() {
     assert_eq!(h.drain_waiting(&[], &[], &[4], &[4]).installed, vec![4]);
 }
 
-/// The capped pool just compacted, `3 × ROOM_RETRIES_PER_DRAIN` mandatory
+/// The capped pool just compacted, [`ROOMLESS_TARGETS`] mandatory
 /// targets past it, and the tallest of them without room jammed: deferred
 /// last drain behind a generation that has since retired, the chain having
 /// sized its growth one layer up.
@@ -293,7 +297,7 @@ fn jammed(size: CappedSize) -> (LightmapPoolModel, u32) {
     model.spread_growth();
     let roomless: Vec<u32> = (0..model.block_count())
         .filter(|&block| model.target(block).is_none())
-        .take(3 * ROOM_RETRIES_PER_DRAIN)
+        .take(ROOMLESS_TARGETS)
         .collect();
     let set: Vec<LightmapTarget> = roomless.iter().map(|&block| mandatory(block)).collect();
     model.plan_drain(DrainRequest {
@@ -311,8 +315,8 @@ fn jammed(size: CappedSize) -> (LightmapPoolModel, u32) {
 }
 
 // AC 49's growth half (P40): a jam's growth drain packs no demand and walks
-// no whole pool for room: the targets still without room retry at most the
-// bound. The growth's slice drains walk nothing. Counted on the capped pool
+// no whole pool for room: it walks the targets still without room, which
+// the room-holding step tries on the drain's time budget. The growth's slice drains walk nothing. Counted on the capped pool
 // at N near 900 and twice that.
 #[test]
 fn a_growths_drains_walk_no_whole_pool_at_both_sizes() {
@@ -337,7 +341,7 @@ fn a_growths_drains_walk_no_whole_pool_at_both_sizes() {
         );
         assert_eq!(packs, 0, "{size:?}: no demand packed on the frame thread");
         assert!(
-            walked <= (2 * ROOM_RETRIES_PER_DRAIN) as u64,
+            walked <= (3 * ROOMLESS_TARGETS) as u64 && walked < items as u64,
             "{size:?}: {walked} items walked"
         );
 

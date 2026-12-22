@@ -213,6 +213,38 @@ fn world_poses_bake_gap() {
     assert!(verdict.passed(), "bake-gap guard failed");
 }
 
+/// P37 (AC 22): the bake-gap gate runs twice on one PRL, materialising its
+/// own sequences, and both runs place and cut the same pairs in every drain
+/// and read the same frames. Lifted, so nothing is cut.
+#[test]
+#[ignore = "measurement helper; set POSTRETRO_WORLD_POSES_PRL"]
+fn world_poses_bake_gap_repeats() {
+    let path = required(PRL_ENV);
+    let world = load(&path);
+    let Some((first, first_logs)) = bake_gap::run_logged(&world, &path, None) else {
+        println!("this level does not stream its lightmap: the bake-gap guard does not apply");
+        return;
+    };
+    let (second, second_logs) =
+        bake_gap::run_logged(&world, &path, None).expect("the level streamed once");
+    assert_eq!(first_logs.len(), second_logs.len());
+    for ((seq, a), b) in first.sequences.iter().zip(&first_logs).zip(&second_logs) {
+        let cut: usize = a
+            .iter()
+            .map(|drain| drain.cut.len() + drain.band_cut.len())
+            .sum();
+        assert_eq!(cut, 0, "{}: the gate is lifted and cuts nothing", seq.label);
+        if let Some((drain, one, two)) = super::pool_mirror::first_parting(a, b) {
+            panic!(
+                "{}: the runs part at drain {drain}:\n  first  {one:?}\n  second {two:?}",
+                seq.label
+            );
+        }
+        println!("{}: {} drains alike", seq.label, a.len());
+    }
+    assert_eq!(first, second, "both runs read the same frames");
+}
+
 #[test]
 #[ignore = "measurement helper; set POSTRETRO_WORLD_POSES_PRL and _FILE"]
 fn world_poses_substrate() {

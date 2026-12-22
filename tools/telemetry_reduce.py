@@ -67,7 +67,7 @@ SH_MISS_BUCKETS = (
 LIGHTMAP_MISS_BUCKETS = (
     "missed_outside_baked_set", "missed_not_resident", "miss_reach", "miss_in_flight",
     "miss_permit", "miss_in_hand_cap", "miss_budget", "miss_renderer_drain", "miss_deferred",
-    "miss_hold", "miss_stream", "miss_refused", "miss_failed",
+    "miss_hold", "miss_stream", "miss_frame_budget", "miss_refused", "miss_failed",
 )
 
 NO_LEVEL = "no level"

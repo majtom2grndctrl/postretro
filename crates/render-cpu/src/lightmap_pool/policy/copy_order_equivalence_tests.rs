@@ -91,6 +91,8 @@ fn indexed_copy_order_matches_the_reference_on_the_hallway_scale_histories() {
             target_remove: &[],
             ready: &arrivals,
             waiters: &[],
+            cut: &[],
+            settling: false,
         });
         matches!(plan.pools[POOL].repack, Some(RepackKind::Compaction(_)))
     });

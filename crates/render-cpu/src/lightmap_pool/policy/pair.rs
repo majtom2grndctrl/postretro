@@ -8,6 +8,7 @@
 use postretro_level_format::lightmap_pool::{PerPool, PoolKind};
 use postretro_level_loader::LightmapRefusal;
 
+use super::drain_steps::LightmapBudgetStep;
 use super::plan::{EvictionReason, PoolGrowth, RepackKind};
 use super::{JournalOp, LightmapPoolModel};
 
@@ -207,9 +208,24 @@ impl LightmapPoolModel {
         let mut limited = std::mem::take(&mut self.scratch.device_limited);
         limited.lightmap.clear();
         limited.mask.clear();
+        // A budgeted pass on the frame thread; a worker's model is lifted.
+        self.begin_pass(LightmapBudgetStep::NewPairs);
         for &block in list {
             if self.cancelled() {
                 break;
+            }
+            if self.is_exempt(block) {
+                self.take_exempt_unit(LightmapBudgetStep::Waiters);
+            } else if self.may_continue(LightmapBudgetStep::NewPairs) {
+                self.take_unit(LightmapBudgetStep::NewPairs);
+            } else {
+                // Not reached: cut, owned back to place in a later drain. It
+                // was part of a list that already failed, so it keeps the
+                // jam: stamped, the next drain reads the same pairs as a jam
+                // rather than asking a chain that fails as this one did.
+                self.plan.cut.push(block);
+                self.deferred_stamp[block as usize] = self.drain;
+                continue;
             }
             if self.past_device_limit(block, &limited) {
                 let checkpoint = self.journal.len();
@@ -342,7 +358,22 @@ impl LightmapPoolModel {
             self.scratch.band_ready = list;
             return;
         }
+        // A cut pair seats ahead of every newly admitted pair, band ones
+        // among them: while one the clock did not reach waits, the band step
+        // takes no first unit.
+        let behind_cut = self.cut_pair_unreached();
         for &block in &list {
+            // A band waiter places in band order whatever the clock reads;
+            // a band pair the clock does not reach is released, to be read
+            // again.
+            if self.is_exempt(block) {
+                self.take_exempt_unit(LightmapBudgetStep::Band);
+            } else if !behind_cut && self.may_continue(LightmapBudgetStep::Band) {
+                self.take_unit(LightmapBudgetStep::Band);
+            } else {
+                self.plan.band_cut.push(block);
+                continue;
+            }
             let checkpoint = self.journal.len();
             let short = self.seat_band(block);
             if short.any() {

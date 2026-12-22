@@ -15,6 +15,8 @@ fn downward_chain_out(size: CappedSize) -> PlanRequest {
         target_remove: &capped.remove,
         ready: &capped.ready,
         waiters: &[],
+        cut: &[],
+        settling: false,
     });
     capped
         .model

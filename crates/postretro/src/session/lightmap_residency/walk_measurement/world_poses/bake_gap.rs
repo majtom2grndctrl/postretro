@@ -19,7 +19,9 @@ use postretro_render_cpu::lightmap_pool::POOL_POLICY_IDENTITY;
 use postretro_visibility::{TimingGate, VisibilityPath};
 
 use super::super::frame_driver::FrameInput;
+use super::super::levers::Levers;
 use super::super::modes::{ReadsMode, WalkModes, render_camera};
+use super::super::pool_mirror::DrainPlacements;
 use super::super::report::pool_layers_line;
 use super::super::{DEFAULT_LEVERS, DEFAULT_STEPS, FRAME_SECONDS, Rig, run_label};
 use super::poses::{WorldPose, read_poses};
@@ -80,6 +82,10 @@ pub(super) struct BakeGapRecord {
     pub(super) sequences: Vec<Sequence>,
 }
 
+/// The levers the gate replays at: the shipped ones, which lift the drain
+/// budget, so the gate's counts repeat on any machine (P37).
+pub(super) const GATE_LEVERS: Levers = DEFAULT_LEVERS;
+
 /// Runs the gate's sequences on `world`: `before`'s frames when given, else
 /// this build's walks plus the pose tour. `None` when the level does not
 /// stream its lightmap.
@@ -88,6 +94,15 @@ pub(super) fn run(
     path: &str,
     before: Option<&BakeGapRecord>,
 ) -> Option<BakeGapRecord> {
+    run_logged(world, path, before).map(|(record, _)| record)
+}
+
+/// [`run`], with each sequence's drain log: what every drain placed and cut.
+pub(super) fn run_logged(
+    world: &LevelWorld,
+    path: &str,
+    before: Option<&BakeGapRecord>,
+) -> Option<(BakeGapRecord, Vec<Vec<DrainPlacements>>)> {
     super::super::LightmapLevelView::of(world)?;
     let mut modes = WalkModes::from_env();
     modes.reads = ReadsMode::CompletedReads;
@@ -104,9 +119,11 @@ pub(super) fn run(
         None => materialise(world, &modes),
     };
     let mut sequences = Vec::new();
+    let mut logs = Vec::new();
     for (label, spawn, frames) in plans {
         let started = std::time::Instant::now();
-        let (results, pool) = replay(world, spawn, &frames, &modes);
+        let (results, pool, log) = replay(world, spawn, &frames, &modes);
+        logs.push(log);
         let seq = Sequence {
             label,
             spawn,
@@ -128,14 +145,15 @@ pub(super) fn run(
         println!("   pool: {pool}");
         sequences.push(seq);
     }
-    Some(BakeGapRecord {
+    let record = BakeGapRecord {
         bake: bake_identity(path, world),
         modes: modes.label(),
         // Recorded so a pair never compares builds sized differently
         // (rendering_pipeline.md §2: both builds run the same pool policy).
         pool_policy: POOL_POLICY_IDENTITY.to_string(),
         sequences,
-    })
+    };
+    Some((record, logs))
 }
 
 /// This build's walks as the residency harness runs them at the default
@@ -159,7 +177,7 @@ fn materialise(world: &LevelWorld, modes: &WalkModes) -> Vec<(String, Vec3, Vec<
                 pitch: pose.pitch,
             })
             .collect();
-        plans.push((run_label(&walk, DEFAULT_LEVERS, modes), route.spawn, frames));
+        plans.push((run_label(&walk, GATE_LEVERS, modes), route.spawn, frames));
     }
     if let Some(file) = env(FILE_ENV) {
         let set = read_poses(&file).unwrap_or_else(|why| panic!("{why}"));
@@ -194,14 +212,14 @@ fn pose_tour(poses: &[WorldPose]) -> Vec<FramePose> {
 
 /// One sequence through a fresh rig: preload at the cell `spawn` locates
 /// to, then every frame's walk from its eye and the completed-reads drains.
-/// Returns each frame's result and the pool's layer line.
+/// Returns each frame's result, the pool's layer line and the drain log.
 fn replay(
     world: &LevelWorld,
     spawn: Vec3,
     frames: &[FramePose],
     modes: &WalkModes,
-) -> (Vec<FrameResult>, String) {
-    let mut rig = Rig::new(world, DEFAULT_LEVERS, modes.reads);
+) -> (Vec<FrameResult>, String, Vec<DrainPlacements>) {
+    let mut rig = Rig::new(world, GATE_LEVERS, modes.reads);
     let spawn_cell = world.locate_cell(spawn);
     assert!(
         super::is_interior(world, spawn_cell),
@@ -257,7 +275,7 @@ fn replay(
         pool_layers_line(&pools.mask, layer_bytes.mask),
         mirror.stats.growths()
     );
-    (results, pool)
+    (results, pool, mirror.stats.drain_log)
 }
 
 // --- Record ---

@@ -256,7 +256,8 @@ fn format_line(
          outside baked set, {not_resident} not resident (reach {miss_reach}, in flight \
          {miss_in_flight}, permit {miss_permit}, in-hand cap {miss_in_hand}, budget \
          {miss_budget}, renderer drain {miss_renderer}, deferred {miss_deferred}, hold \
-         {miss_hold}, stream {miss_stream}, refused {miss_refused}, failed {miss_failed}) \
+         {miss_hold}, stream {miss_stream}, frame budget {miss_frame_budget}, refused \
+         {miss_refused}, failed {miss_failed}) \
          | now: lead {lead:.1} of {max_lead:.1} m, resident {resident_blocks} of {blocks} \
          blocks {resident} decoded (id 22 {resident_22}, id 42 {resident_42}), mandatory \
          {mandatory_blocks} blocks {mandatory} decoded (id 22 {mandatory_22}, id 42 \
@@ -294,6 +295,7 @@ fn format_line(
         miss_deferred = delta(|d| d.miss_buckets.deferred_by_pool),
         miss_hold = delta(|d| d.miss_buckets.waiting_on_hold),
         miss_stream = delta(|d| d.miss_buckets.waiting_on_stream),
+        miss_frame_budget = delta(|d| d.miss_buckets.cut_by_frame_budget),
         miss_refused = delta(|d| d.miss_buckets.refused),
         miss_failed = delta(|d| d.miss_buckets.failed),
         lead = now.lead_metres,

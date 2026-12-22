@@ -265,6 +265,8 @@ fn compaction_slices_match_the_replayed_target_on_the_hallway_tour() {
         target_remove: &[],
         ready: &arrivals,
         waiters: &[],
+        cut: &[],
+        settling: false,
     });
     let plan = models.reference.plan();
     assert!(matches!(plan.pools[POOL].repack, Some(RepackKind::Compaction(_))));

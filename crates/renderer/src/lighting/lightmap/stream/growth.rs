@@ -3,8 +3,9 @@
 
 use postretro_memory::Claim;
 use postretro_render_cpu::lightmap_pool::{
-    GROWTH_LAYERS_PER_DRAIN, GrowthSlice, LightmapPoolModel, PerPool, PoolGrowth, PoolKind,
+    GrowthSlice, LightmapPoolModel, PerPool, PoolGrowth, PoolKind,
 };
+use postretro_render_cpu::streaming_gpu_limits::streaming_gpu_limits;
 
 use super::super::pool::PoolFormat;
 use super::counters::LightmapStreamCounters;
@@ -54,10 +55,11 @@ impl GrowthSpec for LightmapGrowth {
         (self.growth.to_layers + 1 - self.growth.from_layers) as usize
     }
 
-    /// At most [`GROWTH_LAYERS_PER_DRAIN`] layers a job.
+    /// At most [`growth_layers_per_drain`](postretro_render_cpu::streaming_gpu_limits::StreamingGpuLimits::growth_layers_per_drain)
+    /// layers a job.
     fn zero(&self, textures: &PoolTextures, first: usize, writes: &dyn QueueWrites) -> usize {
         let left = self.units(textures) - first;
-        let count = (GROWTH_LAYERS_PER_DRAIN as usize).min(left);
+        let count = (streaming_gpu_limits().growth_layers_per_drain as usize).min(left);
         textures.zero_layers(self.growth.from_layers + first as u32, count as u32, writes);
         count
     }

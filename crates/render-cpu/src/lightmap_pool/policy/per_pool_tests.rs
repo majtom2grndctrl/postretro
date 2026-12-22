@@ -19,6 +19,12 @@ macro_rules! pool_suites {
             mod batch_tests {
                 include!("batch_tests.rs");
             }
+            mod budget_tests {
+                include!("budget_tests.rs");
+            }
+            mod budget_pin_tests {
+                include!("budget_pin_tests.rs");
+            }
             mod capped_pool_fixtures {
                 include!("capped_pool_fixtures.rs");
             }

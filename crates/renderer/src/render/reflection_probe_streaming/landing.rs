@@ -97,6 +97,23 @@ impl ReflectionProbeResources {
         }
     }
 
+    /// What waits on the stream, from its batches out, never the
+    /// controller's landed state: probe-class installs placed whose batch has
+    /// not landed, and those batches; an eviction's request out is no batch.
+    /// `None` for pools no drain fills.
+    #[cfg(feature = "dev-tools")]
+    pub(crate) fn stream_wait(&self) -> Option<crate::render::PlaybackStreamWait> {
+        let stream = self.stream.as_ref()?;
+        let mut wait = crate::render::PlaybackStreamWait::default();
+        for asked in stream.landing.notes_out() {
+            if let Asked::Installs(placements) = asked {
+                wait.items += placements.len() as u64;
+                wait.batches += 1;
+            }
+        }
+        Some(wait)
+    }
+
     /// When this level's batches land: capture's synchronous path, and tests.
     pub(crate) fn set_stream_landing_policy(&mut self, policy: LandingPolicy) {
         if let Some(stream) = self.stream.as_mut() {

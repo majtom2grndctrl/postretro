@@ -1,6 +1,7 @@
-//! The leak test at `prl-build`'s command line: the leak-only mode writes,
-//! creates and reads nothing beyond the map, and an ordinary build warns per
-//! leaking entity and fails under `--fail-on-leak`.
+//! The leak test at `prl-build`'s command line: the leak-only mode writes and
+//! creates nothing, classes brush textures as a build does, and takes no
+//! stdin; an ordinary build warns per leaking entity and fails under
+//! `--fail-on-leak`.
 //! See: context/lib/build_pipeline.md §Compiler pipeline (step 6) · §Read surface
 
 mod prl_build_support;
@@ -145,6 +146,61 @@ fn leak_only_run_writes_nothing_creates_nothing_and_reads_no_stdin() {
     assert!(snapshot(&dir) == before, "the leak-only run changed a file");
     for folder in [&cache, &baked, &missing] {
         assert!(!folder.exists(), "{} was created", folder.display());
+    }
+}
+
+// The leak-only mode seals and opens what a build does: a brush that fills
+// the hall's window seals it in an opaque texture and leaves it open in one
+// with alpha holes. Reading the textures writes nothing.
+#[test]
+fn leak_only_run_leaves_a_window_open_behind_a_see_through_brush() {
+    let dir = fixture_dir("leak-only-fence");
+    let map = place(&dir, "opened");
+    let text = std::fs::read_to_string(&map)
+        .expect("the fixture reads")
+        .replace("\r\n", "\n");
+    let grate = "{
+( 256 0 0 ) ( 256 1 0 ) ( 256 0 1 ) fences/grate 0 0 0 1 1
+( 272 0 0 ) ( 272 0 1 ) ( 272 1 0 ) fences/grate 0 0 0 1 1
+( 0 96 0 ) ( 0 96 1 ) ( 1 96 0 ) fences/grate 0 0 0 1 1
+( 0 160 0 ) ( 1 160 0 ) ( 0 160 1 ) fences/grate 0 0 0 1 1
+( 0 0 32 ) ( 1 0 32 ) ( 0 1 32 ) fences/grate 0 0 0 1 1
+( 0 0 96 ) ( 0 1 96 ) ( 1 0 96 ) fences/grate 0 0 0 1 1
+}
+";
+    let world = "\"classname\" \"worldspawn\"\n";
+    assert_eq!(text.matches(world).count(), 1);
+    let plugged = text.replacen(world, &format!("{world}{grate}"), 1);
+    std::fs::write(&map, plugged).expect("the map writes");
+    let diffuse = dir.join("textures/fences/grate.png");
+    std::fs::create_dir_all(diffuse.parent().unwrap()).expect("a textures folder");
+    let toml = dir.join("materials.toml");
+    let cache = dir.join("absent-cache");
+
+    for (alpha, keys, expected) in [
+        (255, "", "sealed"),
+        (0, "", "leaks"),
+        (0, "surface = \"opaque\"", "sealed"),
+        (200, "surface = \"translucent\"", "leaks"),
+    ] {
+        let mut image = image::RgbaImage::from_pixel(8, 8, image::Rgba([90, 90, 90, 255]));
+        image.get_pixel_mut(3, 3).0[3] = alpha;
+        image.save(&diffuse).expect("the diffuse writes");
+        std::fs::write(&toml, format!("[\"fences/grate\"]\n{keys}\n")).expect("toml writes");
+        let before = snapshot(&dir);
+        let mut command = prl_build();
+        command
+            .arg(&map)
+            .arg("--leaks")
+            .arg("--cache-dir")
+            .arg(&cache);
+        let records = report(&run_without_stdin(command));
+        assert_eq!(
+            records["seeds"][0]["outcome"], expected,
+            "alpha {alpha}, `{keys}`: {records}"
+        );
+        assert!(snapshot(&dir) == before, "the leak-only run changed a file");
+        assert!(!cache.exists(), "the leak-only run made a cache");
     }
 }
 

@@ -8,9 +8,7 @@ use crate::bake_control::BakeControl;
 use crate::digest::{Digested, GeometryState, LazyGeometryDigests};
 use crate::governor::Governor;
 use crate::reporter::{ProgressLedger, Reporter, Timings, UnitKind, WallSpan};
-use crate::surface_classes::SurfaceClasses;
-use crate::texture_mips::TextureIndex;
-use crate::{Args, lightmap_config, resolve_data_script_source, resolve_texture_root};
+use crate::{Args, lightmap_config, resolve_data_script_source};
 
 mod animated_atlas_stage;
 mod atlas_stage;
@@ -52,6 +50,7 @@ mod stage_units;
 mod stamp_encode_stage;
 #[cfg(test)]
 mod summary_rows_tests;
+mod surface_class_stage;
 mod texture_stage;
 #[cfg(test)]
 mod window_ledger;
@@ -75,9 +74,6 @@ pub use stage_registry::{StageDescriptor, StageId, planned_stages};
 
 /// The build-start cache prune and use journal, before Parsing.
 const CACHE_OPEN_ROW: &str = "Cache Open";
-
-/// Reading each brush texture's class from its diffuse, before Partitioning.
-const SURFACE_CLASSES_ROW: &str = "Surface Classes";
 
 /// Encoding the runtime lights, their influence and tags, the map entities,
 /// the fog volumes and the fog cell masks, after the lightmap.
@@ -205,11 +201,12 @@ fn run_after_parsing(
     }
 
     // Which brushes seal is a fact of their textures, so the tree waits on it.
-    let class_pass_started = Instant::now();
-    let texture_index = TextureIndex::of_root(&resolve_texture_root(&args.input));
-    let surface_classes = SurfaceClasses::of_map(&map_data, &texture_index);
-    let see_through_brushes = surface_classes.see_through_brushes(&map_data.brush_volumes);
-    timings.row(SURFACE_CLASSES_ROW, WallSpan::since(class_pass_started));
+    let surface_class_stage::ClassPass {
+        materials_toml,
+        texture_index,
+        surface_classes,
+        see_through_brushes,
+    } = surface_class_stage::run_class_pass(args, &map_data, stage_cache.as_ref(), &mut timings);
 
     let runtime_cells::OccluderPartition {
         result,
@@ -375,6 +372,7 @@ fn run_after_parsing(
         args,
         &geo_result.texture_names.names,
         &texture_index,
+        materials_toml,
         &reporter,
         &mut timings,
     )?;
@@ -999,6 +997,7 @@ fn run_after_parsing(
         pack,
         stage_cache: &stage_cache,
         brush_sources: &brush_sources,
+        surface_classes: &surface_classes,
         mover_light_summary: &mover_light_summary,
         probe_depth_tiles: &probe_depth_tiles,
         mover_depth_reservation: &mover_depth_reservation,

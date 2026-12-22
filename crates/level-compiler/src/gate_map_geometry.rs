@@ -9,6 +9,7 @@ use postretro_level_format::lightmap::LIGHTMAP_POOL_LAYER_EDGE;
 use crate::buried_lights::BuriedLights;
 use crate::geometry::GeometryResult;
 use crate::light_namespaces::StaticBakedLights;
+use crate::materials_toml::MaterialsToml;
 use crate::pipeline::runtime_cells;
 use crate::surface_classes::SurfaceClasses;
 use crate::texture_mips::TextureIndex;
@@ -47,6 +48,8 @@ pub(crate) fn map_geometries(map: &str) -> MapGeometries {
     let surface_classes = SurfaceClasses::of_map(
         &map_data,
         &TextureIndex::of_root(&crate::resolve_texture_root(&args.input)),
+        &MaterialsToml::load(&crate::content_root_for_map(&args.input)),
+        None,
     );
     let partition = runtime_cells::partition_with_occluders(
         &map_data.brush_volumes,

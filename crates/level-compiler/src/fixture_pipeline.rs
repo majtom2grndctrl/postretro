@@ -24,6 +24,7 @@ use crate::bvh_build::{BvhPrimitive, build_bvh};
 use crate::geometry::{GeometryResult, extract_geometry};
 use crate::map_data::{Face, MapKinematicMover, MapKinematicWaypoint, MapLight};
 use crate::map_format::MapFormat;
+use crate::materials_toml::MaterialsToml;
 use crate::parse;
 use crate::partition::BspTree;
 use crate::pipeline::runtime_cells::{OccluderPartition, RuntimeCells, ShippedCells};
@@ -149,8 +150,9 @@ pub fn load_map(path: &Path) -> FixturePipeline {
     let pitch_m = crate::partition::resolve_cell_pitch(map_data.cell_grid_pitch_m)
         .unwrap_or_else(|e| panic!("cell pitch {name}: {e}"));
     let textures = TextureIndex::of_root(&crate::resolve_texture_root(path));
-    let see_through =
-        SurfaceClasses::of_map(&map_data, &textures).see_through_brushes(&map_data.brush_volumes);
+    let materials = MaterialsToml::load(&crate::content_root_for_map(path));
+    let see_through = SurfaceClasses::of_map(&map_data, &textures, &materials, None)
+        .see_through_brushes(&map_data.brush_volumes);
     let ShippedCells {
         partition: OccluderPartition { result, .. },
         full_exterior,

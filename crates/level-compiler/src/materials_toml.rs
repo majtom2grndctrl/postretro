@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use postretro_level_format::emissive::EMISSIVE_VALUE_CEILING;
+use postretro_level_format::surface_class::SurfaceRule;
 use toml::Spanned;
 use toml::de::{DeTable, DeValue};
 
@@ -16,6 +17,32 @@ pub(crate) const MATERIALS_TOML: &str = "materials.toml";
 
 /// The `emissive` key: a texture's glow strength.
 const EMISSIVE_KEY: &str = "emissive";
+/// The `surface` key: the class an author sets over the diffuse's alpha.
+const SURFACE_KEY: &str = "surface";
+/// The `shots` and `sight` keys: a see-through texture's rules.
+const SHOTS_KEY: &str = "shots";
+const SIGHT_KEY: &str = "sight";
+
+/// The classes `surface` can set. Cutout is not one: only alpha holes cut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AuthoredSurface {
+    Opaque,
+    Translucent,
+}
+
+const SURFACE_VALUES: [(&str, AuthoredSurface); 2] = [
+    ("opaque", AuthoredSurface::Opaque),
+    ("translucent", AuthoredSurface::Translucent),
+];
+const RULE_VALUES: [(&str, SurfaceRule); 2] =
+    [("pass", SurfaceRule::Pass), ("stop", SurfaceRule::Stop)];
+
+/// A `shots` or `sight` value and the 1-based line that sets it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AuthoredRule {
+    pub rule: SurfaceRule,
+    pub line: usize,
+}
 
 /// One texture table, keyed in [`MaterialsToml`] by its normalized name.
 #[derive(Debug, Clone, PartialEq)]
@@ -27,6 +54,11 @@ pub(crate) struct MaterialEntry {
     /// The fixed `emissive` value; `None` when the table sets none or its
     /// value reads as the texture's default.
     pub emissive: Option<f32>,
+    /// The authored class; `None` leaves it to the diffuse's alpha.
+    pub surface: Option<AuthoredSurface>,
+    /// The authored rules; `None` takes the class's default.
+    pub shots: Option<AuthoredRule>,
+    pub sight: Option<AuthoredRule>,
 }
 
 /// A parsed `materials.toml`. Absent or unreadable, it holds no entry and
@@ -121,11 +153,7 @@ impl MaterialsToml {
                 );
                 continue;
             }
-            let entry = MaterialEntry {
-                key: key_text.to_owned(),
-                line,
-                emissive: parsed.read_table(text, key_text, table),
-            };
+            let entry = parsed.read_table(text, key_text, line, table);
             if let Some(earlier) = parsed.entries.get(&normalized) {
                 log::warn!(
                     "[prl-build] {}: [\"{}\"] (line {}) and [\"{key_text}\"] (line {line}) name \
@@ -140,22 +168,87 @@ impl MaterialsToml {
         parsed
     }
 
-    /// One texture table's `emissive`, every other key warned and ignored.
-    fn read_table(&self, text: &str, texture: &str, table: &DeTable<'_>) -> Option<f32> {
-        let mut emissive = None;
+    /// The table keyed `texture` at `table_line`, every unknown key warned and
+    /// ignored.
+    fn read_table(
+        &self,
+        text: &str,
+        texture: &str,
+        table_line: usize,
+        table: &DeTable<'_>,
+    ) -> MaterialEntry {
+        let mut entry = MaterialEntry {
+            key: texture.to_owned(),
+            line: table_line,
+            emissive: None,
+            surface: None,
+            shots: None,
+            sight: None,
+        };
         for (field, value) in in_file_order(table) {
             let field_name: &str = field.get_ref();
             let line = line_of(text, field.span().start);
-            if field_name == EMISSIVE_KEY {
-                emissive = self.read_emissive(line, texture, value.get_ref());
-            } else {
-                log::warn!(
+            let value = value.get_ref();
+            match field_name {
+                EMISSIVE_KEY => entry.emissive = self.read_emissive(line, texture, value),
+                SURFACE_KEY => {
+                    entry.surface =
+                        self.read_choice(line, texture, SURFACE_KEY, SURFACE_VALUES, value);
+                }
+                SHOTS_KEY => entry.shots = self.read_rule(line, texture, SHOTS_KEY, value),
+                SIGHT_KEY => entry.sight = self.read_rule(line, texture, SIGHT_KEY, value),
+                _ => log::warn!(
                     "[prl-build] {}:{line}: unknown key '{field_name}' in [\"{texture}\"]; ignored",
                     self.path.display()
-                );
+                ),
             }
         }
-        emissive
+        entry
+    }
+
+    fn read_rule(
+        &self,
+        line: usize,
+        texture: &str,
+        key: &str,
+        value: &DeValue<'_>,
+    ) -> Option<AuthoredRule> {
+        self.read_choice(line, texture, key, RULE_VALUES, value)
+            .map(|rule| AuthoredRule { rule, line })
+    }
+
+    /// A key that takes one of two words. Anything else warns and reads as the
+    /// key absent.
+    fn read_choice<T: Copy>(
+        &self,
+        line: usize,
+        texture: &str,
+        key: &str,
+        choices: [(&str, T); 2],
+        value: &DeValue<'_>,
+    ) -> Option<T> {
+        let found = match value {
+            DeValue::String(word) => {
+                if let Some(&(_, choice)) = choices.iter().find(|(name, _)| *name == &**word) {
+                    return Some(choice);
+                }
+                format!("\"{}\"", word.escape_debug())
+            }
+            other => value_kind(other).to_owned(),
+        };
+        // The one wrong word an author has reason to expect.
+        let hint = if key == SURFACE_KEY && found == "\"cutout\"" {
+            ". Alpha holes in the diffuse make a cutout; no key does"
+        } else {
+            ""
+        };
+        let [(first, _), (second, _)] = choices;
+        log::warn!(
+            "[prl-build] {}:{line}: [\"{texture}\"] {key} must be \"{first}\" or \"{second}\", \
+             found {found}; the key is ignored{hint}",
+            self.path.display()
+        );
+        None
     }
 
     /// The `emissive` value, fixed as the volume keys are: negative reads 0,

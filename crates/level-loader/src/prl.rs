@@ -5280,6 +5280,16 @@ mod tests {
     }
 
     #[test]
+    fn load_prl_accepts_an_all_zero_surface_class_table() {
+        let table = SurfaceClassSection::opaque(2).to_bytes();
+        assert!(table[6..].iter().all(|&byte| byte == 0) && table.len() == 6 + 2 * 2);
+        let tmp = surface_class_level(table, "postretro_test_surface_class_opaque.prl");
+        let world = load_prl(tmp.to_str().unwrap()).expect("an opaque level loads");
+        assert_eq!(world.surface_classes, SurfaceClassSection::opaque(2));
+        std::fs::remove_file(&tmp).ok();
+    }
+
+    #[test]
     fn load_prl_rejects_a_level_without_the_surface_class_section_as_stale() {
         let sections: Vec<_> = complete_prl_fixture_sections(vec![
             geometry_blob(sample_geometry()),
@@ -5311,6 +5321,10 @@ mod tests {
         unknown_class[6] = 3;
         let mut opaque_with_rule = SurfaceClassSection::opaque(2).to_bytes();
         opaque_with_rule[9] = 1;
+        let mut unused_rule_bit = SurfaceClassSection::opaque(2).to_bytes();
+        unused_rule_bit[6..8].copy_from_slice(&[1, 0b100]);
+        let mut another_version = SurfaceClassSection::opaque(2).to_bytes();
+        another_version[0] += 1;
         for (case, table, expected) in [
             (
                 "texture count",
@@ -5319,6 +5333,16 @@ mod tests {
             ),
             ("class", unknown_class, "texture 0 class 3 is unknown"),
             ("opaque rule", opaque_with_rule, "texture 1 is opaque"),
+            (
+                "unused rule bit",
+                unused_rule_bit,
+                "texture 0 rules 0x04 set an unused bit",
+            ),
+            (
+                "version",
+                another_version,
+                "SurfaceClass version 2 is unknown",
+            ),
         ] {
             let tmp = surface_class_level(table, "postretro_test_surface_class_refused.prl");
             match load_prl(tmp.to_str().unwrap()).unwrap_err() {

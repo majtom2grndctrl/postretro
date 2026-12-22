@@ -40,6 +40,7 @@ pub mod delta_drop_policy;
 pub mod delta_sections;
 pub mod delta_sh_bake;
 pub mod delta_sh_cache;
+pub(crate) mod diffuse_alpha;
 pub(crate) mod digest;
 pub mod direct_sh_bake;
 pub(crate) mod emissive_membership;

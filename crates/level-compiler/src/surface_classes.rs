@@ -1,51 +1,77 @@
-// Class pass: which map textures are see-through, by their own diffuse alpha,
-// before the tree is built; and the brushes that wear one.
+// Class pass: which map textures are see-through, by their own diffuse alpha
+// and the mod's `materials.toml`, before the tree is built; and the brushes
+// that wear one.
 // See: context/lib/build_pipeline.md §Compiler pipeline · resource_management.md §4.8
 
-use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use postretro_level_format::surface_class::{SurfaceClass, SurfaceClassSection, TextureSurface};
+use postretro_level_format::surface_class::{
+    SeeThroughRules, SurfaceClass, SurfaceClassSection, SurfaceRule, TextureSurface,
+};
 
+use crate::cache::StageCache;
+use crate::diffuse_alpha::DiffuseAlphas;
 use crate::map_data::{BrushVolume, MapData};
+use crate::materials_toml::{AuthoredRule, AuthoredSurface, MaterialEntry, MaterialsToml};
 use crate::texture_mips::{TextureIndex, normalize_map_texture_name};
-
-/// The largest 8-bit alpha that is a hole: under one half, the pre-pass's cut.
-const HOLE_ALPHA_MAX: u8 = 127;
 
 /// The class and rules of every texture on a static or mover brush side, by
 /// normalized name: every spelling of one texture shares one entry.
 pub(crate) struct SurfaceClasses {
-    /// The see-through textures alone; any other name is opaque.
-    see_through: HashMap<String, TextureSurface>,
+    /// The see-through textures alone, in name order; any other name is opaque.
+    see_through: BTreeMap<String, SeeThroughTexture>,
+}
+
+/// One see-through texture, as the Build Summary reports it.
+struct SeeThroughTexture {
+    surface: TextureSurface,
+    source: ClassSource,
+    wearers: Wearers,
+}
+
+/// What made a texture see-through.
+#[derive(Clone, Copy)]
+enum ClassSource {
+    Alpha,
+    MaterialsToml,
+}
+
+/// How many brushes wear a texture on some side.
+#[derive(Clone, Copy, Default)]
+struct Wearers {
+    static_brushes: usize,
+    mover_brushes: usize,
 }
 
 impl SurfaceClasses {
     /// Class each texture on `map_data`'s brush sides. It judges no texture
-    /// file: a diffuse that is missing or does not decode reads opaque, and
-    /// the material stage says what it says about it today.
-    pub(crate) fn of_map(map_data: &MapData, textures: &TextureIndex) -> Self {
-        let brushes = map_data.brush_volumes.iter().chain(
-            map_data
-                .kinematic_movers
-                .iter()
-                .flat_map(|mover| &mover.brush_volumes),
-        );
-        let spellings: HashSet<&str> = brushes
-            .flat_map(|brush| &brush.sides)
-            .map(|side| side.texture.as_str())
-            .collect();
-        let names: HashSet<String> = spellings
-            .into_iter()
-            .map(normalize_map_texture_name)
-            .collect();
-        let see_through = names
-            .into_iter()
-            .filter_map(|name| {
-                let surface = classify(&name, textures);
-                surface.is_see_through().then_some((name, surface))
-            })
-            .collect();
+    /// file: a diffuse that is missing or does not decode reads opaque in
+    /// silence, and the material stage says what it says about it.
+    ///
+    /// Only the alpha facts go through `cache`. Class and rules resolve on
+    /// every build, so an edit to `materials.toml` needs no invalidation and a
+    /// warm build repeats each warning.
+    pub(crate) fn of_map(
+        map_data: &MapData,
+        textures: &TextureIndex,
+        materials: &MaterialsToml,
+        cache: Option<&StageCache>,
+    ) -> Self {
+        let mut alphas = DiffuseAlphas::new(cache);
+        let mut see_through = BTreeMap::new();
+        for (name, wearers) in worn_textures(map_data) {
+            if let Some((surface, source)) = classify(&name, textures, materials, &mut alphas) {
+                see_through.insert(
+                    name,
+                    SeeThroughTexture {
+                        surface,
+                        source,
+                        wearers,
+                    },
+                );
+            }
+        }
+        alphas.log_cache_use();
         Self { see_through }
     }
 
@@ -53,7 +79,7 @@ impl SurfaceClasses {
     pub(crate) fn surface(&self, name: &str) -> TextureSurface {
         self.see_through
             .get(&normalize_map_texture_name(name))
-            .copied()
+            .map(|texture| texture.surface)
             .unwrap_or_default()
     }
 
@@ -85,34 +111,148 @@ impl SurfaceClasses {
                 .collect(),
         }
     }
-}
 
-/// The surface of the texture normalized `name`.
-fn classify(name: &str, textures: &TextureIndex) -> TextureSurface {
-    let has_hole = textures
-        .diffuse(name)
-        .and_then(|path| diffuse_has_hole(&path))
-        .unwrap_or(false);
-    TextureSurface::with_default_rules(if has_hole {
-        SurfaceClass::Cutout
-    } else {
-        SurfaceClass::Opaque
-    })
-}
-
-/// Whether any texel of the image at `path` is a hole; `None` when it does not
-/// read or decode. Alpha is taken at 8 bits, as the material bake stores it.
-fn diffuse_has_hole(path: &Path) -> Option<bool> {
-    let image = image::load_from_memory(&std::fs::read(path).ok()?).ok()?;
-    if !image.color().has_alpha() {
-        return Some(false);
+    /// The Build Summary's block: each see-through texture, in name order.
+    pub(crate) fn lines(&self) -> Vec<String> {
+        if self.see_through.is_empty() {
+            return vec!["See-through textures: none".to_string()];
+        }
+        let mut lines = vec![format!(
+            "See-through textures: {} texture(s)",
+            self.see_through.len()
+        )];
+        lines.extend(self.see_through.iter().map(|(name, texture)| {
+            let class = match texture.surface.class() {
+                SurfaceClass::Opaque => "opaque",
+                SurfaceClass::Cutout => "cutout",
+                SurfaceClass::Translucent => "translucent",
+            };
+            let source = match texture.source {
+                ClassSource::Alpha => "alpha holes",
+                ClassSource::MaterialsToml => "materials.toml",
+            };
+            format!(
+                "  {name}: {class}, from {source}; shots {}, sight {}; {} static brush(es), \
+                 {} mover brush(es)",
+                rule_word(texture.surface.shots()),
+                rule_word(texture.surface.sight()),
+                texture.wearers.static_brushes,
+                texture.wearers.mover_brushes,
+            )
+        }));
+        lines
     }
-    Some(
-        image
-            .to_rgba8()
-            .pixels()
-            .any(|pixel| pixel.0[3] <= HOLE_ALPHA_MAX),
-    )
+}
+
+fn rule_word(rule: SurfaceRule) -> &'static str {
+    match rule {
+        SurfaceRule::Pass => "pass",
+        SurfaceRule::Stop => "stop",
+    }
+}
+
+/// Every texture on a static or mover brush side, by normalized name, with the
+/// brushes that wear it. A texture on fluids alone is not here.
+fn worn_textures(map_data: &MapData) -> BTreeMap<String, Wearers> {
+    let statics = map_data.brush_volumes.iter().map(|brush| (brush, false));
+    let movers = map_data
+        .kinematic_movers
+        .iter()
+        .flat_map(|mover| &mover.brush_volumes)
+        .map(|brush| (brush, true));
+    let brushes: Vec<(&BrushVolume, bool)> = statics.chain(movers).collect();
+    // Few spellings on many sides: normalize each once.
+    let mut spellings: HashMap<&str, String> = HashMap::new();
+    for side in brushes.iter().flat_map(|(brush, _)| &brush.sides) {
+        spellings
+            .entry(&side.texture)
+            .or_insert_with(|| normalize_map_texture_name(&side.texture));
+    }
+    let mut worn: BTreeMap<String, Wearers> = BTreeMap::new();
+    for (brush, on_mover) in brushes {
+        let names: BTreeSet<&String> = brush
+            .sides
+            .iter()
+            .map(|side| &spellings[side.texture.as_str()])
+            .collect();
+        for name in names {
+            if !worn.contains_key(name) {
+                worn.insert(name.clone(), Wearers::default());
+            }
+            let wearers = worn.get_mut(name).expect("inserted above");
+            if on_mover {
+                wearers.mover_brushes += 1;
+            } else {
+                wearers.static_brushes += 1;
+            }
+        }
+    }
+    worn
+}
+
+/// The surface of the texture normalized `name`, and what set its class;
+/// `None` for an opaque one.
+fn classify(
+    name: &str,
+    textures: &TextureIndex,
+    materials: &MaterialsToml,
+    alphas: &mut DiffuseAlphas<'_>,
+) -> Option<(TextureSurface, ClassSource)> {
+    let alpha = alphas.read(&textures.diffuse(name)?)?;
+    let entry = materials.entry(name);
+    let (class, source) = match entry.and_then(|entry| entry.surface) {
+        Some(AuthoredSurface::Translucent) => {
+            (SurfaceClass::Translucent, ClassSource::MaterialsToml)
+        }
+        Some(AuthoredSurface::Opaque) => (SurfaceClass::Opaque, ClassSource::MaterialsToml),
+        None if alpha.has_hole() => (SurfaceClass::Cutout, ClassSource::Alpha),
+        None => {
+            if alpha.is_partial() {
+                log::warn!(
+                    "[prl-build] texture '{name}' is partly clear (lowest alpha {} of 255) but \
+                     has no hole, so it compiles opaque. Set surface = \"translucent\" for it in \
+                     {} to blend it, or surface = \"opaque\" to keep it solid",
+                    alpha.0,
+                    materials.path().display()
+                );
+            }
+            (SurfaceClass::Opaque, ClassSource::Alpha)
+        }
+    };
+    let with_rules: fn(SeeThroughRules) -> TextureSurface = match class {
+        SurfaceClass::Opaque => {
+            if let Some(entry) = entry {
+                warn_ignored_rules(entry, materials);
+            }
+            return None;
+        }
+        SurfaceClass::Cutout => TextureSurface::Cutout,
+        SurfaceClass::Translucent => TextureSurface::Translucent,
+    };
+    let defaults = TextureSurface::with_default_rules(class);
+    let authored = |rule: fn(&MaterialEntry) -> Option<AuthoredRule>, default| {
+        entry.and_then(rule).map_or(default, |rule| rule.rule)
+    };
+    let rules = SeeThroughRules {
+        shots: authored(|entry| entry.shots, defaults.shots()),
+        sight: authored(|entry| entry.sight, defaults.sight()),
+    };
+    Some((with_rules(rules), source))
+}
+
+/// Warn of each rule `entry` sets on a texture that compiled opaque.
+fn warn_ignored_rules(entry: &MaterialEntry, materials: &MaterialsToml) {
+    for (key, rule) in [("shots", entry.shots), ("sight", entry.sight)] {
+        let Some(rule) = rule else { continue };
+        log::warn!(
+            "[prl-build] {}:{}: [\"{}\"] {key} is ignored: the texture is opaque, and an opaque \
+             texture always stops shots and sight. Remove the key, or make the texture \
+             see-through with surface = \"translucent\" or alpha holes",
+            materials.path().display(),
+            rule.line,
+            entry.key,
+        );
+    }
 }
 
 #[cfg(test)]

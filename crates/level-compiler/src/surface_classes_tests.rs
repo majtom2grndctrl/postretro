@@ -3,9 +3,11 @@
 
 use std::path::Path;
 
-use postretro_level_format::surface_class::SurfaceRule;
+use log::Level;
+use postretro_test_log_capture::LogCapture;
 
 use super::*;
+use crate::diffuse_alpha::DIFFUSE_ALPHA_STAGE_ID;
 use crate::map_data::{KinematicMoveMode, MapKinematicMover};
 use crate::map_format::MapFormat;
 
@@ -87,6 +89,33 @@ fn mover(brush_volumes: Vec<BrushVolume>) -> MapKinematicMover {
     }
 }
 
+const TOML: &str = "mod/materials.toml";
+
+/// Class `map` over the textures under `root`, with no cache.
+fn classes_of(map: &MapData, root: &Path, toml: &str) -> SurfaceClasses {
+    classes_through(None, map, root, toml)
+}
+
+fn classes_through(
+    cache: Option<&StageCache>,
+    map: &MapData,
+    root: &Path,
+    toml: &str,
+) -> SurfaceClasses {
+    SurfaceClasses::of_map(
+        map,
+        &TextureIndex::of_root(root),
+        &MaterialsToml::parse(TOML.into(), toml),
+        cache,
+    )
+}
+
+/// `name`'s class, shots and sight.
+fn read(classes: &SurfaceClasses, name: &str) -> (SurfaceClass, SurfaceRule, SurfaceRule) {
+    let surface = classes.surface(name);
+    (surface.class(), surface.shots(), surface.sight())
+}
+
 #[test]
 fn a_texture_is_cutout_when_one_texel_falls_under_half_alpha() {
     let root = tempfile::tempdir().unwrap();
@@ -94,7 +123,7 @@ fn a_texture_is_cutout_when_one_texel_falls_under_half_alpha() {
     paint(root.path(), "test/half", 128);
     paint(root.path(), "test/hole", 127);
     let map = map_of(&["test/half", "test/hole"]);
-    let classes = SurfaceClasses::of_map(&map, &TextureIndex::of_root(root.path()));
+    let classes = classes_of(&map, root.path(), "");
 
     assert_eq!(classes.surface("test/half").class(), SurfaceClass::Opaque);
     let hole = classes.surface("test/hole");
@@ -115,7 +144,7 @@ fn every_spelling_of_a_texture_takes_its_class() {
     let root = tempfile::tempdir().unwrap();
     paint(root.path(), "test/hole", 0);
     let map = map_of(&["textures/Test/HOLE", "test/hole"]);
-    let classes = SurfaceClasses::of_map(&map, &TextureIndex::of_root(root.path()));
+    let classes = classes_of(&map, root.path(), "");
 
     assert_eq!(
         classes.see_through_brushes(&map.brush_volumes),
@@ -133,14 +162,14 @@ fn a_diffuse_that_is_missing_or_does_not_decode_reads_opaque() {
     std::fs::create_dir_all(root.path().join("test")).unwrap();
     std::fs::write(root.path().join("test/broken.png"), b"not a png").unwrap();
     let map = map_of(&["test/broken", "test/absent"]);
-    let logs = postretro_test_log_capture::LogCapture::start();
-    let classes = SurfaceClasses::of_map(&map, &TextureIndex::of_root(root.path()));
+    let logs = LogCapture::start();
+    let classes = classes_of(&map, root.path(), "");
 
     assert_eq!(
         classes.see_through_brushes(&map.brush_volumes),
         [false, false]
     );
-    logs.assert_nothing_above(log::Level::Info);
+    logs.assert_nothing_above(Level::Info);
 }
 
 #[test]
@@ -149,8 +178,301 @@ fn a_mover_only_texture_is_classed_with_the_rest() {
     paint(root.path(), "test/hole", 0);
     let mut map = map_of(&["test/wall"]);
     map.kinematic_movers = vec![mover(map_of(&["test/hole"]).brush_volumes)];
-    let classes = SurfaceClasses::of_map(&map, &TextureIndex::of_root(root.path()));
+    let classes = classes_of(&map, root.path(), "");
 
     assert_eq!(classes.surface("test/hole").class(), SurfaceClass::Cutout);
     assert_eq!(classes.see_through_brushes(&map.brush_volumes), [false]);
+}
+
+/// The authoring example modders are shown, comments and all.
+const EXAMPLE: &str = r#"
+# Glass. Class must be declared: alpha alone never makes a texture translucent.
+["windows/glass_cracked"]
+surface = "translucent"     # "opaque" | "translucent"; absent: opaque, or cutout if the alpha has holes
+
+# A perforated plate: cut by its alpha, but too solid to shoot through.
+["grates/metal_perforated"]
+shots = "stop"              # "pass" | "stop"; default: cutout pass, translucent stop
+
+# Frosted glass enemies cannot see through.
+["windows/glass_frosted"]
+surface = "translucent"
+sight = "stop"              # "pass" | "stop"; default: pass for both see-through classes
+
+# A texture whose alpha holes should be ignored.
+["trim/metal_edge"]
+surface = "opaque"
+"#;
+
+#[test]
+fn the_authoring_example_yields_each_commented_class_and_rules_silently() {
+    use SurfaceRule::{Pass, Stop};
+    let root = tempfile::tempdir().unwrap();
+    for (name, alpha) in [
+        ("windows/glass_cracked", 140),
+        ("windows/glass_frosted", 200),
+        ("grates/metal_perforated", 0),
+        ("trim/metal_edge", 0),
+    ] {
+        paint(root.path(), name, alpha);
+    }
+    let map = map_of(&[
+        "windows/glass_cracked",
+        "grates/metal_perforated",
+        "windows/glass_frosted",
+        "trim/metal_edge",
+    ]);
+    let logs = LogCapture::start();
+    let classes = classes_of(&map, root.path(), EXAMPLE);
+
+    for (name, expected) in [
+        (
+            "windows/glass_cracked",
+            (SurfaceClass::Translucent, Stop, Pass),
+        ),
+        (
+            "grates/metal_perforated",
+            (SurfaceClass::Cutout, Stop, Pass),
+        ),
+        (
+            "windows/glass_frosted",
+            (SurfaceClass::Translucent, Stop, Stop),
+        ),
+        ("trim/metal_edge", (SurfaceClass::Opaque, Stop, Stop)),
+    ] {
+        assert_eq!(read(&classes, name), expected, "{name}");
+    }
+    assert_eq!(
+        classes.see_through_brushes(&map.brush_volumes),
+        [true, true, true, false]
+    );
+    logs.assert_nothing_above(Level::Info);
+}
+
+#[test]
+fn partial_alpha_without_a_hole_or_a_surface_key_warns_once_and_stays_opaque() {
+    let root = tempfile::tempdir().unwrap();
+    paint(root.path(), "windows/pane", 128);
+    paint(root.path(), "windows/smoked", 254);
+    paint(root.path(), "windows/kept", 128);
+    let map = map_of(&[
+        "windows/pane",
+        "textures/Windows/PANE",
+        "windows/smoked",
+        "windows/kept",
+    ]);
+    let logs = LogCapture::start();
+    let classes = classes_of(
+        &map,
+        root.path(),
+        "[\"windows/kept\"]\nsurface = \"opaque\"\n\
+         [\"windows/smoked\"]\nemissive = 1\n",
+    );
+
+    assert_eq!(classes.see_through_brushes(&map.brush_volumes), [false; 4]);
+    for (name, alpha) in [("windows/pane", 128), ("windows/smoked", 254)] {
+        logs.assert_logged_once(
+            Level::Warn,
+            &format!(
+                "texture '{name}' is partly clear (lowest alpha {alpha} of 255) but has no hole, \
+                 so it compiles opaque. Set surface = \"translucent\" for it in {TOML}"
+            ),
+        );
+    }
+    logs.assert_not_logged(Level::Warn, "windows/kept");
+    assert_eq!(warnings(&logs), 2, "one per texture, not per spelling");
+}
+
+fn warnings(logs: &LogCapture) -> usize {
+    logs.records()
+        .iter()
+        .filter(|record| record.level <= Level::Warn)
+        .count()
+}
+
+#[test]
+fn a_rule_on_an_opaque_texture_warns_once_each_and_changes_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    paint(root.path(), "trim/solid", 255);
+    paint(root.path(), "trim/filled", 0);
+    let map = map_of(&["trim/solid", "trim/solid", "trim/filled"]);
+    let logs = LogCapture::start();
+    let classes = classes_of(
+        &map,
+        root.path(),
+        "[\"trim/solid\"]\nshots = \"pass\"\nsight = \"pass\"\n\
+         [\"trim/filled\"]\nsurface = \"opaque\"\nshots = \"pass\"\n",
+    );
+
+    let names = ["trim/solid", "trim/filled"].map(str::to_owned);
+    assert_eq!(classes.section(&names), SurfaceClassSection::opaque(2));
+    for warning in [
+        "mod/materials.toml:2: [\"trim/solid\"] shots is ignored: the texture is opaque",
+        "mod/materials.toml:3: [\"trim/solid\"] sight is ignored: the texture is opaque",
+        "mod/materials.toml:6: [\"trim/filled\"] shots is ignored: the texture is opaque",
+    ] {
+        logs.assert_logged_once(Level::Warn, warning);
+    }
+    assert_eq!(warnings(&logs), 3);
+}
+
+#[test]
+fn a_bad_surface_value_reads_as_the_key_absent() {
+    let root = tempfile::tempdir().unwrap();
+    paint(root.path(), "grates/holed", 0);
+    paint(root.path(), "windows/pane", 200);
+    let map = map_of(&["grates/holed", "windows/pane"]);
+    let logs = LogCapture::start();
+    let classes = classes_of(
+        &map,
+        root.path(),
+        "[\"grates/holed\"]\nsurface = \"solid\"\nshots = \"block\"\n\
+         [\"windows/pane\"]\nsurface = \"cutout\"\n",
+    );
+
+    assert_eq!(
+        read(&classes, "grates/holed"),
+        (SurfaceClass::Cutout, SurfaceRule::Pass, SurfaceRule::Pass),
+        "its alpha and the class's defaults decide"
+    );
+    assert_eq!(
+        classes.surface("windows/pane").class(),
+        SurfaceClass::Opaque
+    );
+    logs.assert_logged_once(
+        Level::Warn,
+        "mod/materials.toml:5: [\"windows/pane\"] surface must be",
+    );
+    logs.assert_logged_once(Level::Warn, "texture 'windows/pane' is partly clear");
+    assert_eq!(warnings(&logs), 4, "three bad values and the partial alpha");
+}
+
+#[test]
+fn a_missing_diffuse_stays_opaque_and_silent_whatever_materials_toml_says() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(root.path().join("windows")).unwrap();
+    let map = map_of(&["windows/absent"]);
+    let logs = LogCapture::start();
+    let classes = classes_of(
+        &map,
+        root.path(),
+        "[\"windows/absent\"]\nsurface = \"translucent\"\nshots = \"pass\"\n",
+    );
+    assert_eq!(classes.surface("windows/absent"), TextureSurface::Opaque);
+    logs.assert_nothing_above(Level::Info);
+}
+
+#[test]
+fn a_texture_no_brush_wears_is_opaque_and_unread() {
+    let root = tempfile::tempdir().unwrap();
+    paint(root.path(), "fluid/surface", 0);
+    paint(root.path(), "fluid/film", 200);
+    let map = map_of(&["test/wall"]);
+    let logs = LogCapture::start();
+    let classes = classes_of(
+        &map,
+        root.path(),
+        "[\"fluid/surface\"]\nsurface = \"translucent\"\n",
+    );
+    let names = ["fluid/surface", "fluid/film"].map(str::to_owned);
+    assert_eq!(classes.section(&names), SurfaceClassSection::opaque(2));
+    logs.assert_nothing_above(Level::Info);
+}
+
+#[test]
+fn summary_lines_name_class_source_rules_and_wearers_in_name_order() {
+    let root = tempfile::tempdir().unwrap();
+    paint(root.path(), "windows/pane", 140);
+    paint(root.path(), "fences/chain", 0);
+    let mut map = map_of(&["windows/pane", "fences/chain", "textures/Fences/Chain"]);
+    // Two spellings on one brush count it once.
+    map.brush_volumes[1].sides[0].texture = "textures/fences/chain".to_owned();
+    map.kinematic_movers = vec![
+        mover(map_of(&["fences/chain", "test/wall"]).brush_volumes),
+        mover(map_of(&["windows/pane"]).brush_volumes),
+    ];
+    let classes = classes_of(
+        &map,
+        root.path(),
+        "[\"windows/pane\"]\nsurface = \"translucent\"\nsight = \"stop\"\n",
+    );
+    assert_eq!(
+        classes.lines(),
+        [
+            "See-through textures: 2 texture(s)",
+            "  fences/chain: cutout, from alpha holes; shots pass, sight pass; \
+             2 static brush(es), 1 mover brush(es)",
+            "  windows/pane: translucent, from materials.toml; shots stop, sight stop; \
+             1 static brush(es), 1 mover brush(es)",
+        ]
+    );
+    let opaque = classes_of(&map_of(&["test/wall"]), root.path(), "");
+    assert_eq!(opaque.lines(), ["See-through textures: none"]);
+}
+
+/// Hits and misses the class pass made in `cache` since the last call.
+fn cache_use(cache: &StageCache) -> (usize, usize) {
+    let access = cache.test_access(DIFFUSE_ALPHA_STAGE_ID);
+    cache.clear_test_accesses();
+    (access.read_hits, access.read_attempts - access.read_hits)
+}
+
+#[test]
+fn a_warm_pass_decodes_nothing_and_each_edit_misses_only_what_it_changed() {
+    let root = tempfile::tempdir().unwrap();
+    paint(root.path(), "windows/pane", 200);
+    paint(root.path(), "fences/chain", 0);
+    let map = map_of(&["windows/pane", "fences/chain"]);
+    let cache = StageCache::new(root.path().join("cache")).unwrap();
+    // Warm must equal cold: every step is checked against an uncached pass.
+    let step = |toml: &str, expected: (usize, usize), what: &str| {
+        let logs = LogCapture::start();
+        let warm = classes_through(Some(&cache), &map, root.path(), toml);
+        let warm_warnings = warnings(&logs);
+        assert_eq!(cache_use(&cache), expected, "{what}: (hits, misses)");
+        logs.clear();
+        let cold = classes_of(&map, root.path(), toml);
+        assert_eq!(warm.lines(), cold.lines(), "{what}");
+        assert_eq!(warm_warnings, warnings(&logs), "{what}: warnings repeat");
+        warm
+    };
+
+    step("", (0, 2), "a cold cache");
+    step("", (2, 0), "nothing changed");
+    let glass = "[\"windows/pane\"]\nsurface = \"translucent\"\n";
+    let classes = step(glass, (2, 0), "the class in materials.toml");
+    assert!(classes.surface("windows/pane").is_see_through());
+    let armoured = "[\"fences/chain\"]\nshots = \"stop\"\n";
+    let classes = step(armoured, (2, 0), "a rule in materials.toml");
+    assert_eq!(classes.surface("fences/chain").shots(), SurfaceRule::Stop);
+
+    // Not the fence's alpha: the same bytes under two names share an entry.
+    paint(root.path(), "windows/pane", 1);
+    let classes = step("", (1, 1), "one repainted diffuse");
+    assert_eq!(
+        classes.surface("windows/pane").class(),
+        SurfaceClass::Cutout
+    );
+    paint(root.path(), "windows/pane", 200);
+    let classes = step("", (2, 0), "the first diffuse restored");
+    assert!(!classes.surface("windows/pane").is_see_through());
+}
+
+#[test]
+fn a_diffuse_that_does_not_decode_is_never_remembered() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(root.path().join("test")).unwrap();
+    std::fs::write(root.path().join("test/broken.png"), b"not a png").unwrap();
+    let map = map_of(&["test/broken"]);
+    let cache = StageCache::new(root.path().join("cache")).unwrap();
+    for _ in 0..2 {
+        let classes = classes_through(Some(&cache), &map, root.path(), "");
+        assert!(!classes.surface("test/broken").is_see_through());
+        assert_eq!(cache_use(&cache), (0, 1));
+    }
+    assert!(
+        cache
+            .test_written_entries(DIFFUSE_ALPHA_STAGE_ID)
+            .is_empty()
+    );
 }

@@ -1,6 +1,6 @@
-// `prl-build --leaks`: parse, partition and flood, then print the leak
-// records as one JSON object on stdout for `postretro map leaks`. No bake,
-// no output, no cache, no telemetry, no stdin.
+// `prl-build --leaks`: parse, class the brush textures, partition and flood,
+// then print the leak records as one JSON object on stdout for `postretro map
+// leaks`. No bake, no output, no cache, no telemetry, no stdin.
 // See: context/lib/build_pipeline.md §Read surface
 
 use std::io::Write;
@@ -13,8 +13,11 @@ use crate::format::quake_map::{engine_to_map_units, map_units_to_engine};
 use crate::leaks::{self, LeakCheck, SeedOutcome};
 use crate::map_data::{LeakSeed, MapData};
 use crate::map_format::MapFormat;
+use crate::materials_toml::MaterialsToml;
 use crate::pipeline::runtime_cells;
-use crate::{logger, parse, partition};
+use crate::surface_classes::SurfaceClasses;
+use crate::texture_mips::TextureIndex;
+use crate::{content_root_for_map, logger, parse, partition, resolve_texture_root};
 
 /// Run the leak-only mode. A map the compiler rejects returns its error;
 /// otherwise the report goes to stdout whatever it found, and the log's
@@ -39,10 +42,17 @@ fn report(args: &Args) -> anyhow::Result<Value> {
     }
     let map_data = parse::parse_map_file(&args.input, args.format)?;
     let pitch_m = partition::resolve_cell_pitch(map_data.cell_grid_pitch_m)?;
+    // The build's own class pass, so a brush that seals nothing there seals
+    // nothing here. No cache: this mode writes nothing.
+    let surface_classes = SurfaceClasses::of_map(
+        &map_data,
+        &TextureIndex::of_root(&resolve_texture_root(&args.input)),
+        &MaterialsToml::load(&content_root_for_map(&args.input)),
+        None,
+    );
     let partition = runtime_cells::partition_with_occluders(
         &map_data.brush_volumes,
-        // This mode reads no texture, so every brush seals here.
-        &vec![false; map_data.brush_volumes.len()],
+        &surface_classes.see_through_brushes(&map_data.brush_volumes),
         &map_data.kinematic_movers,
         pitch_m,
     )?;

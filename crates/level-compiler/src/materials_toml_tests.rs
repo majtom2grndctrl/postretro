@@ -293,3 +293,86 @@ fn a_bare_key_warns_naming_file_and_line_and_holds_no_entry() {
     capture.assert_not_logged(Level::Warn, "must be a number");
     capture.assert_not_logged(Level::Warn, "signs/bar");
 }
+
+/// `name`'s surface, shots and sight, without the lines that set them.
+fn surface_keys(
+    parsed: &MaterialsToml,
+    name: &str,
+) -> (
+    Option<AuthoredSurface>,
+    Option<SurfaceRule>,
+    Option<SurfaceRule>,
+) {
+    let entry = parsed.entry(name).expect("the table holds an entry");
+    (
+        entry.surface,
+        entry.shots.map(|authored| authored.rule),
+        entry.sight.map(|authored| authored.rule),
+    )
+}
+
+#[test]
+fn surface_shots_and_sight_parse_silently_beside_emissive() {
+    let capture = LogCapture::start();
+    let parsed = parse(
+        "[\"windows/frosted\"]\n\
+         surface = \"translucent\"\n\
+         sight = \"stop\"\n\
+         emissive = 2\n\
+         [\"trim/edge\"]\n\
+         surface = \"opaque\"\n\
+         [\"grates/plate\"]\n\
+         shots = \"pass\"\n",
+    );
+    assert_eq!(
+        surface_keys(&parsed, "windows/frosted"),
+        (
+            Some(AuthoredSurface::Translucent),
+            None,
+            Some(SurfaceRule::Stop)
+        )
+    );
+    assert_eq!(emissive(&parsed, "windows/frosted"), Some(2.0));
+    assert_eq!(
+        parsed.entry("windows/frosted").unwrap().sight.unwrap().line,
+        3
+    );
+    assert_eq!(
+        surface_keys(&parsed, "trim/edge"),
+        (Some(AuthoredSurface::Opaque), None, None)
+    );
+    assert_eq!(
+        surface_keys(&parsed, "grates/plate"),
+        (None, Some(SurfaceRule::Pass), None)
+    );
+    capture.assert_nothing_above(Level::Info);
+}
+
+#[test]
+fn a_surface_key_outside_its_two_values_warns_with_its_line_and_reads_as_absent() {
+    let capture = LogCapture::start();
+    let parsed = parse(
+        "[\"t/a\"]\nsurface = \"cutout\"\nshots = \"Pass\"\nsight = true\n\
+         [\"t/b\"]\nsurface = 1\nsight = \"stop\"\n",
+    );
+    assert_eq!(surface_keys(&parsed, "t/a"), (None, None, None));
+    assert_eq!(
+        surface_keys(&parsed, "t/b"),
+        (None, None, Some(SurfaceRule::Stop)),
+        "a bad key leaves the good one beside it"
+    );
+    for warning in [
+        "mod/materials.toml:2: [\"t/a\"] surface must be \"opaque\" or \"translucent\", found \
+         \"cutout\"; the key is ignored. Alpha holes in the diffuse make a cutout; no key does",
+        "mod/materials.toml:3: [\"t/a\"] shots must be \"pass\" or \"stop\", found \"Pass\"; the \
+         key is ignored",
+        "mod/materials.toml:4: [\"t/a\"] sight must be \"pass\" or \"stop\", found a boolean; the \
+         key is ignored",
+        "mod/materials.toml:6: [\"t/b\"] surface must be \"opaque\" or \"translucent\", found a \
+         number; the key is ignored",
+    ] {
+        capture.assert_logged_once(Level::Warn, warning);
+    }
+    let warnings = capture.records().len();
+    assert_eq!(warnings, 4, "one warning per bad value");
+}

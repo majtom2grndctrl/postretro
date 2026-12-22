@@ -181,7 +181,7 @@ No row needs restatement.
 | 107 | Second stride: GPU time, gates and doors | measure, both machines | manual, report only |
 
 ## Tasks
-The integrating executor owns every commit, shared contract, Cargo run and this file. Workers get the whole brief, `research.md`, this plan and the routed docs; they self-review once and neither commit nor edit `plan.md`. One Cargo or bake job at a time; edit-only workers may overlap.
+The integrating executor owns every commit, shared contract, Cargo run and this file. Workers get the whole brief, `research.md`, this plan and the routed docs; they self-review once and neither commit nor edit `plan.md`. One Cargo or bake job at a time; edit-only workers may overlap, in their own worktree when their crates sit under the active worker's. Task 8 is written that way beside task 3, then merged and tested here.
 
 ### First stride
 
@@ -189,15 +189,15 @@ The integrating executor owns every commit, shared contract, Cargo run and this 
 |---|---|---|---|---|
 | 0 | Baselines from the unmodified build, before any engine edit: a compiled map's section bytes, an opaque sidecar's key and bytes, a capture of a one-fluid-volume map on this machine. Record the commit, commands and digests | integrating executor | — | done: eight maps, one water frame, 20 opaque sidecars. Digests and commands in `baselines.md` |
 | 1 | The brief's first slice: one cutout fence brush between two sealed rooms, compiled non-solid with charted faces and drawn through the alpha-tested pre-pass. Carries only what that needs: class from alpha, id 64, the partition mask, the cutout sweep. Falsifies face emission outside the tree | one worker | 0 | done: premise holds, 2 charted faces from a brush outside the tree, rooms joined by a portal. `see_through_compile` 2, `no_see_through_byte_identity` 8 maps, `mover_bounded_bake_goldens` 2, `capture_see_through` 1 passed; frame viewed |
-| 2 | Class pass in full: `materials.toml` keys and load order, class by normalised name, memo, warnings, fluid-only names, leak-only mode, every table refusal, Build Summary (AC 2, 3, 7–9, 14, 15) | one worker | 1 | |
+| 2 | Class pass in full: `materials.toml` keys and load order, class by normalised name, memo, warnings, fluid-only names, leak-only mode, every table refusal, Build Summary (AC 2, 3, 7–9, 14, 15) | one worker | 1 | done: `surface_class_compile` 6, `leaks_cli` 5, `surface_classes` and `materials_toml` unit tests, loader refusals 3 passed; eight baseline maps identical. The alpha memo is cache stage `diffuse_alpha`. AC 7's BVH flag clause waits for the flag, in task 5 |
 | 3 | Mips and sidecar: alpha-weighted colour, coverage, class in the key, sunk height (AC 1, 4–6, 30–33). `prm::STAGE_VERSION` stays; model and sprite callers pass no class | one worker | 2 | |
 | 4 | Projection: near-plane routing, coplanar winner, same-texture burying, fluid burial, leak naming with `postretro map leaks`, buried lights, switch reach (AC 16–21, 24, 29) | one worker | 2 | |
-| 5 | Light passes: filtered bake tree and `TRACER_EPOCH`, distance field, coverage proof, bounce, reflection capture, atlas cut, the no-shadow flag and shadow reach (AC 11, 22, 23, 25–28, 63) | one worker | 4 | |
+| 5 | Light passes: filtered bake tree and `TRACER_EPOCH`, distance field, coverage proof, bounce, reflection capture, atlas cut, the no-shadow flag and shadow reach (AC 7's flag clause, 11, 22, 23, 25–28, 63) | one worker | 4 | |
 | 6 | Cutouts in full: the march in the pre-pass, scene alpha, planar mirror, glossy floor, pins (AC 10, 55–59, 61, 62, 75, 76) | one worker | 3, 5 | |
 | 7 | Sorted stage: ordering as a pure `render-cpu` module, fluid units per plane, then the glass pipelines and stage gate (AC 17, 60, 64–74) | ordering, then pipelines | 6 | |
 | 8 | Shot and sight rules: per-triangle bits, filtered casts, every call site by rule, host validation, march, digest, `mover_shot_gates` (AC 34–40, 49, 52–54) | one worker | 2 | |
 | 9 | NPC holds: debounced shot line, counting, contact strikes ending holds, slot scoring (AC 41–48, 50, 51) | one worker | 8 | |
-| 10 | First-stride mover warning, author docs, SDK comments and typedefs (AC 12, 13, 77) | one worker | 7, 9 | |
+| 10 | First-stride mover warning, author docs, SDK comments and typedefs (AC 12, 13, 77). The warning for an unreadable `materials.toml` names glow strengths only; it must name classes and rules too | one worker | 7, 9 | |
 | 11 | Playtest fixture map, AC audit, co-op build for two machines, measurements (AC 99–104). The co-op playtest is offered as soon as task 9 lands, not held for the end | integrating executor | 10 | |
 
 Then `/preflight`, `/review-panel`, fixes, report. The first stride merges on its own and the brief stays in progress.

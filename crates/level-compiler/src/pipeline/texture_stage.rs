@@ -5,7 +5,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
 
 use postretro_level_format::emissive::EmissiveTexture;
 
@@ -26,8 +25,8 @@ pub(super) struct MaterialStageResult {
     pub name_to_key: HashMap<String, [u8; 32]>,
     pub texture_bytes: texture_mips::StageTextureBytes,
     pub bounce_materials: BounceMaterials,
-    /// The mod's `materials.toml`, read once at this stage; its strengths
-    /// resolve after the fluid tail, when TextureNames is complete.
+    /// The mod's `materials.toml`, from the class pass; its strengths resolve
+    /// after the fluid tail, when TextureNames is complete.
     materials_toml: MaterialsToml,
     /// Per-name `_e` facts, world names first, fluid-only names appended.
     glow: Vec<EmissiveGlow>,
@@ -171,24 +170,18 @@ pub(super) fn run_texture_validation(
     Ok(texture_root)
 }
 
-/// The Materials stage over the world's texture names, with the mod's
-/// `materials.toml` read as its sub-line. Returns the `.prm` root beside
-/// the material table.
+/// The Materials stage over the world's texture names. Returns the `.prm`
+/// root beside the material table, which keeps `materials_toml`.
 pub(super) fn run_materials(
     args: &Args,
     texture_names: &[String],
     textures: &TextureIndex,
+    materials_toml: MaterialsToml,
     reporter: &Arc<dyn Reporter>,
     timings: &mut Timings,
 ) -> anyhow::Result<(PathBuf, MaterialStageResult)> {
     let stage_start = begin_stage(reporter.as_ref(), StageId::Materials);
     let prm_root = resolve_prm_root(&args.input, args.baked_root.as_deref());
-    // Read every build, warm or cold: only reflection capture and id 60
-    // see its values, and both are computed from them each time.
-    let materials_toml_start = Instant::now();
-    let materials_toml =
-        crate::materials_toml::MaterialsToml::load(&content_root_for_map(&args.input));
-    let materials_toml_elapsed = materials_toml_start.elapsed();
     let material_stage = bake_world_materials(texture_names, textures, &prm_root, materials_toml)?;
     // One unit per world texture: a stored sidecar served it, or it baked.
     stage_units::settled(
@@ -203,13 +196,6 @@ pub(super) fn run_materials(
         StageId::Materials,
         stage_start,
         true,
-    );
-    // A sub-row of Materials, not a stage: reading and parsing the mod's
-    // `materials.toml`, uncached, on every build.
-    timings.sub_row(
-        StageId::Materials.label(),
-        "materials.toml",
-        materials_toml_elapsed,
     );
     Ok((prm_root, material_stage))
 }

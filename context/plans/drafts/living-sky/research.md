@@ -41,9 +41,9 @@ Traced from source, and run through the real `scripts-build` with a small protot
 |---|---|---|
 | Sky read, build helper | every bake of a level with sky faces | the whole sky |
 | Sky read, engine | development, on save | the whole sky |
-| Light membership, build helper | every bake whose level script imports a sky | `set` and `sweep` only |
-| Level script, engine | every level load, **shipped game included** | `set` and `sweep` only |
-| Start script, engine | if a mod-wide reaction imports a sky | `set` and `sweep` only |
+| Light membership, build helper | every bake whose level script imports a sky | `set` and `play` only |
+| Level script, engine | every level load, **shipped game included** | `set` and `play` only |
+| Start script, engine | if a mod-wide reaction imports a sky | `set` and `play` only |
 
 - Importing a sky for `set` brings its whole module along. If `defineSky` runs its function at once, an error in a layer throws inside the level script. That stops the build, and in a running game costs the level all its reactions. Prototype: exit 1. This breaks two Decisions: a broken sky never stops the build, and a shipped game never evaluates a sky.
 - Chosen: `defineSkyLayer` catches its function's error and returns a failed-layer note. Prototype: a broken layer left the level script building (exit 0) and the other layers whole, in both languages.
@@ -62,13 +62,13 @@ Traced from source, and run through the real `scripts-build` with a small protot
 - Embedded in a level, the controls file alone is a third the size of the whole sky module.
 
 ## 4. Textures
-- `.prm` slots are diffuse, specular, normal, emissive, with fixed formats (`format_allowed_for_slot`) and mips. Order and cycle maps fit none: block compression or filtering changes when a texel acts.
+- `.prm` slots are diffuse, specular, normal, emissive, with fixed formats (`format_allowed_for_slot`) and mips. Order maps fit none: block compression or filtering changes when a texel acts.
 - Forward fragment sits at 16 of 16 sampled textures and 8 of 8 storage buffers. A sky needs its own pipeline layout.
 - Example sky, decoded: planes of 256² and strips of 768×112, four or five images each: about 3 MiB. The 32 MiB bound is ten of those.
 - The mockup's stand-in art, zstd level 7: 2.28 MiB to 0.20 MiB. Skyline images shrink 12 to 110 times; cloud normals hardly at all (128 KB to 115 KB). Painted art will differ.
 - By 8-texel tiles, the near skyline is 69% empty and 15% solid, the far one 58% and 26%, so most tiles can be decided without reading the image.
-- Solidity must be judged per texel of the presence map, not per layer. The falling tower shares a layer with the city, so ruling out the layer would leave nothing solid.
-- In the mockup, texels outside the collapse, outside a bolt, and with no window cycle each hold a reserved value. Transparent paint is that value made visible to an artist.
+- Solidity must be judged per texel of the `visible` order map, not per layer. The falling tower shares a layer with the city, so ruling out the layer would leave nothing solid.
+- In the mockup, texels outside the collapse, outside a bolt, and with no window blink each hold a reserved value. Transparent paint is that value made visible to an artist.
 - Bolts in the mockup raise a cloud texel's cover, so they show in clear sky too.
 - Rival: a production-only bake that runs these steps. Development would then draw a path players never see. Both steps are cheap enough for every bake.
 - BC1, 3, 4, 5 and 7 are fixed-rate and lossy in general. They would cut GPU memory four times or less on a set this small.
@@ -83,32 +83,31 @@ Traced from source, and run through the real `scripts-build` with a small protot
 
 ## 6. Second stride
 - Sky light reaches surfaces as indirect light through the probes. The lightmap holds direct light from authored lights only.
-- Light is linear in what each texel emits, so a control that changes glow alone needs one stored contribution, not a bake per state. A control on presence also uncovers what is behind; its two ends are exact and the middle is not.
+- Light is linear in what each texel emits, so a control that changes glow alone needs one stored contribution, not a bake per state. A control on `visible` also uncovers what is behind; its two ends are exact and the middle is not.
 - `done/reflection-probes` stores distance 0 for a miss and holds it for a sky. A sky face stored as a hit would pin the reflected sky to the brush.
-- Colour, images, order maps, strip placement, moon and city glow feed the light cache key. Speed, cycle, edge and wind do not.
+- Colour, images, order maps, strip placement, moon and city glow feed the light cache key. Speed, blink timing, transition and wind do not.
+- In the mockup one point light stands in for the bolt: cloud normals and thinness shape it, and it falls off with the square of distance. The streak's light copies that. It is nothing at both ends of its control, so its baked contribution must be taken at full strength.
 
 ## 7. API choices
 Settled by the owner: controls are their own named definitions, shared by the mod, and own their verbs; reusable layers are `defineSkyLayer` functions with listed props; names come from the `const`. Rivals passed over: controls declared inside a sky and handed to a `setup` function (each name twice), typed strings (mistakes surface far from their cause), a sky that owns the verbs (a level script must import the whole sky), a type in place of `defineSkyLayer` (no name for warnings, and no place to catch an error), and `defineMod({ skies })` in place of `skies.ts` (the build would have to evaluate the whole start script).
 
-Each block shows the proposed shape first. Conventions the choices weigh: `defineFluid` and `defineGhostStyle` are identity functions over plain data; `defineTheme` keeps nested tokens and `getDesignTokens` returns typed references that only UI resolves; `defineStore` types its keys; ghost-link handles own verbs that return steps; UI theme colours are linear RGB.
+Conventions the choices weigh: `defineFluid` and `defineGhostStyle` are identity functions over plain data; `defineTheme` keeps nested tokens and `getDesignTokens` returns typed references that only UI resolves; `defineStore` types its keys; ghost-link handles own verbs that return steps; UI theme colours are linear RGB.
 
-### A1. What a control does
+### What a control does
 ```ts
-// Bindings on the property. Reads like a component's props; shared layers can take a binding as a prop.
-glow: [reveal(power, { order: "skies/near_power" }), cycle({ map: "skies/near_life", seconds: 280 })],
-presence: reveal(tower, { order: "skies/near_fall" }),
+// Chosen: helpers on the property. A shared layer can take one as a prop.
+glow: [drivenBy(power, { order: "skies/near_power" }), blink({ order: "skies/near_life", seconds: 280 })],
+visible: drivenBy(tower, { order: "skies/near_fall" }),
 
-// Flat keys. Fewer concepts; every new pairing of property and behaviour is another key.
-glowControl: "power", glowOrder: "skies/near_power", glowCycle: "skies/near_life", glowCycleSeconds: 280,
-presenceControl: "tower", presenceOrder: "skies/near_fall",
+// Rival: flat keys. Fewer ideas; every new pairing of property and helper is another key.
+glowControl: power, glowOrder: "skies/near_power", glowBlink: "skies/near_life", glowBlinkSeconds: 280,
+visibleControl: tower, visibleOrder: "skies/near_fall",
 ```
 
-### A5. Words
-The owner found the first set muddy. Two words were already taken: `attackMode.cycle()` switches a weapon's mode, and a light's `ramp` is a one-shot change over time. `sweep` named both a pattern and a control's verb.
+### Words
+The owner found the first set muddy. Two were taken: `attackMode.cycle()` switches a weapon's mode, and a light's `ramp` is a one-shot change over time. `sweep` named both a pattern and a control's verb. The rule for the new set: a property and its helper read as a phrase.
 
-Rule for the new set: the property says what changes, the helper says what decides it, and the pair reads as a phrase.
-
-| First | Proposed | Means | Also weighed |
+| First | Chosen | Means | Also weighed |
 |---|---|---|---|
 | `reveal(c, { order })` | `drivenBy(c, { order })` | texels switch as the control falls past each one's painted place | `follow`, `dissolve` |
 | `ramp(c, a, b)` | `drivenBy(c, { from, to })` | a number that moves with the control | `follow`, `mix` |
@@ -120,16 +119,11 @@ Rule for the new set: the property says what changes, the helper says what decid
 | `edge` | `transition` | how a texel switches: stutter, fade, cut | `style` |
 | `control.sweep` | `control.play` | run 0 to 1 once, then rest at 0 | `fire`, `run` |
 
-`order` then names every painted map: black goes first, white last. The full example type-checks in these words, and giving `drivenBy` the wrong form for its property fails.
+### Painting "never"
+Chosen: transparent. It keeps every grey for timing, and an image editor shows it at a glance. Rival: white held back. It needs no alpha channel, but an artist who paints white for "last" gets "never".
 
-### A6. Painting "never"
-Transparent paint keeps every grey for timing, and an image editor shows it at a glance. White held back needs no alpha channel, but an artist who paints white for "last" gets "never".
-
-### A7. Lightning's colour
-```ts
-glow: sweep(strike, { order: ["skies/bolt_a", "skies/bolt_b"], width: 0.1, color: night.bolt })
-```
-Rival: read colour from a `clouds_e.png`. That image would drift with the clouds while the bolt stays put.
+### Lightning's colour
+Chosen: `color` on `streak`. Rival: read it from a `clouds_e.png`, which would drift with the clouds while the bolt stays put.
 
 ### Tokens
 UI tokens from `getDesignTokens` are references the UI theme resolves, not numbers, so a sky cannot take one. A constant can feed both: `defineTheme({ color: { sodium: [...tokens.sodium, 1] } })`. Resolving UI tokens inside a sky would tie baked light to a theme that can change in play.

@@ -46,19 +46,19 @@ Dates are release or publication years, some from general knowledge. Confirm bef
 | S4 | The stutter hash only jitters the timing of an authored switch. It never decides which windows are lit. |
 | S5 | One control number drives switching. Never build a texture from a timing tree of animations. |
 | S10 | The skip map records only whether a tile can show. It never sets timing or light, and never groups texels into windows or buildings. |
-| S9 | A presence map stores order alone. Edge width, softness and speed never come from the map's values: they are fixed or authored numbers. |
-| S6 | The flash limiter acts only on control values and sweep starts. It never reads, classifies or recolours rendered frames. |
+| S9 | An order map on `visible` stores order alone. Edge width, softness and speed never come from the map's values: they are fixed or authored numbers. |
+| S6 | The flash limiter acts only on control values and streak starts. It never reads, classifies or recolours rendered frames. |
 | S7 | Layers composite in list order. No cloud layer tests level or skyline depth. |
 | S8 | A bake treats a sky face as the end of a ray, with a colour, as Half-Life and Quake III did. |
 
 The limiter is a safety measure. Capping one number does not prove the picture meets WCAG.
 
 ## For counsel
-- US10380790B2 and EP3238179A1: every independent claim against the order and cycle maps and the stutter; assignee and status.
+- US10380790B2 and EP3238179A1: every independent claim against the order maps, `drivenBy`, `blink` and the stutter; assignee and status.
 - US9582929B2: claims against cloud planes and their light.
 - US6999093B1: the colour-table limitation, and status.
 - US10621950B2, and any live flash-mitigation filing.
-- CN118142175A: claims against texels vanishing by an authored order (the collapsing tower, clearing clouds). Matters more since presence joined glow.
+- CN118142175A: claims against texels vanishing by an authored order (the collapsing tower, clearing clouds). Matters more since `visible` joined glow.
 - CN116637366A, if China matters.
 - Not screened yet: baked sky light scaled live by a control; a baked reflection read by direction where its distance is a miss.
 

@@ -1,15 +1,17 @@
 # E26--map-cli-rigid-transforms — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: c39a4365
 
 Baseline at c39a4365: `cargo test -p postretro-cli` passes.
 
-## For the owner at the skim
+## Owner approval (2026-12-22)
 
-1. **Leave to drop Verbs 23.** The brief drops that row when the recorded pivot can never move an on-grid vertex off `--grid`. It cannot (Delegated answers, *Pivot*): rotate's default is a multiple of the grid, and mirror's a multiple of half the grid, which doubles back onto it. Approving the plan gives the leave. The grid test still runs on every default pivot, so a mistake there would refuse, not write.
-2. **Three answers the brief left open,** built as recorded below unless the owner says otherwise: `rotate` turns a lone point entity about its own origin; a cloned brush of a brush entity brings its entity; `mirror --grid none` snaps its default plane to TrenchBroom's smallest grid.
+Approved as written: Verbs 23 is dropped, and the three answers below stand.
+
+1. **Verbs 23 dropped.** The brief drops that row when the recorded pivot can never move an on-grid vertex off `--grid`. It cannot (Delegated answers, *Pivot*): rotate's default is a multiple of the grid, and mirror's a multiple of half the grid, which doubles back onto it. The grid test still runs on every default pivot, so a mistake there would refuse, not write.
+2. **Three answers the brief left open,** built as recorded below: `rotate` turns a lone point entity about its own origin; a cloned brush of a brush entity brings its entity; `mirror --grid none` snaps its default plane to TrenchBroom's smallest grid.
 
 ## Corrections
 

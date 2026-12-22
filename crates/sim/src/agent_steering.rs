@@ -21,14 +21,16 @@
 
 use glam::Vec3;
 
+use crate::body_spacing::{BodySnapshot, agent_body, takes_up_space};
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::kinematic_mover::AgentMoverPair;
 #[cfg(any(test, feature = "test-support"))]
 use crate::movement::MovementCollisionSource;
 use crate::movement::agent_motion::{
-    AgentCapsule, carried_by_mover, carry_without_step, collide_and_slide,
-    collide_and_slide_in_parts, escape_slide,
+    AgentCapsule, carried_by_mover, carry_without_step, collide_and_slide_in_parts, escape_slide,
+    space_from_players,
 };
+use crate::movement::body_spacing::{NearBodies, min_body_distance};
 use crate::nav::{NavGate, NavGraph, NavScratch, NavStart, distance_xz, find_path_from_in};
 use postretro_collision::EnvironmentView;
 use postretro_entities::components::agent::{AgentComponent, ArrivalLeash};
@@ -538,6 +540,8 @@ struct AgentSnapshot {
     id: EntityId,
     position: Vec3,
     radius: f32,
+    /// Centre to head: neighbors one floor apart do not crowd each other.
+    half_extent: f32,
 }
 
 /// Per-tick agent steering. For every agent with a destination: refresh its path
@@ -673,9 +677,7 @@ fn tick_impl(
     let snapshot: Vec<AgentSnapshot> = registry
         .iter_with_kind(ComponentKind::Agent)
         .filter_map(|(id, value)| {
-            if registry.is_inventory_owned(id)
-                || crate::scripting_systems::health::is_quiescent(registry, id)
-            {
+            if !takes_up_space(registry, id) {
                 return None;
             }
             let ComponentValue::Agent(agent) = value else {
@@ -689,9 +691,13 @@ fn tick_impl(
                 id,
                 position,
                 radius: agent.radius,
+                half_extent: agent.half_height() + agent.radius,
             })
         })
         .collect();
+    // Players have already moved this tick, so an agent closes on where they
+    // are and never ends its step inside their distance.
+    let players = BodySnapshot::players(registry);
 
     // Admission pass: decide which agents may replan this tick, BEFORE any agent
     // moves, in three tiers under the one budget: agents a gate change owes a
@@ -809,6 +815,8 @@ fn tick_impl(
             }
         };
 
+        let near_players = players.near_body(current.id, &agent_body(&agent, position));
+
         if let Some((mover_id, walk)) = pin_escape::escape_velocity(
             current.id,
             &mut agent,
@@ -828,6 +836,7 @@ fn tick_impl(
                 walk,
                 knockback_travel,
                 Some(mover_id),
+                &near_players,
                 environment,
                 dt,
             );
@@ -856,6 +865,7 @@ fn tick_impl(
                 walk,
                 knockback_travel,
                 None,
+                &near_players,
                 environment,
                 dt,
             );
@@ -874,17 +884,30 @@ fn tick_impl(
                 half_height: agent.half_height(),
                 step_height: agent.step_height,
             };
+            let mut desired = knockback_travel;
+            let shove = space_from_players(
+                collision,
+                &capsule,
+                position,
+                agent.ground,
+                &mut desired,
+                &mut agent.knockback_velocity,
+                &near_players,
+                dt,
+            )
+            .unwrap_or(Vec3::ZERO);
             let result = collide_and_slide_in_parts(
                 collision,
                 &capsule,
                 position,
                 agent.ground,
-                knockback_travel,
+                desired,
+                shove,
                 agent.velocity.y,
                 &mut agent.knockback_velocity,
                 environment,
                 dt,
-                sweep_parts(knockback_travel, agent.radius, dt, ticks),
+                sweep_parts(desired + shove, agent.radius, dt, ticks),
             );
             agent.velocity = result.velocity;
             agent.ground = result.ground;
@@ -1085,17 +1108,29 @@ fn tick_impl(
             half_height: agent.half_height(),
             step_height: agent.step_height,
         };
+        let spaced = space_from_players(
+            collision,
+            &capsule,
+            position,
+            agent.ground,
+            &mut desired,
+            &mut agent.knockback_velocity,
+            &near_players,
+            dt,
+        );
+        let shove = spaced.unwrap_or(Vec3::ZERO);
         let result = collide_and_slide_in_parts(
             collision,
             &capsule,
             position,
             agent.ground,
             Vec3::new(desired.x, 0.0, desired.z),
+            shove,
             agent.velocity.y,
             &mut agent.knockback_velocity,
             environment,
             dt,
-            sweep_parts(desired, agent.radius, dt, ticks),
+            sweep_parts(desired + shove, agent.radius, dt, ticks),
         );
 
         agent.velocity = result.velocity;
@@ -1119,7 +1154,18 @@ fn tick_impl(
         let waiting_on_door = result
             .walled_by_moving_mover
             .is_some_and(|mover_id| gate.rests_at_stops(mover_id));
-        if waiting_on_door {
+        // Standing at the distance from the player it is after is where the
+        // chase ends, not a wedge: recovery would circle it round them between
+        // attacks. A player merely in the way stays an obstacle to go round.
+        let waiting_on_player = spaced.is_some()
+            && as_near_as_players_allow(
+                agent.radius,
+                result.position,
+                destination,
+                arrival_radius,
+                &near_players,
+            );
+        if waiting_on_door || waiting_on_player {
             agent.unstick_window_remaining = 0;
         } else if !recovery_active_this_tick {
             update_stuck_ticks(
@@ -1164,7 +1210,8 @@ fn sweep_parts(velocity: Vec3, radius: f32, dt: f32, ticks: u32) -> u32 {
 }
 
 /// Move an agent that follows no path this tick: stepping clear of `escaping`, or
-/// riding a mover. Steering state rests, so neither reads as stuck.
+/// riding a mover. Steering state rests, so neither reads as stuck. A body
+/// stepping clear of a mover ignores players: spacing must never hold it there.
 #[allow(clippy::too_many_arguments)]
 fn move_without_path(
     registry: &mut EntityRegistry,
@@ -1175,6 +1222,7 @@ fn move_without_path(
     walk: Vec3,
     knockback_travel: Vec3,
     escaping: Option<u32>,
+    near_players: &NearBodies,
     environment: EnvironmentView<'_>,
     dt: f32,
 ) {
@@ -1186,7 +1234,7 @@ fn move_without_path(
         half_height: agent.half_height(),
         step_height: agent.step_height,
     };
-    let desired = walk + knockback_travel;
+    let mut desired = walk + knockback_travel;
     let vertical = agent.velocity.y;
     let result = match escaping {
         Some(mover_id) => escape_slide(
@@ -1201,17 +1249,32 @@ fn move_without_path(
             environment,
             dt,
         ),
-        None => collide_and_slide(
-            collision,
-            &capsule,
-            position,
-            agent.ground,
-            desired,
-            vertical,
-            &mut agent.knockback_velocity,
-            environment,
-            dt,
-        ),
+        None => {
+            let shove = space_from_players(
+                collision,
+                &capsule,
+                position,
+                agent.ground,
+                &mut desired,
+                &mut agent.knockback_velocity,
+                near_players,
+                dt,
+            )
+            .unwrap_or(Vec3::ZERO);
+            collide_and_slide_in_parts(
+                collision,
+                &capsule,
+                position,
+                agent.ground,
+                desired,
+                shove,
+                vertical,
+                &mut agent.knockback_velocity,
+                environment,
+                dt,
+                1,
+            )
+        }
     };
     agent.velocity = result.velocity;
     agent.ground = result.ground;
@@ -1909,6 +1972,30 @@ fn update_stuck_ticks(
     }
 }
 
+/// Whether an agent at `position` stands about as near `destination` as body
+/// spacing lets it: a player's distance covers the spot, and the agent has
+/// reached that distance on the spot's own side of the player.
+fn as_near_as_players_allow(
+    radius: f32,
+    position: Vec3,
+    destination: Vec3,
+    arrival_radius: f32,
+    near_players: &NearBodies,
+) -> bool {
+    near_players.as_slice().iter().any(|near| {
+        let player = near.body.centre;
+        let distance = min_body_distance(radius, near.body.radius);
+        let flat = |v: Vec3| Vec3::new(v.x, 0.0, v.z);
+        let out = flat(destination - player);
+        let nearest = player
+            + out
+                .try_normalize()
+                .unwrap_or_else(|| flat(position - player).normalize_or_zero())
+                * distance;
+        out.length() < distance && distance_xz(position, nearest) <= arrival_radius
+    })
+}
+
 fn has_stuck_recovery_intent(
     agent: &AgentComponent,
     goal_speed: f32,
@@ -1929,14 +2016,15 @@ fn xz_length(velocity: Vec3) -> f32 {
 /// `self` (center distance < radius sum) or sits within the comfort band
 /// (`SEPARATION_RADIUS_FACTOR * radius`). Pushes are weighted by how deep the
 /// overlap is (closer neighbors push harder) and clamped to a fraction of the
-/// agent's top speed. Self is skipped. XZ only — agents do not push each other
-/// vertically.
+/// agent's top speed. Self is skipped, and so is a neighbor wholly above or below.
+/// XZ only — agents do not push each other vertically.
 fn separation(current: &AgentSnapshot, agent: &AgentComponent, snapshot: &[AgentSnapshot]) -> Vec3 {
     let comfort = SEPARATION_RADIUS_FACTOR * agent.radius;
     let mut push = Vec3::ZERO;
 
     for other in snapshot {
-        if other.id == current.id {
+        let above = (current.position.y - other.position.y).abs();
+        if other.id == current.id || above >= current.half_extent + other.half_extent {
             continue;
         }
         let offset = Vec3::new(

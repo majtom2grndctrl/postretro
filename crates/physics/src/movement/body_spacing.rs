@@ -1,0 +1,445 @@
+// The minimum distance between players and living NPCs, as a velocity rule: the
+// distance function, the near-body list a tick reads, and the limit applied
+// before the collision sweep. Pure: the result depends on the arguments alone,
+// so host movement, client prediction and reconcile replay agree.
+// See: context/lib/movement.md §6 (Body spacing)
+
+use glam::{Vec2, Vec3};
+use postretro_foundation::{GroundRef, PlayerMovementComponent};
+
+use crate::collision::moving::CombinedCollisionWorld;
+use crate::movement::body_capsule;
+use crate::movement::mover_carry::apply_mover_carry;
+use crate::movement::shove_ledge::hold_shove_at_ledge;
+use crate::movement::substrate::player_step_params;
+
+/// Clearance past the wider body's own radius, in metres: how far a camera at a
+/// player's centre stays from the skin of whoever it is pressed against. With it
+/// a torso stays outside the band where a mesh dissolves near the camera.
+pub const BODY_CLEARANCE: f32 = 0.3;
+
+/// Speed a player may press into an NPC at, m/s. Pushed in the open, an NPC gives
+/// way at two thirds of it: about 1 m/s, so a horde parts slowly and stays in
+/// melee reach.
+const PRESS_NPC_SPEED: f32 = 1.5;
+
+/// Speed a player may press into a teammate at, m/s. A still teammate moves at
+/// half of it: about 1.5 m/s, so nobody holds a doorway.
+const PRESS_TEAMMATE_SPEED: f32 = 3.0;
+
+/// Share of the overlap each body opens per tick. A half each clears a pair in
+/// one tick, so a pushed pair settles instead of swinging about the distance.
+const RELEASE_SHARE: f32 = 0.5;
+
+/// Fastest two bodies are parted, m/s: players on one spawn slide clear over
+/// about a tenth of a second instead of jumping apart.
+const MAX_SHOVE_SPEED: f32 = 4.0;
+
+/// Overlap ignored as rounding, metres, so a body standing at the distance is
+/// never nudged.
+const CONTACT_SLACK: f32 = 1.0e-4;
+
+/// Centres nearer than this, in metres, have no usable direction between them.
+const COINCIDENT_DISTANCE: f32 = 1.0e-3;
+
+/// Rounding allowed when testing a velocity against a limit, m/s.
+const SPEED_SLACK: f32 = 1.0e-4;
+
+/// Two limits whose directions cross at less than this (a sine) meet too far
+/// away to be worth a corner.
+const PARALLEL_SPREAD: f32 = 1.0e-3;
+
+/// How far past touching spans, in metres, a body above or below still counts as
+/// near: a crouched player may stand up into its height within the tick.
+const NEAR_VERTICAL_MARGIN: f32 = 1.0;
+
+/// Bodies one body reads per tick, nearest first. A full ring around a player at
+/// the minimum distance is five or six.
+pub const MAX_NEAR_BODIES: usize = 8;
+
+/// The least centre-to-centre distance on the ground plane between two bodies of
+/// these collision radii, in metres; the same from either side. The one owner of
+/// the distance: melee reach, standoffs and lunge stops read it here.
+pub fn min_body_distance(radius_a: f32, radius_b: f32) -> f32 {
+    (radius_a + radius_b).max(radius_a.max(radius_b) + BODY_CLEARANCE)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BodyKind {
+    Player,
+    Npc,
+}
+
+/// One body that takes up space, as another body reads it for a tick.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SpacedBody {
+    /// Capsule centre, world space.
+    pub centre: Vec3,
+    pub radius: f32,
+    /// Centre to head, end cap included.
+    pub half_extent: f32,
+    pub kind: BodyKind,
+}
+
+/// The nearest bodies to one body: a fixed-size value, so a prediction history
+/// can keep it beside each command.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NearBodies {
+    bodies: [NearBody; MAX_NEAR_BODIES],
+    len: u8,
+}
+
+/// A [`SpacedBody`] and which way the reader leaves it when both stand on one
+/// spot. The two bodies of a pair hold opposite answers.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NearBody {
+    pub body: SpacedBody,
+    leaves_toward_positive_x: bool,
+}
+
+impl NearBodies {
+    const VACANT: NearBody = NearBody {
+        body: SpacedBody {
+            centre: Vec3::ZERO,
+            radius: 0.0,
+            half_extent: 0.0,
+            kind: BodyKind::Npc,
+        },
+        leaves_toward_positive_x: false,
+    };
+
+    pub const EMPTY: Self = Self {
+        bodies: [Self::VACANT; MAX_NEAR_BODIES],
+        len: 0,
+    };
+
+    /// The up to [`MAX_NEAR_BODIES`] candidates nearest to touching `reader`,
+    /// nearest first. Equal distances order by position, so the pick never
+    /// depends on the order candidates arrive in.
+    ///
+    /// Each id only names its body: the reader's own is skipped, and the order
+    /// of two ids decides which way each goes when they share a spot. Peers that
+    /// must agree on that must order the ids alike.
+    pub fn nearest(
+        reader_id: u64,
+        reader: &SpacedBody,
+        candidates: impl IntoIterator<Item = (u64, SpacedBody)>,
+    ) -> Self {
+        let clearance = |body: &SpacedBody| {
+            horizontal(body.centre - reader.centre).length()
+                - min_body_distance(reader.radius, body.radius)
+        };
+        let mut near = Self::EMPTY;
+        for (id, body) in candidates {
+            let above = (body.centre.y - reader.centre.y).abs();
+            let clear = clearance(&body);
+            if id == reader_id
+                || !clear.is_finite()
+                || above >= reader.half_extent + body.half_extent + NEAR_VERTICAL_MARGIN
+            {
+                continue;
+            }
+            let place = near.as_slice().partition_point(|kept| {
+                clearance(&kept.body)
+                    .total_cmp(&clear)
+                    .then(kept.body.centre.x.total_cmp(&body.centre.x))
+                    .then(kept.body.centre.z.total_cmp(&body.centre.z))
+                    .is_le()
+            });
+            if place >= MAX_NEAR_BODIES {
+                continue;
+            }
+            near.len = (near.len + 1).min(MAX_NEAR_BODIES as u8);
+            let end = near.len as usize;
+            near.bodies.copy_within(place..end - 1, place + 1);
+            near.bodies[place] = NearBody {
+                body,
+                leaves_toward_positive_x: reader_id > id,
+            };
+        }
+        near
+    }
+
+    pub fn as_slice(&self) -> &[NearBody] {
+        &self.bodies[..self.len as usize]
+    }
+}
+
+/// What spacing makes of one body's velocity this tick.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct SpacedMotion {
+    /// The body's own velocity, with the part that closed inside the distance
+    /// gone. This is what it keeps.
+    pub(super) own: Vec3,
+    /// Slows `own` for this tick only: the resistance of whoever it presses.
+    pub(super) resistance: Vec3,
+    /// Moves the body out of whoever is too close, for this tick only. The part
+    /// the ledge rule governs.
+    pub(super) shove: Vec3,
+}
+
+/// Apply spacing to `velocity`, m/s, of the body `reader` over a step of `dt`
+/// seconds. `None` when no body is near enough to matter, so the caller's motion
+/// stays bit-identical. Horizontal only: vertical velocity passes through.
+///
+/// Every limit reads the bodies where they stand at the start of the step, so
+/// the order bodies step in never shows. Two players step at once and each may
+/// close half the gap between them; an NPC reads players that have already
+/// moved, and closes all of it.
+pub(super) fn space_motion(
+    reader: &SpacedBody,
+    velocity: Vec3,
+    bodies: &[NearBody],
+    dt: f32,
+) -> Option<SpacedMotion> {
+    if dt <= 0.0 || !velocity.is_finite() {
+        return None;
+    }
+    let mut contacts = [Contact::default(); MAX_NEAR_BODIES];
+    let mut count = 0;
+    for contact in bodies
+        .iter()
+        .take(MAX_NEAR_BODIES)
+        .filter_map(|near| Contact::between(reader, near, dt))
+    {
+        contacts[count] = contact;
+        count += 1;
+    }
+    let contacts = &contacts[..count];
+
+    let wanted = horizontal(velocity);
+    let own = limit(wanted, contacts, &speeds(contacts, |c| c.closing_limit));
+    // What is left of own speed once the overlap pushes back.
+    let walk_limits = speeds(contacts, |c| {
+        if c.release > 0.0 {
+            (own.dot(c.toward) - c.release).max(0.0)
+        } else {
+            c.closing_limit
+        }
+    });
+    let walk = limit(own, contacts, &walk_limits);
+    // The rest of the push, less whatever speed the body already leaves at.
+    // Never faster than the nearest body asks: several on one side would add up
+    // and throw this one past them.
+    let need = |c: &Contact| (c.release - own.dot(c.toward).abs()).max(0.0);
+    let push: Vec2 = contacts.iter().map(|c| c.toward * -need(c)).sum();
+    let push = push.clamp_length_max(contacts.iter().map(need).fold(0.0, f32::max));
+    // A push out of one body must not carry this one into another, nor an NPC
+    // deeper into a player it already touches.
+    let shove_limits = speeds(contacts, |c| {
+        if c.release > 0.0 && reader.kind == BodyKind::Player {
+            f32::INFINITY
+        } else {
+            (c.closing_limit - walk.dot(c.toward)).max(0.0)
+        }
+    });
+    let shove = nearest_within(push, contacts, &shove_limits);
+    if own == wanted && walk == own && shove == Vec2::ZERO {
+        return None;
+    }
+    Some(SpacedMotion {
+        own: Vec3::new(own.x, velocity.y, own.y),
+        resistance: level(walk - own),
+        shove: level(shove),
+    })
+}
+
+/// Apply spacing to a player about to sweep. Its own velocity keeps what spacing
+/// leaves of it; the returned part, resistance and shove, moves it through this
+/// tick's sweep and is gone afterwards.
+pub(super) fn space_player(
+    component: &mut PlayerMovementComponent,
+    collision: &CombinedCollisionWorld<'_>,
+    position: Vec3,
+    carry_ground: GroundRef,
+    bodies: &[NearBody],
+    dt: f32,
+) -> Vec3 {
+    let capsule = body_capsule(component);
+    let reader = SpacedBody {
+        centre: position,
+        radius: capsule.radius,
+        half_extent: capsule.half_height + capsule.radius,
+        kind: BodyKind::Player,
+    };
+    let Some(motion) = space_motion(&reader, component.velocity, bodies, dt) else {
+        return Vec3::ZERO;
+    };
+    // Out of the protected layers first: they rejoin next tick, and one left
+    // running into a body would come back as a kick away from it.
+    let blocked = component.velocity - motion.own;
+    let blocked = drop_blocked(&mut component.push_velocity, blocked);
+    drop_blocked(&mut component.knockback_velocity, blocked);
+    component.velocity = motion.own;
+    let shove = if component.is_grounded() {
+        hold_shove_at_ledge(
+            collision,
+            capsule,
+            apply_mover_carry(position, carry_ground, collision),
+            motion.own + motion.resistance,
+            motion.shove,
+            dt,
+            player_step_params(component),
+        )
+    } else {
+        motion.shove
+    };
+    motion.resistance + shove
+}
+
+/// Take `blocked`, the velocity a limit removed, out of `layer` as far as the
+/// layer runs that way. Returns what is left for the next layer.
+pub(super) fn drop_blocked(layer: &mut Vec3, blocked: Vec3) -> Vec3 {
+    let direction = blocked.normalize_or_zero();
+    let dropped = direction * layer.dot(direction).clamp(0.0, blocked.length());
+    *layer -= dropped;
+    blocked - dropped
+}
+
+/// One body whose height overlaps the reader's.
+#[derive(Debug, Clone, Copy, Default)]
+struct Contact {
+    /// Unit direction from the reader to the body.
+    toward: Vec2,
+    offset: Vec2,
+    min_distance: f32,
+    /// Fastest the reader's own velocity may run along `toward`.
+    closing_limit: f32,
+    /// Speed the overlap pushes back at; zero outside the distance.
+    release: f32,
+}
+
+impl Contact {
+    fn between(reader: &SpacedBody, near: &NearBody, dt: f32) -> Option<Self> {
+        let other = &near.body;
+        let above = (other.centre.y - reader.centre.y).abs();
+        if above >= reader.half_extent + other.half_extent {
+            return None;
+        }
+        let offset = horizontal(other.centre - reader.centre);
+        let distance = offset.length();
+        let toward = if distance > COINCIDENT_DISTANCE {
+            offset / distance
+        } else if near.leaves_toward_positive_x {
+            Vec2::NEG_X
+        } else {
+            Vec2::X
+        };
+        let min_distance = min_body_distance(reader.radius, other.radius);
+        let inside = min_distance - distance;
+        let press = match (reader.kind, other.kind) {
+            (BodyKind::Player, BodyKind::Npc) => PRESS_NPC_SPEED,
+            (BodyKind::Player, BodyKind::Player) => PRESS_TEAMMATE_SPEED,
+            // An NPC never pushes a player. NPCs keep apart by steering.
+            (BodyKind::Npc, _) => 0.0,
+        };
+        let gap_share = match (reader.kind, other.kind) {
+            (BodyKind::Player, BodyKind::Player) => 0.5,
+            _ => 1.0,
+        };
+        let overlapping = inside > CONTACT_SLACK;
+        Some(Self {
+            toward,
+            offset,
+            min_distance,
+            closing_limit: press + (-inside).max(0.0) * gap_share / dt,
+            release: if overlapping {
+                (inside * RELEASE_SHARE / dt).min(MAX_SHOVE_SPEED)
+            } else {
+                0.0
+            },
+        })
+    }
+
+    /// Whether a body moving along `velocity` would come within the distance if
+    /// it kept going. A body walking past one stays clear of its limit.
+    fn is_ahead_of(&self, velocity: Vec2) -> bool {
+        self.release > 0.0
+            || velocity
+                .try_normalize()
+                .is_some_and(|heading| heading.perp_dot(self.offset).abs() < self.min_distance)
+    }
+}
+
+/// One closing speed per contact, m/s; infinite where nothing limits.
+type ClosingSpeeds = [f32; MAX_NEAR_BODIES];
+
+fn speeds(contacts: &[Contact], speed: impl Fn(&Contact) -> f32) -> ClosingSpeeds {
+    let mut speeds = [f32::INFINITY; MAX_NEAR_BODIES];
+    for (slot, contact) in speeds.iter_mut().zip(contacts) {
+        *slot = speed(contact);
+    }
+    speeds
+}
+
+/// The velocity nearest `velocity` that closes on no contact in its way faster
+/// than `limits`. Sliding around one body can turn it toward another, so
+/// contacts join until none is left ahead.
+fn limit(velocity: Vec2, contacts: &[Contact], limits: &ClosingSpeeds) -> Vec2 {
+    let mut held = [f32::INFINITY; MAX_NEAR_BODIES];
+    let mut limited = velocity;
+    loop {
+        let mut joined = false;
+        for (index, contact) in contacts.iter().enumerate() {
+            if held[index].is_infinite()
+                && limited.dot(contact.toward) > limits[index]
+                && contact.is_ahead_of(limited)
+            {
+                held[index] = limits[index];
+                joined = true;
+            }
+        }
+        if !joined {
+            return limited;
+        }
+        limited = nearest_within(velocity, contacts, &held);
+    }
+}
+
+/// The point nearest `velocity` within every limit, solved exactly, so contact
+/// order never shows in the answer: `velocity` itself, its projection on one
+/// limit, or the corner where two meet. No limit is negative, so standing still
+/// is always within them.
+fn nearest_within(velocity: Vec2, contacts: &[Contact], limits: &ClosingSpeeds) -> Vec2 {
+    let within = |v: Vec2| {
+        contacts
+            .iter()
+            .zip(limits)
+            .all(|(contact, limit)| v.dot(contact.toward) <= limit + SPEED_SLACK)
+    };
+    if within(velocity) {
+        return velocity;
+    }
+    let mut nearest = Vec2::ZERO;
+    let mut consider = |candidate: Vec2| {
+        if velocity.distance_squared(candidate) < velocity.distance_squared(nearest)
+            && within(candidate)
+        {
+            nearest = candidate;
+        }
+    };
+    for (index, contact) in contacts.iter().enumerate() {
+        let limit = limits[index];
+        if limit.is_infinite() {
+            continue;
+        }
+        let toward = contact.toward;
+        consider(velocity - toward * (velocity.dot(toward) - limit));
+        for (other, other_limit) in contacts.iter().zip(limits).skip(index + 1) {
+            let spread = toward.perp_dot(other.toward);
+            if other_limit.is_infinite() || spread.abs() < PARALLEL_SPREAD {
+                continue;
+            }
+            consider((other.toward.perp() * -limit + toward.perp() * other_limit) / spread);
+        }
+    }
+    nearest
+}
+
+fn horizontal(v: Vec3) -> Vec2 {
+    Vec2::new(v.x, v.z)
+}
+
+fn level(v: Vec2) -> Vec3 {
+    Vec3::new(v.x, 0.0, v.y)
+}

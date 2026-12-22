@@ -240,6 +240,7 @@ fn spawned_pawn_rests_on_the_floor_not_in_it() {
                 environment,
                 DT,
                 position,
+                &[],
                 |_| true,
             )
             .0;

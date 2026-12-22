@@ -722,6 +722,7 @@ pub(crate) fn replay_with_armed(
         environment,
         dt,
         transform.position,
+        &[],
         armed,
     );
     let mut new_transform = transform;

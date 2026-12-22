@@ -405,6 +405,7 @@ fn real_dummy_splash_direct_settled_player_eye_aim_hits_local_and_display_copy()
             ),
             1.0 / 60.0,
             transform.position,
+            &[],
             |_| false,
         )
         .0;

@@ -2019,6 +2019,27 @@ fn driven_agent_mesh(current_state: &str) -> MeshComponent {
     )
 }
 
+/// A chasing enemy whose 2 m contact attack fires whenever it is in reach.
+pub(super) fn spawn_attacker_at_standoff(
+    registry: &mut EntityRegistry,
+    position: Vec3,
+    standoff: f32,
+) -> EntityId {
+    let enemy = spawn_driven_agent(registry, position, ATTACK_STATE, "attack");
+    let mut graph = driven_agent_graph();
+    graph
+        .attacks
+        .get_mut("attack")
+        .expect("the graph declares the attack")
+        .standoff_distance = Some(standoff);
+    let mut brain = brain_in_state(&graph, ATTACK_STATE);
+    brain.home_anchor = position;
+    registry
+        .set_component(enemy, brain)
+        .expect("attacker brain should attach");
+    enemy
+}
+
 /// Spawn a behavior-graph enemy staged directly into one of its declared states.
 fn spawn_driven_agent(
     registry: &mut EntityRegistry,
@@ -4398,11 +4419,13 @@ fn run_movement_tick_applies_local_command_only_to_marked_pawn() {
         drop_pressed: false,
     };
 
+    let bodies = crate::body_spacing::BodySnapshot::take(&registry.borrow());
     let events = super::run_movement_tick(
         &registry,
         &floor_world(),
         postretro_collision::EnvironmentView::level_only(GRAVITY),
         &input,
+        &bodies,
         DT,
     );
 
@@ -4474,11 +4497,13 @@ fn run_movement_tick_no_marker_fallback_drives_first_movement_pawn_only() {
         drop_pressed: false,
     };
 
+    let bodies = crate::body_spacing::BodySnapshot::take(&registry.borrow());
     let events = super::run_movement_tick(
         &registry,
         &floor_world(),
         postretro_collision::EnvironmentView::level_only(GRAVITY),
         &input,
+        &bodies,
         DT,
     );
 
@@ -4547,11 +4572,13 @@ fn run_movement_tick_invalid_marker_fallback_drives_first_movement_pawn_only() {
         drop_pressed: false,
     };
 
+    let bodies = crate::body_spacing::BodySnapshot::take(&registry.borrow());
     let events = super::run_movement_tick(
         &registry,
         &floor_world(),
         postretro_collision::EnvironmentView::level_only(GRAVITY),
         &input,
+        &bodies,
         DT,
     );
 

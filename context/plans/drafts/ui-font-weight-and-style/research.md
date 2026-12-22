@@ -17,12 +17,13 @@ Read at f9d6d107. cosmic-text 0.19.0 and glyphon 0.12.0 are the pinned versions,
 ## Files that mislabel themselves
 - Source: `register_font` accepts a file only when the family name inside it matches the manifest key, and weight comes from the file.
 - Probe: a file registered through `push_face_info` under a new family and weight draws as declared, though its own metadata named another family at weight 400. A variable file declared at 400 draws at 400. A host bold fallback face was loaded and never chosen.
+- Source: `FaceInfo` also carries the file's width class (`stretch`), and `fontdb`'s query and `FontMatchKey` both compare it before style. When a family's upright and italic files declare different width classes, a request can draw the wrong side with no warning. Not run.
 
 ## Italics
 - Source: `override_fake_italic` in cosmic-text's `shape.rs` sets the slant flag when italic is asked for and the chosen face is upright. The flag is part of `CacheKey`, and glyphon keys its atlas by `CacheKey`.
 - Probe, with upright and italic faces at 400 and 700 declared under one family: each combination draws from its own face. Upright 174.30 and 180.31 wide, italic 176.45 and 182.36.
 - Probe: with no italic face, italic text draws the upright face slanted. Layout width stays 174.30, and the glyph boxes widen from 145 to 176 px in total, so the last letter overhangs its measured width.
-- Probe: with italic at 400 only, a request for italic 700 picks the italic face.
+- Probe: with upright faces at 400 and 700 and an italic face at 400, a request for italic 700 picks the italic face. That face was a variable file, so its own `wght` range admitted 700; a static italic was not run, and by source it would lose to the upright 700.
 - Google Fonts ships each family's variable italic as a second file: Inter 906,596 B, JetBrains Mono 191,556 B.
 
 ## Embedded fonts
@@ -46,3 +47,10 @@ Read at f9d6d107. cosmic-text 0.19.0 and glyphon 0.12.0 are the pinned versions,
 - Every theme token today holds one value: a color, a family or a length. A combined `{ family, weight }` font token would be the exception. `getDesignTokens` also treats nested objects as groups, so that shape needs a reserved `family` key.
 - Buttons and sliders have no font prop. Their labels resolve through `primary` (`resolve_font(&None, …)`), so a required default weight reaches them the same way.
 - The cost of separate tokens: a theme cannot promise that a family supplies a weight. The check moves from theme install to first use.
+
+## Pin table
+| id | Scenario | Ordering | Expected outcome |
+|---|---|---|---|
+| P1 | Staged reload while a non-frontend modal is open | pause menu pushed → a weight token and that menu's own `fontStyle` change → commit | The open menu redraws at the new token weight and keeps its old style (`ui.md` §1.1, staged replacement). Closed and reopened, it draws the new style. Always-on trees and the open frontend menu take both changes at once |
+| P2 | Staged reload that changes `fonts` too | boot with a 400 file alone → the author adds a 700 file and a new family, and sets text to 700 → commit → restart | After the commit, 700 text draws from the 400 file with the substitution warning, and the new family counts as unregistered. After the restart both new files draw |
+| P3 | One substitution across layout, drawing and theme installs | layout measures → the renderer shapes the same text → more frames → theme install → layout and drawing again | One warning for the first install's frames, one more after the second install |

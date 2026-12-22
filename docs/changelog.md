@@ -60,6 +60,13 @@ someone holding the previous version's bundle takes.
   `defineViewmodelMotion`, tune that and add look lag, fire and landing kicks,
   a reload dip and an idle drift. See "First-person weapon motion" in
   `docs/scripting-reference.md`.
+- Font weight and italics for UI text. `Text` takes `fontWeight`, a theme
+  token or a number, and `fontStyle: "italic"`. Themes gain a `fontWeight`
+  group with `regular` and `strong`, and Inter and JetBrains Mono now draw at
+  every weight they come in. A family in `fonts` may give one file per weight,
+  and its italics, or one variable font file. The family name you write is now
+  the one that counts, where a font whose own name differed was skipped before.
+  See "Font files" in `docs/scripting-reference.md`.
 - Friendly fire. `friendlyFire(from, to, { damage, knockback?, dispatch?,
   shots? })` rows and `friendlyFireDefaults` in `defineMod` decide what a hit
   between factions does, and whether its shot passes the body. The

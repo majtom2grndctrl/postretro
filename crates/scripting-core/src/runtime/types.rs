@@ -359,9 +359,9 @@ pub struct ModManifestResult {
     /// run. Counts were clamped to the engine caps, or defaulted to 1, with a
     /// warning at parse time.
     pub saves: Option<SavesManifest>,
-    /// Font assets (family → TTF path) from the mod manifest's `fonts` field.
-    /// Default (empty) when absent. Installed via `register_ui_font` by the
-    /// boot caller.
+    /// Font assets (family → files) from the mod manifest's `fonts` field.
+    /// Default (empty) when absent. The boot caller registers them with the
+    /// session's font system.
     pub fonts: ModFontAssets,
     /// Map catalog entries from the mod manifest's `maps` field. Empty when absent.
     /// Drained into `DataRegistry` by the boot caller after `run_mod_init`

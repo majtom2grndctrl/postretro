@@ -4,7 +4,9 @@
 
 use taffy::prelude::{AlignItems, Size, Style, length};
 
-use super::super::descriptor::{Align, Border, ColorValue, Easing, SpacingValue};
+use super::super::descriptor::{
+    Align, Border, ColorValue, Easing, FontWeight, FontWeightValue, SpacingValue,
+};
 use super::super::style_ranges::StyleRanges;
 use super::super::theme::UiTheme;
 
@@ -118,6 +120,22 @@ pub fn resolve_font(font: &Option<String>, theme: &UiTheme) -> String {
                 primary()
             }
         },
+    }
+}
+
+/// Resolve a `text` widget's optional weight to a number. Absent takes the
+/// theme's `regular` token. An unknown token degrades to the same and logs one
+/// warning per tree build. A theme that somehow lacks `regular` falls back to
+/// the engine's value for it.
+pub fn resolve_font_weight(weight: Option<&FontWeightValue>, theme: &UiTheme) -> FontWeight {
+    let regular = || theme.font_weight("regular").unwrap_or(FontWeight::REGULAR);
+    match weight {
+        None => regular(),
+        Some(FontWeightValue::Literal(weight)) => *weight,
+        Some(FontWeightValue::Token(name)) => theme.font_weight(name).unwrap_or_else(|| {
+            log::warn!("[UI] unknown fontWeight token '{name}' — using the regular weight");
+            regular()
+        }),
     }
 }
 

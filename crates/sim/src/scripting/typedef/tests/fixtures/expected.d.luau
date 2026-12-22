@@ -1516,12 +1516,14 @@ export type SavesManifest = {
   runSlots: number,
 }
 
---- Theme token maps supplied via `ModManifest.theme`. Three category-scoped maps: colors (linear-RGBA), fonts (registered family name), spacing (logical px). Each is optional; overrides merge per-token into the engine default.
+--- Theme token maps supplied via `ModManifest.theme`. Four category-scoped maps: colors (linear-RGBA), fonts (registered family name), font weights (whole numbers from 1 to 1000), spacing (logical px). Each is optional; overrides merge per-token into the engine default.
 export type ThemeTokens = {
   --- Color tokens: token name → linear-RGBA `[r, g, b, a]`. Optional.
   colors: { [string]: {number} }?,
   --- Font tokens: token name → registered family name. Optional.
   fonts: { [string]: string }?,
+  --- Font weight tokens: token name → whole number from 1 to 1000. Optional. Text that names no weight draws at `regular` (engine default 400); `strong` (700) is the shared name for emphasis. A bad token warns and is skipped.
+  fontWeights: { [string]: number }?,
   --- Spacing tokens: token name → logical px. Optional.
   spacing: { [string]: number }?,
 }
@@ -1988,10 +1990,10 @@ export type ModManifest = {
   presentationTemplates: {PresentationTemplate}?,
   --- Fact-driven passive overlays: one descriptor, or an array with at most one per source kind (`damagedEnemies`, `assistableTeammates`). A repeated kind keeps the first and warns; a malformed descriptor is skipped with a warning. The declaration is host-local: in single player it is local, and in co-op the host selects damaged enemies for every machine while assistable-teammate markers are derived on each machine.
   presentationOverlays: PresentationOverlays?,
-  --- Theme token overrides (colors/fonts/spacing). Optional; merged per-token into the engine default.
+  --- Theme token overrides (colors/fonts/fontWeights/spacing). Optional; merged per-token into the engine default.
   theme: ThemeTokens?,
-  --- Font assets: family name → TTF asset path. Optional; changing custom font assets requires an engine restart.
-  fonts: { [string]: string }?,
+  --- Font files: family name → its files. Optional; changing them requires an engine restart. A family is one path, a map from weight to path, or `{ normal, italic }` with either form on each side; `normal` is required, and style keys never mix with weight keys. These keys name the font, whatever the file says about itself. A bad key inside a family warns and is skipped; a family with no usable upright file warns and is skipped alone.
+  fonts: { [string]: FontFamily }?,
   --- UI images: image name → PNG path relative to the mod root. Optional. Each loads into the UI image registry under its name, so any tree can show it with `Image({ asset: name })` or a `Tree` `background`. Most load at mod init and after a hot reload; an image only loading trees draw (a map's `loadingTree`, `loading.tree`, or your `loadingScreen`) loads in the background while its loading screen shows and is released when the load ends, unless a level's own trees draw it too. Names beginning `engine/` are reserved. A reserved name, a non-string value, a path that leaves the mod, a missing file, or an undecodable PNG warns and skips that entry.
   uiImages: { [string]: string }?,
   --- Mod-wide loading screen. Optional; omission shows the engine fallback loading screen.
@@ -3312,6 +3314,18 @@ export type PresentationOverlay = {
 --- one per source kind.
 export type PresentationOverlays = PresentationOverlay | {PresentationOverlay}
 
+--- Files for one style of a font family: one path, or a map from weight (a whole
+--- number from 1 to 1000) to path. A plain path to a variable file supplies its
+--- whole weight range; a plain path to a static file supplies the one weight that
+--- file declares. A file under a weight key draws only at that weight. Paths are
+--- relative to the mod root.
+export type FontFiles = string | { [number]: string }
+
+--- One font family: the files for its upright style alone, or
+--- `{ normal, italic }`. `normal` is required, and style keys never mix with
+--- weight keys.
+export type FontFamily = FontFiles | { normal: FontFiles, italic: FontFiles? }
+
 --- Crossing condition: fires when the watched slot crosses the threshold in
 --- one direction. Exactly one of `below`/`above` is given. `max` is the
 --- denominator the threshold is a fraction of; omit it for a raw-value
@@ -3724,7 +3738,7 @@ export type ModManifestInput = {
   presentationTemplates: {PresentationTemplate}?,
   presentationOverlays: PresentationOverlays?,
   theme: ThemeTokens?,
-  fonts: { [string]: string }?,
+  fonts: { [string]: FontFamily }?,
   uiImages: { [string]: string }?,
   loading: ModLoading?,
   maps: {ModMapEntry}?,
@@ -3992,6 +4006,10 @@ export type ThemeTokenTree<Leaf> = { [string]: Leaf | ThemeTokenTree<Leaf> }
 export type ThemeDefinition = {
   color: ThemeTokenTree<ThemeColorValue>?,
   font: ThemeTokenTree<string>?,
+  --- Font weight tokens: whole numbers from 1 to 1000. `regular` (engine default
+  --- 400) draws all text that names no weight; `strong` (700) is the shared name
+  --- for emphasis.
+  fontWeight: ThemeTokenTree<number>?,
   spacing: ThemeTokenTree<number>?,
 }
 --- Runtime-authenticated SDK token records. These Luau aliases are structural
@@ -3999,6 +4017,7 @@ export type ThemeDefinition = {
 --- by `getDesignTokens(theme)`.
 export type ColorToken = { __postretroToken: "color", token: string }
 export type FontToken = { __postretroToken: "font", token: string }
+export type FontWeightToken = { __postretroToken: "fontWeight", token: string }
 export type SpacingToken = { __postretroToken: "spacing", token: string }
 --- Luau cannot express the exact nested token shape derived from a concrete
 --- `defineTheme` argument. This open tree preserves token category safety while
@@ -4007,12 +4026,15 @@ export type DesignTokenTree<Token> = Token & { [string]: DesignTokenTree<Token> 
 export type DesignTokens = {
   color: DesignTokenTree<ColorToken>,
   font: DesignTokenTree<FontToken>,
+  fontWeight: DesignTokenTree<FontWeightToken>,
   spacing: DesignTokenTree<SpacingToken>,
 }
 --- Manifest-compatible flat theme maps returned from `defineTheme`.
 export type DefinedTheme = {
   colors: { [string]: ThemeColorValue },
   fonts: { [string]: string },
+  --- Present only when the theme declares a `fontWeight` group.
+  fontWeights: { [string]: number }?,
   spacing: { [string]: number },
 }
 
@@ -4136,7 +4158,10 @@ export type ReactionHandleRef = { name: string }
 export type WidgetDescriptor = { [string]: any }
 
 --- Props for `Text`. `content` is `LocalizedText`. `fontSize` defaults to 12; `color` to opaque white.
-export type TextProps = { content: LocalizedText, fontSize: number?, color: WidgetColor?, font: FontToken?, bind: TextBindProp?, styleRanges: StyleRangesProp?, id: string?, focusNeighbors: FocusNeighborsProp?, visibleWhen: Predicate?, role: WidgetRole?, mask: boolean? }
+--- `fontWeight` is a token from `getDesignTokens(theme)` or a whole number from 1 to 1000. Prefer a token: a
+--- theme cannot restyle a number. Omitted, the text draws at the theme's `regular` weight. `fontStyle` defaults
+--- to `"normal"`; a family with no italic file draws `"italic"` as its upright file slanted.
+export type TextProps = { content: LocalizedText, fontSize: number?, color: WidgetColor?, font: FontToken?, fontWeight: (FontWeightToken | number)?, fontStyle: ("normal" | "italic")?, bind: TextBindProp?, styleRanges: StyleRangesProp?, id: string?, focusNeighbors: FocusNeighborsProp?, visibleWhen: Predicate?, role: WidgetRole?, mask: boolean? }
 
 --- Props for `Panel`. `bind` is a `PanelBindProp` (color slot).
 export type PanelProps = { fill: WidgetColor, border: BorderProp?, bind: PanelBindProp?, styleRanges: StyleRangesProp?, id: string?, focusNeighbors: FocusNeighborsProp?, visibleWhen: Predicate?, role: WidgetRole? }

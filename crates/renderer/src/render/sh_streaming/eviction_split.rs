@@ -134,7 +134,7 @@ pub(super) struct EvictionSplit {
     /// eviction gap.
     #[cfg(feature = "dev-tools")]
     runs: u64,
-    /// The captured batches' sampled runs once merged across clusters,
+    /// The captured batches' word runs once merged across clusters,
     /// promoted clusters' runs included when a promotion shares the batch.
     #[cfg(feature = "dev-tools")]
     merged_runs: u64,
@@ -184,7 +184,7 @@ impl EvictionSplit {
         }
     }
 
-    /// A captured eviction batch: its merged sampled runs and the
+    /// A captured eviction batch: its merged word runs and the
     /// tile-reference table it searched.
     pub(super) fn count_capture(&mut self, merged_runs: usize, tiles: u32, tile_entries: usize) {
         #[cfg(feature = "dev-tools")]

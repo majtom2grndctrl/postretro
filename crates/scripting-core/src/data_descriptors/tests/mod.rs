@@ -10,6 +10,7 @@ mod entity;
 mod equipment;
 mod equipment_sdk;
 mod fluids;
+mod fonts;
 mod frontend;
 mod g2_fields;
 mod ghost_styles;

@@ -2903,13 +2903,12 @@ impl App {
         let Some(renderer) = self.renderer.as_mut() else {
             return;
         };
-        let descriptor = postretro_ui::theme::ThemeDescriptor {
-            colors: self.mod_theme_override.colors.clone(),
-            fonts: self.mod_theme_override.fonts.clone(),
-            spacing: self.mod_theme_override.spacing.clone(),
-        };
+        let descriptor = self.mod_theme_override.clone().into();
         let merged = postretro_ui::theme::UiTheme::engine_default().with_override(&descriptor);
         renderer.set_ui_theme(merged);
+        if let Some(session) = self.session.as_mut() {
+            session.font_system.rearm_substitution_warnings();
+        }
     }
 
     fn frontend_menu_tree_name(&self) -> &str {
@@ -3054,10 +3053,10 @@ impl App {
 
     /// Install a mod manifest's theme tokens and font assets into the live UI
     /// runtime, at the mod-init drain (before the authoring VM context drops). G1b
-    /// Task 4. Both halves degrade per `ui.md` §5: a missing/unreadable font file
-    /// or a non-registering face produces a named load-time diagnostic and is
-    /// skipped; the theme merge tolerates unknown tokens (they degrade visibly at
-    /// widget-resolution time — magenta/`primary`/zero, warn-once — never here).
+    /// Task 4. Both halves degrade per `ui.md` §5: a font file that cannot be used
+    /// is warned about and skipped; the theme merge tolerates unknown tokens (they
+    /// degrade visibly at widget-resolution time — magenta/`primary`/`regular`/zero,
+    /// warn-once — never here).
     /// Theme commit is snapshot-style: an empty override resets to engine default.
     fn install_mod_ui_theme_and_fonts(
         &mut self,
@@ -3066,40 +3065,15 @@ impl App {
     ) {
         self.commit_mod_ui_theme(theme);
 
-        // Fonts: family → TTF path. Resolve each path against the mod content root
-        // (itself cwd-relative at runtime per ui.md §5), read the bytes, and
-        // register the face. A missing/unreadable file or a non-registering face is
-        // logged and skipped — the `font` token then degrades to a system fallback
-        // at shape time, but boot never aborts.
-        let content_root = self.content_root.clone();
-        let (Some(renderer), Some(session)) = (self.renderer.as_mut(), self.session.as_mut())
-        else {
+        let Some(session) = self.session.as_mut() else {
             return;
         };
-        for (family, rel_path) in fonts.families {
-            let path = content_root.join(&rel_path);
-            let bytes = match postretro_ui::text::read_font_file(&path) {
-                Ok(bytes) => bytes,
-                Err(err) => {
-                    log::warn!(
-                        "[UI] mod font '{family}' file '{}' could not be read ({err}); \
-                         skipping — the font token falls back to a system face",
-                        path.display(),
-                    );
-                    continue;
-                }
-            };
-            if renderer.register_ui_font(&mut session.font_system, &family, bytes) {
-                log::info!(
-                    "[UI] registered mod font '{family}' from '{}'",
-                    path.display()
-                );
-            } else {
-                log::warn!(
-                    "[UI] mod font '{family}' from '{}' registered no matching face \
-                     (malformed file or family-name mismatch); skipping",
-                    path.display(),
-                );
+        for (family, files) in &fonts.families {
+            if session
+                .font_system
+                .register_mod_family(&self.content_root, family, files)
+            {
+                log::info!("[UI] registered mod font '{family}'");
             }
         }
     }

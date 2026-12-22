@@ -266,7 +266,9 @@ pub fn rust_to_ts(ty_name: &str) -> String {
         "ThemeColorMap" => {
             "{ readonly [token: string]: readonly [number, number, number, number] }".to_string()
         }
-        "FontFamilyMap" => "{ readonly [token: string]: string }".to_string(),
+        "ThemeFontMap" => "{ readonly [token: string]: string }".to_string(),
+        "ThemeFontWeightMap" => "{ readonly [token: string]: number }".to_string(),
+        "FontFamilyMap" => "{ readonly [family: string]: FontFamily }".to_string(),
         "ThemeSpacingMap" => "{ readonly [token: string]: number }".to_string(),
         "ModLoading" => "ModLoading".to_string(),
         "SavesManifest" => "SavesManifest".to_string(),
@@ -490,7 +492,9 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         "ThemeTokens" => "ThemeTokens".to_string(),
         "AnchoredTree" => "AnchoredTreeDescriptor".to_string(),
         "ThemeColorMap" => "{ [string]: {number} }".to_string(),
-        "FontFamilyMap" => "{ [string]: string }".to_string(),
+        "ThemeFontMap" => "{ [string]: string }".to_string(),
+        "ThemeFontWeightMap" => "{ [string]: number }".to_string(),
+        "FontFamilyMap" => "{ [string]: FontFamily }".to_string(),
         "ThemeSpacingMap" => "{ [string]: number }".to_string(),
         "ModLoading" => "ModLoading".to_string(),
         "SavesManifest" => "SavesManifest".to_string(),

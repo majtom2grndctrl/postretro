@@ -32,8 +32,9 @@ impl MoverTable {
     }
 }
 
-/// Word spans of one indirection buffer: each a start index into the dense
-/// grid and its length, with every word's value in `words`, in span order.
+/// Word spans of the compose indirection buffer: each a start index into the
+/// dense grid and its length, with every word's value in `words`, in span
+/// order.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(super) struct WordSpans {
     pub(super) spans: Vec<(u32, u32)>,
@@ -77,15 +78,15 @@ impl WordSpans {
 pub(super) type MomentTexel = (u32, [u16; 4]);
 
 /// One promotion and eviction pass's writes, or one victim round's: the
-/// zeroed and published words, the moment texels, the cleared row pairs and
-/// the released mover cells. Packed into copies on the stream thread.
+/// zeroed compose words, the moment texels (which carry the sampled words),
+/// the cleared row pairs and the released mover cells. Packed into copies on
+/// the stream thread.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(super) struct WordRequest {
     /// `(sparse family, row)`: each pair zeroed. Checked against the row
     /// table at request.
     pub(super) row_clears: Vec<(u32, u32)>,
     pub(super) compose: WordSpans,
-    pub(super) sampled: WordSpans,
     /// In request order: the last texel per probe wins.
     pub(super) moments: Vec<MomentTexel>,
     /// A released cell's base word, by table and byte offset.
@@ -96,7 +97,6 @@ impl WordRequest {
     pub(super) fn is_empty(&self) -> bool {
         self.row_clears.is_empty()
             && self.compose.is_empty()
-            && self.sampled.is_empty()
             && self.moments.is_empty()
             && self.mover_releases.is_empty()
     }
@@ -108,15 +108,12 @@ impl WordRequest {
         let WordRequest {
             row_clears,
             compose,
-            sampled,
             moments,
             mover_releases,
         } = piece;
         append_or_take(&mut self.row_clears, row_clears);
         append_or_take(&mut self.compose.spans, compose.spans);
         append_or_take(&mut self.compose.words, compose.words);
-        append_or_take(&mut self.sampled.spans, sampled.spans);
-        append_or_take(&mut self.sampled.words, sampled.words);
         append_or_take(&mut self.moments, moments);
         append_or_take(&mut self.mover_releases, mover_releases);
     }

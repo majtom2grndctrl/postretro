@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use postretro_entities::SlotValue;
-use postretro_foundation::ModThemeTokens;
+use postretro_foundation::{FontFamilyFiles, ModThemeTokens};
 use postretro_scripting_core::data_descriptors::RegisteredUiTree;
 use postretro_scripting_core::runtime::StagedManifestCommitOutcome;
 use postretro_scripting_core::staged_manifest::{
@@ -56,6 +56,8 @@ fn text_tree(content: &str, color: ColorValue, font: Option<String>) -> Anchored
             font_size: 18.0,
             color,
             font,
+            font_weight: None,
+            font_style: None,
             bind: None,
             style_ranges: None,
             id: None,
@@ -179,11 +181,7 @@ fn apply_staged_ui_snapshot(
 }
 
 fn merge_theme(tokens: ModThemeTokens) -> UiTheme {
-    UiTheme::engine_default().with_override(&ThemeDescriptor {
-        colors: tokens.colors,
-        fonts: tokens.fonts,
-        spacing: tokens.spacing,
-    })
+    UiTheme::engine_default().with_override(&tokens.into())
 }
 
 fn approx_color(got: [f32; 4], want: [f32; 4]) -> bool {
@@ -442,29 +440,18 @@ fn mod_theme_token_overrides_engine_default_in_a_rendered_panel() {
     );
 }
 
-/// An on-disk TTF for the runtime font-load path. The repository ships no mod
-/// font, so this borrows the `ui` crate's own `assets/fonts/` — the same files it
-/// embeds. Test-only reach across crate directories; production runtime fonts come
-/// from mod content.
-fn workspace_font(file_name: &str) -> PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../ui/assets/fonts")
-        .join(file_name)
-}
-
 #[test]
 fn runtime_registered_font_is_usable_by_a_text_widget_font_token() {
-    let bytes = postretro_ui::text::read_font_file(&workspace_font("JetBrainsMono-Regular.ttf"))
-        .expect("runtime font asset reads from the workspace");
-    let mut font_system = postretro_ui::text::FontSystem::new();
-    font_system.db_mut().load_font_data(bytes);
-    assert!(
-        postretro_ui::text::font_family_is_registered(&font_system, "JetBrains Mono"),
-        "runtime-loaded face registers its family",
-    );
+    let fonts_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui/assets/fonts");
+    let mut font_system = font_system();
+    assert!(font_system.register_mod_family(
+        &fonts_dir,
+        "Terminal",
+        &FontFamilyFiles::single("JetBrainsMono-Variable.ttf"),
+    ));
 
     let theme = UiTheme::engine_default().with_override(&ThemeDescriptor {
-        fonts: HashMap::from([("modMono".to_string(), "JetBrains Mono".to_string())]),
+        fonts: HashMap::from([("modMono".to_string(), "Terminal".to_string())]),
         ..Default::default()
     });
     let tree = text_tree("123", ColorValue::Literal([1.0; 4]), Some("modMono".into()));
@@ -477,7 +464,7 @@ fn runtime_registered_font_is_usable_by_a_text_widget_font_token() {
         &CellValues::new(),
         0.0,
     );
-    assert_eq!(data.texts[0].family, "JetBrains Mono");
+    assert_eq!(data.texts[0].family, "Terminal");
 }
 
 fn mixed_tree(scope: &str) -> AnchoredTree {
@@ -507,6 +494,8 @@ fn mixed_tree(scope: &str) -> AnchoredTree {
                     font_size: 18.0,
                     color: ColorValue::Literal([1.0; 4]),
                     font: None,
+                    font_weight: None,
+                    font_style: None,
                     bind: Some(TextBind {
                         source: BindSource::Slot {
                             slot: "player.health".into(),
@@ -527,6 +516,8 @@ fn mixed_tree(scope: &str) -> AnchoredTree {
                     font_size: 18.0,
                     color: ColorValue::Literal([1.0; 4]),
                     font: None,
+                    font_weight: None,
+                    font_style: None,
                     bind: Some(TextBind {
                         source: BindSource::Local {
                             local: "count".into(),

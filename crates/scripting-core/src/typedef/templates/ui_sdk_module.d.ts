@@ -29,22 +29,26 @@ declare module "postretro/ui" {
   export type ThemeColorValue = readonly [number, number, number, number];
   const themeTokenBrand: unique symbol;
   /** Runtime-authenticated SDK token record. Widget factories unwrap only records produced by `getDesignTokens(theme)`, not hand-built lookalikes. */
-  export type ThemeToken<Category extends "color" | "font" | "spacing"> = Readonly<{
+  export type ThemeToken<Category extends "color" | "font" | "fontWeight" | "spacing"> = Readonly<{
     __postretroToken: Category;
     token: string;
     readonly [themeTokenBrand]: Category;
   }>;
   export type ColorToken = ThemeToken<"color">;
   export type FontToken = ThemeToken<"font">;
+  export type FontWeightToken = ThemeToken<"fontWeight">;
   export type SpacingToken = ThemeToken<"spacing">;
   export type ThemeTokenTree<Leaf> = { readonly [key: string]: Leaf | ThemeTokenTree<Leaf> };
   /** Nested singular token groups accepted by `defineTheme`. */
   export type ThemeDefinition = {
     readonly color?: ThemeTokenTree<ThemeColorValue>;
     readonly font?: ThemeTokenTree<string>;
+    /** Font weight tokens: whole numbers from 1 to 1000. `regular` (engine default 400) draws all text that names no weight; `strong` (700) is the shared name for emphasis. */
+    readonly fontWeight?: ThemeTokenTree<number>;
     readonly spacing?: ThemeTokenTree<number>;
     readonly colors?: never;
     readonly fonts?: never;
+    readonly fontWeights?: never;
     readonly tokens?: never;
   };
   export type JoinThemePath<Prefix extends string, Key extends string> = Prefix extends "" ? Key : `${Prefix}.${Key}`;
@@ -63,6 +67,7 @@ declare module "postretro/ui" {
   export type DesignTokens<T extends ThemeDefinition> = {
     readonly color: DesignTokenGroup<T["color"], ThemeColorValue, ColorToken>;
     readonly font: DesignTokenGroup<T["font"], string, FontToken>;
+    readonly fontWeight: DesignTokenGroup<T["fontWeight"], number, FontWeightToken>;
     readonly spacing: DesignTokenGroup<T["spacing"], number, SpacingToken>;
   };
   const definedThemeBrand: unique symbol;
@@ -70,6 +75,8 @@ declare module "postretro/ui" {
   export type DefinedTheme<T extends ThemeDefinition> = {
     readonly colors: FlatTokenMap<T["color"], ThemeColorValue, ThemeColorValue>;
     readonly fonts: FlatTokenMap<T["font"], string, string>;
+    /** Present only when the theme declares a `fontWeight` group. */
+    readonly fontWeights?: FlatTokenMap<T["fontWeight"], number, number>;
     readonly spacing: FlatTokenMap<T["spacing"], number, number>;
     readonly [definedThemeBrand]: T;
   };
@@ -181,7 +188,23 @@ declare module "postretro/ui" {
   export function present(template: PresentationTemplate, value: NumberValue): Effect;
 
   /** Props for `Text`. `content` is the fallback/display string; `fontSize` is a finite logical-px number defaulting to 12; `color` is an RGBA tuple or color token defaulting to white. `bind` may replace rendered content from state; `styleRanges` recolors by normalized value. */
-  export type TextProps = { content: LocalizedText; fontSize?: number; color?: WidgetColor; font?: FontToken; bind?: TextBindProp; styleRanges?: StyleRangesProp; id?: string; focusNeighbors?: FocusNeighborsProp; visibleWhen?: Predicate; role?: WidgetRole; mask?: boolean };
+  export type TextProps = {
+    content: LocalizedText;
+    fontSize?: number;
+    color?: WidgetColor;
+    font?: FontToken;
+    /** How heavy the text draws: a `fontWeight` token from `getDesignTokens(theme)`, or a whole number from 1 to 1000. Prefer a token: a theme cannot restyle a number. Omitted, the text draws at the theme's `regular` weight. */
+    fontWeight?: FontWeightToken | number;
+    /** Upright (`"normal"`, the default) or italic. A family with no italic file draws its upright file slanted. */
+    fontStyle?: "normal" | "italic";
+    bind?: TextBindProp;
+    styleRanges?: StyleRangesProp;
+    id?: string;
+    focusNeighbors?: FocusNeighborsProp;
+    visibleWhen?: Predicate;
+    role?: WidgetRole;
+    mask?: boolean;
+  };
   /** Build a `text` widget descriptor. Pure: returns data retained by Rust after manifest/setup load. */
   export function Text(props: TextProps): WidgetDescriptor;
   /** Props for `Panel`. `fill` is required RGBA/token color; `border` is optional 9-slice data; `bind` may replace fill from a numeric RGBA state value. */

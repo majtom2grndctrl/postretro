@@ -21,7 +21,7 @@ use crate::binaries::run_checked;
 use crate::model_textures::bake_model_textures_for_gltf;
 use crate::project::Project;
 
-use super::luau_modules::required_sources;
+use super::luau_modules::required_modules;
 use super::payload::write_marker;
 use super::resolve::{
     EntryExt, Resolved, bake_order, entry_script_choice, outstanding_outputs, resolve_map_set,
@@ -95,10 +95,14 @@ pub(crate) fn resolve_levels(
     })?;
     let mut scanned = scan_map_literals(&script);
     if entry_ext == EntryExt::Luau {
-        let sources = required_sources(&String::from_utf8_lossy(&script), &project.mod_root())
+        let modules = required_modules(&String::from_utf8_lossy(&script), &project.mod_root())
             .map_err(|error| format!("stage 3: {error}"))?;
-        for source in sources {
-            scanned.extend(scan_map_literals(source.as_bytes()));
+        for module in modules {
+            let named = scan_map_literals(module.code.as_bytes());
+            for level in &named {
+                println!("  {} names {level}", module.path.display());
+            }
+            scanned.extend(named);
         }
     }
     let resolved = resolve_map_set(&scanned, project.manifest(), project.root())
@@ -443,7 +447,7 @@ mod tests {
 
         let source = project.mod_root();
         let payload = dir.path().join("payload").join(project.mod_root_rel());
-        copy_filtered_tree(&source, &payload, &source, EntryExt::Js).expect("the mod tree copies");
+        copy_filtered_tree(&source, &payload).expect("the mod tree copies");
         fs::remove_dir_all(&source).unwrap();
 
         for file in ["library.gltf", "library.bin"] {
@@ -469,39 +473,28 @@ mod tests {
         fs::write(path, source).expect("script written");
     }
 
-    // Regression: stage 5 dropped every `.luau` under `scripts/` as source-only,
-    // yet the engine reads a Luau script's required modules from the mod root at
-    // run time. The packaged level then loaded with none of its behavior, and a
-    // start script requiring one failed mod init. A TypeScript mod may still
-    // give a level a Luau data script, so both entry languages ship them.
+    // Regression: stage 5 dropped `.luau` files as source-only, yet the engine
+    // reads a Luau script's required modules from the mod root at run time. The
+    // packaged level then loaded with none of its behavior, and a start script
+    // requiring one failed mod init.
     #[test]
-    fn modules_a_luau_script_requires_ship_in_the_payload() {
-        for (emitted, start_script) in [
-            (EntryExt::Luau, "start-script.luau"),
-            (EntryExt::Js, "start-script.ts"),
-        ] {
-            let (dir, project) = project();
-            write_script(&project, start_script, "");
-            let modules = [
-                "scripts/defenses.luau",
-                "scripts/shared/tuning.luau",
-                "actors/player.luau",
-                "helpers.luau",
-            ];
-            for module in modules {
-                write_script(&project, module, "return {}");
-            }
+    fn every_luau_file_in_a_mod_ships_in_the_payload() {
+        let (dir, project) = project();
+        let modules = [
+            "scripts/defenses.luau",
+            "scripts/shared/tuning.luau",
+            "actors/player.luau",
+            "helpers.luau",
+        ];
+        for module in modules {
+            write_script(&project, module, "return {}");
+        }
 
-            let source = project.mod_root();
-            let payload = dir.path().join("payload").join(project.mod_root_rel());
-            copy_filtered_tree(&source, &payload, &source, emitted).expect("the mod tree copies");
+        let payload = dir.path().join("payload").join(project.mod_root_rel());
+        copy_filtered_tree(&project.mod_root(), &payload).expect("the mod tree copies");
 
-            for module in modules {
-                assert!(
-                    payload.join(module).is_file(),
-                    "{module} ships beside a {start_script} entry"
-                );
-            }
+        for module in modules {
+            assert!(payload.join(module).is_file(), "{module} ships");
         }
     }
 
@@ -563,6 +556,50 @@ mod tests {
         assert_eq!(
             resolved_outputs(&project),
             ["maps/first.prl", "maps/second.prl", "maps/third.prl"]
+        );
+    }
+
+    // Regression: the walk read a module's comments, so a note naming a level
+    // shipped it, and one naming a deleted map failed the whole run. Bundled
+    // TypeScript carries no comments, so a Luau module's count for nothing.
+    #[test]
+    fn stage_three_ignores_comments_in_required_modules_and_commented_requires() {
+        let (_dir, project) = project();
+        for stem in ["first", "second", "retired"] {
+            write_map(&project, stem);
+        }
+        write_script(
+            &project,
+            "start-script.luau",
+            r#"
+            local player = require("./actors/player")
+            -- local old = require("./scripts/old-campaign")
+            local ok, campaign = pcall(require, "./scripts/campaign")
+            return { maps = { { path = "maps/first.prl" }, campaign } }
+            "#,
+        );
+        write_script(
+            &project,
+            "actors/player.luau",
+            "-- feel tuned on maps/deleted.prl\nreturn {}",
+        );
+        write_script(
+            &project,
+            "scripts/old-campaign.luau",
+            r#"return { path = "maps/retired.prl" }"#,
+        );
+        write_script(
+            &project,
+            "scripts/campaign.luau",
+            r#"
+            --[[ was maps/retired.prl ]]
+            return { name = "Act 2 -- the descent", path = "maps/second.prl" }
+            "#,
+        );
+
+        assert_eq!(
+            resolved_outputs(&project),
+            ["maps/first.prl", "maps/second.prl"]
         );
     }
 }

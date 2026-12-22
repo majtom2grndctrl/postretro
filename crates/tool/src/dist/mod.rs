@@ -149,18 +149,10 @@ fn assemble_payload(
     .map_err(|error| format!("stage 5: copy release engine {}: {error}", engine.display()))?;
     launcher::emit_launcher(payload_root, package_name, project.mod_name())?;
 
-    let source_mod_root = project.mod_root();
+    copy_filtered_tree(&core, &payload_root.join(engine_trees::CORE_TREE))?;
     copy_filtered_tree(
-        &core,
-        &payload_root.join(engine_trees::CORE_TREE),
-        &source_mod_root,
-        state.entry_ext,
-    )?;
-    copy_filtered_tree(
-        &source_mod_root,
+        &project.mod_root(),
         &payload_root.join(project.mod_root_rel()),
-        &source_mod_root,
-        state.entry_ext,
     )?;
 
     let payload_mod_root = payload_root.join(project.mod_root_rel());

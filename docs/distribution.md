@@ -157,15 +157,16 @@ compiled `start-script.js`, each level carries its own compiled script, and no
 `.ts` file ships. Luau is not bundled, so **every `.luau` file in your mod ships
 as readable source**, and `require` finds your modules in the payload where it
 found them in development. Keep a `.luau` file you do not want to ship outside
-the mod folder.
+the mod folder. A symbolic link in place of a file that ships stops the run,
+so share a module between projects by copying it in.
 
 ## Choose the levels and bake recipes
 
 The shipped level set is the `maps/<name>.prl` paths written **literally** in
 your mod's emitted entry-script catalog. To add or drop a shipped level, add or
 remove that catalog entry, then make sure its source map exists at
-`content/<mod>/maps/<name>.map`. A run needs at least one: a mod whose entry
-script names no level, like the bundle's empty starter, is refused.
+`content/<mod>/maps/<name>.map`. A run needs at least one: a mod whose scripts
+name no level, like the bundle's empty starter, is refused.
 
 A path the script assembles at runtime rather than writing as a literal ships
 nothing and reports nothing — no stage ever saw the level, so the recipient gets
@@ -173,7 +174,9 @@ a menu entry that loads nothing. Write catalog paths as plain string literals.
 
 The catalog may sit in a file of its own that the start script imports. In Luau,
 load that file with a plain string, as in `require("./scripts/catalog")`: a path
-built at runtime hides the file, and its levels, from the tool.
+built at runtime hides the file, and its levels, from the tool. To drop a level
+from `start-script.luau` itself, delete its path rather than commenting it out:
+the tool reads that file's comments too.
 
 Add a `[[recipes]]` entry to `postretro.toml` when a level needs a non-default
 map source or extra bake arguments. The `output` must match the catalog literal

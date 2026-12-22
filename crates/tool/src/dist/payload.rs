@@ -140,8 +140,11 @@ pub(super) fn remove_if_exists(path: &Path) -> Result<(), String> {
 }
 
 /// Return whether a working-tree path must not enter the payload tree.
-pub(super) fn should_exclude(path: &Path, mod_root: &Path, emitted: EntryExt) -> bool {
-    if has_component(path, ".build-caches")
+///
+/// Luau is no source-only extension: any `.luau` file may be a module a shipped
+/// script requires, which the engine reads from the mod root at run time.
+pub(super) fn should_exclude(path: &Path) -> bool {
+    has_component(path, ".build-caches")
         || has_component_pair(path, "maps", "autosave")
         || matches!(file_name(path), Some(".gitignore" | ".gitkeep"))
         || is_junk_name(file_name(path).unwrap_or_default())
@@ -150,25 +153,10 @@ pub(super) fn should_exclude(path: &Path, mod_root: &Path, emitted: EntryExt) ->
             extension(path),
             Some("map" | "ts" | "md" | "prl" | "js" | "bsp")
         )
-    {
-        return true;
-    }
-
-    // Any other Luau file may be a module a shipped script requires, and the
-    // engine reads those from the mod root at run time. An embedded level script
-    // ships beside them unread: telling the two apart would take a `require` scan
-    // that computed paths defeat.
-    emitted == EntryExt::Js
-        && path.strip_prefix(mod_root) == Ok(Path::new(EntryExt::Luau.file_name()))
 }
 
 /// Copy a content tree while excluding source-only and stale generated files.
-pub(super) fn copy_filtered_tree(
-    source: &Path,
-    destination: &Path,
-    mod_root: &Path,
-    emitted: EntryExt,
-) -> Result<(), String> {
+pub(super) fn copy_filtered_tree(source: &Path, destination: &Path) -> Result<(), String> {
     fs::create_dir_all(destination).map_err(|error| {
         format!(
             "stage 5: create destination tree {}: {error}",
@@ -180,7 +168,7 @@ pub(super) fn copy_filtered_tree(
     for entry in entries {
         let entry = entry.map_err(|error| format!("stage 5: read source tree entry: {error}"))?;
         let source_path = entry.path();
-        if should_exclude(&source_path, mod_root, emitted) {
+        if should_exclude(&source_path) {
             continue;
         }
 
@@ -192,7 +180,7 @@ pub(super) fn copy_filtered_tree(
             )
         })?;
         if file_type.is_dir() {
-            copy_filtered_tree(&source_path, &destination_path, mod_root, emitted)?;
+            copy_filtered_tree(&source_path, &destination_path)?;
         } else if file_type.is_file() {
             fs::copy(&source_path, &destination_path).map_err(|error| {
                 format!(
@@ -664,7 +652,7 @@ mod tests {
             ".demo.prl.cluster-sh-XyZ09.spool",
         ] {
             let path = root.join("maps").join(name);
-            assert!(should_exclude(&path, &root, EntryExt::Js), "{path:?}");
+            assert!(should_exclude(&path), "{path:?}");
         }
     }
 
@@ -732,7 +720,7 @@ mod tests {
         let root = mod_root();
         for extension in ["map", "ts", "md", "prl", "js", "bsp"] {
             let path = root.join("maps").join(format!("example.{extension}"));
-            assert!(should_exclude(&path, &root, EntryExt::Js), "{path:?}");
+            assert!(should_exclude(&path), "{path:?}");
         }
     }
 
@@ -740,9 +728,7 @@ mod tests {
     fn should_exclude_rejects_autosave_and_metadata_entries() {
         let root = mod_root();
         assert!(should_exclude(
-            &root.join("nested/maps/autosave/preview.png"),
-            &root,
-            EntryExt::Js
+            &root.join("nested/maps/autosave/preview.png")
         ));
         for name in [
             ".build-caches",
@@ -753,32 +739,7 @@ mod tests {
             "node_modules",
             "notes.txt~",
         ] {
-            assert!(
-                should_exclude(&root.join(name), &root, EntryExt::Js),
-                "{name}"
-            );
-        }
-    }
-
-    /// Only the entry script is language-dependent. Any other Luau file may be a
-    /// module a shipped script requires at run time.
-    #[test]
-    fn should_exclude_drops_no_luau_but_a_start_script_the_entry_replaces() {
-        let root = mod_root();
-        let entry = root.join("start-script.luau");
-        assert!(should_exclude(&entry, &root, EntryExt::Js));
-        assert!(!should_exclude(&entry, &root, EntryExt::Luau));
-        for module in [
-            "helpers.luau",
-            "scripts/level.luau",
-            "scripts/start-script.luau",
-        ] {
-            for emitted in [EntryExt::Js, EntryExt::Luau] {
-                assert!(
-                    !should_exclude(&root.join(module), &root, emitted),
-                    "{module} with {emitted:?}"
-                );
-            }
+            assert!(should_exclude(&root.join(name)), "{name}");
         }
     }
 
@@ -789,7 +750,7 @@ mod tests {
             "png", "gltf", "glb", "bin", "wav", "json", "jpg", "txt", "ttf",
         ] {
             let path = root.join("assets").join(format!("example.{extension}"));
-            assert!(!should_exclude(&path, &root, EntryExt::Js), "{path:?}");
+            assert!(!should_exclude(&path), "{path:?}");
         }
     }
 
@@ -909,15 +870,5 @@ mod tests {
         ));
         fs::create_dir_all(&path).expect("temporary tree created");
         path
-    }
-
-    #[test]
-    fn should_exclude_does_not_treat_non_mod_luau_as_mod_source() {
-        let root = mod_root();
-        assert!(!should_exclude(
-            Path::new("content/example/scripts/splash.luau"),
-            &root,
-            EntryExt::Js
-        ));
     }
 }

@@ -1301,7 +1301,7 @@ Content paths resolve cwd-relative (`ui.md` §5), so the payload is correct only
 
 TypeScript ships bundled: each emitted script carries its imports, so a payload holds no `.ts`, and no `.js` but the entry. **Luau ships as files.** The entry script and each level's embedded script stay unbundled, and the engine reads the modules they `require` from the mod root at run time (`scripting.md` §2), so a payload carries every `.luau` file in the mod, whatever the entry language: a TypeScript mod may give a level a Luau data script. A module left out fails no stage, because every bake reads the source tree; the level then loads with none of its behavior, or mod init fails.
 
-A level's own Luau script therefore ships twice, embedded and as a file nothing reads. Telling modules from entries would need a scan of `require` calls, which a computed path defeats.
+A level's own Luau script therefore ships twice, embedded and as a file nothing reads. Telling modules from entries would need a scan of `require` calls, which a computed path defeats. A symlinked module fails assembly, as any symlink in the mod tree does, though the engine would follow it.
 
 ### Authoring launch
 
@@ -1357,7 +1357,7 @@ Compiler scratch is the other build leftover: `prl-build`'s `.<name>.prl.pack-*.
 
 ### Shipped level set
 
-The levels a payload ships are the `maps/<name>.prl` string literals in the entry script stage 2 emitted, found by a textual scan. A bundled TypeScript entry already holds its imports' literals; for a Luau entry the scan also reads each module reached through a literal `require("...")`, directly or through another module. The mod's catalog is the record of which levels the mod offers, and the emitted bundle carries every catalog `path` as a literal; the maps directory holds fixtures, feature demos, and capture rigs under the same extension as the sources behind offered levels, and tells them apart by nothing.
+The levels a payload ships are the `maps/<name>.prl` string literals in the entry script stage 2 emitted, found by a textual scan. A bundled TypeScript entry already holds its imports' literals; for a Luau entry the scan also reads each module reached through a literal `require("...")` or `pcall(require, "...")`, directly or through another module. Comments in those modules, and commented-out `require` calls, count for nothing, as in a TypeScript bundle, which drops comments. The entry's own text is scanned whole, so a path in a `start-script.luau` comment still ships its level. The mod's catalog is the record of which levels the mod offers, and the emitted bundle carries every catalog `path` as a literal; the maps directory holds fixtures, feature demos, and capture rigs under the same extension as the sources behind offered levels, and tells them apart by nothing.
 
 That scan is the whole of the visibility. A catalog path assembled at runtime rather than written as a literal ships nothing and reports nothing — no stage ever saw the level, so no check fires and the recipient gets a menu button that loads nothing. A Luau catalog module required by a computed path is missed the same way. The exposure is accepted, not mitigated.
 

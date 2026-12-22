@@ -10,48 +10,112 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-/// The source of every file under `mod_root` that `script` reaches through literal
-/// `require` calls, directly or through another module.
+/// A file the start script requires, and its text without comments.
+pub(super) struct RequiredModule {
+    pub(super) path: PathBuf,
+    pub(super) code: String,
+}
+
+/// Every file under `mod_root` that `script` reaches through literal `require`
+/// calls, directly or through another module.
 ///
-/// A request naming no file is skipped: it is an engine-owned module
-/// (`postretro`, `postretro/ui`), a call in a comment, or the literal head of a
-/// computed path, and none of those can name a level.
-pub(super) fn required_sources(script: &str, mod_root: &Path) -> Result<Vec<String>, String> {
-    let mut sources = Vec::new();
+/// Comments count for nothing, as in a TypeScript bundle, which drops them. A
+/// request naming no file is skipped: it is an engine-owned module (`postretro`,
+/// `postretro/ui`) or the literal head of a computed path.
+pub(super) fn required_modules(
+    script: &str,
+    mod_root: &Path,
+) -> Result<Vec<RequiredModule>, String> {
+    let mut modules = Vec::new();
     let mut seen = BTreeSet::new();
-    let mut pending = module_paths(script, mod_root);
+    let mut pending = module_paths(&without_comments(script), mod_root);
     while let Some(path) = pending.pop() {
         if !path.is_file() || !seen.insert(path.clone()) {
             continue;
         }
         let bytes = fs::read(&path)
             .map_err(|error| format!("read required module {}: {error}", path.display()))?;
-        let source = String::from_utf8_lossy(&bytes).into_owned();
-        pending.extend(module_paths(&source, mod_root));
-        sources.push(source);
+        let code = without_comments(&String::from_utf8_lossy(&bytes));
+        pending.extend(module_paths(&code, mod_root));
+        modules.push(RequiredModule { path, code });
     }
-    Ok(sources)
+    Ok(modules)
 }
 
-fn module_paths(script: &str, mod_root: &Path) -> Vec<PathBuf> {
-    require_literals(script)
+/// `script` with each comment replaced by a space. Strings are kept whole, so a
+/// `--` inside one starts no comment.
+fn without_comments(script: &str) -> String {
+    let mut code = String::with_capacity(script.len());
+    let mut rest = script;
+    while let Some(next) = rest.chars().next() {
+        if let Some(comment) = rest.strip_prefix("--") {
+            let end = long_bracket_len(comment)
+                .or_else(|| comment.find('\n'))
+                .unwrap_or(comment.len());
+            code.push(' ');
+            rest = &comment[end..];
+            continue;
+        }
+        let end = match next {
+            '"' | '\'' | '`' => quoted_len(rest),
+            _ => long_bracket_len(rest).unwrap_or(next.len_utf8()),
+        };
+        code.push_str(&rest[..end]);
+        rest = &rest[end..];
+    }
+    code
+}
+
+/// The length of the `[[...]]` or `[=[...]=]` that opens `text`, if one does.
+fn long_bracket_len(text: &str) -> Option<usize> {
+    let after = text.strip_prefix('[')?;
+    let level = after.len() - after.trim_start_matches('=').len();
+    let body = after[level..].strip_prefix('[')?;
+    let close = format!("]{}]", "=".repeat(level));
+    let opened = text.len() - body.len();
+    Some(
+        body.find(&close)
+            .map_or(text.len(), |at| opened + at + close.len()),
+    )
+}
+
+/// The length of the quoted string that opens `text`, closing quote included.
+/// An unclosed one ends with its line, as Luau ends it.
+fn quoted_len(text: &str) -> usize {
+    let bytes = text.as_bytes();
+    let mut at = 1;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'\\' => at += 1,
+            b'\n' => return at,
+            byte if byte == bytes[0] => return at + 1,
+            _ => {}
+        }
+        at += 1;
+    }
+    text.len()
+}
+
+fn module_paths(code: &str, mod_root: &Path) -> Vec<PathBuf> {
+    require_literals(code)
         .into_iter()
         .filter_map(|request| module_path(mod_root, request))
         .collect()
 }
 
-/// The string literal each `require` in `script` is called with, in either call
-/// form: `require("./a")` or `require "./a"`. Textual, like the level scan it
-/// feeds, so a call in a comment counts.
-fn require_literals(script: &str) -> Vec<&str> {
+/// The string literal each `require` in `code` is given: `require("./a")`,
+/// `require "./a"` or `pcall(require, "./a")`.
+fn require_literals(code: &str) -> Vec<&str> {
     const CALL: &str = "require";
     const QUOTES: [(&str, &str); 4] = [("\"", "\""), ("'", "'"), ("`", "`"), ("[[", "]]")];
 
-    script
-        .match_indices(CALL)
+    code.match_indices(CALL)
         .filter_map(|(start, _)| {
-            let argument = script[start + CALL.len()..].trim_start();
-            let argument = argument.strip_prefix('(').unwrap_or(argument).trim_start();
+            let argument = code[start + CALL.len()..].trim_start();
+            let argument = argument
+                .strip_prefix(['(', ','])
+                .unwrap_or(argument)
+                .trim_start();
             QUOTES.iter().find_map(|(open, close)| {
                 let (literal, _) = argument.strip_prefix(open)?.split_once(close)?;
                 Some(literal)
@@ -92,6 +156,7 @@ mod tests {
             local c = require "scripts/c"
             local d = require [[./d]]
             local e = require(`./e`)
+            local ok, f = pcall(require, "./f")
         "#;
         assert_eq!(
             module_paths(script, Path::new("mod")),
@@ -100,7 +165,8 @@ mod tests {
                 "mod/scripts/b.luau",
                 "mod/scripts/c.luau",
                 "mod/d.luau",
-                "mod/e.luau"
+                "mod/e.luau",
+                "mod/f.luau"
             ]
             .map(PathBuf::from)
         );
@@ -120,5 +186,23 @@ mod tests {
             module_paths(script, Path::new("mod")),
             Vec::<PathBuf>::new()
         );
+    }
+
+    #[test]
+    fn only_comments_are_dropped() {
+        for (script, expected) in [
+            ("a -- one\nb", "a  \nb"),
+            ("a --[[ two\nlines ]] b", "a   b"),
+            ("a --[=[ ]] ]=] b", "a   b"),
+            ("a --[ one line\nb", "a  \nb"),
+            ("a --[[ unclosed", "a  "),
+            (r#"a "x -- y" b"#, r#"a "x -- y" b"#),
+            (r#"a 'it\'s -- y' b"#, r#"a 'it\'s -- y' b"#),
+            ("a [[x -- y]] b", "a [[x -- y]] b"),
+            ("a \"unclosed\nb -- c", "a \"unclosed\nb  "),
+            ("t[u[1]] -- é\né", "t[u[1]]  \né"),
+        ] {
+            assert_eq!(without_comments(script), expected, "{script}");
+        }
     }
 }

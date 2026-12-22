@@ -1,5 +1,5 @@
 // Font weight and style through a whole mod: the committed fixture in both
-// runtimes, its rendered frame, and a staged reload of the running UI.
+// runtimes, and staged reloads of the running UI.
 // See: context/lib/ui.md §2, §5
 
 use std::collections::{BTreeMap, HashMap};
@@ -10,11 +10,9 @@ use postretro_foundation::{FontFamilyFiles, FontFiles, FontStyle, FontWeight, Mo
 use postretro_scripting_core::primitives_registry::PrimitiveRegistry;
 use postretro_scripting_core::runtime::{ModManifestResult, ScriptRuntime, ScriptRuntimeConfig};
 use postretro_test_log_capture::LogCapture;
-use postretro_ui::modal_stack::ScopeTier;
-use postretro_ui::text::{FontSystem, build_embedded_font_system, measure_run};
-use postretro_ui::theme::UiTheme;
-use postretro_ui::tree::{CellValues, ImageSizes, UiDrawData, UiTree};
-use postretro_ui::{UiReadSnapshot, UiText, UiTreeEntry};
+use postretro_ui::UiReadSnapshot;
+use postretro_ui::text::{build_embedded_font_system, measure_run};
+use postretro_ui::tree::CellValues;
 
 use crate::App;
 use crate::startup::BootState;
@@ -120,93 +118,6 @@ fn fixture_declares_the_same_theme_fonts_and_tree_in_both_runtimes() {
     }
     assert_eq!(typescript.theme, luau.theme);
     assert_eq!(typescript.ui_trees, luau.ui_trees);
-}
-
-/// How much of the frame `text`'s glyphs cover, in whole-pixel units.
-fn coverage(frame: &image::RgbaImage, text: &UiText, fonts: &mut FontSystem) -> f64 {
-    let (width, height) = measure_run(fonts, &text.content, text.font_size, text.face());
-    let [left, top] = text.position.map(|edge| edge as u32);
-    let mut lit = 0.0;
-    for y in top..top + height.ceil() as u32 {
-        for x in left..left + width.ceil() as u32 {
-            lit += f64::from(frame.get_pixel(x, y).0[1]) / 255.0;
-        }
-    }
-    lit
-}
-
-/// The fixture's one frame, through the windowed UI and resolve passes. With
-/// `POSTRETRO_FONT_CAPTURE_DIR` set, also writes it there as a PNG.
-#[test]
-fn fixture_strong_titles_cover_more_than_regular_ones_in_one_frame() {
-    let Some(mut renderer) = crate::level_load::test_support::offscreen_renderer_sized_or_skip(
-        "fixture_strong_titles_cover_more_than_regular_ones_in_one_frame",
-        SIZE[0],
-        SIZE[1],
-    ) else {
-        return;
-    };
-    let manifest = typescript_fixture();
-    let mut fonts = build_embedded_font_system();
-    for (family, files) in &manifest.fonts.families {
-        assert!(
-            fonts.register_mod_family(&dev_content(), family, files),
-            "{family}"
-        );
-    }
-    let theme = UiTheme::engine_default().with_override(&manifest.theme.clone().into());
-    let tree = &manifest.ui_trees[0].tree;
-    let data = UiTree::from_descriptor(tree, &theme).build_draw_data(
-        SIZE,
-        &mut fonts,
-        &ImageSizes::new(),
-        &HashMap::new(),
-    );
-
-    renderer.set_ui_theme(theme);
-    renderer.set_ui_snapshot(UiReadSnapshot::with_trees(
-        vec![UiTreeEntry {
-            name: manifest.ui_trees[0].name.clone(),
-            tier: ScopeTier::Mod,
-            capture_mode: tree.capture_mode,
-            descriptor: tree.clone(),
-            on_commit: None,
-        }],
-        HashMap::new(),
-        CellValues::new(),
-        0.0,
-        None,
-    ));
-    let pixels = renderer
-        .capture_world_less_frame(&mut fonts, crate::render::SPLASH_CLEAR_COLOR, 0.0)
-        .expect("the frame renders");
-    let frame = image::RgbaImage::from_raw(SIZE[0], SIZE[1], pixels).expect("a full frame");
-    if let Some(dir) = std::env::var_os("POSTRETRO_FONT_CAPTURE_DIR").map(PathBuf::from) {
-        std::fs::create_dir_all(&dir).expect("capture dir");
-        frame
-            .save(dir.join("font-weight-fixture.png"))
-            .expect("capture writes");
-    }
-
-    for family in ["Inter", "Chakra"] {
-        let titles: Vec<&UiText> = data
-            .texts
-            .iter()
-            .filter(|text| text.family == family && text.content == "NIGHT SHIFT")
-            .collect();
-        let [strong, regular] = titles[..] else {
-            panic!("two {family} titles, got {}", titles.len());
-        };
-        assert_eq!((strong.weight.get(), regular.weight.get()), (700, 400));
-        let (strong, regular) = (
-            coverage(&frame, strong, &mut fonts),
-            coverage(&frame, regular, &mut fonts),
-        );
-        assert!(
-            regular > 0.0 && strong > regular * 1.1,
-            "{family}: strong covers {strong}, regular {regular}",
-        );
-    }
 }
 
 /// A mod whose HUD, frontend menu and one other modal each hold a `strong`
@@ -345,9 +256,8 @@ fn a_reload_that_adds_a_font_file_keeps_the_boot_faces_until_restart() {
     let regular = "Sign: { 400: 'fonts/chakra-petch/ChakraPetch-Regular.ttf' }";
     let with_bold = "Sign: { 400: 'fonts/chakra-petch/ChakraPetch-Regular.ttf', \
                      700: 'fonts/chakra-petch/ChakraPetch-Bold.ttf' }";
-    let source = |fonts: &str| {
-        reload_mod(700, "normal", fonts).replace("sign: 'Inter'", "sign: 'Sign'")
-    };
+    let source =
+        |fonts: &str| reload_mod(700, "normal", fonts).replace("sign: 'Inter'", "sign: 'Sign'");
     let mut app = test_app();
     app.content_root = dev_content();
     app.session.as_mut().expect("a session").font_system = build_embedded_font_system();

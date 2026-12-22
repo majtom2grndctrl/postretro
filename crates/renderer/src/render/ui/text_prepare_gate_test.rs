@@ -8,6 +8,7 @@
 //
 // See: context/lib/ui.md §5
 
+use postretro_ui::descriptor::{FontStyle, FontWeight};
 use postretro_ui::text::{FaceRequest, UI_FONT_FAMILY};
 
 use super::text::TEXT_RECLAIM_CADENCE;
@@ -56,25 +57,25 @@ fn t(content: &str, x: f32, y: f32) -> Item {
 
 /// One pass driven frame after frame, as the windowed path drives it: encode
 /// into the same target, submit, `mark_submitted`.
-struct Rig {
+pub(super) struct Rig {
     ctx: GpuCtx,
     pass: UiPass,
-    font_system: postretro_ui::text::FontSystem,
-    size: [u32; 2],
+    pub(super) font_system: postretro_ui::text::FontSystem,
+    pub(super) size: [u32; 2],
     /// Reused while `size` holds, as the UI layer is, so a frame that failed
     /// to clear would show the last frame's pixels.
     target: Option<([u32; 2], wgpu::Texture)>,
 }
 
-struct Frame {
+pub(super) struct Frame {
     stats: TextPrepareStats,
     prepared: Vec<(usize, usize)>,
     prepare_counts: Vec<((usize, usize), u8)>,
-    pixels: Readback,
+    pub(super) pixels: Readback,
 }
 
 impl Rig {
-    fn new(ctx: GpuCtx) -> Self {
+    pub(super) fn new(ctx: GpuCtx) -> Self {
         let pass = UiPass::new(&ctx.device, &ctx.queue, wgpu::TextureFormat::Rgba8UnormSrgb);
         Self {
             ctx,
@@ -85,7 +86,7 @@ impl Rig {
         }
     }
 
-    fn frame(&mut self, layers: &[UiDrawData]) -> Frame {
+    pub(super) fn frame(&mut self, layers: &[UiDrawData]) -> Frame {
         if self
             .target
             .as_ref()
@@ -561,6 +562,71 @@ fn font_registration_prepares_every_span_once() {
     let after = rig.frame(&layers);
     assert_eq!(after.prepared, vec![(0, 0), (1, 0)]);
     assert_eq!(rig.frame(&layers).stats, TextPrepareStats::default());
+}
+
+/// A weight the family lacks draws the family's own file, with a host face at
+/// that weight loaded under the first name each platform falls back to. The
+/// frames also prove a weight or style change alone prepares its span.
+#[test]
+fn a_missing_weight_draws_the_family_and_warns_once_across_frames() {
+    let mut rig = Rig::new(gpu_or_skip!(try_init_gpu()));
+    let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../content/dev/fonts/chakra-petch");
+    rig.font_system = postretro_ui::text::build_embedded_font_system();
+    install_host_fallback_bold(&mut rig.font_system);
+    assert!(rig.font_system.register_mod_family(
+        &fonts,
+        "Titles",
+        &postretro_scripting_core::data_descriptors::FontFamilyFiles::single(
+            "ChakraPetch-Regular.ttf",
+        ),
+    ));
+    let title = |weight: FontWeight, style: FontStyle| {
+        let face = FaceRequest {
+            family: "Titles",
+            weight,
+            style,
+        };
+        vec![layer(vec![Item::Text(UiText::new(
+            "REACTOR",
+            [8.0, 8.0],
+            SIZE,
+            WHITE,
+            face,
+        ))])]
+    };
+    let regular = rig.frame(&title(FontWeight::REGULAR, FontStyle::Normal));
+    assert!(ink(&regular.pixels, 0, H) > 0);
+
+    let capture = postretro_test_log_capture::LogCapture::start();
+    let strong = title(FontWeight::STRONG, FontStyle::Normal);
+    let bold = rig.frame(&strong);
+    assert_eq!(bold.prepared, vec![(0, 0)], "a weight change prepares");
+    assert_eq!(differing_pixels(&bold.pixels, &regular.pixels), 0);
+    rig.frame(&strong);
+    capture.assert_logged_once(
+        log::Level::Warn,
+        "[UI] font 'Titles' has no normal 700 file; drawing normal 400 instead",
+    );
+
+    let italic = rig.frame(&title(FontWeight::STRONG, FontStyle::Italic));
+    assert_eq!(italic.prepared, vec![(0, 0)], "a style change prepares");
+    assert!(
+        differing_pixels(&italic.pixels, &bold.pixels) > 0,
+        "slanted"
+    );
+}
+
+fn install_host_fallback_bold(fonts: &mut postretro_ui::text::FontSystem) {
+    use glyphon::fontdb;
+    let bold = include_bytes!("../../../../../content/dev/fonts/chakra-petch/ChakraPetch-Bold.ttf");
+    let mut parsed = fontdb::Database::new();
+    parsed.load_font_data(bold.to_vec());
+    let mut face = parsed.faces().next().expect("one face").clone();
+    face.families = ["Noto Sans", ".SF NS", "Segoe UI"]
+        .map(|name| (name.to_string(), fontdb::Language::English_UnitedStates))
+        .to_vec();
+    fonts.cosmic_mut().db_mut().push_face_info(face);
 }
 
 /// The presentation layer folds first (layer 0), so a damage number spawning

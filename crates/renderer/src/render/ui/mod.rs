@@ -42,6 +42,8 @@ pub(crate) use postretro_ui::{
 /// non-empty batches into disjoint screen regions and asserts each region keeps
 /// its own batch's color. Self-skips when no GPU adapter is present.
 #[cfg(test)]
+mod font_weight_fixture_test;
+#[cfg(test)]
 mod multi_batch_test;
 
 /// Headless safety net for the multi-LAYER text compositing path: renders two

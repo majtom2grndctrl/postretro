@@ -287,7 +287,8 @@ pub fn entity_tolerance_from_lua(value: LuaValue) -> Result<Option<f32>, Descrip
 }
 
 /// Read an optional named faction without resolving it. Resolution belongs to
-/// the complete manifest commit, after every declaration is known.
+/// the complete manifest commit, after every declaration is known. A player
+/// descriptor's faction is refused here.
 pub fn entity_faction_name_from_lua(value: LuaValue) -> Result<Option<String>, DescriptorError> {
     let table = lua_table(value, "entity entry")?;
     if !table.contains_key("components").map_err(lua_err)? {
@@ -322,6 +323,11 @@ pub fn entity_faction_name_from_lua(value: LuaValue) -> Result<Option<String>, D
         return Err(DescriptorError::InvalidShape {
             reason: "`components.faction` must be a non-empty string when supplied".to_string(),
         });
+    }
+    let movement: LuaValue = components.get("movement").map_err(lua_err)?;
+    if !matches!(movement, LuaValue::Nil) {
+        let canonical_name: Option<String> = table.get("canonicalName").unwrap_or_default();
+        return Err(player_descriptor_faction_error(canonical_name.as_deref()));
     }
     Ok(Some(name))
 }

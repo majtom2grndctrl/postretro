@@ -23,16 +23,19 @@ use super::visual_deferral::defer_visual_asset_descriptor_refreshes;
 #[cfg(test)]
 use crate::staged_manifest::StagedManifestBuildStatus;
 
-/// Faction and archetype-tolerance values are seeded into per-entity state when
-/// a brain materializes. There is no runtime membership-change path, so a staged
-/// descriptor commit cannot change those seeds while a matching brain is live.
+/// Faction and archetype-tolerance values are seeded into per-entity state at
+/// spawn. There is no runtime membership-change path, so a staged descriptor
+/// commit cannot change the authored faction of a descriptor with a live
+/// instance, brain or not, nor a live brain's archetype tolerance.
 #[cfg(debug_assertions)]
-pub(super) fn validate_live_brain_faction_seed_compatibility(
+pub(super) fn validate_live_faction_seed_compatibility(
     old_descriptors: &[crate::data_descriptors::EntityTypeDescriptor],
     next_descriptors: &[crate::data_descriptors::EntityTypeDescriptor],
     registry: &crate::registry::EntityRegistry,
 ) -> Result<(), String> {
-    for (entity, _) in registry.iter_with_kind(crate::registry::ComponentKind::Brain) {
+    use crate::registry::ComponentKind;
+
+    for (entity, _) in registry.iter_with_kind(ComponentKind::DescriptorProvenance) {
         let Ok(provenance) =
             registry.get_component::<crate::provenance::DescriptorProvenance>(entity)
         else {
@@ -46,15 +49,24 @@ pub(super) fn validate_live_brain_faction_seed_compatibility(
             .iter()
             .find(|descriptor| descriptor.canonical_name.as_deref() == Some(name));
 
-        match (old, next) {
-            (Some(old), Some(next))
-                if old.faction == next.faction && old.tolerance == next.tolerance => {}
-            (None, None) => {}
-            _ => {
-                return Err(format!(
-                    "staged descriptor change rejected for live brain `{name}` (entity {entity}): components.faction and components.tolerance are fixed until the live entity is gone; restart or reload the level to apply membership or archetype-tolerance changes"
-                ));
+        if registry
+            .has_component_kind(entity, ComponentKind::Brain)
+            .unwrap_or(false)
+        {
+            match (old, next) {
+                (Some(old), Some(next))
+                    if old.faction == next.faction && old.tolerance == next.tolerance => {}
+                (None, None) => {}
+                _ => {
+                    return Err(format!(
+                        "staged descriptor change rejected for live brain `{name}` (entity {entity}): components.faction and components.tolerance are fixed until the live entity is gone; restart or reload the level to apply membership or archetype-tolerance changes"
+                    ));
+                }
             }
+        } else if old.and_then(|old| old.faction) != next.and_then(|next| next.faction) {
+            return Err(format!(
+                "staged descriptor change rejected for live entity `{name}` (entity {entity}): components.faction is fixed until the live entity is gone; restart or reload the level to apply membership changes"
+            ));
         }
     }
     Ok(())
@@ -454,6 +466,7 @@ mod tests {
             ])
             .expect("startup faction snapshot is valid"),
             &mut ctx.faction_sentiment.borrow_mut(),
+            &mut ctx.friendly_fire.borrow_mut(),
         );
         ctx.faction_sentiment
             .borrow_mut()
@@ -530,8 +543,11 @@ mod tests {
         committed_descriptor.faction = Some(2.0);
         {
             let mut data_registry = ctx.data_registry.borrow_mut();
-            data_registry
-                .replace_factions(committed_factions, &mut ctx.faction_sentiment.borrow_mut());
+            data_registry.replace_factions(
+                committed_factions,
+                &mut ctx.faction_sentiment.borrow_mut(),
+                &mut ctx.friendly_fire.borrow_mut(),
+            );
             data_registry.replace_entity_types(vec![committed_descriptor.clone()]);
         }
 
@@ -620,7 +636,7 @@ mod tests {
             from_faction: "cabal".to_string(),
             to_faction: "resistance".to_string(),
             sentiment: -0.5,
-            tolerance: 6.0,
+            tolerance: Some(6.0),
             decay: None,
         }])
         .expect("startup relationship snapshot is valid");
@@ -628,8 +644,11 @@ mod tests {
         let ctx = ScriptCtx::new();
         {
             let mut data_registry = ctx.data_registry.borrow_mut();
-            data_registry
-                .replace_factions(committed_factions, &mut ctx.faction_sentiment.borrow_mut());
+            data_registry.replace_factions(
+                committed_factions,
+                &mut ctx.faction_sentiment.borrow_mut(),
+                &mut ctx.friendly_fire.borrow_mut(),
+            );
             data_registry.replace_entity_types(vec![committed_descriptor.clone()]);
         }
         let live_brain = {
@@ -683,6 +702,111 @@ mod tests {
         assert!((state.get("faction") - 2.0).abs() <= f32::EPSILON);
         assert_eq!(state.get_opt("archetype_tolerance"), Some(8.0));
 
+        fs::remove_dir_all(mod_root).expect("temporary mod root should be removed");
+    }
+
+    #[test]
+    fn staged_commit_rejects_a_live_brainless_instance_faction_change() {
+        let factions = || {
+            crate::data_registry::FactionRegistry::from_descriptors(vec![
+                crate::data_registry::FactionDescriptor {
+                    name: "cabal".to_string(),
+                },
+                crate::data_registry::FactionDescriptor {
+                    name: "resistance".to_string(),
+                },
+            ])
+            .expect("startup faction snapshot is valid")
+        };
+        let mod_root = temp_mod_root("live_prop_faction");
+        let staged = |faction: &str, generation: u64| {
+            fs::write(
+                mod_root.join("start-script.js"),
+                format!(
+                    r#"
+                        globalThis.__postretroModManifest = {{
+                            name: "Factions",
+                            id: "factions",
+                            version: "1",
+                            factions: [{{ name: "cabal" }}, {{ name: "resistance" }}],
+                            entities: [{{
+                                canonicalName: "escort_crate",
+                                components: {{ faction: "{faction}" }},
+                            }}],
+                        }};
+                    "#
+                ),
+            )
+            .expect("staged faction manifest should be written");
+            let result =
+                build_staged_manifest(&mod_root, generation, &StagedManifestBuildConfig::default());
+            assert!(
+                matches!(result.status, StagedManifestBuildStatus::Built(_)),
+                "brainless faction fixture must build before commit: {result:?}",
+            );
+            result
+        };
+
+        let mut committed_descriptor = descriptor("escort_crate", None, None);
+        committed_descriptor.faction = Some(2.0);
+        let ctx = ScriptCtx::new();
+        {
+            let mut data_registry = ctx.data_registry.borrow_mut();
+            data_registry.replace_factions(
+                factions(),
+                &mut ctx.faction_sentiment.borrow_mut(),
+                &mut ctx.friendly_fire.borrow_mut(),
+            );
+            data_registry.replace_entity_types(vec![committed_descriptor.clone()]);
+        }
+        {
+            let mut registry = ctx.registry.borrow_mut();
+            let entity = registry.spawn(Transform::default());
+            registry
+                .set_component(
+                    entity,
+                    DescriptorProvenance {
+                        canonical_name: "escort_crate".to_string(),
+                        owned_components: BTreeSet::new(),
+                        map_overrides: BTreeSet::new(),
+                        spawn_path: DescriptorSpawnPath::MapPlacement,
+                    },
+                )
+                .unwrap();
+        }
+        let primitive_registry = PrimitiveRegistry::new();
+        let mut runtime =
+            ScriptRuntime::new(&primitive_registry, &ScriptRuntimeConfig::default(), &ctx)
+                .expect("runtime should initialize");
+
+        runtime.staged_manifest_lane = Some(StagedManifestBuildLane::new_for_test_latest(1));
+        let outcome = runtime.commit_staged_manifest_result(
+            &staged("resistance", 1),
+            &ctx,
+            &SequencedPrimitiveRegistry::new(),
+        );
+        let StagedManifestCommitOutcome::Rejected { reason, .. } = outcome else {
+            panic!("changing a live brainless instance's faction must reject the staged commit");
+        };
+        assert!(reason.contains("live entity `escort_crate`"), "{reason}");
+        assert!(reason.contains("components.faction is fixed"), "{reason}");
+        assert_eq!(
+            ctx.data_registry.borrow().entities,
+            vec![committed_descriptor]
+        );
+
+        runtime.staged_manifest_lane = Some(StagedManifestBuildLane::new_for_test_latest(2));
+        assert!(
+            matches!(
+                runtime.commit_staged_manifest_result(
+                    &staged("cabal", 2),
+                    &ctx,
+                    &SequencedPrimitiveRegistry::new(),
+                ),
+                StagedManifestCommitOutcome::Committed { generation: 2, .. }
+            ),
+            "an unchanged faction commits beside the live instance",
+        );
         fs::remove_dir_all(mod_root).expect("temporary mod root should be removed");
     }
 

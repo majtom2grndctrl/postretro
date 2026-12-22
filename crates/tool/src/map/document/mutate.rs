@@ -5,6 +5,7 @@
 //! See: context/lib/build_pipeline.md §Map editing
 
 use super::{Brush, Document, Entity, Face, Node, NodeId, Part};
+use crate::map::style;
 
 /// Keys TrenchBroom writes after an entity's own, from its tree: a new key
 /// goes before them, where its next save would put it.
@@ -273,5 +274,23 @@ impl Brush {
         }
         self.tail.insert_str(0, &extra);
         self.faces = faces;
+    }
+}
+
+impl Face {
+    /// Give the face texture `name`. A line as read keeps every other byte:
+    /// only the name's token changes, quoted as TrenchBroom quotes it, so
+    /// its alignment fields keep their text. A line an earlier operation
+    /// changed already prints whole through `style`.
+    pub(crate) fn set_texture(&mut self, name: &str) {
+        if let Some(text) = &mut self.source.text {
+            match super::texture_span(text) {
+                Some(span) => text.replace_range(span, &style::texture_name(name)),
+                // A line the parser read always has its token; reprint
+                // rather than guess.
+                None => self.source.text = None,
+            }
+        }
+        self.surface.texture = name.to_string();
     }
 }

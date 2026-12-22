@@ -197,8 +197,20 @@ fn materialize_remote_enemy_presentation(
     registry: &mut EntityRegistry,
     replication: &mut ClientReplication,
 ) {
-    let materialized =
-        materialize_armed_remote_enemy(remote, descriptors, registry, Some(agent_params()));
+    // Pawns and world bodies take the seams the snapshot apply routes them to.
+    let materialized = if matches!(
+        super::descriptor_class::decode_replicated_descriptor_class(&remote.entity_class),
+        super::descriptor_class::ReplicatedDescriptorClass::Pawn(_)
+    ) {
+        super::remote_materialize::materialize_armed_remote_player(
+            remote,
+            descriptors,
+            registry,
+            Some(agent_params()),
+        )
+    } else {
+        materialize_armed_remote_enemy(remote, descriptors, registry, Some(agent_params()))
+    };
     replication.cache_remote_presentation_complete(remote.network_id, materialized);
     if materialized && let Some(state) = remote.initial_animation_state.as_deref() {
         super::client::apply_mesh_animation_state(registry, remote.entity_id, state, true);
@@ -1440,6 +1452,7 @@ fn remote_enemy_spawn_baseline_applies_initial_mesh_animation_state() {
         state_schema_fingerprint: [0u8; 32],
         state_records: Vec::new(),
         faction_sentiment_record: None,
+        friendly_fire_record: None,
         ghost_audio: None,
         server_script_time: 0.0,
         level_tick: 0,
@@ -2010,6 +2023,7 @@ fn remote_enemy_rebaseline_does_not_resurface_materialize_or_reset_animation() {
         state_schema_fingerprint: [0u8; 32],
         state_records: Vec::new(),
         faction_sentiment_record: None,
+        friendly_fire_record: None,
         ghost_audio: None,
         server_script_time: 0.0,
         level_tick: 0,
@@ -2151,6 +2165,7 @@ fn despawn_for_unmapped_network_id_is_a_clean_noop() {
         state_schema_fingerprint: [0u8; 32],
         state_records: Vec::new(),
         faction_sentiment_record: None,
+        friendly_fire_record: None,
         ghost_audio: None,
         server_script_time: 0.0,
         level_tick: 0,
@@ -2233,3 +2248,6 @@ mod enemy_corpse_replication_tests;
 
 #[path = "enemy_walk_rate_loopback_tests.rs"]
 mod enemy_walk_rate_loopback_tests;
+
+#[path = "allegiance_pass_loopback_tests.rs"]
+mod allegiance_pass_loopback_tests;

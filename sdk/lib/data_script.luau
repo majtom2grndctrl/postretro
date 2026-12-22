@@ -503,6 +503,7 @@ type ImpactEffectWire =
   | { primitive: "setHealth", target: "@impact.target", args: { value: any, afterMs: number? } }
   | { primitive: "setLifeState", target: "@impact.target", args: { state: string, after_ms: number? } }
   | { primitive: "setState", target: "@impact.target", args: { name: string, value: any } }
+  | { primitive: "grantHealth", target: "@impact.target", args: { amount: any } }
   | { primitive: "grantHealth", target: "@impact.source", args: { amount: any } }
   | { primitive: "grantAmmo", target: "@impact.source", args: { type: string, amount: any } }
   | { primitive: "grantLayer", target: "@impact.source", args: { layer: DefenseLayer, amount: any? } }
@@ -530,6 +531,11 @@ export type TargetHandle = {
   --- Health writes preserve named life states. Literals must be finite, and
   --- non-finite IR arithmetic resolves to zero.
   setHealth: (self: TargetHandle, value: NumberValue, opts: { afterMs: number? }?) -> Effect,
+  --- Add health to the hit entity through the grant chokepoint pickups use, so
+  --- a mend weapon heals what it hits: `impact.target:grantHealth(impact.raw)`.
+  --- A target without health warns and skips; a settled stateless NPC refuses
+  --- revival. Health grants leave named life states in place.
+  grantHealth: (self: TargetHandle, amount: NumberValue) -> Effect,
   --- Whether the target NPC already occupies this state when the impact is evaluated.
   inLifeState: (self: TargetHandle, name: string) -> BoolRef,
   --- Enter an authored NPC life state. Omit `afterMs` for an immediate change; a present zero defers it.
@@ -718,12 +724,14 @@ end
 --- `config.name`, `config.id`, and `config.version` are required. The id gates
 --- multiplayer admission; the version is display-only and never compared. The
 --- first committed id and version remain active across staged reloads. Optional
---- arrays include `entities`, `factions`, `sentiment`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`,
+--- arrays include `entities`, `factions`, `sentiment`, `friendlyFire`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`,
 --- `reactions`, `events`, `crossings`, `triggerEvents`, `triggerPools`,
 --- `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. Pure: no engine side
 --- effects until the manifest is returned and validated. `factionSentimentDecay`
 --- is an optional non-negative global return-to-baseline rate; it defaults to
 --- zero (hold), and an individual sentiment row may override it with `decay`.
+--- `friendlyFireDefaults` holds the `sameFaction` and `crossFaction` rows a
+--- pair without its own `friendlyFire` row takes.
 function DataScriptSdk.defineMod<T>(config: T & { stores: any?, defenseLayers: any?, damageTypes: any?, statuses: any?, attackTokens: any? }): T
   if
     config.stores == nil
@@ -762,32 +770,6 @@ function DataScriptSdk.defineMod<T>(config: T & { stores: any?, defenseLayers: a
     manifest.attackTokens = resolved
   end
   return manifest
-end
-
---- Pure builder for a stable named faction declaration. Include the result in
---- `defineMod({ factions = { ... } })`; archetypes refer to the name through
---- `components.faction`. Names beginning with `@postretro.` are engine-reserved.
-function DataScriptSdk.defineFaction(name: string): FactionDescriptor
-  return { name = name }
-end
-
---- Build one directed faction relationship for `sentiment` in the returned
---- mod manifest. Negative sentiment is hostile, zero neutral, and positive
---- allied; the engine validates both faction names at manifest drain. An
---- optional non-negative `decay` rate overrides `factionSentimentDecay`; zero
---- holds this relationship after a runtime change.
-function DataScriptSdk.sentiment(
-  fromFaction: string,
-  toFaction: string,
-  values: { sentiment: number, tolerance: number, decay: number? }
-): FactionSentimentDescriptor
-  return {
-    fromFaction = fromFaction,
-    toFaction = toFaction,
-    sentiment = values.sentiment,
-    tolerance = values.tolerance,
-    decay = values.decay,
-  }
 end
 
 --- Configure one engine command for `input.commands` in the returned mod

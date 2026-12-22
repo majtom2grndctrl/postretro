@@ -104,7 +104,7 @@ pub struct PoolPlan {
     /// drain.
     pub growth_dropped: bool,
     /// The repack this drain planned, if any. Its copies are `copies`, or,
-    /// past [`REPACK_COPIES_PER_DRAIN`](super::REPACK_COPIES_PER_DRAIN), their
+    /// past [`repack_copies_per_drain`](crate::streaming_gpu_limits::StreamingGpuLimits::repack_copies_per_drain), their
     /// first slice, the rest recorded a slice a drain by later drains whose
     /// `repack` is `None`.
     pub repack: Option<RepackKind>,
@@ -200,6 +200,18 @@ pub struct DrainPlan {
     /// Uploads the GPU layer failed and the model rolled back.
     pub failed: Vec<u32>,
     pub evicted: Vec<PlannedEviction>,
+    /// Mandatory and visible pairs the time budget did not reach, in the
+    /// order the drain would have placed them. Not deferred: owned back, they
+    /// place ahead of newly admitted pairs in a later drain, never offered or
+    /// charged again.
+    pub cut: Vec<u32>,
+    /// Band pairs the time budget did not reach, sorted: released, to be
+    /// read again.
+    pub band_cut: Vec<u32>,
+    /// Old entries a from-empty reset's clearing turned non-resident this
+    /// drain, in clear order; the mirror of the GPU table already holds
+    /// them. Written before `table_writes`, which win for one index.
+    pub clears: Vec<TableWrite>,
     pub report: LightmapPoolReport,
 }
 
@@ -230,7 +242,35 @@ impl DrainPlan {
         })
     }
 
+    /// Every table write the drain asks for, as the GPU applies them: a
+    /// reset's clears, then the writes, which win for one index; sorted.
+    #[cfg(test)]
+    pub(super) fn writes(&self) -> Vec<TableWrite> {
+        let mut writes: Vec<TableWrite> = self
+            .clears
+            .iter()
+            .filter(|clear| {
+                self.table_writes
+                    .binary_search_by_key(&clear.index, |w| w.index)
+                    .is_err()
+            })
+            .chain(&self.table_writes)
+            .copied()
+            .collect();
+        writes.sort_unstable_by_key(|write| write.index);
+        writes
+    }
+
+    /// Whether `block`'s pair goes back to the controller owned: deferred,
+    /// or cut by the time budget. Work: a search of each list.
+    pub fn owned_back(&self, block: u32) -> bool {
+        self.deferred.binary_search(&block).is_ok() || self.cut.contains(&block)
+    }
+
     pub(super) fn clear(&mut self) {
+        self.cut.clear();
+        self.band_cut.clear();
+        self.clears.clear();
         self.pools.lightmap.clear();
         self.pools.mask.clear();
         self.uploads.clear();

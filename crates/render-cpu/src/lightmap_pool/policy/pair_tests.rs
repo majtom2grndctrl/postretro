@@ -53,6 +53,8 @@ impl Pair {
             target_remove: remove,
             ready,
             waiters: &[],
+            cut: &[],
+            settling: false,
         })
     }
 
@@ -92,10 +94,7 @@ fn refused_blocks(plan: &DrainPlan) -> Vec<u32> {
 }
 
 fn written_entries(plan: &DrainPlan) -> Vec<u32> {
-    plan.table_writes
-        .iter()
-        .map(|write| write.index - 1)
-        .collect()
+    plan.writes().iter().map(|write| write.index - 1).collect()
 }
 
 const FULL: (u32, u32) = (64, 64);

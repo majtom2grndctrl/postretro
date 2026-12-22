@@ -1,6 +1,6 @@
 //! The faces a cut exposes: the points a blade may state them by, the
-//! texture and dialect they take, and in a linked copy, the selected
-//! brush's faces carried there.
+//! texture, alignment and dialect they take, and in a linked copy, the
+//! selected brush's faces carried there.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -13,11 +13,13 @@ use super::cut::{Blade, Tool};
 use super::{Held, planed};
 use crate::map::document::{Brush, Surface};
 use crate::map::exact::{Dialect, Plane, Point, Solid, as_printed, faces_with, new_surface};
-use crate::map::verbs::edit::Session;
 use crate::map::verbs::edit::linked_exact::Carried;
+use crate::map::verbs::edit::{Opening, Session};
 
 /// How one brush's cut surfaces the faces it exposes.
 pub(super) struct Exposed<'a> {
+    /// The run's map, for the new-face rule.
+    opening: &'a Opening,
     texture: Option<&'a str>,
     blades: &'a [Blade],
     /// The texture covering most of the source brush.
@@ -28,12 +30,14 @@ pub(super) struct Exposed<'a> {
 impl<'a> Exposed<'a> {
     /// For a cut of `brush`, read as `source`, by `blades`.
     pub(super) fn of(
+        opening: &'a Opening,
         brush: &Brush,
         source: &Solid,
         blades: &'a [Blade],
         texture: Option<&'a str>,
     ) -> Self {
         Self {
+            opening,
             texture,
             blades,
             fallback: most_area(brush, source),
@@ -42,8 +46,8 @@ impl<'a> Exposed<'a> {
     }
 
     /// A new face's surface: `--texture`; else, on a cutter face's plane,
-    /// that face's texture; else the fallback. Default alignment in the
-    /// brush's dialect.
+    /// that face's texture; else the fallback. The new-face rule's
+    /// alignment for that texture, in the brush's dialect.
     pub(super) fn surface(&self, plane: &Plane, points: &[DVec3; 3]) -> Surface {
         let name = self
             .texture
@@ -55,7 +59,8 @@ impl<'a> Exposed<'a> {
                     .and_then(|blade| blade.texture.clone())
             })
             .unwrap_or_else(|| self.fallback.clone());
-        new_surface(&name, self.dialect, points)
+        let alignment = self.opening.new_face(&name).attributes;
+        new_surface(&name, self.dialect, points, &alignment)
     }
 }
 
@@ -77,7 +82,7 @@ pub(super) fn carried(
     };
     let kept = planed(brush);
     let given = given(tool.blades());
-    let fresh = Exposed::of(brush, &source, tool.blades(), texture);
+    let fresh = Exposed::of(session.opening, brush, &source, tool.blades(), texture);
     let back = by.negated();
     pieces
         .iter()

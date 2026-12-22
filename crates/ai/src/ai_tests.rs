@@ -38,6 +38,7 @@ use crate::sim::touch::TouchSystem;
 use crate::sim::{PostMovementCommand, SimCommand};
 use crate::sprite_collection::derive_collection_id;
 use postretro_entities::components::agent::AgentComponent;
+use postretro_entities::components::allegiance::entity_faction;
 use postretro_entities::components::brain::{BrainComponent, graph_activity_index};
 use postretro_entities::components::health::{HealthComponent, Hitbox};
 use postretro_entities::components::mesh::{
@@ -49,7 +50,8 @@ use postretro_entities::components::sprite_visual::SpriteVisual;
 use postretro_entities::registry::{EntityId, EntityRegistry, Transform};
 use postretro_entities::{
     DataRegistry, EntityStateComponent, FactionDescriptor, FactionRegistry,
-    FactionSentimentDescriptor, FactionSentimentState, LiveFactionSentiment, ScriptCtx,
+    FactionSentimentDescriptor, FactionSentimentState, FriendlyFireDefaultsDescriptor,
+    FriendlyFireDescriptor, FriendlyFireRowDescriptor, LiveFactionSentiment, ScriptCtx,
 };
 use postretro_foundation::{
     ActionVerb, AttackParams, BRAIN_ACQUISITION_DUE_INPUT, BRAIN_ATTACKS_FIRED_IN_ACTIVITY_INPUT,
@@ -2026,21 +2028,23 @@ fn set_sentiment_flips_next_ai_tick_and_remains_directional() {
             from_faction: "cabal".to_string(),
             to_faction: "resistance".to_string(),
             sentiment: 0.0,
-            tolerance: 0.0,
+            tolerance: Some(0.0),
             decay: None,
         },
         FactionSentimentDescriptor {
             from_faction: "resistance".to_string(),
             to_faction: "cabal".to_string(),
             sentiment: 0.0,
-            tolerance: 0.0,
+            tolerance: Some(0.0),
             decay: None,
         },
     ])
     .expect("directed pairs resolve");
-    ctx.data_registry
-        .borrow_mut()
-        .replace_factions(factions, &mut ctx.faction_sentiment.borrow_mut());
+    ctx.data_registry.borrow_mut().replace_factions(
+        factions,
+        &mut ctx.faction_sentiment.borrow_mut(),
+        &mut ctx.friendly_fire.borrow_mut(),
+    );
     let mut registry = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
     let player = spawn_player(&mut registry, Vec3::new(5.0, 0.0, 0.0));
@@ -2164,7 +2168,24 @@ const CROSSFIRE_RAIDER_FACTION: f32 = 2.0;
 const CROSSFIRE_SENTINEL_FACTION: f32 = 3.0;
 const CROSSFIRE_LOW_TOLERANCE: f32 = 4.0;
 
+/// The crossfire content as authored: raiders keep infighting through a
+/// declared same-faction friendly-fire row of 1.
 fn crossfire_factions() -> FactionRegistry {
+    crossfire_sentiments()
+        .with_friendly_fire(
+            [FriendlyFireDescriptor {
+                from_faction: "crossfire.raiders".to_string(),
+                to_faction: "crossfire.raiders".to_string(),
+                row: FriendlyFireRowDescriptor::damage(1.0),
+            }],
+            &FriendlyFireDefaultsDescriptor::default(),
+        )
+        .expect("crossfire infighting row resolves")
+}
+
+/// The crossfire relationships with no friendly-fire rows of their own: a
+/// raider's hit on a raider takes the engine's same-faction row.
+fn crossfire_sentiments() -> FactionRegistry {
     FactionRegistry::from_descriptors(vec![
         FactionDescriptor {
             name: "crossfire.raiders".to_string(),
@@ -2179,28 +2200,28 @@ fn crossfire_factions() -> FactionRegistry {
             from_faction: "crossfire.raiders".to_string(),
             to_faction: "crossfire.raiders".to_string(),
             sentiment: 0.0,
-            tolerance: CROSSFIRE_LOW_TOLERANCE,
+            tolerance: Some(CROSSFIRE_LOW_TOLERANCE),
             decay: None,
         },
         FactionSentimentDescriptor {
             from_faction: "crossfire.raiders".to_string(),
             to_faction: "crossfire.sentinels".to_string(),
             sentiment: -1.0,
-            tolerance: CROSSFIRE_LOW_TOLERANCE,
+            tolerance: Some(CROSSFIRE_LOW_TOLERANCE),
             decay: None,
         },
         FactionSentimentDescriptor {
             from_faction: "crossfire.sentinels".to_string(),
             to_faction: "crossfire.raiders".to_string(),
             sentiment: -1.0,
-            tolerance: f32::MAX,
+            tolerance: Some(f32::MAX),
             decay: None,
         },
         FactionSentimentDescriptor {
             from_faction: "crossfire.sentinels".to_string(),
             to_faction: "crossfire.sentinels".to_string(),
             sentiment: 0.0,
-            tolerance: f32::MAX,
+            tolerance: Some(f32::MAX),
             decay: None,
         },
     ])
@@ -2473,19 +2494,32 @@ fn faction_crossfire_reference_content_reprioritizes_holds_and_stands_down() {
     );
 }
 
-// Regression: authoritative projectile flight ran after the complete AI pass,
-// so its attacker-ledger write could not affect target selection until a later
-// simulation tick.
-#[test]
-fn projectile_peer_hit_reaches_retaliation_selection_in_the_same_simulation_tick() {
-    const DT: f32 = 0.016;
-    const DAMAGE: f32 = 8.0;
+const PEER_PROJECTILE_DT: f32 = 0.016;
+const PEER_PROJECTILE_DAMAGE: f32 = 8.0;
 
-    let factions = crossfire_factions();
+/// One simulation tick in which a monster's real projectile reaches a peer of
+/// its faction that holds the nearer hostile player, who stands behind the
+/// peer in the shot's lane, as its target.
+struct PeerProjectileShot {
+    registry: EntityRegistry,
+    events: crate::sim::TickEvents,
+    player: EntityId,
+    victim: EntityId,
+    attacker: EntityId,
+    projectile: EntityId,
+}
+
+fn peer_projectile_tick(factions: &FactionRegistry, peer_faction: f32) -> PeerProjectileShot {
+    const DT: f32 = PEER_PROJECTILE_DT;
     let graph = crossfire_reference_graph();
     let mut registry = EntityRegistry::new();
     let mut runtime = AiRuntime::deciding_every_tick();
-    let player = spawn_player(&mut registry, Vec3::new(3.0, 0.0, 0.0));
+    let player = spawn_player(&mut registry, Vec3::new(-2.0, 0.0, 0.0));
+    set_crossfire_faction(
+        &mut registry,
+        player,
+        postretro_entities::PLAYER_FACTION_INDEX,
+    );
     let victim = spawn_enemy(
         &mut registry,
         Vec3::ZERO,
@@ -2499,28 +2533,30 @@ fn projectile_peer_hit_reaches_retaliation_selection_in_the_same_simulation_tick
         100.0,
     );
     for entity in [victim, attacker] {
-        set_crossfire_faction(&mut registry, entity, CROSSFIRE_RAIDER_FACTION);
+        set_crossfire_faction(&mut registry, entity, peer_faction);
     }
     set_crossfire_tolerance(&mut registry, victim, CROSSFIRE_LOW_TOLERANCE);
 
-    run_crossfire_tick(&mut registry, &mut runtime, &factions, DT);
+    run_crossfire_tick(&mut registry, &mut runtime, factions, DT);
     assert_eq!(
         enemy_acquired_target(&registry, victim),
         Some(player),
         "the nearer hostile player is retained before the projectile lands",
     );
 
-    let mut victim_health = registry
-        .get_component::<HealthComponent>(victim)
-        .expect("crossfire victim carries health")
-        .clone();
-    victim_health.hitbox = Some(Hitbox {
-        half_extents: Vec3::new(0.5, 1.0, 0.5),
-        offset: Vec3::ZERO,
-    });
-    registry
-        .set_component(victim, victim_health)
-        .expect("crossfire victim remains live");
+    for body in [victim, player] {
+        let mut health = registry
+            .get_component::<HealthComponent>(body)
+            .expect("crossfire body carries health")
+            .clone();
+        health.hitbox = Some(Hitbox {
+            half_extents: Vec3::new(0.5, 1.0, 0.5),
+            offset: Vec3::ZERO,
+        });
+        registry
+            .set_component(body, health)
+            .expect("crossfire body remains live");
+    }
 
     let projectile = registry.spawn(Transform {
         position: Vec3::new(1.25, 0.5, 0.0),
@@ -2534,14 +2570,16 @@ fn projectile_peer_hit_reaches_retaliation_selection_in_the_same_simulation_tick
                 predicted_visible: true,
                 knockback_impulse: [0.0; 3],
                 direction: Vec3::NEG_X.to_array(),
-                speed: 100.0,
+                // One tick carries it past the peer to the player behind.
+                speed: 250.0,
                 radius: 0.0,
                 remaining_range: 10.0,
                 remaining_lifetime: 1.0,
-                damage: DAMAGE,
+                damage: PEER_PROJECTILE_DAMAGE,
                 credit_source: "test.crossfire.projectile".to_string(),
                 owner_pawn: attacker,
                 owner_life: 0,
+                owner_faction: entity_faction(&registry, attacker),
                 owner_weapon: attacker,
                 attackerless: false,
                 spawned: false,
@@ -2622,8 +2660,9 @@ fn projectile_peer_hit_reaches_retaliation_selection_in_the_same_simulation_tick
         &mut Default::default(),
         &[],
         0,
-        &factions,
+        factions,
         &RefCell::new(FactionSentimentState::default()),
+        &Default::default(),
         None,
         &no_edges,
         &no_edges,
@@ -2632,6 +2671,36 @@ fn projectile_peer_hit_reaches_retaliation_selection_in_the_same_simulation_tick
         |_| {},
         crate::sim::TimingGate::OFF,
     );
+
+    PeerProjectileShot {
+        registry: Rc::try_unwrap(registry)
+            .unwrap_or_else(|_| panic!("the tick releases the registry"))
+            .into_inner(),
+        events,
+        player,
+        victim,
+        attacker,
+        projectile,
+    }
+}
+
+// Regression: authoritative projectile flight ran after the complete AI pass,
+// so its attacker-ledger write could not affect target selection until a later
+// simulation tick.
+#[test]
+fn projectile_peer_hit_reaches_retaliation_selection_in_the_same_simulation_tick() {
+    const DT: f32 = PEER_PROJECTILE_DT;
+    const DAMAGE: f32 = PEER_PROJECTILE_DAMAGE;
+
+    // Crossfire content declares raiders -> raiders `{ damage: 1 }`.
+    let PeerProjectileShot {
+        mut registry,
+        events,
+        victim,
+        attacker,
+        projectile,
+        ..
+    } = peer_projectile_tick(&crossfire_factions(), CROSSFIRE_RAIDER_FACTION);
 
     assert_eq!(events.local_projectile_contacts.len(), 1);
     assert_eq!(events.local_projectile_contacts[0].projectile, projectile);
@@ -2656,7 +2725,6 @@ fn projectile_peer_hit_reaches_retaliation_selection_in_the_same_simulation_tick
             .collect::<Vec<_>>(),
         [postretro_entities::ContactHit::Entity(victim)],
     );
-    let registry = registry.borrow();
     assert!(
         !registry.exists(projectile),
         "the impacting projectile retires"
@@ -2668,6 +2736,7 @@ fn projectile_peer_hit_reaches_retaliation_selection_in_the_same_simulation_tick
             .current,
         100.0 - DAMAGE,
     );
+    assert_eq!(registry.take_impact_dispatches().len(), 1);
     let brain = registry
         .get_component::<BrainComponent>(victim)
         .expect("victim keeps its brain after the tick");
@@ -2682,6 +2751,80 @@ fn projectile_peer_hit_reaches_retaliation_selection_in_the_same_simulation_tick
         "same-tick AI selection observes the projectile-seeded ledger",
     );
     assert_eq!(brain.retaliation_acquired_target, Some(attacker));
+}
+
+// Under the engine's same-faction row a monster's projectile passes its
+// peer, drawing no contact, dealing nothing and starting no retaliation, and
+// lands on the player behind it. Default-faction monsters and the crossfire
+// raiders without their declared row behave alike.
+#[test]
+fn peer_projectile_passes_under_the_default() {
+    for peer_faction in [ENEMY_DEFAULT_FACTION, CROSSFIRE_RAIDER_FACTION] {
+        let PeerProjectileShot {
+            mut registry,
+            events,
+            player,
+            victim,
+            attacker,
+            projectile,
+        } = peer_projectile_tick(&crossfire_sentiments(), peer_faction);
+
+        let contacts: Vec<_> = events
+            .local_projectile_contacts
+            .iter()
+            .map(|contact| (contact.projectile, contact.target))
+            .collect();
+        assert_eq!(
+            contacts,
+            [(projectile, Some(player))],
+            "faction {peer_faction}: the shot passes the peer and stops on the player"
+        );
+        assert!(
+            !registry.exists(projectile),
+            "the impacting projectile retires"
+        );
+        assert_eq!(
+            registry
+                .get_component::<HealthComponent>(player)
+                .expect("the player survives")
+                .current,
+            100.0 - PEER_PROJECTILE_DAMAGE,
+        );
+        assert_eq!(
+            registry
+                .get_component::<HealthComponent>(victim)
+                .expect("victim survives")
+                .current,
+            100.0,
+        );
+        let dispatches = registry.take_impact_dispatches();
+        assert_eq!(
+            dispatches.iter().map(|hit| hit.target).collect::<Vec<_>>(),
+            [player],
+            "only the player's hit dispatches"
+        );
+        let brain = registry
+            .get_component::<BrainComponent>(victim)
+            .expect("victim keeps its brain after the tick");
+        assert!(
+            brain.recent_attacker(attacker).is_none(),
+            "no retaliation record"
+        );
+        assert!(
+            brain.awareness.meter(attacker).is_none(),
+            "no awareness fill"
+        );
+        assert!(
+            brain.time_since_damage_ms > PEER_PROJECTILE_DT * 1_000.0,
+            "damage recency is not reset"
+        );
+        assert_eq!(brain.retaliation_acquired_target, None);
+        assert_eq!(
+            brain.acquired_target,
+            Some(player),
+            "the peer keeps the nearer hostile player"
+        );
+    }
 }
 
 const SENTIMENT_CABAL: &str = "sentiment.cabal";
@@ -2703,14 +2846,14 @@ fn faction_sentiment_fixture_factions() -> FactionRegistry {
             from_faction: SENTIMENT_CABAL.to_string(),
             to_faction: SENTIMENT_RESISTANCE.to_string(),
             sentiment: 0.25,
-            tolerance: 4.0,
+            tolerance: Some(4.0),
             decay: Some(0.25),
         },
         FactionSentimentDescriptor {
             from_faction: SENTIMENT_RESISTANCE.to_string(),
             to_faction: SENTIMENT_CABAL.to_string(),
             sentiment: 0.25,
-            tolerance: 4.0,
+            tolerance: Some(4.0),
             decay: Some(0.25),
         },
     ])
@@ -2758,9 +2901,11 @@ impl FactionSentimentHarness {
     fn new(policy: ImpactEventDescriptor) -> Self {
         let ctx = ScriptCtx::new();
         let factions = faction_sentiment_fixture_factions();
-        ctx.data_registry
-            .borrow_mut()
-            .replace_factions(factions.clone(), &mut ctx.faction_sentiment.borrow_mut());
+        ctx.data_registry.borrow_mut().replace_factions(
+            factions.clone(),
+            &mut ctx.faction_sentiment.borrow_mut(),
+            &mut ctx.friendly_fire.borrow_mut(),
+        );
         let mut policies = ImpactPolicyRuntime::new(ctx.clone());
         policies.replace_global_events(vec![policy]);
         Self {
@@ -2839,6 +2984,7 @@ impl FactionSentimentHarness {
             0,
             &self.factions,
             self.ctx.faction_sentiment.as_ref(),
+            &Default::default(),
             None,
             &no_edges,
             &no_edges,
@@ -2869,6 +3015,7 @@ impl FactionSentimentHarness {
             position: Vec3::new(1.25, 0.0, 0.0),
             ..Transform::default()
         });
+        let owner_faction = entity_faction(&registry, attacker);
         registry
             .set_component(
                 projectile,
@@ -2885,6 +3032,7 @@ impl FactionSentimentHarness {
                     credit_source: "test.faction-sentiment.projectile".to_string(),
                     owner_pawn: attacker,
                     owner_life: 0,
+                    owner_faction,
                     owner_weapon,
                     attackerless: false,
                     spawned: false,
@@ -3103,6 +3251,7 @@ fn faction_sentiment_backstab_brawl_decay_reaction_persistence_and_fifo() {
     harness.ctx.data_registry.borrow_mut().replace_factions(
         harness.factions.clone(),
         &mut harness.ctx.faction_sentiment.borrow_mut(),
+        &mut harness.ctx.friendly_fire.borrow_mut(),
     );
     let mut restored = FactionSentimentState::default();
     assert!(
@@ -3255,6 +3404,7 @@ fn lethal_ready_remote_hit_quiesces_brain_before_same_tick_ai_outcomes() {
         0,
         &FactionRegistry::default(),
         &RefCell::new(FactionSentimentState::default()),
+        &Default::default(),
         None,
         &no_edges,
         &no_edges,
@@ -3277,6 +3427,9 @@ fn lethal_ready_remote_hit_quiesces_brain_before_same_tick_ai_outcomes() {
                     point: None,
                     attacker_life: None,
                     status: None,
+                    damage_scale: 1.0,
+                    registers: true,
+                    stamp: None,
                 },
             );
             on_impact(registry);
@@ -7250,6 +7403,7 @@ fn time_since_damage_fact_ages_from_each_damage_chokepoint_and_clamps() {
     let hitscan_weapon = registry.spawn(Transform::default());
     crate::sim::apply_authorized_weapon_impact_damage(
         &mut registry,
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         hitscan_weapon,
         None,
         &crate::weapon::WeaponImpact {
@@ -9421,6 +9575,7 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
                 (
                     "*".to_string(),
                     vec![
+                        edge("patrol", brain_input(BRAIN_TARGET_DIED_INPUT)),
                         edge(
                             "patrol",
                             IrNode::And {
@@ -9575,7 +9730,9 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
                 ),
             ]),
         },
-        candidate_filter: None,
+        candidate_filter: Some(IrNode::Not {
+            x: Box::new(brain_input(CANDIDATE_DIED_INPUT)),
+        }),
         retaliation: None,
         patrol: Some(PatrolDescriptor {
             points: vec![[0.0, 0.0], [6.0, 0.0], [6.0, 6.0]],
@@ -11556,6 +11713,7 @@ fn projectile_weapon_attack_uses_resolved_range_and_damages_on_later_projectile_
     let mut ignore_impact = |_: &mut EntityRegistry| {};
     crate::sim::advance(
         &registry,
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&world),
         &hit_zones,
         0.0,
@@ -11570,6 +11728,7 @@ fn projectile_weapon_attack_uses_resolved_range_and_damages_on_later_projectile_
 
     crate::sim::advance(
         &registry,
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&world),
         &hit_zones,
         0.0,
@@ -12425,6 +12584,7 @@ fn projectile_weapon_attack_into_a_wall_despawns_without_damage() {
     let mut ignore_impact = |_: &mut EntityRegistry| {};
     crate::sim::advance(
         &registry,
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&wall),
         &hit_zones,
         0.0,
@@ -12433,6 +12593,7 @@ fn projectile_weapon_attack_into_a_wall_despawns_without_damage() {
     );
     crate::sim::advance(
         &registry,
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&wall),
         &hit_zones,
         0.0,
@@ -13965,6 +14126,267 @@ fn contact_attack_counts_toward_the_struck_enemys_damage_in_activity() {
         Some(TEST_ATTACK_DAMAGE),
         "absorbed plus health loss"
     );
+}
+
+// A raider hostile to the sentinels by sentiment, whose friendly-fire row
+// toward them is `{ damage: 0 }`, still strikes a sentinel in reach; the strike
+// lands nothing. The same strike under the engine's cross-faction row lands.
+#[test]
+fn contact_strike_reads_the_row() {
+    for protected in [true, false] {
+        let rows = protected.then(|| FriendlyFireDescriptor {
+            from_faction: "crossfire.raiders".to_string(),
+            to_faction: "crossfire.sentinels".to_string(),
+            row: FriendlyFireRowDescriptor::damage(0.0),
+        });
+        let factions = crossfire_sentiments()
+            .with_friendly_fire(
+                rows.into_iter().collect::<Vec<_>>(),
+                &FriendlyFireDefaultsDescriptor::default(),
+            )
+            .expect("the raider row resolves");
+        let mut registry = EntityRegistry::new();
+        let mut runtime = AiRuntime::deciding_every_tick();
+        let mut attacker_graph = tuning();
+        attacker_graph.candidate_filter = None;
+        let attacker = spawn_enemy(
+            &mut registry,
+            Vec3::ZERO,
+            brain_with(attacker_graph, TEST_IDLE_STATE),
+            50.0,
+        );
+        let mut victim_graph = tuning();
+        victim_graph.envelope.transitions.clear();
+        victim_graph.candidate_filter = None;
+        let victim = spawn_enemy(
+            &mut registry,
+            Vec3::new(1.0, 0.0, 0.0),
+            brain_with(victim_graph, TEST_IDLE_STATE),
+            50.0,
+        );
+        set_crossfire_faction(&mut registry, attacker, CROSSFIRE_RAIDER_FACTION);
+        set_crossfire_faction(&mut registry, victim, CROSSFIRE_SENTINEL_FACTION);
+
+        let events = run_ai_tick_with_navigation_and_impact(
+            &mut registry,
+            &mut runtime,
+            0.1,
+            AiTickInputs {
+                mover_nav: crate::nav::MoverNav::none(),
+                nav_graph: None,
+                collision_world: None,
+                descriptors: &[],
+                descriptor_generation: 0,
+                factions: &factions,
+                faction_sentiment: &RefCell::new(FactionSentimentState::default()),
+                clips: None,
+                schedule: Default::default(),
+                cpu: None,
+            },
+            |_| {},
+        )
+        .events;
+
+        assert!(
+            events
+                .iter()
+                .any(|event| event.address.as_deref() == Some(ENEMY_ATTACK_EVENT)),
+            "protected {protected}: the raider strikes"
+        );
+        let health = registry
+            .get_component::<HealthComponent>(victim)
+            .expect("the sentinel lives")
+            .current;
+        let dispatches = registry.take_impact_dispatches();
+        let brain = registry
+            .get_component::<BrainComponent>(victim)
+            .expect("the sentinel keeps its brain");
+        let meter_hit = brain
+            .awareness
+            .meter(attacker)
+            .is_some_and(|meter| meter.hit_since_run);
+        if protected {
+            assert_eq!(health, 50.0, "the strike deals nothing");
+            assert!(dispatches.is_empty(), "and dispatches nothing");
+            assert!(!meter_hit, "the sentinel's meter is not set by a hit");
+            assert!(brain.time_since_damage_ms > 0.0, "its damage clock runs on");
+            assert!(brain.recent_attackers.iter().all(Option::is_none));
+        } else {
+            assert_eq!(health, 50.0 - TEST_ATTACK_DAMAGE);
+            assert_eq!(dispatches.len(), 1);
+            assert!(meter_hit);
+            assert_eq!(brain.time_since_damage_ms, 0.0);
+        }
+    }
+}
+
+// The scripting-surface betrayal steps, drained at frame end, turn a
+// drone on the players: it acquires one, and its strike lands.
+#[test]
+fn betrayal_steps_turn_a_drone() {
+    use crate::scripting_systems::system_reactions::apply_set_friendly_fire;
+    use postretro_entities::{PLAYER_FACTION_INDEX, PLAYER_FACTION_NAME};
+    let ctx = ScriptCtx::new();
+    let factions = FactionRegistry::from_descriptors(vec![FactionDescriptor {
+        name: "drones".to_string(),
+    }])
+    .expect("valid factions")
+    .with_sentiments([FactionSentimentDescriptor {
+        from_faction: "drones".to_string(),
+        to_faction: PLAYER_FACTION_NAME.to_string(),
+        sentiment: 1.0,
+        tolerance: None,
+        decay: None,
+    }])
+    .expect("the reserved name resolves")
+    .with_friendly_fire(
+        [FriendlyFireDescriptor {
+            from_faction: "drones".to_string(),
+            to_faction: PLAYER_FACTION_NAME.to_string(),
+            row: FriendlyFireRowDescriptor::damage(0.0),
+        }],
+        &FriendlyFireDefaultsDescriptor::default(),
+    )
+    .expect("the reserved name resolves");
+    ctx.data_registry.borrow_mut().replace_factions(
+        factions,
+        &mut ctx.faction_sentiment.borrow_mut(),
+        &mut ctx.friendly_fire.borrow_mut(),
+    );
+    let mut registry = EntityRegistry::new();
+    let mut runtime = AiRuntime::deciding_every_tick();
+    let mut graph = tuning();
+    graph.candidate_filter = None;
+    let drone = spawn_enemy(
+        &mut registry,
+        Vec3::ZERO,
+        brain_with(graph, TEST_IDLE_STATE),
+        50.0,
+    );
+    set_crossfire_faction(&mut registry, drone, 2.0);
+    let player = spawn_player(&mut registry, Vec3::new(1.0, 0.0, 0.0));
+    set_crossfire_faction(&mut registry, player, PLAYER_FACTION_INDEX);
+    let tick = |registry: &mut EntityRegistry, runtime: &mut AiRuntime| {
+        let data = ctx.data_registry.borrow();
+        let overlay = ctx.friendly_fire.borrow();
+        run_ai_tick_with_friendly_fire_and_impact(
+            registry,
+            runtime,
+            0.1,
+            AiTickInputs {
+                mover_nav: crate::nav::MoverNav::none(),
+                nav_graph: None,
+                collision_world: None,
+                descriptors: &[],
+                descriptor_generation: 0,
+                factions: &data.factions,
+                faction_sentiment: &ctx.faction_sentiment,
+                clips: None,
+                schedule: Default::default(),
+                cpu: None,
+            },
+            LiveFriendlyFire::new(&data.factions, &overlay),
+            |_| {},
+        )
+    };
+    let health = |registry: &EntityRegistry| {
+        registry
+            .get_component::<HealthComponent>(player)
+            .expect("the player lives")
+            .current
+    };
+
+    for _ in 0..3 {
+        tick(&mut registry, &mut runtime);
+    }
+    assert_eq!(enemy_acquired_target(&registry, drone), None);
+    assert_eq!(health(&registry), 100.0);
+
+    // `setFriendlyFire(drones.name, playerFaction, { damage: 1 })` and
+    // `setSentiment(drones.name, playerFaction, -1)`, as the drain applies them.
+    apply_set_friendly_fire(
+        &ctx,
+        "drones",
+        PLAYER_FACTION_NAME,
+        &FriendlyFireRowDescriptor::damage(1.0),
+    )
+    .expect("the betrayal row applies");
+    apply_set_sentiment(&ctx, "drones", PLAYER_FACTION_NAME, -1.0)
+        .expect("the betrayal sentiment applies");
+
+    let events = tick(&mut registry, &mut runtime).events;
+    assert_eq!(enemy_acquired_target(&registry, drone), Some(player));
+    assert!(
+        events
+            .iter()
+            .any(|event| event.address.as_deref() == Some(ENEMY_ATTACK_EVENT)),
+        "the drone strikes"
+    );
+    assert_eq!(health(&registry), 100.0 - TEST_ATTACK_DAMAGE);
+}
+
+// An NPC in `@postretro.player`, and one in a faction at sentiment +1
+// toward it, never takes the nearer player as a candidate; each acquires a
+// hostile monster farther away, and the monster acquires it over the player.
+#[test]
+fn player_faction_npc_targets_as_an_ally() {
+    use postretro_entities::{PLAYER_FACTION_INDEX, PLAYER_FACTION_NAME};
+    let factions = FactionRegistry::from_descriptors(vec![FactionDescriptor {
+        name: "drones".to_string(),
+    }])
+    .expect("valid factions")
+    .with_sentiments([FactionSentimentDescriptor {
+        from_faction: "drones".to_string(),
+        to_faction: PLAYER_FACTION_NAME.to_string(),
+        sentiment: 1.0,
+        tolerance: None,
+        decay: None,
+    }])
+    .expect("the reserved name resolves");
+    let drones = factions.index_for_name("drones").expect("drones resolve");
+
+    for ally_faction in [PLAYER_FACTION_INDEX, drones] {
+        let mut registry = EntityRegistry::new();
+        let mut runtime = AiRuntime::deciding_every_tick();
+        let mut graph = tuning();
+        graph.candidate_filter = None;
+        let player = spawn_player(&mut registry, Vec3::ZERO);
+        set_crossfire_faction(&mut registry, player, PLAYER_FACTION_INDEX);
+        let ally = spawn_enemy(
+            &mut registry,
+            Vec3::new(2.0, 0.0, 0.0),
+            brain_with(graph.clone(), TEST_IDLE_STATE),
+            50.0,
+        );
+        set_crossfire_faction(&mut registry, ally, ally_faction);
+
+        for _ in 0..3 {
+            run_crossfire_tick(&mut registry, &mut runtime, &factions, 0.1);
+            assert_eq!(
+                enemy_acquired_target(&registry, ally),
+                None,
+                "faction {ally_faction}: the player 2 m away is never a candidate"
+            );
+        }
+
+        let monster = spawn_enemy(
+            &mut registry,
+            Vec3::new(6.0, 0.0, 0.0),
+            brain_with(graph, TEST_IDLE_STATE),
+            50.0,
+        );
+        run_crossfire_tick(&mut registry, &mut runtime, &factions, 0.1);
+        assert_eq!(
+            enemy_acquired_target(&registry, ally),
+            Some(monster),
+            "faction {ally_faction}: the ally acquires the monster 4 m away"
+        );
+        assert_eq!(
+            enemy_acquired_target(&registry, monster),
+            Some(ally),
+            "faction {ally_faction}: the monster acquires the nearer ally"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------

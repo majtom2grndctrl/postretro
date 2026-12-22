@@ -970,3 +970,54 @@ fn a_grid_none_clip_through_a_ramp_writes_both_pieces() {
     .0;
     assert_eq!(total(&pieces), ramp.volume);
 }
+
+/// A cut's carry into a linked copy wraps the copy's offsets by its
+/// texture's size, by one texel for a texture not found, and warns of it,
+/// naming the texture, as `move` does; a texture found warns nothing.
+#[test]
+fn a_linked_cuts_carry_by_a_texture_not_found_warns() {
+    let warning =
+        "texture `wall` is not found under the map's textures folder, so its offsets wrap by 1";
+    let args = ["brush[0,0,0..32,32,32]", "x=8", "--keep", "front", "--json"];
+    let bench = Bench::new(&booths(SHIFTED, &[], &[]));
+    let output = bench.run("clip", &args);
+    ok(&output);
+    let warnings = json(&output)["warnings"].to_string();
+    assert!(warnings.contains(warning), "{warnings}");
+    assert_eq!(
+        output.stderr.matches(warning).count(),
+        1,
+        "{}",
+        output.stderr
+    );
+
+    let (_root, bench) =
+        super::super::face_carry_tests::in_mod(&booths(SHIFTED, &[], &[]), &["wall"]);
+    let output = bench.run("clip", &args);
+    ok(&output);
+    assert_eq!(
+        json(&output)["warnings"],
+        serde_json::json!([]),
+        "{output:?}"
+    );
+}
+
+// Regression: an unwritable face was found as read by its normal alone,
+// so a cut face parallel to the face it replaced was named as that face.
+/// A clip keeping the wall's low side replaces its +x face with one at
+/// x 256. That new face takes the map's scale for `wall`, past the largest
+/// `f32`, so the run refuses it: named as a face of the wall, not as the
+/// +x face the cut removed.
+#[test]
+fn clip_names_an_unwritable_cut_face_by_its_brush() {
+    let before = wall().replace("] 0 1 1", "] 0 1e39 1e39");
+    let bench = Bench::new(&before);
+    refuses(
+        &bench,
+        "clip",
+        &[WALL, "x=256", "--keep", "back"],
+        &[&format!("a face of '{WALL}': the edit would write")],
+    );
+    let output = bench.run("clip", &[WALL, "x=256", "--keep", "back"]);
+    assert!(!output.stderr.contains(":+x'"), "{}", output.stderr);
+}

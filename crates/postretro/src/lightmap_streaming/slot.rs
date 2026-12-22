@@ -88,6 +88,13 @@ pub(super) struct BlockSlot {
     /// Ready, handed back by a held outcome: never offered again, it rides
     /// the first batch after the hold uncharged, as one of its waiters.
     pub(super) waiting: bool,
+    /// Ready, owned back by an outcome that cut it for the renderer's frame
+    /// budget: `counters.drains` at its first cut. Never offered again, it
+    /// rides a later batch uncharged, ahead of new pairs. Never with
+    /// `waiting`: a held outcome makes it a waiter.
+    pub(super) cut_since: Option<u64>,
+    /// Its wait passed the ceiling and was logged.
+    pub(super) cut_wait_logged: bool,
     /// What the pair is charged against while it is in hand.
     pub(super) charge: PairCharge,
     pub(super) room_held: HeldRoom,

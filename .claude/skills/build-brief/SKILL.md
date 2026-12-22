@@ -91,7 +91,7 @@ read at: <short sha>
 | 1 | <thin slice testing highest-risk premise> | integrating executor | — | |
 ```
 
-Include every Acceptance row. Assign automated proof, manual proof, or `needs restatement` with exact proposed wording. First task tests the riskiest assumption through the thinnest useful slice.
+Include every Acceptance row. Assign automated proof, manual proof, or `needs restatement` with exact proposed wording. Start with a thin slice only when the brief's Path names one. Task 1 is then exactly that slice, with nothing added. Otherwise order tasks by full scope, without inventing a slice: an invented one causes confusion later (owner).
 
 If any row needs restatement, set `status: blocked`, commit the plan, and stop. This applies to both modes.
 

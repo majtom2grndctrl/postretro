@@ -174,6 +174,7 @@ const UI_PRESENTATION_LUAU: &str = include_str!("../../../sdk/lib/ui/presentatio
 const UI_STATE_LUAU: &str = include_str!("../../../sdk/lib/ui/state.luau");
 const UI_THEME_LUAU: &str = include_str!("../../../sdk/lib/ui/theme.luau");
 const AUDIO_LUAU: &str = include_str!("../../../sdk/lib/audio.luau");
+const COMBAT_LUAU: &str = include_str!("../../../sdk/lib/combat.luau");
 
 const MAX_VIRTUAL_MODULE_COPY_DEPTH: usize = 32;
 
@@ -756,8 +757,6 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "scopeReactions",
     "defineEntity",
     "defineMod",
-    "defineFaction",
-    "sentiment",
     "configureCommand",
     "defineFluid",
     "defineGhostStyle",
@@ -857,6 +856,7 @@ fn install_lua_prelude(lua: &Lua, mod_root: &Path) -> mlua::Result<()> {
         eval_lua_table(lua, UI_PRESENTATION_LUAU, "sdk/lib/ui/presentation.luau")?;
     let ui_state = eval_lua_table(lua, UI_STATE_LUAU, "sdk/lib/ui/state.luau")?;
     let audio = eval_lua_table(lua, AUDIO_LUAU, "sdk/lib/audio.luau")?;
+    let combat = eval_lua_table(lua, COMBAT_LUAU, "sdk/lib/combat.luau")?;
 
     let runtime: LuaValue = lua
         .load(RUNTIME_LUAU)
@@ -951,8 +951,6 @@ fn install_lua_prelude(lua: &Lua, mod_root: &Path) -> mlua::Result<()> {
             "createCharacter",
             "deleteCharacter",
             "checkpoint",
-            "setSentiment",
-            "adjustSentiment",
             "appendText",
             "backspaceText",
             "clearText",
@@ -964,6 +962,22 @@ fn install_lua_prelude(lua: &Lua, mod_root: &Path) -> mlua::Result<()> {
     let audio_module = lua.create_table()?;
     copy_lua_fields(&audio_module, &audio, &["setGhostAudio"])?;
     let audio_module = copy_readonly_lua_table(lua, audio_module, 0)?;
+    let combat_module = lua.create_table()?;
+    copy_lua_fields(
+        &combat_module,
+        &combat,
+        &[
+            "playerFaction",
+            "defaultEnemyFaction",
+            "defineFaction",
+            "sentiment",
+            "friendlyFire",
+            "setSentiment",
+            "adjustSentiment",
+            "setFriendlyFire",
+        ],
+    )?;
+    let combat_module = copy_readonly_lua_table(lua, combat_module, 0)?;
     // Match scripting-core's runtime resolver: relative paths are rooted at
     // the mod, checked lexically for traversal, and evaluated in this state.
     // The ordinary data-script runtime does not enable dependency tracking,
@@ -973,6 +987,7 @@ fn install_lua_prelude(lua: &Lua, mod_root: &Path) -> mlua::Result<()> {
         "postretro" => Ok(LuaValue::Table(root.clone())),
         "postretro/ui" => Ok(LuaValue::Table(ui.clone())),
         "postretro/audio" => Ok(LuaValue::Table(audio_module.clone())),
+        "postretro/combat" => Ok(LuaValue::Table(combat_module.clone())),
         _ => evaluate_luau_required_module(lua, &mod_root, &name),
     })?;
     globals.set("require", require)?;
@@ -3741,7 +3756,8 @@ mod tests {
 
     // Drift guard: the build-side Luau SDK must expose exactly what the
     // runtime prelude exposes — bare data-script globals and the
-    // `postretro` / `postretro/ui` / `postretro/audio` module tables — or a level script using a
+    // `postretro` / `postretro/ui` / `postretro/audio` / `postretro/combat`
+    // module tables — or a level script using a
     // runtime global fails the light pass. Expectations derive from the
     // runtime source, never a second hand-written list.
     #[test]
@@ -3797,6 +3813,11 @@ mod tests {
             keys("postretro/audio"),
             runtime_prelude_list("POSTRETRO_AUDIO_MODULE_EXPORTS"),
             "build-side require(\"postretro/audio\") drifted from the runtime"
+        );
+        assert_eq!(
+            keys("postretro/combat"),
+            runtime_prelude_list("POSTRETRO_COMBAT_MODULE_EXPORTS"),
+            "build-side require(\"postretro/combat\") drifted from the runtime"
         );
     }
 

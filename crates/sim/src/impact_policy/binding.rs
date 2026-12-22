@@ -37,6 +37,7 @@ pub(super) enum BoundEffect {
         value: BoundProgram<EntityScope>,
     },
     GrantHealth {
+        recipient: CommandRecipient,
         amount: BoundProgram<EntityScope>,
     },
     GrantAmmo {
@@ -222,7 +223,9 @@ pub(super) fn bind_effect(entry: &Value, scope: &EntityScope) -> Result<BoundEff
             })
         }
         "grantHealth" => {
-            require_impact_token(target, primitive, IMPACT_SOURCE_TOKEN)?;
+            // The one target-addressed grant: a mend hit heals what it hit.
+            // Target layer and ammo grants stay refused.
+            let recipient = impact_recipient(target, primitive)?;
             let amount = bind_read(
                 args.get("amount")
                     .ok_or_else(|| "grantHealth args is missing `amount`".to_string())?,
@@ -231,7 +234,7 @@ pub(super) fn bind_effect(entry: &Value, scope: &EntityScope) -> Result<BoundEff
             if amount.root_type != IrType::Number {
                 return Err("grantHealth `amount` must evaluate to a number".to_string());
             }
-            Ok(BoundEffect::GrantHealth { amount })
+            Ok(BoundEffect::GrantHealth { recipient, amount })
         }
         "grantAmmo" => {
             require_impact_token(target, primitive, IMPACT_SOURCE_TOKEN)?;
@@ -468,8 +471,8 @@ pub(super) fn plan_effect(effect: &BoundEffect, scope: &EntityScope) -> PlannedE
                 value: number(eval_value(value, scope)),
             },
         },
-        BoundEffect::GrantHealth { amount } => PlannedEffect::Command {
-            recipients: CommandRecipients::One(CommandRecipient::Source),
+        BoundEffect::GrantHealth { recipient, amount } => PlannedEffect::Command {
+            recipients: CommandRecipients::One(*recipient),
             effect: ImpactEffect::GrantHealth {
                 amount: number(eval_value(amount, scope)),
             },

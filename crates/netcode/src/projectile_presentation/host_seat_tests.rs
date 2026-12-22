@@ -340,8 +340,10 @@ impl HostSeatRig {
         self.tick += 1;
         let released = crate::splash_march::step_and_release(
             &mut self.registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             world,
             &crate::scripting_systems::hit_zones::HitZoneStore::new(),
+            0.0,
             &self.allocator,
             &mut self.open_shots,
             self.tick,
@@ -461,6 +463,7 @@ fn shot(shot_id: ShotId, range: f32, splash: Option<SplashDescriptor>) -> Author
         shot_id,
         pawn: EntityId::from_raw(0),
         pawn_life: 0,
+        pawn_faction: None,
         weapon: EntityId::from_raw(0),
         fire_tick: FIRE_TICK,
         damage: 10.0,

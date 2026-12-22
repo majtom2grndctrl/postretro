@@ -30,6 +30,12 @@ impl FrameMarks {
     /// Ready, and not offered: as many batches of placed pairs are out on
     /// the stream as may be.
     pub(super) const STREAM_FULL: u8 = 1 << 4;
+    /// Ready, and not offered: its block's target change waits on a later
+    /// target slice, so the pair waits with the controller for the batch
+    /// that carries it.
+    pub(super) const SLICE_WAIT: u8 = 1 << 5;
+    /// A band pair the renderer's frame budget cut this frame, released.
+    pub(super) const CUT: u8 = 1 << 6;
 
     pub(super) fn mark(&mut self, epoch: u32, flag: u8) {
         if self.epoch != epoch {
@@ -89,6 +95,7 @@ enum MissCause {
     DeferredByPool,
     WaitingOnHold,
     WaitingOnStream,
+    CutByFrameBudget,
     Refused,
     Failed,
 }
@@ -105,6 +112,7 @@ impl MissCause {
             Self::DeferredByPool => &mut buckets.deferred_by_pool,
             Self::WaitingOnHold => &mut buckets.waiting_on_hold,
             Self::WaitingOnStream => &mut buckets.waiting_on_stream,
+            Self::CutByFrameBudget => &mut buckets.cut_by_frame_budget,
             Self::Refused => &mut buckets.refused,
             Self::Failed => &mut buckets.failed,
         }
@@ -179,15 +187,22 @@ impl LightmapResidencyController {
             BlockPhase::Failed => MissCause::Failed,
             BlockPhase::Refused => MissCause::Refused,
             BlockPhase::InFlight => MissCause::ReadInFlight,
+            BlockPhase::InDrain if slot.cut_since.is_some() => MissCause::CutByFrameBudget,
             BlockPhase::InDrain => MissCause::AwaitingRendererDrain,
             BlockPhase::Placed => MissCause::WaitingOnStream,
-            BlockPhase::Ready if slot.waiting || marked(FrameMarks::HELD) => {
-                MissCause::WaitingOnHold
-            }
+            BlockPhase::Ready if marked(FrameMarks::HELD) => MissCause::WaitingOnHold,
+            // Cut by the renderer's frame budget: in this bucket alone,
+            // whatever else holds it back, until it places.
+            BlockPhase::Ready if slot.cut_since.is_some() => MissCause::CutByFrameBudget,
+            // Held back by the controller's target slice, a hold's waiter
+            // included: not handed to this frame's renderer drain.
+            BlockPhase::Ready if marked(FrameMarks::SLICE_WAIT) => MissCause::AwaitingRendererDrain,
+            BlockPhase::Ready if slot.waiting => MissCause::WaitingOnHold,
             BlockPhase::Ready if marked(FrameMarks::STREAM_FULL) => MissCause::WaitingOnStream,
             BlockPhase::Ready if marked(FrameMarks::DEFERRED) => MissCause::DeferredByPool,
             BlockPhase::Ready if marked(FrameMarks::OFFERED) => MissCause::HeldByDrainBudget,
             BlockPhase::Ready => MissCause::AwaitingRendererDrain,
+            BlockPhase::Absent if marked(FrameMarks::CUT) => MissCause::CutByFrameBudget,
             BlockPhase::Absent | BlockPhase::Installed => self.unread_cause(block),
         }
     }

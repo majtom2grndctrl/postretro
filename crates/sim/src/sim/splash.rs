@@ -2,7 +2,7 @@
 // See: context/lib/entity_model.md §7
 
 use glam::Vec3;
-use postretro_entities::{EntityId, EntityRegistry};
+use postretro_entities::{EntityId, EntityRegistry, LiveFriendlyFire};
 use postretro_foundation::SplashDescriptor;
 use postretro_render_data::cone_frustum::Aabb;
 
@@ -12,6 +12,7 @@ use crate::scripting_systems::health::splash_damage_eligible;
 use crate::scripting_systems::hit_zones::{
     HitZoneStore, damageable_volume, for_each_hittable_candidate,
 };
+use crate::sim::allegiance::{AllegianceStamp, allegiance_gate};
 use crate::sim::weapon_stage::apply_authorized_splash_impact_damage;
 use crate::weapon::{ActivationOutcome, DamagePayload, WeaponImpact};
 
@@ -114,11 +115,14 @@ pub(crate) fn splash_damage_amount(
 /// the same blast. `occlusion_origin` may differ from `center` solely to start
 /// the sightline clear of a contacted surface, or out of an enclosing mover.
 /// `credit_owner` false (a trap's shot) leaves every hit attackerless while
-/// `owner_pawn` still governs self-damage. Returns whether at least one target
-/// received a damage or knockback dispatch.
+/// `owner_pawn` still governs self-damage; a credited owner's faction is read
+/// now. Returns whether at least one target received a damage or knockback
+/// dispatch. A receiver its friendly-fire row pushes but does not damage
+/// counts; one the row leaves nothing to land on, at this distance, does not.
 #[allow(clippy::too_many_arguments)]
 pub fn emit_splash_damage(
     registry: &mut EntityRegistry,
+    friendly_fire: LiveFriendlyFire<'_>,
     hit_zone_store: &HitZoneStore,
     collision_world: &CombinedCollisionWorld<'_>,
     center: Vec3,
@@ -132,8 +136,12 @@ pub fn emit_splash_damage(
     damage_type: Option<u16>,
     on_impact: &mut impl FnMut(&mut EntityRegistry),
 ) -> bool {
+    let stamp = credit_owner
+        .then(|| AllegianceStamp::current(registry, owner_pawn))
+        .flatten();
     emit_shot_splash_damage(
         registry,
+        friendly_fire,
         hit_zone_store,
         collision_world,
         center,
@@ -144,6 +152,7 @@ pub fn emit_splash_damage(
         owner_pawn,
         None,
         credit_owner,
+        stamp,
         credit_source,
         damage_type,
         on_impact,
@@ -153,11 +162,14 @@ pub fn emit_splash_damage(
 
 /// [`emit_splash_damage`] for a shot's blast: `owner_life` is its firer's
 /// life counter when it was fired, so a blast from before a respawn touches
-/// no NPC's meter or attacker ledger. `on_damaged` hears each receiver the
-/// health chokepoint took the blast as damage on, before impact policies run.
+/// no NPC's meter or attacker ledger, and `stamp` its allegiance frozen at
+/// fire, which holds after its firer left (`None` for a trap's shot).
+/// `on_damaged` hears each receiver the health chokepoint took the blast as
+/// damage on, before impact policies run.
 #[allow(clippy::too_many_arguments)]
 pub fn emit_shot_splash_damage(
     registry: &mut EntityRegistry,
+    friendly_fire: LiveFriendlyFire<'_>,
     hit_zone_store: &HitZoneStore,
     collision_world: &CombinedCollisionWorld<'_>,
     center: Vec3,
@@ -168,6 +180,7 @@ pub fn emit_shot_splash_damage(
     owner_pawn: EntityId,
     owner_life: Option<u32>,
     credit_owner: bool,
+    stamp: Option<AllegianceStamp>,
     credit_source: String,
     damage_type: Option<u16>,
     on_impact: &mut impl FnMut(&mut EntityRegistry),
@@ -193,6 +206,12 @@ pub fn emit_shot_splash_damage(
     let mut dispatched = false;
 
     for target in targets {
+        // A protected receiver is skipped before it can count toward the
+        // blast's drain, so a blast holding only protected bodies runs none.
+        let verdict = allegiance_gate(registry, friendly_fire, stamp, target.entity, damage_type);
+        if verdict.is_reduced_to_nothing() {
+            continue;
+        }
         let amount = if target.entity == owner_pawn && !splash.self_damage {
             0.0
         } else {
@@ -216,7 +235,11 @@ pub fn emit_shot_splash_damage(
                 .map_or(Vec3::Y, |volume| (volume.min + volume.max) * 0.5 - center);
             postretro_foundation::knockback_impulse(speed, push.upward_bias, direction) * scale
         });
-        if (!amount.is_finite() || amount <= 0.0) && impulse == Vec3::ZERO {
+        // A receiver counts toward the blast only if its row lets something
+        // land: a push, damage, or a dispatch-only hit.
+        let lands =
+            amount.is_finite() && amount > 0.0 && (verdict.damage_scale > 0.0 || verdict.registers);
+        if !lands && impulse * verdict.knockback_scale == Vec3::ZERO {
             continue;
         }
         let impact = WeaponImpact {
@@ -232,6 +255,8 @@ pub fn emit_shot_splash_damage(
         };
         if apply_authorized_splash_impact_damage(
             registry,
+            verdict,
+            stamp,
             owner_weapon,
             attacker,
             owner_life,
@@ -369,6 +394,7 @@ mod tests {
 
         emit_splash_damage(
             &mut registry,
+            LiveFriendlyFire::engine_defaults(),
             &zones,
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             Vec3::ZERO,
@@ -425,6 +451,7 @@ mod tests {
 
         emit_splash_damage(
             &mut registry,
+            LiveFriendlyFire::engine_defaults(),
             &zones,
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             Vec3::ZERO,
@@ -473,6 +500,7 @@ mod tests {
 
         emit_splash_damage(
             &mut registry,
+            LiveFriendlyFire::engine_defaults(),
             &zones,
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             Vec3::ZERO,
@@ -513,6 +541,7 @@ mod tests {
 
         emit_splash_damage(
             &mut registry,
+            LiveFriendlyFire::engine_defaults(),
             &zones,
             &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
             Vec3::ZERO,
@@ -582,6 +611,7 @@ mod tests {
         let mut drains = 0;
         assert!(emit_splash_damage(
             &mut registry,
+            LiveFriendlyFire::engine_defaults(),
             &HitZoneStore::new(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(
                 &CollisionWorld::default()
@@ -635,6 +665,7 @@ mod tests {
         };
         emit_splash_damage(
             &mut registry,
+            LiveFriendlyFire::engine_defaults(),
             &HitZoneStore::new(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(&wall_at_x(2.0)),
             Vec3::ZERO,
@@ -695,6 +726,7 @@ mod tests {
         };
         emit_splash_damage(
             &mut registry,
+            LiveFriendlyFire::engine_defaults(),
             &HitZoneStore::new(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(
                 &CollisionWorld::default(),
@@ -757,6 +789,7 @@ mod tests {
         };
         emit_splash_damage(
             &mut registry,
+            LiveFriendlyFire::engine_defaults(),
             &HitZoneStore::new(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(
                 &CollisionWorld::default(),
@@ -833,6 +866,7 @@ mod tests {
         };
         emit_splash_damage(
             &mut registry,
+            LiveFriendlyFire::engine_defaults(),
             &HitZoneStore::new(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(
                 &CollisionWorld::default(),

@@ -231,6 +231,7 @@ fn descriptor_hit_credits_owner_and_despawns(meshless: bool) {
         ),
         &h.client_registry,
         &HitZoneStore::new(),
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         0.0,
         1.0 / 60.0,
     )
@@ -310,6 +311,7 @@ fn descriptor_hit_credits_owner_and_despawns(meshless: bool) {
         ),
         pawn,
         pawn_life: 0,
+        pawn_faction: None,
         weapon,
         fire_tick: 1,
         damage: 48.0,
@@ -359,6 +361,7 @@ fn descriptor_hit_credits_owner_and_despawns(meshless: bool) {
     }]);
     assert!(crate::apply_valid_hit_record(
         &mut h.host_registry,
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         &crate::collision::CollisionWorld::new(),
         &h.allocator,
         &shot,

@@ -153,6 +153,7 @@ fn impact_from(target: EntityId, source: Option<EntityId>) -> ImpactDispatch {
         absorbed: 0.0,
         broke: false,
         damage_type: None,
+        damage_scale: 1.0,
         health_before: 10.0,
         health_after: 9.0,
         max_health: 10.0,
@@ -160,6 +161,7 @@ fn impact_from(target: EntityId, source: Option<EntityId>) -> ImpactDispatch {
         source,
         source_id: String::new(),
         status: None,
+        stamp: None,
         producer: DamageProducer::InTick,
         point: None,
     }

@@ -316,7 +316,7 @@ declare module "postretro" {
     mesh?: MeshDescriptor | null;
     /** Hit points plus an optional hitscan hitbox. A descriptor carrying this is directly map-placeable by canonicalName. */
     health?: HealthDescriptor | null;
-    /** Optional named faction declared in `ModManifest.factions`. The manifest resolves the name to engine-owned interim index storage; guards must use `brain.targetHostile`, never this numeric state. */
+    /** Optional faction name: one `ModManifest.factions` declares, or a reserved one (`@postretro.player`, `@postretro.default-enemy`). Written at spawn for any descriptor, brain or not; unset means unaligned, except a descriptor with `behavior`, which defaults to the default-enemy faction. Refused on a player descriptor, whose pawn always carries the player faction. The manifest resolves the name to engine-owned interim index storage; guards must use `brain.targetHostile`, never this numeric state. */
     faction?: string | null;
     /** Optional finite retaliation tolerance for this brain-bearing archetype. Candidate guards read only the resolved `candidate.tolerance` relationship fact, never engine-owned state storage. */
     tolerance?: number | null;
@@ -1719,7 +1719,7 @@ declare module "postretro" {
     name: string;
   };
 
-  /** One directed relationship from `fromFaction` toward `toFaction`. Negative sentiment is hostile, zero is neutral, and positive is allied. Both endpoint names must be declared in `ModManifest.factions`. */
+  /** One directed relationship from `fromFaction` toward `toFaction`. Negative sentiment is hostile, zero is neutral, and positive is allied. Each endpoint name is a faction `ModManifest.factions` declares or a reserved one (`@postretro.player`, `@postretro.default-enemy`). */
   export type FactionSentimentDescriptor = {
     /** Evaluating faction name (the directional source). */
     fromFaction: string;
@@ -1727,10 +1727,56 @@ declare module "postretro" {
     toFaction: string;
     /** Finite directional sentiment: negative hostile, zero neutral, positive allied. */
     sentiment: number;
-    /** Finite per-pair tolerance reserved for the engine-owned retaliation term. */
-    tolerance: number;
+    /** Optional finite retaliation tolerance for this pair. An archetype's own `components.tolerance` wins; omitted, the pair adds none, so without an archetype tolerance it never feeds retaliation. */
+    tolerance?: number;
     /** Optional non-negative rate that eases this live pair back to its authored sentiment. Overrides `factionSentimentDecay`; zero holds this pair. */
     decay?: number;
+  };
+
+  /** Whether a shot passes a victim's body or stops on it. Omitted, a hit the row reduces to nothing passes and any other stops. Valid values: `pass`, `stop`. */
+  export type FriendlyFireShots =
+    /** Shots pass the body and hit what lies behind it. */
+    | "pass"
+    /** Shots stop on the body. */
+    | "stop";
+
+  /** Which hits register: impact policies, awareness, damage recency, retaliation and credit. `true` registers every hit, `false` none, and a list of damage-type handles only hits of those types. */
+  export type FriendlyFireDispatch = boolean | ReadonlyArray<DamageType>;
+
+  /** What a landed hit does, written with a row's keys. Used for `ModManifest.friendlyFireDefaults` and as the `values` of `friendlyFire()` and `setFriendlyFire()` from `postretro/combat`. */
+  export type FriendlyFireRow = {
+    /** Damage scale: finite and >= 0. Required. */
+    damage: number;
+    /** Knockback scale: finite and >= 0. Omitted: `damage`. */
+    knockback?: number;
+    /** Which hits register. Omitted: every hit when `damage` > 0, none otherwise. A registered hit at damage 0 runs impact policies only. */
+    dispatch?: FriendlyFireDispatch;
+    /** Whether shots pass the victim. Omitted: a hit reduced to nothing (no damage, no knockback, no dispatch for its type) passes; any other stops. */
+    shots?: FriendlyFireShots;
+  };
+
+  /** One directed friendly-fire row: what a landed hit from `fromFaction` does to `toFaction`. Each name is a faction `ModManifest.factions` declares or a reserved one (`@postretro.player`, `@postretro.default-enemy`). A directed pair appears at most once. */
+  export type FriendlyFireDescriptor = {
+    /** Attacker faction name. */
+    fromFaction: string;
+    /** Victim faction name. */
+    toFaction: string;
+    /** Damage scale: finite and >= 0. Required. */
+    damage: number;
+    /** Knockback scale: finite and >= 0. Omitted: `damage`. */
+    knockback?: number;
+    /** Which hits register. Omitted: every hit when `damage` > 0, none otherwise. A registered hit at damage 0 runs impact policies only. */
+    dispatch?: FriendlyFireDispatch;
+    /** Whether shots pass the victim. Omitted: a hit reduced to nothing (no damage, no knockback, no dispatch for its type) passes; any other stops. */
+    shots?: FriendlyFireShots;
+  };
+
+  /** The rows a pair without its own row takes. Each is optional; omitted, the engine's applies. */
+  export type FriendlyFireDefaults = {
+    /** Row for a same-faction pair. Omitted: `{ damage: 0 }`, so nothing lands and shots pass. */
+    sameFaction?: FriendlyFireRow;
+    /** Row for a cross-faction pair. Omitted: `{ damage: 1 }`, so the hit lands in full. */
+    crossFaction?: FriendlyFireRow;
   };
 
   /** A substance declared in `ModManifest.fluids`, built with `defineFluid`. A map's `fluid_volume` names it through its `fluid` key; the volume owns the place, this owns what being in it is like. Declaration order assigns each fluid's index. A field out of range, or a second declaration of an existing name, is rejected with a warning naming the field; the first declaration stands and the rest of the manifest is kept. Fluids never affect co-op compatibility. */
@@ -1813,6 +1859,10 @@ declare module "postretro" {
     sentiment?: ReadonlyArray<FactionSentimentDescriptor>;
     /** Optional non-negative default rate for live faction sentiment to ease back to authored baselines. Defaults to 0 (hold); an authored pair `decay` overrides it. */
     factionSentimentDecay?: number;
+    /** Optional directed friendly-fire rows: what one faction's landed hits do to another. Separate from sentiment, which decides whom an NPC targets. A malformed row, an unknown faction or damage type, or a repeated directed pair fails load naming the row. */
+    friendlyFire?: ReadonlyArray<FriendlyFireDescriptor>;
+    /** Optional rows for pairs without their own. Omitted, same-faction hits deal nothing and pass, and cross-faction hits land in full. */
+    friendlyFireDefaults?: FriendlyFireDefaults;
     /** Engine-global fluid declarations, each built with `defineFluid`. Optional; declaration order assigns each fluid's index. A rejected entry warns and is skipped without rejecting the manifest. A hot reload may add, remove or retune fluids. */
     fluids?: ReadonlyArray<FluidDescriptor>;
     /** Engine-global ghost style declarations, each built with `defineGhostStyle`. Optional. A rejected entry warns and is skipped without rejecting the manifest. A hot reload may add, remove or retune styles. */
@@ -2724,6 +2774,8 @@ declare module "postretro" {
     playAnim(clip: string): Effect;
     /** Clamp to the health range. A positive stored result re-arms HP death detection; zero preserves its latch. A settled stateless NPC refuses revival. Health writes preserve named life states. Literals must be finite, and non-finite IR arithmetic resolves to zero. */
     setHealth(value: NumberValue, opts?: { afterMs?: number }): Effect;
+    /** Add health to the hit entity through the grant chokepoint pickups use, so a mend weapon heals what it hits: `impact.target.grantHealth(impact.raw)`. A target without health warns and skips; a settled stateless NPC refuses revival. Health grants leave named life states in place. Target layer and ammo grants do not exist. */
+    grantHealth(amount: NumberValue): Effect;
     /** Whether the target NPC already occupies this state when the impact is evaluated. */
     inLifeState(name: string): BoolRef;
     /** Enter an authored NPC life state. Omit `afterMs` for an immediate change; a present zero defers it. */
@@ -2756,8 +2808,8 @@ declare module "postretro" {
     /** Adjust this faction's sentiment toward another impact recipient. Negative values degrade the relationship; positive values strengthen its bond. */
     adjustSentimentToward(toward: TargetHandle | SourceHandle, delta: NumberValue): Effect;
   }
-  /** One impact's facts. `amount` is points dealt: the total drained from layers and health after type multipliers and resistances. `raw` is the incoming amount after hit zones, before type and layers; `absorbed` is the layers' share of `amount`; `broke` is true when this hit took some layer from above zero to zero; `type(damageType)` is true when the hit dealt that type, the mod's default included; `status(h)` is true when this impact is a tick of `h`, the guard that keeps an igniting policy from reapplying a burn from its own ticks. */
-  export type Impact = Readonly<{ target: TargetHandle; source: SourceHandle; amount: NumberRef; raw: NumberRef; absorbed: NumberRef; broke: BoolRef; type(damageType: DamageType): BoolRef; status(status: Status): BoolRef }>;
+  /** One impact's facts. `amount` is points dealt: the total drained from layers and health after type multipliers and resistances. `raw` is the incoming amount after hit zones, before the friendly-fire row, type and layers; `absorbed` is the layers' share of `amount`; `broke` is true when this hit took some layer from above zero to zero; `damageScale` is the friendly-fire row's damage scale on this hit, 1 with no row; `type(damageType)` is true when the hit dealt that type, the mod's default included; `status(h)` is true when this impact is a tick of `h`, the guard that keeps an igniting policy from reapplying a burn from its own ticks. */
+  export type Impact = Readonly<{ target: TargetHandle; source: SourceHandle; amount: NumberRef; raw: NumberRef; absorbed: NumberRef; broke: BoolRef; damageScale: NumberRef; type(damageType: DamageType): BoolRef; status(status: Status): BoolRef }>;
   export interface ImpactEvent {
     readonly kind: "impact";
     readonly isOverride: boolean;
@@ -3325,12 +3377,8 @@ declare module "postretro" {
   export type WeaponEntityDescriptor = EntityTypeDescriptor & { components: EntityTypeComponents & { weapon: WeaponDescriptor } };
   /** Lowers `components.inventory.loadout` weapon references and `components.mesh.mounts[].item` weapon or gear references to their canonical names after validating each reference by value. Validates each behavior `action.wield` (closed keys, a weapon descriptor, a string `at`); the engine lowers that handle. */
   export function defineEntity<T>(descriptor: T & EntityTypeDescriptor): T;
-  /** Pure identity builder for the mod manifest consumed from the default export. `config.name`, `config.id`, and `config.version` are required. Peers must declare the same id to connect. `id` must match `[A-Za-z0-9_.-]{1,64}`; `:` is not allowed, and the id may not consist entirely of dots. `version` is displayed and never compared; neither field is a security mechanism. Optional arrays include `entities`, `factions`, `sentiment`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`, `reactions`, `events`, `crossings`, `triggerEvents`, `triggerPools`, `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. `factionSentimentDecay` is an optional non-negative return-to-baseline rate and defaults to zero (hold). */
+  /** Pure identity builder for the mod manifest consumed from the default export. `config.name`, `config.id`, and `config.version` are required. Peers must declare the same id to connect. `id` must match `[A-Za-z0-9_.-]{1,64}`; `:` is not allowed, and the id may not consist entirely of dots. `version` is displayed and never compared; neither field is a security mechanism. Optional arrays include `entities`, `factions`, `sentiment`, `friendlyFire`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`, `reactions`, `events`, `crossings`, `triggerEvents`, `triggerPools`, `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. `factionSentimentDecay` is an optional non-negative return-to-baseline rate and defaults to zero (hold). `friendlyFireDefaults` holds the `sameFaction` and `crossFaction` rows a pair without its own `friendlyFire` row takes. */
   export function defineMod(config: ModManifestInput): ModManifest;
-  /** Build a stable named faction declaration for `ModManifest.factions`. Entity archetypes refer to its name through `components.faction`; the engine assigns the numeric storage index at manifest commit. Names beginning with `@postretro.` are engine-reserved. */
-  export function defineFaction(name: string): FactionDescriptor;
-  /** Build one directed relationship for `ModManifest.sentiment`; negative sentiment is hostile, zero neutral, and positive allied. Optional non-negative `decay` overrides the global return-to-baseline rate; zero holds the pair. */
-  export function sentiment(fromFaction: string, toFaction: string, values: Pick<FactionSentimentDescriptor, "sentiment" | "tolerance" | "decay">): FactionSentimentDescriptor;
   /** Configure one engine command for `ModInput.commands`: its default bindings on each device class, and its label, category, order and visibility in the controls panel. Pure: returns one entry and registers nothing, so a result that is never listed configures nothing. List order is manifest order; a command listed again replaces its earlier entry in that entry's place, so its conflicts and `order` ties rank from there. */
   export function configureCommand(command: CommandId, settings?: ModInputCommandSettings & { command?: never }): ModInputCommand;
   /** Pure identity builder for a fluid declaration in `ModManifest.fluids`. A map's `fluid_volume` names it through its `fluid` key; declaration order assigns its index. A field out of range, or a repeated name, is rejected with a warning naming the field, and the first declaration stands. `status`, a status handle, is the exception: one naming a status `defineMod` does not register fails the load. */
@@ -4031,10 +4079,6 @@ declare module "postretro/ui" {
   export function deleteCharacter(index: number): SystemReactionStep;
   /** Reach checkpoint `name`: the host or single player saves the run at it, then the character and the world file (outside an active run, the character and world file only); a connected client changes nothing. The `player_spawn`s with `checkpoint=<name>` form its arrival set for Continue, respawns and late joiners. */
   export function checkpoint(name: string): SystemReactionStep;
-  /** Set the live sentiment from `from` toward `to` at frame end. The pair is directional and baseline content remains immutable. Negative values degrade the relationship; positive values bond it. Unknown faction names warn and no-op. */
-  export function setSentiment(from: string, to: string, value: number): SystemReactionStep;
-  /** Add `delta` to the current live sentiment from `from` toward `to` at frame end (or its authored baseline when unchanged). The pair is directional. Negative deltas degrade the relationship; positive deltas bond it. Unknown faction names warn and no-op. */
-  export function adjustSentiment(from: string, to: string, delta: number): SystemReactionStep;
   export function appendText(ref: Ref<string>, text: string): SystemReactionStep;
   export function backspaceText(ref: Ref<string>): SystemReactionStep;
   export function clearText(ref: Ref<string>): SystemReactionStep;
@@ -4059,4 +4103,32 @@ declare module "postretro/audio" {
 
   /** Change the mod-wide Ghost bus mix during play. Returns a system reaction: a body on its own, or a step in a sequence or array body (it names no target). Applies on the host at its next tick, in call order, and replicates; does nothing on a connected client. Each named field ramps on its own over `periodMs`; an omitted field keeps its value and any ramp in flight, and fields no script set follow the manifest `audio.ghost`. A non-finite or out-of-range field, a call naming no field, or targets that would leave `highPassHz` at or above `lowPassHz` warn and drop the reaction. */
   export function setGhostAudio(fields: GhostAudioFields): SystemReactionStep;
+}
+
+declare module "postretro/combat" {
+  import type {
+    FactionDescriptor,
+    FactionSentimentDescriptor,
+    FriendlyFireDescriptor,
+    FriendlyFireRow,
+    SystemReactionStep,
+  } from "postretro";
+
+  /** The faction every player pawn carries. Any faction-name argument accepts it. */
+  export const playerFaction: "@postretro.player";
+  /** The faction a brain without `components.faction` joins. Any faction-name argument accepts it. */
+  export const defaultEnemyFaction: "@postretro.default-enemy";
+
+  /** Build a stable named faction declaration for `ModManifest.factions`. Entity archetypes refer to its name through `components.faction`; the engine assigns the numeric storage index at manifest commit. Names beginning with `@postretro.` are engine-reserved. */
+  export function defineFaction(name: string): FactionDescriptor;
+  /** Build one directed relationship for `ModManifest.sentiment`; negative sentiment is hostile, zero neutral, and positive allied. Optional non-negative `decay` overrides the global return-to-baseline rate; zero holds the pair. Without a `tolerance` the row adds none of its own. */
+  export function sentiment(fromFaction: string, toFaction: string, values: Pick<FactionSentimentDescriptor, "sentiment" | "tolerance" | "decay">): FactionSentimentDescriptor;
+  /** Build one directed row for `ModManifest.friendlyFire`: what a landed hit from `fromFaction` does to `toFaction`. `damage` scales damage and is required; `knockback` defaults to `damage`; `dispatch` (`true`, `false` or a list of damage types) says which hits register and defaults to `damage > 0`; `shots` (`"pass"` or `"stop"`) defaults to passing a hit the row reduces to nothing. Each name is a declared faction, `playerFaction` or `defaultEnemyFaction`; a pair appears at most once. */
+  export function friendlyFire(fromFaction: string, toFaction: string, values: FriendlyFireRow): FriendlyFireDescriptor;
+  /** Set the live sentiment from `from` toward `to` at frame end. The pair is directional and baseline content remains immutable. Negative values degrade the relationship; positive values bond it. Unknown faction names warn and no-op. */
+  export function setSentiment(from: string, to: string, value: number): SystemReactionStep;
+  /** Add `delta` to the current live sentiment from `from` toward `to` at frame end (or its authored baseline when unchanged). The pair is directional. Negative deltas degrade the relationship; positive deltas bond it. Unknown faction names warn and no-op. */
+  export function adjustSentiment(from: string, to: string, delta: number): SystemReactionStep;
+  /** Replace the live friendly-fire row from `from` toward `to` at frame end; the first hit to read it lands on the next tick. `values` takes a manifest row's keys and defaults. Host-owned: it replicates, saves with the run and resets with a new run. A write equal to the pair's authored or default row leaves no live row. An unknown faction or `dispatch` damage type warns and no-ops; a malformed row skips that step and the reaction's other steps still run. */
+  export function setFriendlyFire(from: string, to: string, values: FriendlyFireRow): SystemReactionStep;
 }

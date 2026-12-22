@@ -6,6 +6,8 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
+mod allegiance_content_tests;
 pub(crate) mod app_dirs;
 #[cfg(test)]
 mod area_lights_surface_tests;

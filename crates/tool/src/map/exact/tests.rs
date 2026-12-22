@@ -184,7 +184,12 @@ fn hull_drops_points_inside_or_within_a_face() {
 fn written_faces_print_exactly_and_refuse_a_face_no_printed_number_states() {
     let wall = exact_box([0.0, 0.0, 16.0], [512.0, 16.0, 192.0]);
     let surface = |_: &super::Plane, points: &[glam::DVec3; 3]| {
-        super::new_surface("wall", super::Dialect::Standard, points)
+        super::new_surface(
+            "wall",
+            super::Dialect::Standard,
+            points,
+            &crate::map::edit::new_face::BUILT_IN,
+        )
     };
     let faces = super::faces(&wall, &[], surface).expect("a box prints");
     let lines: String = faces

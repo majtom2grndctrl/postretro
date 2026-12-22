@@ -35,6 +35,7 @@ use super::super::{
 use super::{LightmapResidencyDrainError, LightmapStreamState};
 use crate::render::gpu_test_harness::{GpuCtx, bc_gpu_or_skip};
 
+mod frame_budget;
 mod growth_give_up;
 mod growth_spread;
 mod mask_states;
@@ -185,9 +186,11 @@ fn level_resources(
         ),
         floor,
     );
-    // These proofs execute a chain in the drain that plans it.
+    // These proofs execute a chain in the drain that plans it, and place
+    // whole batches.
     if let Some(stream) = resources.stream.as_mut() {
         stream.model.plan_in_drain();
+        stream.model.lift_drain_budget();
     }
     resources
 }
@@ -299,8 +302,10 @@ impl Stream {
         let mut state =
             LightmapStreamState::new(&ctx.device, &plan(&ctx, &fixture, layers, max_layers), 0);
         // These proofs execute a chain in the drain that plans it; the
-        // worker's own proofs (`worker_plan`) switch it back on.
+        // worker's own proofs (`worker_plan`) switch it back on. They place
+        // whole batches: the frame budget's proofs set their own limits.
         state.model.plan_in_drain();
+        state.model.lift_drain_budget();
         let queue = crate::render::uploads::UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
         Some(Self {
             ctx,

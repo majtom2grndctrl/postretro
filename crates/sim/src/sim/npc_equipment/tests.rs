@@ -239,6 +239,7 @@ fn npc_equipment_queue_tick_boundary_uses_old_stack_on_reaction_tick_and_new_sta
             0,
             &factions,
             &sentiment,
+            &Default::default(),
             None,
             &HashMap::new(),
             &HashMap::new(),

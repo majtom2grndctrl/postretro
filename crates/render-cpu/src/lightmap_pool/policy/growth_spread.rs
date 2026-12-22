@@ -22,12 +22,7 @@ use postretro_level_format::lightmap_pool::{PerPool, PoolKind};
 
 use super::plan::PoolGrowth;
 use super::{JournalOp, LightmapPoolModel, PoolOccupancy};
-
-/// Live layers one drain copies into a growing generation, per pool. About
-/// 150 µs of GPU work on the 1660 Super for a pool of this level's formats,
-/// inside lightmap's GPU share; the zeroing of the layers no copy writes is
-/// paced to the same count a drain.
-pub const GROWTH_LAYERS_PER_DRAIN: u32 = 2;
+use crate::streaming_gpu_limits::streaming_gpu_limits;
 
 /// One drain's copies of live layers into a growing generation: layers
 /// `first..first + count` of the live generation, at the same index. The
@@ -69,7 +64,9 @@ pub(super) struct GrowthSpread {
     /// compiler's dry run and the harnesses grow in the drain.
     pub(super) on: bool,
     pending: PerPool<Option<PendingGrowth>>,
-    /// Live layers a drain copies: [`GROWTH_LAYERS_PER_DRAIN`] outside tests.
+    /// Live layers a drain copies:
+    /// [`StreamingGpuLimits::growth_layers_per_drain`](crate::streaming_gpu_limits::StreamingGpuLimits::growth_layers_per_drain)
+    /// outside tests.
     layers_per_drain: Option<u32>,
     capped: PerPool<Option<GrowthCap>>,
 }
@@ -96,7 +93,7 @@ impl LightmapPoolModel {
     fn growth_layers_per_drain(&self) -> u32 {
         self.growth_spread
             .layers_per_drain
-            .unwrap_or(GROWTH_LAYERS_PER_DRAIN)
+            .unwrap_or(streaming_gpu_limits().growth_layers_per_drain)
     }
 
     /// `kind`'s generation asked for and not yet live.

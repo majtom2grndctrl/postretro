@@ -3,12 +3,14 @@
 // then instances whose time ran out end.
 // See: context/lib/entity_model.md §5 (Update Order) · context/lib/scripting.md §2
 
-use postretro_entities::EntityRegistry;
 use postretro_entities::components::health::{
-    DamageContext, DamageProducer, HealthComponent, apply_damage_with_context, is_depleted,
+    DamageContext, DamageProducer, HealthComponent, is_depleted,
 };
 use postretro_entities::components::statuses::StatusApplier;
+use postretro_entities::{EntityRegistry, LiveFriendlyFire};
 use postretro_foundation::DamagePayload;
+
+use crate::sim::allegiance::apply_gated_damage;
 
 /// Run the stage on the current host tick. Each due tick re-checks its
 /// instance at its turn, so a policy that clears or applies a status during
@@ -22,8 +24,10 @@ use postretro_foundation::DamagePayload;
 /// Expiry keeps the instances it ends until the next stage, so an
 /// application counting on this tick after the stage (the post-tick
 /// remote-hit flush) revives its instance rather than starting a new one.
+/// Each tick reads its instance's stamped pair in `friendly_fire` now.
 pub(crate) fn run_status_stage(
     registry: &mut EntityRegistry,
+    friendly_fire: LiveFriendlyFire<'_>,
     on_impact: &mut dyn FnMut(&mut EntityRegistry),
 ) {
     // This tick's fluid applications come first, so re-entering lava on a
@@ -67,8 +71,10 @@ pub(crate) fn run_status_stage(
         let damage_type = declaration
             .damage_type
             .and_then(|index| u16::try_from(index).ok());
-        if apply_damage_with_context(
+        if apply_gated_damage(
             registry,
+            friendly_fire,
+            instance.stamp,
             target,
             &DamagePayload {
                 amount,

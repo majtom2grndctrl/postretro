@@ -53,7 +53,7 @@ fn equivalence_factions() -> FactionRegistry {
         from_faction: from.to_string(),
         to_faction: to.to_string(),
         sentiment,
-        tolerance,
+        tolerance: Some(tolerance),
         decay: None,
     };
     FactionRegistry::from_descriptors(

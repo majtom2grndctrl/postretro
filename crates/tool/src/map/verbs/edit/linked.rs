@@ -14,7 +14,7 @@ use crate::map::document::{Document, Entity};
 use crate::map::edit::facing;
 use crate::map::edit::ops::parse_vector;
 use crate::map::fgd;
-use crate::map::merge::linked::match_instances_where;
+use crate::map::merge::linked::{FaceOrder, match_instances_where};
 use crate::map::scope::LinkSet;
 use crate::map::view::containers::GROUP_CLASS;
 use crate::map::view::{ObjectId, View};
@@ -38,7 +38,7 @@ impl Rigid {
         self.linear * vector
     }
 
-    fn inverse(&self) -> Self {
+    pub(super) fn inverse(&self) -> Self {
         let linear = self.linear.inverse();
         Self {
             linear,
@@ -47,7 +47,7 @@ impl Rigid {
     }
 
     /// `self` after `first`.
-    fn after(&self, first: &Self) -> Self {
+    pub(super) fn after(&self, first: &Self) -> Self {
         Self {
             linear: self.linear * first.linear,
             translation: self.point(first.translation),
@@ -86,8 +86,17 @@ pub(super) struct Link {
     /// Some instance sits inside another link, or holds one.
     nested: bool,
     pub(super) instances: Vec<Instance>,
-    /// Per instance, the motion onto the first; solved when first asked.
-    proof: OnceCell<Result<Vec<Rigid>, String>>,
+    /// Solved when first asked.
+    proof: OnceCell<Result<Proof, String>>,
+}
+
+/// Proof that a link's instances are copies, from the map as read.
+#[derive(Debug)]
+struct Proof {
+    /// Per instance, the motion onto the first.
+    motions: Vec<Rigid>,
+    /// Per instance, which of its faces is each face of the first's.
+    orders: Vec<FaceOrder>,
 }
 
 /// Where a document entity sits: link, instance, child position.
@@ -106,6 +115,15 @@ pub(super) struct Counterpart {
     /// Document entity index.
     pub(super) entity: usize,
     pub(super) motion: Rigid,
+}
+
+/// The same face in another instance: its brush's index in the copy
+/// entity and its line among that brush's face lines.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct FaceCounterpart {
+    pub(super) copy: Counterpart,
+    pub(super) brush: usize,
+    pub(super) line: usize,
 }
 
 pub(super) struct Links {
@@ -247,7 +265,7 @@ impl Links {
         document: &Document,
         place: Place,
     ) -> Result<Vec<Counterpart>, String> {
-        let motions = self.proof(document, place.link)?;
+        let motions = &self.proof(document, place.link)?.motions;
         self.touched.borrow_mut().insert(place.link);
         let link = &self.links[place.link];
         let source = motions[place.instance];
@@ -264,8 +282,38 @@ impl Links {
             .collect())
     }
 
-    /// The motion of every instance of `link` onto its first.
-    fn proof(&self, document: &Document, link: usize) -> Result<&Vec<Rigid>, String> {
+    /// The other instances' copies of face `line` of brush `brush` of the
+    /// child at `place`, as the proof pairs faces in the map as read: by
+    /// moved plane and equal texture name, whatever order each instance
+    /// lists them in. `Err` as [`Links::counterparts`].
+    pub(super) fn face_counterparts(
+        &self,
+        document: &Document,
+        place: Place,
+        brush: usize,
+        line: usize,
+    ) -> Result<Vec<FaceCounterpart>, String> {
+        let copies = self.counterparts(document, place)?;
+        let orders = &self.proof(document, place.link)?.orders;
+        let lines = |instance: usize| &orders[instance][place.position][brush];
+        // The face of the first instance this one is.
+        let first = lines(place.instance)
+            .iter()
+            .position(|&held| held == line)
+            .expect("a proved instance pairs every face");
+        Ok(copies
+            .into_iter()
+            .map(|copy| FaceCounterpart {
+                copy,
+                brush,
+                line: lines(copy.instance)[first],
+            })
+            .collect())
+    }
+
+    /// The motion of every instance of `link` onto its first, and their
+    /// faces' correspondence.
+    fn proof(&self, document: &Document, link: usize) -> Result<&Proof, String> {
         let held = &self.links[link];
         held.proof
             .get_or_init(|| prove(document, held))
@@ -308,7 +356,7 @@ impl Links {
     }
 }
 
-fn prove(document: &Document, link: &Link) -> Result<Vec<Rigid>, String> {
+fn prove(document: &Document, link: &Link) -> Result<Proof, String> {
     if link.nested {
         return Err(format!(
             "linked group `link:{}` nests in another link or holds one; edit it in TrenchBroom",
@@ -349,14 +397,15 @@ fn prove(document: &Document, link: &Link) -> Result<Vec<Rigid>, String> {
             })
     };
     match_instances_where(document, &set, accept)
-        .map(|matches| {
-            matches
+        .map(|matches| Proof {
+            motions: matches
                 .iter()
                 .map(|found| Rigid {
                     linear: found.motion.rotation,
                     translation: found.motion.translation,
                 })
-                .collect()
+                .collect(),
+            orders: matches.into_iter().map(|found| found.order).collect(),
         })
         .ok_or_else(|| {
             format!(

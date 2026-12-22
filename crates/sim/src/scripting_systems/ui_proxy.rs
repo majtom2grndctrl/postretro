@@ -1621,7 +1621,7 @@ mod tests {
             let mut registry = ctx.registry.borrow_mut();
             registry.set_status_applications_immediate(true);
             let source = registry.intern_status_source("fluid.lava");
-            registry.apply_status(pawn, 1, StatusApplier::Source(source), source);
+            registry.apply_status(pawn, 1, StatusApplier::Source(source), source, None);
         }
         publisher.tick(None);
         assert_eq!(

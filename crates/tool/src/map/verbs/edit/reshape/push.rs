@@ -14,6 +14,7 @@ use num_traits::{Signed, ToPrimitive, Zero};
 use super::{Held, copies, line_on, made_off_grid, planed, push_once, sound, write};
 use crate::map::document::{Face, Node};
 use crate::map::edit::translate::locked_surface;
+use crate::map::edit::uv;
 use crate::map::exact::{Plane, Point, Q, Solid, as_printed, face_points};
 use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
@@ -227,6 +228,14 @@ fn reshape(
             ));
             return;
         };
+        // Texture lock wraps the pushed face's offsets by its texture's
+        // size, by one texel when it cannot find it, as `move` warns.
+        let pushed = &current[at].1.surface;
+        if uv::wraps(pushed)
+            && let Some(warning) = sizes.lookup(&pushed.texture).wrap_warning(&pushed.texture)
+        {
+            session.notes.warn_once(warning);
+        }
         let mut planes: Vec<Plane> = current.iter().map(|(plane, _)| plane.clone()).collect();
         planes[at] = moved.clone();
         let next = match Solid::trimmed(planes) {

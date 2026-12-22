@@ -427,9 +427,10 @@ where
         // this batch. Compute deliberately left cooldown/count state untouched;
         // those fields commit only with an effect that can actually fire.
         // Contact attacks route their configured amount through the
-        // chokepoint to the SELECTED target id. Projectile attacks instead
-        // materialize a host-owned flight entity; the shared projectile stage
-        // resolves its later contact through that same chokepoint.
+        // allegiance gate and the chokepoint to the SELECTED target id.
+        // Projectile attacks instead materialize a host-owned flight entity;
+        // the shared projectile stage resolves its later contact through the
+        // same gate and chokepoint.
         let mut weapon_request = None;
         // A fresh unmarked grant holds only if its attack starts this tick.
         let granted_attack = outcome
@@ -455,7 +456,10 @@ where
                         pending.cooldown_ms,
                         None,
                     ) {
-                        host.apply_damage(
+                        let mut context =
+                            DamageContext::new(ENEMY_ATTACK_SOURCE_ID, DamageProducer::InTick);
+                        context.attacker = Some(outcome.id);
+                        host.apply_contact_damage(
                             registry,
                             target.entity,
                             &DamagePayload {
@@ -463,16 +467,7 @@ where
                                 impulse: glam::Vec3::ZERO,
                                 damage_type,
                             },
-                            DamageContext {
-                                source_id: ENEMY_ATTACK_SOURCE_ID.to_string(),
-                                attacker: Some(outcome.id),
-                                weapon: None,
-                                zone: None,
-                                producer: DamageProducer::InTick,
-                                point: None,
-                                attacker_life: None,
-                                status: None,
-                            },
+                            context,
                         );
                         // Observe the direct damage result before impact policy
                         // dispatch can synchronously recover it. Death-sweep

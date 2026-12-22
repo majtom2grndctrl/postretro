@@ -8,8 +8,11 @@
 // pools or targets, it swaps in the standby pair instead, which no request
 // reads. Its pairs may take any rect. The old generation's table entries still
 // address their rects, which still hold their own texels; the table mirror
-// (`table_mirror`) knows them. Each drain clears up to `entries_per_drain` of
-// them, oldest first, and any rect a new pair's upload takes clears every old
+// (`table_mirror`) knows them. Each drain clears them oldest first on its time
+// budget, at most `RESET_CLEARS_PER_DRAIN`, each in the mirror at once, so the
+// clock times all of a clear's frame-thread work. While they remain, clearing
+// runs before the drain's pairs, so pairs that spend the clock cannot hold it
+// to one entry a drain. Any rect a new pair's upload takes clears every old
 // entry addressing it in the same submission. While old entries remain, no
 // repack runs and no chain is asked: either would move texels into rects old
 // entries address. A reset is also the reopen log's barrier: it takes the log
@@ -20,14 +23,19 @@ use std::sync::Arc;
 use postretro_level_format::lightmap_pool::{PerPool, PoolKind};
 
 use super::demand_pass::ReopenEntry;
+use super::drain_steps::LightmapBudgetStep;
 use super::pool_state::{PoolReset, PoolState};
 use super::shared::Shared;
-use super::table_mirror::{Rect, TableMirror};
+use super::table_mirror::{ClearedOld, Rect, TableMirror};
 use super::targets::Targets;
-use super::{BlockAddresses, BlockTableEntry, JournalOp, LightmapPoolModel};
+use super::{BlockAddresses, BlockTableEntry, JournalOp, LightmapPoolModel, TableWrite};
 
-/// Old entries a drain clears at most.
-pub const RESET_ENTRIES_PER_DRAIN: usize = 256;
+/// Old entries a drain clears at most, whatever its clock reads: the table
+/// entries one warmed 4 MiB lightmap staging buffer holds. The clears share
+/// that buffer with the drain's payloads and table writes, so this count
+/// alone can fill it: a guard the time budget binds before, not the whole
+/// of the ledger's bound on what one drain hands the stream.
+pub const RESET_CLEARS_PER_DRAIN: usize = (4 << 20) / super::super::BLOCK_TABLE_ENTRY_BYTES;
 
 #[derive(Debug)]
 pub(super) struct ResetState {
@@ -37,9 +45,8 @@ pub(super) struct ResetState {
     standby: Option<Standby>,
     /// The block table on the GPU. The frame thread's model only.
     mirror: Option<TableMirror>,
-    entries_per_drain: usize,
-    /// Blocks whose entry the drain writes whatever its diff: the old
-    /// entries it clears.
+    /// Blocks whose entry the drain writes whatever its diff: old entries a
+    /// new pair's upload takes a rect of.
     pub(super) forced: Vec<u32>,
     /// Bumped by each reset.
     epoch: u32,
@@ -119,7 +126,6 @@ impl ResetState {
         Self {
             standby: None,
             mirror: None,
-            entries_per_drain: RESET_ENTRIES_PER_DRAIN,
             forced: Vec::new(),
             epoch: 0,
             undo: None,
@@ -143,10 +149,22 @@ impl LightmapPoolModel {
         self.reset.mirror = Some(TableMirror::new(self.demand.block_count()));
     }
 
-    /// Old entries a drain clears at most from now on: `n`, at least one.
+    /// Old entries a play drain clears at most from now on: `n`, at least
+    /// one. A model with no time budget takes one that never runs out, on
+    /// the wall clock, so only the count spreads a reset.
     #[cfg(any(test, feature = "test-support"))]
-    pub fn set_reset_entries_per_drain(&mut self, n: usize) {
-        self.reset.entries_per_drain = n.max(1);
+    pub fn set_reset_clears_ceiling(&mut self, n: usize) {
+        use super::drain_steps::{LIGHTMAP_BUDGET_STEPS, LightmapBudgetStep};
+        let mut limits =
+            self.budget_limits
+                .take()
+                .unwrap_or_else(|| crate::frame_budget::BudgetLimits {
+                    time: std::time::Duration::from_secs(3_600),
+                    clock: crate::frame_budget::BudgetClock::Wall,
+                    ceilings: [u64::MAX; LIGHTMAP_BUDGET_STEPS],
+                });
+        limits.ceilings[LightmapBudgetStep::Clearing as usize] = n.max(1) as u64;
+        self.budget_limits = Some(limits);
     }
 
     /// Whether a reset's old entries remain: no repack runs and no chain
@@ -331,9 +349,10 @@ impl LightmapPoolModel {
         self.plan_state.gate = gate;
     }
 
-    /// The drain's old-entry work, before its table writes: every old entry
-    /// addressing a rect an upload takes, then up to a slice of the oldest.
-    pub(super) fn clear_old_entries(&mut self) {
+    /// The drain's forced old entries, before its table writes: every old
+    /// entry addressing a rect an upload takes, written with the drain's
+    /// writes. Bounded by the uploads, and required, so never budgeted.
+    pub(super) fn force_old_entries(&mut self) {
         let Some(mirror) = &self.reset.mirror else {
             return;
         };
@@ -360,13 +379,82 @@ impl LightmapPoolModel {
                 }
             }
         }
-        let before = forced.len();
-        mirror.front_old(epoch, self.reset.entries_per_drain, &mut forced);
-        #[cfg_attr(not(test), allow(unused_variables))]
-        let cleared = forced.len() - before;
         self.reset.forced = forced;
-        #[cfg(test)]
-        count(|w| w.units += cleared as u64);
+    }
+
+    /// The oldest old entries: one unit each on the drain's time budget,
+    /// each cleared in the mirror at once and journaled, its non-resident
+    /// write in [`DrainPlan::clears`](super::DrainPlan::clears). A clear's
+    /// whole frame-thread cost is in its unit, so the clock bounds it. While
+    /// a spread runs it goes ahead of the drain's pairs, which may then write
+    /// an entry it cleared; the write goes out alone. Run after the table
+    /// writes, it passes over an entry the drain already writes, forced or
+    /// moved, which stays old until that write lands; passing costs a unit
+    /// too.
+    pub(super) fn clear_old_entries(&mut self) {
+        let Some(mirror) = &self.reset.mirror else {
+            return;
+        };
+        if mirror.old() == 0 {
+            return;
+        }
+        let epoch = self.reset.epoch;
+        let mut after = None;
+        loop {
+            let next = self
+                .reset
+                .mirror
+                .as_ref()
+                .and_then(|mirror| mirror.next_old(after, epoch));
+            let Some(block) = next else {
+                break;
+            };
+            if !self.may_continue_cheap(LightmapBudgetStep::Clearing) {
+                break;
+            }
+            self.take_unit(LightmapBudgetStep::Clearing);
+            let written = self
+                .plan
+                .table_writes
+                .binary_search_by_key(&(block + 1), |write| write.index)
+                .is_ok();
+            if written {
+                // Its write lands with the drain's, which settles it in the
+                // mirror at the next drain: passed over, for a unit.
+                after = Some(block);
+                continue;
+            }
+            let write = TableWrite {
+                index: block + 1,
+                entry: self.entry_of(block, None),
+            };
+            let mirror = self.reset.mirror.as_mut().expect("checked above");
+            let undo = mirror.clear_old(block, epoch, &self.pools);
+            self.journal.push(JournalOp::ClearOld { block, undo });
+            self.plan.clears.push(write);
+            #[cfg(test)]
+            count(|w| w.units += 1);
+        }
+    }
+
+    /// Clears the drain's own table writes supersede leave its plan: those
+    /// entries go out as the writes, and the mirror already holds each
+    /// cleared. Only clearing that ran ahead of the pairs leaves any. Work:
+    /// a search of the writes per clear.
+    pub(super) fn drop_written_clears(&mut self) {
+        let writes = &self.plan.table_writes;
+        self.plan.clears.retain(|clear| {
+            writes
+                .binary_search_by_key(&clear.index, |write| write.index)
+                .is_err()
+        });
+    }
+
+    /// Undo of [`JournalOp::ClearOld`].
+    pub(super) fn unclear_old(&mut self, block: u32, undo: ClearedOld) {
+        if let Some(mirror) = &mut self.reset.mirror {
+            mirror.restore_old(block, undo, &self.pools);
+        }
     }
 
     /// Table entry `block + 1` as the GPU holds it after the last drain:

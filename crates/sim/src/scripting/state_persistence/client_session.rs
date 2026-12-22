@@ -32,6 +32,9 @@ pub fn collected_per_owner_only_state(
         faction_sentiment: retained
             .map(|state| state.faction_sentiment.clone())
             .unwrap_or_default(),
+        friendly_fire: retained
+            .map(|state| state.friendly_fire.clone())
+            .unwrap_or_default(),
     }
 }
 
@@ -186,6 +189,7 @@ pub fn restore_store_after_session(
             .collect(),
         slots: BTreeMap::new(),
         faction_sentiment: BTreeMap::new(),
+        friendly_fire: BTreeMap::new(),
         version: boot.version,
     };
     warnings.extend(overlay_per_owner_state(

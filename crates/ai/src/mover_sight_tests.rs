@@ -104,6 +104,7 @@ fn fly_out(registry: EntityRegistry, poses: &DoorPoses) -> EntityRegistry {
     for _ in 0..60 {
         crate::sim::advance(
             &registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &combined,
             &HitZoneStore::new(),
             0.0,

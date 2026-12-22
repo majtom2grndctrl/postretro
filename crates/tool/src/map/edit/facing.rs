@@ -8,8 +8,8 @@
 
 use glam::{DMat3, DVec3};
 
-use super::translate::normalize_degrees;
 use crate::map::fgd::{self, ClassKind};
+use crate::map::vm;
 
 const ANGLE: &str = "angle";
 const ANGLES: &str = "angles";
@@ -246,7 +246,7 @@ fn angle(direction: DVec3) -> Option<String> {
 
 /// A yaw rounded to a whole degree, then normalised to `[0, 360)`.
 fn whole_yaw(yaw: f64) -> String {
-    format!("{}", normalize_degrees(yaw.round()))
+    format!("{}", vm::normalize_degrees(yaw.round()))
 }
 
 #[cfg(test)]

@@ -93,6 +93,7 @@ fn renderer_installs_lightmap_batch(level: &mut LevelStreaming) -> Vec<u32> {
     let installed: Vec<u32> = batch.ready.iter().map(|prepared| prepared.block).collect();
     lightmap
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: lightmap.controller().units_sent(),
             installed: installed.clone(),
             pool: headroom(8),
             ..LightmapDrainOutcome::default()
@@ -222,6 +223,7 @@ fn level_issuer_reads_sh_and_lightmap_mandatory_first_in_ascending_offset_on_one
         lightmap.take_drain_batch_for_renderer().unwrap();
         lightmap
             .apply_outcome(LightmapDrainOutcome {
+                target_units_applied: lightmap.controller().units_sent(),
                 pool: headroom(5),
                 ..LightmapDrainOutcome::default()
             })
@@ -1013,6 +1015,7 @@ fn a_rolled_back_renderer_drain_returns_its_pairs_and_a_contract_violation_is_fa
             level
                 .apply_lightmap_drain(Ok(LightmapDrainOutcome {
                     pool: headroom(8),
+                    target_units_applied: batch.target_units(),
                     ..LightmapDrainOutcome::default()
                 }))
                 .unwrap();

@@ -245,7 +245,8 @@ pub fn entity_tolerance_from_js<'js>(value: JsValue<'js>) -> Result<Option<f32>,
 
 /// Read the optional named faction from an entity descriptor without resolving
 /// it. Resolution needs the complete manifest faction registry and therefore
-/// happens only at the atomic manifest commit.
+/// happens only at the atomic manifest commit. A player descriptor's faction
+/// is refused here.
 pub fn entity_faction_name_from_js<'js>(
     value: JsValue<'js>,
 ) -> Result<Option<String>, DescriptorError> {
@@ -274,6 +275,13 @@ pub fn entity_faction_name_from_js<'js>(
         return Err(DescriptorError::InvalidShape {
             reason: "`components.faction` must be a non-empty string when supplied".to_string(),
         });
+    }
+    if components.contains_key("movement").map_err(js_err)? {
+        let movement: JsValue = components.get("movement").map_err(js_err)?;
+        if !movement.is_null() && !movement.is_undefined() {
+            let canonical_name: Option<String> = obj.get("canonicalName").unwrap_or_default();
+            return Err(player_descriptor_faction_error(canonical_name.as_deref()));
+        }
     }
     Ok(Some(name))
 }

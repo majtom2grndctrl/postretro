@@ -84,7 +84,7 @@ impl ThreadedRig {
             self.ledger.release(bytes);
         }
         self.drain.begin();
-        self.controller.offer_ready(&mut self.drain).unwrap();
+        self.controller.offer_ready(&mut self.drain, false).unwrap();
         self.drain.admit().unwrap();
         let batch = self
             .controller
@@ -94,6 +94,7 @@ impl ThreadedRig {
         let installed: Vec<u32> = batch.ready.iter().map(|prepared| prepared.block).collect();
         self.controller
             .apply_outcome(LightmapDrainOutcome {
+                target_units_applied: self.controller.units_sent(),
                 installed: installed.clone(),
                 pool: headroom(8),
                 ..LightmapDrainOutcome::default()

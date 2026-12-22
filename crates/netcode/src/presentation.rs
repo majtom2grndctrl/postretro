@@ -739,6 +739,7 @@ mod tests {
                 shot_id,
                 pawn: owner,
                 pawn_life: 0,
+                pawn_faction: None,
                 weapon,
                 fire_tick: 9,
                 damage: 100.0,
@@ -810,6 +811,7 @@ mod tests {
         let ingested = crate::netcode::host_ingest_ready_hit_declarations(
             &mut server,
             &mut registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &collision_world,
             &allocator,
             &owners,
@@ -838,8 +840,10 @@ mod tests {
         let released = crate::netcode::host_step_splash_marches(
             &mut server,
             &mut registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &world,
             &hit_zones,
+            0.0,
             &allocator,
             &mut open_shots,
             intake_tick,

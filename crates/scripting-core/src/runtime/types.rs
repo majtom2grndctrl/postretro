@@ -468,7 +468,15 @@ pub fn resolve_entity_faction_indices(
         entities.iter_mut().zip(entity_faction_names).enumerate()
     {
         descriptor.faction = match faction_name {
-            Some(name) => Some(factions.index_for_name(name).ok_or_else(|| {
+            Some(_) if descriptor.movement.is_some() => {
+                return Err(format!(
+                    "entities[{index}]: {}",
+                    crate::data_descriptors::player_descriptor_faction_error(
+                        descriptor.canonical_name.as_deref()
+                    )
+                ));
+            }
+            Some(name) => Some(factions.resolve_name(name).ok_or_else(|| {
                 format!("entities[{index}].components.faction `{name}` is undeclared")
             })?),
             None => None,
@@ -836,6 +844,32 @@ mod tests {
 
         assert_eq!(entities[0].faction, Some(2.0));
         assert_eq!(entities[1].faction, Some(3.0));
+    }
+
+    #[test]
+    fn faction_resolution_maps_the_reserved_faction_names() {
+        let mut entities = vec![
+            entity_descriptor("companion"),
+            entity_descriptor("default_grunt"),
+        ];
+        resolve_entity_faction_indices(
+            &FactionRegistry::default(),
+            &mut entities,
+            &[
+                Some(crate::data_registry::PLAYER_FACTION_NAME.to_string()),
+                Some(crate::data_registry::DEFAULT_ENEMY_FACTION_NAME.to_string()),
+            ],
+        )
+        .expect("reserved faction names resolve");
+
+        assert_eq!(
+            entities[0].faction,
+            Some(crate::data_registry::PLAYER_FACTION_INDEX)
+        );
+        assert_eq!(
+            entities[1].faction,
+            Some(crate::data_registry::DEFAULT_ENEMY_FACTION_INDEX)
+        );
     }
 
     #[test]

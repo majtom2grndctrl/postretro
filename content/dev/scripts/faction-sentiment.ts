@@ -16,7 +16,7 @@ import type {
   NamedReactionDescriptor,
   TriggerEventDescriptor,
 } from "postretro";
-import { adjustSentiment, setSentiment } from "postretro/ui";
+import { adjustSentiment, setSentiment } from "postretro/combat";
 import { referenceEnemyEntity } from "./reference-enemy";
 
 export const SENTIMENT_CABAL_FACTION = "sentiment.cabal";

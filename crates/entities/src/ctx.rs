@@ -11,7 +11,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
-use crate::data_registry::{DataRegistry, FactionSentimentState};
+use crate::data_registry::{DataRegistry, FactionSentimentState, FriendlyFireState};
 use crate::reactions::system_commands::{SystemCommandQueue, WeakSystemCommandQueue};
 use crate::registry::EntityRegistry;
 use crate::slot_table::SlotTable;
@@ -38,6 +38,9 @@ pub struct ScriptCtx {
     /// during staged mod-init or a level change must not reseed it; replacement
     /// only removes values equal to the refreshed baseline.
     pub faction_sentiment: Rc<RefCell<FactionSentimentState>>,
+    /// Sparse host-authoritative friendly-fire rows over the authored table:
+    /// session state with the same lifecycle as `faction_sentiment`.
+    pub friendly_fire: Rc<RefCell<FriendlyFireState>>,
     /// Engine-global typed state slots. Populated during mod init and retained
     /// until process exit; production level-clear paths never touch it.
     pub slot_table: Rc<RefCell<SlotTable>>,
@@ -97,6 +100,7 @@ impl ScriptCtx {
             registry: Rc::new(RefCell::new(EntityRegistry::new())),
             data_registry: Rc::new(RefCell::new(DataRegistry::new())),
             faction_sentiment: Rc::new(RefCell::new(FactionSentimentState::default())),
+            friendly_fire: Rc::new(RefCell::new(FriendlyFireState::default())),
             slot_table: Rc::new(RefCell::new(SlotTable::new())),
             frame: Rc::new(Cell::new(0)),
             // Seeded to NaN so any code path that constructs `ScriptCtx`
@@ -137,6 +141,7 @@ pub struct WeakScriptCtx {
     registry: Weak<RefCell<EntityRegistry>>,
     data_registry: Weak<RefCell<DataRegistry>>,
     faction_sentiment: Weak<RefCell<FactionSentimentState>>,
+    friendly_fire: Weak<RefCell<FriendlyFireState>>,
     slot_table: Weak<RefCell<SlotTable>>,
     frame: Weak<Cell<u64>>,
     gravity: Weak<Cell<f32>>,
@@ -162,6 +167,7 @@ impl ScriptCtx {
             registry: Rc::downgrade(&self.registry),
             data_registry: Rc::downgrade(&self.data_registry),
             faction_sentiment: Rc::downgrade(&self.faction_sentiment),
+            friendly_fire: Rc::downgrade(&self.friendly_fire),
             slot_table: Rc::downgrade(&self.slot_table),
             frame: Rc::downgrade(&self.frame),
             gravity: Rc::downgrade(&self.gravity),
@@ -188,6 +194,7 @@ impl WeakScriptCtx {
             registry: self.registry.upgrade()?,
             data_registry: self.data_registry.upgrade()?,
             faction_sentiment: self.faction_sentiment.upgrade()?,
+            friendly_fire: self.friendly_fire.upgrade()?,
             slot_table: self.slot_table.upgrade()?,
             frame: self.frame.upgrade()?,
             gravity: self.gravity.upgrade()?,
@@ -293,6 +300,7 @@ mod tests {
         ctx.data_registry.borrow_mut().replace_factions(
             crate::data_registry::FactionRegistry::default(),
             &mut ctx.faction_sentiment.borrow_mut(),
+            &mut ctx.friendly_fire.borrow_mut(),
         );
 
         assert_eq!(ctx.faction_sentiment.borrow().get(2.0, 3.0), Some(0.5));

@@ -401,7 +401,7 @@ use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::{
     ComponentKind, ComponentValue, EntityId, EntityRegistry, EntityTypeDescriptor, FactionRegistry,
-    FactionSentimentState, SlotTable, Transform,
+    FactionSentimentState, FriendlyFireState, LiveFriendlyFire, SlotTable, Transform,
 };
 use postretro_foundation::{NavAgentParams, PlayerMovementComponent, WeaponPlacementDescriptor};
 use postretro_net::replication::ServerReplication;
@@ -1042,6 +1042,8 @@ pub fn client_receive_and_apply(
     slot_table: &mut SlotTable,
     factions: &FactionRegistry,
     faction_sentiment: &std::cell::RefCell<FactionSentimentState>,
+    friendly_fire: &std::cell::RefCell<FriendlyFireState>,
+    defense: &postretro_foundation::defense::DefenseVocabulary,
     replication_identity: &ReplicatedSlotIdentity<'_>,
     client: &mut NetClient,
     replication: &mut ClientReplication,
@@ -1178,6 +1180,12 @@ pub fn client_receive_and_apply(
                 faction_sentiment,
                 snapshot.faction_sentiment_record.as_ref(),
             );
+            let friendly_fire_baseline = state_slots.apply_friendly_fire(
+                factions,
+                defense,
+                friendly_fire,
+                snapshot.friendly_fire_record.as_ref(),
+            );
             frame_outcome.replicated_state_changed |= !state_outcome.fresh_slots.is_empty();
             frame_outcome
                 .owner_private_weapon
@@ -1185,6 +1193,7 @@ pub fn client_receive_and_apply(
             if let Some(ack) = outcome.ack.as_mut() {
                 ack.slot_baselines = state_outcome.slot_baselines;
                 ack.faction_sentiment_baseline = faction_sentiment_baseline;
+                ack.friendly_fire_baseline = friendly_fire_baseline;
             }
             for req in state_outcome.refresh_requests {
                 client.send_input(wire::encode(&wire::ClientMessage::StateBaselineRefresh(
@@ -2241,6 +2250,9 @@ fn cleanup_remote_pawn_owned_state(
     // Pawn and sibling weapon are one runtime ownership unit. Despawning both
     // prevents a non-cancellable reload from surviving without the reserve-owning
     // pawn that must finish its transfer.
+    // A declaration still waiting binds to its march first, so a rocket the
+    // client declared lands as declared.
+    pending_hit_declarations.bind_leaving_client_marches(open_shots, client_id);
     pending_hit_declarations.remove_client(client_id);
     open_shots.remove_client(client_id);
     open_shots.remove_pawn(pawn);
@@ -2255,6 +2267,7 @@ fn cleanup_remote_pawn_owned_state(
 
 struct HostHitIngestContext<'a> {
     registry: &'a mut EntityRegistry,
+    friendly_fire: LiveFriendlyFire<'a>,
     collision_world: &'a CollisionWorld,
     allocator: &'a NetworkIdAllocator,
     owners: &'a MovementOwners,
@@ -2324,6 +2337,7 @@ fn valid_hitscan_world_contact(
 pub fn host_flush_pending_hit_declarations(
     server: &mut NetServer,
     registry: &mut EntityRegistry,
+    friendly_fire: LiveFriendlyFire<'_>,
     collision_world: &CollisionWorld,
     allocator: &NetworkIdAllocator,
     owners: &MovementOwners,
@@ -2348,6 +2362,7 @@ pub fn host_flush_pending_hit_declarations(
     host_ingest_ready_hit_declarations(
         server,
         registry,
+        friendly_fire,
         collision_world,
         allocator,
         owners,
@@ -2362,6 +2377,8 @@ pub fn host_flush_pending_hit_declarations(
 
 /// Send one settled declaration's verdict and present its contacts: the
 /// host's own bursts, the observer impact cue, and the `impact` emission.
+/// `client_id` is `None` for an orphaned march, whose client left: no verdict,
+/// and the cue goes to every participant.
 /// `contact_tick` is the host tick counter the contact is known on.
 /// `on_projectile_contact` hears a projectile's contact and names the shot's
 /// projectile presentation, which the cue then carries, and when its flight
@@ -2372,7 +2389,7 @@ fn finish_hit_declaration(
     server: &mut NetServer,
     registry: &mut EntityRegistry,
     allocator: &NetworkIdAllocator,
-    client_id: u64,
+    client_id: Option<u64>,
     shot_id: ShotId,
     fire_authorized: bool,
     result: HitDeclarationResult,
@@ -2385,13 +2402,15 @@ fn finish_hit_declaration(
     on_remote_impact: &mut impl FnMut(emission::WeaponEmission),
 ) -> bool {
     let hit_accepted = result.hit_accepted;
-    send_shot_verdict(
-        server,
-        client_id,
-        shot_id,
-        fire_authorized || result.fire_accepted,
-        result.hit_accepted,
-    );
+    if let Some(client_id) = client_id {
+        send_shot_verdict(
+            server,
+            client_id,
+            shot_id,
+            fire_authorized || result.fire_accepted,
+            result.hit_accepted,
+        );
+    }
     let projectile = result
         .projectile_contact
         .and_then(|point| on_projectile_contact(registry, shot_id, point));
@@ -2424,7 +2443,7 @@ fn finish_hit_declaration(
             projectile.map(|projectile| projectile.network_id),
             weapon_cues::damaged_pawn_ids(result.damaged_pawns, allocator),
         ) {
-            weapon_cues::send_observer_weapon_cue_to_server(server, Some(client_id), cue);
+            weapon_cues::send_observer_weapon_cue_to_server(server, client_id, cue);
         }
         on_remote_impact(emission::WeaponEmission {
             sounds: result.sounds,
@@ -2452,6 +2471,7 @@ pub fn host_take_ready_hit_declarations(
 pub fn host_ingest_ready_hit_declarations(
     server: &mut NetServer,
     registry: &mut EntityRegistry,
+    friendly_fire: LiveFriendlyFire<'_>,
     collision_world: &CollisionWorld,
     allocator: &NetworkIdAllocator,
     owners: &MovementOwners,
@@ -2488,6 +2508,7 @@ pub fn host_ingest_ready_hit_declarations(
         let result = ingest_hit_declaration(
             HostHitIngestContext {
                 registry: &mut *registry,
+                friendly_fire,
                 collision_world,
                 allocator,
                 owners,
@@ -2504,7 +2525,7 @@ pub fn host_ingest_ready_hit_declarations(
             server,
             registry,
             allocator,
-            pending.client_id,
+            Some(pending.client_id),
             crate::wire_convert::shot_id_from_wire(pending.declaration.shot_id),
             pending.fire_authorized,
             result,
@@ -2584,7 +2605,10 @@ fn ingest_hit_declaration(
         };
     }
 
-    // A direct projectile presents its first valid declared contact.
+    // A direct projectile presents its first valid declared contact. A body
+    // the shot passes, or one its row reduces to nothing, draws no impact:
+    // the contact keeps its point and names no target, as a splash blast's
+    // does.
     let projectile_record = if open.shot.is_projectile {
         declaration
             .records
@@ -2598,7 +2622,15 @@ fn ingest_hit_declaration(
     if let Some(record) = projectile_record {
         let target = context
             .allocator
-            .entity_for_network_id(NetworkId(record.target));
+            .entity_for_network_id(NetworkId(record.target))
+            .filter(|target| {
+                shot_lands_on(
+                    &*context.registry,
+                    context.friendly_fire,
+                    &open.shot,
+                    *target,
+                )
+            });
         contacts.push(emission::ImpactContact::new(
             Vec3::from_array(record.point),
             declared_normal(record),
@@ -2611,6 +2643,7 @@ fn ingest_hit_declaration(
     for record in declaration.records.iter().take(pellet_count) {
         let accepted = apply_valid_hit_record(
             context.registry,
+            context.friendly_fire,
             context.collision_world,
             context.allocator,
             &open.shot,
@@ -2678,6 +2711,7 @@ fn valid_projectile_contact(shot: &AuthorizedShot, record: &wire::HitRecord) -> 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn ingest_hit_declaration_for_test(
     registry: &mut EntityRegistry,
+    friendly_fire: LiveFriendlyFire<'_>,
     collision_world: &CollisionWorld,
     hit_zone_store: &crate::scripting_systems::hit_zones::HitZoneStore,
     allocator: &NetworkIdAllocator,
@@ -2696,6 +2730,7 @@ pub(crate) fn ingest_hit_declaration_for_test(
     let result = ingest_hit_declaration(
         HostHitIngestContext {
             registry: &mut *registry,
+            friendly_fire,
             collision_world,
             allocator,
             owners,
@@ -2714,8 +2749,10 @@ pub(crate) fn ingest_hit_declaration_for_test(
     for tick in fire_tick.wrapping_add(1)..=fire_tick.wrapping_add(timeout_budget_ticks) {
         if let Some(released) = crate::splash_march::step_and_release(
             registry,
+            friendly_fire,
             &world,
             hit_zone_store,
+            0.0,
             allocator,
             open_shots,
             tick,
@@ -2730,11 +2767,15 @@ pub(crate) fn ingest_hit_declaration_for_test(
     (true, false)
 }
 
-/// Validate and apply one declared record. A record the health chokepoint took
-/// as damage on a player pawn adds that pawn to `damaged_pawns`.
+/// Validate and apply one declared record, returning whether it was accepted.
+/// A record naming a body the shot passes under the host's live table is
+/// refused, as one the shot's row reduces to nothing is, before it
+/// lands. A record the health chokepoint took as damage on a player pawn adds
+/// that pawn to `damaged_pawns`.
 #[allow(clippy::too_many_arguments)]
 fn apply_valid_hit_record(
     registry: &mut EntityRegistry,
+    friendly_fire: LiveFriendlyFire<'_>,
     collision_world: &CollisionWorld,
     allocator: &NetworkIdAllocator,
     shot: &AuthorizedShot,
@@ -2773,6 +2814,11 @@ fn apply_valid_hit_record(
     if !max_range.is_finite() || distance > max_range {
         return false;
     }
+    let stamp = crate::sim::allegiance::AllegianceStamp::frozen(shot.pawn, shot.pawn_faction);
+    let verdict = shot_verdict(registry, friendly_fire, shot, target);
+    if !verdict_lands(verdict) {
+        return false;
+    }
 
     let impact = WeaponImpact {
         point,
@@ -2797,19 +2843,55 @@ fn apply_valid_hit_record(
             damage_type: shot.damage_type,
         }),
     };
-    if crate::sim::apply_authorized_shot_impact_damage(
+    if crate::sim::apply_gated_weapon_impact(
         registry,
+        verdict,
+        stamp,
         shot.weapon,
-        Some(shot.pawn),
+        registry.exists(shot.pawn).then_some(shot.pawn),
         Some(shot.pawn_life),
         &impact,
         shot.credit_source.clone(),
         shot.damage,
+        Some(point),
     ) && crate::sim::player_life::is_player_pawn(registry, target)
     {
         damaged_pawns.push(target);
     }
     true
+}
+
+/// The friendly-fire verdict for `shot` on `target`: the shot's frozen stamp
+/// and damage type against the host's live table.
+fn shot_verdict(
+    registry: &EntityRegistry,
+    friendly_fire: LiveFriendlyFire<'_>,
+    shot: &AuthorizedShot,
+    target: EntityId,
+) -> postretro_entities::FriendlyFireVerdict {
+    crate::sim::allegiance::ShotAllegiance::new(
+        registry,
+        friendly_fire,
+        crate::sim::allegiance::AllegianceStamp::frozen(shot.pawn, shot.pawn_faction),
+        shot.damage_type,
+    )
+    .verdict(registry, target)
+}
+
+/// A hit lands on a body the shot neither passes nor is reduced to nothing on.
+fn verdict_lands(verdict: postretro_entities::FriendlyFireVerdict) -> bool {
+    !verdict.passes && !verdict.is_reduced_to_nothing()
+}
+
+/// Whether a declared record's `target` may stand as the shot's impact
+/// target under the host's live table.
+pub(crate) fn shot_lands_on(
+    registry: &EntityRegistry,
+    friendly_fire: LiveFriendlyFire<'_>,
+    shot: &AuthorizedShot,
+    target: EntityId,
+) -> bool {
+    verdict_lands(shot_verdict(registry, friendly_fire, shot, target))
 }
 
 fn attacker_eye(registry: &EntityRegistry, attacker: EntityId) -> Option<Vec3> {
@@ -3046,6 +3128,7 @@ pub fn remote_entity_positions(endpoint: &NetEndpoint, registry: &EntityRegistry
 
 #[cfg(test)]
 mod tests {
+    mod allegiance_shot_tests;
     mod life_state_projectile_tests;
     mod mover_shot_tests;
     mod splash_march_scale_tests;
@@ -4055,6 +4138,7 @@ mod tests {
             state_schema_fingerprint: [0u8; 32],
             state_records: Vec::new(),
             faction_sentiment_record: None,
+            friendly_fire_record: None,
             ghost_audio: None,
             server_script_time: 0.0,
             level_tick: 0,
@@ -4252,6 +4336,8 @@ mod tests {
             &slot_table,
             &faction_sentiment,
             &Default::default(),
+            &Default::default(),
+            &Default::default(),
             &ReplicatedSlotIdentity::default(),
             &mut server,
             &mut allocator,
@@ -4290,6 +4376,8 @@ mod tests {
             &registry,
             &slot_table,
             &faction_sentiment,
+            &Default::default(),
+            &Default::default(),
             &Default::default(),
             &ReplicatedSlotIdentity::default(),
             &mut server,
@@ -4347,6 +4435,8 @@ mod tests {
             &slot_table,
             &faction_sentiment,
             &Default::default(),
+            &Default::default(),
+            &Default::default(),
             &ReplicatedSlotIdentity::default(),
             &mut server,
             &mut allocator,
@@ -4403,6 +4493,7 @@ mod tests {
             shot_id,
             pawn,
             pawn_life: 0,
+            pawn_faction: None,
             weapon,
             fire_tick,
             damage,
@@ -4658,6 +4749,7 @@ mod tests {
         let mut hit_accepted = host_ingest_ready_hit_declarations(
             &mut server,
             &mut fixture.registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &fixture.collision_world,
             &fixture.allocator,
             &fixture.owners,
@@ -4679,8 +4771,10 @@ mod tests {
         hit_accepted |= host_step_splash_marches(
             &mut server,
             &mut fixture.registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &world,
             &fixture.hit_zone_store,
+            0.0,
             &fixture.allocator,
             &mut fixture.open_shots,
             tick,
@@ -5139,6 +5233,8 @@ mod tests {
         /// Movers a splash march steps against, at `poses`.
         movers: Vec<crate::collision::moving::MoverCollider>,
         poses: crate::collision::test_movers::DoorPoses,
+        /// The friendly-fire table declarations and marches read.
+        factions: postretro_entities::FactionRegistry,
         pawn: EntityId,
         weapon: EntityId,
         target: EntityId,
@@ -5209,6 +5305,7 @@ mod tests {
                 hit_zone_store: crate::scripting_systems::hit_zones::HitZoneStore::new(),
                 movers: Vec::new(),
                 poses: Default::default(),
+                factions: Default::default(),
                 pawn,
                 weapon,
                 target,
@@ -5241,6 +5338,7 @@ mod tests {
             ingest_hit_declaration(
                 HostHitIngestContext {
                     registry: &mut self.registry,
+                    friendly_fire: LiveFriendlyFire::with_empty_overlay(&self.factions),
                     collision_world: &self.collision_world,
                     allocator: &self.allocator,
                     owners: &self.owners,
@@ -5272,6 +5370,7 @@ mod tests {
                     shot_id: self.shot_id,
                     pawn: self.pawn,
                     pawn_life: 0,
+                    pawn_faction: None,
                     weapon: self.weapon,
                     fire_tick: 99,
                     damage: stats.damage,
@@ -5363,8 +5462,10 @@ mod tests {
             );
             crate::splash_march::step_and_release(
                 &mut self.registry,
+                LiveFriendlyFire::with_empty_overlay(&self.factions),
                 &world,
                 &self.hit_zone_store,
+                0.0,
                 &self.allocator,
                 &mut self.open_shots,
                 tick,
@@ -5615,6 +5716,7 @@ mod tests {
         assert!(!host_ingest_ready_hit_declarations(
             &mut server,
             &mut fixture.registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &fixture.collision_world,
             &fixture.allocator,
             &fixture.owners,
@@ -6008,6 +6110,7 @@ mod tests {
         assert!(!host_ingest_ready_hit_declarations(
             &mut server,
             &mut fixture.registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &fixture.collision_world,
             &fixture.allocator,
             &fixture.owners,
@@ -6609,6 +6712,7 @@ mod tests {
         let result = ingest_hit_declaration(
             HostHitIngestContext {
                 registry: &mut fixture.registry,
+                friendly_fire: LiveFriendlyFire::engine_defaults(),
                 collision_world: &fixture.collision_world,
                 allocator: &fixture.allocator,
                 owners: &fixture.owners,
@@ -6656,6 +6760,7 @@ mod tests {
         let result = ingest_hit_declaration(
             HostHitIngestContext {
                 registry: &mut fixture.registry,
+                friendly_fire: LiveFriendlyFire::engine_defaults(),
                 collision_world: &fixture.collision_world,
                 allocator: &fixture.allocator,
                 owners: &fixture.owners,
@@ -7124,6 +7229,7 @@ mod tests {
             0.25,
             None,
             fixture.pawn,
+            crate::sim::allegiance::ShotAllegiance::unattributed(),
             100.0,
         )
         .expect("the local authoritative sweep reaches the wall");
@@ -7563,6 +7669,7 @@ mod tests {
         // and spills 10 raw to health.
         crate::sim::apply_authorized_weapon_impact_damage(
             &mut fixture.registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             host_weapon,
             Some(host_pawn),
             &WeaponImpact {
@@ -7864,6 +7971,7 @@ mod tests {
                     state_schema_fingerprint: [0; 32],
                     state_records: Vec::new(),
                     faction_sentiment_record: None,
+                    friendly_fire_record: None,
                     ghost_audio: None,
                     server_script_time: 0.0,
                     level_tick: 0,
@@ -7944,6 +8052,7 @@ mod tests {
                 state_schema_fingerprint: [0; 32],
                 state_records: Vec::new(),
                 faction_sentiment_record: None,
+                friendly_fire_record: None,
                 ghost_audio: None,
                 server_script_time: 0.0,
                 level_tick: 0,
@@ -8077,6 +8186,7 @@ mod tests {
                 state_schema_fingerprint: [0; 32],
                 state_records: Vec::new(),
                 faction_sentiment_record: None,
+                friendly_fire_record: None,
                 ghost_audio: None,
                 server_script_time: 0.0,
                 level_tick: 0,
@@ -8091,6 +8201,7 @@ mod tests {
                 state_schema_fingerprint: [0; 32],
                 state_records: Vec::new(),
                 faction_sentiment_record: None,
+                friendly_fire_record: None,
                 ghost_audio: None,
                 server_script_time: 0.0,
                 level_tick: 0,
@@ -8418,6 +8529,7 @@ mod tests {
                 state_schema_fingerprint: [0u8; 32],
                 state_records: Vec::new(),
                 faction_sentiment_record: None,
+                friendly_fire_record: None,
                 ghost_audio: None,
                 server_script_time: 0.0,
                 level_tick: 0,
@@ -8699,6 +8811,7 @@ mod tests {
                     state_schema_fingerprint: [0u8; 32],
                     state_records: Vec::new(),
                     faction_sentiment_record: None,
+                    friendly_fire_record: None,
                     ghost_audio: None,
                     server_script_time: 0.0,
                     level_tick: 0,

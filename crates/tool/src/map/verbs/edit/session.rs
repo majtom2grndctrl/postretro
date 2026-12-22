@@ -1,6 +1,7 @@
 //! One edit run's shared state and its ending: the selection as read, the
 //! working tree, the lock test, the run's notes and refusals; then
-//! `--resolve`, the rename guard, the light check, the report and the write.
+//! `--resolve`, the rename guard, the light check, the report (the new-face
+//! rule's sources and the face verbs' counts among it) and the write.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -8,12 +9,14 @@ use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::path::Path;
 
+use super::face::FaceReport;
 use super::linked::Links;
-use super::{Opening, Seams, entity_node, light, refs, refused, select};
+use super::{Opening, Seams, entity_node, light, new_face_report, refs, refused, select};
 use crate::map::document::{Document, NodeId};
 use crate::map::edit::lock::Locks;
-use crate::map::edit::{Transaction, report};
+use crate::map::edit::{Transaction, report, uv};
 use crate::map::editor;
+use crate::map::geometry::{ON_PLANE_EPSILON, Plane};
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
 use crate::map::lost_write::{self, Change, ObjectText, WrittenObject};
@@ -21,10 +24,18 @@ use crate::map::meta::{NAME_KEY, NOTE_CLASS, REGION_CLASS};
 use crate::map::output::{Failure, Output};
 use crate::map::query::diff::report::{Entry, Sizes};
 use crate::map::query::diff::textures::TextureSizes;
+use crate::map::style;
 use crate::map::verbs::Refusal;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::json::{Fields, Json};
 use crate::map::view::ObjectId;
+
+/// How far below 1 the dot of two unit normals may fall for one written
+/// face to be found as read: a move recomputes a plane from moved points,
+/// leaving noise far under this. Two faces of one convex brush may lie
+/// closer than this (the solid test parts normals `1e-9` apart), so the
+/// closest normal is taken.
+const SAME_NORMAL: f64 = 1e-6;
 
 /// One edit run: the map as read and its index, the working tree, the
 /// locked regions, and what the run has to say so far.
@@ -47,6 +58,8 @@ pub(in crate::map::verbs) struct Session<'a> {
     lock_tested: HashSet<ObjectId>,
     /// Each brush a cut made, with its source's descriptor as read.
     pub(super) pieces: Vec<(NodeId, String)>,
+    /// A face verb's faces changed, counted for the report.
+    pub(super) face_report: Option<FaceReport>,
 }
 
 impl<'a> Session<'a> {
@@ -67,6 +80,7 @@ impl<'a> Session<'a> {
             resolve: args.value("--resolve").map(str::to_string),
             lock_tested: HashSet::new(),
             pieces: Vec::new(),
+            face_report: None,
         }
     }
 
@@ -149,6 +163,8 @@ impl<'a> Session<'a> {
             self.resolve_note(&typed)?;
         }
         self.region_names();
+        self.unwritable_faces();
+        self.problems.extend(self.opening.new_faces.refusals());
         if self.problems.is_empty() {
             refs::guard(
                 &mut self.run,
@@ -168,6 +184,123 @@ impl<'a> Session<'a> {
             return Err(refused(&self.opening.input, &self.problems));
         }
         self.conclude(seams)
+    }
+
+    /// Refuse each face the run would write holding a number that is not
+    /// finite, named as read: no map can hold `inf` or `nan`, and
+    /// TrenchBroom could not read it back. Every face edit, carry, copy,
+    /// move and cut reaches the save through here. A line as read is finite
+    /// (the parser refuses others) and a line that keeps its text prints
+    /// it, so only lines whose text the run dropped are read.
+    ///
+    /// A written face is found as read by its plane: of the read faces on
+    /// that plane, the one whose normal is closest. In a brush whose every
+    /// line the run rewrote, as a move does, shifting the planes and
+    /// re-sorting the lines, it is the read face whose normal is closest,
+    /// since a move keeps normals. In a brush the run reshaped in place, a
+    /// face on no read plane is one the run made, such as a cut's, and is
+    /// named by its brush, as is one whose points are not finite.
+    fn unwritable_faces(&mut self) {
+        let mut found = Vec::new();
+        for brush in self
+            .run
+            .doc
+            .entities
+            .iter()
+            .flat_map(|entity| &entity.brushes)
+        {
+            // A line that kept its text kept its plane: the brush was
+            // reshaped in place, not moved.
+            let reshaped = brush.faces.iter().any(|face| face.source.text.is_some());
+            for face in &brush.faces {
+                if face.source.text.is_some() {
+                    continue;
+                }
+                let fault = if face.points.iter().any(|point| !point.is_finite()) {
+                    Some(None)
+                } else {
+                    uv::non_finite(&face.surface).map(Some)
+                };
+                if let Some(fault) = fault {
+                    let plane = Plane::from_points(&face.points);
+                    found.push((
+                        brush.id,
+                        plane,
+                        reshaped,
+                        face.surface.texture.clone(),
+                        fault,
+                    ));
+                }
+            }
+        }
+        for (id, plane, reshaped, texture, fault) in found {
+            let view = &self.index.view;
+            let as_read = (0..view.brushes.len()).find(|&brush| {
+                let (entity, held) = view.brushes[brush].source;
+                view.document.entities[entity].brushes[held].id == id
+            });
+            let read_face = as_read.zip(plane).and_then(|(brush, plane)| {
+                let facing: Vec<(usize, f64, f64)> = view.brushes[brush]
+                    .faces
+                    .clone()
+                    .filter_map(|face| {
+                        let read = view.faces[face].plane?;
+                        let dot = read.normal.dot(plane.normal);
+                        (dot > 1.0 - SAME_NORMAL).then_some((face, dot, read.distance))
+                    })
+                    .collect();
+                let closest = |on_plane: bool| {
+                    facing
+                        .iter()
+                        .filter(|(_, _, distance)| {
+                            !on_plane || (distance - plane.distance).abs() <= ON_PLANE_EPSILON
+                        })
+                        .max_by(|a, b| a.1.total_cmp(&b.1))
+                        .map(|&(face, ..)| face)
+                };
+                match closest(true) {
+                    Some(face) => Some(face),
+                    None if reshaped => None,
+                    None => closest(false),
+                }
+            });
+            let read = read_face.map(|face| {
+                let (entity, held) = view.brushes[view.faces[face].brush].source;
+                &view.document.entities[entity].brushes[held].faces[view.faces[face].line]
+            });
+            let named = match (as_read, read_face) {
+                (_, Some(face)) => self.describe(ObjectId::Face(face)),
+                (Some(brush), None) => {
+                    format!("a face of {}", self.describe(ObjectId::Brush(brush)))
+                }
+                (None, None) => format!("a face of `{texture}` the run makes"),
+            };
+            let held_rotation = read
+                .and_then(|face| uv::Alignment::read(&face.surface))
+                .map(|alignment| alignment.attributes.rotation)
+                .and_then(|rotation| Some((uv::unturnable(rotation)?, rotation.is_finite())));
+            let problem = match (fault, held_rotation) {
+                (None, _) => format!(
+                    "{named}: the edit would move its points past the largest number a map can \
+                     hold"
+                ),
+                // A held rotation that is not finite faults whatever field
+                // the edit reaches: `face set` turns Valve 220 axes by the
+                // rotation's change, which from it is not a number, so only
+                // `face align reset`, which writes fresh axes, clears it.
+                (Some(_), Some((reason, false))) => {
+                    format!("{named}: its {reason}; give it one with face align reset first")
+                }
+                (Some(("rotation", _)), Some((reason, true))) => {
+                    format!("{named}: its {reason}; set one with face set rotation=<angle> first")
+                }
+                (Some((field, value)), _) => format!(
+                    "{named}: the edit would write {} for its {field}, which no map can hold",
+                    style::number(value)
+                ),
+            };
+            self.problems.push(problem);
+        }
     }
 
     /// `--resolve <note>`: one `map_note`, removed in the same write. A
@@ -285,6 +418,16 @@ pub(in crate::map::verbs) struct Notes {
     pub(super) warnings: Vec<String>,
 }
 
+impl Notes {
+    /// Add `warning` unless the run said it already, so `--json` lists it
+    /// once too.
+    pub(super) fn warn_once(&mut self, warning: String) {
+        if !self.warnings.contains(&warning) {
+            self.warnings.push(warning);
+        }
+    }
+}
+
 /// Flags every edit verb reads.
 pub(in crate::map::verbs) struct Common {
     pub(super) dry_run: bool,
@@ -318,6 +461,7 @@ impl Session<'_> {
             notes,
             common,
             pieces,
+            face_report,
             ..
         } = self;
         let (index, links, common) = (&index, &links, &common);
@@ -427,6 +571,10 @@ impl Session<'_> {
                     fields.push(&key, value);
                 }
             }
+            if let Some(report) = &face_report {
+                fields.push(report.key(), report.json());
+            }
+            fields.push("new_faces", new_face_report::json(&opening.new_faces));
             let strings =
                 |list: &[String]| Json::Array(list.iter().cloned().map(Json::Str).collect());
             fields.push("notes", strings(&notes.notes));
@@ -439,6 +587,10 @@ impl Session<'_> {
             });
         }
         let mut stdout = crate::map::verbs::read::diff_text(index, &after, &entries);
+        if let Some(report) = &face_report {
+            stdout.push_str(&report.text());
+        }
+        stdout.push_str(&new_face_report::text(&opening.new_faces));
         for note in &notes.notes {
             let _ = writeln!(stdout, "note: {note}");
         }

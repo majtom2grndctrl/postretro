@@ -58,6 +58,7 @@ M.positionalSoundGruntEntity = defineEntity({
     behavior = {
       initial = "idle",
       moveSpeed = 3,
+      candidateFilter = candidate.died["not"](candidate.died),
       activities = {
         idle = { animation = "idle", motion = "hold" },
         alerted = {
@@ -67,7 +68,7 @@ M.positionalSoundGruntEntity = defineEntity({
           sound = "fixtures/growl",
         },
       },
-      transitions = { idle = { { to = "alerted", when = brain.hasTarget } }, ["*"] = {} },
+      transitions = { idle = { { to = "alerted", when = brain.hasTarget } }, ["*"] = { { to = "idle", when = brain.targetDied } } },
     },
   },
 })

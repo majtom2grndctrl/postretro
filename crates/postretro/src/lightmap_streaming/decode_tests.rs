@@ -57,7 +57,7 @@ fn pairs_are_charged_at_decoded_size_in_hand_and_in_the_drain() {
     for rig in [&mut coded, &mut raw] {
         rig.complete_all();
         rig.drain.begin();
-        rig.controller.offer_ready(&mut rig.drain).unwrap();
+        rig.controller.offer_ready(&mut rig.drain, false).unwrap();
         // Room for two decoded pairs: a stored-size charge would admit all
         // three.
         rig.drain.admit_within(2 * decoded_pair).unwrap();

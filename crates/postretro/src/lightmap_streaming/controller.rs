@@ -1,7 +1,7 @@
 //! Lightmap residency controller: block targets, read requests, completions.
 //! See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
@@ -24,6 +24,8 @@ use crate::streaming::target_set::TargetSet;
 
 #[path = "counters.rs"]
 mod counters;
+#[path = "cut_pairs.rs"]
+mod cut_pairs;
 #[path = "drain.rs"]
 mod drain;
 #[path = "miss_causes.rs"]
@@ -40,20 +42,33 @@ mod reset_slices;
 mod retarget;
 #[path = "settle.rs"]
 mod settle;
+#[path = "slice_cost.rs"]
+mod slice_cost;
 #[path = "slot.rs"]
 mod slot;
+#[path = "target_slice.rs"]
+mod target_slice;
 
 pub(crate) use counters::{LightmapResidencyBytes, LightmapResidencyCounters};
 use miss_causes::{FrameMarks, RequestPassVerdict};
 pub(crate) use preload::LightmapPreloadReads;
 use reads::PairCharge;
-pub(crate) use reset_slices::RESET_TARGETS_PER_DRAIN;
 use reset_slices::ResetSlices;
+#[cfg(test)]
+pub(crate) use slice_cost::STARTING_NS_PER_TARGET_UNIT;
+use slice_cost::SliceCost;
+#[cfg(test)]
+pub(crate) use slice_cost::TARGET_SLICE_ALLOTMENT_NS;
 pub(crate) use slot::BlockPhase;
 use slot::{BlockSlot, HeldRoom};
+pub(crate) use target_slice::TARGET_UNITS_PER_DRAIN;
+use target_slice::{TargetSlice, UnitKey};
 #[cfg(test)]
 #[path = "bounded_walk_tests.rs"]
 mod bounded_walk_tests;
+#[cfg(test)]
+#[path = "cut_pair_tests.rs"]
+mod cut_pair_tests;
 #[cfg(test)]
 #[path = "decode_tests.rs"]
 mod decode_tests;
@@ -79,8 +94,17 @@ mod refusal_out_tests;
 #[path = "reserved_room_tests.rs"]
 mod reserved_room_tests;
 #[cfg(test)]
+#[path = "slice_size_tests.rs"]
+mod slice_size_tests;
+#[cfg(test)]
 #[path = "stream_landing_tests.rs"]
 mod stream_landing_tests;
+#[cfg(test)]
+#[path = "target_slice_fixtures.rs"]
+mod target_slice_fixtures;
+#[cfg(test)]
+#[path = "target_slice_tests.rs"]
+mod target_slice_tests;
 #[cfg(test)]
 #[path = "controller_tests.rs"]
 mod tests;
@@ -138,6 +162,8 @@ const MAX_BLOCK_FAILURES: u8 = 2;
 /// out on the worker, its copy slices, and a growth up to its swap. A longer
 /// hold is logged and counted, never cut short. This is the only hold
 /// ceiling: comments and reports refer to it rather than repeat its value.
+/// A pair the renderer's frame budget cut shares it: a wait past it is
+/// logged and counted the same way.
 pub(crate) const HOLD_CEILING_FRAMES: u32 = 24;
 
 /// Session-local lightmap block policy. It owns demand, reads, and the
@@ -165,7 +191,16 @@ pub(crate) struct LightmapResidencyController {
     slots: Vec<BlockSlot>,
     ready: BTreeMap<u32, PreparedLightmapBlock>,
     in_drain: Vec<u32>,
-    pending_delta: Vec<u32>,
+    /// The outstanding batch's waiters, sorted: no outcome cuts one.
+    in_drain_waiters: Vec<u32>,
+    /// Ready pairs the renderer's frame budget cut, oldest cut first: each
+    /// rides a later batch uncharged, ahead of new pairs (`cut_pairs.rs`).
+    /// At most [`MAX_LIGHTMAP_PERMITS`] long, as each holds a permit.
+    cut_queue: VecDeque<u32>,
+    /// Blocks whose target differs from what the renderer last accepted,
+    /// keyed in slice order and netted as targets change: a slice takes the
+    /// first of them, so a drain's work is its slice and its own retargets.
+    pending_delta: BTreeSet<UnitKey>,
     /// Targeted blocks in request order; rebuilt only when targets change.
     request_order: Vec<u32>,
     request_order_stale: bool,
@@ -179,6 +214,9 @@ pub(crate) struct LightmapResidencyController {
     /// The targets a new generation's renderer has yet to hear, sent a slice
     /// a drain.
     reset: ResetSlices,
+    /// The slice this drain's offer chose, which its batch sends. A retarget
+    /// or a rollback drops it, so a batch never sends a stale choice.
+    offered_slice: Option<TargetSlice>,
     /// The outstanding batch's target changes, each block with what was sent
     /// before it: a rolled-back batch puts these back and re-queues them,
     /// rather than re-sending every target. A reset batch, which
@@ -230,6 +268,14 @@ pub(crate) struct LightmapResidencyController {
     miss_epoch: u32,
     /// Where the latest request pass stopped, for the miss causes.
     request_verdict: RequestPassVerdict,
+    /// The renderer's cost a target unit, which sizes each play slice.
+    slice_cost: SliceCost,
+    /// The walk harness's fixed play slice size in place of the measured
+    /// one; `None` is production.
+    #[cfg(test)]
+    pinned_slice_count: Option<usize>,
+    /// The slice size the outstanding batch was built at.
+    in_flight_slice: usize,
     /// The walk harness's in-hand pair byte total in place of
     /// [`MAX_IN_HAND_PAIR_BYTES`]; the band takes half. `None` is production.
     #[cfg(test)]
@@ -320,6 +366,8 @@ impl LightmapResidencyController {
                     sent: None,
                     pending_delta: false,
                     waiting: false,
+                    cut_since: None,
+                    cut_wait_logged: false,
                     charge: PairCharge::None,
                     room_held: HeldRoom::default(),
                     optional_in_flight: false,
@@ -333,13 +381,16 @@ impl LightmapResidencyController {
             map,
             ready: BTreeMap::new(),
             in_drain: Vec::new(),
-            pending_delta: Vec::new(),
+            in_drain_waiters: Vec::new(),
+            cut_queue: VecDeque::with_capacity(MAX_LIGHTMAP_PERMITS),
+            pending_delta: BTreeSet::new(),
             request_order: Vec::new(),
             request_order_stale: true,
             requests_due: true,
             may_request: false,
             camera_set_only: false,
             reset: ResetSlices::new(block_count as usize),
+            offered_slice: None,
             in_flight_sent: Vec::new(),
             in_flight_reset: false,
             drain_outstanding: false,
@@ -363,6 +414,10 @@ impl LightmapResidencyController {
             outcome_scratch: Vec::new(),
             miss_epoch: 0,
             request_verdict: RequestPassVerdict::default(),
+            slice_cost: SliceCost::default(),
+            #[cfg(test)]
+            pinned_slice_count: None,
+            in_flight_slice: 0,
             #[cfg(test)]
             in_hand_cap_override: None,
         }
@@ -457,6 +512,40 @@ impl LightmapResidencyController {
         self.requests_due = true;
     }
 
+    /// Pins the target units a play drain's slice carries, in place of the
+    /// size the measured cost gives; settling still sends every unit. The
+    /// walk harness's slice-count lever.
+    #[cfg(test)]
+    pub(crate) fn set_play_slice_count(&mut self, count: std::num::NonZeroUsize) {
+        self.pinned_slice_count = Some(count.get());
+    }
+
+    /// The target units the next play drain's slice carries: the slice
+    /// allotment over the renderer's estimated cost a unit, at least one,
+    /// and [`TARGET_UNITS_PER_DRAIN`] until a cost is measured. Fixed when a
+    /// batch is built, so the renderer applies every unit it is sent.
+    pub(crate) fn play_slice_size(&self) -> usize {
+        #[cfg(test)]
+        if let Some(count) = self.pinned_slice_count {
+            return count;
+        }
+        self.slice_cost.slice_size()
+    }
+
+    /// The target units the outstanding batch sent: what the renderer's
+    /// outcome for it reports applied.
+    #[cfg(test)]
+    pub(crate) fn units_sent(&self) -> usize {
+        self.in_flight_sent.len()
+    }
+
+    /// The renderer's cost a target unit as the controller estimates it, in
+    /// picoseconds: the starting cost before any reading.
+    #[cfg(test)]
+    pub(crate) fn target_unit_cost_ps(&self) -> u64 {
+        self.slice_cost.ps_per_unit()
+    }
+
     /// Pair bytes in hand before new requests wait.
     #[cfg(not(test))]
     fn in_hand_cap(&self) -> u64 {
@@ -486,7 +575,8 @@ impl LightmapResidencyController {
         let mut capacities = self.demand.buffer_capacities().to_vec();
         capacities.extend([
             self.in_drain.capacity(),
-            self.pending_delta.capacity(),
+            self.in_drain_waiters.capacity(),
+            self.cut_queue.capacity(),
             self.request_order.capacity(),
             self.outcome_scratch.capacity(),
         ]);

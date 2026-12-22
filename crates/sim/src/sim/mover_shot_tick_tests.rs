@@ -59,6 +59,7 @@ fn rebuilt_launch(static_world: &CollisionWorld, poses: &DoorPoses) -> (Vec3, Ve
         None,
         &CombinedCollisionWorld::new(static_world, &movers, poses),
         &HitZoneStore::new(),
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         0.0,
         1.0 / 60.0,
     );
@@ -201,6 +202,7 @@ impl Rig {
                     credit_source: "test.rocket".to_string(),
                     owner_pawn,
                     owner_life: 0,
+                    owner_faction: None,
                     owner_weapon,
                     attackerless: false,
                     spawned: false,
@@ -242,6 +244,7 @@ impl Rig {
     fn step(&self) -> Vec<Vec3> {
         advance(
             &self.registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &self.world(),
             &HitZoneStore::new(),
             0.0,
@@ -554,6 +557,7 @@ fn client_predicted_projectile_meets_a_door_in_its_prediction() {
             }
             advance_predicted(
                 &rig.registry,
+                postretro_entities::LiveFriendlyFire::engine_defaults(),
                 &rig.world(),
                 &HitZoneStore::new(),
                 0.0,
@@ -861,6 +865,7 @@ mod same_tick {
             0,
             &factions,
             &sentiment,
+            &Default::default(),
             None,
             &no_edges,
             &no_edges,

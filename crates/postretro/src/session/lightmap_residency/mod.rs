@@ -414,7 +414,7 @@ impl LightmapStreamingSession {
                 Err(TryRecvError::Disconnected) => break,
             }
         }
-        self.controller.offer_ready(drain)?;
+        self.controller.offer_ready(drain, settling)?;
         Ok(())
     }
 

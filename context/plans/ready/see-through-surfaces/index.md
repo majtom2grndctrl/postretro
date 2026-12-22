@@ -2,7 +2,7 @@
 
 Brief · resumable · reads: `context/lib/build_pipeline.md` §Compiler pipeline (steps 1–3, 6, 9, 12), §Ray traversal, §Build Cache, §Baked texture mips, §Custom FGD, §PRL section IDs · `context/lib/rendering_pipeline.md` §7.2, §7.3, §7.3a, §7.9, §10, §13 · `context/lib/resource_management.md` §3, §4.5–§4.7 · `context/lib/networking.md` §Combat authority, §World-LOS-only validation, §Level identity · `context/lib/entity_model.md` §7, §7c, §7d · `context/lib/scripting.md` §11 · `context/lib/testing_guide.md` §Resource bounds · `context/plans/done/E17--doors-as-occluders/` · `context/plans/done/E17--movers-block-shots-and-sight/` · `research.md` · read at 447e48475
 
-**Sequence:** after `in-progress/E16--combat-allegiance` (shared shot filter, pass/stop vocabulary, parity digest).
+**Sequence:** after `done/E16--combat-allegiance` (shared shot filter, pass/stop vocabulary, parity digest).
 
 ## Problem
 Owner-raised capability. A mapper cannot build a fence, a catwalk grate, a window, a portcullis or a glass door. Diffuse alpha is baked and never drawn from, and every static brush and every mover is solid to sight, light, shots and enemy perception alike (`research.md` §1, §3, §11).

@@ -1,7 +1,7 @@
 # E16--combat-allegiance — plan of record
 
 mode: resumable
-status: approved
+status: done
 read at: 447e4847
 
 ## Resume state
@@ -51,7 +51,7 @@ read at: 447e4847
   - Gate: netcode 1474, sim 2479, ai 713, engine 3338 pass; clippy and fmt clean. `mixed_movement_world_baseline_materializes_full_display_and_completes` had asserted that a pawn copy carries no hit volume; it now asserts one.
   - Corpse-fix gate: ai 714, netcode 1474, sim 2479, scripting-core 1288, engine 3338 pass; clippy and fmt clean.
 - Owner re-ran M1 at `d2a5c889`: passes.
-- Next: owner tries the wider corpse fix; wait for "land the plane".
+- Owner played the wider corpse fix at `b02dd05e`: passes. Landed 2026-12-22.
 
 ## Corrections
 No false Decision premise. Path and research claims that moved, each with the approach taken:
@@ -131,7 +131,7 @@ Tests named here are proposed; the build records the final names. The Result col
 | L2 staged reload changing a brainless descriptor's faction with a live instance rejected | scripting-core `core.rs` reload test | achievable as stated | pass |
 | L3 tolerance-less pair never retaliates without archetype tolerance; retaliates past archetype's own | ai targeting test | achievable as stated | pass |
 | L4 saved live row with a dropped type restores without it, one warning; target ammo grant still refused at bind | save-load test (log capture) + `binding.rs` test | achievable as stated | pass |
-| M1 loopback co-op horde with drone companion at 150 ms: shots pass, no impact, betrayal turns it | owner, in-engine | manual | first run: two faults found and fixed; the owner's re-run at `d2a5c889` passed. The wider corpse fix came after it |
+| M1 loopback co-op horde with drone companion at 150 ms: shots pass, no impact, betrayal turns it | owner, in-engine | manual | first run: two faults found and fixed; the owner's re-runs passed, at `d2a5c889` and, with the wider corpse fix, at `b02dd05e` |
 
 ## Tasks
 
@@ -148,3 +148,10 @@ Tests named here are proposed; the build records the final names. The Result col
 | 9 | **Acceptance sweep.** Remaining cross-cutting rows (F1, F9, F10, D1 full-sim), the co-op loopback mend case, and the manual runbook for M1. | integrating executor | 8 | done: ai `player_faction_npc_targets_as_an_ally` (F1), `peer_projectile_passes_under_the_default` (D1, default-enemy and raider peers); sim `allegiance_pawn_tests` (F9, F10 incl. `impact_sentiment_step_reaches_every_pawn`), `scripted_respawn_keeps_the_player_faction`; netcode `mend_hit_heals_a_teammate_whose_client_reads_it_on_the_next_snapshot` (F15 co-op); engine `dev_manifest_wires_the_drone_companion_playtest`; every AC row audited to a passing test; M1 runbook `m1-runbook.md` |
 
 Delegation: tasks 5 and 7 have disjoint files (manifest drains, digest and registry validation vs. impact binding and dispatch inputs). Both start once task 2 lands the row types and `ImpactDispatch.damage_scale`, as concurrent worktree workers while the integrator builds task 3 on the feature branch. Workers skip Cargo; the integrator merges, then runs check and focused tests. Everything else stays sequential because it shares the gate seam.
+
+## Trial notes
+- mode: resumable
+- delegated implementation slices: 2 (tasks 5 and 7)
+- review-panel findings: 7 (7 acted on), then 4 from the re-review (4 acted on)
+- Decision premises found false: 0
+- Path and research claims corrected: 14

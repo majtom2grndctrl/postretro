@@ -10,6 +10,8 @@ pub(crate) mod facing;
 pub(crate) mod lock;
 pub(crate) mod new_face;
 pub(crate) mod ops;
+mod places;
+mod posts;
 pub(crate) mod report;
 pub(crate) mod solids;
 #[cfg(test)]
@@ -17,46 +19,19 @@ mod tests;
 pub(crate) mod transform;
 pub(crate) mod uv;
 
-use super::document::{Document, Entity, Label, NodeId, Surface};
-use super::exact::{Q, Solid};
+use places::Places;
+pub(crate) use posts::Post;
+use posts::Posts;
 
-/// What the result must hold once written, checked against the re-parsed
-/// text.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Post {
-    /// Entity `entity` holds `key` with `value`, or lacks it for `None`.
-    Key {
-        entity: NodeId,
-        key: String,
-        value: Option<String>,
-    },
-    /// The entity or brush is gone.
-    Absent(NodeId),
-    /// The entity or brush is there.
-    Present(NodeId),
-    /// Brush `brush` reads back, exactly, as `solid`.
-    Shape { brush: NodeId, solid: Box<Solid> },
-    /// The brushes' exact volumes sum to `volume`: a cut conserves volume.
-    Volume { brushes: Vec<NodeId>, volume: Q },
-    /// Face line `line` of brush `brush` carries texture `texture`.
-    Texture {
-        brush: NodeId,
-        line: usize,
-        texture: String,
-    },
-    /// Face line `line` of brush `brush` carries `surface`, by value.
-    Surface {
-        brush: NodeId,
-        line: usize,
-        surface: Box<Surface>,
-    },
-}
+use super::document::{Brush, Document, Entity, Label, NodeId};
 
 /// The run's working tree, beside the document as read.
 pub(crate) struct Transaction<'a> {
     pub(crate) before: &'a Document,
     pub(crate) doc: Document,
-    posts: Vec<Post>,
+    /// Where `doc`'s nodes stand.
+    places: Places,
+    posts: Posts,
     /// A test's way to make the printed text wrong.
     #[cfg(test)]
     pub(crate) corrupt: Option<fn(&mut String)>,
@@ -74,53 +49,54 @@ impl<'a> Transaction<'a> {
         Self {
             before,
             doc: before.clone(),
-            posts: Vec::new(),
+            places: Places::of(before),
+            posts: Posts::default(),
             #[cfg(test)]
             corrupt: None,
         }
     }
 
-    /// Record what the result must hold. The last operation on a node
-    /// decides: a key's requirement replaces an earlier one on the same
-    /// entity and key; a node's absence replaces every earlier requirement
-    /// on it, keys included; its presence replaces an earlier absence.
+    /// Record what the result must hold.
     pub(crate) fn require(&mut self, post: Post) {
-        match &post {
-            Post::Key { entity, key, .. } => self.posts.retain(|held| {
-                !matches!(held, Post::Key { entity: e, key: k, .. } if e == entity && k == key)
-            }),
-            Post::Absent(id) => self.posts.retain(|held| match held {
-                Post::Key { entity, .. } => entity != id,
-                Post::Absent(node) | Post::Present(node) => node != id,
-                Post::Shape { brush, .. }
-                | Post::Texture { brush, .. }
-                | Post::Surface { brush, .. } => brush != id,
-                Post::Volume { brushes, .. } => !brushes.contains(id),
-            }),
-            Post::Present(id) => self
-                .posts
-                .retain(|held| !matches!(held, Post::Absent(gone) if gone == id)),
-            Post::Shape { brush, .. } => self
-                .posts
-                .retain(|held| !matches!(held, Post::Shape { brush: b, .. } if b == brush)),
-            Post::Texture { brush, line, .. } | Post::Surface { brush, line, .. } => {
-                self.posts.retain(|held| {
-                    !matches!(held, Post::Texture { brush: b, line: l, .. }
-                        | Post::Surface { brush: b, line: l, .. } if b == brush && l == line)
-                })
-            }
-            Post::Volume { .. } => {}
-        }
-        self.posts.push(post);
+        self.posts.require(post);
     }
 
     /// The working entity `id`, if the run has not removed it.
     pub(crate) fn entity_mut(&mut self, id: NodeId) -> Option<&mut Entity> {
-        self.doc.entities.iter_mut().find(|entity| entity.id == id)
+        let position = self.entity_position(id)?;
+        self.doc.entities.get_mut(position)
     }
 
     pub(crate) fn entity(&self, id: NodeId) -> Option<&Entity> {
-        self.doc.entities.iter().find(|entity| entity.id == id)
+        let position = self.entity_position(id)?;
+        self.doc.entities.get(position)
+    }
+
+    /// The position of entity `id` in the working tree.
+    pub(crate) fn entity_position(&self, id: NodeId) -> Option<usize> {
+        self.places.entity(&self.doc, id)
+    }
+
+    /// The entity and brush positions of brush `id` in the working tree.
+    pub(crate) fn brush_position(&self, id: NodeId) -> Option<(usize, usize)> {
+        self.places.brush(&self.doc, id)
+    }
+
+    /// Working brush `id`, if the run has not removed it.
+    pub(crate) fn brush(&self, id: NodeId) -> Option<&Brush> {
+        let (entity, held) = self.brush_position(id)?;
+        self.doc.entities[entity].brushes.get(held)
+    }
+
+    /// Put the working tree's entities in the order `order` gives.
+    pub(crate) fn reorder(&mut self, order: impl FnOnce(Vec<Entity>) -> Vec<Entity>) {
+        self.doc.entities = order(std::mem::take(&mut self.doc.entities));
+        self.locate();
+    }
+
+    /// Read every node's place again, after nodes went from between others.
+    pub(crate) fn locate(&mut self) {
+        self.places = Places::of(&self.doc);
     }
 
     /// Renumber comments, print, re-parse and check. A failure is an
@@ -139,8 +115,9 @@ impl<'a> Transaction<'a> {
         if let Some(fault) = structure_fault(&self.doc, &reparsed) {
             return Err(wrong(&fault));
         }
-        for post in &self.posts {
-            if !holds(post, &self.doc, &reparsed) {
+        let places = Places::of(&self.doc);
+        for post in self.posts.iter() {
+            if !post.holds(&self.doc, &places, &reparsed) {
                 return Err(wrong(&format!(
                     "breaks an operation's postcondition ({post:?})"
                 )));
@@ -243,68 +220,4 @@ fn structure_fault(doc: &Document, reparsed: &Document) -> Option<String> {
         }
     }
     None
-}
-
-/// Whether `post` holds in `reparsed`. The re-parse numbers its nodes
-/// afresh, so a node is found by its place in `doc`, which
-/// [`structure_fault`] has matched to `reparsed` entity for entity and
-/// brush for brush. A key and a present node are read in `reparsed` at that
-/// place; an absent node has no place, so its absence is read in `doc` and
-/// carries over through that match.
-fn holds(post: &Post, doc: &Document, reparsed: &Document) -> bool {
-    match post {
-        Post::Key { entity, key, value } => doc
-            .entity_position(*entity)
-            .and_then(|position| reparsed.entities.get(position))
-            .is_some_and(|entity| entity.property(key) == value.as_deref()),
-        Post::Absent(id) => doc.entity_position(*id).is_none() && doc.brush_position(*id).is_none(),
-        Post::Shape { brush, solid } => reparsed_brush(doc, reparsed, *brush)
-            .and_then(|held| Solid::of_brush(held).ok())
-            .is_some_and(|read| read.same_as(solid)),
-        Post::Volume { brushes, volume } => {
-            let mut sum = <Q as num_traits::Zero>::zero();
-            for &brush in brushes {
-                match reparsed_brush(doc, reparsed, brush)
-                    .and_then(|held| Solid::of_brush(held).ok())
-                {
-                    Some(read) => sum += read.volume,
-                    None => return false,
-                }
-            }
-            &sum == volume
-        }
-        Post::Texture {
-            brush,
-            line,
-            texture,
-        } => reparsed_brush(doc, reparsed, *brush)
-            .and_then(|held| held.faces.get(*line))
-            .is_some_and(|face| &face.surface.texture == texture),
-        Post::Surface {
-            brush,
-            line,
-            surface,
-        } => reparsed_brush(doc, reparsed, *brush)
-            .and_then(|held| held.faces.get(*line))
-            .is_some_and(|face| face.surface == **surface),
-        Post::Present(id) => match doc.entity_position(*id) {
-            Some(position) => reparsed.entities.get(position).is_some(),
-            None => doc.brush_position(*id).is_some_and(|(entity, held)| {
-                reparsed
-                    .entities
-                    .get(entity)
-                    .is_some_and(|entity| held < entity.brushes.len())
-            }),
-        },
-    }
-}
-
-/// Brush `id` of `doc` as `reparsed` holds it, at the same place.
-fn reparsed_brush<'a>(
-    doc: &Document,
-    reparsed: &'a Document,
-    id: NodeId,
-) -> Option<&'a crate::map::document::Brush> {
-    let (entity, held) = doc.brush_position(id)?;
-    reparsed.entities.get(entity)?.brushes.get(held)
 }

@@ -35,6 +35,16 @@ pub(crate) fn is_facing_key(key: &str) -> bool {
     matches!(key, ANGLE | ANGLES | MANGLE)
 }
 
+/// Whether a facing key of `properties` holds a number that is not finite,
+/// which [`turned`] refuses to turn.
+pub(crate) fn holds_non_finite(properties: &[(String, String)]) -> bool {
+    let facing = properties.iter().filter(|(key, _)| is_facing_key(key));
+    facing
+        .flat_map(|(_, value)| value.split_whitespace())
+        .filter_map(|token| token.parse::<f64>().ok())
+        .any(|number| !number.is_finite())
+}
+
 /// The value an absent facing key `key` reads as: no turn.
 pub(crate) fn unturned(key: &str) -> &'static str {
     if key == ANGLE { "0" } else { "0 0 0" }
@@ -66,7 +76,8 @@ enum Kind {
 /// `None` when the transform leaves every facing key alone. `Err` when the
 /// rule cannot be pinned for the class: one the engine FGD does not
 /// declare, or one whose model is a Quake `.mdl`; or when a light's
-/// `angle`, which holds a yaw only, would point straight up or down.
+/// `angle`, which holds a yaw only, would point straight up or down; or when
+/// the value it would turn is not finite.
 pub(crate) fn turned(
     classname: &str,
     properties: &[(String, String)],
@@ -131,6 +142,12 @@ pub(crate) fn turned(
         .find(|(name, _)| name == key)
         .map(|(_, value)| value.as_str());
     let rotation = rotation(kind, value);
+    if !rotation.is_finite() {
+        return Err(format!(
+            "its `{key}` holds `{}`, which is not finite, so no turn can carry it; set it first",
+            value.unwrap_or_default()
+        ));
+    }
     let x = (linear * rotation * DVec3::X).normalize();
     let written = match kind {
         Kind::AngleUpDown if x.z > 0.9 => "-1".to_string(),
@@ -365,6 +382,25 @@ mod tests {
         .expect("pinned")
         .expect("turned");
         assert_eq!(value.split(' ').nth(1), Some("270"), "{value}");
+    }
+
+    // Regression: `inf` parsed as a number and was written back as `NaN`.
+    #[test]
+    fn a_facing_that_is_not_finite_refuses_a_turn_and_names_its_key() {
+        for (class, key, value) in [
+            ("light", "angle", "inf"),
+            ("light", "mangle", "nan 0 0"),
+            ("projectile_trap", "angles", "0 1e999 0"),
+            ("player_spawn", "angle", "-inf"),
+        ] {
+            let held = props(&[(key, value)]);
+            for linear in [QUARTER, MIRROR_X] {
+                let refused = turned(class, &held, linear).expect_err(value);
+                assert!(refused.contains(&format!("`{key}`")), "{refused}");
+                assert!(refused.contains(&format!("`{value}`")), "{refused}");
+            }
+            assert_eq!(turned(class, &held, DMat3::IDENTITY), Ok(None));
+        }
     }
 
     #[test]

@@ -14,7 +14,7 @@ use crate::map::style;
 use crate::map::vm;
 
 /// A group's transformation since it was made or last unlinked.
-const TRANSFORMATION_KEY: &str = "_tb_transformation";
+pub(crate) const TRANSFORMATION_KEY: &str = "_tb_transformation";
 
 /// Why a move whose result overflows refuses: no map can hold `inf`.
 const PAST_LIMIT: &str = "would pass the largest number a map can hold";
@@ -54,7 +54,7 @@ impl Transaction<'_> {
 
     /// Remove entity `id`, with its brushes. Removing it again is nothing.
     pub(crate) fn remove_entity(&mut self, id: NodeId) -> Result<(), Refused> {
-        if let Some(position) = self.doc.entity_position(id) {
+        if let Some(position) = self.entity_position(id) {
             let brushes: Vec<NodeId> = self.doc.entities[position]
                 .brushes
                 .iter()
@@ -74,7 +74,7 @@ impl Transaction<'_> {
     /// Take brush `id` out of its entity, its bytes intact, to place it
     /// elsewhere or drop it. `None` when the run took it already.
     pub(crate) fn take_brush(&mut self, id: NodeId) -> Option<Brush> {
-        let (entity, held) = self.doc.brush_position(id)?;
+        let (entity, held) = self.brush_position(id)?;
         let owner = &mut self.doc.entities[entity];
         let mut mask = vec![false; owner.brushes.len()];
         mask[held] = true;
@@ -89,7 +89,7 @@ impl Transaction<'_> {
         line: usize,
         name: &str,
     ) -> Result<String, Refused> {
-        let (entity, held) = self.doc.brush_position(id).ok_or("the brush is gone")?;
+        let (entity, held) = self.brush_position(id).ok_or("the brush is gone")?;
         let face = self.doc.entities[entity].brushes[held]
             .faces
             .get_mut(line)
@@ -115,7 +115,7 @@ impl Transaction<'_> {
         line: usize,
         face: Face,
     ) -> Result<Face, Refused> {
-        let (entity, held) = self.doc.brush_position(id).ok_or("the brush is gone")?;
+        let (entity, held) = self.brush_position(id).ok_or("the brush is gone")?;
         let slot = self.doc.entities[entity].brushes[held]
             .faces
             .get_mut(line)
@@ -145,6 +145,7 @@ impl Transaction<'_> {
             self.require(Post::Present(brush.id));
         }
         let position = position.min(self.doc.entities.len());
+        self.places.added(position, &entity);
         self.doc.entities.insert(position, entity);
         self.require(Post::Present(id));
     }
@@ -154,9 +155,13 @@ impl Transaction<'_> {
     pub(crate) fn copy_brush(&mut self, entity: NodeId, source: &Brush) -> Result<NodeId, Refused> {
         let copy = self.doc.copy_brush(source);
         let id = copy.id;
-        self.entity_mut(entity)
-            .ok_or("the entity the brush goes into is gone")?
-            .push_brush(copy);
+        let position = self
+            .entity_position(entity)
+            .ok_or("the entity the brush goes into is gone")?;
+        let holder = &mut self.doc.entities[position];
+        self.places
+            .brush_added(id, (position, holder.brushes.len()));
+        holder.push_brush(copy);
         self.require(Post::Present(id));
         Ok(id)
     }
@@ -169,7 +174,7 @@ impl Transaction<'_> {
         motion: &Motion,
         size: impl Fn(&str) -> Size,
     ) -> Result<(), Refused> {
-        let (entity, held) = self.doc.brush_position(id).ok_or("the brush is gone")?;
+        let (entity, held) = self.brush_position(id).ok_or("the brush is gone")?;
         // A motion that moves nothing would still reprint, re-sort and turn
         // every face.
         if !motion.is_still() {
@@ -266,22 +271,16 @@ impl Transaction<'_> {
         Ok(())
     }
 
-    /// Carry point entity `id` by `motion`: its `origin` changes in place,
-    /// or is added when absent, and its facing turns, as TrenchBroom writes
-    /// both.
-    pub(crate) fn transform_point_entity(
-        &mut self,
-        id: NodeId,
-        motion: &Motion,
-    ) -> Result<(), Refused> {
+    /// Carry the `origin` of point entity `id` by `motion`: it changes in
+    /// place, or is added when absent. Its facing is
+    /// [`Transaction::turned_facing`]'s.
+    pub(crate) fn carry_origin(&mut self, id: NodeId, motion: &Motion) -> Result<(), Refused> {
         let entity = self.entity(id).ok_or("the object is gone")?;
         let origin = match entity.property("origin") {
             Some(text) => parse_vector(text).ok_or("its origin is not three finite numbers")?,
             None => DVec3::ZERO,
         };
         let classname = entity.classname();
-        let facing = facing::turned(classname, &entity.properties, motion.rotation)?;
-        // `turned` refuses a class whose box is unknown first.
         let moved = facing::carried_origin(motion, classname, origin)
             .ok_or_else(|| format!("class `{classname}` is not in the engine FGD"))?;
         if !moved.is_finite() {
@@ -290,21 +289,18 @@ impl Transaction<'_> {
         if moved != origin {
             self.set_key(id, "origin", &style::origin_value(moved))?;
         }
-        if let Some((key, value)) = facing {
-            self.set_key(id, &key, &value)?;
-        }
         Ok(())
     }
 
-    /// Turn the facing of brush entity `id`, whose every brush the same
-    /// motion carries, as TrenchBroom does; its `origin` stays.
-    pub(crate) fn turn_brush_entity(&mut self, id: NodeId, motion: &Motion) -> Result<(), Refused> {
+    /// The facing key `motion` turns on entity `id`, and the value
+    /// TrenchBroom writes there; `None` when it turns none.
+    pub(crate) fn turned_facing(
+        &self,
+        id: NodeId,
+        motion: &Motion,
+    ) -> Result<Option<(String, String)>, Refused> {
         let entity = self.entity(id).ok_or("the object is gone")?;
-        let facing = facing::turned(entity.classname(), &entity.properties, motion.rotation)?;
-        if let Some((key, value)) = facing {
-            self.set_key(id, &key, &value)?;
-        }
-        Ok(())
+        facing::turned(entity.classname(), &entity.properties, motion.rotation)
     }
 }
 

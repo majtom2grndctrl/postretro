@@ -5,7 +5,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -160,9 +160,7 @@ impl<'a> Session<'a> {
     /// Remove `--resolve`'s note, check what no single operation can —
     /// region names, references, lights — and report and write.
     pub(super) fn finish(mut self, seams: &Seams<'_>) -> Result<Output, Refusal> {
-        if let Some(typed) = self.resolve.take() {
-            self.resolve_note(&typed)?;
-        }
+        self.resolve()?;
         self.region_names();
         self.unwritable_faces();
         self.problems.extend(self.opening.new_faces.refusals());
@@ -196,9 +194,10 @@ impl<'a> Session<'a> {
     ///
     /// A written face is found as read by its plane: of the read faces on
     /// that plane, the one whose normal is closest. In a brush whose every
-    /// line the run rewrote, as a move does, shifting the planes and
+    /// line the run rewrote, as a shift does, moving the planes and
     /// re-sorting the lines, it is the read face whose normal is closest,
-    /// since a move keeps normals. In a brush the run reshaped in place, a
+    /// since a shift keeps normals; a turn or a mirror refuses a held field
+    /// it cannot turn before this. In a brush the run reshaped in place, a
     /// face on no read plane is one the run made, such as a cut's, and is
     /// named by its brush, as is one whose points are not finite.
     fn unwritable_faces(&mut self) {
@@ -300,6 +299,15 @@ impl<'a> Session<'a> {
         }
     }
 
+    /// Remove `--resolve`'s note, once: [`Session::finish`] does it for a
+    /// verb that did not.
+    pub(super) fn resolve(&mut self) -> Result<(), Refusal> {
+        match self.resolve.take() {
+            Some(typed) => self.resolve_note(&typed),
+            None => Ok(()),
+        }
+    }
+
     /// `--resolve <note>`: one `map_note`, removed in the same write. A
     /// note inside a linked instance goes from every instance, as `remove`
     /// takes it, even when the run's own operation already took the named
@@ -320,7 +328,7 @@ impl<'a> Session<'a> {
             return Ok(());
         }
         let id = entity_node(&self.index, object).expect("a note is an entity");
-        let copies = match super::remove::mirrored(self, object) {
+        let copies = match super::remove::linked_copies(self, object) {
             Ok(copies) => copies,
             // A note the run removed already is resolved; a link that
             // cannot be mirrored holds no copy of it to take.
@@ -615,6 +623,7 @@ fn name_sources(after: &Index<'_>, entries: &mut [Entry], pieces: &[(NodeId, Str
         return;
     }
     let view = &after.view;
+    let sources: HashMap<NodeId, &String> = pieces.iter().map(|(id, text)| (*id, text)).collect();
     for entry in entries.iter_mut().filter(|entry| entry.old.is_none()) {
         let entity = |source: usize| &view.document.entities[source];
         let id = match entry.new {
@@ -626,11 +635,11 @@ fn name_sources(after: &Index<'_>, entries: &mut [Entry], pieces: &[(NodeId, Str
             Some(ObjectId::Group(held)) => entity(view.groups[held].source).id,
             _ => continue,
         };
-        if let Some((_, source)) = pieces.iter().find(|(piece, _)| *piece == id) {
+        if let Some(source) = sources.get(&id) {
             entry
                 .reports
                 .push(crate::map::query::diff::report::Report::Source(
-                    source.clone(),
+                    source.to_string(),
                 ));
         }
     }

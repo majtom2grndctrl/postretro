@@ -378,7 +378,7 @@ fn move_once_each_drops_a_brush_whose_entity_moves() {
     .map(|object| Work {
         object,
         motion: Motion::shift(DVec3::new(0.0, 8.0, 0.0)),
-        copy: false,
+        copy: None,
     });
     let kept: Vec<ObjectId> = once_each(&index, &links, work.to_vec())
         .into_iter()

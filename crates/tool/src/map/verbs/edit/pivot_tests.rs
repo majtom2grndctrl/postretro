@@ -73,7 +73,7 @@ fn default_pivots_are_trenchbrooms() {
     assert_eq!(default_pivot(&below, "mirror", &[sel, "x"]), "x = -1.5");
 }
 
-/// RG-11 and RG-20: at `--grid 16` the pivots land on the 16 grid and on
+/// At `--grid 16` the pivots land on the 16 grid and on
 /// its half; without a grid `rotate` takes the centre as it is and `mirror`
 /// TrenchBroom's smallest grid. A decimal grid keeps its true multiples.
 #[test]
@@ -99,9 +99,9 @@ fn default_pivots_follow_the_grid() {
     assert_eq!(run("mirror", "y", "0.125"), "y = 0.25");
 }
 
-/// Why no default pivot refuses for the grid (Verbs 23): boxes on the grid
-/// of every parity turn and flip onto it, the row's own `0..8` by `0..3`
-/// among them. The grid test runs on each, and would refuse.
+/// Why no default pivot refuses for the grid: boxes on the grid
+/// of every parity turn and flip onto it, `0..8` by `0..3`, whose centre
+/// is off the grid, among them. The grid test runs on each, and would refuse.
 #[test]
 fn default_pivots_keep_every_on_grid_vertex() {
     for (grid, step) in [

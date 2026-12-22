@@ -127,7 +127,7 @@ fn clone_writes_a_row_of_lights_and_warns_once() {
     }
 }
 
-/// Research RG-1: the arguments are read before the map.
+/// The arguments are read before the map.
 #[test]
 fn clone_count_arguments() {
     let before = map(&[room(), light(1, "0 0 128", &[])]);
@@ -157,7 +157,6 @@ fn clone_count_arguments() {
     assert_eq!(bench.text(), counted);
 }
 
-/// Research RG-2.
 #[test]
 fn clone_onto_its_source_refuses() {
     let bench = Bench::new(&map(&[
@@ -244,7 +243,7 @@ fn a_literal_wildcard_label_selects_its_copies() {
     }
 }
 
-/// Research RG-6. A layer's id counts towards the next; a link id two groups
+/// A layer's id counts towards the next; a link id two groups
 /// hold stays, one a single group holds or none is replaced.
 #[test]
 fn clone_renews_group_ids_as_duplicate_does() {
@@ -259,7 +258,7 @@ fn clone_renews_group_ids_as_duplicate_does() {
         &[],
     );
     let own = "6ba7b810-9dad-41d1-80b4-00c04fd430c8";
-    let bench = Bench::new(&map(&[
+    let before = map(&[
         room(),
         layer,
         group(
@@ -276,7 +275,8 @@ fn clone_renews_group_ids_as_duplicate_does() {
         ),
         light(4, "288 288 400", &[("_tb_group", "5")]),
         light(5, "288 288 432", &[("_tb_group", "3")]),
-    ]));
+    ]);
+    let bench = Bench::new(&before);
     let args = ["group#3", "--by", "0,512,0", "--count", "2"];
     let dry = bench.run("clone", &[&args[..], &["--dry-run", "--json"]].concat());
     ok(&dry);
@@ -285,6 +285,10 @@ fn clone_renews_group_ids_as_duplicate_does() {
     assert_eq!(json(&dry)["added"], json(&output)["added"]);
 
     let after = bench.text();
+    // A dry run names no link id, so two runs on one text stand for it.
+    let again = Bench::new(&before);
+    ok(&again.run("clone", &args));
+    assert_eq!(again.text(), after);
     // Nested first, then the group that holds it.
     let ids = values(&after, "func_group", "_tb_id");
     assert_eq!(ids, ["40", "3", "5", "42", "41", "44", "43"], "{after}");
@@ -313,7 +317,7 @@ fn clone_renews_group_ids_as_duplicate_does() {
     assert_eq!(unique.len(), 4, "{minted:?}");
 }
 
-/// Research RG-5: only the copy's place is tested.
+/// Only the copy's place is tested.
 #[test]
 fn clone_locks_where_copies_land() {
     let vault = region(
@@ -348,7 +352,7 @@ fn clone_locks_where_copies_land() {
     ok(&bench.run("clone", &[&brush[..], &["--force-lock"]].concat()));
 }
 
-/// Research RG-8, RG-16: no flag copies a locked region.
+/// No flag copies a locked region.
 #[test]
 fn clone_never_copies_a_locked_region() {
     let inside = [("_tb_group", "1")];
@@ -444,7 +448,6 @@ fn clone_tests_the_grid_and_move_does_not() {
     ok(&bench.run("clone", &["light@0,0,128", "--by", "0,0.5,0"]));
 }
 
-/// Research RG-22.
 #[test]
 fn clone_rerun_refuses_a_stacked_copy() {
     let bench = Bench::new(&map(&[
@@ -492,7 +495,6 @@ fn a_cloned_brush_of_an_entity_brings_its_entity() {
     assert_eq!(movers[1].property("speed"), Some("64"));
 }
 
-/// Research RG-12.
 #[test]
 fn clone_of_a_named_region_joins_it_and_warns() {
     let hall = region(
@@ -560,8 +562,18 @@ fn clone_report_descriptors_select_the_copies() {
     added.extend(listed(&grouped, "added"));
     assert_eq!(added.len(), 6, "{added:?}");
     for descriptor in added {
-        let output = bench.run("move", &[&descriptor, "0,0,0"]);
+        let output = bench.run("move", &[&descriptor, "0,0,8", "--dry-run", "--json"]);
         ok(&output);
+        let moved = json(&output)["changed"].clone();
+        let moved: Vec<_> = moved.as_array().expect("a list").iter().collect();
+        assert_eq!(moved.len(), 1, "{descriptor}: {moved:?}");
+        // A moved group is listed by what it holds.
+        let old = moved[0]["old"].as_str().expect("a descriptor");
+        match descriptor.as_str() {
+            "group#2" => assert!(old.ends_with("brush[256,768,256..320,832,320]"), "{old}"),
+            "group#3" => assert!(old.ends_with("brush[256,1280,256..320,1344,320]"), "{old}"),
+            _ => assert_eq!(old, descriptor),
+        }
     }
     let entries = json(&grouped)["added"].clone();
     let copy = entries.as_array().expect("a list").iter();
@@ -589,4 +601,84 @@ fn clone_refuses_worldspawn_layers_and_faces() {
         assert_eq!(output.code, 1, "{output:?}");
         assert!(output.stderr.contains("cannot clone"), "{output:?}");
     }
+}
+
+// Regression: the highest id left out ids only named, so a copied group took
+// the id an orphaned member still names, and with it the member.
+#[test]
+fn a_cloned_groups_id_adopts_no_orphan() {
+    for key in ["_tb_group", "_tb_layer"] {
+        let bench = Bench::new(&map(&[
+            room(),
+            group(1, "3", &[], &[plain([256.0; 3], [320.0; 3])]),
+            light(2, "0 0 128", &[(key, "4")]),
+        ]));
+        ok(&bench.run("clone", &["group#3", "--by", "0,512,0"]));
+        let ids = values(&bench.text(), "func_group", "_tb_id");
+        assert_eq!(ids, ["3", "5"], "an orphan names 4 by {key}");
+    }
+}
+
+// Regression: a group whose parents loop reads as top level, but its copy
+// kept the parent it names and so nested in its source.
+#[test]
+fn a_clone_of_a_group_whose_parents_loop_stands_at_the_top() {
+    let bench = Bench::new(&map(&[
+        room(),
+        group(
+            1,
+            "3",
+            &[("_tb_group", "3")],
+            &[plain([256.0; 3], [320.0; 3])],
+        ),
+    ]));
+    ok(&bench.run("clone", &["group#3", "--by", "0,512,0"]));
+    let after = bench.text();
+    assert_eq!(values(&after, "func_group", "_tb_group"), ["3", "-"]);
+    // The source holds its own brush and not the copy's.
+    let listed = listed(
+        &bench.run("remove", &["group#3", "--dry-run", "--json"]),
+        "added",
+    );
+    assert!(listed.is_empty(), "{listed:?}");
+    ok(&bench.run("remove", &["group#3"]));
+    assert_eq!(values(&bench.text(), "func_group", "_tb_id"), ["4"]);
+}
+
+// Regression: two empty groups never compared as stacked.
+#[test]
+fn a_clone_of_an_empty_group_onto_it_refuses() {
+    let bench = Bench::new(&map(&[room(), group(1, "3", &[], &[])]));
+    refuses(
+        &bench,
+        &["group#3", "--by", "0,0,0"],
+        &["copy 1 of 'group#3'", "duplicate"],
+    );
+}
+
+/// Each copied brush of a door names its source, as the door does.
+#[test]
+fn a_cloned_brush_of_an_entity_names_its_source() {
+    let leaves = [
+        plain([256.0, 0.0, 0.0], [288.0, 8.0, 96.0]),
+        plain([288.0, 0.0, 0.0], [320.0, 8.0, 96.0]),
+        plain([320.0, 0.0, 0.0], [352.0, 8.0, 96.0]),
+    ];
+    let keys = [("classname", "kinematic_mover"), ("label", "door")];
+    let bench = Bench::new(&map(&[room(), entity(1, &keys, &leaves)]));
+    let chosen = ["brush[256,0,0..288,8,96]", "brush[288,0,0..320,8,96]"];
+    // All of the leaves but the last.
+    let both = "bounds:256,0,0..319,8,96";
+    let args = ["--all", "kind:brush", both, "--by", "0,256,0", "--json"];
+    let output = bench.run("clone", &args);
+    ok(&output);
+    let entries = json(&output)["added"].clone();
+    let mut sources: Vec<&str> = entries
+        .as_array()
+        .expect("a list")
+        .iter()
+        .map(|entry| entry["source"].as_str().expect("a source"))
+        .collect();
+    sources.sort_unstable();
+    assert_eq!(sources, [chosen[0], chosen[1], "label:door"], "{entries}");
 }

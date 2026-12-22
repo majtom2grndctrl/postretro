@@ -1,17 +1,17 @@
 //! What the verbs that carry whole objects by a rigid motion share: the
 //! selection with its copies in every linked instance, the order motions
 //! compose in, the operations on each entity, brush and group, and the lock
-//! test. The faces a linked copy takes from its source are `linked_sync`'s;
-//! the grid test is `grid_test`'s.
+//! test. The faces a linked copy takes from its source are `linked_sync`'s,
+//! its facing `linked_facing`'s; the grid test is `grid_test`'s.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 use std::collections::{HashMap, HashSet};
 
-use super::Session;
 use super::linked::Links;
 use super::linked_sync::sync_copies;
-use super::remove::{mirrored, outermost};
+use super::remove::{linked_copies, outermost};
+use super::{Session, linked_facing};
 use crate::map::document::NodeId;
 use crate::map::edit::lock::{Hit, shape_of};
 use crate::map::edit::ops::parse_vector;
@@ -46,9 +46,34 @@ impl Verb {
 pub(super) struct Work {
     pub(super) object: ObjectId,
     pub(super) motion: Motion,
-    /// It goes as the copy, in another linked instance, of an object that
-    /// goes.
-    pub(super) copy: bool,
+    /// What it follows, when it goes as the copy, in another linked
+    /// instance, of an object that goes.
+    pub(super) copy: Option<Lead>,
+}
+
+/// What a linked copy follows.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Lead {
+    /// The object it is a copy of, and that one's motion.
+    pub(super) object: ObjectId,
+    pub(super) motion: Motion,
+    /// From that object's instance into the copy's, as read.
+    pub(super) frame: Motion,
+}
+
+impl Work {
+    /// The same object carried by `motion` instead, turned into its frame
+    /// where it goes as a copy.
+    pub(super) fn by(&self, motion: &Motion) -> Self {
+        Self {
+            motion: self.copy.map_or(*motion, |lead| motion.within(&lead.frame)),
+            copy: self.copy.map(|lead| Lead {
+                motion: *motion,
+                ..lead
+            }),
+            ..*self
+        }
+    }
 }
 
 /// Each selected object by `motion`, then its copy in every other instance
@@ -63,17 +88,7 @@ pub(super) fn expand(
     selected: &[ObjectId],
     motion: &Motion,
 ) -> Vec<Work> {
-    let selected: Vec<ObjectId> = selected
-        .iter()
-        .flat_map(|&object| match object {
-            ObjectId::Region(region) => session.index.meta.regions[region]
-                .entities
-                .iter()
-                .map(|&entity| ObjectId::Entity(entity))
-                .collect(),
-            _ => vec![object],
-        })
-        .collect();
+    let selected = without_regions(&session.index, selected);
     let mut work: Vec<Work> = Vec::new();
     for object in outermost(&session.index, &selected) {
         let held = |work: &[Work], object| work.iter().any(|done| done.object == object);
@@ -83,16 +98,20 @@ pub(super) fn expand(
         work.push(Work {
             object,
             motion: *motion,
-            copy: false,
+            copy: None,
         });
-        match mirrored(session, object) {
+        match linked_copies(session, object) {
             Ok(copies) => {
                 for (copy, frame) in copies {
                     if !held(&work, copy) {
                         work.push(Work {
                             object: copy,
                             motion: motion.within(&frame),
-                            copy: true,
+                            copy: Some(Lead {
+                                object,
+                                motion: *motion,
+                                frame,
+                            }),
                         });
                     }
                 }
@@ -107,9 +126,22 @@ pub(super) fn expand(
     [inside, outside].concat()
 }
 
+/// `selected` with each region as its entities.
+fn without_regions(index: &Index<'_>, selected: &[ObjectId]) -> Vec<ObjectId> {
+    let of = |&object: &ObjectId| match object {
+        ObjectId::Region(region) => index.meta.regions[region]
+            .entities
+            .iter()
+            .map(|&entity| ObjectId::Entity(entity))
+            .collect(),
+        _ => vec![object],
+    };
+    selected.iter().flat_map(of).collect()
+}
+
 /// Whether `object` lies inside a group that is itself in `work`: a member
 /// of a linked instance the run carries whole as well.
-pub(super) fn goes_within(index: &Index<'_>, work: &[Work], object: ObjectId) -> bool {
+fn goes_within(index: &Index<'_>, work: &[Work], object: ObjectId) -> bool {
     work.iter().any(|held| match held.object {
         ObjectId::Group(group) => index.contains(group, object),
         _ => false,
@@ -172,8 +204,8 @@ pub(super) struct Part {
     /// The node the motion lands on.
     pub(super) id: NodeId,
     pub(super) motion: Motion,
-    /// It goes as a linked copy of another part.
-    pub(super) copy: bool,
+    /// What it follows, when it goes as a linked copy.
+    pub(super) copy: Option<Lead>,
     /// Which copy of `object` it is, where the run copies.
     pub(super) number: Option<u32>,
 }
@@ -187,13 +219,26 @@ pub(super) struct Parts {
     /// turns.
     pub(super) entities: Vec<Part>,
     pub(super) groups: Vec<Part>,
+    /// What the user selected.
+    chosen: HashSet<ObjectId>,
 }
 
 impl Parts {
-    /// The parts of `work`, in its order. An object no motion carries is a
-    /// problem, and so is an instance inside another link's.
-    pub(super) fn of(session: &mut Session<'_>, work: &[Work], verb: Verb) -> Self {
-        let mut parts = Self::default();
+    /// The parts of `work`, in its order, which `selected` expands to. An
+    /// object no motion carries is a problem, and so is an instance inside
+    /// another link's.
+    pub(super) fn of(
+        session: &mut Session<'_>,
+        selected: &[ObjectId],
+        work: &[Work],
+        verb: Verb,
+    ) -> Self {
+        let mut parts = Self {
+            chosen: without_regions(&session.index, selected)
+                .into_iter()
+                .collect(),
+            ..Self::default()
+        };
         for held in work {
             match held.object {
                 ObjectId::Worldspawn | ObjectId::Layer(_) | ObjectId::Face(_) => {
@@ -205,11 +250,8 @@ impl Parts {
                     session.problems.push(problem);
                 }
                 ObjectId::Entity(entity) => parts.entity(&session.index, held, entity),
-                ObjectId::Region(region) => {
-                    for &entity in &session.index.meta.regions[region].entities {
-                        parts.entity(&session.index, held, entity);
-                    }
-                }
+                // `expand` gives a region as its entities.
+                ObjectId::Region(_) => {}
                 ObjectId::Brush(brush) => parts.brush(&session.index, held, brush),
                 ObjectId::Group(group) => {
                     let document = session.index.view.document;
@@ -300,12 +342,27 @@ impl Parts {
 }
 
 impl Part {
-    fn named(&self, session: &Session<'_>) -> String {
+    /// As a refusal names it.
+    pub(super) fn named(&self, session: &Session<'_>) -> String {
         let object = session.describe(self.object);
         match self.number {
             Some(number) => format!("copy {number} of {object}"),
             None => object,
         }
+    }
+
+    /// The document entity and place of its brush as read. `None` for no
+    /// brush, and for a copy of one the run added.
+    pub(super) fn brush_as_read(&self, session: &Session<'_>) -> Option<(usize, usize)> {
+        match self.object {
+            ObjectId::Brush(brush) => Some(session.index.view.brushes[brush].source),
+            _ => None,
+        }
+    }
+
+    fn refuse(&self, session: &mut Session<'_>, reason: &str) {
+        let problem = format!("{}: {reason}", self.named(session));
+        session.problems.push(problem);
     }
 
     fn new(work: &Work, object: ObjectId, id: NodeId) -> Self {
@@ -339,10 +396,15 @@ pub(super) fn carry(session: &mut Session<'_>, work: &[Work], parts: &Parts, siz
 /// it lands.
 pub(super) fn land(session: &mut Session<'_>, parts: &Parts, sizes: &TextureSizes) {
     warn_of_unsized_wraps(session, sizes, &parts.brushes);
+    let mut differing = Vec::new();
     for part in &parts.points {
-        if let Err(reason) = session.run.transform_point_entity(part.id, &part.motion) {
-            let problem = format!("{}: {reason}", part.named(session));
-            session.problems.push(problem);
+        let done = linked_facing::of(session, part, &parts.chosen).and_then(|facing| {
+            session.run.carry_origin(part.id, &part.motion)?;
+            linked_facing::write(session, part.id, facing)
+        });
+        match done {
+            Ok(more) => differing.extend(more),
+            Err(reason) => part.refuse(session, &reason),
         }
     }
     for part in once(&parts.points) {
@@ -362,30 +424,28 @@ pub(super) fn land(session: &mut Session<'_>, parts: &Parts, sizes: &TextureSize
         if !held.is_empty() {
             session.problems.extend(held);
         } else if let Err(reason) = session.run.transform_brush(part.id, &part.motion, size) {
-            session.problems.push(reason);
+            part.refuse(session, &reason);
         }
     }
     for part in once(&parts.brushes) {
-        let shape = session
-            .run
-            .doc
-            .brush_position(part.id)
-            .and_then(|(entity, held)| shape_of(&session.run.doc.entities[entity].brushes[held]));
-        if let Some(shape) = shape {
+        if let Some(shape) = session.run.brush(part.id).and_then(shape_of) {
             let hits = session.locks.solid(&shape);
             to_place(session, part, hits);
         }
     }
     sync_copies(session, sizes, &parts.brushes);
     for part in &parts.entities {
-        if let Err(reason) = session.run.turn_brush_entity(part.id, &part.motion) {
-            let problem = format!("{}: {reason}", part.named(session));
-            session.problems.push(problem);
+        let done = linked_facing::of(session, part, &parts.chosen)
+            .and_then(|facing| linked_facing::write(session, part.id, facing));
+        match done {
+            Ok(more) => differing.extend(more),
+            Err(reason) => part.refuse(session, &reason),
         }
     }
+    linked_facing::note(session, &differing);
     for part in &parts.groups {
         if let Err(reason) = session.run.transform_group(part.id, &part.motion) {
-            session.problems.push(reason);
+            part.refuse(session, &reason);
         }
     }
 }
@@ -419,7 +479,7 @@ fn unturnable_faces(session: &Session<'_>, part: &Part) -> Vec<String> {
 
 /// `parts` without a node's second entry: one that takes two motions lands
 /// once.
-fn once(parts: &[Part]) -> impl Iterator<Item = &Part> {
+pub(super) fn once(parts: &[Part]) -> impl Iterator<Item = &Part> {
     let mut seen = HashSet::new();
     parts.iter().filter(move |part| seen.insert(part.id))
 }
@@ -428,13 +488,13 @@ fn once(parts: &[Part]) -> impl Iterator<Item = &Part> {
 /// one texel when that texture is not found or its PNG cannot be read; each
 /// such texture warns once, as a linked face carry warns.
 fn warn_of_unsized_wraps(session: &mut Session<'_>, sizes: &TextureSizes, brushes: &[Part]) {
-    let document = &session.opening.input.maps[0].document;
     let mut warnings = Vec::new();
     // A motion that moves nothing leaves the brush as it is.
     for part in brushes.iter().filter(|part| !part.motion.is_still()) {
-        let Some((entity, held)) = document.brush_position(part.read) else {
+        let Some((entity, held)) = part.brush_as_read(session) else {
             continue;
         };
+        let document = session.index.view.document;
         for face in &document.entities[entity].brushes[held].faces {
             let texture = &face.surface.texture;
             if uv::wraps(&face.surface)

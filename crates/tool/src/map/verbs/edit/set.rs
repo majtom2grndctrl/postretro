@@ -6,6 +6,7 @@
 use std::fmt::Write as _;
 
 use super::linked::{Counterpart, Place};
+use super::linked_keys::{Differed, in_frame, protected_keys};
 use super::{Notes, Opening, Seams, Session, entity_node, open, path_and_rest};
 use crate::map::document::{Document, Entity};
 use crate::map::edit::Transaction;
@@ -307,9 +308,7 @@ struct Class {
     place: Place,
     source: usize,
     counterparts: Vec<Counterpart>,
-    /// The union of `_tb_protected_properties` over every instance's copy,
-    /// selected or not: TrenchBroom's sync reads it so, and leaves a key any
-    /// copy protects to each copy.
+    /// The keys each copy keeps (`protected_keys`).
     protected: Vec<String>,
 }
 
@@ -418,23 +417,6 @@ fn edit_entities(
     session.finish(seams)
 }
 
-fn protected_keys<'d>(entities: impl Iterator<Item = &'d Entity>) -> Vec<String> {
-    let mut keys: Vec<String> = Vec::new();
-    for entity in entities {
-        for key in entity
-            .property("_tb_protected_properties")
-            .unwrap_or_default()
-            .split(';')
-            .filter(|key| !key.is_empty())
-        {
-            if !keys.iter().any(|held| held == key) {
-                keys.push(key.to_string());
-            }
-        }
-    }
-    keys
-}
-
 /// Carry the source's result for each unprotected key into every other
 /// instance's copy, as TrenchBroom's next sync from the source would, and
 /// flag each copy whose earlier value differed from the source's. A copy
@@ -462,6 +444,8 @@ fn mirror(
         .expect("an entity or a group");
     let source_name = session.describe(source_object);
     let link = session.links.links[class.place.link].id.clone();
+    // This run may be replacing a facing no turn can carry.
+    let unturnable = facing::holds_non_finite(&source.properties);
     for counterpart in &class.counterparts {
         let copy = &document.entities[counterpart.entity];
         let Some(object) = session.object_of(counterpart.entity) else {
@@ -472,26 +456,16 @@ fn mirror(
         }
         let name = session.describe(object);
         let linear = counterpart.motion.rotation;
-        // A facing key turns into the copy's frame, as a re-clone would.
-        let in_frame =
-            |properties: &[(String, String)], key: &str| -> Result<Option<String>, String> {
-                let value = properties
-                    .iter()
-                    .find(|(held, _)| held == key)
-                    .map(|(_, value)| value.clone());
-                if value.is_none() || !facing::is_facing_key(key) {
-                    return Ok(value);
-                }
-                match facing::turned(result.classname(), properties, linear)? {
-                    Some((turned, written)) if turned == key => Ok(Some(written)),
-                    _ => Ok(value),
-                }
-            };
+        let carried = |properties: &[(String, String)], key: &str| {
+            in_frame(result.classname(), properties, key, linear)
+        };
         for key in &unprotected {
-            let (wanted, earlier) = match (
-                in_frame(&result.properties, key),
-                in_frame(&source.properties, key),
-            ) {
+            let earlier = if unturnable {
+                Ok(source.property(key).map(str::to_string))
+            } else {
+                carried(&source.properties, key)
+            };
+            let (wanted, earlier) = match (carried(&result.properties, key), earlier) {
                 (Ok(wanted), Ok(earlier)) => (wanted, earlier),
                 (Err(reason), _) | (_, Err(reason)) => {
                     session
@@ -517,22 +491,15 @@ fn mirror(
             }
             let held = copy.property(key);
             if held != earlier.as_deref() {
-                let was = match held {
-                    Some(value) => format!("held `{key}` {value}"),
-                    None => format!("had no `{key}`"),
+                let differed = Differed {
+                    copy: &name,
+                    source: &source_name,
+                    key,
+                    held,
+                    had: earlier.as_deref(),
+                    now: wanted.as_deref(),
                 };
-                let had = match &earlier {
-                    Some(value) => format!("{source_name} held {value}"),
-                    None => format!("{source_name} had none"),
-                };
-                let now = match &wanted {
-                    Some(value) => format!("it now holds {value}"),
-                    None => "it now has none".to_string(),
-                };
-                session.notes.notes.push(format!(
-                    "{name}: this linked copy {was} where {had}; {now}, as TrenchBroom's next \
-                     sync from {source_name} would leave it"
-                ));
+                session.notes.notes.push(differed.note());
             }
         }
     }

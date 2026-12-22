@@ -1,0 +1,90 @@
+//! How a key change on a member of a linked instance reaches the other
+//! instances' copies, as TrenchBroom's linked sync leaves it: the keys each
+//! copy keeps, a value in another instance's frame, and the note on a copy
+//! that held another value.
+//!
+//! See: context/lib/build_pipeline.md §Edit verbs
+
+use glam::DMat3;
+
+use crate::map::document::Entity;
+use crate::map::edit::facing;
+
+/// The union of `_tb_protected_properties` over `copies`, one member in
+/// every instance, selected or not: TrenchBroom's sync reads it so, and
+/// leaves a key any copy protects to each copy.
+pub(super) fn protected_keys<'d>(copies: impl Iterator<Item = &'d Entity>) -> Vec<String> {
+    let mut keys: Vec<String> = Vec::new();
+    for entity in copies {
+        for key in entity
+            .property("_tb_protected_properties")
+            .unwrap_or_default()
+            .split(';')
+            .filter(|key| !key.is_empty())
+        {
+            if !keys.iter().any(|held| held == key) {
+                keys.push(key.to_string());
+            }
+        }
+    }
+    keys
+}
+
+/// What `key` holds on a `classname` entity with `properties` once carried
+/// into a frame `linear` turns to: a facing key turns with it, as a re-clone
+/// would.
+pub(super) fn in_frame(
+    classname: &str,
+    properties: &[(String, String)],
+    key: &str,
+    linear: DMat3,
+) -> Result<Option<String>, String> {
+    let value = properties
+        .iter()
+        .find(|(held, _)| held == key)
+        .map(|(_, value)| value.clone());
+    if value.is_none() || !facing::is_facing_key(key) {
+        return Ok(value);
+    }
+    match facing::turned(classname, properties, linear)? {
+        Some((turned, written)) if turned == key => Ok(Some(written)),
+        _ => Ok(value),
+    }
+}
+
+/// A key on a linked copy that held otherwise than the source's, carried.
+pub(super) struct Differed<'a> {
+    pub(super) copy: &'a str,
+    pub(super) source: &'a str,
+    pub(super) key: &'a str,
+    /// What the copy held as read.
+    pub(super) held: Option<&'a str>,
+    /// What the source held as read, in the copy's frame.
+    pub(super) had: Option<&'a str>,
+    /// What the run leaves the copy.
+    pub(super) now: Option<&'a str>,
+}
+
+impl Differed<'_> {
+    pub(super) fn note(&self) -> String {
+        let Self {
+            copy, source, key, ..
+        } = self;
+        let was = match self.held {
+            Some(value) => format!("held `{key}` {value}"),
+            None => format!("had no `{key}`"),
+        };
+        let had = match self.had {
+            Some(value) => format!("{source} held {value}"),
+            None => format!("{source} had none"),
+        };
+        let now = match self.now {
+            Some(value) => format!("it now holds {value}"),
+            None => "it now has none".to_string(),
+        };
+        format!(
+            "{copy}: this linked copy {was} where {had}; {now}, as TrenchBroom's next sync from \
+             {source} would leave it"
+        )
+    }
+}

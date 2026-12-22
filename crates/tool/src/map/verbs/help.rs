@@ -65,8 +65,10 @@ EXIT STATUS:
      more than one object without --all; a key, value or object the edit
      cannot take, for any object; a locked region; a map reference a
      rename or removal would leave; a light the compiler would refuse; a
-     linked group that cannot be edited alike; the file changed on disk or
-     is read-only; a postretro.toml above the map that does not read
+     linked group that cannot be edited alike; a vertex taken off the grid;
+     a copy that exactly duplicates another object; the file changed on
+     disk or is read-only; a postretro.toml above the map that does not
+     read
   2  bad arguments, a malformed term, or a map that cannot be read";
 
 const EDIT_AFTER: &str = "\
@@ -75,7 +77,7 @@ descriptor, and every untouched object whose ~N descriptor the write shifted
 (readdressed). The file is replaced atomically; untouched objects stay byte
 for byte, and a changed one prints as TrenchBroom prints it. An entity's
 // brush N comments renumber, and // entity N comments too when the file's
-were TrenchBroom's exact 0..n sequence (a remove or add shifts them).
+were TrenchBroom's exact 0..n sequence (a remove, add or clone shifts them).
 TrenchBroom does not reload a map changed on disk: reopen
 it there before saving, or that save undoes the edit. The next run warns if
 a later save dropped the edit. An edit inside a TrenchBroom linked group
@@ -84,21 +86,25 @@ lands in every instance of its link, each in its own frame.";
 /// What `rotate` and `mirror` do with each object they carry.
 const TURNED: &str = "\
 An entity's angle, angles or mangle turns with it; a class whose facing
-rule is unknown refuses. A brush entity's turns only when all its brushes
-go. A group takes its members at any depth, and its _tb_transformation and
-every nested group's compose the motion. Texture lock is always on, as in
-move. region:<name> takes every entity of the region. A whole linked
-instance goes alone; a member of one goes in every instance, each in its
-own frame. An object in a locked region refuses, and so does one the
-motion takes into it. Worldspawn, layers and faces refuse.";
+rule is unknown refuses, and so does a value that is not finite. A brush
+entity's turns only when all its brushes go. A group takes its members
+at any depth, and its _tb_transformation and every nested group's
+compose the motion. Texture lock is always on, as in move. region:<name>
+takes every entity of the region. A whole linked instance goes alone; a
+member of one goes in every instance, each in its own frame. An object
+in a locked region refuses, and so does one the motion takes into it. A
+result past 524288 on an axis refuses: the tool reads no solid there.
+Worldspawn, layers and faces refuse.";
 
 const TURN_OPTIONS: &str = "  --about <x,y,z | coordinate>\n\
 \x20            the point rotate turns about, or where on its axis mirror's\n\
 \x20            plane lies\n\
 \x20 --grid <step|none>\n\
 \x20            refuse a vertex on this grid that the motion takes off it\n\
-\x20            (default 1); one already off it may stay off. The default\n\
-\x20            pivot snaps to this grid. none skips the test";
+\x20            (default 1); one already off it may stay off. none skips the\n\
+\x20            test. rotate's default pivot snaps to this grid, or not at\n\
+\x20            all under none; mirror's default plane to half of it, or\n\
+\x20            to 0.125 under none";
 
 const CUT_OPTIONS: &str = "  --texture <name>\n\
 \x20            the texture on every face the cut exposes\n\
@@ -266,7 +272,7 @@ fn edit_verb(name: &str) -> Option<String> {
              the brushes selected. Each copied group takes the ids TrenchBroom's\n\
              Duplicate gives: a fresh _tb_id, and a link id of its own, except that a\n\
              copy of a linked instance is one more instance of its link. --dry-run\n\
-             reports the ids the run writes. A copy of a member of a linked instance\n\
+             reports the _tb_ids the run writes. A copy of a member of a linked instance\n\
              lands in every instance, the step turned into each one's frame.\n\
              \n\
              A label or name now on two entities warns. A labelled source loses its\n\
@@ -276,7 +282,9 @@ fn edit_verb(name: &str) -> Option<String> {
              Refused: a copy that exactly duplicates another object, as a rerun\n\
              would make; a copy of a locked region, whatever the flags; a copy that\n\
              lands in one, without --force-lock; a copy that nests linked groups;\n\
-             worldspawn, layers and faces. The source may stand in a locked region.",
+             a copy past 524288 on an axis, where the tool reads no solid;\n\
+             worldspawn, layers and faces. The source may stand in a locked region.\n\
+             A note --resolve removes is not copied.",
             "  --by <x,y,z>\n\
              \x20            the step from each copy to the next\n\
              \x20 --count <n>\n\

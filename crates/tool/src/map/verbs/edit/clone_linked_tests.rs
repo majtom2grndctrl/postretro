@@ -7,10 +7,11 @@ use glam::DVec3;
 use super::clone_tests::{listed, ok, refuses, values};
 use super::face_carry_tests::in_mod;
 use super::link_fixture::{
-    Placed, assert_carried, assert_instances, mirror, quarter, rooms, turned,
+    Placed, assert_carried, assert_instances, mirror, quarter, rooms, turned, wedge,
 };
 use super::linked_tests::proves;
 use super::tests::Bench;
+use crate::map::style::face_line;
 use crate::map::test_maps::{entity, parse, plain};
 
 /// `text` with its lights as the compiler takes them, in a mod whose `wall`
@@ -45,7 +46,7 @@ fn block() -> [String; 1] {
     [plain([0.0; 3], [64.0, 32.0, 16.0])]
 }
 
-/// Research RG-3: every instance gains the copy, by the step turned into its
+/// Every instance gains the copy, by the step turned into its
 /// frame.
 #[test]
 fn clone_inside_a_link_lands_in_every_instance() {
@@ -80,7 +81,6 @@ fn clone_of_a_member_and_its_counterpart_copies_each_once() {
     assert_instances(&after, 2, &[quarter()]);
 }
 
-/// Research RG-14.
 #[test]
 fn clone_lands_beside_a_30_degree_instance() {
     let placements = [turned(30.0, DVec3::new(512.0, 0.0, 0.0))];
@@ -89,7 +89,6 @@ fn clone_lands_beside_a_30_degree_instance() {
     assert_instances(&bench.text(), 1, &placements);
 }
 
-/// Research RG-15.
 #[test]
 fn clone_refuses_to_nest_a_link() {
     let nested = |id: &str, parent: &str| {
@@ -118,7 +117,7 @@ fn clone_refuses_to_nest_a_link() {
     }
 }
 
-/// Research RG-18: the nested group goes inside the instance's copy, once,
+/// The nested group goes inside the instance's copy, once,
 /// though both are selected.
 #[test]
 fn clone_of_an_instance_brings_its_plain_group() {
@@ -171,7 +170,7 @@ fn clone_of_an_instance_brings_its_plain_group() {
     assert!(proves(&after), "{after}");
 }
 
-/// Research RG-5: the copy in another instance is the one that lands in the
+/// The copy in another instance is the one that lands in the
 /// locked region.
 #[test]
 fn clone_into_a_locked_counterpart_refuses() {
@@ -215,7 +214,7 @@ fn clone_of_a_linked_instance_stays_linked() {
     assert!(added.contains(&"group#4".to_string()), "{added:?}");
 }
 
-/// Research RG-10: every instance gains the members' copies, the instance's
+/// Every instance gains the members' copies, the instance's
 /// own copies among them, whichever stands first in the file.
 #[test]
 fn clone_of_instance_and_member_reaches_the_new_instance() {
@@ -267,4 +266,33 @@ fn clone_of_instance_and_member_by_one_step_refuses_the_stack() {
     let args = ["group:*", "--all", "--by", "0,0,512"];
     let says = ["copy 1 of light@504,16,40", "in copy 1 of 'group#2'"];
     refuses(&bench, &args, &says);
+}
+
+// Regression: an instance chosen whole and a member of another landed in two
+// passes, so the member's copy never took its source's faces.
+#[test]
+fn a_member_copied_beside_a_whole_instance_gives_its_copy_its_faces() {
+    let placed = turned(30.0, DVec3::new(1024.0, 0.5, 0.0));
+    let brushes = [block()[0].clone(), wedge()];
+    let text = rooms(&brushes, &[], &[placed], &[hall(3, "9")]);
+    let textures = ["wall", "kit/a", "kit/b"];
+    let step = ["--all", "--grid", "none", "--by", "0.1,0.3,512"];
+    let (_root, alone) = in_mod(&text, &textures);
+    let source = "brush[128,-16,8..224,48,56]";
+    ok(&alone.run("clone", &[&[source][..], &step].concat()));
+    // `group:*` holds the second instance whole and the first's brushes.
+    let id = "\"_tb_id\" \"2\"\n";
+    let held = text.replace(id, &format!("{id}\"_tb_group\" \"9\"\n"));
+    let (_root, both) = in_mod(&held, &textures);
+    ok(&both.run("clone", &[&["group:*"][..], &step].concat()));
+    let copy = |bench: &Bench| {
+        let document = parse(&bench.text());
+        let last = document.entities[2].brushes.last().expect("a brush");
+        last.faces
+            .iter()
+            .map(|face| face_line(face, "\n"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(copy(&both), copy(&alone));
+    assert!(proves(&both.text()));
 }

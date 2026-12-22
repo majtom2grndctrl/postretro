@@ -182,7 +182,7 @@ nothing):
 An edit leaves untouched objects byte for byte; a changed object prints as
 TrenchBroom prints it. An entity's `// brush N` comments renumber, and so do
 `// entity N` comments when the file's were TrenchBroom's exact 0..n sequence
-(a remove or an add shifts them). The file is replaced atomically; a
+(a remove, add or clone shifts them). The file is replaced atomically; a
 read-only file is refused. Save and close the map in TrenchBroom
 first, and reopen it after: TrenchBroom does not reload a file changed on disk.
 An edit reads the postretro.toml above the map, when there is one, for the
@@ -196,8 +196,9 @@ EXIT STATUS:
      regions, or get's key is missing), or --check found changes. An edit
      also refuses for a locked region, a map reference a rename or removal
      would leave, a light the compiler would refuse, a linked group that
-     cannot be edited alike, a file that changed on disk or is read-only,
-     or a postretro.toml above the map that does not read
+     cannot be edited alike, a vertex taken off the grid, a copy that
+     exactly duplicates another object, a file that changed on disk or is
+     read-only, or a postretro.toml above the map that does not read
   2  bad arguments, or a file that cannot be read as an editable map
      (the format is Standard or Valve 220)
 ";

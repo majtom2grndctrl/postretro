@@ -1,5 +1,5 @@
 //! The edit verbs: `set`, `unset`, `add`, `remove`, the rigid verbs `move`,
-//! `rotate` and `mirror`, the face verbs `retexture`, `rename-texture`,
+//! `rotate`, `mirror` and `clone`, the face verbs `retexture`, `rename-texture`,
 //! `face set`, `face align` and `face copy`, and the geometry verbs `brush`,
 //! `push`, `clip`, `carve`, `intersect`, which make brushes and reshape them.
 //! Each opens one map and reads the project manifest above it, resolves its
@@ -15,6 +15,8 @@ mod brush;
 mod clone;
 #[cfg(test)]
 mod clone_linked_tests;
+#[cfg(test)]
+mod clone_resolve_tests;
 #[cfg(test)]
 mod clone_tests;
 mod copies;
@@ -32,6 +34,10 @@ mod light_tests;
 mod link_fixture;
 mod linked;
 mod linked_exact;
+mod linked_facing;
+#[cfg(test)]
+mod linked_facing_tests;
+mod linked_keys;
 mod linked_sync;
 #[cfg(test)]
 mod linked_tests;
@@ -46,6 +52,9 @@ mod new_face_tests;
 mod pivot;
 #[cfg(test)]
 mod pivot_tests;
+mod reach;
+#[cfg(test)]
+mod reach_tests;
 mod refs;
 #[cfg(test)]
 mod refs_tests;

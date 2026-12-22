@@ -4,7 +4,8 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::mem::{Discriminant, discriminant};
 
 use glam::DVec3;
 
@@ -12,10 +13,11 @@ use super::Session;
 use super::copies::{Copied, Copier};
 use super::face_carry;
 use crate::map::document::{Entity, NodeId};
+use crate::map::edit::ops::TRANSFORMATION_KEY;
 use crate::map::edit::report::objects;
 use crate::map::edit::transform::centres;
 use crate::map::query::diff::textures::TextureSizes;
-use crate::map::view::{Bounds, Container, ObjectId, Owner, View};
+use crate::map::view::{Bounds, Container, Group, ObjectId, Owner, View};
 
 /// How far apart two objects, points or planes at one place may lie:
 /// TrenchBroom writes a coordinate this near a whole number as that number.
@@ -36,6 +38,13 @@ pub(super) fn refuse(session: &mut Session<'_>, copier: &Copier, sizes: &Texture
     // An object as read is named before a copy.
     nodes.sort_unstable_by_key(|&(_, node)| node);
     let compare = Compare { view: &view, sizes };
+    let mut cells: HashMap<Cell, Vec<(ObjectId, NodeId)>> = HashMap::new();
+    for &(object, node) in &nodes {
+        if let Some(corner) = compare.corner(object) {
+            let cell = (discriminant(&object), corner.map(whole));
+            cells.entry(cell).or_default().push((object, node));
+        }
+    }
     let mut said = HashSet::new();
     let mut problems = Vec::new();
     for node in &copier.outermost {
@@ -46,10 +55,17 @@ pub(super) fn refuse(session: &mut Session<'_>, copier: &Copier, sizes: &Texture
         let Some(&copy) = placed.get(node) else {
             continue;
         };
-        let other = nodes
+        let Some(corner) = compare.corner(copy) else {
+            continue;
+        };
+        let other = cells_near(discriminant(&copy), corner)
             .iter()
-            .find(|&&(object, other)| other != *node && compare.same(copy, object));
-        let Some((_, other)) = other else {
+            .filter_map(|cell| cells.get(cell))
+            .flatten()
+            .filter(|&&(object, other)| other != *node && compare.same(copy, object))
+            .map(|(_, other)| other)
+            .min();
+        let Some(other) = other else {
             continue;
         };
         said.insert(source);
@@ -65,12 +81,45 @@ pub(super) fn refuse(session: &mut Session<'_>, copier: &Copier, sizes: &Texture
     session.problems.append(&mut problems);
 }
 
+/// A kind of object, and the unit cube its least corner is in: what stands
+/// on a copy is in the copy's own cell or, within [`SAME_PLACE`], beside it.
+type Cell = (Discriminant<ObjectId>, Option<[i64; 3]>);
+
+fn whole(corner: DVec3) -> [i64; 3] {
+    corner.to_array().map(|value| value.floor() as i64)
+}
+
+/// The cells an object of `kind` may be in to stand where one with least
+/// corner `corner` does, each once.
+fn cells_near(kind: Discriminant<ObjectId>, corner: Option<DVec3>) -> Vec<Cell> {
+    let Some(corner) = corner else {
+        return vec![(kind, None)];
+    };
+    let (low, high) = (whole(corner - SAME_PLACE), whole(corner + SAME_PLACE));
+    let along = |axis: usize| low[axis]..=high[axis];
+    along(0)
+        .flat_map(|x| along(1).flat_map(move |y| along(2).map(move |z| [x, y, z])))
+        .map(|cell| (kind, Some(cell)))
+        .collect()
+}
+
 struct Compare<'v> {
     view: &'v View<'v>,
     sizes: &'v TextureSizes,
 }
 
 impl Compare<'_> {
+    /// The least corner of `object`'s bounds, `Some(None)` for a group with
+    /// nothing in it. `None` for what no copy is compared with.
+    fn corner(&self, object: ObjectId) -> Option<Option<DVec3>> {
+        match object {
+            ObjectId::Entity(entity) => Some(Some(self.view.entities[entity].bounds.min)),
+            ObjectId::Brush(brush) => Some(Some(self.view.brushes[brush].bounds.min)),
+            ObjectId::Group(group) => Some(self.view.groups[group].bounds.map(|held| held.min)),
+            _ => None,
+        }
+    }
+
     /// Whether two objects are alike in kind, class, keys and place. The
     /// `_tb_*` keys say where an object sits in TrenchBroom's tree, not what
     /// it is.
@@ -125,6 +174,11 @@ impl Compare<'_> {
                         apart(a.normal, b.normal) <= SAME_NORMAL
                             && (a.distance - b.distance).abs() <= SAME_PLACE
                     }
+                    // Three points on a line state no plane.
+                    (None, None) => {
+                        let points = ours[a.line].points.iter().zip(&theirs[b.line].points);
+                        points.into_iter().all(|(&a, &b)| apart(a, b) <= SAME_PLACE)
+                    }
                     _ => false,
                 };
                 same_plane
@@ -139,12 +193,18 @@ impl Compare<'_> {
 
     fn groups(&self, a: usize, b: usize) -> bool {
         let (one, other) = (&self.view.groups[a], &self.view.groups[b]);
-        let bounds = match (&one.bounds, &other.bounds) {
+        let place = match (&one.bounds, &other.bounds) {
             (Some(one), Some(other)) => near(one, other),
-            // Two empty groups stand nowhere.
+            // Nothing in it says where an empty group stands but this.
+            (None, None) => {
+                let stands = |held: &Group| {
+                    self.view.document.entities[held.source].property(TRANSFORMATION_KEY)
+                };
+                stands(one) == stands(other)
+            }
             _ => false,
         };
-        bounds
+        place
             && one.name == other.name
             && one_for_one(&self.members(a), &self.members(b), |a, b| self.same(a, b))
     }

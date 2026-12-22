@@ -56,7 +56,7 @@ fn run(
             continue;
         }
         work.push(object);
-        match mirrored(&session, object) {
+        match linked_copies(&session, object) {
             Ok(copies) => {
                 for (copy, _) in copies {
                     if !work.contains(&copy) {
@@ -137,7 +137,7 @@ fn run(
 
 /// The copies of `object` in the other instances of the link it sits
 /// inside: none for an object outside every link, or a whole instance.
-pub(super) fn mirrored(
+pub(super) fn linked_copies(
     session: &Session<'_>,
     object: ObjectId,
 ) -> Result<Vec<(ObjectId, Motion)>, String> {

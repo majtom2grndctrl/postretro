@@ -1,5 +1,6 @@
 //! Linked-group instances: proof that they are rigid copies of each other,
-//! brush for brush, before and after a merge.
+//! brush for brush, before and after a merge, and the rigid [`Motion`] that
+//! carries one onto another.
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 

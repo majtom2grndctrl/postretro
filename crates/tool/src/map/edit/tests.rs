@@ -20,7 +20,7 @@ fn transaction_key_set_then_move_writes_both() {
     let light = before.entities[1].id;
     let mut run = Transaction::new(&before);
     run.set_key(light, "light", "300").expect("set");
-    run.transform_point_entity(light, &Motion::shift(DVec3::new(0.0, 128.0, 0.0)))
+    run.carry_origin(light, &Motion::shift(DVec3::new(0.0, 128.0, 0.0)))
         .expect("move");
     // The second operation sees the first's result.
     assert_eq!(run.entity(light).unwrap().property("light"), Some("300"));
@@ -160,7 +160,7 @@ fn a_move_whose_result_overflows_refuses_and_changes_nothing() {
     let far = DVec3::new(1e308, 0.0, 0.0);
     let mut run = Transaction::new(&before);
     let error = run
-        .transform_point_entity(light, &Motion::shift(far))
+        .carry_origin(light, &Motion::shift(far))
         .expect_err("an origin past f64 refuses");
     assert!(error.contains("largest number"), "{error}");
     assert_eq!(

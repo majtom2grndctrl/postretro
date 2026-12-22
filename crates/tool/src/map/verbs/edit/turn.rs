@@ -12,7 +12,7 @@ use num_traits::Zero;
 use super::exact_args::{coordinate_text, grid, number, point, point_text};
 use super::grid_test::grid_test;
 use super::rigid::{Parts, Verb, carry, expand};
-use super::{Seams, Session, open, path_and_rest, pivot};
+use super::{Seams, Session, open, path_and_rest, pivot, reach};
 use crate::map::exact::{ExactMotion, Point, Q};
 use crate::map::index::Index;
 use crate::map::merge::linked::Motion;
@@ -143,7 +143,7 @@ impl Turn {
                 None => {
                     // An object no motion carries says so itself.
                     let work = expand(&mut session, &selected, &Motion::shift(DVec3::ZERO));
-                    Parts::of(&mut session, &work, self.verb);
+                    Parts::of(&mut session, &selected, &work, self.verb);
                     if session.problems.is_empty() {
                         session.problems.push(
                             "the selection holds nothing to take a pivot from; pass --about"
@@ -159,8 +159,9 @@ impl Turn {
         let motion = turning.shifted_by(shift);
 
         let work = expand(&mut session, &selected, &motion.approx());
-        let parts = Parts::of(&mut session, &work, self.verb);
+        let parts = Parts::of(&mut session, &selected, &work, self.verb);
         grid_test(&mut session, &parts, &motion, &self.grid);
+        reach::refuse_landing(&mut session, &parts);
         carry(&mut session, &work, &parts, &sizes);
         session.finish(seams)
     }

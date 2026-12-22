@@ -1,10 +1,12 @@
 //! The nodes `clone` adds: entities, brushes and groups copied into the
 //! container that holds their source, with the group and link ids
 //! TrenchBroom's Duplicate gives them. Every other key is copied as it is.
+//! What the run removed is not copied.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use super::Session;
 use super::add::last_child;
@@ -14,23 +16,35 @@ use crate::map::document::{Document, Entity, NodeId};
 use crate::map::edit::report::objects;
 use crate::map::index::LABEL_KEY;
 use crate::map::meta::{NAME_KEY, REGION_CLASS};
-use crate::map::view::containers::{GROUP_KEY, ID_KEY, LINK_KEY, parse_id};
+use crate::map::view::containers::{GROUP_KEY, ID_KEY, LAYER_KEY, LINK_KEY, parse_id};
 use crate::map::view::{Container, ObjectId, Owner};
 
-/// The copies one run makes.
+/// The copies one run makes. Each stands at the end of the working tree
+/// until [`Copier::settle`], so that none moves the others.
 pub(super) struct Copier {
     /// Each entity and brush as read.
     read: HashMap<NodeId, ObjectId>,
     /// The entities added so far.
     made: Vec<Made>,
-    /// The last entity added after each container's last child as read.
+    /// Each container's last child as read, for a container asked of.
+    anchors: HashMap<Container, Option<NodeId>>,
+    /// Per last child as read, the last entity settled after it.
     tails: HashMap<NodeId, NodeId>,
+    /// Each entity not settled yet, and the one it goes after.
+    waiting: HashMap<NodeId, NodeId>,
+    /// `tails` once those settle.
+    next_tails: HashMap<NodeId, NodeId>,
+    /// The members of each group copied since the last settling. No copy
+    /// made in between lands in a group copied then.
+    members: HashMap<usize, Rc<[Member]>>,
     ids: GroupIds,
     /// What each node added is a copy of.
     pub(super) copies: HashMap<NodeId, Copied>,
     /// The copy of each selected object and of its linked copies, in the
-    /// order made.
+    /// order made; for a selected brush of a brush entity, its entity's.
     pub(super) outermost: Vec<NodeId>,
+    /// The copies of those brushes.
+    brushes: Vec<NodeId>,
 }
 
 /// Which copy a node added is, and of what.
@@ -40,7 +54,7 @@ pub(super) struct Copied {
     /// The object as read.
     pub(super) source: ObjectId,
     /// The object the run copied, which holds `source` or is it.
-    outermost: ObjectId,
+    within: ObjectId,
 }
 
 impl Copied {
@@ -48,10 +62,10 @@ impl Copied {
     pub(super) fn named(&self, session: &Session<'_>) -> String {
         let source = session.describe(self.source);
         let number = self.number;
-        if self.source == self.outermost {
+        if self.source == self.within {
             return format!("copy {number} of {source}");
         }
-        let holder = session.describe(self.outermost);
+        let holder = session.describe(self.within);
         format!("the copy of {source} in copy {number} of {holder}")
     }
 }
@@ -81,15 +95,28 @@ struct Member {
 }
 
 impl Copier {
-    pub(super) fn new(session: &Session<'_>) -> Self {
+    pub(super) fn new(session: &mut Session<'_>) -> Self {
+        // The run may have removed a note.
+        session.run.locate();
         Self {
             read: objects(&session.index.view),
             made: Vec::new(),
+            anchors: HashMap::new(),
             tails: HashMap::new(),
+            waiting: HashMap::new(),
+            next_tails: HashMap::new(),
+            members: HashMap::new(),
             ids: GroupIds::of(&session.run.doc, &session.opening.opened.text),
             copies: HashMap::new(),
             outermost: Vec::new(),
+            brushes: Vec::new(),
         }
+    }
+
+    /// The copies the report names a source for.
+    pub(super) fn sourced(&self) -> impl Iterator<Item = (NodeId, ObjectId)> {
+        let nodes = self.outermost.iter().chain(&self.brushes);
+        nodes.map(|node| (*node, self.copies[node].source))
     }
 
     /// Add copy `number` of each object of `work` where its source stands.
@@ -97,15 +124,11 @@ impl Copier {
     pub(super) fn copy(&mut self, session: &mut Session<'_>, work: &[Work], number: u32) -> Parts {
         let mut parts = Parts::default();
         let mut taken = HashSet::new();
+        let of: HashMap<ObjectId, Work> = work.iter().map(|held| (held.object, *held)).collect();
         for held in work {
             match held.object {
                 ObjectId::Entity(entity) => {
                     self.entity(session, held, number, entity, None, &mut parts);
-                }
-                ObjectId::Region(region) => {
-                    for entity in session.index.meta.regions[region].entities.clone() {
-                        self.entity(session, held, number, entity, None, &mut parts);
-                    }
                 }
                 ObjectId::Brush(brush) => match session.index.view.brushes[brush].owner {
                     Owner::World => self.world_brush(session, held, number, brush, &mut parts),
@@ -113,7 +136,7 @@ impl Copier {
                     // run copies from it.
                     Owner::Entity(entity) => {
                         if taken.insert(entity) {
-                            self.entity(session, held, number, entity, Some(work), &mut parts);
+                            self.entity(session, held, number, entity, Some(&of), &mut parts);
                         }
                     }
                 },
@@ -122,8 +145,12 @@ impl Copier {
                         session.problems.push(reason);
                     }
                 }
-                // Refused before anything is copied.
-                ObjectId::Worldspawn | ObjectId::Layer(_) | ObjectId::Face(_) => {}
+                // Refused before anything is copied; a region goes as its
+                // entities.
+                ObjectId::Worldspawn
+                | ObjectId::Layer(_)
+                | ObjectId::Face(_)
+                | ObjectId::Region(_) => {}
             }
         }
         parts
@@ -136,12 +163,19 @@ impl Copier {
         work: &Work,
         number: u32,
         entity: usize,
-        of: Option<&[Work]>,
+        of: Option<&HashMap<ObjectId, Work>>,
         parts: &mut Parts,
     ) {
         let view = &session.index.view;
         let object = ObjectId::Entity(entity);
         let held = &view.entities[entity];
+        let source = &view.document.entities[held.source];
+        if session.run.entity(source.id).is_none() {
+            if number == 1 {
+                note_removed(session, object);
+            }
+            return;
+        }
         let container = held.container;
         let kind = kind_of(held.is_brush_entity());
         let within: Vec<usize> = view.enclosing_groups(object).collect();
@@ -151,14 +185,12 @@ impl Copier {
             .clone()
             .map(|brush| match of {
                 None => Some(*work),
-                Some(works) => works
-                    .iter()
-                    .find(|one| one.object == ObjectId::Brush(brush))
-                    .copied(),
+                Some(of) => of.get(&ObjectId::Brush(brush)).copied(),
             })
             .collect();
-        let source = &view.document.entities[held.source];
-        warn_of_names(session, source);
+        if number == 1 {
+            warn_of_names(session, source);
+        }
 
         let mut copy = session.run.doc.copy_entity(source);
         let new: Vec<NodeId> = copy.brushes.iter().map(|brush| brush.id).collect();
@@ -175,6 +207,9 @@ impl Copier {
                 parts
                     .brushes
                     .push(self.part(&work, number, object, brush.id, new));
+                if of.is_some() {
+                    self.brushes.push(new);
+                }
             }
         }
         self.made.push(Made {
@@ -226,12 +261,14 @@ impl Copier {
         let within: Vec<usize> = session.index.view.enclosing_groups(object).collect();
         let root = group_node(session, Container::Group(group)).expect("a group has an entity");
         let members = self.members(session, group);
+        // The view reads a group whose parents loop at the top level.
+        let looped = matches!(container, Container::Layer(_)) && names_group(session, root);
         let mut numbers = HashMap::new();
         self.ids.number(&members, root, &mut numbers)?;
 
         let mut new_ids: HashMap<NodeId, NodeId> = HashMap::new();
         let mut block = Vec::with_capacity(members.len());
-        for member in &members {
+        for member in members.iter() {
             let source = session
                 .run
                 .entity(member.id)
@@ -247,25 +284,27 @@ impl Copier {
                 if !kept {
                     copy.set_property(LINK_KEY, &self.ids.link());
                 }
-            } else {
+            } else if number == 1 {
                 warn_of_names(session, &source);
             }
-            if member.id != root
-                && let Some(parent) = member.parent
-            {
+            if member.id == root {
+                if looped {
+                    copy.remove_property(GROUP_KEY);
+                    copy.remove_property(LAYER_KEY);
+                }
+            } else if let Some(parent) = member.parent {
                 copy.set_property(GROUP_KEY, &numbers[&parent].to_string());
             }
             // What this run added has no name as read; the group stands for it.
-            let named = |id: &NodeId| self.read.get(id).copied().unwrap_or(object);
-            let whole = (named(&member.id), member.id, copy.id);
+            let as_read = |id: &NodeId| self.read.get(id).copied().unwrap_or(object);
+            let named = as_read(&member.id);
             let brushes: Vec<_> = source
                 .brushes
                 .iter()
                 .zip(&copy.brushes)
-                .map(|(old, new)| (named(&old.id), old.id, new.id))
+                .map(|(old, new)| (as_read(&old.id), old.id, new.id))
                 .collect();
-            let (named, read, new) = whole;
-            let part = self.part(work, number, named, read, new);
+            let part = self.part(work, number, named, member.id, copy.id);
             match member.kind {
                 Kind::Point => parts.points.push(part),
                 Kind::Solid => parts.entities.push(part),
@@ -278,7 +317,7 @@ impl Copier {
             }
             block.push(copy);
         }
-        for member in &members {
+        for member in members.iter() {
             let parent = if member.id == root {
                 group_node(session, container)
             } else {
@@ -297,9 +336,18 @@ impl Copier {
     }
 
     /// The entities of group `group`, its own among them, in file order.
-    fn members(&self, session: &Session<'_>, group: usize) -> Vec<Member> {
+    fn members(&mut self, session: &mut Session<'_>, group: usize) -> Rc<[Member]> {
+        if let Some(members) = self.members.get(&group) {
+            return Rc::clone(members);
+        }
+        let (there, removed): (Vec<NodeId>, Vec<NodeId>) = group_entities(&session.index, group)
+            .into_iter()
+            .partition(|&id| session.run.entity(id).is_some());
+        for id in removed {
+            note_removed(session, self.read[&id]);
+        }
         let view = &session.index.view;
-        let read = group_entities(&session.index, group).into_iter().map(|id| {
+        let read = there.into_iter().map(|id| {
             let object = self.read[&id];
             Member {
                 id,
@@ -322,7 +370,9 @@ impl Copier {
                 parent: made.parent,
             });
         let mut members: Vec<Member> = read.chain(made).collect();
-        members.sort_by_cached_key(|member| session.run.doc.entity_position(member.id));
+        members.sort_by_cached_key(|member| session.run.entity_position(member.id));
+        let members: Rc<[Member]> = members.into();
+        self.members.insert(group, Rc::clone(&members));
         members
     }
 
@@ -344,7 +394,7 @@ impl Copier {
             Copied {
                 number,
                 source: object,
-                outermost: work.object,
+                within: work.object,
             },
         );
         Part {
@@ -357,20 +407,69 @@ impl Copier {
         }
     }
 
-    /// Insert `block` after `container`'s last child and what this run put
-    /// there, so every instance of a link gains its copies in one order.
+    /// Add `block`, to settle after `container`'s last child and what this
+    /// run put there, so every instance of a link gains its copies in one
+    /// order.
     fn insert(&mut self, session: &mut Session<'_>, container: Container, block: Vec<Entity>) {
-        let anchor = last_child(&session.index, container);
-        let after = anchor.map(|id| self.tails.get(&id).copied().unwrap_or(id));
+        let anchor = *self.anchors.entry(container).or_insert_with(|| {
+            let there = |id| session.run.entity(id).is_some();
+            last_child(&session.index, container, there)
+        });
         if let (Some(anchor), Some(last)) = (anchor, block.last()) {
-            self.tails.insert(anchor, last.id);
+            let after = self.tails.get(&anchor).copied().unwrap_or(anchor);
+            self.waiting
+                .extend(block.iter().map(|entity| (entity.id, after)));
+            self.next_tails.insert(anchor, last.id);
         }
-        let position = after.and_then(|id| session.run.doc.entity_position(id));
-        let first = position.map_or(session.run.doc.entities.len(), |at| at + 1);
-        for (offset, entity) in block.into_iter().enumerate() {
-            session.run.insert_entity(first + offset, entity);
+        for entity in block {
+            session.run.insert_entity(usize::MAX, entity);
         }
     }
+
+    /// Put each copy made since the last call in its container's place.
+    pub(super) fn settle(&mut self, session: &mut Session<'_>) {
+        self.members.clear();
+        self.tails.extend(self.next_tails.drain());
+        let waiting = std::mem::take(&mut self.waiting);
+        session.run.reorder(|entities| {
+            let count = entities.len();
+            let mut blocks: HashMap<NodeId, Vec<Entity>> = HashMap::new();
+            let mut settled = Vec::with_capacity(count);
+            for entity in entities {
+                match waiting.get(&entity.id) {
+                    Some(after) => blocks.entry(*after).or_default().push(entity),
+                    None => settled.push(entity),
+                }
+            }
+            let mut order = Vec::with_capacity(count);
+            for entity in settled {
+                let block = blocks.remove(&entity.id);
+                order.push(entity);
+                order.extend(block.into_iter().flatten());
+            }
+            order
+        });
+    }
+}
+
+/// Say that `object`, which the run removed, has no copy.
+fn note_removed(session: &mut Session<'_>, object: ObjectId) {
+    let note = format!(
+        "{}: resolved by this run, so not copied",
+        session.describe(object)
+    );
+    session.notes.notes.push(note);
+}
+
+/// Whether the group `node` is names a group of the map as its parent.
+fn names_group(session: &Session<'_>, node: NodeId) -> bool {
+    let parent = session
+        .run
+        .entity(node)
+        .and_then(|group| group.property(GROUP_KEY))
+        .and_then(parse_id);
+    let mut groups = session.index.view.groups.iter();
+    parent.is_some_and(|parent| groups.any(|group| group.id == parent))
 }
 
 fn kind_of(solid: bool) -> Kind {
@@ -416,7 +515,8 @@ fn warn_of_names(session: &mut Session<'_>, source: &Entity) {
 /// `doDescendantWasAdded`, `LinkedGroupUtils.cpp`
 /// `copyAndSetLinkIdsBeforeAddingNodes`).
 struct GroupIds {
-    /// The highest `_tb_id` in the map.
+    /// The highest id in the map: one a group or layer holds, or one a
+    /// member names though nothing holds it, which a new group would adopt.
     highest: u64,
     /// Every link id in the map.
     links: HashSet<String>,
@@ -434,7 +534,12 @@ impl GroupIds {
                 .filter_map(move |entity| entity.property(key))
         };
         Self {
-            highest: values(ID_KEY).filter_map(parse_id).max().unwrap_or(0),
+            highest: [ID_KEY, GROUP_KEY, LAYER_KEY]
+                .into_iter()
+                .flat_map(values)
+                .filter_map(parse_id)
+                .max()
+                .unwrap_or(0),
             links: values(LINK_KEY).map(str::to_string).collect(),
             seed: blake3::hash(text.as_bytes()),
             minted: 0,
@@ -455,7 +560,7 @@ impl GroupIds {
             }
         }
         self.highest = self.highest.checked_add(1).ok_or(
-            "the map holds the highest _tb_id there is; no copied group can take the next",
+            "the map holds or names the highest _tb_id there is; no copied group can take the next",
         )?;
         numbers.insert(group, self.highest);
         Ok(())

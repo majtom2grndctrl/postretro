@@ -693,3 +693,16 @@ fn dry_run_reports_and_writes_nothing() {
         assert!(bench.text().contains(&other), "the other brush changed");
     }
 }
+
+// Regression: a group's refusal did not say which group.
+#[test]
+fn a_group_whose_placement_cannot_turn_is_named() {
+    let bad = [("_tb_transformation", "1 0 0")];
+    let bench = Bench::new(&map(&[
+        worldspawn(&[]),
+        group(1, "7", &bad, &[plain([0.0; 3], [64.0; 3])]),
+    ]));
+    let says = ["'group#7': its _tb_transformation is not sixteen"];
+    refuses(&bench, "rotate", &["group#7", "90"], &says);
+    refuses(&bench, "move", &["group#7", "0,0,8"], &says);
+}

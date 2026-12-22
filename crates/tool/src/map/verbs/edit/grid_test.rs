@@ -26,8 +26,8 @@ pub(super) fn grid_test(
     };
     let lies = |point: &Point| point.0.iter().all(|value| on_grid(value, step));
     let document = session.index.view.document;
-    for part in parts.brushes.iter().filter(|part| !part.copy) {
-        let Some((entity, held)) = document.brush_position(part.read) else {
+    for part in parts.brushes.iter().filter(|part| part.copy.is_none()) {
+        let Some((entity, held)) = part.brush_as_read(session) else {
             continue;
         };
         let off = vertices(&document.entities[entity].brushes[held])

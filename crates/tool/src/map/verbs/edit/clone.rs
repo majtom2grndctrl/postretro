@@ -7,8 +7,8 @@
 
 use super::copies::Copier;
 use super::grid_test::grid_test;
-use super::rigid::{Parts, Verb, Work, expand, goes_within, land};
-use super::{Seams, Session, exact_args, open, path_and_rest, stacked};
+use super::rigid::{Parts, Verb, Work, expand, land};
+use super::{Seams, Session, exact_args, open, path_and_rest, reach, stacked};
 use crate::map::exact::{ExactMotion, Point, Q};
 use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
@@ -43,6 +43,8 @@ pub(super) fn clone(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let sizes = TextureSizes::for_map(std::path::Path::new(&path));
     let mut session = Session::new(&opening, args);
     let selected = session.select(&terms, args.all)?;
+    // A resolved note is not copied.
+    session.resolve()?;
 
     let motion = |number: u32| {
         let times = Q::from_integer(number.into());
@@ -51,37 +53,49 @@ pub(super) fn clone(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let work = expand(&mut session, &selected, &motion(1).approx());
     refuse_locked_regions(&mut session, &work);
     refuse_nested_links(&mut session, &work);
-    let parts = Parts::of(&mut session, &work, Verb::Clone);
+    let mut parts = Parts::of(&mut session, &selected, &work, Verb::Clone);
+    let run = &session.run;
+    parts.points.retain(|part| run.entity(part.id).is_some());
+    parts.brushes.retain(|part| run.brush(part.id).is_some());
     // The first copy answers for all: a step that keeps one vertex on the
     // grid is a multiple of it.
     if session.problems.is_empty() {
         grid_test(&mut session, &parts, &motion(1), &grid);
+        reach::refuse_row(&mut session, &parts, &step, count);
     }
     if !session.problems.is_empty() {
         return session.finish(seams);
     }
+    // Copies that do not step stack on their sources, the first as the rest.
+    let count = if step.is_zero() { 1 } else { count };
 
-    // What lies inside a whole instance that is copied too comes first, every
-    // copy of it, so the instance's copy holds what every instance gains.
-    let mut copier = Copier::new(&session);
-    for inside in [true, false] {
+    // What lies inside an instance comes first, with its counterparts, every
+    // copy of it: a copied instance then holds what every instance gains.
+    let view = &session.index.view;
+    let inside = |held: &Work| {
+        let mut around = view.enclosing_groups(held.object);
+        around.any(|group| session.links.is_instance(group))
+    };
+    let (members, others): (Vec<Work>, Vec<Work>) = work.iter().partition(|held| inside(held));
+    let mut copier = Copier::new(&mut session);
+    for work in [members, others] {
+        if work.is_empty() {
+            continue;
+        }
         for number in 1..=count {
-            let work = expand(&mut session, &selected, &motion(number).approx());
-            let work: Vec<Work> = work
-                .iter()
-                .filter(|held| goes_within(&session.index, &work, held.object) == inside)
-                .copied()
-                .collect();
+            let motion = motion(number).approx();
+            let work: Vec<Work> = work.iter().map(|held| held.by(&motion)).collect();
             let parts = copier.copy(&mut session, &work, number);
             land(&mut session, &parts, &sizes);
         }
+        copier.settle(&mut session);
     }
     if session.problems.is_empty() {
         stacked::refuse(&mut session, &copier, &sizes);
     }
-    for node in &copier.outermost {
-        let source = session.index.descriptor(copier.copies[node].source);
-        session.pieces.push((*node, source.to_string()));
+    for (node, source) in copier.sourced() {
+        let source = session.index.descriptor(source);
+        session.pieces.push((node, source.to_string()));
     }
     session.finish(seams)
 }

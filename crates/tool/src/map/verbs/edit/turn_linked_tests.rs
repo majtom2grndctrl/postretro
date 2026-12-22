@@ -11,6 +11,7 @@ use super::link_fixture::{
     Placed, assert_moved, mirror, mirror_across, quarter, quarter_about, rooms, turned,
 };
 use super::linked_tests::proves;
+use super::tests::json;
 use super::turn_tests::{notes, ok, refuses, value};
 use crate::map::edit::facing::carried_origin;
 use crate::map::edit::ops::parse_vector;
@@ -118,7 +119,7 @@ fn motions() -> [(&'static str, [&'static str; 3], Placed); 5] {
     ]
 }
 
-/// RG-13 and RG-14: a member turns and flips in each instance's own frame,
+/// A member turns and flips in each instance's own frame,
 /// beside a quarter turn, a mirror and 30 degrees; a point entity as well.
 #[test]
 fn mirror_inside_a_link_uses_each_frames_plane() {
@@ -158,7 +159,7 @@ fn mirror_inside_a_link_uses_each_frames_plane() {
     }
 }
 
-/// RG-14: the 30 degree copy lands off every grid and still proves; with
+/// The 30 degree copy lands off every grid and still proves; with
 /// the member chosen in the 30 degree instance the grid test runs there,
 /// where no vertex was on the grid.
 #[test]
@@ -188,7 +189,7 @@ fn rigid_verbs_land_beside_a_30_degree_instance() {
     }
 }
 
-/// RG-19: only the selected object's vertices meet the grid; its copy at 30
+/// Only the selected object's vertices meet the grid; its copy at 30
 /// degrees stands off it, before and after.
 #[test]
 fn rotate_beside_a_30_degree_instance_passes_the_grid() {
@@ -212,7 +213,7 @@ fn rotate_beside_a_30_degree_instance_passes_the_grid() {
     );
 }
 
-/// RG-21: the default pivot is the centre of the selection as read, a
+/// The default pivot is the centre of the selection as read, a
 /// counterpart in a turned instance counted where it stands.
 #[test]
 fn default_pivot_counts_a_counterpart() {
@@ -260,7 +261,23 @@ fn rotate_of_a_member_and_its_counterpart_turns_each_once() {
     );
     for (verb, args, motion) in motions() {
         let (_root, both) = in_mod(&before, &["wall"]);
-        ok(&both.run(verb, &[&["--all", "label:door"], &args[..]].concat()));
+        let output = both.run(
+            verb,
+            &[&["--all", "label:door"], &args[..], &["--json"]].concat(),
+        );
+        ok(&output);
+        // Once each in the report, a door in every instance.
+        let mut changed: Vec<String> = json(&output)["changed"]
+            .as_array()
+            .expect("a list")
+            .iter()
+            .filter(|entry| entry["kind"] == "entity")
+            .map(|entry| entry["old"].to_string())
+            .collect();
+        let listed = changed.len();
+        changed.sort_unstable();
+        changed.dedup();
+        assert_eq!((listed, changed.len()), (3, 3), "{changed:?}");
         let after = both.text();
         let source = member(&before, "kinematic_mover", "1");
         let still = turned(0.0, DVec3::ZERO);
@@ -309,7 +326,7 @@ fn rotate_whole_instance_or_member() {
     }
 }
 
-/// RG-9: a whole instance and members of another, a brush entity and a
+/// A whole instance and members of another, a brush entity and a
 /// light. Their copies in the whole instance take the members' motion in the
 /// frame as read, then go with the instance, whichever stands first in the
 /// file. `group:pick` takes both: the second instance sits in an unlinked

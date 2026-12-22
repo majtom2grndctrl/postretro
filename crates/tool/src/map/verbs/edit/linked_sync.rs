@@ -41,7 +41,7 @@ struct Sync<'d> {
 /// source's carried, or held other flags, is noted, as a face verb's carry
 /// notes it.
 pub(super) fn sync_copies(session: &mut Session<'_>, sizes: &TextureSizes, brushes: &[Part]) {
-    if !brushes.iter().any(|part| part.copy) {
+    if !brushes.iter().any(|part| part.copy.is_some()) {
         return;
     }
     let document = &session.opening.input.maps[0].document;
@@ -57,10 +57,10 @@ pub(super) fn sync_copies(session: &mut Session<'_>, sizes: &TextureSizes, brush
     let mut syncs: Vec<Sync<'_>> = Vec::new();
     let mut faces = BrushIndex::default();
     for &part in brushes {
-        if part.motion.is_still() || part.copy || moved_once(part.read).is_none() {
+        if part.motion.is_still() || part.copy.is_some() || moved_once(part.read).is_none() {
             continue;
         }
-        let Some((entity, at)) = document.brush_position(part.read) else {
+        let Some((entity, at)) = part.brush_as_read(session) else {
             continue;
         };
         let Some(place) = session.links.place(entity) else {
@@ -78,7 +78,7 @@ pub(super) fn sync_copies(session: &mut Session<'_>, sizes: &TextureSizes, brush
                 face_carry::differing(&session.index, &mut faces, held, &counterparts, sizes);
             for (counterpart, differed) in counterparts.iter().zip(differing) {
                 let copy = &document.entities[counterpart.copy.entity].brushes[counterpart.brush];
-                let Some(copy_part) = moved_once(copy.id).filter(|part| part.copy) else {
+                let Some(copy_part) = moved_once(copy.id).filter(|part| part.copy.is_some()) else {
                     continue;
                 };
                 let differed = differed.map(|difference| {
@@ -98,10 +98,7 @@ pub(super) fn sync_copies(session: &mut Session<'_>, sizes: &TextureSizes, brush
     for sync in syncs {
         let (source_read, source_part) = sync.source;
         let (copy_read, copy_part, copy_line) = sync.copy;
-        let moved = |part: Part| {
-            let (entity, held) = session.run.doc.brush_position(part.id)?;
-            Some(session.run.doc.entities[entity].brushes[held].clone())
-        };
+        let moved = |part: Part| session.run.brush(part.id).cloned();
         let (Some(source), Some(copy)) = (moved(source_part), moved(copy_part)) else {
             continue;
         };

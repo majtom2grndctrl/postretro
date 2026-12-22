@@ -40,7 +40,7 @@ pub(super) fn move_(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let selected = session.select(&terms, args.all)?;
 
     let work = expand(&mut session, &selected, &Motion::shift(delta));
-    let parts = Parts::of(&mut session, &work, Verb::Move);
+    let parts = Parts::of(&mut session, &selected, &work, Verb::Move);
     carry(&mut session, &work, &parts, &sizes);
     session.finish(seams)
 }

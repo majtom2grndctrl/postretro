@@ -51,6 +51,8 @@ mod set;
 mod style_tests;
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod trenchbroom_tests;
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};

@@ -13,6 +13,7 @@ pub mod light;
 pub(crate) mod manifest;
 mod mesh_types;
 pub mod store;
+mod viewmodel_motion;
 pub(crate) mod world;
 
 use postretro_entities::ctx::ScriptCtx;
@@ -466,6 +467,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("positionFromCenter?", "PlacementOffset", "Optional camera-relative position in metres: right/up/forward map to +X/+Y/-Z. Omit fields for 0.")
         .field("rotation?", "PlacementRotation", "Optional camera-relative rotation in degrees. Omit fields for zero rotation.")
         .finish();
+    viewmodel_motion::register_types(registry);
     registry
         .register_type("ActivationCharge")
         .doc("Optional charge timing, valid only with trigger `press`. Release before minMs cancels without firing or spending; full charge does not auto-fire.")
@@ -552,6 +554,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("viewmodel?", "String", "Optional content-relative model rendered as this weapon's first-person viewmodel. Must be non-empty, use forward slashes, and contain neither an absolute path nor parent traversal.")
         .field("sounds?", "WeaponSounds", "Optional sound keys for this weapon's events, played whoever wields it. Each key names a sound under the mod's `sounds/` directory without its extension (`sfx/pistol_fire`). Presentation only; resolved fire/impact keys accompany observer cues, while weapon tuning excludes sound keys.")
         .field("placement?", "WeaponPlacementDescriptor", "Optional per-weapon first-person placement. Position uses metres from screen center (right/up/forward map to +X/+Y/-Z) and rotation uses degrees. Whole-value resolution is per-instance (future) > this field > character (future) > mod `defaultWeaponPlacement` > legacy BASE_OFFSET with zero rotation. v1 supplies no character or per-instance placement. It never changes a third-person weapon mount (`mesh.mounts`).")
+        .field("viewmodelMotion?", "ViewmodelMotionDescriptor", "Optional first-person motion for this weapon, built with `defineViewmodelMotion`. Unlike `placement` each group resolves on its own: a group set here replaces the mod `defaultViewmodelMotion` group whole, an omitted one inherits it, and `false` turns it off. Presentation only; it never changes when the weapon may fire.")
         .field("muzzleOffset?", "[f32; 3]", "Optional model-local [x, y, z] offset in metres in the viewmodel's own frame. Omit it to spawn projectiles at the camera eye; when set, it moves the projectile spawn to the barrel while still converging on the crosshair. Author values come from the viewmodel rigid `muzzle` socket read.")
         .field("resource?", "WeaponResource", "Optional weapon resource tuning. Omit to preserve unlimited-fire behavior.")
         .field("lowerMs?", "u32", "Lowering duration in milliseconds, for every wielder. Optional; defaults to 150. 0 repoints within the same tick.")

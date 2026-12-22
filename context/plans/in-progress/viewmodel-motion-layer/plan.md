@@ -27,6 +27,7 @@ Every source symbol Decisions and Path cite was re-read at `d4144a6a`. No Decisi
 - Bound on stacked fire kicks — each shot adds the group's delta to a critically damped spring, and each axis is clamped to 1.5× one shot's delta. Clamping the state, not only the output, makes the return start as soon as fire stops.
 - Client reload smoothing — a layer-owned clock starts on the host's reload edge and runs at the rate measured from the host's own samples. Its speed is nudged toward the newest sample and never goes backwards, so a sample changes speed, not position. `reload_ms` is never read. A flag that rises at progress 1.0 starts nothing.
 - Look source — `apply_look` returns the yaw and pitch it actually applied, after sensitivity, the `Look` capability and the pitch clamp. Mover carry, teleport, respawn and host adoption write the camera elsewhere, so they are excluded by construction and nothing is subtracted.
+- What a hot reload of a profile does to live weapons — the edit commits through the existing refresh, which re-applies every weapon descriptor and so cancels a charge or burst, as any committed reload does today. A lower or raise in progress keeps its timer. Narrowing that refresh is outside this brief.
 
 ## Design notes for a resuming session
 
@@ -105,7 +106,7 @@ Test names are planned. "Conditioned" is the connected-client harness (`Fixture:
 | 1 | First slice: extract the presented-weight helper with `view_feel::pose::tests` green, then drive the switch lower through it on a connected-client harness | worker, integrating executor reviews | — | done: both assumptions held. `view_feel::pose::tests` unedited and green; `predicted_switch_lowers_smoothly_before_the_host_confirms`, `refused_switch_releases_the_lowered_weight_without_a_step`; 124 focused tests pass |
 | 2 | Split: move the viewmodel asset and transform functions, with their tests, out of main.rs. Behaviour-preserving, own commit | worker | 1 | done: 7 tests moved and pass; engine suite 3616 passed |
 | 3 | Duration defaults 150/200: serde default, "defaults to 0" text, typedefs, fixtures, NPC and switch tests (rows 42, 43) | worker | 2 | done: suites of foundation, scripting-core, sim, ai, netcode, combat-model and engine pass; fixtures that mean an instant switch author 0, no assertion changed |
-| 4 | Profile surface: types, shared validator, both parsers, builder, manifest key, hot reload, typedefs, per-group resolver (rows 34–37, 40) | worker | 3 | |
+| 4 | Profile surface: types, shared validator, both parsers, builder, manifest key, hot reload, typedefs, per-group resolver (rows 34–37, 40) | worker | 3 | done: both VMs parse the example to one typed profile, one validator serves both surfaces; foundation, scripting-core, entities, sim, ai, netcode, combat-model, script-compiler and engine suites pass |
 | 5 | Switching: signals read point, raise, release, repoint, vault lower, composition, `redraw` wiring, fallback gate (rows 1–19, 28–31, 33, 38, 39, 41, 44, 46) | worker; executor owns the `redraw` seam | 4 | |
 | 6 | Reload dip, with the client smoother (rows 24–26, 45) | worker | 5 | |
 | 7 | Look lag, fire and landing kicks, idle drift, scaling (rows 20–23, 27, 32) | worker | 6 | |

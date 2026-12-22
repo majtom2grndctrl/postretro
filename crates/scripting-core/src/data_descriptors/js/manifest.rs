@@ -2,6 +2,7 @@
 // See: context/lib/scripting.md
 
 use super::super::*;
+use super::strict_block::own_field_from_js;
 
 impl LevelManifest {
     /// Deserialize a top-level `{ reactions, events, crossings, triggerEvents, triggerPools, uiTrees }`
@@ -168,6 +169,21 @@ pub fn drain_default_weapon_placement_js<'js>(
             reason: format!("{scope}: `defaultWeaponPlacement` invalid: {error}"),
         })?;
     Ok(Some(placement))
+}
+
+/// Drain the optional mod-global first-person motion profile. Descriptor
+/// content like the placement default: a malformed profile rejects the
+/// complete mod-init attempt, naming its full path.
+pub fn drain_default_viewmodel_motion_js(
+    obj: &Object<'_>,
+) -> Result<Option<ViewmodelMotionDescriptor>, DescriptorError> {
+    let value = own_field_from_js(
+        obj,
+        DEFAULT_MOTION_KEY,
+        MOTION_BLOCK_DEPTH,
+        inherited_default_motion,
+    )?;
+    viewmodel_motion_from_value(value, DEFAULT_MOTION_KEY)
 }
 
 /// Drain the optional static renderer profile from a QuickJS mod manifest.

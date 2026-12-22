@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::data_descriptors::types::light::FalloffKind;
 use crate::data_descriptors::types::weapon_resource::{CellResource, HeatResource};
 use crate::data_descriptors::{
-    DescriptorError, KnockbackDescriptor, SplashKnockbackDescriptor,
+    DescriptorError, KnockbackDescriptor, SplashKnockbackDescriptor, ViewmodelMotionDescriptor,
     is_portable_content_relative_asset_path, validate_ascii_identifier, validate_sound_key,
 };
 
@@ -469,6 +469,11 @@ pub struct WeaponDescriptor {
     /// future character and per-instance tiers.
     #[serde(default)]
     pub placement: Option<WeaponPlacementDescriptor>,
+    /// Optional first-person motion profile. Unlike placement it resolves per
+    /// group and stays local: each peer reads it from its own content, and the
+    /// tuning payload never carries it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub viewmodel_motion: Option<ViewmodelMotionDescriptor>,
     /// Optional model-local projectile origin in metres. This composes through
     /// the resolved steady first-person placement at fire time.
     #[serde(default)]
@@ -704,6 +709,7 @@ mod tests {
             credit_source: credit_source.map(str::to_string),
             viewmodel: None,
             placement: None,
+            viewmodel_motion: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,

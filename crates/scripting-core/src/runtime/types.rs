@@ -18,7 +18,7 @@ use crate::data_descriptors::{
     EntityTypeDescriptor, FluidRegistry, GhostStyleRegistry, ImpactEventDescriptor, ModFontAssets,
     ModThemeTokens, PlayerEventDescriptor, PresentationOverlay, PresentationTemplate,
     RegisteredUiTree, SwitchingDescriptor, TriggerEventDescriptor, TriggerPoolDescriptor,
-    WeaponPlacementDescriptor,
+    ViewmodelMotionDescriptor, WeaponPlacementDescriptor,
 };
 use crate::data_registry::{
     FactionRegistry, FactionSentimentDescriptor, ScopedCrossing, ScopedReaction,
@@ -292,6 +292,9 @@ pub struct ModManifestResult {
     /// overrides this whole descriptor at the render seam; no field merging is
     /// performed.
     pub default_weapon_placement: Option<WeaponPlacementDescriptor>,
+    /// Optional mod-global first-person motion profile. Each weapon's own
+    /// groups override it one by one where the profile resolves.
+    pub default_viewmodel_motion: Option<ViewmodelMotionDescriptor>,
     /// Entity-type descriptors returned by the mod manifest. Empty when the
     /// returned object omits the `entities` field. Drained into `DataRegistry`
     /// by the boot caller after `run_mod_init` returns.

@@ -1337,6 +1337,10 @@ declare function defineMapCatalog(entries: {ModMapEntry}): {ModMapEntry}
 --- returned descriptor may be shared by weapon `placement` fields and
 --- `defineMod({ defaultWeaponPlacement = ... })`; no engine registration occurs.
 declare function defineWeaponPlacement(desc: WeaponPlacementDescriptor): WeaponPlacementDescriptor
+--- Pure identity builder for a reusable first-person motion profile. The
+--- returned descriptor may be shared by weapon `viewmodelMotion` fields and
+--- `defineMod({ defaultViewmodelMotion = ... })`; no engine registration occurs.
+declare function defineViewmodelMotion(desc: ViewmodelMotionDescriptor): ViewmodelMotionDescriptor
 --- Pure identity builder for a trigger-pool declaration returned from a level
 --- or mod manifest. Engine parsing owns arming validation.
 declare function defineTriggerPool(pool: TriggerPoolDescriptor): TriggerPoolDescriptor
@@ -1627,6 +1631,7 @@ export type ModManifestInput = {
   input: ModInput?,
   switching: SwitchingDescriptor?,
   defaultWeaponPlacement: WeaponPlacementDescriptor?,
+  defaultViewmodelMotion: ViewmodelMotionDescriptor?,
   defaultNpcLifeStates: NpcLifeStatesDescriptor?,
   corpses: CorpseBudget?,
   entities: {EntityTypeDescriptor}?,

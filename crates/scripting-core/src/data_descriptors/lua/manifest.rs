@@ -2,6 +2,7 @@
 // See: context/lib/scripting.md
 
 use super::super::*;
+use super::strict_block::own_field_from_lua;
 
 impl LevelManifest {
     /// Deserialize a top-level table returned from a Luau `setupLevel()` call.
@@ -166,6 +167,19 @@ pub fn drain_default_weapon_placement_lua(
             reason: format!("{scope}: `defaultWeaponPlacement` invalid: {error}"),
         })?;
     Ok(Some(placement))
+}
+
+/// Luau twin of [`drain_default_viewmodel_motion_js`].
+pub fn drain_default_viewmodel_motion_lua(
+    table: &Table,
+) -> Result<Option<ViewmodelMotionDescriptor>, DescriptorError> {
+    let value = own_field_from_lua(
+        table,
+        DEFAULT_MOTION_KEY,
+        MOTION_BLOCK_DEPTH,
+        inherited_default_motion,
+    )?;
+    viewmodel_motion_from_value(value, DEFAULT_MOTION_KEY)
 }
 
 /// Drain the optional static renderer profile from a Luau mod manifest.

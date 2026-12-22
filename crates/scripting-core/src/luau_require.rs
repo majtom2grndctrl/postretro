@@ -460,6 +460,7 @@ mod tests {
                 "defineGhostStyle",
                 "defineMapCatalog",
                 "defineWeaponPlacement",
+                "defineViewmodelMotion",
                 "defineTriggerPool",
                 "defineStore",
                 "defineDefenseLayer",

@@ -13,6 +13,7 @@ pub mod manifest;
 pub mod movement;
 pub mod system_reaction_names;
 pub mod view_pose;
+pub mod viewmodel_motion;
 pub mod weapon_resource;
 
 pub use activation::*;
@@ -30,4 +31,5 @@ pub use manifest::*;
 pub use movement::*;
 pub use system_reaction_names::*;
 pub use view_pose::*;
+pub use viewmodel_motion::*;
 pub use weapon_resource::*;

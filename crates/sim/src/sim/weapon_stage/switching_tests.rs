@@ -3,13 +3,15 @@
 // local command's switch timing for script-authored weapons.
 // See: context/lib/entity_model.md §2 (Weapon state, Equipment sets)
 
-use super::tests::{fire_command, spawn_switch_pair};
+use super::tests::{fire_command, set_vault, spawn_switch_pair};
 use super::{
     advance_wieldable_switch, begin_wieldable_lower, begin_wieldable_raise,
     cancel_wieldable_switch, finish_wieldable_lower, wieldable_switch_request,
 };
 use crate::collision::CollisionWorld;
 use crate::scripting_systems::hit_zones::HitZoneStore;
+use crate::sim::tests::{run_local_only_tick, sim_command_at, trigger_movement};
+use crate::weapon::FireButtonState;
 use postretro_entities::components::{
     inventory::Inventory, weapon::WeaponComponent, wieldable_state::WieldableState,
 };
@@ -216,16 +218,16 @@ fn component_switch_expired_lower_stays_parked_and_keeps_reporting_expiry() {
     }
 }
 
-/// Two weapons read from Luau source, `durations` spliced into each. Returns the
+/// Two weapons read from Luau source, `fields` spliced into each. Returns the
 /// pawn holding the first, then both weapons.
-fn spawn_script_pair(registry: &mut EntityRegistry, durations: &str) -> (EntityId, [EntityId; 2]) {
+fn spawn_script_pair(registry: &mut EntityRegistry, fields: &str) -> (EntityId, [EntityId; 2]) {
     let lua = mlua::Lua::new();
     let value: mlua::Value = lua
         .load(format!(
             r#"return {{ components = {{ weapon = {{
                 damage = 10, range = 64, resolution = "hitscan",
                 primary = {{ trigger = "press", recoveryMs = 100, steps = {{ {{ kind = "shot" }} }} }},
-                {durations}
+                {fields}
             }} }} }}"#
         ))
         .eval()
@@ -310,4 +312,88 @@ fn script_weapon_authoring_zero_durations_switches_in_the_select_tick() {
             (1, WieldableState::Idle),
         ]
     );
+}
+
+/// Holds the trigger of a hold-fire, magazine-fed pair from tick 1 with the
+/// given weapon fields authored, selecting slot 1 on tick 1 or keeping the pawn
+/// mid-vault through tick `vaulting`. Returns, per tick, the active slot, its
+/// weapon's state, and whether that weapon has fired.
+fn lockout_trace(
+    fields: &str,
+    select: bool,
+    vaulting: u32,
+    ticks: u32,
+) -> Vec<(usize, WieldableState, bool)> {
+    let registry = Rc::new(RefCell::new(EntityRegistry::new()));
+    let fields = format!(
+        r#"resource = {{ kind = "ammo", type = "rounds", magazine = 10, reserve = 0 }},
+        primary = {{ trigger = "hold", recoveryMs = 100, steps = {{ {{ kind = "shot" }} }} }},
+        {fields}"#
+    );
+    let (pawn, weapons) = spawn_script_pair(&mut registry.borrow_mut(), &fields);
+    {
+        let mut registry = registry.borrow_mut();
+        registry.set_component(pawn, trigger_movement()).unwrap();
+        registry.mark_local_player_pawn(pawn).unwrap();
+    }
+    let active = |registry: &Rc<RefCell<EntityRegistry>>| {
+        registry
+            .borrow()
+            .get_component::<Inventory>(pawn)
+            .unwrap()
+            .active_slot
+    };
+    (1..=ticks)
+        .map(|tick| {
+            set_vault(
+                &registry,
+                pawn,
+                (tick <= vaulting).then_some((16.0 * tick as f32, false)),
+            );
+            let mut command = sim_command_at(tick, false, false);
+            command.fire_button = FireButtonState {
+                pressed: tick == 1,
+                active: true,
+            };
+            command.select_slot = (select && tick == 1).then_some(1);
+            run_local_only_tick(registry.clone(), weapons[active(&registry)], &command, DT);
+            let slot = active(&registry);
+            let registry = registry.borrow();
+            let weapon = registry
+                .get_component::<WeaponComponent>(weapons[slot])
+                .unwrap();
+            (slot, weapon.state, weapon.magazine < 10)
+        })
+        .collect()
+}
+
+#[test]
+fn motion_groups_set_to_false_leave_the_switch_and_vault_fire_lockouts_unchanged() {
+    const OFF: &str = "viewmodelMotion = { lowered = false, vault = false },";
+
+    // 150 ms down and 200 ms up; the first shot leaves the raised weapon.
+    let switch = lockout_trace(OFF, true, 0, 26);
+    assert_eq!(switch, lockout_trace("", true, 0, 26));
+    let first_shot = switch.iter().position(|(_, _, fired)| *fired);
+    let last_raise = switch
+        .iter()
+        .rposition(|(_, state, _)| *state == WieldableState::Raising);
+    assert!(
+        switch
+            .iter()
+            .any(|(_, state, _)| *state == WieldableState::Lowering),
+        "{switch:?}"
+    );
+    assert!(
+        last_raise.is_some() && first_shot > last_raise,
+        "fire stays refused through the lower and the raise: {switch:?}"
+    );
+
+    let vault = lockout_trace(OFF, false, 5, 8);
+    assert_eq!(vault, lockout_trace("", false, 5, 8));
+    assert!(
+        vault[..5].iter().all(|(_, _, fired)| !fired),
+        "fire stays refused through the vault: {vault:?}"
+    );
+    assert!(vault[5].2, "and returns with its end: {vault:?}");
 }

@@ -25,6 +25,7 @@ Read at f9d6d107. cosmic-text 0.19.0 and glyphon 0.12.0 are the pinned versions,
 - Probe: with a static Inter of weight class 700 loaded first, Inter at 700 draws from that static face. A 600 face captures 600 the same way.
 - Probe: a host Inter Regular already wins over the embedded one at 400 today. The first loaded face wins a tie. By the same rule the engine's face would win over a mod's file of the same family; that case follows from the tie rule and was not run.
 
-## Why the token, not the widget
-- The first recommendation in conversation was a token weight plus an optional widget override. Grounding reversed it. Font props accept tokens only, and `ready/E23--accessibility` U2 moves dev content off literals so variants can restyle it. A literal weight would work against both.
-- `getDesignTokens` treats nested objects as groups. Today `{ family: "Inter" }` defines a token named `<path>.family`, and a numeric `weight` is an error. No content in the repo uses a font token named `family`.
+## Token shape
+- Every theme token today holds one value: a color, a family or a length. A combined `{ family, weight }` font token would be the exception. `getDesignTokens` also treats nested objects as groups, so that shape needs a reserved `family` key.
+- Buttons and sliders have no font prop. Their labels resolve through `primary` (`resolve_font(&None, …)`), so a required default weight reaches them the same way.
+- The cost of separate tokens: a theme cannot promise that a family supplies a weight. The check moves from theme install to first use.

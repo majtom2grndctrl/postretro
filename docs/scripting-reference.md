@@ -7290,6 +7290,10 @@ container also declares `focus`. On an `HStack` it is reported and ignored.
 VStack({ scroll: { maxHeight: 320 }, focus: { policy: "linear" } }, levelButtons);
 ```
 
+The clip follows the container's edge on all four sides. Italic letters lean past
+the width their text is laid out at, so give a scroll container that holds italic
+text some `padding`, or its last letter can be cut off.
+
 ### Interactive widgets
 
 - **`button`** — `{ kind: "button", id, label, onPress, focusNeighbors? }`.
@@ -7756,6 +7760,34 @@ Color props accept a color token from `getDesignTokens(theme)` or an inline
 literal `[r, g, b, a]`. Spacing props accept a spacing token or a number. Font
 props accept font tokens only.
 
+`Text` picks its face with three separate props:
+
+```typescript
+const theme = defineTheme({
+  font: { primary: "Inter", mono: "JetBrains Mono", story: "Chronicle" },
+  fontWeight: { regular: 400, strong: 700, hud: { value: 600 } },
+});
+const { font, fontWeight } = getDesignTokens(theme);
+
+Text({ content: "PAUSED", fontWeight: fontWeight.strong });
+Text({ content: "87", font: font.mono, fontWeight: fontWeight.hud.value });
+Text({ content: "The gate is shut.", font: font.story, fontStyle: "italic" });
+Text({ content: "NEW", fontWeight: 650 });
+```
+
+- **`font`** — a font token. Absent means the theme's `primary`.
+- **`fontWeight`** — a weight token, or a whole number from 1 to 1000. Absent
+  means the theme's `regular`, which button and slider labels also use; it is
+  400 unless your theme sets it. `getDesignTokens` returns only the tokens your
+  theme declares, so declare each one you use. Call your heavier weight
+  `strong`, the name the engine's own theme uses (700). Prefer tokens: a theme
+  cannot restyle a number written into a widget.
+- **`fontStyle`** — `"normal"` or `"italic"`. Absent means normal.
+
+If the family has no file for the weight and style asked for, the engine draws
+the nearest one it has and logs a warning. *Registering trees, theme, and fonts*
+below says which.
+
 For numeric `Text` bindings, `decimalPlaces` rounds only the displayed text to
 that many fixed decimal places (`0` through `6`); it never alters the bound
 state or a paired `Bar`. For example,
@@ -7853,7 +7885,7 @@ export default defineMod({
     defineUiTree({ name: "hud", alwaysOn: true, tree: hud }), // alwaysOn = base layer
   ],
   theme: hudTheme,
-  fonts: { DisplaySans: "fonts/display.ttf" },       // family → TTF asset path (runtime-loaded)
+  fonts: { DisplaySans: "fonts/display.ttf" },       // family → font files (loaded at boot)
 });
 ```
 
@@ -7871,16 +7903,65 @@ export default defineMod({
 - **`theme`** — per-token overrides merged over the engine default: only the
   tokens you name change; everything else keeps its default. Unknown tokens
   referenced by a widget degrade visibly (unknown color → magenta, unknown font →
-  `primary`, unknown spacing → 0) with a one-time warning, never a crash.
-- **`fonts`** — family name → TTF/OTF asset path (resolved under the mod content
-  root). Loaded at runtime so a `text` widget's `font` token (via the `theme`
-  `fonts` table) can name the family. A font that fails to load is logged and
-  skipped; boot does not abort.
+  `primary`, unknown font weight → `regular`, unknown spacing → 0) with a
+  warning each time the tree is built, never a crash.
+- **`fonts`** — family name → its TTF/OTF files, with paths relative to the mod
+  root. A theme `font` token then names the family. See *Font files* below.
 
 A malformed registration is contained: a single malformed `uiTrees` entry is
 logged and skipped (the rest register), and a structurally broken `theme` /
 `fonts` field surfaces a named load-time diagnostic the engine logs before
 continuing — a bad UI registration never aborts boot or level load.
+
+### Font files
+
+A family is one file, a file for each weight, or either of those split into
+upright and italic:
+
+```typescript
+fonts: {
+  Grotesk: "fonts/grotesk-variable.ttf",                          // one file
+  Pixel: { 400: "fonts/pixel.ttf", 700: "fonts/pixel-bold.ttf" }, // one per weight
+  Chronicle: {                                                    // with italics
+    normal: { 400: "fonts/chronicle.ttf", 700: "fonts/chronicle-bold.ttf" },
+    italic: { 400: "fonts/chronicle-italic.ttf" },
+  },
+},
+```
+
+In Luau the weight keys are numbers:
+`Pixel = { [400] = "fonts/pixel.ttf", [700] = "fonts/pixel-bold.ttf" }`. Write
+them out: a plain list counts from 1, so its first file would be weight 1.
+
+- A plain path to a variable font supplies every weight in the file. A plain path
+  to a static font supplies the one weight the file declares.
+- A file under a weight key draws only at that weight, a variable font included.
+- `normal` is required when you give `italic`, and `normal` / `italic` cannot sit
+  beside weight keys. A family that breaks either rule is skipped with a warning,
+  and TypeScript reports it as a type error.
+- Your names win over the file's own: the family, weight, and style you write are
+  the ones that draw, whatever the file says about itself. Nothing warns if a path
+  points at the wrong font, so check the result on screen.
+
+Text stays in a family you register. When the family has no exact match, the engine
+picks a file by these rules. It warns once for each weight and style it had to
+replace, and again after a hot reload, naming what was asked for and what drew:
+
+- Style comes first. Italic text uses an italic file at any weight before an
+  upright one. With no italic file, the upright one is drawn slanted.
+- Then the nearest weight. Halfway between two files, the heavier one draws. A
+  weight past the end of a variable font's range draws at that end.
+- A character the chosen file lacks comes from another font, alone.
+
+The engine supplies `Inter` and `JetBrains Mono`, upright, at every weight from
+100 to 900 and 100 to 800. A mod family with either name replaces the engine's.
+A `font` token that names a family neither your mod nor the engine supplies draws
+from the player's installed fonts, if they have it.
+
+A font file that is missing or damaged is skipped with a warning, and the rest of
+the family still loads. If no upright file loads, the family is not registered.
+Font files load when the game starts, so a hot reload keeps the ones already
+loaded: a new or changed file draws after a restart.
 
 ### UI images (`uiImages`)
 

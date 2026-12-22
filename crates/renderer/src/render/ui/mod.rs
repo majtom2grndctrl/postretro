@@ -42,6 +42,8 @@ pub(crate) use postretro_ui::{
 /// non-empty batches into disjoint screen regions and asserts each region keeps
 /// its own batch's color. Self-skips when no GPU adapter is present.
 #[cfg(test)]
+mod font_weight_fixture_test;
+#[cfg(test)]
 mod multi_batch_test;
 
 /// Headless safety net for the multi-LAYER text compositing path: renders two
@@ -364,22 +366,6 @@ impl UiPass {
     /// this as a `UiBatch::bind_group` for the panel batch.
     pub fn white_bind_group(&self) -> &wgpu::BindGroup {
         &self.white_bind_group
-    }
-
-    /// Install a runtime font face into the session-owned shaped-text
-    /// `FontSystem` (the net-new runtime path; the embedded primary/mono faces
-    /// are registered once by `postretro_ui::text::build_font_system`). Delegates
-    /// to `text::UiTextRenderer::register_font`; returns `false` if the bytes
-    /// register no face under `family`, so the renderer caller can surface a
-    /// load-time diagnostic and skip rather than leave a `font` token resolving
-    /// to a system fallback.
-    pub fn register_font(
-        &mut self,
-        font_system: &mut FontSystem,
-        family: &str,
-        ttf_bytes: Vec<u8>,
-    ) -> bool {
-        self.text.register_font(font_system, family, ttf_bytes)
     }
 
     /// Mark the command buffer containing the UI encode as submitted. The debug

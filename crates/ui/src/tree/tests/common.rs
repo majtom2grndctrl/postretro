@@ -53,7 +53,7 @@ pub fn theme() -> UiTheme {
 /// A headless `FontSystem` (embedded Inter face registered, no GPU). Text
 /// nodes measure through this in `build_draw_data`, so every layout test
 /// supplies one — cosmic-text shaping runs fully on the CPU.
-pub fn font_system() -> cosmic_text::FontSystem {
+pub fn font_system() -> crate::text::FontSystem {
     crate::text::build_font_system()
 }
 
@@ -144,6 +144,8 @@ pub fn tweened_text(content: &str, slot: &str, format: Option<&str>, tween: Text
         font_size: 20.0,
         color: ColorValue::Literal([1.0, 1.0, 1.0, 1.0]),
         font: None,
+        font_weight: None,
+        font_style: None,
         bind: Some(TextBind {
             source: BindSource::Slot { slot: slot.into() },
             format: format.map(str::to_string),
@@ -199,6 +201,8 @@ pub fn bound_text(content: &str, slot: &str, format: Option<&str>) -> Widget {
         font_size: 20.0,
         color: ColorValue::Literal([1.0, 1.0, 1.0, 1.0]),
         font: None,
+        font_weight: None,
+        font_style: None,
         bind: Some(TextBind {
             source: BindSource::Slot { slot: slot.into() },
             format: format.map(str::to_string),
@@ -272,6 +276,8 @@ pub fn text_id(content: &str, id: &str) -> Widget {
         font_size: 20.0,
         color: ColorValue::Literal([1.0; 4]),
         font: None,
+        font_weight: None,
+        font_style: None,
         id: Some(id.to_string()),
         focus_neighbors: crate::descriptor::FocusNeighbors::default(),
         bind: None,
@@ -291,6 +297,8 @@ pub fn text(content: &str, font_size: f32) -> Widget {
         font_size,
         color: ColorValue::Literal([1.0, 1.0, 1.0, 1.0]),
         font: None,
+        font_weight: None,
+        font_style: None,
         bind: None,
         style_ranges: None,
         id: None,

@@ -1326,7 +1326,7 @@ mod weapon_mount_manifest_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data_descriptors::ModThemeTokens;
+    use crate::data_descriptors::{FontFamilyFiles, ModThemeTokens};
     use crate::runtime::{ModBloomProfile, ModBloomResolution, ModLoading, ModRenderProfile};
     use std::collections::BTreeMap;
     use std::time::{Duration, Instant};
@@ -2885,7 +2885,10 @@ mod tests {
             assert_eq!(manifest.ui_trees[0].name, "hud");
             assert!(manifest.ui_trees[0].always_on);
             assert_eq!(manifest.theme.colors["critical"], [1.0, 0.0, 0.0, 1.0]);
-            assert_eq!(manifest.fonts.families["primary"], "fonts/inter.ttf");
+            assert_eq!(
+                manifest.fonts.families["primary"],
+                FontFamilyFiles::single("fonts/inter.ttf")
+            );
         });
     }
 
@@ -3047,7 +3050,10 @@ mod tests {
         assert_eq!(manifest.ui_trees[0].name, "hud");
         assert!(manifest.ui_trees[0].always_on);
         assert_eq!(manifest.theme.colors["critical"], [1.0, 0.0, 0.0, 1.0]);
-        assert_eq!(manifest.fonts.families["primary"], "fonts/inter.ttf");
+        assert_eq!(
+            manifest.fonts.families["primary"],
+            FontFamilyFiles::single("fonts/inter.ttf")
+        );
     }
 
     /// Hot-reload Luau parser skips a malformed `uiTrees` entry.

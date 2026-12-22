@@ -64,7 +64,7 @@ fn text_draw() -> tree::UiDrawData {
         [0.0, 0.0],
         36.0,
         [255, 255, 255, 255],
-        postretro_ui::text::UI_FONT_FAMILY,
+        postretro_ui::text::FaceRequest::regular(postretro_ui::text::UI_FONT_FAMILY),
     ));
     draw
 }

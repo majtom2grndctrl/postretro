@@ -39,7 +39,11 @@ Differences to expect: the mockup hashes stutter per texel; the brief seeds it f
 - Forward fragment sits at 16 of 16 sampled textures and 8 of 8 storage buffers. A sky needs its own pipeline layout.
 - Example sky, decoded: planes of 256² and strips of 768×112, four or five images each: about 3 MiB. The 32 MiB bound is ten of those.
 - The mockup's stand-in art, zstd level 7: 2.28 MiB to 0.20 MiB. Skyline images shrink 12 to 110 times; cloud normals hardly at all (128 KB to 115 KB). Painted art will differ.
-- Three quarters of the near skyline image is empty, so skipping by tile has room to pay.
+- By 8-texel tiles, the near skyline is 69% empty and 15% solid, the far one 58% and 26%, so most tiles can be decided without reading the image.
+- Solidity must be judged per texel of the presence map, not per layer. The falling tower shares a layer with the city, so ruling out the layer would leave nothing solid.
+- In the mockup, texels outside the collapse, outside a bolt, and with no window cycle each hold a reserved value. Transparent paint is that value made visible to an artist.
+- Bolts in the mockup raise a cloud texel's cover, so they show in clear sky too.
+- Rival: a production-only bake that runs these steps. Development would then draw a path players never see. Both steps are cheap enough for every bake.
 - BC1, 3, 4, 5 and 7 are fixed-rate and lossy in general. They would cut GPU memory four times or less on a set this small.
 
 ## 5. Control
@@ -114,6 +118,15 @@ setSky({ sky: "rooftop_night", set: { power: 0 }, periodMs: 6000 })
 | `ramp` | a number that follows a control | `follow`, `mix`, `range` |
 | `presence` | whether a texel is there | `cover`, `visible`, `mask` |
 | `skyPlane`, `skyStrip` | layer constructors | `cloudLayer`, `skyline`, `horizon` |
+
+### A6. Painting "never"
+Transparent paint keeps every grey for timing, and an image editor shows it at a glance. White held back needs no alpha channel, but an artist who paints white for "last" gets "never".
+
+### A7. Lightning's colour
+```ts
+glow: sweep(strike, { order: ["skies/bolt_a", "skies/bolt_b"], width: 0.1, color: night.bolt })
+```
+Rival: read colour from a `clouds_e.png`. That image would drift with the clouds while the bolt stays put.
 
 ### Tokens
 UI tokens from `getDesignTokens` are references the UI theme resolves, not numbers, so a sky cannot take one. A constant can feed both: `defineTheme({ color: { sodium: [...tokens.sodium, 1] } })`. Resolving UI tokens inside a sky would tie baked light to a theme that can change in play.

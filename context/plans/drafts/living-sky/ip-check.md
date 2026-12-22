@@ -45,6 +45,7 @@ Dates are release or publication years, some from general knowledge. Confirm bef
 | S3 | Switch times come from the authored maps. No code, compiler included, detects facades, rooms, floors or windows, or generates a window layer to composite through a cutout. |
 | S4 | The stutter hash only jitters the timing of an authored switch. It never decides which windows are lit. |
 | S5 | One control number drives switching. Never build a texture from a timing tree of animations. |
+| S10 | The skip map records only whether a tile can show. It never sets timing or light, and never groups texels into windows or buildings. |
 | S9 | A presence map stores order alone. Edge width, softness and speed never come from the map's values: they are fixed or authored numbers. |
 | S6 | The flash limiter acts only on control values and sweep starts. It never reads, classifies or recolours rendered frames. |
 | S7 | Layers composite in list order. No cloud layer tests level or skyline depth. |

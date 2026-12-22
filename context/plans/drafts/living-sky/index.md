@@ -21,7 +21,7 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 **Authoring**
 - **Skies are defined in script** (owner), so an author can share tokens, build parts and derive variants. A definition runs once and returns plain data. Nothing in it runs per frame.
 - **The build reads them through the helper that already evaluates level scripts.** One module at the mod root lists the mod's skies; the helper evaluates that module alone, so a fault elsewhere in the mod cannot take the sky down. `prl-build` links no script engine.
-- **One validator, both readers.** Compiler and engine check the same data by the same code, in a crate with no script engine.
+- **One validator, both readers.** Compiler and engine check the same data by the same code, in a crate with no script engine. The skip map comes from there too, so live preview skips as a baked level does.
 - **Development builds preview live.** Saving a sky script or image updates the running level, and warns when the baked light no longer matches. Which faces are sky still needs a recompile. A shipped game never evaluates a sky.
 
 **What a sky is**
@@ -30,11 +30,13 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 - **Images are authored** (`resource_management.md` §9). Beside `name.png`, `name_n.png` holds normals and `name_e.png` glow, as for world textures. No noise, blur or image is generated at runtime.
 - **A layer has three things a control can drive** (owner): its **glow**, its **presence** (whether a texel is there at all), and its **speed**. Lights in the sky can be driven too.
 - **The order map is what makes the pixels act.** It is a grayscale image that stores when each texel goes: black first, white last. One control thus drives a blackout, a collapse or a clearing sky in any order an artist paints. Each use names its own map, so one skyline can lose power in one order and fall in another. With no map, every texel goes together.
+- **Transparent in an order or cycle map means outside the effect** (proposed, A6). `reveal` and `cycle` leave the texel on; `sweep` never lights it. An artist paints the tower that falls, and the rest of the city stays.
 - **A strip's order map lies on its image. A plane's is fixed in the sky.** Clouds drift and repeat; an opening in them must do neither.
 - **Clouds go from their edges inward.** Presence on a layer with soft alpha thins each texel by its thickness before removing it.
 - **Stutter follows the paint.** Its timing is seeded from a texel's painted values, so a window painted as one acts as one. The engine never looks for windows in an image (`ip-check.md` S3, S4).
 - **State first, then blend.** On and off are decided per texel, and the results are blended across the pixel. Filtering an order or cycle map first would invent times nobody painted. Those maps reach the shader exactly.
-- **Sky images are stored losslessly** (owner): zstd in the level, by the lightmap's codec, and plain texels on the GPU, without mips. Block formats would smear hard texel edges and corrupt order values.
+- **Sky images are stored losslessly** (owner): in the level, zstd by the codec the lightmap uses, one copy however many layers or skies use an image. On the GPU they are plain texels without mips. Block formats would smear hard texel edges and corrupt order values.
+- **A damaged image counts as a missing one.** The loader checks sizes before it decodes, decodes one image at a time, and keeps no copy after upload.
 
 **Look**
 - **One lit result per texel** (owner), in stepped tones. Every pixel in a cloud texel shares it, as `rendering_pipeline.md` §7.3's texel highlight does. Not authorable.
@@ -45,7 +47,8 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 
 **Draw**
 - **Sky faces are their own sweep, with their own shader and bindings.** The forward fragment stage has no texture slot to spare. Cost is paid only where a sky face is visible, and a wall in front hides it like any other face. The face writes its own depth, so fog and every depth reader treat it as the wall it is.
-- **The bake maps where each image is empty and where it is solid** (owner), and drawing skips layers that cannot show. A layer whose presence a control can change is never counted solid. Every bake does it, so development shows what ships.
+- **The bake maps where each layer is empty and where it is solid** (owner), and drawing skips what cannot show. Empty means neither its image nor its glow can show there: lightning crosses clear sky. Solid means nothing can thin it: no soft alpha, no horizon fade, no texel its presence can remove.
+- **Skipping never changes a pixel**, and only a test can turn it off, as with the lightmap's exact skips (`build_pipeline.md`). Every bake writes the map; there is no production-only bake.
 - **It draws for whichever camera asks.** The planar water mirror shows the sky from the mirror's eye.
 - **It takes no other light.** No lightmap, probe, dynamic light, decal or reflection lands on a sky face.
 
@@ -67,7 +70,7 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 - **Strides merge separately** (owner). The first is every Decision not marked second stride.
 - **The rooftop sky ships as dev content**, with the owner's chosen look: Path, Example sky.
 - **`ip-check.md`'s design rules bind the build.**
-- `docs/level_design.md`, `docs/map-agent-guide.md`, `docs/scripting-reference.md` and SDK doc comments change with the stride that makes them false. The Build Summary lists each sky: layers, controls, bytes, face count.
+- `docs/level_design.md`, `docs/map-agent-guide.md`, `docs/scripting-reference.md` and SDK doc comments change with the stride that makes them false. The Build Summary lists each sky: layers, controls, image bytes decoded and stored, share of tiles empty and solid, face count.
 
 **Not doing**
 - Merging layers in the bake: flattening still art is the author's choice.
@@ -80,7 +83,7 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 - A quality option: decided from the measured cost, not before it.
 
 ### Scripting surface
-**Proposed; the owner is shaping it.** Open questions A1 to A5 name the choices, and `research.md` §7 shows each rival in code. Names that already exist in the SDK: `defineReaction`, `wait`, `playSound`, `screenShake`.
+**Proposed; the owner is shaping it.** Open questions A1 to A7 name the choices, and `research.md` §7 shows each rival in code. Names that already exist in the SDK: `defineReaction`, `wait`, `playSound`, `screenShake`.
 
 Tokens and parts are ordinary modules:
 
@@ -183,6 +186,7 @@ export function setupLevel(_ctx: unknown) {
 ```
 
 - `build` runs once, inside `defineSky`. It receives one value per declared control; its result is stored as plain data, with controls by name.
+- Order and cycle maps are grayscale PNGs with alpha. A transparent texel is outside the effect.
 - `reveal(control, { order?, edge? })`: a texel is on while the control has not fallen past its place in the order. `edge`: `"stutter"`, `"fade"` or `"cut"`; default `"cut"`.
 - On a plane, an order map covers `span` metres of sky, centred in the direction `facing`; outside it, texels go last. Default: the whole plane, overhead.
 - `sweep(control, { order, width })`: only texels the control is passing are on. A list of maps gives one per sweep.
@@ -202,12 +206,16 @@ export function setupLevel(_ctx: unknown) {
 - [ ] A missing sky, a script that throws, an unknown layer kind, a missing image, an undeclared control and a value out of range each finish the build, warn with the names Decisions asks for, and leave the result Decisions names.
 - [ ] A throw in the mod's start script leaves its skies building.
 - [ ] One sky module gives identical data in the build and in the engine, in TypeScript and in Luau.
-- [ ] A level whose sky images pass the bound drops the sky that crosses it. Peak decoded bytes in the compiler and the loader stay within the bound.
+- [ ] A level whose sky images pass the bound drops the sky that crosses it. The compiler's peak stays within the bound; the loader's stays within the stored section plus one decoded image, and nothing remains after upload.
+- [ ] An image shared by two layers and two skies is stored once and counts once.
+- [ ] A zstd build and a raw build of one level draw the same frame.
 - [ ] A level with no sky bakes the same bytes as before, apart from the class table's version.
 - [ ] Editing a token a sky imports, or any of its images, rebuilds that sky. Editing an unused sky, or a comment, rebuilds nothing.
 - [ ] In a development build, saving a token changes the running sky with controls kept, and warns when baked light is stale. A release build evaluates no sky.
-- [ ] Every sky image reaches the shader byte for byte. A damaged image is refused at load with a warning and no oversized allocation.
-- [ ] A frame drawn with skipping equals one drawn without it, at rest, mid-drift and mid-collapse.
+- [ ] Every sky image reaches the shader exactly as authored; in order and cycle maps painted white and the shade below it may share a value, and transparent stays distinct from both.
+- [ ] A cut-short image, a flipped byte, and a declared size the stored bytes cannot reach each drop that layer with a warning, and allocate nothing large.
+- [ ] A frame drawn with skipping equals one drawn without it: at rest, mid-drift, mid-collapse, mid-strike over clear sky, at the horizon fade, at an image's wrap, and in the water mirror.
+- [ ] In the example's near skyline, buildings that cannot fall count as solid and the falling tower does not.
 
 **Sun**
 - [ ] A floor under a sky ceiling is lit by the sun; under a brick ceiling it is dark; and it is lit with a solid room built above the sky face.
@@ -216,12 +224,13 @@ export function setupLevel(_ctx: unknown) {
 - [ ] Lightmap, probes, movers' probes and billboard scatter agree on each row above.
 
 **Texels** (shader against a CPU reference, by readback)
-- [ ] With a control at 1 every texel it reveals is on; at 0 none is; between, exactly those the painted order leaves, for glow and for presence. A sweep shows nothing at 0 and nothing at 1.
+- [ ] With a control at 1 every texel it reveals is on; at 0 every painted texel is off; between, exactly those the painted order leaves, for glow and for presence. A sweep shows nothing at 0 and nothing at 1.
+- [ ] A transparent texel stays on under `reveal` and `cycle` at every value, and never lights under `sweep`. With the example's tower at 0, every other building stands.
 - [ ] A texel whose presence is gone shows the layer behind it, and its glow is gone with it.
 - [ ] Two bindings on one glow light a texel only where both do.
 - [ ] A plane's order map stays put while its clouds drift; a strip's moves with its image.
 - [ ] A speed that follows a control changes pace without the pattern jumping.
-- [ ] Between two texels of orders 0 and 255, no pixel shows a state belonging to an order between them.
+- [ ] Between a texel painted black and one painted white, no pixel shows a state belonging to an order between them.
 - [ ] Texels painted with the same order and cycle values change on the same frame, stutter included.
 - [ ] All pixels of one cloud texel get one light value.
 - [ ] After drift by half a cell, cell edges have not moved.
@@ -251,13 +260,16 @@ export function setupLevel(_ctx: unknown) {
 - [ ] Still water and glossy floors show the on-screen sky in the right place as the camera moves. Second stride: so does what the baked reflection supplies.
 - [ ] No shimmer or crawl at the horizon while walking.
 - [ ] Two machines: a blackout started on one is seen on the other; a late joiner sees it finished.
-- [ ] Measure and report GPU time with the sky filling the screen, at one, four and all example layers, on the GTX 1660 Super and the Mac, at the owner's usual resolutions.
+- [ ] Measure and report GPU time with the sky filling the screen, at one, four and all example layers, with skipping on and off, on the GTX 1660 Super and the Mac, at the owner's usual resolutions.
+- [ ] Measure and report the example sky's image bytes, decoded and stored, and its load time.
 - [ ] Second stride: measure and report bake time and level size on the rooftop level, before and after, and per control.
 
 ## Path
 - **First slice:** one sky face, one hard-coded plane and one ordered strip, drawn in the forward pass and timed on the Mac. It tests the riskiest assumption: that several layers, each reading the texels round a pixel, are affordable over a full screen.
 - **If the first slice is too slow:** light each sky texel once into a cache and let its pixels share the result.
-- **Image codec:** `coded_plane.rs` as the lightmap uses it: raw length, stored length, codec. A tile test must cover the texels round a pixel, not one, and look planes up in the drifting pattern.
+- **Image codec:** `coded_plane.rs`: `store_plane`, `max_decoded_len` before allocating, `decode_plane`. `--section-codec raw` should cover the section, and its memo key folds `CodecIdentity`, as id 22's does.
+- **Skip map:** a pixel blends the texels round it, so test every tile they touch. Look a plane up in its drifting pattern. A sweep's map is fixed in the sky instead, so a plane with one skips empty tiles only while the sweep rests. A strip's fill below its bottom row takes that row's class.
+- **Drawing order for skipping:** find the nearest solid layer first, then draw from there forward.
 - **Second stride's light:** the probe share table and `AnimatedDirectShDeltaVolumes` are the two precedents for a baked term scaled live.
 - **Rival shapes:** one full-screen sky behind everything pays for hidden pixels and allows one sky a level; a second scene rendered from a sky camera brings a second visibility walk (`research.md` §2).
 - **Sweep:** `ForwardGlossySweeps` and `see-through-surfaces`' class sweeps are the precedent. The planar mirror has its own bucket runs.
@@ -277,8 +289,10 @@ export function setupLevel(_ctx: unknown) {
 - **A3.** Where are skies registered: `skies.ts` alone at the mod root (proposed), or also in `defineMod`, as fluids are? — owner — **blocks build**
 - **A4.** Does the sky own its verbs, `rooftop.set(...)` (proposed), or is there one `setSky({ sky, ... })`? — owner — **blocks build**
 - **A5.** The words themselves: `build`, `reveal`, `sweep`, `cycle`, `ramp`, `presence`, `controls`, `skyPlane`, `skyStrip` — owner — **blocks build**
+- **A6.** How does an artist paint "never"? Transparent in the map (proposed), or white held back to mean it? — owner — **blocks build**
+- **A7.** What colour is lightning, and does it light the cloud round it as in the mockup? Nothing in the API says. Proposed: a `color` on `sweep`, white by default, that also lights nearby cloud texels. — owner — **blocks build**
 - Do the claims of US10380790B2 / EP3238179A1 (window lighting) and US9582929B2 (sky lighting) read on this design? No claim text was reachable when `ip-check.md` was written — owner: owner, once the claims are read — **blocks build**
-- Image storage: inside the sky section, or as sidecars keyed by content — **delegated**; the section is assumed in Wire format.
+- The skip map's tile size — **delegated**; 8 texels is assumed in Wire format, and the first slice's timing settles it.
 - Whether sky faces drop their lightmap chart in the first stride — **delegated**.
 - The horizon fade's start and width — **delegated**, tuned against the manual row.
 
@@ -303,7 +317,8 @@ export function setupLevel(_ctx: unknown) {
 - `u16` sky count, at least 1. Then per sky: name (`u16` byte length, UTF-8), backdrop, wind, moon and city glow; `u8` control count and each control's name and start value; `u8` layer count and layers in draw order; an empty list is a zero count.
 - A driven number is a `u8` control index, 255 for none, then `f32` at 0 and `f32` at 1; with no control the two are equal.
 - Per layer: `u8` kind, the kind's numbers, speed as a driven number, then two binding lists, glow and presence, each a `u8` count. A binding is `u8` type, `u8` control index with 255 for none, `u8` edge, its numbers, and a `u8` count of image indices. A strip's scroll is stored signed, as the build resolved it. An absent `distance` stores 0.
-- Per sky, an image table: `u16` count, then per image `u8` format, `u16` width, `u16` height, `u32` codec (0 raw, 1 zstd), `u32` stored length, then the stored texels; raw length follows from format and size, and the loader checks it before decoding. The empty-and-solid map follows each colour image: one `u8` per 8 by 8 texel tile, row-major, 0 mixed, 1 empty, 2 solid. Colour and glow are RGBA8 sRGB, normals RG8, order and cycle R8. Layers name images by index, `u16`, with 65535 for absent; colour may not be absent.
+- Then one image table for the level: `u16` count, then per image `u8` format, `u16` width, `u16` height, `u32` codec (0 raw, 1 zstd), `u32` stored length, then the stored bytes. Raw length follows from format and size. Texels are tightly packed, no mips. Colour and glow are RGBA8 sRGB, normals RG8, order and cycle R8, where 255 is transparent and painted white is stored as 254. Bindings and layers name images by `u16` index, with 65535 for absent; colour may not be absent.
+- Each layer ends with its skip map, sized by its colour image: one `u8` per tile of 8 by 8 texels, rounded up at the edges, row-major from the image's top left. 0 is mixed, 1 empty, 2 solid. The loader refuses another value.
 - `u32` texture map count, equal to the number of class 3 textures: `u32` texture index, `u16` sky index, ascending.
 - The loader refuses a level whose class 3 textures and this map disagree.
 

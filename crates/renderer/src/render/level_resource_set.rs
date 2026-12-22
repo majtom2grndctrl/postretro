@@ -9,6 +9,7 @@ use super::renderer_types::{PromotedBakedLightRecord, PromotedBakedLightState};
 use super::shadow_tier::ShadowTier;
 use super::*;
 use crate::render::{GpuBuffer, GpuDevice};
+use postretro_level_format::surface_class::{SurfaceClass, TextureSurface};
 use postretro_render_cpu::render_extent::Extent;
 
 /// One build's key, minted by the renderer per [`Renderer::build_level_set`]
@@ -204,6 +205,11 @@ pub(in crate::render) struct LevelResourceSet {
     pub(in crate::render) gpu_textures: Vec<GpuMaterial>,
     /// Per-texture material properties derived from texture names.
     pub(in crate::render) stored_texture_materials: Vec<TextureMaterial>,
+    /// Per-texture see-through class and rules (id 64), by material bucket.
+    pub(in crate::render) texture_surfaces: Vec<TextureSurface>,
+    /// Whether any of them is a cutout: false spares the pre-pass its look
+    /// for one.
+    pub(in crate::render) has_cutout_texture: bool,
 
     // --- World geometry and cull ---
     pub(in crate::render) vertex_buffer: GpuBuffer,
@@ -413,6 +419,14 @@ impl LevelResourceSet {
             .is_some_and(|texture| texture.reflects)
     }
 
+    /// Whether material bucket `bucket`'s texture is a cutout, whose faces the
+    /// pre-pass alpha-tests.
+    pub(in crate::render) fn bucket_is_cutout(&self, bucket: u32) -> bool {
+        self.texture_surfaces
+            .get(bucket as usize)
+            .is_some_and(|surface| surface.class() == SurfaceClass::Cutout)
+    }
+
     /// The glossy overlay form of material bucket `bucket`'s world
     /// material, the one [`Self::material_bind_group`] binds: whether it can
     /// march at any Surface Depth state, and whether it binds its own normal
@@ -562,6 +576,7 @@ impl Renderer {
             kinematic_geometry: None,
             cells: &[],
             texture_materials: &[],
+            texture_surfaces: &[],
         };
         self.install_level_geometry(&geometry, Default::default())
             .expect("level resources install");

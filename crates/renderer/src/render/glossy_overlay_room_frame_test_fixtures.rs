@@ -480,6 +480,7 @@ impl Room {
             kinematic_geometry: None,
             cells: &cells,
             texture_materials: &[],
+            texture_surfaces: &[],
         })
     }
 

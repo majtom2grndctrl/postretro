@@ -285,6 +285,11 @@ pub enum SectionId {
     /// Written only when the map has an area light; absent means none.
     /// See `area_glow::AreaGlowSection`.
     AreaGlow = 62,
+    /// Required per-texture see-through class and its shot and sight rules,
+    /// index-aligned with TextureNames. Every map emits it; a level without
+    /// it is stale. ID 63 stays reserved.
+    /// See `surface_class::SurfaceClassSection`.
+    SurfaceClass = 64,
 }
 
 impl SectionId {
@@ -340,6 +345,7 @@ impl SectionId {
             60 => Some(Self::Emissive),
             61 => Some(Self::Seams),
             62 => Some(Self::AreaGlow),
+            64 => Some(Self::SurfaceClass),
             _ => None,
         }
     }
@@ -402,6 +408,7 @@ mod tests {
             SectionId::Emissive,
             SectionId::Seams,
             SectionId::AreaGlow,
+            SectionId::SurfaceClass,
         ];
 
         for section_id in registered {

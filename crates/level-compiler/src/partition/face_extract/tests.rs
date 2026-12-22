@@ -976,6 +976,7 @@ fn extract_below_one_tier_leaf(brushes: &[BrushVolume]) -> (BspTree, FaceExtract
             node_is_tier: &node_is_tier,
             pockets: &pockets,
             exterior: &exterior,
+            see_through: &vec![false; brushes.len()],
         },
     );
     (tree, result)
@@ -1115,6 +1116,7 @@ fn list_strip(tree: &BspTree, x_max: f64, exterior: &HashSet<usize>) -> pocket_l
             node_is_tier: &node_is_tier,
             pockets: &pockets,
             exterior,
+            see_through: &[],
         },
     )
 }

@@ -96,6 +96,7 @@ pub mod sh_runtime_envelope;
 pub mod shadowmask_bake;
 pub mod size_options;
 pub mod streaming_hints;
+pub(crate) mod surface_classes;
 pub(crate) mod surface_materials;
 pub(crate) mod surface_radiance;
 mod telemetry;

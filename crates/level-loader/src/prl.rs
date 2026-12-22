@@ -74,6 +74,8 @@ use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 #[cfg(feature = "load-prl")]
 use postretro_level_format::shadowmask_atlas::{ShadowmaskBlockIndex, SpecOwnerVertex};
 #[cfg(feature = "load-prl")]
+use postretro_level_format::surface_class::SurfaceClassSection;
+#[cfg(feature = "load-prl")]
 use postretro_level_format::teleporters::TeleportersSection;
 #[cfg(feature = "load-prl")]
 use postretro_level_format::texture_cache_keys::TextureCacheKeysSection;
@@ -711,6 +713,11 @@ pub struct LevelWorld {
     /// faces. Empty when the section is absent: the map has no area light.
     #[cfg(feature = "load-prl")]
     pub area_glow: AreaGlowSection,
+    /// Per-texture see-through class with its shot and sight rules (PRL section
+    /// 64), indexed like `texture_names`. The renderer picks each draw bucket's
+    /// pass by it. Required: loader rejects files where the section is absent.
+    #[cfg(feature = "load-prl")]
+    pub surface_classes: SurfaceClassSection,
     /// Always present — loader rejects files without a BVH section.
     #[cfg(feature = "load-prl")]
     pub bvh: BvhTree,
@@ -989,6 +996,8 @@ impl LevelWorld {
             emissive: EmissiveSection::default(),
             #[cfg(feature = "load-prl")]
             area_glow: AreaGlowSection::default(),
+            #[cfg(feature = "load-prl")]
+            surface_classes: SurfaceClassSection::default(),
             #[cfg(feature = "load-prl")]
             bvh: BvhTree {
                 nodes: vec![],
@@ -2219,6 +2228,7 @@ mod tests {
             texture_cache_keys: TextureCacheKeysSection { keys: vec![] },
             emissive: EmissiveSection::default(),
             area_glow: AreaGlowSection::default(),
+            surface_classes: SurfaceClassSection::default(),
             bvh: empty_bvh(),
             lights: vec![],
             light_influences: vec![],
@@ -2338,6 +2348,7 @@ mod tests {
             texture_cache_keys: TextureCacheKeysSection { keys: vec![] },
             emissive: EmissiveSection::default(),
             area_glow: AreaGlowSection::default(),
+            surface_classes: SurfaceClassSection::default(),
             bvh: empty_bvh(),
             lights: vec![],
             light_influences: vec![],
@@ -2411,6 +2422,7 @@ mod tests {
             texture_cache_keys: TextureCacheKeysSection { keys: vec![] },
             emissive: EmissiveSection::default(),
             area_glow: AreaGlowSection::default(),
+            surface_classes: SurfaceClassSection::default(),
             bvh: empty_bvh(),
             lights: vec![],
             light_influences: vec![],
@@ -2572,13 +2584,14 @@ mod tests {
         }
     }
 
-    /// `sections` as written, plus Emissive (id 60) when they name none: a
-    /// fixture that omits another required section still reaches its check.
+    /// `sections` as written, plus Emissive (id 60) and SurfaceClass (id 64)
+    /// when they name none: a fixture that omits another required section still
+    /// reaches its check.
     fn write_prl_fixture_raw(
         mut sections: Vec<prl_format::SectionBlob>,
         name: &str,
     ) -> std::path::PathBuf {
-        crate::prl_load_test_fixtures::complete_emissive_section(&mut sections);
+        crate::prl_load_test_fixtures::complete_texture_table_sections(&mut sections);
         let tmp = std::env::temp_dir().join(name);
         let mut file = std::fs::File::create(&tmp).unwrap();
         prl_format::write_prl(&mut file, &sections).unwrap();
@@ -5219,6 +5232,104 @@ mod tests {
             "got {err:?}"
         );
         std::fs::remove_file(&tmp).ok();
+    }
+
+    /// A two-face, two-texture level whose SurfaceClass bytes are `table`.
+    fn surface_class_level(table: Vec<u8>, name: &str) -> std::path::PathBuf {
+        write_prl_fixture(
+            vec![
+                geometry_blob(sample_geometry()),
+                bvh_blob(sample_bvh_section()),
+                texture_names_blob(&["signs/bar", "metal/plate"]),
+                default_texture_cache_keys_blob(),
+                default_fog_volumes_blob(),
+                prl_format::SectionBlob {
+                    section_id: SectionId::SurfaceClass as u32,
+                    version: postretro_level_format::surface_class::SURFACE_CLASS_VERSION,
+                    data: table,
+                },
+            ],
+            name,
+        )
+    }
+
+    #[test]
+    fn load_prl_carries_each_textures_class_and_rules_into_the_world() {
+        use postretro_level_format::surface_class::{
+            SeeThroughRules, SurfaceClass, SurfaceRule, TextureSurface,
+        };
+        let table = SurfaceClassSection {
+            textures: vec![
+                TextureSurface::Cutout(SeeThroughRules {
+                    shots: SurfaceRule::Stop,
+                    sight: SurfaceRule::Pass,
+                }),
+                TextureSurface::Opaque,
+            ],
+        };
+        let tmp = surface_class_level(table.to_bytes(), "postretro_test_surface_class_loads.prl");
+        let world = load_prl(tmp.to_str().unwrap()).expect("a level with id 64 loads");
+        let fence = world.surface_classes.texture(0);
+        assert_eq!(fence.class(), SurfaceClass::Cutout);
+        assert_eq!(
+            (fence.shots(), fence.sight()),
+            (SurfaceRule::Stop, SurfaceRule::Pass)
+        );
+        assert_eq!(world.surface_classes.texture(1), TextureSurface::Opaque);
+        std::fs::remove_file(&tmp).ok();
+    }
+
+    #[test]
+    fn load_prl_rejects_a_level_without_the_surface_class_section_as_stale() {
+        let sections: Vec<_> = complete_prl_fixture_sections(vec![
+            geometry_blob(sample_geometry()),
+            bvh_blob(sample_bvh_section()),
+            default_texture_cache_keys_blob(),
+            default_fog_volumes_blob(),
+            emissive_blob(&EmissiveSection::default()),
+        ]);
+        let tmp = std::env::temp_dir().join("postretro_test_missing_surface_class.prl");
+        let mut file = std::fs::File::create(&tmp).unwrap();
+        prl_format::write_prl(&mut file, &sections).unwrap();
+        let err = load_prl(tmp.to_str().unwrap()).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                PrlLoadError::StaleFormatMissingSection {
+                    section: "SurfaceClass",
+                    id: 64,
+                }
+            ),
+            "got {err:?}"
+        );
+        std::fs::remove_file(&tmp).ok();
+    }
+
+    #[test]
+    fn load_prl_refuses_a_surface_class_table_that_does_not_fit_the_level() {
+        let mut unknown_class = SurfaceClassSection::opaque(2).to_bytes();
+        unknown_class[6] = 3;
+        let mut opaque_with_rule = SurfaceClassSection::opaque(2).to_bytes();
+        opaque_with_rule[9] = 1;
+        for (case, table, expected) in [
+            (
+                "texture count",
+                SurfaceClassSection::opaque(1).to_bytes(),
+                "1 texture records for 2 texture names",
+            ),
+            ("class", unknown_class, "texture 0 class 3 is unknown"),
+            ("opaque rule", opaque_with_rule, "texture 1 is opaque"),
+        ] {
+            let tmp = surface_class_level(table, "postretro_test_surface_class_refused.prl");
+            match load_prl(tmp.to_str().unwrap()).unwrap_err() {
+                PrlLoadError::SectionValidation { section, message } => {
+                    assert_eq!(section, "SurfaceClass", "{case}");
+                    assert!(message.contains(expected), "{case}: {message}");
+                }
+                other => panic!("{case}: got {other:?}"),
+            }
+            std::fs::remove_file(&tmp).ok();
+        }
     }
 
     fn area_glow_level(area_glow: &[u8], name: &str) -> std::path::PathBuf {

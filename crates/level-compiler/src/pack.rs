@@ -56,6 +56,7 @@ use postretro_level_format::sdf_atlas::SdfAtlasSection;
 use postretro_level_format::seams::SeamsSection;
 use postretro_level_format::sh_volume::OctahedralShVolumeSection;
 use postretro_level_format::shadowmask_atlas::ShadowmaskAtlasSection;
+use postretro_level_format::surface_class::SurfaceClassSection;
 use postretro_level_format::teleporters::TeleportersSection;
 use postretro_level_format::texture_cache_keys::TextureCacheKeysSection;
 use postretro_level_format::trigger_volumes::TriggerVolumesSection;
@@ -491,6 +492,8 @@ pub fn pack_and_write_portals_with_billboard_scatter(
     // Nor a material stage: no texture is known to have an `_e` map, so every
     // texture packs no glow.
     let emissive = EmissiveSection::dark(geo_result.texture_names.names.len());
+    // Nor a class pass: every texture is opaque.
+    let surface_classes = SurfaceClassSection::opaque(geo_result.texture_names.names.len());
     pack_and_write_portals_with_billboard_scatter_finalized(
         output,
         geo_result,
@@ -522,6 +525,7 @@ pub fn pack_and_write_portals_with_billboard_scatter(
         fog_cell_masks,
         &emissive,
         None,
+        &surface_classes,
         sdf_atlas,
         navmesh,
         kinematic_geometry,
@@ -586,6 +590,8 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
     emissive: &EmissiveSection,
     // AreaGlow (id 62); written only when the map has an area light.
     area_glow: Option<&postretro_level_format::area_glow::AreaGlowSection>,
+    // SurfaceClass (id 64), written for every map.
+    surface_classes: &SurfaceClassSection,
     sdf_atlas: Option<&SdfAtlasSection>,
     navmesh: Option<&NavMeshSection>,
     kinematic_geometry: Option<&KinematicGeometrySection>,
@@ -769,6 +775,7 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
         fog_cell_masks,
         emissive,
         area_glow,
+        surface_classes,
         sdf_atlas,
         navmesh,
         kinematic_geometry,

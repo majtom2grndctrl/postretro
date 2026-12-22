@@ -28,6 +28,8 @@ use crate::parse;
 use crate::partition::BspTree;
 use crate::pipeline::runtime_cells::{OccluderPartition, RuntimeCells, ShippedCells};
 use crate::portals::Portal;
+use crate::surface_classes::SurfaceClasses;
+use crate::texture_mips::TextureIndex;
 
 /// The fixtures the SH/lightmap determinism gates loop over. Names (no extension) under
 /// `content/dev/maps/`. gate-heavily-lit is the compact, purpose-built heavily-lit
@@ -137,7 +139,7 @@ pub fn load_fixture(name: &str) -> FixturePipeline {
     load_map(&path)
 }
 
-/// Run parse → occluder partition → runtime cells → geometry → BVH on a
+/// Run parse → class pass → occluder partition → runtime cells → geometry → BVH on a
 /// `.map`, as the pipeline runs those stages.
 pub fn load_map(path: &Path) -> FixturePipeline {
     let name = path.display();
@@ -146,21 +148,22 @@ pub fn load_map(path: &Path) -> FixturePipeline {
 
     let pitch_m = crate::partition::resolve_cell_pitch(map_data.cell_grid_pitch_m)
         .unwrap_or_else(|e| panic!("cell pitch {name}: {e}"));
+    let textures = TextureIndex::of_root(&crate::resolve_texture_root(path));
+    let see_through =
+        SurfaceClasses::of_map(&map_data, &textures).see_through_brushes(&map_data.brush_volumes);
     let ShippedCells {
         partition: OccluderPartition { result, .. },
         full_exterior,
         runtime,
         ..
-    } = ShippedCells::of_map(&map_data, pitch_m)
+    } = ShippedCells::of_classed_map(&map_data, &see_through, pitch_m)
         .unwrap_or_else(|e| panic!("partition {name}: {e}"));
     if !map_data.area_lights.is_empty() {
-        let has_emissive_map =
-            crate::texture_mips::emissive_map_lookup(&crate::resolve_texture_root(path));
         crate::area_light::resolve_area_lights(
             &mut map_data,
             &result.faces,
             &result.exterior_sides,
-            has_emissive_map,
+            |name| textures.has_emissive_map(name),
         )
         .unwrap_or_else(|e| panic!("area lights {name}: {e}"));
     }

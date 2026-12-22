@@ -17,6 +17,7 @@ use prl_build_support::{REACH_VERIFY_ENV, prl_build};
 
 const SUMMARY_LABELS: &[&str] = &[
     "Parsing",
+    "Surface Classes",
     "Partitioning",
     "DataScript",
     "Light Setup",

@@ -187,6 +187,7 @@ pub(crate) fn build_full_renderer(
         wireframe_cull_status_pipeline,
         wireframe_visible_pipeline,
         depth_prepass_pipeline,
+        cutout_depth_pipeline,
         shadow_vs_bgl,
         shadow_depth_pipeline,
     } = build_renderer_pipelines(
@@ -369,6 +370,7 @@ pub(crate) fn build_full_renderer(
     Ok(FullRenderer {
         pipeline,
         depth_prepass_pipeline,
+        cutout_depth_pipeline,
         frame_timing,
         level: None,
         resident_levels: Vec::new(),

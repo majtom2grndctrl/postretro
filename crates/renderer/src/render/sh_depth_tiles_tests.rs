@@ -464,6 +464,7 @@ fn tile_texture_bytes_are_ledgered_while_installed_and_gone_after_unload() {
                     kinematic_geometry: None,
                     cells: &[],
                     texture_materials: &[],
+                    texture_surfaces: &[],
                 },
                 Default::default(),
             )

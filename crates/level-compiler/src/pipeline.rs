@@ -8,7 +8,9 @@ use crate::bake_control::BakeControl;
 use crate::digest::{Digested, GeometryState, LazyGeometryDigests};
 use crate::governor::Governor;
 use crate::reporter::{ProgressLedger, Reporter, Timings, UnitKind, WallSpan};
-use crate::{Args, lightmap_config, resolve_data_script_source};
+use crate::surface_classes::SurfaceClasses;
+use crate::texture_mips::TextureIndex;
+use crate::{Args, lightmap_config, resolve_data_script_source, resolve_texture_root};
 
 mod animated_atlas_stage;
 mod atlas_stage;
@@ -73,6 +75,9 @@ pub use stage_registry::{StageDescriptor, StageId, planned_stages};
 
 /// The build-start cache prune and use journal, before Parsing.
 const CACHE_OPEN_ROW: &str = "Cache Open";
+
+/// Reading each brush texture's class from its diffuse, before Partitioning.
+const SURFACE_CLASSES_ROW: &str = "Surface Classes";
 
 /// Encoding the runtime lights, their influence and tags, the map entities,
 /// the fog volumes and the fog cell masks, after the lightmap.
@@ -199,6 +204,13 @@ fn run_after_parsing(
         );
     }
 
+    // Which brushes seal is a fact of their textures, so the tree waits on it.
+    let class_pass_started = Instant::now();
+    let texture_index = TextureIndex::of_root(&resolve_texture_root(&args.input));
+    let surface_classes = SurfaceClasses::of_map(&map_data, &texture_index);
+    let see_through_brushes = surface_classes.see_through_brushes(&map_data.brush_volumes);
+    timings.row(SURFACE_CLASSES_ROW, WallSpan::since(class_pass_started));
+
     let runtime_cells::OccluderPartition {
         result,
         tier,
@@ -210,6 +222,7 @@ fn run_after_parsing(
         pitch_m,
     } = partition_stage::run_partitioning(
         &map_data,
+        &see_through_brushes,
         args.verbose,
         args.fail_on_leak,
         &reporter,
@@ -217,7 +230,7 @@ fn run_after_parsing(
     )?;
 
     let (buried_lights, light_setup_span) =
-        light_setup_stage::resolve_area_and_buried_lights(args, &mut map_data, &result)?;
+        light_setup_stage::resolve_area_and_buried_lights(&mut map_data, &result, &texture_index)?;
     let light_setup_stage::DataScriptStage {
         data_script_section,
         membership_manifest,
@@ -361,7 +374,7 @@ fn run_after_parsing(
     let (prm_root, material_stage) = texture_stage::run_materials(
         args,
         &geo_result.texture_names.names,
-        &texture_root,
+        &texture_index,
         &reporter,
         &mut timings,
     )?;
@@ -785,11 +798,16 @@ fn run_after_parsing(
         texture_names: &geo_result.texture_names.names,
         map_entities: &map_data.map_entities,
         texture_root: &texture_root,
+        textures: &texture_index,
         prm_root: &prm_root,
         material_stage,
         reporter: &reporter,
         timings: &mut timings,
     })?;
+
+    // TextureNames is complete here: fluid-only names are appended, and a
+    // name no brush side wears is opaque.
+    let surface_class_section = surface_classes.section(&geo_result.texture_names.names);
 
     let (emissive_section, area_glow_section) =
         emissive_stage::resolve_membership(emissive_stage::MembershipInputs {
@@ -948,6 +966,7 @@ fn run_after_parsing(
         fog_cell_masks: fog_cell_masks_section.as_ref(),
         emissive: &emissive_section,
         area_glow: area_glow_section.as_ref(),
+        surface_classes: &surface_class_section,
         sdf_atlas: sdf_atlas_section.as_ref(),
         navmesh: navmesh_section.as_ref(),
         kinematic_geometry: kinematic_geometry_section.as_ref(),

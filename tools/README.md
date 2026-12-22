@@ -91,6 +91,13 @@ siblings are untagged linear grey. Its test checks every byte. Run with
 `python3 tools/gen_specular_texel_fixtures.py`; its tests run with
 `python3 -m unittest discover -s tools/tests -p test_gen_specular_texel_fixtures.py`.
 
+### `gen_see_through_fixtures.py`
+
+Generates the see-through fixture textures in `content/dev/textures/test/`: `metal_fence_cutout`, an RGBA bar
+lattice whose holes are alpha 0, worn by the `see-through-fence` dev map. Standard library only, no randomness.
+Its test checks every texel. Run with `python3 tools/gen_see_through_fixtures.py`; its tests run with
+`python3 -m unittest discover -s tools/tests -p test_gen_see_through_fixtures.py`.
+
 ### `gen_dev_glyphs.py`
 
 Generates the dev mod's placeholder input glyph art: one PNG per input name for

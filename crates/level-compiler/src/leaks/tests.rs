@@ -24,6 +24,7 @@ fn check_fixture(name: &str, from: &[[f64; 3]]) -> (MapData, LeakCheck) {
     let map = crate::parse::parse_map_file(&fixture(name), MapFormat::IdTech2).expect("parses");
     let partition = runtime_cells::partition_with_occluders(
         &map.brush_volumes,
+        &vec![false; map.brush_volumes.len()],
         &map.kinematic_movers,
         runtime_cells::quake_pitch_m(),
     )

@@ -68,6 +68,9 @@ pub struct PocketScope<'a> {
     pub pockets: &'a InteriorPockets,
     /// Exterior full-tree leaves: a piece facing them emits no face.
     pub exterior: &'a HashSet<usize>,
+    /// Per brush, whether it is see-through: outside the tree, so it buries
+    /// no side, while its own sides project and are cut as any other's.
+    pub see_through: &'a [bool],
 }
 
 /// Extract faces from a one-tier tree: every node is a tier node, every
@@ -85,6 +88,7 @@ pub fn extract_faces(tree: &mut BspTree, brushes: &[BrushVolume]) -> FaceExtract
             node_is_tier: &node_is_tier,
             pockets: &pockets,
             exterior: &exterior,
+            see_through: &vec![false; brushes.len()],
         },
     )
 }
@@ -92,8 +96,8 @@ pub fn extract_faces(tree: &mut BspTree, brushes: &[BrushVolume]) -> FaceExtract
 /// Extract the world face list per (brush side, interior pocket).
 ///
 /// Sides go in content order. Each clips through the tier's nodes only;
-/// inside a tier leaf with a sub-tree, every other brush covering part of the
-/// fragment from the front subtracts its cross-section, in brush content
+/// inside a tier leaf with a sub-tree, every other solid brush covering part
+/// of the fragment from the front subtracts its cross-section, in brush content
 /// order, at the BSP's classification tolerance; each convex piece left is
 /// listed in the leaf naming the pocket in front of it, where coplanar dedup
 /// runs. A tier leaf that is a single full-tree leaf needs no subtraction:
@@ -120,7 +124,7 @@ pub fn extract_pocket_faces(
     // follow the brush set's geometry and never its brush or side order.
     let mut side_records = collect_side_records(brushes);
     side_records.sort_by(SideRecord::content_order);
-    let burying = BuryingBrushes::new(brushes);
+    let burying = BuryingBrushes::new(brushes, scope.see_through);
 
     let mut faces: Vec<Face> = Vec::new();
     let mut coplanar_conflicts: Vec<CoplanarConflict> = Vec::new();

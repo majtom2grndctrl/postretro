@@ -390,6 +390,7 @@ pub(super) fn with_faces<R>(
         kinematic_geometry: None,
         cells: &cells,
         texture_materials: &[],
+        texture_surfaces: &[],
     })
 }
 

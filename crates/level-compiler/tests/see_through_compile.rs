@@ -1,0 +1,235 @@
+//! The `see-through-fence` dev map: a brush wearing a cutout texture keeps its
+//! faces and joins no tree, so the two rooms its doorway joins stay open. The
+//! same map with an opaque texture in the fence's place seals the doorway.
+//! See: context/lib/build_pipeline.md §Compiler pipeline
+
+mod prl_build_support;
+
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
+
+use postretro_level_format::bvh::BvhSection;
+use postretro_level_format::cells::CellsSection;
+use postretro_level_format::geometry::GeometrySection;
+use postretro_level_format::portals::PortalsSection;
+use postretro_level_format::surface_class::{
+    SurfaceClass, SurfaceClassSection, SurfaceRule, TextureSurface,
+};
+use postretro_level_format::texture_names::TextureNamesSection;
+use postretro_level_format::{SectionId, read_container, read_section_data};
+
+use prl_build_support::{BuildDir, link_dev_textures, prl_build};
+
+const UNIT: f32 = 0.0254;
+const FENCE: &str = "test/metal_fence_cutout";
+/// An opaque texture for the fence's brush.
+const OPAQUE: &str = "test/metal_polished";
+
+struct Level {
+    names: Vec<String>,
+    classes: SurfaceClassSection,
+    geometry: GeometrySection,
+    bvh: BvhSection,
+    cells: CellsSection,
+    portals: PortalsSection,
+}
+
+fn workspace() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// Compile the fixture with the fence brush wearing `texture`.
+fn compile_wearing(texture: &str) -> Level {
+    let source = workspace().join("content/dev/maps/see-through-fence.map");
+    let map = std::fs::read_to_string(&source).expect("read the fixture");
+    assert_eq!(map.matches(&format!(") {FENCE} ")).count(), 6, "one brush");
+    let dir = BuildDir::temp();
+    link_dev_textures(dir.path());
+    let maps = dir.path().join("maps");
+    std::fs::create_dir(&maps).unwrap();
+    let input = maps.join("fence.map");
+    std::fs::write(&input, map.replace(FENCE, texture)).unwrap();
+    let output = dir.path().join("fence.prl");
+    let run = prl_build()
+        .arg(&input)
+        .arg("-o")
+        .arg(&output)
+        .arg("--baked-root")
+        .arg(dir.path().join("baked"))
+        .args(["--no-tui", "--no-cache"])
+        .output()
+        .expect("spawn prl-build");
+    assert!(
+        run.status.success(),
+        "prl-build failed:\n{}{}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+
+    let mut cursor = Cursor::new(std::fs::read(&output).expect("read PRL"));
+    let meta = read_container(&mut cursor).expect("container");
+    let mut section = |id: SectionId| {
+        read_section_data(&mut cursor, &meta, id as u32)
+            .expect("read section")
+            .unwrap_or_else(|| panic!("no {id:?} section"))
+    };
+    Level {
+        names: TextureNamesSection::from_bytes(&section(SectionId::TextureNames))
+            .unwrap()
+            .names,
+        classes: SurfaceClassSection::from_bytes(&section(SectionId::SurfaceClass)).unwrap(),
+        geometry: GeometrySection::from_bytes(&section(SectionId::Geometry)).unwrap(),
+        bvh: BvhSection::from_bytes(&section(SectionId::Bvh)).unwrap(),
+        cells: CellsSection::from_bytes(&section(SectionId::Cells)).unwrap(),
+        portals: PortalsSection::from_bytes(&section(SectionId::Portals)).unwrap(),
+    }
+}
+
+/// A map-space point (TrenchBroom units, Z up) in engine metres.
+fn engine([x, y, z]: [f32; 3]) -> [f32; 3] {
+    [-y * UNIT, z * UNIT, -x * UNIT]
+}
+
+impl Level {
+    fn texture(&self, name: &str) -> usize {
+        self.names
+            .iter()
+            .position(|candidate| candidate == name)
+            .unwrap_or_else(|| panic!("no texture `{name}` in {:?}", self.names))
+    }
+
+    /// The open cells whose bounds hold the map-space point `at`.
+    fn cells_at(&self, at: [f32; 3]) -> Vec<u32> {
+        let at = engine(at);
+        let found: Vec<u32> = (0..self.cells.cells.len() as u32)
+            .filter(|&id| {
+                let cell = &self.cells.cells[id as usize];
+                !cell.is_solid()
+                    && !cell.is_exterior()
+                    && (0..3).all(|axis| {
+                        (cell.bounds_min[axis]..=cell.bounds_max[axis]).contains(&at[axis])
+                    })
+            })
+            .collect();
+        assert!(!found.is_empty(), "no open cell holds {at:?}");
+        found
+    }
+
+    /// Whether a chain of portals joins the two rooms.
+    fn rooms_join(&self) -> bool {
+        let mut reached = self.cells_at([128.0, 96.0, 104.0]);
+        let far = self.cells_at([128.0, 432.0, 104.0]);
+        let mut next = 0;
+        while next < reached.len() {
+            let cell = reached[next];
+            next += 1;
+            for portal in &self.portals.portals {
+                let across = match cell {
+                    cell if cell == portal.front_leaf => portal.back_leaf,
+                    cell if cell == portal.back_leaf => portal.front_leaf,
+                    _ => continue,
+                };
+                if !reached.contains(&across) {
+                    reached.push(across);
+                }
+            }
+        }
+        far.iter().any(|cell| reached.contains(cell))
+    }
+}
+
+#[test]
+fn a_cutout_fence_emits_its_charted_faces_and_leaves_its_doorway_open() {
+    let level = compile_wearing(FENCE);
+    let fence = level.texture(FENCE);
+    let surface = level.classes.texture(fence);
+    assert_eq!(surface.class(), SurfaceClass::Cutout);
+    assert_eq!(
+        (surface.shots(), surface.sight()),
+        (SurfaceRule::Pass, SurfaceRule::Pass)
+    );
+    assert_eq!(level.classes.textures.len(), level.names.len());
+    assert_eq!(
+        level
+            .classes
+            .textures
+            .iter()
+            .filter(|&&entry| entry != TextureSurface::Opaque)
+            .count(),
+        1,
+        "no other texture is see-through"
+    );
+
+    // Two: the fence fills its doorway, so its other four sides lie flush on
+    // the jambs, the lintel and the floor, which bury them. Neither broad face
+    // is split, because nothing in the doorway cuts it.
+    let faces: Vec<usize> = (0..level.geometry.faces.len())
+        .filter(|&face| level.geometry.faces[face].texture_index as usize == fence)
+        .collect();
+    assert_eq!(faces.len(), 2, "one face per side of the fence");
+    let mut planes = Vec::new();
+    for face in faces {
+        let leaf = level
+            .bvh
+            .leaves
+            .iter()
+            .filter(|leaf| leaf.material_bucket_id as usize == fence)
+            .nth(planes.len())
+            .expect("the BVH draws the face");
+        let cell = &level.cells.cells[level.geometry.faces[face].leaf_index as usize];
+        assert!(cell.is_drawable() && !cell.is_solid() && !cell.is_exterior());
+        assert!(level.cells.cells[leaf.cell_id as usize].is_drawable());
+
+        let range = leaf.index_offset as usize..(leaf.index_offset + leaf.index_count) as usize;
+        let vertices: Vec<_> = level.geometry.indices[range]
+            .iter()
+            .map(|&index| &level.geometry.vertices[index as usize])
+            .collect();
+        let span = |of: &dyn Fn(usize) -> f32| {
+            let values = (0..vertices.len()).map(of);
+            values.clone().fold(f32::MIN, f32::max) - values.fold(f32::MAX, f32::min)
+        };
+        // The doorway is 64 by 96 units; its normal runs along map y.
+        let size = [0, 1, 2].map(|axis| span(&|at| vertices[at].position[axis]) / UNIT);
+        for (got, want) in size.into_iter().zip([0.0, 96.0, 64.0]) {
+            assert!((got - want).abs() < 0.01, "face spans {size:?} units");
+        }
+        // A chart covers an area of its lightmap block; no vertex pair of an
+        // uncharted face does.
+        for axis in 0..2 {
+            assert!(
+                span(&|at| vertices[at].decode_lightmap_uv()[axis]) > 0.0,
+                "the face has no lightmap chart"
+            );
+        }
+        planes.push(-vertices[0].position[0] / UNIT);
+    }
+    planes.sort_by(f32::total_cmp);
+    assert!((planes[0] - 260.0).abs() < 0.01 && (planes[1] - 268.0).abs() < 0.01);
+
+    assert!(level.rooms_join(), "a cutout fence seals no doorway");
+}
+
+#[test]
+fn an_opaque_texture_in_the_fences_place_seals_the_doorway() {
+    let level = compile_wearing(OPAQUE);
+    let brush = level.texture(OPAQUE);
+    assert!(
+        level
+            .classes
+            .textures
+            .iter()
+            .all(|&entry| entry == TextureSurface::Opaque)
+    );
+    assert_eq!(
+        level
+            .geometry
+            .faces
+            .iter()
+            .filter(|face| face.texture_index as usize == brush)
+            .count(),
+        2,
+        "the same two sides face open space"
+    );
+    assert!(!level.rooms_join(), "a solid brush seals the doorway");
+}

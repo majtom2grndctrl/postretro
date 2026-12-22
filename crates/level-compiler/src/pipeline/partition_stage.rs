@@ -41,13 +41,15 @@ pub(crate) fn watertight_open_edge_provenance(
 }
 
 /// The Partitioning stage: the occluder-tier partition, its exterior flood,
-/// and the world faces per (side, pre-collapse pocket). Every face reader
+/// and the world faces per (side, pre-collapse pocket), `see_through`
+/// flagging the brushes that seal nothing. Every face reader
 /// (area-light exposure, the watertightness check, the runtime cells,
 /// geometry and the leaf face counts) reads these faces, after the flood.
 /// The leak test runs on the same flood's portals: each leaking point entity
 /// warns, and `fail_on_leak` fails the build on one.
 pub(super) fn run_partitioning(
     map_data: &map_data::MapData,
+    see_through: &[bool],
     verbose: bool,
     fail_on_leak: bool,
     reporter: &Arc<dyn Reporter>,
@@ -57,6 +59,7 @@ pub(super) fn run_partitioning(
     let cell_pitch_m = partition::resolve_cell_pitch(map_data.cell_grid_pitch_m)?;
     let partition = runtime_cells::partition_with_occluders(
         &map_data.brush_volumes,
+        see_through,
         &map_data.kinematic_movers,
         cell_pitch_m,
     )?

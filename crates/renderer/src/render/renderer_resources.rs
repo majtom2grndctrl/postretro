@@ -20,6 +20,7 @@ use super::level_resource_set::{LevelSetId, PreviousLevelSet};
 use super::renderer_types::FullRenderer;
 use super::smoke::SpriteCollectionAssetSource;
 use super::*;
+use postretro_level_format::surface_class::SurfaceClass;
 use postretro_memory::{Family, Lifetime};
 use postretro_render_cpu::sh_residency::{ShResidencyDrainError, ShResidencyPlan};
 
@@ -426,6 +427,11 @@ pub(in crate::render) fn build_level_set_core(
         loaded_textures: Vec::new(),
         gpu_textures: Vec::new(),
         stored_texture_materials: geometry.texture_materials.to_vec(),
+        texture_surfaces: geometry.texture_surfaces.to_vec(),
+        has_cutout_texture: geometry
+            .texture_surfaces
+            .iter()
+            .any(|surface| surface.class() == SurfaceClass::Cutout),
         vertex_buffer: world.vertex_buffer,
         spec_owner_buffer: world.spec_owner_buffer,
         emissive_volumes,

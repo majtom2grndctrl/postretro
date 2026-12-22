@@ -41,6 +41,8 @@ fn report(args: &Args) -> anyhow::Result<Value> {
     let pitch_m = partition::resolve_cell_pitch(map_data.cell_grid_pitch_m)?;
     let partition = runtime_cells::partition_with_occluders(
         &map_data.brush_volumes,
+        // This mode reads no texture, so every brush seals here.
+        &vec![false; map_data.brush_volumes.len()],
         &map_data.kinematic_movers,
         pitch_m,
     )?;

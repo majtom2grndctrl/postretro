@@ -13,6 +13,7 @@ pub(crate) struct RendererPipelines {
     pub wireframe_cull_status_pipeline: wgpu::RenderPipeline,
     pub wireframe_visible_pipeline: wgpu::RenderPipeline,
     pub depth_prepass_pipeline: wgpu::RenderPipeline,
+    pub cutout_depth_pipeline: wgpu::RenderPipeline,
     pub shadow_vs_bgl: wgpu::BindGroupLayout,
     pub shadow_depth_pipeline: wgpu::RenderPipeline,
 }
@@ -321,6 +322,12 @@ pub(crate) fn build_renderer_pipelines(
         cache: None,
     });
 
+    let cutout_depth_pipeline = cutout_depth::build_cutout_depth_pipeline(
+        device,
+        uniform_bind_group_layout,
+        texture_bind_group_layout,
+    );
+
     // Spot shadow pipeline: shared across all SHADOW_POOL_SIZE slots via dynamic-offset uniform.
     // Depth bias (constant=2, slope=1.5) suppresses acne without Peter-Panning.
     let shadow_vs_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -393,6 +400,7 @@ pub(crate) fn build_renderer_pipelines(
         wireframe_cull_status_pipeline,
         wireframe_visible_pipeline,
         depth_prepass_pipeline,
+        cutout_depth_pipeline,
         shadow_vs_bgl,
         shadow_depth_pipeline,
     }

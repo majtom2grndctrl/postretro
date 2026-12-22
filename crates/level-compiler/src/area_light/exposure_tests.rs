@@ -20,8 +20,9 @@ use crate::map_data::{LightType, MapLight};
 use crate::map_format::MapFormat;
 use crate::parse::{parse_map_file, quake_to_engine};
 use crate::partition::{ExteriorSide, find_leaf_for_point};
-use crate::pipeline::runtime_cells::{OccluderPartition, partition_with_occluders, quake_pitch_m};
+use crate::pipeline::runtime_cells::{OccluderPartition, ShippedCells};
 use crate::texel_footprint::has_emitter_sphere;
+use crate::texture_mips::TextureIndex;
 
 /// Quake map units to engine metres.
 const UNIT: f64 = 0.0254;
@@ -111,10 +112,11 @@ fn resolve(map_text: &str) -> anyhow::Result<(MapData, Vec<Face>, Vec<ExteriorSi
     let content = content(map_text);
     let mut map = parse_map_file(&content.map, MapFormat::IdTech2)?;
     let OccluderPartition { result, .. } =
-        partition_with_occluders(&map.brush_volumes, &map.kinematic_movers, quake_pitch_m())?;
-    let lookup =
-        crate::texture_mips::emissive_map_lookup(&crate::resolve_texture_root(&content.map));
-    resolve_area_lights(&mut map, &result.faces, &result.exterior_sides, lookup)?;
+        ShippedCells::build(&map.brush_volumes, &map.kinematic_movers)?.partition;
+    let textures = TextureIndex::of_root(&crate::resolve_texture_root(&content.map));
+    resolve_area_lights(&mut map, &result.faces, &result.exterior_sides, |name| {
+        textures.has_emissive_map(name)
+    })?;
     Ok((map, result.faces, result.exterior_sides))
 }
 
@@ -477,8 +479,9 @@ fn a_light_in_a_leaking_map_fails_saying_its_e_faces_were_culled() {
         result,
         full_exterior: exterior,
         ..
-    } = partition_with_occluders(&map.brush_volumes, &map.kinematic_movers, quake_pitch_m())
-        .unwrap();
+    } = ShippedCells::build(&map.brush_volumes, &map.kinematic_movers)
+        .unwrap()
+        .partition;
     let area = map.area_lights[0].clone();
     assert!(
         result

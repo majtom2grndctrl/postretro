@@ -124,6 +124,7 @@ fn assert_summary_structure(name: &str, built: &Built) {
         .map(|row| (row.parent, row.label, row.duration, row.spans.len()))
         .collect();
     for label in [
+        super::SURFACE_CLASSES_ROW,
         LIGHT_SETUP_ROW,
         WATERTIGHTNESS_ROW,
         PROBE_GRID_ROW,

@@ -8,7 +8,8 @@ read at: c611cd973
 - Claim: move-only commit `b95ea158a`, pushed to `origin/main` 2026-12-22 with roadmap commit `5b5939d23`. Feature branch: `claude/transparency-translucency-textures-52c79b`.
 - Owner approved the plan in chat on 2026-12-22, delegated answers and limits included.
 - Source verification: five read-only reviewers re-opened every symbol cited by Decisions, Path and `research.md` at `c611cd973`: compiler geometry, textures and classes, renderer, shots and sight, movers. The integrator re-read the split-plane walk, `BuryingBrushes`, parry's filtered cast, `SolidCells`, the NPC proposal order, the scene-alpha path and the static brush-list readers.
-- Nothing is built or tested yet. No worktree or checkout here has a `target/`, so the first build is cold.
+- Failures reported on the unchanged base too, not this build's: renderer lib `ui_md_states_the_change_gated_text_contract`, `smooth_specular_matches_the_frozen_pre_change_function`, `sh_install_cost_run_reports_a_drain_larger_than_every_earlier_one_cold`; `postretro-cli` tests do not compile on Windows (`RefusesNewFiles`); `render-cpu/src/frame_budget.rs` fails clippy.
+- Every later task reruns `no_see_through_byte_identity` with `POSTRETRO_SEE_THROUGH_BASELINE_DIR` set to `target/see-through-baseline`.
 - After approval every task runs through preflight and review with no per-task check-in. Stop only for a false Decision premise or a material change to a Decision or Acceptance row.
 
 ## Corrections
@@ -187,7 +188,7 @@ The integrating executor owns every commit, shared contract, Cargo run and this 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
 | 0 | Baselines from the unmodified build, before any engine edit: a compiled map's section bytes, an opaque sidecar's key and bytes, a capture of a one-fluid-volume map on this machine. Record the commit, commands and digests | integrating executor | — | done: eight maps, one water frame, 20 opaque sidecars. Digests and commands in `baselines.md` |
-| 1 | The brief's first slice: one cutout fence brush between two sealed rooms, compiled non-solid with charted faces and drawn through the alpha-tested pre-pass. Carries only what that needs: class from alpha, id 64, the partition mask, the cutout sweep. Falsifies face emission outside the tree | one worker | 0 | |
+| 1 | The brief's first slice: one cutout fence brush between two sealed rooms, compiled non-solid with charted faces and drawn through the alpha-tested pre-pass. Carries only what that needs: class from alpha, id 64, the partition mask, the cutout sweep. Falsifies face emission outside the tree | one worker | 0 | done: premise holds, 2 charted faces from a brush outside the tree, rooms joined by a portal. `see_through_compile` 2, `no_see_through_byte_identity` 8 maps, `mover_bounded_bake_goldens` 2, `capture_see_through` 1 passed; frame viewed |
 | 2 | Class pass in full: `materials.toml` keys and load order, class by normalised name, memo, warnings, fluid-only names, leak-only mode, every table refusal, Build Summary (AC 2, 3, 7–9, 14, 15) | one worker | 1 | |
 | 3 | Mips and sidecar: alpha-weighted colour, coverage, class in the key, sunk height (AC 1, 4–6, 30–33). `prm::STAGE_VERSION` stays; model and sprite callers pass no class | one worker | 2 | |
 | 4 | Projection: near-plane routing, coplanar winner, same-texture burying, fluid burial, leak naming with `postretro map leaks`, buried lights, switch reach (AC 16–21, 24, 29) | one worker | 2 | |

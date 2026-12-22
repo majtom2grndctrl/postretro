@@ -13,7 +13,7 @@ use crate::fixture_pipeline::FixturePipeline;
 use crate::light_seed_axis::light_seed_axis;
 use crate::lightmap_bake::soft_visibility_one_sample;
 use crate::surface_materials::stats::BounceMaterials;
-use crate::texture_mips::{StageTextureBytes, bake_materials_into};
+use crate::texture_mips::{StageTextureBytes, TextureIndex, bake_materials_into};
 use postretro_level_format::geometry::NO_TEXTURE;
 use postretro_render_cpu::sh_compose::{AnimatedLightScaleDescriptor, animated_light_scale};
 
@@ -49,7 +49,7 @@ impl Room {
     fn materials(&self, saturation: f32) -> BounceMaterials {
         let bake = bake_materials_into(
             &self.pipeline.geometry.texture_names.names,
-            &self.dir.path().join("textures"),
+            &TextureIndex::of_root(&self.dir.path().join("textures")),
             &self.dir.path().join("materials"),
             &mut StageTextureBytes::new(),
             true,

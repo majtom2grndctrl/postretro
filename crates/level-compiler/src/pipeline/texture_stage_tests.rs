@@ -28,7 +28,7 @@ fn material_stage_rejects_bad_saturation_before_baking_any_texture() {
         for saturation in [-0.1, 1.1, f32::NAN, f32::INFINITY] {
             let error = bake_world_materials_at(
                 &names,
-                &textures,
+                &TextureIndex::of_root(&textures),
                 &prm_root,
                 no_materials_toml(),
                 saturation,
@@ -44,7 +44,7 @@ fn material_stage_rejects_bad_saturation_before_baking_any_texture() {
     }
     bake_world_materials_at(
         &["panels/red".to_owned()],
-        &textures,
+        &TextureIndex::of_root(&textures),
         &prm_root,
         no_materials_toml(),
         1.0,
@@ -91,12 +91,17 @@ fn material_stage_gives_a_texture_the_same_mean_whatever_its_neighbours() {
         "panels/shared",
     ]
     .map(str::to_owned);
-    let first =
-        bake_world_materials_at(&first_names, &textures, &prm_root, no_materials_toml(), 1.0)
-            .unwrap();
+    let first = bake_world_materials_at(
+        &first_names,
+        &TextureIndex::of_root(&textures),
+        &prm_root,
+        no_materials_toml(),
+        1.0,
+    )
+    .unwrap();
     let second = bake_world_materials_at(
         &second_names,
-        &textures,
+        &TextureIndex::of_root(&textures),
         &prm_root,
         no_materials_toml(),
         1.0,
@@ -292,12 +297,20 @@ fn only_the_qualified_name_resolves_its_bundle_and_materials_toml_strength() {
         "[\"signs/bar\"]\nemissive = 4\n",
     );
     let logs = LogCapture::start();
-    let mut stage = bake_world_materials_at(&names, &textures, &prm_root, toml, 1.0).unwrap();
+    let mut stage = bake_world_materials_at(
+        &names,
+        &TextureIndex::of_root(&textures),
+        &prm_root,
+        toml,
+        1.0,
+    )
+    .unwrap();
     let (emissive, _) = bake_remaining_textures(
         &root.path().join("maps/bar.map"),
         &names,
         &[],
         &textures,
+        &TextureIndex::of_root(&textures),
         &prm_root,
         &mut stage,
     )

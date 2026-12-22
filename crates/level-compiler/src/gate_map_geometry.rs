@@ -10,6 +10,8 @@ use crate::buried_lights::BuriedLights;
 use crate::geometry::GeometryResult;
 use crate::light_namespaces::StaticBakedLights;
 use crate::pipeline::runtime_cells;
+use crate::surface_classes::SurfaceClasses;
+use crate::texture_mips::TextureIndex;
 
 /// The two geometries the bake tracers trace, built by the pipeline's own
 /// stage functions in its order: the pre-cut set (SH, delta and direct SH,
@@ -42,8 +44,13 @@ pub(crate) fn map_geometries(map: &str) -> MapGeometries {
     let mut map_data = crate::parse::parse_map_file(&args.input, args.format).expect("map parses");
     let pitch_m = crate::partition::resolve_cell_pitch(map_data.cell_grid_pitch_m)
         .expect("cell-grid pitch resolves");
+    let surface_classes = SurfaceClasses::of_map(
+        &map_data,
+        &TextureIndex::of_root(&crate::resolve_texture_root(&args.input)),
+    );
     let partition = runtime_cells::partition_with_occluders(
         &map_data.brush_volumes,
+        &surface_classes.see_through_brushes(&map_data.brush_volumes),
         &map_data.kinematic_movers,
         pitch_m,
     )

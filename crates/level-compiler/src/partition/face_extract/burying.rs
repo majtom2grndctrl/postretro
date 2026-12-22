@@ -30,7 +30,7 @@ const MAX_GRID_CELLS: usize = 1 << 20;
 
 /// The world brushes as burying candidates: each brush's planes in canonical
 /// order, its corners, its rank in content order, and a horizontal grid over
-/// their bounds.
+/// the bounds of those that bury: a see-through brush is in no grid cell.
 pub(super) struct BuryingBrushes<'a> {
     brushes: &'a [BrushVolume],
     planes: Vec<Vec<(DVec3, f64)>>,
@@ -40,7 +40,7 @@ pub(super) struct BuryingBrushes<'a> {
 }
 
 impl<'a> BuryingBrushes<'a> {
-    pub(super) fn new(brushes: &'a [BrushVolume]) -> Self {
+    pub(super) fn new(brushes: &'a [BrushVolume], see_through: &[bool]) -> Self {
         let planes = brushes
             .iter()
             .map(|brush| {
@@ -59,7 +59,7 @@ impl<'a> BuryingBrushes<'a> {
             planes,
             corners,
             content_rank: content_ranks(brushes),
-            grid: BrushGrid::new(brushes),
+            grid: BrushGrid::new(brushes, see_through),
         }
     }
 
@@ -216,7 +216,7 @@ struct BrushGrid {
 }
 
 impl BrushGrid {
-    fn new(brushes: &[BrushVolume]) -> Self {
+    fn new(brushes: &[BrushVolume], see_through: &[bool]) -> Self {
         let mut world = Aabb::empty();
         for brush in brushes {
             world.expand_aabb(&brush.aabb);
@@ -246,6 +246,9 @@ impl BrushGrid {
             cells: vec![Vec::new(); dims[0] * dims[1]],
         };
         for (index, brush) in brushes.iter().enumerate() {
+            if see_through[index] {
+                continue;
+            }
             let ([x0, x1], [z0, z1]) = grid.span(&brush.aabb);
             for z in z0..=z1 {
                 for x in x0..=x1 {

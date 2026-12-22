@@ -12,6 +12,8 @@ use crate::render::{GpuBuffer, GpuTexture};
 pub(in crate::render) struct FullRenderer {
     pub(in crate::render) pipeline: wgpu::RenderPipeline,
     pub(in crate::render) depth_prepass_pipeline: wgpu::RenderPipeline,
+    /// The pre-pass's second sweep, over the cutout buckets.
+    pub(in crate::render) cutout_depth_pipeline: wgpu::RenderPipeline,
     /// `Some` when `POSTRETRO_GPU_TIMING=1` AND the adapter supports both base
     /// and encoder-level timestamp queries; `None` → no timing writes.
     pub(in crate::render) frame_timing: Option<FrameTiming>,

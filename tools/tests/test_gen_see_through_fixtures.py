@@ -1,0 +1,74 @@
+"""Tests for gen_see_through_fixtures.py: every texel of every fixture.
+
+The expected lattice is spelled out here, not read from the generator, and the
+PNGs are decoded by a reader independent of its writer. Both the committed
+files under content/dev/textures/test/ and a fresh run are checked.
+
+Run with `python3 -m unittest discover -s tools/tests -p test_gen_see_through_fixtures.py`.
+"""
+
+import importlib.util
+import struct
+import tempfile
+import unittest
+import zlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+COMMITTED = ROOT / "content/dev/textures/test"
+SPEC = importlib.util.spec_from_file_location(
+    "gen_see_through_fixtures", ROOT / "tools/gen_see_through_fixtures.py"
+)
+GENERATOR = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(GENERATOR)
+
+# metal_fence_cutout: B bar, . hole.
+BAR_ROW = "BBBBBBBBBBBBBBBB"
+HOLE_ROW = "BBB.....BBB....."
+FENCE = ([BAR_ROW] * 3 + [HOLE_ROW] * 5) * 2
+BAR = (236, 112, 20, 255)
+HOLE = (236, 112, 20, 0)
+
+
+def decode_rgba(data):
+    """Rows of RGBA texels from an unfiltered 8-bit RGBA PNG."""
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    at, tags, idat, header = 8, [], b"", None
+    while at < len(data):
+        (length,) = struct.unpack(">I", data[at : at + 4])
+        tag, body = data[at + 4 : at + 8], data[at + 8 : at + 8 + length]
+        tags.append(tag)
+        if tag == b"IHDR":
+            header = struct.unpack(">IIBBBBB", body)
+        elif tag == b"IDAT":
+            idat += body
+        at += 12 + length
+    assert tags == [b"IHDR", b"IDAT", b"IEND"], tags
+    width, height, depth, color_type = header[:4]
+    assert (depth, color_type) == (8, 6)
+    raw, stride, rows = zlib.decompress(idat), 1 + 4 * width, []
+    for y in range(height):
+        line = raw[y * stride : (y + 1) * stride]
+        assert line[0] == 0
+        rows.append([tuple(line[1 + 4 * x : 5 + 4 * x]) for x in range(width)])
+    return rows
+
+
+class SeeThroughFixtures(unittest.TestCase):
+    def assert_fence(self, folder):
+        rows = decode_rgba((folder / "metal_fence_cutout.png").read_bytes())
+        expected = [[BAR if c == "B" else HOLE for c in row] for row in FENCE]
+        self.assertEqual(rows, expected)
+
+    def test_committed_fence_matches_its_lattice(self):
+        self.assert_fence(COMMITTED)
+
+    def test_fresh_run_writes_the_fence_alone(self):
+        with tempfile.TemporaryDirectory() as out:
+            GENERATOR.write_fixtures(Path(out))
+            self.assertEqual([p.name for p in Path(out).iterdir()], ["metal_fence_cutout.png"])
+            self.assert_fence(Path(out))
+
+
+if __name__ == "__main__":
+    unittest.main()

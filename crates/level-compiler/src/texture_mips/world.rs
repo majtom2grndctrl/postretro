@@ -60,7 +60,7 @@ pub fn bake_world_texture_mips(
     let mut byte_summary = StageTextureBytes::new();
     let bake = bake_materials_into(
         texture_names,
-        texture_root,
+        &TextureIndex::of_root(texture_root),
         cache_root,
         &mut byte_summary,
         false,
@@ -75,12 +75,11 @@ pub fn bake_world_texture_mips(
 /// flushed once with [`log_texture_byte_summary`].
 pub(crate) fn bake_materials_into(
     texture_names: &[String],
-    texture_root: &Path,
+    textures: &TextureIndex,
     cache_root: &Path,
     byte_summary: &mut StageTextureBytes,
     collect_stats: bool,
 ) -> anyhow::Result<MaterialBake> {
-    let name_to_path = build_name_to_path_map(texture_root);
     let lut = build_srgb_to_linear_lut();
 
     let mut out: HashMap<String, [u8; 32]> = HashMap::with_capacity(texture_names.len());
@@ -102,7 +101,7 @@ pub(crate) fn bake_materials_into(
 
         // Each slot resolves under exactly this `collection/stem`; a bare
         // stem or a missing collection resolves nothing.
-        let resolved = resolve_texture_bundle_paths(&name_to_path, &normalized);
+        let resolved = textures.bundle(&normalized);
         let diff_path = resolved.diffuse;
         let spec_path = resolved.specular;
         let norm_path = resolved.normal;

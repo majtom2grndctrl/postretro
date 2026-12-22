@@ -8,6 +8,7 @@ mod billboard_ghost;
 mod bloom;
 mod bloom_profile;
 pub mod cpu_stages;
+pub(crate) mod cutout_depth;
 #[cfg(feature = "dev-tools")]
 mod debug_lines;
 #[cfg(feature = "dev-tools")]

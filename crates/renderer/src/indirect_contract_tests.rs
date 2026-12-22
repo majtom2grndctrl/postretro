@@ -75,13 +75,26 @@ fn rust_violations(sources: &[Source]) -> Vec<String> {
                     "draw_indirect_subset",
                 )
             }
-            // Bucket subsets over the same indirect buffer: forward's two
-            // sweeps on a glossy level, the glossy overlay and the floor
-            // layer's march.
+            // Bucket subsets over the same indirect buffer: the depth
+            // pre-pass's two sweeps with a cutout in view, forward's two on a
+            // glossy level, the glossy overlay and the floor layer's march.
             ("method", "draw_indirect_subset") => {
                 let whole = matches!(
                     site.index_binding.as_deref(),
-                    Some("self.level().index_buffer.slice(..)" | "index_buffer.slice(..)")
+                    Some(
+                        "self.level().index_buffer.slice(..)"
+                            | "level.index_buffer.slice(..)"
+                            | "index_buffer.slice(..)"
+                    )
+                );
+                let depth = is_owner(
+                    site,
+                    "render/renderer_shadow_passes.rs",
+                    "Renderer",
+                    "record_depth_and_sdf_passes",
+                ) && matches!(
+                    site.pipeline.as_deref(),
+                    Some("&full.depth_prepass_pipeline" | "&full.cutout_depth_pipeline")
                 );
                 let forward = site.path == "render/renderer_forward_frame.rs"
                     && matches!(
@@ -102,7 +115,7 @@ fn rust_violations(sources: &[Source]) -> Vec<String> {
                     "record_march",
                 ) && site.pipeline.as_deref()
                     == Some("self.march.for_style(style,drawn)");
-                whole && (forward || overlay || march)
+                whole && (depth || forward || overlay || march)
             }
             ("method", "indirect_buffer") => {
                 is_owner(
@@ -415,7 +428,7 @@ fn indirect_contract_production_consumers_keep_guarded_ownership() {
         ("path", "INDIRECT", 1),
         ("call", "ComputeCullPipeline::new", 1),
         ("method", "draw_indirect", 2),
-        ("method", "draw_indirect_subset", 4),
+        ("method", "draw_indirect_subset", 6),
         ("call", "Instance::new", 2),
         ("call", "renderer_instance_flags_from_env", 2),
         ("literal", "WGPU_VALIDATION_INDIRECT_CALL", 1),
@@ -465,6 +478,7 @@ fn indirect_contract_compiled_pipeline_sources_ban_index_builtins() {
         crate::render::SHADER_SOURCE,
         forward_no_cube.as_str(),
         crate::render::DEPTH_PREPASS_SHADER_SOURCE,
+        crate::render::cutout_depth::CUTOUT_DEPTH_SHADER_SOURCE,
         crate::render::SPOT_SHADOW_SHADER_SOURCE,
     ] {
         let source = compact(source);

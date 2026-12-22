@@ -15,7 +15,7 @@ use crate::map_format::MapFormat;
 use crate::partition::BspTree;
 use crate::portals::Portal;
 use crate::surface_materials::stats::BounceMaterials;
-use crate::texture_mips::{StageTextureBytes, bake_materials_into};
+use crate::texture_mips::{StageTextureBytes, TextureIndex, bake_materials_into};
 use postretro_level_format::geometry::GeometrySection;
 use postretro_level_format::texture_names::TextureNamesSection;
 use std::collections::HashSet;
@@ -144,7 +144,7 @@ fn empty_name_material_stage_preserves_legacy_empty_base_and_delta_bakes() {
         let mut report = StageTextureBytes::new();
         let crate::texture_mips::MaterialBake { keys, stats, .. } = bake_materials_into(
             &geometry.texture_names.names,
-            &room.dir.path().join("textures"),
+            &TextureIndex::of_root(&room.dir.path().join("textures")),
             &sidecars,
             &mut report,
             true,
@@ -175,7 +175,7 @@ fn actual_material_names_without_static_faces_preserve_empty_bakes_and_empty_fac
         let mut report = StageTextureBytes::new();
         let crate::texture_mips::MaterialBake { keys, stats, .. } = bake_materials_into(
             &names,
-            &room.dir.path().join("textures"),
+            &TextureIndex::of_root(&room.dir.path().join("textures")),
             &sidecars,
             &mut report,
             true,

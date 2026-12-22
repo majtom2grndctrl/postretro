@@ -47,7 +47,7 @@ impl Renderer {
                 .map(|t| t.render_pass_writes(TIMING_PAIR_DEPTH_PREPASS));
             let mut depth_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Depth Pre-Pass"),
-                // Vertex-only: depth attachment only. The lightmap-UV gbuffer
+                // Depth attachment only, in both sweeps. The lightmap-UV gbuffer
                 // MRT was removed with the animated dominant-direction trace.
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -70,7 +70,21 @@ impl Renderer {
                     .set_index_buffer(level.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
 
                 if let Some(cull) = &level.compute_cull {
-                    cull.draw_indirect(&mut depth_pass, None); // None = no texture bind (group 0 only)
+                    let cutout = |bucket: u32| level.bucket_is_cutout(bucket);
+                    let cutout_in_view = level.has_cutout_texture && cull.draws_bucket(cutout);
+                    if !cutout_in_view {
+                        cull.draw_indirect(&mut depth_pass, None); // None = no texture bind (group 0 only)
+                    } else {
+                        cull.draw_indirect_subset(&mut depth_pass, None, &|bucket| !cutout(bucket));
+                        // Holes are dropped here, so everything that reads
+                        // this depth, forward's `Equal` first, sees through
+                        // them.
+                        let bind_material = |pass: &mut wgpu::RenderPass<'_>, bucket: u32| {
+                            pass.set_bind_group(1, level.material_bind_group(bucket), &[]);
+                        };
+                        depth_pass.set_pipeline(&full.cutout_depth_pipeline);
+                        cull.draw_indirect_subset(&mut depth_pass, Some(&bind_material), &cutout);
+                    }
                 }
             }
 

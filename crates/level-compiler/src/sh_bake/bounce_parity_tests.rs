@@ -23,7 +23,7 @@ use crate::surface_radiance::{
     PATCH_SIZE_M, PatchGather, PatchLookup, PatchRadiance, PatchSet, Side,
 };
 use crate::texel_footprint::NO_EMBEDDED_EMITTERS;
-use crate::texture_mips::{StageTextureBytes, bake_materials_into};
+use crate::texture_mips::{StageTextureBytes, TextureIndex, bake_materials_into};
 
 // The Acceptance maps. stress-warren-mini fails the patch cache's max only, on
 // probes about 1 cm from a wall corner; owner ruling 2026-10-31 logs it for
@@ -580,8 +580,14 @@ fn production_bounce_materials(map: &str, fx: &FixturePipeline) -> Option<Bounce
     let scratch = tempfile::tempdir().ok()?;
     let mut bytes = StageTextureBytes::new();
     let names = &fx.geometry.texture_names.names;
-    match bake_materials_into(names, &texture_root, scratch.path(), &mut bytes, true)
-        .and_then(|bake| BounceMaterials::new(bake.stats, BOUNCE_SATURATION))
+    match bake_materials_into(
+        names,
+        &TextureIndex::of_root(&texture_root),
+        scratch.path(),
+        &mut bytes,
+        true,
+    )
+    .and_then(|bake| BounceMaterials::new(bake.stats, BOUNCE_SATURATION))
     {
         Ok(materials) => Some(materials),
         Err(error) => {

@@ -577,11 +577,10 @@ fn open_both_until(
 /// The word image of a state whose mirrors equal what the GPU holds: every
 /// later word pack lands on it too.
 fn track_word_image(state: &mut ShResidencyState) {
-    state.word_changes.probe.image = Some(super::word_changes::WordImage {
-        compose: state.compose_words.clone(),
-        sampled: state.sampled_words.clone(),
-        moments: vec![[0; 4]; state.sampled_words.len()],
-    });
+    state.word_changes.probe.image = Some(super::word_changes::WordImage::of_mirrors(
+        &state.compose_words,
+        &state.sampled_words,
+    ));
 }
 
 // An open placement sharing a resident's node, probe words and sparse rows

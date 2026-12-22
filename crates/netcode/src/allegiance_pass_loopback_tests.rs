@@ -312,7 +312,7 @@ impl Scene {
         );
         // Only this declaration's dispatches count.
         self.h.host_registry.take_impact_dispatches();
-        let landed = crate::apply_valid_hit_record(
+        crate::apply_valid_hit_record(
             &mut self.h.host_registry,
             LiveFriendlyFire::with_empty_overlay(table),
             &CollisionWorld::new(),
@@ -320,8 +320,7 @@ impl Scene {
             shot,
             &records[0],
             &mut Vec::new(),
-        );
-        landed
+        )
     }
 
     /// A client hitscan or rocket the host authorized at FIRE from the origin,

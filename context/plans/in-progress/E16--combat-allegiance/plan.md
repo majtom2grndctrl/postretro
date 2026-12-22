@@ -47,6 +47,7 @@ read at: 447e4847
 - M1, owner's first run: everything as described but two faults, both fixed.
   - A client's mend shot passed the host's pawn. A client's copy of another player carried no hit volume, and `exo_red` authors no hit zones, so the ray met nothing. It predates this brief: no client shot could hit such a player. The task 4 note above saw it and it was not raised. `materialize_armed_remote_player` now attaches the descriptor's `health.hitbox` as a query-only `HitVolume`. Netcode `client_mend_hit_heals_the_hosts_pawn` runs spawn, replication, client ray, host declaration and policy; it and the S3 test, whose hand-made hit volume is gone, fail without the fix.
   - Drones locked onto corpses: the limitator graph has no `targetDied` row, so a drone aimed at its first kill and never fired, before and after the betrayal. The 6 m strafe ring also fell in the lane walls. `drone-companion.ts` overrides both for the drone alone. Headless on the real map: 0 → 33 shots each in the 40 s after the betrayal following a wave. Not a change this brief made; the other limitator-graph enemies keep the gap.
+  - Gate: netcode 1474, sim 2479, ai 713, engine 3338 pass; clippy and fmt clean. `mixed_movement_world_baseline_materializes_full_display_and_completes` had asserted that a pawn copy carries no hit volume; it now asserts one.
 - Next: owner re-runs M1's mend and betrayal steps; wait for "land the plane".
 
 ## Corrections

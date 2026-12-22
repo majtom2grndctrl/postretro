@@ -445,7 +445,8 @@ mod tests {
                 .unwrap()
                 .0;
             // The same descriptor spawned through the actual slot-pawn path keeps
-            // the narrower player presentation, regardless of its extra fields.
+            // the narrower player presentation, mesh and hit volume, regardless
+            // of its extra fields.
             let host_pawn = crate::scripting::builtins::net_descriptor::spawn_net_slot_pawn_with_carried_loadout(
                 &placement("player_spawn", &[("entity_class", "moving_health_target")]),
                 &descriptors,
@@ -557,13 +558,15 @@ mod tests {
                 registry.has_component_kind(pawn, ComponentKind::Mesh),
                 Ok(with_mesh)
             );
-            for kind in [
-                ComponentKind::Light,
-                ComponentKind::BillboardEmitter,
-                ComponentKind::HitVolume,
-            ] {
+            for kind in [ComponentKind::Light, ComponentKind::BillboardEmitter] {
                 assert_eq!(registry.has_component_kind(pawn, kind), Ok(false));
             }
+            // Regression: without it a client's shot met nothing on another
+            // player whose model carries no hit zones.
+            assert_eq!(
+                registry.has_component_kind(pawn, ComponentKind::HitVolume),
+                Ok(true)
+            );
             snapshot.sequence += 1;
             let complete = replication.apply_snapshot(&mut registry, &snapshot);
             assert!(
@@ -573,7 +576,7 @@ mod tests {
                     .all(|request| request.network_id != world_id)
             );
             assert_eq!(complete.remote_entities.len(), usize::from(!with_mesh));
-            assert_eq!(registry.iter_with_kind(ComponentKind::HitVolume).count(), 1);
+            assert_eq!(registry.iter_with_kind(ComponentKind::HitVolume).count(), 2);
         }
     }
 

@@ -34,22 +34,35 @@ pub(crate) fn next_streaming_session() -> u64 {
 }
 
 /// Declares a counter struct whose fields copy from a live snapshot, and
-/// its field-wise window delta.
+/// its field-wise window delta. Counters only rise; a `signed` group's
+/// fields can also fall (SH's miss buckets: an episode moving into the
+/// wait's bucket leaves the one it was first counted in), so their delta is
+/// signed and window deltas sum to the totals.
 macro_rules! counters {
-    ($name:ident, $live:ty, { $($field:ident: $pick:expr),* $(,)? }) => {
+    (
+        $name:ident, $live:ty, { $($field:ident: $pick:expr),* $(,)? }
+        $(, signed { $($signed:ident: $signed_pick:expr),* $(,)? })?
+    ) => {
         #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
         #[cfg_attr(test, derive(serde::Deserialize))]
         pub(crate) struct $name {
             $(pub(crate) $field: u64,)*
+            $($(pub(crate) $signed: i64,)*)?
         }
 
         impl $name {
             pub(crate) fn from_live(live: &$live) -> Self {
-                Self { $($field: ($pick)(live),)* }
+                Self {
+                    $($field: ($pick)(live),)*
+                    $($($signed: i64::try_from(($signed_pick)(live)).unwrap_or(i64::MAX),)*)?
+                }
             }
 
             pub(crate) fn minus(&self, before: &Self) -> Self {
-                Self { $($field: self.$field.saturating_sub(before.$field),)* }
+                Self {
+                    $($field: self.$field.saturating_sub(before.$field),)*
+                    $($($signed: self.$signed.saturating_sub(before.$signed),)*)?
+                }
             }
         }
     };
@@ -63,14 +76,6 @@ counters!(ShCounters, ShStreamingLiveDiagnostics, {
     installs: |d: &ShStreamingLiveDiagnostics| d.installs,
     installed_decoded_bytes: |d: &ShStreamingLiveDiagnostics| d.decoded_bytes_installed,
     misses: |d: &ShStreamingLiveDiagnostics| d.misses,
-    miss_reach: |d: &ShStreamingLiveDiagnostics| d.miss_buckets.outside_reach,
-    miss_pressure: |d: &ShStreamingLiveDiagnostics| d.miss_buckets.trimmed_by_pressure,
-    miss_in_flight: |d: &ShStreamingLiveDiagnostics| d.miss_buckets.read_in_flight,
-    miss_budget: |d: &ShStreamingLiveDiagnostics| d.miss_buckets.held_by_drain_budget,
-    miss_compose: |d: &ShStreamingLiveDiagnostics| d.miss_buckets.awaiting_compose,
-    miss_failed: |d: &ShStreamingLiveDiagnostics| d.miss_buckets.failed,
-    miss_device_limit: |d: &ShStreamingLiveDiagnostics| d.miss_buckets.device_limited,
-    miss_map_cap: |d: &ShStreamingLiveDiagnostics| d.miss_buckets.at_whole_map_cap,
     rereads: |d: &ShStreamingLiveDiagnostics| d.rereads,
     evictions: |d: &ShStreamingLiveDiagnostics| d.evictions,
     retries: |d: &ShStreamingLiveDiagnostics| d.retries,
@@ -84,6 +89,17 @@ counters!(ShCounters, ShStreamingLiveDiagnostics, {
     pool_growth_physical_bytes: |d: &ShStreamingLiveDiagnostics| d.pool_growth_bytes,
     install_cpu_micros: |d: &ShStreamingLiveDiagnostics| d.install_cpu_total_micros,
     pool_growth_cpu_micros: |d: &ShStreamingLiveDiagnostics| d.pool_growth_cpu_micros,
+}, signed {
+    // `misses` by cause, in episodes. `miss_stream` is the wait's bucket.
+    miss_reach: |d: &ShStreamingLiveDiagnostics| d.miss_buckets.outside_reach,
+    miss_pressure: |d: &ShStreamingLiveDiagnostics| d.miss_buckets.trimmed_by_pressure,
+    miss_in_flight: |d: &ShStreamingLiveDiagnostics| d.miss_buckets.read_in_flight,
+    miss_budget: |d: &ShStreamingLiveDiagnostics| d.miss_buckets.held_by_drain_budget,
+    miss_stream: |d: &ShStreamingLiveDiagnostics| d.miss_buckets.waiting_on_stream,
+    miss_compose: |d: &ShStreamingLiveDiagnostics| d.miss_buckets.awaiting_compose,
+    miss_failed: |d: &ShStreamingLiveDiagnostics| d.miss_buckets.failed,
+    miss_device_limit: |d: &ShStreamingLiveDiagnostics| d.miss_buckets.device_limited,
+    miss_map_cap: |d: &ShStreamingLiveDiagnostics| d.miss_buckets.at_whole_map_cap,
 });
 
 /// One streaming pool at a window's close: the memory ledger's [`Pool`],
@@ -320,6 +336,9 @@ counters!(LightmapCounters, LightmapStreamingLiveDiagnostics, {
     evictions: |d: &LightmapStreamingLiveDiagnostics| d.evictions,
     refusals: |d: &LightmapStreamingLiveDiagnostics| d.refusals,
     deferrals: |d: &LightmapStreamingLiveDiagnostics| d.deferrals,
+    holds: |d: &LightmapStreamingLiveDiagnostics| d.holds,
+    hold_deferrals: |d: &LightmapStreamingLiveDiagnostics| d.hold_deferrals,
+    holds_past_ceiling: |d: &LightmapStreamingLiveDiagnostics| d.holds_past_ceiling,
     failed_installs: |d: &LightmapStreamingLiveDiagnostics| d.failed_installs,
     failed_reads: |d: &LightmapStreamingLiveDiagnostics| d.failed_reads,
     cancelled_reads: |d: &LightmapStreamingLiveDiagnostics| d.cancelled_reads,
@@ -344,6 +363,8 @@ counters!(LightmapCounters, LightmapStreamingLiveDiagnostics, {
         d.miss_buckets.awaiting_renderer_drain
     },
     miss_deferred: |d: &LightmapStreamingLiveDiagnostics| d.miss_buckets.deferred_by_pool,
+    miss_hold: |d: &LightmapStreamingLiveDiagnostics| d.miss_buckets.waiting_on_hold,
+    miss_stream: |d: &LightmapStreamingLiveDiagnostics| d.miss_buckets.waiting_on_stream,
     miss_refused: |d: &LightmapStreamingLiveDiagnostics| d.miss_buckets.refused,
     miss_failed: |d: &LightmapStreamingLiveDiagnostics| d.miss_buckets.failed,
 });
@@ -372,6 +393,9 @@ pub(crate) struct LightmapGauges {
     pub(crate) pools: Option<Vec<PoolGauges>>,
     pub(crate) install_last_ms: f64,
     pub(crate) install_max_ms: f64,
+    /// The longest ended level hold so far, in frames from its request drain
+    /// to the drain that ended it: a repack's last slice or a growth's swap.
+    pub(crate) longest_hold_frames: u32,
 }
 
 impl LightmapGauges {
@@ -391,6 +415,7 @@ impl LightmapGauges {
             pools: pool_gauges(pools),
             install_last_ms: now.last_drain_install_micros as f64 / 1000.0,
             install_max_ms: now.max_drain_install_micros as f64 / 1000.0,
+            longest_hold_frames: now.longest_hold_frames,
         }
     }
 }

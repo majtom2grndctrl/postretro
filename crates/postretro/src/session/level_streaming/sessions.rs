@@ -310,7 +310,7 @@ impl LevelStreaming {
                 }
                 Ok(())
             }
-            RendererDrainFailure::Contract => {
+            RendererDrainFailure::Fatal => {
                 Err(anyhow::Error::new(error).context("[Lightmap streaming] renderer drain"))
             }
         }

@@ -85,7 +85,7 @@ pub(super) fn run_billboard_scatter(
             });
     if !animated_scatter_layout_fits_pack_cap {
         log::warn!(
-            "[Compiler] Billboard direct scatter sections 47/48 withheld: finalized section-45 layout would exceed section 48's encoded pack cap"
+            "[Compiler] Billboard direct scatter sections 47/48 withheld: finalized section-45 layout would exceed section 48's encoded pack cap; billboards on this map take no baked direct light"
         );
     }
     let scatter_progress =
@@ -143,7 +143,7 @@ pub(super) fn run_billboard_scatter(
         && animated_billboard_direct_scatter_delta_volumes_section.is_none()
     {
         log::warn!(
-            "[Compiler] BillboardDirectScatterVolume withheld because its required animated scatter companion could not be baked"
+            "[Compiler] BillboardDirectScatterVolume withheld because its required animated scatter companion could not be baked; billboards on this map take no baked direct light"
         );
         billboard_direct_scatter_volume_section = None;
     }

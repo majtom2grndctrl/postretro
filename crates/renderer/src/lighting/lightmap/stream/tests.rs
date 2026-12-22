@@ -7,6 +7,7 @@
 // in `pool_sample_test`, whose harness these reuse: set
 // `POSTRETRO_REQUIRE_GPU` to make a missing adapter fail instead of skip.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -34,6 +35,8 @@ use super::super::{
 use super::{LightmapResidencyDrainError, LightmapStreamState};
 use crate::render::gpu_test_harness::{GpuCtx, bc_gpu_or_skip};
 
+mod growth_give_up;
+mod growth_spread;
 mod mask_states;
 mod memory_rows;
 mod pairs_and_generations;
@@ -41,8 +44,13 @@ mod pairs_and_generations;
 mod playback_flags;
 mod reload;
 mod repack_and_growth;
+mod reset_spread;
+mod spread;
+mod stream_landing;
+mod stream_slices;
 mod two_pools;
 mod upload_order;
+mod worker_plan;
 
 const TAG: [u8; 32] = [7; 32];
 
@@ -154,7 +162,7 @@ fn level_resources(
         dimension: Some(wgpu::TextureViewDimension::D2Array),
         ..Default::default()
     });
-    LightmapResources::new(
+    let mut resources = LightmapResources::new(
         &ctx.device,
         &ctx.queue,
         Some(&fixture.index),
@@ -176,7 +184,12 @@ fn level_resources(
             },
         ),
         floor,
-    )
+    );
+    // These proofs execute a chain in the drain that plans it.
+    if let Some(stream) = resources.stream.as_mut() {
+        stream.model.plan_in_drain();
+    }
+    resources
 }
 
 /// A streamed `LightmapResources` over `fixture`, each pool at `layers`.
@@ -215,6 +228,39 @@ fn batch(
     }
 }
 
+/// The first batch after a hold: `ready`, every pair of it a waiter.
+fn waiter_batch(generation: u64, ready: Vec<PreparedLightmapBlock>) -> LightmapDrainBatch {
+    LightmapDrainBatch {
+        waiters: ready.iter().map(|prepared| prepared.block).collect(),
+        ..batch(generation, None, vec![], ready)
+    }
+}
+
+/// Drain `resources`' held batches until the level holds no more, waiting
+/// out each chain and growth job first. Returns each held drain's outcome
+/// and whether its meter changed, the last one's included.
+fn drain_out_resources_hold(
+    ctx: &GpuCtx,
+    queue: &crate::render::uploads::UploadQueue,
+    resources: &mut LightmapResources,
+    generation: u64,
+) -> Vec<(LightmapDrainOutcome, bool)> {
+    let mut outcomes = Vec::new();
+    while resources
+        .stream_state()
+        .is_some_and(|stream| stream.model().level_held())
+    {
+        resources.settle_stream_plan();
+        let held = batch(generation, None, vec![], vec![]);
+        outcomes.push(
+            resources
+                .drain_streaming(&ctx.device, queue, held)
+                .expect("a held drain succeeds"),
+        );
+    }
+    outcomes
+}
+
 /// One streamed level on a real device: the state under test, and the
 /// fixture its drain batches clone payloads from.
 struct Stream {
@@ -250,8 +296,11 @@ impl Stream {
         max_layers: u32,
     ) -> Option<Self> {
         let ctx = bc_gpu_or_skip(test)?;
-        let state =
+        let mut state =
             LightmapStreamState::new(&ctx.device, &plan(&ctx, &fixture, layers, max_layers), 0);
+        // These proofs execute a chain in the drain that plans it; the
+        // worker's own proofs (`worker_plan`) switch it back on.
+        state.model.plan_in_drain();
         let queue = crate::render::uploads::UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
         Some(Self {
             ctx,
@@ -315,6 +364,31 @@ impl Stream {
         self.try_drain(batch).expect("drain must succeed")
     }
 
+    /// Drain held batches until the level holds no more, waiting out each
+    /// chain and each upload-thread growth job first (a handshake, never a
+    /// clock). Returns each held drain's outcome, the last one's included.
+    fn drain_out_hold(&mut self) -> Vec<LightmapDrainOutcome> {
+        let mut outcomes = Vec::new();
+        while self.state.model().level_held() {
+            self.state.settle_plan();
+            let batch = self.delta(Vec::new(), Vec::new(), Vec::new());
+            outcomes.push(self.drain(batch));
+        }
+        outcomes
+    }
+
+    /// The first batch after a hold: the pairs it handed back ride again,
+    /// uncharged.
+    fn waiters(&self, blocks: &[u32]) -> LightmapDrainBatch {
+        LightmapDrainBatch {
+            generation: self.generation,
+            content_tag: TAG,
+            ready: blocks.iter().map(|&block| self.prepared(block)).collect(),
+            waiters: blocks.to_vec(),
+            ..LightmapDrainBatch::default()
+        }
+    }
+
     fn table(&self) -> Vec<u8> {
         read_buffer(&self.ctx, self.state.table())
     }
@@ -337,12 +411,76 @@ fn stored_mask(mask: [f32; 4], planes: Option<PlanePresence>) -> [f32; 4] {
     })
 }
 
+/// The block table as the model held it after some drain, which the GPU's
+/// equals once that drain's batch has landed.
+struct TableView {
+    bytes: Vec<u8>,
+    resident: Vec<bool>,
+}
+
+impl TableView {
+    fn of(state: &LightmapStreamState) -> Self {
+        let model = state.model();
+        let resident = (0..model.block_count())
+            .map(|block| matches!(model.table_entry(block), BlockTableEntry::Resident { .. }))
+            .collect();
+        Self {
+            bytes: model.table_bytes(),
+            resident,
+        }
+    }
+}
+
+/// The table the GPU holds now, and the one each batch out leaves behind it,
+/// oldest first: the check of every landing of a stream with batches out.
+struct PlannedViews {
+    landed: TableView,
+    out: VecDeque<TableView>,
+}
+
+impl PlannedViews {
+    /// For a stream with no batch out.
+    fn new(stream: &Stream) -> Self {
+        assert!(!stream.state.stream_out());
+        Self {
+            landed: TableView::of(&stream.state),
+            out: VecDeque::new(),
+        }
+    }
+
+    /// One drain of `batch`. Then the GPU table is the one the last landed
+    /// batch planned, and every block resident in it samples its own texels.
+    fn drain(&mut self, stream: &mut Stream, batch: LightmapDrainBatch) -> LightmapDrainOutcome {
+        let landed = stream.state.landed_batches();
+        let asked = stream.state.counters().submissions;
+        let outcome = stream.drain(batch);
+        for _ in landed..stream.state.landed_batches() {
+            self.landed = self.out.pop_front().expect("only a batch out lands");
+        }
+        if stream.state.counters().submissions > asked {
+            self.out.push_back(TableView::of(&stream.state));
+        }
+        assert_samples_view(&stream.ctx, &stream.state, &stream.fixture, &self.landed);
+        outcome
+    }
+}
+
 fn assert_samples_own_texels(ctx: &GpuCtx, state: &LightmapStreamState, fixture: &BlockFixture) {
+    assert_samples_view(ctx, state, fixture, &TableView::of(state));
+}
+
+/// The GPU table is `view`, and each block it holds resident samples its own
+/// texels through it.
+fn assert_samples_view(
+    ctx: &GpuCtx,
+    state: &LightmapStreamState,
+    fixture: &BlockFixture,
+    view: &TableView,
+) {
     let table = read_buffer(ctx, state.table());
     assert_eq!(
-        table,
-        state.model().table_bytes(),
-        "the GPU block table equals the model's"
+        table, view.bytes,
+        "the GPU block table equals the landed model's"
     );
     let bound = BoundLightmap {
         irradiance: state.irradiance().clone(),
@@ -355,8 +493,8 @@ fn assert_samples_own_texels(ctx: &GpuCtx, state: &LightmapStreamState, fixture:
     let mut expected = Vec::new();
     for (block, record) in fixture.index.records.iter().enumerate() {
         let (width, height) = (u32::from(record.width), u32::from(record.height));
-        match state.model().table_entry(block as u32) {
-            BlockTableEntry::Resident { .. } => {
+        match view.resident[block] {
+            true => {
                 let coords = |size: u32| [0, 1, size / 2, size - 2, size - 1];
                 for x in coords(width) {
                     for y in coords(height) {
@@ -369,7 +507,7 @@ fn assert_samples_own_texels(ctx: &GpuCtx, state: &LightmapStreamState, fixture:
                     }
                 }
             }
-            _ => {
+            false => {
                 probes.push(resident_probe([0.5, 0.5], block as u32));
                 expected.push(None);
             }

@@ -1,0 +1,917 @@
+{
+  "target": "cfbcaad14..26a1227f8993f605ea940f555029eb9e88fbdd30",
+  "state": "in_progress",
+  "source_frozen": true,
+  "slices": [
+    {
+      "id": "S01",
+      "changed_lines": 950,
+      "paths": 10,
+      "lenses": [
+        {
+          "lens": "verifier",
+          "status": "completed",
+          "verdict": "approve_after_fixes",
+          "report": "S01-verifier.md",
+          "agent": "/root/e10_review_executor/s01_verifier"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "completed",
+          "verdict": "approve",
+          "report": "S01-hygiene_drift.md",
+          "agent": "/root/e10_review_executor/s01_breadth"
+        }
+      ]
+    },
+    {
+      "id": "S02",
+      "changed_lines": 816,
+      "paths": 5,
+      "lenses": [
+        {
+          "lens": "hygiene_drift",
+          "status": "completed",
+          "agent": "/root/e10_review_executor/s02_breadth",
+          "model": "gpt-6-luna",
+          "reasoning_effort": "medium",
+          "report": "S02-hygiene_drift.md",
+          "verdict": "approve_after_fixes"
+        }
+      ]
+    },
+    {
+      "id": "S03",
+      "changed_lines": 1477,
+      "paths": 25,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "completed",
+          "agent": "/root/review_s03_tracer",
+          "model": "gpt-6.1-sol",
+          "reasoning_effort": "xhigh",
+          "report": "S03-tracer.md",
+          "code_findings": 0,
+          "required_context_complete": true,
+          "scoped_diff_complete": true,
+          "coverage_gaps": [],
+          "verdict": "no_code_findings_comment_nit"
+        },
+        {
+          "lens": "adversarial",
+          "status": "completed",
+          "agent": "/root/review_s03_adversarial",
+          "model": "gpt-6.1-sol",
+          "reasoning_effort": "xhigh",
+          "report": "S03-adversarial.md",
+          "code_findings": 0,
+          "required_context_complete": true,
+          "scoped_diff_complete": true,
+          "coverage_gaps": [],
+          "verdict": "no_code_findings_comment_nit"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "completed",
+          "agent": "/root/review_s03_breadth",
+          "model": "gpt-6.1-sol",
+          "reasoning_effort": "medium",
+          "report": "S03-hygiene_drift.md",
+          "code_findings": 0,
+          "required_context_complete": true,
+          "scoped_diff_complete": true,
+          "coverage_gaps": [],
+          "verdict": "comment_corrections"
+        }
+      ],
+      "summary": "S03-summary.md",
+      "review_complete": true,
+      "findings_status": "three_comment_corrections_pending_confirmation"
+    },
+    {
+      "id": "S04",
+      "changed_lines": 197,
+      "paths": 1,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "completed",
+          "agent": "/root/review_s03_tracer",
+          "model": "gpt-6.1-sol",
+          "reasoning_effort": "xhigh",
+          "report": "S04-tracer.md",
+          "context": "Retained complete required S03 reads; check updated handoff and read entire new S04 packet/diff.",
+          "required_context_complete": true,
+          "scoped_diff_complete": true,
+          "coverage_gaps": [],
+          "code_findings": 1,
+          "verdict": "approve_after_fixes"
+        },
+        {
+          "lens": "adversarial",
+          "status": "completed",
+          "agent": "/root/review_s03_adversarial",
+          "model": "gpt-6.1-sol",
+          "reasoning_effort": "xhigh",
+          "report": "S04-adversarial.md",
+          "context": "Retained complete required S03 reads; check updated handoff and read entire new S04 packet/diff.",
+          "required_context_complete": true,
+          "scoped_diff_complete": true,
+          "coverage_gaps": [],
+          "code_findings": 0,
+          "verdict": "approve_within_lens"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "completed",
+          "agent": "/root/review_s03_breadth",
+          "model": "gpt-6.1-sol",
+          "reasoning_effort": "medium",
+          "report": "S04-hygiene_drift.md",
+          "context": "Retained complete required S03 reads; check updated handoff and read entire new S04 packet/diff.",
+          "required_context_complete": true,
+          "scoped_diff_complete": true,
+          "coverage_gaps": [],
+          "code_findings": 0,
+          "verdict": "approve_within_lens"
+        }
+      ],
+      "summary": "S04-summary.md",
+      "review_complete": true,
+      "findings_status": "S04-CT-01 open; focused fix/regression required"
+    },
+    {
+      "id": "S05",
+      "changed_lines": 1417,
+      "paths": 3,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "in_progress_fresh_agent",
+          "report": "S05-tracer.md",
+          "agent": "/root/review_s03_tracer",
+          "model": "gpt-6.1-sol",
+          "reasoning_effort": "xhigh",
+          "coverage": "Complete runtime file1\u2013629 including127-line overlay; reload1\u2013482 and queue_resource1\u2013433 unread; named-flow trace incomplete.",
+          "gap": "Finish two unread files and necessary consumers, then complete lens self-check/verdict."
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "completed",
+          "agent": "/root/review_s03_breadth",
+          "model": "gpt-6.1-sol",
+          "reasoning_effort": "medium",
+          "report": "S05-hygiene_drift.md",
+          "verdict": "approve"
+        }
+      ],
+      "current_overlay_changed_lines": 127,
+      "wave_note": "Breadth complete; tracer partial from quota, no full S05 verdict. Preserve remaining independent depth work."
+    },
+    {
+      "id": "S06",
+      "changed_lines": 592,
+      "paths": 3,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S07",
+      "changed_lines": 1317,
+      "paths": 5,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "adversarial",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S08",
+      "changed_lines": 415,
+      "paths": 1,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S09",
+      "changed_lines": 1424,
+      "paths": 17,
+      "lenses": [
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "adversarial",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S10",
+      "changed_lines": 388,
+      "paths": 8,
+      "lenses": [
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S11",
+      "changed_lines": 1029,
+      "paths": 11,
+      "lenses": [
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "adversarial",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S12",
+      "changed_lines": 1168,
+      "paths": 36,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "adversarial",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S13",
+      "changed_lines": 1404,
+      "paths": 3,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "adversarial",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S14",
+      "changed_lines": 859,
+      "paths": 2,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S15",
+      "changed_lines": 59,
+      "paths": 33,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S16",
+      "changed_lines": 1483,
+      "paths": 28,
+      "lenses": [
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S17",
+      "changed_lines": 1421,
+      "paths": 17,
+      "lenses": [
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "adversarial",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S18",
+      "changed_lines": 584,
+      "paths": 12,
+      "lenses": [
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S19",
+      "changed_lines": 1389,
+      "paths": 5,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "adversarial",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S20",
+      "changed_lines": 1102,
+      "paths": 3,
+      "lenses": [
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S21",
+      "changed_lines": 1339,
+      "paths": 7,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "adversarial",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S22",
+      "changed_lines": 317,
+      "paths": 3,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S23",
+      "changed_lines": 884,
+      "paths": 4,
+      "lenses": [
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "adversarial",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S24",
+      "changed_lines": 1472,
+      "paths": 51,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "adversarial",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S25",
+      "changed_lines": 183,
+      "paths": 6,
+      "lenses": [
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S26",
+      "changed_lines": 1397,
+      "paths": 8,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S27",
+      "changed_lines": 616,
+      "paths": 4,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "verifier",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "id": "S28",
+      "changed_lines": 1458,
+      "paths": 4,
+      "lenses": [
+        {
+          "lens": "tracer",
+          "status": "pending"
+        },
+        {
+          "lens": "adversarial",
+          "status": "pending"
+        },
+        {
+          "lens": "hygiene_drift",
+          "status": "pending"
+        }
+      ]
+    }
+  ],
+  "seams": [
+    {
+      "id": "SEAM1",
+      "status": "pending"
+    },
+    {
+      "id": "SEAM2",
+      "status": "pending"
+    },
+    {
+      "id": "SEAM3",
+      "status": "pending"
+    }
+  ],
+  "findings": [
+    {
+      "id": "S01-CV-01",
+      "severity": "should_fix",
+      "lens": "verifier",
+      "agreement": 1,
+      "locations": [
+        "docs/scripting-reference.md:561",
+        "docs/weapon-mounts.md:258"
+      ],
+      "summary": "Complete equipment examples omit required leaf animations and reject native load.",
+      "status": "resolved",
+      "confirmation": "S01-verifier.md"
+    },
+    {
+      "id": "S02-HD-01",
+      "severity": "should_fix",
+      "lens": "hygiene_drift",
+      "category": "comment_drift",
+      "agreement": 1,
+      "locations": [
+        "context/plans/in-progress/E10--npc-equipment-sets/proof-map.md:157"
+      ],
+      "summary": "A108 still claims no measured result despite report and measured status.",
+      "status": "resolved",
+      "confirmation": "S02-hygiene_drift.md"
+    },
+    {
+      "id": "S02-HD-02",
+      "severity": "should_fix",
+      "lens": "hygiene_drift",
+      "category": "comment_drift",
+      "agreement": 1,
+      "locations": [
+        "context/plans/in-progress/E10--npc-equipment-sets/plan.md:65"
+      ],
+      "summary": "Active proof-table preamble describes planned-only evidence despite actual focused results.",
+      "status": "resolved",
+      "confirmation": "S02-hygiene_drift.md"
+    },
+    {
+      "id": "S02-HD-03",
+      "severity": "should_fix",
+      "lens": "hygiene_drift",
+      "category": "comment_drift",
+      "agreement": 1,
+      "locations": [
+        "context/plans/in-progress/E10--npc-equipment-sets/proof-map.md:42"
+      ],
+      "summary": "PENDING/MANUAL glossary still implied no completed measurement despite CAP1.",
+      "status": "resolved",
+      "confirmation": "S02-hygiene_drift.md"
+    },
+    {
+      "id": "S03-HD-01",
+      "severity": "must_fix",
+      "lens": "hygiene_drift",
+      "category": "comment_drift",
+      "agreement": 1,
+      "locations": [
+        "crates/ai/src/weapon_controller.rs:4"
+      ],
+      "summary": "Header incorrectly puts all resource/timing transitions after apply validation.",
+      "status": "resolved",
+      "report": "S03-hygiene_drift.md",
+      "confirmation": "S03-hygiene_drift.md"
+    },
+    {
+      "id": "S03-HD-02",
+      "severity": "must_fix",
+      "lens": "hygiene_drift",
+      "category": "comment_drift",
+      "agreement": 1,
+      "locations": [
+        "crates/ai/src/brain_programs/projectile_attacks.rs:80"
+      ],
+      "summary": "Comment incorrectly assigns local resolved-attack descriptor identity to controller sync.",
+      "status": "resolved",
+      "report": "S03-hygiene_drift.md",
+      "confirmation": "S03-hygiene_drift.md"
+    },
+    {
+      "id": "S03-CT-CD01",
+      "aliases": [
+        "S03-AT-CD01"
+      ],
+      "severity": "nit",
+      "lens": "tracer+adversarial",
+      "category": "comment_drift",
+      "agreement": 2,
+      "locations": [
+        "crates/ai/src/attack_turns/lifecycle.rs:84"
+      ],
+      "summary": "Skipped-holder paragraph omits switch-driven turn release and refresh accounting.",
+      "status": "resolved",
+      "reports": [
+        "S03-tracer.md",
+        "S03-adversarial.md"
+      ],
+      "confirmation": "S03-tracer.md"
+    },
+    {
+      "id": "S04-CT-01",
+      "severity": "should_fix",
+      "lens": "tracer",
+      "category": "code",
+      "agreement": 1,
+      "locations": [
+        "crates/ai/src/npc_equipment.rs:104",
+        "crates/ai/src/weapon_controller/switching.rs:143"
+      ],
+      "summary": "Old draw-entry invalidation clears freshly accepted graph retarget clip owner, swapping on timer before new event.",
+      "status": "resolved",
+      "report": "S04-tracer.md",
+      "summary_report": "S04-summary.md",
+      "fix_agent": "/root/fix_s04_graph_retarget_owner",
+      "confirmation": "S04-tracer.md",
+      "validation": "S04-fix-validation.md"
+    }
+  ],
+  "manual_gates": [
+    "M01",
+    "M02",
+    "M03"
+  ],
+  "quota": {
+    "primary_used_percent": 97,
+    "weekly_used_percent": 46,
+    "ordinaryUsageAllowed": true
+  },
+  "brief_packets": "Rebuilt by review/build-packets.py (verbatim .claude/skills/review-panel lens blocks + triage section + live scope/overlay); output is disposable scratch.",
+  "coordinator_context": "Complete router, development/testing guides, review-panel/code-review/model guidance, full E10 brief/research/currentplan read in bounded chunks. Triage read completely; JSON parsed with all path assignments checked against triage.",
+  "next": "All rows have results (M01-M03 pass, owner 2026-12-20). Waiting on 'land the plane' (landing step 1 updates context/lib).",
+  "native_fix_gate": "S01-native-validation.md",
+  "s03_fix_gate": {
+    "report": "S03-fix-validation.md",
+    "comment_only_diff": "passed",
+    "whitespace": "passed",
+    "fmt": "passed",
+    "ai_check_tests": "passed_2026-12-17_1m10s",
+    "runtime_retest": "not_required_comment_only"
+  },
+  "last_consumed_timer": "ea75d73e-10f4-411c-971b-a467e19645ac",
+  "s04_fix_gate": {
+    "report": "S04-fix-validation.md",
+    "regression_red": "expected_ownership_assertion_failure",
+    "ai_check_tests": "passed",
+    "runtime_module": "20_passed",
+    "fallback_control": "1_passed",
+    "fmt": "passed",
+    "whitespace": "passed",
+    "confirmation": "S04-tracer.md"
+  },
+  "resume_timer": {
+    "id": "e011f91d-b74d-49ce-8da3-93456b143287",
+    "local_time": "2026-12-17 11:27 America/Los_Angeles",
+    "reset_at": 1797535528,
+    "verified": true
+  },
+  "latest_behavior_fix_commit": "9e7c2663b",
+  "session_migration": {
+    "date": "2026-12-17",
+    "note": "Resumed in a cloud Claude Code session after the account-limit pause. Old Codex agent handles and the local resume timer e011f91d are not reachable from here; owner asked to cancel that timer. Depth lenses run on Opus and breadth on Sonnet as read-only Explore agents per .claude/skills/review-panel; owner lifted usage limits, approving the full triage fleet beyond the skill 12-agent default cap. Fresh S05 tracer re-reads all three files independently."
+  },
+  "fix_batch_1_gate": {
+    "fixes": [
+      "A: S11 version pins 48/30",
+      "B: S11 encoder class gate + docs",
+      "C: S06 past-event wield Unavailable + regressions",
+      "D: S06 clip_clock docs",
+      "F1-F2: S10 docs",
+      "F3: reverted (equipment_input drops empty names that attack_availability must report)",
+      "coordinator: S16-HD-01/CT-01/CV-01 build-side Luau mirror",
+      "class-gate netcode test rebuilt after encoding"
+    ],
+    "results": {
+      "fmt": "ok",
+      "foundation --lib": "249 passed",
+      "scripting-core equipment": "54 passed",
+      "scripting-core attack_availability": "15 passed",
+      "net --lib": "374 passed (pre-gate-fix full run); npc_equipment filter 7 passed",
+      "netcode npc_equipment": "24 passed, 1 ignored",
+      "ai clip_timed::": "174 passed",
+      "ai brain_programs::equipment": "5 passed",
+      "script-compiler": "59 passed (incl. luau_build_prelude_exports_match_runtime_prelude)"
+    },
+    "profile": "CARGO_INCREMENTAL=0 default dev"
+  },
+  "fix_batch_2": {
+    "fixers": [
+      "FX1 script-compiler",
+      "FX2 descriptors+wield identity",
+      "FX3 hover docs",
+      "FX4 spawner+App drain",
+      "FX5 reload plan",
+      "FX6 S09 lifecycle",
+      "FX7 S05 AI proofs",
+      "FX8 S12 client",
+      "FX9 S13/S14 netcode proofs",
+      "FX10 runtime load/reload validation"
+    ],
+    "gate": {
+      "result": "pass",
+      "fmt": "applied (fix agents' hand formatting), then --check ok",
+      "gen-script-types": "regenerated sdk/types; copied to typedef fixtures (byte-identical)",
+      "script-compiler --lib": "59 passed",
+      "scripting-core --lib": "1272 passed",
+      "entities --lib": "390 passed",
+      "foundation --lib": "249 passed",
+      "sim --lib": "2427 passed, 4 ignored",
+      "ai --lib": "704 passed, 4 ignored",
+      "net --lib": "375 passed",
+      "netcode --lib": "1446 passed, 6 ignored",
+      "postretro-engine focused": "13 passed (defense_layer_write_gate, weapon_mount_content, digest lanes, staged_commit_rebinds_marked_npc_mounts)",
+      "tsc": "sdk/type-tests clean; content/dev E10 scripts clean; 5 errors in non-E10 scripts untouched by the branch (pre-existing)",
+      "gate_fixes": [
+        "equipment_checks/tests.rs: local `guard` shadowed the `guard()` fixture (FX10 inline)",
+        "integration_tests.rs: repeat regression mesh lacked required defaultState (fixture)",
+        "npc_lifecycle.rs: FX6 helper drained the queued lower before the second check; now asserts the exact queue per check",
+        "typedef surface.rs: MountDescriptor became an alias earlier in E10; drift test now reads alias keys in TS and Luau (pre-existing failure, not batch 2)"
+      ]
+    },
+    "coordinator_edits": [
+      "defense_layer_write_gate NAMED_CALL_SITES",
+      "ActionVerb at doc scope",
+      "equip/wield capture-at-step doc",
+      "defineGear({}) sugar negative case",
+      "proof-map A042 prose"
+    ]
+  },
+  "fix_batch_3": {
+    "fixers": [
+      "FX11 sim behaviour (Opus)",
+      "FX12 sim tests/drift (Sonnet)",
+      "FX13 scripting-core/entities/SDK (Opus)",
+      "FX14 AI tests (Sonnet)",
+      "coordinator leftovers"
+    ],
+    "gate": {
+      "result": "pass",
+      "fmt": "ok",
+      "gen-script-types": "regenerated; fixtures copied",
+      "entities --lib": "391 passed",
+      "scripting-core --lib": "1273 passed",
+      "script-compiler --lib": "59 passed",
+      "ai --lib": "705 passed, 4 ignored",
+      "sim --lib": "2438 passed, 4 ignored",
+      "netcode --lib": "1446 passed, 6 ignored",
+      "net --lib": "375 passed",
+      "postretro-engine --bin (full unit suite)": "3231 passed, 21 ignored",
+      "tsc": "sdk/type-tests clean; E10 content clean; same 5 pre-existing errors in non-E10 scripts",
+      "gate_fixes": [
+        "FX12 trigger test: a bare-tag step is not a sequence step form; moved to a top-level reaction",
+        "FX12 named-group zero-warning assert scoped to the apply's own warnings",
+        "FX12 priority control exposed that `again` named the running target, which the graph skips on its own; `again` now names plasma so each step case proves displacement (S28-AT-04 confirmed)",
+        "netcode weapon_mounts_tests pin: 'names no weapon or gear'",
+        "content/dev equipment-surface (.ts/.luau): weapons declare `ballistic` (e16 dev-weapon damage-type test) and the plasma hand mount uses the AR-4 bake with a muzzle socket (zero-warning install tests); surface test copies and registers damage-types. First full engine-suite run of the review; not checked whether these four failures predate batch 3."
+      ]
+    }
+  },
+  "fix_batch_4": {
+    "fixers": [
+      "FX15 AI (Opus)",
+      "FX16 scripting-core (Opus)",
+      "FX17 sim (Sonnet)",
+      "FX18 netcode (Opus)",
+      "coordinator: main.rs client_present_due_npc_equipment wiring"
+    ],
+    "gate": {
+      "result": "pass",
+      "fmt": "applied",
+      "gen-script-types": "regenerated; matches typedef fixtures",
+      "ai --lib": "708 passed, 4 ignored",
+      "scripting-core --lib": "1276 passed",
+      "entities --lib": "391 passed",
+      "sim --lib": "2439 passed, 4 ignored",
+      "netcode --lib": "1449 passed, 6 ignored",
+      "net --lib": "375 passed",
+      "foundation --lib": "249 passed",
+      "script-compiler --lib": "59 passed",
+      "postretro-engine --bin (full unit suite)": "3231 passed, 21 ignored",
+      "tsc": "sdk/type-tests clean; E10 content clean; same 5 pre-existing errors in non-E10 scripts",
+      "gate_fixes": [
+        "FX15 run_active_exit: releaseAfter/afterMoment on a \"*\" row is an invalid shape; \"*\" rows close by guard, Q2 test covers local rows only"
+      ],
+      "anchors": "0 unresolved after --fix"
+    },
+    "profile": "CARGO_INCREMENTAL=0 default dev"
+  },
+  "final_preflight": {
+    "date": "2026-12-18",
+    "result": "pass",
+    "fmt": "ok",
+    "clippy": "ok after 2 mechanical fixes",
+    "test": "20840 passed, 0 failed, 188 ignored (138 binaries)",
+    "release_check": "ok; pre-existing unused-dependency warning notify-debouncer-full in scripting-core",
+    "crate_graph": "up to date",
+    "reducers": "telemetry 25 ok; playback 96 ok"
+  },
+  "manual_gates_result": {
+    "M01": "pass",
+    "M02": "pass",
+    "M03": "pass",
+    "reported": "owner, 2026-12-20"
+  }
+}

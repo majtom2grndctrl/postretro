@@ -12,8 +12,10 @@ use super::{client, descriptor_class, remote_materialize, weapon_mounts};
 /// The descriptor-aware half of one applied snapshot, in the order the mounts
 /// depend on: the armed local pawn's body (mesh and inventory), then its weapon
 /// mounts, which resolve its class from the arming record, then every remote
-/// entity. Returns whether any presentation mesh materialized. Prediction
-/// arming stays with the caller.
+/// entity. Returns whether the caller must resolve mesh bindings registry-wide:
+/// a presentation materialized or a pawn's weapon mounts changed. An NPC's
+/// equipment recompose binds its own entity. Prediction arming stays with the
+/// caller.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn materialize_snapshot_presentation(
     outcome: &client::ApplyOutcome,
@@ -27,6 +29,7 @@ pub(super) fn materialize_snapshot_presentation(
     host_tuning: Option<&postretro_combat_model::TuningPayload>,
     rebuild_movement_tuning: bool,
     life_state_tables: &crate::life_state_tables::LifeStateTables,
+    mesh_clip_tables: &crate::scripting_systems::mesh_anim::MeshClipTables,
 ) -> bool {
     let mut changed = false;
     // The materialization call-site glue lives in `remote_materialize` (the
@@ -56,10 +59,12 @@ pub(super) fn materialize_snapshot_presentation(
     // the shared descriptor table is in scope (the net-facing apply is descriptor-blind).
     // The host-stamped class distinguishes pawn paths from descriptor-world copies,
     // even when both descriptors author Movement. A display copy receives Mesh, Light,
-    // Emitter, and query-only HitVolume, but never authority components. The local
-    // pawn's weapon attachment above and retired-projectile flashes (the caller's)
-    // use separate paths. Materialization is idempotent and unknown-class-tolerant,
-    // so failed presentation still interpolates transform.
+    // Emitter, and query-only HitVolume, but never authority components. A remote
+    // pawn's mounts follow its active weapon; an NPC's follow its replicated
+    // carried equipment. The local pawn's weapon attachment above and
+    // retired-projectile flashes (the caller's) use separate paths.
+    // Materialization is idempotent and unknown-class-tolerant, so failed
+    // presentation still interpolates transform.
     changed |= materialize_remote_entities(
         &outcome.remote_entities,
         descriptors,
@@ -68,10 +73,12 @@ pub(super) fn materialize_snapshot_presentation(
         server_tick,
         agent_params,
         hit_zone_store,
+        mesh_clip_tables,
     );
     changed
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn materialize_remote_entities(
     remotes: &[client::RemoteEntityMaterialize],
     descriptors: &[EntityTypeDescriptor],
@@ -80,6 +87,7 @@ pub(super) fn materialize_remote_entities(
     server_tick: u32,
     agent_params: Option<NavAgentParams>,
     hit_zone_store: &HitZoneStore,
+    mesh_clip_tables: &crate::scripting_systems::mesh_anim::MeshClipTables,
 ) -> bool {
     let mut changed = false;
     for remote in remotes {
@@ -94,6 +102,13 @@ pub(super) fn materialize_remote_entities(
             representation,
             descriptor_class::ReplicatedDescriptorClass::Descriptor(_)
         );
+        // An NPC is a descriptor copy whose local descriptor has a behavior graph.
+        let npc =
+            descriptor_entity && descriptor.is_some_and(|descriptor| descriptor.behavior.is_some());
+        // Read before this pass re-caches it: an NPC re-surfaced for an equipment
+        // change re-runs the idempotent materialize, which reports true while
+        // attaching nothing.
+        let was_complete = replication.remote_presentation_is_complete(remote.network_id);
         let materialized = if matches!(
             representation,
             descriptor_class::ReplicatedDescriptorClass::Projectile(_)
@@ -196,18 +211,106 @@ pub(super) fn materialize_remote_entities(
                 state,
             );
         }
-        let attachment_changed = remote.weapon_attachment_changed
-            && weapon_mounts::update_weapon_mount_attachments(
-                registry,
-                remote.entity_id,
-                entity_class,
-                descriptors,
-                remote.active_weapon_archetype.as_deref(),
-                hit_zone_store,
-            );
-        changed |= materialized || attachment_changed;
+        let attachment_changed = if npc {
+            // A new presentation draws the current identities at once; a later
+            // change to a complete one waits for the render tick
+            // (`present_due_npc_equipment`).
+            if materialized && !was_complete {
+                replication.drop_queued_npc_equipment(remote.network_id);
+            }
+            (materialized || remote.npc_equipment_changed)
+                && descriptor.is_some_and(|descriptor| {
+                    recompose_npc_mounts(
+                        registry,
+                        remote.entity_id,
+                        descriptor,
+                        remote.npc_equipment.as_ref(),
+                        hit_zone_store,
+                        mesh_clip_tables,
+                    )
+                })
+        } else {
+            remote.weapon_attachment_changed
+                && weapon_mounts::update_weapon_mount_attachments(
+                    registry,
+                    remote.entity_id,
+                    entity_class,
+                    descriptors,
+                    remote.active_weapon_archetype.as_deref(),
+                    hit_zone_store,
+                )
+        };
+        // The NPC recompose binds its own entity, so only a new NPC presentation
+        // needs the caller's registry-wide pass. A pawn's mount update leaves
+        // binding to the caller.
+        changed |= if npc {
+            materialized && !was_complete
+        } else {
+            materialized || attachment_changed
+        };
     }
     changed
+}
+
+/// Redraw each NPC equipment change the render tick has reached, as a host
+/// enemy's animation states apply; before the render clock names a tick, every
+/// queued change applies on arrival. Each recompose binds its own entity.
+/// See: context/lib/networking.md §Time sync (Enemy animation, Before the clock)
+pub(super) fn present_due_npc_equipment(
+    registry: &mut EntityRegistry,
+    replication: &mut ClientReplication,
+    descriptors: &[EntityTypeDescriptor],
+    hit_zone_store: &HitZoneStore,
+    mesh_clip_tables: &crate::scripting_systems::mesh_anim::MeshClipTables,
+) {
+    for due in replication.take_due_npc_equipment() {
+        let Some(class) = replication.remote_entity_class(due.network_id) else {
+            continue;
+        };
+        let Some(descriptor) = descriptors
+            .iter()
+            .find(|descriptor| descriptor.canonical_name.as_deref() == Some(class))
+        else {
+            continue;
+        };
+        recompose_npc_mounts(
+            registry,
+            due.entity_id,
+            descriptor,
+            due.equipment.as_ref(),
+            hit_zone_store,
+            mesh_clip_tables,
+        );
+    }
+}
+
+/// Compose an NPC's mounts from its wire identities, never a pawn's active
+/// weapon. Absent equipment composes the attack weapons, as for an NPC without
+/// an `equipment` block; a present empty list carries nothing. Layer capacities
+/// and the availability gate stay host-only.
+fn recompose_npc_mounts(
+    registry: &mut EntityRegistry,
+    entity_id: postretro_entities::EntityId,
+    descriptor: &EntityTypeDescriptor,
+    equipment: Option<&postretro_net::wire::WireNpcEquipment>,
+    hit_zone_store: &HitZoneStore,
+    mesh_clip_tables: &crate::scripting_systems::mesh_anim::MeshClipTables,
+) -> bool {
+    let items = equipment.map(|equipment| postretro_entities::NpcEquipmentItems {
+        carried_weapons: equipment.carried_weapons.clone(),
+        wielded_weapon: (!equipment.wielded_weapon.is_empty())
+            .then(|| equipment.wielded_weapon.clone()),
+        worn_gear: equipment.worn_gear.clone(),
+        layer_capacities: Default::default(),
+    });
+    crate::scripting::builtins::npc_mounts::recompose_attachments_from_items(
+        registry,
+        entity_id,
+        descriptor,
+        items.as_ref(),
+        mesh_clip_tables,
+        hit_zone_store,
+    )
 }
 
 /// A remote enemy's stride-rate reference from the shared descriptor: its base
@@ -413,6 +516,7 @@ mod tests {
                 1,
                 None,
                 &store,
+                &Default::default(),
             ));
             snapshot.sequence += 1;
             let retry = replication.apply_snapshot(&mut registry, &snapshot);
@@ -425,6 +529,7 @@ mod tests {
                 1,
                 None,
                 &store,
+                &Default::default(),
             ));
             for kind in [
                 ComponentKind::Light,

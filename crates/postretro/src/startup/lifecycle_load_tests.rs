@@ -575,12 +575,10 @@ fn capture_held_level_frame(app: &mut App, held: crate::app::world_less_frame::H
             batch,
         )
         .expect("the held frame drains");
-    let submitted = result.compose_submitted;
     session
         .apply_sh_streaming_outcome(result.outcome, renderer)
         .expect("the outcome applies");
     result.frame.expect("the held frame draws");
-    session.mark_sh_streaming_compose_submitted(submitted);
 }
 
 /// Settling frames until one reveals, failing past [`APP_LOAD_TIMEOUT`]:
@@ -742,7 +740,6 @@ fn skipped_level_frame(app: &mut App) {
     session
         .apply_sh_streaming_outcome(result.outcome, renderer)
         .expect("the outcome applies");
-    session.mark_sh_streaming_compose_submitted(result.compose_submitted);
     assert!(
         result.frame.expect("the frame runs").is_none(),
         "the acquire skipped: nothing to present"

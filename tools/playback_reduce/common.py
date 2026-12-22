@@ -10,17 +10,21 @@ ALL_ONES = 0xFFFFFFFFFFFFFFFF
 
 LIGHTMAP = "lightmap"
 SH = "sh"
+PROBE = "probe"
 FRAME = "frame"
 # A mark with no site on a command buffer no label names: marked GPU work the
 # reducer cannot attribute to a drain or the frame encoder.
 OTHER = "unattributed"
 # A mark naming a site this reducer does not know: never a drain.
 UNKNOWN_SITE = "unknown_site"
+# The drains the report joins with the record's `drain` block. Probe batches
+# are counted and kept apart: their GPU time is the row's `probe_writes_us`.
 DRAINS = (LIGHTMAP, SH)
-SITE_KINDS = {LIGHTMAP: LIGHTMAP, SH: SH, FRAME: FRAME}
+SITE_KINDS = {LIGHTMAP: LIGHTMAP, SH: SH, PROBE: PROBE, FRAME: FRAME}
 KIND_LABELS = (
     (LIGHTMAP, "Streamed Lightmap Drain"),
     (SH, "Streamed SH Upload Copies"),
+    (PROBE, "Streamed Probe Installs"),
     (FRAME, "Frame Encoder"),
 )
 # wgpu-hal's Metal backend relabels the last command buffer of every submit.

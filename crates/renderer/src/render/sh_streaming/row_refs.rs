@@ -12,7 +12,7 @@ use super::compose_plan::PassMembership;
 use super::*;
 
 /// Affinity-row sets an install or eviction can touch.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RowSet {
     IndirectDirty,
     IndirectResident,
@@ -23,7 +23,7 @@ pub(super) enum RowSet {
 }
 
 /// Per-row contributor counts.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RowRefTable {
     IndirectBase,
     IndirectDelta,
@@ -68,6 +68,7 @@ impl RowSet {
 /// `(row, count)` for every distinct row in `rows`, ascending. A cluster's
 /// probes share rows (up to 64 per 4×4×4 affinity cell), so row bookkeeping
 /// runs once per row rather than once per probe.
+#[cfg(test)]
 pub(super) fn row_counts(mut rows: Vec<u32>) -> Vec<(u32, u32)> {
     rows.sort_unstable();
     let mut counts: Vec<(u32, u32)> = Vec::new();
@@ -78,35 +79,6 @@ pub(super) fn row_counts(mut rows: Vec<u32>) -> Vec<(u32, u32)> {
         }
     }
     counts
-}
-
-pub(super) fn increment_row_ref(
-    refs: &mut BTreeMap<u32, u32>,
-    row: u32,
-    count: u32,
-) -> Result<(), ShResidencyDrainError> {
-    let current = refs.entry(row).or_insert(0);
-    *current = current
-        .checked_add(count)
-        .ok_or(ShResidencyDrainError::SlotOverflow)?;
-    Ok(())
-}
-
-pub(super) fn decrement_row_ref(
-    refs: &mut BTreeMap<u32, u32>,
-    row: u32,
-    count: u32,
-) -> Result<(), ShResidencyDrainError> {
-    let current = refs
-        .get_mut(&row)
-        .ok_or(ShResidencyDrainError::SlotOverflow)?;
-    *current = current
-        .checked_sub(count)
-        .ok_or(ShResidencyDrainError::SlotOverflow)?;
-    if *current == 0 {
-        refs.remove(&row);
-    }
-    Ok(())
 }
 
 impl ShResidencyState {
@@ -145,7 +117,7 @@ impl ShResidencyState {
         }
     }
 
-    fn row_ref_table(&self, table: RowRefTable) -> &BTreeMap<u32, u32> {
+    fn row_ref_table(&self, table: RowRefTable) -> &RowRefCounts {
         match table {
             RowRefTable::IndirectBase => &self.indirect_base_row_refs,
             RowRefTable::IndirectDelta => &self.indirect_delta_row_refs,
@@ -155,7 +127,7 @@ impl ShResidencyState {
         }
     }
 
-    pub(super) fn row_ref_table_mut(&mut self, table: RowRefTable) -> &mut BTreeMap<u32, u32> {
+    pub(super) fn row_ref_table_mut(&mut self, table: RowRefTable) -> &mut RowRefCounts {
         match table {
             RowRefTable::IndirectBase => &mut self.indirect_base_row_refs,
             RowRefTable::IndirectDelta => &mut self.indirect_delta_row_refs,
@@ -174,8 +146,7 @@ impl ShResidencyState {
         row: u32,
         count: u32,
     ) -> Result<(), ShResidencyDrainError> {
-        decrement_row_ref(self.row_ref_table_mut(table), row, count)?;
-        if self.row_ref_table(table).contains_key(&row) {
+        if !self.row_ref_table_mut(table).release(row, count)? {
             return Ok(());
         }
         self.compose_membership_touched.push(row);
@@ -274,7 +245,7 @@ impl ShResidencyState {
         let keys = |sources: &[RowRefTable]| -> BTreeSet<u32> {
             sources
                 .iter()
-                .flat_map(|&source| self.row_ref_table(source).keys().copied())
+                .flat_map(|&source| self.row_ref_table(source).keys())
                 .collect()
         };
         [
@@ -302,16 +273,5 @@ mod tests {
     fn row_counts_group_repeated_rows_in_ascending_order() {
         assert_eq!(row_counts(vec![7, 2, 7, 7, 3, 2]), [(2, 2), (3, 1), (7, 3)]);
         assert!(row_counts(Vec::new()).is_empty());
-    }
-
-    #[test]
-    fn a_row_ref_count_cannot_underflow() {
-        let mut refs = BTreeMap::from([(4, 2)]);
-        assert_eq!(
-            decrement_row_ref(&mut refs, 4, 3),
-            Err(ShResidencyDrainError::SlotOverflow)
-        );
-        decrement_row_ref(&mut refs, 4, 2).unwrap();
-        assert!(refs.is_empty());
     }
 }

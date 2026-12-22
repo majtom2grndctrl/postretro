@@ -1,10 +1,9 @@
 // World/mover material bake and late fluid-only tail; sidecar format stays unchanged.
 // See: context/lib/build_pipeline.md §Compiler pipeline, §Baked texture mips
 
+use super::bundle::{BundleInputs, encode_bundle, require_bundle_dimensions};
 use super::probe::{TextureProbe, payload_bytes, stats_bytes};
-use super::specular_slot::{
-    SourcePng, SpecularSources, bake_specular_slot, require_matching_slot_dimensions,
-};
+use super::specular_slot::SourcePng;
 use super::*;
 use crate::surface_materials::stats::{EmissiveGlow, MaterialStats};
 use postretro_level_format::prm::PrmReadError;
@@ -138,15 +137,16 @@ pub(crate) fn bake_materials_into(
                 .sum()
         });
 
-        let bundle_sources = BundleSources {
-            diffuse: diff_bytes.as_deref(),
-            specular: spec_bytes.as_deref(),
-            normal: norm_bytes.as_deref(),
-            emissive: emissive_bytes.as_deref(),
-            height: height_bytes.as_deref(),
-            smoothness: smoothness_bytes.as_deref(),
-            tint: tint_bytes.as_deref(),
+        let inputs = BundleInputs {
+            diffuse: SourcePng::of(&diff_bytes, &diff_path),
+            specular: SourcePng::of(&spec_bytes, &spec_path),
+            normal: SourcePng::of(&norm_bytes, &norm_path),
+            emissive: SourcePng::of(&emissive_bytes, &emissive_path),
+            height: SourcePng::of(&height_bytes, &height_path),
+            smoothness: SourcePng::of(&smoothness_bytes, &smoothness_path),
+            tint: SourcePng::of(&tint_bytes, &tint_path),
         };
+        let bundle_sources = inputs.sources();
         let filename_key = filename_key_for(&bundle_sources);
 
         // All-absent: nothing to bake.
@@ -160,37 +160,7 @@ pub(crate) fn bake_materials_into(
             continue;
         }
 
-        if let (Some(diffuse), Some(emissive), Some(diffuse_path), Some(emissive_path)) = (
-            diff_bytes.as_deref(),
-            emissive_bytes.as_deref(),
-            diff_path.as_ref(),
-            emissive_path.as_ref(),
-        ) {
-            let (diffuse_width, diffuse_height) = png_dimensions(diffuse, diffuse_path)?;
-            let (emissive_width, emissive_height) = png_dimensions(emissive, emissive_path)?;
-            if (emissive_width, emissive_height) != (diffuse_width, diffuse_height) {
-                anyhow::bail!(
-                    "emissive texture {} is {emissive_width}x{emissive_height}, but diffuse texture {} for '{name}' is {diffuse_width}x{diffuse_height}; _e.png dimensions must match diffuse",
-                    emissive_path.display(),
-                    diffuse_path.display(),
-                );
-            }
-        }
-
-        // `_h`, `_p` and `_t` share the specular slot with `_s`, and the
-        // shader reads them on the diffuse's lattice, so their dimensions are
-        // hard bails, the way `_e` already is.
-        let specular_sources = SpecularSources {
-            specular: SourcePng::of(&spec_bytes, &spec_path),
-            height: SourcePng::of(&height_bytes, &height_path),
-            smoothness: SourcePng::of(&smoothness_bytes, &smoothness_path),
-            tint: SourcePng::of(&tint_bytes, &tint_path),
-        };
-        require_matching_slot_dimensions(
-            name,
-            SourcePng::of(&diff_bytes, &diff_path),
-            &specular_sources,
-        )?;
+        require_bundle_dimensions(name, &inputs)?;
 
         let bundle_hash = bundle_hash_for(&bundle_sources);
 
@@ -205,9 +175,7 @@ pub(crate) fn bake_materials_into(
                 bytes.capacity() + payload_bytes(slots.iter().filter_map(|slot| slot.as_ref().ok()))
             });
             if let Ok(hdr) = hdr_result
-                && hdr.layer_count == 1
-                && hdr.bundle_hash == bundle_hash
-                && cache_entry_has_valid_declared_slots(&hdr, &slots)
+                && stored_sidecar_matches(&hdr, &slots, &bundle_hash)
             {
                 let cached_stats = reused_sidecar_stats(
                     &slots,
@@ -245,77 +213,7 @@ pub(crate) fn bake_materials_into(
         // Any rejected sidecar's bytes are dropped; only the sources remain held.
         probe.holding(|| 0);
 
-        // Build only the slots whose source PNGs exist. Emissive dimensions
-        // are checked against diffuse before the bundle is encoded.
-        let mut slots_arr: [Option<PrmSlot>; 4] = [None, None, None, None];
-        let mut slot_mask = PrmSlots::empty();
-
-        if let (Some(b), Some(p)) = (diff_bytes.as_deref(), diff_path.as_ref()) {
-            let (rgba, w, h) = decode_png_rgba(b, p)?;
-            let payload = build_diffuse_chain(&rgba, w, h, &lut);
-            slots_arr[0] = Some(PrmSlot {
-                format: PrmFormat::Rgba8UnormSrgb,
-                width: w as u16,
-                height: h as u16,
-                level_count: expected_level_count(w as u16, h as u16),
-                payload,
-            });
-            slot_mask |= PrmSlots::DIFFUSE;
-        }
-        // Slot 1 is the specular slot in whichever of its three forms the
-        // siblings call for; any of `_s`, `_h`, `_p` or `_t` bakes it.
-        if let Some(slot) = bake_specular_slot(&specular_sources)? {
-            slots_arr[1] = Some(slot);
-            slot_mask |= PrmSlots::SPECULAR;
-        }
-        if let (Some(b), Some(p)) = (norm_bytes.as_deref(), norm_path.as_ref()) {
-            let (rgba, w, h) = decode_png_rgba(b, p)?;
-            // BC5 needs both dims ≥ 4. A normal map smaller than 4×4 has no
-            // valid BC5 level, so emitting the slot would write level_count = 0
-            // with an empty payload — which the runtime cannot upload. Drop the
-            // slot instead; the runtime substitutes its neutral-normal
-            // placeholder for an absent NORMAL slot.
-            let level_count = bc5_level_count(w as u16, h as u16);
-            if level_count == 0 {
-                log::warn!(
-                    "[prl-build] normal map for '{name}' is {w}x{h}, below the BC5 4x4 minimum — \
-                     dropping the normal slot; the runtime neutral-normal placeholder will be used"
-                );
-            } else {
-                let payload = build_normal_bc5_chain(&rgba, w, h);
-                slots_arr[2] = Some(PrmSlot {
-                    format: PrmFormat::Bc5RgUnorm,
-                    width: w as u16,
-                    height: h as u16,
-                    level_count,
-                    payload,
-                });
-                slot_mask |= PrmSlots::NORMAL;
-            }
-        }
-        if let (Some(b), Some(p)) = (emissive_bytes.as_deref(), emissive_path.as_ref()) {
-            let (rgba, w, h) = decode_png_rgba(b, p)?;
-            let payload = build_diffuse_chain(&rgba, w, h, &lut);
-            slots_arr[3] = Some(PrmSlot {
-                format: PrmFormat::Rgba8UnormSrgb,
-                width: w as u16,
-                height: h as u16,
-                level_count: expected_level_count(w as u16, h as u16),
-                payload,
-            });
-            slot_mask |= PrmSlots::EMISSIVE;
-        }
-
-        let prm = PrmFile {
-            header: PrmHeader {
-                stage_version: STAGE_VERSION,
-                slot_mask,
-                bundle_hash,
-                total_body_bytes: 0, // recomputed by to_bytes
-                layer_count: 1,
-            },
-            slots: slots_arr,
-        };
+        let prm = encode_bundle(name, &inputs, bundle_hash, &lut)?;
 
         probe.holding(|| payload_bytes(prm.slots.iter().flatten()));
         if collect_stats {

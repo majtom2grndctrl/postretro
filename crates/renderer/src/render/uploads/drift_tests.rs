@@ -1,8 +1,10 @@
 // Source-derived upload ownership and staging-mechanism gates.
 // See: context/plans/done/per-frame-upload-batching, AC 2/7/18
 
+mod classes;
 mod gpu_create_gate;
 mod scanner;
+use classes::*;
 use scanner::*;
 use std::path::Path;
 

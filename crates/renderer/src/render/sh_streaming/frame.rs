@@ -28,6 +28,13 @@ impl ShResidencyState {
         promoted_animated_states: &[PromotedBakedLightState],
         mover_changes: &[u32],
     ) -> Result<(), ShResidencyDrainError> {
+        // A replacement clear composes nothing: its rows are being cleared
+        // under the old session's mirrors, which stay until the fresh ones
+        // swap in, and a probe samples the old session whole or invalid.
+        if self.clearing() {
+            self.compose_frame_plan = Some(ComposeFramePlan::default());
+            return Ok(());
+        }
         let started = Instant::now();
         // Scratch buffers leave `self` while borrowed alongside it and return
         // on every path, so an erroring frame keeps their warmed capacity.
@@ -342,12 +349,20 @@ impl ShResidencyState {
             .gpu
             .as_ref()
             .map_or_else(PoolGrowthCounters::default, |gpu| gpu.growth);
-        let logical_occupancy_bytes = self.logical_occupancy_bytes();
+        // A replacement clear's old mirrors stay until its fresh ones swap
+        // in: nothing of the old session is installed or live meanwhile, so
+        // every figure read from those mirrors reads empty.
+        let clearing = self.clearing();
+        let logical_occupancy_bytes = if clearing {
+            0
+        } else {
+            self.logical_occupancy_bytes()
+        };
         ShResidencySnapshot {
             generation: self.generation,
             target_clusters: self.targets.len(),
-            installed_clusters: self.installed.len(),
-            sampleable_clusters: self.sampleable.len(),
+            installed_clusters: if clearing { 0 } else { self.installed.len() },
+            sampleable_clusters: if clearing { 0 } else { self.sampleable.len() },
             // The allocator high-water is an address watermark, not the
             // physical texture capacity. Report the actual active atlas so
             // the residency ledger cannot understate allocated GPU bytes.
@@ -355,19 +370,26 @@ impl ShResidencyState {
                 .gpu
                 .as_ref()
                 .map_or(self.dense_slots.capacity, |gpu| gpu.shape.slots),
-            dense_live_slots: self.node_slots.values().map(|range| range.len).sum(),
+            dense_live_slots: if clearing {
+                0
+            } else {
+                u32::try_from(self.node_slots.live_slots()).unwrap_or(u32::MAX)
+            },
             indirect_sparse_entry_capacity: sparse_capacity(INDIRECT_DELTA_ID),
             direct_sparse_entry_capacity: sparse_capacity(DIRECT_DELTA_ID),
             animated_direct_sparse_entry_capacity: sparse_capacity(ANIMATED_DIRECT_DELTA_ID),
-            dirty_affinity_rows: self
-                .dirty_rows
-                .iter()
-                .map(|(_, row)| *row)
-                .chain(self.indirect_dirty_rows.iter().copied())
-                .chain(self.direct_promotion_dirty_rows.iter().copied())
-                .chain(self.direct_animated_dirty_rows.iter().copied())
-                .collect::<BTreeSet<_>>()
-                .len(),
+            dirty_affinity_rows: if clearing {
+                0
+            } else {
+                self.dirty_rows
+                    .iter()
+                    .map(|(_, row)| *row)
+                    .chain(self.indirect_dirty_rows.iter().copied())
+                    .chain(self.direct_promotion_dirty_rows.iter().copied())
+                    .chain(self.direct_animated_dirty_rows.iter().copied())
+                    .collect::<BTreeSet<_>>()
+                    .len()
+            },
             fixed_metadata_bytes,
             active_capacity_bytes,
             logical_occupancy_bytes,

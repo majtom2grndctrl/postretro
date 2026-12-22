@@ -36,6 +36,8 @@ impl ScriptRuntime {
     /// - top-level manifest initialization throws
     /// - the manifest object/table is missing a required `name`, `id`, or
     ///   `version` field
+    /// - an equipment load rule fails, or a carried state leaves an
+    ///   archetype's rest or initial descent unavailable
     ///
     /// On success, the validated manifest is stored on `self`; access it via
     /// [`ScriptRuntime::mod_manifest`]. In debug builds when no start-script
@@ -170,6 +172,19 @@ impl ScriptRuntime {
                 mod_root,
             )?
         };
+
+        // Not in the VM drain beside the defense-reference check: a staged
+        // reload must judge its post-deferral union at commit instead, so each
+        // path runs this pass itself. Judge what startup installs: its upsert
+        // keeps the last descriptor of a name.
+        super::attack_availability::check_attack_availability(
+            &crate::data_registry::DataRegistry::dedup_entity_type_snapshot(
+                manifest.entities.clone(),
+            ),
+        )
+        .map_err(|reason| ScriptError::InvalidArgument {
+            reason: format!("mod-init: {reason}"),
+        })?;
 
         let store_plan = self
             .script_ctx

@@ -1,8 +1,8 @@
 // Source gate: a defense layer's value changes only at its named call sites —
 // the damage chokepoint's drain, the tick-start recharge, the clamp and
-// lifecycle refills (`settle`), the spawn fill, the hot-reload rebuild, the
-// carry restore and the grant chokepoint. A new writer must join this list on
-// purpose.
+// lifecycle refills (`settle`), the spawn fill, the hot-reload rebuild and its
+// worn-override pass, the runtime equip fill, the carry restore and the grant
+// chokepoint. A new writer must join this list on purpose.
 // See: context/lib/scripting.md §11 (Defense layers)
 
 use std::path::{Path, PathBuf};
@@ -21,8 +21,17 @@ const NAMED_CALL_SITES: &[(&str, &str)] = &[
     ),
     ("sim/src/sim/defense_layers.rs", "recharge_defense_layers"),
     (
-        "sim/src/scripting/builtins/data_archetype.rs",
+        "sim/src/scripting/builtins/data_archetype/materialize.rs",
         "attach_descriptor_components",
+    ),
+    ("sim/src/sim/npc_equipment.rs", "equip"),
+    (
+        "scripting-core/src/refresh_plan/equipment.rs",
+        "apply_worn_capacities",
+    ),
+    (
+        "scripting-core/src/refresh_plan/equipment.rs",
+        "fill_added_capacities",
     ),
 ];
 

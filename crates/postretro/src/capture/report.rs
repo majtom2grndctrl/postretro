@@ -781,9 +781,10 @@ mod tests {
             installed_uncomposed_clusters: 4,
             sampleable_clusters: 5,
             failed_clusters: 6,
-            misses: 7,
+            misses: 9,
             miss_buckets: postretro_renderer::ShMissBuckets {
                 device_limited: 7,
+                waiting_on_stream: 2,
                 ..Default::default()
             },
             installs: 8,
@@ -845,6 +846,9 @@ mod tests {
         assert_eq!(lifecycle["permits_in_use"], 2);
         assert_eq!(lifecycle["sampleable_clusters"], 5);
         assert_eq!(lifecycle["miss_device_limited"], 7);
+        // The wait's bucket beside the others (AC 35).
+        assert_eq!(lifecycle["miss_waiting_on_stream"], 2);
+        assert_eq!(lifecycle["misses"], 9);
         assert_eq!(lifecycle["miss_unit"], "episodes");
         assert_eq!(lifecycle["retries"], 10);
         assert_eq!(lifecycle["lead_clusters"], 8);

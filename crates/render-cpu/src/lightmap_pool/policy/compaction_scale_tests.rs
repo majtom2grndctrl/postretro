@@ -12,15 +12,15 @@ use std::collections::HashMap;
 use super::pool_test_fixtures::*;
 use super::*;
 
-const SCALE_EDGE: u32 = 2048;
-const SCALE_ALIGN: u32 = 4;
+pub(super) const SCALE_EDGE: u32 = 2048;
+pub(super) const SCALE_ALIGN: u32 = 4;
 
 /// One block per arrival of the mix, drawn with replacement: enough for a
 /// history to refill any pool here many times over.
-const BLOCKS_PER_LAYER: usize = 40;
+pub(super) const BLOCKS_PER_LAYER: usize = 40;
 
 /// The hallway's block extents as `width height count` lines.
-fn hallway_mix() -> Vec<(u32, u32)> {
+pub(super) fn hallway_mix() -> Vec<(u32, u32)> {
     let text = include_str!("compaction_fixtures/hallway_block_extents.txt");
     let mut numbers = text.split_whitespace().map(|n| n.parse::<u32>().unwrap());
     let mut mix = Vec::new();
@@ -32,14 +32,14 @@ fn hallway_mix() -> Vec<(u32, u32)> {
     mix
 }
 
-struct Rng(u64);
+pub(super) struct Rng(u64);
 
 impl Rng {
-    fn new(seed: u64) -> Self {
+    pub(super) fn new(seed: u64) -> Self {
         Self(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1)
     }
 
-    fn below(&mut self, bound: usize) -> usize {
+    pub(super) fn below(&mut self, bound: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -103,7 +103,7 @@ impl RectMirror {
 }
 
 /// Layers a from-scratch pack of `set` fills, if it fits at all.
-fn scratch_layers(extents: &[(u32, u32)], set: &[u32]) -> u32 {
+pub(super) fn scratch_layers(extents: &[(u32, u32)], set: &[u32]) -> u32 {
     let demand: Vec<(u32, u32)> = set.iter().map(|&b| extents[b as usize]).collect();
     crate::lightmap_pool::place_all_resident(&demand, SCALE_ALIGN, SCALE_EDGE)
         .map_or(u32::MAX, |pool| pool.layer_count)
@@ -210,6 +210,7 @@ fn run_history(seed: u64, layers: u32, steps: usize, mode: Mode, tally: &Tally) 
     assert_eq!(model.pool(POOL).layers(), layers);
     let mut gpu = RectMirror::default();
     let mut demand: Vec<u32> = Vec::new();
+    let mut waiting: Vec<u32> = Vec::new();
     let layer_texels = u64::from(SCALE_EDGE).pow(2);
 
     for _ in 0..steps {
@@ -252,14 +253,40 @@ fn run_history(seed: u64, layers: u32, steps: usize, mode: Mode, tally: &Tally) 
                 }
             }
         }
+        // A held level takes no target and no pair, as the controller sends
+        // neither: the hold drains out first, and the pairs it handed back
+        // ride this step's drain as waiters.
+        while model.level_held() {
+            let plan = model.plan_drain(DrainRequest::default());
+            tally.drains.set(tally.drains.get() + 1);
+            gpu.execute(plan);
+            gpu.assert_matches(&model);
+        }
+        waiting.retain(|&block| {
+            let targeted =
+                model.target(block).is_some() || set.iter().any(|t| t.block == block);
+            targeted && !remove.contains(&block) && !model.is_resident(block)
+        });
+        waiting.sort_unstable();
+        for &block in &waiting {
+            if !ready.contains(&block) {
+                ready.push(block);
+            }
+        }
         let start = std::time::Instant::now();
-        let plan = model.plan_drain(DrainRequest {
+        model.plan_drain(DrainRequest {
             target_reset: None,
             target_set: &set,
             target_remove: &remove,
             ready: &ready,
+            waiters: &waiting,
         });
         let micros = start.elapsed().as_micros() as u64;
+        waiting.clear();
+        if model.level_held() {
+            waiting.extend_from_slice(&model.plan().deferred);
+        }
+        let plan = model.plan();
         tally.drains.set(tally.drains.get() + 1);
         let compacted = matches!(plan.pools[POOL].repack, Some(RepackKind::Compaction(_)));
         let rolled_back = plan.pools[POOL].compaction_rolled_back;
@@ -370,6 +397,93 @@ fn compaction_hunt_at_real_scale() {
 // residents, 89.8% full, and no block's shelf with room for it.
 #[test]
 fn the_hallway_tour_at_its_27_layer_bound_compacts_without_growth() {
+    let (mut model, arrivals) = hallway_tour_model();
+    let mut gpu = RectMirror::default();
+    for &block in model.resident_blocks() {
+        let slot = model.slot_of(block).unwrap();
+        gpu.land(block, placement_of(slot), slot.width, slot.height);
+    }
+
+    let set: Vec<LightmapTarget> = arrivals.iter().map(|&block| mandatory(block)).collect();
+    let plan = model.plan_drain(DrainRequest {
+        target_reset: None,
+        target_set: &set,
+        target_remove: &[],
+        ready: &arrivals,
+        waiters: &[],
+    });
+    assert!(matches!(plan.pools[POOL].repack, Some(RepackKind::Compaction(_))));
+    assert!(!plan.pools[POOL].compaction_rolled_back);
+    assert_eq!(plan.pools[POOL].growth, None);
+    assert_eq!(plan.installed, arrivals);
+    gpu.execute(plan);
+    gpu.assert_matches(&model);
+}
+
+/// The capped synthetic pool's history reaches a compaction at both sizes, not
+/// only a downward repack, and the compaction finds an order whose copies run
+/// on rects. Its figures print under `--nocapture`: blocks per layer,
+/// mandatory blocks, copies, the planner's overlap tests and free-space
+/// probes, and the compacting drain's wall time on this machine, which is
+/// reported and never asserted.
+#[test]
+fn capped_synthetic_pool_compacts_with_hundreds_of_blocks_a_layer_at_both_sizes() {
+    use super::capped_pool_fixtures::{CAPPED_LAYERS, CappedPool, CappedSize};
+    use super::copy_order::WORK;
+
+    for size in [CappedSize::Base, CappedSize::Doubled] {
+        let mut pool = CappedPool::build(size);
+        let mut gpu = RectMirror::default();
+        for &block in pool.model.resident_blocks() {
+            let slot = pool.model.slot_of(block).unwrap();
+            gpu.land(block, placement_of(slot), slot.width, slot.height);
+        }
+        WORK.with(|work| work.set([0; 4]));
+        let start = std::time::Instant::now();
+        pool.plan_compaction();
+        let elapsed = start.elapsed();
+        let [overlap_tests, free_space_probes, ..] = WORK.with(|work| work.get());
+
+        let plan = pool.model.plan();
+        let Some(RepackKind::Compaction(stats)) = plan.pools[POOL].repack else {
+            panic!("{size:?}: the drain repacked {:?}", plan.pools[POOL].repack);
+        };
+        assert!(!plan.pools[POOL].compaction_rolled_back, "{size:?}");
+        assert_eq!(plan.pools[POOL].growth, None, "{size:?}");
+        let copies = plan.pools[POOL].copies.len();
+        gpu.execute(plan);
+        gpu.assert_matches(&pool.model);
+
+        let residents = pool.model.resident_blocks();
+        let mandatory = residents
+            .iter()
+            .filter(|&&block| !pool.model.is_band(block))
+            .count();
+        let per_layer = residents.len() / CAPPED_LAYERS as usize;
+        println!(
+            "capped synthetic pool {size:?}: {} drains of history, {} blocks in {CAPPED_LAYERS} \
+             layers ({per_layer} a layer), {mandatory} mandatory; compaction {copies} copies, \
+             {stats:?}; {overlap_tests} overlap tests, {free_space_probes} free-space probes; \
+             {:.1} ms",
+            pool.drains,
+            residents.len(),
+            elapsed.as_secs_f64() * 1000.0,
+        );
+        assert!(
+            per_layer >= 200 * size.factor(),
+            "{size:?}: only {per_layer} blocks a layer"
+        );
+        assert!(
+            mandatory * 100 >= residents.len() * 97,
+            "{size:?}: only {mandatory} of {} mandatory",
+            residents.len()
+        );
+    }
+}
+
+/// The tour's pool as dumped, every resident placed where it sat, and the
+/// arrivals that forced its compaction, not yet targeted.
+pub(super) fn hallway_tour_model() -> (LightmapPoolModel, Vec<u32>) {
     let text = include_str!("compaction_fixtures/hallway_tour_27_layers.txt");
     let mut numbers = text.split_whitespace().map(|n| n.parse::<u32>().unwrap());
     let mut next = || numbers.next().unwrap();
@@ -417,29 +531,18 @@ fn the_hallway_tour_at_its_27_layer_bound_compacts_without_growth() {
         target_set: &targets,
         target_remove: &[],
         ready: &[],
+        waiters: &[],
     });
+    // The tour's compaction applies in the drain that plans it; a test that
+    // spreads it sets the bound back.
+    model.set_repack_copies_per_drain(usize::MAX);
     // The dumped layout is the pool's, so nothing holds room in it yet.
     model.return_all_room(PoolKind::Lightmap);
     model.return_all_room(PoolKind::Mask);
-    let mut gpu = RectMirror::default();
     for (block, &(layer, x, y, w, h, _)) in placed.iter().enumerate() {
         let slot = model.pools[POOL].allocator.allocate_at(layer, x, y, w, h).unwrap();
         model.place(POOL, item(block as u32), slot);
         place_other_half(&mut model, block as u32);
-        gpu.land(block as u32, placement_of(slot), w, h);
     }
-
-    let set: Vec<LightmapTarget> = arrivals.iter().map(|&block| mandatory(block)).collect();
-    let plan = model.plan_drain(DrainRequest {
-        target_reset: None,
-        target_set: &set,
-        target_remove: &[],
-        ready: &arrivals,
-    });
-    assert!(matches!(plan.pools[POOL].repack, Some(RepackKind::Compaction(_))));
-    assert!(!plan.pools[POOL].compaction_rolled_back);
-    assert_eq!(plan.pools[POOL].growth, None);
-    assert_eq!(plan.installed, arrivals);
-    gpu.execute(plan);
-    gpu.assert_matches(&model);
+    (model, arrivals)
 }

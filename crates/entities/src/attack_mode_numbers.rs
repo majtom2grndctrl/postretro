@@ -77,6 +77,7 @@ mod tests {
             health: None,
             behavior: None,
             life_states: None,
+            equipment: None,
         }
     }
 

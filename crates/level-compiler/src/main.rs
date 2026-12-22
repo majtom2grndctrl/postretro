@@ -161,7 +161,7 @@ use map_format::MapFormat;
 pub(crate) use postretro_level_format::content_root::content_root_for_map;
 use postretro_level_format::data_script::DataScriptSection;
 use postretro_level_format::light_membership::LightMembershipManifest;
-use texture_mips::{SidecarSlots, StageTextureBytes};
+use texture_mips::StageTextureBytes;
 
 static DATA_SCRIPT_TEMP_DIR_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -263,7 +263,7 @@ fn bake_model_textures_with<Resolve, ResolveError, Bake, BakeError>(
     content_root: &Path,
     prm_root: &Path,
     mut resolve_base_color_paths: Resolve,
-    mut bake_diffuse: Bake,
+    mut bake_bundle: Bake,
 ) where
     Resolve: FnMut(&Path) -> Result<Vec<PathBuf>, ResolveError>,
     ResolveError: Display,
@@ -289,7 +289,7 @@ fn bake_model_textures_with<Resolve, ResolveError, Bake, BakeError>(
             if !seen_textures.insert(texture_path.clone()) {
                 continue;
             }
-            if let Err(error) = bake_diffuse(&texture_path, prm_root) {
+            if let Err(error) = bake_bundle(&texture_path, prm_root) {
                 log::warn!(
                     "[prl-build] failed to bake model texture {}: {error}",
                     texture_path.display()
@@ -299,8 +299,9 @@ fn bake_model_textures_with<Resolve, ResolveError, Bake, BakeError>(
     }
 }
 
-/// Bake every model base-color texture the map's props name, and count each
-/// texture's unit: served by a stored sidecar, or baked (a failed bake ran).
+/// Bake the material bundle of every model base-color texture the map's props
+/// name, siblings included, and count each texture's unit: served by a stored
+/// sidecar, or baked (a failed bake ran).
 fn bake_model_textures(
     entities: &[map_data::MapEntityRecord],
     content_root: &Path,
@@ -314,7 +315,7 @@ fn bake_model_textures(
         prm_root,
         postretro_level_format::gltf_resolve::resolve_document_base_color_paths,
         |texture_path, cache_root| {
-            let baked = texture_mips::bake_diffuse_texture_served(texture_path, cache_root);
+            let baked = texture_mips::bake_model_texture_served(texture_path, cache_root);
             match baked {
                 Ok((_, true)) => units.served += 1,
                 _ => units.baked += 1,
@@ -341,11 +342,6 @@ fn bake_model_textures(
                 format!("model:{}", relative.to_string_lossy().replace('\\', "/")),
                 cache_root,
                 &key,
-                // Model rendering binds the diffuse slot and substitutes
-                // placeholders for the rest, and `bake_diffuse_texture` may
-                // hand back a richer world bundle parked at the diffuse-only
-                // address.
-                SidecarSlots::DiffuseOnly,
             );
             anyhow::Ok(key)
         },
@@ -415,12 +411,7 @@ fn bake_sprite_textures(
         |root, collection, cache_root| {
             units.baked += 1;
             let key = texture_mips::bake_sprite_collection(root, collection, cache_root)?;
-            byte_summary.account_baked_sidecar(
-                format!("sprite:{collection}"),
-                cache_root,
-                &key,
-                SidecarSlots::All,
-            );
+            byte_summary.account_baked_sidecar(format!("sprite:{collection}"), cache_root, &key);
             Some(key)
         },
     );
@@ -1683,6 +1674,83 @@ mod tests {
             &mut StageTextureBytes::new(),
         );
         assert!(!no_prop_cache_root.exists());
+
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A placed model's siblings bake with its base color: the sidecar sits at
+    /// the complete-bundle key the model loader derives, declares the slots
+    /// its siblings bring, and the report charges every one of them.
+    #[test]
+    fn model_texture_bake_bakes_the_sibling_bundle_beside_the_base_color() {
+        use postretro_level_format::bundle_key::{BundleSources, bundle_hash_for};
+        use postretro_level_format::prm::{PrmFile, PrmSlots};
+
+        let root = unique_temp_dir("model-texture-siblings");
+        let content_root = root.join("content/example");
+        let models_root = content_root.join("models");
+        let cache_root = root.join("prm-cache");
+        std::fs::create_dir_all(&models_root).unwrap();
+
+        let diffuse = png_bytes(4, 4);
+        let normal = png_bytes(4, 4);
+        let emissive = png_bytes(4, 4);
+        std::fs::write(models_root.join("base-color.png"), &diffuse).unwrap();
+        std::fs::write(models_root.join("base-color_n.png"), &normal).unwrap();
+        std::fs::write(models_root.join("BASE-COLOR_E.PNG"), &emissive).unwrap();
+        std::fs::write(
+            models_root.join("fixture.gltf"),
+            r#"{
+                "asset": {"version": "2.0"},
+                "images": [{"uri": "base-color.png"}],
+                "textures": [{"source": 0}],
+                "materials": [{
+                    "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}
+                }]
+            }"#,
+        )
+        .unwrap();
+
+        let entities = vec![map_entity("prop_mesh", &[("model", "models/fixture.gltf")])];
+        let mut byte_summary = StageTextureBytes::new();
+        let units = bake_model_textures(&entities, &content_root, &cache_root, &mut byte_summary);
+        assert_eq!(units.baked, 1);
+
+        let key = bundle_hash_for(&BundleSources {
+            diffuse: Some(&diffuse),
+            normal: Some(&normal),
+            emissive: Some(&emissive),
+            ..Default::default()
+        });
+        let sidecar = cache_root.join(format!("{}.prm", blake3::Hash::from_bytes(key).to_hex()));
+        let bytes = std::fs::read(&sidecar).expect("the bundle bakes at its complete key");
+        let (header, slots) = PrmFile::from_bytes_partial(&bytes);
+        assert_eq!(
+            header.unwrap().slot_mask,
+            PrmSlots::DIFFUSE | PrmSlots::NORMAL | PrmSlots::EMISSIVE
+        );
+        let charged: u64 = byte_summary
+            .summary()
+            .entries()
+            .map(|(_, material)| material.total_bytes())
+            .sum();
+        let on_disk: u64 = slots
+            .iter()
+            .filter_map(|slot| slot.as_ref().ok())
+            .map(|slot| slot.payload.len() as u64)
+            .sum();
+        assert_eq!(
+            charged, on_disk,
+            "every slot of the model's bundle is charged"
+        );
+
+        let served = bake_model_textures(
+            &entities,
+            &content_root,
+            &cache_root,
+            &mut StageTextureBytes::new(),
+        );
+        assert_eq!(served.served, 1, "a second build is a cache hit");
 
         std::fs::remove_dir_all(&root).unwrap();
     }

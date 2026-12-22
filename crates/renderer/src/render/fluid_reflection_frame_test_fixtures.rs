@@ -7,6 +7,7 @@
 
 use super::Renderer;
 use super::fluid_surface_frame_test::{capture_encode, capture_through};
+use super::gpu_test_harness::offscreen_renderer_or_skip;
 use glam::{IVec2, Mat4, UVec2, Vec2, Vec3, Vec4};
 use postretro_level_format::environment_volumes::{
     EnvironmentSurfaceFace, EnvironmentSurfaceVertex, EnvironmentVolumeRecord,
@@ -35,16 +36,10 @@ use postretro_render_cpu::sh_compose::f16_bits_to_f32;
 /// still holds a 16 × 16 grid.
 pub(super) const FRAME: u32 = 64;
 
-/// A renderer capturing at [`FRAME`]², or `None` without an adapter.
+/// A renderer capturing at [`FRAME`]², or `None` without an adapter; under
+/// `POSTRETRO_REQUIRE_GPU` a missing adapter fails the test instead.
 pub(super) fn ssr_renderer() -> Option<Renderer> {
-    match Renderer::new_offscreen(FRAME, FRAME) {
-        Ok(renderer) => Some(renderer),
-        Err(error) if error.to_string().contains("requires a GPU adapter") => {
-            eprintln!("[FluidSurfaceProof] skipped: no adapter ({error:#})");
-            None
-        }
-        Err(error) => panic!("adapter present but renderer initialization failed: {error:#}"),
-    }
+    offscreen_renderer_or_skip("a reflection frame proof", FRAME, FRAME)
 }
 
 /// A camera: its eye and the view-projection the capture draws through.

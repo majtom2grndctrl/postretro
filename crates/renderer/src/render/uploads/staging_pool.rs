@@ -11,7 +11,7 @@ use std::sync::{
 
 const MIN_STAGING_BYTES: u64 = 1024 * 1024;
 const LARGE_STAGING_STEP_BYTES: u64 = 4 * 1024 * 1024;
-const MAX_POOLED_STAGING_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_POOLED_STAGING_BYTES: u64 = 64 * 1024 * 1024;
 
 struct FreeBuffers {
     buffers: Vec<GpuBuffer>,
@@ -156,11 +156,58 @@ impl StagingPool {
             return buffer;
         }
         drop(free);
+        self.create(device, requested_class)
+    }
+
+    /// Create `count` buffers that each stage up to `len` bytes, into the
+    /// free list now. Acquires of up to `len` bytes then reuse a pooled buffer
+    /// at least that large, and create only when none is free. A larger class
+    /// returning to a full pool may evict warmed buffers (`return_mapped`).
+    /// For a stream's level install, where creating costs no frame: creating
+    /// a mapped buffer costs about 1.4 ms a MiB on Metal and 0.2 ms on a
+    /// GTX 1660. Stops at the pool's bounds.
+    pub(crate) fn warm(&mut self, device: &GpuDevice, len: u64, count: usize) {
+        let class = staging_buffer_size_with_minimum(len, self.minimum);
+        for _ in 0..count {
+            let room = {
+                let free = self
+                    .state
+                    .free
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                free.buffers.len() < self.state.max_buffers
+                    && class <= self.state.max_bytes.saturating_sub(free.bytes)
+            };
+            if !room {
+                break;
+            }
+            let buffer = self.create(device, class);
+            let mut free = self
+                .state
+                .free
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            // Returns may have filled the pool while the buffer was created.
+            if free.buffers.len() >= self.state.max_buffers
+                || class > self.state.max_bytes.saturating_sub(free.bytes)
+            {
+                self.state.live.fetch_sub(1, Ordering::Relaxed);
+                gpu_call(|| drop(buffer));
+                break;
+            }
+            free.bytes += class;
+            free.buffers.push(buffer);
+        }
+    }
+
+    fn create(&self, device: &GpuDevice, class: u64) -> GpuBuffer {
         self.state.created.fetch_add(1, Ordering::Relaxed);
+        #[cfg(test)]
+        super::work_counters::created();
         self.state.live.fetch_add(1, Ordering::Relaxed);
         let descriptor = wgpu::BufferDescriptor {
             label: Some("Renderer Upload Staging"),
-            size: requested_class,
+            size: class,
             usage: wgpu::BufferUsages::MAP_WRITE | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: true,
         };
@@ -241,12 +288,44 @@ impl StagingPool {
         (free.buffers.len(), free.buffers.capacity(), free.bytes)
     }
 
+    /// A reader of this pool's counts that another thread may hold: the
+    /// SH stream thread owns the pool, the drain reads whether it created.
+    pub(crate) fn counts_reader(&self) -> StagingCounts {
+        StagingCounts(Arc::clone(&self.state))
+    }
+
     pub(crate) fn counts(&self) -> (u64, u64, u64) {
         (
             self.state.acquired.load(Ordering::Relaxed),
             self.state.created.load(Ordering::Relaxed),
             self.state.live.load(Ordering::Relaxed),
         )
+    }
+}
+
+/// [`StagingPool::counts`] from anywhere: acquired, created and live.
+#[derive(Clone)]
+#[cfg_attr(not(any(test, feature = "dev-tools")), allow(dead_code))]
+pub(crate) struct StagingCounts(Arc<PoolState>);
+
+impl StagingCounts {
+    #[cfg_attr(not(any(test, feature = "dev-tools")), allow(dead_code))]
+    pub(crate) fn counts(&self) -> (u64, u64, u64) {
+        (
+            self.0.acquired.load(Ordering::Relaxed),
+            self.0.created.load(Ordering::Relaxed),
+            self.0.live.load(Ordering::Relaxed),
+        )
+    }
+
+    /// Bytes of the pool's recycled buffers, free for the next acquire.
+    #[cfg(test)]
+    pub(crate) fn free_bytes(&self) -> u64 {
+        self.0
+            .free
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .bytes
     }
 }
 

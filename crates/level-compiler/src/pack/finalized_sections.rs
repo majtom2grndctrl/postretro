@@ -140,7 +140,7 @@ impl<'a> FinalizedShEmissionView<'a> {
         let scatter_pair_fits = animated_billboard_delta.is_none_or(scatter_section_fits_pack_cap);
         if !scatter_pair_fits {
             log::warn!(
-                "[Compiler] Billboard direct scatter sections 47/48 withheld during packing: section 48 exceeds the {} byte encoded pack cap",
+                "[Compiler] Billboard direct scatter sections 47/48 withheld during packing: section 48 exceeds the {} byte encoded pack cap; billboards on this map take no baked direct light",
                 MAX_ANIMATED_BILLBOARD_DIRECT_SCATTER_SECTION_BYTES,
             );
         }

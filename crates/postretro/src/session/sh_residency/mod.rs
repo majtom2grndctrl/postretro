@@ -10,7 +10,7 @@ use std::time::Instant;
 use anyhow::{Context, Result, bail};
 #[cfg(any(test, feature = "capture"))]
 use postretro_level_loader::ShDrainBatch;
-use postretro_level_loader::{ShDrainOutcome, ShStreamManifest, ShStreamingMode};
+use postretro_level_loader::{ShChunkChecker, ShDrainOutcome, ShStreamManifest, ShStreamingMode};
 use postretro_memory::{HighWaterRead, Pool};
 use postretro_renderer::{MemoryReads, Renderer, ShResidencySnapshot, ShStreamingLiveDiagnostics};
 use postretro_visibility::VisibleCells;
@@ -49,9 +49,9 @@ pub(crate) struct ShStreamingSession {
     mode: ShStreamingMode,
     controller: ShResidencyController,
     workers: Option<ShAsyncWorkers>,
-    /// Set only after a frame actually submitted all compose work. Its next
-    /// pre-compose batch may promote the corresponding accepted clusters.
-    prior_compose_submitted: bool,
+    /// The renderer's content checks for this level's chunks, run wherever
+    /// a chunk is decoded: the workers, or the sync-proof read.
+    checker: Option<Arc<dyn ShChunkChecker>>,
     /// Monotonic render time of the latest target update; paces the log.
     monotonic_seconds: f64,
     live: ShStreamingLiveDiagnostics,
@@ -86,6 +86,7 @@ impl ShStreamingSession {
         )?;
         let mut session = Self::from_manifest(manifest.clone(), hints)?;
         session.mode = mode;
+        session.checker = renderer.sh_chunk_checker();
         Ok(session)
     }
 
@@ -106,11 +107,12 @@ impl ShStreamingSession {
     /// level's load already derived and checked for `manifest`
     /// (`level_streaming::decode_streaming_level_data`) and the residency
     /// snapshot of the renderer set that holds the level, which need not be
-    /// published yet. What can still fail is not level data: the snapshot's
-    /// absence, and the generation clock.
+    /// published yet, with that set's content checker. What can still fail
+    /// is not level data: the snapshot's absence, and the generation clock.
     pub(in crate::session) fn from_snapshot_with_topology(
         manifest: Arc<ShStreamManifest>,
         snapshot: Option<ShResidencySnapshot>,
+        checker: Option<Arc<dyn ShChunkChecker>>,
         mode: ShStreamingMode,
         topology: ShLevelTopology,
     ) -> Result<Self> {
@@ -120,6 +122,7 @@ impl ShStreamingSession {
         let controller = ShResidencyController::with_topology(manifest.clone(), topology)?;
         let mut session = Self::over_controller(manifest, controller);
         session.mode = mode;
+        session.checker = checker;
         Ok(session)
     }
 
@@ -137,7 +140,7 @@ impl ShStreamingSession {
             mode: ShStreamingMode::SyncProof,
             controller,
             workers: None,
-            prior_compose_submitted: false,
+            checker: None,
             monotonic_seconds: 0.0,
             live: ShStreamingLiveDiagnostics::default(),
             log_window: ShStreamingLogWindow::default(),
@@ -165,6 +168,7 @@ impl ShStreamingSession {
     fn start_async_workers(&mut self) -> Result<()> {
         if self.mode == ShStreamingMode::Async && self.workers.is_none() {
             self.workers = Some(ShAsyncWorkers::new(self.manifest.clone())?);
+            self.controller.republish_worker_targets();
         }
         Ok(())
     }
@@ -187,6 +191,7 @@ impl ShStreamingSession {
         }
         Ok(Some(ShAsyncWorkers::prepare(
             self.manifest.clone(),
+            self.checker.clone(),
             decode.clone(),
         )))
     }
@@ -194,6 +199,8 @@ impl ShStreamingSession {
     pub(in crate::session) fn attach_workers(&mut self, workers: ShAsyncWorkers) {
         debug_assert!(self.workers.is_none(), "one worker set per SH session");
         self.workers = Some(workers);
+        // A new table: its first publish sends every target, once.
+        self.controller.republish_worker_targets();
     }
 
     /// The controller's residency generation: a recreated session gets a new
@@ -225,7 +232,9 @@ impl ShStreamingSession {
     /// Reads one target through the proof-only synchronous path.
     pub(crate) fn read_one_sync(&mut self) -> Result<SyncReadResult> {
         let started = Instant::now();
-        let result = self.controller.read_one_sync_at_target_time()?;
+        let result = self
+            .controller
+            .read_one_sync_at_target_time(self.checker.as_deref())?;
         if let SyncReadResult::Prepared(cluster_id) = result {
             // One uncoalesced read per chunk. Its latency spans read and
             // decode, which the synchronous path performs as one call.
@@ -245,12 +254,10 @@ impl ShStreamingSession {
         }
     }
 
-    /// Prepares the bounded loader-to-renderer handoff after target/read work.
-    /// A prior successful compose submission is promoted at this next drain;
-    /// a failed or skipped frame leaves its installs uncomposed.
+    /// Prepares the bounded loader-to-renderer hand-off after target and read
+    /// work, through the controller's drain for the session's mode.
     #[cfg(feature = "capture")]
     pub(crate) fn prepare_batch(&mut self) -> Result<ShDrainBatch> {
-        self.promote_composed_clusters();
         match self.mode {
             ShStreamingMode::SyncProof => self.controller.take_drain_batch().map_err(Into::into),
             ShStreamingMode::Async => self.controller.take_async_drain_batch().map_err(Into::into),
@@ -258,10 +265,11 @@ impl ShStreamingSession {
         }
     }
 
-    /// Applies the renderer's ownership result before the caller inspects or
-    /// propagates a later scene/surface failure. The current snapshot feeds
-    /// the diagnostics only after the renderer has accepted/deferred/dropped
-    /// this batch.
+    /// Applies the renderer's drain outcome before the caller inspects or
+    /// propagates a later scene or surface failure. A cluster becomes
+    /// sampleable only when an outcome says its promotion landed. The
+    /// current snapshot feeds the diagnostics only after the outcome's
+    /// placed, installed, waiting, refused and evicted clusters apply.
     pub(crate) fn apply_outcome(
         &mut self,
         outcome: ShDrainOutcome,
@@ -318,19 +326,11 @@ impl ShStreamingSession {
         &self.live
     }
 
-    /// Records that the preceding renderer call submitted its compose work.
-    /// The controller will not make newly installed clusters sampleable until a
-    /// later [`Self::prepare_batch`] consumes this latch.
-    pub(crate) fn mark_compose_submitted(&mut self) {
-        self.prior_compose_submitted = true;
-    }
-
-    /// Frame N can only publish a cluster for sampling at Frame N+1's
-    /// pre-compose seam, and only after the caller marked Frame N as submitted.
-    pub(crate) fn promote_composed_clusters(&mut self) {
-        if consume_prior_compose_submission(&mut self.prior_compose_submitted) {
-            self.controller.promote_composed_clusters();
-        }
+    /// Tests and the residency walk, standing in for the renderer: every
+    /// installed cluster's promotion has landed.
+    #[cfg(test)]
+    pub(crate) fn promote_composed_for_test(&mut self) {
+        self.controller.promote_composed_clusters();
     }
 
     /// Every current target, optional classes included, is sampleable.
@@ -377,6 +377,12 @@ impl ShStreamingSession {
         self.controller.last_frame_drawn_not_resident()
     }
 
+    /// The write stream after the latest drain.
+    #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
+    pub(crate) fn stream_facts(&self) -> crate::sh_streaming::controller::ShStreamFacts {
+        self.controller.stream_facts()
+    }
+
     /// The controller, read by the walk measurement's completion gate and
     /// report.
     #[cfg(test)]
@@ -401,18 +407,22 @@ impl ShStreamingSession {
         self.mode = mode;
     }
 
-    /// A renderer that accepts every ready cluster and submits compose.
+    /// A renderer that accepts every ready cluster, composes and promotes it.
     #[cfg(test)]
     pub(in crate::session) fn accept_drain_for_test(&mut self, batch: &ShDrainBatch) -> Result<()> {
+        // Placed and landed at once.
+        let placed: Vec<u32> = batch
+            .ready
+            .iter()
+            .map(|prepared| prepared.chunk.cluster_id)
+            .collect();
         self.controller.apply_drain_outcome(ShDrainOutcome {
-            accepted: batch
-                .ready
-                .iter()
-                .map(|prepared| prepared.chunk.cluster_id)
-                .collect(),
+            placed: placed.clone(),
+            installed: placed,
             ..ShDrainOutcome::default()
         })?;
-        self.mark_compose_submitted();
+        // Its compose ran and its promotion landed at once.
+        self.controller.promote_composed_clusters();
         Ok(())
     }
 }
@@ -486,11 +496,4 @@ pub(in crate::session) fn require_loaded_streaming_mode(mode: ShStreamingMode) -
         );
     }
     Ok(())
-}
-
-/// Consumes the renderer-submission proof at the following frame boundary.
-/// Keeping the `take` explicit makes it impossible for one submission to
-/// promote a later unrelated install more than once.
-fn consume_prior_compose_submission(prior_compose_submitted: &mut bool) -> bool {
-    std::mem::take(prior_compose_submitted)
 }

@@ -183,8 +183,9 @@ fn a_read_whose_probe_left_demand_is_dropped_and_frees_its_permit() {
 }
 
 // A ready record still targeted is offered at its live rank and, once a
-// drain admits it, taken whole with its permit freed; a completion from
-// another session is ignored.
+// drain admits it, taken whole; a completion from another session is ignored.
+// AC 11 (P22): it keeps its permit until its batch lands, and a probe evicted
+// meanwhile is read again at once, under a permit of its own.
 #[test]
 fn an_admitted_record_is_taken_whole_and_a_foreign_completion_is_ignored() {
     let fixture = Fixture::new(1, vec![water(&[0])]);
@@ -215,6 +216,15 @@ fn an_admitted_record_is_taken_whole_and_a_foreign_completion_is_ignored() {
     assert_eq!(taken.len(), 1);
     assert_eq!((taken[0].probe(), taken[0].class()), (0, WATER));
     assert_eq!(taken[0].colour, vec![7; 10]);
-    assert_eq!(reads.permits_in_use(), 0);
     assert_eq!(reads.ready_bytes(), 0);
+    assert_eq!(reads.permits_in_use(), 1, "held until its batch lands");
+    assert!(!reads.in_hand(WATER, 0));
+    assert_eq!(request_all(&mut reads, &controller).len(), 1, "read again");
+    assert_eq!(reads.permits_in_use(), 2);
+    reads.release_placed(1);
+    assert_eq!(reads.permits_in_use(), 1, "the second read's own");
+    reads.release_all_placed();
+    assert_eq!(reads.permits_in_use(), 1, "nothing taken is left");
+    reads.cancel_in_flight();
+    assert_eq!(reads.permits_in_use(), 0);
 }

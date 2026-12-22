@@ -25,6 +25,7 @@ fn preload(visible: VisibleCells) -> (ProbePreloadSummary, PoolStandIn) {
     let data = ProbeLevelData::build(view, None).unwrap();
     let set = LevelSetId::for_test(31);
     let mut pools = PoolStandIn::new(set, PerClass { water: 3, world: 0 });
+    pools.synchronous = true;
     let residency_set = world.cell_residency_set.as_ref().unwrap();
     let cells = CellDemand::new(residency_set.max_lead).frame(residency_set, 0, PORTAL, &visible);
     let mut modes = Vec::new();
@@ -38,7 +39,7 @@ fn preload(visible: VisibleCells) -> (ProbePreloadSummary, PoolStandIn) {
         },
         |batch| {
             modes.push(batch.mode);
-            pools.drain(batch)
+            Ok(pools.drain(batch))
         },
     )
     .expect("the preload installs");
@@ -84,4 +85,33 @@ fn the_capture_preload_counts_drawn_probes_past_the_pool_as_refused() {
         .map(|(probe, _, _)| probe)
         .collect();
     assert_eq!(resident, [0, 1, 2]);
+}
+
+// AC 34's capture half (P17): the preload reads landings, never its own plan.
+// Where the drain places the view's probes and lands none, it fails rather
+// than render with them unbound.
+#[test]
+fn the_capture_preload_fails_where_its_probes_are_placed_but_not_landed() {
+    let prl = StreamedProbePrl::write(2);
+    let world = prl.load();
+    let view = ProbeLevelView::of(&world).expect("a streamed probe level");
+    let data = ProbeLevelData::build(view, None).unwrap();
+    let set = LevelSetId::for_test(32);
+    let mut pools = PoolStandIn::new(set, PerClass { water: 3, world: 0 });
+    let visible = VisibleCells::Culled(vec![0]);
+    let residency_set = world.cell_residency_set.as_ref().unwrap();
+    let cells = CellDemand::new(residency_set.max_lead).frame(residency_set, 0, PORTAL, &visible);
+    let failed = preload_probes(
+        data,
+        &view.section.probes,
+        set,
+        ProbeDemandFrame {
+            cells,
+            main_view_cells: &visible,
+        },
+        |batch| Ok(pools.drain(batch)),
+    )
+    .expect_err("nothing landed");
+    assert_eq!(pools.out(), 1);
+    assert!(failed.to_string().contains("not landed"), "{failed}");
 }

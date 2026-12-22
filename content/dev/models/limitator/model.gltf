@@ -1055,7 +1055,8 @@
 			],
 			"extras": {
 				"poseMask": "upperBody",
-				"hitZone": "head"
+				"hitZone": "head",
+				"socket": "head"
 			}
 		},
 		{
@@ -1751,7 +1752,8 @@
 				"poseMask": [
 					"upperBody",
 					"aimSpine"
-				]
+				],
+				"socket": "spine_upper"
 			}
 		},
 		{

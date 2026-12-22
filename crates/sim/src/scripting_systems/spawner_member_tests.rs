@@ -59,6 +59,7 @@ impl Fixture {
                 .into_iter()
                 .collect(),
             None,
+            &[],
         );
 
         let mut sequence_registry = SequencedPrimitiveRegistry::new();

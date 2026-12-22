@@ -1035,6 +1035,7 @@ fn closet_reveal_enter_edge_dispatches_door_and_enemy_release_reactions() {
         ai: Default::default(),
         knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
+            rest_exits: Default::default(),
             initial: "idle".to_string(),
             activities: std::collections::BTreeMap::from([(
                 "idle".to_string(),
@@ -1260,6 +1261,7 @@ fn spawn_from_spawner_trigger_event_materializes_runtime_enemies() {
             step_height: 0.4,
             max_slope_deg: 45.0,
         }),
+        &[],
     );
 
     let script_ctx = ScriptCtx::new();

@@ -74,7 +74,9 @@ impl ShResidencyState {
             sample_regions,
             sparse_compose,
             whole_dense_slots,
+            first_generation_dense_slots,
         } = plan;
+        let node_index = NodeIndex::new(&dense_node, &node_layouts, base.grid_dimensions);
         let sparse_pools = sparse_pool_rows
             .into_iter()
             .map(|(section_id, rows)| (section_id, SparsePool::new(rows)))
@@ -82,7 +84,7 @@ impl ShResidencyState {
         Self {
             content_tag,
             base_metadata: base.clone(),
-            source_metadata: sources.clone(),
+            source_metadata: std::sync::Arc::new(sources.clone()),
             cluster_count,
             grid_dimensions: base.grid_dimensions,
             generation: 0,
@@ -91,32 +93,43 @@ impl ShResidencyState {
             targets: BTreeSet::new(),
             compose_words: vec![0; base.probes.len()],
             sampled_words: vec![0; base.probes.len()],
+            #[cfg(any(test, feature = "test-seams"))]
             dense_node,
             dense_node_local_slot,
+            #[cfg(any(test, feature = "test-seams"))]
             node_layouts,
+            node_slots: Held::new(NodeSlots::with_nodes(node_index.len())),
+            walk_bases: WalkBases::with_nodes(node_index.len()),
+            storage_refs: Held::new(StorageRefs::with_counts(
+                base.probes.len(),
+                node_index.len(),
+            )),
+            node_index: std::sync::Arc::new(node_index),
             dense_spans,
-            cluster_storage,
-            node_slots: BTreeMap::new(),
-            storage_refs: StorageRefs::with_probe_count(base.probes.len()),
-            dense_slots: FirstFitRanges::default(),
-            sparse_pools,
+            cluster_storage: std::sync::Arc::new(cluster_storage),
+            dense_slots: Held::new(FirstFitRanges::default()),
+            sparse_pools: Held::new(sparse_pools),
             pool_high_water: ShPoolHighWater::default(),
             installed: BTreeMap::new(),
             sampleable: BTreeSet::new(),
             pending_promotion: BTreeSet::new(),
             pending_depth_tile_texels: BTreeSet::new(),
+            word_changes: DrainWordChanges::default(),
+            stream: landing::ShStream::default(),
+            session_clear: Default::default(),
+            install_serial: 0,
             dirty_rows: BTreeSet::new(),
             indirect_dirty_rows: BTreeSet::new(),
             indirect_resident_rows: RowBitSet::with_row_capacity(row_capacity),
-            indirect_base_row_refs: BTreeMap::new(),
-            indirect_delta_row_refs: BTreeMap::new(),
+            indirect_base_row_refs: RowRefCounts::default(),
+            indirect_delta_row_refs: RowRefCounts::default(),
             direct_promotion_dirty_rows: BTreeSet::new(),
             direct_animated_dirty_rows: BTreeSet::new(),
             direct_promotion_resident_rows: RowBitSet::with_row_capacity(row_capacity),
             direct_animated_resident_rows: RowBitSet::with_row_capacity(row_capacity),
-            direct_base_row_refs: BTreeMap::new(),
-            direct_promotion_row_refs: BTreeMap::new(),
-            direct_animated_row_refs: BTreeMap::new(),
+            direct_base_row_refs: RowRefCounts::default(),
+            direct_promotion_row_refs: RowRefCounts::default(),
+            direct_animated_row_refs: RowRefCounts::default(),
             direct_required: sources.direct.is_some(),
             // Ids 41 or 45, or id 57's gated records (`gate_direct_compose`).
             direct_compose_required: sparse_compose.direct.is_some(),
@@ -147,11 +160,36 @@ impl ShResidencyState {
             indirect_compose_epoch: 0,
             direct_compose_epoch: 0,
             install_cpu: InstallCpuCounters::default(),
+            meter: ShDrainMeter::default(),
+            eviction_split: Default::default(),
+            eviction_scratch: Default::default(),
+            limits: Default::default(),
+            limits_off: false,
+            waiting_budget: Default::default(),
+            earlier_spend: std::time::Duration::ZERO,
+            budget: Default::default(),
+            #[cfg(test)]
+            last_drain_work: Default::default(),
+            open_eviction: None,
+            open_placement: None,
+            open_undos: Default::default(),
+            promotion_cursor: None,
+            place_undo: Vec::new(),
+            #[cfg(test)]
+            place_items: 0,
+            #[cfg(test)]
+            placement_churn: Default::default(),
+            #[cfg(test)]
+            placement_reference: false,
+            #[cfg(test)]
+            placed_log: Vec::new(),
             pool_bound,
             whole_dense_slots,
             whole_map_refusal_warned: false,
             sparse_compose: std::sync::Arc::new(sparse_compose),
             gpu: None,
+            growth: Default::default(),
+            first_generation_dense_slots,
         }
     }
 
@@ -231,7 +269,7 @@ impl ShResidencyState {
         selection_weights: &wgpu::Buffer,
         limits: &wgpu::Limits,
     ) -> Result<(), ShResidencyDrainError> {
-        let initial_pool = plan_initial_pool(
+        let mut initial_pool = plan_initial_pool(
             base,
             sources,
             self.direct_compose_required,
@@ -239,18 +277,16 @@ impl ShResidencyState {
             self.whole_dense_slots,
             limits,
         )?;
-        log::info!(
-            "[Renderer] streamed SH pool from the mandatory bound: {} bytes",
-            initial_pool.pool_bytes
-        );
-        // A streamed id-57 payload's pools start at the dense pool's share of
-        // the map, before any compose pass binds a table.
-        let dense_fraction = if self.whole_dense_slots == 0 {
-            1.0
-        } else {
-            f64::from(initial_pool.dense_slots) / f64::from(self.whole_dense_slots)
-        };
-        sh.mover_channel.size_streamed_pools(device, dense_fraction);
+        // A growth test's seed: the first dense generation starts this small
+        // and grows as play needs (`--sh-first-generation`, dev-tools).
+        let seeded = self.first_generation_dense_slots.map(|seed| {
+            let asked = seed.clamp(1, initial_pool.dense_slots);
+            initial_pool.dense_slots = asked;
+            asked
+        });
+        let bound_bytes = initial_pool.pool_bytes;
+        // A streamed id-57 payload's tables hold the whole payload from their
+        // creation: the pool's share the snapshot reports.
         self.observe_mover_pool(&sh.mover_channel);
         self.gpu = Some(StreamingGpuPools::new(
             device,
@@ -265,6 +301,25 @@ impl ShResidencyState {
             pipelines,
             selection_weights,
         )?);
+        // What the pool holds as created: the dense pool rounds its slots up
+        // to whole layers, so a seed reads as the slots and bytes it got.
+        let created = self.gpu.as_ref().expect("created above");
+        match seeded {
+            Some(asked) => log::info!(
+                "[Renderer] streamed SH dense pool seeded at {asked} slot(s), created with {} \
+                 slot(s) in {} layer(s), {} bytes: a growth test, not the level's own sizing \
+                 ({bound_bytes} bytes from the mandatory bound)",
+                created.shape.slots,
+                created.shape.layers,
+                created.active_capacity_bytes
+            ),
+            None => log::info!(
+                "[Renderer] streamed SH pool from the mandatory bound: {bound_bytes} bytes, \
+                 created with {} dense slot(s), {} bytes",
+                created.shape.slots,
+                created.active_capacity_bytes
+            ),
+        }
         self.mover_channel_rows = sh.mover_channel.rows().clone();
         Ok(())
     }

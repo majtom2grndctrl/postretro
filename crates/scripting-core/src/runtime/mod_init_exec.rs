@@ -32,10 +32,8 @@ use crate::primitives_registry::ScriptPrimitive;
 use crate::quickjs::{QuickJsSubsystem, run_script};
 use crate::store_bridge::{drain_store_declarations_js, drain_store_declarations_lua};
 
-use super::types::{
-    ModManifestResult, check_entity_defense_references, validate_mod_manifest_id,
-    validate_mod_manifest_version,
-};
+use super::entity_checks::check_entity_defense_references;
+use super::types::{ModManifestResult, validate_mod_manifest_id, validate_mod_manifest_version};
 
 pub(super) fn run_mod_init_quickjs(
     subsys: &QuickJsSubsystem,
@@ -1949,3 +1947,7 @@ mod tests {
 #[cfg(test)]
 #[path = "life_state_manifest_tests.rs"]
 mod life_state_manifest_tests;
+
+#[cfg(test)]
+#[path = "equipment_surface_tests.rs"]
+mod equipment_surface_tests;

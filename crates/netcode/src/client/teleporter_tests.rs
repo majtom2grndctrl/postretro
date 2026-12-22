@@ -57,6 +57,7 @@ fn baseline(network_id: u32, baseline_id: u32, components: Vec<ComponentPayload>
         local_player: false,
         entity_class: None,
         active_weapon_archetype: None,
+        npc_equipment: None,
         projectile_presentation: None,
         presentation_binding: None,
         rays_pass: false,

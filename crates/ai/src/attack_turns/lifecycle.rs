@@ -81,9 +81,11 @@ pub(crate) fn admit(turns: &mut AttackTurnState, tick: u64, present_last_tick: b
 /// rule covers what no ended turn reports: a burst a held enemy kept, on its
 /// drop with its turns cleared.
 ///
-/// A holder the schedule skipped this tick (`skipped`) stays: its turns hold
-/// and count against their pools, none ends or starts a refresh, and it
-/// requests nothing until it runs again.
+/// A holder the schedule skipped this tick (`skipped`) is not recomputed.
+/// Turns remaining in its snapshot stay held and count against their pools;
+/// it makes no new requests until it runs again. A turn already released by
+/// switch/availability reconciliation before the snapshot ends and starts its
+/// normal refresh, recorded in the ledger.
 pub(crate) fn arbitrate_attack_turns(
     outcomes: &mut [EnemyOutcome],
     skipped: &[SkippedHolder],
@@ -111,6 +113,7 @@ pub(crate) fn arbitrate_attack_turns(
         if !outcome.brain.aggro_armed {
             outcome.brain.attack_turns.clear();
         }
+        let switch_action = crate::npc_equipment::wield_action(&outcome.brain).is_some();
         let mark = path_mark(&outcome.brain);
         let programs_entry = programs.get(outcome.id);
         // The execution in flight, by name, resolved against the current
@@ -147,6 +150,15 @@ pub(crate) fn arbitrate_attack_turns(
             if target.is_some_and(|target| target != turn.target) {
                 return false;
             }
+            // Invalidated attacks stop holding on the next decide, even if
+            // their previous cooldown or mark would otherwise keep the turn.
+            if (outcome.decide || programs_entry.is_some_and(|entry| entry.switching()))
+                && programs_entry.is_some_and(|entry| {
+                    attack_name(graph, turn.attack).is_none_or(|name| !entry.attack_available(name))
+                })
+            {
+                return false;
+            }
             turn.pool = pool;
             // A reload that changed what the attack draws ends its turn; it
             // re-requests under the new draws.
@@ -165,7 +177,7 @@ pub(crate) fn arbitrate_attack_turns(
             // marked for the stance's attack keeps its turn across the rest,
             // and the row opens on it.
             draws_unchanged
-                && ((target.is_some() && mark == Some(turn.attack))
+                && ((target.is_some() && !switch_action && mark == Some(turn.attack))
                     || awaiting_decide
                         .is_some_and(|since| !turn.until_cooldown && turn.granted_tick >= since)
                     || executing_attack == Some(turn.attack)
@@ -199,21 +211,23 @@ pub(crate) fn arbitrate_attack_turns(
             weapons.cancel_actor(outcome.id);
         }
 
-        let request = target.filter(|_| !spent_release).and_then(|target| {
-            next_request(
-                turns,
-                graph,
-                RequestSources {
-                    mark,
-                    queued: outcome.queued_attack,
-                    pending: outcome.attack.as_ref(),
-                },
-                programs_entry,
-                target,
-                target_life,
-                pool,
-            )
-        });
+        let request = target
+            .filter(|_| !spent_release && !switch_action)
+            .and_then(|target| {
+                next_request(
+                    turns,
+                    graph,
+                    RequestSources {
+                        mark,
+                        queued: outcome.queued_attack,
+                        pending: outcome.attack.as_ref(),
+                    },
+                    programs_entry,
+                    target,
+                    target_life,
+                    pool,
+                )
+            });
         // The clock is per target, not per attack: a change of requested
         // attack, a gap in requesting (leaving a rest and re-entering it),
         // and a move between a rest's request and its hold's mark all keep
@@ -252,7 +266,12 @@ pub(crate) fn arbitrate_attack_turns(
 
     for holder in skipped {
         roster.ended_for(holder.id, &holder.turns, |turn| {
-            debug_assert!(false, "a skipped holder ended turn {}", turn.attack);
+            ledger.record(
+                (holder.pool, turn.target),
+                &turn.draws,
+                budgets.for_pool(holder.pool),
+                now_ms,
+            );
         });
         for turn in holder.turns.held() {
             arbiter.hold((holder.pool, turn.target), turn.draws);
@@ -353,6 +372,9 @@ pub(crate) fn next_request(
         (None, Some(queued)) => (queued, true),
         (None, None) => (attack_index(graph, &sources.pending?.attack_name)?, false),
     };
+    if !programs?.attack_available(attack_name(graph, attack)?) {
+        return None;
+    }
     if turns.holds_attack(attack) {
         return None;
     }

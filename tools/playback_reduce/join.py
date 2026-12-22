@@ -2,7 +2,7 @@
 
 from .clock import clock_unrecorded
 from .common import (
-    DEFAULT_BUDGET_MS, DRAINS, FRAME, LIGHTMAP, OTHER, SH, UNATTRIBUTED_REASON,
+    DEFAULT_BUDGET_MS, DRAINS, FRAME, LIGHTMAP, OTHER, PROBE, SH, UNATTRIBUTED_REASON,
     UNCLASSIFIED_REASON, UNKNOWN_SITE, ReduceError, ranges, stats, union_ns,
 )
 from .record import validate_record
@@ -28,6 +28,36 @@ def admitted(drain, resource):
     if not isinstance(drain, dict):
         return None
     return drain.get(f"{resource}_admitted_items")
+
+
+# Fields whose count above zero means the resource's drain submitted GPU work
+# on this frame: its batch landed, whichever frame admitted its items. A
+# lightmap batch also submits for repack copies and growth layers, with no pair
+# installed. The first field of each is the one a record from before the
+# landed counts lacks.
+LANDED_FIELDS = {
+    LIGHTMAP: ("lightmap_installed_pairs", "lightmap_pool_repack_copies",
+               "lightmap_pool_growth_layers_copied"),
+    SH: ("sh_slices_landed",),
+}
+
+
+def expects_encoder(drain, resource):
+    """Whether the record says the frame submitted this resource's drain work.
+    Items admitted on frame k are submitted on k + 1 or later, so a record
+    that carries the landed fields is judged on those; a record without them
+    falls back to its admitted items."""
+    if not isinstance(drain, dict):
+        return False
+    fields = LANDED_FIELDS[resource]
+    # The first field names the record generation: an older record lacks it.
+    if fields[0] in drain:
+        for f in fields:
+            value = drain.get(f)
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+                return True
+        return False
+    return bool(admitted(drain, resource))
 
 
 def drain_encoders(marks, resource=None):
@@ -71,8 +101,8 @@ def frame_drains(frame, marks_of, gpu, drain):
 
     Marked work the reducer cannot attribute may belong to either drain, so
     it makes both resources and the total read `missing`, never a partial
-    number. Each missing entry carries `causes`: `no_encoder` (admitted
-    items, no encoder) and `no_gpu_row` leave the drain's GPU end unknown;
+    number. Each missing entry carries `causes`: `no_encoder` (landed
+    work, no encoder) and `no_gpu_row` leave the drain's GPU end unknown;
     `unattributed` leaves only its split unknown. A drain's GPU rows are its
     marked command buffers' rows, every encoder of each."""
     marks = marks_of.get(frame, ())
@@ -82,10 +112,9 @@ def frame_drains(frame, marks_of, gpu, drain):
     intervals_all = []
     for resource in DRAINS:
         encs = drain_encoders(marks, resource)
-        items = admitted(drain, resource)
         reasons, causes = [], []
-        if not encs and items:
-            reasons.append("record admitted items, trace holds no encoder")
+        if not encs and expects_encoder(drain, resource):
+            reasons.append("record landed work, trace holds no encoder")
             causes.append("no_encoder")
             own_reasons.append(f"{resource}: {reasons[-1]}")
         intervals = []
@@ -343,7 +372,7 @@ def reduce_run(record, marks, gpu, budget_ms=DEFAULT_BUDGET_MS, clock=None):
             "first_marked": min(marks_of) if marks_of else None,
             "last_marked": max(marks_of) if marks_of else None,
             "marked_encoders": {k: sum(1 for m in marks if m["kind"] == k)
-                                for k in (LIGHTMAP, SH, FRAME, OTHER)},
+                                for k in (LIGHTMAP, SH, PROBE, FRAME, OTHER)},
             "marks_with_site": sum(1 for m in marks if m["site"]),
             # Marks naming a site the reducer does not know, per site name.
             "unknown_site_marks": sum(unknown_sites.values()),
@@ -388,7 +417,7 @@ def unattributed_summary(frames):
 
 
 def unseen_drains(rows, marks_of):
-    """Record frames inside the trace's marked span that admitted items for a
+    """Record frames inside the trace's marked span that landed work for a
     drain the trace holds no encoder for, matched or not: their drain ran,
     but its GPU end is unknown."""
     if not marks_of:
@@ -400,7 +429,8 @@ def unseen_drains(rows, marks_of):
         if not first <= frame <= last:
             continue
         marks = marks_of.get(frame, ())
-        if any(admitted(row.get("drain"), r) and not drain_encoders(marks, r) for r in DRAINS):
+        if any(expects_encoder(row.get("drain"), r) and not drain_encoders(marks, r)
+               for r in DRAINS):
             out.add(frame)
     return out
 
@@ -490,7 +520,7 @@ def over_budget_charge(frames, route_measured, budget_us, marks_of, spans, drain
     by_frame = {f["frame"]: f for f in frames}
     stretch = stretch_starts(frames, marks_of, is_covered)
     # A drain's GPU end is unknown when a joined command buffer or encoder has
-    # no GPU row, or when the record admitted items the trace holds no
+    # no GPU row, or when the record landed work the trace holds no
     # encoder for (`unseen`, matched frames or not).
     end_unknown = {j for j, d in drain_gpu.items() if d["no_gpu_row"]} | set(unseen)
     candidates = sorted(set(drain_gpu) | end_unknown)

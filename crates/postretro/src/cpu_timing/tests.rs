@@ -588,6 +588,7 @@ fn lightmap_residency_stages_sit_under_render_prep_in_the_log_line() {
         let expected = match stage {
             StreamingStage::LightmapResidency => "lightmap_residency",
             StreamingStage::LightmapDrain => "lightmap_drain",
+            StreamingStage::ProbeDrain => "probe_drain",
         };
         assert_eq!(stage.label(), expected);
         assert_eq!(stage.parent(), None, "{expected} is a root");
@@ -603,17 +604,19 @@ fn lightmap_residency_stages_sit_under_render_prep_in_the_log_line() {
         let streaming = StageFrame::<StreamingStage>::new(timer.gate());
         streaming.add_nanos(StreamingStage::LightmapResidency, MS);
         streaming.add_nanos(StreamingStage::LightmapDrain, 2 * MS);
+        streaming.add_nanos(StreamingStage::ProbeDrain, MS / 2);
         timer
             .nested_mut()
             .extend_from(&streaming, Some(FrameStage::RenderPrep.label()));
         timer.finish_frame(start + Duration::from_nanos(4 * MS));
     }
     let window = timer.last_window().expect("window closed");
-    for label in ["lightmap_residency", "lightmap_drain"] {
+    for label in ["lightmap_residency", "lightmap_drain", "probe_drain"] {
         assert_eq!(window.row(label).unwrap().parent, Some("render_prep"));
     }
     capture.assert_logged_once(log::Level::Info, "lightmap_residency=1.000/1.000ms");
     capture.assert_logged_once(log::Level::Info, "lightmap_drain=2.000/2.000ms");
+    capture.assert_logged_once(log::Level::Info, "probe_drain=0.500/0.500ms");
 }
 
 // The particle path (emitter bridge + particle sim) reaches the `[CpuTiming]`

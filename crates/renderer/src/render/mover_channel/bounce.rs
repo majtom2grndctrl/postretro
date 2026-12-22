@@ -240,6 +240,11 @@ impl BounceLayout {
         self.cells.iter().map(|cell| cell.cell).collect()
     }
 
+    /// Cell `plan`'s payload words.
+    pub(super) fn plan_payload_words(&self, plan: usize) -> usize {
+        self.cells[plan].halves / 2
+    }
+
     pub(super) fn cell_payload_words(&self) -> Vec<u32> {
         self.cells
             .iter()
@@ -272,6 +277,31 @@ impl BounceLayout {
         plan: usize,
         payload: MoverCellPayload<'_>,
     ) -> Result<CellWrite, MoverChannelError> {
+        let mut words = Vec::with_capacity(self.cells[plan].halves / 2);
+        self.walk_cell(section, plan, payload, Some(&mut words))?;
+        debug_assert_eq!(words.len(), self.cells[plan].halves / 2);
+        Ok(CellWrite { plan, words })
+    }
+
+    /// Every check [`Self::cell_write`] makes, with nothing copied: a
+    /// streamed cell's placement refuses here, and the stream thread's build
+    /// of the same bytes then cannot.
+    pub(in crate::render) fn check_cell(
+        &self,
+        section: &MoverProbeChannelSection,
+        plan: usize,
+        payload: MoverCellPayload<'_>,
+    ) -> Result<(), MoverChannelError> {
+        self.walk_cell(section, plan, payload, None)
+    }
+
+    fn walk_cell(
+        &self,
+        section: &MoverProbeChannelSection,
+        plan: usize,
+        payload: MoverCellPayload<'_>,
+        mut out: Option<&mut Vec<u32>>,
+    ) -> Result<(), MoverChannelError> {
         let cell = &self.cells[plan];
         if payload.bounce_tiles.len() != cell.halves {
             return Err(MoverChannelError(format!(
@@ -281,7 +311,6 @@ impl BounceLayout {
                 cell.halves
             )));
         }
-        let mut words = Vec::with_capacity(cell.halves / 2);
         for entry in section.bounce_entries_at(cell.position, payload) {
             let tiles = entry.tiles.ok_or_else(|| {
                 MoverChannelError(format!(
@@ -295,13 +324,14 @@ impl BounceLayout {
                     cell.cell, entry.entry.mover_id
                 )));
             }
-            // Whole tiles of 108 halves: always an even count.
-            let mut halves = tiles.iter();
-            while let (Some(low), Some(high)) = (halves.next(), halves.next()) {
-                words.push(u32::from(low) | (u32::from(high) << 16));
+            if let Some(words) = out.as_deref_mut() {
+                // Whole tiles of 108 halves: always an even count.
+                let mut halves = tiles.iter();
+                while let (Some(low), Some(high)) = (halves.next(), halves.next()) {
+                    words.push(u32::from(low) | (u32::from(high) << 16));
+                }
             }
         }
-        debug_assert_eq!(words.len(), cell.halves / 2);
-        Ok(CellWrite { plan, words })
+        Ok(())
     }
 }

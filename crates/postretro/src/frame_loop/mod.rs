@@ -1164,6 +1164,16 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 &session.hit_zone_store,
                 spawned_meshes,
             );
+            // Equips, hand swaps and spawns mark NPC mounts changed inside
+            // the tick. Rebind them before it ends, change-only, so Render
+            // never presents a stale hand. A reload commit drains its own
+            // changes, so a frame with no tick still presents them.
+            postretro_sim::scripting::builtins::npc_mounts::drain_equipment_changes(
+                &mut script_ctx.registry.borrow_mut(),
+                descriptors,
+                &session.mesh_clip_tables,
+                &session.hit_zone_store,
+            );
             // Runtime descriptor spawns can carry dynamic lights.
             // Enroll them after the fixed tick; the renderer still
             // receives only the bridge's CPU-packed update.
@@ -1235,7 +1245,8 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             // seam above, after the drains earlier in this tick. Repeat them
             // so its spawn resolves its mesh clips and enrolls its dynamic
             // lights this tick, as trigger spawns do, not a tick late. Both
-            // are no-ops when nothing new was spawned.
+            // are no-ops when nothing new was spawned. The mount drain need
+            // not repeat: a spawn composes its own mounts.
             {
                 let session = app.session.as_mut().expect("running session installed");
                 let spawned_meshes = session
@@ -3047,7 +3058,6 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 acquire,
             );
         }
-        let compose_submitted = sh_frame_result.compose_submitted;
         if let Err(err) = session.apply_sh_streaming_outcome(sh_frame_result.outcome, renderer) {
             app.exit_result = Err(err);
             event_loop.exit();
@@ -3074,7 +3084,6 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
         session
             .emissive_volume_bridge
             .finish_presentation(presented);
-        session.mark_sh_streaming_compose_submitted(compose_submitted);
         // Read back the focus rect list the renderer just exported
         // for the top stack layer (the gameplay render above laid it
         // out). The focus engine consumes it next frame's game-logic

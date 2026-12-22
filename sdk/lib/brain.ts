@@ -17,6 +17,7 @@
 // See: context/lib/scripting.md §11 · context/lib/entity_model.md §4
 
 import type { RuntimeGuardNode } from "postretro";
+import { weaponName } from "./data_script/equipment";
 import { runtime } from "./runtime";
 
 function input(name: string): RuntimeGuardNode {
@@ -273,4 +274,13 @@ export function attackTurnHeld(attack: import("postretro").Attack): RuntimeGuard
  * load. Reading it registers no attack. */
 export function attackTurnFree(attack: import("postretro").Attack): RuntimeGuardNode {
   return runtime.read("@attackTurnFree." + attackHandleName("attackTurnFree", attack)) as RuntimeGuardNode;
+}
+
+/** Read current carried identity, including a holstered weapon. */
+export function carries(weapon: import("postretro").WeaponEntityDescriptor): RuntimeGuardNode {
+  return runtime.read("@carries." + weaponName(weapon, "carries")) as RuntimeGuardNode;
+}
+/** Read fully raised hand identity, or a carried built-in weapon. */
+export function wields(weapon: import("postretro").WeaponEntityDescriptor): RuntimeGuardNode {
+  return runtime.read("@wields." + weaponName(weapon, "wields")) as RuntimeGuardNode;
 }

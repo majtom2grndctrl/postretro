@@ -90,9 +90,15 @@ impl DecodeJob for ShDecodeJob {
             return self.complete(ShWorkerResult::Cancelled, 0);
         }
         let started = Instant::now();
+        // The renderer's content checks run here, beside the decode, so none
+        // that grows with the chunk's bytes runs on the frame thread.
         let result = self
             .source
-            .decode(self.request.cluster_id, std::mem::take(&mut self.bytes));
+            .decode(self.request.cluster_id, std::mem::take(&mut self.bytes))
+            .map(|chunk| {
+                let verdict = self.source.check(&chunk);
+                (chunk, verdict)
+            });
         let elapsed = started.elapsed();
         {
             let mut stats = self.shared.stats();
@@ -103,7 +109,9 @@ impl DecodeJob for ShDecodeJob {
         if self.stopped(retiring) {
             return;
         }
-        let ready_bytes = result.as_ref().map_or(0, |chunk| chunk.bytes.len() as u64);
+        let ready_bytes = result
+            .as_ref()
+            .map_or(0, |(chunk, _)| chunk.bytes.len() as u64);
         if ready_bytes != 0 {
             let charged = self
                 .shared
@@ -113,7 +121,7 @@ impl DecodeJob for ShDecodeJob {
             charged.expect("validated ready bound");
         }
         let result = match result {
-            Ok(chunk) => ShWorkerResult::Prepared(chunk),
+            Ok((chunk, verdict)) => ShWorkerResult::Prepared(chunk, verdict),
             Err(error) => ShWorkerResult::Failed(error),
         };
         self.complete(result, ready_bytes);

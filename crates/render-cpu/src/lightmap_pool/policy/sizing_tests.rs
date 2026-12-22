@@ -177,6 +177,35 @@ fn a_whole_level_bound_starts_a_margin_past_the_all_resident_layers() {
     );
 }
 
+// The model's own pack, on a worker, sorts with a cancel check before each
+// index placed, a merge sort in place of one sort call; on the frame thread,
+// with no cancel to check, it sorts in place. Both keep the shared packing
+// order: a set that packs tighter in id order still fills the tallest-first
+// count, and a mixed level fills what the bound's pack fills.
+#[test]
+fn the_models_checked_pack_fills_the_shared_packing_orders_layers() {
+    let tighter_in_id_order = [(56, 16), (28, 44), (24, 20)];
+    let mixed = mixed_level(0x5047, 97);
+    for extents in [&tighter_in_id_order[..], &mixed] {
+        let mut h = at_the_all_resident_cap(extents);
+        let shared = Some(pack_layers(extents, 0..extents.len() as u32));
+        assert_eq!(
+            h.model.pack_layers(POOL, extents),
+            shared,
+            "frame thread, {} blocks",
+            extents.len()
+        );
+        let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        h.model.plan_state.cancel = Some(flag);
+        assert_eq!(
+            h.model.pack_layers(POOL, extents),
+            shared,
+            "worker, {} blocks",
+            extents.len()
+        );
+    }
+}
+
 fn assert_holds_every_block_without_growth(h: &Harness, extents: &[(u32, u32)], how: &str) {
     assert_eq!(
         h.model.resident_blocks().len(),
@@ -259,9 +288,9 @@ fn band_batch(generation: u64, blocks: std::ops::Range<u32>) -> LightmapDrainBat
     }
 }
 
-// A pool sized past the old fifteen-layer default is one pool. A band pair lands
-// in its top layer under the first controller, stays there, and lands there again
-// under a controller that replaced it, after a growth as before one.
+// A pool sized past fifteen layers is one pool. A band pair lands in its top
+// layer under the first controller, stays there, and lands there again under a
+// controller that replaced it, both before a growth and after one.
 #[test]
 fn band_uses_every_layer_under_any_controller() {
     const LAYERS: u32 = 20;

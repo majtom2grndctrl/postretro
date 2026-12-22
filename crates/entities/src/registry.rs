@@ -911,7 +911,14 @@ struct Slot {
     retired: bool,
 }
 
+mod npc_equipment;
 mod npc_lifecycle;
+
+pub use npc_equipment::{
+    NpcCarriedEquipment, NpcEquipmentItems, NpcEquipmentRequest, NpcEquipmentRequestKind,
+    NpcEquipmentSpawn, NpcEquipmentSwitch, NpcEquipmentSwitchPhase, NpcWeaponOperation,
+    NpcWieldSource,
+};
 
 pub use npc_lifecycle::NpcLifeStateEntry;
 
@@ -1016,6 +1023,8 @@ pub struct EntityRegistry {
     /// tick it follows. Advanced only by the tick start.
     host_tick: u64,
     npc_lifecycle: npc_lifecycle::NpcLifecycle,
+    /// Host-owned NPC carried identities; no item entities or component-wire tag.
+    npc_equipment: npc_equipment::NpcEquipmentTable,
     /// The committed damage vocabulary the chokepoint scales hits by. Empty
     /// until a mod registers one, which leaves every hit untyped.
     defense_vocabulary: std::sync::Arc<postretro_foundation::defense::DefenseVocabulary>,
@@ -1079,6 +1088,7 @@ impl EntityRegistry {
             impact_dispatches: Vec::new(),
             host_tick: 0,
             npc_lifecycle: Default::default(),
+            npc_equipment: Default::default(),
             defense_vocabulary: Default::default(),
             statuses: Default::default(),
             attack_budgets:
@@ -1457,6 +1467,7 @@ impl EntityRegistry {
         }
         self.statuses.clear_entity(index, id);
         self.npc_lifecycle.remove(id);
+        self.npc_equipment.remove(id);
         if had_light {
             self.light_membership_generation = self.light_membership_generation.wrapping_add(1);
         }
@@ -1885,6 +1896,7 @@ impl EntityRegistry {
         self.end_of_frame_removals.clear();
         self.attack_pool_requests.clear();
         self.npc_lifecycle.clear_level();
+        self.npc_equipment.clear_level();
     }
 
     /// Queue one attack-pool request for the drain before the next AI tick.

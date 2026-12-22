@@ -24,17 +24,18 @@ mod wire_gate_tests;
 
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 use postretro_level_format::reflection_probes::ReflectionProbeClass;
 use postretro_level_loader::ReflectionProbeStreamSource;
-use postretro_render_cpu::reflection_probe_pool::{ProbeInstallMode, class_ceiling};
+use postretro_render_cpu::reflection_probe_pool::class_ceiling;
 use postretro_renderer::LevelSetId;
 
 pub(crate) use level::{ProbeLevelData, ProbeLevelView};
 #[cfg(any(test, feature = "capture"))]
 pub(crate) use preload::{ProbePreloadSummary, preload_probes};
-pub(crate) use renderer_drain::ProbeRendererFailure;
+pub(crate) use renderer_drain::{ProbeDrainAnswer, ProbeRendererFailure, landing_mode};
 
 use crate::probe_streaming::ProbeStreamingError;
 use crate::probe_streaming::controller::{ProbeDemandFrame, ProbeResidencyController};
@@ -51,13 +52,12 @@ use crate::streaming::shared_drain::SharedDrain;
 use crate::streaming::target_set::TargetSet;
 
 /// One drain's plans and the read records its installs carry, waiting for
-/// the renderer's probe drain.
+/// the frame's renderer drain.
 #[derive(Debug)]
 pub(crate) struct PendingProbeDrain {
     pub(crate) plans: PerClass<ProbeDrainPlan>,
     /// The records of every planned install, both classes.
     pub(crate) installs: Vec<ReadyRecord>,
-    pub(crate) mode: ProbeInstallMode,
 }
 
 /// Reflection-probe residency for one loaded level. Its pools belong to the
@@ -77,6 +77,8 @@ pub(crate) struct ProbeStreamingSession {
     /// The latest drain's plans, waiting for the renderer. While it waits no
     /// further drain is planned.
     awaiting_renderer: Option<PendingProbeDrain>,
+    /// How long the latest drain's planning took, until it is reported.
+    plan_time: Option<Duration>,
     rolled_back_drains: u64,
     consecutive_rolled_back_drains: u32,
     /// An install with no record has been logged: it is taken back on every
@@ -147,6 +149,7 @@ impl ProbeStreamingSession {
             route: Some(route),
             reads,
             awaiting_renderer: None,
+            plan_time: None,
             rolled_back_drains: 0,
             consecutive_rolled_back_drains: 0,
             missing_record_warned: false,
@@ -231,25 +234,20 @@ impl ProbeStreamingSession {
         Ok(())
     }
 
-    /// Second half: the admitted records and every pool's departures become
-    /// this drain's plans, parked for the renderer, then new reads go to the
-    /// issuer. `scene_time` is the current frame's scene clock (its frame
-    /// uniforms' `time`): an install in play fades in from weight 0 on the
-    /// frame that first draws it. A settling install draws at full weight.
-    pub(crate) fn finish_drain(
-        &mut self,
-        drain: &SharedDrain,
-        issuer: Option<&ReadIssuer>,
-        settling: bool,
-        scene_time: f32,
-    ) -> Result<()> {
+    /// The admitted records and every pool's departures become this drain's
+    /// plans, parked for the renderer. Its time waits for
+    /// [`Self::take_plan_time`].
+    pub(crate) fn plan_drain(&mut self, drain: &SharedDrain) {
+        let started = Instant::now();
         if self.awaiting_renderer.is_none() {
             let mut admitted = self.reads.take_admitted(drain);
             let plans = PerClass {
                 water: self.plan_class(ReflectionProbeClass::Water, &admitted),
                 world: self.plan_class(ReflectionProbeClass::World, &admitted),
             };
+            let taken = admitted.len();
             admitted.retain(|record| plans[record.class()].install.contains(&record.probe()));
+            self.reads.release_placed(taken - admitted.len());
             let work = ReflectionProbeClass::ALL
                 .into_iter()
                 .any(|class| !plans[class].install.is_empty() || !plans[class].evict.is_empty());
@@ -257,14 +255,21 @@ impl ProbeStreamingSession {
                 self.awaiting_renderer = Some(PendingProbeDrain {
                     plans,
                     installs: admitted,
-                    mode: if settling {
-                        ProbeInstallMode::Settled
-                    } else {
-                        ProbeInstallMode::Play { scene_time }
-                    },
                 });
             }
         }
+        self.plan_time = Some(started.elapsed());
+    }
+
+    /// The frame-thread time this frame's [`Self::plan_drain`] took, once:
+    /// zero until the next one. The renderer's drain runs later in the frame,
+    /// and the streaming ceiling counts both.
+    pub(crate) fn take_plan_time(&mut self) -> Duration {
+        self.plan_time.take().unwrap_or_default()
+    }
+
+    /// Submits the reads the permits allow to the issuer.
+    pub(crate) fn request_reads(&mut self, issuer: Option<&ReadIssuer>) -> Result<()> {
         if let Some(issuer) = issuer {
             let source = &self.source;
             self.reads
@@ -310,12 +315,14 @@ impl ProbeStreamingSession {
 
     /// The level declined probe streaming but the running issuer still
     /// delivers into this session: it stays parked for the rest of the level,
-    /// untargeted and holding no record. Probes already resident keep their
-    /// whole records and draw; no more install or evict.
+    /// untargeted and holding no record. Probes already landed keep their
+    /// whole records and draw; no more install or evict, the renderer
+    /// dropping the batches still out.
     pub(crate) fn park_declined(&mut self) {
         self.declined = true;
         self.awaiting_renderer = None;
         self.reads.release_ready();
+        self.reads.release_all_placed();
         self.reads.cancel_in_flight();
         self.targets.publish([]);
     }

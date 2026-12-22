@@ -14,6 +14,11 @@ gltf-resolve = ["dep:gltf", "dep:percent-encoding"]
 # baseline compiler from before the body-presence field. Never enabled by
 # production dependencies.
 test-support = []
+# Counts the lightmap shelf allocator's work in a thread-local
+# (`lightmap_pool::work_counters`), for render-cpu's tests that bound a
+# repack's allocator work. Enabled only from dev-dependencies; production
+# builds count nothing.
+work-counters = []
 
 [dependencies]
 serde = { workspace = true, optional = true }

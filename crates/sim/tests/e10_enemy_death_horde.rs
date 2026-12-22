@@ -164,6 +164,7 @@ fn dev_horde_twins_lower_identically_and_bound_the_registry_across_waves() {
     context.replace_level_data(
         [(ARCHETYPE.to_owned(), descriptor)].into_iter().collect(),
         None,
+        &[],
     );
     let mut sequences = SequencedPrimitiveRegistry::new();
     register_sequenced_spawner_primitives(&mut sequences, ctx.clone(), context);

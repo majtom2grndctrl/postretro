@@ -155,6 +155,7 @@ fn rifle_mount() -> MountDescriptor {
             BAKE.to_string(),
         )])),
         muzzle_socket: None,
+        holstered: None,
     }
 }
 
@@ -184,6 +185,7 @@ fn archetype(body: &str, mounts: Option<Vec<MountDescriptor>>) -> EntityTypeDesc
         }),
         health: None,
         behavior: None,
+        equipment: None,
     }
 }
 
@@ -713,6 +715,7 @@ fn a_built_in_cannons_shots_leave_its_posed_body_socket_and_move_with_the_clip()
         item: RIFLE.to_string(),
         attachments: None,
         muzzle_socket: Some(CANNON_TIP.to_string()),
+        holstered: None,
     };
     let mut scene = rig_scene(
         CANNON_BODY,
@@ -1482,6 +1485,7 @@ fn a_fired_or_held_row_leaves_after_a_held_shot_and_after_a_fired_one() {
 /// volley with no clip moment, swapping every `swap_ms`.
 fn nested_graph(swap_ms: f32) -> BehaviorGraphDescriptor {
     let offense = BehaviorLayerDescriptor::Graph(BehaviorGraphEnvelope {
+        rest_exits: Default::default(),
         initial: "a".to_string(),
         activities: BTreeMap::from([
             ("a".to_string(), firing("shoot")),
@@ -2259,6 +2263,7 @@ fn a_weapon_with_no_usable_mount_launches_from_the_eye_without_a_warning() {
             bake.to_string(),
         )])),
         muzzle_socket: None,
+        holstered: None,
     };
     let graph = volley_graph("fire", vec![("fire", firing("shoot"))], vec![]);
     for (label, mounts) in [
@@ -2393,7 +2398,7 @@ fn a_charged_first_shot_that_cannot_launch_leaves_the_attack_unstarted() {
 // when the new weapon's first shot could not launch, silencing both.
 #[test]
 fn a_held_request_for_another_weapon_leaves_the_burst_in_flight_firing() {
-    use postretro_foundation::attack_budget::{AttackBudgetVocabulary, TokenDraw};
+    use postretro_foundation::attack_budget::TokenDraw;
     const LONG: &str = "npc.long";
     const SNIPE: &str = "snipe";
     let drawing = |weapon: &str, token: &str| AttackParams {
@@ -2427,22 +2432,7 @@ fn a_held_request_for_another_weapon_leaves_the_burst_in_flight_firing() {
     let lip = cover(1.33);
     let open = CollisionWorld::new();
     let run_with = |world: &CollisionWorld| {
-        let mut scene = gunner_scene(renamed(burst_rifle(), RIFLE, 0.05));
-        scene
-            .descriptors
-            .insert(1, renamed(rifle(1, 0.0, 1000.0, 30), LONG, 0.3));
-        let mut mount = rifle_mount();
-        mount.item = LONG.to_string();
-        scene.descriptors[2] = archetype(BODY, Some(vec![rifle_mount(), mount]));
-        let vocabulary = AttackBudgetVocabulary::from_manifest(
-            Some(&serde_json::json!([
-                { "kind": "attackToken", "name": "burst", "budget": { "limit": 1 } },
-                { "kind": "attackToken", "name": "long", "budget": { "limit": 1 } },
-            ])),
-            None,
-        )
-        .expect("a valid token registration");
-        scene.reg.set_attack_budgets(Arc::new(vocabulary));
+        let mut scene = two_rifle_scene(renamed(rifle(1, 0.0, 1000.0, 30), LONG, 0.3));
         let enemy = spawn_gunner(&mut scene, 0, &graph, "spray");
         let mut shots = Vec::new();
         for tick in 0..40 {
@@ -2590,6 +2580,7 @@ fn an_entry_on_a_pending_redraw_poses_the_shot_at_the_clips_start() {
 #[test]
 fn a_contact_strike_leaves_a_hold_running_and_a_launched_shot_ends_it() {
     let offense = BehaviorLayerDescriptor::Graph(BehaviorGraphEnvelope {
+        rest_exits: Default::default(),
         initial: "shoot".to_string(),
         activities: BTreeMap::from([
             ("shoot".to_string(), firing("shoot")),
@@ -2734,13 +2725,47 @@ fn drawing(weapon: &str, token: &str) -> AttackParams {
     }
 }
 
-/// A gunner carrying the burst rifle (0.05 m shots) and `long`, both on the
-/// one bake, with `burst` and `long` tokens registered.
+/// A gunner holding the burst rifle and a built-in `long` at exactly the same
+/// muzzle, with `burst` and `long` tokens registered. A synthetic body joint
+/// under the real hand carries the bake's muzzle offset, preserving every
+/// near-cover regression's origins while using one wieldable weapon.
 fn two_rifle_scene(long: EntityTypeDescriptor) -> Scene {
     let mut scene = gunner_scene(renamed(burst_rifle(), RIFLE, 0.05));
     scene.descriptors.insert(1, long);
-    let mut mount = rifle_mount();
-    mount.item = LONG.to_string();
+    let socket = "long_muzzle";
+    let mut body = postretro_model::gltf_loader::load_model(&content_root().join(BODY)).unwrap();
+    let bake = postretro_model::gltf_loader::load_model(&content_root().join(BAKE)).unwrap();
+    use postretro_model::gltf_loader::SocketBinding;
+    let SocketBinding::SkinnedJoint(hand) = body.sockets["hand_r"] else {
+        panic!("the fixture body has a skinned hand socket");
+    };
+    let SocketBinding::RigidRest(muzzle) = bake.sockets["muzzle"] else {
+        panic!("the fixture bake has a rigid muzzle");
+    };
+    let (scale, rotation, translation) = muzzle.to_scale_rotation_translation();
+    let joint = body.skeleton.joints.len();
+    body.skeleton.joints.push(postretro_model::skeleton::Joint {
+        parent: Some(hand),
+        inverse_bind: Mat4::IDENTITY.to_cols_array_2d(),
+        rest_local: postretro_model::skeleton::RestLocal {
+            scale,
+            rotation,
+            translation,
+        },
+    });
+    body.joint_zones.push(None);
+    body.sockets
+        .insert(socket.to_string(), SocketBinding::SkinnedJoint(joint));
+    scene.clips.insert_for_test(
+        postretro_model::ModelHandle::from(BODY),
+        ModelHitZones::from_loaded(body),
+    );
+    let mount = MountDescriptor {
+        item: LONG.to_string(),
+        attachments: None,
+        muzzle_socket: Some(socket.to_string()),
+        holstered: None,
+    };
     scene.descriptors[2] = archetype(BODY, Some(vec![rifle_mount(), mount]));
     let vocabulary = postretro_foundation::attack_budget::AttackBudgetVocabulary::from_manifest(
         Some(&serde_json::json!([
@@ -2752,6 +2777,29 @@ fn two_rifle_scene(long: EntityTypeDescriptor) -> Scene {
     .expect("a valid token registration");
     scene.reg.set_attack_budgets(Arc::new(vocabulary));
     scene
+}
+
+#[test]
+fn built_in_second_rifle_preserves_the_bakes_animated_muzzle() {
+    let mut scene = two_rifle_scene(renamed(single_rifle(), LONG, 0.3));
+    let enemy = spawn_gunner(&mut scene, 0, &handover_graph(), "spray");
+    for state in ["aim", "shoot", "walk"] {
+        for time in [0.0, 0.1, 0.3] {
+            let baked = posed(&scene, enemy, state, time, gunner_mount()).unwrap();
+            let built_in = posed(
+                &scene,
+                enemy,
+                state,
+                time,
+                MuzzleMount::BodySocket("long_muzzle"),
+            )
+            .unwrap();
+            assert!(
+                baked.distance(built_in) < 1.0e-4,
+                "{state} at {time}: {baked} vs {built_in}"
+            );
+        }
+    }
 }
 
 /// `spray` bursts the volley and hands over, once it fired, to `far`, whose
@@ -2901,6 +2949,7 @@ fn a_weapon_switch_decides_its_first_shot_at_the_shots_own_scaled_radius() {
 fn overcount_graph() -> BehaviorGraphDescriptor {
     let snipe = || act("shoot", Some(untimed(SNIPE)));
     let offense = BehaviorLayerDescriptor::Graph(BehaviorGraphEnvelope {
+        rest_exits: Default::default(),
         initial: "spray".to_string(),
         activities: BTreeMap::from([
             ("spray".to_string(), firing("shoot")),
@@ -3107,6 +3156,7 @@ fn two_leaf_graph(
     attacks: Vec<(&str, AttackParams)>,
 ) -> BehaviorGraphDescriptor {
     let offense = BehaviorLayerDescriptor::Graph(BehaviorGraphEnvelope {
+        rest_exits: Default::default(),
         initial: "x".to_string(),
         activities: BTreeMap::from([("x".to_string(), x), ("y".to_string(), y)]),
         transitions: BTreeMap::from([

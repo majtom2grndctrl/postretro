@@ -20,7 +20,8 @@ use super::sh_volume::AnimatedLightBuffers;
 /// Renderer-owned textures for the billboard direct-scatter path. The sampled
 /// view is selected only during level load: static maps sample the uploaded
 /// base, animated maps sample the compose target, and unavailable maps bind a
-/// valid 1×1×1 dummy while `has_scatter` remains zero.
+/// valid 1×1×1 dummy while `has_scatter` remains zero: their billboards take
+/// no baked direct light.
 pub(super) struct BillboardDirectScatterResources {
     pub(super) has_scatter: BillboardScatterMode,
     pub(super) has_animated_deltas: bool,
@@ -71,7 +72,7 @@ impl BillboardDirectScatterResources {
             .unwrap_or(true);
         if animated.is_some() && !animated_fits_device {
             log::error!(
-                "[Renderer] Billboard direct scatter compose buffers exceed device storage limits (max binding {} B, max buffer {} B); using legacy billboard lighting for this level",
+                "[Renderer] Billboard direct scatter compose buffers exceed device storage limits (max binding {} B, max buffer {} B); billboards take no baked direct light on this level",
                 device.limits().max_storage_buffer_binding_size,
                 device.limits().max_buffer_size,
             );
@@ -79,7 +80,7 @@ impl BillboardDirectScatterResources {
         let animated = animated.filter(|_| animated_fits_device);
         // Section 48 is a required companion whenever the loader exposes an
         // animated scatter pair. If its GPU resources are unavailable, do not
-        // silently retain the static base: select whole-scatter legacy mode.
+        // silently retain the static base: the whole scatter term goes.
         let scatter_pair_gpu_usable = animated_fits_device;
         let (base_texture, has_scatter) = upload_base_texture(
             device,
@@ -98,7 +99,7 @@ impl BillboardDirectScatterResources {
 
         // A section-48 companion is exposed by the loader only when it is a
         // validated lockstep sibling of section 45. Still require a usable base
-        // here: a device-limit fallback must select the legacy billboard path.
+        // here: a device-limit fallback must leave scatter unavailable.
         let binding_mode = scatter_binding_mode(
             base_sh_usable && scatter_pair_gpu_usable,
             has_scatter,
@@ -234,7 +235,7 @@ fn upload_base_texture(
     if let (Some(section), None) = (section, usable) {
         let dimensions = section.grid_dimensions;
         log::error!(
-            "[Renderer] Billboard direct scatter grid {}x{}x{} exceeds device maxTextureDimension3D {}; using legacy billboard lighting for this level",
+            "[Renderer] Billboard direct scatter grid {}x{}x{} exceeds device maxTextureDimension3D {}; billboards take no baked direct light on this level",
             dimensions[0],
             dimensions[1],
             dimensions[2],
@@ -411,7 +412,7 @@ mod tests {
                 true,
             ),
             BillboardScatterMode::Unavailable,
-            "a failed animated-buffer guard must select dummy/legacy mode, not static scatter",
+            "a failed animated-buffer guard must leave scatter unavailable, not static",
         );
 
         section.delta_rgba.clear();
@@ -440,12 +441,12 @@ mod tests {
         assert_eq!(
             scatter_binding_mode(true, false, true),
             BillboardScatterMode::Unavailable,
-            "an unavailable base (including a rejected section 48 pair) must bind the dummy and take legacy lighting"
+            "an unavailable base (including a rejected section 48 pair) must bind the dummy and leave scatter unavailable"
         );
     }
 
     #[test]
-    fn unusable_base_sh_forces_legacy_scatter_binding_even_when_sections_are_present() {
+    fn unusable_base_sh_leaves_scatter_unavailable_even_when_sections_are_present() {
         assert_eq!(
             scatter_binding_mode(false, true, true),
             BillboardScatterMode::Unavailable,
@@ -463,9 +464,9 @@ mod tests {
     }
 
     #[test]
-    fn animated_only_pair_selects_composed_scatter_without_legacy_fallback() {
+    fn animated_only_pair_selects_composed_scatter() {
         // Regression: animated-only maps now have a zero-base id-47 anchor;
-        // they must still select the composed resource rather than legacy SH.
+        // they must still select the composed resource, not lose scatter.
         let mode = scatter_binding_mode(true, true, true);
         assert_eq!(mode, BillboardScatterMode::ComposedAnimated);
         assert!(mode.is_available());

@@ -3,6 +3,10 @@
 // retires alone with the meter following both.
 // See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
+use std::sync::atomic::AtomicBool;
+
+use postretro_level_loader::PoolReport;
+
 use super::*;
 
 /// A block as wide as a layer: nothing shares its shelf.
@@ -134,9 +138,43 @@ fn one_pool_repack_leaves_the_other() {
     stream.assert_samples_own_texels();
 }
 
+/// The drain that lands block 2 in block 0's place while one pool must grow
+/// for it: the other pool's repack moves reach the queue in one submission,
+/// the pair waits for the growth's swap, and seats in the batch after it.
+fn replace_block_0_with_2_beside_growth(stream: &mut Stream) -> LightmapDrainOutcome {
+    let submits = stream.queue.counts().submits;
+    let asked = stream.drain(stream.delta(vec![mandatory(2)], vec![0], vec![stream.prepared(2)]));
+    assert_eq!(
+        stream.queue.counts().submits,
+        submits + 1,
+        "the repack's copies and table writes reach the queue once"
+    );
+    assert!(asked.held && asked.installed.is_empty());
+    assert!(!asked.pool.lightmap.grew && !asked.pool.mask.grew);
+    stream.assert_samples_own_texels();
+    let swap = stream
+        .drain_out_hold()
+        .pop()
+        .expect("the growth held the level");
+    assert_eq!(stream.drain(stream.waiters(&[2])).installed, vec![2]);
+    LightmapDrainOutcome {
+        pool: PerPool {
+            lightmap: PoolReport {
+                repacked: asked.pool.lightmap.repacked,
+                ..swap.pool.lightmap
+            },
+            mask: PoolReport {
+                repacked: asked.pool.mask.repacked,
+                ..swap.pool.mask
+            },
+        },
+        ..swap
+    }
+}
+
 // One pool repacks while the other grows: the moves land in the repacking pool's
-// live generation, each upload in its own pool's live or new generation, one
-// submission carries it all, and only the grown pool retires.
+// live generation in the drain that asks for the other's next one, in one
+// submission; the grown pool's swap comes later, and only it retires.
 #[test]
 fn repack_beside_growth_lands_in_one_submission() {
     const TEST: &str = "repack_beside_growth_lands_in_one_submission";
@@ -155,7 +193,7 @@ fn repack_beside_growth_lands_in_one_submission() {
     let ready = vec![stream.prepared(0), stream.prepared(1), stream.prepared(3)];
     stream.drain(stream.reset(vec![mandatory(0), mandatory(1), mandatory(3)], ready));
     let mask_texture = stream.state.shadowmask().expect("planes").clone();
-    let outcome = replace_block_0_with_2(&mut stream);
+    let outcome = replace_block_0_with_2_beside_growth(&mut stream);
     assert!(outcome.pool.mask.repacked && !outcome.pool.mask.grew);
     assert!(outcome.pool.lightmap.grew);
     assert!(stream.state.retiring_pool(PoolKind::Lightmap).is_some());
@@ -180,7 +218,7 @@ fn repack_beside_growth_lands_in_one_submission() {
     let ready = vec![stream.prepared(0), stream.prepared(1)];
     stream.drain(stream.reset(vec![mandatory(0), mandatory(1)], ready));
     let irradiance = stream.state.irradiance().clone();
-    let outcome = replace_block_0_with_2(&mut stream);
+    let outcome = replace_block_0_with_2_beside_growth(&mut stream);
     assert!(outcome.pool.lightmap.repacked && !outcome.pool.lightmap.grew);
     assert!(outcome.pool.mask.grew);
     assert!(stream.state.retiring_pool(PoolKind::Lightmap).is_none());
@@ -287,14 +325,24 @@ fn next_draw_samples_a_grown_layer() {
     let state = resources.stream_state().expect("streamed");
     let mask_texture = state.shadowmask().expect("planes").clone();
     let ready = vec![prepared(&level, 1, 1)];
-    let (outcome, _) = resources
+    resources
         .drain_streaming(
             &ctx.device,
             &queue,
             batch(1, None, vec![mandatory(1)], ready),
         )
-        .expect("block 1 grows the lightmap pool");
+        .expect("block 1 asks to grow the lightmap pool");
+    let (outcome, _) = drain_out_resources_hold(&ctx, &queue, &mut resources, 1)
+        .pop()
+        .expect("the growth held the level");
     assert!(outcome.pool.lightmap.grew && !outcome.pool.mask.grew);
+    resources
+        .drain_streaming(
+            &ctx.device,
+            &queue,
+            waiter_batch(1, vec![prepared(&level, 1, 1)]),
+        )
+        .expect("block 1 installs");
     let state = resources.stream_state().expect("streamed");
     assert_eq!(state.model().placement(1).expect("resident").layer, 1);
     assert!(state.shadowmask() == Some(&mask_texture));
@@ -312,18 +360,63 @@ fn next_draw_samples_a_grown_layer() {
         .irradiance()
         .clone();
     let ready = vec![prepared(&level, 2, 0)];
-    let (outcome, _) = resources
+    resources
         .drain_streaming(
             &ctx.device,
             &queue,
             batch(2, Some(vec![mandatory(0)]), vec![], ready),
         )
-        .expect("block 0 grows the mask pool");
+        .expect("block 0 asks to grow the mask pool");
+    let (outcome, _) = drain_out_resources_hold(&ctx, &queue, &mut resources, 2)
+        .pop()
+        .expect("the growth held the level");
     assert!(outcome.pool.mask.grew && !outcome.pool.lightmap.grew);
+    resources
+        .drain_streaming(
+            &ctx.device,
+            &queue,
+            waiter_batch(2, vec![prepared(&level, 2, 0)]),
+        )
+        .expect("block 0 installs");
     let state = resources.stream_state().expect("streamed");
     assert!(state.model().plane_placement(0, 1).expect("resident").layer >= 1);
     assert!(*state.irradiance() == irradiance);
     assert_draw_reads_own_texels(&ctx, &resources, &blocks[..1]);
+}
+
+/// Drains `resources`' held batches to the end of the hold. Each pool's
+/// retiring generation has its completion held as its swap lands, so none
+/// retires before the test releases it. Returns each pool's swaps (whether
+/// the meter changed in each) and the held completion flags.
+fn drain_to_swaps(
+    ctx: &GpuCtx,
+    queue: &crate::render::uploads::UploadQueue,
+    resources: &mut LightmapResources,
+) -> (PerPool<Vec<bool>>, PerPool<Option<Arc<AtomicBool>>>) {
+    let mut flags = PerPool::<Option<Arc<AtomicBool>>>::default();
+    let mut swaps = PerPool::both(Vec::new());
+    while resources
+        .stream_state()
+        .is_some_and(|stream| stream.model().level_held())
+    {
+        resources.settle_stream_plan();
+        let (outcome, meter_changed) = resources
+            .drain_streaming(&ctx.device, queue, batch(1, None, vec![], vec![]))
+            .expect("a held drain succeeds");
+        let state = resources.stream_state_mut().expect("streamed");
+        for kind in PoolKind::ALL {
+            if outcome.pool[kind].grew {
+                swaps[kind].push(meter_changed);
+                flags[kind] = Some(
+                    state
+                        .retiring_pool_mut(kind)
+                        .expect("the swapped-out generation retires")
+                        .hold_completion(),
+                );
+            }
+        }
+    }
+    (swaps, flags)
 }
 
 // Both pools grow on one drain and retire apart: each release frees only its
@@ -370,22 +463,24 @@ fn pools_retire_independently_and_meter_counts_both() {
         ),
     );
 
-    // Both pools need a second layer for block 1, on one drain.
-    let (outcome, meter_changed) = drain(
+    // Both pools need a second layer for block 1, on one drain; each swaps
+    // in once its own generation is whole.
+    drain(
         &mut resources,
         batch(1, None, vec![mandatory(1)], vec![prepared(&level, 1, 1)]),
     );
-    assert!(outcome.pool.lightmap.grew && outcome.pool.mask.grew && meter_changed);
+    let (swaps, mut flags) = drain_to_swaps(&ctx, &queue, &mut resources);
+    assert_eq!(swaps, PerPool::both(vec![true]), "each pool swaps once");
+    drain(
+        &mut resources,
+        waiter_batch(1, vec![prepared(&level, 1, 1)]),
+    );
     let state = resources.stream_state_mut().expect("streamed");
     let counters = state.counters();
-    let lightmap_flag = state
-        .retiring_pool_mut(PoolKind::Lightmap)
-        .expect("the lightmap pool retires")
-        .hold_completion();
-    let mask_flag = state
-        .retiring_pool_mut(PoolKind::Mask)
-        .expect("the mask pool retires")
-        .hold_completion();
+    assert!(state.retiring_pool(PoolKind::Lightmap).is_some());
+    assert!(state.retiring_pool(PoolKind::Mask).is_some());
+    let lightmap_flag = flags.lightmap.take().expect("the lightmap pool retires");
+    let mask_flag = flags.mask.take().expect("the mask pool retires");
     let lightmap_retiring = counters.retiring_pool_bytes.lightmap;
     let mask_retiring = counters.retiring_pool_bytes.mask;
     assert_eq!(mask_retiring, 2 * MASK_LAYER_BYTES);
@@ -419,18 +514,22 @@ fn pools_retire_independently_and_meter_counts_both() {
     // A later growth waits only on its own pool: blocks 2 and 3 hold no plane,
     // and take the lightmap pool past its reserve while the mask pool retires.
     let ready = vec![prepared(&level, 1, 2), prepared(&level, 1, 3)];
-    let (outcome, _) = drain(
+    drain(
         &mut resources,
         batch(1, None, vec![mandatory(2), mandatory(3)], ready),
     );
+    let (swaps, mut flags) = drain_to_swaps(&ctx, &queue, &mut resources);
+    assert_eq!(swaps.lightmap, [true], "the lightmap pool grows again");
+    assert!(swaps.mask.is_empty() && flags.mask.is_none());
+    let ready = vec![prepared(&level, 1, 2), prepared(&level, 1, 3)];
+    let (outcome, _) = drain(&mut resources, waiter_batch(1, ready));
     assert_eq!(outcome.installed, vec![2, 3]);
-    assert!(outcome.pool.lightmap.grew, "{:?}", outcome.pool);
-    assert!(!outcome.pool.mask.grew && outcome.pool.mask.retiring);
-    let state = resources.stream_state_mut().expect("streamed");
-    let lightmap_flag = state
-        .retiring_pool_mut(PoolKind::Lightmap)
-        .expect("the lightmap pool retires again")
-        .hold_completion();
+    assert!(outcome.pool.mask.retiring, "the mask pool still retires");
+    let lightmap_flag = flags
+        .lightmap
+        .take()
+        .expect("the lightmap pool retires again");
+    let state = resources.stream_state().expect("streamed");
     let counters = state.counters();
     assert_eq!(counters.pool_texture_sets.lightmap, 3);
     assert_eq!(counters.pool_texture_sets.mask, 2);

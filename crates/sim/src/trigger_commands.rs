@@ -1,6 +1,8 @@
 //! Bound trigger commands and their fixed-tick execution.
 //! Governing context: `context/lib/development_guide.md` §4.3; `context/lib/scripting.md` §12.
 
+mod npc_commands;
+
 use postretro_entities::components::projectile_trap::TrapRequest;
 use postretro_entities::{
     ComponentKind, EntityId, EntityRegistry, GroupTarget, MoverCommand, ScriptCtx, SlotTable,
@@ -107,6 +109,13 @@ pub(crate) enum BoundTriggerCommand {
         target: BoundTarget,
         aggro: Option<bool>,
     },
+    /// `equipNpc` / `wieldNpc`: host-only. Subjects are captured when the
+    /// command executes; the request applies at the next tick's start, in
+    /// reaction order, whatever source issued it.
+    NpcEquipment {
+        target: BoundTarget,
+        request: postretro_entities::NpcEquipmentRequestKind,
+    },
     Spawn {
         target: BoundTarget,
     },
@@ -204,6 +213,7 @@ pub(crate) enum BoundTriggerCommandKind {
     AddOwnerSlot,
     AnimationState,
     UpdateNpcState,
+    NpcEquipment,
     Spawn,
     Trap,
     AttackPool,
@@ -312,11 +322,11 @@ impl BoundTriggerCommand {
                     state.as_deref(),
                 );
             }
-            Self::Trap { .. } | Self::AttackPool { .. }
+            Self::Trap { .. } | Self::AttackPool { .. } | Self::NpcEquipment { .. }
                 if !group_commands_apply_here(script_ctx) =>
             {
-                // Every trap and attack-pool step is host-only; a client
-                // latches nothing.
+                // Every trap, attack-pool and equipment step is host-only; a
+                // client latches and queues nothing.
             }
             Self::TeleporterArmed { target, armed } => {
                 let targets = target.resolve(registry, fire_context);
@@ -530,32 +540,15 @@ impl BoundTriggerCommand {
                 }
             }
             Self::UpdateNpcState { target, aggro } => {
-                let targets: Vec<_> = match target {
-                    BoundTarget::Tag(tag) => registry
-                        .query_by_component_and_tag(ComponentKind::Brain, Some(tag))
-                        .map(|(entity, _)| entity)
-                        .collect(),
-                    BoundTarget::Group(group) => resolve_group(registry, group),
-                    BoundTarget::Entity(_)
-                    | BoundTarget::Activators
-                    | BoundTarget::FiredTrigger
-                    | BoundTarget::FiredTeleporter
-                    | BoundTarget::FiredSeam
-                    | BoundTarget::EventPlayer => {
-                        log::warn!(
-                            "[Trigger] updateNpcState requires a tag or group target; special target is invalid; skipping"
-                        );
-                        return;
-                    }
-                };
-                if targets.is_empty() {
-                    log::debug!("[Trigger] updateNpcState: empty Brain match, no-op");
-                    return;
-                }
-                let args = UpdateNpcStateArgs { aggro: *aggro };
-                for entity in targets {
-                    apply_update_npc_state_to_brain(registry, entity, &args);
-                }
+                npc_commands::apply_npc_state(registry, target, *aggro);
+            }
+            Self::NpcEquipment { target, request } => {
+                let targets = target.resolve(registry, fire_context);
+                crate::scripting::reactions::npc_equipment::queue_request(
+                    registry,
+                    targets.as_slice(),
+                    request.clone(),
+                );
             }
             Self::Spawn { target } => match target {
                 BoundTarget::Tag(tag) => spawn_from_spawner_tag(registry, tag, spawn_context),
@@ -630,6 +623,7 @@ impl BoundTriggerCommand {
             | Self::AddOwnerSlot { target, .. }
             | Self::AnimationState { target, .. }
             | Self::UpdateNpcState { target, .. }
+            | Self::NpcEquipment { target, .. }
             | Self::Spawn { target }
             | Self::Trap { target, .. }
             | Self::AttackPool { target, .. } => target,
@@ -662,6 +656,7 @@ impl BoundTriggerCommand {
             Self::AddOwnerSlot { .. } => BoundTriggerCommandKind::AddOwnerSlot,
             Self::AnimationState { .. } => BoundTriggerCommandKind::AnimationState,
             Self::UpdateNpcState { .. } => BoundTriggerCommandKind::UpdateNpcState,
+            Self::NpcEquipment { .. } => BoundTriggerCommandKind::NpcEquipment,
             Self::Spawn { .. } => BoundTriggerCommandKind::Spawn,
             Self::Trap { .. } => BoundTriggerCommandKind::Trap,
             Self::AttackPool { .. } => BoundTriggerCommandKind::AttackPool,

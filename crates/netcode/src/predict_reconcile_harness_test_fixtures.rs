@@ -312,6 +312,7 @@ pub(crate) fn entity_descriptors() -> Vec<EntityTypeDescriptor> {
         mesh: None,
         health: None,
         behavior: None,
+        equipment: None,
     }]
 }
 

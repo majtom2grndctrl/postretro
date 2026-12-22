@@ -65,6 +65,7 @@ mod audio_profile;
 mod behavior_lowering;
 mod charge_interrupts;
 mod declaration_list;
+mod equipment_lowering;
 mod error;
 mod fluids;
 mod ghost_flag;
@@ -89,6 +90,7 @@ mod vm_adapters;
 mod js {
     pub mod audio_profile;
     pub mod entity;
+    mod equipment;
     pub mod input_block;
     pub mod loading_manifest;
     pub mod manifest;
@@ -106,7 +108,9 @@ mod js {
 
 mod lua {
     pub mod audio_profile;
+    mod behavior;
     pub mod entity;
+    mod equipment;
     pub mod input_block;
     pub mod loading_manifest;
     pub mod manifest;
@@ -132,6 +136,7 @@ pub(crate) use audio_profile::*;
 pub(crate) use behavior_lowering::lowering_runs;
 pub(crate) use behavior_lowering::{lower_behavior, stance_floor_warning_scope};
 pub(crate) use charge_interrupts::*;
+pub(crate) use equipment_lowering::equipment_entries_from_json;
 pub use error::*;
 pub use fluids::{drain_fluids_js, drain_fluids_lua};
 pub(crate) use ghost_flag::*;

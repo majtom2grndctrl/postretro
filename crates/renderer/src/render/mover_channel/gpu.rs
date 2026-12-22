@@ -8,15 +8,18 @@
 // A resident block keeps a whole table: every cell's payload at a fixed base,
 // written at load (or, for direct cells that borrow a streamed id-41/45
 // term, once by the first cluster that carries it). A streamed block keeps a
-// pooled table: a cell's payload is placed when the first resident cluster
-// carrying it installs and freed when the last one leaves, and its base word
-// reads "not resident" in between. That is residency, never a light- or
-// mover-driven switch.
+// pooled table sized to the whole payload at load: each cell's payload has a
+// fixed range at its prefix offset, written when the first resident cluster
+// carrying it installs, and its base word reads "not resident" from the last
+// one's leaving until the next arrival. That is residency, never a light- or
+// mover-driven switch, and no table is created, grown or copied in play.
+
+use std::sync::Arc;
 
 use crate::render::{GpuBuffer, GpuDevice};
 use postretro_level_format::mover_probe_channel::{
-    MoverCellSlices, MoverChannelBlock, MoverPayloadPlacement, MoverProbeChannelSection,
-    MoverStreamedRow,
+    MoverCellPayload, MoverCellSlices, MoverChannelBlock, MoverHalves, MoverPayloadPlacement,
+    MoverProbeChannelSection, MoverStreamedRow,
 };
 
 use super::bounce::BounceLayout;
@@ -33,15 +36,17 @@ use crate::render::gpu_create::GpuCreate;
 use crate::render::residency::{ResidencyAllocationState, source_ids};
 use crate::render::sh_allocation::{ShAllocationKind, buffer_allocation};
 use crate::render::sh_residency::ShAllocationLedger;
-use crate::render::uploads::{MarkSite, StagedUploads, UploadError, UploadQueue};
+use crate::render::uploads::{StagedUploads, UploadError, UploadQueue};
 
 /// One streamed sparse row of id 41 or id 45: its affinity cell, each
-/// entry's first f16 half in `tiles`, and the tiles.
+/// entry's first f16 half in `tiles`, and the tiles: the chunk's bytes in
+/// place for placement's checks, decoded halves for the stream thread's
+/// build.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::render) struct ClusterSparseRow<'a> {
     pub(in crate::render) cell: u32,
     pub(in crate::render) entry_offsets: &'a [u32],
-    pub(in crate::render) tiles: &'a [u16],
+    pub(in crate::render) tiles: MoverHalves<'a>,
 }
 
 /// What one cluster brings that the channel reads: its id-41 and id-45 rows
@@ -61,6 +66,16 @@ fn find_row<'a>(rows: &[ClusterSparseRow<'a>], cell: u32, valid: u64) -> Option<
     })
 }
 
+mod cell_checks;
+mod cell_placement;
+mod cell_requests;
+pub(in crate::render) use cell_checks::ChannelCellChecks;
+#[cfg(test)]
+use cell_requests::CellStageError;
+pub(in crate::render) use cell_requests::{
+    ChannelCellBuilder, ChannelCellWrites, stage_cell_writes,
+};
+
 /// The two tables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TableKind {
@@ -68,14 +83,15 @@ enum TableKind {
     Bounce,
 }
 
-/// One cell payload a cluster places or completes.
+/// One cell payload a cluster places or completes; the stream thread
+/// builds its words.
 #[derive(Debug)]
 struct PlacedWrite {
     table: TableKind,
     plan: usize,
+    cell: u32,
     /// Absolute word the payload starts at.
     base: u32,
-    words: Vec<u32>,
     /// Pooled: the base word is published after the payload.
     pooled: bool,
     /// Pooled, and this cluster placed the range: a cell already resident
@@ -84,18 +100,14 @@ struct PlacedWrite {
     placed_here: bool,
 }
 
-/// One cluster's channel work, staged before its upload batch.
+/// One cluster's channel work, placed before its install request.
 #[derive(Debug, Default)]
 pub(in crate::render) struct ClusterChannelWrites {
     writes: Vec<PlacedWrite>,
-    /// A pooled table grew to hold these cells: every compose pass binding
-    /// it rebinds.
-    pub(in crate::render) grew: bool,
 }
 
 /// One GPU table.
 struct ChannelTable {
-    label: &'static str,
     buffer: GpuBuffer,
     /// Words before the payload region: the table's fixed part.
     payload_word: usize,
@@ -104,6 +116,8 @@ struct ChannelTable {
 }
 
 impl ChannelTable {
+    /// The table: its fixed `words`, then a pooled table's whole payload,
+    /// zeroed.
     fn new(
         device: &GpuDevice,
         label: &'static str,
@@ -111,66 +125,20 @@ impl ChannelTable {
         payload_word: usize,
         pool: Option<CellPool>,
     ) -> Self {
+        let pool_words = pool.as_ref().map_or(0, CellPool::whole_words);
         Self {
-            label,
-            buffer: table_buffer(device, label, words, 0),
+            buffer: table_buffer(device, label, words, pool_words),
             payload_word,
             pool,
         }
     }
 
-    /// Bytes the pool holds now, and the bytes its resident cells fill.
+    /// Bytes the pool holds (the whole payload, from load), and the bytes
+    /// its resident cells fill.
     fn pool_bytes(&self) -> (u64, u64) {
         self.pool.as_ref().map_or((0, 0), |pool| {
-            (u64::from(pool.capacity_words()) * 4, pool.live_words() * 4)
+            (u64::from(pool.whole_words()) * 4, pool.live_words() * 4)
         })
-    }
-
-    /// Size a pool nothing has been placed in yet: recreate the table with
-    /// its fixed words and `words` of pool.
-    fn size_empty_pool(&mut self, device: &GpuDevice, fixed: &[u32], words: u32) {
-        let Some(pool) = self.pool.as_mut() else {
-            return;
-        };
-        pool.set_capacity_words(words);
-        self.buffer = table_buffer(device, self.label, fixed, words);
-    }
-
-    /// Grow a live pool to hold every placed range: a new table, the old
-    /// one's words copied in on the queue ahead of any later write.
-    fn grow_pool(&mut self, device: &GpuDevice, queue: &UploadQueue) -> bool {
-        let Some(pool) = self.pool.as_mut() else {
-            return false;
-        };
-        if pool.needed_words() <= pool.capacity_words() {
-            return false;
-        }
-        let words = pool.grown_words();
-        let old_bytes = pool.capacity_words() as u64 * 4;
-        log::warn!(
-            "[Renderer] MoverProbeChannel: {} pool grows from {old_bytes} B to {} B for the cells resident now",
-            self.label,
-            u64::from(words) * 4
-        );
-        pool.set_capacity_words(words);
-        let _claim = postretro_memory::family(postretro_memory::Family::Sh);
-        let replacement = device.new_buffer(&wgpu::BufferDescriptor {
-            label: Some(self.label),
-            size: (self.payload_word as u64 + u64::from(words)) * 4,
-            usage: TABLE_USAGE,
-            mapped_at_creation: false,
-        });
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("Mover Probe Channel Pool Growth Copy"),
-        });
-        // A pool grows as the SH drain stages a cluster, so a playback frame
-        // mark charges the copy to the frame's SH drain.
-        let marked = queue.open_frame_mark(&mut encoder, MarkSite::ShUploads);
-        encoder.copy_buffer_to_buffer(&self.buffer, 0, &replacement, 0, self.buffer.size());
-        queue.close_frame_mark(&mut encoder, MarkSite::ShUploads, marked);
-        queue.submit(std::iter::once(encoder.finish()));
-        self.buffer = replacement;
-        true
     }
 }
 
@@ -198,21 +166,32 @@ fn table_buffer(
 /// Id 57's structure a streamed level keeps to write cells as clusters
 /// arrive: indexes, mover entries and mover records, and each
 /// resident block's payload. Bounce entries stay only while the bounce
-/// payload streams; the depth block is never kept here.
+/// payload streams; the depth block is never kept here. Immutable, and
+/// shared with the stream thread, which builds cells from it.
 #[derive(Debug)]
-struct StreamedCells {
+pub(in crate::render) struct StreamedStructure {
     section: MoverProbeChannelSection,
     slices: Vec<MoverCellSlices>,
+}
+
+#[derive(Debug)]
+struct StreamedCells {
+    structure: Arc<StreamedStructure>,
     /// A whole direct table on a streamed level: which cells are written.
     /// Each is written once, by the first cluster carrying its terms.
     direct_written: Option<Vec<bool>>,
+    /// The whole direct table had cells waiting for their terms at load.
+    /// Fixed for the level: a session's chunk checks key on it, never on
+    /// `direct_written`, which a reset's hand-back can refill after the
+    /// session took its checker.
+    whole_waited_at_load: bool,
 }
 
 pub(in crate::render) struct MoverChannelResources {
     direct: ChannelTable,
     bounce: ChannelTable,
-    layout: MoverChannelLayout,
-    bounce_layout: BounceLayout,
+    layout: Arc<MoverChannelLayout>,
+    bounce_layout: Arc<BounceLayout>,
     rows: MoverChannelRows,
     streamed: Option<StreamedCells>,
     t: MoverTBlock,
@@ -252,6 +231,7 @@ impl MoverChannelResources {
         let mut direct_words = layout.initial_words().to_vec();
         let mut bounce_words = bounce_layout.initial_words().to_vec();
         let mut streamed = None;
+        let (mut direct_pool, mut bounce_pool) = (None, None);
         if let Some(section) = inputs.section {
             if streaming {
                 let kept = structure(section);
@@ -272,8 +252,11 @@ impl MoverChannelResources {
                     write_whole_bounce(&bounce_layout, section, &mut bounce_words)?;
                 }
                 streamed = Some(StreamedCells {
-                    section: kept,
-                    slices,
+                    structure: Arc::new(StreamedStructure {
+                        section: kept,
+                        slices,
+                    }),
+                    whole_waited_at_load: direct_written.is_some(),
                     direct_written,
                 });
             } else {
@@ -291,12 +274,24 @@ impl MoverChannelResources {
                 }
                 write_whole_bounce(&bounce_layout, section, &mut bounce_words)?;
             }
+            // A streamed block's pool holds its whole payload from load, each
+            // cell at its fixed range: nothing grows in play.
+            direct_pool = pool_for(pooled_direct, &layout.cell_payload_words(), "direct")?;
+            bounce_pool = pool_for(pooled_bounce, &bounce_layout.cell_payload_words(), "bounce")?;
             if layout.ungated_records() > 0 {
                 log::warn!(
                     "[Renderer] MoverProbeChannel: {} gated term record(s) compose ungated: their DirectShDeltaVolumes (id 41) or AnimatedDirectShDeltaVolumes (id 45) is absent or disabled at load",
                     layout.ungated_records()
                 );
             }
+            let pool_note = |pool: &Option<CellPool>| {
+                pool.as_ref().map_or(String::new(), |pool| {
+                    format!(
+                        " + {} B pool (whole payload)",
+                        u64::from(pool.whole_words()) * 4
+                    )
+                })
+            };
             log::info!(
                 "[Renderer] MoverProbeChannel: {} direct record(s) over {} cell(s), {} bounce cell(s), {} mover(s); direct table {} B{}, bounce table {} B{}",
                 layout.record_count(),
@@ -304,9 +299,9 @@ impl MoverChannelResources {
                 bounce_layout.cell_count(),
                 layout.mover_ids().len(),
                 direct_words.len() * 4,
-                if pooled_direct { " + pool" } else { "" },
+                pool_note(&direct_pool),
                 bounce_words.len() * 4,
-                if pooled_bounce { " + pool" } else { "" },
+                pool_note(&bounce_pool),
             );
         }
         let present = inputs.section.is_some();
@@ -345,20 +340,20 @@ impl MoverChannelResources {
             "Mover Probe Channel Table",
             &direct_words,
             layout.payload_word(),
-            pooled_direct.then(|| CellPool::new(layout.cell_payload_words())),
+            direct_pool,
         );
         let bounce = ChannelTable::new(
             device,
             "Mover Probe Channel Bounce Table",
             &bounce_words,
             bounce_layout.payload_word(),
-            pooled_bounce.then(|| CellPool::new(bounce_layout.cell_payload_words())),
+            bounce_pool,
         );
         Ok(Self {
             direct,
             bounce,
-            layout,
-            bounce_layout,
+            layout: Arc::new(layout),
+            bounce_layout: Arc::new(bounce_layout),
             rows,
             streamed,
             t,
@@ -385,8 +380,8 @@ impl MoverChannelResources {
                 bounce_layout.payload_word(),
                 None,
             ),
-            layout,
-            bounce_layout,
+            layout: Arc::new(layout),
+            bounce_layout: Arc::new(bounce_layout),
             rows: MoverChannelRows::default(),
             streamed: None,
             t: MoverTBlock::new(&[], &MoverKnots::default()),
@@ -405,12 +400,10 @@ impl MoverChannelResources {
     }
 
     /// The direct and bounce tables the whole-load composes bind. A pooled
-    /// table grows by replacement and only the streamed passes rebind to the
-    /// new one. A pooled table means a streamed level, whose whole-load
-    /// composes never dispatch, so they bind an empty table in its place
-    /// and never hold a grown pool's old buffer until unload. Each empty
-    /// table is a small header buffer of its own, recorded in `ledger` as a
-    /// dummy row of its table's kind.
+    /// table means a streamed level, whose whole-load composes never
+    /// dispatch, so they bind an empty table in its place and hold no pool.
+    /// Each empty table is a small header buffer of its own, recorded in
+    /// `ledger` as a dummy row of its table's kind.
     pub(in crate::render) fn whole_load_tables(
         &self,
         device: &GpuDevice,
@@ -566,377 +559,9 @@ impl MoverChannelResources {
         self.t.commit_composed(LegacyPass::Indirect);
     }
 
-    /// Whether a streamed cluster can bring this table anything: a whole
-    /// direct cell still waiting for its terms, or a pooled payload.
-    pub(in crate::render) fn has_streamed_cells(&self) -> bool {
-        self.streamed.as_ref().is_some_and(|streamed| {
-            streamed.direct_written.is_some()
-                || self.direct.pool.is_some()
-                || self.bounce.pool.is_some()
-        })
-    }
-
-    /// Whether a cluster bringing `first_cells` first can complete a direct
-    /// cell from its id-41/45 rows: a whole cell still waiting for its
-    /// borrowed terms, or a pooled direct cell it places.
-    pub(in crate::render) fn wants_terms(&self, first_cells: &[u32]) -> bool {
-        self.streamed.as_ref().is_some_and(|streamed| {
-            streamed.direct_written.is_some()
-                || (self.direct.pool.is_some()
-                    && first_cells
-                        .iter()
-                        .any(|&cell| self.layout.plan_of_cell(cell).is_some()))
-        })
-    }
-
-    /// Whether listed cell `cell` places a payload per resident cluster in
-    /// either table.
-    pub(in crate::render) fn pools_cell(&self, cell: u32) -> bool {
-        (self.direct.pool.is_some() && self.layout.plan_of_cell(cell).is_some())
-            || (self.bounce.pool.is_some() && self.bounce_layout.plan_of_cell(cell).is_some())
-    }
-
-    /// Size each streamed block's pool for a level whose dense SH pool
-    /// starts at `dense_fraction` of the map. Runs once at streamed install,
-    /// before any compose pass binds a table.
-    pub(in crate::render) fn size_streamed_pools(
-        &mut self,
-        device: &GpuDevice,
-        dense_fraction: f64,
-    ) {
-        for (table, fixed) in [
-            (&mut self.direct, self.layout.initial_words()),
-            (&mut self.bounce, self.bounce_layout.initial_words()),
-        ] {
-            let Some(words) = table
-                .pool
-                .as_ref()
-                .map(|pool| pool.initial_words(dense_fraction))
-            else {
-                continue;
-            };
-            table.size_empty_pool(device, fixed, words);
-            log::info!(
-                "[Renderer] MoverProbeChannel: {} pool starts at {} B ({:.0}% of the dense SH map resident)",
-                table.label,
-                u64::from(words) * 4,
-                dense_fraction.min(1.0) * 100.0
-            );
-        }
-    }
-
-    /// Pool bytes allocated now and bytes resident cells fill, over both
-    /// tables: the channel's share of the streamed SH pool.
-    pub(in crate::render) fn pool_bytes(&self) -> (u64, u64) {
-        let (direct, bounce) = (self.direct.pool_bytes(), self.bounce.pool_bytes());
-        (direct.0 + bounce.0, direct.1 + bounce.1)
-    }
-
-    /// The writes one streamed cluster brings: each pooled cell `first_cells`
-    /// names (cells whose first resident cluster this is) placed from the
-    /// cluster's id-57 rows, and each whole direct cell still waiting that
-    /// the cluster's rows complete. Every arriving row's direct payload is
-    /// checked as the whole load checks a held one, every record gated or
-    /// not, and each placed bounce cell for finite tiles, so a malformed row
-    /// refuses the cluster before any upload. A pool that cannot hold its
-    /// cells grows here.
-    pub(in crate::render) fn stage_cluster(
-        &mut self,
-        device: &GpuDevice,
-        queue: &UploadQueue,
-        rows: &ClusterTermRows<'_>,
-        first_cells: &[u32],
-    ) -> Result<ClusterChannelWrites, MoverChannelError> {
-        let mut out = ClusterChannelWrites::default();
-        let result = self.place_cluster(rows, first_cells, &mut out);
-        if let Err(error) = result {
-            self.undo_cluster(&out);
-            return Err(error);
-        }
-        let mut grew = false;
-        for table in [&mut self.direct, &mut self.bounce] {
-            grew |= table.grow_pool(device, queue);
-        }
-        out.grew = grew;
-        Ok(out)
-    }
-
-    fn place_cluster(
-        &mut self,
-        rows: &ClusterTermRows<'_>,
-        first_cells: &[u32],
-        out: &mut ClusterChannelWrites,
-    ) -> Result<(), MoverChannelError> {
-        let Some(streamed) = self.streamed.as_ref() else {
-            return Ok(());
-        };
-        // Every arriving row's payload is checked whole, each copy of it, not
-        // only the one that places the cell: its direct records whether the
-        // table gates them or not, and its bounce tiles finite, as the whole
-        // load checks them at attach. The same PRL is accepted or refused
-        // alike in every mode.
-        let direct_streams = !streamed.section.payload_held(MoverChannelBlock::Direct);
-        let bounce_streams = !streamed.section.payload_held(MoverChannelBlock::Bounce);
-        if direct_streams || bounce_streams {
-            for row in &rows.channel_rows {
-                let Some(position) = streamed.section.listed_position(row.cell as usize) else {
-                    return Err(MoverChannelError(format!(
-                        "a streamed row names affinity cell {}, which the section does not list",
-                        row.cell
-                    )));
-                };
-                let payload = streamed
-                    .section
-                    .cell_payload(position, &streamed.slices[position], Some(*row))
-                    .map_err(|error| MoverChannelError(error.to_string()))?;
-                if direct_streams {
-                    check_direct_cell(&streamed.section, position, payload)?;
-                }
-                if bounce_streams && let Some(plan) = self.bounce_layout.plan_of_cell(row.cell) {
-                    self.bounce_layout
-                        .cell_write(&streamed.section, plan, payload)?;
-                }
-            }
-        }
-        let channel_row = |cell: u32| {
-            rows.channel_rows
-                .iter()
-                .find(|row| row.cell == cell)
-                .copied()
-        };
-        let terms = |plan: usize, cell: u32| {
-            let (static_valid, animated_valid) = self.layout.plan_valid_masks(plan);
-            (
-                find_row(&rows.static_rows, cell, static_valid),
-                find_row(&rows.animated_rows, cell, animated_valid),
-            )
-        };
-        let direct_write = |plan: usize, cell: u32| -> Result<CellWrite, MoverChannelError> {
-            let (needs_static, needs_animated) = self.layout.plan_needs(plan);
-            let (static_row, animated_row) = terms(plan, cell);
-            let streamed_payload = !streamed.section.payload_held(MoverChannelBlock::Direct);
-            let row = channel_row(cell);
-            if (streamed_payload && row.is_none())
-                || (needs_static && static_row.is_none())
-                || (needs_animated && animated_row.is_none())
-            {
-                return Err(MoverChannelError(format!(
-                    "a cluster brings part of affinity cell {cell}'s gated terms but not all of them"
-                )));
-            }
-            let payload =
-                self.layout
-                    .plan_direct_payload(&streamed.section, &streamed.slices, plan, row)?;
-            self.layout
-                .cell_write(&streamed.section, plan, payload, static_row, animated_row)
-        };
-
-        // A whole direct table's cells waiting for a borrowed term.
-        if let Some(written) = streamed.direct_written.as_ref() {
-            let mut cells: Vec<u32> = rows
-                .static_rows
-                .iter()
-                .map(|row| row.cell)
-                .chain(rows.animated_rows.iter().map(|row| row.cell))
-                .chain(rows.channel_rows.iter().map(|row| row.cell))
-                .collect();
-            cells.sort_unstable();
-            cells.dedup();
-            for cell in cells {
-                let Some(plan) = self.layout.plan_of_cell(cell) else {
-                    continue;
-                };
-                if written[plan] {
-                    continue;
-                }
-                let write = direct_write(plan, cell)?;
-                out.writes.push(PlacedWrite {
-                    table: TableKind::Direct,
-                    plan,
-                    base: self.layout.whole_base(plan).unwrap_or(NO_BASE),
-                    words: write.words,
-                    pooled: false,
-                    placed_here: false,
-                });
-            }
-        }
-
-        // Pooled cells this cluster brings first.
-        let mut placed = Vec::new();
-        for &cell in first_cells {
-            if self.direct.pool.is_some()
-                && let Some(plan) = self.layout.plan_of_cell(cell)
-            {
-                placed.push((TableKind::Direct, plan, direct_write(plan, cell)?.words));
-            }
-            if self.bounce.pool.is_some()
-                && let Some(plan) = self.bounce_layout.plan_of_cell(cell)
-            {
-                let position = self.bounce_layout.position(plan);
-                let payload = streamed
-                    .section
-                    .cell_payload(position, &streamed.slices[position], channel_row(cell))
-                    .map_err(|error| MoverChannelError(error.to_string()))?;
-                let write = self
-                    .bounce_layout
-                    .cell_write(&streamed.section, plan, payload)?;
-                placed.push((TableKind::Bounce, plan, write.words));
-            }
-        }
-        for (table, plan, words) in placed {
-            let (pool, payload_word) = match table {
-                TableKind::Direct => (self.direct.pool.as_mut(), self.direct.payload_word),
-                TableKind::Bounce => (self.bounce.pool.as_mut(), self.bounce.payload_word),
-            };
-            let (range, placed_here) = pool
-                .and_then(|pool| {
-                    let existed = pool.range(plan).is_some();
-                    pool.place(plan).map(|range| (range, !existed))
-                })
-                .ok_or_else(|| MoverChannelError(format!("cell plan {plan} cannot place")))?;
-            debug_assert_eq!(range.len as usize, words.len());
-            out.writes.push(PlacedWrite {
-                table,
-                plan,
-                base: payload_word as u32 + range.start,
-                words,
-                pooled: true,
-                placed_here,
-            });
-        }
-        Ok(())
-    }
-
-    /// Free the ranges `writes` newly placed: a later step of the install
-    /// failed. A range the cell held before the cluster stays placed: its
-    /// pending release frees it and writes the cell's not-resident base
-    /// word, which a release here would leave pointing at a freed range.
-    pub(in crate::render) fn undo_cluster(&mut self, writes: &ClusterChannelWrites) {
-        for write in writes.writes.iter().filter(|write| write.placed_here) {
-            if let Some(pool) = self.table_mut(write.table).pool.as_mut() {
-                pool.release(write.plan);
-            }
-        }
-    }
-
-    /// Stage `writes` into a cluster's upload batch: each payload, then a
-    /// pooled cell's base word, so no base points at unwritten words.
-    pub(in crate::render) fn stage_writes(
-        &self,
-        uploads: &mut StagedUploads,
-        writes: &ClusterChannelWrites,
-    ) -> Result<(), UploadError> {
-        for write in &writes.writes {
-            let table = self.table(write.table);
-            uploads.write_buffer(
-                &table.buffer,
-                u64::from(write.base) * 4,
-                bytemuck::cast_slice(&write.words),
-            )?;
-        }
-        for write in writes.writes.iter().filter(|write| write.pooled) {
-            let offset = match write.table {
-                TableKind::Direct => self.layout.base_byte_offset(write.plan),
-                TableKind::Bounce => self.bounce_layout.base_byte_offset(write.plan),
-            };
-            uploads.write_buffer(
-                &self.table(write.table).buffer,
-                offset,
-                &write.base.to_le_bytes(),
-            )?;
-        }
-        Ok(())
-    }
-
-    /// The cluster's writes were submitted: a whole table's cells never
-    /// rewrite.
-    pub(in crate::render) fn commit_cluster(&mut self, writes: &ClusterChannelWrites) {
-        let Some(streamed) = self.streamed.as_mut() else {
-            return;
-        };
-        let Some(written) = streamed.direct_written.as_mut() else {
-            return;
-        };
-        for write in writes.writes.iter().filter(|write| !write.pooled) {
-            written[write.plan] = true;
-        }
-        if written.iter().all(|written| *written) {
-            streamed.direct_written = None;
-        }
-    }
-
-    /// The last resident cluster carrying listed cell `cell` left: free its
-    /// pooled payloads and mark them not resident, in `uploads`, which is
-    /// submitted before any later install can reuse the range.
-    pub(in crate::render) fn release_cell(
-        &mut self,
-        uploads: &mut StagedUploads,
-        cell: u32,
-    ) -> Result<(), UploadError> {
-        for kind in [TableKind::Direct, TableKind::Bounce] {
-            let (plan, offset) = match kind {
-                TableKind::Direct => {
-                    let plan = self.layout.plan_of_cell(cell);
-                    (plan, plan.map(|plan| self.layout.base_byte_offset(plan)))
-                }
-                TableKind::Bounce => {
-                    let plan = self.bounce_layout.plan_of_cell(cell);
-                    (
-                        plan,
-                        plan.map(|plan| self.bounce_layout.base_byte_offset(plan)),
-                    )
-                }
-            };
-            let (Some(plan), Some(offset)) = (plan, offset) else {
-                continue;
-            };
-            let table = self.table_mut(kind);
-            if table
-                .pool
-                .as_mut()
-                .and_then(|pool| pool.release(plan))
-                .is_some()
-            {
-                uploads.write_buffer(&table.buffer, offset, &NO_BASE.to_le_bytes())?;
-            }
-        }
-        Ok(())
-    }
-
-    /// A new residency session starts with no cell resident.
-    pub(in crate::render) fn clear_pools(&mut self, queue: &UploadQueue) {
-        for kind in [TableKind::Direct, TableKind::Bounce] {
-            let (bases, cells) = match kind {
-                TableKind::Direct => (self.layout.base_byte_offset(0), self.layout.cell_count()),
-                TableKind::Bounce => (
-                    self.bounce_layout.base_byte_offset(0),
-                    self.bounce_layout.cell_count(),
-                ),
-            };
-            let table = self.table_mut(kind);
-            let Some(pool) = table.pool.as_mut() else {
-                continue;
-            };
-            pool.clear();
-            if cells > 0 {
-                let none: Vec<u8> = NO_BASE.to_le_bytes().repeat(cells);
-                queue.direct_write_buffer(&table.buffer, bases, &none);
-            }
-        }
-    }
-
-    fn table(&self, kind: TableKind) -> &ChannelTable {
-        match kind {
-            TableKind::Direct => &self.direct,
-            TableKind::Bounce => &self.bounce,
-        }
-    }
-
-    fn table_mut(&mut self, kind: TableKind) -> &mut ChannelTable {
-        match kind {
-            TableKind::Direct => &mut self.direct,
-            TableKind::Bounce => &mut self.bounce,
-        }
+    /// Each table's buffer, direct first: what a release's base word names.
+    pub(in crate::render) fn table_buffers(&self) -> [crate::render::GpuBuffer; 2] {
+        [self.direct.buffer.clone(), self.bounce.buffer.clone()]
     }
 
     #[cfg(test)]
@@ -1093,4 +718,20 @@ fn structure(section: &MoverProbeChannelSection) -> MoverProbeChannelSection {
         depth_tiles: Vec::new(),
         mover_records: section.mover_records.clone(),
     }
+}
+
+/// A streamed block's pool: every cell at its prefix range.
+fn pool_for(
+    pooled: bool,
+    cell_words: &[u32],
+    table: &str,
+) -> Result<Option<CellPool>, MoverChannelError> {
+    if !pooled {
+        return Ok(None);
+    }
+    CellPool::new(cell_words).map(Some).ok_or_else(|| {
+        MoverChannelError(format!(
+            "the {table} table's whole streamed payload overflows a table's word index"
+        ))
+    })
 }

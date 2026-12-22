@@ -31,16 +31,19 @@ use super::{PoolGrowthCounters, ShResidencyDrainError, SlotRun, SparseCapacities
 use crate::render::sh_volume::ShVolumeResources;
 use postretro_render_cpu::sh_residency::{SparseComposeLayout, SparseComposeLayouts};
 
-mod atlas_shape;
+pub(in crate::render::sh_streaming) mod atlas_shape;
 mod bindings;
 mod capacity;
+#[cfg(test)]
+mod clear_cost_measurement;
+mod compose_dispatch;
 #[cfg(test)]
 #[path = "gpu/fluid_lattice_tests.rs"]
 mod fluid_lattice_tests;
 #[cfg(test)]
 mod geometry_tests;
 mod growth;
-mod indirect;
+pub(in crate::render::sh_streaming) mod indirect;
 mod isolated_tiles;
 #[cfg(test)]
 #[path = "gpu/load_fixture.rs"]
@@ -54,6 +57,7 @@ mod upload;
 mod upload_order_fixture;
 #[cfg(test)]
 mod upload_order_tests;
+mod views;
 #[cfg(test)]
 pub(crate) use upload_order_fixture::UploadOrderSh;
 
@@ -70,13 +74,29 @@ use capacity::preflight_initial_resource_limits;
 pub(in crate::render::sh_streaming) use capacity::{
     SparseGrowth, planned_animated_direct_layout, planned_direct_layout, sparse_device_limits,
 };
+pub(in crate::render::sh_streaming) use growth::{
+    DenseGeneration, GenerationSpec, GrowthPlan, GrowthSliceRequest, GrowthSliceTargets,
+    ShGeneration, SliceRow, SparseFamilyBuffers, ZeroItem, arm_retirement, row_copies,
+    slot_region_count,
+};
 
 pub(crate) use crate::render::uploads::StagedUploads;
 pub(crate) use crate::render::uploads::StagingPool;
 #[cfg(test)]
 pub(in crate::render::sh_streaming) use crate::render::uploads::staged_uploads::append_f16_words;
 use indirect::{RetiredIndirectSparseResources, StreamingIndirectCompose};
-use isolated_tiles::{pack_isolated_upload_span, plan_isolated_uploads};
+use isolated_tiles::{
+    IsolatedUploadPlan, IsolatedUploadSpan, pack_isolated_upload_span, plan_isolated_records,
+};
+#[cfg(test)]
+pub(in crate::render::sh_streaming) use upload::pack_word_request;
+pub(in crate::render::sh_streaming) use upload::{
+    WORD_SPAN_MAX_GAP, WordRun, bridge_word_runs, capture_moment_texels,
+};
+mod install_job;
+mod stream_job;
+pub(in crate::render::sh_streaming) use install_job::ShInstallTargets;
+pub(in crate::render::sh_streaming) use stream_job::ShStreamJob;
 
 const BIND_DELTA_SUBBLOCKS: u32 = 20;
 const BIND_AFFINITY_OFFSETS: u32 = 21;
@@ -91,14 +111,14 @@ const ANIMATED_DIRECT_DELTA_SECTION: u32 = 45;
 /// distinct from the dense atlas retirement prevents a one-row growth from
 /// transiently doubling every other streamed SH family.
 struct RetiringIndirectGeneration {
-    #[allow(dead_code)]
+    #[cfg_attr(not(test), allow(dead_code))]
     resources: RetiredIndirectSparseResources,
     capacity_bytes: u64,
     complete: Arc<AtomicBool>,
 }
 
 struct RetiringDirectSparseGeneration {
-    #[allow(dead_code)]
+    #[cfg_attr(not(test), allow(dead_code))]
     pass: RetiredDirectSparsePass,
     capacity_bytes: u64,
     complete: Arc<AtomicBool>,
@@ -173,13 +193,25 @@ pub(super) struct StreamingGpuPools {
     probe_occlusion_enabled: bool,
     sparse_capacities: SparseCapacities,
     pub(super) growth: PoolGrowthCounters,
-    /// Recycled mapped staging for every residency upload batch.
-    staging: StagingPool,
-    /// Reused CPU vector each batch packs its writes into.
+    /// Recycled mapped staging for every residency upload batch, created
+    /// under the level's claim; it moves to the stream thread when the
+    /// level's lane opens.
+    staging: Option<StagingPool>,
+    /// Reused CPU vector a batch packed by hand writes into: tests only, as
+    /// every production batch is built on the stream thread.
     upload_scratch: Vec<u8>,
     /// The retained upload scratch's reservation, as the device ledger's
     /// host row.
     upload_scratch_row: postretro_memory::HostRow,
+    /// The span fill an eviction's zeroing dispatches through, with this
+    /// level's list buffer. `None` zeroes with a copy per span: the test
+    /// reference for its GPU result.
+    span_fill: Option<crate::render::uploads::span_fill::SpanFill>,
+    /// The fewest one-value spans a request fills rather than copies.
+    span_fill_min_spans: usize,
+    /// A growth's generation from its arrival to its swap: every write to a
+    /// family it grows lands in both (`growth/spread.rs`).
+    spread: Option<ShGeneration>,
 }
 
 pub(super) fn checked_cell_count(dimensions: [u32; 3]) -> Result<u32, ShResidencyDrainError> {
@@ -438,6 +470,17 @@ pub(in crate::render::sh_streaming) fn coalesce_buffer_writes(
         merged.push(write);
     }
     Ok(merged)
+}
+
+/// Whether a sparse row of `bytes` and `copies` starts a new record: the
+/// open one would pass the batch's record cap. A batch with no cap never
+/// starts one.
+pub(in crate::render::sh_streaming) fn would_close_record(
+    uploads: &StagedUploads,
+    bytes: u64,
+    copies: u32,
+) -> bool {
+    uploads.would_pass_record_cap(bytes, copies)
 }
 
 pub(in crate::render::sh_streaming) fn stage_buffer_writes(

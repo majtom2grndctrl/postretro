@@ -404,6 +404,7 @@ fn granted_unmarked_attack_that_cannot_start_releases_same_tick() {
 /// recover, then rests unmarked.
 fn marked_chain(slam: AttackParams) -> BehaviorGraphDescriptor {
     let offense = BehaviorLayerDescriptor::Graph(BehaviorGraphEnvelope {
+        rest_exits: Default::default(),
         initial: "windup".to_string(),
         activities: BTreeMap::from([
             ("windup".to_string(), marked(idle(), "slam")),

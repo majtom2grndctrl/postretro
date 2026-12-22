@@ -552,7 +552,7 @@ fn shared_drain_admits_sh_and_lightmap_mandatory_work_without_starving_either() 
         drain.admit().unwrap();
         let sh_admitted: Vec<u32> = drain.admitted_keys(StreamResource::Sh).collect();
         sh.retain(|item| !sh_admitted.contains(&item.rank.key()));
-        let batch = rig.controller.finish_drain(&drain).unwrap().unwrap();
+        let batch = rig.controller.finish_drain(&drain, false).unwrap().unwrap();
         for prepared in &batch.ready {
             let payload = &prepared.payload;
             assert_eq!(
@@ -1165,10 +1165,10 @@ fn refused_band_block_waits_for_a_whole_slot_of_new_headroom() {
 
 // ---- Renderer failures ----
 
-// A drain the renderer rolled back returns every drained pair to Absent,
-// releases its permit, and re-sends every target in the next batch.
+// A drain the renderer rolled back returns every drained pair to Absent and
+// releases its permit; its target changes ride the next batch, not a reset.
 #[test]
-fn aborted_drain_returns_its_pairs_and_resets_the_targets() {
+fn aborted_drain_returns_its_pairs_and_resends_no_reset() {
     let mut rig = Rig::corridor(None);
     let batch = rig.portal(6, &[]).unwrap();
     rig.install_all(&batch, headroom(8));
@@ -1183,7 +1183,7 @@ fn aborted_drain_returns_its_pairs_and_resets_the_targets() {
     assert_eq!(rig.controller.permits_in_use(), 0);
     assert_eq!(rig.controller.in_hand_bytes(), 0);
     let batch = rig.portal(6, &[]).expect("no outcome is outstanding");
-    assert!(batch.target_reset.is_some());
+    assert!(batch.target_reset.is_none());
     assert_eq!(rig.requested_blocks(), vec![5, 6], "read again");
 }
 

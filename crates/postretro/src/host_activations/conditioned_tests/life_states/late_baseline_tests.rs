@@ -279,6 +279,7 @@ fn life_state_late_join_full_baseline_carries_downed_teammate_and_presents_crouc
             prediction,
             &life.fixture.descriptors,
             &life.fixture.zones,
+            &Default::default(),
             None,
             &life.fixture.world,
             &postretro_collision::EnvironmentVolumes::empty(),

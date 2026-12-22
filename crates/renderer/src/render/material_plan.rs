@@ -195,6 +195,29 @@ pub(crate) fn build_material_bind_group(
             log::debug!("[Loader] {label_prefix} surface depth: flat");
         }
     }
+    build_material_bind_group_with_plan(
+        device,
+        texture_bind_group_layout,
+        loaded,
+        material_sampler,
+        uniform_plan,
+        surface_depth_quality,
+        label_prefix,
+    )
+}
+
+/// [`build_material_bind_group`] over a uniform plan the caller decided: a
+/// skinned model's ([`postretro_render_cpu::material_plan::model_material_uniform_plan`]),
+/// which never reads the slot's surface map.
+pub(crate) fn build_material_bind_group_with_plan(
+    device: &GpuDevice,
+    texture_bind_group_layout: &wgpu::BindGroupLayout,
+    loaded: &LoadedTexture,
+    material_sampler: &wgpu::Sampler,
+    uniform_plan: MaterialUniformPlan,
+    surface_depth_quality: SurfaceDepthQuality,
+    label_prefix: &str,
+) -> MaterialBinding {
     let uniform_bytes = uniform_plan.uniform_bytes(surface_depth_quality);
     let uniform_buffer = device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some(&format!("{label_prefix} Uniform")),

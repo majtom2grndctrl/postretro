@@ -147,6 +147,17 @@ impl crate::session::Session {
             .map(crate::session::sh_residency::ShStreamingSession::last_frame_drawn_not_resident)
     }
 
+    /// The SH write stream after the latest frame's drain; `None` when the
+    /// level's SH does not stream.
+    #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
+    pub(crate) fn last_frame_sh_stream_facts(
+        &self,
+    ) -> Option<crate::sh_streaming::controller::ShStreamFacts> {
+        self.sh_streaming
+            .as_ref()
+            .map(crate::session::sh_residency::ShStreamingSession::stream_facts)
+    }
+
     /// The one settle chokepoint. Asks each streamed resource whether the
     /// settle pose's set is usable: SH clusters Sampleable, lightmap blocks
     /// and reflection probes installed. Call only after the level's sessions

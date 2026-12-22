@@ -123,6 +123,7 @@ impl Rig {
                 .into_iter()
                 .collect(),
             None,
+            &[],
         );
         let scheduler = ReactionScheduler::default();
         scheduler.set_role(crate::scripting_systems::reaction_scheduler::SchedulerRole::Host);

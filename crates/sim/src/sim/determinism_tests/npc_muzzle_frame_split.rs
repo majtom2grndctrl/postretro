@@ -56,6 +56,7 @@ fn burst_rifle() -> EntityTypeDescriptor {
         mesh: None,
         health: None,
         behavior: None,
+        equipment: None,
     }
 }
 
@@ -87,11 +88,13 @@ fn gunner() -> EntityTypeDescriptor {
                     item: RIFLE.to_string(),
                     attachments: Some(HashMap::from([("hand_r".to_string(), BAKE.to_string())])),
                     muzzle_socket: None,
+                    holstered: None,
                 },
             ]),
         }),
         health: None,
         behavior: None,
+        equipment: None,
     }
 }
 
@@ -130,6 +133,7 @@ fn burst_graph() -> BehaviorGraphDescriptor {
         },
     };
     graph.envelope = BehaviorGraphEnvelope {
+        rest_exits: Default::default(),
         initial: "fire".to_string(),
         activities: BTreeMap::from([
             (

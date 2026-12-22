@@ -46,6 +46,7 @@ fn mount(weapon: &str, attachments: &[(&str, &str)]) -> MountDescriptor {
                 .map(|(socket, model)| (socket.to_string(), model.to_string()))
                 .collect(),
         ),
+        holstered: None,
         muzzle_socket: None,
     }
 }
@@ -148,7 +149,7 @@ fn weapon_mount_load_rules_reject_identically_naming_the_character() {
             "unknown entry key",
             r#"mounts: [{ item: "reference_rifle", attachments: { hand_r: "models/rifle/exo_red.gltf" }, socket: "hand_r" }]"#,
             r#"mounts = {{ item = "reference_rifle", attachments = { hand_r = "models/rifle/exo_red.gltf" }, socket = "hand_r" }}"#,
-            "entity `player`: `components.mesh.mounts[0].socket` is not a weapon-mount field; expected `item`, `attachments` or `muzzleSocket`".to_string(),
+            "entity `player`: `components.mesh.mounts[0].socket` is not a weapon-mount field; expected `item`, `attachments`, `holstered` or `muzzleSocket`".to_string(),
         ),
         (
             "duplicated weapon",
@@ -160,19 +161,19 @@ fn weapon_mount_load_rules_reject_identically_naming_the_character() {
                 { item = "reference_rifle", attachments = { hand_r = "models/rifle/exo_red.gltf" } },
                 { item = "reference_rifle", attachments = { hand_r = "models/rifle/other.gltf" } },
             }"#,
-            "entity `player`: `components.mesh.mounts[1].item` repeats weapon `reference_rifle`; each weapon takes one entry".to_string(),
+            "entity `player`: `components.mesh.mounts[1].item` repeats item `reference_rifle`; each item takes one entry".to_string(),
         ),
         (
             "empty attachment map",
             r#"mounts: [{ item: "reference_rifle", attachments: {} }]"#,
             r#"mounts = {{ item = "reference_rifle", attachments = {} }}"#,
-            "entity `player`: `components.mesh.mounts[0].attachments` for weapon `reference_rifle` is empty; an entry mounts at least one socket".to_string(),
+            "entity `player`: `components.mesh.mounts[0].attachments` for item `reference_rifle` is empty; an entry mounts at least one socket".to_string(),
         ),
         (
             "empty weapon name",
             r#"mounts: [{ item: "", attachments: { hand_r: "models/rifle/exo_red.gltf" } }]"#,
             r#"mounts = {{ item = "", attachments = { hand_r = "models/rifle/exo_red.gltf" } }}"#,
-            "entity `player`: `components.mesh.mounts[0].item` must be a non-empty weapon name".to_string(),
+            "entity `player`: `components.mesh.mounts[0].item` must be a non-empty weapon or gear name".to_string(),
         ),
         (
             "empty socket name",
@@ -184,19 +185,19 @@ fn weapon_mount_load_rules_reject_identically_naming_the_character() {
             "weapon still a handle",
             r#"mounts: [{ item: { canonicalName: "reference_rifle" }, attachments: { hand_r: "models/rifle/exo_red.gltf" } }]"#,
             r#"mounts = {{ item = { canonicalName = "reference_rifle" }, attachments = { hand_r = "models/rifle/exo_red.gltf" } }}"#,
-            "entity `player`: `components.mesh.mounts[0].item` must be a weapon name; `defineEntity` lowers a weapon descriptor to its canonical name".to_string(),
+            "entity `player`: `components.mesh.mounts[0].item` must be a weapon or gear name; `defineEntity` lowers a weapon's `defineEntity` value or a `defineGear` handle to its name".to_string(),
         ),
         (
             "table not a list",
             r#"mounts: { reference_rifle: { hand_r: "models/rifle/exo_red.gltf" } }"#,
             r#"mounts = { reference_rifle = { hand_r = "models/rifle/exo_red.gltf" } }"#,
-            "entity `player`: `components.mesh.mounts` must be an array of `{ item, attachments }` or `{ item, muzzleSocket }` entries".to_string(),
+            "entity `player`: `components.mesh.mounts` must be an array of item entries with `attachments` and/or `holstered`, or `muzzleSocket`".to_string(),
         ),
         (
             "entry not an object",
             r#"mounts: ["reference_rifle"]"#,
             r#"mounts = { "reference_rifle" }"#,
-            "entity `player`: `components.mesh.mounts[0]` must be an object `{ item, attachments }` or `{ item, muzzleSocket }`".to_string(),
+            "entity `player`: `components.mesh.mounts[0]` must be an item object with `attachments` and/or `holstered`, or `muzzleSocket`".to_string(),
         ),
     ];
     for (label, js_fields, lua_fields, expected) in cases {
@@ -229,7 +230,7 @@ fn retired_mount_table_keys_reject_while_the_renamed_table_loads_in_both_runtime
             "retired entry key",
             format!(r#"mounts: [{{ weapon: "reference_rifle", attachments: {{ hand_r: "{model}" }} }}]"#),
             format!(r#"mounts = {{ {{ weapon = "reference_rifle", attachments = {{ hand_r = "{model}" }} }} }}"#),
-            "entity `player`: `components.mesh.mounts[0].weapon` is not a weapon-mount field; expected `item`, `attachments` or `muzzleSocket`".to_string(),
+            "entity `player`: `components.mesh.mounts[0].weapon` is not a weapon-mount field; expected `item`, `attachments`, `holstered` or `muzzleSocket`".to_string(),
         ),
     ];
     for (label, js_fields, lua_fields, expected) in cases {
@@ -259,10 +260,10 @@ fn retired_mount_table_keys_reject_while_the_renamed_table_loads_in_both_runtime
     assert_eq!(lua.mesh.unwrap().mounts, expected);
 }
 
-// An entry takes exactly one of `attachments` and `muzzleSocket`; each shape
-// loads, and a muzzle entry carries no attachments.
+// A body muzzle excludes prop maps; each shape loads, and a muzzle entry
+// carries no attachments.
 #[test]
-fn an_entry_takes_exactly_one_of_attachments_and_muzzle_socket_in_both_runtimes() {
+fn body_muzzle_excludes_prop_maps_in_both_runtimes() {
     let model = "models/rifle/exo_red.gltf";
     let cases = [
         (
@@ -273,13 +274,13 @@ fn an_entry_takes_exactly_one_of_attachments_and_muzzle_socket_in_both_runtimes(
             format!(
                 r#"mounts = {{ {{ item = "arm_cannon", attachments = {{ hand_r = "{model}" }}, muzzleSocket = "cannon_tip" }} }}"#
             ),
-            "entity `player`: `components.mesh.mounts[0]` names both `attachments` and `muzzleSocket`; an entry takes exactly one",
+            "entity `player`: `components.mesh.mounts[0]` names `muzzleSocket` beside `attachments` or `holstered`; a built-in weapon cannot mount props",
         ),
         (
             "neither",
             r#"mounts: [{ item: "arm_cannon" }]"#.to_string(),
             r#"mounts = { { item = "arm_cannon" } }"#.to_string(),
-            "entity `player`: `components.mesh.mounts[0]` names neither `attachments` nor `muzzleSocket`; an entry takes exactly one",
+            "entity `player`: `components.mesh.mounts[0]` must name `attachments`, `holstered` or `muzzleSocket`",
         ),
         (
             "empty muzzle socket",
@@ -297,7 +298,7 @@ fn an_entry_takes_exactly_one_of_attachments_and_muzzle_socket_in_both_runtimes(
             "present and empty attachments",
             r#"mounts: [{ item: "arm_cannon", attachments: {} }]"#.to_string(),
             r#"mounts = { { item = "arm_cannon", attachments = {} } }"#.to_string(),
-            "entity `player`: `components.mesh.mounts[0].attachments` for weapon `arm_cannon` is empty; an entry mounts at least one socket",
+            "entity `player`: `components.mesh.mounts[0].attachments` for item `arm_cannon` is empty; an entry mounts at least one socket",
         ),
     ];
     for (label, js_fields, lua_fields, expected) in cases {
@@ -326,6 +327,7 @@ fn an_entry_takes_exactly_one_of_attachments_and_muzzle_socket_in_both_runtimes(
         MountDescriptor {
             item: "arm_cannon".to_string(),
             attachments: None,
+            holstered: None,
             muzzle_socket: Some("cannon_tip".to_string()),
         },
         mount("rifle", &[("hand_r", model)]),
@@ -375,44 +377,54 @@ fn lua_npc(mounts: &str) -> String {
     )
 }
 
-// Two weapons an NPC's attacks name may share a socket only with one model.
-// Entries no attack names are ignored, so they may disagree freely.
+// Without equipment, two weapons not built into the rig reject whatever their
+// sockets or models; a `muzzleSocket` weapon never counts.
 #[test]
-fn attack_weapons_may_share_a_socket_only_with_one_model_in_both_runtimes() {
-    let a = "models/ar_4/a.gltf";
-    let b = "models/ar_4/b.gltf";
-    let js_table = |rifle: (&str, &str), pistol: (&str, &str)| {
-        format!(
-            r#"[{{ item: "rifle", attachments: {{ {}: "{}" }} }}, {{ item: "pistol", attachments: {{ {}: "{}" }} }}, {{ item: "knife", attachments: {{ hand_r: "{b}" }} }}]"#,
-            rifle.0, rifle.1, pistol.0, pistol.1
-        )
-    };
-    let lua_table = |rifle: (&str, &str), pistol: (&str, &str)| {
-        format!(
-            r#"{{ {{ item = "rifle", attachments = {{ {} = "{}" }} }}, {{ item = "pistol", attachments = {{ {} = "{}" }} }}, {{ item = "knife", attachments = {{ hand_r = "{b}" }} }} }}"#,
-            rifle.0, rifle.1, pistol.0, pistol.1
-        )
-    };
-
-    // Different models on one socket reject, naming the archetype and socket.
-    let conflict = js_error(&js_npc(&js_table(("hand_r", a), ("hand_r", b))));
-    let lua_conflict = lua_error(&lua_npc(&lua_table(("hand_r", a), ("hand_r", b))));
-    let expected = "entity `trooper`: attack weapons `pistol` and `rifle` mount different models on socket `hand_r`";
-    assert!(conflict.contains(expected), "QuickJS: {conflict}");
-    assert_eq!(
-        conflict, lua_conflict,
-        "both runtimes reject with one message"
-    );
-
-    // The same model on the shared socket, or different sockets, load.
-    for (rifle, pistol) in [(("hand_r", a), ("hand_r", a)), (("hand_r", a), ("hip", b))] {
-        let js = eval_js(&js_npc(&js_table(rifle, pistol)), |ctx, value| {
-            entity_descriptor_from_js(ctx, value).expect("QuickJS loads the NPC")
-        });
-        let lua = eval_lua(&lua_npc(&lua_table(rifle, pistol)), |value| {
-            entity_descriptor_from_lua(value).expect("Luau loads the NPC")
-        });
-        assert_eq!(js.mesh.unwrap().mounts, lua.mesh.unwrap().mounts);
+fn npc_without_equipment_rejects_two_wieldable_weapons_in_both_runtimes() {
+    for (rifle_socket, pistol_socket, pistol_model) in [
+        ("hand_r", "hand_r", "models/a.gltf"),
+        ("hand_r", "hand_r", "models/b.gltf"),
+        ("hand_r", "hip", "models/b.gltf"),
+    ] {
+        let js = js_error(&js_npc(&format!(
+            r#"[
+            {{ item: "rifle", attachments: {{ {rifle_socket}: "models/a.gltf" }} }},
+            {{ item: "pistol", attachments: {{ {pistol_socket}: "{pistol_model}" }} }}]"#
+        )));
+        let lua = lua_error(&lua_npc(&format!(
+            r#"{{
+            {{ item = "rifle", attachments = {{ {rifle_socket} = "models/a.gltf" }} }},
+            {{ item = "pistol", attachments = {{ {pistol_socket} = "{pistol_model}" }} }} }}"#
+        )));
+        for name in ["trooper", "pistol", "rifle", "only one may be wieldable"] {
+            assert!(js.contains(name), "{js}");
+        }
+        assert_eq!(js, lua);
+    }
+    for both_builtin in [false, true] {
+        let js_rifle = if both_builtin {
+            r#"{ item: "rifle", muzzleSocket: "cannon_tip" }"#
+        } else {
+            r#"{ item: "rifle", attachments: { hand_r: "models/a.gltf" } }"#
+        };
+        let lua_rifle = if both_builtin {
+            r#"{ item = "rifle", muzzleSocket = "cannon_tip" }"#
+        } else {
+            r#"{ item = "rifle", attachments = { hand_r = "models/a.gltf" } }"#
+        };
+        let js = eval_js(
+            &js_npc(&format!(
+                r#"[{js_rifle}, {{ item: "pistol", muzzleSocket: "other_tip" }}]"#
+            )),
+            |ctx, value| entity_descriptor_from_js(ctx, value).unwrap(),
+        );
+        let lua = eval_lua(
+            &lua_npc(&format!(
+                r#"{{{lua_rifle}, {{ item = "pistol", muzzleSocket = "other_tip" }} }}"#
+            )),
+            |value| entity_descriptor_from_lua(value).unwrap(),
+        );
+        assert_eq!(js.mesh, lua.mesh);
     }
 }
 
@@ -580,4 +592,155 @@ fn the_mounts_surface_example_lowers_identically_in_both_authorings() {
     let shot = &cannon.behavior.as_ref().expect("a behavior").attacks["cannonShot"];
     assert_eq!(shot.weapon.as_deref(), Some("arm_cannon"));
     assert_eq!(shot.mode.as_deref(), Some("cannonShot"));
+}
+
+// All eight presence combinations traverse both raw readers and shared native
+// validation. Holstered-only weapons remain wieldable and preload their props.
+#[test]
+fn npc_equipment_mount_shape_combinations_have_equal_twin_ir_and_preload_models() {
+    for mask in 0..8 {
+        let attachments = mask & 1 != 0;
+        let holstered = mask & 2 != 0;
+        let muzzle = mask & 4 != 0;
+        let mut fields = vec![r#"item: "rifle""#.to_string()];
+        if attachments {
+            fields.push(r#"attachments: { hand_r: "models/rifle/hand.gltf" }"#.into());
+        }
+        if holstered {
+            fields.push(
+                r#"holstered: { spine: "models/rifle/back.gltf", hip: "models/rifle/back.gltf" }"#
+                    .into(),
+            );
+        }
+        if muzzle {
+            fields.push(r#"muzzleSocket: "cannon_tip""#.into());
+        }
+        let js_fields = format!("mounts: [{{ {} }}]", fields.join(", "));
+        let lua_fields = js_fields
+            .replace(": ", " = ")
+            .replace('[', "{")
+            .replace(']', "}");
+        if (muzzle && (attachments || holstered)) || mask == 0 {
+            let js = js_error(&js_player(&js_fields));
+            let lua = lua_error(&lua_player(&lua_fields));
+            assert_eq!(js, lua, "mask {mask}");
+            assert!(js.contains("player") && js.contains("mounts[0]"), "{js}");
+            assert!(js.contains("muzzleSocket"), "{js}");
+            continue;
+        }
+        let js = eval_js(&js_player(&js_fields), |ctx, value| {
+            entity_descriptor_from_js(ctx, value).unwrap()
+        });
+        let lua = eval_lua(&lua_player(&lua_fields), |value| {
+            entity_descriptor_from_lua(value).unwrap()
+        });
+        assert_eq!(js, lua, "mask {mask}");
+        let mesh = js.mesh.unwrap();
+        let mount = mesh.mount("rifle").unwrap();
+        assert_eq!(mount.attachments.is_some(), attachments);
+        assert_eq!(mount.holstered.is_some(), holstered);
+        assert_eq!(
+            mount.muzzle_socket.as_deref(),
+            muzzle.then_some("cannon_tip")
+        );
+        assert_eq!(mesh.is_builtin_weapon("rifle"), muzzle);
+        assert!(!mesh.is_builtin_weapon("unknown"));
+        let mut models: Vec<_> = mesh.mount_models().collect();
+        models.sort();
+        let mut expected = Vec::new();
+        if attachments {
+            expected.push("models/rifle/hand.gltf");
+        }
+        if holstered {
+            expected.extend(["models/rifle/back.gltf", "models/rifle/back.gltf"]);
+        }
+        expected.sort();
+        assert_eq!(
+            models, expected,
+            "mask {mask}: all hand and slung models preload, repeats retained"
+        );
+    }
+}
+
+#[test]
+fn npc_equipment_holstered_maps_validate_sockets_paths_and_raw_values() {
+    for (js_map, lua_map, needle) in [
+        ("{}", "{}", "is empty"),
+        (
+            r#"{ "": "models/a.gltf" }"#,
+            r#"{ [""] = "models/a.gltf" }"#,
+            "empty socket",
+        ),
+        (r#"{ back: "" }"#, r#"{ back = "" }"#, "content-relative"),
+        (
+            r#"{ back: "../a.gltf" }"#,
+            r#"{ back = "../a.gltf" }"#,
+            "content-relative",
+        ),
+        (
+            r#"{ back: "/models/a.gltf" }"#,
+            r#"{ back = "/models/a.gltf" }"#,
+            "content-relative",
+        ),
+        (
+            r#"{ back: "C:/models/a.gltf" }"#,
+            r#"{ back = "C:/models/a.gltf" }"#,
+            "content-relative",
+        ),
+    ] {
+        for hand in [false, true] {
+            let js_hand = if hand {
+                r#", attachments: { hand_r: "models/hand.gltf" }"#
+            } else {
+                ""
+            };
+            let lua_hand = if hand {
+                r#", attachments = { hand_r = "models/hand.gltf" }"#
+            } else {
+                ""
+            };
+            let js = js_error(&js_player(&format!(
+                r#"mounts: [{{item: "rifle", holstered: {js_map}{js_hand}}}]"#
+            )));
+            let lua = lua_error(&lua_player(&format!(
+                r#"mounts = {{{{item = "rifle", holstered = {lua_map}{lua_hand}}}}}"#
+            )));
+            assert_eq!(js, lua);
+            assert!(
+                js.contains("player") && js.contains("holstered") && js.contains(needle),
+                "{js}"
+            );
+        }
+    }
+    for (js_map, lua_map) in [
+        ("7", "7"),
+        ("() => 1", "function() return 1 end"),
+        (r#"{back: 7}"#, r#"{back = 7}"#),
+        (r#"{back: () => 1}"#, r#"{back = function() return 1 end}"#),
+    ] {
+        let js = js_error(&js_player(&format!(
+            r#"mounts: [{{item: "rifle", holstered: {js_map}}}]"#
+        )));
+        let lua = lua_error(&lua_player(&format!(
+            r#"mounts = {{{{item = "rifle", holstered = {lua_map}}}}}"#
+        )));
+        for error in [&js, &lua] {
+            assert!(
+                error.contains("player") && error.contains("holstered"),
+                "{error}"
+            );
+        }
+    }
+    let js = eval_js(
+        &js_player(
+            r#"mounts: [{item: "rifle", attachments: {hand_r: "models/hand.gltf"}, holstered: undefined}]"#,
+        ),
+        |ctx, value| entity_descriptor_from_js(ctx, value).unwrap(),
+    );
+    let lua = eval_lua(
+        &lua_player(r#"mounts = {{item = "rifle", attachments = {hand_r = "models/hand.gltf"}}}"#),
+        |value| entity_descriptor_from_lua(value).unwrap(),
+    );
+    assert_eq!(js, lua);
+    assert!(js.mesh.unwrap().mount("rifle").unwrap().holstered.is_none());
 }

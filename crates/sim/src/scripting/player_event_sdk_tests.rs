@@ -516,6 +516,7 @@ export function setupLevel() {
     };
     let graph = BehaviorGraphDescriptor {
         envelope: BehaviorGraphEnvelope {
+            rest_exits: Default::default(),
             initial: "idle".to_owned(),
             activities: BTreeMap::from([(
                 "idle".to_owned(),

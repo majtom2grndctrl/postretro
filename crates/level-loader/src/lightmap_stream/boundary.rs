@@ -70,8 +70,15 @@ pub struct LightmapDrainBatch {
     pub target_set: Vec<LightmapTarget>,
     /// Blocks leaving every target, sorted by block id, unique.
     pub target_remove: Vec<u32>,
-    /// Pairs admitted by the shared drain budget this drain.
+    /// Pairs admitted by the shared drain budget this drain, and the pairs
+    /// that waited a level hold, which ride uncharged.
     pub ready: Vec<PreparedLightmapBlock>,
+    /// The pairs of `ready` a held outcome handed back: they waited out the
+    /// level's hold, and ride this batch uncharged, outside the shared drain
+    /// budget. Sorted by block id, unique, each one of `ready`.
+    pub waiters: Vec<u32>,
+    /// A Settling drain: no world frame draws, so every ready batch lands.
+    pub settling: bool,
 }
 
 impl LightmapDrainBatch {
@@ -121,7 +128,22 @@ impl LightmapDrainBatch {
                 ));
             }
         }
+        validate_sorted_blocks(&self.waiters, block_count, "waiters")?;
+        if self.waiters.iter().any(|block| !ready.contains(block)) {
+            return Err(lightmap_stream_error(
+                "a waiter carries no ready pair in its drain batch",
+            ));
+        }
         Ok(())
+    }
+
+    /// Whether the batch carries anything for the pools: a target change or
+    /// a pair. A held renderer takes only a batch that carries nothing.
+    pub fn carries_work(&self) -> bool {
+        self.target_reset.is_some()
+            || !self.target_set.is_empty()
+            || !self.target_remove.is_empty()
+            || !self.ready.is_empty()
     }
 }
 
@@ -159,16 +181,22 @@ pub struct LightmapRefusal {
 /// Renderer-to-controller ownership return.
 #[derive(Debug, Default)]
 pub struct LightmapDrainOutcome {
-    /// Pairs installed this drain; sampleable from this drain on.
+    /// Pairs whose batch landed this drain, whichever drain placed them;
+    /// sampleable from this drain on.
     pub installed: Vec<u32>,
+    /// Pairs of this drain's batch given room, whose batch has yet to land:
+    /// misses until a later outcome names them installed.
+    pub placed: Vec<u32>,
     /// Band pairs that did not fit the pool. Their payloads are dropped;
     /// the controller must not re-request them until the pool that turned
     /// them away has room.
     pub refused: Vec<LightmapRefusal>,
-    /// Pairs the renderer could not place yet. Returned owned. The cause is
-    /// either a mandatory block waiting on a retiring pool (a counted transient
-    /// miss) or a pool that cannot grow past the device's array-layer limit,
-    /// which lasts until demand falls.
+    /// Pairs the renderer could not place yet. Returned owned. Under a
+    /// [`held`](Self::held) outcome they wait for the hold to end, and ride
+    /// the first batch after it. Otherwise the cause is either a mandatory
+    /// block waiting on a retiring pool (a counted transient miss) or a pool
+    /// that cannot grow past the device's array-layer limit, which lasts
+    /// until demand falls.
     pub deferred: Vec<PreparedLightmapBlock>,
     /// Pairs whose payload could not fill their block at install (a contract
     /// violation, not pressure). Payloads are dropped and entries stay
@@ -176,7 +204,8 @@ pub struct LightmapDrainOutcome {
     /// failed reads.
     pub failed: Vec<u32>,
     /// Blocks actually released: removed targets, and band blocks evicted to
-    /// make room for mandatory work.
+    /// make room for mandatory work. One evicted while its own batch was out
+    /// is named in the outcome that installs it: apply `installed` first.
     pub evicted: Vec<u32>,
     /// Pool items that newly hold reserved room: a block id in the lightmap
     /// pool, a [`mask_item`] in the mask pool, so one plane can hold room
@@ -189,6 +218,10 @@ pub struct LightmapDrainOutcome {
     /// Pool items that held reserved room and no longer do.
     pub room_returned: PerPool<Vec<u32>>,
     pub pool: LightmapPoolReport,
+    /// The level's pools hold still after this drain: a repack is out, and
+    /// until an outcome reports otherwise the renderer takes only batches
+    /// that carry no target and no pair.
+    pub held: bool,
 }
 
 fn sorted_lists_intersect(left: &[u32], right: &[u32]) -> bool {
@@ -298,6 +331,38 @@ mod tests {
             });
         }
         assert!(twice.validate_contract(8, [7; 32]).is_err());
+    }
+
+    fn prepared(block: u32) -> PreparedLightmapBlock {
+        PreparedLightmapBlock {
+            generation: 3,
+            content_tag: [7; 32],
+            block,
+            payload: LightmapBlockPayload::default(),
+        }
+    }
+
+    // A waiter names a pair the batch carries, once, in block order.
+    #[test]
+    fn lightmap_drain_contract_takes_waiters_only_among_the_ready_pairs() {
+        let mut b = batch();
+        b.ready = vec![prepared(5), prepared(3)];
+        b.waiters = vec![3, 5];
+        b.validate_contract(8, [7; 32]).unwrap();
+        assert!(b.carries_work());
+
+        for waiters in [vec![5, 3], vec![3, 3], vec![6], vec![9]] {
+            let mut bad = batch();
+            bad.ready = vec![prepared(5), prepared(3)];
+            bad.waiters = waiters.clone();
+            assert!(bad.validate_contract(8, [7; 32]).is_err(), "{waiters:?}");
+        }
+        let empty = LightmapDrainBatch {
+            generation: 3,
+            content_tag: [7; 32],
+            ..Default::default()
+        };
+        assert!(!empty.carries_work());
     }
 
     #[test]

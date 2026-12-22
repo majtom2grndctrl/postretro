@@ -24,7 +24,7 @@ use postretro_stage_timing::StageFrame;
 use postretro_visibility::VisibleCells;
 
 use super::test_fixture::PoolStandIn;
-use super::{ProbeLevelData, ProbeLevelView, ProbeStreamingSession};
+use super::{ProbeLevelData, ProbeLevelView, ProbeStreamingSession, landing_mode};
 use crate::lightmap_streaming::test_fixtures::PORTAL;
 use crate::probe_streaming::tables::{PerClass, ProbeLevelTables};
 use crate::session::level_streaming::settle::ResourceSettle;
@@ -94,17 +94,16 @@ impl Walk {
             .unwrap();
         let records = &self.world.reflection_probes.as_ref().unwrap().probes;
         let pools = &mut self.pools;
-        let result = self
-            .level
-            .probe_mut()
-            .and_then(|probe| probe.drain_to_renderer(records, |batch| pools.drain(batch)));
-        self.level.apply_probe_drain(result);
+        let mode = landing_mode(settling, self.time);
+        let probe = self.level.probe_mut().expect("probes stream");
+        let result = probe.drain_to_renderer(records, mode, |batch| Ok(pools.drain(batch)));
+        self.level.apply_probe_drain(result).unwrap();
     }
 
     fn resident(&self, class: ReflectionProbeClass) -> BTreeSet<u32> {
         let controller = self.level.probe().expect("probes stream").controller();
         (0..controller.tables().probe_count() as u32)
-            .filter(|&probe| controller.is_resident(class, probe))
+            .filter(|&probe| controller.is_landed(class, probe))
             .collect()
     }
 }

@@ -76,7 +76,7 @@ fn periodic_log_line_appears_once_per_active_interval_and_never_when_idle() {
         let batch = session
             .prepare_async_batch(&visible, None, seconds)
             .unwrap();
-        let accepted = batch
+        let accepted: Vec<u32> = batch
             .ready
             .iter()
             .map(|prepared| prepared.chunk.cluster_id)
@@ -84,7 +84,8 @@ fn periodic_log_line_appears_once_per_active_interval_and_never_when_idle() {
         session
             .controller
             .apply_drain_outcome(ShDrainOutcome {
-                accepted,
+                placed: accepted.clone(),
+                installed: accepted,
                 ..ShDrainOutcome::default()
             })
             .unwrap();
@@ -160,26 +161,4 @@ fn capture_mode_gate_defaults_to_sync_proof_and_refuses_a_named_other_mode() {
     let late_off_error = require_sync_proof_mode(Some(ShStreamingMode::Off)).unwrap_err();
     assert!(late_off_error.to_string().contains("changed to off"));
     assert!(require_loaded_streaming_mode(ShStreamingMode::Async).is_ok());
-}
-
-#[test]
-fn session_submission_latch_defers_promotion_until_the_next_frame_boundary() {
-    let mut prior_compose_submitted = false;
-
-    // Frame N accepted an install, but a later acquire/scene failure did
-    // not submit compose work. Frame N+1 must retain it uncomposed.
-    assert!(!consume_prior_compose_submission(
-        &mut prior_compose_submitted
-    ));
-
-    // A successful Frame N+1 compose submission can only be consumed at
-    // the following pre-compose seam, and exactly once.
-    prior_compose_submitted = true;
-    assert!(consume_prior_compose_submission(
-        &mut prior_compose_submitted
-    ));
-    assert!(
-        !consume_prior_compose_submission(&mut prior_compose_submitted),
-        "one completed frame cannot publish more than once"
-    );
 }

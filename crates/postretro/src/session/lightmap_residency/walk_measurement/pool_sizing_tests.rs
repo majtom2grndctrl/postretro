@@ -244,11 +244,21 @@ struct MaskedCorridor {
 }
 
 impl MaskedCorridor {
+    /// Growth and retirement timing: chains run in the drain that asks.
     fn new(first_generation: PerPool<u32>) -> Self {
-        Self::over(corridor_blocks(64, true), first_generation)
+        Self::with_planner(corridor_blocks(64, true), first_generation, false)
     }
 
+    /// Chains land as the walk lands them.
     fn over(blocks: Vec<BlockSpec>, first_generation: PerPool<u32>) -> Self {
+        Self::with_planner(blocks, first_generation, true)
+    }
+
+    fn with_planner(
+        blocks: Vec<BlockSpec>,
+        first_generation: PerPool<u32>,
+        off_thread: bool,
+    ) -> Self {
         let source = TestBlockSource::new(blocks);
         let set = corridor_set();
         let session = LightmapStreamingSession::with_source(
@@ -262,6 +272,7 @@ impl MaskedCorridor {
             CORRIDOR_LAYER_EDGE,
             first_generation,
             RetireClock::Frames,
+            off_thread,
         );
         let mut level = LevelStreaming::default();
         level.install_cell_demand(CellDemand::new(set.max_lead));
@@ -448,4 +459,46 @@ fn repacks_count_against_the_pool_that_ran_them() {
     assert!(pools.mask.compaction_copies > 0, "{:?}", pools.mask);
     assert!(pools.mask.repack_copies >= pools.mask.compaction_copies);
     assert_eq!(pools.mask.growths, 0, "the pool held the walk by repacking");
+}
+
+// The walk's repack chains plan off the drain and land a fixed two drains
+// after the drain that asked, so two walks of one history agree: the same
+// chains, the same copies, the same blocks in the same places.
+#[test]
+fn repeated_walks_land_their_repack_chains_alike() {
+    const HEIGHTS: [u16; 7] = [12, 52, 16, 40, 20, 48, 12];
+    let walk = || {
+        let blocks = corridor_blocks(64, true)
+            .into_iter()
+            .zip(HEIGHTS)
+            .map(|(block, height)| BlockSpec {
+                height,
+                planes: [true, false],
+                ..block
+            })
+            .collect();
+        let mut corridor = MaskedCorridor::over(
+            blocks,
+            PerPool {
+                lightmap: 8,
+                mask: 3,
+            },
+        );
+        corridor.walk();
+        let s = corridor.stats();
+        let pool = |kind: PoolKind| {
+            let run = &s.pools[kind];
+            (run.repacks, run.repack_copies, run.compactions, run.growths)
+        };
+        (
+            s.plans,
+            pool(PoolKind::Lightmap),
+            pool(PoolKind::Mask),
+            (s.drains, s.installs, s.deferred, s.evictions),
+            s.payload_hash.finish(),
+        )
+    };
+    let first = walk();
+    assert!(first.0.landed > 0, "the walk landed a chain: {:?}", first.0);
+    assert_eq!(walk(), first);
 }

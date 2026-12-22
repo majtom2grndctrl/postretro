@@ -1031,9 +1031,11 @@ pub(crate) fn decode_snapshot_with_playout(
 /// The mutable registry borrow is threaded in by the caller (`main.rs`), so this
 /// module never reaches into `App`.
 ///
-/// Returns `true` when this receive pass materialized at least one remote
-/// presentation mesh, allowing the caller to resolve late-spawned animation clip
-/// indices against the already-loaded model tables.
+/// The outcome's `materialized_remote_entity_presentation` is set when this pass
+/// materialized a presentation or changed a pawn's weapon mounts, so the
+/// caller resolves late-spawned clip indices and attachment bindings against the
+/// already-loaded model tables. An NPC's equipment recompose binds its own entity
+/// and sets nothing.
 #[allow(clippy::too_many_arguments)]
 pub fn client_receive_and_apply(
     registry: &mut EntityRegistry,
@@ -1047,6 +1049,7 @@ pub fn client_receive_and_apply(
     prediction: &mut ClientPrediction,
     descriptors: &[EntityTypeDescriptor],
     hit_zone_store: &crate::scripting_systems::hit_zones::HitZoneStore,
+    mesh_clip_tables: &crate::scripting_systems::mesh_anim::MeshClipTables,
     agent_params: Option<NavAgentParams>,
     collision: &impl MovementCollisionSource,
     environment_volumes: &EnvironmentVolumes,
@@ -1079,6 +1082,11 @@ pub fn client_receive_and_apply(
                 "[Net] deferring descriptor-backed snapshot {} until level descriptors load",
                 snapshot.sequence
             );
+            continue;
+        }
+        // Registry-blind validation cannot see record classes. Reject the whole
+        // snapshot here, before the clock below rebases on it.
+        if !client::attachments::snapshot_has_valid_npc_equipment_classes(&snapshot) {
             continue;
         }
         // Rebase the clock on a newest snapshot before any of its records
@@ -1212,6 +1220,7 @@ pub fn client_receive_and_apply(
                 host_tuning,
                 rebuild_movement_tuning,
                 life_state_tables,
+                mesh_clip_tables,
             );
         // M15 Phase 3 Task 5: reconcile the local predicted pawn against the
         // authoritative record this snapshot delivered — merge the movement subset,
@@ -1284,6 +1293,17 @@ pub fn client_receive_and_apply(
     }
 
     replication.set_movers_land_whole(false);
+
+    // NPC equipment redraws on the render tick. Remote sampling runs later in
+    // the frame, so this pass reads the tick the previous frame reached;
+    // `client_present_due_npc_equipment` after sampling draws on the frame itself.
+    snapshot_apply::present_due_npc_equipment(
+        registry,
+        replication,
+        descriptors,
+        hit_zone_store,
+        mesh_clip_tables,
+    );
 
     // Apply once after every drained snapshot has materialized, using the newest
     // accepted header clock. Empty drains still release pre-sync deferred state.
@@ -1882,6 +1902,7 @@ pub fn client_sample_interpolation(
     // No estimate yet: retain the last-applied pose until the clock initializes,
     // while deriving walk playback from that held (zero-speed) presentation.
     let Some(estimated_tick) = time_sync.estimated_server_tick() else {
+        replication.note_presented_tick(None);
         replication.apply_all_enemy_states(registry);
         replication.end_pending_presentation_without_clock(registry);
         replication.apply_held_remote_enemy_walk_playback_rates(registry, frame_anim_time);
@@ -1923,6 +1944,28 @@ pub fn client_sample_interpolation(
         render_server_tick: Some(render_server_tick),
         ..replication.presented_player_inputs().clone()
     }
+}
+
+/// Redraw each remote NPC's equipment change the render tick has reached, so
+/// its hand and holsters change on the frame its clip reaches the swap. Call
+/// after [`client_sample_interpolation`], which records that tick; before the
+/// render clock names one, every queued change draws. `client_receive_and_apply`
+/// also redraws, a frame late, what this call has not.
+/// See: context/lib/networking.md §Time sync (Enemy animation)
+pub fn client_present_due_npc_equipment(
+    registry: &mut EntityRegistry,
+    replication: &mut ClientReplication,
+    descriptors: &[EntityTypeDescriptor],
+    hit_zone_store: &crate::scripting_systems::hit_zones::HitZoneStore,
+    mesh_clip_tables: &crate::scripting_systems::mesh_anim::MeshClipTables,
+) {
+    snapshot_apply::present_due_npc_equipment(
+        registry,
+        replication,
+        descriptors,
+        hit_zone_store,
+        mesh_clip_tables,
+    );
 }
 
 /// Sample every remote at a caller-chosen render tick, as
@@ -3526,6 +3569,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         };
         let overridden = tuning_payload_for_pawn(
             &registry,
@@ -7585,6 +7629,7 @@ mod tests {
             local_player: false,
             entity_class: Some("grunt".to_string()),
             active_weapon_archetype: None,
+            npc_equipment: None,
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
@@ -7598,6 +7643,7 @@ mod tests {
             local_player: false,
             entity_class: None,
             active_weapon_archetype: None,
+            npc_equipment: None,
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
@@ -7794,6 +7840,7 @@ mod tests {
             local_player: false,
             entity_class: None,
             active_weapon_archetype: None,
+            npc_equipment: None,
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
@@ -7884,6 +7931,7 @@ mod tests {
                     local_player: false,
                     entity_class: None,
                     active_weapon_archetype: None,
+                    npc_equipment: None,
                     projectile_presentation: None,
                     presentation_binding: None,
                     rays_pass: false,
@@ -8004,6 +8052,7 @@ mod tests {
             local_player: false,
             entity_class: Some("player".to_string()),
             active_weapon_archetype: None,
+            npc_equipment: None,
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
@@ -8156,6 +8205,7 @@ mod tests {
             }),
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -8386,6 +8436,7 @@ mod tests {
             1,
             None,
             &crate::scripting_systems::hit_zones::HitZoneStore::new(),
+            &Default::default(),
         ));
         let mesh = client_registry
             .get_component::<MeshComponent>(remote.entity_id)
@@ -8591,6 +8642,7 @@ mod tests {
                             local_player: true,
                             entity_class: Some("player".to_string()),
                             active_weapon_archetype: None,
+                            npc_equipment: None,
                             projectile_presentation: None,
                             presentation_binding: None,
                             rays_pass: false,
@@ -8633,6 +8685,7 @@ mod tests {
                             local_player: false,
                             entity_class: None,
                             active_weapon_archetype: None,
+                            npc_equipment: None,
                             projectile_presentation: None,
                             presentation_binding: None,
                             rays_pass: false,

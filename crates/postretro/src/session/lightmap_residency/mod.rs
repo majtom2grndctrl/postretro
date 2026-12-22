@@ -64,9 +64,9 @@ pub(crate) enum RendererDrainFailure {
     /// to Absent and are read again, until the failure recurs on too many
     /// drains in a row and the level stops streaming its lightmap.
     RolledBack,
-    /// The batch broke the drain contract (identity, ids, generation): a bug,
-    /// and fatal.
-    Contract,
+    /// The batch broke the drain contract (identity, ids, generation), a bug,
+    /// or the renderer's stream failed, after which nothing lands. Fatal.
+    Fatal,
 }
 
 impl RendererDrainFailure {
@@ -75,15 +75,15 @@ impl RendererDrainFailure {
             LightmapResidencyDrainError::NotStreaming => Self::NotStreaming,
             LightmapResidencyDrainError::InvalidBatch(_)
             | LightmapResidencyDrainError::StaleGeneration { .. }
-            | LightmapResidencyDrainError::GenerationResetRequired { .. } => Self::Contract,
-            LightmapResidencyDrainError::GpuCapacity { .. }
-            | LightmapResidencyDrainError::Upload(_) => Self::RolledBack,
+            | LightmapResidencyDrainError::GenerationResetRequired { .. }
+            | LightmapResidencyDrainError::Stream(_) => Self::Fatal,
+            LightmapResidencyDrainError::GpuCapacity { .. } => Self::RolledBack,
         }
     }
 }
 
 /// What a synchronous preload read and the renderer installed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[cfg_attr(
     not(feature = "capture"),
     allow(dead_code, reason = "capture and tests preload synchronously")
@@ -91,13 +91,21 @@ impl RendererDrainFailure {
 pub(crate) struct LightmapPreloadSummary {
     pub(crate) reads: LightmapPreloadReads,
     pub(crate) installed: u32,
-    /// Pairs the renderer handed back unplaced. One preload batch into a
-    /// fresh pool cannot defer; a nonzero count is a contract break.
+    /// Pairs the renderer handed back unplaced, a level hold's aside: the
+    /// preload drives a hold to its end, and its waiters install. A preload
+    /// into a fresh pool cannot defer; a nonzero count is a contract break.
     pub(crate) deferred: u32,
     /// Pairs whose payload could not fill their block.
     pub(crate) failed_installs: u32,
+    /// Drains the preload took: one, plus a level hold's slices and the
+    /// batch carrying its waiters.
+    pub(crate) drains: u32,
     pub(crate) elapsed: Duration,
 }
+
+/// Drains a preload takes before it gives up on a level hold ending: far
+/// past any hold's slices.
+const MAX_PRELOAD_DRAINS: u32 = 4096;
 
 /// Lightmap residency for one loaded level generation. Its reads go through
 /// the level-scope issuer, which owns the route once it spawns.
@@ -259,7 +267,7 @@ impl LightmapStreamingSession {
     pub(crate) fn preload(
         &mut self,
         keep_missing: &[u32],
-        install: impl FnOnce(
+        mut install: impl FnMut(
             LightmapDrainBatch,
         ) -> Result<LightmapDrainOutcome, LightmapResidencyDrainError>,
     ) -> Result<LightmapPreloadSummary> {
@@ -268,21 +276,37 @@ impl LightmapStreamingSession {
         }
         let started = Instant::now();
         let (batch, reads) = self.controller.preload_batch(keep_missing)?;
-        let outcome = match install(batch) {
-            Ok(outcome) => outcome,
-            Err(error) => {
-                self.controller.abort_drain();
-                return Err(error.into());
-            }
-        };
-        let summary = LightmapPreloadSummary {
+        let mut summary = LightmapPreloadSummary {
             reads,
-            installed: outcome.installed.len() as u32,
-            deferred: outcome.deferred.len() as u32,
-            failed_installs: outcome.failed.len() as u32,
-            elapsed: started.elapsed(),
+            ..LightmapPreloadSummary::default()
         };
-        self.controller.apply_outcome(outcome)?;
+        let mut next = Some(batch);
+        while let Some(batch) = next {
+            // A hold ends within its slices: one drain each, then the
+            // waiters' batch. Past that bound the hold is not ending.
+            if summary.drains > MAX_PRELOAD_DRAINS {
+                bail!(
+                    "[Lightmap streaming] preload's level hold did not end within \
+                     {MAX_PRELOAD_DRAINS} drains"
+                );
+            }
+            let outcome = match install(batch) {
+                Ok(outcome) => outcome,
+                Err(error) => {
+                    self.controller.abort_drain();
+                    return Err(error.into());
+                }
+            };
+            summary.drains += 1;
+            summary.installed += outcome.installed.len() as u32;
+            if !outcome.held {
+                summary.deferred += outcome.deferred.len() as u32;
+            }
+            summary.failed_installs += outcome.failed.len() as u32;
+            self.controller.apply_outcome(outcome)?;
+            next = self.controller.preload_followup()?;
+        }
+        summary.elapsed = started.elapsed();
         Ok(summary)
     }
 
@@ -395,13 +419,15 @@ impl LightmapStreamingSession {
     }
 
     /// Second half: the admitted pairs and target deltas become this drain's
-    /// batch, parked for the renderer, then new reads go to the issuer.
+    /// batch, parked for the renderer, then new reads go to the issuer. A
+    /// `settling` drain sends the target reset whole.
     pub(in crate::session) fn finish_drain(
         &mut self,
         drain: &SharedDrain,
         issuer: Option<&ReadIssuer>,
+        settling: bool,
     ) -> Result<()> {
-        if let Some(batch) = self.controller.finish_drain(drain)? {
+        if let Some(batch) = self.controller.finish_drain(drain, settling)? {
             debug_assert!(
                 self.awaiting_renderer.is_none(),
                 "the controller holds batches while an outcome is outstanding"
@@ -428,8 +454,9 @@ impl LightmapStreamingSession {
     }
 
     /// The renderer failed the parked batch. The controller takes its pairs
-    /// back (they return to Absent and are read again) and re-sends every
-    /// target in the next batch. A rolled-back drain warns once per session.
+    /// back (they return to Absent and are read again) and sends the batch's
+    /// target changes again in the next batch. A rolled-back drain warns once
+    /// per session.
     pub(crate) fn renderer_drain_failed(
         &mut self,
         error: &LightmapResidencyDrainError,
@@ -457,14 +484,16 @@ impl LightmapStreamingSession {
     /// The level declined this lightmap, but the running issuer still
     /// delivers into this session's queue: it stays parked, inert, for the
     /// rest of the level, and retires when the level unloads or changes. Its
-    /// parked batch is dropped unsent. The controller never admits another
-    /// completion, so every pair in hand, in flight, ready or drained,
+    /// parked batch is dropped unsent, and the caller drops the renderer's
+    /// batches out. The controller never admits another completion or
+    /// outcome, so every pair in hand, in flight, ready, drained or placed,
     /// releases its payload, permit and in-hand bytes.
     pub(in crate::session) fn park_declined(&mut self) {
         self.declined = true;
         self.awaiting_renderer = None;
         self.controller.abort_drain();
         self.controller.release_ready();
+        self.controller.release_placed();
         self.controller.cancel_in_flight();
         // Untarget every block so the shared issuer cancels this session's
         // pending reads at once instead of reading them for nothing.

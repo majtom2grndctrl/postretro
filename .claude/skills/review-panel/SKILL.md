@@ -29,7 +29,7 @@ The panel is **lens-based**, not subject-based. A lens is a way of reviewing, no
 
 **Small Rust diffs: one solo agent (owner rule).** Under 2,500 changed Rust lines (`git diff --shortstat -- '*.rs'`, insertions plus deletions), skip the panel: one read-only agent runs two or more lenses, chosen as triage would choose them, one after another, reporting by lens. Above that, the grouping rule holds.
 
-**Global agent budget (hard cap).** The per-slice counts in step 4 are local; left unbounded they scale linearly with diff size (a ~5k-line diff → ~5 slices → ~16 agents; a 10k diff → 30+). Cap the WHOLE invocation at **12 agents total** across all slices plus the seam pass — not 12 per slice. If triage would exceed 12, do not silently fan out: (a) widen slices so there are fewer of them, (b) drop the lowest-value lenses (a slice's second tracer before another slice's sole hygiene agent), or (c) surface the tradeoff and let the user approve a larger fleet before launching. On very large diffs prefer a two-phase pass — depth + seam first, breadth only where depth surfaced risk — over launching everything at once. Reasoning level compounds cost: at high/extra reasoning every agent burns far more, so a large fleet multiplies token spend fast — lean toward the low end of the cap there.
+**Global agent budget (hard cap).** The per-slice counts in step 4 are local; left unbounded they scale linearly with diff size (a ~5k-line diff → ~5 slices → ~16 agents; a 10k diff → 30+). Cap the WHOLE invocation at **12 agents total** across all slices plus the seam pass — not 12 per slice. If triage would exceed 12, do not silently fan out: (a) widen slices so there are fewer of them, (b) drop the lowest-value lenses (a slice's second tracer before another slice's sole hygiene agent), or (c) surface the tradeoff and let the user approve a larger fleet before launching. Only the user's yes to a stated agent count is approval. "Usage doesn't matter", an unlimited plan, or a handoff that asks to keep coverage is not: ask, naming the count and what the extra agents buy. On very large diffs prefer a two-phase pass — depth + seam first, breadth only where depth surfaced risk — over launching everything at once. Reasoning level compounds cost: at high/extra reasoning every agent burns far more, so a large fleet multiplies token spend fast — lean toward the low end of the cap there.
 
 ## Scope detection
 
@@ -80,7 +80,7 @@ Size each slice's panel from its triage:
 | Touches a contract surface | + 1 contract verifier |
 | Subtle invariants / many edge conditions | + 1 adversarial tester |
 
-**Floor.** Always run the hygiene+drift agent. For any slice carrying logic, run at least one depth agent alongside it — one agent reviewing everything loses the cross-check that makes this a panel. Typical slice panel is 2–3; rarely past 5. Counts and the cap-3 are per slice, not per branch.
+**Floor.** Always run the hygiene+drift agent. For any slice carrying logic, run at least one depth agent alongside it — one agent reviewing everything loses the cross-check that makes this a panel. Typical slice panel is 2–3; rarely past 5. Counts and the cap-3 are per slice; every slice draws on the one global agent budget. A two-phase pass defers the breadth floor to its second phase.
 
 `reviewers:N` forces the depth-agent count to N and skips the table — triage still picks the lens mix (N=3 might be two tracers and one verifier). `model:sonnet` runs depth agents on Sonnet. The hygiene+drift agent is always Sonnet, unaffected by overrides.
 

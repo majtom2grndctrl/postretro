@@ -6,16 +6,20 @@ use postretro_level_format::lightmap_pool::{PerPool, PoolKind, mask_item};
 use super::super::{
     BLOCK_TABLE_ENTRY_BYTES, BlockAddresses, BlockPlacement, BlockTableEntry, MaskAddresses,
 };
-use super::{DrainPlan, LightmapPoolModel, PoolCopy, PoolGrowth};
+use super::{DrainPlan, GrowthSlice, LightmapPoolModel, PoolCopy, PoolGrowth};
 
 /// One pool texture. Each texel records which item's data it holds: a block
 /// id in the lightmap pool, a plane in the mask pool, so a block's two planes
 /// stay told apart.
+#[derive(Clone)]
 pub(super) struct TextureMirror {
     edge: u32,
     layers: u32,
     texels: Vec<Option<u32>>,
     texture_allocations: u32,
+    /// A spread growth's generation, asked for and not yet live, and the
+    /// live layers copied into it so far.
+    growing: Option<(PoolGrowth, Vec<Option<u32>>, u32)>,
 }
 
 impl TextureMirror {
@@ -25,6 +29,38 @@ impl TextureMirror {
             layers,
             texels: vec![None; Self::texel_count(edge, layers)],
             texture_allocations,
+            growing: None,
+        }
+    }
+
+    /// A spread growth asked for: its generation exists, unwritten.
+    fn request(&mut self, growth: PoolGrowth) {
+        assert_eq!(growth.from_layers, self.layers, "growth from the live pool");
+        assert!(self.growing.is_none(), "one generation asked for at a time");
+        let texels = vec![None; Self::texel_count(self.edge, growth.to_layers)];
+        self.growing = Some((growth, texels, 0));
+        self.texture_allocations += 1;
+    }
+
+    /// One slice of live layers into the growing generation, in order; the
+    /// last makes it live.
+    fn slice(&mut self, slice: &GrowthSlice) {
+        let layer = (self.edge * self.edge) as usize;
+        let (growth, texels, copied) = self.growing.as_mut().expect("a slice of a growth");
+        assert_eq!(*growth, slice.growth);
+        assert_eq!(*copied, slice.first, "slices copy in order");
+        let range = slice.first as usize * layer..(slice.first + slice.count) as usize * layer;
+        texels[range.clone()].copy_from_slice(&self.texels[range]);
+        *copied += slice.count;
+        assert_eq!(
+            slice.swap,
+            *copied == growth.from_layers,
+            "the last slice swaps"
+        );
+        if slice.swap {
+            let (growth, texels, _) = self.growing.take().expect("checked above");
+            self.texels = texels;
+            self.layers = growth.to_layers;
         }
     }
 
@@ -99,6 +135,7 @@ impl TextureMirror {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct GpuMirror {
     pools: PerPool<TextureMirror>,
     table: Vec<BlockTableEntry>,
@@ -169,13 +206,28 @@ impl GpuMirror {
         self.pools[kind].assert_holds(item, place, width, height);
     }
 
+    /// One copy within `kind`'s pool, as a slice of a repack records it.
+    pub(super) fn copy(&mut self, kind: PoolKind, copy: &PoolCopy) {
+        self.pools[kind].copy(copy);
+    }
+
     pub(super) fn execute(&mut self, plan: &DrainPlan) {
         for kind in PoolKind::ALL {
-            if let Some(growth) = plan.pools[kind].growth {
+            let pool = &plan.pools[kind];
+            if pool.growth_dropped {
+                self.pools[kind].growing = None;
+            }
+            if let Some(growth) = pool.growth {
                 self.pools[kind].grow(growth);
             }
-            for copy in &plan.pools[kind].copies {
+            for copy in &pool.copies {
                 self.pools[kind].copy(copy);
+            }
+            if let Some(slice) = &pool.growth_slice {
+                self.pools[kind].slice(slice);
+            }
+            if let Some(growth) = pool.growth_request {
+                self.pools[kind].request(growth);
             }
         }
         for upload in &plan.uploads {
@@ -200,9 +252,30 @@ impl GpuMirror {
     /// samples its own block's texels and its own planes in usable layers of
     /// the active pools.
     pub(super) fn assert_matches(&self, model: &LightmapPoolModel) {
+        self.assert_matches_within(model, false);
+    }
+
+    /// [`assert_matches`](Self::assert_matches) between a repack's slices,
+    /// where an entry may sample a block parked in the spare.
+    pub(super) fn assert_matches_mid_repack(&self, model: &LightmapPoolModel) {
+        self.assert_matches_within(model, true);
+    }
+
+    fn assert_matches_within(&self, model: &LightmapPoolModel, spare_allowed: bool) {
         for kind in PoolKind::ALL {
             let (mirror, pool) = (&self.pools[kind], model.pool(kind));
-            assert_eq!(mirror.layers, pool.layers(), "{} pool layers", kind.name());
+            assert_eq!(
+                mirror.layers,
+                model.live_layers(kind),
+                "{} pool live layers",
+                kind.name()
+            );
+            assert_eq!(
+                mirror.growing.as_ref().map(|(growth, ..)| *growth),
+                model.growing(kind),
+                "{} pool growth",
+                kind.name()
+            );
             assert_eq!(
                 mirror.texture_allocations,
                 pool.texture_allocations(),
@@ -223,7 +296,9 @@ impl GpuMirror {
             else {
                 continue;
             };
-            let (pools, layers) = (&self.pools, |kind: PoolKind| self.pools[kind].layers);
+            let (pools, layers) = (&self.pools, |kind: PoolKind| {
+                self.pools[kind].layers + u32::from(spare_allowed)
+            });
             assert!(
                 lightmap.layer < layers(PoolKind::Lightmap),
                 "block {block} in the spare"

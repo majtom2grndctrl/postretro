@@ -23,9 +23,38 @@ someone holding the previous version's bundle takes.
    the key it is closest to. Fix the spelling, or remove the key.
    `postretro map`'s edit verbs now read it too, and refuse to edit a map
    below one that does not read.
+3. **Give an NPC that fights with two weapons equipment sets.** An archetype
+   without `equipment` whose attacks name two weapons not built into its rig
+   now fails load, naming the archetype and the weapons, since nothing says
+   which one is in hand. Declare its loadouts with `defineEquipment`, then
+   switch weapons with a `wield` action or step. See "NPC equipment sets" in
+   `docs/scripting-reference.md`.
+4. **Give every stance rest a way out its NPC can fire.** A row to an attack
+   whose weapon fires no projectile in the attack's mode now counts as no way
+   out. A rest left with no other way out fails load, naming the archetype and
+   the rest, where before it loaded and the attack fired nothing. So does a
+   graph whose initial activity, or an initial it seats from there, is such an
+   attack. Give the attack a mode with a `projectile`, or the rest another
+   row.
 
 ### Added
 
+- NPC equipment sets. An archetype declares named sets of carried weapons, worn
+  gear (`defineGear`) and defense-layer capacities with `defineEquipment`. The
+  `equipment` key on an enemy placement or an `entity_spawner` picks a set;
+  without one each NPC draws a set by weight. An NPC holds one weapon in hand
+  and holsters the rest. It switches on a behavior's `wield` action or on
+  `npcs(...).wield(weapon)`, and `npcs(...).equip(set)` changes its set
+  mid-level. `carries` and `wields` read what it holds in guards. Co-op
+  clients draw each NPC's weapons and gear. Run
+  `bin/postretro trenchbroom install` again for the `equipment` key in
+  TrenchBroom. See "NPC equipment sets" in `docs/scripting-reference.md` and
+  "NPC Equipment" in `docs/level_design.md`.
+- Models take the material maps world textures take. Put `_n`, `_s`, `_p`,
+  `_t` and `_e` PNGs beside a model's base-color texture and the character,
+  weapon or prop shows relief, highlights and glow; a glowing weapon in the
+  player's hand blooms. Glow strength is `emissive` in the glTF material's
+  `extras`. See "Model Materials" and "Normal Maps" in `docs/level_design.md`.
 - `postretro trenchbroom install` sets TrenchBroom up for the project it runs
   in, on macOS, Windows and Linux: the game, with your mod as its search path
   and your own FGDs' classes beside Postretro's, and its game path. Run it
@@ -44,9 +73,63 @@ someone holding the previous version's bundle takes.
   in every instance, turned and mirrored ones included. `show` on a face
   gives its alignment as numbers: texels per map unit and repeats across the
   face. See "Retexturing and aligning faces" in `docs/map-agent-guide.md`.
+- `--lightmap-first-generation <lightmap>,<mask>` starts each streamed
+  level's lightmap and mask pools at those layer counts, so a camera-route run
+  shows what a pool's growth, and the compactions after it, cost. A player
+  build warns and ignores it. See "Starting the lightmap pools small for a
+  growth test" in `docs/camera-routes.md`.
+- `--sh-first-generation <slots>` starts each streamed level's probe lighting
+  pool at that many probe slots, so a camera-route run shows what its growth
+  costs. The pool now grows across several frames. A player
+  build warns and ignores it. See "Starting the probe lighting pool small for
+  a growth test" in `docs/camera-routes.md`.
+- Camera-route report rows say what each frame's lightmap installs did. For
+  the lightmap pool and the mask pool: `_repack`, `_repack_copies`,
+  `_compaction_failed`, `_growth_layers_copied` and `_growth_layers_zeroed`.
+  For the lightmap pools' hold: `lightmap_held`, `lightmap_post_hold_delta`,
+  `lightmap_uncharged_bytes`, `lightmap_plan_in_flight` and
+  `lightmap_plan_frames`. The schema stays
+  `postretro.camera_route_playback.v2`, and no field is removed. See "The
+  report" in `docs/camera-routes.md`.
+- Camera-route report rows say what each frame's probe lighting drain did,
+  as one group of fields: `sh_phases_ns`, the drain's CPU time per phase;
+  the upload facts, such as `sh_stream_batches`, `sh_stream_build_ns` and
+  `sh_batch_out`; the budget facts, `sh_budget_ns`, `sh_budget_raised` and
+  `sh_landing_bound_bytes`; and the growth facts, such as `sh_growth_asked`,
+  `sh_grew` and `sh_growth_slots_copied`. The schema stays
+  `postretro.camera_route_playback.v2`, and no field is removed. See "The
+  report" in `docs/camera-routes.md`.
+- `python3 tools/playback_trace_reduce.py stages --record <report>` reads one
+  camera-route report and names each CPU stage's slowest frame, the ten
+  slowest frame times, and what those frames' streaming installs did,
+  including the probe lighting drain's phases and growths. See "Finding the
+  worst frames" in `docs/camera-routes.md`.
+- With `POSTRETRO_TELEMETRY`, each `lightmap_streaming_window` event counts
+  the lightmap pools' holds: `holds`, `hold_deferrals`, `holds_past_ceiling`
+  and `miss_hold` in `delta` and `total`, and `longest_hold_frames` in `now`.
+- Camera-route report rows say more of what each frame's streaming did, in
+  `drain` unless noted. For the lightmap: `lightmap_installed_pairs` and
+  `lightmap_waiter_pairs`, `lightmap_steps_ns`, the time in each step a frame
+  limits, and `lightmap_steps_at_ceiling`, whether a count stopped it with
+  work left. For the probe lighting: `sh_steps_at_ceiling`. For the
+  reflection probes: `probe_admitted_items`, `probe_admitted_bytes`,
+  `probe_installed` and `probe_evicted`, and in `cpu_ns` a `probe_drain`
+  stage, with `probe_writes_us` in `gpu`. A Metal trace labels a reflection
+  probe batch with the `probe` site. The schema stays
+  `postretro.camera_route_playback.v2`, and no field is removed. See "The
+  report" in `docs/camera-routes.md`.
+- With `POSTRETRO_TELEMETRY`, each `lightmap_streaming_window` event counts
+  the blocks that waited on the stream as `miss_stream` in `delta` and
+  `total`.
+- With `POSTRETRO_TELEMETRY`, each `sh_streaming_window` event counts the
+  probe clusters that waited on the stream as `miss_stream` in `delta` and
+  `total`.
 
 ### Changed
 
+- An NPC's attack that cannot fire is skipped: the behavior takes its next
+  row on the same decide, and an NPC already in that attack leaves it on its
+  next decide. Before, the NPC entered the attack and fired nothing.
 - `postretro.toml` refuses an unknown table or key, naming it and its closest
   match, in every command that reads it. `postretro map refs` refuses a
   project whose `postretro.toml` does not read, where it skipped the project's
@@ -61,6 +144,10 @@ someone holding the previous version's bundle takes.
   face's offsets are now the ones TrenchBroom 2026.2 writes; before, about one
   Standard face line in a thousand differed from them in the offset's
   fraction.
+- Sprites (smoke, sparks) have one lighting path. A map compiled without
+  their baked direct light, which `prl-build` warns about when it withholds
+  it, shows them under ambient and dynamic lights only; a second, older path
+  stood in before.
 
 ## 0.3.0 — 2026-12-12
 

@@ -344,6 +344,7 @@ pub(super) fn descriptor(name: &str) -> EntityTypeDescriptor {
         mesh: None,
         health: None,
         behavior: None,
+        equipment: None,
     }
 }
 

@@ -1238,11 +1238,7 @@ fn behavior_descriptor_typedefs_match_the_foundation_enums() {
     );
     assert_eq!(
         ActionVerb::all(),
-        [ActionVerb::Attack {
-            name: "attack".to_string(),
-            at: None,
-            at_default: false,
-        }],
+        [ActionVerb::attack("attack"), ActionVerb::wield("weapon")],
         "`ActionVerb::all()` must retain its representative named payload"
     );
 }
@@ -1300,8 +1296,30 @@ fn mesh_sdk_fields_match_the_keys_the_descriptor_readers_accept() {
             .copied()
             .collect::<BTreeSet<_>>()
     );
-    assert_eq!(
-        sdk_fields("MountDescriptor"),
-        MOUNT_KEYS.iter().copied().collect::<BTreeSet<_>>()
-    );
+    // `MountDescriptor` is an alias, so the SDK can say which maps exclude
+    // each other; its keys are the object keys written in each language.
+    let alias_keys = |text: &str| -> BTreeSet<String> {
+        let mut keys = BTreeSet::new();
+        for (colon, _) in text.match_indices(':') {
+            let before = text[..colon].trim_end().trim_end_matches('?');
+            let start = before
+                .rfind(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .map_or(0, |index| index + 1);
+            let opens_key = before[..start].trim_end().ends_with(['{', ';', ',', '(']);
+            if start < before.len() && opens_key {
+                keys.insert(before[start..].to_owned());
+            }
+        }
+        keys
+    };
+    let mount = registry
+        .iter_types()
+        .find(|registered| registered.name == "MountDescriptor")
+        .expect("the SDK registers `MountDescriptor`");
+    let TypeShape::Alias { typescript, luau } = &mount.shape else {
+        panic!("`MountDescriptor` is an alias type");
+    };
+    let accepted: BTreeSet<String> = MOUNT_KEYS.iter().map(|key| key.to_string()).collect();
+    assert_eq!(alias_keys(typescript), accepted, "TypeScript: {typescript}");
+    assert_eq!(alias_keys(luau), accepted, "Luau: {luau}");
 }

@@ -42,6 +42,7 @@ fn player(assistable: Option<Assistable>) -> EntityTypeDescriptor {
             state_ids: Default::default(),
             table_revision: 0,
         }),
+        equipment: None,
     }
 }
 

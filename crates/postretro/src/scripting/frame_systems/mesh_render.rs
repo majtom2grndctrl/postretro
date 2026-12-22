@@ -2902,6 +2902,7 @@ mod tests {
             }),
             health: None,
             behavior: None,
+            equipment: None,
         };
         assert!(
             crate::scripting::builtins::net_descriptor::materialize_net_mesh_presentation(

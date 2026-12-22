@@ -1,0 +1,266 @@
+// Game: Postretro
+// Format: Standard
+// Model materials gallery: every dev weapon and character in a row under
+// static lights. Walk the row to see each model's highlight, relief and glow.
+// entity 0
+{
+"classname" "worldspawn"
+"wad" ""
+"_tb_mod" "dev"
+// floor
+{
+( 272 -16 -16 ) ( 272 1408 0 ) ( 272 1408 -16 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -16 1408 -16 ) ( -16 -16 0 ) ( -16 -16 -16 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 272 1408 -16 ) ( -16 1408 0 ) ( -16 1408 -16 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -16 -16 -16 ) ( 272 -16 0 ) ( 272 -16 -16 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -16 1408 0 ) ( 272 -16 0 ) ( -16 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -16 -16 -16 ) ( 272 1408 -16 ) ( -16 1408 -16 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// ceiling
+{
+( 272 -16 144 ) ( 272 1408 160 ) ( 272 1408 144 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -16 1408 144 ) ( -16 -16 160 ) ( -16 -16 144 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 272 1408 144 ) ( -16 1408 160 ) ( -16 1408 144 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -16 -16 144 ) ( 272 -16 160 ) ( 272 -16 144 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -16 1408 160 ) ( 272 -16 160 ) ( -16 -16 160 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -16 -16 144 ) ( 272 1408 144 ) ( -16 1408 144 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// west wall
+{
+( 0 -16 0 ) ( 0 1408 144 ) ( 0 1408 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -16 1408 0 ) ( -16 -16 144 ) ( -16 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 1408 0 ) ( -16 1408 144 ) ( -16 1408 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -16 -16 0 ) ( 0 -16 144 ) ( 0 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -16 1408 144 ) ( 0 -16 144 ) ( -16 -16 144 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( -16 -16 0 ) ( 0 1408 0 ) ( -16 1408 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// east wall
+{
+( 272 -16 0 ) ( 272 1408 144 ) ( 272 1408 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 256 1408 0 ) ( 256 -16 144 ) ( 256 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 272 1408 0 ) ( 256 1408 144 ) ( 256 1408 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 256 -16 0 ) ( 272 -16 144 ) ( 272 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 256 1408 144 ) ( 272 -16 144 ) ( 256 -16 144 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 256 -16 0 ) ( 272 1408 0 ) ( 256 1408 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// south wall
+{
+( 256 -16 0 ) ( 256 0 144 ) ( 256 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 0 ) ( 0 -16 144 ) ( 0 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 256 0 0 ) ( 0 0 144 ) ( 0 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 -16 0 ) ( 256 -16 144 ) ( 256 -16 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 0 144 ) ( 256 -16 144 ) ( 0 -16 144 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 -16 0 ) ( 256 0 0 ) ( 0 0 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+// north wall
+{
+( 256 1392 0 ) ( 256 1408 144 ) ( 256 1408 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 1408 0 ) ( 0 1392 144 ) ( 0 1392 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 256 1408 0 ) ( 0 1408 144 ) ( 0 1408 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 1392 0 ) ( 256 1392 144 ) ( 256 1392 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 1408 144 ) ( 256 1392 144 ) ( 0 1392 144 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+( 0 1392 0 ) ( 256 1408 0 ) ( 0 1408 0 ) 50-free-textures/concrete_pavement_036 0 0 0 1 1
+}
+}
+// player spawn, facing +X toward the row
+{
+"classname" "player_spawn"
+"origin" "48 64 24"
+"angles" "0 0 0"
+}
+// c4
+{
+"classname" "prop_mesh"
+"origin" "184 76 44"
+"model" "models/cyberpunk_weapons/c4/model.gltf"
+"angles" "0 90 0"
+}
+// grenade
+{
+"classname" "prop_mesh"
+"origin" "184 132 44"
+"model" "models/cyberpunk_weapons/grenade/model.gltf"
+"angles" "0 90 0"
+}
+// grenade_launcher
+{
+"classname" "prop_mesh"
+"origin" "184 188 44"
+"model" "models/cyberpunk_weapons/grenade_launcher/model.gltf"
+"angles" "0 90 0"
+}
+// melee_baton
+{
+"classname" "prop_mesh"
+"origin" "184 244 44"
+"model" "models/cyberpunk_weapons/melee_baton/model.gltf"
+"angles" "0 90 0"
+}
+// pistol
+{
+"classname" "prop_mesh"
+"origin" "184 300 44"
+"model" "models/cyberpunk_weapons/pistol/model.gltf"
+"angles" "0 90 0"
+}
+// revolver
+{
+"classname" "prop_mesh"
+"origin" "184 356 44"
+"model" "models/cyberpunk_weapons/revolver/model.gltf"
+"angles" "0 90 0"
+}
+// rifle
+{
+"classname" "prop_mesh"
+"origin" "184 412 44"
+"model" "models/cyberpunk_weapons/rifle/model.gltf"
+"angles" "0 90 0"
+}
+// rpg
+{
+"classname" "prop_mesh"
+"origin" "184 468 44"
+"model" "models/cyberpunk_weapons/rpg/model.gltf"
+"angles" "0 90 0"
+}
+// sci_fi_weapon
+{
+"classname" "prop_mesh"
+"origin" "184 524 44"
+"model" "models/cyberpunk_weapons/sci_fi_weapon/model.gltf"
+"angles" "0 90 0"
+}
+// shotgun
+{
+"classname" "prop_mesh"
+"origin" "184 580 44"
+"model" "models/cyberpunk_weapons/shotgun/model.gltf"
+"angles" "0 90 0"
+}
+// smg
+{
+"classname" "prop_mesh"
+"origin" "184 636 44"
+"model" "models/cyberpunk_weapons/smg/model.gltf"
+"angles" "0 90 0"
+}
+// sniper
+{
+"classname" "prop_mesh"
+"origin" "184 692 44"
+"model" "models/cyberpunk_weapons/sniper/model.gltf"
+"angles" "0 90 0"
+}
+// ar_4
+{
+"classname" "prop_mesh"
+"origin" "184 748 44"
+"model" "models/ar_4/limitator.gltf"
+"angles" "0 90 0"
+}
+// exo_red
+{
+"classname" "prop_mesh"
+"origin" "184 816 0"
+"model" "models/exo_red/model.gltf"
+"angles" "0 180 0"
+}
+// cyberpunk_warrior_f
+{
+"classname" "prop_mesh"
+"origin" "184 896 0"
+"model" "models/cyberpunk_warrior_f/model.gltf"
+"angles" "0 180 0"
+}
+// rodin_sci-fi_trooper_m
+{
+"classname" "prop_mesh"
+"origin" "184 976 0"
+"model" "models/rodin_sci-fi_trooper_m/model.gltf"
+"angles" "0 180 0"
+}
+// limitator
+{
+"classname" "prop_mesh"
+"origin" "184 1056 0"
+"model" "models/limitator/model.gltf"
+"angles" "0 180 0"
+}
+// mutant
+{
+"classname" "prop_mesh"
+"origin" "184 1136 0"
+"model" "models/mutant/model.gltf"
+"angles" "0 180 0"
+}
+// mutant_arm_cannon
+{
+"classname" "prop_mesh"
+"origin" "184 1216 0"
+"model" "models/mutant_arm_cannon/model.gltf"
+"angles" "0 180 0"
+}
+// decraniated_low_poly_retro_pixel
+{
+"classname" "prop_mesh"
+"origin" "184 1296 0"
+"model" "models/decraniated_low_poly_retro_pixel/model.gltf"
+"angles" "0 180 0"
+}
+// key light 0
+{
+"classname" "light"
+"origin" "72 99 96"
+"light" "300"
+"_falloff_range" "1024"
+"_tags" "key0"
+}
+// key light 1
+{
+"classname" "light"
+"origin" "72 298 96"
+"light" "300"
+"_falloff_range" "1024"
+"_tags" "key1"
+}
+// key light 2
+{
+"classname" "light"
+"origin" "72 497 96"
+"light" "300"
+"_falloff_range" "1024"
+"_tags" "key2"
+}
+// key light 3
+{
+"classname" "light"
+"origin" "72 696 96"
+"light" "300"
+"_falloff_range" "1024"
+"_tags" "key3"
+}
+// key light 4
+{
+"classname" "light"
+"origin" "72 895 96"
+"light" "300"
+"_falloff_range" "1024"
+"_tags" "key4"
+}
+// key light 5
+{
+"classname" "light"
+"origin" "72 1094 96"
+"light" "300"
+"_falloff_range" "1024"
+"_tags" "key5"
+}
+// key light 6
+{
+"classname" "light"
+"origin" "72 1293 96"
+"light" "300"
+"_falloff_range" "1024"
+"_tags" "key6"
+}

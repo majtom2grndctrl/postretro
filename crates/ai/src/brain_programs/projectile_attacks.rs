@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use postretro_entities::EntityTypeDescriptor;
-use postretro_foundation::{BehaviorGraphDescriptor, ResolutionMode};
+use postretro_foundation::BehaviorGraphDescriptor;
 
 /// Descriptor-owned projectile tuning resolved once for a weapon-referencing
 /// attack. This stays beside bound programs rather than on `BrainComponent` so
@@ -69,25 +69,25 @@ impl ResolvedProjectileAttack {
             .or(self.descriptor.projectile.as_ref())
             .expect("resolved projectile weapon")
     }
-
-    pub(crate) fn descriptor(&self) -> &Arc<postretro_foundation::WeaponDescriptor> {
-        &self.descriptor
-    }
 }
 
 pub(super) fn resolve_projectile_attacks(
     graph: &BehaviorGraphDescriptor,
+    live: Option<&BehaviorGraphDescriptor>,
     descriptors: &[EntityTypeDescriptor],
     warned: &mut HashSet<String>,
 ) -> HashMap<String, ResolvedProjectileAttack> {
     // Several named graph attacks may reference one physical weapon. Share
-    // its retained descriptor identity so controller sync sees replacement
-    // only when the descriptor generation changes, never when the alias does.
+    // one retained descriptor Arc across those bound attacks, so their
+    // resolved tuning reuses the same weapon descriptor.
     let mut weapons = HashMap::<&str, Arc<postretro_foundation::WeaponDescriptor>>::new();
     graph
         .attacks
         .iter()
         .filter_map(|(attack_name, attack)| {
+            // Contact/weapon kind belongs to the retained graph structure.
+            attack.weapon.as_ref()?;
+            let attack = effective_attack(graph, live, attack_name).unwrap_or(attack);
             let weapon_name = attack.weapon.as_deref()?;
             let resolved = crate::scripting::builtins::data_archetype::find_descriptor(
                 descriptors,
@@ -95,21 +95,7 @@ pub(super) fn resolve_projectile_attacks(
             )
             .and_then(|descriptor| descriptor.weapon.as_ref())
             .and_then(|weapon| {
-                // The attack fires its mode, else the weapon's default.
-                // stat-seam: descriptor read, resolving that mode over the bases.
-                let mode = match attack.mode.as_deref() {
-                    Some(name) => Some(weapon.mode_index(name)?),
-                    None => weapon.default_mode_index(),
-                };
-                let listed = mode.and_then(|index| weapon.modes.get(usize::from(index)));
-                let resolution =
-                    listed.map_or(weapon.resolution, |mode| mode.resolution_over(weapon.resolution));
-                if resolution != ResolutionMode::Projectile {
-                    return None;
-                }
-                listed
-                    .and_then(|mode| mode.projectile.as_ref())
-                    .or(weapon.projectile.as_ref())?;
+                let mode = weapon.resolve_projectile_attack_mode(attack.mode.as_deref())?.index;
                 let descriptor = weapons
                     .entry(weapon_name)
                     .or_insert_with(|| Arc::new(weapon.clone()));
@@ -137,4 +123,27 @@ pub(super) fn resolve_projectile_attacks(
             }
         })
         .collect()
+}
+
+/// Reload changes weapon identity and mode by stable alias, without replacing
+/// the retained graph's seating, rows or other attack tuning.
+pub(super) fn effective_attack<'a>(
+    graph: &'a BehaviorGraphDescriptor,
+    live: Option<&'a BehaviorGraphDescriptor>,
+    name: &str,
+) -> Option<&'a postretro_foundation::AttackParams> {
+    live.and_then(|live| live.attacks.get(name))
+        .or_else(|| graph.attacks.get(name))
+}
+
+impl super::BrainEntityPrograms {
+    /// Availability reads bind-time resolution, never weapon descriptors on a tick.
+    pub(crate) fn attack_available(&self, name: &str) -> bool {
+        self.graph.attacks.get(name).is_some_and(|attack| {
+            attack.weapon.is_none()
+                || self
+                    .resolved_projectile_attack(name)
+                    .is_some_and(|resolved| self.wields_weapon(resolved.canonical_weapon_name()))
+        })
+    }
 }

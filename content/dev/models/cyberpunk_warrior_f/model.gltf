@@ -643,6 +643,7 @@
 		{
 			"doubleSided": true,
 			"name": "rebaked",
+			"extras": { "emissive": 2.0 },
 			"pbrMetallicRoughness": {
 				"baseColorTexture": {
 					"index": 0

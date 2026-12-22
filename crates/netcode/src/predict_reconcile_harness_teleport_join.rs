@@ -168,6 +168,7 @@ fn teleport_join_unmerged_refresh_paces_failing_merges_at_the_resend_cadence() {
                     local_player: true,
                     entity_class: Some("player".to_string()),
                     active_weapon_archetype: None,
+                    npc_equipment: None,
                     projectile_presentation: None,
                     presentation_binding: None,
                     rays_pass: false,

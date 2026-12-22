@@ -278,7 +278,15 @@ where
                 .get_component::<BrainComponent>(outcome.id)
                 .is_err()
         {
-            weapons.remove_actor(outcome.id);
+            if registry.npc_death_has_settled(outcome.id)
+                || registry
+                    .get_component::<BrainComponent>(outcome.id)
+                    .is_err()
+            {
+                weapons.remove_actor(outcome.id);
+            } else {
+                weapons.cancel_actor(outcome.id);
+            }
             continue;
         }
 

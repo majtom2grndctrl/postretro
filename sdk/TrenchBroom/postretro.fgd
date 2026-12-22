@@ -80,6 +80,7 @@
 // `AiEnemy`; no engine-provided enemy archetype is implied here.
 @BaseClass = AiEnemy
 [
+    equipment(string) : "Equipment set (blank = weighted draw)" : ""
     enabled_on_spawn(choices) : "Enabled on spawn" : 1 =
     [
         0 : "Off (hold aggro)"
@@ -393,6 +394,7 @@
     size(-8 -8 -8, 8 8 8)
     = entity_spawner : "Enemy Spawner"
 [
+    equipment(string) : "Equipment set for every spawn (blank = draw per NPC)" : ""
     angles(angles) : "Facing (pitch yaw roll, degrees)" : "0 0 0"
     archetype(string) : "AI enemy archetype canonical name" : ""
     count(integer) : "Enemies spawned per fire (0 disables)" : 0

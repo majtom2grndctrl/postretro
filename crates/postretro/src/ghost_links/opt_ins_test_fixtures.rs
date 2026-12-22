@@ -24,6 +24,7 @@ pub(crate) fn descriptor(name: &str, ghost: bool) -> EntityTypeDescriptor {
         mesh: None,
         health: None,
         behavior: None,
+        equipment: None,
     }
 }
 

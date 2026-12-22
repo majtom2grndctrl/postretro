@@ -5,8 +5,13 @@
 // after the frame's last drain, once per frame); SH's per-frame tally is
 // cluster-frames (a drawn cluster not Sampleable at the frame's first target
 // update, once per frame); SH's episode buckets count episodes, each filed by
-// its first frame. The spawn step admits a level-entry burst at the play cap,
-// which production settles at its own cap and presents nothing, so its
+// its first frame, or in the wait's bucket (`waiting_on_stream`) if any of
+// its frames waited.
+//
+// An episode the spawn step filed elsewhere can move into the wait's bucket
+// after it, so an after-spawn bucket can be negative; the buckets still sum
+// to the episodes. The spawn step admits a level-entry burst at the play
+// cap, which production settles at its own cap and presents nothing, so its
 // figures stay out of the after-spawn totals.
 
 use postretro_renderer::{LightmapMissBuckets, ShMissBuckets};
@@ -17,7 +22,7 @@ use super::frame_driver::FrameOutcome;
 use super::sh_walk::ShRunStats;
 use crate::lightmap_streaming::controller::LightmapResidencyCounters;
 
-const LIGHTMAP_CAUSES: [&str; 9] = [
+const LIGHTMAP_CAUSES: [&str; 11] = [
     "outside_reach",
     "read_in_flight",
     "waiting_on_permit",
@@ -25,11 +30,13 @@ const LIGHTMAP_CAUSES: [&str; 9] = [
     "held_by_drain_budget",
     "awaiting_renderer_drain",
     "deferred_by_pool",
+    "waiting_on_hold",
+    "waiting_on_stream",
     "refused",
     "failed",
 ];
 
-fn lightmap_causes(b: &LightmapMissBuckets) -> [u64; 9] {
+fn lightmap_causes(b: &LightmapMissBuckets) -> [u64; 11] {
     [
         b.outside_reach,
         b.read_in_flight,
@@ -38,28 +45,32 @@ fn lightmap_causes(b: &LightmapMissBuckets) -> [u64; 9] {
         b.held_by_drain_budget,
         b.awaiting_renderer_drain,
         b.deferred_by_pool,
+        b.waiting_on_hold,
+        b.waiting_on_stream,
         b.refused,
         b.failed,
     ]
 }
 
-const SH_CAUSES: [&str; 8] = [
+const SH_CAUSES: [&str; 9] = [
     "outside_reach",
     "trimmed_by_pressure",
     "read_in_flight",
     "held_by_drain_budget",
+    "waiting_on_stream",
     "awaiting_compose",
     "failed",
     "device_limited",
     "at_whole_map_cap",
 ];
 
-fn sh_causes(b: &ShMissBuckets) -> [u64; 8] {
+fn sh_causes(b: &ShMissBuckets) -> [u64; 9] {
     [
         b.outside_reach,
         b.trimmed_by_pressure,
         b.read_in_flight,
         b.held_by_drain_budget,
+        b.waiting_on_stream,
         b.awaiting_compose,
         b.failed,
         b.device_limited,
@@ -73,7 +84,7 @@ fn add<const N: usize>(into: &mut [u64; N], from: [u64; N]) {
     }
 }
 
-fn causes_line<const N: usize>(names: [&str; N], values: [u64; N]) -> String {
+fn causes_line<const N: usize, T: std::fmt::Display>(names: [&str; N], values: [T; N]) -> String {
     names
         .iter()
         .zip(values)
@@ -86,7 +97,7 @@ fn causes_line<const N: usize>(names: [&str; N], values: [u64; N]) -> String {
 /// its count beside the walk's own tally over every drawn block.
 #[derive(Debug, Default, Clone, Copy)]
 struct LightmapLate {
-    buckets: [u64; 9],
+    buckets: [u64; 11],
     /// The controller's drawn-not-resident block-frames.
     controller: u64,
     /// The walk's tally past the controller's, summed per frame. Expected 0:
@@ -118,7 +129,7 @@ impl LightmapLate {
 /// One step kind's late SH cluster-frames by cause, classified every frame.
 #[derive(Debug, Default, Clone, Copy)]
 struct ShLateFrames {
-    buckets: [u64; 8],
+    buckets: [u64; 9],
 }
 
 #[derive(Debug, Default, Clone)]
@@ -227,8 +238,8 @@ impl BudgetTallies {
         );
         let (after, at_spawn) = episodes(sh);
         println!(
-            "   SH late episodes by cause (episodes, filed by each episode's first frame): after \
-             spawn {}; spawn step {}",
+            "   SH late episodes by cause (episodes, filed by each episode's first frame, or the \
+             wait's if any frame waited): after spawn {}; spawn step {}",
             causes_line(SH_CAUSES, after),
             causes_line(SH_CAUSES, at_spawn),
         );
@@ -275,10 +286,13 @@ impl BudgetTallies {
     }
 }
 
-/// SH's episode buckets after the spawn step and at it.
-fn episodes(sh: &ShRunStats) -> ([u64; 8], [u64; 8]) {
-    let at_spawn = sh_causes(&sh.spawn_buckets);
-    let mut after = sh_causes(&sh.counters.miss_buckets);
+/// SH's episode buckets after the spawn step and at it. An after-spawn
+/// bucket is negative when episodes the spawn step filed there moved into
+/// the wait's bucket later.
+fn episodes(sh: &ShRunStats) -> ([i64; 9], [i64; 9]) {
+    let signed = |buckets: [u64; 9]| buckets.map(|value| i64::try_from(value).unwrap_or(i64::MAX));
+    let at_spawn = signed(sh_causes(&sh.spawn_buckets));
+    let mut after = signed(sh_causes(&sh.counters.miss_buckets));
     for (total, spawn) in after.iter_mut().zip(at_spawn) {
         *total -= spawn;
     }
@@ -416,10 +430,52 @@ mod tests {
         assert_eq!(keys["sh_episodes_read_in_flight"], json!(1));
         assert_eq!(keys["sh_episodes_read_in_flight_spawn"], json!(2));
         assert_eq!(keys["sh_episodes_held_by_drain_budget"], json!(1));
+        assert_eq!(keys["sh_frames_waiting_on_stream"], json!(0));
+        assert_eq!(keys["sh_episodes_waiting_on_stream"], json!(0));
         assert_eq!(keys["same_class_cuts"], json!(4));
         assert_eq!(keys["same_class_cuts_spawn"], json!(1));
         assert_eq!(keys["drains"], json!(8));
         assert_eq!(keys["drains_admitting"], json!(4));
         assert_eq!(keys["drain_admitted_bytes_max"], json!(10));
+    }
+
+    // AC 35 (P69): the wait's bucket is a tally key beside the others, per
+    // frame and per episode; an episode the spawn step filed read in flight
+    // that moved into the wait's bucket after it reads as a fall there.
+    #[test]
+    fn sh_tallies_name_the_wait_bucket_and_a_moved_episode() {
+        let waiting = ShMissBuckets {
+            waiting_on_stream: 1,
+            ..ShMissBuckets::default()
+        };
+        let outcome = FrameOutcome {
+            sh_miss_frames: Some(waiting),
+            ..FrameOutcome::default()
+        };
+        let mut tallies = BudgetTallies::default();
+        for _ in 0..3 {
+            tallies.add(false, &outcome);
+        }
+        let sh = ShRunStats {
+            spawn_buckets: ShMissBuckets {
+                read_in_flight: 2,
+                ..ShMissBuckets::default()
+            },
+            counters: crate::sh_streaming::controller::ShResidencyCounters {
+                misses: 2,
+                miss_buckets: ShMissBuckets {
+                    read_in_flight: 1,
+                    waiting_on_stream: 1,
+                    ..ShMissBuckets::default()
+                },
+                ..Default::default()
+            },
+            ..ShRunStats::default()
+        };
+        let keys = tallies.json(Some(&sh));
+        assert_eq!(keys["sh_frames_waiting_on_stream"], json!(3));
+        assert_eq!(keys["sh_episodes_waiting_on_stream"], json!(1));
+        assert_eq!(keys["sh_episodes_read_in_flight"], json!(-1));
+        assert_eq!(keys["sh_episodes_read_in_flight_spawn"], json!(2));
     }
 }

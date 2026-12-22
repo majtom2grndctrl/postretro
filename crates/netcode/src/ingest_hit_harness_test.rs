@@ -342,6 +342,7 @@ fn descriptor(name: &str, placement: WeaponPlacementDescriptor) -> EntityTypeDes
         mesh: None,
         health: None,
         behavior: None,
+        equipment: None,
     }
 }
 
@@ -809,6 +810,7 @@ fn retaliation_graph() -> BehaviorGraphDescriptor {
         ai: Default::default(),
         knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
+            rest_exits: Default::default(),
             initial: "engaged".into(),
             activities: BTreeMap::from([(
                 "engaged".into(),

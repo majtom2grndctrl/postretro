@@ -322,7 +322,6 @@ impl App {
                 return true;
             }
         };
-        let compose_submitted = sh_frame_result.compose_submitted;
         if let Err(err) = session.apply_sh_streaming_outcome(sh_frame_result.outcome, renderer) {
             self.exit_result = Err(err);
             event_loop.exit();
@@ -336,7 +335,6 @@ impl App {
                 return true;
             }
         };
-        session.mark_sh_streaming_compose_submitted(compose_submitted);
         if export_focus_rects {
             session.ui_focus_rects = Some(renderer.export_ui_focus_rects());
         }

@@ -347,6 +347,7 @@ impl Fixture {
             &mut observer.prediction,
             &self.descriptors,
             &self.zones,
+            &Default::default(),
             None,
             &self.world,
             &postretro_collision::EnvironmentVolumes::empty(),

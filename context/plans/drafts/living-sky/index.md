@@ -19,10 +19,12 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 - **A broken sky never stops the build.** A missing or unreadable sky draws the texture's own PNG as an opaque wall. A layer with an unknown kind, a missing image or a bad value is dropped. Each warns, naming the sky, the layer and the field: `materials_toml` sets this policy.
 
 **Authoring**
-- **Skies are defined in script** (owner), so an author can share tokens, build parts and derive variants. A definition runs once and returns plain data. Nothing in it runs per frame.
+- **Skies are defined in script** (owner), so an author can share tokens, build shared layers and derive variants. A definition returns plain data. Nothing in it runs per frame.
 - **The build reads them through the helper that already evaluates level scripts.** One module at the mod root lists the mod's skies; the helper evaluates that module alone, so a fault elsewhere in the mod cannot take the sky down. `prl-build` links no script engine.
 - **One validator, both readers.** Compiler and engine check the same data by the same code, in a crate with no script engine. The skip map comes from there too, so live preview skips as a baked level does.
-- **Development builds preview live.** Saving a sky script or image updates the running level, and warns when the baked light no longer matches. Which faces are sky still needs a recompile. A shipped game never evaluates a sky.
+- **Everything is named by its `const`** (owner), as damage types are: a control, a sky layer, a sky. `materials.toml` uses the sky's name. Luau passes the name first.
+- **One bad layer costs one layer** (owner). A script error inside a `defineSkyLayer` function becomes a note in the data; the validator drops that layer and warns with its name. Without this, an error would reach any level script that imports the sky, stop the build, and in play cost the level all its reactions. An error outside a layer function follows the importing script's own rules.
+- **Development builds preview live.** Saving a sky script or image updates the running level, and warns when the baked light no longer matches. Which faces are sky still needs a recompile. A shipped game draws the baked sky and never reads one from script.
 
 **What a sky is**
 - **An ordered list of layers, farthest first** (owner). Each layer covers what comes before it by its alpha. The layer is the unit later work adds to: a closed set of kinds in the engine, with no modder shaders and no placeholder kinds.
@@ -59,18 +61,19 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 - **Second stride: baked sky light follows the controls** (owner). The bake stores the sky's light at its authored values, plus one contribution for each control that changes it, scaled live as animated baked lights are. A control's end states are right; part-way, and where two controls drive one layer, the light is an approximation. The stride opens with a bake test of this rule, and its cost goes to the owner before the rest is built.
 
 **Control**
-- **A sky declares named controls**, each a number from 0 to 1 with a value at level load. 1 is whole and 0 is gone. A level script moves them; one event can move several, each at its own pace.
-- **State, not events.** A control applies on the host at its next tick, in call order, and replicates as `setGhostAudio` does, so a late joiner sees the same blackout. Level load restores authored values. Across a seamless seam, a control keeps its value and its running ramp where both levels show a sky of that name with that control (owner). Drift and cycles run on each peer's own clock and may differ.
+- **A control is its own definition, shared by the mod** (owner): a number from 0 to 1 with a start value. 1 is whole and 0 is gone. Two skies that use one control change together. A level script moves controls; one event can move several, each at its own pace.
+- **A level holds the controls its skies use.** Moving any other does nothing. One name with two start values warns, and the first stands.
+- **State, not events.** A control applies on the host at its next tick, in call order, and replicates as `setGhostAudio` does, so a late joiner sees the same blackout. Level load restores start values. Across a seamless seam, a control keeps its value and its running ramp where skies in both levels use it (owner). Drift and cycles run on each peer's own clock and may differ.
 - **Flashes are limited from the first version.** With the flash limiter on, a control crosses its range in no less than 250 ms and flashes at most three times in any second; at most three sweeps start in any second, and one refused is not drawn; `stutter` becomes `cut`. Always, a cycle shorter than 500 ms is raised to it, and warns. Limits are per peer and never reach a script or the wire. Extends `rendering_pipeline.md` §7.8.
 
 **Bounds**
-- A sky holds up to 16 layers, 8 controls and 4 bindings on a property. A level's sky images hold up to 32 MiB decoded, counted before upload. A sky that would pass it is dropped as a broken one is.
+- A sky holds up to 16 layers and 4 bindings on a property; a level holds up to 16 controls. A level's sky images hold up to 32 MiB decoded, counted before upload. A sky that would pass it is dropped as a broken one is.
 
 **Shipping**
 - **Strides merge separately** (owner). The first is every Decision not marked second stride.
 - **The rooftop sky ships as dev content**, with the owner's chosen look: Path, Example sky.
 - **`ip-check.md`'s design rules bind the build.**
-- `docs/level_design.md`, `docs/map-agent-guide.md`, `docs/scripting-reference.md` and SDK doc comments change with the stride that makes them false. The Build Summary lists each sky: layers, controls, image bytes decoded and stored, share of tiles empty and solid, face count.
+- `docs/level_design.md`, `docs/map-agent-guide.md`, `docs/scripting-reference.md` and SDK doc comments change with the stride that makes them false. The Build Summary lists each sky: layers, dropped layers, controls, image bytes decoded and stored, share of tiles empty and solid, face count.
 
 **Not doing**
 - Merging layers in the bake: flattening still art is the author's choice.
@@ -83,66 +86,79 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 - A quality option: decided from the measured cost, not before it.
 
 ### Scripting surface
-**Proposed; the owner is shaping it.** Open questions A1 to A7 name the choices, and `research.md` §7 shows each rival in code. Names that already exist in the SDK: `defineReaction`, `wait`, `playSound`, `screenShake`.
+**The shape is settled; open questions A1, A3, A5, A6 and A7 are the owner's next picks.** `research.md` §7 shows each rival in code. `defineReaction`, `wait`, `playSound` and `screenShake` already exist.
 
-Tokens and parts are ordinary modules:
+Tokens are ordinary values. Controls and layers are defined once and shared:
 
 ```ts
 // skies/tokens.ts — linear RGB, as UI theme colours are
 export const night = { moon: [0.10, 0.16, 0.17], sodium: [0.62, 0.20, 0.075], zenith: [0.01, 0.02, 0.03], haze: [0.10, 0.04, 0.02] } as const;
 
-// skies/parts.ts
-import { type Control, type PlaneLayer, reveal, skyPlane } from "postretro/sky";
+// skies/controls.ts
+import { defineSkyControl } from "postretro/sky";
 
-export const cloudDeck = ({ clear, ...over }: Partial<PlaneLayer> & { clear: Control }) =>
+export const power = defineSkyControl();            // starts at 1
+export const clouds = defineSkyControl();
+export const tower = defineSkyControl();
+export const dust = defineSkyControl({ start: 0 });
+export const strike = defineSkyControl({ start: 0 });
+export const storm = defineSkyControl({ start: 0 });
+
+// skies/layers.ts
+import { cycle, defineSkyLayer, reveal, skyPlane, skyStrip, type PlaneLayer, type SkyControl } from "postretro/sky";
+
+type CloudDeckProps = { clear: SkyControl } & Partial<Pick<PlaneLayer, "height" | "texel" | "speed" | "glow">>;
+
+export const cloudDeck = defineSkyLayer(({ clear, height = 300, texel = 4.5, speed = 8, glow }: CloudDeckProps) =>
   skyPlane({
-    image: "skies/clouds",       // clouds.png, clouds_n.png
-    height: 300,                 // metres
-    texel: 4.5,                  // metres
-    speed: 8,                    // metres a second
+    image: "skies/clouds",                        // clouds.png, clouds_n.png
+    height,                                       // metres
+    texel,                                        // metres
+    speed,                                        // metres a second
+    glow,
     presence: reveal(clear, { order: "skies/opening", span: 4000, facing: 17 }),
-    ...over,
-  });
+  }));
+
+export const downtown = defineSkyLayer(({ power, tower }: { power: SkyControl; tower: SkyControl }) => [
+  skyStrip({ image: "skies/far_city", distance: 900, glow: reveal(power, { order: "skies/far_power" }) }),
+  skyStrip({
+    image: "skies/near_city",                     // near_city.png, near_city_e.png
+    distance: 240,                                // metres; absent: no parallax
+    glow: [
+      reveal(power, { order: "skies/near_power", edge: "stutter" }),
+      cycle({ map: "skies/near_life", seconds: 280 }),
+    ],
+    presence: reveal(tower, { order: "skies/near_fall" }),
+  }),
+]);
 ```
 
-A sky declares its controls and hands them to its parts. Layers run farthest first:
+A sky lists its layers farthest first:
 
 ```ts
 // skies/rooftop.ts
-import { cycle, defineSky, ramp, reveal, skyPlane, skyStrip, sweep } from "postretro/sky";
-import { cloudDeck } from "./parts";
+import { defineSky, ramp, reveal, skyPlane, skyStrip, sweep } from "postretro/sky";
+import { clouds, dust, power, storm, strike, tower } from "./controls";
+import { cloudDeck, downtown } from "./layers";
 import { night } from "./tokens";
 
 export const rooftop = defineSky({
-  name: "rooftop_night",
-  controls: { power: 1, clouds: 1, tower: 1, dust: 0, strike: 0, storm: 0 },
-  build: ({ power, clouds, tower, dust, strike, storm }) => ({
-    zenith: night.zenith,
-    horizon: night.haze,
-    wind: 0,                                      // degrees, as TrenchBroom's angle
-    moon: { angles: [-40, 200, 0], color: night.moon },
-    cityGlow: { color: night.sodium, strength: ramp(power, 0.14, 1) },
-    layers: [
-      skyPlane({ image: "skies/stars", height: 2000, texel: 23 }),
-      cloudDeck({ clear: clouds, height: 780, texel: 8, speed: 3 }),
-      cloudDeck({
-        clear: clouds,
-        speed: ramp(storm, 8, 60),
-        glow: sweep(strike, { order: ["skies/bolt_a", "skies/bolt_b"], width: 0.1 }),
-      }),
-      skyStrip({ image: "skies/far_city", distance: 900, glow: reveal(power, { order: "skies/far_power" }) }),
-      skyStrip({
-        image: "skies/near_city",                 // near_city.png, near_city_e.png
-        distance: 240,                            // metres; absent: no parallax
-        glow: [
-          reveal(power, { order: "skies/near_power", edge: "stutter" }),
-          cycle({ map: "skies/near_life", seconds: 280 }),
-        ],
-        presence: reveal(tower, { order: "skies/near_fall" }),
-      }),
-      skyStrip({ image: "skies/dust", distance: 200, arc: 90, facing: 17, presence: reveal(dust, { order: "skies/dust_rise" }) }),
-    ],
-  }),
+  zenith: night.zenith,
+  horizon: night.haze,
+  wind: 0,                                        // degrees, as TrenchBroom's angle
+  moon: { angles: [-40, 200, 0], color: night.moon },
+  cityGlow: { color: night.sodium, strength: ramp(power, 0.14, 1) },
+  layers: [
+    skyPlane({ image: "skies/stars", height: 2000, texel: 23 }),
+    cloudDeck({ clear: clouds, height: 780, texel: 8, speed: 3 }),
+    cloudDeck({
+      clear: clouds,
+      speed: ramp(storm, 8, 60),
+      glow: sweep(strike, { order: ["skies/bolt_a", "skies/bolt_b"], width: 0.1 }),
+    }),
+    downtown({ power, tower }),
+    skyStrip({ image: "skies/dust", distance: 200, arc: 90, facing: 17, presence: reveal(dust, { order: "skies/dust_rise" }) }),
+  ],
 });
 
 // skies.ts, at the mod root
@@ -153,39 +169,56 @@ export default [rooftop];
 `materials.toml` links a texture to a sky by name:
 
 ```toml
-["sky/rooftop_night"]
-sky = "rooftop_night"
+["sky/rooftop"]
+sky = "rooftop"
 ```
 
-A level script moves the controls:
+A level script moves controls, and needs only their file:
 
 ```ts
 import { defineReaction, wait } from "postretro";
 import { playSound, screenShake } from "postretro/ui";
-import { rooftop } from "../skies/rooftop";
+import { clouds, dust, power, strike, tower } from "../skies/controls";
 
 export function setupLevel(_ctx: unknown) {
   return {
     reactions: [
-      defineReaction("transformerDestroyed", rooftop.set({ power: 0 }, { periodMs: 6000 })),
+      defineReaction("transformerDestroyed", power.set(0, { periodMs: 6000 })),
       defineReaction("towerFalls", { sequence: [
-        rooftop.set({ tower: 0 }, { periodMs: 4000 }),
+        tower.set(0, { periodMs: 4000 }),
         playSound("collapse"),
         screenShake(8, 1500),
         wait(900),
-        rooftop.set({ dust: 1 }, { periodMs: 4000 }),
+        dust.set(1, { periodMs: 4000 }),
         wait(1600),
-        rooftop.set({ clouds: 0 }, { periodMs: 10000 }),
+        clouds.set(0, { periodMs: 10000 }),
         wait(3500),
-        rooftop.set({ dust: 0 }, { periodMs: 8000 }),
+        dust.set(0, { periodMs: 8000 }),
       ] }),
-      defineReaction("lightning", rooftop.sweep("strike", { periodMs: 400 })),
+      defineReaction("lightning", strike.sweep({ periodMs: 400 })),
     ],
   };
 }
 ```
 
-- `build` runs once, inside `defineSky`. It receives one value per declared control; its result is stored as plain data, with controls by name.
+Luau passes the name and reads props from a table:
+
+```lua
+local cloudDeck = Sky.defineSkyLayer("cloudDeck", function(props)
+  return Sky.skyPlane({
+    image = "skies/clouds",
+    height = props.height or 300,
+    texel = props.texel or 4.5,
+    speed = props.speed or 8,
+    glow = props.glow,
+    presence = Sky.reveal(props.clear, { order = "skies/opening", span = 4000, facing = 17 }),
+  })
+end)
+```
+
+- `defineSkyControl({ start? })`: `start` defaults to 1.
+- `defineSkyLayer(fn)` returns a function that takes `fn`'s props. `fn` returns one layer or a list. Lists nest at any depth in `layers`.
+- A name comes from a direct top-level `const`; TypeScript may pass it first. `defineSkyLayer` without one still works, and its warnings say so. `defineSky` and `defineSkyControl` refuse, as the other named definitions do.
 - Order and cycle maps are grayscale PNGs with alpha. A transparent texel is outside the effect.
 - `reveal(control, { order?, edge? })`: a texel is on while the control has not fallen past its place in the order. `edge`: `"stutter"`, `"fade"` or `"cut"`; default `"cut"`.
 - On a plane, an order map covers `span` metres of sky, centred in the direction `facing`; outside it, texels go last. Default: the whole plane, overhead.
@@ -193,8 +226,8 @@ export function setupLevel(_ctx: unknown) {
 - `cycle({ map, seconds, share? })`: a texel is on for `share` of each cycle, default 0.8, starting at its painted place in it.
 - `ramp(control, at0, at1)`: a number that follows a control. Taken by `speed` and light `strength`.
 - An array of bindings is on where all of them are.
-- `sky.set(values, { periodMs? })` ramps each named control from its current value; absent `periodMs` lands at once. `sky.sweep(control, { periodMs })` runs it from 0 to 1 and rests it at 0. Each returns one step.
-- A control the sky does not declare is a type error in `build`, `set` and `sweep`, and warns and drops at load. A part refuses a plain string where it wants a control.
+- `control.set(value, { periodMs? })` ramps from the current value; absent `periodMs` lands at once. `control.sweep({ periodMs })` runs from 0 to 1 and rests at 0. Each returns steps, as a member's verbs do.
+- A plain string where a control belongs is a type error, and warns and drops at load.
 
 ## Acceptance
 
@@ -203,8 +236,11 @@ export function setupLevel(_ctx: unknown) {
 - [ ] A room sealed on one side only by a sky face builds without a leak; its walls keep their faces.
 - [ ] A brush with one sky side and five brick sides lights, charts and draws its brick sides as before.
 - [ ] Movement, a hitscan shot, a projectile, splash and an NPC's sightline all stop at a sky face. The shot and the projectile leave no impact on any peer.
-- [ ] A missing sky, a script that throws, an unknown layer kind, a missing image, an undeclared control and a value out of range each finish the build, warn with the names Decisions asks for, and leave the result Decisions names.
+- [ ] A missing sky, a sky script that throws outside a layer function, an unknown layer kind, a missing image and a value out of range each finish the build of a level whose script imports no sky, warn with the names Decisions asks for, and leave the result Decisions names.
 - [ ] A throw in the mod's start script leaves its skies building.
+- [ ] A layer function that throws drops its own layer with a warning that names it; the other layers draw, and a level script that imports that sky keeps all its reactions, in both languages.
+- [ ] A control, a layer and a sky take their `const`'s name in TypeScript. Renaming the sky's `const` alone warns at the texture that still uses the old name.
+- [ ] A nested list of layers gives the same sky as a flat one.
 - [ ] One sky module gives identical data in the build and in the engine, in TypeScript and in Luau.
 - [ ] A level whose sky images pass the bound drops the sky that crosses it. The compiler's peak stays within the bound; the loader's stays within the stored section plus one decoded image, and nothing remains after upload.
 - [ ] An image shared by two layers and two skies is stored once and counts once.
@@ -237,12 +273,14 @@ export function setupLevel(_ctx: unknown) {
 - [ ] A drifting strip scrolls with the wind at its centre for facings all round the compass, and stands still where the wind blows straight along its facing. A drifting strip over 180° warns and stands still.
 
 **Control**
-- [ ] The Scripting surface example builds and runs, in TypeScript and in Luau. A misspelled control fails the type tests in a definition and in `set`.
+- [ ] The Scripting surface example builds and runs, in TypeScript and in Luau. A misspelled control, a string for a control, an unknown prop and a missing prop each fail the type tests.
+- [ ] Two skies in one level that use one control change together, and it is stored once.
+- [ ] Moving a control no sky in the level uses changes nothing.
 - [ ] One reaction that moves three controls with waits lands each on the host's timeline on every peer.
 - [ ] Two ramps on one control in one tick: the later wins, from the value at that tick. A zero `periodMs` lands at once.
 - [ ] A client that joins mid-ramp and one that joins after it both show the host's value. A client's own call changes nothing.
-- [ ] A level restart during a ramp starts at authored values on every peer.
-- [ ] Across a seamless seam a half-finished blackout goes on where both levels show that sky; into a level with another sky it does not.
+- [ ] a level restart during a ramp returns to start values on every peer.
+- [ ] Across a seamless seam a half-finished blackout goes on where skies in both levels use that control, the same sky or not; where the next level's skies do not use it, nothing carries.
 - [ ] Limiter on: a control toggled every tick flashes at most three times in any second, and sweeps fired every tick start at most three. Limiter off: both pass unchanged. The replicated value is the script's in both.
 
 **Second stride**
@@ -274,6 +312,9 @@ export function setupLevel(_ctx: unknown) {
 - **Rival shapes:** one full-screen sky behind everything pays for hidden pixels and allows one sky a level; a second scene rendered from a sky camera brings a second visibility walk (`research.md` §2).
 - **Sweep:** `ForwardGlossySweeps` and `see-through-surfaces`' class sweeps are the precedent. The planar mirror has its own bucket runs.
 - **Sun rays:** `segment_clear_remembering` stops at any hit, not the nearest. Cut a sun segment at its nearest sky hit, leave sky faces out of its occluders, and the remembered occluder stays valid. Sun callers are the ones that branch on `LightType::Directional`.
+- **Names:** `apply_binding_name_sugar` needs three more definers. The two that take an object key on an object literal or no argument, as `defineDefenseLayer` does; `defineSkyLayer` keys on arity, as `defineImpactEvent` does.
+- **Wiring `postretro/sky`:** the import check, both Luau preludes, and the typings.
+- **Pin the clock and `Math.random`** when the engine reads skies, as the build helper does, or preview and bake differ.
 - **Reading skies:** `scripts-build` evaluates `setupLevel` today for light membership (`light_membership.rs`); a second mode evaluates the sky module and writes versioned JSON. Its Luau prelude is a hand-kept mirror of the engine's, so the parity row matters. Cache keys take the evaluated data and image bytes, never script text.
 - **Live preview:** level scripts do not reload, so the engine evaluates the sky module itself, as the staged manifest path does.
 - **Control state:** `setGhostAudio` end to end: SDK constructor, host-tick apply, level-scoped envelope record, client rebase on change only.
@@ -285,10 +326,8 @@ export function setupLevel(_ctx: unknown) {
 
 ## Open questions
 - **A1.** How does a layer say what a control does: bindings on the property (`glow: reveal(power)`, proposed), or flat keys on the layer? — owner — **blocks build**
-- **A2.** How do parts get a control: `defineSky` hands them out to `build` (proposed), layers name them by string, or an author creates them apart from a sky? — owner — **blocks build**
 - **A3.** Where are skies registered: `skies.ts` alone at the mod root (proposed), or also in `defineMod`, as fluids are? — owner — **blocks build**
-- **A4.** Does the sky own its verbs, `rooftop.set(...)` (proposed), or is there one `setSky({ sky, ... })`? — owner — **blocks build**
-- **A5.** The words themselves: `build`, `reveal`, `sweep`, `cycle`, `ramp`, `presence`, `controls`, `skyPlane`, `skyStrip` — owner — **blocks build**
+- **A5.** The words themselves: `reveal`, `sweep`, `cycle`, `ramp`, `presence`, `skyPlane`, `skyStrip` — owner — **blocks build**
 - **A6.** How does an artist paint "never"? Transparent in the map (proposed), or white held back to mean it? — owner — **blocks build**
 - **A7.** What colour is lightning, and does it light the cloud round it as in the mockup? Nothing in the API says. Proposed: a `color` on `sweep`, white by default, that also lights nearby cloud texels. — owner — **blocks build**
 - Do the claims of US10380790B2 / EP3238179A1 (window lighting) and US9582929B2 (sky lighting) read on this design? No claim text was reachable when `ip-check.md` was written — owner: owner, once the claims are read — **blocks build**
@@ -301,12 +340,15 @@ export function setupLevel(_ctx: unknown) {
 | Name | Rust | Wire / serde | JS / TS | Luau | FGD KVP |
 |---|---|---|---|---|---|
 | texture's sky | `MaterialEntry.sky` | `sky` in `materials.toml` | n/a | n/a | none |
-| sky definition | shared descriptor | camelCase JSON from the build helper | `defineSky`, module `postretro/sky` | same | none |
+| sky definition | shared descriptor | camelCase JSON from the build helper | `defineSky`, module `postretro/sky` | `defineSky(name, …)` | none |
+| sky control | shared descriptor | `{ "kind": "skyControl", "name", "start" }` | `defineSkyControl`, type `SkyControl` | `defineSkyControl(name, …)` | none |
+| sky layer function | none | never crosses; its layers carry `from` with its name | `defineSkyLayer` | `defineSkyLayer(name, …)` | none |
+| failed layer | dropped with a warning | `kind`: `"failed"`, `from`, `reason` | made by `defineSkyLayer` | same | none |
 | sky list | shared descriptor | JSON array | default export of `skies.ts` | returned table of `skies.luau` | none |
 | layer | closed enum | `kind`: `"plane"`, `"strip"`; u8 0, 1 | `skyPlane`, `skyStrip` | same | none |
 | binding | closed enum | `bind`: `"reveal"`, `"sweep"`, `"cycle"`, `"ramp"`; u8 0 to 3 | `reveal`, `sweep`, `cycle`, `ramp` | same | none |
 | edge | closed enum | `"stutter"`, `"fade"`, `"cut"`; u8 0, 1, 2 | same strings | same strings | none |
-| control verbs | system reactions | `"setSkyControls"`, `"sweepSkyControl"` | `sky.set`, `sky.sweep` | same | none |
+| control verbs | system reactions | `"setSkyControl"`, `"sweepSkyControl"` | `control.set`, `control.sweep` | same | none |
 | surface class | class 3 | id 64, `u8` 3 | n/a | n/a | none |
 
 ## Wire format
@@ -314,12 +356,13 @@ export function setupLevel(_ctx: unknown) {
 
 **Sky, id 65.** Absent when no drawn face is sky. Mirrors the Emissive section's shape: a versioned header, then per-texture records in TextureNames order.
 - Little-endian; unsigned unless named; `f32` finite. `u16` version, an exact-match epoch.
-- `u16` sky count, at least 1. Then per sky: name (`u16` byte length, UTF-8), backdrop, wind, moon and city glow; `u8` control count and each control's name and start value; `u8` layer count and layers in draw order; an empty list is a zero count.
-- A driven number is a `u8` control index, 255 for none, then `f32` at 0 and `f32` at 1; with no control the two are equal.
+- `u8` control count, then each control's name (`u16` byte length, UTF-8) and `f32` start value.
+- `u16` sky count, at least 1. Then per sky: name, encoded the same way, backdrop, wind, moon and city glow; `u8` layer count and layers in draw order; an empty list is a zero count.
+- A driven number is a `u8` index into the level's controls, 255 for none, then `f32` at 0 and `f32` at 1; with no control the two are equal.
 - Per layer: `u8` kind, the kind's numbers, speed as a driven number, then two binding lists, glow and presence, each a `u8` count. A binding is `u8` type, `u8` control index with 255 for none, `u8` edge, its numbers, and a `u8` count of image indices. A strip's scroll is stored signed, as the build resolved it. An absent `distance` stores 0.
 - Then one image table for the level: `u16` count, then per image `u8` format, `u16` width, `u16` height, `u32` codec (0 raw, 1 zstd), `u32` stored length, then the stored bytes. Raw length follows from format and size. Texels are tightly packed, no mips. Colour and glow are RGBA8 sRGB, normals RG8, order and cycle R8, where 255 is transparent and painted white is stored as 254. Bindings and layers name images by `u16` index, with 65535 for absent; colour may not be absent.
 - Each layer ends with its skip map, sized by its colour image: one `u8` per tile of 8 by 8 texels, rounded up at the edges, row-major from the image's top left. 0 is mixed, 1 empty, 2 solid. The loader refuses another value.
 - `u32` texture map count, equal to the number of class 3 textures: `u32` texture index, `u16` sky index, ascending.
 - The loader refuses a level whose class 3 textures and this map disagree.
 
-**Snapshot envelope.** One level-scoped record of controls a script has set, mirroring the ghost-audio record: sky index, control index, `u8` set or sweep, ramp start value, target, host start time, period. A sweep's map is picked from its start time, so every peer draws the same one. Empty when none is set. Takes a `SNAPSHOT_VERSION` bump.
+**Snapshot envelope.** One level-scoped record of controls a script has set, mirroring the ghost-audio record: control index, `u8` set or sweep, ramp start value, target, host start time, period. A sweep's map is picked from its start time, so every peer draws the same one. Empty when none is set. Takes a `SNAPSHOT_VERSION` bump.

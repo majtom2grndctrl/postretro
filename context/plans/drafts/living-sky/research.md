@@ -46,17 +46,20 @@ Traced from source, and run through the real `scripts-build` with a small protot
 | Start script, engine | if a mod-wide reaction imports a sky | `set` and `sweep` only |
 
 - Importing a sky for `set` brings its whole module along. If `defineSky` runs its function at once, an error in a layer throws inside the level script. That stops the build, and in a running game costs the level all its reactions. Prototype: exit 1. This breaks two Decisions: a broken sky never stops the build, and a shipped game never evaluates a sky.
-- Held back until a sky is read, the same broken sky leaves the level script building (exit 0), and the function runs zero times there. `defineStore` and the damage types already keep a declaration beside the handle in a side table.
+- Chosen: `defineSkyLayer` catches its function's error and returns a failed-layer note. Prototype: a broken layer left the level script building (exit 0) and the other layers whole, in both languages.
+- Rival: `defineSky` takes a `setup` function and holds it until a sky is read. It isolates the whole sky, but needs the sky to hand out its controls, so each name is written twice.
+- The Rust boundary is not where this fails. A script's value crosses once, whole, after the script returns; a throw before that leaves nothing to copy. Past it, Rust can drop one bad entry.
 - Still fatal by the level script's own rules: a syntax error, or a throw at the top level of an imported module.
 - A function argument is not new. `defineImpactEvent(filter, (impact) => [...])` runs once at definition with symbolic references, takes its name from its binding, and ships in both languages. A `defineStore` slot's `accumulate` takes one too.
 - `defineSkyLayer` returns a function, as no other `define*` does. It never leaves the script engine: only the layers it returned become data. Layers carried `cloudDeck` and `downtown` as origins for warnings.
 - Both languages gave identical data. An omitted prop vanishes in both.
-- Luau has no module cache, so requiring a sky twice gives two handles. They must match by name, never by identity. This rules out controls made apart from a sky (A2).
+- Luau has no module cache, so requiring a control twice gives two handles. They must match by name, never by identity, as damage types do.
 - Luau writes defaults as `props.height or 300`, and does not refuse an unknown prop.
 - The build evaluator pins the clock and `Math.random`; the engine does not. A sky read must pin them in both, or preview and bake differ.
 - A baked level keeps the control names it was built with. Renaming a control needs a rebuild, and the existing staleness check watches only the entry script.
 - Work this adds: `postretro/sky` in the import check, both Luau preludes and the typings; a binding-name rule for `defineSkyLayer`.
-- `scripting.md` §1 gives the model: a `define*` call reads as setup, as in Vue's Composition API. `setup` is the matching word for the function `defineSky` takes.
+- `scripting.md` §1 gives the model: handles over strings, named by their binding. Equipment sets are the precedent for a binding name that content files use.
+- Embedded in a level, the controls file alone is a third the size of the whole sky module.
 
 ## 4. Textures
 - `.prm` slots are diffuse, specular, normal, emissive, with fixed formats (`format_allowed_for_slot`) and mips. Order and cycle maps fit none: block compression or filtering changes when a texel acts.
@@ -85,11 +88,13 @@ Traced from source, and run through the real `scripts-build` with a small protot
 - Colour, images, order maps, strip placement, moon and city glow feed the light cache key. Speed, cycle, edge and wind do not.
 
 ## 7. API choices
+Settled by the owner: controls are their own named definitions, shared by the mod, and own their verbs; reusable layers are `defineSkyLayer` functions with listed props; names come from the `const`. Rivals passed over: controls declared inside a sky and handed to a `setup` function (each name twice), typed strings (mistakes surface far from their cause), a sky that owns the verbs (a level script must import the whole sky), and a type in place of `defineSkyLayer` (no name for warnings, and no place to catch an error).
+
 Each block shows the proposed shape first. Conventions the choices weigh: `defineFluid` and `defineGhostStyle` are identity functions over plain data; `defineTheme` keeps nested tokens and `getDesignTokens` returns typed references that only UI resolves; `defineStore` types its keys; ghost-link handles own verbs that return steps; UI theme colours are linear RGB.
 
 ### A1. What a control does
 ```ts
-// Bindings on the property. Reads like a component's props; parts can take a binding as an argument.
+// Bindings on the property. Reads like a component's props; shared layers can take a binding as a prop.
 glow: [reveal(power, { order: "skies/near_power" }), cycle({ map: "skies/near_life", seconds: 280 })],
 presence: reveal(tower, { order: "skies/near_fall" }),
 
@@ -97,19 +102,6 @@ presence: reveal(tower, { order: "skies/near_fall" }),
 glowControl: "power", glowOrder: "skies/near_power", glowCycle: "skies/near_life", glowCycleSeconds: 280,
 presenceControl: "tower", presenceOrder: "skies/near_fall",
 ```
-
-### A2. How parts get a control
-```ts
-// The sky hands its controls out. Names stay on the sky, so the wire and set() keep them.
-controls: { power: 1 }, build: ({ power }) => ({ layers: downtown({ power }) })
-
-// Typed strings. Flatter, and no function in the definition.
-controls: { power: 1 }, layers: downtown({ power: "power" })
-
-// Values made apart from any sky. Two skies can share one, so it needs an identity of its own on the wire.
-const power = skyControl("power", 1); layers: downtown({ power }); power.to(0, { periodMs: 6000 })
-```
-The first form type-checks against a sketch of the declarations (TypeScript, strict): a misspelling fails in `build`, `set` and `sweep`, and a part refuses a plain string. Strings are checked only where the layers meet the sky, so a mistake inside a part surfaces far from it. The first form also matches how UI parts take state: a reference passed in, not one reached for. Luau's editor checks were not tried.
 
 ### A3. Where skies are registered
 ```ts
@@ -121,21 +113,10 @@ export default [rooftop, alley];
 export default defineMod({ skies: [rooftop, alley] });
 ```
 
-### A4. How a level script moves it
-```ts
-// The sky owns its verbs. Autocomplete lists that sky's controls. The level imports the sky module.
-rooftop.set({ power: 0, clouds: 0 }, { periodMs: 6000 })
-
-// One function. No import, but the names are loose strings unless the sky is passed in.
-setSky({ sky: "rooftop_night", set: { power: 0 }, periodMs: 6000 })
-```
-
 ### A5. Words
 
 | Proposed | Means | Others considered |
 |---|---|---|
-| `build` | the function that receives the controls | `compose`, `layers` |
-| `controls` | named numbers a sky exposes | `states`, `dials`, `params`, `variables` |
 | `reveal` | on until the control falls past it | `wipe`, `dissolve`, `ordered` |
 | `sweep` | on only as the control passes | `band`, `pulse`, `trace` |
 | `cycle` | on for part of a repeating loop | `loop`, `blink` |

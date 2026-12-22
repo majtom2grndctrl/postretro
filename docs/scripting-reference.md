@@ -6139,7 +6139,7 @@ Every omitted capability permits its action. Omitted movement values mean
 | `switchWeapon`, `reload` | Allow weapon switching and reload input respectively. `switchWeapon: false` also refuses weapon drop. |
 | `use` | Allows Use interactions. |
 | `touch` | Allows new Touch entries, pickups and teleporter entry. Refusal keeps existing physical volume membership and emits no artificial Exit. |
-| `occupancy` | Includes the pawn in trigger occupant counts. |
+| `occupancy` | Includes the pawn in trigger occupant counts and makes it take up space: players and NPCs keep a short distance from it instead of walking through it. `occupancy: false` lets everyone walk through it, and it through them. A downed or dead state normally sets it false, so a body on the floor never blocks a doorway. |
 | `damageable` | Includes the pawn in spatial damage eligibility, including projectile/splash targets, AI attack checks and hitscan knockback. It does not filter AI target selection. It does not gate hitscan or pellet damage, explicit script damage or mover crush, which keep their existing behavior. |
 
 In co-op, a client learns its life state from the host, a moment after the
@@ -6148,14 +6148,16 @@ change. `look`, `fire`, `switchWeapon`, `reload`, the `movement` keys, `touch`
 player's own machine, so each one that differs between two states can briefly
 misjudge input around a change: a weapon switch pressed just as a player goes
 down plays and then snaps back, and one pressed just after a revive is ignored.
-Only `occupancy` and `damageable` are judged by the host alone. Make a state
-differ in the others only where the difference is the point, such as a downed
-crawl.
+The host alone judges `occupancy` and `damageable`. For `occupancy` it sends
+each player the result, so a player going down can stay solid on a teammate's
+screen for a moment. Make a state differ in the others only where the difference
+is the point, such as a downed crawl.
 
 A descriptor with no life states keeps the original zero-HP behavior: fire
 stops and activations cancel, vault and teleporter entry are barred, and the
-pawn leaves occupant counts and spatial damage eligibility. Movement, look,
-switching, reload, Use, Touch and pickups keep their ordinary behavior.
+pawn leaves occupant counts and spatial damage eligibility, and others walk
+through it. Movement, look, switching, reload, Use, Touch and pickups keep
+their ordinary behavior.
 
 ### Changing state and respawning
 
@@ -6239,11 +6241,11 @@ states: {
 rejoin: { down: "spectating" },
 ```
 
-This profile does not add a spectator camera or remove collision. Hot reload
-keeps a materialized pawn's state by name and elapsed time, using its new
-profile. A removed name falls back to the new `initial` with one warning;
-removing the block restores undeclared behavior. A remote slot demoted by a
-digest change follows the rejoin rule when it returns.
+This profile does not add a spectator camera or remove collision with the
+level. Hot reload keeps a materialized pawn's state by name and elapsed time,
+using its new profile. A removed name falls back to the new `initial` with one
+warning; removing the block restores undeclared behavior. A remote slot
+demoted by a digest change follows the rejoin rule when it returns.
 
 ### Assisting a teammate
 

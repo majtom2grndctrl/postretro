@@ -100,5 +100,7 @@ return Postretro.defineMod({
     },
     ["Chakra Plain"] = "fonts/chakra-petch/ChakraPetch-Regular.ttf",
   },
+  -- The fixture's own tree is its front end, so running the mod shows it.
+  frontend = { menuTree = fontWeights.name, camera = { position = { 0, 0, 0 }, yaw = 0, pitch = 0 } },
   uiTrees = { fontWeights },
 })

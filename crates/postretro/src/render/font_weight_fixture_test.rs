@@ -113,6 +113,7 @@ fn fixture_declares_the_same_theme_fonts_and_tree_in_both_runtimes() {
     }
     assert_eq!(typescript.theme, luau.theme);
     assert_eq!(typescript.ui_trees, luau.ui_trees);
+    assert_eq!(typescript.frontend, luau.frontend);
 }
 
 /// A mod whose HUD, frontend menu and one other modal each hold a `strong`

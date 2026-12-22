@@ -43,7 +43,7 @@ Rows are numbered in the brief's order.
 | 24 Dev mod look | owner, in-engine | manual | outstanding: owner |
 | 25 Fixture mod look | owner, in-engine | manual | outstanding: owner; a rendered still looks right in both families |
 | 26 Scripting reference | review of `docs/scripting-reference.md` | manual | written and reviewed against the code; owner to read |
-| 27 Binary size | release build before and after | measure and report | release builds running |
+| 27 Binary size | release build before and after | measure and report | 51,234,680 B before, 51,827,256 B after: +592,576 B (1.2%), against the estimated 0.5 MB. Linux x86-64, stripped |
 
 ## Tasks
 
@@ -59,7 +59,7 @@ Rows are numbered in the brief's order.
 ## Trial conditions
 - The build container has only a software GPU, whose storage-buffer limit is below the engine's floor. Tests that need the full renderer ran on a local build with that floor lowered; the change was never committed.
 - Full suite at the real floor: 21,087 passed, 323 failed. 322 stop at the floor. With it lowered, 320 of them pass; two water tests and the one other failure, a streaming cost test, fail the same way at f6faf9b2.
-- Clippy, fmt, the crate graph and both reducer tests pass. Release check running.
+- Clippy, fmt, the crate graph and both reducer tests pass. `cargo check --release` passes.
 
 ## Review
 Four lenses: one tracer, one contract verifier, one adversarial tester, one hygiene pass. No must-fix findings.

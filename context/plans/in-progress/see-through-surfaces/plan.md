@@ -186,7 +186,7 @@ The integrating executor owns every commit, shared contract, Cargo run and this 
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 0 | Baselines from the unmodified build, before any engine edit: a compiled map's section bytes, an opaque sidecar's key and bytes, a capture of a one-fluid-volume map on this machine. Record the commit, commands and digests here | integrating executor | — | |
+| 0 | Baselines from the unmodified build, before any engine edit: a compiled map's section bytes, an opaque sidecar's key and bytes, a capture of a one-fluid-volume map on this machine. Record the commit, commands and digests | integrating executor | — | done: eight maps, one water frame, 20 opaque sidecars. Digests and commands in `baselines.md` |
 | 1 | The brief's first slice: one cutout fence brush between two sealed rooms, compiled non-solid with charted faces and drawn through the alpha-tested pre-pass. Carries only what that needs: class from alpha, id 64, the partition mask, the cutout sweep. Falsifies face emission outside the tree | one worker | 0 | |
 | 2 | Class pass in full: `materials.toml` keys and load order, class by normalised name, memo, warnings, fluid-only names, leak-only mode, every table refusal, Build Summary (AC 2, 3, 7–9, 14, 15) | one worker | 1 | |
 | 3 | Mips and sidecar: alpha-weighted colour, coverage, class in the key, sunk height (AC 1, 4–6, 30–33). `prm::STAGE_VERSION` stays; model and sprite callers pass no class | one worker | 2 | |

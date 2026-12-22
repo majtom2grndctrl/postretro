@@ -2,7 +2,9 @@
 
 This guide is for agents and scripts that read and edit TrenchBroom `.map` files. `postretro map --agent-guide` prints it.
 
-The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). None of these commands needs a project. The read verbs write no map: `render` writes only the image you name with `-o`, and `leaks --pointfile` only the map's `.pts` file. The edit verbs (`set`, `unset`, `add`, `remove`, `move`, and the brush verbs `brush`, `push`, `clip`, `carve`, `intersect`) change one map in place; see [Editing](#editing) and [Building and reshaping brushes](#building-and-reshaping-brushes).
+The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). The read verbs write no map: `render` writes only the image you name with `-o`, and `leaks --pointfile` only the map's `.pts` file. The edit verbs (`set`, `unset`, `add`, `remove`, `move`, the brush verbs `brush`, `push`, `clip`, `carve`, `intersect`, and the face verbs `retexture`, `face set`, `face align`, `face copy`) change one map in place; `rename-texture` renames a texture across many maps. See [Editing](#editing), [Building and reshaping brushes](#building-and-reshaping-brushes) and [Retexturing and aligning faces](#retexturing-and-aligning-faces).
+
+No command needs a project. Every edit verb reads the project's `postretro.toml` when one lies above the map, for the alignment a new face takes, and refuses when that file does not read; see [New-face alignment](#new-face-alignment). The read verbs do not read it, except `refs`, which searches the project's scripts and refuses a `postretro.toml` that does not read.
 
 ## Quick start
 
@@ -225,9 +227,9 @@ Every edit verb takes `--dry-run`, which prints the report and writes nothing, a
 
 **Keys.** Keys are checked against the engine's FGD. On a class it declares, an undeclared key refuses with close matches. Integer, float and color255 keys are checked for their plain form: an integer is digits with an optional leading minus, within 32 bits; a float is a finite number, as `1.5`, `-2` or `1e3`; a color255 is three integers 0 to 255. A value that is not of that form refuses. Other types are not checked. A value or class name that holds a double quote or a line break, or ends in a backslash, is a bad argument (exit status 2): the backslash would escape the closing quote. A value outside a choices list, or a key on a class the FGD does not declare, warns and is written. A relative assignment (`*=`, `+=`) on an entity without the key refuses, naming the FGD default; the tool never writes a default for you. In a key the FGD types as integer or colour, results round to whole numbers, and the report notes it. Assignments apply in order, each seeing the last.
 
-**Texture lock.** `move` keeps each face's texture where it was in the world, as TrenchBroom does with texture lock on. A group moves its members at any depth, and its `_tb_transformation` composes the move.
+**Texture lock.** `move` keeps each face's texture where it was in the world, as TrenchBroom does with texture lock on. A group moves its members at any depth, and its `_tb_transformation` composes the move. Texture lock wraps a face's offsets by its texture's size, found as `diff` finds it (see [Texture sizes](#what-changed)). A texture not found, or whose PNG cannot be read, warns, naming it, and its offsets wrap by 1.
 
-**Linked groups.** An edit to an object inside a TrenchBroom linked group lands in every instance of its link, each in that instance's own frame: a move turns with the instance, and so do the facing keys `angle`, `angles` and `mangle`. A key TrenchBroom protects in an instance (`_tb_protected_properties`) changes only in the copy you selected. Where a copy's value differed from the one you selected before the edit, the report notes it. Moving or removing the instance's own group changes that instance alone. A group whose link id no other group holds is an ordinary group. A link that holds another link, or whose instances are no longer copies of each other, refuses, naming `link:<id>`, and so does an edit that would leave its instances no longer copies.
+**Linked groups.** An edit to an object inside a TrenchBroom linked group lands in every instance of its link, each in that instance's own frame: a move turns with the instance, and so do the facing keys `angle`, `angles` and `mangle`. A key TrenchBroom protects in an instance (`_tb_protected_properties`) changes only in the copy you selected. Where a copy's value differed from the one you selected before the edit, the report notes it. A move gives each copy's faces the moved face carried into the copy's frame, and notes a copy whose alignment differed. Moving or removing the instance's own group changes that instance alone. A group whose link id no other group holds is an ordinary group. A link that holds another link, or whose instances are no longer copies of each other, refuses, naming `link:<id>`, and so does an edit that would leave its instances no longer copies.
 
 **Locked regions.** A `map_region` with `locked 1` is the author's alone. An edit that reaches an object inside it, or moves one into or out of it, refuses. `--force-lock` edits it anyway and flags each object; the region's own entity, brushes and name stay out of reach.
 
@@ -239,14 +241,14 @@ Every edit verb takes `--dry-run`, which prints the report and writes nothing, a
 
 **Warnings.** A warning means the edit was written, with something to know. A warning you expected at this stage of the work, such as a script reference you are about to change or a class the FGD does not declare yet, needs nothing more. Weigh an unexpected warning against your task before you go on, and tell the author about it.
 
-**The report.** Every object the edit changed prints with its old and new descriptor and what changed, in `diff`'s words; `added` and `removed` list the rest. An untouched object whose `~N` descriptor the write shifted prints as `readdressed`: use its new descriptor. Under `--json` the report holds `file`, `written`, `dry_run`, `changed`, `removed`, `added`, `notes` and `warnings`; a warning about a write a TrenchBroom save lost appears in `warnings` too. Warnings also go to stderr.
+**The report.** Every object the edit changed prints with its old and new descriptor and what changed, in `diff`'s words; `added` and `removed` list the rest. An untouched object whose `~N` descriptor the write shifted prints as `readdressed`: use its new descriptor. Under `--json` the report holds `file`, `written`, `dry_run`, `changed`, `removed`, `added`, `new_faces`, `notes` and `warnings`, and the face verbs add their counts (see [Retexturing and aligning faces](#retexturing-and-aligning-faces)); a warning about a write a TrenchBroom save lost appears in `warnings` too. Warnings also go to stderr.
 
 **Lost writes.** The next `postretro map` command on the map warns when a later save dropped part of an edit, naming each object lost. The warning repeats until an edit or `merge-brushes` writes the map again.
 
 | Exit status | Meaning |
 |---|---|
 | 0 | Done, or nothing to change. |
-| 1 | Refused, and nothing written: nothing matches; the selection names more than one object without `--all`; a key, value or object the edit cannot take, on any object; a locked region; a map reference a rename or removal would leave; a light the compiler would refuse; a linked group that cannot be edited alike; the file changed on disk or is read-only. |
+| 1 | Refused, and nothing written: nothing matches; the selection names more than one object without `--all`; a key, value or object the edit cannot take, on any object; a locked region; a map reference a rename or removal would leave; a light the compiler would refuse; a linked group that cannot be edited alike; the file changed on disk or is read-only; a `postretro.toml` above the map that does not read. |
 | 2 | Bad arguments, a malformed term, or a map that cannot be read. |
 
 ## Building and reshaping brushes
@@ -290,7 +292,7 @@ postretro map leaks maps/e1m1.map --from 256,1728,96                            
 
 **The grid.** Every vertex a run makes or moves lies on `--grid` (default 1), or the run refuses and names the vertex. Vertices the run leaves where they were are not tested. Many oblique cuts put a vertex off grid 1; pass a finer grid, or `--grid none`, which skips the test.
 
-**Textures.** The `brush` verbs need `--texture`. A word `+z=<name>`, or any signed axis, gives the faces with that normal another texture, as `+z=trim/cap` caps the wall. A face `clip`, `carve` or `intersect` exposes takes `--texture`; else the cutter brush's face on that plane; else the texture covering most of the brush's face area. A new face takes TrenchBroom's default alignment. For `brush`, it is in the format most of the map's faces use; for a face `clip`, `carve` or `intersect` exposes, in the format most of its own brush's faces use. A texture the map's textures folder lacks warns and is written.
+**Textures.** The `brush` verbs need `--texture`. A word `+z=<name>`, or any signed axis, gives the faces with that normal another texture, as `+z=trim/cap` caps the wall. A face `clip`, `carve` or `intersect` exposes takes `--texture`; else the cutter brush's face on that plane; else the texture covering most of the brush's face area. A new face takes the scale the map already uses for its texture, else the project's defaults; see [New-face alignment](#new-face-alignment). For `brush`, it is in the format most of the map's faces use; for a face `clip`, `carve` or `intersect` exposes, in the format most of its own brush's faces use. A texture the map's textures folder lacks warns and is written.
 
 **Placement.** A new brush goes after the last brush of worldspawn, or of the group, layer or brush entity `--into` names. The pieces a cut leaves stay in their entity, where the brush stood.
 
@@ -303,6 +305,97 @@ postretro map leaks maps/e1m1.map --from 256,1728,96                            
 **The report.** A brush that stays one brush reports as changed. A brush split into several reports its source removed and each piece added, naming its `source`. A cutter brush reports as removed.
 
 Run `leaks` after building, with `--from` inside each room you made, as the last command does for the room.
+
+## New-face alignment
+
+A face a `brush` verb makes, a face `clip`, `carve` or `intersect` exposes, and a face `face align reset` realigns take this alignment, field by field:
+
+| Field | Taken from |
+|---|---|
+| `scale` | The scale most of the map's faces with the same texture hold, names compared case aside and scales by value, counted in the map as it was before the edit. A texture the map does not hold yet, or a tie, takes the project's. |
+| `offset`, `rotation` | The project's. |
+| a field neither row above sets | TrenchBroom's built-in: offset `0 0`, rotation 0, scale `1 1`. |
+
+So a map's art direction holds per texture: where walls are kept at `2 2` and metal trim at `1 1`, a new wall takes `2 2` and new trim `1 1`. TrenchBroom gives a new face its game config's defaults alone; the map rule is this tool's own.
+
+The project's defaults are in the `postretro.toml` found by walking up from the map's folder, under `[trenchbroom.face_defaults]`:
+
+```toml
+[trenchbroom.face_defaults]
+scale = [2, 2]
+offset = [0, 0]
+rotation = 0
+```
+
+`postretro trenchbroom install` writes the same values into TrenchBroom's game config, so a brush drawn in TrenchBroom and one a command makes start alike. No `postretro map` command reads TrenchBroom's own settings folder, so a command writes the same bytes on every machine. Every edit verb reads the file before it plans. A `postretro.toml` the manifest reader refuses, such as one with an unknown key or a scale of 0, stops the edit, exit 1, with the reader's message. A value a new face would take that TrenchBroom draws or holds otherwise also stops the edit, exit 1, naming the file and the key: a scale within 0.001 of 0, which TrenchBroom draws as 1, a rotation so far below 0 that TrenchBroom never brings it into [0, 360), or a number past the largest TrenchBroom holds. A value no new face takes stops nothing. With no `postretro.toml` above the map, every field the map rule does not set takes the built-in.
+
+The report names where each field came from, one entry per texture, under `new faces:` in text and `new_faces` under `--json`. Each field gives its `value` and `source`: `map`, with `faces`, the faces holding that scale, `of` the faces of that texture; `project`, with the `file` read; or `built-in`.
+
+## Retexturing and aligning faces
+
+The face verbs change a face's texture name and alignment. They are edit verbs: everything in [Editing](#editing) holds for them. `rename-texture` is the one edit over many maps; see [Renaming across maps](#renaming-across-maps). The commands below go on from the map the brush commands leave. They swap a wall texture, rename a texture across the maps, then realign, copy and check faces, in order; each line reads the map the lines before it leave.
+
+```sh
+postretro map textures maps/e1m1.map                                                                        # exit 0
+postretro map retexture maps/e1m1.map kind:face 'texture:concrete/wall_*' --all concrete/wall_03 --dry-run   # exit 0
+postretro map retexture maps/e1m1.map kind:face 'texture:concrete/wall_*' --all concrete/wall_03             # exit 0
+postretro map rename-texture metal/plate metal/plate_02 maps/ scratch/                                      # exit 0
+postretro map face set maps/e1m1.map 'brush[400,0,16..512,16,224]:-y' scale=2,2 offset+=16,0                # exit 0
+postretro map face align maps/e1m1.map 'brush[600,600,48..632,632,56]' fit 2,1                              # exit 0
+postretro map show maps/e1m1.map 'brush[800,664,48..832,696,56]:+z'                                         # exit 0
+postretro map face copy maps/e1m1.map 'brush[0,0,0..256,384,16]:+z' 'brush[-16,64,16..128,128,70]:(-0.3511,0,0.9363)' --wrap rotation   # exit 0
+postretro map face align maps/e1m1.map 'brush[400,0,16..512,16,224]:-y' reset                               # exit 0
+```
+
+| Verb | What it does |
+|---|---|
+| `retexture <map> <terms…> <texture>` | Sets the texture name on every selected face. |
+| `rename-texture <old> <new> <map or dir>…` | Renames a texture on every face of every map the paths reach. |
+| `face set <map> <terms…> <field>=<value>…` | Sets `offset`, `scale` or `rotation`. `+=` and `*=` add to or scale what the face holds. |
+| `face align <map> <terms…> reset` | Gives each face the alignment a new face of its texture takes. |
+| `face align <map> <terms…> fit [u,v]` | Scales each face so its texture repeats u times across it on one axis and v on the other (default `1,1`). |
+| `face copy <map> <source face> <terms…> [--wrap projection\|rotation]` | Gives each face the source face's texture and alignment, wrapped across the edge their planes share; `projection` is the default. |
+
+**Which faces.** A face descriptor, or `kind:face` with other terms, selects faces. A brush, brush entity, group or layer stands for every face it holds, and each face changes once however many selected objects reach it. So `kind:face 'texture:concrete/wall_*'` selects only the faces named `concrete/wall_*`, while `'texture:concrete/wall_*'` alone selects every face of each brush holding one, the wall's `trim/cap` top included. Select a texture swap with `kind:face`. `region:<name>` refuses in the face verbs: use `in:<name>`, which takes what lies in the region and never the region's own brushes. A selection that reaches no face, such as a point entity alone, refuses.
+
+**Retexturing.** `retexture` changes only the name: the rest of the face line, its alignment included, keeps its text. Run it with `--dry-run` first. The report counts the faces it would change by their old name, so a selection that caught more than you meant shows before anything is written. A name the map's textures folder lacks warns, with close matches, and is written as typed. A name a face line cannot hold, an empty one, one with a double quote, a line break or a trailing backslash, or one holding whitespace other than spaces and tabs, is a bad argument (exit status 2).
+
+**Setting fields.** `face set` takes `offset=u,v`, `scale=u,v` and `rotation=<degrees>`; one number sets both axes of an offset or scale. `+=` and `*=` add to or scale what the face holds, in order, each seeing the last. A typed scale within 0.001 of 0, or a `*=` factor of 0, is a bad argument (exit status 2): TrenchBroom draws such a scale as 1. An edit that leaves a scale there refuses, exit status 1. On a Valve 220 face a rotation turns the texture axes with it, as TrenchBroom's rotate does; on a Standard face it sets the field. An edit that sets the rotation writes it as at least 0 and under 360; one that does not leaves it as held. `face align reset` is the exception: it writes the new-face rule's rotation as it stands.
+
+**Reset and fit.** `face align reset` gives each face the alignment a new face of its texture takes (see [New-face alignment](#new-face-alignment)), with its axes from the face's normal on a Valve 220 face. `fit u,v` sets the scale so the texture repeats u times along its u axis and v times along its v axis, keeping the scale's sign; no other field changes. `fit` needs the texture's size: a texture not found, or whose PNG cannot be read, refuses, naming it. A count of 0 is a bad argument; a fit that needs a scale within 0.001 of 0 refuses. The last command above puts the wall face `face set` changed back to the scale most of the map's `concrete/wall_03` faces hold.
+
+**Copying a face.** `face copy` gives each selected face the source face's texture name, offset, scale and rotation, as TrenchBroom's Alt-click writes them. The source is one shell word that selects exactly one face; one that selects none, or several, refuses, naming the count. On a Valve 220 face the texture wraps across the edge the two faces' planes share:
+
+- By projection, the default (`--wrap projection`): the source's texture axes are projected onto the face, so the texture looks laid on from the source's side, the world-aligned look a run of walls or floors wants. The texture lines up with the source at one point: the face's centre projected onto the shared edge. A face that leans no more than 45 degrees from the texture's plane, as a ramp from its floor, keeps the axes, and the texture runs on along the whole edge. A face that leans more turns them a quarter, and away from that point the texture can part along the edge.
+- `--wrap rotation`, as Alt-Shift-click does: the source's texture turns about the shared edge onto the face, so it runs on along the whole edge at any angle. Use it when the texture must continue across that edge, as trim folding over a corner or a floor running up a steep slope.
+
+A Standard face takes the source's fields as they are. Copying from a neighbouring face is how to align a sloped face: the tool has no command that sets a face's texture axes directly.
+
+**Checking alignment.** You cannot see a texture, so check a realignment with `show` on the face, as the commands above check the cap after `fit 2,1`. Under `alignment`, per texture axis:
+
+| Field | Meaning |
+|---|---|
+| `texture` | `found`, `missing` or `unreadable`, by the rule `diff` uses (see [Texture sizes](#what-changed)). |
+| `png`, `size` | The texture file and its size in texels. |
+| `scale` | The scale as TrenchBroom draws it: one held within 0.001 of 0 reads as 1. |
+| `texels_per_unit` | Texels per map unit along the texture axis: 1 over the scale, times the axis's length on a Valve 220 face whose axis is not unit length. |
+| `repeats` | How many times the texture spans the face. |
+
+A missing or unreadable texture gives no size, texels or repeats, and a brush that is not a closed solid gives no repeats. A number too large to print, such as a scale past the largest a map's float holds, reads `null`.
+
+**Linked groups.** A face edit inside a linked instance lands in every instance, turned and mirrored ones included, carried by texture lock as TrenchBroom's sync leaves it: the `fit` above on the cap in `group#212` also fits its copy in `group#300`, which `show` then reads. A copy that drew its texture differently, or held other surface flags, takes the carried face whole, and the report notes it. A Valve 220 `rotation` that differs by itself draws the same, so it is not noted. A link whose instances are no longer copies of each other refuses, naming it. A selected face in another instance of the `face copy` source's link stands for its copy in the source's instance, as in TrenchBroom.
+
+**Offsets.** A carried or copied face's offsets wrap by its texture's size. A texture not found, or whose PNG cannot be read, warns, naming it, and its offsets wrap by 1.
+
+**The report.** `retexture` counts the faces changed by their old name; `face set` and `face align` count the faces realigned and how many took each field, `axes`, `offset`, `rotation` or `scale`; `face copy` counts them the same way, with `texture`, and names the source and the wrap, `projection` or `rotation`. Under `--json` these are `retextured`, `realigned` and `copied`. `face align reset` also names each field's source under `new_faces`.
+
+### Renaming across maps
+
+`rename-texture <old> <new> <map or dir>…` renames in every map the paths name and every `.map` under each directory, recursively, skipping TrenchBroom's `autosave/` folders. A map two paths reach, through a link or a second spelling of a folder, is read and written once; two hard links to one map are two maps, each written on its own. It matches `<old>` case aside, as TrenchBroom and the compiler read names, and writes `<new>` as typed. Only the name changes. Inside a linked group it renames each instance in place, since it carries nothing.
+
+Every map is planned before any is written, and a refusal in any map writes nothing in any: a renamed face in a locked region, a map the run changes that is read-only or changed on disk, or a `postretro.toml` above a map that does not read. A map with no face to rename is never written. Then each changed map is replaced on its own. A write that fails partway stops the run, exit 1, and the report names the maps written. A run in which no face holds `<old>` refuses, with close matches. It takes `--dry-run`, `--force-lock` and `--json`; `<old>` equal to `<new>`, `--resolve`, or a `<new>` a face line cannot hold (see Retexturing), is a bad argument. A `<new>` not under a map's textures folder warns once per textures folder, with close matches, and is written as typed.
+
+Under `--json` it prints one object: `old`, `new`, `dry_run`, `warnings`, and a `files` list with each map's `file`, `written`, `renamed` counts, `notes` and `warnings`. A run that refuses or stops adds `error`, with `kind`, `message` and its own `files`, every map the message names, where a one-map verb's error sits beside one `file`. `kind` is `refused` (exit 1) for a refusal, a run that matches no face, and a write that failed partway, as a failed write is in every edit verb; each map's `written` then says which maps were written. A map that cannot be read (`input`, exit 2), or a `postretro.toml` above one that does not read (`refused`), stops the run where the walk reaches it: nothing is written, and the top-level `files` lists the maps read before it. A bad argument, a `<new>` a face line cannot hold, or paths that reach no map stop the run before any map is read; it prints the `file` and `error` object every verb prints.
 
 ## Leaks
 

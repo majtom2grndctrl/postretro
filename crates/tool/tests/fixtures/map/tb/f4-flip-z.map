@@ -1,0 +1,16 @@
+// Game: PostretroFaceFixtures
+// Format: Standard
+// Generator: TrenchBroom 2026.2 (Build v2026.2 Release macOS)
+// entity 0
+{
+"classname" "worldspawn"
+// brush 0
+{
+( 64 32 128 ) ( 64 32 0 ) ( 64 160 0 ) kit/stone_a 15.999985 -38.851257 330 1 -1
+( 64 32 128 ) ( 192 32 128 ) ( 192 32 0 ) kit/stone_a 16.000008 -38.851257 330 1 -1
+( 64 32 0 ) ( 192 32 0 ) ( 192 160 0 ) kit/stone_a 16 8 30 1 1
+( 64 32 128 ) ( 64 160 128 ) ( 192 160 128 ) kit/stone_a 16 8 30 1 1
+( 64 160 128 ) ( 64 160 0 ) ( 192 160 0 ) kit/stone_a 16.000008 -38.851257 330 1 -1
+( 192 32 128 ) ( 192 160 128 ) ( 192 160 0 ) kit/stone_a 15.999985 -38.851257 330 1 -1
+}
+}

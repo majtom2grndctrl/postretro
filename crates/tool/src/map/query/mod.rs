@@ -3,6 +3,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
+pub(crate) mod alignment;
 pub(crate) mod changes;
 pub(crate) mod diff;
 pub(crate) mod ls;
@@ -85,6 +86,18 @@ pub(crate) fn brushes_of(index: &Index<'_>, object: ObjectId) -> Vec<usize> {
             .filter(|&brush| view.brushes[brush].owner == Owner::World)
             .collect(),
         ObjectId::Face(_) => Vec::new(),
+    }
+}
+
+/// The faces an object holds: a face itself, or every face of the brushes
+/// it holds at any depth. A point entity holds none.
+pub(crate) fn faces_of(index: &Index<'_>, object: ObjectId) -> Vec<usize> {
+    match object {
+        ObjectId::Face(face) => vec![face],
+        other => brushes_of(index, other)
+            .into_iter()
+            .flat_map(|brush| index.view.brushes[brush].faces.clone())
+            .collect(),
     }
 }
 

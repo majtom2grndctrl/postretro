@@ -82,6 +82,14 @@ pub(super) fn brush(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         .value("--texture")
         .ok_or_else(|| usage(format!("{verb} needs --texture <name>")))?
         .to_string();
+    // A name a face line cannot hold is a bad argument before the map is
+    // read, as in the other verbs that take one.
+    unwritable_texture(&verb, &default)?;
+    for word in &texture_words {
+        if let Some((_, _, name)) = axis_texture(word) {
+            unwritable_texture(&format!("{verb}: `{word}`"), name)?;
+        }
+    }
     let textures = Textures {
         default,
         by_axis: texture_words
@@ -99,9 +107,7 @@ pub(super) fn brush(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let mut session = Session::new(&opening, args);
     session.notes.notes.extend(notes);
     for name in textures.names() {
-        if let Some(reason) = unwritable_texture(name) {
-            session.problems.push(reason);
-        } else if let Some(warning) = texture_warning(&sizes, name)
+        if let Some(warning) = texture_warning(&sizes, name)
             && !session.notes.warnings.contains(&warning)
         {
             session.notes.warnings.push(warning);
@@ -328,8 +334,11 @@ fn add(
             }
         }
     }
+    let opening = session.opening;
     let fresh = |plane: &Plane, points: &[DVec3; 3]| {
-        new_surface(textures.for_plane(plane), dialect, points)
+        let texture = textures.for_plane(plane);
+        let alignment = opening.new_face(texture).attributes;
+        new_surface(texture, dialect, points, &alignment)
     };
     // The selected instance's lines, the first target's. When they fail,
     // the run refuses, so a copy left with fresh faces is never written.
@@ -353,6 +362,12 @@ fn add(
             (Some((_, by)), Some(lines)) => Some(Carried::new(lines.clone(), by)),
             _ => None,
         };
+        for warning in carried
+            .iter()
+            .flat_map(|carried| carried.wrap_warnings(sizes))
+        {
+            session.notes.warn_once(warning);
+        }
         let written = faces(&solid, &[], |plane, points| {
             carried
                 .as_ref()

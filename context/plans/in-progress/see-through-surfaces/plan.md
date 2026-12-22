@@ -1,11 +1,12 @@
 # see-through-surfaces — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: c611cd973
 
 ## Resume state
-- Claim: move-only commit `b95ea158a` on `claude/transparency-translucency-textures-52c79b`, over roadmap commit `5b5939d23`. Local only until the owner approves the push to `main`: `git push origin b95ea158a:main`, which carries both and leaves this plan on the feature branch.
+- Claim: move-only commit `b95ea158a`, pushed to `origin/main` 2026-12-22 with roadmap commit `5b5939d23`. Feature branch: `claude/transparency-translucency-textures-52c79b`.
+- Owner approved the plan in chat on 2026-12-22, delegated answers and limits included.
 - Source verification: five read-only reviewers re-opened every symbol cited by Decisions, Path and `research.md` at `c611cd973`: compiler geometry, textures and classes, renderer, shots and sight, movers. The integrator re-read the split-plane walk, `BuryingBrushes`, parry's filtered cast, `SolidCells`, the NPC proposal order, the scene-alpha path and the static brush-list readers.
 - Nothing is built or tested yet. No worktree or checkout here has a `target/`, so the first build is cold.
 - After approval every task runs through preflight and review with no per-task check-in. Stop only for a false Decision premise or a material change to a Decision or Acceptance row.

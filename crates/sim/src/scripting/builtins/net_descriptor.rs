@@ -763,6 +763,48 @@ pub fn materialize_net_mesh_presentation(
     true
 }
 
+/// Attach a remote player pawn's query-only hit volume from its descriptor's
+/// `health.hitbox`, so a client's shot stops where the host's would on a pawn
+/// whose model carries no hit zones. An unregistered class attaches nothing.
+pub fn materialize_net_pawn_hit_volume(
+    entity_class: &str,
+    descriptors: &[EntityTypeDescriptor],
+    registry: &mut EntityRegistry,
+    id: EntityId,
+    agent_params: Option<NavAgentParams>,
+) {
+    if let Some(descriptor) = find_descriptor(descriptors, entity_class) {
+        attach_net_hit_volume(descriptor, registry, id, agent_params);
+    }
+}
+
+/// The hitbox sits where the host's spawn puts it on `Health`. An existing
+/// volume stays. Returns `false` only when the entity is stale.
+fn attach_net_hit_volume(
+    descriptor: &EntityTypeDescriptor,
+    registry: &mut EntityRegistry,
+    id: EntityId,
+    agent_params: Option<NavAgentParams>,
+) -> bool {
+    use postretro_entities::components::health::HealthComponent;
+    use postretro_entities::components::hit_volume::HitVolumeComponent;
+
+    if registry.get_component::<HitVolumeComponent>(id).is_ok() {
+        return true;
+    }
+    let Some(mut hitbox) = descriptor
+        .health
+        .as_ref()
+        .and_then(|health| HealthComponent::from_descriptor(health).hitbox)
+    else {
+        return true;
+    };
+    hitbox.offset -= ai_capsule_center_from_feet_offset(descriptor, agent_params);
+    registry
+        .set_component(id, HitVolumeComponent { hitbox })
+        .is_ok()
+}
+
 /// Attach a descriptor display copy's complete presentation set independently.
 /// Existing components retain applied network state across retries and re-baselines.
 pub fn materialize_net_descriptor_presentation(
@@ -773,8 +815,6 @@ pub fn materialize_net_descriptor_presentation(
     agent_params: Option<NavAgentParams>,
 ) -> bool {
     use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
-    use postretro_entities::components::health::HealthComponent;
-    use postretro_entities::components::hit_volume::HitVolumeComponent;
     use postretro_entities::components::light::LightComponent;
     use postretro_entities::components::mesh::MeshComponent;
 
@@ -807,15 +847,7 @@ pub fn materialize_net_descriptor_presentation(
     {
         complete &= registry.set_component(id, emitter.clone()).is_ok();
     }
-    if registry.get_component::<HitVolumeComponent>(id).is_err()
-        && let Some(health) = descriptor.health.as_ref()
-        && let Some(mut hitbox) = HealthComponent::from_descriptor(health).hitbox
-    {
-        hitbox.offset -= ai_capsule_center_from_feet_offset(descriptor, agent_params);
-        complete &= registry
-            .set_component(id, HitVolumeComponent { hitbox })
-            .is_ok();
-    }
+    complete &= attach_net_hit_volume(descriptor, registry, id, agent_params);
     complete
 }
 

@@ -1,7 +1,8 @@
 // The allegiance example's mend sidearm in co-op: a listen host's mend hit on
 // a wounded teammate heals it through the example's `mending` policy, and the
 // teammate's client reads the heal on the next snapshot; a bullet from the
-// same player passes the teammate and lands on the raider behind.
+// same player passes the teammate and lands on the raider behind. A client's
+// mend hit on the host's pawn is in `allegiance_pass_loopback_tests`.
 // See: context/lib/entity_model.md §Components (Allegiance) · docs/scripting-reference.md (Friendly fire)
 
 use std::path::Path;
@@ -32,15 +33,20 @@ use crate::weapon::{
 };
 
 const CLIENT_A: u64 = 1;
-const MEND_DAMAGE: f32 = 12.0;
+pub(crate) const MEND_DAMAGE: f32 = 12.0;
 
 /// The example as the Luau twin declares it, through a fresh runtime.
-fn mend_manifest() -> ModManifestResult {
+pub(crate) fn mend_manifest() -> ModManifestResult {
     let source = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/dev/scripts/mend-weapon.luau"),
     )
     .expect("mend-weapon.luau reads");
-    let root = std::env::temp_dir().join(format!("postretro-mend-coop-{}", std::process::id()));
+    static NEXT_ROOT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let root = std::env::temp_dir().join(format!(
+        "postretro-mend-coop-{}-{}",
+        std::process::id(),
+        NEXT_ROOT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("start-script.luau"), source).unwrap();
     let ctx = ScriptCtx::new();

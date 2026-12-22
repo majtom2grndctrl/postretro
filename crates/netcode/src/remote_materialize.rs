@@ -226,9 +226,10 @@ pub(super) fn materialize_armed_local_pawn(
 
 /// Materialize a remote descriptor-backed player as presentation only. The player
 /// identity is selected by the caller from the host-stamped pawn class;
-/// this seam deliberately attaches only the descriptor mesh, and writes the
-/// player faction a shot reads to pass the body. A remote client never
-/// gains a simulation copy of another player's movement, weapon, or health state.
+/// this seam deliberately attaches only the descriptor mesh and a query-only
+/// hit volume, and writes the player faction a shot reads to pass the body or
+/// stop on it. A remote client never gains a simulation copy of another
+/// player's movement, weapon, or health state.
 /// Unknown classes and meshless descriptors remain transform-only, while a repeated
 /// call preserves the existing mesh animation state.
 pub(super) fn materialize_armed_remote_player(
@@ -239,6 +240,13 @@ pub(super) fn materialize_armed_remote_player(
 ) -> bool {
     let entity_class = decode_replicated_descriptor_class(&remote.entity_class).canonical_name();
     stamp_client_pawn_faction(registry, remote.entity_id);
+    crate::scripting::builtins::net_descriptor::materialize_net_pawn_hit_volume(
+        entity_class,
+        descriptors,
+        registry,
+        remote.entity_id,
+        agent_params,
+    );
     let materialized =
         crate::scripting::builtins::net_descriptor::materialize_net_mesh_presentation(
             entity_class,

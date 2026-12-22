@@ -145,6 +145,13 @@ someone holding the previous version's bundle takes.
   it, shows them under ambient and dynamic lights only; a second, older path
   stood in before.
 
+### Fixed
+
+- In co-op, a joining player's shots can hit another player. In 0.3.0 they
+  passed through every other player whose model carries no hit zones, whatever
+  the mod allowed. The shot now meets the player's `health.hitbox`, and friendly
+  fire decides whether it stops there.
+
 ## 0.3.0 — 2026-12-12
 
 ### Upgrading

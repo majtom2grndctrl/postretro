@@ -10,7 +10,6 @@ use std::rc::Rc;
 
 use postretro_combat_model::AuthorizedShot;
 use postretro_entities::components::health::HealthComponent;
-use postretro_entities::components::hit_volume::HitVolumeComponent;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::data_descriptors::{HealthDescriptor, HitboxDescriptor};
 use postretro_entities::{
@@ -27,9 +26,10 @@ use postretro_physics::collision::moving::CombinedCollisionWorld;
 
 use super::*;
 use crate::client::ArmedLocalPawn;
-use crate::remote_materialize::{materialize_armed_local_pawn, materialize_armed_remote_player};
+use crate::remote_materialize::materialize_armed_local_pawn;
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::sim::allegiance::{entity_faction, spawn_faction};
+use crate::state_slots::mend_coop_test;
 use crate::weapon::{FireButtonState, ProjectileLaunch, resolve_test_client_shot};
 
 const DRONES: f32 = 2.0;
@@ -56,6 +56,20 @@ fn factions(row: FriendlyFireRowDescriptor) -> FactionRegistry {
         &FriendlyFireDefaultsDescriptor::default(),
     )
     .expect("the row is valid")
+}
+
+/// The engine defaults with the player → player `row`.
+fn player_row(row: FriendlyFireRowDescriptor) -> FactionRegistry {
+    FactionRegistry::default()
+        .with_friendly_fire(
+            [FriendlyFireDescriptor {
+                from_faction: PLAYER_FACTION_NAME.to_string(),
+                to_faction: PLAYER_FACTION_NAME.to_string(),
+                row,
+            }],
+            &FriendlyFireDefaultsDescriptor::default(),
+        )
+        .expect("the row is valid")
 }
 
 fn protected() -> FactionRegistry {
@@ -102,7 +116,9 @@ fn descriptors() -> Vec<EntityTypeDescriptor> {
         descriptor
     };
     let mut player = prop_descriptor("player");
-    player.mesh = None;
+    // The mesh carries no hit zones, as the dev player's model does not.
+    player.health = Some(health());
+    player.movement = Some(shooter_movement_descriptor());
     vec![
         npc(DRONE, Some(DRONES)),
         npc(HOSTILE, None),
@@ -190,6 +206,39 @@ impl Scene {
             .unwrap_or_else(|| panic!("the host placed `{class}`"))
     }
 
+    /// Another player's pawn, spawned on the host through the production slot
+    /// spawn with its transform at `position` and replicated: its host body
+    /// and the client's copy of it.
+    fn host_pawn(&mut self, position: Vec3) -> (EntityId, EntityId) {
+        let pawn =
+            crate::scripting::builtins::net_descriptor::spawn_net_slot_pawn_with_carried_loadout(
+                &placement("player"),
+                &self.h.descriptors,
+                &mut self.h.host_registry,
+                None,
+                None,
+            )
+            .expect("the player class spawns");
+        self.h
+            .host_registry
+            .set_component(
+                pawn,
+                Transform {
+                    position,
+                    ..Transform::default()
+                },
+            )
+            .expect("the pawn is live");
+        self.h.replicable.register(pawn);
+        let network_id = self.h.allocator.stamp(pawn);
+        self.h.step_until_client_maps(network_id, 16);
+        let copy = self
+            .h
+            .client_mapped_entity(network_id)
+            .expect("the client maps the pawn");
+        (pawn, copy)
+    }
+
     fn client_body(&mut self, class: &str) -> EntityId {
         let network_id = self.h.allocator.stamp(self.host_body(class));
         self.h
@@ -238,6 +287,19 @@ impl Scene {
         is_projectile: bool,
     ) -> (bool, usize) {
         let target = self.client_body(class);
+        let shot = self.shot(is_projectile);
+        let landed = self.declare_shot(table, target, &shot);
+        (landed, self.h.host_registry.take_impact_dispatches().len())
+    }
+
+    /// The host validates `shot`'s declared hit naming the client's copy
+    /// `target`. Returns whether it landed; its dispatches stay queued.
+    fn declare_shot(
+        &mut self,
+        table: &FactionRegistry,
+        target: EntityId,
+        shot: &AuthorizedShot,
+    ) -> bool {
         let records = crate::local_hits_to_wire_records(
             &[crate::weapon::LocalHitRecord {
                 target,
@@ -248,7 +310,6 @@ impl Scene {
             &[],
             |id| self.h.client_replication.network_id_for_entity(id),
         );
-        let shot = self.shot(is_projectile);
         // Only this declaration's dispatches count.
         self.h.host_registry.take_impact_dispatches();
         let landed = crate::apply_valid_hit_record(
@@ -256,11 +317,11 @@ impl Scene {
             LiveFriendlyFire::with_empty_overlay(table),
             &CollisionWorld::new(),
             &self.h.allocator,
-            &shot,
+            shot,
             &records[0],
             &mut Vec::new(),
         );
-        (landed, self.h.host_registry.take_impact_dispatches().len())
+        landed
     }
 
     /// A client hitscan or rocket the host authorized at FIRE from the origin,
@@ -307,11 +368,21 @@ fn hitscan(
     table: &FactionRegistry,
     origin: Vec3,
 ) -> Option<EntityId> {
+    let weapon = descriptor_world_harness_tests::wieldable_descriptor();
+    hitscan_with(&weapon, registry, shooter, table, origin)
+}
+
+/// [`hitscan`] with `weapon`.
+fn hitscan_with(
+    weapon: &postretro_foundation::WeaponDescriptor,
+    registry: &EntityRegistry,
+    shooter: EntityId,
+    table: &FactionRegistry,
+    origin: Vec3,
+) -> Option<EntityId> {
     let resolution = resolve_test_client_shot(
         Some(shooter),
-        &mut WeaponComponent::from_descriptor(
-            &descriptor_world_harness_tests::wieldable_descriptor(),
-        ),
+        &mut WeaponComponent::from_descriptor(weapon),
         "weapon.test.net",
         0,
         FireButtonState {
@@ -438,7 +509,11 @@ fn rocket_contact(
 }
 
 fn shooter_movement() -> PlayerMovementComponent {
-    PlayerMovementComponent::from_descriptor(&PlayerMovementDescriptor {
+    PlayerMovementComponent::from_descriptor(&shooter_movement_descriptor())
+}
+
+fn shooter_movement_descriptor() -> PlayerMovementDescriptor {
+    PlayerMovementDescriptor {
         sounds: None,
         knockback: Default::default(),
         capsule: CapsuleParams {
@@ -479,7 +554,7 @@ fn shooter_movement() -> PlayerMovementComponent {
         swim: None,
         vault: None,
         view_feel: None,
-    })
+    }
 }
 
 /// A body in the drones' faction at z = -5 before a raider at z = -8, under
@@ -589,39 +664,13 @@ fn teammate_passes_shots_breakable_stops_them() {
         (HOSTILE, Vec3::new(0.0, 0.0, -8.0)),
         (BREAKABLE, LANE_B + Vec3::new(0.0, 0.0, -5.0)),
     ]);
-    let teammate = scene.h.client_registry.spawn(Transform {
-        position: Vec3::new(0.0, 0.0, -5.0),
-        ..Transform::default()
-    });
-    materialize_armed_remote_player(
-        &RemoteEntityMaterialize {
-            network_id: NetworkId(901),
-            entity_id: teammate,
-            entity_class: "pawn:player".to_string(),
-            initial_animation_state: None,
-            active_weapon_archetype: None,
-            weapon_attachment_changed: false,
-            npc_equipment: None,
-            npc_equipment_changed: false,
-        },
-        &scene.h.descriptors,
-        &mut scene.h.client_registry,
-        None,
+    let (_, client_teammate) = scene.host_pawn(Vec3::new(0.0, 0.0, -5.0));
+    // Control: the client's shot does meet the body it must pass.
+    let friendly_fire_on = player_row(FriendlyFireRowDescriptor::damage(1.0));
+    assert_eq!(
+        scene.client_hitscan(&friendly_fire_on, Vec3::ZERO),
+        Some(client_teammate)
     );
-    // Stands in for the zone-bearing model a player body is hit through.
-    scene
-        .h
-        .client_registry
-        .set_component(
-            teammate,
-            HitVolumeComponent {
-                hitbox: postretro_entities::components::health::Hitbox {
-                    half_extents: Vec3::new(0.5, 1.0, 0.5),
-                    offset: Vec3::ZERO,
-                },
-            },
-        )
-        .expect("the teammate is live");
     let engine_defaults = FactionRegistry::default();
     let raider = scene.client_body(HOSTILE);
 
@@ -644,6 +693,83 @@ fn teammate_passes_shots_breakable_stops_them() {
     assert_eq!(
         scene.client_rocket(&engine_defaults, LANE_B),
         Some(breakable)
+    );
+}
+
+// Regression: a client's copy of another player's pawn carried no hit volume,
+// and a player model carries no hit zones, so a client's mend shot met nothing
+// on the host's pawn. The client's hitscan and rocket name that pawn wherever
+// the row lets them stop, and the declared mend hit heals it on the host.
+#[test]
+fn client_mend_hit_heals_the_hosts_pawn() {
+    let manifest = mend_coop_test::mend_manifest();
+    let vocabulary = std::sync::Arc::new(manifest.defense.clone());
+    let pistol = manifest
+        .entities
+        .iter()
+        .find(|entity| entity.canonical_name.as_deref() == Some("mend_pistol"))
+        .and_then(|entity| entity.weapon.clone())
+        .expect("the example declares the mend sidearm");
+    let mut scene = Scene::new(&[]);
+    for registry in [&mut scene.h.host_registry, &mut scene.h.client_registry] {
+        registry.set_defense_vocabulary(vocabulary.clone());
+    }
+    scene.h.host_registry.advance_host_tick();
+    let (host_pawn, copy) = scene.host_pawn(Vec3::new(0.0, 0.0, -5.0));
+    let wounded = 20.0;
+    let mut host_health = scene
+        .h
+        .host_registry
+        .get_component::<HealthComponent>(host_pawn)
+        .expect("the pawn has health")
+        .clone();
+    host_health.current = wounded;
+    scene
+        .h
+        .host_registry
+        .set_component(host_pawn, host_health)
+        .unwrap();
+
+    let mend_shot = |scene: &Scene, weapon: &postretro_foundation::WeaponDescriptor| {
+        hitscan_with(
+            weapon,
+            &scene.h.client_registry,
+            scene.client_shooter,
+            &manifest.factions,
+            Vec3::ZERO,
+        )
+    };
+    let mut bullet = pistol.clone();
+    bullet.damage_type = None;
+    assert_eq!(mend_shot(&scene, &bullet), None, "a bullet passes");
+    assert_eq!(mend_shot(&scene, &pistol), Some(copy), "a mend shot stops");
+    let friendly_fire_on = player_row(FriendlyFireRowDescriptor::damage(1.0));
+    assert_eq!(
+        scene.client_rocket(&friendly_fire_on, Vec3::ZERO),
+        Some(copy)
+    );
+
+    let mut shot = scene.shot(false);
+    shot.damage = mend_coop_test::MEND_DAMAGE;
+    shot.damage_type = scene.h.host_registry.damage_type_index(
+        WeaponComponent::from_descriptor(&pistol)
+            .damage_type
+            .as_deref(),
+    );
+    assert!(scene.declare_shot(&manifest.factions, copy, &shot));
+    let ctx = postretro_entities::ScriptCtx::new();
+    ctx.registry.borrow_mut().set_defense_vocabulary(vocabulary);
+    let mut policies = crate::impact_policy::ImpactPolicyRuntime::new(ctx);
+    policies.replace_global_events(manifest.events.clone());
+    policies.evaluate_pending_in_registry(&mut scene.h.host_registry);
+    assert_eq!(
+        scene
+            .h
+            .host_registry
+            .get_component::<HealthComponent>(host_pawn)
+            .unwrap()
+            .current,
+        wounded + mend_coop_test::MEND_DAMAGE
     );
 }
 

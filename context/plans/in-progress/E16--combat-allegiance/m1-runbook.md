@@ -8,7 +8,7 @@ Two engine processes on one machine, host and client over loopback, on `content/
 
 - **Map.** The E10 horde shell. Two player starts at the west wall. A `mend_pistol` pickup lies 1 m in front of each start. Two `drone_companion`s stand between the starts and the wave lanes. Two `entity_spawner`s release six `e10_horde_enemy` each.
 - **Switches** (west wall, press **Use**, default E): **green** fires `allegiance.wave`, one twelve-enemy wave. **Blue** fires `allegiance.betrayal`.
-- **Drone companion.** A rifle trooper in the `drones` faction (`content/dev/scripts/drone-companion.ts`). It fires projectiles.
+- **Drone companion.** A rifle trooper in the `drones` faction (`content/dev/scripts/drone-companion.ts`). It fires projectiles from a 3 m ring, since the lanes are too narrow for the trooper's 6 m one, and drops a target that dies, standing idle about a second before the next.
 - **Dev rows** (`content/dev/start-script.ts`, copied from `scripts/mend-weapon.ts`):
   - drones → player `{ damage: 0 }`
   - player → drones `{ damage: 0, dispatch: [mend] }`
@@ -57,7 +57,7 @@ POSTRETRO_NET_LAG=75 RUST_LOG=info cargo run -p postretro-cli -- run --install-r
 Run every check from the **client's** screen, then repeat it from the host's. The client is the side that predicts under latency.
 
 1. **Arm up.** Each player walks over the mend sidearm in front of their start. Keep the dev loadout's reference pistol, rifle and rocket in reach.
-2. **Start the fight.** Press the green switch. Twelve horde enemies charge from the east and north lanes. Each drone acquires the nearest monster and fires. Monsters attack the drones and the players.
+2. **Start the fight.** Press the green switch. Twelve horde enemies spawn in the east and north lanes. Some may hold past the baffles until a player shows; the drones idle meanwhile. Each drone acquires the nearest monster and fires. Monsters attack the drones and the players.
 3. **Shots pass the drone.** Stand so a drone is between you and a monster. Fire the pistol, the rifle and a rocket through the drone.
    - Pass: each shot lands on the monster behind, with its damage number and damaged-enemy bar.
    - Pass: the drone shows no spark burst, no impact sound and no damage number.
@@ -68,7 +68,7 @@ Run every check from the **client's** screen, then repeat it from the host's. Th
 4. **The drone's shots pass you.** Stand in a drone's firing lane while it shoots at a monster behind you.
    - Pass: its projectiles fly through you and hit the monster.
    - Pass: you take no damage, and no hit indicator or impact draws on you.
-5. **Mend, optional.** A mend sidearm hit stops on the drone and heals it, so an impact *does* play there by design. Do not use the mend sidearm for step 3. A mend hit on a wounded teammate heals them, and their own HUD shows it.
+5. **Mend, both directions.** A mend sidearm hit stops on the drone and heals it, so an impact *does* play there by design. Do not use the mend sidearm for step 3. A mend hit on a wounded teammate heals them, and their own HUD shows it. Check the host healing the client and the client healing the host.
 6. **Betrayal.** Stand each player near a different drone, then press the blue switch.
    - Pass: within a moment both drones turn from the monsters to the players.
    - Pass: their projectiles now stop on the players and damage them.
@@ -82,6 +82,8 @@ Run every check from the **client's** screen, then repeat it from the host's. Th
 - A shot that stops on the drone in the client's prediction but lands on the monster on the host. Signs: a predicted impact draws on the drone on the client, or the monster loses health with no impact drawn. Either is a host/client pass mismatch.
 - A rocket blast that hurts a drone, or a player standing near one.
 - A drone acquiring a player before the betrayal, or after it acquiring only the host and never the client's pawn.
+- A drone aiming at a corpse while live enemies, or players after the betrayal, stand in reach.
+- A client's mend shot passing the host's pawn.
 - After the betrayal, drone projectiles still passing through the players, or landing on the host only.
 - Any `[Scripting]` warning naming `setFriendlyFire`, `setSentiment` or an undeclared faction when the blue switch fires.
 

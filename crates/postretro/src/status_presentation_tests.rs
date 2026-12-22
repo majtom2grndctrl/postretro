@@ -11,6 +11,7 @@ use postretro_audio::{SoundAnchor, SoundRequest};
 use postretro_entities::components::agent::AgentComponent;
 use postretro_entities::components::health::{HealthComponent, Hitbox};
 use postretro_entities::components::hit_volume::HitVolumeComponent;
+use postretro_entities::components::mesh::{BodyFrame, MeshComponent};
 use postretro_entities::components::statuses::{StatusApplier, StatusPresenceComponent};
 use postretro_entities::{ComponentKind, EntityId, EntityRegistry, Transform};
 use postretro_foundation::defense::DefenseVocabulary;
@@ -295,6 +296,34 @@ fn status_emitter_sits_at_the_same_body_centre_on_host_and_client() {
             attached.origin
         );
     }
+}
+
+// A pawn's status emitter sits at its capsule centre on every machine: the
+// host's pawn holds movement, a client's copy only its view-framed mesh and
+// the hit volume, whose authored offset moves neither.
+#[test]
+fn status_emitter_sits_at_a_pawns_centre_on_host_and_client() {
+    let position = Vec3::new(2.0, 1.0, -1.0);
+    let hitbox = Hitbox {
+        half_extents: Vec3::new(0.2, 0.8, 0.2),
+        offset: Vec3::new(0.0, 0.3, 0.0),
+    };
+    let mut client = EntityRegistry::new();
+    let copy = client.spawn(Transform {
+        position,
+        ..Transform::default()
+    });
+    client
+        .set_component(copy, HitVolumeComponent { hitbox })
+        .unwrap();
+    assert_eq!(super::body_centre(&client, copy), position + hitbox.offset);
+    client
+        .set_component(
+            copy,
+            MeshComponent::stateless("player".to_string()).with_body_frame(BodyFrame::View),
+        )
+        .unwrap();
+    assert_eq!(super::body_centre(&client, copy), position);
 }
 
 // Regression: an entity despawned by the frame-end pass, after presentation

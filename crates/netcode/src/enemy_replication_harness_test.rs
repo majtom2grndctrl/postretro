@@ -197,8 +197,20 @@ fn materialize_remote_enemy_presentation(
     registry: &mut EntityRegistry,
     replication: &mut ClientReplication,
 ) {
-    let materialized =
-        materialize_armed_remote_enemy(remote, descriptors, registry, Some(agent_params()));
+    // Pawns and world bodies take the seams the snapshot apply routes them to.
+    let materialized = if matches!(
+        super::descriptor_class::decode_replicated_descriptor_class(&remote.entity_class),
+        super::descriptor_class::ReplicatedDescriptorClass::Pawn(_)
+    ) {
+        super::remote_materialize::materialize_armed_remote_player(
+            remote,
+            descriptors,
+            registry,
+            Some(agent_params()),
+        )
+    } else {
+        materialize_armed_remote_enemy(remote, descriptors, registry, Some(agent_params()))
+    };
     replication.cache_remote_presentation_complete(remote.network_id, materialized);
     if materialized && let Some(state) = remote.initial_animation_state.as_deref() {
         super::client::apply_mesh_animation_state(registry, remote.entity_id, state, true);

@@ -11,6 +11,7 @@ use postretro_audio::{SoundAnchor, SoundRequest};
 use postretro_entities::components::billboard_emitter::BillboardEmitterComponent;
 use postretro_entities::components::health::HealthComponent;
 use postretro_entities::components::hit_volume::HitVolumeComponent;
+use postretro_entities::components::mesh::{BodyFrame, MeshComponent};
 use postretro_entities::{ComponentKind, EntityId, EntityRegistry, Transform};
 use postretro_foundation::defense::DefenseVocabulary;
 
@@ -216,11 +217,12 @@ fn tick_period_ms(tick_ticks: u32) -> f32 {
 }
 
 /// The afflicted entity's body centre, by one rule every machine shares. A
-/// movement pawn's transform is its capsule centre. Anything else centres on
-/// its authored hitbox: the host holds it on `Health`, a connected client's
-/// display copy on `HitVolume` with the same offset, since neither `Health`
-/// nor `Agent` reaches a client. Without a hitbox it is the transform, which
-/// for an AI body is already its agent capsule's centre.
+/// movement pawn's transform is its capsule centre; a client's copy of another
+/// player's pawn holds no movement, so its view-framed mesh marks it. Anything
+/// else centres on its authored hitbox: the host holds it on `Health`, a
+/// connected client's display copy on `HitVolume` with the same offset, since
+/// neither `Health` nor `Agent` reaches a client. Without a hitbox it is the
+/// transform, which for an AI body is already its agent capsule's centre.
 fn body_centre(registry: &EntityRegistry, entity: EntityId) -> Vec3 {
     let position = registry
         .get_component::<Transform>(entity)
@@ -229,6 +231,9 @@ fn body_centre(registry: &EntityRegistry, entity: EntityId) -> Vec3 {
     if registry
         .has_component_kind(entity, ComponentKind::PlayerMovement)
         .unwrap_or(false)
+        || registry
+            .get_component::<MeshComponent>(entity)
+            .is_ok_and(|mesh| mesh.body_frame == BodyFrame::View)
     {
         return position;
     }

@@ -44,7 +44,10 @@ read at: 447e4847
 - Fix-round gate: workspace check and clippy `-D warnings` clean, fmt clean, `tsc -p sdk/type-tests` clean, SDK types regenerated; entities 407, net 378, scripting-core 1288, sim 2479, ai 713, netcode 1469, script-compiler 60, combat-model 10, engine 3337, all passing.
 - Open for the owner: client-derived descriptor factions are not parity-gated (a peer whose mod gives a descriptor another faction still participates; the host stays authoritative, so the cost is refused declarations). A finished run's live rows persist at the frontend until the next run, as live sentiment does.
 - Re-review of the fix round (one Opus reviewer, five lenses) found no 🔴 and four 🟡, all fixed: an orphaned march waiting at a wall sweeps its last segment for bodies; direct and splash declarations share one landing predicate (`shot_lands_on`: passes or reduced to nothing drops the target, keeps the point); a refused overlay record warns once per baseline (client) and once per generation (host), for sentiment and friendly fire alike; the orphaned direct push keeps its hit zone. Gate: workspace check and fmt clean, netcode 1473, net 378, entities 407, sim 2479, engine 3337, clippy clean on the touched crates.
-- Next: report results; wait for "land the plane".
+- M1, owner's first run: everything as described but two faults, both fixed.
+  - A client's mend shot passed the host's pawn. A client's copy of another player carried no hit volume, and `exo_red` authors no hit zones, so the ray met nothing. It predates this brief: no client shot could hit such a player. The task 4 note above saw it and it was not raised. `materialize_armed_remote_player` now attaches the descriptor's `health.hitbox` as a query-only `HitVolume`. Netcode `client_mend_hit_heals_the_hosts_pawn` runs spawn, replication, client ray, host declaration and policy; it and the S3 test, whose hand-made hit volume is gone, fail without the fix.
+  - Drones locked onto corpses: the limitator graph has no `targetDied` row, so a drone aimed at its first kill and never fired, before and after the betrayal. The 6 m strafe ring also fell in the lane walls. `drone-companion.ts` overrides both for the drone alone. Headless on the real map: 0 → 33 shots each in the 40 s after the betrayal following a wave. Not a change this brief made; the other limitator-graph enemies keep the gap.
+- Next: owner re-runs M1's mend and betrayal steps; wait for "land the plane".
 
 ## Corrections
 No false Decision premise. Path and research claims that moved, each with the approach taken:
@@ -124,7 +127,7 @@ Tests named here are proposed; the build records the final names. The Result col
 | L2 staged reload changing a brainless descriptor's faction with a live instance rejected | scripting-core `core.rs` reload test | achievable as stated | pass |
 | L3 tolerance-less pair never retaliates without archetype tolerance; retaliates past archetype's own | ai targeting test | achievable as stated | pass |
 | L4 saved live row with a dropped type restores without it, one warning; target ammo grant still refused at bind | save-load test (log capture) + `binding.rs` test | achievable as stated | pass |
-| M1 loopback co-op horde with drone companion at 150 ms: shots pass, no impact, betrayal turns it | owner, in-engine | manual | pending: owner runs `m1-runbook.md` |
+| M1 loopback co-op horde with drone companion at 150 ms: shots pass, no impact, betrayal turns it | owner, in-engine | manual | first run: two faults found and fixed; pending the owner's re-run of the mend and betrayal steps |
 
 ## Tasks
 

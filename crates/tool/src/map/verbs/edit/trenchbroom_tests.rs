@@ -29,8 +29,8 @@ const EVERY_DEFAULT: &str = "offset = [16, 8]\nrotation = 30\nscale = [2, 2]\n";
 /// The same project with only its scale.
 const SCALE_ONLY: &str = "scale = [2, 2]\n";
 
-/// The three instances of F2's and the two of F3's link: the source, a box
-/// `0..128` on each axis, and its copies.
+/// The source instance of F2's and F3's link, a box `0..128` on each axis,
+/// and F2's mirrored copy.
 const SOURCE: &str = "brush[0,0,0..128,128,128]";
 const F2_MIRRORED: &str = "brush[0,256,0..128,384,128]";
 

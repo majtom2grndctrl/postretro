@@ -134,7 +134,7 @@ fn lock_keeps_uvs(face: &Face, polygon: &[DVec3], transformation: &Mat4, size: S
     let old = vm::Plane::from_points(&face.points).expect("a face plane");
     let moved = Face {
         points: moved_points(&face.points, &old, transformation),
-        surface: transform_by(face, centre(polygon), transformation, size),
+        surface: transform_by(face, centre(polygon), transformation, None, size),
         source: face.source.clone(),
     };
     let after: Vec<[f32; 2]> = polygon
@@ -398,7 +398,13 @@ fn moving_a_45_degree_valve_face_keeps_its_texture() {
         7.999_999_999_999_997,
         0.0,
     ));
-    let surface = transform_by(&faces[line], centre(&polygons[line]), &shift, NOT_FOUND);
+    let surface = transform_by(
+        &faces[line],
+        centre(&polygons[line]),
+        &shift,
+        None,
+        NOT_FOUND,
+    );
     assert!(
         surface.fields.iter().all(|field| match field {
             SurfaceField::Number(value) => value.is_finite(),

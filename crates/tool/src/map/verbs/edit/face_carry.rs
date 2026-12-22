@@ -18,7 +18,7 @@ use crate::map::edit::translate::centres;
 use crate::map::edit::uv;
 use crate::map::index::Index;
 use crate::map::merge::linked::Motion;
-use crate::map::query::diff::textures::{Lookup, TextureSizes};
+use crate::map::query::diff::textures::{Lookup, Size, TextureSizes};
 use crate::map::view::ObjectId;
 use crate::map::vm;
 
@@ -104,32 +104,54 @@ pub(super) fn apply(
 }
 
 /// For each of `counterparts`, the copies of face `source` in the other
-/// instances of its link, whether that copy, as read, drew its texture
-/// differently from `source` carried into its frame ([`draws_alike`]). A
-/// sync gives such a copy the whole carried face, and the run notes it
-/// ([`differed`]).
+/// instances of its link, what that copy, as read, held otherwise than
+/// `source` carried into its frame ([`Difference`]); `None` when it drew the
+/// same. A sync gives a copy that differed the whole carried face, and the
+/// run notes it ([`differed`]).
 pub(super) fn differing(
     index: &Index<'_>,
     brushes: &mut BrushIndex,
     source: HeldFace,
     counterparts: &[FaceCounterpart],
     sizes: &TextureSizes,
-) -> Vec<bool> {
+) -> Vec<Option<Difference>> {
     let source = Placed::of(index, source);
     copy_faces(index, brushes, counterparts)
         .iter()
         .map(|copy| {
-            let before = source.carried(copy.motion, sizes);
-            standing(&source, &before, copy, sizes) == Standing::Differed
+            let before = source.carried(copy, sizes);
+            match standing(&source, &before, copy, sizes) {
+                Standing::Differed(difference) => Some(difference),
+                Standing::Agrees | Standing::DrawsAlike => None,
+            }
         })
         .collect()
 }
 
-/// The note for linked copy `copy`, which drew its texture differently from
-/// `source` carried into its frame, taking the whole carried face.
-pub(super) fn differed(session: &Session<'_>, copy: usize, source: usize) -> String {
+/// What a linked copy held otherwise than the source's face carried into its
+/// frame, for its note.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Difference {
+    /// It drew its texture differently.
+    Drawing,
+    /// It drew the same, and held other flags, the fields after its scales.
+    Flags,
+}
+
+/// The note for linked copy `copy`, which held `difference` from `source`
+/// carried into its frame, taking the whole carried face.
+pub(super) fn differed(
+    session: &Session<'_>,
+    copy: usize,
+    source: usize,
+    difference: Difference,
+) -> String {
+    let held = match difference {
+        Difference::Drawing => "drew its texture differently from",
+        Difference::Flags => "held other surface flags than",
+    };
     format!(
-        "{}: this linked copy drew its texture differently from {} carried into its frame; it now \
+        "{}: this linked copy {held} {} carried into its frame; it now \
          takes the whole carried face, as TrenchBroom's next sync from that face would leave it",
         session.describe(ObjectId::Face(copy)),
         session.describe(ObjectId::Face(source)),
@@ -175,11 +197,11 @@ impl<'f> Placed<'f> {
         }
     }
 
-    /// `self` carried by `motion` with texture lock, wrapped by its texture's
+    /// `self` carried onto `copy` with texture lock, wrapped by its texture's
     /// size, as TrenchBroom's sync from this face writes it.
-    fn carried(&self, motion: Rigid, sizes: &TextureSizes) -> Surface {
+    fn carried(&self, copy: &CopyFace<'_>, sizes: &TextureSizes) -> Surface {
         let size = sizes.size(&self.read.surface.texture);
-        uv::transform(self.read, self.centre, &as_motion(motion), size)
+        copy.carry(self.read, self.centre, size)
     }
 
     /// The largest texture coordinate, either axis, at the face's centre:
@@ -213,10 +235,16 @@ struct CopyFace<'f> {
     motion: Rigid,
 }
 
-fn as_motion(motion: Rigid) -> Motion {
-    Motion {
-        rotation: motion.linear,
-        translation: motion.translation,
+impl CopyFace<'_> {
+    /// `face`, of the source's instance with its centre at `centre`, carried
+    /// onto this copy's points with texture lock, its offsets wrapped by
+    /// `size`.
+    fn carry(&self, face: &Face, centre: glam::DVec3, size: Size) -> Surface {
+        let motion = Motion {
+            rotation: self.motion.linear,
+            translation: self.motion.translation,
+        };
+        uv::transform_onto(face, centre, &motion, &self.placed.read.points, size)
     }
 }
 
@@ -227,8 +255,8 @@ enum Standing {
     Agrees,
     /// It held other numbers that draw the same ([`draws_alike`]).
     DrawsAlike,
-    /// It drew its texture differently.
-    Differed,
+    /// It drew its texture differently, or held other flags.
+    Differed(Difference),
 }
 
 /// How `copy` stood to `source` as read; `before` is `source` carried into
@@ -241,10 +269,12 @@ fn standing(
 ) -> Standing {
     if agrees(&copy.placed, source, before) {
         Standing::Agrees
-    } else if draws_alike(&copy.placed, source, before, sizes) {
-        Standing::DrawsAlike
+    } else if !draws_alike(&copy.placed, source, before, sizes) {
+        Standing::Differed(Difference::Drawing)
+    } else if flags(&copy.placed.read.surface) != flags(before) {
+        Standing::Differed(Difference::Flags)
     } else {
-        Standing::Differed
+        Standing::DrawsAlike
     }
 }
 
@@ -257,15 +287,14 @@ fn standing(
 /// leaves it, since its own fields beside the edit's could misalign the
 /// texture. Only an edit that leaves every carried field as it was, and the
 /// size offsets wrap by, leaves it its own text: a rename between textures
-/// of one size. One that drew its texture differently takes the whole
-/// carried face too, and the report says so.
+/// of one size. One that drew its texture differently, or held other flags,
+/// takes the whole carried face too, and the report says so.
 fn carry(
     session: &mut Session<'_>,
     source: &Source<'_>,
     copy: &CopyFace<'_>,
     sizes: &TextureSizes,
 ) -> Face {
-    let motion = as_motion(copy.motion);
     let texture = &source.edited.surface.texture;
     let lookup = sizes.lookup(texture);
     if uv::wraps(&source.edited.surface)
@@ -273,8 +302,8 @@ fn carry(
     {
         session.notes.warn_once(warning);
     }
-    let after = uv::transform(source.edited, source.placed.centre, &motion, lookup.wrap());
-    let before = source.placed.carried(copy.motion, sizes);
+    let after = copy.carry(source.edited, source.placed.centre, lookup.wrap());
+    let before = source.placed.carried(copy, sizes);
     match standing(&source.placed, &before, copy, sizes) {
         Standing::Agrees => return kept_where_unchanged(copy.placed.read, &before, &after),
         Standing::DrawsAlike => {
@@ -285,8 +314,8 @@ fn carry(
                 return kept_where_unchanged(copy.placed.read, &before, &after);
             }
         }
-        Standing::Differed => {
-            let note = differed(session, copy.held.face, source.held.face);
+        Standing::Differed(difference) => {
+            let note = differed(session, copy.held.face, source.held.face, difference);
             session.notes.notes.push(note);
         }
     }
@@ -300,13 +329,16 @@ fn carry(
 /// TrenchBroom's own tests compare texture coordinates within.
 const ALIKE_TEXELS: f64 = vm::ALMOST_ZERO;
 /// How far the texture may part over one map unit, relative to its texels
-/// per unit: a little over an `f32` step of a rotation near 360, the
-/// coarsest of the fields a Standard face's projection is computed from.
-const ALIKE_PROJECTION: f64 = 1e-6;
+/// per unit: rounding, and nothing an author sets. A Standard carry takes
+/// its rotation from an `f32` arc cosine, 1.2e-6 radians off at 3 degrees
+/// and finer from there. Within 2.6 degrees of a right angle TrenchBroom
+/// also snaps the turned axes and every carry stretches the texture a
+/// little, by more than this: such a copy does draw differently.
+const ALIKE_PROJECTION: f64 = 5e-6;
 
 /// Whether `held`, as read, draws its texture as `carried`, face `from`
-/// carried into its frame, would: the same name and trailing fields, the
-/// same texels per unit along the same directions, and texture coordinates at its centre that
+/// carried into its frame, would: the same name, the same texels per unit
+/// along the same directions, and texture coordinates at its centre that
 /// differ by whole textures. TrenchBroom turns a Valve 220 rotation field
 /// by the angle from `u` to `v` on every texture-locked motion, a copy's own
 /// placing included, and draws nothing from it, so copies it placed or
@@ -319,15 +351,10 @@ fn draws_alike(
     carried: &Surface,
     sizes: &TextureSizes,
 ) -> bool {
-    // The fields after the scales, a face's flags, are not drawn from, but a
-    // copy that loses its own is worth the note.
-    let trailing = |surface: &Surface| {
-        let after_scales = uv::rotation_field(surface) + 3;
-        surface.fields.get(after_scales..).map(<[_]>::to_vec)
-    };
-    if held.read.surface.texture != carried.texture
-        || trailing(&held.read.surface) != trailing(carried)
-    {
+    // A map may mix Standard and Valve 220 lines, whose fields do not match
+    // up one for one.
+    let ours = &held.read.surface;
+    if ours.texture != carried.texture || ours.states_axes() != carried.states_axes() {
         return false;
     }
     let mut other = held.read.clone();
@@ -354,6 +381,12 @@ fn draws_alike(
         };
         (a - b).length() <= ALIKE_PROJECTION * a.length().max(b.length()) && apart <= texels
     })
+}
+
+/// `surface`'s flags: the fields after its scales, which TrenchBroom does
+/// not draw from.
+fn flags(surface: &Surface) -> Option<&[SurfaceField]> {
+    surface.fields.get(uv::rotation_field(surface) + 3..)
 }
 
 /// What `face` draws its texture from, per texture axis: the axis over its
@@ -420,6 +453,7 @@ fn agrees(held: &Placed<'_>, from: &Placed<'_>, carried: &Surface) -> bool {
     let reach = held.reach().max(from.reach());
     a.texture == b.texture
         && a.fields.len() == b.fields.len()
+        && flags(a) == flags(b)
         && a.fields
             .iter()
             .zip(&b.fields)

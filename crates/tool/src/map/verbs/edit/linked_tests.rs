@@ -1233,12 +1233,12 @@ fn linked_move_carries_the_moved_face_into_each_copy() {
     assert!(proves(&bench.text()));
 }
 
-/// A move inside a linked instance whose copy face held another alignment
-/// than the moved face carried gives it the carried face whole, as a face
+/// A move inside a linked instance whose copy face drew its texture
+/// otherwise than the moved face carried gives it the carried face whole, as a face
 /// verb's carry does, and notes that copy; copies that draw alike are not
 /// noted.
 #[test]
-fn linked_move_notes_a_copy_whose_alignment_differed() {
+fn linked_move_notes_a_copy_that_drew_differently() {
     let bench = Bench::new(&rooms([&[]; 3]));
     ok(&bench.run("retexture", &["brush[0,0,0..64,32,16]", "stone/b"]));
     // Nudge one face of the mirrored copy's u offset by a quarter texel:

@@ -1022,10 +1022,12 @@ fn a_standard_copy_synced_by_another_path_takes_the_carry_and_is_flagged() {
     );
 
     let output = offset_on_the_first(&bench);
+    // The second instance stands at x 512, the third at 1024.
     assert!(
-        notes(&output)
-            .iter()
-            .any(|note| note.contains("drew its texture differently")),
+        notes(&output).iter().any(|note| {
+            note.starts_with("'brush[496")
+                && note.contains("linked copy drew its texture differently")
+        }),
         "{:?}",
         notes(&output)
     );
@@ -1156,11 +1158,34 @@ fn a_whole_texture_offset_draws_alike() {
     bench.replace(&unfound.replace(&line, &moved));
     let output = bench.run_face("set", &[SOURCE_FACE, "scale=2,2", "--json"]);
     ok(&output);
-    assert_eq!(notes(&output).len(), 1, "{:?}", notes(&output));
+    let flagged = notes(&output);
+    assert_eq!(flagged.len(), 1, "{flagged:?}");
+    assert!(
+        flagged[0].contains(TURNED_FACE) && flagged[0].contains("drew its texture differently"),
+        "{flagged:?}"
+    );
+}
+
+/// A Standard carry takes its rotation from an `f32` arc cosine, coarsest
+/// near 0 and 180: an edit from a copy that holds such a rotation does not
+/// flag the instance it came from.
+#[test]
+fn a_standard_rotation_carried_back_draws_alike() {
+    let (_root, bench) = in_mod(&super::moves_tests::standard(&rooms()), &TEXTURES);
+    for rotation in ["3", "3.25", "10.1", "45", "176.75", "177"] {
+        ok(&bench.run_face("set", &[SOURCE_FACE, &format!("rotation={rotation}")]));
+        let output = bench.run_face("set", &[TURNED_FACE, "offset+=1,0", "--json"]);
+        ok(&output);
+        assert!(
+            notes(&output).is_empty(),
+            "{rotation}: {:?}",
+            notes(&output)
+        );
+    }
 }
 
 /// A copy that draws the same but holds flags after its scales takes the
-/// source's, none, and is flagged.
+/// source's, none, and the note says so.
 #[test]
 fn a_copy_that_loses_its_flags_is_flagged() {
     let (_root, bench) = in_mod(&rooms(), &TEXTURES);
@@ -1172,5 +1197,99 @@ fn a_copy_that_loses_its_flags_is_flagged() {
     ok(&output);
     let flagged = notes(&output);
     assert_eq!(flagged.len(), 1, "{flagged:?}");
-    assert!(flagged[0].contains(TURNED_FACE), "{flagged:?}");
+    assert!(
+        flagged[0].contains(TURNED_FACE) && flagged[0].contains("held other surface flags than"),
+        "{flagged:?}"
+    );
+}
+
+/// Where `face` draws its texture at `point`, offsets included, its axes
+/// taken from its own points, as TrenchBroom reads the saved line.
+fn drawn_at(face: &Face, point: DVec3) -> [f64; 2] {
+    use crate::map::edit::uv;
+    let axes = uv::texture_axes(face).expect("axes");
+    let attributes = uv::Alignment::read(&face.surface)
+        .expect("numbers")
+        .attributes;
+    [0, 1].map(|at| {
+        point.dot(axes[at]) / f64::from(attributes.scale[at]) + f64::from(attributes.offset[at])
+    })
+}
+
+/// A Standard wall turned 45° lies as near one base plane as the next, and
+/// the last bits of its points decide which one TrenchBroom projects along.
+/// A carry writes the copy's line for the base its own points give, so every
+/// vertex keeps its texture coordinate wherever the instance stands, and an
+/// edit that follows, from either instance, finds the two alike.
+#[test]
+fn a_standard_carry_at_45_degrees_projects_along_the_copys_own_base() {
+    let sizes = [64.0, 32.0, 16.0];
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let turn =
+        |shift: DVec3, p: DVec3| DVec3::new((p.x - p.y) * half, (p.x + p.y) * half, p.z) + shift;
+    for (x, y) in [
+        (512.0, 0.0),
+        (-592.0, -896.0),
+        (640.0, 336.0),
+        (-1024.0, 208.0),
+        (776.0, -424.0),
+        (912.0, 1040.0),
+        (-368.0, 640.0),
+        (1200.0, -80.0),
+    ] {
+        let shift = DVec3::new(x, y, 0.0);
+        let copy = placed_cuboid([0.0; 3], sizes, ["stone/a"; 6], |p| turn(shift, p));
+        let text = super::moves_tests::standard(&map(&[
+            worldspawn(&[]),
+            instance(1, "1", None, plain_box(sizes)),
+            instance(2, "2", None, copy),
+        ]));
+        let (_root, bench) = in_mod(&text, &TEXTURES);
+        ok(&bench.run_face("set", &["brush[0,0,0..64,32,16]", "offset=5,3"]));
+        let after = parse(&bench.text());
+        let faces = |entity: usize| &after.entities[entity].brushes[0].faces;
+        for source in faces(1) {
+            let normal = Plane::from_points(&source.points).expect("a plane").normal;
+            let landed = turn(DVec3::ZERO, normal);
+            let held = faces(2)
+                .iter()
+                .find(|face| {
+                    let plane = Plane::from_points(&face.points).expect("a plane");
+                    plane.normal.distance(landed) < 1e-6
+                })
+                .expect("the copy's face");
+            for point in source.points {
+                let want = drawn_at(source, point);
+                let got = drawn_at(held, turn(shift, point));
+                for axis in 0..2 {
+                    let gap = got[axis] - want[axis];
+                    let off = gap - SIZE * (gap / SIZE).round();
+                    assert!(
+                        off.abs() < 5e-3,
+                        "shift {shift}, normal {normal}, axis {axis}: {got:?} against {want:?}"
+                    );
+                }
+            }
+        }
+        // A quiet edit from the copy's side reaches the source and notes
+        // nothing.
+        let near_copy = format!(
+            "bounds:{},{},-8..{},{},24",
+            x - 40.0,
+            y - 8.0,
+            x + 56.0,
+            y + 80.0
+        );
+        let output = bench.run(
+            "retexture",
+            &["kind:face", &near_copy, "stone/b", "--all", "--json"],
+        );
+        ok(&output);
+        assert!(notes(&output).is_empty(), "{shift}: {:?}", notes(&output));
+    }
+}
+
+/// A box at the origin, `stone/a` on every face.
+fn plain_box(sizes: [f64; 3]) -> String {
+    cuboid([0.0; 3], sizes, ["stone/a"; 6])
 }

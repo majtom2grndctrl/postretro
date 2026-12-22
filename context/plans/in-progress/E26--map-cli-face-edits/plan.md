@@ -78,6 +78,10 @@ Texture lock 2 and 3 cited TrenchBroom v2026.2 tests that assert no fields. The 
 - F2's maps edit the source's -x wall. Two extra maps hold a rotation set on the source's top and on the mirrored copy's floor.
 - TrenchBroom's sync rewrites every face of a copy, turning the rotation fields of faces the edit left alone; the verbs leave those faces. The fixture tests compare the faces the edit reaches.
 
+- Linked groups 3, "draws the same … takes it unflagged" → a copy that draws the same but holds other surface flags after its scales loses them to the carry, so it is noted, in words that name the flags.
+- Linked groups 3 on a Standard face turned within 2.6 degrees of a right angle, but not at it → TrenchBroom snaps the turned axes, so each sync stretches the texture a little (scale 1, then 1.0000191, then 1.0000571). Such a copy draws differently and is flagged.
+- A Standard carry onto a wall at 45 degrees chose its base plane from points computed anew, which could differ in the last bit from the points on the copy's line and mirror the texture. Fixed: `uv::transform_onto` takes the copy's own points, for face verbs and `move` (review of task 9).
+
 ## Delegated answers
 - `computeRotationAngle` for a pure translation: v2026.2 `ParallelUVCoordSystem::computeRotationAngle` measures from `R·u` to `q(n_old→n_new)·v` about the new normal, where `R` is the transform without its translation and `q` the shortest rotation between normals. For a translation that is the angle from `u` to `v`: 90 or 270 for orthogonal axes. `transform` adds it, then `normalize_degrees` and `correct(…, 4)`. Shipped `move` (`edit::translate::lock_rotation`) computes the same; it stands, and no stop is needed.
 

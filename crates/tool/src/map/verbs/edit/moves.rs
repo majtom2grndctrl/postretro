@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 use glam::DVec3;
 
-use super::face_carry::{self, BrushIndex};
+use super::face_carry::{self, BrushIndex, Difference};
 use super::linked::Links;
 use super::remove::{mirrored, outermost};
 use super::{Seams, Session, entity_node, open, path_and_rest};
@@ -198,9 +198,9 @@ struct Sync<'d> {
     copy: (&'d Brush, DVec3, usize),
     /// From the source's instance into the copy's.
     motion: Motion,
-    /// The copy's face and the source's, as read, when the copy drew its
-    /// texture differently from the source's carried, for the run's note.
-    differed: Option<(usize, usize)>,
+    /// The copy's face and the source's, as read, and what the copy held
+    /// otherwise than the source's carried, for the run's note.
+    differed: Option<(usize, usize, Difference)>,
 }
 
 /// Give each face of a brush moved as a linked copy the moved source face
@@ -213,7 +213,7 @@ struct Sync<'d> {
 /// points stay as the copy's move left them. A copy brush the run moves
 /// some other way as well, inside a whole instance it moves, keeps its
 /// moves. A copy face that, as read, drew its texture differently from the
-/// source's carried is noted, as a face verb's carry notes it.
+/// source's carried, or held other flags, is noted, as a face verb's carry notes it.
 fn sync_copies(
     session: &mut Session<'_>,
     sizes: &TextureSizes,
@@ -266,9 +266,9 @@ fn sync_copies(
                 else {
                     continue;
                 };
-                let differed = differed.then(|| {
+                let differed = differed.map(|difference| {
                     let copy = faces.held_face(&session.index, counterpart);
-                    (copy.face, held.face)
+                    (copy.face, held.face, difference)
                 });
                 syncs.push(Sync {
                     source: (source, delta),
@@ -302,8 +302,8 @@ fn sync_copies(
         let face = &source.faces[line];
         let centre = centres(&source.faces)[line];
         let size = sizes.size(&face.surface.texture);
-        let surface = uv::transform(face, centre, &sync.motion, size);
         let mut synced = copy.faces[copy_line].clone();
+        let surface = uv::transform_onto(face, centre, &sync.motion, &synced.points, size);
         if synced.surface == surface {
             continue;
         }
@@ -313,8 +313,8 @@ fn sync_copies(
             session.problems.push(reason);
             continue;
         }
-        if let Some((copy, source)) = sync.differed {
-            let note = face_carry::differed(session, copy, source);
+        if let Some((copy, source, difference)) = sync.differed {
+            let note = face_carry::differed(session, copy, source, difference);
             session.notes.notes.push(note);
         }
     }

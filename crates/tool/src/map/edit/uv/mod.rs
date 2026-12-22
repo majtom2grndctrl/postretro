@@ -382,12 +382,35 @@ fn matrix(motion: &Motion) -> Mat4 {
 /// lands where `invariant` lands, offsets wrapped by `size` (the texture's
 /// size as TrenchBroom finds it). The face's points are the caller's.
 pub(crate) fn transform(face: &Face, invariant: DVec3, motion: &Motion, size: Size) -> Surface {
-    transform_by(face, invariant, &matrix(motion), size)
+    transform_by(face, invariant, &matrix(motion), None, size)
+}
+
+/// [`transform`] for a line whose points stay as they are: `landing`, those
+/// of the face `motion` carries `face` onto. A Standard face projects along
+/// the base plane nearest its normal, and TrenchBroom takes that normal from
+/// the points on the line. A wall at 45° lies as near two base planes, so
+/// points computed anew could pick the other one and mirror the texture.
+pub(crate) fn transform_onto(
+    face: &Face,
+    invariant: DVec3,
+    motion: &Motion,
+    landing: &[DVec3; 3],
+    size: Size,
+) -> Surface {
+    let normal = vm::Plane::from_points(landing).map(|plane| plane.normal);
+    transform_by(face, invariant, &matrix(motion), normal, size)
 }
 
 /// [`transform`] under any affine `transformation`, as the editor's
 /// `transform` takes one; TrenchBroom's own tests scale and shear faces.
-fn transform_by(face: &Face, invariant: DVec3, transformation: &Mat4, size: Size) -> Surface {
+/// `landing` is the new boundary's normal when the caller holds it.
+fn transform_by(
+    face: &Face,
+    invariant: DVec3,
+    transformation: &Mat4,
+    landing: Option<DVec3>,
+    size: Size,
+) -> Surface {
     let mut surface = face.surface.clone();
     let (Some(old), Some(mut alignment)) = (
         vm::Plane::from_points(&face.points),
@@ -414,7 +437,7 @@ fn transform_by(face: &Face, invariant: DVec3, transformation: &Mat4, size: Size
         None => paraxial::transform(
             attributes,
             &old,
-            new_normal(&face.points, &old, transformation),
+            landing.unwrap_or_else(|| new_normal(&face.points, &old, transformation)),
             transformation,
             size,
             invariant,

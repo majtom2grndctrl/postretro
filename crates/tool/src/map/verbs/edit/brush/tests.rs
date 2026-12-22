@@ -7,6 +7,10 @@ use glam::DVec3;
 use num_traits::Zero;
 
 use super::super::exact_args::{box_solid, plane_direction};
+use super::super::face_carry_tests::in_mod;
+use super::super::link_fixture::{
+    TEXTURES, assert_exact_instances, block, mirror, quarter, rooms, wedge,
+};
 use super::super::tests::{Bench, json};
 use crate::map::document::{Brush, Document, Entity, SurfaceField};
 use crate::map::edit::transform::transform_brush;
@@ -995,4 +999,62 @@ fn a_linked_carry_by_a_texture_not_found_warns() {
         ),
         "{warnings}"
     );
+}
+
+/// Every shape made in one instance lands in a quarter-turned and a mirrored
+/// one, whichever instance `--into` names: there it stands as typed, its
+/// textures by the typed axes, and each other instance holds it carried,
+/// solid for solid and texel for texel.
+#[test]
+fn every_shape_lands_in_turned_instances() {
+    let placements = [quarter(), mirror()];
+    let points = [("light", "8 8 72"), ("player_spawn", "200 80 40")];
+    let text = rooms(&[block(), wedge()], &points, &placements, &[]);
+    let shapes: [(&str, &[&str]); 6] = [
+        ("box", &["8,20,64..40,30,71"]),
+        (
+            "convex",
+            &["3,5,64", "40,9,64", "11,50,64", "7,13,90", "30,20,80"],
+        ),
+        ("ramp", &["8,20,64..72,30,96", "--rise", "-x"]),
+        (
+            "stairs",
+            &["8,20,64..32,30,88", "--rise", "+y", "--steps", "2"],
+        ),
+        (
+            "cylinder",
+            &["8,20,64..72,68,96", "--axis", "x", "--sides", "6"],
+        ),
+        ("room", &["8,20,64..72,30,96", "--wall", "4"]),
+    ];
+    for (shape, words) in shapes {
+        for (instance, group) in ["group#1", "group#2", "group#3"].into_iter().enumerate() {
+            let words = [
+                words,
+                &["--texture", "kit/d", "+x=kit/a", "-y=kit/b", "+z=kit/c"],
+            ]
+            .concat();
+            // The same shape in the world, beside no link.
+            let alone = Bench::new(&map(&[worldspawn(&[plain([0.0; 3], [8.0; 3])])]));
+            ok(&brush(&alone, shape, &words));
+            let alone = parse(&alone.text());
+
+            let (_root, bench) = in_mod(&text, &TEXTURES);
+            ok(&brush(
+                &bench,
+                shape,
+                &[&words[..], &["--into", group]].concat(),
+            ));
+            let after = bench.text();
+            assert_exact_instances(&after, points.len(), &placements);
+            let document = parse(&after);
+            let entity = &document.entities[1 + instance * (points.len() + 1)];
+            let made = &entity.brushes[2..];
+            let expected = &alone.entities[0].brushes[1..];
+            assert_same(&solids(entity)[2..], &solids(&alone.entities[0])[1..]);
+            for (made, expected) in made.iter().zip(expected) {
+                assert_eq!(face_lines(made), face_lines(expected), "{shape} in {group}");
+            }
+        }
+    }
 }

@@ -4,7 +4,7 @@
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 use super::cut::{Blade, Tool, Work, axial_rank};
-use super::{Held, planed, push_once, shifted_copies, sound};
+use super::{Held, copies, planed, push_once, sound};
 use crate::map::exact::face_points;
 use crate::map::verbs::Refusal;
 use crate::map::verbs::edit::Session;
@@ -51,7 +51,7 @@ pub(super) fn brush_cutter(
     // Stable: oblique planes keep their line order.
     blades.sort_by_key(|blade| axial_rank(&blade.plane));
     let mut removed = vec![held];
-    match shifted_copies(session, held) {
+    match copies(session, held) {
         Ok(found) => removed.extend(found.into_iter().map(|(copy, _)| copy)),
         Err(reason) => push_once(session, reason),
     }
@@ -64,10 +64,10 @@ pub(super) fn brush_cutter(
 /// Whether the cutter stays out of the work: a cutter that is also
 /// selected, or is a selected brush's copy, refuses.
 pub(super) fn unselected(session: &mut Session<'_>, cutter: &Cutter, work: &[Work]) -> bool {
-    let Some((held, by)) = work.iter().find(|(held, _)| cutter.removed.contains(held)) else {
+    let Some((held, from)) = work.iter().find(|(held, _)| cutter.removed.contains(held)) else {
         return true;
     };
-    let problem = match by {
+    let problem = match from {
         None if *held == cutter.held => format!(
             "the --cutter {} is also selected; a cutter cuts the selection and goes",
             session.describe(cutter.held.object)

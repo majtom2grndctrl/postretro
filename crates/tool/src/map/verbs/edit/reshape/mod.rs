@@ -15,7 +15,7 @@ mod push_tests;
 
 use crate::map::document::{Brush, Face, NodeId, Surface};
 use crate::map::edit::lock::shape_of_faces;
-use crate::map::exact::{ExactMotion, Plane, Point, Q, Solid, faces_with, on_grid};
+use crate::map::exact::{ExactMotion, Plane, Q, Solid, faces_with, on_grid};
 use crate::map::view::ObjectId;
 
 use super::Session;
@@ -85,22 +85,6 @@ pub(super) fn copies(
     Ok(found
         .into_iter()
         .map(|copy| (Held::of(session, copy.entity, held.held), copy.motion))
-        .collect())
-}
-
-/// [`copies`] for a cut, which carries only by a shift.
-pub(super) fn shifted_copies(
-    session: &Session<'_>,
-    held: Held,
-) -> Result<Vec<(Held, Point)>, String> {
-    if let Some(place) = session.links.place(held.entity) {
-        let document = session.index.view.document;
-        session.links.exact_translations(document, place)?;
-    }
-    let found = copies(session, held)?;
-    Ok(found
-        .into_iter()
-        .map(|(copy, motion)| (copy, motion.shift))
         .collect())
 }
 

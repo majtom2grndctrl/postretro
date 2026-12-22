@@ -1,7 +1,8 @@
 //! `brush box|convex|ramp|stairs|cylinder|room`: make brushes from typed
 //! corners and points, exactly. Each new brush goes after the last brush of
 //! worldspawn, or of the group, layer or brush entity `--into` names, and
-//! into every instance of a link that is an exact translation of that one.
+//! into every other instance of a link that holds it, carried by that
+//! instance's exact motion, turned and mirrored ones included.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -313,7 +314,7 @@ fn add(
     let mut targets: Vec<Target> = vec![(container.entity, solid.clone(), None)];
     if let Some(place) = session.links.place(container.source) {
         let document = session.index.view.document;
-        match session.links.exact_translations(document, place) {
+        match session.links.exact_counterparts(document, place) {
             Ok(copies) => {
                 for copy in copies {
                     let group = session.links.instance_group(super::linked::Place {

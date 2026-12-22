@@ -12,10 +12,11 @@ use crate::map::edit::facing::carried_origin;
 use crate::map::edit::ops::parse_vector;
 use crate::map::edit::transform::{centres, face_order};
 use crate::map::edit::uv;
+use crate::map::exact::{ExactMotion, Point, Q, Solid};
 use crate::map::geometry::{Hull, Plane};
 use crate::map::merge::linked::Motion;
 use crate::map::style::{face_line, origin_value};
-use crate::map::test_maps::{entity, map, parse, worldspawn};
+use crate::map::test_maps::{cuboid, entity, map, parse, worldspawn};
 use crate::map::vm;
 
 /// The side of every texture the fixture's maps are read with.
@@ -26,6 +27,14 @@ pub(super) const SIZE: u32 = 64;
 pub(super) struct Placed {
     linear: DMat3,
     shift: DVec3,
+}
+
+/// Where the first instance stands.
+pub(super) fn still() -> Placed {
+    Placed {
+        linear: DMat3::IDENTITY,
+        shift: DVec3::ZERO,
+    }
 }
 
 /// A quarter turn about z, then 512 along x.
@@ -62,6 +71,37 @@ impl Placed {
             rotation: self.linear,
             translation: self.shift,
         }
+    }
+
+    /// The same motion on exact geometry. Panics off the quarter turns and
+    /// mirrors.
+    pub(super) fn exact(&self) -> ExactMotion {
+        let shift = self
+            .shift
+            .to_array()
+            .map(|value| Q::from_float(value).expect("a finite shift"));
+        ExactMotion::turning(&self.linear)
+            .expect("a quarter turn or a mirror")
+            .shifted_by(Point(shift))
+    }
+
+    /// The box `low..high` carried here, as a verb takes one.
+    pub(super) fn corners(&self, low: [f64; 3], high: [f64; 3]) -> String {
+        let (a, b) = (
+            self.point(DVec3::from_array(low)),
+            self.point(DVec3::from_array(high)),
+        );
+        format!("{}..{}", typed(a.min(b)), typed(a.max(b)))
+    }
+
+    /// Three points stating a plane, carried here as `clip` takes them, still
+    /// wound for the side they faced.
+    pub(super) fn plane(&self, points: [[f64; 3]; 3]) -> [String; 3] {
+        let mut carried = points.map(|point| typed(self.point(DVec3::from_array(point))));
+        if self.linear.determinant() < 0.0 {
+            carried.swap(1, 2);
+        }
+        carried
     }
 
     fn text(&self) -> String {
@@ -102,6 +142,66 @@ impl Placed {
     }
 }
 
+/// `point` as a verb takes one.
+fn typed(point: DVec3) -> String {
+    let [x, y, z] = point.to_array().map(|value| value + 0.0);
+    format!("{x},{y},{z}")
+}
+
+/// A box off the origin, its three sizes unlike and its opposite faces'
+/// textures too: no turn or mirror carries it onto itself.
+pub(super) const BLOCK: ([f64; 3], [f64; 3]) = ([16.0, -24.0, 8.0], [80.0, 32.0, 56.0]);
+
+pub(super) fn block() -> String {
+    cuboid(
+        BLOCK.0,
+        BLOCK.1,
+        ["kit/a", "kit/b", "kit/c", "kit/a", "kit/c", "kit/b"],
+    )
+    .replace("[ 0 0 -1 0 ] 0 1 1", "[ 0 0 -1 5 ] 0 0.5 2")
+    .replace("[ 0 -1 0 0 ] 0 1 1", "[ 0 -1 0 9 ] 0 1 0.25")
+}
+
+/// A wedge beside [`block`] whose top falls 1 in 2 toward +x.
+pub(super) const WEDGE: ([f64; 3], [f64; 3]) = ([128.0, -16.0, 8.0], [224.0, 48.0, 56.0]);
+
+pub(super) fn wedge() -> String {
+    let sides: String = cuboid(WEDGE.0, WEDGE.1, ["kit/b"; 6])
+        .lines()
+        .enumerate()
+        // The box's +z and +x faces give way to the slope.
+        .filter(|(line, _)| ![3, 5].contains(line))
+        .map(|(_, line)| format!("{line}\n"))
+        .collect();
+    format!(
+        "{sides}( 224 -16 8 ) ( 128 -16 56 ) ( 224 48 8 ) kit/a [ 0 1 0 3 ] \
+         [ 0.8944271909999159 0 -0.4472135954999579 7 ] 0 1 0.5\n"
+    )
+}
+
+/// A roof across one side of [`block`], its ridge along y: two oblique
+/// planes, which every turn or mirror of it lists in another order.
+pub(super) const ROOF: ([f64; 3], [f64; 3]) = ([0.0, -40.0, 20.0], [96.0, 8.0, 44.0]);
+
+pub(super) fn roof() -> String {
+    let sides: String = cuboid(ROOF.0, ROOF.1, ["kit/c"; 6])
+        .lines()
+        .enumerate()
+        // The box's -x, +z and +x faces give way to the slopes.
+        .filter(|(line, _)| ![0, 3, 5].contains(line))
+        .map(|(_, line)| format!("{line}\n"))
+        .collect();
+    format!(
+        "{sides}( 0 -40 20 ) ( 0 8 20 ) ( 48 -40 44 ) kit/d [ 0 1 0 3 ] \
+         [ 0.8944271909999159 0 0.4472135954999579 7 ] 0 1 0.5\n\
+         ( 96 -40 20 ) ( 48 -40 44 ) ( 96 8 20 ) kit/e [ 0 1 0 6 ] \
+         [ 0.8944271909999159 0 -0.4472135954999579 2 ] 0 0.5 1\n"
+    )
+}
+
+/// Every texture of [`block`], [`wedge`] and [`roof`].
+pub(super) const TEXTURES: [&str; 5] = ["kit/a", "kit/b", "kit/c", "kit/d", "kit/e"];
+
 /// Link `room`: the first instance holds `brushes`, and a point entity for
 /// each of `points`, a class and an origin; one more instance stands at each
 /// of `placements`. Entities `1..` are the instances in order, each group
@@ -112,12 +212,8 @@ pub(super) fn rooms(
     placements: &[Placed],
     after: &[String],
 ) -> String {
-    let still = Placed {
-        linear: DMat3::IDENTITY,
-        shift: DVec3::ZERO,
-    };
     let mut entities = vec![worldspawn(&[])];
-    for (instance, placed) in std::iter::once(&still).chain(placements).enumerate() {
+    for (instance, placed) in std::iter::once(&still()).chain(placements).enumerate() {
         let id = (instance + 1).to_string();
         let placement = placed.text();
         let mut keys = vec![
@@ -233,4 +329,27 @@ pub(super) fn assert_instances(text: &str, points: usize, placements: &[Placed])
         assert_carried(text, 1, 1 + (instance + 1) * (points + 1), placed);
     }
     assert!(proves(text), "{text}");
+}
+
+/// [`assert_instances`], and each copy's brushes are the first instance's
+/// carried exactly, brush for brush.
+pub(super) fn assert_exact_instances(text: &str, points: usize, placements: &[Placed]) {
+    assert_instances(text, points, placements);
+    let document = parse(text);
+    let solids = |instance: usize| -> Vec<Solid> {
+        document.entities[1 + instance * (points + 1)]
+            .brushes
+            .iter()
+            .map(|brush| Solid::of_brush(brush).expect("a closed solid"))
+            .collect()
+    };
+    for (instance, placed) in placements.iter().enumerate() {
+        for (brush, (ours, copy)) in solids(0).iter().zip(solids(instance + 1)).enumerate() {
+            let carried = ours.moved(&placed.exact());
+            assert!(
+                copy.same_as(&carried),
+                "brush {brush}: {copy:?} is not {carried:?}"
+            );
+        }
+    }
 }

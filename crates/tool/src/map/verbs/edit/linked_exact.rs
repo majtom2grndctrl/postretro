@@ -70,24 +70,6 @@ impl Links {
             })
             .collect()
     }
-
-    /// [`Links::exact_counterparts`] for the verbs that carry an edit only by
-    /// a shift: a turned or mirrored instance refuses.
-    pub(super) fn exact_translations(
-        &self,
-        document: &Document,
-        place: Place,
-    ) -> Result<Vec<Copy>, String> {
-        let copies = self.exact_counterparts(document, place)?;
-        if copies.iter().all(|copy| copy.motion.is_translation()) {
-            return Ok(copies);
-        }
-        Err(format!(
-            "an instance of `link:{}` is turned or mirrored against the selected one; make this \
-             edit in TrenchBroom",
-            self.links[place.link].id
-        ))
-    }
 }
 
 /// `turning` with the one shift `t` that puts every member of `from`,

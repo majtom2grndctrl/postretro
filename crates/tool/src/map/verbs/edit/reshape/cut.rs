@@ -6,7 +6,9 @@
 //! overlap with the cutter. A brush cutter is removed in the same run,
 //! noted when it cut nothing.
 //! What a cut leaves stays where its source stood; a split's pieces name
-//! their source.
+//! their source. In every other instance of a link the cut is the selected
+//! one carried there: the tool moved, its planes in the selected brush's cut
+//! order, so the pieces of each copy match the selected brush's one for one.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -15,9 +17,9 @@ use num_traits::{Signed, Zero};
 
 use super::cutter::{brush_cutter, brushes_of, link_of, remove_cutter, unselected};
 use super::exposed::{Exposed, carried, given};
-use super::{Held, lines, made_off_grid, planed, push_once, shifted_copies, sound, write};
+use super::{Held, copies, lines, made_off_grid, planed, push_once, sound, write};
 use crate::map::document::NodeId;
-use crate::map::exact::{Plane, Point, Q, Side, Solid};
+use crate::map::exact::{ExactMotion, Plane, Point, Q, Side, Solid};
 use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
@@ -63,10 +65,16 @@ pub(super) struct Blade {
 }
 
 impl Blade {
-    fn translated(&self, by: &Point) -> Self {
+    fn moved(&self, motion: &ExactMotion) -> Self {
+        let mut points = self.points.each_ref().map(|point| motion.point(point));
+        // A mirror turns the winding; swapped, the points state the moved
+        // plane and not its back.
+        if motion.mirrors() {
+            points.swap(1, 2);
+        }
         Self {
-            plane: self.plane.translated(by),
-            points: self.points.clone().map(|point| point.add(by)),
+            plane: self.plane.moved(motion),
+            points,
             texture: self.texture.clone(),
         }
     }
@@ -80,12 +88,14 @@ pub(super) enum Tool {
 }
 
 impl Tool {
-    fn translated(&self, by: &Point) -> Self {
+    /// The tool `motion` carries this one onto, its blades still in this
+    /// one's cut order.
+    fn moved(&self, motion: &ExactMotion) -> Self {
         match self {
-            Self::Plane(blade) => Self::Plane(Box::new(blade.translated(by))),
+            Self::Plane(blade) => Self::Plane(Box::new(blade.moved(motion))),
             Self::Cutter { solid, blades } => Self::Cutter {
-                solid: solid.translated(by),
-                blades: blades.iter().map(|blade| blade.translated(by)).collect(),
+                solid: solid.moved(motion),
+                blades: blades.iter().map(|blade| blade.moved(motion)).collect(),
             },
         }
     }
@@ -99,13 +109,13 @@ impl Tool {
 }
 
 /// A brush to cut, and for a linked copy, the selected brush it copies and
-/// the translation onto it.
-pub(super) type Work = (Held, Option<(Held, Point)>);
+/// the motion onto it.
+pub(super) type Work = (Held, Option<(Held, ExactMotion)>);
 
 /// What every brush of one run is cut with.
 struct Job<'a> {
     verb: Verb,
-    /// As selected, untranslated.
+    /// As the selected brushes take it.
     tool: &'a Tool,
     grid: &'a Option<Q>,
     texture: Option<&'a str>,
@@ -219,9 +229,9 @@ fn run(verb: Verb, args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     // Each selected brush, then its copy in every other instance of a link.
     let mut work: Vec<Work> = brushes.iter().map(|&held| (held, None)).collect();
     for &held in &brushes {
-        match shifted_copies(&session, held) {
+        match copies(&session, held) {
             Ok(found) => {
-                for (copy, by) in found {
+                for (copy, motion) in found {
                     if brushes.contains(&copy) {
                         let problem = format!(
                             "the selection holds {} and its copy {} in another instance of `{}`; \
@@ -232,7 +242,7 @@ fn run(verb: Verb, args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
                         );
                         push_once(&mut session, problem);
                     } else if !work.iter().any(|(done, _)| *done == copy) {
-                        work.push((copy, Some((held, by))));
+                        work.push((copy, Some((held, motion))));
                     }
                 }
             }
@@ -374,16 +384,21 @@ pub(super) fn axial_rank(plane: &Plane) -> usize {
 }
 
 /// Cut one brush, writing what is left or refusing. A linked copy, `from`
-/// the selected brush by a translation, is cut by the tool moved there. `true`
-/// when the cut changes it.
-fn cut(session: &mut Session<'_>, job: &Job<'_>, held: Held, from: Option<&(Held, Point)>) -> bool {
+/// the selected brush by a motion, is cut by the tool moved there. `true` when
+/// the cut changes it.
+fn cut(
+    session: &mut Session<'_>,
+    job: &Job<'_>,
+    held: Held,
+    from: Option<&(Held, ExactMotion)>,
+) -> bool {
     let Some(source) = sound(session, held) else {
         return false;
     };
     let moved;
     let tool = match from {
-        Some((_, by)) => {
-            moved = job.tool.translated(by);
+        Some((_, motion)) => {
+            moved = job.tool.moved(motion);
             &moved
         }
         None => job.tool,
@@ -518,7 +533,9 @@ fn cut(session: &mut Session<'_>, job: &Job<'_>, held: Held, from: Option<&(Held
     // A copy's new faces carry the selected brush's, as TrenchBroom's
     // linked-group sync leaves them.
     let carried = match from {
-        Some((original, by)) => carried(session, *original, by, &pieces, job.tool, job.texture),
+        Some((original, motion)) => {
+            carried(session, *original, motion, &pieces, job.tool, job.texture)
+        }
         None => Vec::new(),
     };
     for warning in carried

@@ -36,14 +36,15 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 - **Transparent in an order map means outside the effect** (owner). `drivenBy` and `blink` leave the texel on; `streak` never lights it. An artist paints the tower that falls, and the rest of the city stays.
 - **A horizon layer's order map lies on its image. An overhead layer's is fixed in the sky.** Clouds drift and repeat; an opening in them must do neither.
 - **Clouds go from their edges inward.** `visible` on a layer with soft alpha thins each texel by its thickness before removing it.
-- **Stutter follows the paint.** Its timing is seeded from a texel's painted values, so a window painted as one acts as one. The engine never looks for windows in an image (`ip-check.md` S3, S4).
+- **Stutter follows the paint.** Its timing is seeded from a texel's painted values, so a window painted as one acts as one. It moves a texel's switch a little earlier or later, and not at all with the control at 0 or 1: the paint alone sets both ends. The engine never looks for windows in an image (`ip-check.md` S3, S4).
 - **State first, then blend.** On and off are decided per texel, and the results are blended across the pixel. Filtering an order map first would invent times nobody painted. Those maps reach the shader exactly.
 - **Sky images are stored losslessly** (owner): in the level, zstd by the codec the lightmap uses, one copy however many layers or skies use an image. On the GPU they are plain texels without mips. Block formats would smear hard texel edges and corrupt order values.
 - **A damaged image counts as a missing one.** The loader checks sizes before it decodes, decodes one image at a time, and keeps no copy after upload.
 
 **Look**
-- **One lit result per texel** (owner), in stepped tones. Every pixel in a cloud texel shares it, as `rendering_pipeline.md` §7.3's texel highlight does. Not authorable.
-- **Fixed grid** (owner). An overhead layer's cells stay still in space and the pattern slides beneath, so cloud edges form and dissolve cell by cell, as the water shimmer does. Not authorable.
+- **One lit result per texel** (owner), in stepped tones. Every pixel in a cloud texel shares it, as `rendering_pipeline.md` §7.3's texel highlight does.
+- **Fixed grid** (owner). An overhead layer's cells stay still in space and the pattern slides beneath, so cloud edges form and dissolve cell by cell, as the water shimmer does.
+- **Neither has a setting yet** (owner). Highlights offer `render.specular.style`, `pixel` or `smooth`; a sky is pixel only, because its texel rules are what it is for. A smooth style can be added later without changing a sky's script.
 - **One wind** (owner). The sky holds the direction; a layer sets only a speed. A drifting horizon layer must cover 180° or less, and the build takes its scroll from the wind across its centre. A full ring would run against the wind behind the player.
 - **Layers near the horizon fade** before their texels shrink below a pixel.
 - **Parallax is authored.** A horizon layer with a `distance` shifts as the camera moves; one without never does. Overhead layers always do, by height.
@@ -60,12 +61,12 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 - **Sunlight enters through sky** (owner). A `light_sun` ray that reaches a sky face is lit, whatever stands beyond the face. Every other light treats the face as a wall. This holds for every bake that traces the sun.
 - **To every bake a sky face is infinitely far** (owner): it ends the ray and stores the distance of a miss. This keeps the substrate `done/reflection-probes` reserved for a sky. Until the second stride it is also black, so the placeholder PNG lights nothing.
 - **Second stride: the sky lights the level.** Bounce and reflection-capture rays that meet a sky face take the sky's colour in that direction. A reflection whose stored distance is a miss reads the capture by direction, with no box correction.
-- **Second stride: baked sky light follows the controls** (owner). The bake stores the sky's light at its authored values, plus one contribution for each control that changes it, scaled live as animated baked lights are. A streak shows nothing at either end, so its contribution is its cloud light at full strength. Every other control's end states are right; part-way, and where two controls drive one layer, the light is an approximation. The stride opens with a bake test of this rule, and its cost goes to the owner before the rest is built.
+- **Second stride: that light is fixed** (owner). It is baked with every control at its start value, a streak dark, and no control changes it: a blackout darkens the sky and leaves its glow in the room. Scaling baked bounce by a live value is ruled out by `context/research/gi-rtx-lite/ip-check.md` §Design rules, so nothing here may do it.
 
 **Control**
 - **A control is its own definition, shared by the mod** (owner): a number from 0 to 1 with a start value. 1 is whole and 0 is gone. Two skies that use one control change together. A level script moves controls; one event can move several, each at its own pace.
 - **A level holds the controls its skies use.** Moving any other does nothing. One name with two start values warns, and the first stands.
-- **State, not events.** A control applies on the host at its next tick, in call order, and replicates as `setGhostAudio` does, so a late joiner sees the same blackout. Level load restores start values. Across a seamless seam, a control keeps its value and its running ramp where skies in both levels use it (owner). Drift and blinks run on each peer's own clock and may differ.
+- **State, not events.** A control applies on the host at its next tick, in call order, and replicates as `setGhostAudio` does, so a late joiner sees the same blackout. Level load restores start values. Across a seamless seam, a control keeps its value and its running ramp where skies in both levels use it (owner). A level's waiting script steps end with it, so at the crossing each such control starts its last waiting `set` at once: dust that was due to settle still settles (owner). Drift and blinks run on each peer's own clock and may differ.
 - **Flashes are limited from the first version.** With the flash limiter on, a control crosses its range in no less than 250 ms and flashes at most three times in any second; at most three streaks start in any second, and one refused is not drawn; `stutter` becomes `cut`. Always, a blink shorter than 500 ms is raised to it, and warns. Limits are per peer and never reach a script or the wire. Extends `rendering_pipeline.md` §7.8.
 
 **Bounds**
@@ -78,6 +79,7 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 - `docs/level_design.md`, `docs/map-agent-guide.md`, `docs/scripting-reference.md` and SDK doc comments change with the stride that makes them false. The Build Summary lists each sky: layers, dropped layers, controls, image bytes decoded and stored, share of tiles empty and solid, face count.
 
 **Not doing**
+- Sky light in a room that follows a control: its own later brief, which swaps between two complete bakes (owner). Until then a script moves an ordinary light in the same reaction.
 - Merging layers in the bake: flattening still art is the author's choice.
 - Swapping skies in play: controls cover what a script needs.
 - Physical debris: a falling tower in the sky vanishes texel by texel behind dust.
@@ -263,6 +265,7 @@ end)
 
 **Texels** (shader against a CPU reference, by readback)
 - [ ] With a control at 1 every texel it drives is on; at 0 every painted texel is off; between, exactly those the painted order leaves, for `glow` and for `visible`. A streak shows nothing at 0 and nothing at 1.
+- [ ] With `stutter`, the texels on at 0 and at 1 are exactly those `cut` leaves. Moving a painted patch elsewhere in the image does not change when it switches.
 - [ ] A transparent texel stays on under `drivenBy` and `blink` at every value, and never lights under `streak`. With the example's tower at 0, every other building stands.
 - [ ] A texel that is not visible shows the layer behind it, and its glow is gone with it.
 - [ ] Two helpers on one glow light a texel only where both do.
@@ -284,14 +287,15 @@ end)
 - [ ] A client that joins mid-ramp and one that joins after it both show the host's value. A client's own call changes nothing.
 - [ ] A level restart during a ramp returns to start values on every peer.
 - [ ] Across a seamless seam a half-finished blackout goes on where skies in both levels use that control, the same sky or not; where the next level's skies do not use it, nothing carries.
+- [ ] Crossing after dust rises and before its waiting `set` to 0 lands: dust settles in the next level over that `set`'s own period. With two waiting, the last one runs. A waiting `play` does not. A plain level load carries nothing.
 - [ ] Limiter on: a control toggled every tick flashes at most three times in any second, and streaks played every tick start at most three. Limiter off: both pass unchanged. The replicated value is the script's in both.
 
 **Second stride**
 - [ ] First stride: a capture ray that meets a sky face stores a miss's distance and black.
 - [ ] A white room open to a red sky takes red bounce light; with a black sky the bake equals the first stride's.
 - [ ] A baked reflection of a sky face holds the sky's colour in that direction, and does not shift as the viewer crosses the room.
-- [ ] With a control at each end, sky light in the room matches a bake made at that value.
-- [ ] A streak lights the room below while it plays, and leaves nothing at 0 or 1.
+- [ ] Moving any control changes no baked light and no baked reflection.
+- [ ] Changing a control's start value rebakes light, and the room matches the sky as the level opens.
 - [ ] Changing a sky's colours rebakes light; changing only its speed does not.
 
 ### Manual
@@ -304,7 +308,7 @@ end)
 - [ ] Two machines: a blackout started on one is seen on the other; a late joiner sees it finished.
 - [ ] Measure and report GPU time with the sky filling the screen, at one, four and all example layers, with skipping on and off, on the GTX 1660 Super and the Mac, at the owner's usual resolutions.
 - [ ] Measure and report the example sky's image bytes, decoded and stored, and its load time.
-- [ ] Second stride: measure and report bake time and level size on the rooftop level, before and after, and per control.
+- [ ] Second stride: measure and report bake time and level size on the rooftop level, before and after.
 
 ## Path
 - **First slice:** one sky face, one hard-coded overhead layer and one ordered horizon layer, drawn in the forward pass and timed on the Mac. It tests the riskiest assumption: that several layers, each reading the texels round a pixel, are affordable over a full screen.
@@ -312,7 +316,6 @@ end)
 - **Image codec:** `coded_plane.rs`: `store_plane`, `max_decoded_len` before allocating, `decode_plane`. `--section-codec raw` should cover the section, and its memo key folds `CodecIdentity`, as id 22's does.
 - **Skip map:** a pixel blends the texels round it, so test every tile they touch. Look an overhead layer up in its drifting pattern. A streak's map is fixed in the sky instead, so an overhead layer with one skips empty tiles only while the streak rests. A horizon layer's fill below its bottom row takes that row's class.
 - **Drawing order for skipping:** find the nearest solid layer first, then draw from there forward.
-- **Second stride's light:** the probe share table and `AnimatedDirectShDeltaVolumes` are the two precedents for a baked term scaled live.
 - **Rival shapes:** one full-screen sky behind everything pays for hidden pixels and allows one sky a level; a second scene rendered from a sky camera brings a second visibility walk (`research.md` §2).
 - **Draw sweep:** `ForwardGlossySweeps` and `see-through-surfaces`' class sweeps are the precedent. The planar mirror has its own bucket runs.
 - **Sun rays:** `segment_clear_remembering` stops at any hit, not the nearest. Cut a sun segment at its nearest sky hit, leave sky faces out of its occluders, and the remembered occluder stays valid. Sun callers are the ones that branch on `LightType::Directional`.
@@ -329,7 +332,6 @@ end)
 - **Example sky**, from the owner's picks. Back to front: stars; high deck (780 m, 8 m texels, 3 m/s); main deck (300 m, 4.5 m texels, 8 m/s, lightning); far skyline (900 m); far bank (5 m/s); near skyline (240 m, 280 s blink); signs; near bank (3 m/s). Blackout order runs out from the power plant.
 
 ## Open questions
-- Do the claims of US10380790B2 / EP3238179A1 (window lighting) and US9582929B2 (sky lighting) read on this design? No claim text was reachable when `ip-check.md` was written — owner: owner, once the claims are read — **blocks build**
 - The skip map's tile size — **delegated**; 8 texels is assumed in Wire format, and the first slice's timing settles it.
 - Whether sky faces drop their lightmap chart in the first stride — **delegated**.
 - The horizon fade's start and width, and how far a streak's light reaches — **delegated**, tuned against the manual rows.

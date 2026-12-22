@@ -83,10 +83,10 @@ Traced from source, and run through the real `scripts-build` with a small protot
 
 ## 6. Second stride
 - Sky light reaches surfaces as indirect light through the probes. The lightmap holds direct light from authored lights only.
-- Light is linear in what each texel emits, so a control that changes glow alone needs one stored contribution, not a bake per state. A control on `visible` also uncovers what is behind; its two ends are exact and the middle is not.
+- Chosen: fixed light, baked at the controls' start values. Rejected: one stored contribution per control, scaled live. `context/research/gi-rtx-lite/ip-check.md` rates a unit response times a live value risky (US12293451B2), and other plans that need it wait on counsel. A binary swap of absolute baked states is rated out-leaning there; it stores a whole second bake, so one control a level is the likely limit.
 - `done/reflection-probes` stores distance 0 for a miss and holds it for a sky. A sky face stored as a hit would pin the reflected sky to the brush.
 - Colour, images, order maps, strip placement, moon and city glow feed the light cache key. Speed, blink timing, transition and wind do not.
-- In the mockup one point light stands in for the bolt: cloud normals and thinness shape it, and it falls off with the square of distance. The streak's light copies that. It is nothing at both ends of its control, so its baked contribution must be taken at full strength.
+- In the mockup one point light stands in for the bolt: cloud normals and thinness shape it, and it falls off with the square of distance. The streak's light copies that.
 
 ## 7. API choices
 Settled by the owner: controls are their own named definitions, shared by the mod, and own their verbs; reusable layers are `defineSkyLayer` functions with listed props; names come from the `const`. Rivals passed over: controls declared inside a sky and handed to a `setup` function (each name twice), typed strings (mistakes surface far from their cause), a sky that owns the verbs (a level script must import the whole sky), a type in place of `defineSkyLayer` (no name for warnings, and no place to catch an error), and `defineMod({ skies })` in place of `skies.ts` (the build would have to evaluate the whole start script).

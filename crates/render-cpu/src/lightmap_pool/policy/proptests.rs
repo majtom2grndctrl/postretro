@@ -145,6 +145,8 @@ fn run(extents: Vec<(u32, u32)>, layers: u32, steps: Vec<Step>) {
             target_remove: &remove,
             ready: &ready,
             waiters: &[],
+            cut: &[],
+            settling: false,
         });
         let plan = model.plan();
         for &block in &ready {

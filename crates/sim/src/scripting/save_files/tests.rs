@@ -268,7 +268,7 @@ fn unreadable_slot_reads_occupied_and_not_readable() {
         assert!(slot.document().is_none());
     }
     assert_eq!(read_slot(&saves.character_path(2)), SlotFile::Empty);
-    assert_eq!(read_slot(&older), SlotFile::Occupied(world(3.0)));
+    assert_eq!(read_slot(&older), SlotFile::Occupied(Box::new(world(3.0))));
 
     delete_slot(&future).unwrap();
     assert_eq!(read_slot(&future), SlotFile::Empty);
@@ -298,7 +298,10 @@ fn slots_are_independent_and_delete_touches_one_file() {
     assert_eq!(std::fs::read(&paths[0]).unwrap(), before[0]);
     assert_eq!(std::fs::read(&paths[3]).unwrap(), before[3]);
     assert_eq!(read_slot(&paths[2]), SlotFile::Empty);
-    assert_eq!(read_slot(&paths[1]), SlotFile::Occupied(world(10.0)));
+    assert_eq!(
+        read_slot(&paths[1]),
+        SlotFile::Occupied(Box::new(world(10.0)))
+    );
 }
 
 #[test]

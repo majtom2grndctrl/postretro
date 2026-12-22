@@ -28,6 +28,7 @@ ENEMY_CLASSNAMES = {
     "pose_fixture_enemy",
     "stance_reference_enemy",
     "e10_horde_enemy",
+    "drone_companion",
 }
 ENEMY_TAG = "enemy"
 KVP = re.compile(r'^\s*"([^"]*)"\s+"([^"]*)"\s*$')

@@ -219,6 +219,45 @@ impl LightmapPoolModel {
         self.scratch.unseated = pending;
     }
 
+    /// The test reference the room-holding step is held to: every target
+    /// without room, the ones no pass has tried before the rest, each group
+    /// tallest first, as the step orders its candidates. It keeps the
+    /// roomless queues as the step does, so the groups agree.
+    #[cfg(test)]
+    pub(super) fn hold_room_for_demand_grouped(&mut self, kind: PoolKind) {
+        let mut taken = Vec::new();
+        let untried = self.pools[kind].roomless.take_candidates(&mut taken);
+        super::demand_pass::count_demand_work(0, self.pools[kind].items().len());
+        let pool = &self.pools[kind];
+        let mut pending: Vec<u32> = pool
+            .items()
+            .iter()
+            .copied()
+            .filter(|&item| {
+                self.is_never_refused(kind.block_of(item))
+                    && pool.slot(item).is_none()
+                    && pool.room.slot(item).is_none()
+            })
+            .collect();
+        self.sort_tallest_first(kind, &mut pending);
+        let fresh = &taken[..untried];
+        let mut grouped: Vec<u32> = pending
+            .iter()
+            .copied()
+            .filter(|i| fresh.contains(i))
+            .collect();
+        grouped.extend(pending.iter().copied().filter(|i| !fresh.contains(i)));
+        for &item in &grouped {
+            let pool = &mut self.pools[kind];
+            let (width, height) = pool.alloc_extent(item);
+            match pool.allocate_in_layers(width, height, None) {
+                Some(slot) => self.reserve(kind, item, slot),
+                None if taken.contains(&item) => self.pools[kind].roomless.mark_tried(item),
+                None => {}
+            }
+        }
+    }
+
     /// Mandatory and visible targets' items in `kind`'s pool, neither placed
     /// nor among this drain's pairs: a repack seats them in reserved room.
     /// False, `waiting` part-filled, when a dropped request's worker stopped

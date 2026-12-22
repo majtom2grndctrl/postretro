@@ -33,6 +33,7 @@ pub fn simulate_started_tick_with_presentation_aim<AiResult>(
     descriptor_generation: u64,
     factions: &FactionRegistry,
     faction_sentiment: &RefCell<FactionSentimentState>,
+    friendly_fire: &FriendlyFireState,
     default_weapon_placement: Option<&WeaponPlacementDescriptor>,
     use_pressed: &HashMap<PlayerId, bool>,
     drop_pressed: &HashMap<PlayerId, bool>,
@@ -49,6 +50,7 @@ where
     AiResult: Into<AiTickResult>,
 {
     use cpu_stages::SimStage;
+    let friendly_fire = postretro_entities::LiveFriendlyFire::new(factions, friendly_fire);
     let cpu = postretro_stage_timing::StageFrame::new(timing);
     let tick_scope = cpu.scope(SimStage::Tick);
     // A status application inside the tick counts on this tick; outside it,
@@ -513,6 +515,7 @@ where
     // and attacker ledger in time for same-tick retaliation selection.
     let local_projectile_contacts = projectile_stage::advance(
         &registry,
+        friendly_fire,
         &projectile_world,
         hit_zone_store,
         anim_time,
@@ -554,7 +557,7 @@ where
         // every request issued since the last drain applies first, all in
         // issue order.
         crate::attack_pools::apply_attack_pool_requests(&mut registry);
-        let mut host = SimAiHost::new(&mut on_impact);
+        let mut host = SimAiHost::new(friendly_fire, &mut on_impact);
         run_ai(
             &mut registry,
             tick_dt,
@@ -682,6 +685,7 @@ where
         default_weapon_placement,
         &shot_world,
         hit_zone_store,
+        friendly_fire,
         anim_time,
         tick_dt,
     );
@@ -703,6 +707,7 @@ where
             &shot_world,
             environment,
             hit_zone_store,
+            friendly_fire,
             anim_time,
             tick_dt,
             &mut on_impact,
@@ -756,7 +761,11 @@ where
     // Statuses run after every in-tick application and before the sweep, so
     // a lethal tick latches and credits on its own tick.
     let stage = cpu.scope(SimStage::Statuses);
-    super::status_stage::run_status_stage(&mut registry.borrow_mut(), &mut on_impact);
+    super::status_stage::run_status_stage(
+        &mut registry.borrow_mut(),
+        friendly_fire,
+        &mut on_impact,
+    );
     drop(stage);
     let (death, npc_progress) =
         run_death_sweep_with_progress(&registry, progress_tracker, schedule);

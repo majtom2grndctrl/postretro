@@ -236,6 +236,7 @@ class SampleSummaryTests(unittest.TestCase):
             "miss_deferred": 0,
             "miss_hold": 0,
             "miss_stream": 0,
+            "miss_frame_budget": 0,
             "miss_refused": 0,
             "miss_failed": 0,
         })

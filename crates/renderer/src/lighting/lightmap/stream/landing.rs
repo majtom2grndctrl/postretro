@@ -1,13 +1,16 @@
 // The lightmap pools' lane on the renderer's stream thread: a drain asks for its batch, a later one lands it, and what each landing makes true.
 // See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency; Streaming frame bounds)
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use postretro_level_loader::PreparedLightmapBlock;
 use postretro_memory::HostRow;
 use postretro_render_cpu::lightmap_pool::{GrowthSlice, PairLandings, PerPool, PoolKind};
 
 use super::execute::Executed;
 use super::install_job::{GrowthJob, PlanJob, payload_bytes};
-use super::{LightmapResidencyDrainError, LightmapStreamState};
+use super::{LightmapDrainPhase, LightmapResidencyDrainError, LightmapStreamState};
 use crate::render::GpuDevice;
 use crate::render::stream_thread::{PayloadHold, StreamJob, StreamThread};
 use crate::render::uploads::stream_landing::{LandingPolicy, StreamFailed, StreamLanding};
@@ -50,6 +53,9 @@ pub(super) struct LightmapStream {
     drains: u64,
     controller: u64,
     payload_row: HostRow,
+    /// Table write runs the stream thread's plan batches wrote, counted as
+    /// each builds: contiguous entries merged into one buffer write.
+    pub(super) table_runs: Arc<AtomicU64>,
 }
 
 impl Default for LightmapStream {
@@ -61,11 +67,28 @@ impl Default for LightmapStream {
             drains: 0,
             controller: 0,
             payload_row: HostRow::new("lightmap stream", "stream payloads"),
+            table_runs: Arc::default(),
         }
     }
 }
 
 impl LightmapStream {
+    /// Pairs placed whose batch is still out, and the batches out: each
+    /// drain's requests, its plan and growth slices, land together as one.
+    pub(super) fn wait(&self) -> (u64, u64) {
+        let mut pairs = 0;
+        let mut batches = 0;
+        let mut last_drain = None;
+        for asked in self.landing.notes_out() {
+            pairs += asked.installs;
+            if last_drain != Some(asked.drain) {
+                batches += 1;
+                last_drain = Some(asked.drain);
+            }
+        }
+        (pairs, batches)
+    }
+
     /// A new controller's reset: the old one's batches still land, in order,
     /// and report nothing to it.
     pub(super) fn forget_controller(&mut self) {
@@ -204,7 +227,9 @@ impl LightmapStreamState {
             .landing
             .land_batches(Some(queue), stream.policy, limit)
             .map_err(stream_failed)?;
+        self.end_phase(LightmapDrainPhase::Submit);
         self.apply_landed(queue, landed);
+        self.end_phase(LightmapDrainPhase::StreamLand);
         Ok(())
     }
 
@@ -249,6 +274,7 @@ impl LightmapStreamState {
             self.counters.stream_batches += 1;
             self.counters.stream_build_ns += batch.build_nanos;
         }
+        self.counters.table_write_runs = self.stream.table_runs.load(Ordering::Relaxed);
     }
 
     fn swap_generation(&mut self, queue: &UploadQueue, kind: PoolKind) {
@@ -288,7 +314,10 @@ impl LightmapStreamState {
             .collect();
         let copies = PerPool::from_fn(|kind| plan.pools[kind].copies.clone());
         let moves = PoolKind::ALL.iter().any(|&kind| !copies[kind].is_empty());
-        let records = moves || !plan.uploads.is_empty() || !plan.table_writes.is_empty();
+        let records = moves
+            || !plan.uploads.is_empty()
+            || !plan.table_writes.is_empty()
+            || !plan.clears.is_empty();
         // A pair already resident installs with nothing to record, in its
         // turn like any other.
         let reports = !plan.installed.is_empty() || !plan.evicted.is_empty();
@@ -296,6 +325,7 @@ impl LightmapStreamState {
             asked: records || !slices.is_empty(),
             uploads: plan.uploads.len() as u64,
             table_writes: plan.table_writes.len() as u64,
+            clears: plan.clears.len() as u64,
             install_bytes: 0,
         };
         if !executed.asked && !reports {
@@ -343,6 +373,8 @@ impl LightmapStreamState {
                     uploads,
                     payload_bytes: bytes,
                     table_writes: plan.table_writes.clone(),
+                    clears: plan.clears.clone(),
+                    runs: self.stream.table_runs.clone(),
                     live: PerPool::from_fn(|kind| {
                         self.pools[kind]
                             .as_ref()

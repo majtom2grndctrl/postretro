@@ -2550,6 +2550,130 @@ mod tests {
         assert_eq!(names(&swapped), ["run"]);
     }
 
+    // A friendly-fire row reaches the chokepoint as a damage scale and a
+    // registers flag. A dispatch-only hit publishes its impact and nothing
+    // else; an unregistered hit drains but feeds no ledger, perception or
+    // dispatch; a hit that does neither is a no-op.
+    #[test]
+    fn row_scale_and_registration_gate_the_damage_chokepoint() {
+        use crate::components::defense_layers::{
+            DefenseLayer, DefenseLayersComponent, LayerRefill,
+        };
+        use crate::components::health::{
+            DamageContext, DamageProducer, HealthComponent, apply_damage_with_context,
+        };
+        use crate::data_descriptors::HealthDescriptor;
+        use postretro_foundation::DamagePayload;
+
+        let mut registry = EntityRegistry::new();
+        registry.advance_host_tick();
+        let target = registry.spawn(Transform::default());
+        let attacker = registry.spawn(Transform {
+            position: Vec3::new(5.0, 0.0, 0.0),
+            ..Transform::default()
+        });
+        let mut brain = BrainComponent::from_graph(&authored_graph());
+        brain.time_since_damage_ms = 500.0;
+        registry.set_component(target, brain).unwrap();
+        registry
+            .set_component(
+                target,
+                HealthComponent::from_descriptor(&HealthDescriptor {
+                    max: 100.0,
+                    ..Default::default()
+                }),
+            )
+            .unwrap();
+        registry
+            .set_component(
+                target,
+                DefenseLayersComponent {
+                    layers: vec![DefenseLayer {
+                        name: "shield".to_string(),
+                        value: 20.0,
+                        capacity: 20.0,
+                        recharge_delay_ms: 0.0,
+                        recharge_rate: 0.0,
+                        resist: Vec::new(),
+                        refill: LayerRefill::None,
+                    }],
+                    ..DefenseLayersComponent::default()
+                },
+            )
+            .unwrap();
+        let brain_before = registry
+            .get_component::<BrainComponent>(target)
+            .unwrap()
+            .clone();
+        let layers_before = registry
+            .get_component::<DefenseLayersComponent>(target)
+            .unwrap()
+            .clone();
+        let hit = |registry: &mut EntityRegistry, damage_scale: f32, registers: bool| {
+            let mut context = DamageContext::new("test.row", DamageProducer::InTick);
+            context.attacker = Some(attacker);
+            context.damage_scale = damage_scale;
+            context.registers = registers;
+            apply_damage_with_context(
+                registry,
+                target,
+                &DamagePayload {
+                    amount: 30.0,
+                    impulse: Vec3::ZERO,
+                    damage_type: None,
+                },
+                context,
+            )
+        };
+
+        assert!(!hit(&mut registry, 0.0, false), "nothing lands");
+        assert!(registry.take_impact_dispatches().is_empty());
+
+        assert!(hit(&mut registry, 0.0, true), "a dispatch-only hit lands");
+        let health = registry.get_component::<HealthComponent>(target).unwrap();
+        assert_eq!(health.current, 100.0);
+        assert!(health.contributor_ledger.entries().is_empty());
+        assert_eq!(
+            registry
+                .get_component::<DefenseLayersComponent>(target)
+                .unwrap(),
+            &layers_before,
+            "no layer drains and the recharge stamp stays put"
+        );
+        assert_eq!(
+            registry.get_component::<BrainComponent>(target).unwrap(),
+            &brain_before,
+            "awareness, recency, retaliation, bearing and last-known position are unchanged"
+        );
+        let dispatches = registry.take_impact_dispatches();
+        assert_eq!(dispatches.len(), 1);
+        let dispatch = &dispatches[0];
+        assert_eq!(dispatch.raw, 30.0, "raw is the producer's amount");
+        assert_eq!(dispatch.damage_scale, 0.0);
+        assert_eq!((dispatch.amount, dispatch.absorbed), (0.0, 0.0));
+        assert!(!dispatch.broke);
+        assert_eq!(
+            (dispatch.health_before, dispatch.health_after),
+            (100.0, 100.0)
+        );
+        assert_eq!(dispatch.source, Some(attacker));
+
+        assert!(hit(&mut registry, 1.0, false), "an unregistered hit drains");
+        let health = registry.get_component::<HealthComponent>(target).unwrap();
+        assert_eq!(health.current, 90.0, "the shield takes 20, health the rest");
+        assert!(health.contributor_ledger.entries().is_empty());
+        let layers = registry
+            .get_component::<DefenseLayersComponent>(target)
+            .unwrap();
+        assert_eq!(layers.layers[0].value, 0.0);
+        assert_eq!(layers.last_hit_tick, Some(registry.host_tick()));
+        assert_eq!(
+            registry.get_component::<BrainComponent>(target).unwrap(),
+            &brain_before
+        );
+        assert!(registry.take_impact_dispatches().is_empty());
+    }
+
     #[test]
     fn damage_chokepoint_resets_brain_damage_recency_seeds_attacker_memory_and_ignores_health_only_entities()
      {

@@ -931,6 +931,8 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             // closure captures these locals (not `app`) so it does not
             // re-borrow `app.session`.
             let data_registry = script_ctx.data_registry.borrow();
+            // Written only at the frame-end drain, so one read spans the tick.
+            let friendly_fire = script_ctx.friendly_fire.borrow();
             let descriptors = &data_registry.entities;
             let descriptor_generation = data_registry.entity_types_generation();
             let default_weapon_placement = data_registry.default_weapon_placement.as_ref();
@@ -1042,6 +1044,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 descriptor_generation,
                 &data_registry.factions,
                 script_ctx.faction_sentiment.as_ref(),
+                &friendly_fire,
                 default_weapon_placement,
                 &trigger_use_edges,
                 &touch_drop_edges,
@@ -1079,9 +1082,14 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                             &mut script_ctx.presentation_overrides.borrow_mut(),
                         );
                     }
+                    let friendly_fire = postretro_entities::LiveFriendlyFire::new(
+                        &data_registry.factions,
+                        &friendly_fire,
+                    );
                     let _ = netcode::host_ingest_ready_hit_declarations(
                         server,
                         registry,
+                        friendly_fire,
                         collision_world,
                         &identities.allocator(),
                         owners,
@@ -1099,8 +1107,10 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                     let _ = netcode::host_step_splash_marches(
                         server,
                         registry,
+                        friendly_fire,
                         projectile_world,
                         hit_zone_store,
+                        frame_anim_time,
                         &identities.allocator(),
                         open_shots,
                         *tick,

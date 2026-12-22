@@ -846,6 +846,7 @@ fn teleport_liveness_and_body_kinds_bar_dead_and_non_players_but_not_later_kills
                     credit_source: "test.projectile".into(),
                     owner_pawn,
                     owner_life: 0,
+                    owner_faction: None,
                     owner_weapon,
                     attackerless: false,
                     spawned: false,

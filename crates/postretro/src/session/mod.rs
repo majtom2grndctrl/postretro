@@ -1108,7 +1108,14 @@ impl ScriptingCore {
             .script_runtime
             .committed_mod_identity()
             .map(|(id, _)| id.to_string());
-        let (events, presentation_templates, presentation_overlays, defense, attack_budgets) = {
+        let (
+            events,
+            presentation_templates,
+            presentation_overlays,
+            defense,
+            attack_budgets,
+            factions,
+        ) = {
             let Some(manifest) = self.script_runtime.mod_manifest_mut() else {
                 return;
             };
@@ -1124,7 +1131,6 @@ impl ScriptingCore {
             // `manifest` borrows `self.script_runtime`; `data_registry` and
             // `sequence_registry` are disjoint fields, so all three coexist.
             let mut data_registry = self.script_ctx.data_registry.borrow_mut();
-            let mut faction_sentiment = self.script_ctx.faction_sentiment.borrow_mut();
             let descriptors = std::mem::take(&mut manifest.entities);
             // Source names parallel `entities` only until this one-time drain.
             // Keep the retained manifest internally consistent if a caller
@@ -1142,10 +1148,6 @@ impl ScriptingCore {
                 registry.set_default_npc_life_states(data_registry.default_npc_life_states.clone());
                 registry.set_mod_corpse_budget(data_registry.corpse_budget);
             }
-            data_registry.replace_factions(
-                std::mem::take(&mut manifest.factions),
-                &mut faction_sentiment,
-            );
             data_registry.replace_maps(std::mem::take(&mut manifest.maps));
             data_registry.replace_fluids(std::mem::take(&mut manifest.fluids));
             data_registry.replace_ghost_styles(std::mem::take(&mut manifest.ghost_styles));
@@ -1166,11 +1168,19 @@ impl ScriptingCore {
                 std::mem::take(&mut manifest.presentation_overlays),
                 manifest.defense.clone(),
                 manifest.attack_budgets.clone(),
+                std::mem::take(&mut manifest.factions),
             )
         };
         postretro_scripting_core::defense_vocabulary::commit_defense_vocabulary(
             &self.script_ctx,
             defense,
+        );
+        // After the damage vocabulary: friendly-fire rows resolve their
+        // `dispatch` types against it (`DataRegistry::replace_factions`).
+        self.script_ctx.data_registry.borrow_mut().replace_factions(
+            factions,
+            &mut self.script_ctx.faction_sentiment.borrow_mut(),
+            &mut self.script_ctx.friendly_fire.borrow_mut(),
         );
         postretro_scripting_core::attack_budget_vocabulary::commit_attack_budgets(
             &self.script_ctx,

@@ -156,8 +156,6 @@ export {
   createCharacter,
   deleteCharacter,
   checkpoint,
-  setSentiment,
-  adjustSentiment,
   appendText,
   backspaceText,
   clearText,
@@ -167,3 +165,16 @@ export {
 // the root `postretro` module surface.
 export type { GhostAudioFields } from "./audio";
 export { setGhostAudio } from "./audio";
+
+// `postretro/combat`: installed as globals for stripped imports, never part of
+// the root `postretro` module surface.
+export {
+  playerFaction,
+  defaultEnemyFaction,
+  defineFaction,
+  sentiment,
+  friendlyFire,
+  setSentiment,
+  adjustSentiment,
+  setFriendlyFire,
+} from "./combat";

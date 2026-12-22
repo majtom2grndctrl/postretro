@@ -903,7 +903,7 @@ mod tests {
         assert_eq!(eval_value(&burning, &scope), IrValue::Bool(false));
         registry.set_status_applications_immediate(true);
         let source = registry.intern_status_source("weapon.incendiary");
-        registry.apply_status(enemy, 1, StatusApplier::Source(source), source);
+        registry.apply_status(enemy, 1, StatusApplier::Source(source), source, None);
         scope.refresh(&registry, enemy, engaged_facts(target));
         assert_eq!(eval_value(&burning, &scope), IrValue::Bool(true));
         registry.set_defense_vocabulary(statuses(&["burning", "wet"]));

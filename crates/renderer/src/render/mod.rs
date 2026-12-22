@@ -321,7 +321,10 @@ pub use upload_thread::UploadWrites;
 pub(crate) use upload_thread::{UploadContext, UploadSubmitter, UploadThread};
 pub use upload_thread::{UploadError, UploadRetirement};
 
-pub use crate::lighting::lightmap::{LightmapResidencyDrainError, LightmapStreamCounters};
+pub use crate::lighting::lightmap::{
+    LIGHTMAP_DRAIN_TIME_BUDGET, LightmapDrainPhase, LightmapResidencyDrainError,
+    LightmapStreamCounters,
+};
 use animated_direct_sh_compose::AnimatedDirectShDebugOverride;
 use billboard_direct_scatter_compose::BillboardDirectScatterComposeResources;
 use bloom::BloomPass;
@@ -372,7 +375,9 @@ pub use reflection_probe_streaming::{
     ReflectionProbeLanded, ReflectionProbeStreamFailed,
 };
 #[cfg(feature = "dev-tools")]
-pub use renderer_playback::{PlaybackDrainCounters, PlaybackPoolCounters, PlaybackStepCounters};
+pub use renderer_playback::{
+    PlaybackDrainCounters, PlaybackPoolCounters, PlaybackStepCounters, PlaybackStreamWait,
+};
 pub use renderer_render_frame::{FrameScene, ShDrainFrameResult};
 pub use renderer_splash::PresentationDrawInput;
 pub use residency::{

@@ -22,7 +22,7 @@ fn six_then_reset(
     let pairs = (0..6).map(|block| stream.prepared(block)).collect();
     let outcome = stream.drain(stream.reset(all, pairs));
     assert_eq!(outcome.installed.len(), 6);
-    stream.state.model.set_reset_entries_per_drain(1);
+    stream.state.model.set_reset_clears_ceiling(1);
     stream.generation = 2;
     let pairs = ready.iter().map(|&block| stream.prepared(block)).collect();
     let outcome = stream.drain(stream.reset(targets, pairs));
@@ -150,7 +150,7 @@ fn a_reset_between_repack_slices_spreads_its_clears_the_spare_included() {
     stream.drain(stream.delta(vec![], vec![], vec![]));
     stream.assert_samples_own_texels();
 
-    stream.state.model.set_reset_entries_per_drain(1);
+    stream.state.model.set_reset_clears_ceiling(1);
     stream.generation += 1;
     let outcome = stream.drain(stream.reset(vec![mandatory(1)], vec![]));
     assert!(outcome.evicted.is_empty() && !outcome.held);

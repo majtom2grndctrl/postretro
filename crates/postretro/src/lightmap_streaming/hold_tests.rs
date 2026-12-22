@@ -37,6 +37,7 @@ fn outcome(
     deferred: &[u32],
     held: bool,
 ) -> LightmapDrainOutcome {
+    let target_units_applied = batch.target_units();
     LightmapDrainOutcome {
         installed: installed.to_vec(),
         deferred: batch
@@ -46,6 +47,7 @@ fn outcome(
             .collect(),
         pool: headroom(8),
         held,
+        target_units_applied,
         ..LightmapDrainOutcome::default()
     }
 }
@@ -182,7 +184,7 @@ fn a_hold_withholds_its_pairs_and_admits_every_other_item_as_without_them() {
             rig.drain.offer(item);
         }
         if offer_lightmap {
-            rig.controller.offer_ready(&mut rig.drain).unwrap();
+            rig.controller.offer_ready(&mut rig.drain, false).unwrap();
         }
         rig.drain.admit().unwrap();
         let keys: Vec<u32> = rig.drain.admitted_keys(StreamResource::Sh).collect();

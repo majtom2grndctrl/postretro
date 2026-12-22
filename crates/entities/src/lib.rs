@@ -41,11 +41,16 @@ pub use components::trigger_volume::{
 pub use ctx::{ScriptCtx, WeakScriptCtx};
 pub use data_descriptors::*;
 pub use data_registry::{
-    CROSS_FACTION_DEFAULT_SENTIMENT, DEFAULT_ENEMY_FACTION_INDEX, DataRegistry,
-    FactionCompatibilitySnapshot, FactionDescriptor, FactionRegistry, FactionRelationship,
-    FactionSentimentDescriptor, FactionSentimentMutationError, FactionSentimentState,
-    LiveFactionSentiment, MAX_FACTION_SENTIMENT_INDEX, MAX_FACTION_SENTIMENT_OVERRIDES,
-    PLAYER_FACTION_INDEX, SAME_FACTION_DEFAULT_SENTIMENT, ScopedCrossing, ScopedReaction,
+    CROSS_FACTION_DEFAULT_SENTIMENT, DEFAULT_ENEMY_FACTION_INDEX, DEFAULT_ENEMY_FACTION_NAME,
+    DataRegistry, FactionCompatibilitySnapshot, FactionDescriptor, FactionRegistry,
+    FactionRelationship, FactionSentimentDescriptor, FactionSentimentMutationError,
+    FactionSentimentState, FriendlyFireCompatibility, FriendlyFireDefaultsDescriptor,
+    FriendlyFireDescriptor, FriendlyFireDispatch, FriendlyFireMutationError, FriendlyFireRow,
+    FriendlyFireRowDescriptor, FriendlyFireShots, FriendlyFireState, FriendlyFireVerdict,
+    LiveFactionSentiment, LiveFriendlyFire, MAX_FACTION_SENTIMENT_INDEX,
+    MAX_FACTION_SENTIMENT_OVERRIDES, MAX_FRIENDLY_FIRE_DISPATCH_TYPES,
+    MAX_FRIENDLY_FIRE_FACTION_INDEX, MAX_FRIENDLY_FIRE_OVERRIDES, PLAYER_FACTION_INDEX,
+    PLAYER_FACTION_NAME, SAME_FACTION_DEFAULT_SENTIMENT, ScopedCrossing, ScopedReaction,
 };
 pub use engine_state_catalog::*;
 pub use postretro_foundation::{

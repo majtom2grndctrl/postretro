@@ -519,6 +519,11 @@ impl BindingScope for EntityScope {
 
     fn resolve_output(&self, name: &str) -> Option<ResolvedOutput<Self::OutputHandle>> {
         if let Some(state_name) = name.strip_prefix(ENTITY_STATE_INPUT_PREFIX) {
+            // Faction is written once, at spawn: a write here would retarget
+            // the friendly-fire rows the entity's hits and stamps read.
+            if state_name == postretro_foundation::FACTION_STATE_FIELD {
+                return None;
+            }
             return Some(ResolvedOutput {
                 handle: EntityOutputHandle::State(state_name.to_string()),
                 ir_type: IrType::Number,

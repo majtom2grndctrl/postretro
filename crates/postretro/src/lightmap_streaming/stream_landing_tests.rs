@@ -84,7 +84,10 @@ fn a_pair_freed_at_its_own_landing_installs_then_evicts_once() {
     let permits = rig.controller.permits_in_use;
     let bytes = rig.controller.in_hand_bytes;
     rig.controller
-        .apply_outcome(outcome(&[], &[5, 6], &[5, 6]))
+        .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
+            ..outcome(&[], &[5, 6], &[5, 6])
+        })
         .unwrap();
     assert_eq!(rig.controller.phase(6), BlockPhase::Absent);
     let counters = rig.controller.counters();
@@ -170,6 +173,7 @@ fn ready_pairs_wait_while_the_stream_holds_its_batches() {
         out.push_back(placed);
         rig.controller
             .apply_outcome(LightmapDrainOutcome {
+                target_units_applied: rig.controller.units_sent(),
                 deferred,
                 ..outcome(&[placed], &[], &[])
             })

@@ -73,9 +73,10 @@ pub struct DefenseLayersComponent {
     pub layers: Vec<DefenseLayer>,
     /// Health's own resistance per damage type: scales health only.
     pub health_resist: Vec<Resist>,
-    /// Host tick of the latest hit with a positive raw amount. Only the damage
-    /// chokepoint sets it; spawn, respawn, carry and grants never touch it, so
-    /// a layer never hit recharges from its first tick.
+    /// Host tick of the latest hit with a positive raw amount at a positive
+    /// friendly-fire damage scale. Only the damage chokepoint sets it; spawn,
+    /// respawn, carry and grants never touch it, so a layer never hit
+    /// recharges from its first tick.
     pub last_hit_tick: Option<u64>,
 }
 
@@ -393,20 +394,17 @@ fn resists_from(map: &BTreeMap<String, NumberOrIr>) -> Vec<Resist> {
 /// the producer's type; a hit that names none deals the mod's default type.
 /// Returns the type the hit dealt beside the outcome. Untyped damage is ×1 on
 /// every pool and no resistance applies. A pool's multiplier is its matrix
-/// entry × its own resist; nothing else scales it.
+/// entry × its own resist × `scale`, the friendly-fire row's damage scale.
+/// The chokepoint never calls this at scale 0, so such a hit stamps nothing.
 pub(crate) fn drain_hit(
     registry: &mut EntityRegistry,
     id: EntityId,
     raw: f32,
+    scale: f32,
     damage_type: Option<u16>,
 ) -> (DrainOutcome, Option<u16>) {
     let vocabulary = std::sync::Arc::clone(registry.defense_vocabulary());
-    // An unknown type counts as absent, so it deals the default type.
-    let known = |index: &u16| usize::from(*index) < vocabulary.damage_types.len();
-    let damage_type = damage_type.filter(known).or(vocabulary
-        .default_damage_type
-        .and_then(|index| u16::try_from(index).ok())
-        .filter(known));
+    let damage_type = vocabulary.dealt_type_index(damage_type);
     let declaration = damage_type.map(|index| &vocabulary.damage_types[usize::from(index)]);
     let matrix_entry = |pool: &str| {
         declaration.map_or(PoolMultiplier::ONE, |declaration| {
@@ -426,7 +424,7 @@ pub(crate) fn drain_hit(
     let Ok(ComponentValue::DefenseLayers(component)) =
         registry.get_component_value_mut(id, ComponentKind::DefenseLayers)
     else {
-        let health_loss = raw * health_matrix;
+        let health_loss = raw * health_matrix * scale;
         let outcome = DrainOutcome {
             raw,
             health_loss,
@@ -441,11 +439,11 @@ pub(crate) fn drain_hit(
             resist_for(resists, &declaration.name)
         })
     };
-    let health_multiplier = health_matrix * resist(&component.health_resist);
+    let health_multiplier = health_matrix * resist(&component.health_resist) * scale;
     let outcome = drain_layers(
         raw,
         component.layers.iter_mut().map(|layer| {
-            let multiplier = matrix_entry(&layer.name).resisted(resist(&layer.resist));
+            let multiplier = matrix_entry(&layer.name).resisted(resist(&layer.resist) * scale);
             (&mut layer.value, multiplier)
         }),
         health_multiplier,
@@ -532,7 +530,7 @@ mod tests {
             default_damage_type: Some(1),
             statuses: Vec::new(),
         });
-        let (outcome, dealt) = drain_hit(&mut registry, id, 10.0, Some(9));
+        let (outcome, dealt) = drain_hit(&mut registry, id, 10.0, 1.0, Some(9));
         assert_eq!(dealt, Some(1));
         assert_eq!(outcome.health_loss, 20.0);
     }
@@ -545,7 +543,7 @@ mod tests {
             default_damage_type: None,
             statuses: Vec::new(),
         });
-        let (outcome, dealt) = drain_hit(&mut registry, id, 10.0, Some(9));
+        let (outcome, dealt) = drain_hit(&mut registry, id, 10.0, 1.0, Some(9));
         assert_eq!(dealt, None);
         assert_eq!(outcome.health_loss, 10.0);
     }
@@ -558,7 +556,7 @@ mod tests {
             default_damage_type: None,
             statuses: Vec::new(),
         });
-        let (outcome, _) = drain_hit(&mut registry, id, 1.0e38, Some(0));
+        let (outcome, _) = drain_hit(&mut registry, id, 1.0e38, 1.0, Some(0));
         assert!(outcome.health_loss.is_finite());
         assert!(outcome.points_dealt.is_finite());
     }

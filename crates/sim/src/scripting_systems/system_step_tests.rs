@@ -49,6 +49,7 @@ fn sample_args(kind: SystemReactionKind) -> serde_json::Value {
         SetState => json!({ "slot": "step.flag", "value": 1 }),
         SetSentiment => json!({ "from": "a", "to": "b", "value": 0.5 }),
         AdjustSentiment => json!({ "from": "a", "to": "b", "delta": 0.5 }),
+        SetFriendlyFire => json!({ "from": "a", "to": "b", "damage": 0.5 }),
         SetGhostAudio => json!({ "volume": 0.5 }),
         CellWrite => json!({ "scope": "hud", "cell": "c", "value": 1 }),
         AppendText => json!({ "slot": "step.text", "text": "a" }),
@@ -342,7 +343,7 @@ fn machine_local_predicate_client_filter_and_player_event_rule_agree_on_every_ki
                     SetState => !replicated,
                     ReturnToFrontend | LeaveSession | Checkpoint => role == MachineRole::Client,
                     LoadLevel | RestartLevel | EndSession | SetSentiment | AdjustSentiment
-                    | SetGhostAudio => false,
+                    | SetFriendlyFire | SetGhostAudio => false,
                 };
                 let label = format!("`{}` {slot_name} on {role:?}", kind.primitive_name());
                 assert_eq!(

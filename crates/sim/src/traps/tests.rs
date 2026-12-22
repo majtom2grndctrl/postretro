@@ -780,6 +780,7 @@ fn fly(rig: &mut Rig, world: &CollisionWorld) {
     for _ in 0..240 {
         crate::sim::advance(
             &registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(world),
             &zones,
             0.0,

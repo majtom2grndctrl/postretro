@@ -1128,21 +1128,21 @@ mod tests {
                 from_faction: "cabal".to_string(),
                 to_faction: "resistance".to_string(),
                 sentiment: -1.0,
-                tolerance: 1.0,
+                tolerance: Some(1.0),
                 decay: None,
             },
             FactionSentimentDescriptor {
                 from_faction: "resistance".to_string(),
                 to_faction: "cabal".to_string(),
                 sentiment: 0.0,
-                tolerance: 1.0,
+                tolerance: Some(1.0),
                 decay: None,
             },
             FactionSentimentDescriptor {
                 from_faction: "cabal".to_string(),
                 to_faction: "cabal".to_string(),
                 sentiment: -0.5,
-                tolerance: 1.0,
+                tolerance: Some(1.0),
                 decay: None,
             },
         ])
@@ -1671,6 +1671,74 @@ mod tests {
         .expect("near hostile player is selected");
         assert_eq!(selected.target.entity, max_player);
         assert_eq!(selected.retaliation_acquired_target, None);
+    }
+
+    #[test]
+    fn tolerance_less_pair_retaliates_only_past_an_archetype_tolerance() {
+        use postretro_entities::{FactionDescriptor, FactionSentimentDescriptor};
+
+        let factions = FactionRegistry::from_descriptors(vec![FactionDescriptor {
+            name: "raiders".to_string(),
+        }])
+        .expect("valid factions")
+        .with_sentiments([FactionSentimentDescriptor {
+            from_faction: "raiders".to_string(),
+            to_faction: "raiders".to_string(),
+            sentiment: 0.0,
+            tolerance: None,
+            decay: None,
+        }])
+        .expect("a row without tolerance loads");
+        assert_eq!(factions.tolerance(2.0, 2.0), None);
+
+        let mut registry = EntityRegistry::new();
+        let enemy = brain(&mut registry, 0.0);
+        let player = pawn(&mut registry, 2.0);
+        registry
+            .entity_state_mut(player)
+            .expect("player has state")
+            .set(super::super::FACTION_STATE_FIELD, 0.0);
+        let attacker = brain(&mut registry, 10.0);
+        registry
+            .entity_state_mut(attacker)
+            .expect("attacker has state")
+            .set(super::super::FACTION_STATE_FIELD, 2.0);
+        // A full-damage hit inside the window, as under `{ damage: 1 }`.
+        let ledger = ledger_for(attacker, 50.0, 0.0);
+        let select = |registry: &EntityRegistry| {
+            select_with_retaliation_for_test(
+                registry,
+                &LiveFactionSentiment::with_empty_overlay(&factions),
+                enemy,
+                2.0,
+                None,
+                &ledger,
+                None,
+                RetaliationDescriptor::default(),
+                16.0,
+            )
+            .1
+            .expect("the hostile player stays eligible")
+        };
+
+        let selected = select(&registry);
+        assert_eq!(selected.target.entity, player);
+        assert_eq!(
+            selected.retaliation_acquired_target, None,
+            "without an archetype tolerance the pair never feeds retaliation"
+        );
+
+        registry
+            .entity_state_mut(enemy)
+            .expect("enemy has state")
+            .set(super::super::ARCHETYPE_TOLERANCE_STATE_FIELD, 5.0);
+        let selected = select(&registry);
+        assert_eq!(selected.target.entity, attacker);
+        assert_eq!(
+            selected.retaliation_acquired_target,
+            Some(attacker),
+            "damage past the archetype's own tolerance retaliates"
+        );
     }
 
     #[test]

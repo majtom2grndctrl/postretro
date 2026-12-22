@@ -147,6 +147,12 @@ pub(super) enum JournalOp {
         kind: PoolKind,
         pending: super::growth_spread::PendingGrowth,
     },
+    /// A from-empty reset's clearing turned `block`'s old entry
+    /// non-resident in the mirror.
+    ClearOld {
+        block: u32,
+        undo: super::table_mirror::ClearedOld,
+    },
     /// `item`, seated at `slot` this drain, holds it as room until a spread
     /// growth swaps.
     SeatAsRoom {
@@ -494,6 +500,7 @@ impl LightmapPoolModel {
             JournalOp::GrowthSlice { kind, previous } => self.rewind_growth(kind, previous),
             JournalOp::SwapGeneration { kind, pending } => self.unswap_generation(kind, pending),
             JournalOp::DropGrowth { kind, pending } => self.undrop_growth(kind, pending),
+            JournalOp::ClearOld { block, undo } => self.unclear_old(block, undo),
             JournalOp::SeatAsRoom { kind, item, slot } => {
                 let pool = &mut self.pools[kind];
                 pool.take_room(item);

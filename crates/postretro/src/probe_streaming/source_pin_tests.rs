@@ -78,6 +78,7 @@ fn probe_policy_source_names_no_camera_point_or_eye_type() {
             "probe_streaming/demand.rs",
             "probe_streaming/drain.rs",
             "probe_streaming/mod.rs",
+            "probe_streaming/plan_budget.rs",
             "probe_streaming/reads.rs",
             "probe_streaming/route.rs",
             "probe_streaming/tables.rs",

@@ -118,8 +118,11 @@ impl Rig {
             first_generation_layers: PerPool::both(LAYERS),
             max_array_layers: ctx.device.limits().max_texture_array_layers,
         };
+        let mut state = LightmapStreamState::new(&ctx.device, &plan, 0);
+        // The measurement costs whole drains.
+        state.model.lift_drain_budget();
         Self {
-            state: LightmapStreamState::new(&ctx.device, &plan, 0),
+            state,
             queue: UploadQueue::new(&ctx.device, ctx.queue.clone(), true),
             payloads: fixture.payloads,
             next_set: vec![0; extents.len()],

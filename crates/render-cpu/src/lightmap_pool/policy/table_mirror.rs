@@ -20,6 +20,16 @@ use super::{BlockAddresses, BlockPlacement, BlockTableEntry, MaskAddresses, Tabl
 /// Ends the write list, and marks an entry in none.
 const NIL: u32 = u32::MAX;
 
+/// What clearing one old entry took out of the mirror, for its undo: the
+/// entry before it in write order, its addresses and the epoch it was
+/// written in.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct ClearedOld {
+    prev: u32,
+    addresses: BlockAddresses,
+    epoch: u32,
+}
+
 /// A rect: array layer, origin, extent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Rect {
@@ -134,14 +144,73 @@ impl TableMirror {
         work
     }
 
-    /// Up to `budget` old entries from the list's front, oldest first,
-    /// into `out`.
-    pub(super) fn front_old(&self, epoch: u32, budget: usize, out: &mut Vec<u32>) {
-        let (mut at, end) = (self.head, out.len() + budget);
-        while at != NIL && out.len() < end && self.epoch[at as usize] < epoch {
-            out.push(at);
-            at = self.next[at as usize];
+    /// The oldest old entry after `after` in write order, `None` for the
+    /// list's head: an old entry a drain's clearing has yet to reach.
+    pub(super) fn next_old(&self, after: Option<u32>, epoch: u32) -> Option<u32> {
+        let at = match after {
+            None => self.head,
+            Some(block) => self.next[block as usize],
+        };
+        (at != NIL && self.epoch[at as usize] < epoch).then_some(at)
+    }
+
+    /// Clear `block`'s old entry now, in the live epoch `epoch`: what its
+    /// non-resident write will make true on the GPU. Returns what an undo
+    /// restores. Work: a constant and a logarithmic update per rect.
+    pub(super) fn clear_old(
+        &mut self,
+        block: u32,
+        epoch: u32,
+        pools: &PerPool<PoolState>,
+    ) -> ClearedOld {
+        let at = block as usize;
+        let addresses = self.addresses[at].expect("an old entry is resident");
+        let cleared = ClearedOld {
+            prev: self.prev[at],
+            addresses,
+            epoch: self.epoch[at],
+        };
+        self.unlink(block);
+        for (kind, item, rect) in rects(block, addresses, pools) {
+            self.by_origin[kind][rect.layer as usize].remove(&(rect.y, rect.x, item));
         }
+        self.old -= 1;
+        self.addresses[at] = None;
+        self.epoch[at] = epoch;
+        cleared
+    }
+
+    /// Undo of [`Self::clear_old`]: `block`'s old entry back where it stood
+    /// in write order, its rects indexed again. Undone newest-first, so the
+    /// entry before it is where it was.
+    pub(super) fn restore_old(
+        &mut self,
+        block: u32,
+        cleared: ClearedOld,
+        pools: &PerPool<PoolState>,
+    ) {
+        let at = block as usize;
+        let next = match cleared.prev {
+            NIL => self.head,
+            prev => self.next[prev as usize],
+        };
+        self.prev[at] = cleared.prev;
+        self.next[at] = next;
+        match cleared.prev {
+            NIL => self.head = block,
+            prev => self.next[prev as usize] = block,
+        }
+        match next {
+            NIL => self.tail = block,
+            next => self.prev[next as usize] = block,
+        }
+        self.resident += 1;
+        self.old += 1;
+        for (kind, item, rect) in rects(block, cleared.addresses, pools) {
+            self.by_origin[kind][rect.layer as usize].insert((rect.y, rect.x, item));
+        }
+        self.addresses[at] = Some(cleared.addresses);
+        self.epoch[at] = cleared.epoch;
     }
 
     /// Every block whose old entry has a rect in `kind`'s pool overlapping

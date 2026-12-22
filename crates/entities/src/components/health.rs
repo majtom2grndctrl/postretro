@@ -10,10 +10,12 @@ use std::collections::HashMap;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
+use crate::components::allegiance::AllegianceStamp;
 use crate::components::deferred_effect::{DeferredEffectComponent, DeferredEffectKind};
 use crate::data_descriptors::HealthDescriptor;
 use crate::registry::{EntityId, EntityRegistry};
 use postretro_foundation::DamagePayload;
+use postretro_foundation::defense::DrainOutcome;
 
 /// One world-aligned AABB hitbox, fixed per archetype. Health-bearing entities
 /// are valid hitscan and swept-projectile targets when they carry this hitbox
@@ -49,6 +51,16 @@ pub struct DamageContext {
     /// The registered status this hit is a tick of, `None` for any other hit.
     /// Evaluator-only data: `impact.status(h)` reads it.
     pub status: Option<u16>,
+    /// The friendly-fire row's damage scale for this hit, 1 when no row
+    /// applies. It scales every pool's drain as a type multiplier does; at 0
+    /// nothing drains, so no layer's last-hit stamp moves.
+    pub damage_scale: f32,
+    /// Whether this hit registers: the contributor ledger, damage perception
+    /// and impact dispatch. `false` still drains layers and health.
+    pub registers: bool,
+    /// The hit's allegiance stamp, which a status its impact applies inherits.
+    /// `None` for a hit with no attacker or an unaligned one.
+    pub stamp: Option<AllegianceStamp>,
 }
 
 impl DamageContext {
@@ -62,6 +74,9 @@ impl DamageContext {
             point: None,
             attacker_life: None,
             status: None,
+            damage_scale: 1.0,
+            registers: true,
+            stamp: None,
         }
     }
 }
@@ -80,10 +95,10 @@ pub use super::contributor_ledger::{
     ContributorLedgerOverflow, ContributorLedgerRecord, PendingKillCredit,
 };
 pub use super::impact_dispatch::{
-    IMPACT_ABSORBED_INPUT, IMPACT_AMOUNT_INPUT, IMPACT_BROKE_INPUT, IMPACT_DISPATCH_INPUTS,
-    IMPACT_HEALTH_AFTER_INPUT, IMPACT_HEALTH_BEFORE_INPUT, IMPACT_MAX_HEALTH_INPUT,
-    IMPACT_RAW_INPUT, IMPACT_SOURCE_TOKEN, IMPACT_STATUS_INPUT_PREFIX, IMPACT_TARGET_TOKEN,
-    IMPACT_TYPE_INPUT_PREFIX, ImpactDispatch,
+    IMPACT_ABSORBED_INPUT, IMPACT_AMOUNT_INPUT, IMPACT_BROKE_INPUT, IMPACT_DAMAGE_SCALE_INPUT,
+    IMPACT_DISPATCH_INPUTS, IMPACT_HEALTH_AFTER_INPUT, IMPACT_HEALTH_BEFORE_INPUT,
+    IMPACT_MAX_HEALTH_INPUT, IMPACT_RAW_INPUT, IMPACT_SOURCE_TOKEN, IMPACT_STATUS_INPUT_PREFIX,
+    IMPACT_TARGET_TOKEN, IMPACT_TYPE_INPUT_PREFIX, ImpactDispatch,
 };
 
 // Not `Copy`: `zone_multipliers` carries a heap-backed `HashMap`, so
@@ -198,12 +213,17 @@ pub fn pawn_with_health(registry: &EntityRegistry) -> Option<(EntityId, HealthCo
 /// is raw damage: it drains the entity's defense layers in order, then health,
 /// and current HP floors at zero. Each pool's multiplier is its damage-type
 /// matrix entry times that pool's own resist for the hit's type (a payload with
-/// no type deals the mod's default type, or ×1 everywhere when there is none).
-/// A layer takes raw × multiplier; when that empties it, only the raw it could
-/// not absorb spills to the next pool, and health takes the raw remainder times
-/// its multiplier. Returns whether a positive finite impact landed and was
-/// published, even when layers absorbed all of it. Non-positive/non-finite
-/// payloads, stale entities, and entities without `Health` are no-ops.
+/// no type deals the mod's default type, or ×1 everywhere when there is none),
+/// times the context's `damage_scale`. A layer takes raw × multiplier; when
+/// that empties it, only the raw it could not absorb spills to the next pool,
+/// and health takes the raw remainder times its multiplier.
+///
+/// A hit at `damage_scale` 0 drains nothing and, when it registers, only
+/// publishes its impact dispatch. A hit that does not register drains but
+/// skips the contributor ledger, damage perception and impact dispatch.
+/// Returns whether the hit landed: it drained at a positive scale, or
+/// published a dispatch-only hit. Non-positive/non-finite raw amounts, stale
+/// entities, and entities without `Health` are no-ops.
 ///
 /// Damage arrives only as a [`DamagePayload`] (never a bare scalar); spatial
 /// info rides beside the payload, never inside it.
@@ -213,10 +233,15 @@ pub fn apply_damage_with_context(
     payload: &DamagePayload,
     context: DamageContext,
 ) -> bool {
-    // The gate reads raw: a hit a layer fully absorbs or a ×0 pool blocks
-    // still lands, restamps and resets recency, dealing 0 points.
+    // The gate reads raw, before the row's scale: a hit a layer fully absorbs,
+    // a ×0 pool blocks, or a registered hit a row scales to 0, still lands,
+    // dealing 0 points.
     let raw = payload.amount;
     if !raw.is_finite() || raw <= 0.0 {
+        return false;
+    }
+    let drains = context.damage_scale > 0.0;
+    if !drains && !context.registers {
         return false;
     }
     let Ok(health) = registry.get_component::<HealthComponent>(id) else {
@@ -224,37 +249,61 @@ pub fn apply_damage_with_context(
     };
     let mut updated = health.clone();
     let health_before = updated.current;
-    let max_health = health.max;
-    let (drain, damage_type) =
-        super::defense_layers::drain_hit(registry, id, raw, payload.damage_type);
-    let health_after = health_before - drain.health_loss;
-    updated.current = health_after.max(0.0);
+    let max_health = updated.max;
     let target_was_live =
         !updated.death_handled && health_before.is_finite() && health_before > 0.0;
-    // The sweep owns the death latch and report timing, but attribution must
-    // stop at the lethal transition itself. Multiple impacts can land before
-    // that later sweep; only hits whose pre-impact HP was still alive belong
-    // to this down.
-    if target_was_live {
-        let mut record =
-            ContributorLedgerRecord::new(context.source_id.clone(), drain.points_dealt);
-        record.zone = context.zone;
-        record.attacker = context.attacker;
-        record.weapon = context.weapon;
-        updated.record_contributor_damage(record);
+    let (drain, damage_type) = if drains {
+        super::defense_layers::drain_hit(
+            registry,
+            id,
+            raw,
+            context.damage_scale,
+            payload.damage_type,
+        )
+    } else {
+        let damage_type = registry
+            .defense_vocabulary()
+            .dealt_type_index(payload.damage_type);
+        (
+            DrainOutcome {
+                raw,
+                ..DrainOutcome::default()
+            },
+            damage_type,
+        )
+    };
+    let health_after = health_before - drain.health_loss;
+    if drains {
+        updated.current = health_after.max(0.0);
+        // The sweep owns the death latch and report timing, but attribution
+        // must stop at the lethal transition itself. Multiple impacts can land
+        // before that later sweep; only hits whose pre-impact HP was still
+        // alive belong to this down.
+        if target_was_live && context.registers {
+            let mut record =
+                ContributorLedgerRecord::new(context.source_id.clone(), drain.points_dealt);
+            record.zone = context.zone;
+            record.attacker = context.attacker;
+            record.weapon = context.weapon;
+            updated.record_contributor_damage(record);
+        }
+        // `set_component` only fails on a stale id, which `get_component`
+        // already ruled out above.
+        let _ = registry.set_component(id, updated);
+        if health_before > 0.0 && health_after <= 0.0 {
+            registry.record_stateless_npc_zero_crossing(id);
+        }
     }
-    // `set_component` only fails on a stale id, which `get_component` already
-    // ruled out above.
-    let _ = registry.set_component(id, updated);
-    if health_before > 0.0 && health_after <= 0.0 {
-        registry.record_stateless_npc_zero_crossing(id);
+    if !context.registers {
+        return true;
     }
     // Damage perception belongs at the one health chokepoint so hitscan,
     // contact attacks, and script reactions share identical recency behavior.
     // A Health-only entity has no brain to update, which is intentionally a
     // no-op rather than a modelling error. Post-mortem hits must not revise
-    // the perception state frozen by the lethal hit.
-    if target_was_live {
+    // the perception state frozen by the lethal hit, and a dispatch-only hit
+    // never turns its target toward the attacker.
+    if target_was_live && drains {
         super::damage_perception::record_damage_perception(
             registry,
             id,
@@ -269,6 +318,7 @@ pub fn apply_damage_with_context(
         absorbed: drain.absorbed,
         broke: drain.broke,
         damage_type,
+        damage_scale: context.damage_scale,
         health_before,
         health_after,
         max_health,
@@ -276,6 +326,7 @@ pub fn apply_damage_with_context(
         source: context.attacker,
         source_id: context.source_id,
         status: context.status,
+        stamp: context.stamp,
         producer: context.producer,
         point: context.point,
     });
@@ -619,6 +670,9 @@ mod tests {
                 point: None,
                 attacker_life: None,
                 status: None,
+                damage_scale: 1.0,
+                registers: true,
+                stamp: None,
             },
         );
 
@@ -638,6 +692,7 @@ mod tests {
                 ("@impact.raw", IrType::Number),
                 ("@impact.absorbed", IrType::Number),
                 ("@impact.broke", IrType::Bool),
+                ("@impact.damageScale", IrType::Number),
             ],
             "the fixed impact facts enter the IR vocabulary; per-type Bools bind by name"
         );
@@ -662,6 +717,7 @@ mod tests {
             (raw_name, IrValue::Number(raw)),
             (absorbed_name, IrValue::Number(absorbed)),
             (broke_name, IrValue::Bool(broke)),
+            (damage_scale_name, IrValue::Number(damage_scale)),
         ] = dispatch.ir_values()
         else {
             panic!("impact dispatch must carry only numeric IR facts");
@@ -675,6 +731,7 @@ mod tests {
                 raw_name,
                 absorbed_name,
                 broke_name,
+                damage_scale_name,
             ],
             [
                 IMPACT_AMOUNT_INPUT,
@@ -684,6 +741,7 @@ mod tests {
                 IMPACT_RAW_INPUT,
                 IMPACT_ABSORBED_INPUT,
                 IMPACT_BROKE_INPUT,
+                IMPACT_DAMAGE_SCALE_INPUT,
             ]
         );
         assert_number_approx_eq(amount, 25.0);
@@ -694,6 +752,7 @@ mod tests {
         assert_number_approx_eq(raw, 25.0);
         assert_number_approx_eq(absorbed, 0.0);
         assert!(!broke);
+        assert_number_approx_eq(damage_scale, 1.0);
     }
 
     #[test]
@@ -722,6 +781,9 @@ mod tests {
                 point: None,
                 attacker_life: None,
                 status: None,
+                damage_scale: 1.0,
+                registers: true,
+                stamp: None,
             },
         );
         apply_damage_with_context(
@@ -741,6 +803,9 @@ mod tests {
                 point: None,
                 attacker_life: None,
                 status: None,
+                damage_scale: 1.0,
+                registers: true,
+                stamp: None,
             },
         );
 
@@ -785,6 +850,9 @@ mod tests {
                 point: None,
                 attacker_life: None,
                 status: None,
+                damage_scale: 1.0,
+                registers: true,
+                stamp: None,
             },
         );
 
@@ -894,6 +962,85 @@ mod tests {
         assert_eq!(base * mult(Some("head")), 30.0, "head: 1.5x");
         assert_eq!(base * mult(Some("torso")), 20.0, "unlisted tag: 1.0x");
         assert_eq!(base * mult(None), 20.0, "absent zone: 1.0x");
+    }
+
+    // A row's damage scale multiplies every pool's type multiplier, so a half
+    // row drains as half the raw would, while the dispatch keeps the full raw.
+    #[test]
+    fn row_scale_composes_with_type_multipliers_and_keeps_raw() {
+        use crate::components::defense_layers::{
+            DefenseLayer, DefenseLayersComponent, LayerRefill,
+        };
+        use postretro_foundation::defense::{
+            DamageTypeDeclaration, DefenseVocabulary, HEALTH_POOL, PoolMultiplier,
+        };
+        use std::collections::BTreeMap;
+        use std::sync::Arc;
+
+        let mut reg = EntityRegistry::new();
+        reg.set_defense_vocabulary(Arc::new(DefenseVocabulary {
+            layers: vec!["shield".to_string()],
+            damage_types: vec![DamageTypeDeclaration {
+                name: "plasma".to_string(),
+                matrix: BTreeMap::from([
+                    ("shield".to_string(), PoolMultiplier::Scale(2.0)),
+                    (HEALTH_POOL.to_string(), PoolMultiplier::Scale(3.0)),
+                ]),
+            }],
+            default_damage_type: None,
+            statuses: Vec::new(),
+        }));
+        let target = reg.spawn(Transform::default());
+        reg.set_component(target, HealthComponent::from_descriptor(&descriptor(100.0)))
+            .unwrap();
+        reg.set_component(
+            target,
+            DefenseLayersComponent {
+                layers: vec![DefenseLayer {
+                    name: "shield".to_string(),
+                    value: 4.0,
+                    capacity: 4.0,
+                    recharge_delay_ms: 0.0,
+                    recharge_rate: 0.0,
+                    resist: Vec::new(),
+                    refill: LayerRefill::None,
+                }],
+                ..DefenseLayersComponent::default()
+            },
+        )
+        .unwrap();
+        let mut context = DamageContext::new("test.half", DamageProducer::InTick);
+        context.damage_scale = 0.5;
+
+        assert!(apply_damage_with_context(
+            &mut reg,
+            target,
+            &DamagePayload {
+                amount: 10.0,
+                impulse: glam::Vec3::ZERO,
+                damage_type: Some(0),
+            },
+            context,
+        ));
+
+        // As a raw of 5: the ×2 shield takes 4 of 10 and spills 3 raw, which
+        // health takes at ×3.
+        let dispatch = reg
+            .take_impact_dispatches()
+            .pop()
+            .expect("the hit registers");
+        assert_number_approx_eq(dispatch.absorbed, 4.0);
+        assert_number_approx_eq(dispatch.amount, 13.0);
+        assert_number_approx_eq(dispatch.health_after, 91.0);
+        assert_eq!((dispatch.raw, dispatch.damage_scale), (10.0, 0.5));
+        assert_eq!(
+            reg.get_component::<HealthComponent>(target)
+                .unwrap()
+                .contributor_ledger
+                .entries()
+                .len(),
+            1
+        );
     }
 
     #[test]

@@ -244,6 +244,7 @@ fn assert_pistol_hit(
         ),
         registry,
         store,
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         0.0,
         0.0,
     )

@@ -4,8 +4,9 @@
 use postretro_foundation::Seat;
 use postretro_sim::scripting::save_files::{LoadoutRecord, SaveDir, SeatRecord};
 use postretro_sim::scripting::state_persistence::{
-    collect_seat_per_owner_values, overlay_persisted_faction_sentiment, overlay_persisted_state,
-    project_seat_per_owner_values, reset_mod_slots_for_reload, run_scoped_durable_keys, state_path,
+    collect_seat_per_owner_values, overlay_persisted_faction_sentiment,
+    overlay_persisted_friendly_fire, overlay_persisted_state, project_seat_per_owner_values,
+    reset_mod_slots_for_reload, run_scoped_durable_keys, state_path,
 };
 
 use super::{BootInputs, load_save_slots, publish_save_rows};
@@ -105,7 +106,7 @@ pub(crate) fn reload_store(session: &mut Session, with_run: bool) {
 
 /// A connected client (`with_owner_state` false) overlays only its world
 /// here: its character's rows reach its session seat once seated, and the
-/// host owns the shared sentiment.
+/// host owns the shared sentiment and friendly-fire rows.
 fn overlay_selection(session: &mut Session, with_run: bool, with_owner_state: bool) {
     let document = session.saves.store_document(with_run);
     let identity = session.scripting.script_runtime.store_identity().cloned();
@@ -129,11 +130,20 @@ fn overlay_selection(session: &mut Session, with_run: bool, with_owner_state: bo
         log::warn!("[State] {warning}");
     }
     if with_owner_state {
-        let factions = script_ctx.data_registry.borrow();
+        let data_registry = script_ctx.data_registry.borrow();
         let mut sentiment = script_ctx.faction_sentiment.borrow_mut();
         *sentiment = Default::default();
+        let mut friendly_fire = script_ctx.friendly_fire.borrow_mut();
+        *friendly_fire = Default::default();
         for warning in
-            overlay_persisted_faction_sentiment(&mut sentiment, &factions.factions, &document)
+            overlay_persisted_faction_sentiment(&mut sentiment, &data_registry.factions, &document)
+                .into_iter()
+                .chain(overlay_persisted_friendly_fire(
+                    &mut friendly_fire,
+                    &data_registry.factions,
+                    &data_registry.defense,
+                    &document,
+                ))
         {
             log::warn!("[State] {warning}");
         }
@@ -187,7 +197,8 @@ pub(crate) fn collect_character_record(session: &Session) -> Option<SeatRecord> 
 }
 
 /// The live world and run state: persisted globals split by scope into a
-/// world document and a run document, the run's holding faction sentiment.
+/// world document and a run document, the run's holding faction sentiment
+/// and live friendly-fire rows.
 /// The run document has no level or run record; a save point fills those.
 pub(crate) fn collect_world_and_run(
     session: &Session,
@@ -197,7 +208,8 @@ pub(crate) fn collect_world_and_run(
 ) {
     use postretro_sim::scripting::save_files::LedgerDocument;
     use postretro_sim::scripting::state_persistence::{
-        collect_persisted_faction_sentiment, collect_persisted_state, split_world_and_run,
+        collect_persisted_faction_sentiment, collect_persisted_friendly_fire,
+        collect_persisted_state, split_world_and_run,
     };
     let runtime = &session.scripting.script_runtime;
     let identity = runtime.store_identity();
@@ -213,11 +225,18 @@ pub(crate) fn collect_world_and_run(
     {
         let factions = script_ctx.data_registry.borrow();
         let sentiment = script_ctx.faction_sentiment.borrow();
-        for warning in collect_persisted_faction_sentiment(
+        let friendly_fire = script_ctx.friendly_fire.borrow();
+        let mut warnings = collect_persisted_faction_sentiment(
             &mut collected.state,
             &sentiment,
             &factions.factions,
-        ) {
+        );
+        warnings.extend(collect_persisted_friendly_fire(
+            &mut collected.state,
+            &friendly_fire,
+            &factions.factions,
+        ));
+        for warning in warnings {
             log::warn!("[State] {warning}");
         }
     }
@@ -231,6 +250,7 @@ pub(crate) fn collect_world_and_run(
         LedgerDocument {
             slots: run_slots,
             faction_sentiment: collected.state.faction_sentiment().clone(),
+            friendly_fire: collected.state.friendly_fire().clone(),
             ..LedgerDocument::default()
         },
     )

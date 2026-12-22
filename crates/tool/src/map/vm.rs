@@ -325,9 +325,7 @@ impl Mat4 {
     /// `vm::strip_translation`.
     pub(crate) fn without_translation(&self) -> Self {
         let mut stripped = *self;
-        for row in 0..3 {
-            stripped.0[3][row] = 0.0;
-        }
+        stripped.0[3][..3].fill(0.0);
         stripped
     }
 
@@ -380,9 +378,9 @@ fn lup_decomposition(mut a: Mat4) -> Option<(Mat4, [usize; 4])> {
     for k in 0..4 {
         let mut p = 0.0;
         let mut pivot = 0;
-        for i in k..4 {
-            if a.0[k][i].abs() > p {
-                p = a.0[k][i].abs();
+        for (i, value) in a.0[k].iter().enumerate().skip(k) {
+            if value.abs() > p {
+                p = value.abs();
                 pivot = i;
             }
         }

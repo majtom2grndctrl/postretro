@@ -163,7 +163,7 @@ fn status_tick_policy_reads_source_and_tick_of() {
     );
     tick(&mut world, &runtime, |registry| {
         let source = registry.intern_status_source("weapon.incendiary");
-        registry.apply_status(enemy, BURNING, StatusApplier::Entity(shooter), source);
+        registry.apply_status(enemy, BURNING, StatusApplier::Entity(shooter), source, None);
         hit(registry, enemy, Some(shooter), "weapon.pistol", 1.0);
         runtime.borrow_mut().evaluate_pending_in_registry(registry);
     });
@@ -310,7 +310,7 @@ fn status_applier_falls_back_to_source_id() {
         hit(registry, enemy, None, "fluid.lava", 1.0);
         runtime.borrow_mut().evaluate_pending_in_registry(registry);
         let source = registry.intern_status_source("script.applyStatus");
-        registry.apply_status(enemy, BURNING, StatusApplier::Source(source), source);
+        registry.apply_status(enemy, BURNING, StatusApplier::Source(source), source, None);
     });
     let registry = world.registry();
     let mut keyed: Vec<String> = registry.statuses().sets()[0]
@@ -352,8 +352,8 @@ fn status_due_ticks_land_in_creation_order_and_rejoin_makes_new_instance() {
     let runtime = policies(&world, Vec::new());
     tick(&mut world, &runtime, |registry| {
         let source = registry.intern_status_source("weapon.incendiary");
-        registry.apply_status(target, BURNING, StatusApplier::Entity(first), source);
-        registry.apply_status(target, BURNING, StatusApplier::Entity(second), source);
+        registry.apply_status(target, BURNING, StatusApplier::Entity(first), source, None);
+        registry.apply_status(target, BURNING, StatusApplier::Entity(second), source, None);
     });
     world.registry().take_impact_dispatches();
     for _ in 0..30 {
@@ -374,13 +374,25 @@ fn status_due_ticks_land_in_creation_order_and_rejoin_makes_new_instance() {
     let runtime = policies(&world, Vec::new());
     tick(&mut world, &runtime, |registry| {
         let source = registry.intern_status_source("weapon.incendiary");
-        registry.apply_status(enemy, BURNING, StatusApplier::Entity(old_pawn), source);
+        registry.apply_status(
+            enemy,
+            BURNING,
+            StatusApplier::Entity(old_pawn),
+            source,
+            None,
+        );
     });
     world.registry().despawn(old_pawn).unwrap();
     let new_pawn = spawn(&world.rig, 100.0);
     tick(&mut world, &runtime, |registry| {
         let source = registry.intern_status_source("weapon.incendiary");
-        registry.apply_status(enemy, BURNING, StatusApplier::Entity(new_pawn), source);
+        registry.apply_status(
+            enemy,
+            BURNING,
+            StatusApplier::Entity(new_pawn),
+            source,
+            None,
+        );
     });
     assert_eq!(world.registry().statuses().sets()[0].instances().count(), 2);
 }

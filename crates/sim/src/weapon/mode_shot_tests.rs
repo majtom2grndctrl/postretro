@@ -102,6 +102,7 @@ fn resolve(
         &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
         postretro_collision::EnvironmentView::level_only(0.0),
         &HitZoneStore::new(),
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         0.0,
         frozen,
     )

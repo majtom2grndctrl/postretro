@@ -329,6 +329,7 @@ fn hitscan_strikes_the_standing_players_legs_and_passes_over_its_head() {
             &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&collision),
             &registry,
             store,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             0.0,
             0.0,
         )

@@ -260,7 +260,7 @@ Every brief below needs a headless fixture and a scripted run (`testing_guide.md
 
 ## 5. Candidate briefs
 
-Ordered. Each depends on `ready/E16--combat-allegiance/` (nameable player faction, friendly-fire table) unless noted. Items merge where they share one surface and one set of decisions; they stay apart where one carries its own one-way door or waits on another prerequisite. "Overlaps" names roadmap or draft items to reconcile at draft time.
+Ordered. Each depends on `done/E16--combat-allegiance/` (nameable player faction, friendly-fire table) unless noted. Items merge where they share one surface and one set of decisions; they stay apart where one carries its own one-way door or waits on another prerequisite. "Overlaps" names roadmap or draft items to reconcile at draft time.
 
 1. **Companion foundation** — *thin first slice.*
    Outcome: an NPC allied to players follows a leader in a spacing band and fights while it follows. Scripts direct it by changing what its graph reads: `npcs().update` gains `leader`, `goal`, `target` and per-entity `state` writes, and `npcs().on(arrivesAt(...))` reports completion. A follower that loses its leader relocates unseen. The dev mod gains one companion on a campaign map, proven by a scripted run through an arena and a lift.

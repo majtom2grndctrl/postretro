@@ -38,6 +38,13 @@ fn luau_twin() -> String {
 /// Run `source` as a mod root's start script (`start-script.js` or
 /// `start-script.luau`) through a fresh runtime, as mod init does at boot.
 pub(super) fn run_manifest(file_name: &str, source: &str) -> Result<ModManifestResult, String> {
+    let mod_root = tempfile::tempdir().expect("temp mod root");
+    std::fs::write(mod_root.path().join(file_name), source).expect("start script writes");
+    run_mod_root(mod_root.path())
+}
+
+/// Initialize the mod at `mod_root` through a fresh runtime, as at boot.
+pub(super) fn run_mod_root(mod_root: &Path) -> Result<ModManifestResult, String> {
     let ctx = ScriptCtx::new();
     let mut primitives = PrimitiveRegistry::new();
     register_all(&mut primitives, ctx.clone());
@@ -50,10 +57,8 @@ pub(super) fn run_manifest(file_name: &str, source: &str) -> Result<ModManifestR
         &ctx,
     )
     .expect("script runtime constructs");
-    let mod_root = tempfile::tempdir().expect("temp mod root");
-    std::fs::write(mod_root.path().join(file_name), source).expect("start script writes");
     runtime
-        .run_mod_init(mod_root.path())
+        .run_mod_init(mod_root)
         .map_err(|error| error.to_string())?;
     Ok(runtime
         .mod_manifest()

@@ -7621,10 +7621,11 @@ Text({ content: "NEW", fontWeight: 650 });
 
 - **`font`** — a font token. Absent means the theme's `primary`.
 - **`fontWeight`** — a weight token, or a whole number from 1 to 1000. Absent
-  means the theme's `regular`, which button and slider labels also use. The
-  engine theme supplies `regular` (400) and `strong` (700); override either, or
-  add your own. Prefer tokens: a theme cannot restyle a number written into a
-  widget.
+  means the theme's `regular`, which button and slider labels also use; it is
+  400 unless your theme sets it. `getDesignTokens` returns only the tokens your
+  theme declares, so declare each one you use. Call your heavier weight
+  `strong`, the name the engine's own theme uses (700). Prefer tokens: a theme
+  cannot restyle a number written into a widget.
 - **`fontStyle`** — `"normal"` or `"italic"`. Absent means normal.
 
 If the family has no file for the weight and style asked for, the engine draws
@@ -7747,7 +7748,7 @@ export default defineMod({
   tokens you name change; everything else keeps its default. Unknown tokens
   referenced by a widget degrade visibly (unknown color → magenta, unknown font →
   `primary`, unknown font weight → `regular`, unknown spacing → 0) with a
-  one-time warning, never a crash.
+  warning each time the tree is built, never a crash.
 - **`fonts`** — family name → its TTF/OTF files, with paths relative to the mod
   root. A theme `font` token then names the family. See *Font files* below.
 
@@ -7773,26 +7774,27 @@ fonts: {
 ```
 
 In Luau the weight keys are numbers:
-`Pixel = { [400] = "fonts/pixel.ttf", [700] = "fonts/pixel-bold.ttf" }`.
+`Pixel = { [400] = "fonts/pixel.ttf", [700] = "fonts/pixel-bold.ttf" }`. Write
+them out: a plain list counts from 1, so its first file would be weight 1.
 
 - A plain path to a variable font supplies every weight in the file. A plain path
   to a static font supplies the one weight the file declares.
 - A file under a weight key draws only at that weight, a variable font included.
 - `normal` is required when you give `italic`, and `normal` / `italic` cannot sit
-  beside weight keys.
+  beside weight keys. A family that breaks either rule is skipped with a warning.
 - Your names win over the file's own: the family, weight, and style you write are
   the ones that draw, whatever the file says about itself. Nothing warns if a path
   points at the wrong font, so check the result on screen.
 
 Text stays in a family you register. When the family has no exact match, the engine
-picks a file by these rules and warns once, naming what was asked for and what
-drew:
+picks a file by these rules. It warns once for each weight and style it had to
+replace, and again after a hot reload, naming what was asked for and what drew:
 
 - Style comes first. Italic text uses an italic file at any weight before an
   upright one. With no italic file, the upright one is drawn slanted.
 - Then the nearest weight. Halfway between two files, the heavier one draws. A
   weight past the end of a variable font's range draws at that end.
-- A character no file in the family has comes from another font, alone.
+- A character the chosen file lacks comes from another font, alone.
 
 The engine supplies `Inter` and `JetBrains Mono`, upright, at every weight from
 100 to 900 and 100 to 800. A mod family with either name replaces the engine's.

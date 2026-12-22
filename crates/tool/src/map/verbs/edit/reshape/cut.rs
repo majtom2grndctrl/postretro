@@ -15,7 +15,7 @@ use num_traits::{Signed, Zero};
 
 use super::cutter::{brush_cutter, brushes_of, link_of, remove_cutter, unselected};
 use super::exposed::{Exposed, carried, given};
-use super::{Held, copies, lines, made_off_grid, planed, push_once, sound, write};
+use super::{Held, lines, made_off_grid, planed, push_once, shifted_copies, sound, write};
 use crate::map::document::NodeId;
 use crate::map::exact::{Plane, Point, Q, Side, Solid};
 use crate::map::output::Output;
@@ -219,7 +219,7 @@ fn run(verb: Verb, args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     // Each selected brush, then its copy in every other instance of a link.
     let mut work: Vec<Work> = brushes.iter().map(|&held| (held, None)).collect();
     for &held in &brushes {
-        match copies(&session, held) {
+        match shifted_copies(&session, held) {
             Ok(found) => {
                 for (copy, by) in found {
                     if brushes.contains(&copy) {
@@ -532,7 +532,7 @@ fn cut(session: &mut Session<'_>, job: &Job<'_>, held: Held, from: Option<&(Held
         carried
             .get(at)
             .and_then(Option::as_ref)
-            .and_then(|carried| carried.surface(plane, job.sizes))
+            .and_then(|carried| carried.surface(plane, points, job.sizes))
             .unwrap_or_else(|| fresh.surface(plane, points))
     };
     if let [piece] = &pieces[..] {

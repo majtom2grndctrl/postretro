@@ -11,6 +11,7 @@ use std::path::Path;
 
 use glam::DVec3;
 
+use super::link_fixture::texture_coordinate;
 use super::linked_tests::proves;
 use super::moves_tests::write_png;
 use super::tests::{Bench, changed_lines, json};
@@ -213,17 +214,6 @@ fn number(face: &Face, at: usize) -> f64 {
         SurfaceField::Number(value) => *value,
         other => panic!("field {at} is {other:?}"),
     }
-}
-
-/// A Valve 220 face's texture coordinate at `point`, offsets included, as
-/// TrenchBroom computes it: along each axis over its scale, plus its
-/// offset.
-fn texture_coordinate(face: &Face, point: DVec3) -> [f64; 2] {
-    let axis = |at: usize| DVec3::new(number(face, at), number(face, at + 1), number(face, at + 2));
-    [
-        point.dot(axis(1)) / number(face, 13) + number(face, 4),
-        point.dot(axis(7)) / number(face, 14) + number(face, 10),
-    ]
 }
 
 /// A face's two offsets.

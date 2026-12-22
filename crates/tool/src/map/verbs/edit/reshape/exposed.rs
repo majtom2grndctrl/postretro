@@ -12,7 +12,9 @@ use num_traits::ToPrimitive;
 use super::cut::{Blade, Tool};
 use super::{Held, planed};
 use crate::map::document::{Brush, Surface};
-use crate::map::exact::{Dialect, Plane, Point, Solid, as_printed, faces_with, new_surface};
+use crate::map::exact::{
+    Dialect, ExactMotion, Plane, Point, Solid, as_printed, faces_with, new_surface,
+};
 use crate::map::verbs::edit::linked_exact::Carried;
 use crate::map::verbs::edit::{Opening, Session};
 
@@ -90,7 +92,7 @@ pub(super) fn carried(
             let selected = piece.translated(&back);
             let surface = |plane: &Plane, points: &[DVec3; 3]| fresh.surface(plane, points);
             let lines = faces_with(&selected, &kept, &given, surface).ok()?;
-            Some(Carried::new(lines, by))
+            Some(Carried::new(lines, &ExactMotion::translation(by.clone())))
         })
         .collect()
 }

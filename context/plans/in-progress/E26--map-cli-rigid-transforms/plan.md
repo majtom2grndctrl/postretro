@@ -108,7 +108,7 @@ The integrating executor owns shared contracts, Cargo runs, commits and this fil
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | The brief's first slice: lift the turned-instance refusal for `push` alone, proving the transform on exact geometry. An exact signed-permutation motion beside `Plane::translated` and `Solid::translated`; `Links::exact_counterparts` solves it; the other geometry verbs still refuse a turned instance. | integrating executor | — | |
+| 1 | The brief's first slice: lift the turned-instance refusal for `push` alone, proving the transform on exact geometry. An exact signed-permutation motion beside `Plane::translated` and `Solid::translated`; `Links::exact_counterparts` solves it; the other geometry verbs still refuse a turned instance. | integrating executor | — | done: `exact::ExactMotion`; a pushed face in a copy takes the selected brush's pushed face carried, noted when the copy drew differently, as `move`'s copies do. Turned 2's proof for `push` is `a_push_refuses_an_inexact_instance`; `verbs/edit/link_fixture.rs` is the shared turned-link fixture |
 | 2 | `brush --into`, `clip`, `carve` and `intersect` land in turned and mirrored instances. Turned 1–3. | worker | 1 | |
 | 3 | One rigid-motion path: brush, group and point-entity operations take a rigid motion, facing included; selection expansion, linked copies, locks, composition order and warnings move out of `moves.rs` into a shared module. `move` runs on it with every byte it writes today. | integrating executor | 1 | |
 | 4 | `rotate` and `mirror`: arguments, default pivots, `--about`, the grid test, facing refusals. Verbs 7–14, 16, 17, 19, 22, 23, 26–33, 40; Turned 4. | worker | 3 | |

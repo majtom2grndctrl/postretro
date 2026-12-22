@@ -705,7 +705,7 @@ fn into_a_point_only_link_moves_by_the_exact_origin_difference() {
             "none",
         ],
         1,
-        &["no exact translation", "link:lamps"],
+        &["no exact motion", "link:lamps"],
     );
     // Stairs add one brush per step; the link refuses once.
     let output = brush(
@@ -727,7 +727,7 @@ fn into_a_point_only_link_moves_by_the_exact_origin_difference() {
     );
     assert_eq!(output.code, 1, "{output:?}");
     assert_eq!(
-        output.stderr.matches("no exact translation").count(),
+        output.stderr.matches("no exact motion").count(),
         1,
         "{}",
         output.stderr

@@ -20,6 +20,8 @@ mod faces;
 mod light;
 #[cfg(test)]
 mod light_tests;
+#[cfg(test)]
+mod link_fixture;
 mod linked;
 mod linked_exact;
 #[cfg(test)]

@@ -20,7 +20,7 @@ use super::linked_exact::Carried;
 use super::reshape::push_once;
 use super::{Seams, Session, open};
 use crate::map::document::{Face, NodeId};
-use crate::map::exact::{Dialect, Plane, Point, Q, Solid, faces, new_surface};
+use crate::map::exact::{Dialect, ExactMotion, Plane, Q, Solid, faces, new_surface};
 use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
@@ -294,11 +294,11 @@ fn container(session: &mut Session<'_>, into: Option<&str>) -> Result<Option<Con
 }
 
 /// A target's entity, its solid, and for a copy its instance group and
-/// translation.
-type Target = (NodeId, Solid, Option<(usize, Point)>);
+/// motion.
+type Target = (NodeId, Solid, Option<(usize, ExactMotion)>);
 
 /// Add `solid` to `container`, and to its copy in every other instance of
-/// a link it sits inside, each moved by that instance's exact translation.
+/// a link it sits inside, each moved by that instance's exact motion.
 /// A copy's faces carry the selected instance's faces with texture lock, as
 /// TrenchBroom's linked-group sync leaves them.
 fn add(
@@ -313,7 +313,7 @@ fn add(
     let mut targets: Vec<Target> = vec![(container.entity, solid.clone(), None)];
     if let Some(place) = session.links.place(container.source) {
         let document = session.index.view.document;
-        match session.links.exact_counterparts(document, place) {
+        match session.links.exact_translations(document, place) {
             Ok(copies) => {
                 for copy in copies {
                     let group = session.links.instance_group(super::linked::Place {
@@ -322,8 +322,8 @@ fn add(
                     });
                     targets.push((
                         session.run.before.entities[copy.entity].id,
-                        solid.translated(&copy.by),
-                        Some((group, copy.by)),
+                        solid.moved(&copy.motion),
+                        Some((group, copy.motion)),
                     ));
                 }
             }
@@ -359,7 +359,7 @@ fn add(
             continue;
         }
         let carried = match (&instance, &selected) {
-            (Some((_, by)), Some(lines)) => Some(Carried::new(lines.clone(), by)),
+            (Some((_, motion)), Some(lines)) => Some(Carried::new(lines.clone(), motion)),
             _ => None,
         };
         for warning in carried
@@ -371,7 +371,7 @@ fn add(
         let written = faces(&solid, &[], |plane, points| {
             carried
                 .as_ref()
-                .and_then(|carried| carried.surface(plane, sizes))
+                .and_then(|carried| carried.surface(plane, points, sizes))
                 .unwrap_or_else(|| fresh(plane, points))
         });
         let written = match written {

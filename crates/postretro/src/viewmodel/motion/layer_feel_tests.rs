@@ -4,7 +4,7 @@
 use glam::{Mat4, Quat, Vec3};
 use postretro_foundation::ReloadStyle;
 
-use super::super::test_rig::*;
+use super::super::motion_test_fixtures::*;
 use super::tests::{busy_tick, busy_weapon, moving, presented_scale};
 use super::*;
 use crate::life_state_eye::LookTurn;

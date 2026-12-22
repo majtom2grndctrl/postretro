@@ -2,7 +2,7 @@
 
 use postretro_foundation::ReloadStyle;
 
-use super::super::test_rig::*;
+use super::super::motion_test_fixtures::*;
 use super::*;
 
 fn drift(pose: ViewmodelMotionPose, frequency: f32) -> ViewmodelMotionGroup<ViewmodelIdleDrift> {

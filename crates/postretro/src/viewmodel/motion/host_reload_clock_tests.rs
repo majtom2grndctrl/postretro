@@ -3,9 +3,9 @@
 
 use postretro_foundation::ReloadStyle;
 
+use super::super::motion_test_fixtures::{DIP_RIGHT, reload_dip};
 use super::super::reload_dip::ReloadDip;
 use super::super::signals::{Equip, StateTimer};
-use super::super::test_rig::{DIP_RIGHT, reload_dip};
 use super::*;
 use crate::sound_events::ReloadSample;
 

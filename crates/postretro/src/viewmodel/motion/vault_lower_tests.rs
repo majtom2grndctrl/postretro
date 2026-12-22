@@ -3,7 +3,7 @@
 
 use postretro_foundation::{ViewFeelParams, ViewmodelMotionDescriptor};
 
-use super::super::test_rig::*;
+use super::super::motion_test_fixtures::*;
 use super::*;
 
 /// A pawn with this `viewFeel`, its climb this long.

@@ -1,7 +1,7 @@
 // Tests: the switch weight, through the whole layer, over switches the sim
 // runs itself.
 
-use super::super::test_rig::*;
+use super::super::motion_test_fixtures::*;
 use super::*;
 
 fn last(frames: &[Shown]) -> Shown {

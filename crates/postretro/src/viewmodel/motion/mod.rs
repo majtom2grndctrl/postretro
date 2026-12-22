@@ -19,7 +19,7 @@ mod switch_weight;
 mod vault_lower;
 
 #[cfg(test)]
-mod test_rig;
+mod motion_test_fixtures;
 
 /// Where one render frame falls between ticks.
 #[derive(Debug, Clone, Copy, PartialEq)]

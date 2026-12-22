@@ -10,7 +10,7 @@ use postretro_foundation::{
     ViewmodelMotionPose, ViewmodelVaultShares, WeaponPlacementDescriptor,
 };
 
-use super::super::test_rig::*;
+use super::super::motion_test_fixtures::*;
 use super::*;
 use crate::alloc_probe::AllocSnapshot;
 use crate::life_state_eye::LookTurn;

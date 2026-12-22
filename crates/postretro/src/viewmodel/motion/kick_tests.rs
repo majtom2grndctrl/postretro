@@ -3,8 +3,8 @@
 use postretro_entities::EntityId;
 use postretro_foundation::{ReloadStyle, ViewmodelMotionDescriptor};
 
+use super::super::motion_test_fixtures::*;
 use super::super::signals::{landings_of, shots_by};
-use super::super::test_rig::*;
 use super::*;
 
 const FRAME_RATES_HZ: [u32; 4] = [30, 60, 144, 240];

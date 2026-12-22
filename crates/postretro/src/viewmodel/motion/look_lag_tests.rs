@@ -3,7 +3,7 @@
 use glam::{Quat, Vec3};
 use postretro_foundation::GroundRef;
 
-use super::super::test_rig::*;
+use super::super::motion_test_fixtures::*;
 use super::*;
 use crate::camera::Camera;
 use crate::life_state_eye::apply_look;

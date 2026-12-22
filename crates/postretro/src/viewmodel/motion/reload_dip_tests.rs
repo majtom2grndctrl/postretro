@@ -3,7 +3,7 @@
 
 use postretro_foundation::{ReloadStyle, ViewmodelMotionDescriptor};
 
-use super::super::test_rig::*;
+use super::super::motion_test_fixtures::*;
 use super::*;
 use crate::view_feel::presented_weight::MIN_RELEASE_S;
 

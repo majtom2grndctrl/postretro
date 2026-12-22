@@ -2,6 +2,8 @@
 
 Brief · resumable · Epic 20 · reads: `context/lib/rendering_pipeline.md` §7.3a, §7.5, §7.8, §7.9 · `context/lib/development_guide.md` §6.4 · `context/lib/boot_sequence.md` §3, §4 · research: `research.md` · read at fd8514a26
 
+**Sequence:** builds after the headless-run fixes on branch `claude/relaxed-brown-02gijy` land. The brief and `research.md` describe a batch run with them: map lights as entities, animated models, the mod's descriptors and factions, and a `slots` section in the dump.
+
 ## Problem
 Agents, the owner and modders' agents cannot get a picture of what play looks like after something happens. Frame capture draws one static pose of a level as installed, with no script VM and no tick. It draws no particles, no dynamic lights and no fog volumes, and skinned props stand at rest pose. The batch runner ticks the sim through scripted commands but never renders. Briefs that needed rendered evidence of animated or scripted content, such as bone-socket attachments, deferred it to this plan. When this is done, a runspec can ask for captures at chosen ticks. The run ticks the sim as a batch run does and presents every tick as windowed play does, and each capture tick writes a PNG from the player's camera or an authored pose. The PNG includes animated skinned meshes, particles, dynamic lights and fog volumes, and optionally the viewmodel. The runspec chooses, per run, whether each capture stands alone or carries the renderer's history from the run.
 

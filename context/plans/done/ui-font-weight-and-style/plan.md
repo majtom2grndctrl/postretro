@@ -1,7 +1,7 @@
 # ui-font-weight-and-style — plan of record
 
 mode: compact
-status: active
+status: done (landed 2026-12-22)
 read at: f6faf9b2
 
 No source under `crates/`, `sdk/`, `content/` or `docs/` changed between the brief's `read at` and this commit, so its grounded Decision reads stand.
@@ -40,9 +40,9 @@ Rows are numbered in the brief's order.
 | 21 Source order over host Inter | face table tests | achievable as stated | pass |
 | 22 Unregistered host family | face table tests | achievable as stated | pass |
 | 23 Missing character falls back | face table tests | achievable as stated | pass |
-| 24 Dev mod look | owner, in-engine | manual | outstanding: owner |
-| 25 Fixture mod look | owner, in-engine | manual | outstanding: owner; a rendered still looks right in both families |
-| 26 Scripting reference | review of `docs/scripting-reference.md` | manual | written and reviewed against the code; owner to read |
+| 24 Dev mod look | owner, in-engine | manual | pass: owner playtest, 2026-12-22 ("played well") |
+| 25 Fixture mod look | owner, in-engine | manual | covered by the owner's playtest report, which did not name the fixture; a rendered still looks right in both families |
+| 26 Scripting reference | review of `docs/scripting-reference.md` | manual | written and reviewed against the code; owner approved landing |
 | 27 Binary size | release build before and after | measure and report | 51,234,680 B before, 51,827,256 B after: +592,576 B (1.2%), against the estimated 0.5 MB. Linux x86-64, stripped |
 
 ## Tasks

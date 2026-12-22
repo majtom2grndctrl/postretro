@@ -11,6 +11,12 @@
 
 mod add;
 mod brush;
+mod clone;
+#[cfg(test)]
+mod clone_linked_tests;
+#[cfg(test)]
+mod clone_tests;
+mod copies;
 mod exact_args;
 mod face;
 mod face_carry;
@@ -50,6 +56,7 @@ mod retexture_tests;
 mod rigid;
 mod session;
 mod set;
+mod stacked;
 #[cfg(test)]
 mod style_tests;
 #[cfg(test)]
@@ -83,6 +90,7 @@ pub(crate) const EDIT_VERBS: &[&str] = &[
     "add",
     "remove",
     "move",
+    "clone",
     "retexture",
     "rename-texture",
     "face",
@@ -119,7 +127,7 @@ impl Seams<'static> {
 pub(in crate::map::verbs) fn switches(verb: &str) -> &'static [&'static str] {
     match verb {
         "set" | "add" => &["--dry-run", "--undeclared", "--force-lock", "--with-refs"],
-        "retexture" | "rename-texture" | "face" | "brush" | "push" | "clip" | "carve"
+        "clone" | "retexture" | "rename-texture" | "face" | "brush" | "push" | "clip" | "carve"
         | "intersect" => &["--dry-run", "--force-lock"],
         _ => &["--dry-run", "--force-lock", "--with-refs"],
     }
@@ -140,6 +148,7 @@ pub(in crate::map::verbs) fn valued(verb: &str) -> &'static [&'static str] {
             "--sides",
             "--wall",
         ],
+        "clone" => &["--resolve", "--by", "--count", "--grid"],
         "face" => &["--resolve", "--wrap"],
         "push" => &["--resolve", "--by", "--grid"],
         "clip" => &["--resolve", "--keep", "--grid", "--texture"],
@@ -160,6 +169,7 @@ pub(in crate::map::verbs) fn execute(
         "add" => add::add(args, seams),
         "remove" => remove::remove(args, seams),
         "move" => moves::move_(args, seams),
+        "clone" => clone::clone(args, seams),
         "retexture" => retexture::retexture(args, seams),
         "rename-texture" => rename_texture::rename_texture(args, seams),
         "face" => face::face(args, seams),

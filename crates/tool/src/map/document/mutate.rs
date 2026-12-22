@@ -243,6 +243,30 @@ impl Document {
         }
     }
 
+    /// `source` again as new nodes, printed as it is but for the comment and
+    /// the text before it and each brush.
+    pub(crate) fn copy_entity(&mut self, source: &Entity) -> Entity {
+        let mut copy = source.clone();
+        copy.id = self.fresh_id();
+        copy.lead.clear();
+        copy.label = None;
+        copy.brushes = source
+            .brushes
+            .iter()
+            .map(|brush| self.copy_brush(brush))
+            .collect();
+        copy
+    }
+
+    /// `source` again as a new node, as [`Document::copy_entity`].
+    pub(crate) fn copy_brush(&mut self, source: &Brush) -> Brush {
+        let mut copy = source.clone();
+        copy.id = self.fresh_id();
+        copy.lead.clear();
+        copy.label = None;
+        copy
+    }
+
     /// Remove the entity at `position`; the text before it joins what
     /// follows.
     pub(crate) fn remove_entity(&mut self, position: usize) -> Entity {

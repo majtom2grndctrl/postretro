@@ -210,6 +210,34 @@ fn edit_verb(name: &str) -> Option<String> {
              notes a copy that drew its texture differently.",
             "",
         ),
+        "clone" => (
+            "postretro map clone <map> <term>… --by <x,y,z> [--count <n>]\n      \
+             [--grid <step|none>] [--all] [--dry-run] [--resolve <note>]\n      \
+             [--force-lock] [--json]",
+            "Copy entities, brushes and groups. Copy i stands i steps of --by from\n\
+             its source, inside the same group, layer or worldspawn. The report\n\
+             lists each copy as added; --json names its source. For a turned copy,\n\
+             clone, then rotate the copy the report names.\n\
+             A copy holds its source's keys and textures, with texture lock as move\n\
+             has it. A brush of a brush entity brings a copy of the entity that\n\
+             holds the brushes selected. Copied groups take the ids TrenchBroom's\n\
+             Duplicate gives: a fresh _tb_id, and a copy of a linked instance is one\n\
+             more instance of its link. A copy made inside a linked instance lands in\n\
+             every instance.\n\
+             A label or name now on two entities warns: a labelled source loses its\n\
+             label address, and the report gives its new one. A copied map_region\n\
+             that has a name joins the region of that name.\n\
+             Refused: a copy that exactly duplicates another object, as a rerun\n\
+             would make; a copy of a locked region, whatever the flags; a copy that\n\
+             lands in one, without --force-lock; a copy that nests linked groups.",
+            "  --by <x,y,z>\n\
+             \x20            the step from each copy to the next\n\
+             \x20 --count <n>\n\
+             \x20            how many copies (default 1)\n\
+             \x20 --grid <step|none>\n\
+             \x20            refuse a vertex on this grid that a copy takes off it\n\
+             \x20            (default 1); none skips the test",
+        ),
         "retexture" => (
             "postretro map retexture <map> <term>… <texture> [--all] [--dry-run]\n      \
              [--resolve <note>] [--force-lock] [--json]",

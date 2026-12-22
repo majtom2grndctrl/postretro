@@ -379,6 +379,19 @@ fn draws_alike(
     })
 }
 
+/// Whether two faces on one plane, each with its centre, hold one texture
+/// drawn alike and the same flags.
+pub(super) fn alike(
+    a: (&Face, glam::DVec3),
+    b: (&Face, glam::DVec3),
+    sizes: &TextureSizes,
+) -> bool {
+    let placed = |(read, centre)| Placed { read, centre };
+    let (ours, theirs) = (&a.0.surface, &b.0.surface);
+    ours == theirs
+        || flags(ours) == flags(theirs) && draws_alike(&placed(a), &placed(b), theirs, sizes)
+}
+
 /// `surface`'s flags: the fields after its scales, which TrenchBroom does
 /// not draw from.
 fn flags(surface: &Surface) -> Option<&[SurfaceField]> {

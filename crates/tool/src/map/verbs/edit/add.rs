@@ -416,7 +416,7 @@ fn into(session: &mut Session<'_>, typed: &str) -> Result<Option<Container>, Ref
 
 /// The entity a new child of `container` follows: its last child at any
 /// depth in file order, or the container itself. `None` puts it last.
-fn last_child(index: &Index<'_>, container: Container) -> Option<NodeId> {
+pub(super) fn last_child(index: &Index<'_>, container: Container) -> Option<NodeId> {
     let view = &index.view;
     let inside = |object: ObjectId| match container {
         Container::Group(group) => index.contains(group, object),

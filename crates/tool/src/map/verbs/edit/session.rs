@@ -56,7 +56,8 @@ pub(in crate::map::verbs) struct Session<'a> {
     /// Objects the lock test has run on, so each says its refusal or its
     /// `--force-lock` flag once however many operations reach it.
     lock_tested: HashSet<ObjectId>,
-    /// Each brush a cut made, with its source's descriptor as read.
+    /// Each brush a cut made and each object `clone` added, with its
+    /// source's descriptor as read.
     pub(super) pieces: Vec<(NodeId, String)>,
     /// A face verb's faces changed, counted for the report.
     pub(super) face_report: Option<FaceReport>,
@@ -451,7 +452,7 @@ impl Common {
 
 impl Session<'_> {
     /// Finish the transaction, report it, and write unless `--dry-run`. Cut
-    /// pieces get their `source` named in the report.
+    /// pieces and copies get their `source` named in the report.
     fn conclude(self, seams: &Seams<'_>) -> Result<Output, Refusal> {
         let Self {
             opening,
@@ -612,18 +613,23 @@ impl Session<'_> {
     }
 }
 
-/// Each added brush a cut made names its source.
+/// Each brush a cut made, and each copy, names its source.
 fn name_sources(after: &Index<'_>, entries: &mut [Entry], pieces: &[(NodeId, String)]) {
     if pieces.is_empty() {
         return;
     }
     let view = &after.view;
     for entry in entries.iter_mut().filter(|entry| entry.old.is_none()) {
-        let Some(ObjectId::Brush(brush)) = entry.new else {
-            continue;
+        let entity = |source: usize| &view.document.entities[source];
+        let id = match entry.new {
+            Some(ObjectId::Brush(brush)) => {
+                let (holder, held) = view.brushes[brush].source;
+                entity(holder).brushes[held].id
+            }
+            Some(ObjectId::Entity(held)) => entity(view.entities[held].source).id,
+            Some(ObjectId::Group(held)) => entity(view.groups[held].source).id,
+            _ => continue,
         };
-        let (entity, held) = view.brushes[brush].source;
-        let id = view.document.entities[entity].brushes[held].id;
         if let Some((_, source)) = pieces.iter().find(|(piece, _)| *piece == id) {
             entry
                 .reports

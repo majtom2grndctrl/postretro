@@ -149,6 +149,18 @@ impl Transaction<'_> {
         self.require(Post::Present(id));
     }
 
+    /// Append a copy of `source` after entity `entity`'s last brush. Returns
+    /// the copy's id.
+    pub(crate) fn copy_brush(&mut self, entity: NodeId, source: &Brush) -> Result<NodeId, Refused> {
+        let copy = self.doc.copy_brush(source);
+        let id = copy.id;
+        self.entity_mut(entity)
+            .ok_or("the entity the brush goes into is gone")?
+            .push_brush(copy);
+        self.require(Post::Present(id));
+        Ok(id)
+    }
+
     /// Carry brush `id` by `motion` with texture lock; `size` gives each
     /// texture's size as TrenchBroom finds it.
     pub(crate) fn transform_brush(

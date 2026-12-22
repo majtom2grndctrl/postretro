@@ -64,6 +64,9 @@ USAGE:
       [--resolve <note>] [--force-lock] [--with-refs] [--json]
   postretro map move <file.map> <term>… <x,y,z> [--all] [--dry-run]
       [--resolve <note>] [--force-lock] [--with-refs] [--json]
+  postretro map clone <file.map> <term>… --by <x,y,z> [--count <n>]
+      [--grid <step|none>] [--all] [--dry-run]
+      [--resolve <note>] [--force-lock] [--json]
   postretro map retexture <file.map> <term>… <texture> [--all] [--dry-run]
       [--resolve <note>] [--force-lock] [--json]
   postretro map rename-texture <old> <new> <file.map or directory>…
@@ -128,6 +131,8 @@ nothing):
             region:<name> removes every entity of the region
   move      move entities, brushes or groups by x,y,z, with texture lock;
             region:<name> moves every entity of the region
+  clone     copy entities, brushes or groups, each copy one --by step from
+            the last; --count gives how many
   retexture set the texture name on every selected face, keeping its
             alignment; a brush, entity, group or layer stands for its faces;
             in:<name> takes the region's members, region:<name> refuses

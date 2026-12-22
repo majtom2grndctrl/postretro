@@ -22,6 +22,7 @@ Approved as written: Verbs 23 is dropped, and the three answers below stand.
 - Decisions, "`origin` … take the step" → a point entity's `origin`. A brush entity's stays, as `move` leaves it and as `Entity::transform` does.
 - Decisions, facing → TrenchBroom also turns a brush entity's facing key, and only when the motion reaches all of its brushes (`transformSelection`, `entitiesToTransform`). `rotate` and `mirror` do the same.
 - Verbs 24, "a plain group nested in it" → a nested group whose link id no other group holds. TrenchBroom gives a nested group in a linked instance the same link id in every instance, which the tool already reads as a nested link; cloning such an instance refuses.
+- Verbs 36 against Verbs 25 → cloning an instance and a member of another instance by a step both share puts the member's copy and the member in the instance's copy on one place. Both rules hold as written: the run refuses the stack and names both. A step the instances' turns part writes.
 - `build_pipeline.md` §Read surface and §Edit verbs already state this brief's contract, marked not yet built. Landing removes those marks and corrects any detail the build changes.
 - `help.rs`, `docs/map-agent-guide.md`, `cut_tests.rs` and `push_tests.rs` state or test that a turned instance refuses. Tasks 1, 2 and 7 change them.
 
@@ -85,15 +86,15 @@ Rows number the brief's bullets in order. Proof names are planned; a task row re
 | Verbs 33 — mirror carried into each frame (RG-13) | `mirror_inside_a_link_uses_each_frames_plane` | achievable as stated |
 | Verbs 34 — copy in another instance's locked region (RG-5) | `clone_into_a_locked_counterpart_refuses` | achievable as stated |
 | Verbs 35 — `--count 2` of a whole instance keeps the link | `clone_of_a_linked_instance_stays_linked` | achievable as stated |
-| Verbs 36 — whole instance plus member, both orders (RG-10) | `clone_of_instance_and_member_reaches_the_new_instance` | achievable as stated |
+| Verbs 36 — whole instance plus member, both orders (RG-10) | `clone_of_instance_and_member_reaches_the_new_instance`, `clone_of_instance_and_member_by_one_step_refuses_the_stack` | achievable where the copies stand apart; Verbs 25 refuses a stack |
 | Verbs 37 — copied `map_region` name joins the region (RG-12) | `clone_of_a_named_region_joins_it_and_warns` | achievable as stated |
 | Verbs 38 — light under a copy readdressed to `~N` | `clone_onto_a_lights_origin_readdresses_it` | achievable as stated |
 | Verbs 39 — report descriptors select each copy | `clone_report_descriptors_select_the_copies` | achievable as stated |
-| Verbs 40 — texture not found warns, wraps by 1 | `rigid_verbs_warn_of_unsized_textures` | achievable as stated |
+| Verbs 40 — texture not found warns, wraps by 1 | `rigid_verbs_warn_of_unsized_textures`, `clone_warns_of_unsized_textures` | achievable as stated |
 | Turned 1 — five geometry verbs land in three instances | `push_lands_in_turned_instances`, `geometry_verbs_land_in_turned_instances` | achievable as stated |
 | Turned 2 — inexact motion refuses and names the link | `an_inexact_instance_refuses_geometry` | achievable as stated |
 | Turned 3 — texture coordinates after `carve`; Standard fields | `carve_in_turned_instances_keeps_each_vertexs_texel` | achievable as stated |
-| Turned 4 — rigid verbs beside a 30° instance (RG-14) | `rigid_verbs_land_beside_a_30_degree_instance` | achievable as stated |
+| Turned 4 — rigid verbs beside a 30° instance (RG-14) | `rigid_verbs_land_beside_a_30_degree_instance`, `clone_lands_beside_a_30_degree_instance` | achievable as stated |
 | Wildcard 1 — refusal, suggestion, literal `*`, `find` and `textures` | `wildcard_label_names_the_glob_form` | achievable as stated |
 | Surface 1 — guide commands from a bundle; `--help` | `agent_guide_prints_doc_and_its_commands_exit_as_stated`, bundle test, `help_lists_the_rigid_verbs` | achievable as stated |
 | Surface 2 — a refused `postretro.toml` stops each verb | `every_command_reading_the_manifest_refuses_an_unknown_key_with_its_close_match`, extended | achievable as stated |
@@ -112,7 +113,7 @@ The integrating executor owns shared contracts, Cargo runs, commits and this fil
 | 2 | `brush --into`, `clip`, `carve` and `intersect` land in turned and mirrored instances. Turned 1–3. | worker | 1 | |
 | 3 | One rigid-motion path: brush, group and point-entity operations take a rigid motion, facing included; selection expansion, linked copies, locks, composition order and warnings move out of `moves.rs` into a shared module. `move` runs on it with every byte it writes today. | integrating executor | 1 | done: `verbs/edit/rigid.rs`; `merge::linked::Motion` is the one rigid-motion type (`linked::Rigid` is gone); `edit/translate.rs` is `edit/transform.rs`. Old and new binaries wrote the same bytes and reports over every `move` compared (115 maps, 6 selections, 6 vectors). An object that takes two motions passes the lock test once, where it ends, not where it passes through |
 | 4 | `rotate` and `mirror`: arguments, default pivots, `--about`, the grid test, facing refusals. Verbs 7–14, 16, 17, 19, 22, 23, 26–33, 40; Turned 4. | worker | 3 | |
-| 5 | `clone`: copies, group and link ids, exact-duplicate and nested-link refusals, locked regions, name warnings, copies in linked instances. Verbs 1–6, 15, 17, 18, 20, 21, 24, 25, 34–40; Turned 4. | integrating executor | 3 | |
+| 5 | `clone`: copies, group and link ids, exact-duplicate and nested-link refusals, locked regions, name warnings, copies in linked instances. Verbs 1–6, 15, 17, 18, 20, 21, 24, 25, 34–40; Turned 4. | integrating executor | 3 | done: `verbs/edit/{clone,copies,stacked}.rs`. Members of an instance that is itself cloned are copied first, so its copy holds their copies. In a link, the member's copy in the instance and the member in the instance's copy can be one place; the exact-duplicate rule then refuses, and the run needs a step that parts them. `--json` names each copy's `source` |
 | 6 | Wildcard `label:` refusal and suggestion in edit verbs, `find` and `textures`. Wildcard 1; Verbs 6's literal label. | worker | — | done: proofs `wildcard_label_names_the_glob_form`, `wildcard_label_refuses_in_an_edit_and_names_the_glob_form`, `a_literal_wildcard_label_selects_alone`, `wildcard_label_held_in_any_map_of_a_directory_names_no_glob`. The suggestion is quoted for the shell and keeps a typed group scope |
 | 7 | `--help`, `docs/map-agent-guide.md` with its clone-a-row and clone-then-rotate patterns, guide and bundle tests, manifest-refusal test. Surface 1–3. | worker | 2, 4, 5, 6 | |
 

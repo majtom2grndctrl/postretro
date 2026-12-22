@@ -28,12 +28,14 @@ use crate::map::view::{ObjectId, Owner};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Verb {
     Move,
+    Clone,
 }
 
 impl Verb {
     fn name(self) -> &'static str {
         match self {
             Self::Move => "move",
+            Self::Clone => "clone",
         }
     }
 }
@@ -85,21 +87,20 @@ pub(super) fn expand(
             Err(reason) => session.problems.push(reason),
         }
     }
-    let mut work = once_each(&session.index, &session.links, work);
-    let groups: Vec<usize> = work
+    let work = once_each(&session.index, &session.links, work);
+    let (inside, outside): (Vec<Work>, Vec<Work>) = work
         .iter()
-        .filter_map(|held| match held.object {
-            ObjectId::Group(group) => Some(group),
-            _ => None,
-        })
-        .collect();
-    let index = &session.index;
-    work.sort_by_key(|held| {
-        !groups
-            .iter()
-            .any(|&group| index.contains(group, held.object))
-    });
-    work
+        .partition(|held| goes_within(&session.index, &work, held.object));
+    [inside, outside].concat()
+}
+
+/// Whether `object` lies inside a group that is itself in `work`: a member
+/// of a linked instance the run carries whole as well.
+pub(super) fn goes_within(index: &Index<'_>, work: &[Work], object: ObjectId) -> bool {
+    work.iter().any(|held| match held.object {
+        ObjectId::Group(group) => index.contains(group, object),
+        _ => false,
+    })
 }
 
 /// `work` without each object a container in it takes along, directly or
@@ -160,6 +161,8 @@ pub(super) struct Part {
     pub(super) motion: Motion,
     /// It goes as a linked copy of another part.
     pub(super) copy: bool,
+    /// Which copy of `object` it is, where the run copies.
+    pub(super) number: Option<u32>,
 }
 
 /// What a run carries, by the operation each part takes.
@@ -284,6 +287,14 @@ impl Parts {
 }
 
 impl Part {
+    fn named(&self, session: &Session<'_>) -> String {
+        let object = session.describe(self.object);
+        match self.number {
+            Some(number) => format!("copy {number} of {object}"),
+            None => object,
+        }
+    }
+
     fn new(work: &Work, object: ObjectId, id: NodeId) -> Self {
         Self {
             object,
@@ -291,6 +302,7 @@ impl Part {
             id,
             motion: work.motion,
             copy: work.copy,
+            number: None,
         }
     }
 }
@@ -316,7 +328,7 @@ pub(super) fn land(session: &mut Session<'_>, parts: &Parts, sizes: &TextureSize
     warn_of_unsized_wraps(session, sizes, &parts.brushes);
     for part in &parts.points {
         if let Err(reason) = session.run.transform_point_entity(part.id, &part.motion) {
-            let problem = format!("{}: {reason}", session.describe(part.object));
+            let problem = format!("{}: {reason}", part.named(session));
             session.problems.push(problem);
         }
     }
@@ -328,7 +340,7 @@ pub(super) fn land(session: &mut Session<'_>, parts: &Parts, sizes: &TextureSize
             .and_then(parse_vector);
         if let Some(origin) = origin {
             let hits = session.locks.point(origin);
-            to_place(session, part.object, hits);
+            to_place(session, part, hits);
         }
     }
     let size = |texture: &str| sizes.size(texture);
@@ -345,13 +357,13 @@ pub(super) fn land(session: &mut Session<'_>, parts: &Parts, sizes: &TextureSize
             .and_then(|(entity, held)| shape_of(&session.run.doc.entities[entity].brushes[held]));
         if let Some(shape) = shape {
             let hits = session.locks.solid(&shape);
-            to_place(session, part.object, hits);
+            to_place(session, part, hits);
         }
     }
     sync_copies(session, sizes, &parts.brushes);
     for part in &parts.entities {
         if let Err(reason) = session.run.turn_brush_entity(part.id, &part.motion) {
-            let problem = format!("{}: {reason}", session.describe(part.object));
+            let problem = format!("{}: {reason}", part.named(session));
             session.problems.push(problem);
         }
     }
@@ -576,17 +588,21 @@ fn warn_of_unsized_wraps(session: &mut Session<'_>, sizes: &TextureSizes, brushe
 }
 
 /// The lock test at an object's new place.
-fn to_place(session: &mut Session<'_>, object: ObjectId, hits: Vec<Hit>) {
-    let descriptor = session.describe(object);
+fn to_place(session: &mut Session<'_>, part: &Part, hits: Vec<Hit>) {
+    let descriptor = part.named(session);
+    let (did, would) = match part.number {
+        Some(_) => ("written", "would land"),
+        None => ("moved", "would move"),
+    };
     for hit in hits {
         if session.common.force_lock {
             session
                 .notes
                 .notes
-                .push(format!("{descriptor}: moved into {hit} (--force-lock)"));
+                .push(format!("{descriptor}: {did} into {hit} (--force-lock)"));
         } else {
             session.problems.push(format!(
-                "{descriptor} would move into {hit}; pass --force-lock only when the author asks for it"
+                "{descriptor} {would} into {hit}; pass --force-lock only when the author asks for it"
             ));
         }
     }

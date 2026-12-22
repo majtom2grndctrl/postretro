@@ -59,24 +59,26 @@ Each block shows the proposed shape first. Conventions the choices weigh: `defin
 ### A1. What a control does
 ```ts
 // Bindings on the property. Reads like a component's props; parts can take a binding as an argument.
-glow: [reveal("power", { order: "skies/near_power" }), cycle({ map: "skies/near_life", seconds: 280 })],
-presence: reveal("tower", { order: "skies/near_fall" }),
+glow: [reveal(power, { order: "skies/near_power" }), cycle({ map: "skies/near_life", seconds: 280 })],
+presence: reveal(tower, { order: "skies/near_fall" }),
 
 // Flat keys. Fewer concepts; every new pairing of property and behaviour is another key.
 glowControl: "power", glowOrder: "skies/near_power", glowCycle: "skies/near_life", glowCycleSeconds: 280,
 presenceControl: "tower", presenceOrder: "skies/near_fall",
 ```
 
-### A2. What a control is
+### A2. How parts get a control
 ```ts
-// A typed string. Serializes as is, Luau gets the same call, and a part names its controls by argument.
+// The sky hands its controls out. Names stay on the sky, so the wire and set() keep them.
+controls: { power: 1 }, build: ({ power }) => ({ layers: downtown({ power }) })
+
+// Typed strings. Flatter, and no function in the definition.
 controls: { power: 1 }, layers: downtown({ power: "power" })
 
-// A value. A part can own a private control and two skies can share one.
-// It needs an identity for the wire, so a name comes back in some form.
-const power = skyControl(1); layers: downtown({ power }); power.to(0, { periodMs: 6000 })
+// Values made apart from any sky. Two skies can share one, so it needs an identity of its own on the wire.
+const power = skyControl("power", 1); layers: downtown({ power }); power.to(0, { periodMs: 6000 })
 ```
-Typed strings check a part's control names only where `defineSky` gathers the layers, not inside the part.
+The first form type-checks against a sketch of the declarations (TypeScript, strict): a misspelling fails in `build`, `set` and `sweep`, and a part refuses a plain string. Strings are checked only where the layers meet the sky, so a mistake inside a part surfaces far from it. The first form also matches how UI parts take state: a reference passed in, not one reached for. Luau's editor checks were not tried.
 
 ### A3. Where skies are registered
 ```ts
@@ -101,6 +103,7 @@ setSky({ sky: "rooftop_night", set: { power: 0 }, periodMs: 6000 })
 
 | Proposed | Means | Others considered |
 |---|---|---|
+| `build` | the function that receives the controls | `compose`, `layers` |
 | `controls` | named numbers a sky exposes | `states`, `dials`, `params`, `variables` |
 | `reveal` | on until the control falls past it | `wipe`, `dissolve`, `ordered` |
 | `sweep` | on only as the control passes | `band`, `pulse`, `trace` |

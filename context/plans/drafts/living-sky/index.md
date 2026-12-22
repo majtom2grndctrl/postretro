@@ -86,20 +86,20 @@ Tokens and parts are ordinary modules:
 export const night = { moon: [0.10, 0.16, 0.17], sodium: [0.62, 0.20, 0.075], zenith: [0.01, 0.02, 0.03], haze: [0.10, 0.04, 0.02] } as const;
 
 // skies/parts.ts
-import { type PlaneLayer, reveal, skyPlane } from "postretro/sky";
+import { type Control, type PlaneLayer, reveal, skyPlane } from "postretro/sky";
 
-export const cloudDeck = (over: Partial<PlaneLayer> = {}) =>
+export const cloudDeck = ({ clear, ...over }: Partial<PlaneLayer> & { clear: Control }) =>
   skyPlane({
     image: "skies/clouds",       // clouds.png, clouds_n.png
     height: 300,                 // metres
     texel: 4.5,                  // metres
     speed: 8,                    // metres a second
-    presence: reveal("clouds", { order: "skies/opening", span: 4000, facing: 17 }),
+    presence: reveal(clear, { order: "skies/opening", span: 4000, facing: 17 }),
     ...over,
   });
 ```
 
-A sky, its layers farthest first:
+A sky declares its controls and hands them to its parts. Layers run farthest first:
 
 ```ts
 // skies/rooftop.ts
@@ -110,30 +110,33 @@ import { night } from "./tokens";
 export const rooftop = defineSky({
   name: "rooftop_night",
   controls: { power: 1, clouds: 1, tower: 1, dust: 0, strike: 0, storm: 0 },
-  zenith: night.zenith,
-  horizon: night.haze,
-  wind: 0,                                        // degrees, as TrenchBroom's angle
-  moon: { angles: [-40, 200, 0], color: night.moon },
-  cityGlow: { color: night.sodium, strength: ramp("power", 0.14, 1) },
-  layers: [
-    skyPlane({ image: "skies/stars", height: 2000, texel: 23 }),
-    cloudDeck({ height: 780, texel: 8, speed: 3 }),
-    cloudDeck({
-      speed: ramp("storm", 8, 60),
-      glow: sweep("strike", { order: ["skies/bolt_a", "skies/bolt_b"], width: 0.1 }),
-    }),
-    skyStrip({ image: "skies/far_city", distance: 900, glow: reveal("power", { order: "skies/far_power" }) }),
-    skyStrip({
-      image: "skies/near_city",                   // near_city.png, near_city_e.png
-      distance: 240,                              // metres; absent: no parallax
-      glow: [
-        reveal("power", { order: "skies/near_power", edge: "stutter" }),
-        cycle({ map: "skies/near_life", seconds: 280 }),
-      ],
-      presence: reveal("tower", { order: "skies/near_fall" }),
-    }),
-    skyStrip({ image: "skies/dust", distance: 200, arc: 90, facing: 17, presence: reveal("dust", { order: "skies/dust_rise" }) }),
-  ],
+  build: ({ power, clouds, tower, dust, strike, storm }) => ({
+    zenith: night.zenith,
+    horizon: night.haze,
+    wind: 0,                                      // degrees, as TrenchBroom's angle
+    moon: { angles: [-40, 200, 0], color: night.moon },
+    cityGlow: { color: night.sodium, strength: ramp(power, 0.14, 1) },
+    layers: [
+      skyPlane({ image: "skies/stars", height: 2000, texel: 23 }),
+      cloudDeck({ clear: clouds, height: 780, texel: 8, speed: 3 }),
+      cloudDeck({
+        clear: clouds,
+        speed: ramp(storm, 8, 60),
+        glow: sweep(strike, { order: ["skies/bolt_a", "skies/bolt_b"], width: 0.1 }),
+      }),
+      skyStrip({ image: "skies/far_city", distance: 900, glow: reveal(power, { order: "skies/far_power" }) }),
+      skyStrip({
+        image: "skies/near_city",                 // near_city.png, near_city_e.png
+        distance: 240,                            // metres; absent: no parallax
+        glow: [
+          reveal(power, { order: "skies/near_power", edge: "stutter" }),
+          cycle({ map: "skies/near_life", seconds: 280 }),
+        ],
+        presence: reveal(tower, { order: "skies/near_fall" }),
+      }),
+      skyStrip({ image: "skies/dust", distance: 200, arc: 90, facing: 17, presence: reveal(dust, { order: "skies/dust_rise" }) }),
+    ],
+  }),
 });
 
 // skies.ts, at the mod root
@@ -176,13 +179,15 @@ export function setupLevel(_ctx: unknown) {
 }
 ```
 
+- `build` runs once, inside `defineSky`. It receives one value per declared control; its result is stored as plain data, with controls by name.
 - `reveal(control, { order?, edge? })`: a texel is on while the control has not fallen past its place in the order. `edge`: `"stutter"`, `"fade"` or `"cut"`; default `"cut"`.
+- On a plane, an order map covers `span` metres of sky, centred in the direction `facing`; outside it, texels go last. Default: the whole plane, overhead.
 - `sweep(control, { order, width })`: only texels the control is passing are on. A list of maps gives one per sweep.
 - `cycle({ map, seconds, share? })`: a texel is on for `share` of each cycle, default 0.8, starting at its painted place in it.
 - `ramp(control, at0, at1)`: a number that follows a control. Taken by `speed` and light `strength`.
 - An array of bindings is on where all of them are.
 - `sky.set(values, { periodMs? })` ramps each named control from its current value; absent `periodMs` lands at once. `sky.sweep(control, { periodMs })` runs it from 0 to 1 and rests it at 0. Each returns one step.
-- A control name a sky does not declare is a type error in its definition and in `set`, and warns and drops at load.
+- A control the sky does not declare is a type error in `build`, `set` and `sweep`, and warns and drops at load. A part refuses a plain string where it wants a control.
 
 ## Acceptance
 
@@ -261,11 +266,11 @@ export function setupLevel(_ctx: unknown) {
 - **Example sky**, from the owner's picks. Back to front: stars; high deck (780 m, 8 m texels, 3 m/s); main deck (300 m, 4.5 m texels, 8 m/s, lightning); far skyline (900 m); far bank (5 m/s); near skyline (240 m, 280 s cycle); signs; near bank (3 m/s). Blackout order runs out from the power plant.
 
 ## Open questions
-- **A1.** How does a layer say what a control does: bindings on the property (`glow: reveal("power")`, proposed), or flat keys on the layer? — owner — **blocks build**
-- **A2.** Are controls named by typed strings (proposed), or are they values a sky and its parts pass around? — owner — **blocks build**
+- **A1.** How does a layer say what a control does: bindings on the property (`glow: reveal(power)`, proposed), or flat keys on the layer? — owner — **blocks build**
+- **A2.** How do parts get a control: `defineSky` hands them out to `build` (proposed), layers name them by string, or an author creates them apart from a sky? — owner — **blocks build**
 - **A3.** Where are skies registered: `skies.ts` alone at the mod root (proposed), or also in `defineMod`, as fluids are? — owner — **blocks build**
 - **A4.** Does the sky own its verbs, `rooftop.set(...)` (proposed), or is there one `setSky({ sky, ... })`? — owner — **blocks build**
-- **A5.** The words themselves: `reveal`, `sweep`, `cycle`, `ramp`, `presence`, `controls`, `skyPlane`, `skyStrip` — owner — **blocks build**
+- **A5.** The words themselves: `build`, `reveal`, `sweep`, `cycle`, `ramp`, `presence`, `controls`, `skyPlane`, `skyStrip` — owner — **blocks build**
 - Do the claims of US10380790B2 / EP3238179A1 (window lighting) and US9582929B2 (sky lighting) read on this design? No claim text was reachable when `ip-check.md` was written — owner: owner, once the claims are read — **blocks build**
 - Image storage: inside the sky section, or as sidecars keyed by content — **delegated**; the section is assumed in Wire format.
 - Whether sky faces drop their lightmap chart in the first stride — **delegated**.

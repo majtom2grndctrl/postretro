@@ -286,8 +286,9 @@ mod tests {
             }
             assert_eq!(alone.weight.presented(), 1.0);
             alone.advance(None, FRAME);
-            // Joined early in the release, late in it, and after it is over.
-            for joined_at in [1, 5, 40] {
+            // Joined inside both releases, and once the quick one is over but
+            // the slow one would still be running.
+            for joined_at in [1, 3, 8] {
                 let mut alone = alone;
                 for _ in 0..joined_at {
                     alone.advance(None, FRAME);

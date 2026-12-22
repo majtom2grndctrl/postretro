@@ -21,6 +21,8 @@ someone holding the previous version's bundle takes.
 2. **Remove any key `postretro.toml` refuses.** The manifest now refuses a
    table or key it does not know, where it ignored one before, naming it and
    the key it is closest to. Fix the spelling, or remove the key.
+   `postretro map`'s edit verbs now read it too, and refuse to edit a map
+   below one that does not read.
 3. **Give an NPC that fights with two weapons equipment sets.** An archetype
    without `equipment` whose attacks name two weapons not built into its rig
    now fails load, naming the archetype and the weapons, since nothing says
@@ -60,6 +62,17 @@ someone holding the previous version's bundle takes.
   TrenchBroom" in `docs/level_design.md`.
 - `postretro.toml` takes a `[trenchbroom]` table: the game's name, your own
   FGDs, and the scale, offset and rotation a new brush face takes.
+- `postretro map` edits faces. `retexture` sets the texture name on the
+  selected faces, and `rename-texture` renames a texture in every map under
+  the paths you give it, writing none if any map refuses. `face set` sets a
+  face's offset, scale and rotation; `face align reset` gives it the
+  alignment a new face takes, and `face align fit` scales the texture to
+  repeat a number of times across it. `face copy` gives faces another face's
+  texture and alignment, wrapped across the edge they share, as TrenchBroom's
+  Alt-click and Alt-Shift-click do. A face edit inside a linked group lands
+  in every instance, turned and mirrored ones included. `show` on a face
+  gives its alignment as numbers: texels per map unit and repeats across the
+  face. See "Retexturing and aligning faces" in `docs/map-agent-guide.md`.
 - `--lightmap-first-generation <lightmap>,<mask>` starts each streamed
   level's lightmap and mask pools at those layer counts, so a camera-route run
   shows what a pool's growth, and the compactions after it, cost. A player
@@ -121,6 +134,16 @@ someone holding the previous version's bundle takes.
   match, in every command that reads it. `postretro map refs` refuses a
   project whose `postretro.toml` does not read, where it skipped the project's
   scripts before.
+- A face a `postretro map` brush or cut verb makes takes the scale most of
+  the map's faces of its texture hold, else the `[trenchbroom.face_defaults]`
+  of the `postretro.toml` above the map, where it took scale `1 1` before.
+  Offset and rotation come from that table too. The report names each field's
+  source. See "New-face alignment" in `docs/map-agent-guide.md`.
+- `postretro map move` warns when a moved face's texture is not found, or
+  its PNG cannot be read, since its offsets then wrap by 1. A moved Standard
+  face's offsets are now the ones TrenchBroom 2026.2 writes; before, about one
+  Standard face line in a thousand differed from them in the offset's
+  fraction.
 - Sprites (smoke, sparks) have one lighting path. A map compiled without
   their baked direct light, which `prl-build` warns about when it withholds
   it, shows them under ambient and dynamic lights only; a second, older path

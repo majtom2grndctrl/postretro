@@ -2,6 +2,10 @@
 //!
 //! See: context/lib/testing_guide.md
 
+use std::fs;
+#[cfg(unix)]
+use std::path::{Path, PathBuf};
+
 use glam::DVec3;
 
 use super::document::Document;
@@ -106,4 +110,38 @@ pub(crate) fn map(entities: &[String]) -> String {
 
 pub(crate) fn parse(text: &str) -> Document {
     Document::parse(text.to_string()).expect("the fixture is a valid map")
+}
+
+/// Mark the file at `path` read-only.
+pub(crate) fn set_read_only(path: &str) {
+    let mut permissions = fs::metadata(path).expect("metadata").permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(path, permissions).expect("read-only");
+}
+
+/// A folder that refuses new files until this drops, which restores it so
+/// the temporary directory can clean up whatever the test does.
+#[cfg(unix)]
+pub(crate) struct RefusesNewFiles(PathBuf);
+
+#[cfg(unix)]
+impl RefusesNewFiles {
+    /// `None` when the permission does not bind, as for root: nothing to
+    /// observe then.
+    pub(crate) fn new(folder: &Path) -> Option<Self> {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o555)).expect("chmod");
+        let guard = Self(folder.to_path_buf());
+        fs::File::create_new(folder.join("probe"))
+            .is_err()
+            .then_some(guard)
+    }
+}
+
+#[cfg(unix)]
+impl Drop for RefusesNewFiles {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+    }
 }

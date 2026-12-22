@@ -459,6 +459,31 @@ fn parse_property(item: &str) -> Result<(String, String), String> {
     }
 }
 
+/// The texture name at the start of `text`, quotes stripped, and the text
+/// after its token.
+fn split_texture(text: &str) -> Result<(&str, &str), String> {
+    if let Some(quoted) = text.strip_prefix('"') {
+        // TrenchBroom quotes a name that contains a space.
+        let close = quoted
+            .find('"')
+            .ok_or("a quoted texture name never closes")?;
+        Ok((&quoted[..close], &quoted[close + 1..]))
+    } else {
+        let end = text.find(char::is_whitespace).unwrap_or(text.len());
+        Ok((&text[..end], &text[end..]))
+    }
+}
+
+/// Where a face line's texture name token sits, quotes included: after the
+/// third point and the blanks that follow it. A point holds only numbers,
+/// so the third `)` closes the third point.
+fn texture_span(line: &str) -> Option<Range<usize>> {
+    let (close, _) = line.match_indices(')').nth(2)?;
+    let token = line[close + 1..].trim_start();
+    let (_, rest) = split_texture(token).ok()?;
+    Some(line.len() - token.len()..line.len() - rest.len())
+}
+
 /// A face line: three points, a texture name, then the surface fields of
 /// either projection dialect.
 fn parse_face(content: &str) -> Result<([DVec3; 3], Surface), String> {
@@ -481,17 +506,7 @@ fn parse_face(content: &str) -> Result<([DVec3; 3], Surface), String> {
         rest = &rest[close + 1..];
     }
 
-    rest = rest.trim_start();
-    let (texture, rest) = if let Some(quoted) = rest.strip_prefix('"') {
-        // TrenchBroom quotes a name that contains a space.
-        let close = quoted
-            .find('"')
-            .ok_or("a quoted texture name never closes")?;
-        (&quoted[..close], &quoted[close + 1..])
-    } else {
-        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-        (&rest[..end], &rest[end..])
-    };
+    let (texture, rest) = split_texture(rest.trim_start())?;
     if texture.is_empty() {
         return Err("a face has no texture name".to_string());
     }

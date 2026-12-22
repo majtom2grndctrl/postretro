@@ -5,6 +5,7 @@
 
 use super::super::tests::diff;
 use super::fixtures::*;
+use crate::map::test_maps::cuboid;
 
 fn none() -> Vec<String> {
     Vec::new()
@@ -167,6 +168,27 @@ fn diff_texture_locked_move_reports_moved_only() {
     assert_eq!(
         diff(&a, &b),
         ["~ brush[0,0,0..64,64,64] -> brush[24,0,0..88,64,64]: moved"]
+    );
+}
+
+/// A Valve 220 face holding a rotation so far below 0 that TrenchBroom's
+/// `normalize_degrees` never brings it into `[0, 360)`: `diff` reading it
+/// across a move ends, and reports the brush moved.
+#[test]
+fn diff_ends_on_a_rotation_trenchbroom_never_turns() {
+    let at = |min: [f64; 3], max: [f64; 3]| {
+        map(&[ws(&[cuboid(min, max, ["wall"; 6])])]).replace(
+            "wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1",
+            "wall [ 1 0 0 0 ] [ 0 -1 0 0 ] -1e10 1 1",
+        )
+    };
+    let before = at([0.0; 3], [64.0; 3]);
+    assert!(before.contains("-1e10"), "{before}");
+    let lines = diff(&before, &at([16.0, 0.0, 0.0], [80.0, 64.0, 64.0]));
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].starts_with("~ brush[0,0,0..64,64,64] -> brush[16,0,0..80,64,64]: "),
+        "{lines:?}"
     );
 }
 

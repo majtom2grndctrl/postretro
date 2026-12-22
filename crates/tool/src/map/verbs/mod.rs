@@ -112,9 +112,16 @@ pub(crate) fn execute_with(verb: &str, args: Vec<OsString>, seams: &edit::Seams<
         Err(message) => return Output::failure(None, &Failure::Usage(message), json),
     };
     if args.help {
+        // Each `face <command> --help` has its own text.
+        let name = match (verb, args.positionals.first()) {
+            ("face", Some(command)) if edit::FACE_COMMANDS.contains(&command.as_str()) => {
+                format!("face {command}")
+            }
+            _ => verb.to_string(),
+        };
         return Output {
             code: 0,
-            stdout: format!("{}\n", help::verb(verb)),
+            stdout: format!("{}\n", help::verb(&name)),
             stderr: String::new(),
         };
     }
@@ -155,9 +162,14 @@ fn lost_writes(verb: &str, args: &Args, seams: &edit::Seams<'_>) -> String {
         return String::new();
     };
     let paths = match verb {
+        // It reads each map's record itself, once per map however many
+        // paths reach it; its first two words are texture names.
+        "rename-texture" => return String::new(),
         "diff" => &args.positionals[..args.positionals.len().min(2)],
-        // `brush <shape> <map>`.
-        "brush" => &args.positionals[args.positionals.len().min(1)..args.positionals.len().min(2)],
+        // `brush <shape> <map>`, `face <command> <map>`.
+        "brush" | "face" => {
+            &args.positionals[args.positionals.len().min(1)..args.positionals.len().min(2)]
+        }
         _ => &args.positionals[..args.positionals.len().min(1)],
     };
     let mut out = String::new();
@@ -199,6 +211,12 @@ fn spec(verb: &str) -> Spec {
         "leaks" => Spec {
             valued: &["--from", "--prl-build"],
             switches: &["--pointfile"],
+            ..Spec::default()
+        },
+        // Every face named the old name is renamed: no selection, no --all.
+        "rename-texture" => Spec {
+            switches: edit::switches(verb),
+            valued: edit::valued(verb),
             ..Spec::default()
         },
         verb if edit::EDIT_VERBS.contains(&verb) => Spec {

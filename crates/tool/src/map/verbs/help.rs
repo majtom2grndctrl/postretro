@@ -16,7 +16,8 @@ SELECTION:
     group:<name glob>  layer:<name glob>  bounds:x,y,z..x,y,z
     <group descriptor>/<term>   the term's objects inside that group
   A word equal to a descriptor the map prints selects that object before
-  the grammar reads it. Globs take * and ?. Faces are selected by a face
+  the grammar reads it. Globs take * and ?. label: takes none and names one
+  exact label; key:label=<glob> matches many. Faces are selected by a face
   descriptor or kind:face; the face verbs also take a brush, brush entity,
   group or layer as the faces it holds. Run `postretro map --agent-guide`
   for the full guide.";
@@ -80,12 +81,24 @@ it there before saving, or that save undoes the edit. The next run warns if
 a later save dropped the edit. An edit inside a TrenchBroom linked group
 lands in every instance of its link, each in its own frame.";
 
+/// What `rotate` and `mirror` do with each object they carry.
+const TURNED: &str = "\
+An entity's angle, angles or mangle turns with it; a class whose facing
+rule is unknown refuses. A brush entity's turns only when all its brushes
+go. A group takes its members at any depth, and its _tb_transformation and
+every nested group's compose the motion. Texture lock is always on, as in
+move. region:<name> takes every entity of the region. A whole linked
+instance goes alone; a member of one goes in every instance, each in its
+own frame. An object in a locked region refuses, and so does one the
+motion takes into it. Worldspawn, layers and faces refuse.";
+
 const TURN_OPTIONS: &str = "  --about <x,y,z | coordinate>\n\
 \x20            the point rotate turns about, or where on its axis mirror's\n\
 \x20            plane lies\n\
 \x20 --grid <step|none>\n\
-\x20            a vertex on this grid must land on it (default 1); one off\n\
-\x20            it may stay off, and none skips the test";
+\x20            refuse a vertex on this grid that the motion takes off it\n\
+\x20            (default 1); one already off it may stay off. The default\n\
+\x20            pivot snaps to this grid. none skips the test";
 
 const CUT_OPTIONS: &str = "  --texture <name>\n\
 \x20            the texture on every face the cut exposes\n\
@@ -95,14 +108,15 @@ const CUT_OPTIONS: &str = "  --texture <name>\n\
 \x20            the plane's typed points when no three of its vertices print\n\
 \n\
 The cut of a selected brush inside a linked group's instance lands in every\n\
-instance that is an exact translation of it, the plane or cutter moved by\n\
-each instance's translation; a turned or mirrored instance refuses, and so\n\
-does a selection holding a brush and its copy. A carve or intersect brush\n\
-cutter is removed from every instance it sits in, even when it cut\n\
-nothing, and the run notes that. A brush that is not a closed convex\n\
-solid, read exactly, refuses. The old and new shapes, and a brush cutter,\n\
-pass the lock test. An exposed face takes the alignment brush gives a new\n\
-face of its texture (`postretro map brush --help`).";
+instance, turned and mirrored ones included, the plane or cutter carried\n\
+into each instance's frame, and --grid holds in each. An instance at any\n\
+other angle, or one no exact motion carries onto, refuses and names the\n\
+link; so does a selection holding a brush and its copy. A carve or\n\
+intersect brush cutter is removed from every instance it sits in, even\n\
+when it cut nothing, and the run notes that. A brush that is not a closed\n\
+convex solid, read exactly, refuses. The old and new shapes, and a brush\n\
+cutter, pass the lock test. An exposed face takes the alignment brush gives\n\
+a new face of its texture (`postretro map brush --help`).";
 
 /// What `face set`, `face align` and `face copy` select and how each edit
 /// lands.
@@ -222,12 +236,10 @@ fn edit_verb(name: &str) -> Option<String> {
              [--grid <step|none>] [--all] [--dry-run] [--resolve <note>]\n      \
              [--force-lock] [--json]",
             "Turn entities, brushes and groups about the vertical, counter-clockwise\n\
-             seen from above: 90 takes +x to +y. The whole selection turns about one\n\
-             pivot. Without --about it is TrenchBroom's: the centre of the\n\
-             selection's bounds snapped to --grid, or a lone point entity's own\n\
-             origin; the report names it. Entities, groups, textures, locked\n\
-             regions and linked instances go as `move` takes them, and an entity's\n\
-             facing turns; a class whose facing rule is unknown refuses.",
+             seen from above: 90 takes +x to +y, the way an entity's angle grows.\n\
+             The whole selection turns about one pivot. Without --about it is\n\
+             TrenchBroom's: the centre of the selection's bounds snapped to --grid,\n\
+             or a lone point entity's own origin; the report names it.",
             TURN_OPTIONS,
         ),
         "mirror" => (
@@ -235,11 +247,9 @@ fn edit_verb(name: &str) -> Option<String> {
              [--grid <step|none>] [--all] [--dry-run] [--resolve <note>]\n      \
              [--force-lock] [--json]",
             "Flip entities, brushes and groups across the plane normal to an axis.\n\
-             Without --about the plane is TrenchBroom's: through the centre of the\n\
-             selection's bounds, snapped to half of --grid; the report names it.\n\
-             Entities, groups, textures, locked regions and linked instances go as\n\
-             `move` takes them, and an entity's facing flips; a class whose facing\n\
-             rule is unknown refuses.",
+             The whole selection flips across one plane. Without --about it is\n\
+             TrenchBroom's: through the centre of the selection's bounds, snapped\n\
+             to half of --grid; the report names it.",
             TURN_OPTIONS,
         ),
         "clone" => (
@@ -248,20 +258,25 @@ fn edit_verb(name: &str) -> Option<String> {
              [--force-lock] [--json]",
             "Copy entities, brushes and groups. Copy i stands i steps of --by from\n\
              its source, inside the same group, layer or worldspawn. The report\n\
-             lists each copy as added; --json names its source. For a turned copy,\n\
-             clone, then rotate the copy the report names.\n\
-             A copy holds its source's keys and textures, with texture lock as move\n\
-             has it. A brush of a brush entity brings a copy of the entity that\n\
-             holds the brushes selected. Copied groups take the ids TrenchBroom's\n\
-             Duplicate gives: a fresh _tb_id, and a copy of a linked instance is one\n\
-             more instance of its link. A copy made inside a linked instance lands in\n\
-             every instance.\n\
-             A label or name now on two entities warns: a labelled source loses its\n\
+             lists each copy as added, with its source. For a turned copy, clone,\n\
+             then rotate the copy the report names.\n\
+             \n\
+             A copy holds its source's keys and textures, with texture lock as in\n\
+             move. A brush of a brush entity brings a copy of the entity that holds\n\
+             the brushes selected. Each copied group takes the ids TrenchBroom's\n\
+             Duplicate gives: a fresh _tb_id, and a link id of its own, except that a\n\
+             copy of a linked instance is one more instance of its link. --dry-run\n\
+             reports the ids the run writes. A copy of a member of a linked instance\n\
+             lands in every instance, the step turned into each one's frame.\n\
+             \n\
+             A label or name now on two entities warns. A labelled source loses its\n\
              label address, and the report gives its new one. A copied map_region\n\
              that has a name joins the region of that name.\n\
+             \n\
              Refused: a copy that exactly duplicates another object, as a rerun\n\
              would make; a copy of a locked region, whatever the flags; a copy that\n\
-             lands in one, without --force-lock; a copy that nests linked groups.",
+             lands in one, without --force-lock; a copy that nests linked groups;\n\
+             worldspawn, layers and faces. The source may stand in a locked region.",
             "  --by <x,y,z>\n\
              \x20            the step from each copy to the next\n\
              \x20 --count <n>\n\
@@ -390,11 +405,11 @@ fn edit_verb(name: &str) -> Option<String> {
              does a push to or past the opposite side: use remove. Several faces of one\n\
              brush push in selection order, each reading what the last left; a\n\
              face an earlier push erased refuses. A face in a linked group pushes\n\
-             in every instance that is an exact translation of its own, each\n\
-             once; a turned or mirrored instance refuses. Every vertex the push\n\
-             makes lies on --grid (default 1; none skips the test), or the run\n\
-             refuses and names it. A brush that is not a closed convex solid,\n\
-             read exactly, refuses.",
+             in every instance, turned and mirrored ones included, each once; an\n\
+             instance at any other angle, or one no exact motion carries onto,\n\
+             refuses and names the link. Every vertex the push makes lies on --grid\n\
+             (default 1; none skips the test), or the run refuses and names it. A\n\
+             brush that is not a closed convex solid, read exactly, refuses.",
             "  --by x,y,z  translate each selected face's plane by this vector\n\
              \x20 --grid <step|none>\n\
              \x20            the grid every vertex the push makes lies on (default 1)",
@@ -453,16 +468,17 @@ fn edit_verb(name: &str) -> Option<String> {
         ),
         _ => return None,
     };
-    let about = if name.starts_with("face ") {
-        format!("{about}\n\n{FACE_SELECTION}")
-    } else {
-        about.to_string()
+    let about = match name {
+        "rotate" | "mirror" => format!("{about}\n\n{TURNED}"),
+        _ if name.starts_with("face ") => format!("{about}\n\n{FACE_SELECTION}"),
+        _ => about.to_string(),
     };
     let mut text = format!("{about}\n\n{EDIT_AFTER}\n\nUSAGE:\n  {usage}\n\n{SELECTION}\n\n");
     if matches!(
         name,
         "rotate"
             | "mirror"
+            | "clone"
             | "retexture"
             | "face set"
             | "face align"
@@ -531,11 +547,11 @@ postretro.toml that does not read refuses the run.
 
 New brushes go after the last brush of worldspawn, or of the group, layer
 or brush entity --into names. Into a group of a linked group, they land in
-every instance, each moved by the exact translation between the instances;
-an instance turned or mirrored against the other, or one no single
-translation carries exactly, refuses and names the link. A new brush that
-overlaps a locked region refuses; one that touches it only at a face does
-not. --into a locked region's own entity always refuses.
+every instance, turned and mirrored ones included, each carried into its
+instance's frame; an instance at any other angle, or one no exact motion
+carries onto, refuses and names the link. A new brush that overlaps a
+locked region refuses; one that touches it only at a face does not. --into
+a locked region's own entity always refuses.
 
 USAGE:
   postretro map brush box <map> x,y,z..x,y,z --texture <name> [options]

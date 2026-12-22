@@ -354,19 +354,24 @@ fn agent_guide_prints_doc_and_its_commands_exit_as_stated() {
         swaps > 0,
         "the guide swaps a texture with kind:face 'texture:…'"
     );
-    // The cap made `--into group#212` lands in both booths; the guide moved
-    // `group#300` by 0,64,0 earlier.
-    for cap in [
+    // The cap made `--into group#212`, and the lintel over the niche carved
+    // there, land in all three booths. The guide moved `group#300` by 0,64,0,
+    // and turned and mirrored `group#301`, so its niche opens toward -x.
+    for brush in [
         "brush[600,600,48..632,632,56]",
         "brush[800,664,48..832,696,56]",
+        "brush[776,856,48..808,888,56]",
+        "brush[608,600,40..624,616,48]",
+        "brush[808,664,40..824,680,48]",
+        "brush[776,864,40..792,880,48]",
     ] {
         let found = run(&[
             "find".to_string(),
             map.display().to_string(),
-            cap.to_string(),
+            brush.to_string(),
         ]);
-        assert_eq!(found.code, 0, "{cap}: {}{}", found.stdout, found.stderr);
-        assert!(found.stdout.contains(cap), "{cap}: {}", found.stdout);
+        assert_eq!(found.code, 0, "{brush}: {}{}", found.stdout, found.stderr);
+        assert!(found.stdout.contains(brush), "{brush}: {}", found.stdout);
     }
     // The guide's `fit 2,1` on the cap in one booth lands in the other, and
     // `show` reads it there.
@@ -387,6 +392,112 @@ fn agent_guide_prints_doc_and_its_commands_exit_as_stated() {
     );
     let text = std::fs::read_to_string(&map).expect("the edited map");
     assert_reads_back(&text);
+}
+
+/// Run the guide's edits in order, up to the first `clone` whose selection
+/// is `source`. Returns that command's words and the edits after it.
+fn guide_until_clone(project: &Project, source: &str) -> (Vec<String>, Vec<Vec<String>>) {
+    let guide = std::fs::read_to_string(guide_path()).expect("the guide");
+    let mut edits = guide_commands(&guide)
+        .into_iter()
+        .map(|(_, words, _)| words)
+        .filter(|words| super::edit::EDIT_VERBS.contains(&words[0].as_str()));
+    for words in edits.by_ref() {
+        if words[0] == "clone" && words[2] == source {
+            return (words, edits.collect());
+        }
+        run(&resolved(&words, project, project.root.path()));
+    }
+    panic!("the guide clones {source}");
+}
+
+/// The clone-a-row pattern: one `--count` run writes the row the guide
+/// states, the source's own address still selects it, and the same run from
+/// there refuses as a duplicate.
+#[test]
+fn guide_clones_a_row_with_one_command() {
+    let project = Project::new();
+    let map = project.mod_root().join("maps/e1m1.map");
+    let (clone, after) = guide_until_clone(&project, "label:east_door_lamp");
+    let output = run(&resolved(&clone, &project, project.root.path()));
+    assert_eq!(output.code, 0, "{}{}", output.stdout, output.stderr);
+    let found = run(&[
+        "find".to_string(),
+        map.display().to_string(),
+        "label:east_door_lamp".to_string(),
+    ]);
+    let row: Vec<String> = (0..8)
+        .map(|copy| format!("light@{},64,96", 96 + 128 * copy))
+        .collect();
+    assert_eq!(found.stdout.lines().collect::<Vec<_>>(), row);
+
+    let rerun = &after[0];
+    assert_eq!(rerun[0], "clone");
+    assert_eq!(rerun[2], row[0], "the source's own address");
+    assert_eq!(rerun[3..], clone[3..], "the same row again");
+    let refused = run(&resolved(rerun, &project, project.root.path()));
+    assert_eq!(refused.code, 1, "{}{}", refused.stdout, refused.stderr);
+    assert!(
+        refused.stderr.contains("would exactly duplicate"),
+        "{}",
+        refused.stderr
+    );
+}
+
+/// The clone-then-rotate pattern: the copy's descriptor comes from the
+/// clone's report, is the one the guide prints, and rotates the copy alone.
+#[test]
+fn guide_clone_then_rotate_takes_the_descriptor_from_the_report() {
+    let project = Project::new();
+    let map = project.mod_root().join("maps/e1m1.map");
+    let (clone, after) = guide_until_clone(&project, "group#212");
+    let output = run(&resolved(&clone, &project, project.root.path()));
+    assert_eq!(output.code, 0, "{}{}", output.stdout, output.stderr);
+    let report: serde_json::Value = serde_json::from_str(&output.stdout).expect("clone's JSON");
+    let copies: Vec<&serde_json::Value> = report["added"]
+        .as_array()
+        .expect("the added objects")
+        .iter()
+        .filter(|entry| entry["source"] == "group#212")
+        .collect();
+    assert_eq!(copies.len(), 1, "{report}");
+    let guide = std::fs::read_to_string(guide_path()).expect("the guide");
+    let printed = guide
+        .lines()
+        .find(|line| line.starts_with('{') && line.contains("\"source\": \"group#212\""))
+        .expect("the guide prints the report's entry");
+    let printed: serde_json::Value = serde_json::from_str(printed).expect("the entry is JSON");
+    assert_eq!(&printed, copies[0], "the entry the guide prints");
+    let copy = copies[0]["new"].as_str().expect("a descriptor");
+
+    let rotate = ["rotate", "maps/e1m1.map", copy, "90"].map(str::to_string);
+    assert_eq!(after[0], rotate, "the guide rotates the copy next");
+    let placements = || -> Vec<(String, Option<String>)> {
+        let text = std::fs::read_to_string(&map).expect("the map");
+        let document = crate::map::document::Document::parse(text).expect("the map parses");
+        let groups = document
+            .entities
+            .iter()
+            .filter(|entity| entity.classname() == "func_group");
+        groups
+            .map(|group| {
+                let held = |key: &str| group.property(key).map(str::to_string);
+                (held("_tb_id").expect("an id"), held("_tb_transformation"))
+            })
+            .collect()
+    };
+    let before = placements();
+    let output = run(&resolved(&rotate, &project, project.root.path()));
+    assert_eq!(output.code, 0, "{}{}", output.stdout, output.stderr);
+    let turned: Vec<_> = placements()
+        .into_iter()
+        .filter(|held| !before.contains(held))
+        .collect();
+    // A quarter turn about the booth's centre, 616,872, after the clone's
+    // 0,256,0.
+    let matrix = "0 -1 0 1232 1 0 0 256 0 0 1 0 0 0 0 1".to_string();
+    let id = copy.trim_start_matches("group#").to_string();
+    assert_eq!(turned, [(id, Some(matrix))]);
 }
 
 /// A guide `retexture` that swaps a texture by `kind:face 'texture:<glob>'`
@@ -564,6 +675,22 @@ fn agent_guide_states_required_facts() {
         "`carve` cuts the selection, not with it",
         "`intersect` refuses a brush its cutter misses, or only touches, rather than deleting it as TrenchBroom's intersection does",
         "Exponent form, or more digits than a map can state, is a bad argument (exit status 2).",
+        // Turning and cloning: a row in one run, the source's address after
+        // it, the copy's descriptor, pivots, the grid, duplicates, locks,
+        // and where geometry lands in a link.
+        "One `clone` with `--count` writes the whole row",
+        "so `label:east_door_lamp` no longer names the source alone",
+        "Clone the object, take the copy's descriptor from the report, and rotate that.",
+        "| `rotate` | The centre of the selection's bounds, snapped to `--grid`.",
+        "snapped to half of `--grid`",
+        "A vertex already off the grid may stay off it",
+        "A copy that exactly duplicates another object refuses and names both",
+        "Cloning a whole linked instance together with a member of another instance, by a step that means the same in both frames, refuses as an exact duplicate",
+        "refuses whatever the flags, `--force-lock` included",
+        "A copied `map_region` with a name joins the region of that name",
+        "or a reshape inside one, lands in every instance, turned and mirrored ones included",
+        "`label:` takes no wildcard",
+        "`'key:label=hall_*'` for `label:hall_*`",
         // Faces: the texture swap, its dry run, checking by numbers, linked
         // carries, and when to wrap by rotation.
         "Select a texture swap with `kind:face`.",
@@ -589,8 +716,12 @@ fn agent_guide_states_required_facts() {
             "no content/dev path in the guide: {line}"
         );
         // A new face follows the map, then the project; there is no
-        // `face align plane`.
-        for stale in ["TrenchBroom's default alignment", "align plane"] {
+        // `face align plane`; geometry lands in turned instances.
+        for stale in [
+            "TrenchBroom's default alignment",
+            "align plane",
+            "exact translation",
+        ] {
             assert!(
                 !line.contains(stale),
                 "the guide no longer says {stale}: {line}"
@@ -680,6 +811,83 @@ fn carve_intersect_and_push_help_state_where_they_differ() {
         for phrase in phrases {
             assert!(flat.contains(phrase), "{verb} --help states: {phrase}");
         }
+    }
+}
+
+/// The rigid verbs are listed and state their options and refusals; the
+/// geometry verbs no longer state that a turned instance refuses.
+#[test]
+fn help_lists_the_rigid_verbs() {
+    let flat = |args: &[&str]| {
+        let output = run(&args.iter().map(|word| word.to_string()).collect::<Vec<_>>());
+        assert_eq!(output.code, 0, "{args:?}");
+        output
+            .stdout
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let listed = flat(&["--help"]);
+    for (verb, options, phrases) in [
+        (
+            "rotate",
+            &["--about", "--grid", "--dry-run", "--force-lock", "--all"][..],
+            &[
+                "<90|180|270>",
+                "90 takes +x to +y",
+                "the centre of the selection's bounds snapped to --grid, or a lone point entity's own origin",
+                "a class whose facing rule is unknown refuses",
+                "refuse a vertex on this grid that the motion takes off it",
+                "An object in a locked region refuses",
+            ][..],
+        ),
+        (
+            "mirror",
+            &["--about", "--grid", "--dry-run", "--force-lock", "--all"],
+            &[
+                "<x|y|z>",
+                "snapped to half of --grid",
+                "a class whose facing rule is unknown refuses",
+                "refuse a vertex on this grid that the motion takes off it",
+                "An object in a locked region refuses",
+            ],
+        ),
+        (
+            "clone",
+            &[
+                "--by",
+                "--count",
+                "--grid",
+                "--dry-run",
+                "--force-lock",
+                "--all",
+            ],
+            &[
+                "how many copies (default 1)",
+                "clone, then rotate the copy the report names",
+                "a copy that exactly duplicates another object",
+                "a copy of a locked region, whatever the flags",
+                "a copy that nests linked groups",
+            ],
+        ),
+    ] {
+        assert!(
+            listed.contains(&format!("postretro map {verb} <file.map>")),
+            "map --help lists {verb}"
+        );
+        let own = flat(&[verb, "--help"]);
+        for phrase in options.iter().chain(phrases) {
+            assert!(own.contains(phrase), "{verb} --help states {phrase}: {own}");
+        }
+        assert!(!own.contains("--with-refs"), "{verb} takes no --with-refs");
+    }
+    for verb in ["brush", "push", "clip", "carve", "intersect"] {
+        let own = flat(&[verb, "--help"]);
+        assert!(
+            own.contains("every instance, turned and mirrored ones included"),
+            "{verb} --help: {own}"
+        );
+        assert!(!own.contains("exact translation"), "{verb} --help: {own}");
     }
 }
 

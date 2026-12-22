@@ -1,0 +1,71 @@
+# Body spacing — design contract
+
+Players and living NPCs keep a minimum distance, and character meshes dissolve just before the camera would cut into them. The outcome that matters: the camera never shows the inside of a model. Melee (`drafts/E16--melee/`) builds on the distance set here.
+
+Read at `882df7b4`.
+
+## Decisions
+
+1. **Two mechanisms, one guarantee.** Spacing keeps torsos out of the camera. The dissolve covers what spacing cannot: swinging arms, held weapons, lagged remote poses, shared spawns. Neither replaces the other.
+2. **Spacing is a centre-to-centre distance on the ground plane.** `max(r_self + r_other, r_other + 0.3 m)`, where `r` is the collision capsule radius. At default sizes: player to NPC 0.7 m, player to player 0.5 m. NPC to NPC keeps today's separation pass.
+3. **Spacing is a velocity limit applied before the collision sweep, never a position write.** The part of a body's velocity that would take it inside the distance is removed, so it slides around. The tick overlap invariant (`movement.md` §1) then holds unchanged.
+4. **NPCs never push players.** An NPC stops at the distance. A horde can surround a player but not shove one off a ledge.
+5. **Players barely move NPCs.** A player stops at the distance. The NPC takes only its ordinary separation push, so walking forward never carries a target out of a melee swing.
+6. **Teammates shove each other.** A player walking into a teammate slows and pushes them, so nobody can hold a doorway. A teammate can therefore push you off a ledge.
+7. **No special cases for speed.** Dash, slide, sprint, leap and knockback all stop at the distance. A vault follows its path and ignores bodies.
+8. **Who takes part.** Living NPCs and players in play. Not corpses, not `down` bodies, not bodies held in an inventory.
+9. **Bodies that start too close separate at a bounded speed**, through the sweep. Shared spawns and teleport arrivals resolve this way; telefrag stays a non-goal.
+10. **Height counts.** Bodies interact only while their vertical spans overlap. A catwalk player does not move the NPCs below. This also corrects today's NPC separation, which ignores height. No standing on heads: a body landing on another slides off.
+11. **Engine floor, not authored.** No descriptor field or map key. One function owns the distance, in `postretro-physics`; melee reach, standoffs and lunge stops read it.
+
+## Invariants
+
+- One spacing implementation serves host movement, client prediction and reconcile replay, inside `tick_with_immersion_and_armed`. A second copy would diverge.
+- Host movement reads every body at its tick-start position. Remote and local pawns move in separate calls today (`host_movement.rs` header), so both calls take one snapshot of bodies made before the first.
+- A client predicts against bodies where it draws them: the interpolation buffer at the render tick, never the registry transform (`remote_assist_position` precedent).
+- Replay uses the bodies each tick was predicted with, kept beside the command in the history ring. Fixed capacity, nearest first, no per-tick allocation.
+- With no body near, movement is bit-identical to today. The existing movement goldens stay untouched.
+- Distances are metres. `Transform.position` of a pawn or agent is its capsule centre.
+- The dissolve never touches the first-person viewmodel, shadow depth or simulation.
+
+## Tracks
+
+**A. Near-camera dissolve** — `crates/renderer`, `crates/render-cpu`.
+- Measured by view depth, the axis the near plane clips on, so it holds at any field of view. Fully gone at 0.11 m, fully drawn from 0.20 m; the near plane is 0.10 m.
+- Per pixel, through the ghosts' 4×4 screen door. No new binding, pass or resource.
+- Applies to world skinned-mesh draws. The viewmodel opts out through a spare instance lane.
+- Accepted: ghosts keep today's look.
+
+**B. Spacing on the host** — `crates/physics`, `crates/sim`. The distance function, the velocity limit, one body snapshot per tick, the NPC side, height in separation.
+
+**C. Spacing on clients** — `crates/netcode`, `crates/net`, `crates/postretro`. After B.
+- Remote pawns' capsule height already crosses the wire; the client drops it and must retain it.
+- A client cannot tell a living NPC from every corpse: the rays-pass bit marks only corpses that pass shots. One "takes up space" bit joins the entity record, with its version bump.
+
+## Acceptance
+
+Automated:
+
+- [ ] A1. The composed skinned shader passes naga validation, and both fragment entries dissolve.
+- [ ] A2. CPU twin: nothing survives at the near plane, everything survives from 0.20 m, coverage never falls as depth grows. Constants pinned equal to the shader's.
+- [ ] A3. A viewmodel instance packs the opt-out; world instances pack zeros.
+- [ ] B1. A player walking, sprinting and dashing at an NPC never ends a tick inside the distance; walking past at just over it is unimpeded.
+- [ ] B2. An NPC chasing a still player stops at the distance and never moves the player.
+- [ ] B3. A player walking into a still teammate moves them; the same walk into a teammate against a wall stops.
+- [ ] B4. Two bodies on one spot separate in open floor and in a corner, with no static overlap.
+- [ ] B5. A corpse, a `down` body and a body one floor up have no effect.
+- [ ] B6. A jab-range NPC still reaches and hits a still player.
+- [ ] C1. With still bodies, prediction and host agree: no correction in the relay harness.
+- [ ] C2. Walking against a moving NPC under the dev lag profile: every correction smooths, none snaps.
+- [ ] C3. Replay of an unchanged history reproduces the prediction exactly.
+
+Manual, owner:
+
+- [ ] M1. Press into each enemy model and a teammate, looking up, down and level: no model interior shows.
+- [ ] M2. A melee enemy at strike range draws whole; only a limb reaching the camera breaks up.
+- [ ] M3. Two-machine co-op with injected latency: no visible snagging against enemies or teammates.
+- [ ] M4. GPU time on the Mac with a crowd on screen: `skinned_mesh` pass before and after track A, since `discard` can cost early depth.
+
+## Open
+
+- None blocking track A. Decisions 4–6 await the owner's read before track B.

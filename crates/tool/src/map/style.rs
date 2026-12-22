@@ -6,10 +6,6 @@
 
 use super::document::{Face, SurfaceField};
 
-/// `vm::correct`'s default epsilon: how near a value must lie to its
-/// snapped form to snap.
-pub(crate) const CORRECT_EPSILON: f64 = 0.001;
-
 /// A key line: no indentation, quoted key and value.
 pub(crate) fn property_line(key: &str, value: &str, newline: &str) -> String {
     format!("\"{key}\" \"{value}\"{newline}")
@@ -101,23 +97,11 @@ fn non_finite(value: f64) -> String {
 
 /// TrenchBroom quotes a name only when it is empty or holds a quote, a
 /// backslash, a space or a tab.
-fn texture_name(name: &str) -> String {
+pub(crate) fn texture_name(name: &str) -> String {
     if name.is_empty() || name.contains(['"', '\\', ' ', '\t']) {
         format!("\"{name}\"")
     } else {
         name.to_string()
-    }
-}
-
-/// TrenchBroom's `vm::correct`: `value` rounded to the nearest multiple of
-/// `2^-decimals`, kept when it lies within [`CORRECT_EPSILON`] of `value`.
-pub(crate) fn correct(value: f64, decimals: u32) -> f64 {
-    let scale = f64::from(1u32 << decimals);
-    let rounded = (value * scale).round() / scale;
-    if (value - rounded).abs() < CORRECT_EPSILON {
-        rounded
-    } else {
-        value
     }
 }
 
@@ -162,7 +146,7 @@ pub(crate) fn stream_number(value: f64) -> String {
 /// then streamed.
 pub(crate) fn origin_value(origin: glam::DVec3) -> String {
     [origin.x, origin.y, origin.z]
-        .map(|coordinate| stream_number(correct(coordinate, 0)))
+        .map(|coordinate| stream_number(super::vm::correct(coordinate, 0)))
         .join(" ")
 }
 
@@ -210,16 +194,5 @@ mod tests {
         }
         assert_eq!(stream_number(f64::NAN), "nan");
         assert_eq!(stream_number(f64::NEG_INFINITY), "-inf");
-    }
-
-    #[test]
-    fn correct_snaps_by_the_distance_to_the_snapped_value() {
-        // 1.0004 lies within 0.001 of 1 on a 1/16 grid; comparing it with
-        // the unscaled 16 would keep it.
-        assert_eq!(correct(1.0004, 4), 1.0);
-        assert_eq!(correct(16.0002, 4), 16.0);
-        assert_eq!(correct(1.03, 4), 1.03);
-        assert_eq!(correct(63.9995, 0), 64.0);
-        assert_eq!(correct(0.5, 0), 0.5);
     }
 }

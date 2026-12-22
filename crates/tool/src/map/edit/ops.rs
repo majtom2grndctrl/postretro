@@ -5,14 +5,15 @@
 
 use glam::DVec3;
 
-use super::translate;
 use super::{Post, Transaction};
-use crate::map::document::{Brush, Entity, NodeId, SurfaceField};
+use super::{translate, uv};
+use crate::map::document::{Brush, Entity, Face, NodeId, SurfaceField};
 use crate::map::query::diff::textures::Size;
 
 /// A group's transformation since it was made or last unlinked.
 const TRANSFORMATION_KEY: &str = "_tb_transformation";
 use crate::map::style;
+use crate::map::vm;
 
 /// Why a move whose result overflows refuses: no map can hold `inf`.
 const PAST_LIMIT: &str = "would pass the largest number a map can hold";
@@ -79,6 +80,56 @@ impl Transaction<'_> {
         owner.remove_brushes(&mask).pop()
     }
 
+    /// Give face line `line` of brush `id` texture `name`, every other byte
+    /// of the line kept. Returns the old name.
+    pub(crate) fn retexture_face(
+        &mut self,
+        id: NodeId,
+        line: usize,
+        name: &str,
+    ) -> Result<String, Refused> {
+        let (entity, held) = self.doc.brush_position(id).ok_or("the brush is gone")?;
+        let face = self.doc.entities[entity].brushes[held]
+            .faces
+            .get_mut(line)
+            .ok_or("the face is gone")?;
+        let old = face.surface.texture.clone();
+        face.set_texture(name);
+        self.require(Post::Texture {
+            brush: id,
+            line,
+            texture: name.to_string(),
+        });
+        Ok(old)
+    }
+
+    /// Put `face` at face line `line` of brush `id`: a face edit's result,
+    /// the line's points unchanged. A face whose line text the edit kept
+    /// prints that text; one whose text it dropped prints through `style`.
+    /// The lead text before the line, comments and blank lines, stays.
+    /// Returns the face it replaced.
+    pub(crate) fn replace_face(
+        &mut self,
+        id: NodeId,
+        line: usize,
+        face: Face,
+    ) -> Result<Face, Refused> {
+        let (entity, held) = self.doc.brush_position(id).ok_or("the brush is gone")?;
+        let slot = self.doc.entities[entity].brushes[held]
+            .faces
+            .get_mut(line)
+            .ok_or("the face is gone")?;
+        let surface = Box::new(face.surface.clone());
+        let old = std::mem::replace(slot, face);
+        slot.source.lead.clone_from(&old.source.lead);
+        self.require(Post::Surface {
+            brush: id,
+            line,
+            surface,
+        });
+        Ok(old)
+    }
+
     /// Remove brush `id` from its entity.
     pub(crate) fn remove_brush(&mut self, id: NodeId) -> Result<(), Refused> {
         self.take_brush(id);
@@ -111,13 +162,21 @@ impl Transaction<'_> {
             let mut moved = self.doc.entities[entity].brushes[held].clone();
             translate::translate_brush(&mut moved, delta, size);
             // Texture coordinates are `f32`, so a far move can overflow
-            // them before the points overflow `f64`.
+            // them before the points overflow `f64`. A rotation that is not
+            // a number is the face's, not the move's (one TrenchBroom never
+            // turns into `[0, 360)`): the run's last check names the face.
             let finite = moved.faces.iter().all(|face| {
+                let rotation = uv::rotation_field(&face.surface);
                 face.points.iter().all(|point| point.is_finite())
-                    && face.surface.fields.iter().all(|field| match field {
-                        SurfaceField::Number(value) => value.is_finite(),
-                        SurfaceField::Word(_) => true,
-                    })
+                    && face
+                        .surface
+                        .fields
+                        .iter()
+                        .enumerate()
+                        .all(|(at, field)| match field {
+                            SurfaceField::Number(value) => at == rotation || value.is_finite(),
+                            SurfaceField::Word(_) => true,
+                        })
             });
             if !finite {
                 return Err(format!("the brush {PAST_LIMIT}"));
@@ -130,7 +189,7 @@ impl Transaction<'_> {
 
     /// Compose a translation by `delta` into group `id`'s
     /// `_tb_transformation`, a row-major 4×4 matrix; a result within
-    /// [`style::CORRECT_EPSILON`] of identity drops the key, as TrenchBroom
+    /// [`vm::CORRECT_EPSILON`] of identity drops the key, as TrenchBroom
     /// writes only a non-identity one. A zero move leaves the key's text
     /// alone.
     pub(crate) fn translate_group(&mut self, id: NodeId, delta: DVec3) -> Result<(), Refused> {
@@ -160,7 +219,7 @@ impl Transaction<'_> {
         // the moved brushes' own snap already absorbs.
         let identity = matrix.iter().enumerate().all(|(at, &value)| {
             let unit = if at % 5 == 0 { 1.0 } else { 0.0 };
-            (value - unit).abs() < style::CORRECT_EPSILON
+            (value - unit).abs() < vm::CORRECT_EPSILON
         });
         if matrix.iter().any(|value| !value.is_finite()) {
             return Err(format!("the group's {TRANSFORMATION_KEY} {PAST_LIMIT}"));

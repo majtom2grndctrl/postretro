@@ -207,7 +207,7 @@ and `_color`, never the emissive map or its strength (`build_pipeline.md`
     own brightness ([0, 1], 1 with no script) and color, never the range
     (`scripting.md` §10.2a). Its keys take the same ceiling as strength.
   - Faces outside every volume, movers and fluids take texture strength only.
-    Skinned models glow 0: they load only their diffuse slot.
+    Models glow at their material's strength (§7); no volume scales them.
   - The photosensitivity limiter judges each volume by what it shows
     (`rendering_pipeline.md` §7.8).
 - **Composite and fallback:** forward rendering writes `lit + emissive` into the
@@ -375,9 +375,9 @@ slot rather than slots of their own.
   `_p` or `_t`: a 1024×1024 slot across 11 mips is 5,592,404 bytes, against
   2,796,202 for `Rg8Unorm` and 1,398,101 for `R8Unorm`.
 - **Full slot:** all four channels are spent. Emissive alpha is reserved
-  (§4.5), so the next per-texel input takes diffuse alpha or a binding
-  consolidated out of the forward pass. A mip-aware exponent for specular
-  antialiasing still fits, baked into B.
+  (§4.5) and see-through textures claim diffuse alpha (§4.8), so the next
+  per-texel input takes a binding consolidated out of the forward pass. A
+  mip-aware exponent for specular antialiasing still fits, baked into B.
 - **Fallback:** no `_p` keeps the prefix `shininess` (§3, within 1–256); no
   `_t` keeps the raw-albedo highlight; neither keeps the slot's narrower form.
 - **PBR conversion:** `_p` is one minus roughness and `_t` is metallic, each
@@ -385,6 +385,23 @@ slot rather than slots of their own.
   lands on the same bytes. No tool generates either map: both are artistic
   choices. A converted material reflects its room only with an `_s` too
   (§5.4).
+
+### 4.8 See-Through Textures
+
+Decided, not yet built. A texture's class decides whether the brush wearing it is see-through. A static or mover brush with any see-through side is see-through as a whole. No entity class or editor flag says so: one fact for an author to get right.
+
+| Class | Declared by | Shots | Sight |
+|---|---|---|---|
+| Opaque | No diffuse texel under half alpha, or `surface = "opaque"` | Stop | Stop |
+| Cutout | A base-level diffuse texel under half alpha; no key forces it | Pass | Pass |
+| Translucent | `surface = "translucent"` in `materials.toml`, never alpha alone | Stop | Pass |
+
+- **Rules.** `shots` and `sight` override a see-through class per texture. Damage paths read `shots`, perception reads `sight`, and every other query, movement first, stops at every class.
+- **One baked table.** The compiler derives class and rules, and every peer reads them from the level (`build_pipeline.md` §PRL section IDs, id 64). Each triangle's shot rule joins the level content digest, because clients predict from it. Class and `sight` stay out.
+- **Structure.** A see-through brush leaves the BSP tree. It buries no face, seals no portal and holds back no leak, so opaque brushes must seal the space behind it. Its faces are still world faces: charted, lit and streamed.
+- **Light passes.** A see-through brush casts no shadow, baked or dynamic, its opaque-textured sides included, and appears in no baked reflection.
+- **Drawing.** Cutouts cut their holes in the depth pre-pass, so forward shades them under `Equal` and every depth reader sees them. Translucent faces and fluid surfaces share one sorted pass, where the unit in front draws over. Glass takes no probe reflection. Translucent `glass` takes a shallow Surface Depth; opaque `glass` stays flat (§3).
+- **Movers.** Same classes, in a second stride; until then a mover wearing one stays opaque. A see-through mover brush seals no portal. A shot that starts inside a mover brush is struck there only when every side of that brush stops shots.
 
 ---
 
@@ -536,7 +553,11 @@ Solver uses a rigid, proper socket frame at its reference pose. Invalid, sheared
 - **Binding.** The model loader binds at load, into ordinary per-model clips in the mesh's joint order. Runtime consumers never see a library.
 - **Contract.** Joints match by exact name. Library tracks are deltas from the library's rest, composed with the mesh's rest; a rig whose clips are not rest-relative cannot use a library. Root translation scales by the ratio of root rest heights. Non-root translation and all scale drop, so proportions stay the mesh's. Composition keeps the mesh's rest offset in every frame, so a mesh posed unlike its library (an A-pose on a T-pose library) plays every clip off by that difference. Matching rests is content work, not a load-time retarget: `tools/rest_to_library.py` re-rests a bound mesh onto its library's rotations, re-skinning the mesh into that pose. One mismatch is allowed: a root-only yaw. Composition carries it as a whole-body turn, root motion included, so a +Z mesh may bind a library authored facing −Z. The turn pivots about the root's rest point, not the model origin.
 - **Precedence.** Embedded clips stay valid and list first. A same-named embedded clip overrides the library's, silently.
-- **Clip events.** A glTF animation's `extras.events` lists `{ name, time }`, seconds from the clip's start, with room for an `end`. Names start with a letter or underscore and hold letters, digits and underscores. They are case-sensitive and unique within a clip. Descriptor `action.at` checks the same rule. Events belong to the clip, never the descriptor, so every character on a library shares them, and an overriding embedded clip replaces them with its own. `mixamo_to_gltf.py --event` writes them before trims run. Each trim keeps the events inside its half-open span, `[start, end)`, shifted by its start key. So an event on a cut's key belongs to the trim starting there, at time 0, never to the windup ending there. A malformed list warns, and the clip loads with no events. Host-only: clips stay outside the compatibility digest (`networking.md`). Consumer: `entity_model.md` §7c, Clip-timed attacks.
+- **Clip events.** A glTF animation's `extras.events` lists `{ name, time }`, seconds from the clip's start, with room for an `end`. Names start with a letter or underscore and hold letters, digits and underscores. They are case-sensitive and unique within a clip. Descriptor `action.at` checks the same rule. Events belong to the clip, never the descriptor, so every character on a library shares them, and an overriding embedded clip replaces them with its own. `mixamo_to_gltf.py --event` writes them before trims run. Each trim keeps the events inside its half-open span, `[start, end)`, shifted by its start key. So an event on a cut's key belongs to the trim starting there, at time 0, never to the windup ending there. A malformed list warns, and the clip loads with no events. Host-only: clips stay outside the compatibility digest (`networking.md`). Consumer: `entity_model.md` §7c, Clip-timed attacks. Decided, not yet built: an event with an `end` loads as a span, and weapon clips read events for presentation on every peer.
+- **Weapon viewmodels and arms (decided, not yet built).** Authoring contract for weapon clips (`entity_model.md` §Components).
+  - A viewmodel with clips is skinned: the loader drops animation on a model with no skin. Its travel is keyed on a joint below the root, because the loader removes net sideways and forward travel from the root joint.
+  - A weapon offers sockets `grip_r` and `grip_l`; an arms model offers `palm_r` and `palm_l` on leaf joints under the hands. Both frames match: origin at the palm's centre, −Z toward the fingertips, +Y out of the back of the hand.
+  - An arms model tags each arm chain with `poseMask` `armL` or `armR` and `handL` or `handR`, and carries a looping clip `hold` that poses the fingers. A span `release_l` or `release_r` on a view clip frees that hand.
 - **Raw data.** A model's joints and rest stay raw on load. Only two rewrites touch tracks: binding composes library tracks, and root-motion neutralization rewrites a model's own root tracks.
 - **Mechanism vs policy.** The engine names no rig. Joint names are a content contract between a library and its meshes; Mixamo policy lives in the conversion tool.
 - **Clip use.** Shipped characters play each clip as what it shows: walk for walking, run for running. Use the clips a character has, and never stand one in for another when the right one exists.

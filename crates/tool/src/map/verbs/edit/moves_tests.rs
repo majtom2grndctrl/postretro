@@ -74,7 +74,7 @@ fn refuses(bench: &Bench, args: &[&str], says: &[&str]) {
 
 /// The map's text in Standard format: the header says so and every face
 /// carries offsets, rotation and scale in place of Valve axes.
-fn standard(valve: &str) -> String {
+pub(super) fn standard(valve: &str) -> String {
     valve
         .replace("// Format: Valve", "// Format: Standard")
         .lines()
@@ -100,7 +100,7 @@ fn diff(old: &Path, new: &Path) -> serde_json::Value {
     json(&output)
 }
 
-fn write_png(path: &Path, width: u32, height: u32) {
+pub(super) fn write_png(path: &Path, width: u32, height: u32) {
     std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
     let file = std::fs::File::create(path).expect("a png");
     let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
@@ -639,4 +639,124 @@ fn diff_absorbs_the_valve_rotation_turn_of_each_locked_move() {
     keys.sort();
     assert_eq!(keys, ["kind", "moved", "new", "old"], "{report}");
     assert_eq!(entry["new"], "brush[16,8,0..80,72,64]");
+}
+
+/// The box's +z face holding rotation `rotation`.
+fn held_rotation(rotation: &str) -> String {
+    map(&[worldspawn(&[cuboid([0.0; 3], [64.0; 3], ["wall"; 6])])]).replace(
+        "wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1",
+        &format!("wall [ 1 0 0 0 ] [ 0 -1 0 0 ] {rotation} 1 1"),
+    )
+}
+
+/// A Valve 220 face holding a rotation so far below 0 that TrenchBroom's
+/// `normalize_degrees` never brings it into `[0, 360)`, so the editor's
+/// texture lock would never return: `move` refuses, exit 1, naming the
+/// face and how to clear it.
+#[test]
+fn move_refuses_a_rotation_trenchbroom_never_turns() {
+    let before = held_rotation("-1e10");
+    assert!(before.contains("-1e10"), "{before}");
+    let bench = Bench::new(&before);
+    refuses(
+        &bench,
+        &["brush[0,0,0..64,64,64]", "16,0,0"],
+        &[
+            "'brush[0,0,0..64,64,64]:+z': its rotation -10000000000 lies so far below 0 that \
+             TrenchBroom never brings it into [0, 360)",
+            "face set rotation=<angle>",
+        ],
+    );
+}
+
+/// A held rotation past the largest `f32`, `1e39`, which TrenchBroom
+/// holds as `inf`: `move` refuses, exit 1, naming the face, saying the
+/// rotation lies past the largest number, not below 0, and pointing at
+/// `face align reset`, since `face set` would turn the axes by `inf`. The
+/// face is found as read though the move re-sorts the brush's lines.
+#[test]
+fn move_refuses_a_rotation_past_the_largest_number() {
+    let before = held_rotation("1e39");
+    let bench = Bench::new(&before);
+    refuses(
+        &bench,
+        &["brush[0,0,0..64,64,64]", "16,0,0"],
+        &[
+            "'brush[0,0,0..64,64,64]:+z': its rotation lies past the largest number \
+             TrenchBroom can hold; give it one with face align reset first",
+        ],
+    );
+    let output = bench.run("move", &["brush[0,0,0..64,64,64]", "16,0,0"]);
+    assert!(!output.stderr.contains("below 0"), "{}", output.stderr);
+    ok(&bench.run_face("align", &["brush[0,0,0..64,64,64]:+z", "reset"]));
+    ok(&bench.run("move", &["brush[0,0,0..64,64,64]", "16,0,0"]));
+}
+
+/// The faces of a brush written out of TrenchBroom's plane order, so a
+/// move re-sorts them: a face the move cannot write is still named as
+/// read, with its own held rotation, not the face that held its line.
+#[test]
+fn move_names_an_unwritable_face_as_read_after_re_sorting() {
+    let text = held_rotation("-1e10");
+    let mut lines: Vec<&str> = text.lines().collect();
+    let first = lines
+        .iter()
+        .position(|line| line.starts_with('('))
+        .expect("a face line");
+    lines[first..first + 6].reverse();
+    let before = format!("{}\n", lines.join("\n"));
+    // The +z face sits on line 2 as read; the move sorts it to line 3.
+    let held = parse(&before).entities[0].brushes[0]
+        .faces
+        .iter()
+        .position(|face| {
+            face.source
+                .text
+                .as_deref()
+                .is_some_and(|line| line.contains("-1e10"))
+        });
+    assert_eq!(held, Some(2), "{before}");
+    let bench = Bench::new(&before);
+    refuses(
+        &bench,
+        &["brush[0,0,0..64,64,64]", "16,0,0"],
+        &["'brush[0,0,0..64,64,64]:+z': its rotation -10000000000 lies so far below 0"],
+    );
+}
+
+// Regression: an unwritable face was found as the first read face within
+// the normal tolerance, so a creased roof's second face was named as the
+// first, and read the first's held rotation.
+/// A box whose roof creases at x 32: flat, then a face tilted 1/64 over 32
+/// units, its normal some 4.9e-4 radians off the flat one's, a pair the
+/// solid test accepts. The tilted face holds a rotation past the largest
+/// `f32`; a move refuses naming it, with its own advice, not the flat face
+/// written before it. The move along x keeps the flat face's plane, so the
+/// tilted face matches no read plane and is found by its closest normal.
+#[test]
+fn move_names_the_closest_of_two_near_parallel_faces() {
+    let tilted = "( 32 0 64 ) ( 32 64 64 ) ( 64 0 63.984375 ) wall [ 1 0 0 0 ] [ 0 -1 0 0 ] \
+                  1e39 1 1\n";
+    let brush = format!("{}{tilted}", cuboid([0.0; 3], [64.0; 3], ["wall"; 6]));
+    let before = map(&[worldspawn(&[brush])]);
+    let flat = before
+        .find("( 64 64 64 ) ( 64 65 64 )")
+        .expect("the flat roof");
+    assert!(
+        flat < before.find(tilted).expect("the tilted roof"),
+        "{before}"
+    );
+    let bench = Bench::new(&before);
+    let output = bench.run("move", &["brush[0,0,0..64,64,64]", "16,0,0"]);
+    assert_eq!(output.code, 1, "{output:?}");
+    assert_eq!(bench.text(), before);
+    assert!(
+        output.stderr.contains(
+            "'brush[0,0,0..64,64,64]:(0.0005,0,1)': its rotation lies past the largest \
+                       number TrenchBroom can hold; give it one with face align reset first"
+        ),
+        "{}",
+        output.stderr
+    );
+    assert!(!output.stderr.contains(":+z'"), "{}", output.stderr);
 }

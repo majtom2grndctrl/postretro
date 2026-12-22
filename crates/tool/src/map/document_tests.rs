@@ -263,7 +263,7 @@ fn a_key_repeated_in_one_entity_is_refused_with_its_line() {
 }
 
 /// Every `.map` under `root`, recursively, editor autosaves aside.
-fn maps_under(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+pub(crate) fn maps_under(root: &std::path::Path) -> Vec<std::path::PathBuf> {
     let mut maps = Vec::new();
     let mut pending = vec![root.to_path_buf()];
     while let Some(directory) = pending.pop() {

@@ -2,6 +2,8 @@
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
+use super::alignment::alignment;
+use super::diff::textures::TextureSizes;
 use super::{
     bounds_of, container_descriptor, direct_members, kind_name, link_of, regions_json, volume_of,
     warnings_json,
@@ -31,8 +33,13 @@ fn members(index: &Index<'_>, container: Container) -> Json {
         .build()
 }
 
-/// The fields `show` prints for `object`, after `file`.
-pub(crate) fn show(index: &Index<'_>, object: ObjectId) -> Fields {
+/// The fields `show` prints for `object`, after `file`. `sizes` gives the
+/// textures of the map's content tree; only a face reads them.
+pub(crate) fn show<'s>(
+    index: &Index<'_>,
+    object: ObjectId,
+    sizes: impl FnOnce() -> &'s TextureSizes,
+) -> Fields {
     let view = &index.view;
     let descriptor = |object: ObjectId| Json::descriptor(index.descriptor(object));
     let mut fields = Fields::new()
@@ -124,6 +131,7 @@ pub(crate) fn show(index: &Index<'_>, object: ObjectId) -> Fields {
             fields.push("normal", number::normal(held.normal()));
             fields.push("texture", index.face_texture(face));
             fields.push("surface", surface_text(line));
+            fields.push("alignment", alignment(index, face, sizes()));
             if let Some(bounds) = bounds_of(index, object) {
                 fields.push("bounds", Json::bounds(&bounds));
             }

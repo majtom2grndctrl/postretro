@@ -403,8 +403,26 @@ fn textures_by_normal_dialect_by_majority_and_unwritable_names() {
         ["0,0,0..64,64,64", "--texture", "a\"b", "+z=sky"],
         ["0,0,0..64,64,64", "--texture", "rock", "+z=a\"b"],
     ] {
-        refuses(&bench, "box", &args, 1, &["double quote"]);
+        refuses(&bench, "box", &args, 2, &["double quote"]);
     }
+    // A per-face name is named by its word, and is a bad argument before
+    // the map is read.
+    refuses(
+        &bench,
+        "box",
+        &["0,0,0..64,64,64", "--texture", "rock", "+z=a\"b"],
+        2,
+        &["brush box: `+z=a\"b`: texture `a\"b` holds a double quote"],
+    );
+    let mut missing = Bench::new(&valve);
+    missing.path = format!("{}.missing", missing.path);
+    let output = brush(
+        &missing,
+        "box",
+        &["0,0,0..64,64,64", "--texture", "rock", "-x=a\"b"],
+    );
+    assert_eq!(output.code, 2, "{output:?}");
+    assert!(output.stderr.contains("`-x=a\"b`"), "{}", output.stderr);
 }
 
 #[test]
@@ -943,5 +961,33 @@ fn a_brush_entitys_origin_key_does_not_pin_its_link() {
     assert_same(
         &solids(&document.entities[4]),
         &[cuboid("200,64,0", "232,96,48")],
+    );
+}
+
+/// A new brush carried into a linked copy wraps the copy's offsets by its
+/// texture's size, by one texel for a texture not found, and warns of it,
+/// naming the texture, as `move` does.
+#[test]
+fn a_linked_carry_by_a_texture_not_found_warns() {
+    let bench = Bench::new(&stalls(64.0, false, false));
+    let output = brush(
+        &bench,
+        "box",
+        &[
+            "0,0,32..32,32,48",
+            "--texture",
+            "rock",
+            "--into",
+            "group#1",
+            "--json",
+        ],
+    );
+    ok(&output);
+    let warnings = json(&output)["warnings"].to_string();
+    assert!(
+        warnings.contains(
+            "texture `rock` is not found under the map's textures folder, so its offsets wrap by 1"
+        ),
+        "{warnings}"
     );
 }

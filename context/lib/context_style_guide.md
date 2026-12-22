@@ -212,3 +212,9 @@ Context files are the durable layer. Plans are the ephemeral layer.
 - Specs for specific features (use `context/plans/`)
 - Implementation plans or task breakdowns
 - Content that names specific functions, types, or file paths as load-bearing detail (see *Durable vs. Ephemeral Content* above)
+
+## Editing Loop
+
+_Scope: `context/lib/` and `context/plans/roadmap.md`._
+
+Edit, then review the changed text and its surroundings against this guide. Repeat until a review finds no issue. The writer reviews; no separate reviewer agent (owner, 2026-12-20).

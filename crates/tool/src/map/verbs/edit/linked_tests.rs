@@ -90,7 +90,7 @@ fn refuses(bench: &Bench, verb: &str, args: &[&str], says: &[&str]) {
 }
 
 /// Whether every link in `text` proves its instances copies.
-fn proves(text: &str) -> bool {
+pub(super) fn proves(text: &str) -> bool {
     let document = parse(text);
     let view = View::of(&document);
     let links = Links::of(&view);
@@ -1137,4 +1137,135 @@ fn linked_point_only_light_angle_minus_one_is_a_yaw() {
         let text = lit_lamps(&[("angle", "-1")], &[("angle", "89")], turned_first);
         assert!(proves(&text), "turned first: {turned_first}: {text}");
     }
+}
+
+/// A brush moved inside a linked instance: each copy's faces take the moved
+/// face carried into the copy's frame with texture lock, as TrenchBroom's
+/// sync writes them. In the quarter-turned instance that is what the copy's
+/// own move wrote; in the mirrored one each Valve 220 rotation field is the
+/// carried source's, where the copy's own move turned it by the angle from
+/// its own `u` to `v`, half a turn away. A face edit after it flags no
+/// copy.
+#[test]
+fn linked_move_carries_the_moved_face_into_each_copy() {
+    use glam::{DMat3, DVec3};
+
+    use crate::map::document::Face;
+    use crate::map::edit::{translate, uv};
+    use crate::map::geometry::Plane;
+    use crate::map::merge::linked::Motion;
+    use crate::map::query::diff::textures::TextureSizes;
+
+    let bench = Bench::new(&rooms([&[]; 3]));
+    // Every copy face takes the source's carried, its rotation field too, so
+    // the instances start as a sync leaves them.
+    ok(&bench.run("retexture", &["brush[0,0,0..64,32,16]", "stone/b"]));
+    ok(&bench.run_face("set", &["brush[0,0,0..64,32,16]", "offset=0.5,0.5"]));
+    let before = parse(&bench.text());
+    ok(&bench.run("move", &["brush[0,0,0..64,32,16]", "8,0,8"]));
+    let text = bench.text();
+    assert!(proves(&text), "{text}");
+    let after = parse(&text);
+    let sizes = TextureSizes::for_map(std::path::Path::new(&bench.path));
+    let size = |face: &Face| sizes.size(&face.surface.texture);
+    let normal = |face: &Face| Plane::from_points(&face.points).expect("a plane").normal;
+    let rotation = |face: &Face| match face.surface.fields[12] {
+        crate::map::document::SurfaceField::Number(value) => value,
+        ref other => panic!("{other:?}"),
+    };
+
+    let source = &after.entities[1].brushes[0];
+    let source_centres = translate::centres(&source.faces);
+    let instances = [
+        // The quarter turn, then 512 along x; the copy moves 0, 8, 8.
+        (
+            3,
+            DMat3::from_cols(DVec3::Y, DVec3::NEG_X, DVec3::Z),
+            DVec3::new(512.0, 0.0, 0.0),
+            DVec3::new(0.0, 8.0, 8.0),
+        ),
+        // The mirror across x, then -512 along x; the copy moves -8, 0, 8.
+        (
+            5,
+            DMat3::from_cols(DVec3::NEG_X, DVec3::Y, DVec3::Z),
+            DVec3::new(-512.0, 0.0, 0.0),
+            DVec3::new(-8.0, 0.0, 8.0),
+        ),
+    ];
+    for (entity, rotation_matrix, translation, moved_by) in instances {
+        let motion = Motion {
+            rotation: rotation_matrix,
+            translation,
+        };
+        let copy = &after.entities[entity].brushes[0];
+        let mut own_move = before.entities[entity].brushes[0].clone();
+        translate::translate_brush(&mut own_move, moved_by, |texture| sizes.size(texture));
+        for (line, face) in source.faces.iter().enumerate() {
+            let carried = uv::transform(face, source_centres[line], &motion, size(face));
+            let turned_normal = rotation_matrix * normal(face);
+            let find = |faces: &[Face]| -> Face {
+                faces
+                    .iter()
+                    .find(|held| normal(held).distance(turned_normal) < 1e-9)
+                    .expect("the copy's face")
+                    .clone()
+            };
+            let held = find(&copy.faces);
+            assert_eq!(held.surface, carried, "entity {entity}, face {line}");
+            let own = find(&own_move.faces);
+            if entity == 3 {
+                let line_of = |face: &Face| crate::map::style::face_line(face, "\n");
+                assert_eq!(
+                    line_of(&held),
+                    line_of(&own),
+                    "the turned copy's face {line}"
+                );
+            } else {
+                let turn = (rotation(&held) - rotation(&own)).rem_euclid(360.0);
+                assert_eq!(turn, 180.0, "the mirrored copy's face {line}");
+            }
+        }
+    }
+
+    let output = bench.run_face("set", &["brush[8,0,8..72,32,24]", "scale=2,2", "--json"]);
+    ok(&output);
+    assert!(notes(&output).is_empty(), "{:?}", notes(&output));
+    assert!(proves(&bench.text()));
+}
+
+/// A move inside a linked instance whose copy face drew its texture
+/// otherwise than the moved face carried gives it the carried face whole, as a face
+/// verb's carry does, and notes that copy; copies that draw alike are not
+/// noted.
+#[test]
+fn linked_move_notes_a_copy_that_drew_differently() {
+    let bench = Bench::new(&rooms([&[]; 3]));
+    ok(&bench.run("retexture", &["brush[0,0,0..64,32,16]", "stone/b"]));
+    // Nudge one face of the mirrored copy's u offset by a quarter texel:
+    // no texture is found, so offsets wrap by 1 and a whole texel would
+    // not show.
+    let text = bench.text();
+    let document = parse(&text);
+    let line = document
+        .brush_text(&document.entities[5].brushes[0])
+        .lines()
+        .find(|line| line.trim_start().starts_with('('))
+        .expect("a face line")
+        .to_string();
+    let mut words: Vec<String> = line.split(' ').map(str::to_string).collect();
+    let offset: f64 = words[20].parse().expect("a u offset");
+    words[20] = format!("{}", offset + 0.25);
+    bench.replace(&text.replacen(&line, &words.join(" "), 1));
+
+    let output = bench.run("move", &["brush[0,0,0..64,32,16]", "8,0,8", "--json"]);
+    ok(&output);
+    let notes = notes(&output);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(
+        notes[0].contains(
+            "this linked copy drew its texture differently from 'brush[0,0,0..64,32,16]:"
+        ),
+        "{notes:?}"
+    );
+    assert!(proves(&bench.text()), "{}", bench.text());
 }

@@ -38,6 +38,7 @@ fn band_batch_out() -> Rig {
 fn refuse_block_3(rig: &mut Rig) {
     rig.controller
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
             refused: vec![refusal(3)],
             pool: headroom(1),
             ..LightmapDrainOutcome::default()

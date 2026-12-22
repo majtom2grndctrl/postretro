@@ -243,7 +243,7 @@ impl GpuMirror {
                 }
             }
         }
-        for write in &plan.table_writes {
+        for write in plan.writes() {
             self.table[write.index as usize] = write.entry;
         }
     }

@@ -5,7 +5,7 @@
 // test keeps their lowered descriptors equal.
 // See: context/lib/entity_model.md §7c (Stances and attacks)
 
-import { brain, defineAttack, defineEntity, defineStance } from "postretro";
+import { brain, candidate, defineAttack, defineEntity, defineStance } from "postretro";
 import type { EntityTypeDescriptor } from "postretro";
 import { heavy, melee } from "./attack-tokens";
 
@@ -88,6 +88,7 @@ export const stanceSurfaceEntity: EntityTypeDescriptor = defineEntity({
     behavior: {
       initial: "idle",
       moveSpeed: 3,
+      candidateFilter: candidate.died.not(),
       activities: {
         idle: { animation: "idle", motion: "hold" },
         engage: {
@@ -129,6 +130,7 @@ export const stanceSurfaceEntity: EntityTypeDescriptor = defineEntity({
         },
       },
       transitions: {
+        "*": [{ to: "idle", when: brain.targetDied }],
         idle: [{ to: "engage", when: brain.hasTarget }],
         engage: [{ to: "idle", when: brain.hasTarget.not() }],
       },

@@ -7,6 +7,7 @@
 
 import {
   brain,
+  candidate,
   defense,
   defineAttack,
   defineEntity,
@@ -310,6 +311,9 @@ export const referenceEnemyEntity: EntityTypeDescriptor = defineEntity({
       moveSpeed: 3,
       attacks: [jab, slam, lunge, charge, combo, leap, claw],
       engagementRadius: CLOSE_STANDOFF,
+      // The engine leaves a dead target to the graph: this and the
+      // `targetDied` row turn it from a corpse to the next living target.
+      candidateFilter: candidate.died.not(),
       patrol: {
         mode: "pingPong",
         points: [[0, 0], [6, 0], [6, 6]],
@@ -431,6 +435,7 @@ export const referenceEnemyEntity: EntityTypeDescriptor = defineEntity({
       },
       transitions: {
         "*": [
+          { to: "patrol", when: brain.targetDied },
           // A missing target is not enough to stand down: recent damage can
           // still point at an unreached memory.
           {

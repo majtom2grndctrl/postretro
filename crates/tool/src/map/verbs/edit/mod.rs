@@ -1,14 +1,22 @@
-//! The edit verbs: `set`, `unset`, `add`, `remove`, `move`, and the geometry
-//! verbs `brush`, `push`, `clip`, `carve`, `intersect`, which make brushes
-//! and reshape them. Each opens one map, resolves its selection once against
-//! the file as read, runs its operations as one transaction, reports every
-//! object it changed, and writes atomically unless `--dry-run`.
+//! The edit verbs: `set`, `unset`, `add`, `remove`, `move`, the face verbs
+//! `retexture`, `rename-texture`, `face set`, `face align` and `face copy`,
+//! and the geometry verbs `brush`, `push`, `clip`, `carve`, `intersect`,
+//! which make brushes and reshape them. Each opens one map and reads the
+//! project manifest above it, resolves its selection once against the file
+//! as read, runs its operations as one transaction, reports every object it
+//! changed, and writes atomically unless `--dry-run`. `rename-texture`
+//! alone runs over many maps, each its own transaction, saved as one batch.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 mod add;
 mod brush;
 mod exact_args;
+mod face;
+mod face_carry;
+#[cfg(test)]
+mod face_carry_tests;
+mod faces;
 mod light;
 #[cfg(test)]
 mod light_tests;
@@ -21,19 +29,30 @@ mod lock_tests;
 mod moves;
 #[cfg(test)]
 mod moves_tests;
+mod new_face_report;
+#[cfg(test)]
+mod new_face_tests;
 mod refs;
 #[cfg(test)]
 mod refs_tests;
 mod remove;
 #[cfg(test)]
 mod remove_tests;
+mod rename_texture;
+#[cfg(test)]
+mod rename_texture_tests;
 mod reshape;
+mod retexture;
+#[cfg(test)]
+mod retexture_tests;
 mod session;
 mod set;
 #[cfg(test)]
 mod style_tests;
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod trenchbroom_tests;
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -41,6 +60,7 @@ use std::path::{Path, PathBuf};
 use super::args::Args;
 use super::{Input, Loaded, Refusal, exactly_one, find_all, read_words, usage};
 use crate::map::document::{Document, NodeId};
+use crate::map::edit::new_face::{NewFaces, ProjectDefaults, Resolved};
 use crate::map::editor::{self, Detector};
 use crate::map::index::Index;
 use crate::map::lost_write;
@@ -48,6 +68,7 @@ use crate::map::output::{Failure, Output};
 use crate::map::save::{self, Opened};
 use crate::map::view::ObjectId;
 
+pub(in crate::map::verbs) use face::COMMANDS as FACE_COMMANDS;
 use session::check_lock;
 pub(crate) use session::record_write;
 pub(super) use session::{Common, Notes, Session};
@@ -59,6 +80,9 @@ pub(crate) const EDIT_VERBS: &[&str] = &[
     "add",
     "remove",
     "move",
+    "retexture",
+    "rename-texture",
+    "face",
     "brush",
     "push",
     "clip",
@@ -92,7 +116,8 @@ impl Seams<'static> {
 pub(in crate::map::verbs) fn switches(verb: &str) -> &'static [&'static str] {
     match verb {
         "set" | "add" => &["--dry-run", "--undeclared", "--force-lock", "--with-refs"],
-        "brush" | "push" | "clip" | "carve" | "intersect" => &["--dry-run", "--force-lock"],
+        "retexture" | "rename-texture" | "face" | "brush" | "push" | "clip" | "carve"
+        | "intersect" => &["--dry-run", "--force-lock"],
         _ => &["--dry-run", "--force-lock", "--with-refs"],
     }
 }
@@ -112,6 +137,7 @@ pub(in crate::map::verbs) fn valued(verb: &str) -> &'static [&'static str] {
             "--sides",
             "--wall",
         ],
+        "face" => &["--resolve", "--wrap"],
         "push" => &["--resolve", "--by", "--grid"],
         "clip" => &["--resolve", "--keep", "--grid", "--texture"],
         "carve" | "intersect" => &["--resolve", "--cutter", "--grid", "--texture"],
@@ -131,6 +157,9 @@ pub(in crate::map::verbs) fn execute(
         "add" => add::add(args, seams),
         "remove" => remove::remove(args, seams),
         "move" => moves::move_(args, seams),
+        "retexture" => retexture::retexture(args, seams),
+        "rename-texture" => rename_texture::rename_texture(args, seams),
+        "face" => face::face(args, seams),
         "brush" => brush::brush(args, seams),
         "push" => reshape::push::push(args, seams),
         "clip" => reshape::cut::clip(args, seams),
@@ -141,12 +170,26 @@ pub(in crate::map::verbs) fn execute(
 }
 
 /// One map opened for editing, read as an [`Input`] so the read surface's
-/// selection runs on it unchanged.
+/// selection runs on it unchanged, with the new-face rule of the project
+/// above it.
 pub(super) struct Opening {
     pub(super) opened: Opened,
     pub(super) input: Input,
+    pub(super) new_faces: NewFaces,
 }
 
+impl Opening {
+    /// The alignment a new face of `texture` takes in this map as read.
+    pub(super) fn new_face(&self, texture: &str) -> Resolved {
+        self.new_faces
+            .resolve(&self.input.maps[0].document, texture)
+    }
+}
+
+/// Open `path` for an edit: read and parse the map, then read the
+/// `postretro.toml` above it, every edit verb's one manifest read, before
+/// any planning. No manifest found means TrenchBroom's built-in face
+/// defaults; one the shared reader refuses stops the edit, exit status 1.
 pub(super) fn open(path: &str) -> Result<Opening, Refusal> {
     let typed = path.to_string();
     let fail = |failure| Refusal::failure(Some(typed.clone()), failure);
@@ -158,6 +201,8 @@ pub(super) fn open(path: &str) -> Result<Opening, Refusal> {
     let opened = save::open(Path::new(path)).map_err(|message| fail(Failure::Input(message)))?;
     let document = Document::parse(opened.text.clone())
         .map_err(|error| fail(Failure::Input(error.to_string())))?;
+    let project = ProjectDefaults::above(Path::new(path))
+        .map_err(|message| fail(Failure::Refused(message)))?;
     Ok(Opening {
         opened,
         input: Input {
@@ -168,6 +213,7 @@ pub(super) fn open(path: &str) -> Result<Opening, Refusal> {
                 document,
             }],
         },
+        new_faces: NewFaces::new(project),
     })
 }
 

@@ -142,7 +142,7 @@ pub(super) fn apply(
     applier: StatusApplier,
 ) -> Option<StatusApplyOutcome> {
     let source = registry.intern_status_source("weapon.incendiary");
-    registry.apply_status(target, status, applier, source)
+    registry.apply_status(target, status, applier, source, None)
 }
 
 /// Ticks `n` times, returning the host ticks on which the target lost health.
@@ -534,7 +534,7 @@ fn status_tick_after_applier_despawn_credits_source_id() {
     let shooter = spawn(&world.rig, 100.0);
     world.tick_applying(|registry| {
         let source = registry.intern_status_source("weapon.incendiary");
-        registry.apply_status(enemy, BURNING, StatusApplier::Entity(shooter), source);
+        registry.apply_status(enemy, BURNING, StatusApplier::Entity(shooter), source, None);
     });
     world.registry().despawn(shooter).unwrap();
     world.registry().take_impact_dispatches();

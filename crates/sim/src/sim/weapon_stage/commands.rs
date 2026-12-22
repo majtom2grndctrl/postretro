@@ -36,7 +36,9 @@ use postretro_entities::components::sprite_visual::SpriteVisual;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_entities::provenance::DescriptorProvenance;
-use postretro_entities::{EntityId, EntityRegistry, EntityTypeDescriptor, Transform};
+use postretro_entities::{
+    EntityId, EntityRegistry, EntityTypeDescriptor, LiveFriendlyFire, Transform,
+};
 use postretro_foundation::{ProjectileBodyVisual, ResolutionMode, WeaponPlacementDescriptor};
 
 use super::super::{
@@ -153,6 +155,9 @@ pub fn spawn_projectile(
 
     let owner_life =
         postretro_entities::components::player_movement::life_counter(registry, owner_pawn);
+    let owner_faction = (!source.attackerless)
+        .then(|| crate::sim::allegiance::entity_faction(registry, owner_pawn))
+        .flatten();
     let component = ProjectileComponent {
         source_sounds: launch.sounds,
         predicted_visible: true,
@@ -169,6 +174,7 @@ pub fn spawn_projectile(
         damage_type: launch.damage_type,
         owner_pawn,
         owner_life,
+        owner_faction,
         owner_weapon,
         attackerless: source.attackerless,
         spawned: true,

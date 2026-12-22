@@ -106,6 +106,7 @@ fn host_shot(
         &crate::collision::moving::CombinedCollisionWorld::static_only(world),
         EnvironmentView::new(-9.81, volumes, &[]),
         &HitZoneStore::new(),
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         0.0,
         WeaponFireAuthorization::Accepted,
     )
@@ -393,6 +394,7 @@ fn client_predicted_shot_reports_the_same_fluid_splashes_as_the_host() {
         EnvironmentView::new(-9.81, &volumes, &[]),
         &EntityRegistry::new(),
         &HitZoneStore::new(),
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         0.0,
         shot,
     );

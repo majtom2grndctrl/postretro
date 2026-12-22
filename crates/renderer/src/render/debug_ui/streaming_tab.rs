@@ -355,14 +355,15 @@ fn lightmap_sections(d: &LightmapStreamingLiveDiagnostics) -> [StreamingSection;
                 ),
                 (
                     "Not resident, block-frames: budget / renderer drain / deferred / hold / \
-                     stream / refused / failed",
+                     stream / frame budget / refused / failed",
                     format!(
-                        "{} / {} / {} / {} / {} / {} / {}",
+                        "{} / {} / {} / {} / {} / {} / {} / {}",
                         d.miss_buckets.held_by_drain_budget,
                         d.miss_buckets.awaiting_renderer_drain,
                         d.miss_buckets.deferred_by_pool,
                         d.miss_buckets.waiting_on_hold,
                         d.miss_buckets.waiting_on_stream,
+                        d.miss_buckets.cut_by_frame_budget,
                         d.miss_buckets.refused,
                         d.miss_buckets.failed,
                     ),

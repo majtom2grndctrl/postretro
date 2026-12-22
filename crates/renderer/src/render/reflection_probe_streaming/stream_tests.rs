@@ -401,6 +401,40 @@ fn a_probe_placed_in_one_drain_is_drawn_from_the_next_while_the_stream_keeps_up(
     }
 }
 
+// AC 40 (P18): the probes' stream-wait count is the renderer's, from its
+// batches out: installs placed whose batch has not landed, and those batches.
+// An eviction's request out is no batch, and a landing takes its batch off.
+#[cfg(feature = "dev-tools")]
+#[test]
+fn the_probe_stream_wait_counts_the_installs_and_batches_out() {
+    let Some(mut rig) = Rig::new(
+        "the_probe_stream_wait_counts_the_installs_and_batches_out",
+        section(4, 0, 64),
+    ) else {
+        return;
+    };
+    let wait = |rig: &Rig| {
+        rig.pools
+            .stream_wait()
+            .map(|wait| (wait.items, wait.batches))
+    };
+    assert_eq!(wait(&rig), Some((0, 0)));
+    let park = rig.thread.park();
+    rig.water(play(1.0), &[], &[0, 1]);
+    rig.water(play(1.5), &[], &[2]);
+    assert_eq!(wait(&rig), Some((3, 2)));
+    rig.water(play(1.75), &[0], &[]);
+    assert_eq!(wait(&rig), Some((3, 2)), "an eviction out is no batch");
+    drop(park);
+    rig.thread.wait_idle();
+    rig.water(play(2.0), &[], &[]);
+    assert_eq!(wait(&rig), Some((1, 1)), "one batch a play drain");
+    rig.water(play(3.0), &[], &[]);
+    rig.water(play(4.0), &[], &[]);
+    assert_eq!(wait(&rig), Some((0, 0)));
+    assert_eq!(rig.pools.stream_requests_out(), 0);
+}
+
 // AC 35's and 34's renderer half (P27, P17): a settling drain lands every
 // ready batch at full weight; one asked for while settling and landed by a
 // play drain fades in from that drain, never at full weight.

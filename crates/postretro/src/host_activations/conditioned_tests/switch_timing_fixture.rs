@@ -341,6 +341,8 @@ impl Fixture {
             &Default::default(),
             &Default::default(),
             &Default::default(),
+            &Default::default(),
+            &Default::default(),
             &mut observer.client,
             &mut observer.replication,
             &mut observer.state,

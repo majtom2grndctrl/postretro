@@ -133,25 +133,25 @@ impl World {
         if tick == 0 {
             for &entity in &self.afflicted {
                 for status in 0..4 {
-                    registry.apply_status(entity, status, applier, self.source);
+                    registry.apply_status(entity, status, applier, self.source, None);
                 }
             }
             for &entity in &self.full {
                 for status in 0..4 {
                     for &applier in &self.appliers[..4] {
-                        registry.apply_status(entity, status, applier, self.source);
+                        registry.apply_status(entity, status, applier, self.source, None);
                     }
                 }
             }
         } else if tick.is_multiple_of(REAPPLY_EVERY) {
             for &entity in &self.afflicted {
-                registry.apply_status(entity, 0, applier, self.source);
-                registry.apply_status(entity, 1, applier, self.source);
+                registry.apply_status(entity, 0, applier, self.source, None);
+                registry.apply_status(entity, 1, applier, self.source, None);
             }
         }
         let rotating = self.appliers[(tick % 5) as usize];
         for &entity in &self.full {
-            registry.apply_status(entity, (tick % 4) as u16, rotating, self.source);
+            registry.apply_status(entity, (tick % 4) as u16, rotating, self.source, None);
         }
     }
 }
@@ -174,7 +174,11 @@ fn run(world: &World, mut on_impact: impl FnMut(&mut EntityRegistry)) -> Run {
         let probe = crate::alloc_probe::AllocSnapshot::arm();
         world.apply(&mut registry, tick);
         let start = Instant::now();
-        run_status_stage(&mut registry, &mut on_impact);
+        run_status_stage(
+            &mut registry,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
+            &mut on_impact,
+        );
         if measured {
             stage += start.elapsed();
             allocations += probe.allocs_since();
@@ -238,7 +242,11 @@ fn status_stage_skips_entities_without_instances() {
     }
     registry.advance_host_tick();
     let probe = crate::alloc_probe::AllocSnapshot::arm();
-    run_status_stage(&mut registry, &mut |_| panic!("no instance, no tick"));
+    run_status_stage(
+        &mut registry,
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
+        &mut |_| panic!("no instance, no tick"),
+    );
     assert_eq!(probe.allocs_since(), 0);
     assert!(registry.statuses().sets().is_empty());
 }

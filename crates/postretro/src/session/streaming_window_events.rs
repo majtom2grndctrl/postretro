@@ -365,6 +365,7 @@ counters!(LightmapCounters, LightmapStreamingLiveDiagnostics, {
     miss_deferred: |d: &LightmapStreamingLiveDiagnostics| d.miss_buckets.deferred_by_pool,
     miss_hold: |d: &LightmapStreamingLiveDiagnostics| d.miss_buckets.waiting_on_hold,
     miss_stream: |d: &LightmapStreamingLiveDiagnostics| d.miss_buckets.waiting_on_stream,
+    miss_frame_budget: |d: &LightmapStreamingLiveDiagnostics| d.miss_buckets.cut_by_frame_budget,
     miss_refused: |d: &LightmapStreamingLiveDiagnostics| d.miss_buckets.refused,
     miss_failed: |d: &LightmapStreamingLiveDiagnostics| d.miss_buckets.failed,
 });

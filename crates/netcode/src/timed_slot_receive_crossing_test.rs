@@ -175,6 +175,8 @@ impl ReplicatedStateFrame for CrossingFrame {
             &mut self.ctx.slot_table.borrow_mut(),
             &FactionRegistry::default(),
             &RefCell::new(FactionSentimentState::default()),
+            &Default::default(),
+            &Default::default(),
             &ReplicatedSlotIdentity::default(),
             &mut receiver.client,
             &mut receiver.replication,

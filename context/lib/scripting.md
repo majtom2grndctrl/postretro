@@ -52,9 +52,11 @@ The context is dropped after the data script completes. No live reference to the
 
 **Impact-policy composition.** `ModManifest.events` declares mod-global impact policies; `setupLevel`'s `events` adds level-local policies after them. Mod-global `levels` uses the same exact, case-sensitive map-tag selector as reactions. Empty or absent `levels` applies globally. Level-local entries apply to their declaring level. Composition is additive across distinct author-assigned ids. For one id, the base supplies the affected-entity filter. A matching override replaces the whole policy; the last registered matching override wins. Its filter narrows the base filter: a target must satisfy both the base tag and the override's additional tag. An override never broadens its base or runs alongside it.
 
-**Impact-policy evaluation.** Each in-tick hit freezes one pre-effect snapshot. Before the freeze, the authoritative host publishes the owning local pawn's current and maximum health from the same post-damage registry borrow. Ambient `player.health` reads therefore see fire-time health, while target-specific reads use `@impact.*`. All gates and operands for that fire read the snapshot; effects then apply before the next fire. `healthAfter` is the unfloored subtraction result, while stored health remains floored at zero. Unset per-entity numeric state reads as zero. `playAnim` names a declared mesh animation state. `despawn`, `setHealth` and NPC `target.setLifeState` accept `afterMs`. Omission applies immediately. A present zero uses the deferred queue. `setHealth` clamps the evaluated value into the target's health range. A finite positive stored result re-arms the HP death latch and clears kill credit for eligible targets. An NPC in a corpse state keeps its latch and credit until it leaves that state. A write that would revive a settled stateless NPC warns and skips (§12, NPC life states). Zero preserves the latch and credit. Depleted NPCs and NPCs in a body state pause AI and steering. Body hit rules govern whether each shot or blast reaches them (`entity_model.md` §7c, Life states and corpses). When a brain recovers, its behavior graph's rest animation (its `initial` state's) is requested immediately; the normal AI tick then selects travel or action animation as it resumes. `grantHealth` and `grantAmmo` add engine-owned resources through the same chokepoint; unlike the target-addressed effects, they address `@impact.source` (the damager) only. The source also carries a life-state read and effect. `source.inLifeState(name)` holds while the source pawn is in `name` and reads false, unwarned, for a non-player source. `source.setLifeState(name)` applies §12's `setLifeState` to the source pawn in-tick. The target carries `target.inLifeState(name)` and `target.setLifeState(name, { afterMs? })` for an NPC (§12, NPC life states). A name absent from the mod's name table skips that policy at bind with a warning naming the policy and the state; the mod's other policies still bind. Authored numeric literals must be finite; non-finite IR arithmetic resolves to zero before the effect runs. `update(ref, build)` lowers to `slot.set` with an explicit frozen input read, while `set(ref, value)` has no implicit read. Multiple writes to one slot in a fire are last-writer-wins, so update is not an atomic accumulator. Every impact runs its policies, script damage and status ticks included. Script damage evaluates on the host where it lands, in landing order: inside a fixed tick right after its damage applies, outside one at the next tick's start or at frame end, whichever comes first. A policy's live reads (`@state`, `player.health`) see whatever landed before it evaluates. A connected client discards script impacts unevaluated.
+**Impact-policy evaluation.** Each in-tick hit freezes one pre-effect snapshot. Before the freeze, the authoritative host publishes the owning local pawn's current and maximum health from the same post-damage registry borrow. Ambient `player.health` reads therefore see fire-time health, while target-specific reads use `@impact.*`. All gates and operands for that fire read the snapshot; effects then apply before the next fire. `healthAfter` is the unfloored subtraction result, while stored health remains floored at zero. Unset per-entity numeric state reads as zero. `playAnim` names a declared mesh animation state. `despawn`, `setHealth` and NPC `target.setLifeState` accept `afterMs`. Omission applies immediately. A present zero uses the deferred queue. `setHealth` clamps the evaluated value into the target's health range. A finite positive stored result re-arms the HP death latch and clears kill credit for eligible targets. An NPC in a corpse state keeps its latch and credit until it leaves that state. A write that would revive a settled stateless NPC warns and skips (§12, NPC life states). Zero preserves the latch and credit. Depleted NPCs and NPCs in a body state pause AI and steering. Body hit rules govern whether each shot or blast reaches them (`entity_model.md` §7c, Life states and corpses). When a brain recovers, its behavior graph's rest animation (its `initial` state's) is requested immediately; the normal AI tick then selects travel or action animation as it resumes. `grantHealth` and `grantAmmo` add engine-owned resources through the same chokepoint on `@impact.source` (the damager); `grantHealth` alone also addresses `@impact.target` (Allegiance in policies). The source also carries a life-state read and effect. `source.inLifeState(name)` holds while the source pawn is in `name` and reads false, unwarned, for a non-player source. `source.setLifeState(name)` applies §12's `setLifeState` to the source pawn in-tick. The target carries `target.inLifeState(name)` and `target.setLifeState(name, { afterMs? })` for an NPC (§12, NPC life states). A name absent from the mod's name table skips that policy at bind with a warning naming the policy and the state; the mod's other policies still bind. Authored numeric literals must be finite; non-finite IR arithmetic resolves to zero before the effect runs. `update(ref, build)` lowers to `slot.set` with an explicit frozen input read, while `set(ref, value)` has no implicit read. Multiple writes to one slot in a fire are last-writer-wins, so update is not an atomic accumulator. Every impact runs its policies, script damage and status ticks included. Script damage evaluates on the host where it lands, in landing order: inside a fixed tick right after its damage applies, outside one at the next tick's start or at frame end, whichever comes first. A policy's live reads (`@state`, `player.health`) see whatever landed before it evaluates. A connected client discards script impacts unevaluated.
 
-**Allegiance in policies.** Decided, not yet built (`ready/E16--combat-allegiance/`). Policies gain a target-side `grantHealth` and an `impact.damageScale` fact, the friendly-fire row's damage scale on that hit (1 with no row), so a weapon can heal allies through the grant chokepoint. Target layer and ammo grants stay refused.
+**Allegiance in policies.** `impact.target.grantHealth` adds health to the hit entity through the grant chokepoint, so a weapon can heal allies while it damages foes. It follows every chokepoint rule: clamp to max, a settled stateless NPC refuses revival, and named life states stay put. `impact.damageScale` is the friendly-fire row's damage scale on that hit (1 with no row); `impact.raw` stays the amount before the row. Target layer and ammo grants stay refused at bind: no consumer yet.
+
+**Allegiance authoring.** `postretro/combat` (§7) builds the manifest's `friendlyFire` rows, `{ fromFaction, toFaction, damage, knockback?, dispatch?, shots? }`, one per directed pair, and `friendlyFireDefaults: { sameFaction?, crossFaction? }`, written with a row's keys. One parser reads both runtimes' rows and `setFriendlyFire`'s `{ from, to, ...row }` step args alike (`scripting-core/src/data_descriptors/allegiance.rs`), so a `dispatch` list holds damage-type handles that lower as `{ kind, name }` and resolve by name. Every faction-name argument accepts the two reserved names. `shots` is the per-pair pass-through the host, client prediction and hit validation all read (`networking.md` §Combat authority, Bodies a friendly-fire row passes). Row semantics: `entity_model.md` §Components (Allegiance).
 
 **Trigger-pool composition.** `ModManifest.triggerPools` and `setupLevel`'s `triggerPools` use `{tag, arm XOR armPercentage, levels?}`. Drains warn and skip malformed entries and later duplicate tags. Each runtime accepts at most 4,096 array slots (JS `0..4095`, Luau `1..4096`); holes within that range are valid, while an oversized array warns and the whole field is ignored. For mod-global pools, empty/absent `levels` matches every level and non-empty values use exact, case-sensitive catalog-tag intersection. The active order is matching globals first, then level-local pools; a local pool with the same tag replaces the matching global. Level-local `levels` is retained for parity but does not filter the declaring level. One host-only arming pass runs at level install before `levelLoad`; its selection is neither script-observable nor wire behavior. Staged mod reload replaces global definitions and immediately recomposes active definitions without re-rolling the live level. The next install performs the new roll.
 
@@ -200,7 +202,7 @@ Declarations establish slot schemas and defaults before saved values restore. Sa
 | Kind | Holds | Count |
 |---|---|---|
 | Character | per-owner `persist: true` slots, display name, whole carried loadout | `characterSlots` |
-| Run | its character, the level and checkpoint last reached, `persist: "run"` globals, faction sentiment | `runSlots` |
+| Run | its character, the level and checkpoint last reached, `persist: "run"` globals, faction sentiment, live friendly-fire rows | `runSlots` |
 | World | `persist: true` globals: progress no run resets | one per mod |
 
 A mod's `saves` block declares both counts, each capped at 16. A mod without one gets one character and one run, created and selected at boot; that run never ends. A per-owner slot cannot declare `persist: "run"`. A single-file save from before saves existed migrates once into that shape, world file last, so an interrupted migration retries. The menu reads the `saves.characters` and `saves.runs` lists and the selected indices `saves.character` and `saves.run` (-1 for none).
@@ -223,12 +225,14 @@ Per-owner values key by the selected character's id, never a session seat; that 
 
 When its session ends (`networking.md` §Slot lifecycle), a client applies the final character its host returned, saves its character only if it participated on that connection, then restores its store as single-player:
 
-- Replicated globals and faction sentiment return to its boot world.
+- Replicated globals, faction sentiment and live friendly-fire rows return to its boot world.
 - Per-owner values move from its session seat to seat 0. A slot that never replicates keeps the client's write; a replicated persisted one keeps the latest character. A value it never received or never held comes from its saved rows.
 - Non-replicated globals keep the client's writes.
 - Crossing watchers re-arm on the restored values without firing.
 
 Live faction sentiment saves with the run as a directional sparse set. Authored factions use their names. The player and default-enemy indices use engine-reserved keys in a namespace authored faction names cannot enter. Unknown or renamed authored names warn and drop without aborting the remaining restore.
+
+Live friendly-fire rows save the same way, in the run's `friendlyFire` section, each with every default written out and its `dispatch` types by name. A row naming an undeclared faction or damage type drops whole with one warning; its pair reads the table. A row equal to its pair's table row is never saved. A run ended at the frontend keeps its live sentiment and friendly-fire rows until the next new run, Continue, or session end.
 
 ### Engine State SDK
 
@@ -332,11 +336,13 @@ The TypeScript declaration file declares both SDK module IDs:
 tree/state helpers, UI reactions, game-state refs used by UI, and theme token
 helpers. A third, `"postretro/audio"`, holds audio subsystem APIs:
 `setGhostAudio` first, then music layering. It is not re-exported from
-`"postretro"`. Moving `playSound` there is a later breaking change. Decided, not yet built (`ready/E16--combat-allegiance/`): a
-fourth, `"postretro/combat"`, holds allegiance authoring — factions, sentiment
-and friendly-fire rows, the built-in faction names, and the live sentiment and
-friendly-fire verbs. Those names leave `"postretro"`, `"postretro/ui"` and
-Luau's bare globals. A mod-root
+`"postretro"`. Moving `playSound` there is a later breaking change. A
+fourth, `"postretro/combat"` (`sdk/lib/combat.{ts,luau}`), holds allegiance
+authoring: `defineFaction`, `sentiment` and `friendlyFire` rows, the built-in
+faction names `playerFaction` and `defaultEnemyFaction`, and the live verbs
+`setSentiment`, `adjustSentiment` and `setFriendlyFire`. None of them is on
+`"postretro"`, `"postretro/ui"` or a Luau bare global; damage types and impact
+policies stay in `"postretro"`. A mod-root
 `tsconfig.json` covers `start-script.ts` and every script below it, and
 resolves every module ID to the same generated declaration file. The dev mod's
 config is a byte copy of `sdk/templates/tsconfig.json`; a script-compiler test
@@ -344,8 +350,9 @@ fails when they differ, a tool test pins the template's paths to the folder the
 tool writes, and `sdk-check` resolves them in a project made from a bundle. A config under
 `scripts/` alone leaves the start script in an inferred editor project with no
 SDK types. Luau exposes the same split through literal
-`require("postretro")`, `require("postretro/ui")` and
-`require("postretro/audio")` overloads in `postretro.d.luau`. Each new module
+`require("postretro")`, `require("postretro/ui")`,
+`require("postretro/audio")` and `require("postretro/combat")` overloads in
+`postretro.d.luau`. Each new module
 ID also joins the script compiler's specifier allowlist and build-side Luau
 `require`.
 
@@ -528,7 +535,7 @@ dispatch (§12, Body order). Trigger `on_fire` /
 the tick-context slot table. Only slot writes have that in-tick trigger
 surface: a consequential system reaction that
 writes an engine-owned overlay rather than a tick-context slot — the runtime
-sentiment verbs — drains at frame-end from every source,
+sentiment verbs and `setFriendlyFire` — drains at frame-end from every source,
 trigger fires included, so it lands the next tick with no same-tick visibility.
 `setGhostAudio` is another target-less system reaction,
 from `postretro/audio`. Like ghost-link handle steps, it applies on the host
@@ -588,7 +595,7 @@ its connection establishes, leaves its modal stack untouched, and warns once
 per firing source and verb. The client still changes level, but only by
 following the host's relevel (`networking.md` §Slot lifecycle).
 
-**Save verbs.** `selectCharacter`, `createCharacter`, `deleteCharacter`, `continueRun`, `newRun` and `deleteRun` take a slot index. They are machine-local and run only at the frontend. In a played level and on a connected client each is refused with a warning, changing nothing. A host at its frontend may only Continue its own character's run or start a `newRun`; connected players follow into the level. Once `continueRun` or `newRun` queues its level, later verbs in that reaction are refused. A slot whose file this build cannot read stays occupied; only a delete touches it. `createCharacter` takes its name from `ui.textEntry` when its step fires, so a later step that empties the entry keeps the name. `newRun` needs a selected character and starts with it as it stands, resets run-scoped slots and faction sentiment, and writes only into an empty slot or that character's own run. A run whose character or level is gone refuses Continue. A failed run load ends the run and returns to the frontend. What each reload restores: §5.
+**Save verbs.** `selectCharacter`, `createCharacter`, `deleteCharacter`, `continueRun`, `newRun` and `deleteRun` take a slot index. They are machine-local and run only at the frontend. In a played level and on a connected client each is refused with a warning, changing nothing. A host at its frontend may only Continue its own character's run or start a `newRun`; connected players follow into the level. Once `continueRun` or `newRun` queues its level, later verbs in that reaction are refused. A slot whose file this build cannot read stays occupied; only a delete touches it. `createCharacter` takes its name from `ui.textEntry` when its step fires, so a later step that empties the entry keeps the name. `newRun` needs a selected character and starts with it as it stands, resets run-scoped slots, faction sentiment and live friendly-fire rows, and writes only into an empty slot or that character's own run. A run whose character or level is gone refuses Continue. A failed run load ends the run and returns to the frontend. What each reload restores: §5.
 
 `checkpoint(name)` is a host consequence. Inside a played level on the host or in single player, it makes the named spawn set active and saves (§5). Elsewhere it does nothing.
 

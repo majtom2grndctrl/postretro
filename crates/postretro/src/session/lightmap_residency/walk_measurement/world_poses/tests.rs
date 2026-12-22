@@ -454,3 +454,32 @@ fn line_of_sight_guard_passes_a_lower_share_or_one_under_a_tenth_of_a_percent() 
     assert!(moved.invalid.is_some());
     assert!(!moved.passed());
 }
+
+// P37 (AC 22): the bake-gap gate replays at levers that lift the drain
+// budget, through the walk's own rig; the completed-reads walk's levers pin
+// a priced clock on the same rig.
+#[test]
+fn the_bake_gap_gate_replays_lifted_and_the_walk_pins_its_clock() {
+    use super::super::Rig;
+    use super::super::levers::{Levers, resolve_drain_budget};
+    use super::super::modes::ReadsMode;
+    use crate::lightmap_streaming::prl_test_fixture::StreamedLightmapPrl;
+
+    assert!(bake_gap::GATE_LEVERS.drain_budget.is_none());
+    let level = StreamedLightmapPrl::write();
+    let world = level.load();
+    let gate = Rig::new(&world, bake_gap::GATE_LEVERS, ReadsMode::CompletedReads);
+    assert!(
+        !gate.driver.mirror().model().budgets_drains(),
+        "the gate plans lifted"
+    );
+    let pinned = Levers {
+        drain_budget: resolve_drain_budget(ReadsMode::CompletedReads, None, None, None).unwrap(),
+        ..bake_gap::GATE_LEVERS
+    };
+    let walk = Rig::new(&world, pinned, ReadsMode::CompletedReads);
+    assert!(
+        walk.driver.mirror().model().budgets_drains(),
+        "the walk plans priced"
+    );
+}

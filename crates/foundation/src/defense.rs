@@ -331,6 +331,17 @@ impl DefenseVocabulary {
         self.damage_types.iter().position(|ty| ty.name == name)
     }
 
+    /// The type a hit deals when its producer names `producer`: that type,
+    /// or the default type when it names none or one this vocabulary lacks.
+    /// `None` is untyped damage.
+    pub fn dealt_type_index(&self, producer: Option<u16>) -> Option<u16> {
+        let known = |index: &u16| usize::from(*index) < self.damage_types.len();
+        producer.filter(known).or(self
+            .default_damage_type
+            .and_then(|index| u16::try_from(index).ok())
+            .filter(known))
+    }
+
     pub fn status_index(&self, name: &str) -> Option<usize> {
         self.statuses.iter().position(|status| status.name == name)
     }

@@ -9,18 +9,20 @@ use serde_json::value::RawValue;
 
 use super::loadout::LoadoutRecord;
 use super::{CURRENT_SAVE_VERSION, OLDEST_SUPPORTED_SAVE_VERSION, SaveFileError};
-use crate::scripting::state_persistence::PersistedValue;
+use crate::scripting::state_persistence::{PersistedFriendlyFire, PersistedValue};
 
 const VERSION: &str = "version";
 const LEVEL: &str = "level";
 const RUN: &str = "run";
 const SLOTS: &str = "slots";
 const FACTION_SENTIMENT: &str = "factionSentiment";
+const FRIENDLY_FIRE: &str = "friendlyFire";
 const SEATS: &str = "seats";
 
 /// The durable part of the session-state ledger. A character file is a
 /// document holding one seat record; a world file holds global slots; a run
-/// file holds a level, run-scoped global slots and faction sentiment.
+/// file holds a level, run-scoped global slots, faction sentiment and live
+/// friendly-fire rows.
 /// Connections, holds and placement are live state and have no field here.
 ///
 /// Each top-level key is a named section. A section this build does not know
@@ -34,6 +36,8 @@ pub struct LedgerDocument {
     pub slots: BTreeMap<String, PersistedValue>,
     /// Directional faction sentiment, as `state.json` stores it.
     pub faction_sentiment: BTreeMap<String, BTreeMap<String, f32>>,
+    /// Live friendly-fire rows, as `state.json` stores them.
+    pub friendly_fire: PersistedFriendlyFire,
     pub seats: Vec<SeatRecord>,
     /// Sections this build does not know, kept as their raw bytes.
     pub unknown: BTreeMap<String, Box<RawValue>>,
@@ -103,6 +107,7 @@ impl PartialEq for LedgerDocument {
             && self.run == other.run
             && self.slots == other.slots
             && self.faction_sentiment == other.faction_sentiment
+            && self.friendly_fire == other.friendly_fire
             && self.seats == other.seats
             && self.unknown.len() == other.unknown.len()
             && self
@@ -131,6 +136,7 @@ impl LedgerDocument {
             run: section(&mut sections, RUN)?,
             slots: section(&mut sections, SLOTS)?.unwrap_or_default(),
             faction_sentiment: section(&mut sections, FACTION_SENTIMENT)?.unwrap_or_default(),
+            friendly_fire: section(&mut sections, FRIENDLY_FIRE)?.unwrap_or_default(),
             seats: section(&mut sections, SEATS)?.unwrap_or_default(),
             unknown: sections,
         })
@@ -152,6 +158,9 @@ impl LedgerDocument {
         }
         if !self.faction_sentiment.is_empty() {
             sections.insert(FACTION_SENTIMENT.into(), raw(&self.faction_sentiment)?);
+        }
+        if !self.friendly_fire.is_empty() {
+            sections.insert(FRIENDLY_FIRE.into(), raw(&self.friendly_fire)?);
         }
         if !self.seats.is_empty() {
             sections.insert(SEATS.into(), raw(&self.seats)?);

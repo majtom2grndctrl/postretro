@@ -138,7 +138,7 @@ The app gate splits by **mutability**, not by subject. A value belongs to the ea
 
 **Content parity** carries everything derived from loaded content: a mod compatibility digest, the identity of the installed level, and that level's content digest. Every one of these is *designed* to become true later — a level digest at the next install, a mod digest at the next reload. So a parity mismatch **never closes the connection**. It holds the slot below participating, names which of the three diverged, and clears itself when the values agree, whichever peer moved. A parity match is necessary, not sufficient: the slot still waits for both peers to reveal the level (*Slot lifecycle*, the revealed term).
 
-Faction declarations and directional relationships are parity-gated mod content, refreshed with the mod digest after content commits. Declaration order remains meaningful because it establishes shared faction identities. Equivalent relationship encodings, including omitted or no-op overrides, canonicalize before comparison. The parity-gated content is the authored *baseline*; runtime-mutable live sentiment is host-authoritative **state**, not content — it replicates like mover phase and stays out of the content-parity digest, so a live-sentiment divergence never gates participation. Its writes are host-only by design: the host mutates and replicates, and a connected client converges on the host's values rather than writing its own. The live overlay admits only faction indices representable as `u16` and at most 4,096 diverged pairs. A write outside that transport envelope fails before changing host state. Snapshot production caches the lowered sparse set by overlay mutation generation, so unchanged frames do not rebuild it. Decided, not yet built (`ready/E16--combat-allegiance/`): friendly-fire rows take the same split. Authored and default rows are parity-gated content; the live overlay is host-written, replicated state. Clients evaluate the table, so shot pass-through predicts as the host resolves it.
+Faction declarations and directional relationships are parity-gated mod content, refreshed with the mod digest after content commits. Declaration order remains meaningful because it establishes shared faction identities. Equivalent relationship encodings, including omitted or no-op overrides, canonicalize before comparison. The parity-gated content is the authored *baseline*; runtime-mutable live sentiment is host-authoritative **state**, not content — it replicates like mover phase and stays out of the content-parity digest, so a live-sentiment divergence never gates participation. Its writes are host-only by design: the host mutates and replicates, and a connected client converges on the host's values rather than writing its own. The live overlay admits only faction indices representable as `u16` and at most 4,096 diverged pairs. A write outside that transport envelope fails before changing host state. Snapshot production caches the lowered sparse set by overlay mutation generation, so unchanged frames do not rebuild it. Friendly-fire rows take the same split. Authored and default rows are parity-gated content; the live overlay `setFriendlyFire` writes is host-written state with its own envelope of 4,096 diverged rows, riding the snapshot as its own sparse record beside sentiment's, with the same baseline and ack rules and generation cache. A row equal to its pair's table row, authored or default, is absent, so restoring a baseline sends and saves nothing. The overlay holds `dispatch` damage types by name, and the record carries them by name, as saves do. Faction indices cross as indices because the mod digest gates faction order; the digest does not cover the damage-type vocabulary, so peers may declare it in a different order or set, and an index would name a different type. A client rejects the whole record, unapplied and unacked, when a row names a type it does not declare, as it does for an unknown faction index. A content refresh rebases the overlay by name, dropping with a warning a row whose faction or type the mod no longer declares and any row now equal to its table row. Clients evaluate the table under the last record, so shot pass-through predicts as the host resolves it.
 When a content refresh changes a relationship baseline without changing faction identity, the preserved live overlay rebases before replication resets: values equal to the refreshed baseline leave the sparse set, while genuinely diverged values remain live.
 
 This overturns the earlier rule that a connection was bound to its content fingerprint for its lifetime, with a content change closing it. **Content divergence is a diagnostic to a still-connected peer, not a disconnect.** Closing would also race the design's own timing: a client's declaration for one level can still be in flight when the host installs the next, so a host that closed on mismatch would tear down a peer it had already demoted a frame earlier.
@@ -372,6 +372,7 @@ These metadata validity gates apply:
 
 - **Movement-authority metadata** (`local_player`, `last_processed_client_tick`): valid only on records carrying `PlayerMovementState`. No other record type may carry these fields.
 - **Active-weapon metadata** (`active_weapon_archetype`): valid only on records carrying `PlayerMovementState`. `None` means no weapon is equipped.
+- **Weapon action (decided, not yet built)**: an optional field with a presence flag, valid only where active-weapon metadata is. It holds a pawn's running lower, raise or reload: its kind, the host tick it began and its latched duration in whole milliseconds. It is state, not a cue, so a late joiner receives it and no end message can be lost. Every recipient gets it, the owning client included, whose predicted weapon state outranks it in that client's own view; there it only restores a reload the client cut and the host kept. Peers place their own clip by it; shots stay on the observer cue. The NPC animation state also gains a rate scale, 1 except on a `wield` clip played at the NPC's switch speed.
 - **NPC carried equipment**: an optional field with a presence flag, valid only on `descriptor:`-class records; netcode rejects the whole snapshot when another class carries it, as for misplaced active-weapon metadata. It holds the wielded weapon's canonical name (empty for none), then the carried weapons' canonical names and the worn gear names, each list sorted by name bytes with no duplicates. A false flag with any name, an unsorted or duplicated list, or a wielded name the carried list lacks is malformed. Each client composes the NPC's mounts from its own descriptors over these identities, wielded in hand and the rest holstered, as it composes a pawn's from `active_weapon_archetype`. A change draws when the render tick reaches its snapshot's tick, as enemy animation does (§Time sync); a newly materialized NPC draws its current lists at once. Absent, a client composes as for an NPC without equipment, from its own descriptors: a debug hot reload that repoints such an archetype's attack weapons reaches a client already showing the NPC only when it next materializes it. Layers, the attack gate and weapon resource state stay host-only, and the compatibility digest is unchanged: descriptors resolve locally by name.
 - **Assist facts** (`has_assist_facts` and the pair table and received required ticks it gates): valid only on a `local_player` record, empty or zero when the pawn is unflagged, and never on a despawn. Each pair radius lies in [0, 16] and each required tick count is at most 3600. The pair table is strictly ascending by network id, so no pawn has two entries; an unsorted or duplicate table fails validation.
 - **Descriptor `entity_class`**: valid on any non-despawn entity record (`FullBaseline` or `Delta`) that carries at least one finite `Transform` payload — it no longer requires `PlayerMovementState`. On despawn records, `entity_class` (and all metadata) remains invalid.
@@ -697,6 +698,8 @@ On the host seat, a client's projectile flies from the live pawn's fire origin, 
 leads the delayed avatar. It first draws at that avatar's launch point and converges
 onto its flight (§Time sync, Emergence offset); only the converged flight keeps the
 lead.
+
+**A pawn's mounted weapon changes on its presented tick (decided, not yet built).** On the host seat and on clients, a remote pawn keeps the outgoing weapon until the tick presented for that pawn reaches the change, as NPC equipment does. Today it changes on receipt, ahead of the drawn body.
 
 ## Weapon placement is content, not client-local
 
@@ -1147,8 +1150,9 @@ the impact it saw without choosing where the blast lands off that path.
 
 - **March.** Each host tick, where host projectiles advance, the host steps each open
   client splash shot's frozen path one tick against that tick's world, with movers at
-  that tick's pose. It tests world contacts only and never steps on the FIRE tick. A
-  step that starts with the shot's centre inside a mover's hull is struck where it is.
+  that tick's pose. It tests world contacts only, unless its client left undeclared
+  (*Leaving*), and never steps on the FIRE tick. A step that starts with the shot's
+  centre inside a mover's hull is struck where it is.
 - **Credit.** The first valid declared contact counts when it lies within an on-path
   tolerance of the host's frozen path. A late start's contact usually does not. FIRE
   fixes the tolerance: projectile radius, plus the launched muzzle's offset from the eye
@@ -1166,6 +1170,18 @@ the impact it saw without choosing where the blast lands off that path.
   it is refused and FIRE stands.
 - **Release.** With the declaration in hand, the blast lands before AI on the first tick
   the march reaches its deciding point.
+- **Leaving.** A client that leaves with a splash rocket in flight keeps it: the march
+  flies on and lands as that client's shot, read for the faction frozen on it at FIRE
+  against the live table on the tick it lands. A declaration that arrived but had not
+  bound binds as the client leaves, and the rocket lands where the client declared.
+  With no declaration, no client picks the point: from the leave on, the march sweeps
+  bodies as well as the world, as a host rocket does. A march already waiting at a
+  world contact for the declaration sweeps the segment from its cursor to that contact
+  for bodies. It passes each body the shot's row passes and bursts on the first it
+  stops on, which is the impact target. Path the march covered before the leave stays
+  world-only, since bodies' current poses cannot stand in for where they stood then.
+  The release sends no verdict. The client's other open shots go with it, since only its declaration could
+  land them.
 - **Observers.** A client splash rocket's display flight steps with the march and
   ends at the deciding point. It never moves backward: a declared point behind it
   leaves it where it stands, and a refusal ends it where the march stopped. Like
@@ -1179,9 +1195,9 @@ the impact it saw without choosing where the blast lands off that path.
   at its end pose, and a cue landing only after that body retired adds burst and
   sound, unflashed.
 
-Entities never cut the host path short, so a direct hit the host's flight passes by
-still detonates. The client selects only which point on the host's path counts. One
-authoritative blast still reaches every peer.
+Entities never cut a connected client's host path short, so a direct hit the host's
+flight passes by still detonates. The client selects only which point on the host's
+path counts. One authoritative blast still reaches every peer.
 
 **Corpses that pass shots.** The host
 resolves one bit per entity, true only for an NPC corpse whose life state lets shots pass
@@ -1191,6 +1207,17 @@ the enemy behind. The host refuses a record naming a body that passes shots when
 record applies, with no damage or policy. A record naming an enemy behind a body that has
 just begun to stop shots lands, since validation checks no entity occlusion
 (§World-LOS-only validation). Splash needs no bit: the host picks splash receivers.
+
+**Bodies a friendly-fire row passes.** A shot passes a body when the row from its
+attacker's faction to the body's says so for its damage type (`entity_model.md`
+§Components, Allegiance). No wire field carries faction: an instance's faction never
+changes while it lives, so a client derives each replicated body's faction from its
+class by the host's spawn rule, and reads the table the host reads. Host resolution,
+projectile flight, client prediction and declaration validation ask one predicate, so
+every machine passes the same bodies. As for corpses, the host refuses a record naming
+a body the shot passes or whose row reduces the hit to nothing, with no damage or
+policy. A projectile declaration naming such a body, direct or splash, keeps its point
+and names no target, so the body draws no impact.
 
 ### `shot_id`: the security spine
 
@@ -1463,6 +1490,8 @@ Attack modes advance `WIRE_VERSION` to 47, the application protocol to 17, `PRLH
 
 The NPC carried-equipment record field advances `WIRE_VERSION` to 48 and `SNAPSHOT_VERSION` to 30; wire 47 is refused at handshake.
 
+The friendly-fire live-row snapshot record and `AckMessage.friendly_fire_baseline` advance `WIRE_VERSION` to 49 and `SNAPSHOT_VERSION` to 31; wire 48 is refused at handshake.
+
 ## Current contract
 
 Authoritative client-server co-op provides entity baseline, delta, and despawn replication; state-slot replication; snapshot interpolation; client input streaming; prediction; and reconciliation.
@@ -1500,7 +1529,7 @@ An enemy's equipment-set draw rides this exception. It runs once, host-only, at 
 
 Projectile traps (`entity_model.md` §Components) fire only on the host, and trap state never crosses the wire. Clients see each shot through the host projectile presentation mirror, classed by the trap weapon's descriptor, or `<weapon>#<mode>` when the shot's mode supplies the projectile, and hear it through observer fire and impact cues carrying its shot id. Neither changes `WIRE_VERSION` or `SNAPSHOT_VERSION`.
 
-**Connected-client spawn suppression.** A connected client does not spawn local authoritative copies of networked descriptor entities, whether map-placed or runtime-spawned (e.g. via a `spawnFromSpawner` reaction fired through the client's own trigger/named-reaction drain paths). Both are host-authoritative: the client receives them solely as host snapshots, runtime spawns arriving `RuntimeSpawn`-classified. A `SpawnContext` runtime-spawn authority flag, set false for a connected client, enforces suppression for the runtime-spawn path (see `spawner.rs`, `session/mod.rs`). Client-side materialization builds a display copy with the descriptor's mesh, light and emitter, plus a non-damageable hit volume from an authored `health.hitbox`, so a client can hit a mesh-less target. `Brain`, `Agent`, `Health`, `Weapon`, and `Touchable` are never attached on the client. Display copies are presentation-only — they carry no local simulation state.
+**Connected-client spawn suppression.** A connected client does not spawn local authoritative copies of networked descriptor entities, whether map-placed or runtime-spawned (e.g. via a `spawnFromSpawner` reaction fired through the client's own trigger/named-reaction drain paths). Both are host-authoritative: the client receives them solely as host snapshots, runtime spawns arriving `RuntimeSpawn`-classified. A `SpawnContext` runtime-spawn authority flag, set false for a connected client, enforces suppression for the runtime-spawn path (see `spawner.rs`, `session/mod.rs`). Client-side materialization builds a display copy with the descriptor's mesh, light and emitter, plus a non-damageable hit volume from an authored `health.hitbox`, so a client can hit a mesh-less target. Another player's pawn takes its mesh and the same hit volume, since a player model need not carry hit zones; friendly fire alone decides whether a shot stops there. `Brain`, `Agent`, `Health`, `Weapon`, and `Touchable` are never attached on the client. Display copies are presentation-only — they carry no local simulation state.
 
 **Presentation state.** A light, fog volume, emissive volume or emitter write replicates as state in two cases: the host makes it under a host-only origin, or it lands on a networked entity's light or emitter, under any origin. Origin is set where each reaction drain is called, by where that drain's input is produced. Trigger residuals, player events, teleport events, AI cue, death, and mover events are host-only. levelLoad, crossings, UI presses, movement and weapon events, and observer cues run on every machine. A `wait` landing keeps the origin of the fire that parked it. A host-only fire records its writes as host-only overrides, and so does a host-only, host-mirrored or `levelLoad` `wait` landing on the host; an own-state landing records only a networked target. A client lands only machine-local steps (`scripting.md` §12, Steps after a `wait`). Classifying by source kind gets this wrong: an AI shot activation runs on every client through its observer cue. A client-local target registers on its first such write and binds to each peer's own copy by stable map identity (authored light index, fog record index, map-entity ordinal). The client checks index, kind and origin within 1 cm, warning once per mismatched binding, and drops a mismatched update; it never writes another entity. Payloads carry the written state, never bridge-sampled values, so they stay constant between writes. Animations rebase from the latest accepted snapshot's host `script_time` plus half measured RTT to the receiving clock, never ticks, so a late joiner sees a finite animation end when the host's does. A client's `levelLoad` `wait` tail instead counts the host's fixed ticks: every snapshot carries the host scheduler's level tick, the ticks it has run since this level installed, stamped after that frame's ticks and landings. The client anchors the newest accepted snapshot's level tick to its own level clock at acceptance and reads the host's tick as that level tick plus local time since, plus half the measured RTT, in ticks. The local term is capped at three snapshot intervals (6 ticks), so when snapshots stop on a live slot — a host stall, lost snapshots — the reading holds instead of running ahead. A host level change or a held slot demotes the client, which clears the anchor: there is no reading until the next snapshot. Each snapshot re-anchors the reading to the host's true count, so no error accumulates. It never reads the time-sync offset, which a host's load or stall biases for seconds. In steady play a client lands a host-timeline beat on the host's landing tick, off by about the error of its half-RTT transit estimate; during a host stall its reading runs at most the cap past the host's stamped tick plus that transit. Script time keeps a stalled frame's unclamped time while the host's tick accumulator clamps it, so only the tick count matches where the host lands its own tail. State received before clock synchronization waits for that clock. Untouched client-local ambient loops retain local phase; this contract synchronizes replicated overrides. Replication never despawns a bound entity: demotion unbinds it and leaves the client's own level content in place. An emissive volume's brightness, animation and colour replicate as a fog volume's do, bound as kind 3 by emissive record index at its brushes' union-AABB centre. A brightness write clears the animation on every peer. A clear followed by an identical install in one drain is a new run on every peer, restarting from its first sample; fog keeps the running start there. A captured record inherits a stored animation start only when the stored record describes the same run as the component, so a run replaced by an uncaptured every-machine install hands out no stale start (fog and emissive alike); an emissive re-install on a finished run's last frame captures a fresh start. Accepted edge: an every-machine curve re-installed host-only on exactly its last frame carries no start, so a client whose own run has not settled settles instead of replaying.
 

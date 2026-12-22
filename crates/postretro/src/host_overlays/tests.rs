@@ -166,6 +166,7 @@ fn marching_splash_shot(
         ),
         pawn,
         pawn_life: 0,
+        pawn_faction: None,
         weapon,
         fire_tick: 10,
         damage: 50.0,

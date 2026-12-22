@@ -5,7 +5,7 @@
 // consume their commands without threading engine services into scripting.
 // See: context/lib/scripting.md §10.4
 
-use postretro_entities::{ScriptCtx, TextEditCommand};
+use postretro_entities::TextEditCommand;
 use postretro_scripting_core::reaction_registry::ReactionError;
 #[cfg(test)]
 pub(crate) use postretro_scripting_core::reaction_registry::SystemCommandQueue;
@@ -21,82 +21,6 @@ pub use postretro_scripting_core::reaction_registry::{
 /// ClampToEdge edge-smear with no meaningful additional shake effect.
 const MAX_SHAKE_AMPLITUDE_PX: f32 = 1280.0;
 
-/// Apply one name-addressed live-sentiment write at the app's frame-end system
-/// reaction drain. The authored registry remains immutable: resolve names and
-/// the baseline while holding its read borrow, then mutate only the sparse
-/// session overlay after that borrow has dropped.
-fn apply_sentiment_write(
-    script_ctx: &ScriptCtx,
-    from: &str,
-    to: &str,
-    value: f32,
-    is_adjustment: bool,
-) -> Result<(), String> {
-    if !value.is_finite() {
-        return Err(format!(
-            "{} value must be finite, got {value}",
-            if is_adjustment {
-                "adjustSentiment delta"
-            } else {
-                "setSentiment"
-            }
-        ));
-    }
-
-    let (from_index, to_index, baseline) = {
-        let data_registry = script_ctx.data_registry.borrow();
-        let factions = &data_registry.factions;
-        let from_index = factions
-            .index_for_name(from)
-            .ok_or_else(|| format!("unknown from faction `{from}`"))?;
-        let to_index = factions
-            .index_for_name(to)
-            .ok_or_else(|| format!("unknown to faction `{to}`"))?;
-        let baseline = factions.sentiment(from_index, to_index);
-        (from_index, to_index, baseline)
-    };
-
-    // The App drain owns the primary client-authority gate. Keep the writer itself
-    // closed as well so focused callers cannot accidentally bypass that boundary.
-    // This comes after reaction input validation, so a client still observes the
-    // same invalid-value/unknown-faction rejection as the host.
-    if !script_ctx.owner_slot_writes_enabled.get() {
-        return Ok(());
-    }
-
-    let mut overlay = script_ctx.faction_sentiment.borrow_mut();
-    if is_adjustment {
-        overlay
-            .adjust(from_index, to_index, value, baseline)
-            .map_err(|error| error.to_string())?;
-    } else {
-        overlay
-            .set(from_index, to_index, value, baseline)
-            .map_err(|error| error.to_string())?;
-    }
-    Ok(())
-}
-
-/// Apply an absolute live-sentiment write queued by `setSentiment`.
-pub fn apply_set_sentiment(
-    script_ctx: &ScriptCtx,
-    from: &str,
-    to: &str,
-    value: f32,
-) -> Result<(), String> {
-    apply_sentiment_write(script_ctx, from, to, value, false)
-}
-
-/// Apply a relative live-sentiment write queued by `adjustSentiment`.
-pub fn apply_adjust_sentiment(
-    script_ctx: &ScriptCtx,
-    from: &str,
-    to: &str,
-    delta: f32,
-) -> Result<(), String> {
-    apply_sentiment_write(script_ctx, from, to, delta, true)
-}
-
 /// Register the system-reaction primitives onto `registry`:
 /// - Audio: `playSound`
 /// - Input/rumble: `rumble`
@@ -109,7 +33,7 @@ pub fn apply_adjust_sentiment(
 /// - Save verbs and checkpoints: `continueRun`, `newRun`, `deleteRun`,
 ///   `selectCharacter`, `createCharacter`, `deleteCharacter`, `checkpoint`
 /// - Slot write: `setState`
-/// - Live faction sentiment writes: `setSentiment`, `adjustSentiment`
+/// - Live allegiance writes: `setSentiment`, `adjustSentiment`, `setFriendlyFire`
 /// - Ghost bus override: `setGhostAudio`
 /// - Presentation-cell write: `cellWrite`
 /// - Text-edit: `appendText`, `backspaceText`, `clearText`
@@ -388,47 +312,7 @@ pub fn register_system_reaction_primitives(registry: &mut SystemReactionRegistry
         queue.set_state(parsed.slot, parsed.value);
         Ok(())
     });
-    // Sentiment writes are consequential system reactions like `setState`, but
-    // they intentionally stay on this app-drain route even for trigger fires:
-    // the overlay is not a tick-context slot table, so the next AI tick is the
-    // first reader that can observe the write.
-    registry.register("setSentiment", |args, queue| {
-        let parsed: SetSentimentArgs =
-            serde_json::from_value(args.clone()).map_err(|e| ReactionError::InvalidArgument {
-                reason: format!("setSentiment: failed to deserialize args: {e}"),
-            })?;
-        if !parsed.value.is_finite() {
-            return Err(ReactionError::InvalidArgument {
-                reason: format!("setSentiment: value must be finite, got {}", parsed.value),
-            });
-        }
-        queue.push(SystemReactionCommand::SetSentiment {
-            from: parsed.from,
-            to: parsed.to,
-            value: parsed.value,
-        });
-        Ok(())
-    });
-    registry.register("adjustSentiment", |args, queue| {
-        let parsed: AdjustSentimentArgs =
-            serde_json::from_value(args.clone()).map_err(|e| ReactionError::InvalidArgument {
-                reason: format!("adjustSentiment: failed to deserialize args: {e}"),
-            })?;
-        if !parsed.delta.is_finite() {
-            return Err(ReactionError::InvalidArgument {
-                reason: format!(
-                    "adjustSentiment: delta must be finite, got {}",
-                    parsed.delta
-                ),
-            });
-        }
-        queue.push(SystemReactionCommand::AdjustSentiment {
-            from: parsed.from,
-            to: parsed.to,
-            delta: parsed.delta,
-        });
-        Ok(())
-    });
+    allegiance::register_allegiance_primitives(registry);
     // `setGhostAudio` (from `postretro/audio`) is a host consequence like the
     // sentiment writes: it drains at frame end from every source and the host
     // applies it at its next fixed tick. A malformed call drops whole here.
@@ -580,22 +464,6 @@ struct SetStateArgs {
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SetSentimentArgs {
-    from: String,
-    to: String,
-    value: f32,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AdjustSentimentArgs {
-    from: String,
-    to: String,
-    delta: f32,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct CellWriteArgs {
     scope: String,
     cell: String,
@@ -615,13 +483,17 @@ struct SlotOnlyArgs {
     slot: String,
 }
 
+mod allegiance;
 mod ir_bindings;
 mod save_verbs;
+pub use allegiance::{apply_adjust_sentiment, apply_set_friendly_fire, apply_set_sentiment};
 pub use ir_bindings::{
     SystemReactionIrBindings, SystemReactionIrDispatch, SystemStateSink, apply_text_edit_command,
     is_ir_node,
 };
 
+#[cfg(test)]
+mod allegiance_tests;
 #[cfg(test)]
 mod save_verb_tests;
 #[cfg(test)]

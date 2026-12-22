@@ -305,3 +305,12 @@ const TS_AUDIO_SDK_MODULE_BLOCK: &str = include_str!("templates/audio_sdk_module
 pub fn ts_audio_sdk_module_block() -> &'static str {
     TS_AUDIO_SDK_MODULE_BLOCK
 }
+
+const TS_COMBAT_SDK_MODULE_BLOCK: &str = include_str!("templates/combat_sdk_module.d.ts");
+
+/// `declare module "postretro/combat"`: allegiance builders, verbs and the
+/// built-in faction names, appended after the audio module. Source of truth:
+/// `sdk/lib/combat.ts`.
+pub fn ts_combat_sdk_module_block() -> &'static str {
+    TS_COMBAT_SDK_MODULE_BLOCK
+}

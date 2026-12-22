@@ -82,6 +82,7 @@ pub(crate) fn host_handle_client_message_inner(
                 ack.latest_snapshot_sequence,
                 &ack.slot_baselines,
                 ack.faction_sentiment_baseline,
+                ack.friendly_fire_baseline,
             );
         }
         wire::ClientMessage::BaselineRefresh(req) => {

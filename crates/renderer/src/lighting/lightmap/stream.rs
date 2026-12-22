@@ -5,6 +5,7 @@
 #[cfg(test)]
 mod compaction_timing_measurement;
 mod counters;
+mod drain_phases;
 mod execute;
 mod growth;
 #[cfg(test)]
@@ -28,11 +29,14 @@ use std::fmt;
 
 use postretro_level_format::lightmap::{LIGHTMAP_POOL_LAYER_EDGE, LightmapHeader};
 use postretro_level_loader::{LightmapDrainBatch, LightmapDrainOutcome};
+use postretro_render_cpu::frame_budget::{BudgetClock, BudgetLimits};
 use postretro_render_cpu::lightmap_pool::{
-    BLOCK_TABLE_ENTRY_BYTES, LightmapPoolModel, PerPool, PoolKind, payload_mismatch,
+    BLOCK_TABLE_ENTRY_BYTES, LightmapBudgetLimits, LightmapBudgetStep, LightmapPoolModel, PerPool,
+    PoolKind, RESET_CLEARS_PER_DRAIN, payload_mismatch,
 };
 
 pub use counters::LightmapStreamCounters;
+pub use drain_phases::LightmapDrainPhase;
 use growth::GrowthLane;
 use landing::LightmapStream;
 use plan_worker::PlanWorker;
@@ -51,6 +55,29 @@ const WARM_STAGING_BYTES: u64 = 4 * 1024 * 1024;
 /// Staging buffers warmed at level install: the most the pool held free at
 /// once at an acquire on the measured runs.
 const WARM_STAGING_BUFFERS: usize = 4;
+
+/// A play drain's frame-thread time for its budgeted steps: the lightmap's
+/// 1.7 ms CPU share of the frame's streaming budget, less the 1.14 ms worst
+/// frame-thread work outside those steps (Mac, the slower machine). The
+/// figures are in the brief's plan.md (Measurements, "Figures for part 2",
+/// under "Checkpoint 2, permit returned at placement"):
+/// `context/plans/done/streaming-frame-bounds--lightmap-and-probes/plan.md`.
+/// A settling drain, preload's or capture's, is lifted.
+pub const LIGHTMAP_DRAIN_TIME_BUDGET: std::time::Duration = std::time::Duration::from_micros(560);
+
+// The clearing ceiling is one warmed staging buffer of entries.
+const _: () =
+    assert!(WARM_STAGING_BYTES as usize / BLOCK_TABLE_ENTRY_BYTES == RESET_CLEARS_PER_DRAIN);
+
+/// The renderer's play-drain limits: the wall clock, the time budget and the
+/// structural ceilings.
+pub(crate) fn lightmap_drain_limits() -> LightmapBudgetLimits {
+    BudgetLimits {
+        time: LIGHTMAP_DRAIN_TIME_BUDGET,
+        clock: BudgetClock::Wall,
+        ceilings: LightmapBudgetStep::CEILINGS,
+    }
+}
 
 /// A drain the renderer refused. No variant leaves any of the drain's own
 /// plan in the pools, the table or the model, and none of it was asked for,
@@ -176,6 +203,8 @@ pub(crate) struct LightmapStreamState {
     landed_effects: DrainEffects,
     failed_scratch: Vec<u32>,
     counters: LightmapStreamCounters,
+    /// Where the drain's phase clock last stopped (`drain_phases.rs`).
+    phase_mark: Option<std::time::Instant>,
     /// Each pool whose deferral at the device's layer limit was logged for this
     /// level.
     device_limit_warned: PerPool<bool>,
@@ -228,6 +257,8 @@ impl LightmapStreamState {
         model.plan_off_thread();
         model.spread_growth();
         model.land_slices_later();
+        // Play drains run on the frame's time budget.
+        model.budget_drains(lightmap_drain_limits());
         let format = PoolFormat::from_header(&plan.header);
         let pools = PerPool::from_fn(|kind| {
             let pool = model.pool(kind);
@@ -289,6 +320,7 @@ impl LightmapStreamState {
             landed_effects: DrainEffects::default(),
             failed_scratch: Vec::new(),
             counters,
+            phase_mark: None,
             device_limit_warned: PerPool::both(false),
             post_hold_due: false,
             planner: PlanWorker::spawn(),
@@ -348,7 +380,12 @@ impl LightmapStreamState {
     }
 
     pub(crate) fn counters(&self) -> LightmapStreamCounters {
-        self.counters
+        let (stream_wait_pairs, batches_out) = self.stream.wait();
+        LightmapStreamCounters {
+            stream_wait_pairs,
+            batches_out,
+            ..self.counters
+        }
     }
 
     /// Run one drain: validate, land what the stream thread built for an
@@ -381,6 +418,7 @@ impl LightmapStreamState {
         // thread counts here (tests); the stream thread counts its own.
         #[cfg(test)]
         let _streaming = crate::render::uploads::work_counters::scope();
+        self.open_phases();
         batch
             .validate_contract(self.model.block_count(), self.content_tag)
             .map_err(|error| LightmapResidencyDrainError::InvalidBatch(error.to_string()))?;
@@ -401,6 +439,7 @@ impl LightmapStreamState {
             self.stream.forget_controller();
         }
         let was_held = self.model.level_held();
+        self.end_phase(LightmapDrainPhase::Other);
         self.land_stream(queue, batch.settling)?;
         if was_held && !from_empty {
             self.model.hold_through_next_drain();
@@ -426,6 +465,7 @@ impl LightmapStreamState {
         // offered. Nothing here waits on either.
         self.offer_plan_results();
         self.growth.poll(&mut self.model, &mut self.counters);
+        self.end_phase(LightmapDrainPhase::PoolGrowth);
         let plans_before = self.model.plan_counts();
         let started = std::time::Instant::now();
         if from_empty {
@@ -433,9 +473,11 @@ impl LightmapStreamState {
         } else {
             self.model.plan_batch(&batch);
         }
+        self.end_plan_phase();
         self.fail_mismatched_payloads(&batch);
         let waiters = WaiterLoad::of(&batch);
         let held = (was_held && !from_empty) || self.model.level_held();
+        self.end_phase(LightmapDrainPhase::Other);
         let executed = match self.execute(device, queue, &mut batch.ready, held) {
             Ok(executed) => executed,
             Err(error) => {
@@ -443,20 +485,26 @@ impl LightmapStreamState {
                 return Err(error);
             }
         };
+        self.end_phase(LightmapDrainPhase::StreamSend);
         self.generation = batch.generation;
         self.record_drain(executed, started);
+        self.end_phase(LightmapDrainPhase::Other);
         // Nothing can fail the drain now: its chain and growth requests go out,
         // never before. The peaks read first, so they hold a generation this
         // drain received and then drops.
         self.hand_out_plan(plans_before);
         self.observe_pool_high_water();
         self.hand_out_growth(device, queue);
+        self.end_phase(LightmapDrainPhase::PoolGrowth);
         self.record_hold(&batch, waiters, was_held && !from_empty);
         self.warn_device_limit_once();
         // What landed stands even in a drain that failed after it, so a
         // failed drain leaves its effects to the next.
         let effects = std::mem::take(&mut self.landed_effects);
-        Ok((self.outcome(batch), effects))
+        self.end_phase(LightmapDrainPhase::Other);
+        let outcome = self.outcome(batch);
+        self.end_phase(LightmapDrainPhase::Outcome);
+        Ok((outcome, effects))
     }
 
     /// Count the level hold this drain left, and what the first batch after
@@ -559,12 +607,14 @@ impl LightmapStreamState {
     fn outcome(&mut self, batch: LightmapDrainBatch) -> LightmapDrainOutcome {
         let landed = self.stream.pairs.take_report();
         let plan = self.model.plan();
-        let (deferred, dropped) = match plan.deferred.is_empty() {
+        // Deferred and cut pairs go back owned; the rest, band cuts among
+        // them, drop.
+        let (deferred, dropped) = match plan.deferred.is_empty() && plan.cut.is_empty() {
             true => (Vec::new(), batch.ready),
             false => batch
                 .ready
                 .into_iter()
-                .partition(|prepared| plan.deferred.binary_search(&prepared.block).is_ok()),
+                .partition(|prepared| plan.owned_back(prepared.block)),
         };
         self.discard_pairs(dropped);
         // Batches land in order, so with any out this drain's is.
@@ -572,6 +622,9 @@ impl LightmapStreamState {
             true => plan.installed.clone(),
             false => Vec::new(),
         };
+        // Every target unit the batch carried, applied before placing, and
+        // the frame-thread time that took: the controller's slice cost.
+        let steps = self.model.drain_steps();
         LightmapDrainOutcome {
             installed: landed.installed,
             placed,
@@ -589,6 +642,19 @@ impl LightmapStreamState {
             },
             pool: plan.report,
             held: self.model.level_held(),
+            cut: plan.cut.clone(),
+            band_cut: plan.band_cut.clone(),
+            target_units_applied: steps.target_units as usize,
+            target_apply_ns: steps.target_apply_ns,
+        }
+    }
+
+    /// Plan play drains on `limits` from now on, or lifted with `None`.
+    #[cfg(test)]
+    pub(crate) fn set_drain_limits(&mut self, limits: Option<LightmapBudgetLimits>) {
+        match limits {
+            Some(limits) => self.model.budget_drains(limits),
+            None => self.model.lift_drain_budget(),
         }
     }
 

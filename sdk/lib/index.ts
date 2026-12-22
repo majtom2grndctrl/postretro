@@ -159,8 +159,6 @@ export {
   scopeReactions,
   defineEntity,
   defineMod,
-  defineFaction,
-  sentiment,
   configureCommand,
   defineFluid,
   defineGhostStyle,

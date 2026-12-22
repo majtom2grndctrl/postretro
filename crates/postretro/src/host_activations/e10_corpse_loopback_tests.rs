@@ -395,6 +395,7 @@ fn e10_loopback_post_tick_hits_settle_both_npcs_and_publish_one_host_entry() {
             shot_id,
             pawn,
             pawn_life: 0,
+            pawn_faction: None,
             weapon,
             fire_tick,
             damage: 48.0,

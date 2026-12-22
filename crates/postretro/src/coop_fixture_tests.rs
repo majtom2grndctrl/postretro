@@ -574,6 +574,7 @@ fn assert_fixture_targets_hittable(app: &crate::App) {
                 ),
                 &registry,
                 store,
+                postretro_entities::LiveFriendlyFire::engine_defaults(),
                 0.0,
                 0.0,
             )

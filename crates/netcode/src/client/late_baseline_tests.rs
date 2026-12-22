@@ -717,6 +717,8 @@ fn late_baseline_receive_keeps_newer_slots_factions_and_presentation_clock() {
             &mut slots,
             &factions,
             &sentiment,
+            &Default::default(),
+            &Default::default(),
             &identity,
             &mut client,
             &mut replication,

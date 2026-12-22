@@ -25,12 +25,18 @@ use postretro_scripting_core::player_slots::{
 mod coop_activation_replication_test;
 #[cfg(test)]
 mod defense_slots_test;
+mod friendly_fire_sync;
+#[cfg(test)]
+mod friendly_fire_sync_tests;
+#[cfg(test)]
+pub(crate) mod mend_coop_test;
 mod owner_source;
 #[cfg(test)]
 mod player_counts_test;
 #[cfg(test)]
 mod player_slot_lookup_test;
 mod resource_projection;
+mod sparse_overlay;
 #[cfg(test)]
 mod swim_slots_test;
 #[cfg(feature = "test-support")]
@@ -40,6 +46,7 @@ use owner_source::{WeaponSlotProjection, owner_private_source_value, shared_sour
 #[cfg(test)]
 use owner_source::{descriptor_ammo_for_pawn, descriptor_weapon_cooldown_for_pawn};
 use resource_projection::{ResourceSlotProjection, record_resource_sample};
+use sparse_overlay::{RefusedOverlayBaseline, SparseOverlayReplication, accept_overlay_record};
 
 /// Version prefix folded into the schema fingerprint. Bump when the canonical byte
 /// stream's *shape* changes (a new field, a reordered tag) so an old client's
@@ -520,146 +527,57 @@ use postretro_entities::components::health::HealthComponent;
 use postretro_entities::components::inventory::{Inventory, WIELDABLE_SLOT_CAPACITY};
 use postretro_entities::components::weapon::{ReloadFeedbackConsumer, WeaponComponent};
 
-/// Baseline/delta tracker for the complete sparse faction-sentiment overlay. It
-/// deliberately does not share `ServerStateReplication`: the overlay is a dynamic
-/// set with no `StateSlotDescriptor`, while each record is still acked and repaired
-/// by the same snapshot cadence as state slots.
-#[derive(Debug)]
-struct FactionSentimentReplication {
-    current: Vec<FactionSentimentPair>,
-    /// Generation of the overlay lowered into `current`. Unchanged snapshot
-    /// frames reuse the existing allocation and pair conversion.
-    cached_generation: Option<u64>,
-    baseline_id: u32,
-    next_baseline_id: u32,
-    /// First baseline issued for the current level/schema generation. A delayed
-    /// ack from the preceding generation must not advance a freshly reset client.
-    minimum_valid_baseline_id: u32,
-    /// `client_id -> latest acknowledged complete-overlay baseline`; zero means a
-    /// newly participating client has no baseline and must receive a full set.
-    client_baselines: HashMap<u64, u32>,
-}
+/// Baseline/delta tracker for the complete sparse faction-sentiment overlay.
+type FactionSentimentReplication = SparseOverlayReplication<FactionSentimentPair>;
 
-impl Default for FactionSentimentReplication {
-    fn default() -> Self {
-        Self {
-            current: Vec::new(),
-            cached_generation: None,
-            // Baseline zero means "none held" on both sides. An empty overlay still
-            // needs a real initial baseline so a late join can clear stale local data.
-            baseline_id: 1,
-            next_baseline_id: 2,
-            minimum_valid_baseline_id: 1,
-            client_baselines: HashMap::new(),
-        }
-    }
-}
-
-impl FactionSentimentReplication {
-    fn register_client(&mut self, client_id: u64) {
-        self.client_baselines.entry(client_id).or_insert(0);
-    }
-
-    fn remove_client(&mut self, client_id: u64) {
-        self.client_baselines.remove(&client_id);
-    }
-
-    fn reset_client_baselines(&mut self) {
-        for baseline in self.client_baselines.values_mut() {
-            *baseline = 0;
-        }
-        // Give the unchanged complete set a fresh identity too. Otherwise a delayed
-        // ack from the prior level could make a reset client appear current without
-        // ever receiving the required full overlay baseline.
-        self.baseline_id = self.next_baseline_id;
-        self.minimum_valid_baseline_id = self.baseline_id;
-        self.next_baseline_id = self.next_baseline_id.wrapping_add(1).max(1);
-    }
-
+impl SparseOverlayReplication<FactionSentimentPair> {
     /// Refresh the lowered wire cache only after a live-overlay mutation.
     /// Returns whether the cache was rebuilt this call.
     fn ingest(&mut self, sentiment: &FactionSentimentState) -> Result<bool, String> {
-        if self.cached_generation == Some(sentiment.generation()) {
-            return Ok(false);
-        }
+        self.ingest_lowered(sentiment.generation(), || {
+            let count = sentiment.iter().len();
+            debug_assert_eq!(
+                MAX_FACTION_SENTIMENT_OVERRIDES, MAX_FACTION_SENTIMENT_PAIRS,
+                "engine live-overlay cap must match the registry-blind wire validator"
+            );
+            if count > MAX_FACTION_SENTIMENT_OVERRIDES {
+                return Err(format!(
+                    "{count} divergent pairs exceeds wire limit {MAX_FACTION_SENTIMENT_PAIRS}"
+                ));
+            }
 
-        let count = sentiment.iter().len();
-        debug_assert_eq!(
-            MAX_FACTION_SENTIMENT_OVERRIDES, MAX_FACTION_SENTIMENT_PAIRS,
-            "engine live-overlay cap must match the registry-blind wire validator"
-        );
-        if count > MAX_FACTION_SENTIMENT_OVERRIDES {
-            return Err(format!(
-                "{count} divergent pairs exceeds wire limit {MAX_FACTION_SENTIMENT_PAIRS}"
-            ));
-        }
-
-        let mut pairs = Vec::with_capacity(count);
-        for (from_idx, to_idx, value) in sentiment.iter() {
-            debug_assert!(from_idx <= MAX_FACTION_SENTIMENT_INDEX);
-            debug_assert!(to_idx <= MAX_FACTION_SENTIMENT_INDEX);
-            let from_idx = u16::try_from(from_idx).map_err(|_| {
-                format!("faction index {from_idx} cannot fit the u16 wire representation")
-            })?;
-            let to_idx = u16::try_from(to_idx).map_err(|_| {
-                format!("faction index {to_idx} cannot fit the u16 wire representation")
-            })?;
-            pairs.push(FactionSentimentPair {
-                from_idx,
-                to_idx,
-                value,
-            });
-        }
-        if self.current != pairs {
-            self.current = pairs;
-            self.baseline_id = self.next_baseline_id;
-            self.next_baseline_id = self.next_baseline_id.wrapping_add(1).max(1);
-        }
-        self.cached_generation = Some(sentiment.generation());
-        Ok(true)
-    }
-
-    fn apply_ack(&mut self, client_id: u64, baseline: Option<u32>) {
-        let Some(acknowledged) = baseline else {
-            return;
-        };
-        let Some(held) = self.client_baselines.get_mut(&client_id) else {
-            return;
-        };
-        // A delayed ack may name the immediately previous complete set after the
-        // host has already advanced again. Record that progress anyway: acks advance
-        // monotonically, and the client applies any newer complete set whatever
-        // reference it names. A forged future id remains outside the issued
-        // namespace and is ignored.
-        if acknowledged >= self.minimum_valid_baseline_id
-            && acknowledged < self.next_baseline_id
-            && acknowledged > *held
-        {
-            *held = acknowledged;
-        }
+            let mut pairs = Vec::with_capacity(count);
+            for (from_idx, to_idx, value) in sentiment.iter() {
+                debug_assert!(from_idx <= MAX_FACTION_SENTIMENT_INDEX);
+                debug_assert!(to_idx <= MAX_FACTION_SENTIMENT_INDEX);
+                let from_idx = u16::try_from(from_idx).map_err(|_| {
+                    format!("faction index {from_idx} cannot fit the u16 wire representation")
+                })?;
+                let to_idx = u16::try_from(to_idx).map_err(|_| {
+                    format!("faction index {to_idx} cannot fit the u16 wire representation")
+                })?;
+                pairs.push(FactionSentimentPair {
+                    from_idx,
+                    to_idx,
+                    value,
+                });
+            }
+            Ok(pairs)
+        })
     }
 
     fn produce_for_client(&self, client_id: u64) -> Option<RawFactionSentimentRecord> {
-        let held = *self.client_baselines.get(&client_id)?;
-        if held == self.baseline_id {
-            return None;
-        }
-        Some(if held == 0 {
-            RawFactionSentimentRecord {
-                kind: FACTION_SENTIMENT_RECORD_KIND_FULL_BASELINE,
-                has_baseline_ref: false,
-                baseline_ref: 0,
-                baseline_id: self.baseline_id,
-                pairs: self.current.clone(),
-            }
-        } else {
-            RawFactionSentimentRecord {
-                kind: FACTION_SENTIMENT_RECORD_KIND_DELTA,
-                has_baseline_ref: true,
-                baseline_ref: held,
-                baseline_id: self.baseline_id,
-                pairs: self.current.clone(),
-            }
+        let record = self.record_for_client(client_id)?;
+        Some(RawFactionSentimentRecord {
+            kind: if record.baseline_ref.is_some() {
+                FACTION_SENTIMENT_RECORD_KIND_DELTA
+            } else {
+                FACTION_SENTIMENT_RECORD_KIND_FULL_BASELINE
+            },
+            has_baseline_ref: record.baseline_ref.is_some(),
+            baseline_ref: record.baseline_ref.unwrap_or(0),
+            baseline_id: record.baseline_id,
+            pairs: record.entries.to_vec(),
         })
     }
 }
@@ -680,6 +598,7 @@ pub struct HostStateReplication {
     schema: Option<ReplicatedSlotSchema>,
     tracker: ServerStateReplication,
     faction_sentiment: FactionSentimentReplication,
+    friendly_fire: friendly_fire_sync::FriendlyFireReplication,
     /// Set to `true` the first time frame ingest runs. Used only in debug builds to
     /// assert the ingest-before-produce ordering contract.
     #[cfg(debug_assertions)]
@@ -692,6 +611,7 @@ impl HostStateReplication {
             schema: None,
             tracker: ServerStateReplication::new(),
             faction_sentiment: FactionSentimentReplication::default(),
+            friendly_fire: Default::default(),
             #[cfg(debug_assertions)]
             ingested: false,
         }
@@ -724,6 +644,7 @@ impl HostStateReplication {
     pub fn register_client(&mut self, client_id: u64) {
         self.tracker.register_client(client_id);
         self.faction_sentiment.register_client(client_id);
+        self.friendly_fire.register_client(client_id);
     }
 
     /// Drop a client's per-client state and owner-private values on any participation
@@ -731,6 +652,7 @@ impl HostStateReplication {
     pub(crate) fn remove_client(&mut self, client_id: u64) {
         self.tracker.remove_client(client_id);
         self.faction_sentiment.remove_client(client_id);
+        self.friendly_fire.remove_client(client_id);
     }
 
     /// The source declarations changed or the level lifetime ended. Rebuild lazily
@@ -739,6 +661,7 @@ impl HostStateReplication {
         self.schema = None;
         self.tracker.reset_schema_state();
         self.faction_sentiment.reset_client_baselines();
+        self.friendly_fire.reset_client_baselines();
         #[cfg(debug_assertions)]
         {
             self.ingested = false;
@@ -765,11 +688,14 @@ impl HostStateReplication {
         latest_snapshot_sequence: u32,
         slot_baselines: &[(u16, u32)],
         faction_sentiment_baseline: Option<u32>,
+        friendly_fire_baseline: Option<u32>,
     ) {
         self.tracker
             .apply_ack(client_id, latest_snapshot_sequence, slot_baselines);
         self.faction_sentiment
             .apply_ack(client_id, faction_sentiment_baseline);
+        self.friendly_fire
+            .apply_ack(client_id, friendly_fire_baseline);
     }
 
     /// Apply a client's `StateBaselineRefresh` request keyed by `StateSlotId` (inbound
@@ -993,6 +919,15 @@ pub struct ClientStateApply {
     /// Deltas follow the same newest-wins rule as `held_baselines`, except that an
     /// older id is adopted as a complete set (see `apply_faction_sentiment`).
     held_faction_sentiment_baseline: Option<u32>,
+    /// The last faction-sentiment set this client refused, so its resends
+    /// warn once.
+    refused_faction_sentiment_baseline: RefusedOverlayBaseline,
+    /// Complete friendly-fire overlay baseline the local overlay reflects, in
+    /// its own namespace, under the same rule.
+    held_friendly_fire_baseline: Option<u32>,
+    /// The last friendly-fire set this client refused, so its resends warn
+    /// once.
+    refused_friendly_fire_baseline: RefusedOverlayBaseline,
     /// The host wieldable slot each owner-private weapon value in the slot table
     /// describes, committed with that value. A reset clears it, so a value kept
     /// across the reset names no slot until its next baseline.
@@ -1011,6 +946,9 @@ impl ClientStateApply {
             net_schema: None,
             held_baselines: HashMap::new(),
             held_faction_sentiment_baseline: None,
+            refused_faction_sentiment_baseline: RefusedOverlayBaseline::default(),
+            held_friendly_fire_baseline: None,
+            refused_friendly_fire_baseline: RefusedOverlayBaseline::default(),
             weapon_projection: ReplicatedWeaponProjection::default(),
             timed_slot_targets: timed_slot_targets::TimedSlotTargets::default(),
             life_state_elapsed_witness: Default::default(),
@@ -1024,6 +962,9 @@ impl ClientStateApply {
         self.net_schema = None;
         self.held_baselines.clear();
         self.held_faction_sentiment_baseline = None;
+        self.refused_faction_sentiment_baseline = RefusedOverlayBaseline::default();
+        self.held_friendly_fire_baseline = None;
+        self.refused_friendly_fire_baseline = RefusedOverlayBaseline::default();
         self.weapon_projection = ReplicatedWeaponProjection::default();
         self.reset_timed_slot_targets();
     }
@@ -1034,6 +975,9 @@ impl ClientStateApply {
             && self.net_schema.is_none()
             && self.held_baselines.is_empty()
             && self.held_faction_sentiment_baseline.is_none()
+            && self.refused_faction_sentiment_baseline == RefusedOverlayBaseline::default()
+            && self.held_friendly_fire_baseline.is_none()
+            && self.refused_friendly_fire_baseline == RefusedOverlayBaseline::default()
             && self.weapon_projection == ReplicatedWeaponProjection::default()
             && self.timed_slot_targets.is_reset()
             && self.timed_slot_observations.is_empty()
@@ -1072,65 +1016,35 @@ impl ClientStateApply {
         let typed = match raw.validate() {
             Ok(record) => record,
             Err(error) => {
-                log_faction_sentiment_validation_rejection(&error);
-                return None;
-            }
-        };
-
-        let baseline_id = match &typed {
-            FactionSentimentRecord::FullBaseline { baseline_id, .. } => *baseline_id,
-            FactionSentimentRecord::Delta {
-                new_baseline_id, ..
-            } => {
-                // Each record carries the complete set, so any held baseline older
-                // than `new_baseline_id` suffices. Without one, leaving this record
-                // unacked retries safely: the host re-emits until it sees an ack.
-                // A record at the held id is a resend and is skipped. This runs
-                // only for an accepted newest snapshot, so an older id breaks
-                // newest-wins; the overlay has no refresh request, and this record
-                // already is the complete set a refresh would deliver, so adopt
-                // and ack it rather than leave the host resending forever.
-                match self.held_faction_sentiment_baseline {
-                    None => return None,
-                    Some(held) if held == *new_baseline_id => return None,
-                    Some(held) if !baseline_is_newer(*new_baseline_id, held) => {
-                        log::warn!(
-                            "[Net] faction-sentiment delta {new_baseline_id} is older than held {held}; adopting it as a complete set"
-                        );
-                    }
-                    Some(_) => {}
+                if self
+                    .refused_faction_sentiment_baseline
+                    .first_refusal(raw.baseline_id)
+                {
+                    log_faction_sentiment_validation_rejection(&error);
                 }
-                *new_baseline_id
+                return None;
             }
         };
 
-        let faction_count = factions.descriptors().len() + 2;
-        let mut replacement = FactionSentimentState::default();
-        for pair in typed.pairs() {
-            let from = usize::from(pair.from_idx);
-            let to = usize::from(pair.to_idx);
-            if from >= faction_count || to >= faction_count {
-                log::warn!(
-                    "[Net] faction-sentiment record referenced unknown faction pair ({from}, {to}); keeping existing overlay"
-                );
+        let baseline_id = accept_overlay_record(
+            self.held_faction_sentiment_baseline,
+            matches!(typed, FactionSentimentRecord::FullBaseline { .. }),
+            typed.baseline_id(),
+            "faction-sentiment",
+        )?;
+
+        let replacement = match faction_sentiment_replacement(factions, &typed) {
+            Ok(replacement) => replacement,
+            Err(error) => {
+                if self
+                    .refused_faction_sentiment_baseline
+                    .first_refusal(baseline_id)
+                {
+                    log::warn!("[Net] faction-sentiment record {error}; keeping existing overlay");
+                }
                 return None;
             }
-            let from = pair.from_idx as f32;
-            let to = pair.to_idx as f32;
-            let baseline = factions.sentiment(from, to);
-            if pair.value == baseline {
-                log::warn!(
-                    "[Net] faction-sentiment record carried baseline value for pair ({from}, {to}); keeping existing overlay"
-                );
-                return None;
-            }
-            if let Err(error) = replacement.set(from, to, pair.value, baseline) {
-                log::warn!(
-                    "[Net] faction-sentiment record pair ({from}, {to}) violates the live overlay invariant: {error}; keeping existing overlay"
-                );
-                return None;
-            }
-        }
+        };
 
         *faction_sentiment.borrow_mut() = replacement;
         self.held_faction_sentiment_baseline = Some(baseline_id);
@@ -1471,6 +1385,35 @@ impl Default for ClientStateApply {
 /// Log one stable diagnostic for a malformed faction-sentiment sparse record. The
 /// record is deliberately rejected as a whole; callers retain both the old overlay
 /// and old held baseline so a later host resend can repair it.
+/// The overlay one validated faction-sentiment record describes, or why its
+/// pairs do not resolve against this client's factions.
+fn faction_sentiment_replacement(
+    factions: &FactionRegistry,
+    typed: &FactionSentimentRecord,
+) -> Result<FactionSentimentState, String> {
+    let faction_count = factions.descriptors().len() + 2;
+    let mut replacement = FactionSentimentState::default();
+    for pair in typed.pairs() {
+        let from = usize::from(pair.from_idx);
+        let to = usize::from(pair.to_idx);
+        if from >= faction_count || to >= faction_count {
+            return Err(format!("referenced unknown faction pair ({from}, {to})"));
+        }
+        let from = pair.from_idx as f32;
+        let to = pair.to_idx as f32;
+        let baseline = factions.sentiment(from, to);
+        if pair.value == baseline {
+            return Err(format!("carried baseline value for pair ({from}, {to})"));
+        }
+        if let Err(error) = replacement.set(from, to, pair.value, baseline) {
+            return Err(format!(
+                "pair ({from}, {to}) violates the live overlay invariant: {error}"
+            ));
+        }
+    }
+    Ok(replacement)
+}
+
 fn log_faction_sentiment_validation_rejection(error: &FactionSentimentValidationError) {
     log::warn!(
         "[Net] dropping malformed faction-sentiment record; keeping existing overlay: {error}"
@@ -2824,7 +2767,7 @@ mod tests {
             })
         );
         assert_eq!(*client.weapon_projection(), fresh);
-        host.apply_ack(CLIENT_A, 0, &outcome.slot_baselines, None);
+        host.apply_ack(CLIENT_A, 0, &outcome.slot_baselines, None, None);
 
         // The host switches to a resourceless weapon in slot 1. The reload
         // values follow it, and its magazine and reserve are an authoritative
@@ -2867,7 +2810,7 @@ mod tests {
                 records.len(),
                 "the whole batch applies",
             );
-            host.apply_ack(CLIENT_A, sequence, &outcome.slot_baselines, None);
+            host.apply_ack(CLIENT_A, sequence, &outcome.slot_baselines, None, None);
             (records, outcome)
         };
         let absent_on_sidearm = Some(SlotSample {
@@ -3173,7 +3116,7 @@ mod tests {
                 records.len(),
                 "the whole batch applies",
             );
-            host.apply_ack(CLIENT_A, sequence, &outcome.slot_baselines, None);
+            host.apply_ack(CLIENT_A, sequence, &outcome.slot_baselines, None, None);
         }
         assert_eq!(
             client_table.get("player.health").unwrap().value,
@@ -3280,7 +3223,7 @@ mod tests {
 
         // This reliable Input ack was queued before the staged manifest committed,
         // but reaches the unchanged participation epoch after the host rebuilt.
-        host.apply_ack(CLIENT_A, 0, &[(objective_id.0, old_baseline)], None);
+        host.apply_ack(CLIENT_A, 0, &[(objective_id.0, old_baseline)], None, None);
         let rebuilt = host
             .produce_for_client(CLIENT_A, 1)
             .expect("participant remains registered after schema rebuild");
@@ -3584,7 +3527,7 @@ mod tests {
             })
         );
 
-        host.apply_ack(CLIENT_A, 0, &outcome.slot_baselines, None);
+        host.apply_ack(CLIENT_A, 0, &outcome.slot_baselines, None, None);
         let weapon_b = registry.spawn(postretro_entities::Transform::default());
         let weapon_b_component = registry
             .get_component::<WeaponComponent>(weapon)
@@ -4486,7 +4429,7 @@ mod tests {
                 .expect("a full baseline for the unacked objective");
             objective.baseline_id
         };
-        host.apply_ack(CLIENT_A, 1, &[(0, baseline_one)], None);
+        host.apply_ack(CLIENT_A, 1, &[(0, baseline_one)], None, None);
 
         // Now the value changes: the server emits a DELTA referencing baseline_one.
         host_table.get_mut("net.objective").unwrap().value = Some(SlotValue::Number(4.0));
@@ -4609,7 +4552,7 @@ mod tests {
         };
         let (mut in_order, mut in_order_table, acked) = new_client();
         let (_, held_a) = acked[0];
-        host.apply_ack(CLIENT_A, 0, &acked, None);
+        host.apply_ack(CLIENT_A, 0, &acked, None, None);
 
         host_table.get_mut("net.objective").unwrap().value = Some(SlotValue::Number(4.0));
         let to_b = objective_frame(&mut host, &host_table, 1);
@@ -4686,7 +4629,7 @@ mod tests {
             from_faction: "cabal".to_string(),
             to_faction: "resistance".to_string(),
             sentiment: 0.25,
-            tolerance: 3.0,
+            tolerance: Some(3.0),
             decay: None,
         }])
         .expect("fixture sentiment is valid")
@@ -4713,7 +4656,7 @@ mod tests {
             .apply_faction_sentiment(&factions, &client_overlay, Some(&first))
             .expect("full sparse set applies");
         assert_eq!(client_overlay.borrow().get(2.0, 3.0), Some(-0.75));
-        host.apply_ack(CLIENT_A, 1, &[], Some(baseline_id));
+        host.apply_ack(CLIENT_A, 1, &[], Some(baseline_id), None);
 
         host.register_client(CLIENT_B);
         let late_join = host
@@ -4742,12 +4685,12 @@ mod tests {
 
         overlay.set(2.0, 3.0, -0.5, -1.0).unwrap();
         assert!(replication.ingest(&overlay).unwrap());
-        assert_eq!(replication.current.len(), 1);
+        assert_eq!(replication.entries().len(), 1);
         assert!(!replication.ingest(&overlay).unwrap());
 
         overlay.set(2.0, 3.0, -1.0, -1.0).unwrap();
         assert!(replication.ingest(&overlay).unwrap());
-        assert!(replication.current.is_empty());
+        assert!(replication.entries().is_empty());
         assert!(!replication.ingest(&overlay).unwrap());
     }
 
@@ -4769,7 +4712,7 @@ mod tests {
         let first_baseline = client
             .apply_faction_sentiment(&factions, &client_overlay, Some(&first))
             .expect("initial full set applies");
-        host.apply_ack(CLIENT_A, 1, &[], Some(first_baseline));
+        host.apply_ack(CLIENT_A, 1, &[], Some(first_baseline), None);
 
         // Decay uses this same sparse removal operation once it reaches baseline.
         host_overlay.set(2.0, 3.0, baseline, baseline).unwrap();
@@ -4800,7 +4743,11 @@ mod tests {
 
         let mut data_registry = DataRegistry::new();
         let mut host_overlay = FactionSentimentState::default();
-        data_registry.replace_factions(old_factions.clone(), &mut host_overlay);
+        data_registry.replace_factions(
+            old_factions.clone(),
+            &mut host_overlay,
+            &mut Default::default(),
+        );
         host_overlay
             .set(2.0, 3.0, live_value, old_baseline)
             .unwrap();
@@ -4816,7 +4763,7 @@ mod tests {
         let initial_baseline = client
             .apply_faction_sentiment(&old_factions, &client_overlay, Some(&initial))
             .expect("client accepts the initial divergent set");
-        host.apply_ack(CLIENT_A, 1, &[], Some(initial_baseline));
+        host.apply_ack(CLIENT_A, 1, &[], Some(initial_baseline), None);
 
         let refreshed_factions = FactionRegistry::from_descriptors(vec![
             postretro_entities::FactionDescriptor {
@@ -4831,7 +4778,7 @@ mod tests {
             from_faction: "cabal".to_string(),
             to_faction: "resistance".to_string(),
             sentiment: live_value,
-            tolerance: 3.0,
+            tolerance: Some(3.0),
             decay: None,
         }])
         .unwrap();
@@ -4840,7 +4787,11 @@ mod tests {
         // Regression: an at-baseline pair sent after a staged reload is rejected
         // by the client, preventing the full-set baseline from ever being acked.
         let before_rebase_generation = host_overlay.generation();
-        data_registry.replace_factions(refreshed_factions, &mut host_overlay);
+        data_registry.replace_factions(
+            refreshed_factions,
+            &mut host_overlay,
+            &mut Default::default(),
+        );
         assert!(host_overlay.iter().next().is_none());
         assert_ne!(host_overlay.generation(), before_rebase_generation);
         assert_eq!(
@@ -4879,7 +4830,7 @@ mod tests {
             .expect("client accepts the normalized empty full set");
         assert!(client_overlay.borrow().iter().next().is_none());
 
-        host.apply_ack(CLIENT_A, 2, &[], Some(refreshed_baseline));
+        host.apply_ack(CLIENT_A, 2, &[], Some(refreshed_baseline), None);
         host.ingest_faction_sentiment(&host_overlay);
         assert!(
             host.produce_faction_sentiment_for_client(CLIENT_A)
@@ -4907,7 +4858,7 @@ mod tests {
         let baseline_id = client
             .apply_faction_sentiment(&factions, &client_overlay, Some(&initial))
             .expect("finite sparse record applies on the client");
-        host.apply_ack(CLIENT_A, 1, &[], Some(baseline_id));
+        host.apply_ack(CLIENT_A, 1, &[], Some(baseline_id), None);
 
         assert!(host_overlay.adjust(2.0, 3.0, f32::MAX, baseline).is_err());
         host.ingest_faction_sentiment(&host_overlay);
@@ -4947,7 +4898,7 @@ mod tests {
         // client holds, rather than forcing an unappliable current-only reference.
         host_overlay.set(2.0, 3.0, -0.5, baseline).unwrap();
         host.ingest_faction_sentiment(&host_overlay);
-        host.apply_ack(CLIENT_A, 2, &[], Some(first_baseline));
+        host.apply_ack(CLIENT_A, 2, &[], Some(first_baseline), None);
         let second = host
             .produce_faction_sentiment_for_client(CLIENT_A)
             .expect("advanced state is sent as a delta from the held baseline");
@@ -4983,7 +4934,7 @@ mod tests {
         let held_a = client
             .apply_faction_sentiment(&factions, &client_overlay, Some(&full))
             .expect("initial full set applies");
-        host.apply_ack(CLIENT_A, 0, &[], Some(held_a));
+        host.apply_ack(CLIENT_A, 0, &[], Some(held_a), None);
 
         let mut delta_to = |value: f32| {
             host_overlay.set(2.0, 3.0, value, baseline).unwrap();
@@ -5034,7 +4985,7 @@ mod tests {
             .baseline_id;
 
         host.reset_schema();
-        host.apply_ack(CLIENT_A, 2, &[], Some(old_baseline));
+        host.apply_ack(CLIENT_A, 2, &[], Some(old_baseline), None);
         let reset = host
             .produce_faction_sentiment_for_client(CLIENT_A)
             .expect("a reset client receives a new full set");

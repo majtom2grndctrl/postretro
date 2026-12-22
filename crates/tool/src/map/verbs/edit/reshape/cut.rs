@@ -181,15 +181,16 @@ fn run(verb: Verb, args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     }
     let grid = grid(name, args.value("--grid"))?;
     let texture = args.value("--texture").map(str::to_string);
+    if let Some(texture) = &texture {
+        unwritable_texture(name, texture)?;
+    }
     let opening = open(&path)?;
     let sizes = TextureSizes::for_map(std::path::Path::new(&path));
     let mut session = Session::new(&opening, args);
-    if let Some(texture) = &texture {
-        if let Some(reason) = unwritable_texture(texture) {
-            session.problems.push(reason);
-        } else if let Some(warning) = texture_warning(&sizes, texture) {
-            session.notes.warnings.push(warning);
-        }
+    if let Some(texture) = &texture
+        && let Some(warning) = texture_warning(&sizes, texture)
+    {
+        session.notes.warnings.push(warning);
     }
     let selected = session.select(&terms, args.all)?;
     let brushes = brushes_of(&mut session, &selected);
@@ -513,13 +514,20 @@ fn cut(session: &mut Session<'_>, job: &Job<'_>, held: Held, from: Option<&(Held
     let brush = held.brush(session).clone();
     let kept = planed(&brush);
     let given = given(tool.blades());
-    let fresh = Exposed::of(&brush, &source, tool.blades(), job.texture);
+    let fresh = Exposed::of(session.opening, &brush, &source, tool.blades(), job.texture);
     // A copy's new faces carry the selected brush's, as TrenchBroom's
     // linked-group sync leaves them.
     let carried = match from {
         Some((original, by)) => carried(session, *original, by, &pieces, job.tool, job.texture),
         None => Vec::new(),
     };
+    for warning in carried
+        .iter()
+        .flatten()
+        .flat_map(|carried| carried.wrap_warnings(job.sizes))
+    {
+        session.notes.warn_once(warning);
+    }
     let surface = |at: usize, plane: &Plane, points: &[DVec3; 3]| {
         carried
             .get(at)

@@ -2,6 +2,7 @@
 // Governing context: context/lib/entity_model.md
 
 pub mod agent;
+pub mod allegiance;
 pub mod ammo_reserve;
 pub mod animation;
 pub mod attack_pool;

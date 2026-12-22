@@ -106,6 +106,7 @@ mod tests {
             state_schema_fingerprint: [0; 32],
             state_records: Vec::new(),
             faction_sentiment_record: None,
+            friendly_fire_record: None,
             ghost_audio: Some(wire),
             input_playout: None,
             server_script_time: 13.0,

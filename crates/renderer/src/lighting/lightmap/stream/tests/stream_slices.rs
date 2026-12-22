@@ -166,7 +166,7 @@ fn a_reset_with_repack_slices_out_lands_them_first_and_is_not_held_for_them() {
     let thread = hold_thread(&mut stream);
     let batch = repack_batch(&mut stream);
     stream.state.set_landing_policy(LandingPolicy::Bounded);
-    stream.state.model.set_reset_entries_per_drain(1);
+    stream.state.model.set_reset_clears_ceiling(1);
     let mut views = PlannedViews::new(&stream);
     let park = thread.park();
     assert!(views.drain(&mut stream, batch).pool.lightmap.repacked);

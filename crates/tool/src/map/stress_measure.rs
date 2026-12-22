@@ -236,7 +236,15 @@ fn stress_child() {
             .sum(),
         _ => {
             assert_eq!(objects.len(), 1, "show needs one object");
-            crate::map::query::show::show(&index, objects[0])
+            let cell = std::cell::OnceCell::new();
+            let sizes = || {
+                cell.get_or_init(|| {
+                    crate::map::query::diff::textures::TextureSizes::for_map(std::path::Path::new(
+                        &path,
+                    ))
+                })
+            };
+            crate::map::query::show::show(&index, objects[0], sizes)
                 .build()
                 .to_json()
                 .len()

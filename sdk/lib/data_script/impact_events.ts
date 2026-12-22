@@ -20,7 +20,7 @@ type ImpactEffectWire =
   | { primitive: "setHealth"; target: "@impact.target"; args: { value: RuntimeValue; afterMs?: number } }
   | { primitive: "setLifeState"; target: "@impact.target"; args: { state: string; after_ms?: number } }
   | { primitive: "setState"; target: "@impact.target"; args: { name: string; value: RuntimeValue } }
-  | { primitive: "grantHealth"; target: "@impact.source"; args: { amount: RuntimeValue } }
+  | { primitive: "grantHealth"; target: "@impact.target" | "@impact.source"; args: { amount: RuntimeValue } }
   | { primitive: "grantAmmo"; target: "@impact.source"; args: { type: string; amount: RuntimeValue } }
   | { primitive: "grantLayer"; target: "@impact.source"; args: { layer: import("postretro").DefenseLayer; amount?: RuntimeValue } }
   | { primitive: "setLifeState"; target: "@impact.source"; args: { state: string } }
@@ -46,6 +46,8 @@ export interface TargetHandle {
   playAnim(clip: string): Effect;
   /** Clamp to the health range. A positive stored result re-arms HP death detection; zero preserves its latch. A settled stateless NPC refuses revival. Health writes preserve named life states. Literals must be finite, and non-finite IR arithmetic resolves to zero. */
   setHealth(value: NumberValue, opts?: { afterMs?: number }): Effect;
+  /** Add health to the hit entity through the grant chokepoint pickups use, so a mend weapon heals what it hits: `impact.target.grantHealth(impact.raw)`. A target without health warns and skips; a settled stateless NPC refuses revival. Health grants leave named life states in place. Target layer and ammo grants do not exist. */
+  grantHealth(amount: NumberValue): Effect;
   /** Whether the target NPC already occupies this state when the impact is evaluated. */
   inLifeState(name: string): BoolRef;
   /** Enter an authored NPC life state. Omit `afterMs` for an immediate change; a present zero defers it. */
@@ -119,12 +121,14 @@ export type Impact = Readonly<{
   source: SourceHandle;
   /** Points dealt: the total drained from layers and health after type multipliers and resistances. */
   amount: NumberRef;
-  /** The incoming amount after hit zones, before type and layers. */
+  /** The incoming amount after hit zones, before the friendly-fire row, type and layers. */
   raw: NumberRef;
   /** The layers' share of `amount`. */
   absorbed: NumberRef;
   /** This hit took some layer from above zero to zero. */
   broke: BoolRef;
+  /** The friendly-fire row's damage scale on this hit, 1 with no row. */
+  damageScale: NumberRef;
   /** True when the hit dealt `damageType`, the mod's default type included. */
   type(damageType: import("postretro").DamageType): BoolRef;
   /** True when this impact is a tick of `status`: guard an igniting policy with it so a burn never reapplies itself from its own ticks. */
@@ -230,6 +234,9 @@ const IMPACT_TARGET: TargetHandle = Object.freeze({
     if (opts?.afterMs !== undefined) args.afterMs = opts.afterMs;
     return impactEffect("setHealth", args);
   },
+  grantHealth(amount) {
+    return impactEffect("grantHealth", { amount: numberNode(amount) });
+  },
   inLifeState(name) {
     return boolRef({ op: "input", name: `@impact.target.inLifeState:${name}` });
   },
@@ -309,6 +316,7 @@ const IMPACT: Impact = Object.freeze({
   raw: numberRef({ op: "input", name: "@impact.raw" }),
   absorbed: numberRef({ op: "input", name: "@impact.absorbed" }),
   broke: boolRef({ op: "input", name: "@impact.broke" }),
+  damageScale: numberRef({ op: "input", name: "@impact.damageScale" }),
   type: (damageType: import("postretro").DamageType) =>
     boolRef({ op: "input", name: `@impact.type.${impactTypeName(damageType)}` }),
   status: (status: import("postretro").Status) =>

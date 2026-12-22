@@ -333,6 +333,7 @@ impl LightmapPoolModel {
         self.touched.clear();
         self.plan.clear();
         self.scratch.never_refused.clear();
+        self.scratch.try_list.clear();
         self.scratch.band_ready.clear();
         self.scratch.victims_built = false;
         self.scratch.demand_changed = false;

@@ -23,7 +23,8 @@ fn npc_equipment_file_backed_surface_has_equal_twin_ir_and_valid_mod_graphs() {
     std::fs::write(
         &entry,
         r#"
-import { defineMod, defineFaction } from "postretro";
+import { defineMod } from "postretro";
+import { defineFaction } from "postretro/combat";
 import { armor } from "./defenses";
 import { ballistic } from "./damage-types";
 import { equipmentSurfaceEntities, equipmentSurfaceReactions } from "./equipment-surface";
@@ -44,11 +45,12 @@ export default defineMod({ name: "EquipmentSurface", id: "equipment-surface", ve
         &[],
         r#"
 local sdk = require("postretro")
+local combat = require("postretro/combat")
 local fixture = require("./scripts/equipment-surface.luau")
 local defenses = require("./scripts/defenses.luau")
 local damageTypes = require("./scripts/damage-types.luau")
 return sdk.defineMod({ name = "EquipmentSurface", id = "equipment-surface", version = "1",
-  factions = { sdk.defineFaction("rifle.troopers") }, defenseLayers = { defenses.armor },
+  factions = { combat.defineFaction("rifle.troopers") }, defenseLayers = { defenses.armor },
   damageTypes = { damageTypes.ballistic },
   entities = fixture.equipmentSurfaceEntities, reactions = fixture.equipmentSurfaceReactions })
 "#,

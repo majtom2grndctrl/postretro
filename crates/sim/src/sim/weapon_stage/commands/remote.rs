@@ -21,6 +21,7 @@ pub(in crate::sim) fn run_remote_weapon_commands(
     default_weapon_placement: Option<&WeaponPlacementDescriptor>,
     collision_world: &CombinedCollisionWorld<'_>,
     hit_zone_store: &HitZoneStore,
+    friendly_fire: LiveFriendlyFire<'_>,
     anim_time: f64,
     tick_dt: f32,
 ) -> RemoteWeaponCommandResult {
@@ -324,6 +325,12 @@ pub(in crate::sim) fn run_remote_weapon_commands(
                 });
                 // Authorization, observer presentation, and the host march freeze
                 // the pose reconstructed from the same authored rules as prediction.
+                let allegiance = crate::sim::allegiance::ShotAllegiance::new(
+                    &registry,
+                    friendly_fire,
+                    crate::sim::allegiance::AllegianceStamp::current(&registry, remote.pawn),
+                    damage_type,
+                );
                 let (fire_origin, projectile_direction) = weapon::resolve_projectile_launch_pose(
                     Some(remote.pawn),
                     eye,
@@ -334,6 +341,7 @@ pub(in crate::sim) fn run_remote_weapon_commands(
                     collision_world,
                     &registry,
                     hit_zone_store,
+                    allegiance,
                     anim_time,
                     range,
                 );
@@ -397,6 +405,7 @@ pub(in crate::sim) fn run_remote_weapon_commands(
                     &registry,
                     remote.pawn,
                 ),
+                pawn_faction: crate::sim::allegiance::entity_faction(&registry, remote.pawn),
                 weapon,
                 fire_tick: remote.fire_tick,
                 damage,

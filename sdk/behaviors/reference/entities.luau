@@ -150,6 +150,8 @@ M.stanceReferenceEnemyEntity = defineEntity({
       -- Exhaustive when present: only these attacks exist. Omitted, the
       -- behavior has the attacks its rows, actions and marks reference.
       attacks = { chop, thrust },
+      -- With the `targetDied` row below: leave a corpse, and never take one up.
+      candidateFilter = candidate.died["not"](candidate.died),
       activities = {
         idle = { animation = "idle", motion = "hold" },
         approach = { animation = "walk", motion = "chaseTarget" },

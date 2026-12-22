@@ -384,6 +384,8 @@ impl Fixture {
             &Default::default(),
             &Default::default(),
             &Default::default(),
+            &Default::default(),
+            &Default::default(),
             &mut self.client,
             replication,
             state_slots,
@@ -469,6 +471,8 @@ impl Fixture {
         netcode::host_replicate(
             &self.host.borrow(),
             &receive.ctx.slot_table.borrow(),
+            &Default::default(),
+            &Default::default(),
             &Default::default(),
             &Default::default(),
             &Default::default(),

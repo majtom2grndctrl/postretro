@@ -46,6 +46,11 @@ pub struct ProjectileComponent {
     /// Host-local: never on the wire.
     #[serde(default)]
     pub owner_life: u32,
+    /// `owner_pawn`'s faction when the shot was fired; `None` when it was
+    /// unaligned or the shot is attackerless. Its hits read the row for it
+    /// after the owner respawned or left. Host-local: never on the wire.
+    #[serde(default)]
+    pub owner_faction: Option<f32>,
     pub owner_weapon: EntityId,
     /// A shot with no shooter to credit (a projectile trap). Its damage,
     /// direct or splash, carries no attacker even while `owner_pawn` lives;

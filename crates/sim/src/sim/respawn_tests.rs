@@ -566,6 +566,29 @@ fn respawn_last_request_wins_and_adjacent_state_write_does_not_resurrect_early()
     assert!(rig.ctx.pending_respawns.borrow().is_empty());
 }
 
+// A scripted respawn relocates the pawn it was given, so the player
+// faction its spawn wrote survives a death and respawn.
+#[test]
+fn scripted_respawn_keeps_the_player_faction() {
+    let rig = Rig::new();
+    let (pawn, _) = rig.spawn(0, Vec3::new(60.0, 1.2, 0.0), true);
+    crate::sim::allegiance::stamp_spawn_faction(
+        &mut rig.ctx.registry.borrow_mut(),
+        pawn,
+        DescriptorSpawnPath::PlayerSpawn,
+        None,
+    );
+    set_health_absolute(&mut rig.ctx.registry.borrow_mut(), pawn, 0.0);
+    rig.enqueue(pawn, None, None);
+    rig.start(|_| None);
+    assert_eq!(rig.pose(pawn).position.x, 0.0, "the pawn respawned");
+    assert_eq!(rig.health(pawn).current, 100.0);
+    assert_eq!(
+        crate::sim::allegiance::entity_faction(&rig.ctx.registry.borrow(), pawn),
+        Some(postretro_entities::PLAYER_FACTION_INDEX)
+    );
+}
+
 #[test]
 fn respawn_invalid_health_warns_and_clamps_including_direct_nan() {
     for invalid in [0.0, -1.0, 101.0, f32::NAN, f32::INFINITY] {

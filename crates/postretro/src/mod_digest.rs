@@ -7,7 +7,8 @@
 use postretro_entities::{
     CROSS_FACTION_DEFAULT_SENTIMENT, CrossingCondition, CrossingDescriptor,
     DEFAULT_ENEMY_FACTION_INDEX, DataRegistry, FactionDescriptor, FactionRegistry,
-    FactionRelationship, PLAYER_FACTION_INDEX, SAME_FACTION_DEFAULT_SENTIMENT, ScopedCrossing,
+    FactionRelationship, FriendlyFireCompatibility, FriendlyFireDispatch, FriendlyFireRow,
+    FriendlyFireShots, PLAYER_FACTION_INDEX, SAME_FACTION_DEFAULT_SENTIMENT, ScopedCrossing,
     TriggerEventDescriptor, TriggerPoolArm, TriggerPoolDescriptor,
 };
 
@@ -110,6 +111,64 @@ fn hash_faction_registry(hasher: &mut blake3::Hasher, factions: &FactionRegistry
         hash_faction_scalar(hasher, tolerance);
         hash_faction_scalar(hasher, decay);
     }
+
+    hash_friendly_fire(hasher, compatibility.friendly_fire());
+}
+
+/// Rows are canonical, and a pair row equal to the default row its pair would
+/// take is dropped, so encodings that behave alike hash alike. A table equal
+/// to the engine's adds nothing, which keeps the digest of a mod that authors
+/// no rows unchanged.
+fn hash_friendly_fire(hasher: &mut blake3::Hasher, friendly_fire: FriendlyFireCompatibility<'_>) {
+    let same_faction = friendly_fire.same_faction();
+    let cross_faction = friendly_fire.cross_faction();
+    let rows = || {
+        friendly_fire.rows().filter(move |(from, to, row)| {
+            *row != if from == to {
+                same_faction
+            } else {
+                cross_faction
+            }
+        })
+    };
+    let row_count = rows().count();
+    if row_count == 0
+        && *same_faction == FriendlyFireRow::ENGINE_SAME_FACTION
+        && *cross_faction == FriendlyFireRow::ENGINE_CROSS_FACTION
+    {
+        return;
+    }
+    hash_str(hasher, "friendly-fire");
+    hash_friendly_fire_row(hasher, same_faction);
+    hash_friendly_fire_row(hasher, cross_faction);
+    hash_len(hasher, row_count);
+    for (from, to, row) in rows() {
+        hash_len(hasher, from);
+        hash_len(hasher, to);
+        hash_friendly_fire_row(hasher, row);
+    }
+}
+
+fn hash_friendly_fire_row(hasher: &mut blake3::Hasher, row: &FriendlyFireRow) {
+    hash_faction_scalar(hasher, row.damage());
+    hash_faction_scalar(hasher, row.knockback());
+    match row.dispatch() {
+        FriendlyFireDispatch::All => {
+            hasher.update(&[0]);
+        }
+        FriendlyFireDispatch::None => {
+            hasher.update(&[1]);
+        }
+        FriendlyFireDispatch::Types(names) => {
+            hasher.update(&[2]);
+            hash_strings(hasher, names);
+        }
+    }
+    hasher.update(&[match row.shots() {
+        FriendlyFireShots::Pass => 0,
+        FriendlyFireShots::Stop => 1,
+        FriendlyFireShots::Derived => 2,
+    }]);
 }
 
 fn hash_faction_descriptor(hasher: &mut blake3::Hasher, descriptor: &FactionDescriptor) {
@@ -277,7 +336,8 @@ pub(crate) mod tests {
     use postretro_entities::{
         AirParams, BehaviorActivityDescriptor, BehaviorGraphDescriptor, BehaviorGraphEnvelope,
         CapsuleParams, EntityTypeDescriptor, FactionRegistry, FactionSentimentDescriptor,
-        FactionSentimentState, FallParams, GroundParams, HealthDescriptor, ImpactEventDescriptor,
+        FactionSentimentState, FallParams, FriendlyFireDefaultsDescriptor, FriendlyFireDescriptor,
+        FriendlyFireRowDescriptor, GroundParams, HealthDescriptor, ImpactEventDescriptor,
         MeshDescriptor, MotionVerb, PlayerMovementDescriptor, PrimitiveDescriptor,
         ReactionDescriptor, ScopedReaction, SpeedParams, WeaponDescriptor,
     };
@@ -411,6 +471,7 @@ pub(crate) mod tests {
         registry.replace_factions(
             manifest.factions.clone(),
             &mut FactionSentimentState::default(),
+            &mut postretro_entities::FriendlyFireState::default(),
         );
         registry.replace_global_reactions(manifest.reactions.clone());
         registry.replace_global_crossings(manifest.crossings.clone());
@@ -670,7 +731,7 @@ pub(crate) mod tests {
                     from_faction: "cabal".to_string(),
                     to_faction: "resistance".to_string(),
                     sentiment,
-                    tolerance,
+                    tolerance: Some(tolerance),
                     decay: None,
                 }])
             })
@@ -712,7 +773,7 @@ pub(crate) mod tests {
                 from_faction: "cabal".to_string(),
                 to_faction: "resistance".to_string(),
                 sentiment: -1.0,
-                tolerance: f32::MAX,
+                tolerance: Some(f32::MAX),
                 decay: pair_decay,
             }])
             .expect("valid pair decay")
@@ -763,7 +824,7 @@ pub(crate) mod tests {
                             from_faction: (*from).to_string(),
                             to_faction: (*to).to_string(),
                             sentiment: *sentiment,
-                            tolerance: *tolerance,
+                            tolerance: Some(*tolerance),
                             decay: None,
                         },
                     )
@@ -790,7 +851,7 @@ pub(crate) mod tests {
                 from_faction: "faction-16383".to_string(),
                 to_faction: "faction-0".to_string(),
                 sentiment: 0.5,
-                tolerance: 2.0,
+                tolerance: Some(2.0),
                 decay: None,
             }])
             .expect("one sparse override resolves");
@@ -856,6 +917,165 @@ pub(crate) mod tests {
             mod_compatibility_digest(&omitted, &[], &[], &[]),
             mod_compatibility_digest(&explicit, &[], &[], &[]),
         );
+    }
+
+    fn friendly_fire_registry(
+        rows: &[(&str, &str, FriendlyFireRowDescriptor)],
+        defaults: FriendlyFireDefaultsDescriptor,
+    ) -> FactionRegistry {
+        faction_registry(&["drones", "raiders"], &[])
+            .with_friendly_fire(
+                rows.iter()
+                    .map(|(from, to, row)| FriendlyFireDescriptor {
+                        from_faction: (*from).to_string(),
+                        to_faction: (*to).to_string(),
+                        row: row.clone(),
+                    })
+                    .collect::<Vec<_>>(),
+                &defaults,
+            )
+            .expect("valid friendly-fire digest fixture")
+    }
+
+    fn faction_digest(factions: &FactionRegistry) -> [u8; 32] {
+        mod_compatibility_digest(factions, &[], &[], &[])
+    }
+
+    #[test]
+    fn digest_is_byte_stable_for_a_friendly_fire_table_equal_to_the_engines() {
+        let omitted = faction_registry(&["drones", "raiders"], &[]);
+        let written_out = friendly_fire_registry(
+            &[
+                ("drones", "drones", FriendlyFireRowDescriptor::damage(0.0)),
+                ("drones", "raiders", FriendlyFireRowDescriptor::damage(1.0)),
+            ],
+            FriendlyFireDefaultsDescriptor {
+                same_faction: Some(FriendlyFireRowDescriptor::damage(0.0)),
+                cross_faction: Some(FriendlyFireRowDescriptor::damage(1.0)),
+            },
+        );
+        assert_eq!(faction_digest(&omitted), faction_digest(&written_out));
+        assert_eq!(
+            faction_digest(&FactionRegistry::default()),
+            faction_digest(
+                &FactionRegistry::default()
+                    .with_friendly_fire(
+                        Vec::<FriendlyFireDescriptor>::new(),
+                        &FriendlyFireDefaultsDescriptor::default(),
+                    )
+                    .expect("an empty table is valid")
+            ),
+            "a mod that authors no rows keeps its digest"
+        );
+    }
+
+    #[test]
+    fn digest_canonicalizes_friendly_fire_encodings() {
+        let half = |knockback: Option<f32>| {
+            friendly_fire_registry(
+                &[(
+                    "drones",
+                    "raiders",
+                    FriendlyFireRowDescriptor {
+                        knockback,
+                        ..FriendlyFireRowDescriptor::damage(0.5)
+                    },
+                )],
+                FriendlyFireDefaultsDescriptor::default(),
+            )
+        };
+        assert_eq!(
+            faction_digest(&half(None)),
+            faction_digest(&half(Some(0.5)))
+        );
+
+        let dispatch = |dispatch: FriendlyFireDispatch| {
+            friendly_fire_registry(
+                &[(
+                    "raiders",
+                    "raiders",
+                    FriendlyFireRowDescriptor {
+                        knockback: Some(1.0),
+                        dispatch: Some(dispatch),
+                        ..FriendlyFireRowDescriptor::damage(0.0)
+                    },
+                )],
+                FriendlyFireDefaultsDescriptor::default(),
+            )
+        };
+        assert_eq!(
+            faction_digest(&dispatch(FriendlyFireDispatch::Types(Vec::new()))),
+            faction_digest(&dispatch(FriendlyFireDispatch::None)),
+        );
+
+        let pair_equal_to_mod_default = friendly_fire_registry(
+            &[("drones", "raiders", FriendlyFireRowDescriptor::damage(0.5))],
+            FriendlyFireDefaultsDescriptor {
+                same_faction: None,
+                cross_faction: Some(FriendlyFireRowDescriptor::damage(0.5)),
+            },
+        );
+        let mod_default_only = friendly_fire_registry(
+            &[],
+            FriendlyFireDefaultsDescriptor {
+                same_faction: None,
+                cross_faction: Some(FriendlyFireRowDescriptor::damage(0.5)),
+            },
+        );
+        assert_eq!(
+            faction_digest(&pair_equal_to_mod_default),
+            faction_digest(&mod_default_only),
+        );
+    }
+
+    #[test]
+    fn digest_changes_for_friendly_fire_rows_and_default_rows() {
+        let baseline = faction_digest(&faction_registry(&["drones", "raiders"], &[]));
+        let changed = [
+            friendly_fire_registry(
+                &[("raiders", "raiders", FriendlyFireRowDescriptor::damage(1.0))],
+                FriendlyFireDefaultsDescriptor::default(),
+            ),
+            friendly_fire_registry(
+                &[("drones", "raiders", FriendlyFireRowDescriptor::damage(0.5))],
+                FriendlyFireDefaultsDescriptor::default(),
+            ),
+            friendly_fire_registry(
+                &[(
+                    "drones",
+                    "drones",
+                    FriendlyFireRowDescriptor {
+                        dispatch: Some(FriendlyFireDispatch::Types(vec!["mend".to_string()])),
+                        ..FriendlyFireRowDescriptor::damage(0.0)
+                    },
+                )],
+                FriendlyFireDefaultsDescriptor::default(),
+            ),
+            friendly_fire_registry(
+                &[],
+                FriendlyFireDefaultsDescriptor {
+                    same_faction: Some(FriendlyFireRowDescriptor {
+                        shots: Some(FriendlyFireShots::Stop),
+                        ..FriendlyFireRowDescriptor::damage(0.0)
+                    }),
+                    cross_faction: None,
+                },
+            ),
+            friendly_fire_registry(
+                &[],
+                FriendlyFireDefaultsDescriptor {
+                    same_faction: None,
+                    cross_faction: Some(FriendlyFireRowDescriptor::damage(0.5)),
+                },
+            ),
+        ];
+        let digests: Vec<_> = changed.iter().map(faction_digest).collect();
+        for (index, digest) in digests.iter().enumerate() {
+            assert_ne!(*digest, baseline, "table {index} must change the digest");
+            for other in &digests[index + 1..] {
+                assert_ne!(digest, other, "distinct tables must hash apart");
+            }
+        }
     }
 
     #[test]

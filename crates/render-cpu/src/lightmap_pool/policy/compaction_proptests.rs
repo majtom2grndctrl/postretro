@@ -227,6 +227,8 @@ fn run(history: &History, tally: &Tally, arrival: Arrival) {
                 target_remove: remove,
                 ready: batch,
                 waiters: &[],
+                cut: &[],
+                settling: false,
             });
             let plan = model.plan();
             add(&tally.drains, 1);

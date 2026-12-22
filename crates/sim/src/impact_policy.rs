@@ -48,6 +48,8 @@ mod source_life_state;
 mod source_life_state_ordering_tests;
 #[cfg(test)]
 mod source_life_state_tests;
+#[cfg(test)]
+mod target_grant_tests;
 
 /// The single consumer of the health chokepoint's impact-dispatch queue.
 ///
@@ -351,8 +353,12 @@ impl ImpactPolicyRuntime {
         registry: &mut postretro_entities::EntityRegistry,
         dispatch: ImpactDispatch,
     ) -> Option<DamagedEnemyOverlayDamage> {
-        let overlay_damage =
-            (!self.presentation_overlays.is_empty()).then(|| DamagedEnemyOverlayDamage {
+        // A hit a friendly-fire row scaled to nothing drains nothing, so it
+        // refreshes no health bar: a registered mend on a companion is a
+        // dispatch, not damage.
+        let overlay_damage = (!self.presentation_overlays.is_empty()
+            && dispatch.damage_scale > 0.0)
+            .then(|| DamagedEnemyOverlayDamage {
                 entity: dispatch.target,
                 source: dispatch.source,
                 damaged_at: self.ctx.presentation_script_time.get(),
@@ -564,7 +570,7 @@ impl ImpactPolicyRuntime {
     /// `impact.target.applyStatus(h)`: the applier is this impact's live
     /// damager, or with none its source id, so a tick of `scalding` keys a
     /// status it applies to `fluid.<name>`. The source id is what the
-    /// instance's ticks credit.
+    /// instance's ticks credit, and the impact's stamp the row they read.
     fn apply_status(
         registry: &mut EntityRegistry,
         dispatch: &ImpactDispatch,
@@ -577,7 +583,7 @@ impl ImpactPolicyRuntime {
             Some(damager) => StatusApplier::Entity(damager),
             None => StatusApplier::Source(source),
         };
-        registry.apply_status(target, status, applier, source);
+        registry.apply_status(target, status, applier, source, dispatch.stamp);
     }
 
     fn resolve_command_recipient(
@@ -1053,9 +1059,11 @@ mod tests {
             },
         ])
         .expect("test factions are valid");
-        ctx.data_registry
-            .borrow_mut()
-            .replace_factions(factions, &mut ctx.faction_sentiment.borrow_mut());
+        ctx.data_registry.borrow_mut().replace_factions(
+            factions,
+            &mut ctx.faction_sentiment.borrow_mut(),
+            &mut ctx.friendly_fire.borrow_mut(),
+        );
     }
 
     #[test]
@@ -1529,6 +1537,57 @@ mod tests {
         assert_eq!(damage[1].source, None);
         assert!((damage[1].damaged_at - 2.25).abs() < 1.0e-9);
         assert!(runtime.take_damaged_enemy_overlay_damage().is_empty());
+    }
+
+    #[test]
+    fn damaged_enemy_overlay_skips_dispatch_only_hits() {
+        // A registered hit a friendly-fire row scales to nothing (a mend on a
+        // companion) still dispatches, but drains nothing and pops no bar.
+        let ctx = ScriptCtx::new();
+        let companion = target(&ctx, &["enemy"]);
+        let enemy = target(&ctx, &["enemy"]);
+        let mut runtime = ImpactPolicyRuntime::new(ctx.clone());
+        runtime.replace_presentation_templates(vec![overlay_template("enemy-status")]);
+        runtime.replace_presentation_overlays(vec![damaged_enemies_overlay("enemy-status", None)]);
+        runtime.replace_global_events(vec![event(
+            "dispatched",
+            "enemy",
+            vec![state_write("dispatched", number(1.0))],
+        )]);
+        ctx.presentation_script_time.set(2.0);
+        for (body, damage_scale) in [(companion, 0.0), (enemy, 1.0)] {
+            let mut context = DamageContext::new("impact-policy-test", DamageProducer::InTick);
+            context.damage_scale = damage_scale;
+            assert!(apply_damage_with_context(
+                &mut ctx.registry.borrow_mut(),
+                body,
+                &DamagePayload {
+                    amount: 1.0,
+                    impulse: glam::Vec3::ZERO,
+                    damage_type: None,
+                },
+                context,
+            ));
+        }
+        evaluate_pending(&ctx, &mut runtime);
+
+        let registry = ctx.registry.borrow();
+        for body in [companion, enemy] {
+            let state = registry
+                .get_component::<EntityStateComponent>(body)
+                .expect("the policy ran");
+            assert_number_approx_eq(state.get("dispatched"), 1.0);
+        }
+        drop(registry);
+        let damage = runtime.take_damaged_enemy_overlay_damage();
+        assert_eq!(
+            damage
+                .iter()
+                .map(|damage| damage.entity)
+                .collect::<Vec<_>>(),
+            [enemy],
+            "only the hit that drained refreshes a bar"
+        );
     }
 
     #[test]
@@ -2129,7 +2188,7 @@ mod tests {
 
     #[test]
     fn impact_dispatch_point_never_becomes_an_ir_input() {
-        assert_eq!(IMPACT_DISPATCH_INPUTS.len(), 7);
+        assert_eq!(IMPACT_DISPATCH_INPUTS.len(), 8);
         let ctx = ScriptCtx::new();
         let target = target(&ctx, &["crate"]);
         let mut context = DamageContext::new("impact-policy-test", DamageProducer::InTick);
@@ -3275,32 +3334,44 @@ mod tests {
     }
 
     #[test]
-    fn source_grant_wire_requires_source_token_and_number_amount() {
+    fn grant_wire_requires_an_impact_token_and_number_amount() {
         let scope = EntityScope::impact(ScriptCtx::new());
 
-        for (primitive, args) in [
-            ("grantHealth", json!({ "amount": number(1.0) })),
+        // Health is the one grant a policy may address to its target.
+        for (primitive, args, target, expected) in [
+            (
+                "grantHealth",
+                json!({ "amount": number(1.0) }),
+                None,
+                "grantHealth must target @impact.target or @impact.source",
+            ),
             (
                 "grantAmmo",
                 json!({ "type": "cells", "amount": number(1.0) }),
+                None,
+                "grantAmmo must target @impact.source",
+            ),
+            (
+                "grantAmmo",
+                json!({ "type": "cells", "amount": number(1.0) }),
+                Some("@impact.target"),
+                "grantAmmo must target @impact.source",
             ),
         ] {
-            for target in [None, Some("@impact.target")] {
-                let mut effect = serde_json::json!({
-                    "primitive": primitive,
-                    "args": args,
-                });
-                if let Some(target) = target {
-                    effect["target"] = json!(target);
-                }
-                assert_eq!(
-                    bind_effect(&effect, &scope)
-                        .err()
-                        .expect("grant arm must reject wrong target"),
-                    format!("{primitive} must target @impact.source"),
-                    "grant arm accepted a non-source command target: {effect}",
-                );
+            let mut effect = serde_json::json!({
+                "primitive": primitive,
+                "args": args,
+            });
+            if let Some(target) = target {
+                effect["target"] = json!(target);
             }
+            assert_eq!(
+                bind_effect(&effect, &scope)
+                    .err()
+                    .expect("grant arm must reject wrong target"),
+                expected,
+                "grant arm accepted a command target it does not support: {effect}",
+            );
         }
 
         let health_boolean = json!({

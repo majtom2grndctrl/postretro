@@ -1,6 +1,6 @@
 # E16--melee
 
-Seed `/draft-session` handoff, not yet a brief. Third stride of Epic 21's weapon-animation sequence: drafts after `E21--weapon-clips-and-hands` is promoted, and builds after it lands and after `in-progress/E16--combat-allegiance/`. The roadmap's Epic 16 `melee` entry holds the 2026-12-15 rulings.
+Seed `/draft-session` handoff, not yet a brief. Third stride of Epic 21's weapon-animation sequence: drafts after `E21--weapon-clips-and-hands` is promoted, and builds after it lands and after `done/E16--combat-allegiance/`. The roadmap's Epic 16 `melee` entry holds the 2026-12-15 rulings.
 
 ## Handoff
 ```markdown
@@ -16,13 +16,14 @@ Verified facts: (by symbol or doc section)
   - `content/dev/models/cyberpunk_weapons/melee_baton` exists, unused, with no `muzzle`.
 Not verified:
   - How a declared melee hit is validated on the host (reach, arc and span against the host's own view of the swing).
+  - How a client that predicts a swing from its clip agrees with the host. Each peer resolves clips from its own content, and clips sit outside the co-op compatibility digest; `done/E10--clip-timed-attacks` says a client-predicted use must close that gap first.
   - How the host bounds a swing rate a client declares. A swing rate sets damage per second, so accepting any rate in range is weaker than the shot-cadence check fire has. `E16--stat-driven-weapon-timings` research names a rival, revision-stamped speeds.
 Decisions:
   - (owner, 2026-12-20) Hit timing comes from the swing clip's span; where it hits is the weapon's reach and arc, never the drawn blade. An animator moving a strike moves its hit window; widening a swing needs a wider arc.
   - (session 2026-12-20, not separately ruled) A combo marks each strike's span and a chain window in its clip. Reach and arc may be set per strike.
   - (session 2026-12-20, not separately ruled) Combo and quick-melee state extends the weapon state machine on the host, predicted by the client like fire. Share one strike-sequence vocabulary with NPC attack phases rather than a player-only one.
   - (session 2026-12-20, not separately ruled) A melee weapon follows the weapon-leads, hands-follow rule from clips and hands; fists and quick melee are arms-led.
-  - Attack speed uses the start rule from `E16--stat-driven-weapon-timings`: the peer that starts a swing fixes its playback rate and sends it with the start. The rate comes from an `attack` entry added to the wielder's `weaponSpeed` block.
+  - Attack speed uses the start rule from `E16--stat-driven-weapon-timings`: the peer that starts a swing fixes its playback rate and sends it with the start. `E21--weapon-clips-and-hands` implies a fitted clip's rate from its latched duration, so a swing may send the duration instead (owner, 2026-12-21). The rate comes from an `attack` entry added to the wielder's `weaponSpeed` block.
 Candidate ideas, not decided:
   - An arc that sweeps across the span (left to right) instead of checking all at once.
   - A `postretro` CLI check that traces the blade tip during each span and warns when it leaves the arc.

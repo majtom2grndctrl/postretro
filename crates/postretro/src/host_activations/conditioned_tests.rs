@@ -881,6 +881,7 @@ impl Fixture {
                 postretro_collision::EnvironmentView::level_only(0.0),
                 &self.local.borrow(),
                 &self.zones,
+                postretro_entities::LiveFriendlyFire::engine_defaults(),
                 0.0,
                 queued.shot.clone(),
             );
@@ -961,6 +962,7 @@ impl Fixture {
         let mut results = Vec::new();
         sim::advance_predicted(
             &self.local,
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&self.world),
             &self.zones,
             0.0,
@@ -1158,6 +1160,7 @@ impl Fixture {
             0,
             &factions,
             &sentiment,
+            &Default::default(),
             None,
             &std::collections::HashMap::new(),
             &drops,
@@ -1211,6 +1214,7 @@ impl Fixture {
         netcode::host_flush_pending_hit_declarations(
             &mut self.server,
             &mut self.host.borrow_mut(),
+            postretro_entities::LiveFriendlyFire::engine_defaults(),
             &self.world,
             &self.allocator,
             &self.owners,
@@ -2058,6 +2062,7 @@ fn conditioned_activation_stale_full_projection_refuses_damage_and_old_verdict_p
         postretro_collision::EnvironmentView::level_only(0.0),
         &fixture.local.borrow(),
         &fixture.zones,
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
         0.0,
         old_shot,
     );

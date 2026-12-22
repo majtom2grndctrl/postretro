@@ -406,7 +406,7 @@ fn model_cache_key_tracks_material_siblings() {
     let png = pngs.first().expect("the rifle ships a base-color PNG");
     let stem = png.file_stem().unwrap().to_str().unwrap();
     let sibling = rifle.join(format!("{stem}_n.png"));
-    std::fs::write(&sibling, std::fs::read(&png).unwrap()).unwrap();
+    std::fs::write(&sibling, std::fs::read(png).unwrap()).unwrap();
     let added = key();
     assert_ne!(added, base, "an added sibling misses");
 

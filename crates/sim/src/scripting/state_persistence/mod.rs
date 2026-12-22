@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use postretro_entities::data_registry::{
-    DEFAULT_ENEMY_FACTION_INDEX, FactionRegistry, FactionSentimentState, PLAYER_FACTION_INDEX,
+    DEFAULT_ENEMY_FACTION_INDEX, DEFAULT_ENEMY_FACTION_NAME, FactionRegistry,
+    FactionSentimentState, PLAYER_FACTION_INDEX, PLAYER_FACTION_NAME,
 };
 use postretro_entities::slot_table::{
     ReplicationScope, SlotOwnership, SlotRecord, SlotTable, SlotType, SlotValue,
@@ -21,12 +22,14 @@ use postretro_net::wire::{JoinSeedValue, PlayerClaimId};
 use postretro_scripting_core::store_identity::StoreIdentityLedger;
 
 mod client_session;
+mod friendly_fire;
 mod join_seed;
 mod ledger;
 #[cfg(test)]
 mod tests;
 
 pub use client_session::*;
+pub use friendly_fire::*;
 pub use join_seed::*;
 pub use ledger::{
     project_seat_per_owner_values, reset_mod_slots_for_reload, run_scoped_durable_keys,
@@ -40,8 +43,8 @@ const STATE_FILENAME: &str = "state.json";
 pub(crate) const PER_OWNER_SAVE_INTERVAL: Duration = Duration::from_secs(60);
 // Authored factions cannot use the `@postretro.` namespace. These stable keys
 // make the two engine-only indices durable without pretending they are authored.
-const PERSISTED_PLAYER_FACTION_KEY: &str = "@postretro.player";
-const PERSISTED_DEFAULT_ENEMY_FACTION_KEY: &str = "@postretro.default-enemy";
+const PERSISTED_PLAYER_FACTION_KEY: &str = PLAYER_FACTION_NAME;
+const PERSISTED_DEFAULT_ENEMY_FACTION_KEY: &str = DEFAULT_ENEMY_FACTION_NAME;
 
 /// Process-lifetime gate for the one-time restore and every save point.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -134,6 +137,9 @@ pub struct PersistedState {
     /// engine identity keys. The nested map preserves pair direction.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     faction_sentiment: BTreeMap<String, BTreeMap<String, f32>>,
+    /// Live friendly-fire rows, keyed as `faction_sentiment` is.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    friendly_fire: PersistedFriendlyFire,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -230,6 +236,7 @@ pub fn collect_persisted_state(
             slots,
             per_owner: BTreeMap::new(),
             faction_sentiment: BTreeMap::new(),
+            friendly_fire: BTreeMap::new(),
         },
         warnings,
     }

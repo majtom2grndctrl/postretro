@@ -129,7 +129,7 @@ impl Session {
                 &records,
             );
             self.replication
-                .apply_ack(*client_id, sequence, &outcome.slot_baselines, None);
+                .apply_ack(*client_id, sequence, &outcome.slot_baselines, None, None);
             received.push(records.len());
         }
         received
@@ -209,7 +209,7 @@ fn registering_a_layer_changes_fingerprint_not_wire_version() {
         assert!(record.schema.readonly);
     }
     // A layer is a schema change, not a wire change.
-    assert_eq!(postretro_net::handshake::WIRE_VERSION, 48);
+    assert_eq!(postretro_net::handshake::WIRE_VERSION, 49);
 
     // Re-registering without the layer removes its slots.
     layered.replace_player_defense_slots(&[]);

@@ -59,6 +59,7 @@ fn nullish_primitive_args(primitive: &str) -> serde_json::Value {
 pub use super::components::mesh::DEFAULT_CROSSFADE_MS;
 pub use super::conv;
 
+mod allegiance;
 mod attack_budgets;
 mod attack_mode_lowering;
 mod audio_profile;
@@ -129,6 +130,10 @@ mod lua {
 // Re-export every submodule item so external references to
 // `data_descriptors::Item` keep resolving and submodules can reach each other
 // (top-level files via `use super::*`, nested files via `use super::super::*`).
+pub use allegiance::{
+    drain_friendly_fire_js, drain_friendly_fire_lua, friendly_fire_row_from_json,
+    player_descriptor_faction_error,
+};
 pub use attack_budgets::{drain_attack_budgets_js, drain_attack_budgets_lua};
 pub(crate) use attack_mode_lowering::{lower_attack_weapon_and_mode, lower_weapon_attack_modes};
 pub(crate) use audio_profile::*;

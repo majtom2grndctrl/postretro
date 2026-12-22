@@ -183,6 +183,8 @@ pub(super) fn send_step(
         target_remove: remove,
         ready: &all,
         waiters: waiting,
+        cut: &[],
+        settling: false,
     });
     waiting.clear();
     let model = driven.model();

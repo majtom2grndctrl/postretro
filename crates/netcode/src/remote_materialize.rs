@@ -65,6 +65,34 @@ fn apply_player_viewer_role(
     }
 }
 
+/// Stamp a pawn the wire classifies as one (it carries movement, the host's
+/// own pawn rule), whatever the client's copy of its descriptor holds.
+fn stamp_client_pawn_faction(registry: &mut EntityRegistry, id: EntityId) {
+    crate::sim::allegiance::stamp_spawn_faction(
+        registry,
+        id,
+        DescriptorSpawnPath::NetworkSlot,
+        None,
+    );
+}
+
+/// Write the faction the host's spawn wrote for this replicated class. Faction
+/// rides no wire field: an instance's faction cannot change while it lives, so
+/// the client derives it from the class through the host's own rule, and both
+/// machines' shots pass the same bodies.
+fn stamp_client_faction(
+    entity_class: &str,
+    descriptors: &[EntityTypeDescriptor],
+    registry: &mut EntityRegistry,
+    id: EntityId,
+    spawn_path: DescriptorSpawnPath,
+) {
+    let descriptor = descriptors
+        .iter()
+        .find(|descriptor| descriptor.canonical_name.as_deref() == Some(entity_class));
+    crate::sim::allegiance::stamp_spawn_faction(registry, id, spawn_path, descriptor);
+}
+
 /// Apply the peer-view policy to a descriptor-backed player mesh that another
 /// host-side spawn path already materialized. Listen-host slot pawns use the full
 /// authoritative descriptor spawn, so they need this presentation-only override
@@ -111,6 +139,7 @@ pub(super) fn materialize_armed_local_pawn(
 ) -> bool {
     let entity_class = armed.entity_class.as_deref().unwrap_or("player");
     let entity_class = decode_replicated_descriptor_class(entity_class).canonical_name();
+    stamp_client_pawn_faction(registry, armed.entity_id);
     let had_mesh = registry
         .has_component_kind(armed.entity_id, postretro_entities::ComponentKind::Mesh)
         .unwrap_or(false);
@@ -197,10 +226,12 @@ pub(super) fn materialize_armed_local_pawn(
 
 /// Materialize a remote descriptor-backed player as presentation only. The player
 /// identity is selected by the caller from the host-stamped pawn class;
-/// this seam deliberately attaches only the descriptor mesh. A remote client never
-/// gains a simulation copy of another player's movement, weapon, or health state.
-/// Unknown classes and meshless descriptors remain transform-only, while a repeated
-/// call preserves the existing mesh animation state.
+/// this seam deliberately attaches only the descriptor mesh and a query-only
+/// hit volume, and writes the player faction a shot reads to pass the body or
+/// stop on it. A remote client never gains a simulation copy of another
+/// player's movement, weapon, or health state.
+/// An unknown class stays transform-only, a meshless descriptor takes only its hit
+/// volume, and a repeated call preserves the existing mesh animation state.
 pub(super) fn materialize_armed_remote_player(
     remote: &RemoteEntityMaterialize,
     descriptors: &[EntityTypeDescriptor],
@@ -208,6 +239,14 @@ pub(super) fn materialize_armed_remote_player(
     agent_params: Option<NavAgentParams>,
 ) -> bool {
     let entity_class = decode_replicated_descriptor_class(&remote.entity_class).canonical_name();
+    stamp_client_pawn_faction(registry, remote.entity_id);
+    crate::scripting::builtins::net_descriptor::materialize_net_pawn_hit_volume(
+        entity_class,
+        descriptors,
+        registry,
+        remote.entity_id,
+        agent_params,
+    );
     let materialized =
         crate::scripting::builtins::net_descriptor::materialize_net_mesh_presentation(
             entity_class,
@@ -235,7 +274,8 @@ pub(super) fn materialize_armed_remote_player(
 /// interpolation path). The host replicates finite Transform plus optional current
 /// mesh-animation state, while descriptor mesh data stays local and authoritative
 /// AI/damage/death stay host-only, so the client attaches ONLY presentation and NONE of
-/// `Brain`/`Agent`/`Health`/`Weapon`/`PlayerMovement`.
+/// `Brain`/`Agent`/`Health`/`Weapon`/`PlayerMovement`. It does write the spawn
+/// faction, which shots read to pass a protected body.
 ///
 /// The descriptor lookup lives here, NOT in `ClientReplication::apply_snapshot`: the
 /// net-facing apply is descriptor-blind, and this is where the shared descriptor table
@@ -250,6 +290,15 @@ pub(super) fn materialize_armed_remote_enemy(
     agent_params: Option<NavAgentParams>,
 ) -> bool {
     let entity_class = decode_replicated_descriptor_class(&remote.entity_class).canonical_name();
+    // A descriptor-world copy's class does not say whether a map placement or
+    // a runtime spawn made it; both take one rule.
+    stamp_client_faction(
+        entity_class,
+        descriptors,
+        registry,
+        remote.entity_id,
+        DescriptorSpawnPath::MapPlacement,
+    );
     crate::scripting::builtins::net_descriptor::materialize_net_descriptor_presentation(
         entity_class,
         descriptors,

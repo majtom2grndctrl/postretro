@@ -1,9 +1,9 @@
 //! Linked instances for the geometry verbs: an edit lands only in instances
 //! that are exact translations of the selected one. The translation is
 //! solved from the members' planes and point entities' origins and must
-//! carry every member exactly. A turned or mirrored instance refuses:
-//! carrying a face through a rotation needs TrenchBroom's texture-lock rule
-//! for rotations, which this tool does not have.
+//! carry every member exactly. A turned or mirrored instance refuses: the
+//! geometry carry moves each plane and point by an exact translation, and
+//! this tool solves no exact planes and points under another motion.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -15,6 +15,7 @@ use num_traits::Zero;
 use super::linked::{Links, Place};
 use crate::map::document::{Document, Entity, Face, Surface};
 use crate::map::edit::translate::locked_surface;
+use crate::map::edit::uv;
 use crate::map::exact::{Plane, Point, Q, decimal, face_points};
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::view::containers::GROUP_CLASS;
@@ -213,5 +214,20 @@ impl Carried {
         })?;
         let size = sizes.size(&self.faces[line].surface.texture);
         Some(locked_surface(&self.faces, line, self.delta, size))
+    }
+
+    /// The warning for each texture a carry wraps offsets by one texel for
+    /// want of its size, not found or its PNG unreadable, as `move` warns,
+    /// for each face of the selected brush that carries into the copy's face
+    /// on its moved plane.
+    pub(super) fn wrap_warnings(&self, sizes: &TextureSizes) -> Vec<String> {
+        self.faces
+            .iter()
+            .filter(|face| uv::wraps(&face.surface))
+            .filter_map(|face| {
+                let texture = &face.surface.texture;
+                sizes.lookup(texture).wrap_warning(texture)
+            })
+            .collect()
     }
 }

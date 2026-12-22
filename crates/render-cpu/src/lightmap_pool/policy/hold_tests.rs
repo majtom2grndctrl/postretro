@@ -6,6 +6,7 @@
 
 use postretro_level_loader::LightmapBlockClass;
 
+use crate::streaming_gpu_limits::streaming_gpu_limits;
 use super::capped_pool_fixtures::{CappedPool, CappedSize};
 use super::pool_test_fixtures::*;
 use super::spread_tests::{begin_spread, copies, crossed_layers, drain_slices};
@@ -49,15 +50,24 @@ fn a_waiter_seats_in_the_room_the_delta_frees_before_changed_targets_hold_room()
         assert!(plan.pools[kind].repack.is_none() && plan.pools[kind].growth.is_none());
     }
 
-    // As an ordinary pair, the same drain holds the freed room for the
-    // taller new target first: the pair finds none, and lands only by a
-    // repack.
+    // As an ordinary pair under today's order, the same drain holds the
+    // freed room for the taller new target first: the pair finds none, and
+    // lands only by a repack.
     let mut h = one_full_layer();
+    h.model.set_step_order(StepOrder::RoomFirst);
     let plan = h.drain(&[mandatory(0)], &[3], &[2]);
     assert!(
         plan.pools[POOL].repack.is_some(),
         "the new target held the room first: {plan:?}"
     );
+
+    // Under the owner's order the pair places before room is held: it takes
+    // the freed room, and the new target is left without.
+    let mut h = one_full_layer();
+    let plan = h.drain(&[mandatory(0)], &[3], &[2]);
+    assert_eq!(plan.installed, vec![2]);
+    assert!(plan.pools[POOL].repack.is_none(), "{plan:?}");
+    assert!(reserved(h.model.plan()).is_empty(), "no room is left for 0");
 }
 
 // AC 14 (P53): a band waiter takes its place in band order, and a drain with
@@ -135,6 +145,8 @@ fn a_chain_after_seated_waiters_plans_next_drain_on_the_input_it_would_after_the
         target_remove: &one.remove,
         ready: &one.ready,
         waiters: &waiters,
+        cut: &[],
+        settling: false,
     });
     assert!(PoolKind::ALL.iter().all(|&kind| plan.pools[kind].repack.is_none()));
     assert_eq!(copies(plan), 0);
@@ -168,6 +180,8 @@ fn a_chain_after_seated_waiters_plans_next_drain_on_the_input_it_would_after_the
         target_remove: &two.remove,
         ready: &first_ready,
         waiters: &seated,
+        cut: &[],
+        settling: false,
     });
     assert!(first.deferred.is_empty());
     let first_landed = first.installed.clone();
@@ -185,13 +199,15 @@ fn a_chain_after_seated_waiters_plans_next_drain_on_the_input_it_would_after_the
 // that drain runs it, past the bound, and holds the level.
 #[test]
 fn a_spreading_chain_after_seated_waiters_waits_one_drain_unheld() {
-    let (mut pool, waiters) = capped_with_waiters(REPACK_COPIES_PER_DRAIN);
+    let (mut pool, waiters) = capped_with_waiters(streaming_gpu_limits().repack_copies_per_drain);
     let plan = pool.model.plan_drain(DrainRequest {
         target_reset: None,
         target_set: &pool.set,
         target_remove: &pool.remove,
         ready: &pool.ready,
         waiters: &waiters,
+        cut: &[],
+        settling: false,
     });
     assert!(
         plan.installed.iter().any(|block| waiters.contains(block)),

@@ -703,6 +703,7 @@ mod tests {
                     credit_source: "plasma.primary".to_string(),
                     owner_pawn: EntityId::from_raw(1),
                     owner_life: 0,
+                    owner_faction: None,
                     owner_weapon: EntityId::from_raw(2),
                     attackerless: false,
                     spawned: false,

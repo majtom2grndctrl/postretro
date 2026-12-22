@@ -1,0 +1,7 @@
+running 1 test
+### random walk: 2000 steps, 0 teleports, 55180 frames (920 s of play)
+   payload hash 0 over 0 uploads (preload included); installs 0
+walk-result {"late_blocks": 3, "lead_m": 16.0, "lm_holds": 1, "lm_late_awaiting_renderer_drain": 0, "lm_late_awaiting_renderer_drain_spawn": 0, "lm_late_cut_by_frame_budget": 60, "lm_late_cut_by_frame_budget_spawn": 0, "lm_late_waiting_on_hold": 0, "lm_late_waiting_on_hold_spawn": 0, "lm_late_waiting_on_permit": 0, "lm_late_waiting_on_permit_spawn": 0, "lm_late_waiting_on_stream": 11, "lm_late_waiting_on_stream_spawn": 0, "lm_longest_hold_frames": 3, "pools": "pools id58/id58", "sh_late": null, "slice_count": 288, "walk": "random"}
+### far-point tour: 2000 steps, 0 teleports, 65586 frames (1093 s of play)
+walk-result {"late_blocks": 3, "lead_m": 16.0, "lm_holds": 5, "lm_late_awaiting_renderer_drain": 0, "lm_late_awaiting_renderer_drain_spawn": 0, "lm_late_cut_by_frame_budget": 0, "lm_late_cut_by_frame_budget_spawn": 0, "lm_late_waiting_on_hold": 0, "lm_late_waiting_on_hold_spawn": 0, "lm_late_waiting_on_permit": 40, "lm_late_waiting_on_permit_spawn": 0, "lm_late_waiting_on_stream": 0, "lm_late_waiting_on_stream_spawn": 0, "lm_longest_hold_frames": 7, "pools": "pools id58/id58", "sh_late": null, "slice_count": 288, "walk": "far-point"}
+test session::lightmap_residency::walk_measurement::lightmap_residency_walks_from_prl ... ok

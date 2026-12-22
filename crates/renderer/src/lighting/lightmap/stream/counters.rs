@@ -1,7 +1,9 @@
 // Always-on counters of streamed lightmap pool work, read by diagnostics.
-// See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
+// See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency; Streaming frame bounds)
 
 use postretro_render_cpu::lightmap_pool::{DrainStep, PerPool};
+
+use super::drain_phases::LightmapDrainPhase;
 
 /// Cumulative and last-drain figures of the renderer's streamed lightmap and
 /// mask pools. Plain values: callers never see a pool slot or a GPU handle.
@@ -62,10 +64,11 @@ pub struct LightmapStreamCounters {
     /// Largest live, growing and retiring bytes both pools held at once,
     /// read as a generation arrives and at each swap.
     pub growth_transient_peak_bytes: u64,
-    /// Block-table entries written, the install's whole table included, each
-    /// in the drain that asks for it.
+    /// Block-table entries written, the install's whole table included and
+    /// reset clears too, each in the drain that asks for it.
     pub table_entries_written: u64,
-    /// Entries the last drain asked to write.
+    /// Entries the last drain asked to write, clears excluded: those are
+    /// counted apart in `last_drain_clears`.
     pub last_drain_table_writes: u64,
     /// Pairs the last drain placed and asked to upload.
     pub last_drain_uploads: u64,
@@ -108,8 +111,33 @@ pub struct LightmapStreamCounters {
     /// Frame-thread nanoseconds of the drains' bounded steps, by
     /// [`DrainStep`]; the rest of a drain is its fixed work.
     pub step_ns: [u64; DrainStep::COUNT],
+    /// Units each step took, by [`DrainStep`]: pairs tried or seated,
+    /// candidates tried, entries cleared.
+    pub step_units: [u64; DrainStep::COUNT],
     /// Drains in which a count stopped each step with work left.
     pub step_ceiling_stops: [u64; DrainStep::COUNT],
+    /// Frame-thread nanoseconds of the drains' fixed work, by
+    /// [`LightmapDrainPhase`]; zero without `dev-tools`. A drain the device
+    /// refused adds its phases here but not its steps or target units.
+    pub phase_ns: [u64; LightmapDrainPhase::COUNT],
+    /// Target units the drains applied: every one their batches carried.
+    pub target_units: u64,
+    /// Mandatory and visible pairs the drain's time budget did not reach,
+    /// owned back to the controller, each time cut.
+    pub cut_pairs: u64,
+    /// Band pairs the time budget did not reach, released.
+    pub band_cuts: u64,
+    /// A reset's old entries cleared, all drains, and in the last drain.
+    pub entries_cleared: u64,
+    pub last_drain_clears: u64,
+    /// Buffer writes the table's entries took: a run of contiguous entries
+    /// is one. Counted as the stream thread builds each batch.
+    pub table_write_runs: u64,
+    /// Gauges, read as the counters are: pairs placed whose batch has not
+    /// landed, the stream-wait count, and the batches out, a drain's
+    /// requests one batch.
+    pub stream_wait_pairs: u64,
+    pub batches_out: u64,
 }
 
 impl LightmapStreamCounters {

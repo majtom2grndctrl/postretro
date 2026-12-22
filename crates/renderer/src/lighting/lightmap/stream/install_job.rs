@@ -1,6 +1,9 @@
 // The lightmap stream's jobs: one drain's repack moves, pair uploads and table writes as a batch, and one growth slice's layer copies.
 // See: context/lib/rendering_pipeline.md §4 (Streaming frame bounds)
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use postretro_level_format::lightmap::LightmapBlockPayload;
 use postretro_render_cpu::lightmap_pool::{
     BLOCK_TABLE_ENTRY_BYTES, BlockUpload, GrowthSlice, PerPool, PoolCopy, PoolKind, TableWrite,
@@ -20,6 +23,11 @@ pub(super) struct PlanJob {
     /// The uploads' payload bytes in all.
     pub(super) payload_bytes: usize,
     pub(super) table_writes: Vec<TableWrite>,
+    /// A reset's old entries cleared this drain, in clear order: written
+    /// before `table_writes`, which win for one index.
+    pub(super) clears: Vec<TableWrite>,
+    /// The level's count of table write runs, added to as this builds.
+    pub(super) runs: Arc<AtomicU64>,
     /// Each pool's live generation.
     pub(super) live: PerPool<Option<PoolTextures>>,
     pub(super) table: GpuBuffer,
@@ -29,7 +37,8 @@ pub(super) struct PlanJob {
 
 impl StreamJob for PlanJob {
     fn build(self: Box<Self>, scratch: Vec<u8>) -> Result<BuiltBatch, String> {
-        let reserve = self.payload_bytes + self.table_writes.len() * BLOCK_TABLE_ENTRY_BYTES;
+        let entries = self.table_writes.len() + self.clears.len();
+        let reserve = self.payload_bytes + entries * BLOCK_TABLE_ENTRY_BYTES;
         let mut uploads = StagedUploads::from_scratch(scratch, reserve);
         let live = |kind: PoolKind| {
             self.live[kind]
@@ -64,14 +73,21 @@ impl StreamJob for PlanJob {
                     .map_err(|error| format!("lightmap block {}: {error:?}", upload.block))?;
             }
         }
-        // One write per entry, both words in it: a block evicted and its
-        // places re-tenanted in one drain never shows a lightmap word beside
-        // a stale mask word.
-        for write in &self.table_writes {
-            let offset = u64::from(write.index) * BLOCK_TABLE_ENTRY_BYTES as u64;
+        // Whole entries, both words in each: a block evicted and its places
+        // re-tenanted in one drain never shows a lightmap word beside a stale
+        // mask word. Contiguous entries write as one run.
+        let writes = merged_table_writes(self.clears, &self.table_writes);
+        for run in table_runs(&writes) {
+            self.runs.fetch_add(1, Ordering::Relaxed);
+            let first = run[0].index;
+            let mut bytes = Vec::with_capacity(run.len() * BLOCK_TABLE_ENTRY_BYTES);
+            for write in run {
+                bytes.extend_from_slice(&table_entry_bytes(write));
+            }
+            let offset = u64::from(first) * BLOCK_TABLE_ENTRY_BYTES as u64;
             uploads
-                .write_buffer(&self.table, offset, &table_entry_bytes(write))
-                .map_err(|error| format!("lightmap table entry {}: {error:?}", write.index))?;
+                .write_buffer(&self.table, offset, &bytes)
+                .map_err(|error| format!("lightmap table entries from {first}: {error:?}"))?;
         }
         Ok(BuiltBatch {
             uploads,
@@ -98,6 +114,32 @@ impl StreamJob for GrowthJob {
             return_scratch: false,
         })
     }
+}
+
+/// A drain's clears and table writes as one list sorted by index, a table
+/// write winning over a clear of its index. Built on the stream thread.
+pub(super) fn merged_table_writes(
+    mut clears: Vec<TableWrite>,
+    writes: &[TableWrite],
+) -> Vec<TableWrite> {
+    clears.extend_from_slice(writes);
+    // Stable: for one index the clear comes first and the write, after it,
+    // is the one kept.
+    clears.sort_by_key(|write| write.index);
+    let mut merged: Vec<TableWrite> = Vec::with_capacity(clears.len());
+    for write in clears {
+        match merged.last_mut() {
+            Some(last) if last.index == write.index => *last = write,
+            _ => merged.push(write),
+        }
+    }
+    merged
+}
+
+/// Runs of contiguous indices in a sorted, deduplicated write list: one
+/// buffer write each.
+pub(super) fn table_runs(writes: &[TableWrite]) -> impl Iterator<Item = &[TableWrite]> {
+    writes.chunk_by(|a, b| b.index == a.index + 1)
 }
 
 /// A table write's bytes: both words of one entry.

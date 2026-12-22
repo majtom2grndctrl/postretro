@@ -82,6 +82,8 @@ Texture lock 2 and 3 cited TrenchBroom v2026.2 tests that assert no fields. The 
 - Linked groups 3 on a Standard face turned within 2.6 degrees of a right angle, but not at it → TrenchBroom snaps the turned axes, so each sync stretches the texture a little (scale 1, then 1.0000191, then 1.0000571). Such a copy draws differently and is flagged.
 - A Standard carry onto a wall at 45 degrees chose its base plane from points computed anew, which could differ in the last bit from the points on the copy's line and mirror the texture. Fixed: `uv::transform_onto` takes the copy's own points, for face verbs and `move` (review of task 9).
 
+- Texture lock 4, "the regression digest" → one digest per dev map, keyed by the map's text and its textures' sizes (`translation-golden.tsv`). One digest over every map failed as soon as `main` added a map. On the maps it was recorded from, the merged code still gives the old digest.
+
 ## Delegated answers
 - `computeRotationAngle` for a pure translation: v2026.2 `ParallelUVCoordSystem::computeRotationAngle` measures from `R·u` to `q(n_old→n_new)·v` about the new normal, where `R` is the transform without its translation and `q` the shortest rotation between normals. For a translation that is the angle from `u` to `v`: 90 or 270 for orthogonal axes. `transform` adds it, then `normalize_degrees` and `correct(…, 4)`. Shipped `move` (`edit::translate::lock_rotation`) computes the same; it stands, and no stop is needed.
 

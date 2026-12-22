@@ -168,15 +168,17 @@ mod tests {
         assert_eq!(face_order(&up, &down), Ordering::Greater);
     }
 
-    /// The digest of every tracked `content/dev/maps` brush moved by
-    /// [`REGRESSION_DELTAS`], recorded from the general texture-lock rule
-    /// (`edit::uv`). Valve 220 lines equal the bytes a plain translation
-    /// wrote before the rule existed; Standard lines follow TrenchBroom
-    /// v2026.2 (`vm::correct`, the `f32` scale, `rotateAxes`). A changed
-    /// digest means translation lock no longer writes what it did: find the
-    /// lines before re-recording.
-    const TRANSLATION_DIGEST: &str =
-        "7a645847dbd46b8c6de92a276596579646dbe50e8e647d71754a5f194f688f10";
+    /// Dev-map brushes moved by [`REGRESSION_DELTAS`], one line per map: a
+    /// hash of the map's text and the texture sizes its moves wrap by, then
+    /// a hash of the moved face lines, recorded from the general
+    /// texture-lock rule (`edit::uv`). Valve 220 lines equal the bytes a
+    /// plain translation wrote before the rule existed; Standard lines
+    /// follow TrenchBroom v2026.2 (`vm::correct`, the `f32` scale,
+    /// `rotateAxes`). A map or a texture that changed, or a new map, has no
+    /// recorded line and is unchecked. A recorded map whose lines differ
+    /// means translation lock no longer writes what it did: find the lines
+    /// before re-recording.
+    const RECORDED: &str = include_str!("../../../tests/fixtures/map/translation-golden.tsv");
 
     /// A whole-unit move, a mixed-sign one and a fractional one.
     const REGRESSION_DELTAS: [DVec3; 3] = [
@@ -195,37 +197,63 @@ mod tests {
         crate::map::document_tests::maps_under(&crate_root.join("../../content/dev/maps"))
     }
 
-    // Pure translation through the general rule gives the digest recorded
-    // in `TRANSLATION_DIGEST` over every dev-map brush: Valve 220 lines as
-    // a plain translation wrote them before the rule, Standard lines as
-    // TrenchBroom v2026.2 writes them.
+    /// Pure translation through the general rule writes the recorded lines
+    /// for every recorded dev map: Valve 220 lines as a plain translation
+    /// wrote them before the rule, Standard lines as TrenchBroom v2026.2
+    /// writes them. To record, run it with
+    /// `POSTRETRO_TRANSLATION_GOLDEN_RECORD` naming the file to write.
     #[test]
     fn translation_through_the_general_rule_matches_shipped_move() {
-        let maps = tracked_dev_maps();
-        assert!(maps.len() > 50, "found only {} dev maps", maps.len());
-        let mut digest = blake3::Hasher::new();
-        let mut lines = 0usize;
-        for path in &maps {
+        let recorded: std::collections::HashMap<&str, &str> = RECORDED
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .filter_map(|line| line.split_once('\t'))
+            .collect();
+        let mut fresh = std::collections::BTreeSet::new();
+        let mut checked = 0usize;
+        for path in &tracked_dev_maps() {
             let text = std::fs::read_to_string(path).expect("a dev map reads");
+            let mut input = blake3::Hasher::new();
+            input.update(text.as_bytes());
             let document = crate::map::document::Document::parse(text)
                 .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
             let sizes = crate::map::query::diff::textures::TextureSizes::for_map(path);
-            for brush in document.entities.iter().flat_map(|entity| &entity.brushes) {
+            let brushes = || document.entities.iter().flat_map(|entity| &entity.brushes);
+            let textures: std::collections::BTreeSet<&str> = brushes()
+                .flat_map(|brush| &brush.faces)
+                .map(|face| face.surface.texture.as_str())
+                .collect();
+            for texture in textures {
+                input.update(format!("{texture} {:?}\n", sizes.size(texture)).as_bytes());
+            }
+            let mut output = blake3::Hasher::new();
+            let mut lines = 0usize;
+            for brush in brushes() {
                 for delta in REGRESSION_DELTAS {
                     let mut moved = brush.clone();
                     translate_brush(&mut moved, delta, |texture| sizes.size(texture));
                     for face in &moved.faces {
-                        digest.update(crate::map::style::face_line(face, "\n").as_bytes());
+                        output.update(crate::map::style::face_line(face, "\n").as_bytes());
                         lines += 1;
                     }
                 }
             }
+            let (input, output) = (input.finalize().to_hex(), output.finalize().to_hex());
+            if let Some(&expected) = recorded.get(input.as_str()) {
+                assert_eq!(output.as_str(), expected, "{}", path.display());
+                checked += lines;
+            }
+            fresh.insert(format!("{input}\t{output}\n"));
         }
-        assert!(lines > 300_000, "moved only {lines} face lines");
-        assert_eq!(
-            digest.finalize().to_hex().as_str(),
-            TRANSLATION_DIGEST,
-            "{lines} face lines"
+        if let Some(path) = std::env::var_os("POSTRETRO_TRANSLATION_GOLDEN_RECORD") {
+            let mut text = String::from("# Dev-map brushes moved by `move` (edit/translate.rs).\n");
+            text.extend(fresh);
+            std::fs::write(path, text).expect("the record writes");
+            return;
+        }
+        assert!(
+            checked > 100_000,
+            "only {checked} face lines are recorded; look over the maps that changed and re-record"
         );
     }
 

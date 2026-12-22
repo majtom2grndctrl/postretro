@@ -2,16 +2,16 @@
 
 Players and living NPCs keep a minimum distance, and character meshes dissolve just before the camera would cut into them. The outcome that matters: the camera never shows the inside of a model. Melee (`drafts/E16--melee/`) builds on the distance set here.
 
-Read at `882df7b4`.
+Read at `a0228ea2`.
 
 ## Decisions
 
 1. **Two mechanisms, one guarantee.** Spacing keeps torsos out of the camera. The dissolve covers what spacing cannot: swinging arms, held weapons, lagged remote poses, shared spawns. Neither replaces the other.
-2. **Spacing is a centre-to-centre distance on the ground plane.** `max(r_self + r_other, r_other + 0.3 m)`, where `r` is the collision capsule radius. At default sizes: player to NPC 0.7 m, player to player 0.5 m. NPC to NPC keeps today's separation pass.
+2. **Spacing is a centre-to-centre distance on the ground plane.** `max(a + b, max(a, b) + 0.3 m)` for collision capsule radii `a` and `b`, the same from either side. At default sizes: player to NPC 0.7 m, player to player 0.5 m. NPC to NPC keeps today's separation pass.
 3. **Spacing is a velocity limit applied before the collision sweep, never a position write.** The part of a body's velocity that would take it inside the distance is removed, so it slides around. The tick overlap invariant (`movement.md` §1) then holds unchanged.
 4. **NPCs never push players.** An NPC stops at the distance. A horde can surround a player but not shove one off a ledge.
 5. **NPCs give way slowly.** A player pressing into an NPC pushes it back well below walking speed and follows at the same pace. A horde cannot lock a player in, and the target stays at the minimum distance, inside a melee swing. An NPC with its back to a wall holds.
-6. **Teammates shove each other.** A player walking into a teammate slows and pushes them, so nobody can hold a doorway. A shove stops at a drop the pushed player could not step back up. *Recommended; owner's call pending.*
+6. **Teammates shove each other.** A player walking into a teammate slows and pushes them, so nobody can hold a doorway. A shove never carries anyone over a drop taller than their step height (owner, 2026-12-22); they can still be shoved along the edge. NPCs giving way follow the same rule.
 7. **No special cases for speed.** Dash, slide, sprint, leap and knockback all stop at the distance. A vault follows its path and ignores bodies.
 8. **Who takes part.** Living NPCs and players in play. Not corpses, not `down` bodies, not bodies held in an inventory.
 9. **Bodies that start too close separate at a bounded speed**, through the sweep. Shared spawns and teleport arrivals resolve this way; telefrag stays a non-goal.
@@ -27,6 +27,18 @@ Read at `882df7b4`.
 - With no body near, movement is bit-identical to today. The existing movement goldens stay untouched.
 - Distances are metres. `Transform.position` of a pawn or agent is its capsule centre.
 - The dissolve never touches the first-person viewmodel, shadow depth or simulation.
+
+## Mechanics
+
+Per nearby body, per tick, on the ground plane. `n` points from self to the other, `p` is how far inside the minimum distance the pair is (negative when outside), `want` is own velocity along `n`.
+
+- **Player.** `want` is limited to `min(want, press) − k·p/dt` when inside, and to `press + gap/dt` when outside. `press` is a tuned speed per kind of other body. `k` is ½, so a pushed pair settles instead of oscillating.
+- **NPC against a player.** The same with `press = 0`: it closes to the distance, and backs off at `k·p/dt` once pressed.
+- **Outward speed is capped**, so a deep overlap opens over several ticks instead of in one jump.
+- **A press sinks slightly.** Against a body that cannot move, the pair settles `press·dt/k` inside the distance. Tune `press` so that a torso stays outside the 0.20 m dissolve band at that depth; a test pins it.
+- **Losing speed persists; being pushed does not.** The clipped part of own velocity is gone, as against a wall. The outward part moves the body this tick and leaves no momentum.
+- **Coincident centres** separate along a fixed axis, opposite ways for the two bodies.
+- **The ledge rule** applies to the outward part only, for a grounded body. Own walking still leaves ledges freely.
 
 ## Tracks
 
@@ -51,7 +63,7 @@ Automated:
 - [x] A3. A viewmodel instance packs the opt-out; world instances pack zeros.
 - [ ] B1. A player walking, sprinting and dashing at an NPC never ends a tick inside the distance; walking past at just over it is unimpeded.
 - [ ] B2. An NPC chasing a still player stops at the distance and never moves the player.
-- [ ] B3. A player walking into a still teammate moves them; the same walk into a teammate against a wall, or at a ledge, stops.
+- [ ] B3. A player walking into a still teammate moves them; the same walk into a teammate against a wall, or at a ledge, stops. A teammate shoved at an angle to a ledge slides along it.
 - [ ] B4. Two bodies on one spot separate in open floor and in a corner, with no static overlap.
 - [ ] B5. A corpse, a `down` body and a body one floor up have no effect.
 - [ ] B6. A jab-range NPC still reaches and hits a still player.
@@ -69,4 +81,4 @@ Manual, owner:
 
 ## Open
 
-- Track A is built. Tracks B and C await the owner's read of the decisions, and the ledge rule in decision 6.
+- None.

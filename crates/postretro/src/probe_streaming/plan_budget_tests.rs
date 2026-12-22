@@ -55,7 +55,7 @@ fn the_plan_budget_is_the_probe_share_less_the_drains_other_work() {
         PROBE_PLAN_TIME_BUDGET,
         PROBE_CPU_SHARE - PROBE_DRAIN_WORK_OUTSIDE_PLAN
     );
-    assert_eq!(PROBE_PLAN_TIME_BUDGET, Duration::from_micros(260));
+    assert_eq!(PROBE_PLAN_TIME_BUDGET, Duration::from_micros(480));
     let limits = probe_plan_limits();
     assert_eq!(limits.time, PROBE_PLAN_TIME_BUDGET);
     assert!(matches!(limits.clock, BudgetClock::Wall));

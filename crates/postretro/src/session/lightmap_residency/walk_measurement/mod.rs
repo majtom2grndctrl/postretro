@@ -71,8 +71,8 @@
 // of the size production measures; settling still sends every unit. The label
 // and `walk-result` line (`slice_count`, null when unset) carry it. Unpinned,
 // the controller sizes slices from the mirror's applied-unit price, the
-// slower target's measured cost (`SLOWER_TARGET_NS_PER_TARGET_UNIT`), so a
-// slice carries 256 at scale 1.
+// slower target's cost in process (`levers::WALK_NS_PER_TARGET_UNIT`): a
+// slice starts at 256 and grows as the estimate falls to that price.
 // `POSTRETRO_LIGHTMAP_WALK_PRICE_SCALE` (a positive factor) multiplies every
 // price the walk charges, each budget unit's and each applied target unit's;
 // the budget's time stays. The label and `walk-result` line (`price_scale`,

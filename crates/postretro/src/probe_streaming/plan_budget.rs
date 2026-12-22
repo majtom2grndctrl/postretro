@@ -17,15 +17,14 @@ pub(crate) const PROBE_CPU_SHARE: Duration = Duration::from_micros(1_300);
 
 /// The probe drain's worst work outside its budgeted step: the renderer's
 /// probe drain, the landing, and the plan's bookkeeping around its steps.
-/// Provisional. Checkpoint 2 timed the probe drain whole (`probe_drain`, the
-/// plan and the renderer drain together), so this takes that whole worst
-/// drain, 1.04 ms (plan.md, *Figures for part 2*), as its upper bound.
-/// Checkpoint 3 (Task 14) measures it apart from the plan's steps and sets
-/// it from that.
-pub(crate) const PROBE_DRAIN_WORK_OUTSIDE_PLAN: Duration = Duration::from_micros(1_040);
+/// Measured at checkpoint 3 as `probe_drain` less the plan's steps, on the
+/// slower measured target: 0.82 ms (Mac, glossy 512 teleport; the 1660's
+/// worst is 0.61). Readings: the streaming-frame-bounds brief's plan.md,
+/// *Checkpoint 3*.
+pub(crate) const PROBE_DRAIN_WORK_OUTSIDE_PLAN: Duration = Duration::from_micros(820);
 
 /// A play drain's time for the plan's steps: the probes' share less the
-/// drain's work outside them, 0.26 ms. A settling drain, and capture's
+/// drain's work outside them, 0.48 ms. A settling drain, and capture's
 /// synchronous preload, plan lifted.
 pub(crate) const PROBE_PLAN_TIME_BUDGET: Duration =
     PROBE_CPU_SHARE.saturating_sub(PROBE_DRAIN_WORK_OUTSIDE_PLAN);

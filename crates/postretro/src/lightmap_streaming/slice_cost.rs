@@ -8,28 +8,23 @@
 
 use super::TARGET_UNITS_PER_DRAIN;
 
-/// Frame-thread nanoseconds the renderer spends applying one target unit on
-/// the slower measured target, release build, in process. Method: the
-/// stress map's completed-reads walk (`content/dev/maps/stress-pool-compaction.prl`,
-/// `POSTRETRO_LIGHTMAP_WALK_DRAIN_BUDGET=lifted`, its 8 walks at 256 a
-/// slice) times the renderer's model applying each play drain's target
-/// units on the wall clock (`DrainSteps::target_apply_wall_ns`); the figure
-/// is the total time over the total units, about 11.6 million units a run.
-/// Three runs read 66.6, 66.1 and 71.8 ns; this is their median, rounded.
-/// By walk the cost ran from 31 ns (lead 32 m) to 113 ns (lead 0 m), so a
-/// mix of units, not one kind, is what a slice is sized against. Readings:
-/// context/plans/in-progress/streaming-frame-bounds--lightmap-and-probes/plan.md
-/// (Measurements).
-pub(crate) const SLOWER_TARGET_NS_PER_TARGET_UNIT: u64 = 67;
+/// Frame-thread nanoseconds a target unit is taken to cost before one is
+/// measured: about the dearest an ordinary teleport's units read on the
+/// slower measured target, 0.5 to 1 µs each in a burst after a quiet stretch
+/// (the showcase burst, in the engine). Warm units cost far less, about
+/// 0.1 µs on the stress map, and the estimate falls to what it reads.
+/// Readings: context/plans/in-progress/streaming-frame-bounds--lightmap-and-probes/plan.md
+/// (Checkpoint 3: the fixed-work spike and the slice allotment).
+pub(crate) const STARTING_NS_PER_TARGET_UNIT: u64 = 1_000;
 
-/// Frame-thread time a play slice may take to apply: what
-/// [`TARGET_UNITS_PER_DRAIN`] units take on the slower measured target, the
-/// count the slices started at (the slice Decision's starting point). This
-/// is the starting allotment: checkpoint 3 sets it from lightmap's measured
-/// CPU slack (the brief's plan.md, Owner rulings). A slice carries this over
-/// the estimated cost a unit.
+/// Frame-thread time a play slice may take to apply, 0.256 ms: what
+/// [`TARGET_UNITS_PER_DRAIN`] units take at the starting cost, drawn from
+/// lightmap's measured CPU slack (owner ruling, checkpoint 3). A slice
+/// carries this over the estimated cost a unit. The renderer applies every
+/// unit it is sent, so this sizes a slice and does not cut one short: units
+/// dearer than the estimate overrun it by their ratio, for that drain.
 pub(crate) const TARGET_SLICE_ALLOTMENT_NS: u64 =
-    TARGET_UNITS_PER_DRAIN as u64 * SLOWER_TARGET_NS_PER_TARGET_UNIT;
+    TARGET_UNITS_PER_DRAIN as u64 * STARTING_NS_PER_TARGET_UNIT;
 
 /// Units an outcome must have applied for its time to price a unit, unless
 /// it applied a whole slice: a smaller batch's time is mostly the apply's
@@ -46,7 +41,7 @@ const RISE_FACTOR: u64 = 2;
 /// The renderer's cost a target unit, as the controller estimates it from
 /// each outcome's applied units and time.
 ///
-/// The estimator: it starts at the slower target's measured cost, so a
+/// The estimator: it starts at [`STARTING_NS_PER_TARGET_UNIT`], so a
 /// slice carries [`TARGET_UNITS_PER_DRAIN`] until a cost is measured. A
 /// dearer sample raises it at once, to at most twice the estimate; a cheaper
 /// one lowers it by an eighth of the gap. The first sample is no exception:
@@ -70,7 +65,7 @@ pub(super) struct SliceCost {
 impl Default for SliceCost {
     fn default() -> Self {
         Self {
-            ps_per_unit: SLOWER_TARGET_NS_PER_TARGET_UNIT * 1_000,
+            ps_per_unit: STARTING_NS_PER_TARGET_UNIT * 1_000,
         }
     }
 }
@@ -107,8 +102,8 @@ impl SliceCost {
 mod tests {
     use super::*;
 
-    /// Picoseconds a unit at the slower target's measured cost.
-    const MEASURED_PS: u64 = SLOWER_TARGET_NS_PER_TARGET_UNIT * 1_000;
+    /// Picoseconds a unit at the starting cost.
+    const STARTING_PS: u64 = STARTING_NS_PER_TARGET_UNIT * 1_000;
 
     fn at(units: usize, ps_per_unit: u64) -> u64 {
         units as u64 * ps_per_unit / 1_000
@@ -123,15 +118,15 @@ mod tests {
         cost
     }
 
-    // Before any measurement the estimate is the slower target's cost, so a
+    // Before any measurement the estimate is the starting cost, so a
     // slice carries the starting count; that cost measured keeps it there.
     #[test]
-    fn a_slice_starts_at_256_and_the_slower_targets_cost_keeps_it_there() {
+    fn a_slice_starts_at_256_and_the_starting_cost_measured_keeps_it_there() {
         let mut cost = SliceCost::default();
-        assert_eq!(cost.ps_per_unit(), MEASURED_PS);
+        assert_eq!(cost.ps_per_unit(), STARTING_PS);
         assert_eq!(cost.slice_size(), TARGET_UNITS_PER_DRAIN);
-        cost.observe(256, at(256, MEASURED_PS), 256);
-        assert_eq!(cost.ps_per_unit(), MEASURED_PS);
+        cost.observe(256, at(256, STARTING_PS), 256);
+        assert_eq!(cost.ps_per_unit(), STARTING_PS);
         assert_eq!(cost.slice_size(), TARGET_UNITS_PER_DRAIN);
     }
 
@@ -140,15 +135,15 @@ mod tests {
     #[test]
     fn a_slower_cost_sizes_smaller_slices_and_a_faster_one_larger() {
         let size_at = |ps| settled_at(ps).slice_size();
-        assert_eq!(size_at(MEASURED_PS * 2), TARGET_UNITS_PER_DRAIN / 2);
+        assert_eq!(size_at(STARTING_PS * 2), TARGET_UNITS_PER_DRAIN / 2);
         // A fall stops within an eighth's rounding of the reading.
-        let faster = size_at(MEASURED_PS / 2);
+        let faster = size_at(STARTING_PS / 2);
         assert!(
             (TARGET_UNITS_PER_DRAIN * 2 - 1..=TARGET_UNITS_PER_DRAIN * 2).contains(&faster),
             "{faster}"
         );
-        assert!(size_at(MEASURED_PS * 3) < size_at(MEASURED_PS * 2));
-        assert_eq!(size_at(MEASURED_PS * 1_000), 1, "a slice always progresses");
+        assert!(size_at(STARTING_PS * 3) < size_at(STARTING_PS * 2));
+        assert_eq!(size_at(STARTING_PS * 1_000), 1, "a slice always progresses");
     }
 
     // The first reading follows the same rules as every later one: a slow
@@ -157,12 +152,12 @@ mod tests {
     #[test]
     fn the_first_reading_rises_at_most_twice_and_falls_an_eighth_of_the_gap() {
         let mut slow = SliceCost::default();
-        slow.observe(256, at(256, MEASURED_PS * 1_000), 256);
-        assert_eq!(slow.ps_per_unit(), MEASURED_PS * 2);
+        slow.observe(256, at(256, STARTING_PS * 1_000), 256);
+        assert_eq!(slow.ps_per_unit(), STARTING_PS * 2);
         assert_eq!(slow.slice_size(), TARGET_UNITS_PER_DRAIN / 2);
         let mut quick = SliceCost::default();
         quick.observe(256, at(256, 3_000), 256);
-        assert_eq!(quick.ps_per_unit(), MEASURED_PS - (MEASURED_PS - 3_000) / 8);
+        assert_eq!(quick.ps_per_unit(), STARTING_PS - (STARTING_PS - 3_000) / 8);
     }
 
     // A dearer reading raises the cost at once, at most twice over; a
@@ -170,12 +165,12 @@ mod tests {
     #[test]
     fn the_cost_rises_fast_to_at_most_twice_and_falls_an_eighth_of_the_gap() {
         let mut cost = SliceCost::default();
-        cost.observe(100, at(100, 100_500), 256);
-        assert_eq!(cost.ps_per_unit(), 100_500, "rises to the reading");
+        cost.observe(100, at(100, 1_500_000), 256);
+        assert_eq!(cost.ps_per_unit(), 1_500_000, "rises to the reading");
+        cost.observe(100, at(100, 15_000_000), 256);
+        assert_eq!(cost.ps_per_unit(), 3_000_000, "one preempted reading");
         cost.observe(100, at(100, 1_000_000), 256);
-        assert_eq!(cost.ps_per_unit(), 201_000, "one preempted reading");
-        cost.observe(100, at(100, 73_000), 256);
-        assert_eq!(cost.ps_per_unit(), 185_000);
+        assert_eq!(cost.ps_per_unit(), 2_750_000);
     }
 
     // A reading of a few units, of no time, or of none prices nothing; a
@@ -186,8 +181,8 @@ mod tests {
         cost.observe(3, 900, 256);
         cost.observe(0, 0, 256);
         cost.observe(64, 0, 256);
-        assert_eq!(cost.ps_per_unit(), MEASURED_PS);
-        cost.observe(3, 900, 3);
-        assert_eq!(cost.ps_per_unit(), MEASURED_PS * 2, "300 ns a unit, capped");
+        assert_eq!(cost.ps_per_unit(), STARTING_PS);
+        cost.observe(3, 9_000, 3);
+        assert_eq!(cost.ps_per_unit(), STARTING_PS * 2, "3 µs a unit, capped");
     }
 }

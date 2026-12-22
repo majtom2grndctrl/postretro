@@ -1,7 +1,7 @@
 //! Target slices follow the clock (owner ruling): the controller sizes each
 //! play slice as the slice allotment over its estimate of the renderer's
-//! cost a target unit, which starts at the slower target's measured cost so
-//! a slice carries 256 until a cost is measured, and the renderer applies
+//! cost a target unit, which starts at a set cost so a
+//! slice carries 256 until a cost is measured, and the renderer applies
 //! every unit it is sent (streaming-frame-bounds--lightmap-and-probes AC 24,
 //! 25, as amended).
 //! See: context/lib/rendering_pipeline.md §4 (Bounded lightmap pool: Hold, Reset)
@@ -12,8 +12,8 @@ use super::target_slice_fixtures::*;
 use super::*;
 use crate::lightmap_streaming::test_fixtures::*;
 
-/// The slower target's measured cost a unit, which buys 256 a slice.
-const SLOWER: u64 = SLOWER_TARGET_NS_PER_TARGET_UNIT;
+/// The starting cost a unit, which buys 256 a slice.
+const START: u64 = STARTING_NS_PER_TARGET_UNIT;
 
 /// The slice the controller's current cost estimate buys.
 fn bought(rig: &Rig) -> usize {
@@ -37,30 +37,27 @@ fn teleport_slices(slices: &mut Slices) -> Vec<(usize, usize)> {
 }
 
 // Before any measurement a play slice carries 256: the estimate starts at
-// the slower target's measured cost, so a fresh controller's first play
+// the starting cost, so a fresh controller's first play
 // batch over 600 targets carries 256 of them as its reset.
 #[test]
 fn before_any_measurement_a_play_slice_carries_256() {
     let mut slices = Slices::new();
-    assert_eq!(slices.rig.controller.target_unit_cost_ps(), SLOWER * 1_000);
+    assert_eq!(slices.rig.controller.target_unit_cost_ps(), START * 1_000);
     assert_eq!(slices.size(), TARGET_UNITS_PER_DRAIN);
     assert_eq!(TARGET_UNITS_PER_DRAIN, 256);
     let units = slices.frame(A, &[]).0;
     assert_eq!(units.len(), 256);
 }
 
-// The allotment is what 256 units take at the slower target's measured
-// cost, so the slower target's cost keeps the slice at 256.
+// The allotment is what 256 units take at the starting cost, so that cost
+// measured keeps the slice at 256.
 #[test]
-fn the_slower_targets_measured_cost_buys_256_a_slice() {
-    assert_eq!(
-        TARGET_SLICE_ALLOTMENT_NS,
-        256 * SLOWER_TARGET_NS_PER_TARGET_UNIT
-    );
+fn the_starting_cost_buys_256_a_slice() {
+    assert_eq!(TARGET_SLICE_ALLOTMENT_NS, 256 * STARTING_NS_PER_TARGET_UNIT);
     let mut slices = Slices::settled_at_a();
     assert_eq!(
         slices.rig.controller.target_unit_cost_ps(),
-        SLOWER * 1_000,
+        START * 1_000,
         "the entry's reset read the same cost"
     );
     let lens = teleport_slices(&mut slices);
@@ -74,7 +71,7 @@ fn the_slower_targets_measured_cost_buys_256_a_slice() {
 #[test]
 fn a_measured_cost_sizes_the_next_slice() {
     let mut slices = Slices::settled_at_a();
-    slices.unit_ns = Some(SLOWER * 3);
+    slices.unit_ns = Some(START * 3);
     let (first, size) = (slices.frame(B, &drawn_at_b()).0, 256);
     assert_eq!(first.len(), size, "built before the dearer reading");
     let after = bought(&slices.rig);
@@ -83,7 +80,7 @@ fn a_measured_cost_sizes_the_next_slice() {
     assert_eq!(second.len(), after);
     let third_size = bought(&slices.rig);
     assert_eq!(third_size, 85, "the second reading reaches the cost");
-    slices.unit_ns = Some(SLOWER / 2);
+    slices.unit_ns = Some(START / 2);
     let third = slices.frame(B, &drawn_at_b()).0;
     assert_eq!(third.len(), third_size);
     let fourth_size = bought(&slices.rig);
@@ -112,9 +109,9 @@ fn a_slower_cost_gives_smaller_slices_and_a_faster_one_larger() {
         lens.extend(Some(1200 % size).filter(|&rest| rest > 0));
         lens
     };
-    assert_eq!(lens_at(SLOWER), chunks(256));
-    assert_eq!(lens_at(SLOWER * 2), chunks(128));
-    let faster = lens_at(SLOWER / 2);
+    assert_eq!(lens_at(START), chunks(256));
+    assert_eq!(lens_at(START * 2), chunks(128));
+    let faster = lens_at(START / 2);
     assert_eq!(faster.iter().sum::<usize>(), 1200);
     let full = &faster[..faster.len() - 1];
     assert!(full[0] > 256, "{faster:?}");
@@ -133,7 +130,7 @@ fn the_first_batch_after_a_hold_carries_no_more_than_that_drains_size() {
             installed: batch.ready.iter().map(|pair| pair.block).collect(),
             pool: headroom(8),
             target_units_applied: units,
-            target_apply_ns: units as u64 * SLOWER * 2,
+            target_apply_ns: units as u64 * START * 2,
             ..LightmapDrainOutcome::default()
         })
         .unwrap();
@@ -184,7 +181,7 @@ fn an_outcome_that_applied_other_than_it_was_sent_is_refused() {
     }
     assert_eq!(
         slices.rig.controller.target_unit_cost_ps(),
-        SLOWER * 1_000,
+        START * 1_000,
         "a refused outcome prices nothing"
     );
 }

@@ -331,7 +331,7 @@ fn price_scale_scales_every_price_and_labels_only_when_set() {
         drain_budget: Some(MEASURE_DRAIN_BUDGET),
         ..DEFAULT_LEVERS
     };
-    assert_eq!(measure.target_unit_ns(), SLOWER_TARGET_NS_PER_TARGET_UNIT);
+    assert_eq!(measure.target_unit_ns(), WALK_NS_PER_TARGET_UNIT);
     assert!(!measure.drain_budget_label().contains("scale"));
     let scaled = Levers {
         price_scale: Some(parse_price_scale("1.1").unwrap()),
@@ -347,7 +347,7 @@ fn price_scale_scales_every_price_and_labels_only_when_set() {
     }
     assert_eq!(
         scaled.target_unit_ns(),
-        (SLOWER_TARGET_NS_PER_TARGET_UNIT as f64 * 1.1).round() as u64
+        (WALK_NS_PER_TARGET_UNIT as f64 * 1.1).round() as u64
     );
     assert!(scaled.drain_budget_label().ends_with(" | price scale 1.1"));
     let lifted = Levers {

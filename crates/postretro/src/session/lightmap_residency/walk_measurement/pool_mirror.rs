@@ -28,7 +28,7 @@ use postretro_render_cpu::lightmap_pool::{
 
 mod stats;
 
-use crate::lightmap_streaming::controller::SLOWER_TARGET_NS_PER_TARGET_UNIT;
+use super::levers::WALK_NS_PER_TARGET_UNIT;
 
 pub(super) use stats::{DrainPlacements, PoolRun, PoolStats, first_parting};
 
@@ -250,7 +250,7 @@ impl PoolMirror {
         }
         // Target units apply at a fixed price, the slower target's measured
         // cost, so the controller's slice sizes repeat exactly.
-        model.price_target_units(Some(SLOWER_TARGET_NS_PER_TARGET_UNIT));
+        model.price_target_units(Some(WALK_NS_PER_TARGET_UNIT));
         let mut mirror = Self {
             model,
             layout,

@@ -128,7 +128,7 @@ pub(super) struct Slices {
     pub(super) model: LightmapPoolModel,
     pub(super) generation: u64,
     /// A cost a target unit the renderer reports in place of the fixture's
-    /// priced clock, in nanoseconds; `None` keeps the slower target's.
+    /// priced clock, in nanoseconds; `None` keeps the starting cost.
     pub(super) unit_ns: Option<u64>,
 }
 

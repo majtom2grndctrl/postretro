@@ -12,7 +12,6 @@ use postretro_render_cpu::lightmap_pool::{
 
 use super::modes::ReadsMode;
 use crate::lightmap_streaming::controller::LightmapResidencyController;
-use crate::lightmap_streaming::controller::SLOWER_TARGET_NS_PER_TARGET_UNIT;
 use crate::session::level_streaming::LevelStreaming;
 use postretro_renderer::LIGHTMAP_DRAIN_TIME_BUDGET;
 
@@ -85,11 +84,23 @@ pub(crate) const PINNED_DRAIN_BUDGET: WalkDrainBudget = WalkDrainBudget {
 /// gives them.
 const SLOWER_TARGET_UNIT_NS: [u64; LIGHTMAP_BUDGET_STEPS] = [173, 1145, 1145, 778, 1145, 100];
 
+/// Frame-thread nanoseconds the walk charges an applied target unit: the
+/// slower measured target's, release build, in process. Method: the stress
+/// map's completed-reads walk (`content/dev/maps/stress-pool-compaction.prl`,
+/// `POSTRETRO_LIGHTMAP_WALK_DRAIN_BUDGET=lifted`, its 8 walks at 256 a
+/// slice) times the renderer's model applying each play drain's target units
+/// on the wall clock (`DrainSteps::target_apply_wall_ns`); the figure is the
+/// total time over the total units, about 11.6 million units a run. Three
+/// runs read 66.6, 66.1 and 71.8 ns; this is their median, rounded. By walk
+/// the cost ran from 31 ns (lead 32 m) to 113 ns (lead 0 m). In the engine
+/// the same map reads about 100 ns, and a cold burst several times that, so
+/// this prices the walk only and never sizes production's slices.
+pub(super) const WALK_NS_PER_TARGET_UNIT: u64 = 67;
+
 /// Measurement mode (owner, 2026-12-20): every unit at the slower target's
 /// measured cost, under the renderer's real time budget,
 /// [`LIGHTMAP_DRAIN_TIME_BUDGET`], with the real slice allotment (applied
-/// target units at
-/// [`SLOWER_TARGET_NS_PER_TARGET_UNIT`](crate::lightmap_streaming::controller::SLOWER_TARGET_NS_PER_TARGET_UNIT)).
+/// target units at [`WALK_NS_PER_TARGET_UNIT`]).
 /// Its late block-frames outside the stream wait, as the median of a price
 /// sweep ([`PRICE_SCALE_ENV`]), are the brief's walk figure; no single walk
 /// decides.
@@ -201,7 +212,7 @@ impl Levers {
     /// Nanoseconds the mirror charges an applied target unit: the slower
     /// target's measured cost, scaled.
     pub(super) fn target_unit_ns(&self) -> u64 {
-        scale_ns(SLOWER_TARGET_NS_PER_TARGET_UNIT, self.price_factor())
+        scale_ns(WALK_NS_PER_TARGET_UNIT, self.price_factor())
     }
 
     fn price_factor(&self) -> f64 {

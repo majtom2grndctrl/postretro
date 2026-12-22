@@ -23,8 +23,8 @@ fn count_target_walk(units: usize) {
 }
 
 /// Target units a play batch carries until the renderer's cost a unit is
-/// measured, and what the slice allotment buys at the slower target's
-/// measured cost (`slice_cost.rs`). A unit is one block's target change, a
+/// measured, and what the slice allotment buys at the starting cost
+/// (`slice_cost.rs`). A unit is one block's target change, a
 /// set or a remove, whether it is a delta against what the renderer last
 /// accepted or an unsent target of the current reset: the renderer applies
 /// each the same way. Play slices then follow the measured cost. Settling

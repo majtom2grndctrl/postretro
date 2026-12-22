@@ -55,7 +55,7 @@ pub(crate) use preload::LightmapPreloadReads;
 use reads::PairCharge;
 use reset_slices::ResetSlices;
 #[cfg(test)]
-pub(crate) use slice_cost::SLOWER_TARGET_NS_PER_TARGET_UNIT;
+pub(crate) use slice_cost::STARTING_NS_PER_TARGET_UNIT;
 use slice_cost::SliceCost;
 #[cfg(test)]
 pub(crate) use slice_cost::TARGET_SLICE_ALLOTMENT_NS;
@@ -540,7 +540,7 @@ impl LightmapResidencyController {
     }
 
     /// The renderer's cost a target unit as the controller estimates it, in
-    /// picoseconds: the slower target's measured cost before any reading.
+    /// picoseconds: the starting cost before any reading.
     #[cfg(test)]
     pub(crate) fn target_unit_cost_ps(&self) -> u64 {
         self.slice_cost.ps_per_unit()

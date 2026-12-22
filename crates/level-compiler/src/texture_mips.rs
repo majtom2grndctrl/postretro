@@ -16,8 +16,11 @@ use postretro_level_format::sprite_collection::{
 use crate::bake_math;
 
 mod bake;
+mod bundle;
 mod cache;
-mod diffuse;
+mod model;
+#[cfg(test)]
+mod model_tests;
 mod probe;
 #[cfg(test)]
 pub(crate) mod probe_test_metrics;
@@ -27,7 +30,7 @@ mod world;
 #[cfg(test)]
 mod world_tests;
 // The binary pipeline consumes this export; the helper library omits it.
-pub use diffuse::{bake_diffuse_texture, bake_diffuse_texture_served};
+pub use model::{bake_model_texture, bake_model_texture_served};
 pub use world::TextureUnits;
 pub use world::bake_world_texture_mips;
 #[allow(unused_imports)]
@@ -42,7 +45,7 @@ use bake::{
 };
 use cache::{
     BundleSources, SLOT_MASK_BITS, bundle_hash_for, cache_entry_has_valid_declared_slots,
-    filename_key_for,
+    filename_key_for, stored_sidecar_matches,
 };
 use resolution::{build_name_to_path_map, resolve_texture_bundle_paths};
 
@@ -916,19 +919,6 @@ pub fn bake_sprite_collection(
     Some(filename_key)
 }
 
-/// Which of a sidecar's slots the caller that asked for it actually uploads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SidecarSlots {
-    /// Every slot the file declares. The sprite path uploads the whole bundle.
-    All,
-    /// The diffuse slot alone. Model loading consumes only its diffuse slot,
-    /// and [`bake_diffuse_texture`] deliberately accepts a richer world bundle
-    /// already parked at the diffuse-only address — charging its specular,
-    /// normal and emissive slots to the model would bill the report for slots
-    /// the runtime never binds for it.
-    DiffuseOnly,
-}
-
 /// The `TextureMips` stage's byte report under construction.
 ///
 /// Charges each baked bundle **once per cache key**, not once per name. A
@@ -974,6 +964,9 @@ impl StageTextureBytes {
     /// bake, and it keeps the accounting honest about what actually landed on
     /// disk.
     ///
+    /// Every slot the file declares is charged: the sprite path uploads the
+    /// whole collection, and a model binds every slot of its bundle.
+    ///
     /// Every way this can fail is logged: a byte report that silently shrinks
     /// is the exact failure this accounting exists to rule out.
     pub fn account_baked_sidecar(
@@ -981,7 +974,6 @@ impl StageTextureBytes {
         name: impl Into<String>,
         cache_root: &Path,
         key: &[u8; 32],
-        charged: SidecarSlots,
     ) {
         if !self.accounted.insert(*key) {
             return;
@@ -1028,15 +1020,9 @@ impl StageTextureBytes {
             }
         }
 
-        let mut charged_slots = slots.map(|slot| slot.ok());
-        if charged == SidecarSlots::DiffuseOnly {
-            for slot in &mut charged_slots[1..] {
-                *slot = None;
-            }
-        }
         self.summary.record(
             name,
-            MaterialBytes::from_slots(&charged_slots, header.layer_count),
+            MaterialBytes::from_slots(&slots.map(|slot| slot.ok()), header.layer_count),
         );
     }
 }
@@ -1420,7 +1406,7 @@ mod tests {
         )
         .unwrap();
         let world_key = world_keys["models/base_color"];
-        let model_key = bake_diffuse_texture(&diffuse_path, &model_cache).unwrap();
+        let model_key = bake_model_texture(&diffuse_path, &model_cache).unwrap();
 
         assert_eq!(model_key, *blake3::hash(&source_bytes).as_bytes());
         assert_eq!(model_key, world_key);
@@ -1483,7 +1469,7 @@ mod tests {
         let cache_path = cache_root.join(format!("{}.prm", cache_filename_for_key(&key)));
         atomic_write(&cache_path, &cached).unwrap();
 
-        let returned_key = bake_diffuse_texture(&diffuse_path, &cache_root).unwrap();
+        let returned_key = bake_model_texture(&diffuse_path, &cache_root).unwrap();
 
         assert_eq!(returned_key, key);
         assert_eq!(std::fs::read(&cache_path).unwrap(), cached);
@@ -1501,12 +1487,12 @@ mod tests {
 
         let diffuse_path = root.join("base_color.png");
         std::fs::write(&diffuse_path, png_bytes(4, 4)).unwrap();
-        let key = bake_diffuse_texture(&diffuse_path, &cache_root).unwrap();
+        let key = bake_model_texture(&diffuse_path, &cache_root).unwrap();
         let cache_path = cache_root.join(format!("{}.prm", cache_filename_for_key(&key)));
         let layered = duplicate_prm_layers(&std::fs::read(&cache_path).unwrap(), 2);
         std::fs::write(&cache_path, &layered).unwrap();
 
-        bake_diffuse_texture(&diffuse_path, &cache_root).unwrap();
+        bake_model_texture(&diffuse_path, &cache_root).unwrap();
 
         let rebuilt = std::fs::read(&cache_path).unwrap();
         assert_ne!(rebuilt, layered, "multi-layer model cache must be rebuilt");
@@ -1539,7 +1525,13 @@ mod tests {
         let world_path = cache_root.join(format!("{}.prm", cache_filename_for_key(&world_key)));
         let world_bytes = std::fs::read(&world_path).unwrap();
 
-        let model_key = bake_diffuse_texture(&diffuse_path, &cache_root).unwrap();
+        // The same diffuse in a model folder with no siblings: a model bake
+        // now reads siblings beside its base color, so it sits apart.
+        let model_dir = root.join("model");
+        std::fs::create_dir_all(&model_dir).unwrap();
+        let diffuse_path = model_dir.join("surface.png");
+        std::fs::copy(collection.join("surface.png"), &diffuse_path).unwrap();
+        let model_key = bake_model_texture(&diffuse_path, &cache_root).unwrap();
         let model_path = cache_root.join(format!("{}.prm", cache_filename_for_key(&model_key)));
 
         assert_ne!(model_key, world_key);
@@ -1572,7 +1564,7 @@ mod tests {
         let diffuse_path = root.join("base_color.png");
         let source_bytes = png_bytes(8, 8);
         std::fs::write(&diffuse_path, &source_bytes).unwrap();
-        let key = bake_diffuse_texture(&diffuse_path, &cache_root).unwrap();
+        let key = bake_model_texture(&diffuse_path, &cache_root).unwrap();
         let cache_path = cache_root.join(format!("{}.prm", cache_filename_for_key(&key)));
 
         let mut corrupt = std::fs::read(&cache_path).unwrap();
@@ -1582,7 +1574,7 @@ mod tests {
         assert!(header.is_ok(), "header remains parseable");
         assert!(slots[0].is_err(), "declared diffuse payload is corrupt");
 
-        bake_diffuse_texture(&diffuse_path, &cache_root).unwrap();
+        bake_model_texture(&diffuse_path, &cache_root).unwrap();
 
         let repaired = std::fs::read(&cache_path).unwrap();
         assert_ne!(repaired, corrupt);
@@ -1594,8 +1586,7 @@ mod tests {
     }
 
     // Regression: world baking must also reject a matching bundle hash when a
-    // declared slot failed partial parsing, so the model preservation pass
-    // cannot retain a corrupt richer bundle.
+    // declared slot failed partial parsing, so a corrupt bundle is rebaked.
     #[test]
     fn world_bake_rebuilds_matching_header_with_truncated_declared_slot() {
         let root = unique_temp_dir("world-repairs-truncated-slot");
@@ -1931,25 +1922,6 @@ mod tests {
         assert_eq!(expected_level_count(1024, 1024), 11);
     }
 
-    /// Bundle hash includes only present slots, in canonical order. Changing
-    /// the slot order in source bytes (e.g. swapping specular and normal)
-    /// must yield a different hash because the per-slot prefix byte
-    /// (0x00/0x01/0x02) tags which slot the bytes belong to.
-    #[test]
-    fn bundle_hash_distinguishes_slot_assignment() {
-        let a = bundle_hash_for(&BundleSources {
-            specular: Some(b"alpha"),
-            normal: Some(b"beta"),
-            ..Default::default()
-        });
-        let b = bundle_hash_for(&BundleSources {
-            specular: Some(b"beta"),
-            normal: Some(b"alpha"),
-            ..Default::default()
-        });
-        assert_ne!(a, b);
-    }
-
     #[test]
     fn bake_emissive_sibling_writes_srgb_fourth_slot_and_changes_bundle_hash() {
         let root = unique_temp_dir("emissive-slot");
@@ -2218,173 +2190,6 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(&root);
-    }
-
-    /// The pre-smoothness digest: a 5-bit mask over diffuse, specular, normal,
-    /// emissive and height, then tags 0x00..0x04 — what the baker hashed
-    /// before `_p` and `_t` existed. With height absent it is also the
-    /// pre-surface-depth digest, bit for bit.
-    fn pre_smoothness_bundle_hash(inputs: [Option<&[u8]>; 5]) -> [u8; 32] {
-        let mut mask: u8 = 0;
-        for (bit, input) in inputs.iter().enumerate() {
-            if input.is_some() {
-                mask |= 1u8 << bit;
-            }
-        }
-        let mut h = blake3::Hasher::new();
-        h.update(&[mask]);
-        for (tag, input) in inputs.iter().enumerate() {
-            if let Some(b) = input {
-                h.update(&[tag as u8]);
-                h.update(b);
-            }
-        }
-        *h.finalize().as_bytes()
-    }
-
-    /// The five pre-smoothness inputs from a presence bitset, in digest order.
-    fn pre_smoothness_inputs(bits: u8) -> [Option<&'static [u8]>; 5] {
-        const BYTES: [&[u8]; 5] = [
-            b"diffuse-png",
-            b"specular-png",
-            b"normal-png",
-            b"emissive-png",
-            b"height-png",
-        ];
-        std::array::from_fn(|i| (((bits >> i) & 1) != 0).then_some(BYTES[i]))
-    }
-
-    fn sources_from(inputs: [Option<&[u8]>; 5]) -> BundleSources<'_> {
-        let [diffuse, specular, normal, emissive, height] = inputs;
-        BundleSources {
-            diffuse,
-            specular,
-            normal,
-            emissive,
-            height,
-            smoothness: None,
-            tint: None,
-        }
-    }
-
-    /// The bundle-hash inputs for a bundle without a sibling must be
-    /// *exactly* what they were before that sibling existed. This replays the
-    /// pre-surface-depth algorithm (4-bit mask, tags 0x00..0x03) for every
-    /// height-less combination, and the pre-smoothness algorithm (5-bit mask,
-    /// tags 0x00..0x04) for every combination without `_p` and `_t`.
-    ///
-    /// This is the no-rebake property: `baked/materials/` is content-addressed
-    /// on these bytes, so a single changed byte here would silently invalidate
-    /// and re-bake every `.prm` already on disk.
-    #[test]
-    fn absent_siblings_keep_the_pre_sibling_bundle_hash() {
-        fn pre_height_bundle_hash(
-            diffuse: Option<&[u8]>,
-            specular: Option<&[u8]>,
-            normal: Option<&[u8]>,
-            emissive: Option<&[u8]>,
-        ) -> [u8; 32] {
-            let mut mask: u8 = 0;
-            if diffuse.is_some() {
-                mask |= 0b001;
-            }
-            if specular.is_some() {
-                mask |= 0b010;
-            }
-            if normal.is_some() {
-                mask |= 0b100;
-            }
-            if emissive.is_some() {
-                mask |= 0b1000;
-            }
-            let mut h = blake3::Hasher::new();
-            h.update(&[mask]);
-            for (tag, bytes) in [
-                (0x00u8, diffuse),
-                (0x01, specular),
-                (0x02, normal),
-                (0x03, emissive),
-            ] {
-                if let Some(b) = bytes {
-                    h.update(&[tag]);
-                    h.update(b);
-                }
-            }
-            *h.finalize().as_bytes()
-        }
-
-        for bits in 0u8..16 {
-            let inputs = pre_smoothness_inputs(bits);
-            let [diffuse, specular, normal, emissive, _] = inputs;
-            assert_eq!(
-                bundle_hash_for(&sources_from(inputs)),
-                pre_height_bundle_hash(diffuse, specular, normal, emissive),
-                "height-less bundle {bits:04b} must hash exactly as it did before \
-                 the height sibling existed"
-            );
-        }
-        for bits in 0u8..32 {
-            let inputs = pre_smoothness_inputs(bits);
-            assert_eq!(
-                bundle_hash_for(&sources_from(inputs)),
-                pre_smoothness_bundle_hash(inputs),
-                "bundle {bits:05b} without `_p` or `_t` must hash exactly as it did \
-                 before those siblings existed"
-            );
-        }
-    }
-
-    /// The same promise for the `.prm` filename stem: without a `_p` or `_t`
-    /// sibling (and, before that, without height), every bundle keeps the
-    /// address it already has on disk, so no existing sidecar is orphaned or
-    /// rewritten.
-    #[test]
-    fn absent_siblings_keep_their_filename_key() {
-        for bits in 0u8..32 {
-            let inputs = pre_smoothness_inputs(bits);
-            let expected = match bits.count_ones() {
-                0 => [0u8; 32],
-                // Diffuse-only keeps the bare content hash that model loading
-                // derives at runtime — the one address that is not tagged.
-                1 if bits == 1 => *blake3::hash(inputs[0].unwrap()).as_bytes(),
-                1 => {
-                    let tag = bits.trailing_zeros() as u8;
-                    let mut h = blake3::Hasher::new();
-                    h.update(&[tag]);
-                    h.update(inputs[tag as usize].unwrap());
-                    *h.finalize().as_bytes()
-                }
-                _ => pre_smoothness_bundle_hash(inputs),
-            };
-            assert_eq!(
-                filename_key_for(&sources_from(inputs)),
-                expected,
-                "bundle {bits:05b} without `_p` or `_t`"
-            );
-        }
-        // A present height, smoothness or tint sibling does move the address —
-        // otherwise two different bundles would share one `.prm`.
-        let base = BundleSources {
-            diffuse: Some(b"diffuse-png"),
-            specular: Some(b"specular-png"),
-            ..Default::default()
-        };
-        for widened in [
-            BundleSources {
-                height: Some(b"sibling-png"),
-                ..base
-            },
-            BundleSources {
-                smoothness: Some(b"sibling-png"),
-                ..base
-            },
-            BundleSources {
-                tint: Some(b"sibling-png"),
-                ..base
-            },
-        ] {
-            assert_ne!(filename_key_for(&widened), filename_key_for(&base));
-        }
     }
 
     /// End-to-end no-rebake proof. `.prm` files written by older bakers —
@@ -2893,28 +2698,6 @@ mod tests {
         assert!(b.abs_diff(128) <= 1, "B one mip down is {b}, not about 128");
     }
 
-    /// Filename key falls back to specular when diffuse is missing, but the
-    /// 0x01 prefix prevents a collision with a diffuse PNG whose bytes
-    /// happen to equal the specular bytes.
-    #[test]
-    fn filename_key_specular_fallback_does_not_collide_with_diffuse() {
-        let bytes: &[u8] = b"identical-payload";
-        let diff_only = filename_key_for(&BundleSources {
-            diffuse: Some(bytes),
-            ..Default::default()
-        });
-        let spec_only = filename_key_for(&BundleSources {
-            specular: Some(bytes),
-            ..Default::default()
-        });
-        assert_ne!(diff_only, spec_only);
-    }
-
-    #[test]
-    fn all_absent_key_is_zero() {
-        assert_eq!(filename_key_for(&BundleSources::default()), [0u8; 32]);
-    }
-
     /// Resolver coverage: a collection subdir with a diffuse and all optional
     /// siblings must resolve through every spelling of its qualified name
     /// TrenchBroom might emit; the bare stem resolves nothing.
@@ -3033,27 +2816,6 @@ mod tests {
             normalized, "level eleven games/metal-panel-002_section-001-3",
             "spaces must survive normalization to match the on-disk relative key"
         );
-    }
-
-    /// Pins the bundle-hash wire format to a known byte sequence. A diffuse-only
-    /// bundle with `mask = PrmSlots::DIFFUSE.bits()` (0x01) and PNG bytes `[0xAA, 0xBB]`
-    /// must hash the byte stream `[0x01, 0x00, 0xAA, 0xBB]` (slot_mask byte, then
-    /// bit_index_byte 0x00 for diffuse, then the two PNG bytes). Any refactor that
-    /// reorders those prefix bytes or drops the slot_mask byte would silently
-    /// invalidate every existing `.prm` cache — this test catches that.
-    #[test]
-    fn bundle_hash_for_pins_wire_format() {
-        // Computed offline: blake3([0x01, 0x00, 0xAA, 0xBB])
-        let expected: [u8; 32] = [
-            0x73, 0x7e, 0xb8, 0x89, 0x4d, 0xa5, 0x47, 0x24, 0x8d, 0xb5, 0xd4, 0x9e, 0xdb, 0xd5,
-            0xd0, 0x01, 0x49, 0xe8, 0x68, 0xc3, 0x89, 0xd5, 0xa9, 0xcb, 0x57, 0xc8, 0xb2, 0x04,
-            0x7c, 0xc1, 0x7b, 0xbe,
-        ];
-        let got = bundle_hash_for(&BundleSources {
-            diffuse: Some(&[0xAAu8, 0xBB]),
-            ..Default::default()
-        });
-        assert_eq!(got, expected);
     }
 
     /// The `TextureMips` stage reports texture memory, and the report must
@@ -3233,21 +2995,11 @@ mod tests {
 
         let (world_keys, mut stage_bytes) =
             bake_world_texture_mips(&names, &texture_root, &cache_root).unwrap();
-        let model_key = bake_diffuse_texture(&model_png, &cache_root).unwrap();
-        stage_bytes.account_baked_sidecar(
-            "model:models/base-color.png",
-            &cache_root,
-            &model_key,
-            SidecarSlots::DiffuseOnly,
-        );
+        let model_key = bake_model_texture(&model_png, &cache_root).unwrap();
+        stage_bytes.account_baked_sidecar("model:models/base-color.png", &cache_root, &model_key);
         let sprite_key = bake_sprite_collection(&texture_root, "puff", &cache_root)
             .expect("two valid frames bake a collection");
-        stage_bytes.account_baked_sidecar(
-            "sprite:puff",
-            &cache_root,
-            &sprite_key,
-            SidecarSlots::All,
-        );
+        stage_bytes.account_baked_sidecar("sprite:puff", &cache_root, &sprite_key);
 
         assert_eq!(
             model_key, world_keys["stone/shared"],
@@ -3317,13 +3069,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// `bake_diffuse_texture` deliberately keeps a richer world bundle that
-    /// already occupies the diffuse-only address, because model loading binds
-    /// only the diffuse slot. The report must charge the model the same way —
-    /// billing it for specular and normal slots the runtime never uploads for
-    /// it inflates both its line and the grand total.
+    /// A model bake with no siblings rebakes a richer world bundle parked at
+    /// its diffuse-only address: model rendering binds every slot a sidecar
+    /// declares, so keeping it would shade the model with another texture's
+    /// maps. The report charges the model the slots its own bundle declares.
     #[test]
-    fn model_sidecar_is_charged_only_the_diffuse_slot_it_uploads() {
+    fn model_bake_rebakes_a_richer_bundle_parked_at_its_diffuse_only_address() {
         let root = unique_temp_dir("byte-accounting-model-slots");
         let texture_root = root.join("textures");
         let world_dir = texture_root.join("stone");
@@ -3354,36 +3105,31 @@ mod tests {
             cache_root.join(format!("{}.prm", cache_filename_for_key(&diffuse_only_key)));
         std::fs::copy(&rich_path, &legacy_path).unwrap();
 
-        let key = bake_diffuse_texture(&model_png, &cache_root).unwrap();
-        assert_eq!(key, diffuse_only_key, "the richer bundle is kept in place");
+        let (parked, _) = PrmFile::from_bytes_partial(&std::fs::read(&legacy_path).unwrap());
+        assert!(
+            parked.unwrap().slot_mask.contains(PrmSlots::SPECULAR),
+            "the parked bundle really does carry a specular slot"
+        );
+
+        let (key, served) = bake_model_texture_served(&model_png, &cache_root).unwrap();
+        assert_eq!(key, diffuse_only_key);
+        assert!(!served, "the parked bundle is not this model's");
+        let (header, slots) = PrmFile::from_bytes_partial(&std::fs::read(&legacy_path).unwrap());
+        assert_eq!(header.unwrap().slot_mask, PrmSlots::DIFFUSE);
+        assert!(slots[1..].iter().all(Result::is_err));
 
         let mut stage_bytes = StageTextureBytes::new();
-        stage_bytes.account_baked_sidecar(
-            "model:base-color.png",
-            &cache_root,
-            &key,
-            SidecarSlots::DiffuseOnly,
-        );
+        stage_bytes.account_baked_sidecar("model:base-color.png", &cache_root, &key);
 
         let (_, model_bytes) = stage_bytes
             .summary()
             .entries()
             .find(|(name, _)| *name == "model:base-color.png")
             .expect("the model sidecar is reported");
-        let (_, slots) = PrmFile::from_bytes_partial(&std::fs::read(&legacy_path).unwrap());
-        assert!(
-            slots[1].is_ok(),
-            "the parked bundle really does carry a specular slot"
-        );
-        assert_eq!(
-            model_bytes.slot(1).map(|slot| slot.total_bytes()),
-            None,
-            "a model must not be charged the specular slot it never binds"
-        );
         assert_eq!(
             model_bytes.total_bytes(),
-            slots[0].as_ref().unwrap().payload.len() as u64,
-            "a model is charged its diffuse slot and nothing else"
+            prm_payload_bytes_on_disk(&cache_root, &[key]),
+            "a model is charged every slot its bundle declares"
         );
 
         let _ = std::fs::remove_dir_all(&root);
@@ -3403,12 +3149,7 @@ mod tests {
 
         // 1. No file at the key's address.
         let missing_key = [7u8; 32];
-        stage_bytes.account_baked_sidecar(
-            "model:missing.png",
-            &cache_root,
-            &missing_key,
-            SidecarSlots::DiffuseOnly,
-        );
+        stage_bytes.account_baked_sidecar("model:missing.png", &cache_root, &missing_key);
         capture.assert_logged_once(Level::Warn, "cannot read baked sidecar");
 
         // 2. A file whose header does not parse.
@@ -3418,12 +3159,7 @@ mod tests {
             b"not a prm file at all",
         )
         .unwrap();
-        stage_bytes.account_baked_sidecar(
-            "sprite:garbage",
-            &cache_root,
-            &bad_header_key,
-            SidecarSlots::All,
-        );
+        stage_bytes.account_baked_sidecar("sprite:garbage", &cache_root, &bad_header_key);
         capture.assert_logged_once(Level::Warn, "cannot parse baked sidecar");
 
         // 3. A parseable header declaring a slot whose payload is truncated.
@@ -3431,18 +3167,13 @@ mod tests {
         // light while looking perfectly healthy.
         let diffuse_path = root.join("base-color.png");
         std::fs::write(&diffuse_path, png_bytes(8, 8)).unwrap();
-        let truncated_key = bake_diffuse_texture(&diffuse_path, &cache_root).unwrap();
+        let truncated_key = bake_model_texture(&diffuse_path, &cache_root).unwrap();
         let truncated_path =
             cache_root.join(format!("{}.prm", cache_filename_for_key(&truncated_key)));
         let mut truncated = std::fs::read(&truncated_path).unwrap();
         truncated.pop();
         std::fs::write(&truncated_path, &truncated).unwrap();
-        stage_bytes.account_baked_sidecar(
-            "model:base-color.png",
-            &cache_root,
-            &truncated_key,
-            SidecarSlots::DiffuseOnly,
-        );
+        stage_bytes.account_baked_sidecar("model:base-color.png", &cache_root, &truncated_key);
         capture.assert_logged_once(Level::Warn, "declares a diffuse slot that does not parse");
 
         assert_eq!(

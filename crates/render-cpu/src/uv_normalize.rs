@@ -301,6 +301,7 @@ mod tests {
                 plan: TextureSlotPlan {
                     consume: [consume_diffuse, true, true, true],
                     mip_count: 1,
+                    reads_surface_map: true,
                 },
             };
         let prepared = PreparedWorldTextures {

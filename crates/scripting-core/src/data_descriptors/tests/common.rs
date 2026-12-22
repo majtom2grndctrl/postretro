@@ -29,6 +29,14 @@ pub fn install_ui_theme_token_validator(lua: &mlua::Lua) {
         .expect("install temporary token validator");
 }
 
+/// Float equality within a relative tolerance (testing_guide §3).
+pub fn assert_close(actual: f64, expected: f64) {
+    assert!(
+        (actual - expected).abs() <= 1e-9 * expected.abs().max(1.0),
+        "{actual} is not {expected}"
+    );
+}
+
 pub fn eval_lua<F, R>(src: &str, f: F) -> R
 where
     F: FnOnce(LuaValue) -> R,

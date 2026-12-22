@@ -6,6 +6,11 @@ mod impact;
 mod machine;
 pub(crate) mod resource;
 mod state;
+mod switching;
+pub use switching::{
+    WieldableSwitchRequest, advance_wieldable_switch, begin_wieldable_raise,
+    cancel_wieldable_switch, wieldable_switch_request,
+};
 
 #[cfg(any(test, feature = "test-support"))]
 pub(super) use commands::run_local_weapon_command;
@@ -69,6 +74,8 @@ pub(crate) fn cancel_predicted_shell_reload(
 
 #[cfg(test)]
 mod mode_selection_tests;
+#[cfg(test)]
+mod switching_tests;
 #[cfg(test)]
 mod tests {
     use super::impact::apply_weapon_impact_damage;
@@ -211,7 +218,7 @@ mod tests {
         assert_eq!(component.state, WieldableState::Idle);
     }
 
-    fn fire_command(pressed: bool, active: bool) -> WeaponFireCommand {
+    pub(super) fn fire_command(pressed: bool, active: bool) -> WeaponFireCommand {
         WeaponFireCommand {
             button: FireButtonState { pressed, active },
             aim_origin: Vec3::ZERO,
@@ -378,6 +385,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -452,7 +460,7 @@ mod tests {
         }
     }
 
-    fn spawn_switch_pair(
+    pub(super) fn spawn_switch_pair(
         registry: &mut EntityRegistry,
         outgoing_lower_ms: u32,
         outgoing_raise_ms: u32,

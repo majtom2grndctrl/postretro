@@ -129,7 +129,10 @@ fn reject_foreign_action(
     path: &str,
     mark: &Mark<'_>,
 ) -> Result<(), DescriptorError> {
-    let ActionVerb::Attack { name: fired, .. } = action;
+    let ActionVerb::Attack { name: fired, .. } = action else {
+        // A wield fires no attack, so it cannot disagree with a mark.
+        return Ok(());
+    };
     if fired != mark.attack {
         return Err(DescriptorError::InvalidShape {
             reason: format!(

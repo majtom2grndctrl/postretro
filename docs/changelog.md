@@ -7,8 +7,170 @@ someone holding the previous version's bundle takes.
 
 ### Upgrading
 
+1. **Set TrenchBroom up with the new command.** If you added classes to a
+   copy of `postretro.fgd`, first move them into an FGD of your own and list
+   it under `[trenchbroom] definitions` in `postretro.toml`. Then, from your
+   project root, run `bin/postretro trenchbroom install` (from your own
+   repository, the install's `bin/postretro`), and restart TrenchBroom. If
+   you installed the game by hand, the command refuses the hand-made folder:
+   run it again with `--force`, which replaces `GameConfig.cfg`,
+   `postretro.fgd` and `assets/` and keeps your compilation and engine
+   profiles there. Your maps keep opening: the game is still named
+   `Postretro` unless you name it.
+   See "Setting Up TrenchBroom" in `docs/level_design.md`.
+2. **Remove any key `postretro.toml` refuses.** The manifest now refuses a
+   table or key it does not know, where it ignored one before, naming it and
+   the key it is closest to. Fix the spelling, or remove the key.
+   `postretro map`'s edit verbs now read it too, and refuse to edit a map
+   below one that does not read.
+3. **Give an NPC that fights with two weapons equipment sets.** An archetype
+   without `equipment` whose attacks name two weapons not built into its rig
+   now fails load, naming the archetype and the weapons, since nothing says
+   which one is in hand. Declare its loadouts with `defineEquipment`, then
+   switch weapons with a `wield` action or step. See "NPC equipment sets" in
+   `docs/scripting-reference.md`.
+4. **Give every stance rest a way out its NPC can fire.** A row to an attack
+   whose weapon fires no projectile in the attack's mode now counts as no way
+   out. A rest left with no other way out fails load, naming the archetype and
+   the rest, where before it loaded and the attack fired nothing. So does a
+   graph whose initial activity, or an initial it seats from there, is such an
+   attack. Give the attack a mode with a `projectile`, or the rest another
+   row.
+
+### Added
+
+- NPC equipment sets. An archetype declares named sets of carried weapons, worn
+  gear (`defineGear`) and defense-layer capacities with `defineEquipment`. The
+  `equipment` key on an enemy placement or an `entity_spawner` picks a set;
+  without one each NPC draws a set by weight. An NPC holds one weapon in hand
+  and holsters the rest. It switches on a behavior's `wield` action or on
+  `npcs(...).wield(weapon)`, and `npcs(...).equip(set)` changes its set
+  mid-level. `carries` and `wields` read what it holds in guards. Co-op
+  clients draw each NPC's weapons and gear. Run
+  `bin/postretro trenchbroom install` again for the `equipment` key in
+  TrenchBroom. See "NPC equipment sets" in `docs/scripting-reference.md` and
+  "NPC Equipment" in `docs/level_design.md`.
+- Models take the material maps world textures take. Put `_n`, `_s`, `_p`,
+  `_t` and `_e` PNGs beside a model's base-color texture and the character,
+  weapon or prop shows relief, highlights and glow; a glowing weapon in the
+  player's hand blooms. Glow strength is `emissive` in the glTF material's
+  `extras`. See "Model Materials" and "Normal Maps" in `docs/level_design.md`.
+- `postretro trenchbroom install` sets TrenchBroom up for the project it runs
+  in, on macOS, Windows and Linux: the game, with your mod as its search path
+  and your own FGDs' classes beside Postretro's, and its game path. Run it
+  again after a newer SDK or a `postretro.toml` change. See "Setting Up
+  TrenchBroom" in `docs/level_design.md`.
+- `postretro.toml` takes a `[trenchbroom]` table: the game's name, your own
+  FGDs, and the scale, offset and rotation a new brush face takes.
+- `postretro map` edits faces. `retexture` sets the texture name on the
+  selected faces, and `rename-texture` renames a texture in every map under
+  the paths you give it, writing none if any map refuses. `face set` sets a
+  face's offset, scale and rotation; `face align reset` gives it the
+  alignment a new face takes, and `face align fit` scales the texture to
+  repeat a number of times across it. `face copy` gives faces another face's
+  texture and alignment, wrapped across the edge they share, as TrenchBroom's
+  Alt-click and Alt-Shift-click do. A face edit inside a linked group lands
+  in every instance, turned and mirrored ones included. `show` on a face
+  gives its alignment as numbers: texels per map unit and repeats across the
+  face. See "Retexturing and aligning faces" in `docs/map-agent-guide.md`.
+- `--lightmap-first-generation <lightmap>,<mask>` starts each streamed
+  level's lightmap and mask pools at those layer counts, so a camera-route run
+  shows what a pool's growth, and the compactions after it, cost. A player
+  build warns and ignores it. See "Starting the lightmap pools small for a
+  growth test" in `docs/camera-routes.md`.
+- `--sh-first-generation <slots>` starts each streamed level's probe lighting
+  pool at that many probe slots, so a camera-route run shows what its growth
+  costs. The pool now grows across several frames. A player
+  build warns and ignores it. See "Starting the probe lighting pool small for
+  a growth test" in `docs/camera-routes.md`.
+- Camera-route report rows say what each frame's lightmap installs did. For
+  the lightmap pool and the mask pool: `_repack`, `_repack_copies`,
+  `_compaction_failed`, `_growth_layers_copied` and `_growth_layers_zeroed`.
+  For the lightmap pools' hold: `lightmap_held`, `lightmap_post_hold_delta`,
+  `lightmap_uncharged_bytes`, `lightmap_plan_in_flight` and
+  `lightmap_plan_frames`. The schema stays
+  `postretro.camera_route_playback.v2`, and no field is removed. See "The
+  report" in `docs/camera-routes.md`.
+- Camera-route report rows say what each frame's probe lighting drain did,
+  as one group of fields: `sh_phases_ns`, the drain's CPU time per phase;
+  the upload facts, such as `sh_stream_batches`, `sh_stream_build_ns` and
+  `sh_batch_out`; the budget facts, `sh_budget_ns`, `sh_budget_raised` and
+  `sh_landing_bound_bytes`; and the growth facts, such as `sh_growth_asked`,
+  `sh_grew` and `sh_growth_slots_copied`. The schema stays
+  `postretro.camera_route_playback.v2`, and no field is removed. See "The
+  report" in `docs/camera-routes.md`.
+- `python3 tools/playback_trace_reduce.py stages --record <report>` reads one
+  camera-route report and names each CPU stage's slowest frame, the ten
+  slowest frame times, and what those frames' streaming installs did,
+  including the probe lighting drain's phases and growths. See "Finding the
+  worst frames" in `docs/camera-routes.md`.
+- With `POSTRETRO_TELEMETRY`, each `lightmap_streaming_window` event counts
+  the lightmap pools' holds: `holds`, `hold_deferrals`, `holds_past_ceiling`
+  and `miss_hold` in `delta` and `total`, and `longest_hold_frames` in `now`.
+- Camera-route report rows say more of what each frame's streaming did, in
+  `drain` unless noted. For the lightmap: `lightmap_installed_pairs` and
+  `lightmap_waiter_pairs`, `lightmap_steps_ns`, the time in each step a frame
+  limits, and `lightmap_steps_at_ceiling`, whether a count stopped it with
+  work left. For the probe lighting: `sh_steps_at_ceiling`. For the
+  reflection probes: `probe_admitted_items`, `probe_admitted_bytes`,
+  `probe_installed` and `probe_evicted`, and in `cpu_ns` a `probe_drain`
+  stage, with `probe_writes_us` in `gpu`. A Metal trace labels a reflection
+  probe batch with the `probe` site. The schema stays
+  `postretro.camera_route_playback.v2`, and no field is removed. See "The
+  report" in `docs/camera-routes.md`.
+- Camera-route report rows also carry, in `drain`, what the streaming time
+  limits left for later and what waits on the background thread. For the
+  lightmap: `lightmap_cut_pairs`, `lightmap_band_cuts`,
+  `lightmap_entries_cleared`, `lightmap_table_write_runs`,
+  `lightmap_stream_wait` and `lightmap_batches_out`, and the drain's time
+  outside its limited steps by phase, `lightmap_phases_ns`, with the changes
+  to wanted blocks it applied, `lightmap_target_units`. For the reflection
+  probes: `probe_stream_wait`, `probe_batches_out`, `probe_plan_steps_ns`,
+  `probe_plan_cut` and `probe_plan_steps_at_ceiling`. The `stages` report
+  reads them beside the drain times. The schema stays
+  `postretro.camera_route_playback.v2`, and no field is removed. See "The
+  report" in `docs/camera-routes.md`.
+- With `POSTRETRO_TELEMETRY`, each `lightmap_streaming_window` event counts
+  the blocks that waited on the stream as `miss_stream` in `delta` and
+  `total`.
+- With `POSTRETRO_TELEMETRY`, each `lightmap_streaming_window` event counts
+  the blocks the lightmap drain's time limit left for a later frame as
+  `miss_frame_budget` in `delta` and `total`.
+- With `POSTRETRO_TELEMETRY`, each `sh_streaming_window` event counts the
+  probe clusters that waited on the stream as `miss_stream` in `delta` and
+  `total`.
+
+### Changed
+
+- An NPC's attack that cannot fire is skipped: the behavior takes its next
+  row on the same decide, and an NPC already in that attack leaves it on its
+  next decide. Before, the NPC entered the attack and fired nothing.
+- `postretro.toml` refuses an unknown table or key, naming it and its closest
+  match, in every command that reads it. `postretro map refs` refuses a
+  project whose `postretro.toml` does not read, where it skipped the project's
+  scripts before.
+- A face a `postretro map` brush or cut verb makes takes the scale most of
+  the map's faces of its texture hold, else the `[trenchbroom.face_defaults]`
+  of the `postretro.toml` above the map, where it took scale `1 1` before.
+  Offset and rotation come from that table too. The report names each field's
+  source. See "New-face alignment" in `docs/map-agent-guide.md`.
+- `postretro map move` warns when a moved face's texture is not found, or
+  its PNG cannot be read, since its offsets then wrap by 1. A moved Standard
+  face's offsets are now the ones TrenchBroom 2026.2 writes; before, about one
+  Standard face line in a thousand differed from them in the offset's
+  fraction.
+- Sprites (smoke, sparks) have one lighting path. A map compiled without
+  their baked direct light, which `prl-build` warns about when it withholds
+  it, shows them under ambient and dynamic lights only; a second, older path
+  stood in before.
+
+## 0.3.0 — 2026-12-12
+
+### Upgrading
+
 1. **Copy the TrenchBroom game again if you copied it.** `postretro.fgd` gained
-   the `label` key. If your games folder links to `sdk/TrenchBroom/`, there is
+   the `label` key and types `period_ms` as a float. If your games folder links
+   to `sdk/TrenchBroom/`, there is
    nothing to do. If it holds a copy, replace the copy with the new bundle's
    `sdk/TrenchBroom/`, then redo your `searchpath` change if you made one.
 2. **Inherit `MapLabel` in your own FGD classes,** if you add classes, so they
@@ -49,8 +211,9 @@ someone holding the previous version's bundle takes.
    `commands: { dash: { label: "Dash" } }` becomes
    `commands: [configureCommand("dash", { label: "Dash" })]`. In Luau, call
    `Postretro.configureCommand`. List order now decides conflicts and
-   controls-panel ties in Luau too. See "Input commands and the `input` block"
-   in `docs/scripting-reference.md`.
+   controls-panel ties in Luau too. In TypeScript, replace the
+   `ModInputCommands` type with `ModInputCommand[]`. See "Input
+   commands and the `input` block" in `docs/scripting-reference.md`.
 6. **Pass the weapon's value to `defineAttack`,** if an enemy attack names its
    weapon. `weapon` now takes the weapon's `defineEntity` value, and a name
    string fails load: `defineAttack({ weapon: "rifle" })` becomes
@@ -79,8 +242,8 @@ someone holding the previous version's bundle takes.
    `bin/postretro run content/base/maps/<name>.prl`, with your mod's folder in
    place of `base`. Your shell can now complete it. Update scripts and aliases
    that pass `maps/<name>.prl`, `measure-memory`'s level among them. The old
-   form stops with `map not found` and names the path to pass. A level outside
-   your mod's folder is refused.
+   form stops with `map not found`, naming the path to pass when the level is in
+   your mod's folder. A level outside your mod's folder is refused.
 
 ### Added
 
@@ -92,9 +255,10 @@ someone holding the previous version's bundle takes.
   (`--headless <runspec.json>`), offscreen frame capture
   (`--capture <scene.json>`) and a live introspection channel
   (`--observe-live <PORT>`), so a script or coding agent can check your maps
-  without a window or read a running game's state over a local port. The
-  release engine, which player payloads carry, has none of them. See
-  `docs/agent-runs.md`.
+  without a window or read a running game's state over a local port. A
+  capture loads all the streamed probe lighting its view needs before it
+  draws, so every capture shows settled light. The release engine, which player
+  payloads carry, has none of them. See `docs/agent-runs.md`.
 - Water reflection probes stream. A level may keep more probes than the old
   limit of 256 per level, as long as each room's reachable set of probes fits
   the pool. A reflection that loads during play fades in.
@@ -105,6 +269,14 @@ someone holding the previous version's bundle takes.
   as water's do. `prl-build --no-glossy-reflections` opts out, and the
   `--glossy-reflections` flag is removed. See "Glossy reflections" in
   `docs/level_design.md`.
+- Reflection probes bake faster after an edit: only the probes the edit can
+  reach capture again, and the result matches a build from scratch. They keep
+  their own part of the build cache, 8 GiB by default, which
+  `prl-build --reflection-probe-cache-max-size` changes.
+  `--reflection-probe-tile` sets how sharp water and glossy reflections are,
+  `128` (the default), `256` or `512` texels per probe; each step costs about
+  four times the compile time and video memory. See "The build cache" and
+  "Fluid reflections" in `docs/level_design.md`.
 - Attack modes: `defineAttackMode` declares a configuration a weapon offers,
   such as semi, burst and auto, or shock and corrosive. A weapon lists its
   modes in `modes` and may set `defaultMode`, `modeSwitchMs` and
@@ -112,24 +284,22 @@ someone holding the previous version's bundle takes.
   `cycle_attack_mode_next`, `cycle_attack_mode_previous` and
   `select_attack_mode_1` … `_10` commands, or on alt-fire with
   `attackMode.cycle()` or `attackMode.select(mode)`. An enemy attack fires a
-  mode with `defineAttack({ weapon, mode })`; `weapon` takes the weapon's
-  `defineEntity` value, and a name string now fails load. Read the mode with
+  mode with `defineAttack({ weapon, mode })`, its `weapon` now the weapon's
+  `defineEntity` value (Upgrading step 6). Read the mode with
   `attackMode.is(mode)` and the `player.weapon.mode`, `modeIndex` and
   `modeLabel` slots. See "Attack modes" in `docs/scripting-reference.md`.
 - `configureCommand(command, settings)` configures one engine command's
   default bindings and controls-panel row, from any file. Both SDKs type the
   command as `CommandId`, so an editor that reads the SDK types flags a
-  misspelled ID in Luau too.
-  Listing a command again overrides its earlier entry in place, logged at
-  info level.
+  misspelled ID in Luau too. Listing a command again overrides its earlier
+  entry in place, logged at info level.
 - `postretro map` reads maps: `ls`, `find`, `show`, `get`, `textures`,
   `stats`, `measure`, `notes`, `refs`, `diff`, `changes` and `render`. Every
   result names its object by a descriptor that survives the next save, and
   every command has `--json`. None writes a map. `postretro map --agent-guide`
   prints `docs/map-agent-guide.md`, the guide for agents and scripts.
-  `render --marks` numbers the selected objects on the image and the output
-  maps each number to its descriptor; it replaces `--descriptors`, which
-  builds before this release had.
+  `render --marks` numbers the selected objects on the image, and the output
+  maps each number to its descriptor.
 - `postretro map` edits maps in place: `set`, `unset`, `add`, `remove` and
   `move`. An edit changes only the lines it must and is replaced atomically.
   It checks keys against the engine's FGD, refuses inside a locked region
@@ -141,6 +311,15 @@ someone holding the previous version's bundle takes.
   `docs/map-agent-guide.md` covers the edit verbs,
   and `docs/map-friction-report.md` is a template for recording a command
   the tool lacks.
+- `postretro map` builds and reshapes brushes in place. `brush box`,
+  `convex`, `ramp`, `stairs`, `cylinder` and `room` make new brushes; `push`
+  moves faces, and `clip`, `carve` and `intersect` cut brushes by a plane, a
+  box or a cutter brush. Coordinates are read and computed exactly, every
+  result is a closed convex brush whose new vertices sit on `--grid`, and
+  pushed faces keep their texture where it was in the world. They are edit
+  verbs: they refuse inside a locked region and land in every instance of a
+  TrenchBroom linked group, as the other edit verbs do. See "Building and
+  reshaping brushes" in `docs/map-agent-guide.md`.
 - `postretro map leaks <map>` finds where the void outside a map reaches
   into it: each point entity the flood reaches, and each `--from x,y,z`
   point, with its regions and its path out. `--pointfile` writes the path to
@@ -149,8 +328,8 @@ someone holding the previous version's bundle takes.
 - `prl-build` warns for each point entity the void reaches, naming its class
   and origin, and `--fail-on-leak` fails a build that leaks. See "Map
   Sealing" in `docs/level_design.md`.
-- `period_ms` is typed `float` in `postretro.fgd`, on its two classes, as the
-  compiler reads it. Upgrading step 1 covers copying the new FGD.
+- `period_ms` is typed `float` in `postretro.fgd`, as the compiler reads it.
+  Upgrading step 1 covers copying the new FGD.
 - Every entity but `worldspawn` has a `label` key: a stable name for map
   tools, separate from the scripting `name`. The compiler drops it.
 - `postretro measure-memory <level>` plays a camera route unattended, samples
@@ -160,16 +339,14 @@ someone holding the previous version's bundle takes.
   `playback_memory_window` event after each `playback_window`, so a run that is
   killed keeps its memory series.
 - The Diagnostics panel's Performance tab has a Memory block: what uses GPU
-  memory, per family and per streaming pool. The live observation channel
-  gains a matching `memory` section, requested with `dump.memory`.
-- A report is written by staged rename: a run that dies mid-write leaves any
-  earlier report whole. If the final rename fails, the finished report stays as
-  `<name>.<pid>.partial`, and the error names it.
+  memory, per family and per streaming pool. The live channel reports the same
+  figures in its `memory` section, requested with `dump.memory`.
+- A camera-route report is written by staged rename: a run that dies
+  mid-write leaves any earlier report whole. If the final rename fails, the
+  finished report stays as `<name>.<pid>.partial`, and the error names it.
 
 ### Changed
 
-- A capture no longer needs `POSTRETRO_SH_STREAMING=sync-proof`: with the
-  variable unset it reads streamed probe lighting in full before it draws.
 - `bin/postretro run` prints its `Launching …` line to stderr, so everything
   the engine writes to stdout passes through alone: `bin/postretro run
   --headless spec.json > out.json` leaves `out.json` pure JSON.

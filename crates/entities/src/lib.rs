@@ -68,7 +68,9 @@ pub use reactions::system_commands::{
 };
 pub use registry::{
     Component, ComponentKind, ComponentValue, EntityId, EntityRegistry, FogVolumeComponent,
-    RegistryError, Transform,
+    NpcCarriedEquipment, NpcEquipmentItems, NpcEquipmentRequest, NpcEquipmentRequestKind,
+    NpcEquipmentSpawn, NpcEquipmentSwitch, NpcEquipmentSwitchPhase, NpcWeaponOperation,
+    NpcWieldSource, RegistryError, Transform,
 };
 pub use scripting::error::ScriptError;
 pub use slot_table::*;

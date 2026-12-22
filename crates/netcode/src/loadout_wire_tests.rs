@@ -27,6 +27,7 @@ fn descriptor(name: &str) -> EntityTypeDescriptor {
         mesh: None,
         health: None,
         behavior: None,
+        equipment: None,
     }
 }
 
@@ -41,6 +42,7 @@ fn weapon(name: &str, resource: serde_json::Value) -> EntityTypeDescriptor {
     .unwrap();
     EntityTypeDescriptor {
         weapon: Some(weapon),
+        equipment: None,
         ..descriptor(name)
     }
 }

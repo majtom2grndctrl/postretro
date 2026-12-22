@@ -46,10 +46,14 @@ pub(crate) struct ProbeResidencyCounters {
     pub(crate) dropped: u64,
     /// Ready band reads a drain found no free slot for.
     pub(crate) yielded: u64,
+    /// Ready probes a drain's time budget left unreached, each time it did.
+    /// Controller-level tests check cuts here; the session's plan counters
+    /// carry the same count for the playback row.
+    pub(crate) cut: u64,
     /// Drawn-not-resident episodes, counted once per continuous episode in
     /// play.
     pub(crate) misses: u64,
-    /// Gauge: drawn probes the latest play update found not resident.
+    /// Gauge: drawn probes the latest play update found not landed.
     pub(crate) last_frame_drawn_not_resident: u32,
     /// Gauge: mandatory probes the pool's slots do not reach.
     pub(crate) refused: u32,
@@ -57,11 +61,17 @@ pub(crate) struct ProbeResidencyCounters {
 
 #[derive(Debug)]
 pub(super) struct ClassResidency {
-    pub(super) resident: Vec<bool>,
-    /// Resident probes, ascending: what departures and victims scan, so a
+    /// Planned: the plan gives the probe a slot, whether or not its batch has
+    /// landed. Planning, reads and eviction go by this alone.
+    pub(super) planned: Vec<bool>,
+    /// Planned probes, ascending: what departures and victims scan, so a
     /// drain's work follows the pool's slots, not the level's probe count.
-    pub(super) resident_ids: Vec<u32>,
-    /// When a resident left demand; `None` while demanded.
+    pub(super) planned_ids: Vec<u32>,
+    /// Landed: the renderer has written the probe's map entry, so frames draw
+    /// it. Only a planned probe is landed. What waits on drawable probes (the
+    /// settle answer, capture's preload) reads this.
+    pub(super) landed: Vec<bool>,
+    /// When a planned probe left demand; `None` while demanded.
     pub(super) left_demand_at: Vec<Option<f64>>,
     pub(super) last_drawn_at: Vec<f64>,
     /// Band probes a drain had no room for: untargeted while they stay band,
@@ -77,16 +87,26 @@ pub(super) struct ClassResidency {
     no_cell_warned: bool,
     #[cfg(test)]
     pub(super) counters: ProbeResidencyCounters,
-    /// The latest drain's evictions, each with when it had left demand, so a
-    /// renderer drain that fails restores them exactly.
-    pub(super) last_evicted: Vec<(u32, Option<f64>)>,
+    /// The latest drain's evictions, so a batch the renderer refuses restores
+    /// them exactly.
+    pub(super) last_evicted: Vec<EvictedProbe>,
+}
+
+/// An evicted probe as it was: when it had left demand, and whether it had
+/// landed.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct EvictedProbe {
+    pub(super) probe: u32,
+    pub(super) left_demand_at: Option<f64>,
+    pub(super) landed: bool,
 }
 
 impl ClassResidency {
     fn new(probe_count: usize) -> Self {
         Self {
-            resident: vec![false; probe_count],
-            resident_ids: Vec::new(),
+            planned: vec![false; probe_count],
+            planned_ids: Vec::new(),
+            landed: vec![false; probe_count],
             left_demand_at: vec![None; probe_count],
             last_drawn_at: vec![f64::NEG_INFINITY; probe_count],
             suppressed: vec![false; probe_count],
@@ -287,7 +307,7 @@ impl ProbeResidencyController {
                 class,
                 &self.scratch,
                 inputs,
-                &residency.resident,
+                &residency.planned,
             );
             demand.admit(self.tables.slots(class));
             if horizon_changed {
@@ -304,7 +324,7 @@ impl ProbeResidencyController {
                     }
                 }
             }
-            for &probe in &residency.resident_ids {
+            for &probe in &residency.planned_ids {
                 let left = &mut residency.left_demand_at[probe as usize];
                 if demand.directive(probe).is_some() {
                     *left = None;
@@ -380,7 +400,7 @@ impl ProbeResidencyController {
         self.count_misses();
     }
 
-    /// In play, counts misses: a drawn probe of its class not resident. A
+    /// In play, counts misses: a drawn probe of its class not landed. A
     /// world probe past the reflection distance is not drawn at weight, so
     /// it never misses.
     #[cfg(test)]
@@ -394,7 +414,7 @@ impl ProbeResidencyController {
             let mut not_resident = 0u32;
             for &probe in self.demand[class].drawn() {
                 let probe = probe as usize;
-                if !counting || residency.resident[probe] {
+                if !counting || residency.landed[probe] {
                     continue;
                 }
                 not_resident += 1;
@@ -408,7 +428,7 @@ impl ProbeResidencyController {
     }
 
     /// The class's read targets with their live drain class, for the
-    /// resource's target set: every admitted probe not yielded, resident or
+    /// resource's target set: every admitted probe not yielded, planned or
     /// not.
     pub(crate) fn target_classes(
         &self,
@@ -443,21 +463,49 @@ impl ProbeResidencyController {
             .iter()
             .copied()
             .filter(|&probe| {
-                !residency.resident[probe as usize] && !residency.suppressed[probe as usize]
+                !residency.planned[probe as usize] && !residency.suppressed[probe as usize]
             })
     }
 
-    pub(crate) fn is_resident(&self, class: ReflectionProbeClass, probe: u32) -> bool {
+    /// Whether the plan gives `probe` a slot, landed or not.
+    pub(crate) fn is_planned(&self, class: ReflectionProbeClass, probe: u32) -> bool {
         self.residency[class]
-            .resident
+            .planned
             .get(probe as usize)
             .copied()
             .unwrap_or(false)
     }
 
+    /// Whether `probe`'s entry is written, so frames draw it.
+    #[cfg(test)]
+    pub(crate) fn is_landed(&self, class: ReflectionProbeClass, probe: u32) -> bool {
+        self.residency[class]
+            .landed
+            .get(probe as usize)
+            .copied()
+            .unwrap_or(false)
+    }
+
+    /// The renderer wrote `probe`'s map entry: its batch landed while it
+    /// still held its slot.
+    pub(crate) fn mark_landed(&mut self, class: ReflectionProbeClass, probe: u32) {
+        let residency = &mut self.residency[class];
+        let planned = residency.planned.get(probe as usize) == Some(&true);
+        debug_assert!(planned, "{class} probe {probe} landed unplanned");
+        if planned {
+            residency.landed[probe as usize] = true;
+        }
+    }
+
+    /// Probes the class's pool draws.
     #[cfg(any(test, feature = "capture"))]
-    pub(crate) fn resident_count(&self, class: ReflectionProbeClass) -> usize {
-        self.residency[class].resident_ids.len()
+    pub(crate) fn landed_count(&self, class: ReflectionProbeClass) -> usize {
+        let residency = &self.residency[class];
+        residency
+            .planned_ids
+            .iter()
+            .filter(|&&probe| residency.landed[probe as usize])
+            .count()
     }
 
     /// The class's probe tier as of the latest recompute.
@@ -494,7 +542,7 @@ impl ProbeResidencyController {
         set
     }
 
-    /// Settle-set probes of both classes, resident or not; `None` before the
+    /// Settle-set probes of both classes, landed or not; `None` before the
     /// first update.
     pub(crate) fn settle_set_size(&self) -> Option<usize> {
         self.demand_updated.then(|| {
@@ -516,9 +564,10 @@ impl ProbeResidencyController {
         })
     }
 
-    /// Settle-set probes not yet resident, both classes; `None` before the
-    /// first update. A probe its pool refuses counts as settled: it reveals
-    /// with the miss policy.
+    /// Settle-set probes not yet landed, both classes; `None` before the
+    /// first update. One planned whose batch is still out counts here. A
+    /// probe its pool refuses counts as settled: it reveals with the miss
+    /// policy.
     pub(crate) fn unsettled(&self) -> Option<usize> {
         self.demand_updated.then(|| {
             ReflectionProbeClass::ALL
@@ -532,7 +581,7 @@ impl ProbeResidencyController {
                             demand
                                 .directive(probe)
                                 .is_some_and(|d| d.tier.is_mandatory())
-                                && !self.residency[class].resident[probe as usize]
+                                && !self.residency[class].landed[probe as usize]
                         })
                         .count()
                 })
@@ -561,7 +610,7 @@ impl ProbeResidencyController {
     }
 }
 
-/// A resident's hysteresis has run out at `now`.
+/// A planned probe's hysteresis has run out at `now`.
 pub(super) fn hysteresis_expired(left_demand_at: Option<f64>, now: f64) -> bool {
     left_demand_at.is_some_and(|left| now - left >= PROBE_HYSTERESIS_SECONDS)
 }

@@ -204,6 +204,7 @@ fn sh_growth_production_small_bound_load_holds_every_cluster() {
     let queue = UploadQueue::new(&device, raw, true);
     for cluster in 0..manifest.cluster_count() {
         let ready = postretro_level_loader::PreparedShCluster {
+            verdict: Default::default(),
             generation: 1,
             content_tag: manifest.content_tag(),
             chunk: manifest.read_and_decode_cluster(cluster).unwrap(),
@@ -225,7 +226,7 @@ fn sh_growth_production_small_bound_load_holds_every_cluster() {
                 },
             )
             .unwrap();
-        assert_eq!(outcome.accepted, [cluster]);
+        assert_eq!(outcome.placed, [cluster]);
         assert!(outcome.refused.is_empty());
         let shape = f.state.gpu.as_ref().unwrap().shape;
         assert_eq!(
@@ -303,7 +304,7 @@ fn sh_growth_dense_clamps_and_limit_precedes_retirement() {
         // A one-tile writer arrives at the retained allocation high-water.
         f.state.dense_slots.capacity = layers;
         let outcome = f.drain_many(&device, &queue, &[0]).unwrap();
-        assert_eq!(outcome.accepted, [0]);
+        assert_eq!(outcome.placed, [0]);
         assert!(outcome.refused.is_empty());
         let pools = f.state.gpu.as_ref().unwrap();
         assert_eq!(pools.shape.layers, expected);
@@ -357,8 +358,11 @@ fn sh_growth_dense_clamps_and_limit_precedes_retirement() {
         },
     );
     f.state.dense_slots.capacity = 256;
+    let sent = f.state.installs_sent();
     let outcome = f.drain_many(&device, &queue, &[0]).unwrap();
     assert_eq!(outcome.refused, [0]);
+    // AC 8 (P80): the device limit refuses before placement completes.
+    assert_eq!(f.state.installs_sent(), sent, "nothing reaches the stream");
     assert_eq!(f.state.gpu.as_ref().unwrap().shape.layers, 200);
     assert_eq!(f.state.dense_slots.capacity, 256);
     assert!(f.state.installed.is_empty());
@@ -441,7 +445,7 @@ fn sh_growth_sparse_clamps_every_family_and_preflights_the_whole_transaction() {
             pool.entries.capacity = entry_seed;
             pool.tiles.capacity = tile_seed;
             let outcome = f.drain_many(&device, &queue, &[0]).unwrap();
-            assert_eq!(outcome.accepted, [0]);
+            assert_eq!(outcome.placed, [0]);
             assert!(outcome.refused.is_empty());
             assert_eq!(
                 f.state.gpu.as_ref().unwrap().sparse_entry_capacity(section),
@@ -613,7 +617,7 @@ fn sh_growth_refusal_rolls_back_addresses_in_both_drain_orders() {
             },
         );
         let outcome = f.drain_many(&device, &queue, &order).unwrap();
-        assert_eq!(outcome.accepted, [0]);
+        assert_eq!(outcome.placed, [0]);
         assert_eq!(outcome.refused, [1]);
         assert!(
             outcome.deferred.is_empty() && outcome.evicted.is_empty() && outcome.dropped.is_empty()
@@ -678,7 +682,7 @@ fn sh_growth_keeps_dense_commit_when_sparse_refuses_and_classifies_later_cluster
             },
         )
         .unwrap();
-    f.state.submit_uploads(uploads, &device, &queue);
+    f.state.submit_test_uploads(&device, &queue, uploads);
     let before_dense = f.state.dense_slots.clone();
     // Model fragmentation's retained address high-water, without allocating
     // a large payload. Required need, not live payload bytes, drives growth.
@@ -686,7 +690,7 @@ fn sh_growth_keeps_dense_commit_when_sparse_refuses_and_classifies_later_cluster
     let before_sparse = f.state.sparse_pools[&27].clone();
     let outcome = f.drain_many(&device, &queue, &[1]).unwrap();
     assert_eq!(outcome.refused, [1]);
-    assert!(outcome.accepted.is_empty() && outcome.evicted.is_empty());
+    assert!(outcome.placed.is_empty() && outcome.evicted.is_empty());
     assert_eq!(f.state.gpu.as_ref().unwrap().shape.layers, 2);
     let retirement = hold_dense_retirement(&mut f);
     // Behind that generation, a later cluster within the limit waits and one
@@ -701,7 +705,7 @@ fn sh_growth_keeps_dense_commit_when_sparse_refuses_and_classifies_later_cluster
             .collect::<Vec<_>>(),
         [2]
     );
-    assert!(outcome.accepted.is_empty() && outcome.evicted.is_empty());
+    assert!(outcome.placed.is_empty() && outcome.evicted.is_empty());
     assert_eq!(f.state.gpu.as_ref().unwrap().shape.layers, 2);
     assert!(f.state.gpu.as_ref().unwrap().retiring_dense.is_some());
     assert_eq!(f.state.dense_slots, before_dense);
@@ -796,13 +800,18 @@ fn sh_growth_contract_and_metadata_errors_remain_fatal() {
     let prepared = f.prepared(0);
     let mut outcome = postretro_level_loader::ShDrainOutcome::default();
     assert!(matches!(
-        f.state
-            .install_ready(None, vec![prepared], PoolAdmission::default(), &mut outcome),
+        f.state.install_ready(
+            None,
+            vec![prepared],
+            PoolAdmission::default(),
+            &mut crate::render::sh_streaming::pool_admission::Departures::default(),
+            &mut outcome
+        ),
         Err(ShResidencyDrainError::GpuCapacity {
             reason: "streamed install requires device handles while GPU pools exist",
         })
     ));
-    assert!(outcome.refused.is_empty() && outcome.accepted.is_empty());
+    assert!(outcome.refused.is_empty() && outcome.placed.is_empty());
 
     // Regression: a broken replacement's backing must escape the refusal
     // classifier. Grow real buffers first, then undersize the installed
@@ -857,7 +866,9 @@ fn sh_growth_retained_metadata_error_precedes_dense_device_limit() {
         shape.grown_for_slots(64, 64, 64, &limits),
         Err(ShResidencyDrainError::GpuDeviceLimit { .. })
     ));
-    f.state.dense_node[0].as_mut().unwrap().level ^= 1;
+    std::sync::Arc::get_mut(&mut f.state.node_index)
+        .expect("no growth shares the node index")
+        .drop_layout_of(0);
     let before_dense = f.state.dense_slots.clone();
     let before_sparse = f.state.sparse_pools[&27].clone();
     let before_words = f.state.compose_words.clone();
@@ -913,7 +924,7 @@ fn sh_growth_slot_address_overflow_escapes_drain_refusal_classifier() {
         start: 1 << 27,
         len: 64,
     };
-    f.state.node_slots.insert(node, range);
+    f.state.set_node_slot(node, range);
     let before_dense = f.state.dense_slots.clone();
     let before_words = f.state.compose_words.clone();
     let queue = UploadQueue::new(&device, raw, true);
@@ -932,7 +943,7 @@ fn sh_growth_slot_address_overflow_escapes_drain_refusal_classifier() {
         ),
         Err(ShResidencyDrainError::SlotOverflow)
     ));
-    assert_eq!(f.state.node_slots[&node], range);
+    assert_eq!(f.state.node_slot(&node), Some(range));
     assert_eq!(f.state.dense_slots, before_dense);
     assert_eq!(f.state.compose_words, before_words);
     assert!(f.state.installed.is_empty());
@@ -1112,6 +1123,7 @@ fn loader_validated_chunk(f: &UploadOrderSh) -> postretro_level_loader::Prepared
         .decode_chunk(0, wire)
         .expect("loader hash and canonical body validation");
     postretro_level_loader::PreparedShCluster {
+        verdict: Default::default(),
         chunk,
         generation: prepared.generation,
         content_tag: prepared.content_tag,

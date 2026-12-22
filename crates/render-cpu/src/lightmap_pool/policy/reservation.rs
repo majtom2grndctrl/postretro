@@ -11,6 +11,7 @@
 use postretro_level_format::lightmap_pool::PoolKind;
 
 use super::super::{Slot, packing_order_key};
+use super::gated::Gated;
 use super::{JournalOp, LightmapPoolModel};
 
 /// Which demand a repack must seat before it counts as done.
@@ -28,7 +29,7 @@ pub(super) enum RepackScope {
 #[derive(Debug)]
 pub(super) struct DemandRoom {
     /// Reserved rect by item.
-    held: Vec<Option<Slot>>,
+    held: Gated<Option<Slot>>,
     /// Reserved texels per allocator layer, for band headroom.
     held_texels: Vec<u64>,
     /// A compaction ran for the demand as it stands and left a target without
@@ -43,14 +44,39 @@ pub(super) struct DemandRoom {
 impl DemandRoom {
     pub(super) fn new(items: usize) -> Self {
         Self {
-            held: vec![None; items],
+            held: Gated::new(items, None),
             held_texels: Vec::new(),
             compaction_spent: false,
         }
     }
 
+    /// The planning worker's copy, for its scratch pool.
+    pub(super) fn worker_copy(&self) -> Self {
+        Self {
+            held: self.held.clone(),
+            held_texels: self.held_texels.clone(),
+            compaction_spent: self.compaction_spent,
+        }
+    }
+
+    /// No room held, in constant work; the per-layer totals as they stood.
+    /// The compaction gate stands.
+    pub(super) fn reset(&mut self, in_place: bool) -> Vec<u64> {
+        self.held.reset(in_place);
+        std::mem::take(&mut self.held_texels)
+    }
+
+    pub(super) fn undo_reset(&mut self, held_texels: Vec<u64>) {
+        self.held.undo_reset();
+        self.held_texels = held_texels;
+    }
+
+    pub(super) fn settle(&mut self) {
+        self.held.settle();
+    }
+
     pub(super) fn slot(&self, item: u32) -> Option<Slot> {
-        self.held[item as usize]
+        self.held.get(item as usize)
     }
 
     pub(super) fn held_texels_in(&self, layer: usize) -> u64 {
@@ -58,8 +84,8 @@ impl DemandRoom {
     }
 
     pub(super) fn hold(&mut self, item: u32, slot: Slot) {
-        debug_assert!(self.held[item as usize].is_none(), "item {item} held twice");
-        self.held[item as usize] = Some(slot);
+        debug_assert!(self.slot(item).is_none(), "item {item} held twice");
+        self.held.set(item as usize, Some(slot));
         let layer = slot.layer as usize;
         if layer >= self.held_texels.len() {
             self.held_texels.resize(layer + 1, 0);
@@ -68,7 +94,8 @@ impl DemandRoom {
     }
 
     pub(super) fn take(&mut self, item: u32) -> Option<Slot> {
-        let slot = self.held[item as usize].take()?;
+        let slot = self.slot(item)?;
+        self.held.set(item as usize, None);
         self.held_texels[slot.layer as usize] -= u64::from(slot.width) * u64::from(slot.height);
         Some(slot)
     }
@@ -83,8 +110,14 @@ impl LightmapPoolModel {
     /// Hold `slot`, already allocated in `kind`'s pool, for `item`.
     pub(super) fn reserve(&mut self, kind: PoolKind, item: u32, slot: Slot) {
         self.touch(kind.block_of(item));
-        self.pools[kind].room.hold(item, slot);
-        self.journal.push(JournalOp::Reserve { kind, item, slot });
+        let tried = self.pools[kind].roomless.tried_stamp(item);
+        self.pools[kind].hold_room(item, slot);
+        self.journal.push(JournalOp::Reserve {
+            kind,
+            item,
+            slot,
+            tried,
+        });
     }
 
     /// Turn `item`'s reserved room into its placement, leaving the allocator
@@ -95,7 +128,7 @@ impl LightmapPoolModel {
         }
         self.touch(kind.block_of(item));
         let pool = &mut self.pools[kind];
-        let slot = pool.room.take(item).expect("checked above");
+        let slot = pool.take_room(item).expect("checked above");
         pool.attach(item, slot);
         self.journal.push(JournalOp::Land { kind, item, slot });
         true
@@ -114,61 +147,150 @@ impl LightmapPoolModel {
             return;
         };
         self.touch(kind.block_of(item));
+        let cancel = self.plan_state.cancel.as_deref();
         let pool = &mut self.pools[kind];
-        pool.room.take(item);
-        pool.allocator
-            .free(slot)
-            .expect("a reservation names its live allocation");
+        pool.take_room(item);
+        pool.free_slot(slot, cancel);
         self.journal
             .push(JournalOp::ReturnRoom { kind, item, slot });
     }
 
-    pub(super) fn return_all_room(&mut self, kind: PoolKind) {
+    /// Give back every item's reserved room in `kind`'s pool. False when a
+    /// dropped request's worker stopped part-way, the room part-returned:
+    /// that scratch model is never landed.
+    pub(super) fn return_all_room(&mut self, kind: PoolKind) -> bool {
         for index in 0..self.pools[kind].items().len() {
+            if self.cancelled_before_step() {
+                return false;
+            }
             let item = self.pools[kind].items()[index];
             self.return_item_room(kind, item);
         }
+        true
     }
 
     /// Reserve what room `kind`'s pool has free, moving nothing and evicting
     /// nothing, for each mandatory and visible target with none, tallest first
     /// so a demand arriving shortest first does not shelve itself out of the
     /// pool. A target it cannot seat waits for its pair: only a ready pair
-    /// evicts, repacks or grows. Runs when targets change or the pool grows.
+    /// evicts, repacks or grows. Walks every item: it runs after a growth,
+    /// and as the reference the changed drain's bounded pass
+    /// ([`hold_room_for_changed`](Self::hold_room_for_changed)) is held to.
+    ///
+    /// On the worker, after a growth, a dropped request stops at its next
+    /// check, an item at a time through the filter, the sort and the
+    /// reservations. What it reserved stays in the scratch model, which is
+    /// never landed.
     pub(super) fn hold_room_for_demand(&mut self, kind: PoolKind) {
         let mut pending = std::mem::take(&mut self.scratch.unseated);
         pending.clear();
+        super::demand_pass::count_demand_work(0, self.pools[kind].items().len());
+        let mut filtered = true;
         let pool = &self.pools[kind];
-        pending.extend(pool.items().iter().copied().filter(|&item| {
-            self.is_never_refused(kind.block_of(item))
+        for &item in pool.items() {
+            if self.cancelled_before_step() {
+                filtered = false;
+                break;
+            }
+            if self.is_never_refused(kind.block_of(item))
                 && pool.slot(item).is_none()
                 && pool.room.slot(item).is_none()
-        }));
-        self.sort_tallest_first(kind, &mut pending);
-        for &item in &pending {
-            let pool = &mut self.pools[kind];
-            let (width, height) = pool.alloc_extent(item);
-            if let Some(slot) = pool.allocate_in_layers(width, height) {
-                self.reserve(kind, item, slot);
+            {
+                pending.push(item);
+            }
+        }
+        if filtered && self.sort_tallest_first_checked(kind, &mut pending) {
+            for &item in &pending {
+                if self.cancelled_before_step() {
+                    break;
+                }
+                let cancel = self.plan_state.cancel.as_deref();
+                let pool = &mut self.pools[kind];
+                let (width, height) = pool.alloc_extent(item);
+                match pool.allocate_in_layers(width, height, cancel) {
+                    Some(slot) => self.reserve(kind, item, slot),
+                    // A dropped request's allocation finds no room: stop
+                    // here, so no walk steps on past the flag.
+                    None if self.cancelled() => break,
+                    None => {}
+                }
             }
         }
         self.scratch.unseated = pending;
     }
 
+    /// The test reference the room-holding step is held to: every target
+    /// without room, the ones no pass has tried before the rest, each group
+    /// tallest first, as the step orders its candidates. It keeps the
+    /// roomless queues as the step does, so the groups agree.
+    #[cfg(test)]
+    pub(super) fn hold_room_for_demand_grouped(&mut self, kind: PoolKind) {
+        let mut taken = Vec::new();
+        let untried = self.pools[kind].roomless.take_candidates(&mut taken);
+        super::demand_pass::count_demand_work(0, self.pools[kind].items().len());
+        let pool = &self.pools[kind];
+        let mut pending: Vec<u32> = pool
+            .items()
+            .iter()
+            .copied()
+            .filter(|&item| {
+                self.is_never_refused(kind.block_of(item))
+                    && pool.slot(item).is_none()
+                    && pool.room.slot(item).is_none()
+            })
+            .collect();
+        self.sort_tallest_first(kind, &mut pending);
+        let fresh = &taken[..untried];
+        let mut grouped: Vec<u32> = pending
+            .iter()
+            .copied()
+            .filter(|i| fresh.contains(i))
+            .collect();
+        grouped.extend(pending.iter().copied().filter(|i| !fresh.contains(i)));
+        for &item in &grouped {
+            let pool = &mut self.pools[kind];
+            let (width, height) = pool.alloc_extent(item);
+            match pool.allocate_in_layers(width, height, None) {
+                Some(slot) => self.reserve(kind, item, slot),
+                None if taken.contains(&item) => self.pools[kind].roomless.mark_tried(item),
+                None => {}
+            }
+        }
+    }
+
     /// Mandatory and visible targets' items in `kind`'s pool, neither placed
     /// nor among this drain's pairs: a repack seats them in reserved room.
-    pub(super) fn collect_waiting(&self, kind: PoolKind, waiting: &mut Vec<u32>) {
+    /// False, `waiting` part-filled, when a dropped request's worker stopped
+    /// part-way.
+    pub(super) fn collect_waiting(&self, kind: PoolKind, waiting: &mut Vec<u32>) -> bool {
         waiting.clear();
         let pool = &self.pools[kind];
-        waiting.extend(pool.items().iter().copied().filter(|&item| {
+        for &item in pool.items() {
+            if self.cancelled_before_step() {
+                return false;
+            }
             let block = kind.block_of(item);
-            self.is_never_refused(block) && pool.slot(item).is_none() && !self.is_pair(block)
-        }));
+            if self.is_never_refused(block) && pool.slot(item).is_none() && !self.is_pair(block) {
+                waiting.push(item);
+            }
+        }
+        true
     }
 
     pub(super) fn sort_tallest_first(&self, kind: PoolKind, items: &mut [u32]) {
         let pool = &self.pools[kind];
         items.sort_unstable_by_key(|&item| packing_order_key(item, pool.alloc_extent(item)));
+    }
+
+    /// [`sort_tallest_first`](Self::sort_tallest_first) through
+    /// [`sort_checked`](Self::sort_checked): the same order, a cancel check
+    /// before each item placed on a worker. False when the request was
+    /// dropped part-way.
+    pub(super) fn sort_tallest_first_checked(&self, kind: PoolKind, items: &mut Vec<u32>) -> bool {
+        let pool = &self.pools[kind];
+        self.sort_checked(items, |item| {
+            packing_order_key(item, pool.alloc_extent(item))
+        })
     }
 
     pub(super) fn spend_compaction(&mut self, kind: PoolKind) {

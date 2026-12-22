@@ -189,9 +189,10 @@ bullets below are leanings, not decisions.
   - Target laptops running other apps.
   - A player-facing quality tier sets the budget. Low is 256 MiB for lightmap-shaped
     data, and higher tiers are opt-in for hardware that can hold them.
-  - No pop-in on interior maps, including large arenas. A tier is valid for a map only
-    when every camera cell's mandatory set fits it, so a miss fallback cannot stand in
-    for residency.
+  - Pop-in is the last resort on interior maps, including large arenas; a hitch is worse
+    (owner, 2026-12-16, replacing the 2026-09-28 no-pop-in rule; `rendering_pipeline.md` §4,
+    *A late surface beats a hitch*). A tier is valid for a map only when every camera cell's
+    mandatory set fits it, so a miss fallback cannot stand in for residency.
   - Draw distance is limited: shorter than open-world games, longer than classic Quake.
   - For scale, streamed SH has rarely exceeded about 40 MB in owner walks on Windows.
 - **Mandatory overshoot.** Visible, pinned and owner-closure data is never evicted, so a

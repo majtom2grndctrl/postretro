@@ -14,7 +14,7 @@ fn occupancy_counts_slot_aligned_texels_and_mandatory_slots() {
     let plan = h.drain(&[mandatory(0), band(1, 3), mandatory(2)], &[], &[0, 1]);
     assert_eq!(plan.installed, vec![0, 1]);
     let layer_texels = u64::from(EDGE * EDGE);
-    let occupancy = h.model.pool(POOL).occupancy();
+    let occupancy = h.model.occupancy(POOL);
     assert_eq!(occupancy.layer_texels, layer_texels);
     assert_eq!(occupancy.live_texels, 12 * 8 + 32 * 20);
     assert_eq!(
@@ -30,7 +30,7 @@ fn occupancy_counts_slot_aligned_texels_and_mandatory_slots() {
 
     // Every block leaves: both layers whole and free again.
     h.drain(&[], &[0, 1, 2], &[]);
-    let empty = h.model.pool(POOL).occupancy();
+    let empty = h.model.occupancy(POOL);
     assert_eq!((empty.live_texels, empty.held_texels), (0, 0));
     assert_eq!(empty.free_whole_layers, 2);
     assert_eq!(empty.band_headroom_texels, 2 * layer_texels);

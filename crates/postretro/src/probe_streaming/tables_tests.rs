@@ -179,7 +179,7 @@ fn a_class_whose_layout_cannot_be_pooled_loads_empty_and_the_other_streams() {
     assert_eq!(controller.wanted(WORLD).count(), 0);
     assert!(controller.refused(WORLD).is_empty());
     pools.fill(&mut controller);
-    assert!(controller.is_resident(WATER, 0) && controller.is_resident(WATER, 1));
+    assert!(controller.is_planned(WATER, 0) && controller.is_planned(WATER, 1));
     let world = pools.drain(&mut controller, WORLD, &[1, 2]);
     assert!(world.install.is_empty(), "{world:?}");
     assert_eq!(controller.unsettled(), Some(0));

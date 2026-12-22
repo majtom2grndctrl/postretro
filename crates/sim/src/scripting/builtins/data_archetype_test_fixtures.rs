@@ -99,6 +99,7 @@ pub fn mesh_descriptor(classname: &str, animated: bool) -> EntityTypeDescriptor 
         }),
         health: None,
         behavior: None,
+        equipment: None,
     }
 }
 
@@ -112,6 +113,7 @@ fn sample_behavior_graph() -> BehaviorGraphDescriptor {
         ai: Default::default(),
         knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
+            rest_exits: Default::default(),
             initial: "idle".to_string(),
             activities: BTreeMap::from([
                 (
@@ -232,4 +234,26 @@ pub fn repeating_release_graph(state: &str) -> BehaviorGraphDescriptor {
         }
     }))
     .expect("the lowered combo deserializes")
+}
+
+/// Share the production materializer with fixed-tick equipment tests without
+/// widening the runtime factory's module visibility. Only this crate's tests
+/// call it, so a `test-support` build leaves it out.
+#[cfg(test)]
+pub(crate) fn materialize_equipment_fixture(
+    registry: &mut postretro_entities::EntityRegistry,
+    descriptor: &postretro_entities::EntityTypeDescriptor,
+    entity: &super::MapEntity,
+    weapons: &std::collections::BTreeSet<String>,
+) -> postretro_entities::EntityId {
+    super::data_archetype::spawn_descriptor_instance(
+        registry,
+        descriptor,
+        entity,
+        false,
+        postretro_entities::DescriptorSpawnPath::MapPlacement,
+        None,
+        weapons,
+    )
+    .unwrap()
 }

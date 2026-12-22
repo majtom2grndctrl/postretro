@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
 mod block_table;
+mod landing;
 mod payload;
 mod policy;
 mod static_plan;
@@ -12,11 +13,14 @@ pub use block_table::{
     BLOCK_FLAG_RESIDENT, BLOCK_TABLE_ENTRY_BYTES, BLOCK_TABLE_ENTRY_WORDS, BlockAddresses,
     BlockTableEntry, MaskAddresses, block_table_bytes, placeholder_block_table,
 };
+pub use landing::{LandedPairs, PairLandings};
 pub use payload::payload_mismatch;
 pub use policy::{
-    BlockUpload, CopyOrderStats, DrainPlan, DrainRequest, EvictionReason, LightmapPoolModel,
-    NotAPlannedUpload, POOL_POLICY_IDENTITY, PlannedEviction, PoolCopy, PoolGrowth, PoolOccupancy,
-    PoolPlan, PoolState, RepackKind, TableWrite,
+    BlockUpload, CopyOrderStats, DrainPlan, DrainRequest, DrainStep, DrainSteps, EvictionReason,
+    GrowthSlice, LIGHTMAP_BUDGET_STEPS, LightmapBudgetLimits, LightmapBudgetStep,
+    LightmapPoolModel, NotAPlannedUpload, POOL_POLICY_IDENTITY, PlanCancel, PlanCounts,
+    PlanRequest, PlannedChain, PlannedEviction, PoolCopy, PoolGrowth, PoolOccupancy, PoolPlan,
+    PoolState, RESET_CLEARS_PER_DRAIN, RepackKind, RetiredPlanState, StepOrder, TableWrite,
 };
 pub use postretro_level_format::lightmap_pool::{
     AllResidentMasks, AllResidentPool, BlockMasks, BlockPlacement, BlockPool, PerPool,

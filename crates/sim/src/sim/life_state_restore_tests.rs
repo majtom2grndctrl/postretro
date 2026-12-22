@@ -94,6 +94,7 @@ fn descriptor(initial: &str, rejoin_target: Option<&str>) -> EntityTypeDescripto
             state_ids: Default::default(),
             table_revision: 0,
         }),
+        equipment: None,
     }
 }
 

@@ -87,6 +87,15 @@ One beauty pipeline per style, then the highlight-free forms for the glossy floo
 | same | `fs_smooth` | 119 | 104 |
 | same, writing the highlight-free colour (`rg11b10Float`) | `fs_pixel_highlight_free` | 127 | 104 |
 | same | `fs_smooth_highlight_free` | 119 | 104 |
+| one probe walk for baked light | `fs_pixel` | 126 | 104 |
+| same | `fs_smooth` | 119 | 104 |
+| same | `fs_pixel_highlight_free` | 128 | 104 |
+| same | `fs_smooth_highlight_free` | 119 | 104 |
+
+`fs_pixel_highlight_free` sits at 128: one more VGPR halves its occupancy. An
+older mover shader composes only while the shared snippets still declare what
+it calls. Across the single probe walk, screen the older tree instead of
+setting `POSTRETRO_REGISTER_SCREEN_MAIN`.
 
 ## Fluid surface entries
 

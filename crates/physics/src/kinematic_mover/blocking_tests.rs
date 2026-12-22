@@ -2689,6 +2689,7 @@ fn crusher_reaches_delayed_npc_bodies_and_spares_the_living_target() {
 
     let graph = BehaviorGraphDescriptor {
         envelope: BehaviorGraphEnvelope {
+            rest_exits: Default::default(),
             initial: "idle".into(),
             activities: Default::default(),
             transitions: Default::default(),

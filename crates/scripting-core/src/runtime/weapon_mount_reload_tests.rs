@@ -1,6 +1,7 @@
-// Tests: hot reload of a character's weapon-mount table. The load rules check
-// the incoming descriptors, not the deferred active set (E21 row L4), and a
-// table edit waits for the next level load under the mesh deferral (row L6).
+// Tests: hot reload of a character's weapon-mount table. Mount load rules check
+// the incoming descriptors, not the deferred active set (E21 row L4); only graph
+// availability judges that set. A table edit waits for the next level load
+// under the mesh deferral (row L6).
 // See: context/lib/entity_model.md §2 (MeshComponent)
 
 use std::fs;
@@ -83,6 +84,7 @@ fn rifle_mount(weapon: &str, bake: &str) -> Option<Vec<MountDescriptor>> {
                 .collect(),
         ),
         muzzle_socket: None,
+        holstered: None,
     }])
 }
 
@@ -172,6 +174,7 @@ fn a_staged_weapon_mounts_edit_is_deferred_with_the_mesh_warning() {
         }),
         health: None,
         behavior: None,
+        equipment: None,
     };
     let old = vec![descriptor("models/rifle/exo_red.gltf")];
     let mut next = vec![descriptor("models/rifle/exo_red_v2.gltf")];

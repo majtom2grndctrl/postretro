@@ -44,7 +44,10 @@ pub(crate) use postretro_render_cpu::lightmap_pool::{StaticPool, StreamingPoolPl
 #[cfg(test)]
 pub(crate) use postretro_render_cpu::lightmap_pool::{plan_static_pool, plan_streaming_pool};
 use stream::{DrainEffects, LightmapStreamState};
-pub use stream::{LightmapResidencyDrainError, LightmapStreamCounters};
+pub use stream::{
+    LIGHTMAP_DRAIN_TIME_BUDGET, LightmapDrainPhase, LightmapResidencyDrainError,
+    LightmapStreamCounters,
+};
 pub(crate) use upload::upload_placeholder_shadowmask;
 pub use upload::{atlas_format_filterable, bc6h_irradiance_filterable};
 use upload::{upload_placeholder_direction, upload_placeholder_irradiance};
@@ -205,7 +208,8 @@ impl LightmapResources {
                 )
             }
             StaticPool::Streaming(plan) => {
-                let state = LightmapStreamState::new(device, plan, generation_floor);
+                let mut state = LightmapStreamState::new(device, plan, generation_floor);
+                state.warm_staging(device);
                 mask_pool_bound = state.shadowmask().is_some();
                 let shadowmask = match state.shadowmask() {
                     Some(shadowmask) => shadowmask.clone(),
@@ -306,6 +310,52 @@ impl LightmapResources {
             .map_or(self.generation_high_water, |stream| {
                 stream.generation_high_water()
             })
+    }
+
+    /// Wait for the streamed pools' repack chain out on the planning worker,
+    /// if one is. Only the synchronous preload and harnesses call this.
+    pub(crate) fn settle_stream_plan(&mut self) -> bool {
+        self.stream
+            .as_mut()
+            .is_some_and(LightmapStreamState::settle_plan)
+    }
+
+    /// Whether the streamed pools have no upload thread to grow on yet.
+    pub(crate) fn stream_needs_uploads(&self) -> bool {
+        self.stream
+            .as_ref()
+            .is_some_and(LightmapStreamState::needs_uploads)
+    }
+
+    /// Grow the streamed pools on the renderer's upload thread.
+    pub(crate) fn attach_stream_uploads(&mut self, uploads: crate::render::UploadSubmitter) {
+        if let Some(stream) = self.stream.as_mut() {
+            stream.attach_uploads(uploads);
+        }
+    }
+
+    /// Build the streamed pools' batches on the renderer's stream thread.
+    pub(crate) fn attach_stream(&mut self, thread: &crate::render::stream_thread::StreamThread) {
+        if let Some(stream) = self.stream.as_mut() {
+            stream.attach_stream(thread);
+        }
+    }
+
+    /// Drop the streamed pools' batches out: no later drain lands any.
+    pub(crate) fn drop_stream_batches(&mut self) {
+        if let Some(stream) = self.stream.as_mut() {
+            stream.drop_batches();
+        }
+    }
+
+    /// When the streamed pools' batches land.
+    pub(crate) fn set_stream_landing_policy(
+        &mut self,
+        policy: crate::render::uploads::stream_landing::LandingPolicy,
+    ) {
+        if let Some(stream) = self.stream.as_mut() {
+            stream.set_landing_policy(policy);
+        }
     }
 
     /// Counters of the streamed pool, `None` when the level does not stream.

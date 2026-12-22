@@ -12,6 +12,12 @@ use super::direct_checks::check_direct_cell;
 use super::layout::{MoverChannelError, MoverChannelLayout, TermSource, fail, first_non_finite};
 use super::terms::TermRow;
 
+/// A cell's term halves and q bytes as its walk collects them.
+struct CellParts {
+    tile_halves: Vec<u16>,
+    q_bytes: Vec<u8>,
+}
+
 /// One listed cell's payload words, ready to place: its records' terms, then
 /// their q bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,52 +41,22 @@ impl MoverChannelLayout {
         animated_row: Option<TermRow<'_>>,
     ) -> Result<CellWrite, MoverChannelError> {
         let cell = &self.cells[plan];
-        let Some(view) = section.direct_cell_at(cell.position, payload) else {
-            return fail(format!(
-                "affinity cell {} holds no direct record",
-                cell.cell
-            ));
+        let mut built = CellParts {
+            tile_halves: Vec::with_capacity(cell.tile_halves),
+            q_bytes: Vec::with_capacity(cell.q_bytes),
         };
-        let wire_start = section.direct_offsets[cell.position] as usize;
-        let views: Vec<DirectRecordView<'_>> = view.records().collect();
-        let mut tile_halves = Vec::with_capacity(cell.tile_halves);
-        let mut q_bytes = Vec::with_capacity(cell.q_bytes);
-        for record in &self.records[cell.records.clone()] {
-            let view = &views[record.section_record - wire_start];
-            // Every pose's q, probe-major, as the section stores them.
-            for mover in view.movers() {
-                q_bytes.extend_from_slice(mover.visibility);
-            }
-            let mut mask = record.probe_mask;
-            let mut slot = 0usize;
-            while mask != 0 {
-                let local = mask.trailing_zeros();
-                mask &= mask - 1;
-                let term = match record.term {
-                    TermSource::Own => view.own_tile(slot).map(|tile| tile.to_vec()),
-                    TermSource::Static(entry) => static_row
-                        .and_then(|row| row.tile(entry, local))
-                        .map(<[u16]>::to_vec),
-                    TermSource::Animated(entry) => animated_row
-                        .and_then(|row| row.tile(entry, local))
-                        .map(<[u16]>::to_vec),
-                };
-                let Some(term) = term.filter(|term| term.len() == TILE_HALVES) else {
-                    return fail(format!(
-                        "affinity cell {}'s direct record {} has no term tile at local probe {local}",
-                        cell.cell, record.section_record
-                    ));
-                };
-                if let Some(bad) = first_non_finite(term.iter().copied()) {
-                    return fail(format!(
-                        "affinity cell {}'s direct record {} borrows a non-finite term at local probe {local} ({bad:#06x})",
-                        cell.cell, record.section_record
-                    ));
-                }
-                tile_halves.extend_from_slice(&term);
-                slot += 1;
-            }
-        }
+        self.walk_cell(
+            section,
+            plan,
+            payload,
+            static_row,
+            animated_row,
+            Some(&mut built),
+        )?;
+        let CellParts {
+            tile_halves,
+            mut q_bytes,
+        } = built;
         debug_assert_eq!(tile_halves.len(), cell.tile_halves);
         q_bytes.resize(cell.q_bytes, 0);
         let mut words = Vec::with_capacity(cell.payload_words());
@@ -97,6 +73,81 @@ impl MoverChannelLayout {
                 .map(|quad| u32::from_le_bytes(*quad)),
         );
         Ok(CellWrite { plan, words })
+    }
+
+    /// Every check [`Self::cell_write`] makes, with nothing copied: a
+    /// streamed cell's placement refuses here, and the stream thread's build
+    /// of the same bytes then cannot.
+    pub(in crate::render) fn check_cell(
+        &self,
+        section: &MoverProbeChannelSection,
+        plan: usize,
+        payload: MoverCellPayload<'_>,
+        static_row: Option<TermRow<'_>>,
+        animated_row: Option<TermRow<'_>>,
+    ) -> Result<(), MoverChannelError> {
+        self.walk_cell(section, plan, payload, static_row, animated_row, None)
+    }
+
+    /// Walk cell `plan`'s records: each mover's q bytes, then each masked
+    /// probe's term, checked present and finite; into `out` when building.
+    fn walk_cell(
+        &self,
+        section: &MoverProbeChannelSection,
+        plan: usize,
+        payload: MoverCellPayload<'_>,
+        static_row: Option<TermRow<'_>>,
+        animated_row: Option<TermRow<'_>>,
+        mut out: Option<&mut CellParts>,
+    ) -> Result<(), MoverChannelError> {
+        let cell = &self.cells[plan];
+        let Some(view) = section.direct_cell_at(cell.position, payload) else {
+            return fail(format!(
+                "affinity cell {} holds no direct record",
+                cell.cell
+            ));
+        };
+        let wire_start = section.direct_offsets[cell.position] as usize;
+        let views: Vec<DirectRecordView<'_>> = view.records().collect();
+        for record in &self.records[cell.records.clone()] {
+            let view = &views[record.section_record - wire_start];
+            if let Some(out) = out.as_deref_mut() {
+                // Every pose's q, probe-major, as the section stores them.
+                for mover in view.movers() {
+                    out.q_bytes.extend_from_slice(mover.visibility);
+                }
+            }
+            let mut mask = record.probe_mask;
+            let mut slot = 0usize;
+            while mask != 0 {
+                let local = mask.trailing_zeros();
+                mask &= mask - 1;
+                let term = match record.term {
+                    TermSource::Own => view.own_tile(slot),
+                    TermSource::Static(entry) => static_row.and_then(|row| row.tile(entry, local)),
+                    TermSource::Animated(entry) => {
+                        animated_row.and_then(|row| row.tile(entry, local))
+                    }
+                };
+                let Some(term) = term.filter(|term| term.len() == TILE_HALVES) else {
+                    return fail(format!(
+                        "affinity cell {}'s direct record {} has no term tile at local probe {local}",
+                        cell.cell, record.section_record
+                    ));
+                };
+                if let Some(bad) = first_non_finite(term.iter()) {
+                    return fail(format!(
+                        "affinity cell {}'s direct record {} borrows a non-finite term at local probe {local} ({bad:#06x})",
+                        cell.cell, record.section_record
+                    ));
+                }
+                if let Some(out) = out.as_deref_mut() {
+                    out.tile_halves.extend(term.iter());
+                }
+                slot += 1;
+            }
+        }
+        Ok(())
     }
 
     /// Every cell `section`'s held direct payload can write now, with the

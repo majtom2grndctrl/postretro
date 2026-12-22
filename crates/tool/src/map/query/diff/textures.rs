@@ -1,7 +1,8 @@
-//! Texture sizes as TrenchBroom finds them, for judging whether a moved
-//! face's offsets are the ones texture lock writes. TrenchBroom wraps a
-//! lock-shifted offset by the size of the texture it found, and by one
-//! texel when it found none.
+//! Texture sizes as TrenchBroom finds them: the size texture lock wraps a
+//! shifted offset by, both when an edit writes one and when `diff` judges
+//! whether a moved face's offsets are the ones the lock writes. TrenchBroom
+//! wraps by the size of the texture it found, and by one texel when it
+//! found none or could not read it.
 //!
 //! TrenchBroom looks a face's name up as `<content root>/textures/<name>.png`
 //! without regard to case and with no other alias, and never finds a name the
@@ -26,17 +27,62 @@ pub(crate) const NOT_FOUND: Size = [1, 1];
 /// One content tree's textures, keyed by lowercased `<collection>/<name>`.
 pub(crate) struct TextureSizes {
     files: HashMap<String, PathBuf>,
-    read: std::cell::RefCell<HashMap<String, Size>>,
+    read: std::cell::RefCell<HashMap<String, Lookup>>,
+}
+
+/// What TrenchBroom's lookup finds for a texture name: a size; no file, or
+/// one the game config excludes; or a PNG it cannot read, which it loads as
+/// no texture. Both misses wrap offsets by one texel, but an author fixes
+/// them in different places, so a caller names each apart.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Lookup {
+    Found(Size),
+    Missing,
+    /// The PNG found, whose size cannot be read.
+    Unreadable(PathBuf),
+}
+
+impl Lookup {
+    /// The size an offset wraps by: one texel unless found.
+    pub(crate) fn wrap(&self) -> Size {
+        match self {
+            Self::Found(size) => *size,
+            Self::Missing | Self::Unreadable(_) => NOT_FOUND,
+        }
+    }
+
+    /// The warning for a texture lock that wraps the offsets of a face
+    /// named `texture` by one texel for want of its size; `None` when found.
+    /// `move` and linked carries both say it.
+    pub(crate) fn wrap_warning(&self, texture: &str) -> Option<String> {
+        match self {
+            Self::Found(_) => None,
+            Self::Missing => Some(format!(
+                "texture `{texture}` is not found under the map's textures folder, so its \
+                 offsets wrap by 1"
+            )),
+            Self::Unreadable(path) => Some(format!(
+                "texture `{texture}`: {} cannot be read as a PNG, so its offsets wrap by 1",
+                path.display()
+            )),
+        }
+    }
+}
+
+/// The textures folder TrenchBroom reads for the map at `map`: `textures/`
+/// in its content root, so maps that share a root share their sizes. The
+/// root comes from the map's absolute path: a bare `t.map` typed inside
+/// `maps/` has no grandparent, and the working directory is not its mod.
+pub(crate) fn textures_folder(map: &Path) -> PathBuf {
+    let working = std::env::current_dir().unwrap_or_default();
+    let map = lexically_absolute(map, &working);
+    content_root_for_map(&map).join("textures")
 }
 
 impl TextureSizes {
-    /// The textures of the content tree the map at `map` belongs to. The
-    /// root comes from the map's absolute path: a bare `t.map` typed inside
-    /// `maps/` has no grandparent, and the working directory is not its mod.
+    /// The textures of the content tree the map at `map` belongs to.
     pub(crate) fn for_map(map: &Path) -> Self {
-        let working = std::env::current_dir().unwrap_or_default();
-        let map = lexically_absolute(map, &working);
-        Self::in_folder(&content_root_for_map(&map).join("textures"))
+        Self::in_folder(&textures_folder(map))
     }
 
     pub(crate) fn in_folder(textures: &Path) -> Self {
@@ -84,22 +130,50 @@ impl TextureSizes {
         }
     }
 
-    /// The size TrenchBroom wraps a face named `texture` by.
-    pub(crate) fn size(&self, texture: &str) -> Size {
+    /// Whether TrenchBroom finds a texture named `texture`.
+    pub(crate) fn knows(&self, texture: &str) -> bool {
+        !GameConfig::get().excludes(texture) && self.files.contains_key(&texture.to_lowercase())
+    }
+
+    /// Every texture name the tree holds, lowercased, as TrenchBroom keys them.
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+        self.files.keys().map(String::as_str)
+    }
+
+    /// The lowercase key and PNG path TrenchBroom finds for a face named
+    /// `texture`, `None` when the game config excludes the name or no file
+    /// carries it.
+    fn resolve(&self, texture: &str) -> Option<(String, &PathBuf)> {
         if GameConfig::get().excludes(texture) {
-            return NOT_FOUND;
+            return None;
         }
         let key = texture.to_lowercase();
-        if let Some(size) = self.read.borrow().get(&key) {
-            return *size;
+        let path = self.files.get(&key)?;
+        Some((key, path))
+    }
+
+    /// The PNG TrenchBroom finds for a face named `texture`, read or not.
+    pub(crate) fn file(&self, texture: &str) -> Option<&Path> {
+        self.resolve(texture).map(|(_, path)| path.as_path())
+    }
+
+    /// The size TrenchBroom wraps a face named `texture` by.
+    pub(crate) fn size(&self, texture: &str) -> Size {
+        self.lookup(texture).wrap()
+    }
+
+    /// What TrenchBroom finds for a face named `texture`. Each PNG is read
+    /// once per run.
+    pub(crate) fn lookup(&self, texture: &str) -> Lookup {
+        let Some((key, path)) = self.resolve(texture) else {
+            return Lookup::Missing;
+        };
+        if let Some(found) = self.read.borrow().get(&key) {
+            return found.clone();
         }
-        let size = self
-            .files
-            .get(&key)
-            .and_then(|path| png_size(path))
-            .unwrap_or(NOT_FOUND);
-        self.read.borrow_mut().insert(key, size);
-        size
+        let found = png_size(path).map_or_else(|| Lookup::Unreadable(path.clone()), Lookup::Found);
+        self.read.borrow_mut().insert(key, found.clone());
+        found
     }
 }
 
@@ -182,6 +256,39 @@ mod tests {
         assert_eq!(sizes.size("textures/metal/crate"), NOT_FOUND);
         assert_eq!(sizes.size("metal/crate_n"), NOT_FOUND);
         assert_eq!(sizes.size("metal/missing"), NOT_FOUND);
+    }
+
+    /// A PNG found whose size cannot be read wraps by one
+    /// texel, as a missing one does, but is named apart, by its file.
+    #[test]
+    fn lookup_tells_found_missing_and_unreadable_apart() {
+        let directory = tempfile::tempdir().expect("a temp dir");
+        let root = directory.path();
+        write_png(&root.join("textures/metal/crate.png"), 64, 32);
+        let garbage = root.join("textures/metal/torn.png");
+        fs::write(&garbage, b"\x89PNG not really").expect("a file");
+        let sizes = TextureSizes::for_map(&root.join("maps/a.map"));
+
+        assert_eq!(sizes.lookup("metal/crate"), Lookup::Found([64, 32]));
+        assert_eq!(sizes.lookup("metal/missing"), Lookup::Missing);
+        let torn = sizes.lookup("Metal/Torn");
+        assert!(
+            matches!(&torn, Lookup::Unreadable(path) if path.ends_with("textures/metal/torn.png")),
+            "{torn:?}"
+        );
+        assert_eq!(sizes.size("metal/torn"), NOT_FOUND);
+        assert_eq!(torn.wrap(), NOT_FOUND);
+        assert!(
+            sizes
+                .lookup("metal/crate")
+                .wrap_warning("metal/crate")
+                .is_none()
+        );
+        let warning = torn.wrap_warning("metal/torn").expect("a warning");
+        assert!(
+            warning.contains("torn.png cannot be read as a PNG"),
+            "{warning}"
+        );
     }
 
     // Regression: `diff ../e1m1.map` run from `mod/maps/sub/` rooted at

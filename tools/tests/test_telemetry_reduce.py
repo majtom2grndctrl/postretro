@@ -206,8 +206,11 @@ class SampleSummaryTests(unittest.TestCase):
             "misses": 14 + 4 + 3,
             "miss_reach": 6 + 1,
             "miss_pressure": 2,
-            "miss_in_flight": 5 + 2,
+            # An episode moved into the wait's bucket in each later window:
+            # in flight falls by one in the partial, and the sum still holds.
+            "miss_in_flight": 5 + 1 - 1,
             "miss_budget": 2 + 1,
+            "miss_stream": 0 + 1 + 1,
             "miss_compose": 1,
             "miss_failed": 0,
             "miss_device_limit": 0,
@@ -231,10 +234,31 @@ class SampleSummaryTests(unittest.TestCase):
             "miss_budget": 2,
             "miss_renderer_drain": 0,
             "miss_deferred": 0,
+            "miss_hold": 0,
+            "miss_stream": 0,
+            "miss_frame_budget": 0,
             "miss_refused": 0,
             "miss_failed": 0,
         })
         self.assertEqual(self.loads[(ENGINE_RUN, 3)]["windows"]["lightmap"]["windows"], 0)
+
+    def test_a_lightmap_window_from_before_the_hold_bucket_reads_it_0(self):
+        # A window written before the hold bucket carries no `miss_hold`.
+        lines = []
+        with SAMPLE.open(encoding="utf-8") as handle:
+            for line in handle:
+                event = json.loads(line)
+                if event["kind"] == "lightmap_streaming_window":
+                    for side in ("delta", "total"):
+                        del event["payload"][side]["miss_hold"]
+                    line = json.dumps(event)
+                lines.append(line)
+        summary = REDUCER.reduce_lines(lines)
+        self.assertEqual(summary["malformed"], 0)
+        loads = {(l["run"], l["generation"]): l for l in summary["loads"]}
+        lightmap = loads[(ENGINE_RUN, 1)]["windows"]["lightmap"]
+        self.assertEqual((lightmap["windows"], lightmap["miss_hold"]), (2, 0))
+        self.assertEqual(lightmap["miss_budget"], 2, "the other buckets fold as before")
 
     def test_cpu_p50_and_max_across_windows(self):
         for cpu in (self.runs[ENGINE_RUN]["cpu"], self.loads[(ENGINE_RUN, 1)]["windows"]["cpu"]):

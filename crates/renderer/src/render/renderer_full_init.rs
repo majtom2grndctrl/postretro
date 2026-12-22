@@ -357,6 +357,8 @@ pub(crate) fn build_full_renderer(
     // fails full init like any other resource it cannot create.
     let upload_thread = UploadThread::spawn(device.clone(), queue.clone())
         .context("spawning the render-upload thread")?;
+    let stream_thread = super::stream_thread::StreamThread::spawn(device.clone())
+        .context("spawning the render-stream thread")?;
     // The upload thread's first job: every install-time pipeline, built once
     // for this renderer, off the main thread. Level installs read the slot.
     let install_pipelines = install_pipelines::submit_install_pipeline_build(
@@ -504,6 +506,7 @@ pub(crate) fn build_full_renderer(
         lighting_bind_group_layout,
         samplers,
         upload_thread,
+        stream_thread,
         install_pipelines,
         #[cfg(feature = "dev-tools")]
         debug_ui_gpu: None,

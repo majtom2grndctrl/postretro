@@ -1,7 +1,7 @@
 //! Probe reads between the controller and the drain: permits, reads in
-//! flight, ready records offered to the shared drain, and the requests the
-//! issuer takes. One probe-class record is one item, keyed
-//! [`probe_read_key`].
+//! flight, ready records offered to the shared drain, plan-cut records (held
+//! with their permit, never offered), and the requests the issuer takes. One
+//! probe-class record is one item, keyed [`probe_read_key`].
 //! See: context/lib/rendering_pipeline.md §4 (one issuer, one budget)
 
 use std::ops::Range;
@@ -29,6 +29,10 @@ enum Phase {
     Absent,
     InFlight,
     Ready,
+    /// Taken by a drain whose plan's time budget did not reach it: held
+    /// with its permit, never offered or charged again, planned in a later
+    /// drain.
+    Cut,
 }
 
 /// A read record waiting for a drain to admit it.
@@ -65,9 +69,11 @@ pub(crate) fn key_of(class: ReflectionProbeClass, probe: u32) -> u32 {
     probe_read_key(probe, class == ReflectionProbeClass::World)
 }
 
-/// The session's reads. Every record in flight or ready holds one permit
-/// until a drain installs it or it is dropped, so permits bound the tile
-/// bytes in hand: at most [`super::MAX_PROBE_STREAM_PERMITS`] records.
+/// The session's reads. Every record in flight, ready or cut by a plan's time
+/// budget holds one permit, and one a drain placed keeps it until its batch
+/// lands or it is taken back, so permits bound the tile bytes in hand and on
+/// the stream thread together:
+/// at most [`super::MAX_PROBE_STREAM_PERMITS`] records.
 #[derive(Debug)]
 pub(crate) struct ProbeReads {
     /// Per read key.
@@ -76,7 +82,14 @@ pub(crate) struct ProbeReads {
     /// Per probe, its tile index per class (`u32::MAX` for none).
     tiles: Vec<PerClass<u32>>,
     ready: Vec<ReadyRecord>,
+    /// Records a plan's time budget did not reach, in the order it left
+    /// them. Each holds its permit.
+    cut: Vec<ReadyRecord>,
     permits: usize,
+    /// Of `permits`, those of records a drain took and has not answered for.
+    /// Their keys are absent, so a probe evicted while its batch is out reads
+    /// again at once, under a permit of its own.
+    placed: usize,
     identity: ReadIdentity,
     failure_warned: bool,
 }
@@ -98,7 +111,9 @@ impl ProbeReads {
             failures: vec![0; keys],
             tiles,
             ready: Vec::new(),
+            cut: Vec::new(),
             permits: 0,
+            placed: 0,
             identity,
             failure_warned: false,
         }
@@ -114,11 +129,15 @@ impl ProbeReads {
         self.permits
     }
 
-    /// Tile bytes of the ready records, held until a drain installs or drops
-    /// them.
+    /// Tile bytes of the ready and cut records, held until a drain installs
+    /// or drops them.
     #[cfg(test)]
     pub(crate) fn ready_bytes(&self) -> u64 {
-        self.ready.iter().map(ReadyRecord::bytes).sum()
+        self.ready
+            .iter()
+            .chain(&self.cut)
+            .map(ReadyRecord::bytes)
+            .sum()
     }
 
     fn release(&mut self, key: u32) {
@@ -127,7 +146,7 @@ impl ProbeReads {
     }
 
     /// Takes one completion: a read record whose probe is still a target and
-    /// not resident becomes ready; anything else frees its permit. A
+    /// not planned becomes ready; anything else frees its permit. A
     /// completion from another session, or for a record not in flight, is
     /// dropped. Returns its charged bytes for the caller to release.
     pub(crate) fn admit(
@@ -151,7 +170,7 @@ impl ProbeReads {
         match result {
             ProbeReadResult::Read { colour, distance }
                 if controller.target(class, probe).is_some()
-                    && !controller.is_resident(class, probe) =>
+                    && !controller.is_planned(class, probe) =>
             {
                 self.phase[key as usize] = Phase::Ready;
                 self.ready.push(ReadyRecord {
@@ -180,15 +199,28 @@ impl ProbeReads {
     }
 
     /// Offers each ready record still targeted to the drain at its live rank;
-    /// one no longer targeted, or already resident, is dropped now.
+    /// one no longer targeted, or already planned, is dropped now. A cut
+    /// record is never offered: it was charged once, in the drain that took
+    /// it. One whose probe left the targets is dropped now too.
     pub(crate) fn offer(&mut self, controller: &ProbeResidencyController, drain: &mut SharedDrain) {
+        let mut index = 0;
+        while index < self.cut.len() {
+            let record = &self.cut[index];
+            let (class, probe) = (record.class(), record.probe());
+            if controller.target(class, probe).is_some() && !controller.is_planned(class, probe) {
+                index += 1;
+            } else {
+                let key = self.cut.remove(index).key;
+                self.release(key);
+            }
+        }
         let mut index = 0;
         while index < self.ready.len() {
             let record = &self.ready[index];
             let (class, probe) = (record.class(), record.probe());
             match controller
                 .target(class, probe)
-                .filter(|_| !controller.is_resident(class, probe))
+                .filter(|_| !controller.is_planned(class, probe))
             {
                 Some(target) => {
                     drain.offer(DrainItem {
@@ -210,8 +242,9 @@ impl ProbeReads {
         }
     }
 
-    /// The ready records `drain` admitted, per class, in admission order;
-    /// their permits are freed, whatever the drain then does with them.
+    /// The ready records `drain` admitted, per class, in admission order.
+    /// Each keeps its permit until the caller says what became of it: exactly
+    /// one [`Self::release_placed`] each.
     pub(crate) fn take_admitted(&mut self, drain: &SharedDrain) -> Vec<ReadyRecord> {
         let mut taken = Vec::new();
         for key in drain.admitted_keys(StreamResource::ReflectionProbe) {
@@ -220,9 +253,48 @@ impl ProbeReads {
             }
         }
         for record in &taken {
-            self.release(record.key);
+            self.phase[record.key as usize] = Phase::Absent;
         }
+        self.placed += taken.len();
         taken
+    }
+
+    /// The records earlier plans cut, oldest first, taken for this drain's
+    /// plan uncharged: each keeps its permit until the caller says what became
+    /// of it, as [`Self::take_admitted`]'s do.
+    pub(crate) fn take_cut(&mut self) -> Vec<ReadyRecord> {
+        let taken = std::mem::take(&mut self.cut);
+        for record in &taken {
+            self.phase[record.key as usize] = Phase::Absent;
+        }
+        self.placed += taken.len();
+        taken
+    }
+
+    /// Records the plan did not reach: each keeps its permit, uncharged, and
+    /// waits for a later drain's plan, never offered again.
+    pub(crate) fn keep_cut(&mut self, records: Vec<ReadyRecord>) {
+        debug_assert!(records.len() <= self.placed, "only taken records are cut");
+        self.placed -= records.len().min(self.placed);
+        for record in &records {
+            self.phase[record.key as usize] = Phase::Cut;
+        }
+        self.cut.extend(records);
+    }
+
+    /// Frees the permits of `count` taken records: their batch landed, or the
+    /// drain did not place them.
+    pub(crate) fn release_placed(&mut self, count: usize) {
+        debug_assert!(count <= self.placed, "a placed permit is freed once");
+        let count = count.min(self.placed);
+        self.placed -= count;
+        self.permits -= count;
+    }
+
+    /// Frees every taken record's permit: the level's streaming stops, and
+    /// nothing out lands.
+    pub(crate) fn release_all_placed(&mut self) {
+        self.release_placed(self.placed);
     }
 
     /// Submits every read the permits allow: the mandatory tier of both
@@ -284,9 +356,11 @@ impl ProbeReads {
         }
     }
 
-    /// Drops every ready record, freeing its permit and bytes.
+    /// Drops every ready and cut record, freeing its permit and bytes.
     pub(crate) fn release_ready(&mut self) {
-        for record in std::mem::take(&mut self.ready) {
+        let ready = std::mem::take(&mut self.ready);
+        let cut = std::mem::take(&mut self.cut);
+        for record in ready.into_iter().chain(cut) {
             self.release(record.key);
         }
     }
@@ -301,5 +375,11 @@ impl ProbeReads {
     #[cfg(test)]
     pub(crate) fn ready(&self) -> &[ReadyRecord] {
         &self.ready
+    }
+
+    /// Records a plan's budget cut, oldest first (tests).
+    #[cfg(test)]
+    pub(crate) fn cut(&self) -> &[ReadyRecord] {
+        &self.cut
     }
 }

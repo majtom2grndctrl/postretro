@@ -217,22 +217,51 @@ impl MeshPass {
     }
 
     /// Upload the tight view-projection used exclusively by the viewmodel pass.
-    /// `skinned_mesh.wgsl` reads only the leading `mat4x4`, while the buffer keeps
-    /// the existing group-0 allocation size/layout for bind-group compatibility.
+    /// The viewmodel's group 0 is the main frame's bytes with only this
+    /// view-projection replaced, so the weapon shades with the main eye,
+    /// specular style and clock ([`viewmodel_uniform_bytes`]).
     pub(in crate::render) fn write_viewmodel_view_projection(
-        &self,
+        &mut self,
         queue: &crate::render::uploads::UploadQueue,
         view_projection: glam::Mat4,
     ) {
-        let mut data = [0u8; UNIFORM_SIZE];
-        for (index, value) in view_projection.to_cols_array().iter().enumerate() {
-            let offset = index * std::mem::size_of::<f32>();
-            data[offset..offset + std::mem::size_of::<f32>()].copy_from_slice(&value.to_ne_bytes());
-        }
+        self.viewmodel_view_projection = view_projection;
+        self.write_viewmodel_uniform(queue);
+    }
+
+    /// Take this frame's main group-0 bytes for the viewmodel buffer. Either
+    /// write may come first in a frame; each rewrites the buffer from both
+    /// halves, so the later one leaves this frame's bytes.
+    pub(in crate::render) fn write_viewmodel_main_uniform(
+        &mut self,
+        queue: &crate::render::uploads::UploadQueue,
+        main: &[u8; UNIFORM_SIZE],
+    ) {
+        self.viewmodel_main_uniform = *main;
+        self.write_viewmodel_uniform(queue);
+    }
+
+    fn write_viewmodel_uniform(&self, queue: &crate::render::uploads::UploadQueue) {
+        let data =
+            viewmodel_uniform_bytes(&self.viewmodel_main_uniform, self.viewmodel_view_projection);
         queue.write_buffer(&self.viewmodel_uniform_buffer, 0, &data);
     }
 
     pub(in crate::render) fn viewmodel_uniform_bind_group(&self) -> &wgpu::BindGroup {
         &self.viewmodel_uniform_bind_group
     }
+}
+
+/// The viewmodel's group-0 bytes: `main` with only the leading view-projection
+/// replaced by the viewmodel's tight one.
+pub(in crate::render) fn viewmodel_uniform_bytes(
+    main: &[u8; UNIFORM_SIZE],
+    view_projection: glam::Mat4,
+) -> [u8; UNIFORM_SIZE] {
+    let mut data = *main;
+    for (index, value) in view_projection.to_cols_array().iter().enumerate() {
+        let offset = index * std::mem::size_of::<f32>();
+        data[offset..offset + std::mem::size_of::<f32>()].copy_from_slice(&value.to_ne_bytes());
+    }
+    data
 }

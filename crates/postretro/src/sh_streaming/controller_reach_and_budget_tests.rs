@@ -99,14 +99,15 @@ fn stream_until_idle(controller: &mut ShResidencyController) -> Vec<(u32, Target
             assert_eq!(admission, ShDrainAdmission::Ready);
         }
         let batch = controller.take_async_drain_batch().unwrap();
-        let accepted = batch
+        let accepted: Vec<u32> = batch
             .ready
             .iter()
             .map(|prepared| prepared.chunk.cluster_id)
             .collect();
         controller
             .apply_drain_outcome(ShDrainOutcome {
-                accepted,
+                placed: accepted.clone(),
+                installed: accepted,
                 ..ShDrainOutcome::default()
             })
             .unwrap();
@@ -411,6 +412,7 @@ fn ready_with_bytes(controller: &mut ShResidencyController, cluster_id: u32, len
     assert_eq!(request.cluster_id, cluster_id);
     let admission = controller
         .admit_prepared(PreparedShCluster {
+            verdict: Default::default(),
             generation: controller.generation(),
             content_tag: controller.content_tag(),
             chunk: DecodedClusterShPayload {
@@ -449,7 +451,8 @@ fn take_batch(controller: &mut ShResidencyController, async_path: bool) -> Vec<u
         .collect();
     controller
         .apply_drain_outcome(ShDrainOutcome {
-            accepted: ids.clone(),
+            placed: ids.clone(),
+            installed: ids.clone(),
             ..ShDrainOutcome::default()
         })
         .unwrap();

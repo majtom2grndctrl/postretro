@@ -12,6 +12,7 @@
 use glam::DVec3;
 
 use crate::map::document::{Surface, SurfaceField};
+use crate::map::edit::uv;
 
 use super::textures::Size;
 
@@ -53,8 +54,9 @@ fn rest_text(fields: &[SurfaceField]) -> Vec<String> {
 }
 
 /// Quake's paraxial base axes: for each of the six axial directions, the
-/// normal it matches and the texture's u and v axes.
-const BASE_AXES: [[DVec3; 3]; 6] = [
+/// normal it matches and the texture's u and v axes (TrenchBroom's
+/// `ParaxialUVCoordSystem` `BaseAxes`).
+pub(crate) const BASE_AXES: [[DVec3; 3]; 6] = [
     [DVec3::Z, DVec3::X, DVec3::NEG_Y],
     [DVec3::NEG_Z, DVec3::X, DVec3::NEG_Y],
     [DVec3::X, DVec3::Y, DVec3::NEG_Z],
@@ -63,11 +65,12 @@ const BASE_AXES: [[DVec3; 3]; 6] = [
     [DVec3::NEG_Y, DVec3::X, DVec3::NEG_Z],
 ];
 
-/// Standard format's texture axes: the base pair of the axial direction the
-/// normal leans on most, turned by `rotation` degrees as Quake turns them.
-pub(crate) fn paraxial_axes(normal: DVec3, rotation: f64) -> [DVec3; 2] {
+/// `ParaxialUVCoordSystem::planeNormalIndex`: the axial direction `normal`
+/// leans on most, the first on a tie. A normal with no positive dot against
+/// any direction keeps index 0, as TrenchBroom's loop does from a best dot of 0.
+pub(crate) fn plane_normal_index(normal: DVec3) -> usize {
     let mut best = 0;
-    let mut best_dot = f64::NEG_INFINITY;
+    let mut best_dot = 0.0;
     for (index, base) in BASE_AXES.iter().enumerate() {
         let dot = normal.dot(base[0]);
         if dot > best_dot {
@@ -75,6 +78,14 @@ pub(crate) fn paraxial_axes(normal: DVec3, rotation: f64) -> [DVec3; 2] {
             best = index;
         }
     }
+    best
+}
+
+/// Standard format's texture axes: the base pair of the axial direction the
+/// normal leans on most, turned by `rotation` degrees as Quake turns them.
+/// This is `diff`'s `f64` reading; the writers use `edit::uv::paraxial`.
+pub(crate) fn paraxial_axes(normal: DVec3, rotation: f64) -> [DVec3; 2] {
+    let best = plane_normal_index(normal);
     let mut axes = [BASE_AXES[best][1], BASE_AXES[best][2]];
     let (sin, cos) = rotation.to_radians().sin_cos();
     let component = |axis: DVec3| {
@@ -128,7 +139,7 @@ impl Alignment {
     }
 
     /// This alignment as TrenchBroom's texture lock leaves it on a Valve 220
-    /// face after any transform: the rotation turned by the angle from `u`
+    /// face after a translation: the rotation turned by the angle from `u`
     /// to `v` about `normal` (`edit::translate::lock_rotation`). A Standard
     /// face is unchanged.
     fn turned_by_lock(&self, normal: DVec3) -> Self {
@@ -140,11 +151,12 @@ impl Alignment {
         turned
     }
 
-    /// This alignment with each zero scale read as 1.
+    /// This alignment with each scale as TrenchBroom draws it: one within
+    /// 0.001 of 0 reads as 1 (`uv::drawn_scale`), as `show` reads it.
     fn unit_scaled(&self) -> Self {
         let mut scaled = self.clone();
         for scale in &mut scaled.scale {
-            if *scale == 0.0 {
+            if uv::draws_as_one(*scale as f32) {
                 *scale = 1.0;
             }
         }
@@ -170,7 +182,7 @@ impl Alignment {
 }
 
 /// Whether a face that ends where it started holds the same alignment, a
-/// zero scale read as 1 as TrenchBroom and the compilers read it. Locked
+/// scale within 0.001 of 0 read as 1, as TrenchBroom draws it. Locked
 /// moves that come back round (`move` there and back) leave the offsets
 /// where they were but turn a Valve 220 rotation once per move, so the
 /// rotation may be turned none to three times; everything else is exact,
@@ -243,7 +255,7 @@ pub(crate) fn locked_by_moves(
 /// the face's centre before the move; `size` the texture's size as
 /// TrenchBroom found it.
 fn locked(before: &Alignment, after: &Alignment, moved: DVec3, centre: DVec3, size: Size) -> bool {
-    // TrenchBroom and the compilers read a zero scale as 1.
+    // A scale within 0.001 of 0 reads as 1, as TrenchBroom draws it.
     let (before, after) = (&before.unit_scaled(), &after.unit_scaled());
     if !before.same_projection(after) {
         return false;

@@ -276,6 +276,7 @@ impl RealLevel {
         let count = manifest.cluster_count();
         let mut ready: Vec<PreparedShCluster> = (0..count)
             .map(|cluster_id| PreparedShCluster {
+                verdict: Default::default(),
                 generation: 1,
                 content_tag: manifest.content_tag(),
                 chunk: manifest
@@ -283,6 +284,9 @@ impl RealLevel {
                     .expect("real positional SH chunk"),
             })
             .collect();
+        for prepared in &mut ready {
+            prepared.verdict = self.renderer.check_sh_chunk(&prepared.chunk);
+        }
         // The first drain starts generation 1 with every cluster targeted;
         // a later one adds them back.
         let mut batch = if std::mem::replace(&mut self.generation_started, true) {

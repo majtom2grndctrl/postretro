@@ -1,3 +1,4 @@
+import { equipmentSurfaceEntities, equipmentSurfaceReactions } from "./scripts/equipment-surface";
 import {
   becomes,
   defineFaction,
@@ -236,6 +237,7 @@ export default defineMod({
   presentationOverlays: [damagedEnemyOverlay, reviveMarkerOverlay],
   theme: hudTheme,
   reactions: [
+    ...equipmentSurfaceReactions,
     ...playerDeath.reactions,
     ...frontendReactions,
     ...factionSentimentReactions,
@@ -393,6 +395,7 @@ export default defineMod({
     }),
   ],
   entities: [
+    ...equipmentSurfaceEntities,
     playerEntity,
     ...coopPresentationEntities,
     // DEV FIXTURE: positional sound events. Descriptor sounds on a weapon and

@@ -3,7 +3,8 @@
 //
 // Works on one pool's placements and spare, knowing nothing of any other pool.
 // The target is packed and its copy order planned before the model changes, so
-// a target with no order leaves nothing to undo and no partial copy list.
+// a target with no order leaves nothing to undo and no partial copy list. A
+// planned target applies through `parked`, never by replaying the pool.
 
 use postretro_level_format::lightmap_pool::PoolKind;
 
@@ -11,9 +12,10 @@ use super::super::{BlockPool, Slot};
 use super::copy_order::{
     BlockMove, CopyOrderInput, CopyOrderScratch, CopyOrderStats, plan_copy_order,
 };
+#[cfg(test)]
 use super::plan::EvictionReason;
 use super::reservation::RepackScope;
-use super::{LightmapPoolModel, placement_of};
+use super::{JournalOp, LightmapPoolModel, placement_of};
 
 /// How one attempt at a target layout ended.
 enum Layout {
@@ -34,12 +36,13 @@ pub(super) struct CompactionScratch {
     /// `keep` and `waiting` together, tallest first.
     whole: Vec<u32>,
     /// Resident band items, nearest lead first.
-    band: Vec<u32>,
+    pub(super) band: Vec<u32>,
     /// Every placed item in packing order, the order that replays the layout
     /// into the pool. A slot's layer numbers the target's layers.
-    target: Vec<(u32, Slot)>,
-    moves: Vec<BlockMove>,
-    copy_order: CopyOrderScratch,
+    pub(super) target: Vec<(u32, Slot)>,
+    /// `target`'s items, each from where its texels are, if anywhere.
+    pub(super) moves: Vec<BlockMove>,
+    pub(super) copy_order: CopyOrderScratch,
 }
 
 impl CompactionScratch {
@@ -90,10 +93,16 @@ impl LightmapPoolModel {
         pending: &[u32],
         c: &mut CompactionScratch,
     ) -> Option<CopyOrderStats> {
-        self.sort_demand(kind, pending, c);
+        let copies_from = self.plan.pools[kind].copies.len();
+        if self.cancelled() {
+            return None;
+        }
+        if !self.sort_demand(kind, pending, c) || self.cancelled() {
+            return None;
+        }
         let mut layout = self.try_layout(kind, RepackScope::WholeDemand, c);
         if matches!(layout, Layout::Planned(_)) {
-            return self.commit_layout(kind, layout, c);
+            return self.commit_layout(kind, layout, c, copies_from);
         }
         self.spend_compaction(kind);
         if matches!(layout, Layout::DoesNotPack) {
@@ -109,19 +118,37 @@ impl LightmapPoolModel {
             );
             self.plan.pools[kind].compaction_rolled_back = true;
         }
-        self.commit_layout(kind, layout, c)
+        self.commit_layout(kind, layout, c, copies_from)
     }
 
+    /// Park the planned target with its copies, from `copies_from` on in the
+    /// plan, and apply it. Each slice records its own copies.
     fn commit_layout(
         &mut self,
         kind: PoolKind,
         layout: Layout,
         c: &CompactionScratch,
+        copies_from: usize,
     ) -> Option<CopyOrderStats> {
         let Layout::Planned(stats) = layout else {
             return None;
         };
-        self.commit_target(kind, c);
+        #[cfg(test)]
+        if matches!(self.slicing, super::parked_checks::Slicing::Reference) {
+            self.commit_target(kind, c);
+            return Some(stats);
+        }
+        let parked = self.park_compaction(kind, c, &self.plan.pools[kind].copies[copies_from..])?;
+        self.plan.pools[kind].copies.truncate(copies_from);
+        self.parked[kind].push(parked);
+        self.journal.push(JournalOp::Park { kind });
+        #[cfg(test)]
+        if self.apply_slices_for_test(kind) {
+            return Some(stats);
+        }
+        // Until the level hold exists, a compaction applies whole in the
+        // drain that plans it.
+        self.apply_compaction_slice(kind, usize::MAX);
         Some(stats)
     }
 
@@ -135,6 +162,9 @@ impl LightmapPoolModel {
     ) -> Layout {
         let band_may_stay = !c.band.is_empty();
         for keep_band in [band_may_stay, false] {
+            if self.cancelled() {
+                return Layout::DoesNotPack;
+            }
             let band: &[u32] = if keep_band { &c.band } else { &[] };
             let packed = match scope {
                 RepackScope::WholeDemand => {
@@ -144,11 +174,16 @@ impl LightmapPoolModel {
                     self.pack_target(kind, &c.keep, &c.waiting, band, &mut c.target)
                 }
             };
-            if !packed {
+            if !packed || self.cancelled() {
                 return Layout::DoesNotPack;
             }
             if let Some(stats) = self.plan_target_copies(kind, c) {
                 return Layout::Planned(stats);
+            }
+            if self.cancelled() {
+                // A dropped request found no order: no warning, nothing spent
+                // that outlives the discarded scratch.
+                return Layout::DoesNotPack;
             }
             if !band_may_stay {
                 break;
@@ -157,28 +192,46 @@ impl LightmapPoolModel {
         Layout::NoOrder
     }
 
-    fn sort_demand(&self, kind: PoolKind, pending: &[u32], c: &mut CompactionScratch) {
+    /// Split and sort the demand. A dropped request's worker stops at its
+    /// next check, an item at a time through each walk and sort, and gets
+    /// false; the frame thread has no cancel and always gets true.
+    fn sort_demand(&self, kind: PoolKind, pending: &[u32], c: &mut CompactionScratch) -> bool {
         c.keep.clear();
         c.band.clear();
         c.whole.clear();
         for &item in &self.pools[kind].resident {
+            if self.cancelled_before_step() {
+                return false;
+            }
             if self.is_band(kind.block_of(item)) {
                 c.band.push(item);
             } else {
                 c.keep.push(item);
             }
         }
-        c.keep.extend_from_slice(pending);
-        self.collect_waiting(kind, &mut c.waiting);
-        c.whole.extend_from_slice(&c.keep);
-        c.whole.extend_from_slice(&c.waiting);
-        self.sort_tallest_first(kind, &mut c.keep);
-        self.sort_tallest_first(kind, &mut c.waiting);
-        self.sort_tallest_first(kind, &mut c.whole);
-        c.band.sort_unstable_by_key(|&item| {
+        for &item in pending {
+            if self.cancelled_before_step() {
+                return false;
+            }
+            c.keep.push(item);
+        }
+        if !self.collect_waiting(kind, &mut c.waiting) {
+            return false;
+        }
+        for &item in c.keep.iter().chain(&c.waiting) {
+            if self.cancelled_before_step() {
+                return false;
+            }
+            c.whole.push(item);
+        }
+        let band_key = |item: u32| {
             let lead = self.target(kind.block_of(item)).map_or(0, |t| t.lead);
             (lead, item)
-        });
+        };
+        self.sort_tallest_first_checked(kind, &mut c.keep)
+            && self.sort_tallest_first_checked(kind, &mut c.waiting)
+            && self.sort_tallest_first_checked(kind, &mut c.whole)
+            && self.sort_checked(&mut c.band, band_key)
     }
 
     /// Pack `keep`, then `extra` and `band` as far as each fits, on a scratch
@@ -194,24 +247,37 @@ impl LightmapPoolModel {
     ) -> bool {
         let state = &self.pools[kind];
         let layers = Some(state.layers as usize);
+        // The allocator checks the flag before each layer, shelf and span: a
+        // dropped request's item finds no room, and the caller's next check
+        // stops the layout.
+        let cancel = self.plan_state.cancel.as_deref();
         let mut pool = BlockPool::new(state.edge(), None);
         target.clear();
         for &item in keep {
+            if self.cancelled() {
+                return false;
+            }
             let (width, height) = state.alloc_extent(item);
-            match pool.allocate_within(width, height, layers) {
+            match pool.allocate_within(width, height, layers, cancel) {
                 Some(slot) => target.push((item, slot)),
                 None => return false,
             }
         }
         for &item in extra.iter().chain(band) {
+            if self.cancelled() {
+                return false;
+            }
             let (width, height) = state.alloc_extent(item);
-            if let Some(slot) = pool.allocate_within(width, height, layers) {
+            if let Some(slot) = pool.allocate_within(width, height, layers, cancel) {
                 target.push((item, slot));
             }
         }
         true
     }
 
+    /// The target's moves, then their copy order. `None` when no order was
+    /// found, or when a dropped request's worker stopped at a check, an item
+    /// at a time through the moves.
     fn plan_target_copies(
         &mut self,
         kind: PoolKind,
@@ -219,18 +285,25 @@ impl LightmapPoolModel {
     ) -> Option<CopyOrderStats> {
         let pool = &self.pools[kind];
         c.moves.clear();
-        c.moves
-            .extend(c.target.iter().map(|&(item, slot)| BlockMove {
+        // One allocation at most, as the exact-size extend it replaced.
+        c.moves.reserve(c.target.len());
+        for &(item, slot) in &c.target {
+            if self.cancelled_before_step() {
+                return None;
+            }
+            c.moves.push(BlockMove {
                 src: pool.slot(item).map(placement_of),
                 dst: placement_of(slot),
                 width: slot.width,
                 height: slot.height,
-            }));
+            });
+        }
         plan_copy_order(
             CopyOrderInput {
                 moves: &c.moves,
                 layers: pool.layers,
                 edge: pool.edge(),
+                cancel: self.plan_state.cancel.as_deref(),
             },
             &mut c.copy_order,
             &mut self.plan.pools[kind].copies,
@@ -238,12 +311,14 @@ impl LightmapPoolModel {
         .ok()
     }
 
-    /// Move the pool to the planned target. Replaying the packing order
-    /// rebuilds the packed shelves on the layers the planner landed them on.
-    /// A band item left out of the target drops its block from both pools, and
-    /// a target left out holds no room. An item with no texels takes reserved
-    /// room, never a placement: nothing is uploading into it until its whole
-    /// pair lands.
+    /// The reference apply the parked compaction must match: move the pool to
+    /// the planned target in one step, replaying the whole pool. Replaying the
+    /// packing order rebuilds the packed shelves on the layers the planner
+    /// landed them on. A band item left out of the target drops its block from
+    /// both pools, and a target left out holds no room. An item with no
+    /// texels takes reserved room, never a placement: nothing is uploading
+    /// into it until its whole pair lands.
+    #[cfg(test)]
     fn commit_target(&mut self, kind: PoolKind, c: &CompactionScratch) {
         self.return_all_room(kind);
         for &item in c.keep.iter().chain(&c.band) {
@@ -251,6 +326,15 @@ impl LightmapPoolModel {
                 self.release_item(kind, item, EvictionReason::Pressure);
             }
         }
+        // The parked compaction builds its allocator from empty instead of
+        // replaying onto this one, which holds that only if nothing else
+        // stays allocated.
+        assert_eq!(
+            self.pools[kind].allocator,
+            self.pools[kind].allocator.emptied(),
+            "the {} pool's allocator still holds something after the releases",
+            kind.name(),
+        );
         for (&(item, slot), planned) in c.target.iter().zip(&c.moves) {
             let home = c.copy_order.homes[slot.layer as usize];
             let placed = self.pools[kind]

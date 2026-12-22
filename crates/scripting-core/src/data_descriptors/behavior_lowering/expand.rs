@@ -109,8 +109,9 @@ impl Reach {
     }
 }
 
-/// Expand one level's stances and strikes into activities and rows, and lower
-/// its row targets and `initial` to the names it generates. `ancestor_exit`
+/// Expand one level's stances and strikes into activities and rows, lower
+/// its row targets and `initial` to the names it generates, and record each
+/// rest's authored exits in `restExits`. `ancestor_exit`
 /// says whether an outer level has a row that can leave this one. Returns the
 /// attacks struck at this level.
 pub(super) fn expand_level(
@@ -133,6 +134,7 @@ pub(super) fn expand_level(
     let star_targets = star_targets(envelope);
     let mut activities = Map::new();
     let mut rows = Map::new();
+    let mut rest_exits = Map::new();
     let mut struck = BTreeSet::new();
     for rest in &reach.rests {
         let stance = &catalog.stances[rest];
@@ -146,8 +148,23 @@ pub(super) fn expand_level(
             )));
         }
         activities.insert(rest.clone(), rest_activity(stance, rest));
+        let authored_rows: Vec<Value> = authored_rows
+            .into_iter()
+            .map(|row| lower_row(row, rest))
+            .collect();
+        // Authored exits only: the generated `breakOn` row never frees a rest
+        // that availability would otherwise judge stuck.
+        rest_exits.insert(
+            rest.clone(),
+            Value::Array(
+                authored_rows
+                    .iter()
+                    .filter_map(|row| row.get("to").cloned())
+                    .collect(),
+            ),
+        );
         let mut rest_rows: Vec<Value> = break_row.iter().cloned().collect();
-        rest_rows.extend(authored_rows.into_iter().map(|row| lower_row(row, rest)));
+        rest_rows.extend(authored_rows);
         rows.insert(rest.clone(), Value::Array(rest_rows));
 
         for attack in reach.strikes.get(rest).into_iter().flatten() {
@@ -172,6 +189,9 @@ pub(super) fn expand_level(
     }
 
     lower_remaining_targets(envelope);
+    if !rest_exits.is_empty() {
+        envelope.insert("restExits".into(), Value::Object(rest_exits));
+    }
     if !activities.is_empty() {
         insert_all(envelope, "activities", activities);
         insert_all(envelope, "transitions", rows);

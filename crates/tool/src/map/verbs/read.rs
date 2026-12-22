@@ -2,6 +2,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Read surface
 
+use std::cell::OnceCell;
 use std::fmt::Write;
 use std::path::Path;
 
@@ -15,6 +16,7 @@ use crate::map::document::Document;
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
 use crate::map::output::{Failure, Output};
+use crate::map::query::diff::textures::TextureSizes;
 use crate::map::query::{self, kind_name};
 use crate::map::select;
 use crate::map::view::ObjectId;
@@ -108,12 +110,16 @@ pub(super) fn show(args: &Args) -> Result<Output, Refusal> {
     let words = read_words(&input, &indices, &typed)?;
     let found = find_all(&input, &indices, &words)?;
     exactly_one(&input, &indices, &found, &typed, Some(args.all))?;
+    // Each map's textures, read when a face is shown.
+    let sizes: Vec<OnceCell<TextureSizes>> = input.maps.iter().map(|_| OnceCell::new()).collect();
     let objects: Vec<Json> = found
         .objects
         .iter()
         .map(|&(map, object)| {
-            let mut fields = Fields::new().with("file", input.maps[map].file.as_str());
-            if let Json::Object(more) = query::show::show(&indices[map], object).build() {
+            let file = input.maps[map].file.as_str();
+            let sizes = || sizes[map].get_or_init(|| TextureSizes::for_map(Path::new(file)));
+            let mut fields = Fields::new().with("file", file);
+            if let Json::Object(more) = query::show::show(&indices[map], object, sizes).build() {
                 for (key, value) in more {
                     fields.push(&key, value);
                 }
@@ -264,13 +270,7 @@ pub(super) fn textures(args: &Args) -> Result<Output, Refusal> {
                     .objects
                     .iter()
                     .filter(|(at, _)| *at == map)
-                    .flat_map(|&(_, object)| match object {
-                        ObjectId::Face(face) => vec![face],
-                        other => query::brushes_of(index, other)
-                            .into_iter()
-                            .flat_map(|brush| index.view.brushes[brush].faces.clone())
-                            .collect(),
-                    })
+                    .flat_map(|&(_, object)| query::faces_of(index, object))
                     .collect();
                 faces.sort_unstable();
                 faces.dedup();
@@ -399,7 +399,8 @@ pub(super) fn refs(args: &Args) -> Result<Output, Refusal> {
     for map in &input.maps {
         let index = Index::build(&map.document);
         keys.extend(query::refs::key_matches(&index, &map.file, name));
-        query::refs::scripts_for(Path::new(&map.file), &index, &mut scripts);
+        query::refs::scripts_for(Path::new(&map.file), &index, &mut scripts)
+            .map_err(|error| Refusal::failure(Some(map.file.clone()), Failure::Refused(error)))?;
     }
     let lines = query::refs::script_matches(&scripts, name);
     if args.json {
@@ -524,6 +525,13 @@ pub(crate) fn diff_text(
             }
             _ => {
                 let _ = writeln!(out, "added: {}", text("new"));
+                // The first three fields are `kind`, `old` and `new`; the rest are reports.
+                if fields.len() > 3 {
+                    let reports = Json::Object(fields.iter().skip(3).cloned().collect());
+                    for line in reports.to_text().lines() {
+                        let _ = writeln!(out, "  {line}");
+                    }
+                }
             }
         }
     }

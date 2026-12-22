@@ -1,9 +1,9 @@
-// One streamed pool's textures, its generations, and block moves: each pool
-// grows and retires alone, and a retiring generation stays until its submitted
-// work is done.
+// One streamed pool's textures, its generations, block moves and layer
+// zeroing: each pool grows and retires alone, and a retiring generation stays
+// until its submitted work is done, then drops on the upload thread.
 // See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
-use crate::render::{GpuDevice, GpuTexture};
+use crate::render::{GpuDevice, GpuTexture, StagedUploads};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -14,10 +14,14 @@ use super::super::pool::{
     shadowmask_descriptor,
 };
 use crate::render::gpu_create::GpuCreate;
+use crate::render::queue_writes::QueueWrites;
 use crate::render::texture_bytes::texture_resource_bytes;
 
 /// One pool generation's textures, each `array_layers` deep. The last layer is
-/// the spare a repack stages moves through; the shader never samples it.
+/// the spare a repack stages moves through; the shader never samples it. A
+/// clone shares the textures: an upload-thread job zeroing a growing
+/// generation holds one while the frame thread keeps its own.
+#[derive(Clone)]
 pub(crate) enum PoolTextures {
     Lightmap {
         irradiance: GpuTexture,
@@ -53,7 +57,7 @@ impl PoolTextures {
         }
     }
 
-    fn all(&self) -> impl Iterator<Item = &GpuTexture> {
+    pub(super) fn all(&self) -> impl Iterator<Item = &GpuTexture> {
         let textures = match self {
             Self::Lightmap {
                 irradiance,
@@ -90,56 +94,86 @@ impl PoolTextures {
             .sum()
     }
 
-    /// Growth: copy layers `0..layers` of every texture into `next` at origin
-    /// zero, so every placement keeps its address in the new generation.
-    pub(super) fn copy_layers_into(
+    /// A growth slice: stage copies of whole layers `first..first + count` of
+    /// every texture into `next` at the same index, so every placement keeps
+    /// its address in the new generation.
+    pub(super) fn stage_layers_into(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
+        uploads: &mut StagedUploads,
         next: &PoolTextures,
-        layers: u32,
+        first: u32,
+        count: u32,
     ) {
-        if layers == 0 {
-            return;
-        }
-        for (source, destination) in self.all().zip(next.all()) {
+        let at = wgpu::Origin3d {
+            x: 0,
+            y: 0,
+            z: first,
+        };
+        for (source, target) in self.all().zip(next.all()) {
             let size = source.size();
-            encoder.copy_texture_to_texture(
-                source.as_image_copy(),
-                destination.as_image_copy(),
-                wgpu::Extent3d {
-                    width: size.width,
-                    height: size.height,
-                    depth_or_array_layers: layers,
-                },
-            );
+            let extent = wgpu::Extent3d {
+                width: size.width,
+                height: size.height,
+                depth_or_array_layers: count,
+            };
+            uploads.copy_texture_region(source, at, target, at, extent);
         }
     }
 
-    /// Record one planned move as same-texture copies between two distinct
+    /// Zero layers `first..first + count` of every texture through the
+    /// upload thread's metered writer: whole layers, so wgpu counts them
+    /// written and the first submission that binds the generation zeroes
+    /// none.
+    pub(super) fn zero_layers(&self, first: u32, count: u32, writes: &dyn QueueWrites) {
+        for texture in self.all() {
+            let size = texture.size();
+            let format = texture.format();
+            let (block_width, block_height) = format.block_dimensions();
+            let block_bytes = format
+                .block_copy_size(None)
+                .expect("a pool format copies whole blocks");
+            let bytes_per_row = size.width.div_ceil(block_width) * block_bytes;
+            let rows = size.height.div_ceil(block_height);
+            let zeros = vec![0u8; bytes_per_row as usize * rows as usize];
+            for layer in first..first + count {
+                writes.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d {
+                            x: 0,
+                            y: 0,
+                            z: layer,
+                        },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    &zeros,
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(bytes_per_row),
+                        rows_per_image: Some(rows),
+                    },
+                    wgpu::Extent3d {
+                        width: size.width,
+                        height: size.height,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+        }
+    }
+
+    /// Stage one planned move as same-texture copies between two distinct
     /// array layers of each of this pool's textures.
-    pub(super) fn record_block_copy(
+    pub(super) fn stage_block_copy(
         &self,
-        encoder: &mut wgpu::CommandEncoder,
+        uploads: &mut StagedUploads,
         format: PoolFormat,
         copy: PoolCopy,
     ) {
         for region in block_copy_regions(self.pool(), format, copy) {
             let texture = self.plane(region.plane);
-            encoder.copy_texture_to_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture,
-                    mip_level: 0,
-                    origin: region.src,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                wgpu::TexelCopyTextureInfo {
-                    texture,
-                    mip_level: 0,
-                    origin: region.dst,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                region.extent,
-            );
+            uploads.copy_texture_region(texture, region.src, texture, region.dst, region.extent);
         }
     }
 }
@@ -166,17 +200,21 @@ impl PoolGeneration {
         self.retiring = Some(RetiringPool::after_submitted_work(queue, previous));
     }
 
-    /// Drop a retiring generation whose submitted work is done; whether one
-    /// went.
-    pub(super) fn release_completed(&mut self) -> bool {
+    /// Take a retiring generation whose submitted work is done, for its drop
+    /// off the frame thread.
+    pub(super) fn take_completed(&mut self) -> Option<PoolTextures> {
         let done = self
             .retiring
             .as_ref()
             .is_some_and(RetiringPool::is_complete);
-        if done {
-            self.retiring = None;
-        }
-        done
+        done.then(|| self.retiring.take().expect("checked above").textures)
+    }
+
+    /// Take the retiring generation, its work done or not, for its drop off
+    /// the frame thread as the level ends: wgpu keeps a texture that
+    /// submitted work still reads until that work is done.
+    pub(super) fn take_retiring(&mut self) -> Option<PoolTextures> {
+        self.retiring.take().map(|retiring| retiring.textures)
     }
 
     pub(super) fn retiring_bytes(&self) -> u64 {

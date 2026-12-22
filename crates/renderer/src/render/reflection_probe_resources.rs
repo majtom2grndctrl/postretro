@@ -6,10 +6,12 @@
 
 mod labels;
 mod pool;
+mod slot_tiles;
 mod tiles;
 
 use crate::render::GpuDevice;
 use crate::render::queue_writes::QueueWrites;
+use crate::render::reflection_probe_streaming::ProbeStream;
 use std::num::NonZeroU64;
 
 use postretro_level_format::reflection_probes::{
@@ -26,7 +28,9 @@ use postretro_render_cpu::reflection_probe_pool::{
 };
 
 use pool::PoolShape;
-pub(crate) use pool::{ProbePool, buffer_row};
+pub(crate) use pool::{ProbeInstallTargets, ProbePool, buffer_row};
+pub(crate) use slot_tiles::{TileArray, row_offset};
+#[cfg(test)]
 pub(crate) use tiles::ProbeRecordTiles;
 
 use super::reflection_probe_residency::ReflectionProbeResidencyReport;
@@ -180,6 +184,19 @@ pub(crate) struct ReflectionProbeResources {
     /// How the level's probes reside, `None` for the dummies. Only `Stream`
     /// pools take drains.
     mode: Option<ReflectionProbeStreamingMode>,
+    /// What the probe drains landed since the pools were built.
+    pub(super) drained: ProbeDrainCounters,
+    /// The stream that fills `Stream` pools, and its batches out; dropped
+    /// with the pools, on the stream thread.
+    pub(super) stream: Option<ProbeStream>,
+}
+
+/// Cumulative probe-class records a level's drains landed: installs whose
+/// tiles are in, and evictions written.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ProbeDrainCounters {
+    pub installed: u64,
+    pub evicted: u64,
 }
 
 impl ReflectionProbeResources {
@@ -222,6 +239,8 @@ impl ReflectionProbeResources {
             water,
             world,
             mode: Some(ReflectionProbeStreamingMode::AllResident),
+            drained: ProbeDrainCounters::default(),
+            stream: None,
         }
     }
 
@@ -252,6 +271,8 @@ impl ReflectionProbeResources {
             water: pool(ReflectionProbeClass::Water),
             world: pool(ReflectionProbeClass::World),
             mode: Some(ReflectionProbeStreamingMode::Stream),
+            drained: ProbeDrainCounters::default(),
+            stream: Some(ProbeStream::default()),
         }
     }
 
@@ -283,6 +304,8 @@ impl ReflectionProbeResources {
             water: dummy(ReflectionProbeClass::Water),
             world: dummy(ReflectionProbeClass::World),
             mode: None,
+            drained: ProbeDrainCounters::default(),
+            stream: None,
         }
     }
 
@@ -294,7 +317,7 @@ impl ReflectionProbeResources {
         }
     }
 
-    fn class_mut(&mut self, class: ReflectionProbeClass) -> &mut ProbePool {
+    pub(super) fn class_mut(&mut self, class: ReflectionProbeClass) -> &mut ProbePool {
         match class {
             ReflectionProbeClass::Water => &mut self.water,
             ReflectionProbeClass::World => &mut self.world,
@@ -302,9 +325,9 @@ impl ReflectionProbeResources {
     }
 
     /// Evict and install probes of `class`'s pool from `records`, a whole
-    /// section here (the probe drain installs read tiles through
-    /// [`Self::drain`]). `mode` is the installs' fade start: `Play` from the
-    /// drain in play, `Settled` while settling.
+    /// section here, all at once (the probe drain installs read tiles
+    /// through [`Self::drain`]). `mode` is the installs' fade start.
+    #[cfg(test)]
     pub(crate) fn reside(
         &mut self,
         queue: &dyn QueueWrites,

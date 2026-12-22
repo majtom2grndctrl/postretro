@@ -8,24 +8,57 @@ Levels are made in **TrenchBroom** and compiled to `.prl` files that the engine 
 
 ### Setting Up TrenchBroom
 
-The SDK ships a TrenchBroom game in `sdk/TrenchBroom/`: the game configuration `GameConfig.cfg`, the entity definitions `postretro.fgd` it names, and the editor models under `assets/` (TrenchBroom loads a game's editor models from the `assets` folder beside its configuration). Install it once per machine.
+The SDK ships a TrenchBroom game in `sdk/TrenchBroom/`: a game configuration, the entity definitions `postretro.fgd`, and the editor models under `assets/`. `postretro trenchbroom install` sets it up in TrenchBroom for your project. Run the install's `postretro` from your project root, or from anywhere inside the project. The command below is written from the SDK bundle's root:
 
-1. **Find TrenchBroom's per-user games folder.** Each folder inside it is one game.
-   - macOS: `~/Library/Application Support/TrenchBroom/games/`
-   - Windows: `%AppData%\TrenchBroom\games\`
+```bash
+bin/postretro trenchbroom install
+```
 
-   If yours is elsewhere, look in TrenchBroom's preferences, where the games are listed, for the folder it reads custom games from. Create `games/` if it does not exist.
-2. **Add a `Postretro` folder there** holding the whole of `sdk/TrenchBroom/`: `GameConfig.cfg`, `postretro.fgd` and `assets/`. If your mod folder is named `base`, you can link `Postretro` to `sdk/TrenchBroom/` instead, so a newer SDK reaches TrenchBroom without another copy. Otherwise copy the folder, since step 3 edits the copy, and repeat the copy whenever you install a newer SDK.
-3. **Restart TrenchBroom and set the game path.** Postretro now appears in the games list in the preferences. Its game path is the folder that contains your mod folder: the configuration looks for textures in `base/textures/` under it, so for a mod at `content/base` the game path is `content/`. The configuration names only `base`: for a mod folder with another name, change `searchpath` in your copied `GameConfig.cfg` to that name.
-4. **Choose Postretro** when you create a map, with the Standard or Valve map format. A map saved this way reopens with the same game. Both Standard and Valve 220 UV projections compile and can coexist in one file.
+From your own project's repository, give the full path to the install's `bin/postretro`, such as `/opt/postretro-sdk/bin/postretro trenchbroom install`, or put the install's `bin/` on your `PATH` and run `postretro trenchbroom install`. The command reads the `[trenchbroom]` table of your `postretro.toml` and writes TrenchBroom's games folder:
+
+- **The game,** named `Postretro` unless you name it: the game configuration with your mod's folder as its search path, an entity definitions file carrying Postretro's classes and your own, and the editor models.
+- **The game path,** set to your project's `content/` folder, so TrenchBroom finds your mod's textures under `<content-root>/textures/`.
+
+Then restart TrenchBroom: it reads its games only when it starts. Choose your game when you create a map, with the Standard or Valve map format. Both UV projections compile and can coexist in one file. TrenchBroom writes the game's name into the map's first line, `// Game: Postretro`, and reopens the map with the same game.
+
+**Run it again** after you install a newer SDK, and after you change `[trenchbroom]` in `postretro.toml`. A run that would change nothing writes nothing and says so. The entity definitions and editor models are links to their sources, so an FGD you edit reaches TrenchBroom without another run: choose File > Reload Entity Definitions in TrenchBroom. Where your system refuses a link, as Windows does without Developer Mode, the install copies the file instead and lists the copies. A copy does not follow its source: run the install again after the source changes. `--dry-run` prints every write the run would make and writes nothing.
+
+```bash
+bin/postretro trenchbroom install --dry-run
+```
+
+**The `[trenchbroom]` table.** Every key is optional:
+
+```toml
+[trenchbroom]
+game = "My Game"
+definitions = ["tools/my_game.fgd"]
+
+[trenchbroom.face_defaults]
+scale = [2, 2]
+offset = [0, 0]
+rotation = 0
+```
+
+| Key | Default | What it does |
+|-----|---------|-------------|
+| `game` | `Postretro` | The game's name in TrenchBroom, and in each map's `// Game:` line. It is a display name: changing it moves no player's saves. TrenchBroom's folder for it keeps the name's ASCII letters, digits, `-` and `_`, so `My Game!` lives in `MyGame`. A name TrenchBroom ships a game under, such as `Quake`, is refused. |
+| `definitions` | none | Your own FGD files, as paths from the project root with `/`. Their classes join Postretro's in TrenchBroom's entity browser. See [Labels and your own entity classes](#labels-and-your-own-entity-classes). |
+| `face_defaults` | TrenchBroom's | What a new brush face takes: `scale` (two numbers, neither zero), `offset` (two numbers) and `rotation` (degrees). A face `postretro map` makes first takes the scale the map already uses for its texture; see "New-face alignment" in `docs/map-agent-guide.md`. |
+
+`postretro.toml` refuses a key it does not know, naming it and the key it is closest to, so a misspelling never falls back to a default without a word.
+
+**Renaming your game.** Change `game` and run the install again. It moves the game to the new name's folder and removes the old name's game path. The old folder's compilation and engine profiles stay there and are not carried over, and going back to the old name is refused, since the folder holds files but no marker of this project's install: run it with `--force`. A map headed with the old name then opens TrenchBroom's game dialog: choose your game there, or change the map's first line, `// Game: <old name>`, to the new name in a text editor while TrenchBroom has it closed.
+
+**Two projects on one machine** each need their own `game`. The install refuses a games folder that holds another project's game, naming both projects, and refuses a name another game in TrenchBroom's games folder already declares, or a game TrenchBroom ships. A folder you set up by hand, before this command existed, is refused too. `--force` takes over only another project's folder or one set up by hand: it replaces the install's own entries (`GameConfig.cfg`, `postretro.fgd`, `assets/` and linked FGDs) and keeps the compilation and engine profiles TrenchBroom keeps there. A name another folder declares, or a game TrenchBroom ships, needs another `game`; `--force` does not override it.
+
+**TrenchBroom's folder.** The install writes to `~/Library/Application Support/TrenchBroom` on macOS, `%APPDATA%\TrenchBroom` on Windows and `~/.TrenchBroom` on Linux. For a portable TrenchBroom, name its folder with `--trenchbroom-dir <folder>`. While TrenchBroom runs, the install still writes, then warns: restart TrenchBroom, and if the game path did not take, run the install again.
 
 Throughout this document `<content-root>` means the mod folder itself, not its `textures/` subdirectory: `content/<mod>` for the `mod` the bundle's `postretro.toml` names (its generated `README.md` shows the exact path), and for whatever `mod` your `postretro.toml` names in your own project.
 
 **Loading only the FGD.** A map opened under another game, with `sdk/TrenchBroom/postretro.fgd` loaded as its entity definitions and the texture path pointed at `<content-root>/textures/`, still has every Postretro entity. It lacks what the game configuration adds: see-through volumes (see [See-Through Volumes](#see-through-volumes)) and a texture browser that hides specular, normal and other sibling maps.
 
-**Projects with their own game configuration.** Copy the `tags` block from `sdk/TrenchBroom/GameConfig.cfg` into yours, or volumes draw solid.
-
-**Labels and your own entity classes.** Every entity but `worldspawn` has a `label` key: a stable name you give it, which `postretro map` commands print and select it by (`docs/map-agent-guide.md` describes them). It is not the scripting `name`, and the compiler drops it, so it never reaches the game. Classes get the key from the `MapLabel` base in `postretro.fgd`. When you add your own classes to the FGD, inherit `MapLabel` on each one: `@PointClass base(MapLabel) = …` for a class with no other base, or add it to an existing list, as in `base(EntitySpawn, MapLabel)`.
+**Labels and your own entity classes.** Every entity but `worldspawn` has a `label` key: a stable name you give it, which `postretro map` commands print and select it by (`docs/map-agent-guide.md` describes them). It is not the scripting `name`, and the compiler drops it, so it never reaches the game. Classes get the key from the `MapLabel` base in `postretro.fgd`. Put your own classes in an FGD file of your own, list it under `definitions` in `[trenchbroom]`, and run `bin/postretro trenchbroom install` again; never edit `postretro.fgd`, which the next SDK replaces. Inherit `MapLabel` on each class: `@PointClass base(MapLabel) = …` for a class with no other base, or add it to an existing list, as in `base(EntitySpawn, MapLabel)`.
 
 ### Compiling Your Map
 
@@ -767,6 +800,40 @@ The Build Summary's `Mover lighting` lines also name each mover that blocks a li
 
 ---
 
+## NPC Equipment
+
+An NPC archetype can declare named equipment sets: carried weapons, worn gear
+and capacity overrides for its defense layers. Choose a set with the
+`equipment` string key on an enemy placement or an `entity_spawner`. The
+spawner's choice applies to every copy it releases. Names match the set's
+TypeScript binding, such as `rifleKit`, or its explicit Luau name.
+
+| `equipment` value | Result |
+|---|---|
+| A declared set name | Uses that set, even if its weight is `0`. |
+| Unset | Each NPC independently draws from its archetype's weighted list at spawn. Weight defaults to `1`; weight `0` never draws. |
+| An unknown name | Warns and draws instead. An unknown spawner choice warns once per level load, rather than once per copy. |
+| Any name on an archetype without sets | Warns and keeps the weapons its attacks name. |
+
+For example, give two placements of your `grunt` archetype `equipment rifleKit`
+and `equipment patrolKit` to choose different weapons and armor without making
+two archetypes. These are names you author in your project, not bundled assets.
+Maps select sets; scripts declare their contents and weights. A same-map restart
+returns each NPC to its keyed or drawn spawn equipment.
+
+An NPC holds one carried weapon in hand. Other carried weapons draw only if
+their rig declares `holstered` mounts; worn gear draws over weapon mounts on a
+shared socket. Built-in weapons, such as an arm cannon, remain ready while
+carried. An attack never switches to a holstered weapon automatically. Scripted
+`equip` and `wield` steps apply at the next tick's start, including for an NPC
+out of sight; switch timers continue every game tick.
+
+See [NPC equipment sets](scripting-reference.md#npc-equipment-sets) for the
+declarations, behavior guards and runtime changes, and
+[weapon mounts](weapon-mounts.md#npcs-carry-weapons-the-same-way) for rig setup.
+
+---
+
 ## Enemies Out of Sight
 
 Enemies no player can perceive run their AI at a lower rate, so a map can hold hundreds of them without slowing the game. An enemy counts as perceived when it stands in a cell a player's cell can see, or within the level's AI wake lead of one. Every player counts, host and clients alike, including dead or downed ones. An unperceived enemy with no target runs its whole AI tick twice a second and checks for targets every 2 s. A perceived or engaged enemy decides 15 times a second and moves every tick, so play in view is unchanged. One that wakes moves up on that tick without catching up movement, so it never jumps.
@@ -1084,6 +1151,28 @@ uv venv && source .venv/bin/activate && uv pip install Pillow
 python3 tools/gen_specular.py --input <content-root>/textures --recursive
 ```
 
+### Normal Maps
+
+A normal map tilts the surface texel by texel, so light catches seams, rivets and grooves the geometry does not have. Name it `{diffuse}_n.png`, at the diffuse's resolution.
+
+- **Format:** RGB PNG, linear color space. Each texel is a direction; mid-gray red and green with full blue, `(128, 128, 255)`, is flat.
+- **Red** tilts the surface toward the texture's right edge. **Green** tilts it toward the texture's **bottom** edge.
+- **Check which way green points.** Many tools, and every glTF export, point green toward the top of the image ("OpenGL" style). Invert the green channel of such a map before you use it. A "DirectX" style map is already right. With green the wrong way, relief looks lit from below: bumps read as dents.
+
+The same map gives the same relief on a brush face and on a model (see Model Materials below). `tools/texture-tool` writes a normal map alongside the other maps it generates (see Surface Depth below).
+
+#### Relief on chunky textures
+
+On a low-resolution texture, a panel seam or a bevel is narrower than one texel, and a normal map can only tilt whole texels. Tilt a texel fully for a seam that covers a third of it and the seam draws as wide as the texel. Leave it flat and the seam is gone.
+
+Do what a pixel artist does with a line thinner than a pixel: let the texel show it faintly.
+
+1. Draw the relief on a canvas several times the texture's resolution; 8× works well. Give each seam and bevel its true width, a fraction of a texel.
+2. Make the normal map at that size.
+3. Scale it down to the texture's resolution with area averaging (a box filter), never nearest-neighbour.
+
+Each texel ends up with the average tilt of everything inside it. A seam half a texel wide, lying along the line between two texels, becomes a tilt of 10–15° on each of them, where a full bevel would be 45°. Keep those pale texels: sharpening the map, or raising its contrast after scaling down, undoes the effect.
+
 ### Highlight Sharpness and Tint
 
 Two more optional siblings shape the highlight texel by texel, so one texture can mix matte stone with polished inlay, or white-glinting marble with bronze trim:
@@ -1309,13 +1398,78 @@ python3 tools/migrate_neon_prefix.py content/<mod>
 python3 tools/migrate_neon_prefix.py content/<mod> --apply
 ```
 
-### Model Texture Sidecars
+### Model Materials
 
-Map compilation bakes texture sidecars for any `prop_mesh` glTF models placed in the map. If you want to prepare a model's textures without compiling a map, run:
+A model takes the same sibling maps a world texture does, so a character, a weapon and a wall painted from the same files look alike. Put each map beside the model's base-color PNG, named after it:
+
+```
+models/guard/
+  scene.gltf
+  body.png        base color, named by the glTF material
+  body_n.png      normal map
+  body_s.png      highlight brightness
+  body_p.png      highlight sharpness
+  body_t.png      highlight tint
+  body_e.png      glow
+```
+
+Each map follows the rules in its section above: the same resolution as the base color, and linear color space for every map but `_e`. Use any subset. As on a wall, a material with no `_s.png` draws no highlight at all.
+
+**Only sibling files count.** The engine does not read the normal, metallic-roughness, emissive or specular textures a glTF material names. To use a map that came with a model, save it as a sibling:
+
+| The model's map | Sibling | Change |
+|---|---|---|
+| Normal | `_n.png` | Invert the green channel (see Normal Maps above) |
+| Roughness | `_p.png` | Invert it (see Converting from PBR roughness and metallic above) |
+| Metallic | `_t.png` | None |
+| Emissive | `_e.png` | None |
+| Specular | `_s.png` | Keep one channel, as grayscale |
+
+**Starting from a painted texture.** For a model with only a flat-painted base color, `tools/gen_model_material_maps.py` writes a starting set: highlight maps from the paint's colors, glow from its small bright details, and relief along its panel lines.
+
+```bash
+uv venv && source .venv/bin/activate && uv pip install numpy Pillow
+python3 tools/gen_model_material_maps.py <content-root>/models/guard/body.png
+```
+
+Pass `--no-normal` for a texture too detailed for drawn panel lines, and `--shaded` for one with painted shading or photo detail. Each run replaces the texture's whole set: it overwrites `_s`, `_p` and `_t`, and deletes any sibling it does not write — an `_e` when nothing glows, an `_n` with `--no-normal`, a `_t` with `--shaded` — even one you painted by hand. Run it first, then repaint any map it gets wrong, then bake.
+
+**How models differ from walls:**
+
+- **No tangents needed.** The engine works out each model's normal-map directions from its UVs, so export without tangents. One case needs care: where a model mirrors its UVs, so its left and right halves share one part of the texture, split the UVs along the mirror seam. An unsplit seam leaves the relief skewed on the row of triangles that touch it.
+- **Highlight size without `_p.png`** is the default material's. A model's texture name carries no material prefix.
+- **No Surface Depth.** A model ignores an `_h.png`.
+- **Which lights glint.** A model shows a highlight only from a static light that is also casting the model's real-time shadow, as a door or platform does. At most ten lights do that at once, the nearest and most relevant first. A `_dynamic 1` light, an animated light and an area light light a model but never glint on it.
+- **The weapon in the player's hand** takes its highlights from the lights that reach the player, and its glow blooms like any other.
+
+#### Glow strength
+
+A model's glow strength is a number named `emissive` in its glTF material's `extras`, the model's counterpart to `materials.toml`:
+
+```json
+"materials": [
+  {
+    "name": "Visor",
+    "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } },
+    "extras": { "emissive": 4.0 }
+  }
+]
+```
+
+In Blender, add a custom property named `emissive` to the material and export with custom properties included.
+
+- **Defaults:** a material with an `_e` map and no value glows at `1.0`. A material with no `_e` map glows at `0`, whatever its value says.
+- **Values:** a negative value reads `0`; a value above `64` reads `64`; a value that is not a number reads the default. Each logs a warning naming the model and the material.
+
+#### Baking model textures
+
+The engine reads a model's maps from baked `.prm` sidecars, never from the PNGs. Map compilation bakes them for every `prop_mesh` model placed in the map. For any other model (a weapon, an enemy a script spawns), or to prepare a model without compiling a map, run:
 
 ```bash
 bin/postretro bake-model-textures <scene.gltf>
 ```
+
+**Bake again after you add, change or remove a sibling map.** The sidecar is named for the content of the whole set, so a changed set looks for a file that does not exist yet, and the model draws with a placeholder texture until you bake. A sibling the bake rejects does the same to its whole material, base color included: one whose size differs from the base color's, or a linear map saved with an sRGB tag. The bake names the file and what to change.
 
 The helper writes `.prm` sidecars under your project's `baked/materials/`. Those files are runtime-required output, but they are regenerable and safe to delete whenever the source model or texture changes.
 

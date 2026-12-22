@@ -28,6 +28,27 @@ more of a sign's pattern. How strongly the result glows is the mod's
 regardless of PNG color-space metadata. Run with `python3 tools/gen_emissive.py
 --help` for usage.
 
+### `gen_model_material_maps.py`
+
+Generates a model's `_s`, `_p`, `_t`, `_e` and `_n` siblings from one
+flat-painted diffuse texture. It reads the paint as material classes (black,
+grey metal, white, warm, green, blue), each with one highlight brightness,
+smoothness and tint. Small bright saturated regions glow; a large one is a
+painted panel and does not. Relief is a groove narrower than a texel along
+hard paint steps and along drawn linework, averaged per texel. `--no-normal`
+suits a texture too fine for drawn seams, `--shaded` one with painted shading
+or photo detail. Each run replaces the whole set: a sibling it does not
+write, hand-painted or not, is deleted. Bake the model afterwards with
+`postretro bake-model-textures`. Its tests run with
+`python3 -m unittest discover -s tools/tests -p test_gen_model_material_maps.py`.
+
+### `gen_dev_model_material_maps.py`
+
+Regenerates the sibling maps of every model under `content/dev/models`, and
+records how each was made: painted weapons, characters read as named
+surfaces (cloth, armour, dry and wet skin), and `exo_red`'s authored maps.
+It runs from any directory.
+
 ### `migrate_neon_prefix.py`
 
 Moves a mod off the retired `neon_` texture prefix, which once gave a texture a
@@ -204,6 +225,20 @@ an aborted one; otherwise it reads the run's own events and marks the summary
 partial. The script's docstring defines the selection and the samples format.
 Its tests run with
 `python3 -m unittest discover -s tools/tests -p "test_playback_trace_*.py"`.
+
+### `lightmap_walk_sweep.py`
+
+Runs the lightmap residency walk measurement (an ignored engine-binary test)
+once per value of one lever, such as `POSTRETRO_LIGHTMAP_WALK_SLICE_COUNT`,
+saves each run's log, and tabulates late block-frames outside the stream wait,
+holds and each walk's figure, then the median and range across the values. The
+walk repeats exactly but swings widely between nearby lever values, so a
+hypothesis is judged on the spread. Standard library only. Run with
+`python3 -I tools/lightmap_walk_sweep.py --lever <ENV> --values a,b,c --prl
+<level.prl> --out <dir>`; `--env K=V` fixes other levers, `--reads` picks the
+read mode (default `completed`), `--cargo-prefix` wraps cargo, and
+`--summarize-only` re-reads existing logs. Its tests run with
+`python3 -m unittest discover -s tools/tests -p test_lightmap_walk_sweep.py`.
 
 ### `texture-tool/`
 

@@ -1,4 +1,14 @@
 // Hot-reload refresh planner for live descriptor-authored components.
+// See: context/lib/boot_sequence.md §6 (Hot reload)
+
+mod combat;
+mod equipment;
+mod movement;
+mod presentation;
+
+use combat::*;
+use movement::*;
+use presentation::*;
 
 use std::collections::HashMap;
 
@@ -73,6 +83,15 @@ impl DescriptorRefreshPlan {
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum DescriptorRefreshAction {
+    /// Reload-only equipment toggle/implicit attack-repoint exception. Original
+    /// spawn provenance remains in the registry, without selected set identity.
+    NpcEquipment {
+        entity: EntityId,
+        items: crate::registry::NpcEquipmentItems,
+        declared: bool,
+        archetype: String,
+        warning: Option<String>,
+    },
     Replace {
         entity: EntityId,
         component: ComponentValue,
@@ -159,6 +178,13 @@ pub fn plan_descriptor_refresh(
                     // refresh and leave the live entity untouched.
                     continue;
                 }
+                equipment::plan_equipment(
+                    entity,
+                    new_descriptor,
+                    new_descriptors,
+                    registry,
+                    &mut plan,
+                );
                 plan_existing_descriptor(entity, &provenance, new_descriptor, registry, &mut plan);
             }
             None => {
@@ -179,6 +205,30 @@ pub fn apply_descriptor_refresh_plan(
     let mut summary = DescriptorRefreshApplySummary::default();
     for action in &plan.actions {
         match action {
+            DescriptorRefreshAction::NpcEquipment {
+                entity,
+                items,
+                declared,
+                archetype,
+                warning,
+            } => {
+                if !registry.exists(*entity) {
+                    log::warn!(
+                        "[Scripting] dropping descriptor refresh action for missing entity {entity}",
+                    );
+                    summary.dropped_missing_targets += 1;
+                    continue;
+                }
+                equipment::apply_equipment(
+                    registry,
+                    *entity,
+                    items,
+                    *declared,
+                    archetype,
+                    warning.as_deref(),
+                );
+                summary.applied_actions += 1;
+            }
             DescriptorRefreshAction::KeepOld { .. } => {
                 summary.kept_old_actions += 1;
             }
@@ -448,102 +498,6 @@ fn plan_component_replace(
     }
 }
 
-/// Defense layers ride with health: rebuild them by layer name, keeping
-/// values, last good parameters and the last-hit stamp; add a layered
-/// component the edit introduced, or remove one it dropped.
-fn plan_defense_layers_refresh(
-    entity: EntityId,
-    provenance: &DescriptorProvenance,
-    new_descriptor: &EntityTypeDescriptor,
-    registry: &EntityRegistry,
-    plan: &mut DescriptorRefreshPlan,
-) {
-    let live = registry
-        .get_component::<DefenseLayersComponent>(entity)
-        .ok();
-    let refreshed = new_descriptor
-        .health
-        .as_ref()
-        .and_then(|health| DefenseLayersComponent::refreshed(live, health));
-    match refreshed {
-        Some(mut refreshed) => {
-            refreshed.descriptor = Some(provenance.canonical_name.clone());
-            plan.actions.push(DescriptorRefreshAction::Replace {
-                entity,
-                component: ComponentValue::DefenseLayers(refreshed),
-            });
-        }
-        None if live.is_some() => plan.actions.push(DescriptorRefreshAction::Remove {
-            entity,
-            kind: ComponentKind::DefenseLayers,
-        }),
-        None => {}
-    }
-}
-
-/// Removing health removes the layers that drain before it.
-fn plan_defense_layers_removal(
-    entity: EntityId,
-    component: DescriptorComponentKind,
-    registry: &EntityRegistry,
-    plan: &mut DescriptorRefreshPlan,
-) {
-    if component == DescriptorComponentKind::Health
-        && registry
-            .get_component::<DefenseLayersComponent>(entity)
-            .is_ok()
-    {
-        plan.actions.push(DescriptorRefreshAction::Remove {
-            entity,
-            kind: ComponentKind::DefenseLayers,
-        });
-    }
-}
-
-fn plan_weapon_replace(
-    entity: EntityId,
-    new_descriptor: &EntityTypeDescriptor,
-    registry: &EntityRegistry,
-) -> Result<ComponentValue, String> {
-    let descriptor = new_descriptor
-        .weapon
-        .as_ref()
-        .ok_or_else(|| "new descriptor has no weapon component".to_string())?;
-    let live = registry
-        .get_component::<WeaponComponent>(entity)
-        .map_err(|err| format!("live weapon component unavailable: {err}"))?;
-    // Clone the live component and refresh in-place so `WeaponComponent` stays
-    // the single source of truth for which fields are live state versus
-    // authored stats; copying preserved fields here would silently reset any
-    // future live-state field the component starts tracking. Refresh cancels
-    // the clone's execution before installing its new program; planning itself
-    // leaves the live execution untouched until the plan is applied.
-    let mut refreshed = live.clone();
-    refreshed.refresh_from_descriptor(descriptor);
-    Ok(ComponentValue::Weapon(refreshed))
-}
-
-fn plan_health_replace(
-    entity: EntityId,
-    new_descriptor: &EntityTypeDescriptor,
-    registry: &EntityRegistry,
-) -> Result<ComponentValue, String> {
-    let descriptor = new_descriptor
-        .health
-        .as_ref()
-        .ok_or_else(|| "new descriptor has no health component".to_string())?;
-    let live = registry
-        .get_component::<HealthComponent>(entity)
-        .map_err(|err| format!("live health component unavailable: {err}"))?;
-    // Clone the live component and refresh in-place so `HealthComponent` stays
-    // the single source of truth for which fields are live state (`current`,
-    // `death_handled`) versus authored data (`max`, `hitbox`). `current` clamps
-    // to the new max; the death latch is preserved.
-    let mut refreshed = live.clone();
-    refreshed.refresh_from_descriptor(descriptor);
-    Ok(ComponentValue::Health(refreshed))
-}
-
 fn plan_touchable_replace(
     entity: EntityId,
     new_descriptor: &EntityTypeDescriptor,
@@ -559,354 +513,6 @@ fn plan_touchable_replace(
     Ok(ComponentValue::Touchable(
         TouchableComponent::from_descriptor(descriptor),
     ))
-}
-
-fn plan_movement_replace(
-    entity: EntityId,
-    new_descriptor: &EntityTypeDescriptor,
-    registry: &EntityRegistry,
-) -> Result<ComponentValue, String> {
-    let descriptor = new_descriptor
-        .movement
-        .as_ref()
-        .ok_or_else(|| "new descriptor has no movement component".to_string())?;
-    let live = registry
-        .get_component::<PlayerMovementComponent>(entity)
-        .map_err(|err| format!("live movement component unavailable: {err}"))?;
-
-    // Capsule-vs-pawn-transform compatibility: the pawn `Transform.position` is
-    // the capsule center, so the capsule's lowest point sits at
-    // `position.y - (half_height + radius)` (the eye/camera attaches above it
-    // at `eye_height`; see entity_model.md §7b). A refreshed capsule tall enough
-    // to drop that lowest point below the world-origin floor plane (y=0) would
-    // embed the pawn's feet in the ground at its current standing position. The
-    // movement tick cannot keep Rust the sole executor of a pawn spawned inside
-    // geometry, so reject the refresh and keep the previous live component.
-    // This is a runtime-state test against the live transform, not a static
-    // field check — parse-time validation already bounds the capsule dimensions
-    // themselves (see movement_descriptor_from_js / _from_lua).
-    let position = registry
-        .get_component::<Transform>(entity)
-        .map_err(|err| format!("live pawn transform unavailable: {err}"))?
-        .position;
-    let capsule_lower_extent = descriptor.capsule.half_height + descriptor.capsule.radius;
-    if position.y - capsule_lower_extent < 0.0 {
-        return Err(format!(
-            "refreshed capsule lower extent ({capsule_lower_extent}) exceeds pawn height above the floor ({}); capsule would embed the pawn in the ground",
-            position.y
-        ));
-    }
-
-    let mut refreshed = PlayerMovementComponent::from_descriptor(descriptor);
-    // Preserve live physics integration, including the external-impulse and
-    // push-drift layers. Dropping either would reclassify it as voluntary
-    // velocity and let the next movement tick erase it through ordinary speed
-    // caps.
-    // Descriptor-derived response tuning reseeds from the new descriptor.
-    refreshed.velocity = live.velocity;
-    refreshed.knockback_velocity = live.knockback_velocity;
-    refreshed.push_velocity = live.push_velocity;
-    refreshed.ground = live.ground;
-    refreshed.air_ticks = live.air_ticks;
-    // The vault bar is the caller's liveness verdict, not tuning; a reload while
-    // dead must not let the pawn vault before the next verdict.
-    refreshed.vault_barred = live.vault_barred;
-    refreshed.life_state = live.life_state;
-    refreshed.life_state_elapsed_ticks = live.life_state_elapsed_ticks;
-    refreshed.life_state_entry = live.life_state_entry;
-    refreshed.life_counter = live.life_counter;
-    refreshed.life_state_table_revision = live.life_state_table_revision;
-    postretro_foundation::carry_life_state_stamps(live, &mut refreshed);
-    // Assist progress is accumulator output, not tuning: the HUD reads it
-    // between ticks, so a rebuilt 0 would flash the bars empty until the next
-    // pass rewrites them.
-    refreshed.assist_progress = live.assist_progress;
-    refreshed.assist_received_progress = live.assist_received_progress;
-    // Hot-reload is a descriptor swap, not a mid-game state resume: every ability
-    // budget reseeds from the new descriptor rather than carrying the live (now
-    // stale-against-the-new-max) count across. `air_jumps_remaining` and
-    // `air_dashes_remaining` come back full from `from_descriptor`,
-    // `dash_cooldown_ms` resets to 0, and `movement_state` drops to `Normal` so no
-    // in-flight `Dash` survives with a refreshed budget and cleared cooldown. This
-    // is what makes an authored change to `air.jumps` (or the dash budget) take
-    // effect immediately on save instead of only after the next landing.
-    //
-    // `Swim` is the exception: it is the pawn's medium, entered by immersion, not
-    // an ability with a budget. A swimmer whose new descriptor still swims keeps
-    // `Swim` and its fluid, so the reload re-emits no `swim_started` and its
-    // 3D drift layer stays coherent. The fluid-jump re-entry latch is live
-    // position history, not a budget: it carries too, so a reload mid-leap cannot
-    // drop the pawn straight back into swim. A new descriptor without a `swim`
-    // block leaves swim as an exit does (`leave_swim_without_swim_block`).
-    //
-    // A reload mid-vault drops it to `Normal` through the component's shared
-    // early end (`break_off_vault`), as death and an abort do: the path
-    // velocity goes, and so does a swim-entered vault's latch, or a pawn still
-    // in deep water could never swim again.
-    //
-    // A crouched capsule is live geometry too (`carry_live_posture`).
-    refreshed.movement_state = match live.movement_state {
-        state @ (MovementState::Swim { .. } | MovementState::Vault { .. }) => state,
-        _ => MovementState::Normal,
-    };
-    refreshed.swim_reentry_latched = live.swim_reentry_latched;
-    refreshed.teleport = live.teleport.clone();
-    refreshed.break_off_vault();
-    carry_live_posture(
-        &mut refreshed,
-        live,
-        descriptor.crouch.as_ref().map(|crouch| crouch.half_height),
-    );
-    refreshed.leave_swim_without_swim_block();
-    Ok(ComponentValue::PlayerMovement(Box::new(refreshed)))
-}
-
-/// Keep a crouched pawn's live capsule across a movement refresh. The rebuilt
-/// component is standing size about the same centre, so a pawn crouched on a
-/// floor would come back with its feet `standing − crouched` half-heights
-/// below it; a forced crouch then shrinks about those feet on the next tick
-/// and pins them there. A client's tuning rebuild carries the live capsule,
-/// so the host must too or the two diverge.
-///
-/// Applies while the live pawn is `Crouching` or `Sliding`, or holds any
-/// non-standing capsule (a forced-crouch swimmer). The half-height is bounded
-/// by the new crouch block's, a shrink about the centre that never overlaps;
-/// the eye stays where its easing was, bounded by the capsule top. `Swim`
-/// keeps its medium; any other state becomes `Crouching`, as a slide handoff
-/// does, so the next tick eases the eye and owns the stand-up retry. A capsule
-/// that bounds to standing size leaves the rebuilt standing one untouched.
-fn carry_live_posture(
-    refreshed: &mut PlayerMovementComponent,
-    live: &PlayerMovementComponent,
-    crouch_half_height: Option<f32>,
-) {
-    let crouched = matches!(
-        live.movement_state,
-        MovementState::Crouching { .. } | MovementState::Sliding { .. }
-    ) || !live.capsule_is_standing();
-    if !crouched {
-        return;
-    }
-    let half_height = crouch_half_height.map_or(live.capsule.half_height, |bound| {
-        live.capsule.half_height.min(bound)
-    });
-    refreshed.capsule.half_height = half_height;
-    if refreshed.capsule_is_standing() {
-        refreshed.capsule.half_height = refreshed.standing_half_height;
-        return;
-    }
-    refreshed.capsule.eye_height = live
-        .capsule
-        .eye_height
-        .min(half_height + refreshed.capsule.radius);
-    if !matches!(refreshed.movement_state, MovementState::Swim { .. }) {
-        refreshed.movement_state = MovementState::Crouching {
-            eye_current: refreshed.capsule.eye_height,
-        };
-    }
-}
-
-fn plan_light_replace(
-    entity: EntityId,
-    provenance: &DescriptorProvenance,
-    new_descriptor: &EntityTypeDescriptor,
-    registry: &EntityRegistry,
-) -> Result<ComponentValue, String> {
-    let mut descriptor = new_descriptor
-        .light
-        .clone()
-        .ok_or_else(|| "new descriptor has no light component".to_string())?;
-    apply_light_overrides(entity, provenance, &mut descriptor, registry)?;
-    let live = registry
-        .get_component::<LightComponent>(entity)
-        .map_err(|err| format!("live light component unavailable: {err}"))?;
-
-    let mut refreshed = live.clone();
-    refreshed.intensity = descriptor.intensity;
-    refreshed.color = descriptor.color;
-    refreshed.falloff_range = descriptor.range;
-    // Descriptor-spawned lights are always runtime-dynamic: the engine updates
-    // them per frame for position and animation. Baked indirect lighting (the
-    // only path that produces static lights) comes from the level compiler, not
-    // descriptor spawn, so an authored or overridden `is_dynamic = false` must
-    // not stick on a descriptor-spawned light.
-    refreshed.is_dynamic = true;
-    if !matches!(refreshed.light_type, LightKind::Point) {
-        refreshed.light_type = LightKind::Point;
-    }
-    if !matches!(refreshed.falloff_model, FalloffKind::InverseSquared) {
-        refreshed.falloff_model = FalloffKind::InverseSquared;
-    }
-    Ok(ComponentValue::Light(refreshed))
-}
-
-fn plan_emitter_replace(
-    entity: EntityId,
-    provenance: &DescriptorProvenance,
-    new_descriptor: &EntityTypeDescriptor,
-    registry: &EntityRegistry,
-) -> Result<ComponentValue, String> {
-    let mut refreshed = new_descriptor
-        .emitter
-        .clone()
-        .ok_or_else(|| "new descriptor has no emitter component".to_string())?;
-    apply_emitter_overrides(entity, provenance, &mut refreshed, registry)?;
-    validate_refreshed_emitter(&refreshed)?;
-    let live = registry
-        .get_component::<BillboardEmitterComponent>(entity)
-        .map_err(|err| format!("live emitter component unavailable: {err}"))?;
-
-    if refreshed.sprite != live.sprite {
-        return Err(format!(
-            "refreshed sprite `{}` differs from live sprite `{}`; preserving live particles",
-            refreshed.sprite, live.sprite
-        ));
-    }
-
-    refreshed.burst = live.burst;
-    if live.spin_animation.is_some() {
-        refreshed.spin_animation = live.spin_animation.clone();
-        refreshed.spin_rate = live.spin_rate;
-    }
-    Ok(ComponentValue::BillboardEmitter(refreshed))
-}
-
-fn validate_refreshed_emitter(component: &BillboardEmitterComponent) -> Result<(), String> {
-    if !component.lifetime.is_finite() || component.lifetime <= 0.0 {
-        return Err(format!(
-            "refreshed emitter lifetime must be > 0, got {}",
-            component.lifetime
-        ));
-    }
-    if !component.rate.is_finite() || component.rate < 0.0 {
-        return Err(format!(
-            "refreshed emitter rate must be >= 0, got {}",
-            component.rate
-        ));
-    }
-    if !component.spread.is_finite() || component.spread < 0.0 {
-        return Err(format!(
-            "refreshed emitter spread must be >= 0, got {}",
-            component.spread
-        ));
-    }
-    if !component.drag.is_finite() || component.drag < 0.0 {
-        return Err(format!(
-            "refreshed emitter drag must be >= 0, got {}",
-            component.drag
-        ));
-    }
-    if component.size_over_lifetime.is_empty() {
-        return Err("refreshed emitter size_over_lifetime must be nonempty".to_string());
-    }
-    if component.opacity_over_lifetime.is_empty() {
-        return Err("refreshed emitter opacity_over_lifetime must be nonempty".to_string());
-    }
-    if component.sprite.is_empty() {
-        return Err("refreshed emitter sprite must be nonempty".to_string());
-    }
-    if let Some(animation) = component.spin_animation.as_ref() {
-        if !animation.duration.is_finite() || animation.duration <= 0.0 {
-            return Err(format!(
-                "refreshed emitter spin_animation.duration must be > 0, got {}",
-                animation.duration
-            ));
-        }
-        if animation.rate_curve.is_empty() {
-            return Err("refreshed emitter spin_animation.rate_curve must be nonempty".to_string());
-        }
-    }
-    Ok(())
-}
-
-fn apply_light_overrides(
-    entity: EntityId,
-    provenance: &DescriptorProvenance,
-    descriptor: &mut LightDescriptor,
-    registry: &EntityRegistry,
-) -> Result<(), String> {
-    for field in provenance.overrides_for(DescriptorComponentKind::Light) {
-        let raw = override_raw(entity, registry, field)?;
-        match field {
-            DescriptorMapOverride::LightInitialIntensity => {
-                descriptor.intensity = parse_nonneg_f32(&raw)
-                    .ok_or_else(|| format!("map override `{}` is no longer valid", field.key()))?;
-            }
-            DescriptorMapOverride::LightInitialRange => {
-                descriptor.range = parse_nonneg_f32(&raw)
-                    .ok_or_else(|| format!("map override `{}` is no longer valid", field.key()))?;
-            }
-            DescriptorMapOverride::LightInitialIsDynamic => {
-                descriptor.is_dynamic = parse_bool(&raw)
-                    .ok_or_else(|| format!("map override `{}` is no longer valid", field.key()))?;
-            }
-            DescriptorMapOverride::LightInitialColor => {
-                descriptor.color = parse_vec3(&raw)
-                    .ok_or_else(|| format!("map override `{}` is no longer valid", field.key()))?;
-            }
-            _ => {}
-        }
-    }
-    Ok(())
-}
-
-fn apply_emitter_overrides(
-    entity: EntityId,
-    provenance: &DescriptorProvenance,
-    component: &mut BillboardEmitterComponent,
-    registry: &EntityRegistry,
-) -> Result<(), String> {
-    for field in provenance.overrides_for(DescriptorComponentKind::Emitter) {
-        let raw = override_raw(entity, registry, field)?;
-        match field {
-            DescriptorMapOverride::EmitterInitialRate => {
-                component.rate = parse_f32(&raw)
-                    .ok_or_else(|| format!("map override `{}` is no longer valid", field.key()))?;
-            }
-            DescriptorMapOverride::EmitterInitialSpread => {
-                component.spread = parse_f32(&raw)
-                    .ok_or_else(|| format!("map override `{}` is no longer valid", field.key()))?;
-            }
-            DescriptorMapOverride::EmitterInitialLifetime => {
-                component.lifetime = parse_f32(&raw)
-                    .ok_or_else(|| format!("map override `{}` is no longer valid", field.key()))?;
-            }
-            DescriptorMapOverride::EmitterInitialBuoyancy => {
-                component.buoyancy = parse_f32(&raw)
-                    .ok_or_else(|| format!("map override `{}` is no longer valid", field.key()))?;
-            }
-            DescriptorMapOverride::EmitterInitialDrag => {
-                component.drag = parse_f32(&raw)
-                    .ok_or_else(|| format!("map override `{}` is no longer valid", field.key()))?;
-            }
-            DescriptorMapOverride::EmitterInitialSpinRate => {
-                component.spin_rate = parse_f32(&raw)
-                    .ok_or_else(|| format!("map override `{}` is no longer valid", field.key()))?;
-            }
-            DescriptorMapOverride::EmitterInitialBurst => {
-                component.burst =
-                    Some(raw.trim().parse::<u32>().map_err(|_| {
-                        format!("map override `{}` is no longer valid", field.key())
-                    })?);
-            }
-            DescriptorMapOverride::EmitterInitialSprite => {
-                if raw.is_empty() {
-                    return Err(format!("map override `{}` is no longer valid", field.key()));
-                }
-                component.sprite = raw;
-            }
-            DescriptorMapOverride::EmitterInitialColor => {
-                component.color = parse_vec3(&raw)
-                    .ok_or_else(|| format!("map override `{}` is no longer valid", field.key()))?;
-            }
-            DescriptorMapOverride::EmitterInitialVelocity => {
-                component.velocity = parse_vec3(&raw)
-                    .ok_or_else(|| format!("map override `{}` is no longer valid", field.key()))?;
-            }
-            _ => {}
-        }
-    }
-    Ok(())
 }
 
 fn override_raw(
@@ -992,6 +598,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -1016,6 +623,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -1053,6 +661,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -1123,6 +732,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -1179,6 +789,7 @@ mod tests {
                 ..Default::default()
             }),
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -2391,6 +2002,7 @@ mod tests {
             mesh: Some(mesh_descriptor.clone()),
             health: None,
             behavior: None,
+            equipment: None,
         };
 
         let old = vec![make_descriptor("robot")];
@@ -2545,5 +2157,416 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    fn npc_reload_fixture(declared: bool) -> (EntityRegistry, EntityTypeDescriptor, EntityId) {
+        use crate::components::brain::BrainComponent;
+        use crate::registry::{NpcEquipmentItems, NpcEquipmentSpawn};
+        let mut d = health_descriptor("guard", 100.0);
+        d.health = Some(
+            serde_json::from_value(serde_json::json!({
+                "max": 100,
+                "layers": [{"layer": {"kind": "defenseLayer", "name": "armor"}, "capacity": 0}]
+            }))
+            .unwrap(),
+        );
+        d.behavior = Some(
+            serde_json::from_value(serde_json::json!({
+                "initial": "idle",
+                "moveSpeed": 1,
+                "activities": {"idle": {"motion": "hold"}},
+                "transitions": {},
+                "attacks": {"shot": {"weapon": "rifle", "maxRange": 50, "cooldownMs": 100}}
+            }))
+            .unwrap(),
+        );
+        if declared {
+            d.equipment = Some(
+                serde_json::from_value(serde_json::json!([{
+                    "set": {
+                        "name": "kit",
+                        "weapons": ["rifle"],
+                        "gear": ["visor"],
+                        "layers": [{"layer": "armor", "capacity": 40}]
+                    }
+                }]))
+                .unwrap(),
+            );
+        }
+        let mut registry = EntityRegistry::new();
+        let id = registry.spawn(Transform::default());
+        registry
+            .set_component(
+                id,
+                HealthComponent::from_descriptor(d.health.as_ref().unwrap()),
+            )
+            .unwrap();
+        registry
+            .set_component(id, BrainComponent::from_graph(d.behavior.as_ref().unwrap()))
+            .unwrap();
+        registry
+            .set_component(id, provenance("guard", &[DescriptorComponentKind::Health]))
+            .unwrap();
+        let mut layers =
+            DefenseLayersComponent::from_descriptor(d.health.as_ref().unwrap()).unwrap();
+        if declared {
+            layers.layers[0].capacity = 40.0;
+            layers.layers[0].value = 30.0;
+        }
+        layers.last_hit_tick = Some(7);
+        registry.set_component(id, layers).unwrap();
+        registry
+            .install_npc_equipment(
+                id,
+                NpcEquipmentItems {
+                    carried_weapons: vec!["rifle".into()],
+                    wielded_weapon: Some("rifle".into()),
+                    worn_gear: if declared {
+                        vec!["visor".into()]
+                    } else {
+                        vec![]
+                    },
+                    layer_capacities: if declared {
+                        std::collections::BTreeMap::from([("armor".into(), 40.0)])
+                    } else {
+                        Default::default()
+                    },
+                },
+                NpcEquipmentSpawn {
+                    draw_seed: 123,
+                    key: Some("kit".into()),
+                    spawner: None,
+                },
+            )
+            .unwrap();
+        registry.set_npc_equipment_declared(id, declared);
+        (registry, d, id)
+    }
+
+    fn assert_layer_reads(
+        layer: &crate::components::defense_layers::DefenseLayer,
+        value: f32,
+        capacity: f32,
+    ) {
+        assert!(
+            (layer.value - value).abs() < f32::EPSILON
+                && (layer.capacity - capacity).abs() < f32::EPSILON,
+            "layer `{}` reads {} of {}, expected {value} of {capacity}",
+            layer.name,
+            layer.value,
+            layer.capacity
+        );
+    }
+
+    #[test]
+    fn npc_equipment_reload_keeps_worn_override_before_clamp_and_ignores_set_edits() {
+        for base_capacity in [0.0, 5.0] {
+            let (mut registry, old, id) = npc_reload_fixture(true);
+            let before = registry.npc_equipment(id).unwrap().clone();
+            let mut new = old.clone();
+            new.equipment.as_mut().unwrap()[0].set.layers[0].capacity = 80.0;
+            new.equipment.as_mut().unwrap()[0].set.gear.clear();
+            new.health.as_mut().unwrap().layers[0].capacity =
+                postretro_foundation::NumberOrIr::Literal(base_capacity);
+            let plan = plan_descriptor_refresh(&[old], &[new], &registry);
+            assert_eq!(
+                registry.npc_equipment(id).unwrap(),
+                &before,
+                "planning is read-only"
+            );
+            apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+            assert_eq!(registry.npc_equipment(id).unwrap(), &before);
+            let layers = registry
+                .get_component::<DefenseLayersComponent>(id)
+                .unwrap();
+            assert_layer_reads(&layers.layers[0], 30.0, 40.0);
+            assert_eq!(layers.last_hit_tick, Some(7));
+        }
+    }
+
+    #[test]
+    fn npc_equipment_reload_removal_restores_base_clamps_drops_gear_and_cancels_switch() {
+        let (mut registry, old, id) = npc_reload_fixture(true);
+        let mut items = registry.npc_equipment(id).unwrap().items().clone();
+        items.carried_weapons.push("pistol".into());
+        registry.replace_npc_equipment_items(id, items);
+        registry.begin_npc_equipment_switch(id, "pistol", None);
+        let mut new = old.clone();
+        new.equipment = None;
+        let plan = plan_descriptor_refresh(&[old], &[new], &registry);
+        apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+        let state = registry.npc_equipment(id).unwrap();
+        assert!(!state.has_declared_equipment());
+        assert!(!state.switching());
+        assert_eq!(state.items().carried_weapons, ["rifle"]);
+        assert!(state.items().worn_gear.is_empty());
+        assert!(state.items().layer_capacities.is_empty());
+        let layer = &registry
+            .get_component::<DefenseLayersComponent>(id)
+            .unwrap()
+            .layers[0];
+        assert_layer_reads(layer, 0.0, 0.0);
+    }
+
+    #[test]
+    fn npc_equipment_reload_addition_uses_original_zero_weight_key_and_fills_changed_capacity() {
+        let (mut registry, old, id) = npc_reload_fixture(false);
+        let source = registry.npc_equipment(id).unwrap().spawn().clone();
+        let mut new = old.clone();
+        new.equipment = Some(
+            serde_json::from_value(serde_json::json!([
+                {"set": {"name": "default", "weapons": ["rifle"]}},
+                {
+                    "set": {
+                        "name": "kit",
+                        "weapons": ["pistol"],
+                        "gear": ["visor"],
+                        "layers": [{"layer": "armor", "capacity": 70}]
+                    },
+                    "weight": 0
+                }
+            ]))
+            .unwrap(),
+        );
+        let weapons = [
+            weapon_descriptor("rifle", 1.0),
+            weapon_descriptor("pistol", 1.0),
+        ];
+        let before = [old, weapons[0].clone(), weapons[1].clone()];
+        let after = [new, weapons[0].clone(), weapons[1].clone()];
+        let plan = plan_descriptor_refresh(&before, &after, &registry);
+        apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+        let state = registry.npc_equipment(id).unwrap();
+        assert!(state.has_declared_equipment());
+        assert_eq!(state.spawn(), &source);
+        assert_eq!(state.items().wielded_weapon.as_deref(), Some("pistol"));
+        let layer = &registry
+            .get_component::<DefenseLayersComponent>(id)
+            .unwrap()
+            .layers[0];
+        assert_layer_reads(layer, 70.0, 70.0);
+        assert!(
+            !registry
+                .has_component_kind(id, ComponentKind::Inventory)
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn npc_equipment_reload_implicit_repoint_is_immediate_and_apply_rejection_is_atomic() {
+        let (mut registry, old, id) = npc_reload_fixture(false);
+        let before = registry.npc_equipment(id).unwrap().clone();
+        let mut new = old.clone();
+        new.behavior
+            .as_mut()
+            .unwrap()
+            .attacks
+            .get_mut("shot")
+            .unwrap()
+            .weapon = Some("pistol".into());
+        let mut plan = plan_descriptor_refresh(&[old], &[new], &registry);
+        plan.actions.push(DescriptorRefreshAction::Remove {
+            entity: id,
+            kind: ComponentKind::Light,
+        });
+        assert!(apply_descriptor_refresh_plan(&plan, &mut registry).is_err());
+        assert_eq!(registry.npc_equipment(id).unwrap(), &before);
+        plan.actions.pop();
+        apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+        let state = registry.npc_equipment(id).unwrap();
+        assert_eq!(state.items().carried_weapons, ["pistol"]);
+        assert_eq!(state.items().wielded_weapon.as_deref(), Some("pistol"));
+        assert!(!state.switching());
+        assert_eq!(state.spawn(), before.spawn());
+    }
+
+    // Regression: the implicit repoint read the reloaded graph's attacks, but
+    // a live NPC runs the graph it spawned with, so a renamed attack left it
+    // carrying a weapon it never fires and dropped the one it does.
+    #[test]
+    fn npc_equipment_reload_implicit_repoint_resolves_the_running_graph_by_attack_name() {
+        let (mut registry, old, id) = npc_reload_fixture(false);
+        let before = registry.npc_equipment(id).unwrap().clone();
+        let mut renamed = old.clone();
+        let attacks = &mut renamed.behavior.as_mut().unwrap().attacks;
+        let mut blast = attacks.remove("shot").unwrap();
+        blast.weapon = Some("plasma".into());
+        attacks.insert("blast".into(), blast);
+        let plan = plan_descriptor_refresh(&[old.clone()], &[renamed], &registry);
+        apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+        assert_eq!(
+            registry.npc_equipment(id).unwrap(),
+            &before,
+            "the running `shot` keeps its spawn-time rifle"
+        );
+
+        // A same-name repoint still moves the hand (pin E-31); an attack only
+        // the reloaded graph declares adds nothing.
+        let mut repointed = old.clone();
+        let attacks = &mut repointed.behavior.as_mut().unwrap().attacks;
+        attacks.get_mut("shot").unwrap().weapon = Some("pistol".into());
+        let mut blast = attacks["shot"].clone();
+        blast.weapon = Some("plasma".into());
+        attacks.insert("blast".into(), blast);
+        let plan = plan_descriptor_refresh(&[old], &[repointed], &registry);
+        apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+        let state = registry.npc_equipment(id).unwrap();
+        assert_eq!(state.items().carried_weapons, ["pistol"]);
+        assert_eq!(state.items().wielded_weapon.as_deref(), Some("pistol"));
+        assert!(!state.switching());
+    }
+
+    // A settled corpse is not a live instance: a reload that adds or removes
+    // `equipment` leaves what it carried and wore.
+    #[test]
+    fn npc_equipment_reload_adding_or_removing_equipment_leaves_a_settled_corpse_as_it_was() {
+        for declared in [false, true] {
+            let (mut registry, old, id) = npc_reload_fixture(declared);
+            let mut health = registry
+                .get_component::<HealthComponent>(id)
+                .unwrap()
+                .clone();
+            health.current = 0.0;
+            health.death_handled = true;
+            registry.set_component(id, health).unwrap();
+            assert!(registry.npc_death_has_settled(id));
+            let before = registry.npc_equipment(id).unwrap().clone();
+            let mut new = old.clone();
+            new.equipment = if declared {
+                None
+            } else {
+                Some(
+                    serde_json::from_value(serde_json::json!([
+                        {"set": {"name": "kit", "weapons": ["pistol"], "gear": ["visor"]}}
+                    ]))
+                    .unwrap(),
+                )
+            };
+            let weapons = [
+                weapon_descriptor("rifle", 1.0),
+                weapon_descriptor("pistol", 1.0),
+            ];
+            let previous = [old, weapons[0].clone(), weapons[1].clone()];
+            let next = [new, weapons[0].clone(), weapons[1].clone()];
+
+            let plan = plan_descriptor_refresh(&previous, &next, &registry);
+            apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+
+            assert_eq!(
+                registry.npc_equipment(id).unwrap(),
+                &before,
+                "declared: {declared}"
+            );
+        }
+    }
+
+    // The spawner keeps arming new copies from its level entry when a reload
+    // drops `behavior`; live copies must not be disarmed beside them.
+    #[test]
+    fn npc_equipment_reload_that_drops_behavior_keeps_live_items() {
+        for declared in [false, true] {
+            let (mut registry, old, id) = npc_reload_fixture(declared);
+            let before = registry.npc_equipment(id).unwrap().clone();
+            let mut new = old.clone();
+            new.behavior = None;
+            // The readers drop `equipment` beside no `behavior`.
+            new.equipment = None;
+            let weapon = weapon_descriptor("rifle", 1.0);
+
+            let plan = plan_descriptor_refresh(&[old, weapon.clone()], &[new, weapon], &registry);
+            apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+
+            assert_eq!(
+                registry.npc_equipment(id).unwrap(),
+                &before,
+                "declared: {declared}"
+            );
+        }
+    }
+
+    #[test]
+    fn npc_equipment_reload_new_expression_layer_retains_deferred_fill_when_equipment_is_added() {
+        let (mut registry, old, id) = npc_reload_fixture(false);
+        let mut new = old.clone();
+        new.equipment = Some(
+            serde_json::from_value(serde_json::json!([{"set":{"name":"kit","weapons":["rifle"]}}]))
+                .unwrap(),
+        );
+        let mut shield = new.health.as_ref().unwrap().layers[0].clone();
+        shield.layer =
+            serde_json::from_value(serde_json::json!({"kind":"defenseLayer","name":"shield"}))
+                .unwrap();
+        shield.capacity =
+            postretro_foundation::NumberOrIr::Ir(postretro_foundation::IrNode::Const {
+                value: postretro_foundation::IrValue::Number(25.0),
+            });
+        new.health.as_mut().unwrap().layers.push(shield);
+        let weapon = weapon_descriptor("rifle", 1.0);
+        let plan = plan_descriptor_refresh(&[old, weapon.clone()], &[new, weapon], &registry);
+        apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+        let shield = registry
+            .get_component::<DefenseLayersComponent>(id)
+            .unwrap()
+            .layer("shield")
+            .unwrap();
+        assert_eq!(
+            shield.refill,
+            crate::components::defense_layers::LayerRefill::Fill
+        );
+    }
+
+    // Spawn and `equip` store an override past the base capacity range
+    // unclamped; a reload must not cut it, whatever the reload edits.
+    #[test]
+    fn npc_equipment_reload_keeps_worn_override_above_base_capacity_range_on_unrelated_edit() {
+        let (mut registry, mut old, id) = npc_reload_fixture(true);
+        old.equipment.as_mut().unwrap()[0].set.layers[0].capacity = 1.0e300;
+        let mut items = registry.npc_equipment(id).unwrap().items().clone();
+        items.layer_capacities.insert("armor".into(), 1.0e300);
+        registry.replace_npc_equipment_items(id, items);
+        let mut layers = registry
+            .get_component::<DefenseLayersComponent>(id)
+            .unwrap()
+            .clone();
+        layers.layers[0].capacity = f32::MAX;
+        layers.layers[0].value = f32::MAX;
+        registry.set_component(id, layers).unwrap();
+        let before = [old.clone(), weapon_descriptor("rifle", 1.0)];
+        let after = [old, weapon_descriptor("rifle", 2.0)];
+
+        let plan = plan_descriptor_refresh(&before, &after, &registry);
+        apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+
+        let layer = &registry
+            .get_component::<DefenseLayersComponent>(id)
+            .unwrap()
+            .layers[0];
+        assert_layer_reads(layer, f32::MAX, f32::MAX);
+    }
+
+    #[test]
+    fn npc_equipment_reload_addition_fills_override_above_base_capacity_range_as_spawn_does() {
+        let (mut registry, old, id) = npc_reload_fixture(false);
+        let mut new = old.clone();
+        new.equipment = Some(
+            serde_json::from_value(serde_json::json!([{
+                "set": {
+                    "name": "kit",
+                    "weapons": ["rifle"],
+                    "layers": [{"layer": "armor", "capacity": 1.0e300}]
+                }
+            }]))
+            .unwrap(),
+        );
+        let weapon = weapon_descriptor("rifle", 1.0);
+
+        let plan = plan_descriptor_refresh(&[old, weapon.clone()], &[new, weapon], &registry);
+        apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+
+        let layer = &registry
+            .get_component::<DefenseLayersComponent>(id)
+            .unwrap()
+            .layers[0];
+        assert_layer_reads(layer, f32::MAX, f32::MAX);
     }
 }

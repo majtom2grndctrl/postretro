@@ -80,7 +80,7 @@ fn all_resident_past_the_water_ceiling_warns_with_its_count_and_settles_as_strea
     assert!(
         settle_set
             .iter()
-            .all(|&probe| controller.is_resident(Water, probe)
+            .all(|&probe| controller.is_landed(Water, probe)
                 || controller.refused(Water).contains(&probe))
     );
 }

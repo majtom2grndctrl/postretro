@@ -43,7 +43,11 @@ pub(super) fn dispatch_primitive(
     // Connected clients compose the same descriptor graph for presentation
     // work, but must not make authoritative per-owner state mutations or emit
     // diagnostics for host-only gameplay events.
-    if descriptor.primitive == "addSlot" && !script_ctx.owner_slot_writes_enabled.get() {
+    if matches!(
+        descriptor.primitive.as_str(),
+        "addSlot" | "equipNpc" | "wieldNpc"
+    ) && !script_ctx.owner_slot_writes_enabled.get()
+    {
         return;
     }
 

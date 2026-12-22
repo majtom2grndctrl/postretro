@@ -54,6 +54,32 @@ impl Bench {
         crate::map::verbs::execute_with(verb, args, &seams)
     }
 
+    /// Run `postretro map brush <shape> <this map> <rest>…`.
+    pub(crate) fn run_brush(&self, shape: &str, rest: &[&str]) -> Output {
+        let mut args: Vec<OsString> = vec![OsString::from(shape), OsString::from(&self.path)];
+        args.extend(rest.iter().map(OsString::from));
+        let detector = Fixed(self.detection);
+        let seams = Seams {
+            cache: Some(self.cache.path().to_path_buf()),
+            detector: &detector,
+            prl_build: None,
+        };
+        crate::map::verbs::execute_with("brush", args, &seams)
+    }
+
+    /// Run `postretro map face <command> <this map> <rest>…`.
+    pub(crate) fn run_face(&self, command: &str, rest: &[&str]) -> Output {
+        let mut args: Vec<OsString> = vec![OsString::from(command), OsString::from(&self.path)];
+        args.extend(rest.iter().map(OsString::from));
+        let detector = Fixed(self.detection);
+        let seams = Seams {
+            cache: Some(self.cache.path().to_path_buf()),
+            detector: &detector,
+            prl_build: None,
+        };
+        crate::map::verbs::execute_with("face", args, &seams)
+    }
+
     pub(crate) fn text(&self) -> String {
         std::fs::read_to_string(&self.path).expect("the map reads")
     }
@@ -109,7 +135,7 @@ fn lights(lights: &[(&str, &[(&str, &str)])]) -> String {
 
 /// The lines of `after` that differ from `before`, which must have as
 /// many lines: the edit changed values in place and nothing else.
-fn changed_lines(before: &str, after: &str) -> Vec<(String, String)> {
+pub(crate) fn changed_lines(before: &str, after: &str) -> Vec<(String, String)> {
     let (old, new): (Vec<_>, Vec<_>) = (before.lines().collect(), after.lines().collect());
     assert_eq!(old.len(), new.len(), "{after}");
     old.iter()

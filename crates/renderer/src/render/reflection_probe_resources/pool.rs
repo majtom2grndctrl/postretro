@@ -1,5 +1,5 @@
 // One class's probe pool: its slot-indexed colour and distance arrays, share table and sums, its flat level-id → slot map, and the writes that install or evict a probe's whole record.
-// See: context/lib/resource_management.md §5.3 · context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency), §7.3a
+// See: context/lib/resource_management.md §5.3 · context/lib/rendering_pipeline.md §4 (Reflection-probe residency), §7.3a
 
 use bytemuck::Zeroable;
 
@@ -10,19 +10,19 @@ use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
 use postretro_level_format::lightmap::IRRADIANCE_FORMAT_BC6H;
 use postretro_level_format::reflection_probes::{
     ReflectionProbeClass, ReflectionProbesSection, WATER_PROBE_CEILING,
-    reflection_probe_colour_chain_bytes, reflection_probe_colour_mip_dimension,
-    reflection_probe_tile_bytes,
 };
 use postretro_render_cpu::fluid_surface::reflection::{
-    FLUID_PROBE_STRIDE, FLUID_PROBE_SUMS_BYTES, FLUID_PROBE_TABLE_HEADER_BYTES, FluidProbeGpu,
-    FluidProbeTableHeader, empty_probe_table, probe_table_header, world_probe_sums_bytes,
+    FLUID_PROBE_SUMS_BYTES, FluidProbeGpu, FluidProbeTableHeader, empty_probe_table,
+    probe_table_header, world_probe_sums_bytes,
 };
 use postretro_render_cpu::reflection_probe_pool::{
-    PROBE_SLOT_ENTRY_BYTES, ProbeInstallMode, ProbePoolBatch, ProbePoolWrite, ProbeSlotEntry,
-    ProbeSlotMap, world_layer_edge, world_pool_layers, world_slot_layer, world_slot_origin,
+    PROBE_SLOT_ENTRY_BYTES, ProbeEviction, ProbeInstallMode, ProbePlacement, ProbePlacements,
+    ProbePoolBatch, ProbePoolWrite, ProbeSlotEntry, ProbeSlotMap, world_layer_edge,
+    world_pool_layers,
 };
 
 use super::labels::ClassLabels;
+use super::slot_tiles::{SlotLayout, TileArray, row_offset};
 use super::tiles::ProbeRecordTiles;
 use crate::render::reflection_probe_residency::ReflectionProbePoolOccupancy;
 use crate::render::residency::{
@@ -57,14 +57,20 @@ pub(crate) struct ProbePool {
     slots: ProbeSlotMap,
     /// The class's compiled pool bound (section 54), 0 for the dummies.
     bound: u32,
-    /// The class's tile edge and colour mips and the section's colour
-    /// format, the layout every slot shares.
-    tile_dimension: u32,
-    colour_mip_count: u32,
-    atlas_format: u32,
+    layout: SlotLayout,
     /// The sums pass's group over `sums` and `table`; `None` for a pool of
     /// no slot, which never dispatches.
     sums_group: Option<wgpu::BindGroup>,
+}
+
+/// A pool's arrays and table as a batch built off the frame thread writes
+/// them: handles that keep each alive until the batch is built.
+#[derive(Clone)]
+pub(crate) struct ProbeInstallTargets {
+    pub(crate) layout: SlotLayout,
+    pub(crate) colour: GpuTexture,
+    pub(crate) distance: GpuTexture,
+    pub(crate) table: GpuBuffer,
 }
 
 /// What a pool is built over: the section its tiles come from (`None` for
@@ -161,7 +167,7 @@ impl ProbePool {
         let table = device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some(labels.table),
             contents: &empty_probe_table(header, rows),
-            usage: table_usage | wgpu::BufferUsages::COPY_DST,
+            usage: test_readable(table_usage | wgpu::BufferUsages::COPY_DST),
         });
         // Zeroed at creation; the sums pass writes every resident slot's sums
         // before any fragment reads them.
@@ -208,22 +214,22 @@ impl ProbePool {
                 ReflectionProbeClass::Water => section.water_pool_bound,
                 ReflectionProbeClass::World => section.world_pool_bound,
             }),
-            tile_dimension,
-            colour_mip_count,
-            atlas_format: section.map_or(IRRADIANCE_FORMAT_BC6H, |section| section.atlas_format),
+            layout: SlotLayout {
+                class,
+                tile_dimension,
+                colour_mip_count,
+                atlas_format: section
+                    .map_or(IRRADIANCE_FORMAT_BC6H, |section| section.atlas_format),
+            },
             sums_group,
         }
     }
 
     /// Evict each resident probe of `evict`, then install each of `install`
-    /// into a free slot, issuing every write in [`ProbeSlotMap::plan`]'s
-    /// order through `queue`: an eviction's map entry clears before its slot
-    /// is reused, and an install's entry is set after its whole record (every
-    /// tile at every mip, the distance tile and the row) in the same
-    /// submission or a later one, carrying `mode`'s install time in the same
-    /// write, so the install fade starts in the submission that makes the
-    /// probe readable. `records` holds each installed probe's record and its
-    /// tiles, uploaded as stored: a whole section, or a drain's read tiles.
+    /// into a free slot, all in one sequence of writes through `queue`
+    /// ([`ProbeSlotMap::plan`]): an all-resident load's way in, where a
+    /// streamed pool places ([`Self::place`]) and lands later. `records`
+    /// holds each installed probe's record and its tiles, uploaded as stored.
     pub(crate) fn reside(
         &mut self,
         queue: &dyn QueueWrites,
@@ -239,21 +245,52 @@ impl ProbePool {
         batch
     }
 
+    /// Give up and take slots for one streamed batch, writing nothing
+    /// ([`ProbeSlotMap::place`]).
+    pub(crate) fn place(&mut self, evict: &[u32], install: &[u32]) -> ProbePlacements {
+        self.slots.place(evict, install)
+    }
+
+    /// Write `eviction`'s entry clear and row free, in its turn to land.
+    pub(crate) fn land_eviction(&mut self, queue: &dyn QueueWrites, eviction: ProbeEviction) {
+        for write in self.slots.land_eviction(eviction) {
+            self.issue_frame_write(queue, write);
+        }
+    }
+
+    /// Write the entry `placement` shows its probe by, its tiles and row
+    /// landed, and return whether there is one: a probe that left its slot
+    /// since it was placed gets none.
+    pub(crate) fn land_placement(
+        &mut self,
+        queue: &dyn QueueWrites,
+        placement: ProbePlacement,
+        mode: ProbeInstallMode,
+    ) -> bool {
+        let Some(write) = self.slots.land_placement(placement, mode) else {
+            return false;
+        };
+        self.issue_frame_write(queue, write);
+        true
+    }
+
+    /// What a batch built off the frame thread writes this pool through.
+    pub(crate) fn install_targets(&self) -> ProbeInstallTargets {
+        ProbeInstallTargets {
+            layout: self.layout,
+            colour: self.colour.clone(),
+            distance: self.distance.clone(),
+            table: self.table.clone(),
+        }
+    }
+
     /// Bytes of one tile's colour chain and of its distance tile, as a
     /// streamed install must carry them; zeros for a pool of no slot.
     pub(crate) fn tile_bytes(&self) -> (usize, usize) {
         if self.slots.slot_count() == 0 {
             return (0, 0);
         }
-        (
-            reflection_probe_colour_chain_bytes(
-                self.atlas_format,
-                self.tile_dimension,
-                self.colour_mip_count,
-            )
-            .unwrap_or(0),
-            (self.tile_dimension * self.tile_dimension * 2) as usize,
-        )
+        self.layout.tile_bytes()
     }
 
     fn issue(
@@ -263,6 +300,20 @@ impl ProbePool {
         write: ProbePoolWrite,
     ) {
         match write {
+            ProbePoolWrite::Tiles { probe, slot } => self.write_tiles(queue, records, probe, slot),
+            ProbePoolWrite::Row { probe, slot } => queue.write_buffer(
+                &self.table,
+                row_offset(slot),
+                bytemuck::bytes_of(&FluidProbeGpu::pack(records.record(probe), slot)),
+            ),
+            other => self.issue_frame_write(queue, other),
+        }
+    }
+
+    /// Issue a write that carries no part of a record: the only ones a
+    /// streamed pool makes on the frame thread.
+    fn issue_frame_write(&self, queue: &dyn QueueWrites, write: ProbePoolWrite) {
+        match write {
             ProbePoolWrite::ClearEntry { probe } => {
                 self.write_entry(queue, probe, ProbeSlotEntry::NON_RESIDENT)
             }
@@ -271,13 +322,10 @@ impl ProbePool {
                 row_offset(slot),
                 bytemuck::bytes_of(&FluidProbeGpu::free()),
             ),
-            ProbePoolWrite::Tiles { probe, slot } => self.write_tiles(queue, records, probe, slot),
-            ProbePoolWrite::Row { probe, slot } => queue.write_buffer(
-                &self.table,
-                row_offset(slot),
-                bytemuck::bytes_of(&FluidProbeGpu::pack(records.record(probe), slot)),
-            ),
             ProbePoolWrite::SetEntry { probe, entry } => self.write_entry(queue, probe, entry),
+            ProbePoolWrite::Tiles { .. } | ProbePoolWrite::Row { .. } => {
+                unreachable!("a record's writes go with its tiles")
+            }
         }
     }
 
@@ -289,9 +337,7 @@ impl ProbePool {
         );
     }
 
-    /// `probe`'s whole tile record into `slot`: every colour mip at its own
-    /// place, then the distance tile, uploaded as stored. Water's slot is its
-    /// layer; a world slot is a quarter of layer `slot / 4` at every mip.
+    /// `probe`'s whole tile record into `slot`, uploaded as stored.
     fn write_tiles(
         &self,
         queue: &dyn QueueWrites,
@@ -300,81 +346,27 @@ impl ProbePool {
         slot: u32,
     ) {
         let chain = records.colour_chain(self.class, probe);
-        let mut start = 0;
-        for mip in 0..self.colour_mip_count {
-            let edge = reflection_probe_colour_mip_dimension(self.tile_dimension, mip);
-            let block_rows = if self.atlas_format == IRRADIANCE_FORMAT_BC6H {
-                edge / 4
-            } else {
-                edge
-            };
-            let len = reflection_probe_tile_bytes(self.atlas_format, edge)
-                .expect("a pool is built over a known colour format");
-            let data = &chain[start..start + len];
-            start += len;
-            self.write_quarter(
-                queue,
-                &self.colour,
-                mip,
-                slot,
-                edge,
-                data,
-                data.len() as u32 / block_rows,
-                block_rows,
+        let distance = records.distance(self.class, probe);
+        for region in self.layout.regions(slot, chain, distance) {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: match region.array {
+                        TileArray::Colour => &self.colour,
+                        TileArray::Distance => &self.distance,
+                    },
+                    mip_level: region.mip,
+                    origin: region.origin,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                region.data,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(region.bytes_per_row),
+                    rows_per_image: Some(region.rows),
+                },
+                region.extent,
             );
         }
-        let data = records.distance(self.class, probe);
-        self.write_quarter(
-            queue,
-            &self.distance,
-            0,
-            slot,
-            self.tile_dimension,
-            data,
-            self.tile_dimension * 2,
-            self.tile_dimension,
-        );
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn write_quarter(
-        &self,
-        queue: &dyn QueueWrites,
-        texture: &wgpu::Texture,
-        mip: u32,
-        slot: u32,
-        edge: u32,
-        data: &[u8],
-        bytes_per_row: u32,
-        rows: u32,
-    ) {
-        let (origin, layer) = match self.class {
-            ReflectionProbeClass::Water => ([0, 0], slot),
-            ReflectionProbeClass::World => (world_slot_origin(slot, edge), world_slot_layer(slot)),
-        };
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture,
-                mip_level: mip,
-                origin: wgpu::Origin3d {
-                    x: origin[0],
-                    y: origin[1],
-                    z: layer,
-                },
-                aspect: wgpu::TextureAspect::All,
-            },
-            data,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(bytes_per_row),
-                rows_per_image: Some(rows),
-            },
-            wgpu::Extent3d {
-                width: edge,
-                height: edge,
-                depth_or_array_layers: 1,
-            },
-        );
     }
 
     /// The colour array: one tile per layer (water) or four (world).
@@ -488,11 +480,6 @@ pub(crate) fn buffer_row(
             binding_bytes: buffer.size(),
         },
     }
-}
-
-/// Byte offset of `slot`'s row in its table.
-fn row_offset(slot: u32) -> u64 {
-    (FLUID_PROBE_TABLE_HEADER_BYTES + slot as usize * FLUID_PROBE_STRIDE) as u64
 }
 
 /// Tests also read buffers back and prefill them.

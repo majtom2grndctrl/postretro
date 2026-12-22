@@ -57,7 +57,23 @@ impl DenseTextures {
         shape: AtlasShape,
         sh: &mut ShVolumeResources,
     ) -> Result<Self, ShResidencyDrainError> {
-        let base_format = texture_format(base.irradiance_format)?;
+        let formats = DenseFormats::of(base, sources, direct_compose_required)?;
+        if formats.direct.is_some() {
+            sh.direct.enable_streamed_atlas(queue);
+        }
+        Ok(Self::create(device, formats, shape))
+    }
+
+    /// The textures of one generation at `shape`: what a growth's generation
+    /// creates on the upload thread. Infallible: [`DenseFormats::of`] made
+    /// every check.
+    pub(super) fn create(device: &GpuDevice, formats: DenseFormats, shape: AtlasShape) -> Self {
+        let DenseFormats {
+            base: base_format,
+            direct: direct_format,
+            composed,
+            intermediate,
+        } = formats;
         let extent = shape.extent();
         let base_texture = device.new_texture(&wgpu::TextureDescriptor {
             label: Some("Streamed SH Base Atlas Pool"),
@@ -88,8 +104,7 @@ impl DenseTextures {
         let total_storage_view = array_view(&total_texture, "Streamed SH Total Storage View");
         let total_sampled_view = array_view(&total_texture, "Streamed SH Total Sampled View");
 
-        let (direct_base, direct_base_view, direct_format) = if let Some(direct) = &sources.direct {
-            let format = texture_format(direct.irradiance_format)?;
+        let (direct_base, direct_base_view) = if let Some(format) = direct_format {
             let texture = device.new_texture(&wgpu::TextureDescriptor {
                 label: Some("Streamed Direct SH Base Atlas Pool"),
                 size: extent,
@@ -103,20 +118,12 @@ impl DenseTextures {
                 view_formats: &[],
             });
             let view = array_view(&texture, "Streamed Direct SH Base Atlas View");
-            sh.direct.enable_streamed_atlas(queue);
-            (Some(texture), Some(view), Some(format))
+            (Some(texture), Some(view))
         } else {
-            (None, None, None)
+            (None, None)
         };
-        let (direct_atlas, direct_handoff, direct_intermediate) = if direct_compose_required {
-            if direct_base.is_none() {
-                return Err(ShResidencyDrainError::GpuCapacity {
-                    reason: "streamed direct compose has no id-35 base atlas",
-                });
-            }
-            let intermediate = sources
-                .animated_direct_delta
-                .is_some()
+        let (direct_atlas, direct_handoff, direct_intermediate) = if composed {
+            let intermediate = intermediate
                 .then(|| ComposedPool::new(device, extent, "Streamed Direct SH Intermediate"));
             (
                 Some(ComposedPool::new(device, extent, "Streamed Direct SH")),
@@ -131,7 +138,7 @@ impl DenseTextures {
             (None, None, None)
         };
 
-        Ok(Self {
+        Self {
             base_format,
             direct_format,
             base: base_texture,
@@ -144,7 +151,29 @@ impl DenseTextures {
             direct_atlas,
             direct_handoff,
             direct_intermediate,
-        })
+        }
+    }
+
+    /// Every texture of the generation, each array layer of which a new
+    /// generation's zeroing writes.
+    pub(super) fn textures(&self) -> impl Iterator<Item = (&GpuTexture, wgpu::TextureFormat)> {
+        let composed = [
+            &self.direct_atlas,
+            &self.direct_handoff,
+            &self.direct_intermediate,
+        ];
+        [
+            (&self.base, self.base_format),
+            (&self.total, wgpu::TextureFormat::Rgba16Float),
+        ]
+        .into_iter()
+        .chain(self.direct_base.iter().zip(self.direct_format))
+        .chain(
+            composed
+                .into_iter()
+                .flatten()
+                .map(|pool| (&pool.texture, wgpu::TextureFormat::Rgba16Float)),
+        )
     }
 
     /// Binding-15 views for the two sample bind groups: the shared group 3
@@ -178,6 +207,44 @@ impl DenseTextures {
             handoff: self.direct_handoff.as_ref(),
             intermediate: self.direct_intermediate.as_ref(),
         }
+    }
+}
+
+/// What a dense generation's textures are: the level's formats and which
+/// direct pools it composes. Fixed for the level, so a growth's generation
+/// takes the live one's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct DenseFormats {
+    pub(super) base: wgpu::TextureFormat,
+    pub(super) direct: Option<wgpu::TextureFormat>,
+    /// The direct promotion-free and handoff pools exist.
+    pub(super) composed: bool,
+    /// Pass A's intermediate pool exists (id 45).
+    pub(super) intermediate: bool,
+}
+
+impl DenseFormats {
+    pub(super) fn of(
+        base: &ShStreamBaseMetadata,
+        sources: &ShStreamSourceMetadata,
+        direct_compose_required: bool,
+    ) -> Result<Self, ShResidencyDrainError> {
+        let direct = sources
+            .direct
+            .as_ref()
+            .map(|direct| texture_format(direct.irradiance_format))
+            .transpose()?;
+        if direct_compose_required && direct.is_none() {
+            return Err(ShResidencyDrainError::GpuCapacity {
+                reason: "streamed direct compose has no id-35 base atlas",
+            });
+        }
+        Ok(Self {
+            base: texture_format(base.irradiance_format)?,
+            direct,
+            composed: direct_compose_required,
+            intermediate: direct_compose_required && sources.animated_direct_delta.is_some(),
+        })
     }
 }
 

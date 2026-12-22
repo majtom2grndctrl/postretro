@@ -297,6 +297,7 @@ impl Renderer {
         });
         queue.write_buffer(&full.uniform_buffer, 0, &data);
         full.planar_reflection.upload_camera(queue, &data);
+        full.mesh_pass.write_viewmodel_main_uniform(queue, &data);
         full.last_camera_position = camera_position;
         full.last_view_proj = view_proj;
         // Cache this frame's `time` so the skinned-mesh group-2 params uniform
@@ -307,8 +308,8 @@ impl Renderer {
         // recomputed at the mesh draw.
         full.mesh_dynamic_time = time;
 
-        // Mesh dynamic-direct uniform (group 4 binding 16). The mesh path reads
-        // a trimmed camera uniform (no group-0 tail), so its direct scale and
+        // Mesh dynamic-direct uniform (group 4 binding 16). The mesh reads only
+        // group 0's camera fields and specular style, so its direct scale and
         // level-fixed `has_direct` flag reach it through this dedicated uniform.
         let Some(level) = level.as_mut() else {
             return;
@@ -333,7 +334,7 @@ impl Renderer {
         let view_projection = viewmodel_projection(aspect) * view_matrix;
         let Self { queue, full, .. } = self;
         let full = full
-            .as_ref()
+            .as_mut()
             .expect("update_viewmodel_view_projection requires full-ready renderer");
         full.mesh_pass
             .write_viewmodel_view_projection(queue, view_projection);

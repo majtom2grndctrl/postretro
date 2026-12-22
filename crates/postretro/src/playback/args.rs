@@ -5,11 +5,13 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use postretro_camera_route::POSE_FILE_MAGIC;
+use postretro_level_format::lightmap_pool::PerPool;
 use postretro_renderer::PresentChoice;
 
 use crate::startup::camera_route_flags::{
     CAMERA_ROUTE_FLAG, CAMERA_ROUTE_HOLD_FLAG, CAMERA_ROUTE_PACING_FLAG, CAMERA_ROUTE_REPORT_FLAG,
-    CAMERA_ROUTE_STALL_TIMEOUT_FLAG, PRESENT_MODE_FLAG, RECORD_CAMERA_ROUTE_FLAG,
+    CAMERA_ROUTE_STALL_TIMEOUT_FLAG, LIGHTMAP_FIRST_GENERATION_FLAG, PRESENT_MODE_FLAG,
+    RECORD_CAMERA_ROUTE_FLAG, SH_FIRST_GENERATION_FLAG,
 };
 use crate::startup::cli_flags::CONNECT_FLAG;
 
@@ -168,6 +170,49 @@ pub(crate) fn present_choice(args: &[String]) -> Result<PresentChoice, String> {
         Some("no-vsync") => Ok(PresentChoice::NoVsync),
         Some(other) => Err(format!(
             "{PRESENT_MODE_FLAG} {other:?} is not vsync or no-vsync"
+        )),
+    }
+}
+
+/// `--lightmap-first-generation <lightmap>,<mask>`: each streamed lightmap
+/// pool's first generation in layers, for every level the session loads, in
+/// place of the level's own sizing. It applies to any session, a route or
+/// not, and is for growth tests: a pool seeded small grows on a walk. Both
+/// figures are whole numbers from 1; a level with no mask pool ignores the
+/// second, and the device's array-layer limit still bounds each.
+pub(crate) fn lightmap_first_generation(args: &[String]) -> Result<PerPool<Option<u32>>, String> {
+    let Some(value) = flag_value(args, LIGHTMAP_FIRST_GENERATION_FLAG)? else {
+        return Ok(PerPool::default());
+    };
+    let layers = |figure: &str| figure.parse::<u32>().ok().filter(|layers| *layers >= 1);
+    match value
+        .split_once(',')
+        .map(|(lightmap, mask)| (layers(lightmap), layers(mask)))
+    {
+        Some((Some(lightmap), Some(mask))) => Ok(PerPool {
+            lightmap: Some(lightmap),
+            mask: Some(mask),
+        }),
+        _ => Err(format!(
+            "{LIGHTMAP_FIRST_GENERATION_FLAG} {value:?} is not two whole numbers of layers from 1, \
+             lightmap then mask, as in 2,2"
+        )),
+    }
+}
+
+/// `--sh-first-generation <slots>`: each streamed level's first SH dense
+/// generation, a whole number of slots from 1, in place of the level's own
+/// sizing: a growth test, so a walk grows the pool. The device's limits and
+/// the level's own sizing still bound it.
+pub(crate) fn sh_first_generation(args: &[String]) -> Result<Option<u32>, String> {
+    let Some(value) = flag_value(args, SH_FIRST_GENERATION_FLAG)? else {
+        return Ok(None);
+    };
+    match value.parse::<u32>() {
+        Ok(slots) if slots >= 1 => Ok(Some(slots)),
+        _ => Err(format!(
+            "{SH_FIRST_GENERATION_FLAG} {value:?} is not a whole number of dense slots from 1, \
+             as in 64"
         )),
     }
 }
@@ -536,6 +581,72 @@ mod tests {
         ] {
             let error = present_choice(&args(list)).unwrap_err();
             assert!(error.contains(PRESENT_MODE_FLAG), "{list:?}: {error}");
+        }
+    }
+
+    #[test]
+    fn lightmap_first_generation_reads_one_figure_per_pool_in_either_form() {
+        assert_eq!(
+            lightmap_first_generation(&args(&["map.prl"])),
+            Ok(PerPool::default()),
+            "absent, each level keeps its own sizing"
+        );
+        let seeded = PerPool {
+            lightmap: Some(2),
+            mask: Some(3),
+        };
+        for list in [
+            &["--lightmap-first-generation", "2,3", "map.prl"][..],
+            &["--lightmap-first-generation=2,3"][..],
+        ] {
+            assert_eq!(
+                lightmap_first_generation(&args(list)),
+                Ok(seeded),
+                "{list:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn sh_first_generation_reads_slots_in_either_form_and_refuses_a_bad_value() {
+        assert_eq!(sh_first_generation(&args(&["map.prl"])), Ok(None));
+        for list in [
+            &["map.prl", "--sh-first-generation", "64"][..],
+            &["map.prl", "--sh-first-generation=64"][..],
+        ] {
+            assert_eq!(sh_first_generation(&args(list)), Ok(Some(64)));
+        }
+        for bad in ["0", "-1", "x", ""] {
+            let error =
+                sh_first_generation(&args(&["map.prl", &format!("--sh-first-generation={bad}")]))
+                    .unwrap_err();
+            assert!(error.contains(SH_FIRST_GENERATION_FLAG), "{error}");
+        }
+    }
+
+    #[test]
+    fn lightmap_first_generation_refuses_a_missing_or_malformed_value_naming_the_flag() {
+        for list in [
+            &["--lightmap-first-generation"][..],
+            &["--lightmap-first-generation", "--windowed"][..],
+            &["--lightmap-first-generation", "2"][..],
+            &["--lightmap-first-generation", "0,2"][..],
+            &["--lightmap-first-generation", "2,0"][..],
+            &["--lightmap-first-generation", "2,3,4"][..],
+            &["--lightmap-first-generation", "two,3"][..],
+            &["--lightmap-first-generation", "-1,3"][..],
+            &["--lightmap-first-generation", " 2,3"][..],
+            &["--lightmap-first-generation=2,"][..],
+            &[
+                "--lightmap-first-generation=2,2",
+                "--lightmap-first-generation=3,3",
+            ][..],
+        ] {
+            let error = lightmap_first_generation(&args(list)).unwrap_err();
+            assert!(
+                error.contains(LIGHTMAP_FIRST_GENERATION_FLAG),
+                "{list:?}: {error}"
+            );
         }
     }
 

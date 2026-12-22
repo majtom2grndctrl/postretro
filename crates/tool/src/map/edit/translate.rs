@@ -1,105 +1,39 @@
 //! A brush translated as TrenchBroom 2026.2 translates it with texture lock
-//! on: each face's three stored points move and snap within 0.001, each
-//! offset keeps the texel under the face centre in place, wrapped by the
-//! texture's size, and the faces re-sort by plane. Valve 220 faces also
-//! turn their rotation field by the angle from the `u` axis to the `v` axis
-//! about the face normal, as `ParallelUVCoordSystem::transform` does on any
-//! transform; the axes themselves stay.
+//! on: each face's three stored points move and snap within 0.001, its
+//! texture fields follow the general texture lock (`edit::uv`) for a pure
+//! translation, and the faces re-sort by plane. On a Valve 220 face that
+//! keeps the axes and the texel under the face centre, and turns the
+//! rotation field by the angle from `u` to `v`, as TrenchBroom's lock does
+//! on any transform.
 //!
-//! TrenchBroom computes texture coordinates in `f32`; this module does the
-//! same where the written text depends on it.
+//! The file also exports `locked_surface`, one face's texture fields for a
+//! brush moved (used by `push` and by faces carried into linked copies),
+//! `centres`, the point texture lock holds still, and `face_order`, the
+//! plane sort `exact/write.rs` reuses.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 use std::cmp::Ordering;
 
-use glam::DVec3;
+use glam::{DMat3, DVec3};
 
-use crate::map::document::{Brush, Face, SurfaceField};
+use super::uv::{self, parallel};
+use crate::map::document::{Brush, Face, Surface};
 use crate::map::geometry::{Hull, Plane};
-use crate::map::query::diff::lock::paraxial_axes;
+use crate::map::merge::linked::Motion;
 use crate::map::query::diff::textures::Size;
-use crate::map::style::correct;
+use crate::map::vm;
 
-/// Field positions on a Valve 220 face line: `[ ux uy uz uo ] [ vx vy vz
-/// vo ] rotation sx sy`.
-const VALVE_U: usize = 1;
-const VALVE_V: usize = 7;
-const VALVE_ROTATION: usize = 12;
-/// On a Standard line: `uo vo rotation sx sy`.
-const STANDARD_ROTATION: usize = 2;
-
-fn number(fields: &[SurfaceField], at: usize) -> Option<f64> {
-    match fields.get(at)? {
-        SurfaceField::Number(value) => Some(*value),
-        SurfaceField::Word(_) => None,
-    }
-}
-
-/// An `f32` as the `f64` its shortest text reads back as, so it prints as
-/// TrenchBroom prints the float (`0.1`, not `0.10000000149011612`).
-fn from_f32(value: f32) -> f64 {
-    format!("{value}").parse().unwrap_or(f64::from(value))
-}
-
-/// `vm::normalize_degrees`: into `[0, 360)`.
-pub(crate) fn normalize_degrees(degrees: f64) -> f64 {
-    let wrapped = degrees % 360.0;
-    if wrapped < 0.0 {
-        wrapped + 360.0
-    } else {
-        wrapped
-    }
-}
-
-/// `vm::measure_angle(v, axis, up)` in degrees: the angle from `axis` to
-/// `v`, counter-clockwise about `up`.
-fn measure_angle(v: DVec3, axis: DVec3, up: DVec3) -> f64 {
-    let cos = v.dot(axis);
-    if (cos - 1.0).abs() < 1e-12 {
-        return 0.0;
-    }
-    if (cos + 1.0).abs() < 1e-12 {
-        return 180.0;
-    }
-    let angle = cos.clamp(-1.0, 1.0).acos().to_degrees();
-    if axis.cross(v).dot(up) >= 0.0 {
-        angle
-    } else {
-        360.0 - angle
-    }
-}
-
-/// The rotation field a Valve 220 face writes after any transform with
-/// texture lock: `rotation` turned by the angle from `u` to the transformed
-/// `v` about the face normal. A translation leaves `v` as it was.
+/// The rotation field a Valve 220 face writes after a translation with
+/// texture lock: `rotation` turned by the angle from `u` to `v` about the
+/// face's `normal`.
 pub(crate) fn lock_rotation(rotation: f64, axes: [DVec3; 2], normal: DVec3) -> f64 {
-    let (u, v) = (axes[0].normalize_or_zero(), axes[1].normalize_or_zero());
-    let turned = rotation as f32 as f64 + measure_angle(v, u, normal);
-    from_f32(correct(normalize_degrees(turned), 4) as f32)
-}
-
-/// `BrushFaceAttributes::modOffset`: wrapped by the texture size,
-/// truncating toward zero.
-fn wrap(offset: f32, size: u32) -> f32 {
-    let size = size as f32;
-    offset - (offset / size).trunc() * size
-}
-
-/// The new offset on one texture axis: the texel under `centre` stays.
-fn locked_offset(
-    offset: f64,
-    axis: DVec3,
-    scale: f64,
-    centre: DVec3,
-    delta: DVec3,
-    size: u32,
-) -> f64 {
-    let scale = if scale == 0.0 { 1.0 } else { scale };
-    let axis = axis / scale;
-    let old = centre.dot(axis) as f32 + offset as f32;
-    let new = (centre + delta).dot(axis) as f32;
-    from_f32(correct(f64::from(wrap(old - new, size)), 4) as f32)
+    uv::from_f32(parallel::turned_rotation(
+        rotation as f32,
+        axes,
+        normal,
+        &vm::Mat4::IDENTITY,
+    ))
 }
 
 /// `face` moved by `delta`; `centre` is its centre before the move, `size`
@@ -109,74 +43,30 @@ fn translate_face(face: &Face, delta: DVec3, centre: DVec3, size: Size) -> Face 
     for point in &mut moved.points {
         let shifted = *point + delta;
         *point = DVec3::new(
-            correct(shifted.x, 0),
-            correct(shifted.y, 0),
-            correct(shifted.z, 0),
+            vm::correct(shifted.x, 0),
+            vm::correct(shifted.y, 0),
+            vm::correct(shifted.z, 0),
         );
     }
     moved.source.text = None;
-    let normal = Plane::from_points(&face.points).map_or(DVec3::ZERO, |plane| plane.normal);
-    let valve = moved.surface.states_axes();
-    let fields = &mut moved.surface.fields;
-    if valve {
-        let read = fields.clone();
-        let axis = |at: usize| -> Option<DVec3> {
-            Some(DVec3::new(
-                number(&read, at)?,
-                number(&read, at + 1)?,
-                number(&read, at + 2)?,
-            ))
-        };
-        let (Some(u), Some(v)) = (axis(VALVE_U), axis(VALVE_V)) else {
-            return moved;
-        };
-        let (Some(rotation), Some(su), Some(sv)) = (
-            number(fields, VALVE_ROTATION),
-            number(fields, VALVE_ROTATION + 1),
-            number(fields, VALVE_ROTATION + 2),
-        ) else {
-            return moved;
-        };
-        for (at, axis, scale, size) in
-            [(VALVE_U + 3, u, su, size[0]), (VALVE_V + 3, v, sv, size[1])]
-        {
-            if let Some(offset) = number(fields, at) {
-                fields[at] =
-                    SurfaceField::Number(locked_offset(offset, axis, scale, centre, delta, size));
-            }
-        }
-        fields[VALVE_ROTATION] = SurfaceField::Number(lock_rotation(rotation, [u, v], normal));
-    } else {
-        let (Some(rotation), Some(su), Some(sv)) = (
-            number(fields, STANDARD_ROTATION),
-            number(fields, STANDARD_ROTATION + 1),
-            number(fields, STANDARD_ROTATION + 2),
-        ) else {
-            return moved;
-        };
-        let axes = paraxial_axes(normal, rotation);
-        for (at, axis, scale, size) in [(0, axes[0], su, size[0]), (1, axes[1], sv, size[1])] {
-            if let Some(offset) = number(fields, at) {
-                fields[at] =
-                    SurfaceField::Number(locked_offset(offset, axis, scale, centre, delta, size));
-            }
-        }
-    }
+    let motion = Motion {
+        rotation: DMat3::IDENTITY,
+        translation: delta,
+    };
+    moved.surface = uv::transform(face, centre, &motion, size);
     moved
 }
 
 /// Each face's centre: the average of its polygon's vertices, as
-/// TrenchBroom takes it; the average of its three points where the brush
-/// bounds no solid.
-fn centres(brush: &Brush) -> Vec<DVec3> {
-    let planes: Vec<Option<Plane>> = brush
-        .faces
+/// TrenchBroom takes it; the average of its three points where the faces
+/// bound no solid. Texture lock keeps the texel there.
+pub(crate) fn centres(faces: &[Face]) -> Vec<DVec3> {
+    let planes: Vec<Option<Plane>> = faces
         .iter()
         .map(|face| Plane::from_points(&face.points))
         .collect();
     let hull = Hull::of(&planes);
-    brush
-        .faces
+    faces
         .iter()
         .enumerate()
         .map(|(line, face)| {
@@ -193,7 +83,7 @@ fn centres(brush: &Brush) -> Vec<DVec3> {
 
 /// TrenchBroom's face order: by boundary normal, x then y then z, then by
 /// plane distance.
-fn face_order(a: &Face, b: &Face) -> Ordering {
+pub(crate) fn face_order(a: &Face, b: &Face) -> Ordering {
     // TrenchBroom compares values, so `-0` equals `0`; `total_cmp` alone
     // would put a `-0` component first and skip the components after it.
     let by = |a: f64, b: f64| (a + 0.0).total_cmp(&(b + 0.0));
@@ -208,10 +98,18 @@ fn face_order(a: &Face, b: &Face) -> Ordering {
     }
 }
 
+/// Face line `line` of a brush holding `faces`, with its texture fields as
+/// `move` writes them for the whole brush moved by `delta`: texture lock
+/// about the face's centre in that brush. Its points are left to the caller.
+pub(crate) fn locked_surface(faces: &[Face], line: usize, delta: DVec3, size: Size) -> Surface {
+    let centre = centres(faces)[line];
+    translate_face(&faces[line], delta, centre, size).surface
+}
+
 /// Move `brush` by `delta` with texture lock, `size` giving each texture's
 /// size. Its label and the text around it stay; every face line reprints.
 pub(crate) fn translate_brush(brush: &mut Brush, delta: DVec3, size: impl Fn(&str) -> Size) {
-    let centres = centres(brush);
+    let centres = centres(&brush.faces);
     let mut faces: Vec<Face> = brush
         .faces
         .iter()
@@ -270,36 +168,119 @@ mod tests {
         assert_eq!(face_order(&up, &down), Ordering::Greater);
     }
 
+    /// Dev-map brushes moved by [`REGRESSION_DELTAS`], one line per map: a
+    /// hash of the map's text and the texture sizes its moves wrap by, then
+    /// a hash of the moved face lines, recorded from the general
+    /// texture-lock rule (`edit::uv`). Valve 220 lines equal the bytes a
+    /// plain translation wrote before the rule existed; Standard lines
+    /// follow TrenchBroom v2026.2 (`vm::correct`, the `f32` scale,
+    /// `rotateAxes`). A map or a texture that changed, or a new map, has no
+    /// recorded line and is unchecked. A recorded map whose lines differ
+    /// means translation lock no longer writes what it did: find the lines
+    /// before re-recording.
+    const RECORDED: &str = include_str!("../../../tests/fixtures/map/translation-golden.tsv");
+
+    /// A whole-unit move, a mixed-sign one and a fractional one.
+    const REGRESSION_DELTAS: [DVec3; 3] = [
+        DVec3::new(16.0, 32.0, 48.0),
+        DVec3::new(-24.0, 40.0, -8.0),
+        DVec3::new(0.5, -1.25, 7.0),
+    ];
+
+    /// The tracked dev maps. TrenchBroom's `autosave/` copies are left out:
+    /// they are local, untracked files and would make the digest differ per
+    /// machine.
+    fn tracked_dev_maps() -> Vec<std::path::PathBuf> {
+        let crate_root = std::path::PathBuf::from(
+            std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"),
+        );
+        crate::map::document_tests::maps_under(&crate_root.join("../../content/dev/maps"))
+    }
+
+    /// Pure translation through the general rule writes the recorded lines
+    /// for every recorded dev map: Valve 220 lines as a plain translation
+    /// wrote them before the rule, Standard lines as TrenchBroom v2026.2
+    /// writes them. To record, run it with
+    /// `POSTRETRO_TRANSLATION_GOLDEN_RECORD` naming the file to write.
+    #[test]
+    fn translation_through_the_general_rule_matches_shipped_move() {
+        let recorded: std::collections::HashMap<&str, &str> = RECORDED
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .filter_map(|line| line.split_once('\t'))
+            .collect();
+        let mut fresh = std::collections::BTreeSet::new();
+        let mut checked = 0usize;
+        for path in &tracked_dev_maps() {
+            let text = std::fs::read_to_string(path).expect("a dev map reads");
+            let mut input = blake3::Hasher::new();
+            input.update(text.as_bytes());
+            let document = crate::map::document::Document::parse(text)
+                .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+            let sizes = crate::map::query::diff::textures::TextureSizes::for_map(path);
+            let brushes = || document.entities.iter().flat_map(|entity| &entity.brushes);
+            let textures: std::collections::BTreeSet<&str> = brushes()
+                .flat_map(|brush| &brush.faces)
+                .map(|face| face.surface.texture.as_str())
+                .collect();
+            for texture in textures {
+                input.update(format!("{texture} {:?}\n", sizes.size(texture)).as_bytes());
+            }
+            let mut output = blake3::Hasher::new();
+            let mut lines = 0usize;
+            for brush in brushes() {
+                for delta in REGRESSION_DELTAS {
+                    let mut moved = brush.clone();
+                    translate_brush(&mut moved, delta, |texture| sizes.size(texture));
+                    for face in &moved.faces {
+                        output.update(crate::map::style::face_line(face, "\n").as_bytes());
+                        lines += 1;
+                    }
+                }
+            }
+            let (input, output) = (input.finalize().to_hex(), output.finalize().to_hex());
+            if let Some(&expected) = recorded.get(input.as_str()) {
+                assert_eq!(output.as_str(), expected, "{}", path.display());
+                checked += lines;
+            }
+            fresh.insert(format!("{input}\t{output}\n"));
+        }
+        if let Some(path) = std::env::var_os("POSTRETRO_TRANSLATION_GOLDEN_RECORD") {
+            let mut text = String::from("# Dev-map brushes moved by `move` (edit/translate.rs).\n");
+            text.extend(fresh);
+            std::fs::write(path, text).expect("the record writes");
+            return;
+        }
+        assert!(
+            checked > 100_000,
+            "only {checked} face lines are recorded; look over the maps that changed and re-record"
+        );
+    }
+
     #[test]
     fn offsets_keep_the_centre_texel_and_wrap_toward_zero() {
+        // A floor face, u = +x at scale 1, its u offset after `delta`.
+        let u_offset = |offset: f64, centre: DVec3, delta: DVec3, size: Size| {
+            let text = format!(
+                "{{\n\"classname\" \"worldspawn\"\n{{\n( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) wall [ 1 0 0 {offset} ] [ 0 -1 0 0 ] 0 1 1\n}}\n}}\n"
+            );
+            let document = crate::map::document::Document::parse(text).expect("a face line");
+            let floor = &document.entities[0].brushes[0].faces[0];
+            let moved = translate_face(floor, delta, centre, size);
+            match moved.surface.fields[4] {
+                crate::map::document::SurfaceField::Number(value) => value,
+                ref other => panic!("{other:?}"),
+            }
+        };
+        let east = DVec3::new(8.0, 0.0, 0.0);
         // 8 units along u on a 64-texel texture at scale 1.
-        let offset = locked_offset(
-            0.0,
-            DVec3::X,
-            1.0,
-            DVec3::new(32.0, 0.0, 0.0),
-            DVec3::new(8.0, 0.0, 0.0),
-            64,
+        assert_eq!(
+            u_offset(0.0, DVec3::new(32.0, 0.0, 0.0), east, [64, 64]),
+            -8.0
         );
-        assert_eq!(offset, -8.0);
-        let offset = locked_offset(
-            -60.0,
-            DVec3::X,
-            1.0,
-            DVec3::ZERO,
-            DVec3::new(8.0, 0.0, 0.0),
-            64,
-        );
-        assert_eq!(offset, -4.0);
+        assert_eq!(u_offset(-60.0, DVec3::ZERO, east, [64, 64]), -4.0);
         // A missing texture wraps by one texel.
-        let offset = locked_offset(
-            0.0,
-            DVec3::X,
-            1.0,
-            DVec3::ZERO,
-            DVec3::new(8.5, 0.0, 0.0),
-            1,
-        );
-        assert_eq!(offset, -0.5);
+        let half = DVec3::new(8.5, 0.0, 0.0);
+        assert_eq!(u_offset(0.0, DVec3::ZERO, half, [1, 1]), -0.5);
     }
 }

@@ -1,5 +1,5 @@
-// One class's slots, its flat level-id → slot map, and the ordered writes one install or eviction batch issues.
-// See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency) · context/lib/resource_management.md §5.3
+// One class's slots, its flat level-id → slot map, and what placing and landing an install or eviction batch changes in each.
+// See: context/lib/rendering_pipeline.md §4 (Reflection-probe residency) · context/lib/resource_management.md §5.3
 
 use bytemuck::{Pod, Zeroable};
 
@@ -71,9 +71,9 @@ pub fn resolve_probe_slot(map: &[ProbeSlotEntry], probe: u32) -> u32 {
     }
 }
 
-/// One GPU write a batch issues, in the order the renderer must issue them.
-/// Every write is a queue write; a submission boundary may fall between any
-/// two, and a frame may read the state any prefix leaves.
+/// One GPU write an eviction or install makes, in the order the pool's writes
+/// must reach the GPU. A submission boundary may fall between any two, and a
+/// frame may read the state any prefix leaves.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ProbePoolWrite {
     /// An eviction: clear `probe`'s map entry, before any write reuses its
@@ -97,15 +97,50 @@ pub struct ProbePoolBatch {
     pub refused: Vec<u32>,
 }
 
-/// One class's pool: which level probe each slot holds and each level
+/// A probe that gave up its slot: its entry clear and row free wait for the
+/// drain that lands them ([`ProbeSlotMap::land_eviction`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProbeEviction {
+    pub probe: u32,
+    pub slot: u32,
+}
+
+/// A probe given a slot, its tiles and row still to land there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProbePlacement {
+    pub probe: u32,
+    pub slot: u32,
+    /// Numbers this placement alone: a later one, of the same probe into the
+    /// same slot too, takes another number.
+    pub serial: u64,
+}
+
+/// What one batch gives up and takes, nothing of it landed, and the installs
+/// no free slot took. Every eviction lands before any placement.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProbePlacements {
+    pub evictions: Vec<ProbeEviction>,
+    pub placed: Vec<ProbePlacement>,
+    pub refused: Vec<u32>,
+}
+
+/// One class's pool: which level probe each slot is given to, and each level
 /// probe's map entry. Slots are storage: a slot has no position, and an
 /// install takes the lowest free slot, whatever the probe or the camera.
+///
+/// The two move apart when installs stream: [`Self::place`] gives and takes
+/// slots at once, and an entry changes only where its batch lands. Batches
+/// land in the order they were placed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProbeSlotMap {
-    /// Per slot, the level probe it holds.
-    holders: Vec<Option<u32>>,
-    /// Per level probe, its map entry once the batch's writes land.
+    /// Per slot, the placement it is given to.
+    holders: Vec<Option<ProbePlacement>>,
+    /// Per level probe, the slot it is given, landed or not.
+    given: Vec<Option<u32>>,
+    /// Per level probe, its map entry once every landed write is in.
     entries: Vec<ProbeSlotEntry>,
+    /// Placements so far.
+    placements: u64,
 }
 
 impl ProbeSlotMap {
@@ -114,7 +149,9 @@ impl ProbeSlotMap {
     pub fn new(probe_count: usize, slot_count: usize) -> Self {
         Self {
             holders: vec![None; slot_count],
+            given: vec![None; probe_count],
             entries: vec![ProbeSlotEntry::NON_RESIDENT; probe_count],
+            placements: 0,
         }
     }
 
@@ -123,72 +160,135 @@ impl ProbeSlotMap {
     }
 
     /// The map, one entry per level probe, as the GPU holds it once every
-    /// planned write has landed.
+    /// landed write is in.
     pub fn entries(&self) -> &[ProbeSlotEntry] {
         &self.entries
     }
 
-    /// The slot holding `probe`, while resident.
+    /// The slot readers draw `probe` from, while its entry names one.
     pub fn slot_of(&self, probe: u32) -> Option<u32> {
         let entry = self.entries.get(probe as usize)?.slot;
         (entry & PROBE_SLOT_RESIDENT != 0).then_some(entry & PROBE_SLOT_MASK)
     }
 
-    /// The probe `slot` holds, if any.
+    /// The slot `probe` is given, landed or not, if any.
+    pub fn given_slot(&self, probe: u32) -> Option<u32> {
+        self.given.get(probe as usize).copied().flatten()
+    }
+
+    /// The probe `slot` is given to, landed or not, if any.
     pub fn holder(&self, slot: u32) -> Option<u32> {
-        self.holders.get(slot as usize).copied().flatten()
+        let holder = self.holders.get(slot as usize).copied().flatten()?;
+        Some(holder.probe)
     }
 
-    /// Resident probes.
+    /// Slots whose probe readers can draw: given, and its entry landed.
     pub fn resident(&self) -> usize {
-        self.holders.iter().flatten().count()
+        self.holders
+            .iter()
+            .flatten()
+            .filter(|holder| self.slot_of(holder.probe) == Some(holder.slot))
+            .count()
     }
 
-    /// Plan one batch: evict each resident probe of `evict`, then install
-    /// each non-resident probe of `install` into the lowest free slot, its
-    /// entry recording `mode`'s install time: in play the probe's whole
-    /// reflection stack fades in from 0 on the frame at that time, restarting
-    /// on every reinstall; a settled install draws at full weight.
+    /// Take back the slot of each probe of `evict` that has one, then give
+    /// each probe of `install` without one the lowest free slot. Changes no
+    /// entry: land each eviction and then each placement, in the order of the
+    /// batches that made them.
     ///
-    /// Ordering: every eviction's entry clear precedes every install's
-    /// writes, so no slot is reused while an entry still names it; an
-    /// install's entry is set after its tiles and row, so it lands in their
-    /// submission or a later one. An install moves its probe's whole record
-    /// at once. A probe already resident, or past the level, installs
-    /// nothing; an install with no free slot is refused.
-    pub fn plan(
-        &mut self,
-        evict: &[u32],
-        install: &[u32],
-        mode: ProbeInstallMode,
-    ) -> ProbePoolBatch {
-        let installed = mode.install_time();
-        let mut batch = ProbePoolBatch::default();
+    /// An install moves its probe's whole record at once. A probe already
+    /// given a slot, or past the level, takes none; an install with no free
+    /// slot is refused.
+    pub fn place(&mut self, evict: &[u32], install: &[u32]) -> ProbePlacements {
+        let mut batch = ProbePlacements::default();
         for &probe in evict {
-            let Some(slot) = self.slot_of(probe) else {
+            let Some(slot) = self.given.get_mut(probe as usize).and_then(Option::take) else {
                 continue;
             };
-            self.entries[probe as usize] = ProbeSlotEntry::NON_RESIDENT;
             self.holders[slot as usize] = None;
-            batch.writes.push(ProbePoolWrite::ClearEntry { probe });
-            batch.writes.push(ProbePoolWrite::FreeRow { slot });
+            batch.evictions.push(ProbeEviction { probe, slot });
         }
         for &probe in install {
-            if probe as usize >= self.entries.len() || self.slot_of(probe).is_some() {
+            if self.given.get(probe as usize) != Some(&None) {
                 continue;
             }
             let Some(slot) = self.holders.iter().position(Option::is_none) else {
                 batch.refused.push(probe);
                 continue;
             };
-            let slot = slot as u32;
-            let entry = ProbeSlotEntry::resident(slot, installed);
-            self.holders[slot as usize] = Some(probe);
-            self.entries[probe as usize] = entry;
-            batch.writes.push(ProbePoolWrite::Tiles { probe, slot });
-            batch.writes.push(ProbePoolWrite::Row { probe, slot });
-            batch.writes.push(ProbePoolWrite::SetEntry { probe, entry });
+            self.placements += 1;
+            let placement = ProbePlacement {
+                probe,
+                slot: slot as u32,
+                serial: self.placements,
+            };
+            self.holders[slot] = Some(placement);
+            self.given[probe as usize] = Some(placement.slot);
+            batch.placed.push(placement);
         }
         batch
+    }
+
+    /// `eviction`'s turn to land: its entry clears and its row reads free. It
+    /// lands behind the batch that installed the probe, and ahead of any that
+    /// reuses its slot or installs the probe again.
+    pub fn land_eviction(&mut self, eviction: ProbeEviction) -> [ProbePoolWrite; 2] {
+        let ProbeEviction { probe, slot } = eviction;
+        self.entries[probe as usize] = ProbeSlotEntry::NON_RESIDENT;
+        [
+            ProbePoolWrite::ClearEntry { probe },
+            ProbePoolWrite::FreeRow { slot },
+        ]
+    }
+
+    /// `placement`'s tiles and row have landed: the entry that shows it, its
+    /// fade starting at `mode`'s install time. In play the probe's whole
+    /// reflection stack fades in from 0 on the frame at that time, restarting
+    /// on every reinstall; a settled install draws at full weight. `None`, and
+    /// no entry, for a probe that left its slot since it was placed, whoever
+    /// holds that slot now.
+    pub fn land_placement(
+        &mut self,
+        placement: ProbePlacement,
+        mode: ProbeInstallMode,
+    ) -> Option<ProbePoolWrite> {
+        let ProbePlacement { probe, slot, .. } = placement;
+        if self.holders[slot as usize] != Some(placement) {
+            return None;
+        }
+        let entry = ProbeSlotEntry::resident(slot, mode.install_time());
+        self.entries[probe as usize] = entry;
+        Some(ProbePoolWrite::SetEntry { probe, entry })
+    }
+
+    /// [`Self::place`] and land at once: an all-resident load, whose writes
+    /// all go in one sequence.
+    ///
+    /// Ordering: every eviction's entry clear precedes every install's
+    /// writes, so no slot is reused while an entry still names it; an
+    /// install's entry is set after its tiles and row, so it lands in their
+    /// submission or a later one.
+    pub fn plan(
+        &mut self,
+        evict: &[u32],
+        install: &[u32],
+        mode: ProbeInstallMode,
+    ) -> ProbePoolBatch {
+        let ProbePlacements {
+            evictions,
+            placed,
+            refused,
+        } = self.place(evict, install);
+        let mut writes = Vec::with_capacity(evictions.len() * 2 + placed.len() * 3);
+        for eviction in evictions {
+            writes.extend(self.land_eviction(eviction));
+        }
+        for placement in placed {
+            let ProbePlacement { probe, slot, .. } = placement;
+            writes.push(ProbePoolWrite::Tiles { probe, slot });
+            writes.push(ProbePoolWrite::Row { probe, slot });
+            writes.extend(self.land_placement(placement, mode));
+        }
+        ProbePoolBatch { writes, refused }
     }
 }

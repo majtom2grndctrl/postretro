@@ -211,14 +211,14 @@ fn s20_hysteresis_runs_from_leaving_demand_not_from_entering_the_cell() {
     let mut pools = Pools::new(&controller, 2);
     step(&mut controller, &set, &view(0, &[0, 2]), 0.0);
     pools.fill(&mut controller);
-    assert!(controller.is_resident(WATER, 1));
+    assert!(controller.is_planned(WATER, 1));
     // The camera stays in cell 0; at 5 s cell 2 leaves the drawn set.
     for (now, evicted) in [(5.0, false), (6.9, false), (7.0, true)] {
         step(&mut controller, &set, &view(0, &[0]), now);
         let plan = pools.drain(&mut controller, WATER, &[]);
         assert_eq!(plan.evict == [1], evicted, "at {now} s: {plan:?}");
     }
-    assert!(controller.is_resident(WATER, 0));
+    assert!(controller.is_planned(WATER, 0));
 }
 
 // An install's slot is the lowest free one, whatever the probe,
@@ -379,7 +379,7 @@ fn s11_a_mixed_probes_classes_reside_independently() {
     let world = pools.drain(&mut controller, WORLD, &[0, 1, 2]);
     assert_eq!(world.install, [0, 2]);
     assert_eq!(world.dropped, [1]);
-    assert!(controller.is_resident(WATER, 1) && !controller.is_resident(WORLD, 1));
+    assert!(controller.is_planned(WATER, 1) && !controller.is_planned(WORLD, 1));
     assert_eq!(controller.unsettled(), Some(0));
 }
 

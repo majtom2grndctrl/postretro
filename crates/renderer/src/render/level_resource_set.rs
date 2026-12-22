@@ -482,8 +482,8 @@ impl Renderer {
     }
 
     /// Evict then install probes of `class` in the active level's pool from
-    /// `section`'s records and tiles, the writes issued through the queue as
-    /// the probe drain issues them, installs fading from `mode`'s start.
+    /// `section`'s records and tiles, the writes issued through the queue at
+    /// once in landing order, installs fading from `mode`'s start.
     /// Tests drive the pools through it; production drains through
     /// [`Renderer::drain_reflection_probe_residency`].
     #[cfg(test)]

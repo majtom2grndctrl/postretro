@@ -762,6 +762,10 @@
   export type NpcStateUpdateArgs = { aggro?: boolean };
   /** Brain-driven characters that are not players, whatever their faction sentiment. Opaque: no members, no length. Commands run on the host and in single player only. */
   export interface NpcGroup {
+    /** Queue a declared set for the next authoritative tick; the matching NPCs are captured when the step runs. */
+    equip(set: Equipment): GroupCommand;
+    /** Queue an explicit carried-weapon switch for the next authoritative tick; the matching NPCs are captured when the step runs. */
+    wield(weapon: WeaponEntityDescriptor): GroupCommand;
     /** Fire named reactions on the host for each matching NPC's entry into the source state. Return the event under `npcEvents`. */
     on(source: NpcEventSource, fire: readonly NpcEventReaction[]): NpcEventDescriptor;
     /** Apply a typed partial to each NPC's state. */
@@ -1385,7 +1389,7 @@
 
   /** An entity descriptor returned by `defineEntity` that declares a weapon block and can be referenced from an inventory loadout or from `mesh.mounts[].item`. */
   export type WeaponEntityDescriptor = EntityTypeDescriptor & { components: EntityTypeComponents & { weapon: WeaponDescriptor } };
-  /** Lowers `components.inventory.loadout` and `components.mesh.mounts[].item` weapon descriptor references to their canonical names after validating each reference by value. */
+  /** Lowers `components.inventory.loadout` weapon references and `components.mesh.mounts[].item` weapon or gear references to their canonical names after validating each reference by value. Validates each behavior `action.wield` (closed keys, a weapon descriptor, a string `at`); the engine lowers that handle. */
   export function defineEntity<T>(descriptor: T & EntityTypeDescriptor): T;
   /** Pure identity builder for the mod manifest consumed from the default export. `config.name`, `config.id`, and `config.version` are required. Peers must declare the same id to connect. `id` must match `[A-Za-z0-9_.-]{1,64}`; `:` is not allowed, and the id may not consist entirely of dots. `version` is displayed and never compared; neither field is a security mechanism. Optional arrays include `entities`, `factions`, `sentiment`, `fluids`, `ghostStyles`, `maps`, `uiTrees`, `presentationTemplates`, `reactions`, `events`, `crossings`, `triggerEvents`, `triggerPools`, `playerEvents`, `npcEvents`, and `stores`; `presentationOverlays` accepts one descriptor or an array of them, at most one per source kind. `factionSentimentDecay` is an optional non-negative return-to-baseline rate and defaults to zero (hold). */
   export function defineMod(config: ModManifestInput): ModManifest;
@@ -1675,3 +1679,37 @@
   /** A UI navigation intent wire name. Template-literal type over the closed
    * `NavIntentName` set, so only `"nav.up"` … `"nav.tabPrev"` type-check. */
   export type NavIntent = `nav.${NavIntentName}`;
+
+  /** Rig-independent worn prop identity; each rig supplies its own mount. */
+  export type Gear = { readonly kind: "gear"; readonly name: string };
+  /** A capacity selection for a literal layer already declared by the archetype. `layer` takes a `defineDefenseLayer` handle; the built set keeps only its `kind` and `name`, so it reads no player layer. */
+  export type EquipmentLayerOverride = { readonly layer: { readonly kind: "defenseLayer"; readonly name: string }; readonly capacity: number };
+  /** The set definer's options. Every key is optional. */
+  export type EquipmentOptions = {
+    /** Carried weapons this set lists; each is carried holstered until wielded. Built-in weapons are always ready and never wielded. */
+    readonly weapons?: readonly WeaponEntityDescriptor[];
+    /** The weapon raised at spawn; it must be listed in `weapons`. Omitted, the first listed weapon that is not built in is wielded. */
+    readonly wield?: WeaponEntityDescriptor;
+    /** Worn gear this set puts on; each needs a mount on the rig. */
+    readonly gear?: readonly Gear[];
+    /** Capacity selections for defense layers the archetype already declares. Literal layers only. */
+    readonly layers?: readonly EquipmentLayerOverride[];
+  };
+  /** Inlined authoring bundle, never retained as per-instance runtime state. */
+  export type Equipment = { readonly kind: "equipment"; readonly name: string } & EquipmentOptions;
+  /** One weighted entry in an archetype's equipment list. */
+  export type EquipmentEntry = {
+    /** The set this entry may draw. */
+    readonly set: Equipment;
+    /** Relative draw weight. Defaults to 1; 0 is never drawn at random and is chosen only by an explicit `equip`. */
+    readonly weight?: number;
+  };
+  /** Direct TypeScript bindings derive names. Omit `name` only in a TypeScript direct top-level binding declaration whose first argument is an object literal; otherwise pass an explicit name, which works in both VMs. Applies to every overload. */
+  export function defineGear(): Gear;
+  export function defineGear(name: string): Gear;
+  export function defineEquipment(options?: EquipmentOptions): Equipment;
+  export function defineEquipment(name: string, options?: EquipmentOptions): Equipment;
+  /** `true` while the brain entity currently carries `weapon`, wielded or holstered. A weapon no set of the archetype lists fails load; without `equipment`, it reads true for every weapon an attack of the archetype names. */
+  export function carries(weapon: WeaponEntityDescriptor): RuntimeGuardNode;
+  /** `true` once `weapon` is fully raised in hand, or while a built-in weapon is carried. A weapon no set of the archetype lists fails load; without `equipment`, it follows the same rule as `carries`. */
+  export function wields(weapon: WeaponEntityDescriptor): RuntimeGuardNode;

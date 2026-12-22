@@ -371,6 +371,51 @@ fn model_cache_key_tracks_file_content() {
     }
 }
 
+// A material's bundle is its base color and every sibling beside it, so
+// adding, editing or removing a sibling moves the model's key even when the
+// sidecar for each bundle is present.
+#[test]
+fn model_cache_key_tracks_material_siblings() {
+    let scratch = tempfile::tempdir().unwrap();
+    let rifle = scratch.path().join("models/ar_4");
+    copy_dir(&dev_content_root().join("models/ar_4"), &rifle);
+    let prm_root = scratch.path().join("prm");
+    std::fs::create_dir_all(&prm_root).unwrap();
+    let gltf = rifle.join("limitator.gltf");
+    let params = ModelInstallParams::default();
+    // Each bundle's sidecar present, so only the material keys move the key.
+    let key = || {
+        let sources = read_model_sources(&gltf).expect("the rifle reads");
+        for (key, _) in model_material_sidecar_paths(sources.material_keys(), &prm_root) {
+            write_diffuse_prm(&prm_root, key, (8, 8));
+        }
+        key_of(&gltf, &prm_root, params)
+    };
+    let base = key();
+
+    // A base color has no sibling suffix (`_p`, `_s`, `_t`, ...); directory order
+    // is the host's, so sort before choosing, or a sibling file could be picked
+    // and the added `<stem>_n.png` would belong to no bundle.
+    let mut pngs: Vec<_> = std::fs::read_dir(&rifle)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "png"))
+        .filter(|path| !path.file_stem().unwrap().to_str().unwrap().contains('_'))
+        .collect();
+    pngs.sort();
+    let png = pngs.first().expect("the rifle ships a base-color PNG");
+    let stem = png.file_stem().unwrap().to_str().unwrap();
+    let sibling = rifle.join(format!("{stem}_n.png"));
+    std::fs::write(&sibling, std::fs::read(png).unwrap()).unwrap();
+    let added = key();
+    assert_ne!(added, base, "an added sibling misses");
+
+    assert_edit_misses("sibling", &sibling, |bytes| bytes.push(0), key, added);
+
+    std::fs::remove_file(&sibling).unwrap();
+    assert_eq!(key(), base, "removing the sibling restores the key");
+}
+
 // One byte of a library's document or buffer misses; the same model and
 // library moved together, keeping their relative path, hits. No path is keyed.
 #[test]
@@ -384,7 +429,7 @@ fn model_cache_key_tracks_clip_library_content() {
     let params = ModelInstallParams::default();
 
     let base = key_of(&a.join("mesh/model.gltf"), &prm_root, params);
-    assert_eq!(base.version(), 2);
+    assert_eq!(base.version(), MODEL_CONTENT_KEY_VERSION);
     let gltf = b.join("mesh/model.gltf");
     let key = || key_of(&gltf, &prm_root, params);
     assert_eq!(

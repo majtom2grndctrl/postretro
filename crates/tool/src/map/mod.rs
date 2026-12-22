@@ -13,6 +13,7 @@ mod document_tests;
 mod draw;
 mod edit;
 mod editor;
+mod exact;
 mod fgd;
 #[cfg(test)]
 mod fgd_tests;
@@ -40,6 +41,7 @@ mod style;
 mod test_maps;
 mod verbs;
 mod view;
+mod vm;
 
 use output::{Failure, Output};
 
@@ -62,6 +64,34 @@ USAGE:
       [--resolve <note>] [--force-lock] [--with-refs] [--json]
   postretro map move <file.map> <term>… <x,y,z> [--all] [--dry-run]
       [--resolve <note>] [--force-lock] [--with-refs] [--json]
+  postretro map retexture <file.map> <term>… <texture> [--all] [--dry-run]
+      [--resolve <note>] [--force-lock] [--json]
+  postretro map rename-texture <old> <new> <file.map or directory>…
+      [--dry-run] [--force-lock] [--json]
+  postretro map face set <file.map> <term>… <field>=<value>… [--all] [--dry-run]
+      [--resolve <note>] [--force-lock] [--json]
+      (field: offset u,v, scale u,v or rotation degrees; ops =, += and *=)
+  postretro map face align <file.map> <term>… (reset | fit [u,v]) [--all]
+      [--dry-run] [--resolve <note>] [--force-lock] [--json]
+  postretro map face copy <file.map> <source face> <term>… [--wrap projection|rotation]
+      [--all] [--dry-run] [--resolve <note>] [--force-lock] [--json]
+  postretro map brush <shape> <file.map> <box or points> --texture <name>
+      [+x=<name>…] [--grid <step|none>] [--into <group, layer or brush entity>]
+      [--dry-run] [--resolve <note>] [--force-lock] [--json]
+      (shape: box, convex, ramp, stairs, cylinder or room; ramp and stairs
+      take --rise <+x|-x|+y|-y>, stairs also --steps <n>, cylinder --sides <n>
+      [--axis <x|y|z>], room --wall <thickness>)
+  postretro map push <file.map> <face term>… (<distance> | --by x,y,z) [--all]
+      [--grid <step|none>] [--dry-run] [--resolve <note>] [--force-lock] [--json]
+  postretro map clip <file.map> <term>… (x=<n> | y=<n> | z=<n> | <3 points>)
+      [--keep front|back|both] [--texture <name>] [--grid <step|none>] [--all]
+      [--dry-run] [--resolve <note>] [--force-lock] [--json]
+  postretro map carve <file.map> <term>… (x,y,z..x,y,z | --cutter <brush>)
+      [--texture <name>] [--grid <step|none>] [--all] [--dry-run]
+      [--resolve <note>] [--force-lock] [--json]
+  postretro map intersect <file.map> <term>… (x,y,z..x,y,z | --cutter <brush>)
+      [--texture <name>] [--grid <step|none>] [--all] [--dry-run]
+      [--resolve <note>] [--force-lock] [--json]
   postretro map merge-brushes <file.map> [--check] [--linked-groups] [--json]
   postretro map leaks <file.map> [--from x,y,z]… [--pointfile]
       [--prl-build <path>] [--json]
@@ -88,8 +118,9 @@ skipping TrenchBroom's autosave/ folders):
   Every object prints a descriptor that selects it again. Run
   `postretro map <command> --help` for a command's selection terms.
 
-EDIT COMMANDS (one map each; a selection names one object, or any
-number with --all; --dry-run prints the report and writes nothing):
+EDIT COMMANDS (one map each but rename-texture; a selection names one
+object, or any number with --all; --dry-run prints the report and writes
+nothing):
   set       set keys: key=value, key*=n, key+=n
   unset     remove one key
   add       add a point entity at an origin, or a brush entity around brushes
@@ -97,6 +128,25 @@ number with --all; --dry-run prints the report and writes nothing):
             region:<name> removes every entity of the region
   move      move entities, brushes or groups by x,y,z, with texture lock;
             region:<name> moves every entity of the region
+  retexture set the texture name on every selected face, keeping its
+            alignment; a brush, entity, group or layer stands for its faces;
+            in:<name> takes the region's members, region:<name> refuses
+  rename-texture  rename a texture in every map under the paths, names
+                  compared case aside; every map is planned first, and a
+                  refusal in any writes none
+  face      face set: set the offset, scale or rotation of every selected
+            face, a Valve 220 rotation turning its axes; face align reset:
+            a new face's alignment; face align fit: scale the texture to
+            repeat u,v times across each face; face copy: one face's texture
+            and alignment, wrapped across the edge each face shares with it
+  brush     make a box, convex hull, ramp, stairs, cylinder or room of
+            brushes from typed corners, exactly
+  push      move brush faces along their normals, by a distance or --by x,y,z
+  clip      cut brushes by a plane, keeping one side or both
+  carve     take a cutter's volume out of the selected brushes (it cuts the
+            selection, not with it); a brush cutter goes in the same run
+  intersect cut the selected brushes down to their overlap with a cutter;
+            a brush the cutter misses refuses
   merge-brushes  Merge adjacent brushes whose union is one convex brush and
                  whose faces draw the same afterwards. Fewer brushes compile
                  to fewer cells, portals and faces. Only worldspawn and
@@ -120,6 +170,9 @@ TrenchBroom prints it. An entity's `// brush N` comments renumber, and so do
 (a remove or an add shifts them). The file is replaced atomically; a
 read-only file is refused. Save and close the map in TrenchBroom
 first, and reopen it after: TrenchBroom does not reload a file changed on disk.
+An edit reads the postretro.toml above the map, when there is one, for the
+alignment a new face takes (`postretro map brush --help`); a read command
+does not.
 
 EXIT STATUS:
   0  done, or --check found nothing to change
@@ -128,7 +181,8 @@ EXIT STATUS:
      regions, or get's key is missing), or --check found changes. An edit
      also refuses for a locked region, a map reference a rename or removal
      would leave, a light the compiler would refuse, a linked group that
-     cannot be edited alike, or a file that changed on disk or is read-only
+     cannot be edited alike, a file that changed on disk or is read-only,
+     or a postretro.toml above the map that does not read
   2  bad arguments, or a file that cannot be read as an editable map
      (the format is Standard or Valve 220)
 ";

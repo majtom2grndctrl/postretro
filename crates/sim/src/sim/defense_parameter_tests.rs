@@ -169,6 +169,7 @@ pub(crate) fn session(descriptors: Vec<(&str, bool, HealthDescriptor)>) -> Scrip
                 mesh: None,
                 health: Some(health),
                 behavior: None,
+                equipment: None,
             });
         }
     }

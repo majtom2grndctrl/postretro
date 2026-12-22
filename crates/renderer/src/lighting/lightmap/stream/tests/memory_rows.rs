@@ -1,12 +1,14 @@
 // The streamed lightmap pools as memory pool rows, over real drains: live
-// slot-aligned with the spare apart, mandatory in physical bytes, and free whole
-// layers and band headroom in bytes after growth.
+// slot-aligned with the spare apart, mandatory in physical bytes, free whole
+// layers and band headroom in bytes after growth, and the footprint's peak
+// holding a growing generation.
 // See: context/lib/rendering_pipeline.md §12 (Memory Accounting)
 
 use postretro_memory::{
     Amount, HighWaterRead, LayerRoom, Pool, PoolId, PoolPart, PoolRoom, PoolRow,
 };
 
+use super::growth_spread::{flush_upload_thread, spawn_attached};
 use super::*;
 
 fn edge_texels() -> u64 {
@@ -55,7 +57,8 @@ fn bytes(amount: &Amount) -> u64 {
 }
 
 /// Both pools: the rows sum to the live generation, the spare is one layer
-/// with nothing live, and live ≤ high-water ≤ usable capacity.
+/// with nothing live, live ≤ high-water ≤ usable capacity, and the footprint
+/// holds the live, growing and retiring generations.
 fn assert_pool_shape(stream: &Stream, pools: &[Pool]) {
     let active = stream.state.counters().active_pool_bytes;
     for (id, kind) in [
@@ -66,7 +69,7 @@ fn assert_pool_shape(stream: &Stream, pools: &[Pool]) {
         let (layers, spare) = rows(pool);
         let room = room(layers);
         assert_eq!(pool.capacity_bytes(), active[kind]);
-        assert_eq!(room.layers, stream.state.model().pool(kind).layers());
+        assert_eq!(room.layers, stream.state.model().live_layers(kind));
         assert_eq!(room.layer_bytes * u64::from(room.layers + 1), active[kind]);
         assert_eq!(
             layers.capacity_bytes,
@@ -84,7 +87,11 @@ fn assert_pool_shape(stream: &Stream, pools: &[Pool]) {
             pool.retiring_bytes,
             stream.state.counters().retiring_pool_bytes[kind]
         );
-        assert!(pool.footprint_high_water_bytes >= pool.capacity_bytes() + pool.retiring_bytes);
+        let growing = stream.state.counters().growing_pool_bytes[kind];
+        assert!(
+            pool.footprint_high_water_bytes
+                >= pool.capacity_bytes() + growing + pool.retiring_bytes
+        );
     }
 }
 
@@ -222,8 +229,15 @@ fn lightmap_free_layers_and_headroom_bytes_after_growth() {
     stream.drain(stream.reset(vec![mandatory(0)], vec![stream.prepared(0)]));
     let first_generation = stream.state.counters().active_pool_bytes.lightmap;
 
-    let outcome = stream.drain(stream.delta(vec![mandatory(1)], vec![], vec![stream.prepared(1)]));
-    assert!(outcome.pool.lightmap.grew && outcome.pool.lightmap.retiring);
+    stream.drain(stream.delta(vec![mandatory(1)], vec![], vec![stream.prepared(1)]));
+    let swap = stream
+        .drain_out_hold()
+        .pop()
+        .expect("the growth held the level");
+    assert!(swap.pool.lightmap.grew && swap.pool.lightmap.retiring);
+    let outcome = stream.drain(stream.waiters(&[1]));
+    assert_eq!(outcome.installed, vec![1]);
+    assert!(outcome.pool.lightmap.retiring);
     let grown = pools(&stream);
     assert_pool_shape(&stream, &grown);
     let lightmap = pool(&grown, PoolId::Lightmap);
@@ -263,4 +277,107 @@ fn lightmap_free_layers_and_headroom_bytes_after_growth() {
     );
     assert!(layers.live_bytes < peak);
     eprintln!("[MemoryProof] lightmap free layers and headroom in bytes after growth; ran on GPU");
+}
+
+// AC 50 (P29): mid-growth, before the swap, the rows read the live
+// generation, the texture bound now: its layers and its spare as before the
+// growth, no layer past them counted as room, and the growing generation in
+// the footprint once it is created. In a debug build the row asserts the
+// texture and the model agree.
+#[test]
+fn lightmap_rows_read_the_live_generation_mid_growth() {
+    const LIVE: u32 = 4;
+    let test = "lightmap_rows_read_the_live_generation_mid_growth";
+    let Some(mut stream) = Stream::new(test, &[(WIDE, 1100); 2 * LIVE as usize], LIVE) else {
+        return;
+    };
+    let blocks: Vec<u32> = (0..LIVE).collect();
+    let ready = blocks.iter().map(|&block| stream.prepared(block)).collect();
+    stream.drain(stream.reset(blocks.iter().map(|&b| mandatory(b)).collect(), ready));
+    let before = pools(&stream);
+    let room_before = room(rows(pool(&before, PoolId::Lightmap)).0);
+    assert_eq!(
+        (room_before.layers, room_before.free_whole_layers),
+        (LIVE, 0)
+    );
+
+    let asked =
+        stream.drain(stream.delta(vec![mandatory(LIVE)], vec![], vec![stream.prepared(LIVE)]));
+    assert!(asked.held);
+    assert!(
+        stream.state.model().pool(PoolKind::Lightmap).layers() > LIVE,
+        "the model already holds the grown layers"
+    );
+    let mut read_growing = false;
+    loop {
+        let mid = pools(&stream);
+        assert_pool_shape(&stream, &mid);
+        let lightmap = pool(&mid, PoolId::Lightmap);
+        let room_mid = room(rows(lightmap).0);
+        assert_eq!(room_mid.layers, LIVE, "the live generation's layers");
+        assert_eq!(room_mid.layer_bytes, room_before.layer_bytes);
+        assert_eq!(room_mid.free_whole_layers, 0, "no layer past the live ones");
+        assert_eq!(room_mid.held_room_bytes, room_before.held_room_bytes);
+        read_growing |= stream.state.counters().growing_pool_bytes.lightmap > 0;
+        stream.state.settle_plan();
+        let outcome = stream.drain(stream.delta(vec![], vec![], vec![]));
+        if outcome.pool.lightmap.grew {
+            break;
+        }
+        assert!(outcome.held);
+    }
+    assert!(
+        read_growing,
+        "the rows were read with the generation created"
+    );
+    assert_eq!(stream.drain(stream.waiters(&[LIVE])).installed, vec![LIVE]);
+    assert_pool_shape(&stream, &pools(&stream));
+}
+
+// The footprint's peak holds a growing generation one drain receives and
+// then drops: the reset drain that reads the creation's reply also drops the
+// growth. Its peak is the live generation and the growing one together.
+#[test]
+fn lightmap_footprint_peak_holds_a_generation_received_and_dropped_in_one_drain() {
+    const LIVE: u32 = 4;
+    let test = "lightmap_footprint_peak_holds_a_generation_received_and_dropped_in_one_drain";
+    let Some(mut stream) = Stream::new(test, &[(WIDE, 1100); 2 * LIVE as usize], LIVE) else {
+        return;
+    };
+    let thread = spawn_attached(&mut stream);
+    let blocks: Vec<u32> = (0..LIVE).collect();
+    let full = |stream: &Stream| {
+        stream.reset(
+            blocks.iter().map(|&block| mandatory(block)).collect(),
+            blocks.iter().map(|&block| stream.prepared(block)).collect(),
+        )
+    };
+    stream.drain(full(&stream));
+    let asked =
+        stream.drain(stream.delta(vec![mandatory(LIVE)], vec![], vec![stream.prepared(LIVE)]));
+    assert!(asked.held);
+    // The creation runs and replies; no drain has read the reply yet.
+    flush_upload_thread(&thread);
+    assert_eq!(stream.state.counters().growing_pool_bytes.total(), 0);
+
+    stream.generation += 1;
+    stream.drain(full(&stream));
+    assert!(stream.state.model().plan().pools.lightmap.growth_dropped);
+    let counters = stream.state.counters();
+    assert_eq!(
+        counters.growing_pool_bytes.total(),
+        0,
+        "dropped in the drain that read it"
+    );
+    // Read as the generation arrived, beside both pools' live generations.
+    let growing = counters
+        .growth_transient_peak_bytes
+        .saturating_sub(counters.active_pool_bytes.total());
+    assert!(growing > 0, "the reply was read");
+    let footprint = pool(&pools(&stream), PoolId::Lightmap).footprint_high_water_bytes;
+    assert_eq!(
+        footprint,
+        counters.active_pool_bytes.lightmap + growing,
+        "the live and the growing generation"
+    );
 }

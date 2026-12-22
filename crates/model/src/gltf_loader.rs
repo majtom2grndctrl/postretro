@@ -7,9 +7,7 @@ use std::path::{Path, PathBuf};
 use glam::{Mat4, Quat, Vec3};
 use gltf::accessor::{DataType, Dimensions};
 use postretro_foundation::pose::MAX_FEET;
-use postretro_level_format::gltf_resolve::{
-    open_document, parse_document, resolve_material_base_color_path,
-};
+use postretro_level_format::gltf_resolve::{open_document, parse_document};
 use postretro_level_format::octahedral;
 use thiserror::Error;
 
@@ -23,26 +21,35 @@ use super::gltf_extras::{
     read_mount_axes, read_pose_masks, read_socket_name,
 };
 use super::mesh::{SkinnedMesh, SkinnedVertex};
+use super::model_material::{ModelMaterial, resolve_model_material, zero_material_key};
 pub use super::mount::MountAxes;
 use super::pose_modifier::{JointMask, LegChain, ModifierEntry, PoseModifier, PoseModifierStack};
 use super::skeleton::{AnimationClip, Joint, RestLocal, Skeleton, SkeletonBuildError};
+use super::tangents::{derive_tangents, engine_tangent_from_gltf};
 
 const MIN_PACKED_DIRECTION_LENGTH_SQUARED: f32 = 1.0e-12;
 
 /// One drawable run of the merged mesh: the triangles of a single primitive,
 /// paired with the material that draws them.
 ///
-/// The material is referenced by a **content-hash cache key** (`blake3` of the
-/// base-color PNG, hex-encoded — the same recipe the level compiler bakes `.prm`
-/// filenames with) rather than an owned `Material`, so the renderer resolves and
-/// de-duplicates textures through the shared cache at upload time. `indices` is a
-/// `start..end` range into the **merged** index buffer (what `draw_indexed`
-/// consumes directly), so the renderer draws this submesh by slicing that range.
+/// The material is referenced by its bundle's **content-addressed `.prm` key**
+/// (`postretro_level_format::bundle_key`, over the base-color PNG and every
+/// sibling beside it — the address the baker writes) rather than an owned
+/// `Material`, so the renderer resolves and de-duplicates textures through the
+/// shared cache at upload time. Material identity is (key, glow strength).
+/// `indices` is a `start..end` range into the **merged** index buffer (what
+/// `draw_indexed` consumes directly), so the renderer draws this submesh by
+/// slicing that range.
 #[derive(Debug, Clone)]
 pub struct Submesh {
-    /// 64-char hex `blake3` of the base-color PNG (the baked `.prm` cache key),
-    /// or the all-zero sentinel when the material has no resolvable PNG.
+    /// 64-char lowercase hex `.prm` key of the material's bundle, or the
+    /// all-zero sentinel when the material has no resolvable base-color PNG.
     pub material_key: String,
+    /// Glow strength multiplying the bundle's emissive slot: the glTF
+    /// material's `extras.emissive`, validated as a `materials.toml` entry
+    /// (0..=64). 1.0 by default when the bundle has `_e`; 0 without, which
+    /// samples no emissive.
+    pub emissive_strength: f32,
     /// `start..end` into the merged index buffer — the half-open range of indices
     /// this primitive contributed, as `draw_indexed` expects.
     pub indices: std::ops::Range<u32>,
@@ -636,56 +643,6 @@ fn select_model<'a>(
     })
 }
 
-/// The all-zero cache key, hex-encoded (64 chars). The shared `.prm` convention
-/// treats it as the "no source PNG" sentinel and binds a silent placeholder.
-///
-/// World `TextureCacheKeys` stores zero entries for unresolved textures. Model
-/// compilation stores no key; this runtime loader produces the same sentinel
-/// when a material has no resolvable base-color PNG.
-fn zero_material_key() -> String {
-    "0".repeat(64)
-}
-
-/// Resolve a material's base-color texture to its baked `.prm` cache key by
-/// content-hashing the source PNG.
-///
-/// Recipe (mirrors the level compiler's `filename_key_for` for a
-/// diffuse-present texture, per `build_pipeline.md` §Baked texture mips):
-/// `blake3(baseColor PNG bytes)`, hex-encoded — the same key the offline baker
-/// uses for `<key>.prm`. Runtime model materials use that same address. We
-/// reproduce the recipe inline because `filename_key_for` is private to the
-/// level-compiler crate.
-///
-/// Degrades to the zero sentinel (never errors/panics) when the base-color image
-/// has no URI, is embedded in a buffer view (`Source::View`), or its file is
-/// missing/unreadable — an unresolvable material renders a placeholder rather
-/// than failing the whole load.
-fn content_hash_material_key(material: &gltf::Material, parent_dir: &Path) -> String {
-    let Some(png_path) = resolve_material_base_color_path(material, parent_dir) else {
-        return zero_material_key();
-    };
-
-    match std::fs::read(&png_path) {
-        Ok(png_bytes) => {
-            let key = *blake3::hash(&png_bytes).as_bytes();
-            hex_encode(&key)
-        }
-        Err(_) => zero_material_key(),
-    }
-}
-
-/// Lowercase-hex encode a 32-byte cache key into the shared 64-char `.prm` key
-/// convention. `blake3::Hash::to_hex()` returns a fixed-size `HexString`, not an
-/// owned `String`; this produces the owned `String` the key pipeline expects.
-fn hex_encode(bytes: &[u8; 32]) -> String {
-    use std::fmt::Write;
-    let mut s = String::with_capacity(64);
-    for b in bytes {
-        let _ = write!(s, "{b:02x}");
-    }
-    s
-}
-
 /// In-progress accumulation of one leg's joints while scanning topo joints.
 #[derive(Default)]
 struct LegBuilder {
@@ -988,8 +945,9 @@ fn skeleton_build_error(path_str: &str, error: SkeletonBuildError) -> ModelLoadE
 ///
 /// Parses one mesh (all primitives merged into a single interleaved stream), its
 /// skeleton (joints stored parent-before-child with inverse-bind matrices), and
-/// its animation clips. Material textures resolve to their baked `.prm` cache key
-/// by content-hashing the source PNG at runtime. Returns an error (never panics)
+/// its animation clips. Each material resolves to its bundle's baked `.prm` key,
+/// content-hashed from the base-color PNG and its siblings, and its glow strength.
+/// Tangents absent from the glTF derive from the UVs. Returns an error (never panics)
 /// on malformed or unsupported required model input. Malformed optional authored
 /// animation channels warn and are skipped, so the joint holds its rest pose.
 pub fn load_model(path: &Path) -> Result<LoadedModel, ModelLoadError> {
@@ -999,16 +957,18 @@ pub fn load_model(path: &Path) -> Result<LoadedModel, ModelLoadError> {
 
 /// Everything [`load_model`] reads from disk, read once: the glTF document
 /// (its bytes' blake3 kept), every buffer it references (external `.bin`
-/// files and `data:` URIs alike), and each primitive's material key of the
-/// mesh the load selects, which content-hashes that material's base-color
-/// PNG, and the clip library a skinned model names. A content-keyed model cache
-/// hashes exactly this, and a cache miss parses from it without reading any file
-/// a second time.
+/// files and `data:` URIs alike), each primitive's material of the mesh the
+/// load selects — its bundle key, which content-hashes that material's
+/// base-color PNG and every sibling beside it, and its glow strength — and the
+/// clip library a skinned model names. A content-keyed model cache hashes
+/// exactly this, and a cache miss parses from it without reading any file a
+/// second time.
 pub struct ModelSources {
     document: gltf::Document,
     buffers: Vec<gltf::buffer::Data>,
     document_digest: [u8; 32],
     material_keys: Vec<String>,
+    material_emissive_strengths: Vec<f32>,
     library: Option<ClipLibrarySources>,
 }
 
@@ -1029,6 +989,13 @@ impl ModelSources {
         &self.material_keys
     }
 
+    /// One glow strength per primitive, parallel to [`Self::material_keys`]:
+    /// the strength each [`Submesh`] of the load will carry. Read from the
+    /// document, so the document digest already covers it.
+    pub fn material_emissive_strengths(&self) -> &[f32] {
+        &self.material_emissive_strengths
+    }
+
     /// The clip library this load binds: `None` for a model that names none, a
     /// malformed reference, and a static model, which ignores its reference.
     pub fn library(&self) -> Option<&ClipLibrarySources> {
@@ -1041,6 +1008,10 @@ impl std::fmt::Debug for ModelSources {
         f.debug_struct("ModelSources")
             .field("buffers", &self.buffers.len())
             .field("material_keys", &self.material_keys)
+            .field(
+                "material_emissive_strengths",
+                &self.material_emissive_strengths,
+            )
             .field("library", &self.library.is_some())
             .finish_non_exhaustive()
     }
@@ -1071,14 +1042,19 @@ pub fn read_model_sources(path: &Path) -> Result<ModelSources, ModelLoadError> {
     let bytes = std::fs::read(path).map_err(|error| import_error(gltf::Error::Io(error)))?;
     let document = parse_document(&bytes).map_err(import_error)?;
     let buffers = gltf::import_buffers(&document, Some(parent_dir), None).map_err(import_error)?;
-    let (material_keys, skinned) = {
+    let (materials, skinned) = {
         let SelectedModel { mesh, skin, .. } = select_model(&document, &path_str)?;
-        let keys = mesh
+        let materials: Vec<ModelMaterial> = mesh
             .primitives()
-            .map(|primitive| content_hash_material_key(&primitive.material(), parent_dir))
+            .map(|primitive| resolve_model_material(&primitive.material(), parent_dir, &path_str))
             .collect();
-        (keys, skin.is_some())
+        (materials, skin.is_some())
     };
+    let material_emissive_strengths = materials
+        .iter()
+        .map(|material| material.emissive_strength)
+        .collect();
+    let material_keys = materials.into_iter().map(|material| material.key).collect();
     // The skin check comes first: a static model's library is neither read nor
     // keyed, so a broken one cannot fail it.
     let library = match clip_library_path(&document, path) {
@@ -1097,6 +1073,7 @@ pub fn read_model_sources(path: &Path) -> Result<ModelSources, ModelLoadError> {
         buffers,
         document_digest: *blake3::hash(&bytes).as_bytes(),
         material_keys,
+        material_emissive_strengths,
         library,
     })
 }
@@ -1138,6 +1115,7 @@ pub fn load_model_from_sources(
         document,
         buffers,
         material_keys,
+        material_emissive_strengths,
         library,
         ..
     } = sources;
@@ -1205,6 +1183,7 @@ pub fn load_model_from_sources(
         &buffers,
         &skin_joint_to_topo,
         &material_keys,
+        &material_emissive_strengths,
         &path_str,
     )?;
 
@@ -1657,14 +1636,15 @@ fn select_locomotion_root(
 
 /// Load every primitive of `mesh` into one merged interleaved stream, remapping
 /// skin-joint indices to topo order. Returns the mesh and one [`Submesh`] per
-/// primitive (in primitive order): each carries its material content-hash key
-/// and the `start..end` range it occupies in the merged index buffer — the
+/// primitive (in primitive order): each carries its material's bundle key and
+/// glow strength, and the `start..end` range it occupies in the merged index buffer — the
 /// per-primitive split the merged stream otherwise loses.
 fn load_mesh(
     mesh: &gltf::Mesh,
     buffers: &[gltf::buffer::Data],
     skin_joint_to_topo: &HashMap<usize, usize>,
     material_keys: &[String],
+    material_emissive_strengths: &[f32],
     path_str: &str,
 ) -> Result<(SkinnedMesh, Vec<Submesh>), ModelLoadError> {
     let buffer_data = |buffer: gltf::Buffer| buffers.get(buffer.index()).map(|d| &d.0[..]);
@@ -1708,7 +1688,8 @@ fn load_mesh(
 
         // Optional attributes default to neutral values when a primitive omits
         // them (a rigid mesh without skinning, or an untextured primitive).
-        let uvs: Vec<[u16; 2]> = match primitive.get(&gltf::mesh::Semantic::TexCoords(0)) {
+        // UVs and normals stay unpacked until tangents derive from them.
+        let uvs: Vec<[f32; 2]> = match primitive.get(&gltf::mesh::Semantic::TexCoords(0)) {
             Some(accessor) => {
                 validate_readable_accessor(
                     &accessor,
@@ -1731,11 +1712,11 @@ fn load_mesh(
                     .collect();
                 validate_attribute_count(path_str, "TEXCOORD_0", vertex_count, values.len())?;
                 validate_finite_vec2_stream(path_str, "TEXCOORD_0", &values)?;
-                values.into_iter().map(quantize_uv).collect()
+                values
             }
-            None => vec![[0, 0]; vertex_count],
+            None => vec![[0.0, 0.0]; vertex_count],
         };
-        let normals: Vec<[u16; 2]> = match primitive.get(&gltf::mesh::Semantic::Normals) {
+        let normals: Vec<[f32; 3]> = match primitive.get(&gltf::mesh::Semantic::Normals) {
             Some(accessor) => {
                 validate_readable_accessor(
                     &accessor,
@@ -1755,37 +1736,35 @@ fn load_mesh(
                 validate_finite_vec3_stream(path_str, "NORMAL", &values)?;
                 validate_packable_vec3_directions(path_str, "NORMAL", &values)?;
                 values
-                    .into_iter()
-                    .map(|nn| octahedral::encode(nn[0], nn[1], nn[2]))
-                    .collect()
             }
             // Default to +Z (octahedral center) when normals are absent.
-            None => vec![octahedral::encode(0.0, 0.0, 1.0); vertex_count],
+            None => vec![[0.0, 0.0, 1.0]; vertex_count],
         };
-        let tangents: Vec<[u16; 2]> = match primitive.get(&gltf::mesh::Semantic::Tangents) {
-            Some(accessor) => {
-                validate_readable_accessor(
-                    &accessor,
-                    buffers,
-                    path_str,
-                    "TANGENT",
-                    &[(DataType::F32, Dimensions::Vec4)],
-                )?;
-                let values: Vec<[f32; 4]> = reader
-                    .read_tangents()
-                    .ok_or_else(|| ModelLoadError::MissingAttribute {
-                        path: path_str.to_string(),
-                        attribute: "TANGENT".to_string(),
-                    })?
-                    .collect();
-                validate_attribute_count(path_str, "TANGENT", vertex_count, values.len())?;
-                validate_finite_vec4_stream(path_str, "TANGENT", &values)?;
-                validate_packable_vec4_xyz_directions(path_str, "TANGENT", &values)?;
-                values.into_iter().map(pack_tangent).collect()
-            }
-            // Default tangent: +X with positive bitangent sign.
-            None => vec![pack_tangent([1.0, 0.0, 0.0, 1.0]); vertex_count],
-        };
+        // `None` when absent: tangents then derive once the indices are read.
+        let authored_tangents: Option<Vec<[f32; 4]>> =
+            match primitive.get(&gltf::mesh::Semantic::Tangents) {
+                Some(accessor) => {
+                    validate_readable_accessor(
+                        &accessor,
+                        buffers,
+                        path_str,
+                        "TANGENT",
+                        &[(DataType::F32, Dimensions::Vec4)],
+                    )?;
+                    let values: Vec<[f32; 4]> = reader
+                        .read_tangents()
+                        .ok_or_else(|| ModelLoadError::MissingAttribute {
+                            path: path_str.to_string(),
+                            attribute: "TANGENT".to_string(),
+                        })?
+                        .collect();
+                    validate_attribute_count(path_str, "TANGENT", vertex_count, values.len())?;
+                    validate_finite_vec4_stream(path_str, "TANGENT", &values)?;
+                    validate_packable_vec4_xyz_directions(path_str, "TANGENT", &values)?;
+                    Some(values.into_iter().map(engine_tangent_from_gltf).collect())
+                }
+                None => None,
+            };
         // Joints reference skin-joint indices; remap to topo order. `into_u16`
         // normalizes the (u8|u16) storage; values exceed u8 only for skeletons
         // above the MAX_JOINTS ceiling, already rejected in build_skeleton.
@@ -1858,23 +1837,8 @@ fn load_mesh(
             vec![[255, 0, 0, 0]; vertex_count]
         };
 
-        let base_vertex = out.vertices.len() as u32;
-        for i in 0..vertex_count {
-            out.vertices.push(SkinnedVertex {
-                position: positions[i],
-                base_uv: uvs[i],
-                normal_oct: normals[i],
-                tangent_packed: tangents[i],
-                joints: joints[i],
-                weights: weights[i],
-            });
-        }
-
-        // Indices, offset into the merged stream. A primitive without an index
-        // buffer is a sequential triangle list. `start..end` bracket this
-        // primitive's run in the merged index buffer — exactly the range
-        // `draw_indexed` consumes for this submesh.
-        let start = out.indices.len() as u32;
+        // Indices, local to this primitive. A primitive without an index
+        // buffer is a sequential triangle list.
         if let Some(accessor) = primitive.indices() {
             validate_readable_accessor(
                 &accessor,
@@ -1891,43 +1855,65 @@ fn load_mesh(
         } else {
             validate_triangle_count(path_str, "POSITION", vertex_count)?;
         }
-        if let Some(accessor) = primitive.indices() {
-            match reader.read_indices() {
-                Some(idx) => {
-                    for i in idx.into_u32() {
-                        validate_primitive_index(path_str, i, vertex_count)?;
-                        out.indices.push(base_vertex + i);
-                    }
-                }
-                None => {
-                    return Err(ModelLoadError::MissingAttribute {
-                        path: path_str.to_string(),
-                        attribute: "indices".to_string(),
-                    });
-                }
+        let local_indices: Vec<u32> = if let Some(accessor) = primitive.indices() {
+            let Some(idx) = reader.read_indices() else {
+                return Err(ModelLoadError::MissingAttribute {
+                    path: path_str.to_string(),
+                    attribute: "indices".to_string(),
+                });
+            };
+            let mut local = Vec::with_capacity(accessor.count());
+            for i in idx.into_u32() {
+                validate_primitive_index(path_str, i, vertex_count)?;
+                local.push(i);
             }
             debug_assert_eq!(
-                out.indices.len() - start as usize,
+                local.len(),
                 accessor.count(),
                 "read_indices yielded a different count than the accessor advertised"
             );
+            local
         } else {
-            for i in 0..vertex_count as u32 {
-                out.indices.push(base_vertex + i);
-            }
+            (0..vertex_count as u32).collect()
+        };
+
+        // An authored TANGENT, converted to the engine's handedness, or one
+        // derived from the UVs, so a normal map works on any export.
+        let tangents = authored_tangents
+            .unwrap_or_else(|| derive_tangents(&positions, &normals, &uvs, &local_indices));
+
+        let base_vertex = out.vertices.len() as u32;
+        for i in 0..vertex_count {
+            out.vertices.push(SkinnedVertex {
+                position: positions[i],
+                base_uv: quantize_uv(uvs[i]),
+                normal_oct: octahedral::encode(normals[i][0], normals[i][1], normals[i][2]),
+                tangent_packed: pack_tangent(tangents[i]),
+                joints: joints[i],
+                weights: weights[i],
+            });
         }
+
+        // `start..end` bracket this primitive's run in the merged index
+        // buffer — exactly the range `draw_indexed` consumes for this submesh.
+        let start = out.indices.len() as u32;
+        out.indices
+            .extend(local_indices.iter().map(|&i| base_vertex + i));
         let end = out.indices.len() as u32;
 
         submeshes.push(Submesh {
-            // Hashed from the base-color PNG when the sources were read.
+            // Resolved from the material's bundle when the sources were read.
             material_key: material_keys
                 .get(primitive_index)
                 .cloned()
                 .unwrap_or_else(zero_material_key),
+            emissive_strength: material_emissive_strengths
+                .get(primitive_index)
+                .copied()
+                .unwrap_or(0.0),
             indices: start..end,
         });
     }
-
     // Tight bind-pose bound over the merged vertex positions. `load_model`
     // replaces the renderer-facing bound with the conservative pose envelope
     // after clips and pose modifiers are available.
@@ -3234,7 +3220,7 @@ mod tests {
         assert_eq!(model.submeshes.len(), 1, "one submesh per primitive");
         assert_eq!(
             model.submeshes[0].material_key,
-            "581e80bb91c2d2e6fbed2aca5ba8fc0252aa7485579ea21376eeb294e972f0f1",
+            "c66cfaac5ecdc1d80dc7b162c7c9af508d8bf36a6d5db33c706136f6eaa27c95",
             "primitive resolves to the content-hashed baseColor cache key"
         );
         // The single submesh covers the whole merged index buffer.
@@ -3586,6 +3572,7 @@ mod tests {
             buffers,
             document_digest,
             material_keys,
+            material_emissive_strengths,
             library,
         } = read_model_sources(&path).expect("exo_red sources read");
         assert!(library.is_some(), "exo_red binds a clip library");
@@ -3606,6 +3593,7 @@ mod tests {
                 buffers,
                 document_digest,
                 material_keys,
+                material_emissive_strengths,
                 library,
             },
         )

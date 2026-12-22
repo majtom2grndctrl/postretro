@@ -8,6 +8,7 @@
 use postretro_level_format::lightmap_pool::{PerPool, PoolKind};
 use postretro_level_loader::LightmapRefusal;
 
+use super::drain_steps::LightmapBudgetStep;
 use super::plan::{EvictionReason, PoolGrowth, RepackKind};
 use super::{JournalOp, LightmapPoolModel};
 
@@ -24,9 +25,10 @@ impl LightmapPoolModel {
             {
                 continue;
             }
+            let cancel = self.plan_state.cancel.as_deref();
             let pool = &mut self.pools[kind];
             let (width, height) = pool.alloc_extent(item);
-            match pool.allocate_in_layers(width, height) {
+            match pool.allocate_in_layers(width, height, cancel) {
                 Some(slot) => self.place(kind, item, slot),
                 None => short[kind] = true,
             }
@@ -45,8 +47,14 @@ impl LightmapPoolModel {
         loop {
             let short = self.seat_halves(block, only);
             if !short.any() {
-                self.reinstate_spare_victims(checkpoint);
+                self.reinstate_unneeded_victims(checkpoint);
                 return true;
+            }
+            // A dropped request's allocation finds no room: it stops here,
+            // evicting no victim for it. Its scratch model is never landed.
+            if self.cancelled() {
+                self.scratch.short = short;
+                return false;
             }
             let Some(victim) = self.next_victim() else {
                 self.scratch.short = short;
@@ -63,7 +71,7 @@ impl LightmapPoolModel {
     /// whole, of both pools. The last victim is the one that made room. A
     /// reinstated victim returns to the top of the victim stack in lead order,
     /// so the next pair still evicts farthest first.
-    fn reinstate_spare_victims(&mut self, checkpoint: usize) {
+    fn reinstate_unneeded_victims(&mut self, checkpoint: usize) {
         let mut at = self.journal.len();
         let mut last_victim = true;
         while at > checkpoint {
@@ -88,9 +96,14 @@ impl LightmapPoolModel {
     }
 
     /// Put `victim` back, when every rect its frees at `run` gave up is free.
+    /// A dropped request's checks stop the allocator's lookups: the victim
+    /// reads as not free and stays out, in a scratch model never landed.
     fn reinstate_whole(&mut self, victim: u32, run: std::ops::Range<usize>) {
+        let cancel = self.plan_state.cancel.as_deref();
         let rects_free = self.journal[run.clone()].iter().all(|op| match *op {
-            JournalOp::Free { kind, slot, .. } => self.pools[kind].allocator.can_restore(slot),
+            JournalOp::Free { kind, slot, .. } => {
+                self.pools[kind].allocator.can_restore_checked(slot, cancel)
+            }
             _ => false,
         });
         if !rects_free {
@@ -102,17 +115,44 @@ impl LightmapPoolModel {
             };
             // A rect free on its own can still lose to the victim's other
             // plane on a shared shelf; the victim then stays out whole.
-            if self.pools[kind].allocator.restore(slot).is_err() {
-                self.release(victim, EvictionReason::Pressure);
+            let cancel = self.plan_state.cancel.as_deref();
+            if self.pools[kind]
+                .allocator
+                .restore_checked(slot, cancel)
+                .is_err()
+            {
+                if !self.cancelled() {
+                    self.release(victim, EvictionReason::Pressure);
+                }
                 return;
             }
             self.place(kind, item, slot);
         }
+        #[cfg(test)]
         self.scratch.victims.push(victim);
     }
 
+    /// The resident band block with the farthest lead: the heap's top. Under
+    /// test, the sorted list it replaced, rebuilt after every rollback, picks
+    /// too, and the two must agree.
     fn next_victim(&mut self) -> Option<u32> {
+        let victim = self.pools.lightmap.band.top();
+        #[cfg(test)]
+        assert_eq!(
+            victim,
+            self.next_victim_rebuilt(),
+            "the heap and the rebuilt list"
+        );
+        victim
+    }
+
+    /// The victim list the heap replaced: every resident walked for band
+    /// blocks and sorted, again after every rollback. The reference the heap
+    /// is held to.
+    #[cfg(test)]
+    fn next_victim_rebuilt(&mut self) -> Option<u32> {
         if !self.scratch.victims_built {
+            super::victims::count_rebuilt_work(self.pools.lightmap.resident.len());
             let mut victims = std::mem::take(&mut self.scratch.victims);
             victims.clear();
             victims.extend(
@@ -158,10 +198,7 @@ impl LightmapPoolModel {
     /// full walk per such pair on every drain, since its deferred pairs come
     /// back ready.
     pub(super) fn place_with_growth(&mut self, list: &[u32]) {
-        let retiring = PerPool {
-            lightmap: self.pools.lightmap.retiring,
-            mask: self.pools.mask.retiring,
-        };
+        let retiring = self.retiring;
         let start_layers = PerPool {
             lightmap: self.pools.lightmap.layers,
             mask: self.pools.mask.layers,
@@ -171,7 +208,25 @@ impl LightmapPoolModel {
         let mut limited = std::mem::take(&mut self.scratch.device_limited);
         limited.lightmap.clear();
         limited.mask.clear();
+        // A budgeted pass on the frame thread; a worker's model is lifted.
+        self.begin_pass(LightmapBudgetStep::NewPairs);
         for &block in list {
+            if self.cancelled() {
+                break;
+            }
+            if self.is_exempt(block) {
+                self.take_exempt_unit(LightmapBudgetStep::Waiters);
+            } else if self.may_continue(LightmapBudgetStep::NewPairs) {
+                self.take_unit(LightmapBudgetStep::NewPairs);
+            } else {
+                // Not reached: cut, owned back to place in a later drain. It
+                // was part of a list that already failed, so it keeps the
+                // jam: stamped, the next drain reads the same pairs as a jam
+                // rather than asking a chain that fails as this one did.
+                self.plan.cut.push(block);
+                self.deferred_stamp[block as usize] = self.drain;
+                continue;
+            }
             if self.past_device_limit(block, &limited) {
                 let checkpoint = self.journal.len();
                 if self.seat_halves(block, None).any() {
@@ -247,10 +302,16 @@ impl LightmapPoolModel {
             if !short[kind] || self.land(kind, item) {
                 continue;
             }
+            let cancel = self.plan_state.cancel.as_deref();
             let pool = &mut self.pools[kind];
             let (width, height) = pool.alloc_extent(item);
             let limit = Some(pool.max_layers as usize);
-            let Some(slot) = pool.allocator.allocate_within(width, height, limit) else {
+            let Some(slot) = pool.allocator.allocate_within(width, height, limit, cancel) else {
+                // A dropped request's allocation finds no room: not the
+                // device limit. Its scratch model is never landed.
+                if self.cancelled() {
+                    return;
+                }
                 self.rollback_to(checkpoint);
                 self.plan.deferred.push(block);
                 self.plan.pools[kind].device_limited = true;
@@ -283,13 +344,36 @@ impl LightmapPoolModel {
         } else {
             needed
         };
+        // New layers are room a target without any may take.
+        self.pools[kind].roomless.note_freed();
     }
 
     /// Band pairs take what room is free in any layer, clear of reserved room,
     /// or are refused whole, naming the pools short of room.
     pub(super) fn place_band(&mut self) {
         let list = std::mem::take(&mut self.scratch.band_ready);
+        if self.scratch.holding {
+            // A repack spreads from this drain: band pairs wait with the rest.
+            self.plan.deferred.extend_from_slice(&list);
+            self.scratch.band_ready = list;
+            return;
+        }
+        // A cut pair seats ahead of every newly admitted pair, band ones
+        // among them: while one the clock did not reach waits, the band step
+        // takes no first unit.
+        let behind_cut = self.cut_pair_unreached();
         for &block in &list {
+            // A band waiter places in band order whatever the clock reads;
+            // a band pair the clock does not reach is released, to be read
+            // again.
+            if self.is_exempt(block) {
+                self.take_exempt_unit(LightmapBudgetStep::Band);
+            } else if !behind_cut && self.may_continue(LightmapBudgetStep::Band) {
+                self.take_unit(LightmapBudgetStep::Band);
+            } else {
+                self.plan.band_cut.push(block);
+                continue;
+            }
             let checkpoint = self.journal.len();
             let short = self.seat_band(block);
             if short.any() {
@@ -303,9 +387,10 @@ impl LightmapPoolModel {
     fn seat_band(&mut self, block: u32) -> PerPool<bool> {
         let mut short = PerPool::default();
         for (kind, item) in self.halves(block) {
+            let cancel = self.plan_state.cancel.as_deref();
             let pool = &mut self.pools[kind];
             let (width, height) = pool.alloc_extent(item);
-            match pool.allocate_in_layers(width, height) {
+            match pool.allocate_in_layers(width, height, cancel) {
                 Some(slot) => self.place(kind, item, slot),
                 None => short[kind] = true,
             }

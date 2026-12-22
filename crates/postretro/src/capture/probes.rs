@@ -67,6 +67,8 @@ pub(super) fn preload_capture_probes(
         visible_render.stats.path,
         &visible_render.visible_cells,
     );
+    // Capture waits for every batch: a probe draws from the drain that asks.
+    renderer.land_reflection_probes_synchronously();
     let summary = preload_probes(
         data,
         &view.section.probes,

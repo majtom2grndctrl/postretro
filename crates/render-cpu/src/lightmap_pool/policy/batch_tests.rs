@@ -40,9 +40,10 @@ fn a_batch_from_empty_frees_every_block_without_reporting_evictions() {
         width: 16,
         height: 16,
     };
-    assert_eq!(plan.table_writes.len(), 3);
-    assert_eq!(plan.table_writes[0].entry, missing);
-    assert_eq!(plan.table_writes[1].entry, missing);
+    let writes = plan.writes();
+    assert_eq!(writes.len(), 3);
+    assert_eq!(writes[0].entry, missing);
+    assert_eq!(writes[1].entry, missing);
     h.execute();
     assert_eq!(h.model.resident_blocks(), &[2]);
     assert_eq!(h.model.pool(POOL).texture_allocations(), 1, "the textures stand");

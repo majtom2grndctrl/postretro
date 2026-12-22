@@ -3,7 +3,7 @@
 // the same in a whole load and a streamed one.
 // See: context/lib/rendering_pipeline.md §4 (Mover state lighting)
 
-use postretro_level_format::mover_probe_channel::MOVER_IRRADIANCE_TILE_F16_COUNT;
+use postretro_level_format::mover_probe_channel::{MOVER_IRRADIANCE_TILE_F16_COUNT, MoverHalves};
 use postretro_level_format::sh_reconstruct::{Level, kept_mask, stored_delta_tiles};
 
 use super::layout::MoverChannelError;
@@ -69,19 +69,21 @@ impl TermFamily<'_> {
 
 /// One affinity cell's tiles in a delta family: each entry's first f16 half
 /// in `tiles`, and the cell's valid probes, which an L0 cell keeps in order.
+/// The tiles are decoded halves (a whole load, the stream thread's build) or
+/// the chunk's encoded bytes (placement's checks, which copy nothing).
 #[derive(Clone, Copy, Debug)]
 pub(in crate::render) struct TermRow<'a> {
     pub(in crate::render) entry_offsets: &'a [u32],
-    pub(in crate::render) tiles: &'a [u16],
+    pub(in crate::render) tiles: MoverHalves<'a>,
     pub(in crate::render) valid_probe_mask: u64,
 }
 
 impl<'a> TermRow<'a> {
-    pub(super) fn tile(&self, entry: usize, local_probe: u32) -> Option<&'a [u16]> {
+    pub(super) fn tile(&self, entry: usize, local_probe: u32) -> Option<MoverHalves<'a>> {
         let below = (1u64 << local_probe) - 1;
         let rank = (self.valid_probe_mask & below).count_ones() as usize;
         let start = *self.entry_offsets.get(entry)? as usize + rank * TILE_HALVES;
-        self.tiles.get(start..start + TILE_HALVES)
+        self.tiles.slice(start..start + TILE_HALVES)
     }
 }
 
@@ -120,7 +122,7 @@ impl<'a> WholeTermRows<'a> {
             entry_offsets: self
                 .entry_offsets
                 .get(range[0] as usize..range[1] as usize)?,
-            tiles: self.tiles,
+            tiles: MoverHalves::Decoded(self.tiles),
             valid_probe_mask: *self.family.valid_probe_masks.get(cell)?,
         })
     }

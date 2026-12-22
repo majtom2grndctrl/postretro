@@ -25,6 +25,7 @@ mod graph_eval;
 mod heading;
 mod launch;
 mod leap;
+mod npc_equipment;
 mod npc_launch;
 mod pawn_index;
 mod perception;
@@ -232,6 +233,7 @@ pub(crate) struct EnemyOutcome {
     /// `true` when the graph state changed this tick; the apply pass uses this
     /// with locomotion intent changes to decide whether to switch animation.
     state_changed: bool,
+    entry_depth: Option<usize>,
     /// Immutable fire resolution selected by compute. The mutable cooldown and
     /// activity-count commit waits for apply to revalidate the target against
     /// earlier outcomes in the same batch.
@@ -641,10 +643,12 @@ where
     if let Some(clips) = clips {
         programs.warn_unclipped_moments(registry, clips, tick_dt, warned);
     }
-    weapons.sync(registry, programs, |actor| {
+    weapons.sync(registry, programs, descriptors, descriptor_generation);
+    weapons.begin_tick(registry, dt_ms, |registry, actor| {
         host.is_quiescent(registry, actor)
     });
-    weapons.begin_tick(dt_ms);
+    programs.refresh_equipment_state(registry);
+    weapons.release_switch_turns(registry, programs);
 
     // Bound the blocked-warn latch to entities that still carry a brain: the
     // side-table `sync` just reconciled is the authoritative live set, so this
@@ -822,6 +826,8 @@ where
     );
 
     let _apply_stage = ai_stage(cpu, SimStage::AiApply);
+    npc_equipment::apply_switches(registry, &mut outcomes, weapons, tick_dt, clips, host);
+    programs.refresh_equipment_state(registry);
     attack_turns::arbitrate_attack_turns(&mut outcomes, skipped, programs, turns, weapons);
 
     apply::apply_outcomes(

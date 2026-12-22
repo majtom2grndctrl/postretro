@@ -48,8 +48,10 @@ impl App {
             .as_ref()
             .map(|renderer| renderer.playback_drain_counters())
             .unwrap_or_default();
+        let probe_plan_before = self.probe_plan_counters();
         if let Some(active) = self.playback.active.as_mut() {
             active.drain_before = before;
+            active.probe_plan_before = probe_plan_before;
             active.admission = Default::default();
         }
     }
@@ -106,8 +108,23 @@ impl App {
                 session.last_frame_sh_misses(),
             )
         });
-        let drain = RowDrain::new(active.admission, active.drain_before, after, late);
+        let sh_stream = self
+            .session
+            .as_ref()
+            .and_then(crate::session::Session::last_frame_sh_stream_facts);
+        let drain = RowDrain::new(active.admission, active.drain_before, after, late)
+            .with_sh_stream(sh_stream)
+            .with_probe_plan(active.probe_plan_before, self.probe_plan_counters());
         Some(RowFill::new(self.cpu_timer.committed_record(), drain))
+    }
+
+    /// The probe plans' counters; `None` when probes do not stream.
+    fn probe_plan_counters(
+        &self,
+    ) -> Option<crate::probe_streaming::plan_budget::ProbePlanCounters> {
+        self.session
+            .as_ref()
+            .and_then(|session| session.level_streaming.probe_plan_counters())
     }
 
     /// Puts every landed GPU sample on its row. Never blocks.

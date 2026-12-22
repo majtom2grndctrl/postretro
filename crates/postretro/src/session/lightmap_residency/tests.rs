@@ -27,7 +27,7 @@ fn drain_once(session: &mut LightmapStreamingSession, set: &CellResidencySetSect
         )
         .unwrap();
     drain.admit().unwrap();
-    session.finish_drain(&drain, None).unwrap();
+    session.finish_drain(&drain, None, false).unwrap();
 }
 
 // The frame's batch waits in the session for the renderer;
@@ -71,7 +71,10 @@ fn parked_batch_holds_later_batches_until_the_renderer_returns_its_outcome() {
     );
 
     session
-        .apply_outcome(LightmapDrainOutcome::default())
+        .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: session.controller().units_sent(),
+            ..LightmapDrainOutcome::default()
+        })
         .unwrap();
     drain_once(&mut session, &set);
     let second = session.take_drain_batch_for_renderer().unwrap();
@@ -165,7 +168,7 @@ fn settling_frames_count_no_lightmap_visible_miss() {
             )
             .unwrap();
         drain.admit().unwrap();
-        session.finish_drain(&drain, None).unwrap();
+        session.finish_drain(&drain, None, settling).unwrap();
         session.refresh_diagnostics(None);
     };
     frame(true, &mut session);
@@ -176,6 +179,7 @@ fn settling_frames_count_no_lightmap_visible_miss() {
         .expect("the settling frame parks a batch");
     session
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: session.controller().units_sent(),
             pool: headroom(8),
             ..LightmapDrainOutcome::default()
         })
@@ -186,4 +190,70 @@ fn settling_frames_count_no_lightmap_visible_miss() {
         2,
         "the first presented frame counts both cold drawn blocks"
     );
+}
+
+/// One entry drain over a level of more blocks than a play drain's reset
+/// slice, every block drawn: the first batch's target reset.
+fn entry_reset_of_an_oversized_level(settling: bool) -> (usize, usize) {
+    use crate::lightmap_streaming::controller::TARGET_UNITS_PER_DRAIN;
+
+    // `TARGET_UNITS_PER_DRAIN + 1` cells in a row, cell c owning block c and
+    // baking only itself, so every block is targeted once drawn.
+    let blocks_total = TARGET_UNITS_PER_DRAIN as u32 + 1;
+    let rows: Vec<(u32, u32, u32)> = (0..blocks_total).map(|cell| (cell, cell, 0)).collect();
+    let blocks = (0..blocks_total)
+        .map(|block| BlockSpec::standard(block, block, 64, true))
+        .collect();
+    let set = residency_set(blocks_total, &rows, 32);
+    let source = TestBlockSource::new(blocks);
+    let mut session = LightmapStreamingSession::with_source(
+        Arc::clone(&source) as Arc<dyn LightmapBlockSource>,
+        &set,
+        None,
+    )
+    .unwrap();
+    let visible = VisibleCells::Culled((0..blocks_total).collect());
+    let mut drain = SharedDrain::default();
+    drain.begin();
+    session
+        .begin_drain(
+            DemandFrame {
+                lead: crate::streaming::cell_demand::DEFAULT_LEAD,
+                residency_set: &set,
+                camera_cell: 0,
+                path: PORTAL,
+                visible_cells: &visible,
+            },
+            settling,
+            &mut drain,
+        )
+        .unwrap();
+    drain.admit().unwrap();
+    session.finish_drain(&drain, None, settling).unwrap();
+    let reset = session
+        .take_drain_batch_for_renderer()
+        .expect("the drain parks the generation's first batch")
+        .target_reset
+        .expect("the first batch carries the target reset");
+    (reset.len(), blocks_total as usize)
+}
+
+// The session hands the frame's settling flag to the controller: a level
+// entry's reset reaches the renderer whole, so it reserves the entry's room
+// in one pass.
+#[test]
+fn a_settling_session_drain_sends_the_whole_target_reset_in_its_first_batch() {
+    let (sent, targeted) = entry_reset_of_an_oversized_level(true);
+    assert_eq!(sent, targeted, "every target rides the first batch");
+}
+
+// A play drain slices the same reset, so a hitch-free frame never carries a
+// whole level's targets.
+#[test]
+fn a_play_session_drain_sends_one_slice_of_the_target_reset_in_its_first_batch() {
+    use crate::lightmap_streaming::controller::TARGET_UNITS_PER_DRAIN;
+
+    let (sent, targeted) = entry_reset_of_an_oversized_level(false);
+    assert!(targeted > TARGET_UNITS_PER_DRAIN);
+    assert_eq!(sent, TARGET_UNITS_PER_DRAIN);
 }

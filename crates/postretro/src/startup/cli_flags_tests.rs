@@ -111,6 +111,7 @@ fn real_launches_pass_the_check() {
             "wall-clock",
             "--present-mode",
             "no-vsync",
+            "--lightmap-first-generation=2,3",
         ][..],
         &["--content-root", "content/example"][..],
     ] {

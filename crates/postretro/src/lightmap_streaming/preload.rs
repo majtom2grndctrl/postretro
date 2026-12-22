@@ -30,9 +30,11 @@ impl LightmapResidencyController {
     /// Install time is not frame time. The shared per-drain budget bounds what
     /// a frame spends installing; no frame renders until this batch is
     /// installed, so the whole set goes in one batch. One batch also means at
-    /// most one growth per pool and no deferral: the pool is fresh, so no
-    /// generation is retiring. The cost is a transient: every pair's bytes are
-    /// held together until the drain.
+    /// most one growth per pool and no pool deferral: the pool is fresh, so no
+    /// generation is retiring. Should its repack or growth hold the level
+    /// across drains, the hold's batches and then its waiters follow from
+    /// [`Self::preload_followup`]. The cost is a transient: every pair's bytes
+    /// are held together until the drain.
     ///
     /// Call once, after a demand update and before any read or drain. The
     /// renderer's outcome goes back through [`Self::apply_outcome`].
@@ -44,7 +46,7 @@ impl LightmapResidencyController {
         &mut self,
         keep_missing: &[u32],
     ) -> Result<(LightmapDrainBatch, LightmapPreloadReads), LightmapResidencyError> {
-        if self.drain_outstanding || self.permits_in_use != 0 {
+        if self.drain_outstanding || self.in_hand_bytes != 0 {
             return Err(LightmapResidencyError::PreloadAfterStart);
         }
         if self.request_order_stale {
@@ -90,7 +92,40 @@ impl LightmapResidencyController {
             }
         }
         let ready: Vec<u32> = self.ready.keys().copied().collect();
-        let batch = self.build_batch(ready)?;
+        // The renderer installs every pair before a first frame, so it hears
+        // every target in this one batch.
+        let mut batch = self.build_batch_sliced(ready, usize::MAX)?;
+        // A settling drain: the renderer's frame budget is lifted.
+        batch.settling = true;
         Ok((batch, reads))
+    }
+
+    /// The next preload batch after an applied outcome, while the preload
+    /// is not done: the hold's next slice while the level's pools hold
+    /// still, then the batch carrying its waiters. `None` once the level
+    /// is not held and nothing waits on a hold, so a synchronous preload
+    /// drives a hold to its end and leaves nothing deferred by it.
+    #[cfg_attr(
+        not(feature = "capture"),
+        allow(dead_code, reason = "capture and tests preload synchronously")
+    )]
+    pub(crate) fn preload_followup(
+        &mut self,
+    ) -> Result<Option<LightmapDrainBatch>, LightmapResidencyError> {
+        if self.drain_outstanding {
+            return Err(LightmapResidencyError::PreloadAfterStart);
+        }
+        let waiting = self
+            .ready
+            .keys()
+            .any(|&block| self.slots[block as usize].waiting);
+        if !self.held && !waiting {
+            return Ok(None);
+        }
+        // Capture's synchronous path lifts the target slice count, as
+        // Settling does: every unit and every waiter goes.
+        let mut batch = self.build_batch_sliced(std::iter::empty(), usize::MAX)?;
+        batch.settling = true;
+        Ok(Some(batch))
     }
 }

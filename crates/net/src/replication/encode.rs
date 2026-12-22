@@ -119,6 +119,8 @@ impl ServerReplication {
                 entity_class: String::new(),
                 has_active_weapon_archetype: false,
                 active_weapon_archetype: String::new(),
+                has_npc_equipment: false,
+                npc_equipment: crate::wire::WireNpcEquipment::default(),
                 projectile_presentation: None,
                 presentation_binding: None,
                 rays_pass: false,
@@ -311,6 +313,14 @@ fn entity_record(
         entity_class: authority.entity_class,
         has_active_weapon_archetype: authority.has_active_weapon_archetype,
         active_weapon_archetype: authority.active_weapon_archetype,
+        // Rides only a record that carries its class: equipment identity is
+        // meaningless without the descriptor class that resolves it.
+        has_npc_equipment: authority.has_entity_class && entity.npc_equipment.is_some(),
+        npc_equipment: if authority.has_entity_class {
+            entity.npc_equipment.clone().unwrap_or_default()
+        } else {
+            crate::wire::WireNpcEquipment::default()
+        },
         projectile_presentation: entity.projectile_presentation,
         presentation_binding: entity.presentation_binding,
         components: entity.components.iter().map(raw_from_payload).collect(),

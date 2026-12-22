@@ -567,7 +567,10 @@ fn mover_sh_reads_take_the_smooth_floored_backface_weight() {
     let smooth_calls = source
         .matches(", SH_BACKFACE_SMOOTH, sh_grid.probe_occlusion")
         .count();
-    assert_eq!(smooth_calls, 2, "direct and indirect SH reads");
+    assert_eq!(
+        smooth_calls, 2,
+        "the one walk's two forms: indirect with direct, and indirect alone"
+    );
     for other in ["SH_BACKFACE_HARD, sh_grid", "SH_BACKFACE_NONE, sh_grid"] {
         assert!(!source.contains(other), "mover pass passes {other}");
     }
@@ -590,8 +593,8 @@ fn mover_sh_reads_take_the_smooth_floored_backface_weight() {
         source
             .matches("sh_receiver_lookup_lift = dot(offset_world - world_pos, geo_normal);")
             .count(),
-        2,
-        "both SH reads record their lookup's lift before reading"
+        1,
+        "the one baked-light walk records its lookup's lift before reading"
     );
 }
 

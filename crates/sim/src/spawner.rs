@@ -9,8 +9,9 @@
 //!      context/lib/entity_model.md (entity materialization)
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use glam::Vec3;
 use postretro_entities::components::brain::BrainComponent;
@@ -24,8 +25,9 @@ use postretro_scripting_core::reaction_registry::ReactionPrimitiveRegistry;
 use postretro_scripting_core::sequence::SequencedPrimitiveRegistry;
 
 use crate::scripting::builtins::data_archetype::{
-    ai_capsule_center_from_feet_offset, attach_descriptor_components,
+    DescriptorSpawnInputs, ai_capsule_center_from_feet_offset, attach_descriptor_components,
 };
+use crate::scripting::builtins::descriptor_materializes_ai_enemy;
 use crate::scripting::map_entity::MapEntity;
 
 /// Fixed enemy attack windup after runtime spawn, in milliseconds.
@@ -46,6 +48,10 @@ pub fn spawn_windup_covers_interpolation_ceiling(
 pub struct SpawnContextState {
     pub(crate) resolved_enemy_descriptors: HashMap<String, EntityTypeDescriptor>,
     pub(crate) agent_params: Option<NavAgentParams>,
+    /// Weapon archetype names from the level's whole descriptor table. A
+    /// spawn's equipment resolves its weapons here, and weapons never enter
+    /// the AI-only descriptor cache.
+    weapon_names: Arc<BTreeSet<String>>,
     /// One zero-match warn per distinct tag per level; cleared on level refill.
     pub(crate) warned_zero_match_tags: HashSet<String>,
     /// Runtime-spawned mesh entities awaiting their already-built install-time
@@ -66,6 +72,7 @@ impl Default for SpawnContextState {
         Self {
             resolved_enemy_descriptors: HashMap::new(),
             agent_params: None,
+            weapon_names: Default::default(),
             warned_zero_match_tags: HashSet::new(),
             pending_mesh_clip_resolves: Vec::new(),
             spawn_counts: HashMap::new(),
@@ -85,15 +92,22 @@ pub struct SpawnContext {
 }
 
 impl SpawnContext {
+    /// `resolved_enemy_descriptors` holds only the level's AI spawn archetypes.
+    /// `descriptors` is the unfiltered table: it supplies the weapon names
+    /// those archetypes' equipment resolves against.
     pub fn replace_level_data(
         &self,
         resolved_enemy_descriptors: HashMap<String, EntityTypeDescriptor>,
         agent_params: Option<NavAgentParams>,
+        descriptors: &[EntityTypeDescriptor],
     ) {
         let can_materialize_runtime_spawns = self.state.borrow().can_materialize_runtime_spawns;
         *self.state.borrow_mut() = SpawnContextState {
             resolved_enemy_descriptors,
             agent_params,
+            weapon_names: Arc::new(
+                crate::scripting::builtins::npc_equipment::resolved_weapon_names(descriptors),
+            ),
             warned_zero_match_tags: HashSet::new(),
             pending_mesh_clip_resolves: Vec::new(),
             spawn_counts: HashMap::new(),
@@ -102,15 +116,33 @@ impl SpawnContext {
         };
     }
 
-    /// Rebind the host-only state tables while the level's already-preloaded
-    /// presentation, spawn ordinals and queued mesh work stay in use.
-    pub fn refresh_npc_life_states(&self, descriptors: &[EntityTypeDescriptor]) {
+    /// Refresh future spawns from the committed active snapshot. Its visual
+    /// fields already reflect level-resource deferral. Counts, warning scopes
+    /// and pending binding work remain owned by this level's context.
+    pub fn refresh_npc_descriptors(&self, descriptors: &[EntityTypeDescriptor]) {
         let mut state = self.state.borrow_mut();
+        state.weapon_names =
+            Arc::new(crate::scripting::builtins::npc_equipment::resolved_weapon_names(descriptors));
         for (name, cached) in &mut state.resolved_enemy_descriptors {
-            cached.life_states = descriptors
+            match descriptors
                 .iter()
                 .find(|descriptor| descriptor.canonical_name.as_deref() == Some(name))
-                .and_then(|descriptor| descriptor.life_states.clone());
+            {
+                // Install admits only AI enemies to this cache. A reload that
+                // drops `behavior` must not turn the spawner into a prop source.
+                Some(active) if descriptor_materializes_ai_enemy(active) => {
+                    *cached = active.clone();
+                }
+                // Retain the level-resolved spawn entry until the next level
+                // load. A still-registered archetype keeps supplying its
+                // lifecycle table; a removed one's table stops applying.
+                Some(active) => {
+                    cached.life_states = active.life_states.clone();
+                }
+                None => {
+                    cached.life_states = None;
+                }
+            }
         }
     }
 
@@ -155,6 +187,15 @@ impl SpawnContext {
 
     fn queue_mesh_clip_resolve(&self, id: EntityId) {
         self.state.borrow_mut().pending_mesh_clip_resolves.push(id);
+    }
+
+    fn spawn_count(&self, spawner: EntityId) -> u32 {
+        self.state
+            .borrow()
+            .spawn_counts
+            .get(&spawner)
+            .copied()
+            .unwrap_or(0)
     }
 
     /// Claim the next spawn count of `spawner` this level.
@@ -319,13 +360,13 @@ fn spawn_resolved_spawners(
         // spawner never dies, and a `progress` over its output's tag must not
         // count it.
         let tags = &spawner.spawned_tags;
-        let Some((descriptor, agent_params)) = ({
+        let Some((descriptor, agent_params, weapon_names)) = ({
             let state = context.state();
             state
                 .resolved_enemy_descriptors
                 .get(&spawner.archetype_name)
                 .cloned()
-                .map(|descriptor| (descriptor, state.agent_params))
+                .map(|descriptor| (descriptor, state.agent_params, state.weapon_names.clone()))
         }) else {
             log::debug!(
                 "[Spawner] {spawner_id} resolved archetype `{}` is absent from this level cache; skipping",
@@ -354,10 +395,7 @@ fn spawn_resolved_spawners(
             .get_component::<MapOrdinal>(spawner_id)
             .ok()
             .map(|ordinal| ordinal.0);
-        let draw_descriptor = descriptor
-            .canonical_name
-            .as_deref()
-            .unwrap_or(&spawner.archetype_name);
+        let equipment_key = registry.get_map_kvp(spawner_id, "equipment").ok().flatten();
         for index in 0..spawner.count {
             // The spawner origin authors the enemy's feet; copies fan out along
             // `fan_axis`. This feet position is the synthetic MapEntity
@@ -377,14 +415,22 @@ fn spawn_resolved_spawners(
                 context.warn_capacity_exhaustion_once();
                 return;
             };
+            let count = context.spawn_count(spawner_id);
+            let draw_salt =
+                spawner_ordinal.map(|spawner| BehaviorDrawSalt::Spawned { spawner, count });
+            let mut key_values: std::collections::HashMap<_, _> =
+                [("enabled_on_spawn".to_owned(), "true".to_owned())]
+                    .into_iter()
+                    .collect();
+            if let Some(key) = &equipment_key {
+                key_values.insert("equipment".into(), key.clone());
+            }
             let synthetic_map_entity = MapEntity {
                 map_ordinal: None,
                 classname: spawner.archetype_name.clone(),
                 origin: feet_position,
                 angles: Vec3::ZERO,
-                key_values: [("enabled_on_spawn".to_string(), "true".to_string())]
-                    .into_iter()
-                    .collect(),
+                key_values,
                 tags: tags.clone(),
             };
             attach_descriptor_components(
@@ -392,9 +438,14 @@ fn spawn_resolved_spawners(
                 enemy,
                 &descriptor,
                 &synthetic_map_entity,
-                false,
-                DescriptorSpawnPath::RuntimeSpawn,
-                agent_params,
+                DescriptorSpawnInputs {
+                    attach_weapon: false,
+                    spawn_path: DescriptorSpawnPath::RuntimeSpawn,
+                    agent_params,
+                    known_weapons: &weapon_names,
+                    draw_salt,
+                    spawner: Some(spawner_id),
+                },
             );
             if spawner.keep_corpse {
                 registry.set_keep_corpse(enemy);
@@ -414,17 +465,10 @@ fn spawn_resolved_spawners(
             // enemy cannot attack before remote interpolation's maximum delay
             // has elapsed and the remote presentation has had time to arrive.
             //
-            // Reseed the draws on the spawner's salt: attach knew no placement
-            // for this synthetic entity. A spawner without a map ordinal keeps
-            // attach's registry-id fallback.
+            // Attach used the final salt for both the brain and equipment.
+            // Claim only a copy that actually materialized a brain.
             if let Ok(mut brain) = registry.get_component::<BrainComponent>(enemy).cloned() {
-                let count = context.next_spawn_count(spawner_id);
-                if let Some(spawner) = spawner_ordinal {
-                    brain.seed_identity(
-                        draw_descriptor,
-                        BehaviorDrawSalt::Spawned { spawner, count },
-                    );
-                }
+                context.next_spawn_count(spawner_id);
                 let windup_ms = SPAWN_ATTACK_WINDUP_MS;
                 for attack_name in brain.graph.attacks.keys() {
                     brain
@@ -520,6 +564,7 @@ mod tests {
         context.replace_level_data(
             [("cultist".to_string(), descriptor)].into_iter().collect(),
             Some(test_agent_params()),
+            &[],
         );
         context
     }
@@ -867,19 +912,57 @@ mod tests {
             table_revision: 0,
         };
         descriptor.life_states = Some(state("alive", 0));
-        context.refresh_npc_life_states(std::slice::from_ref(&descriptor));
+        context.refresh_npc_descriptors(std::slice::from_ref(&descriptor));
         spawn_from_spawner_member(&mut registry, spawner, &context);
         let first = spawned(&registry)[0];
         assert_eq!(registry.npc_life_state_id(first), Some(0));
 
         descriptor.life_states = Some(state("ready", 3));
-        context.refresh_npc_life_states(&[descriptor]);
+        context.refresh_npc_descriptors(&[descriptor]);
         spawn_from_spawner_member(&mut registry, spawner, &context);
         let second = spawned(&registry)[1];
         assert_eq!(registry.npc_life_state_id(second), Some(3));
         assert!(registry.keep_corpse(first) && registry.keep_corpse(second));
         assert_eq!(context.state().spawn_counts[&spawner], 2);
         assert!(registry.take_npc_life_state_entries().is_empty());
+    }
+
+    // Regression: a reload that stripped `behavior` from a cached archetype
+    // made its spawner release brainless props.
+    #[test]
+    fn spawner_refresh_keeps_level_ai_entry_when_reload_drops_behavior() {
+        let mut registry = EntityRegistry::new();
+        let spawner = add_spawner(&mut registry, TAG, 1, true, Transform::default());
+        let context = context();
+        let mut brainless = behavior_enemy_descriptor("cultist");
+        brainless.behavior = None;
+        let life_states = postretro_entities::LifeStatesDescriptor {
+            initial: "ready".to_owned(),
+            states: Default::default(),
+            npc_states: std::collections::BTreeMap::from([(
+                "ready".to_owned(),
+                postretro_entities::NpcLifeStateProfile::default(),
+            )])
+            .into(),
+            state_ids: std::collections::BTreeMap::from([("ready".to_owned(), 3_u8)]).into(),
+            rejoin: Default::default(),
+            table_revision: 0,
+        };
+        brainless.life_states = Some(life_states.clone());
+
+        context.refresh_npc_descriptors(&[brainless]);
+        spawn_from_spawner_member(&mut registry, spawner, &context);
+
+        let enemies = spawned(&registry);
+        assert_eq!(enemies.len(), 1, "the spawner still releases its AI enemy");
+        let cached = context.resolved_enemy_descriptors_for_test();
+        assert!(cached["cultist"].behavior.is_some());
+        assert_eq!(
+            cached["cultist"].life_states,
+            Some(life_states),
+            "a still-registered archetype keeps supplying its lifecycle table"
+        );
+        assert_eq!(registry.npc_life_state_id(enemies[0]), Some(3));
     }
 
     // A spawner tagged `x` with no `spawned_tags` spawns untagged NPCs; its
@@ -1407,3 +1490,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "spawner/refresh_tests.rs"]
+mod refresh_tests;

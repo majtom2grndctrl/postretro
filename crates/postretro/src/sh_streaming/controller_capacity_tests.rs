@@ -86,7 +86,7 @@ fn victims_run_band_and_seam_by_the_pressure_comparator_then_hysteresis() {
     let batch = c.take_async_drain_batch().unwrap();
     assert_eq!(batch.victims, vec![3, 2, 4, 5]);
     assert_eq!(batch.mandatory, vec![0, 1]);
-    assert_eq!(c.in_drain_victims.len(), 4);
+    assert_eq!(c.requested_victims().len(), 4);
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn a_drain_with_no_mandatory_work_ready_names_no_capacity_policy() {
         "an idle drain allocates nothing for capacity"
     );
 
-    c.states[2].state = ClusterResidencyState::Queued;
+    c.force_state(2, ClusterResidencyState::Queued);
     c.permits_in_use = 1;
     admit(&mut c, 2);
     let batch = c.take_async_drain_batch().unwrap();
@@ -146,7 +146,7 @@ fn held_drawn_residents_stay_optional_and_yield_last_to_lead() {
     assert_eq!(c.states[2].class, Some(TargetClass::Band));
     assert_eq!(c.states[4].class, Some(TargetClass::Hysteresis));
     assert_eq!(c.states[5].class, Some(TargetClass::Held));
-    c.states[1].state = ClusterResidencyState::Queued;
+    c.force_state(1, ClusterResidencyState::Queued);
     c.permits_in_use = 1;
     admit(&mut c, 1);
 
@@ -251,7 +251,7 @@ fn paused_hysteresis_residents_are_victims_last_and_do_not_age() {
     frame(&mut c, &set, 0, FRUSTUM, &[0], 0.2);
     frame(&mut c, &set, 0, FRUSTUM, &[0], 30.0);
     assert_eq!(c.states[4].class, Some(TargetClass::Hysteresis));
-    c.states[1].state = ClusterResidencyState::Queued;
+    c.force_state(1, ClusterResidencyState::Queued);
     c.permits_in_use = 1;
     admit(&mut c, 1);
 
@@ -280,7 +280,7 @@ fn a_resident_only_the_mirror_draws_is_no_victim() {
 
     // Next frame the mirror is gone, and so is the protection.
     frame(&mut c, &set, 0, PORTAL, &[0], 0.1);
-    c.states[1].state = ClusterResidencyState::Queued;
+    c.force_state(1, ClusterResidencyState::Queued);
     c.permits_in_use = 1;
     admit(&mut c, 1);
     let batch = c.take_async_drain_batch().unwrap();
@@ -304,7 +304,7 @@ fn a_named_victim_the_renderer_keeps_stays_resident_and_targeted() {
         assert_eq!(c.state(id), Some(ClusterResidencyState::Sampleable));
         assert!(c.is_targeted(id) && !c.states[id as usize].suppressed);
     }
-    assert!(c.in_drain_victims.is_empty());
+    assert!(c.requested_victims().is_empty());
 }
 
 #[test]
@@ -407,18 +407,21 @@ fn an_outcome_is_rejected_whole_if_it_evicts_what_no_list_named_or_misplaces_a_r
     assert_eq!(batch.victims, vec![3, 2]);
     for outcome in [
         ShDrainOutcome {
-            accepted: vec![0],
+            placed: vec![0],
+            installed: vec![0],
             evicted: vec![1],
             ..ShDrainOutcome::default()
         },
         ShDrainOutcome {
             pool_refused: vec![2],
-            accepted: vec![0],
+            placed: vec![0],
+            installed: vec![0],
             ..ShDrainOutcome::default()
         },
         ShDrainOutcome {
             pool_refused: vec![0],
-            accepted: vec![0],
+            placed: vec![0],
+            installed: vec![0],
             ..ShDrainOutcome::default()
         },
     ] {
@@ -588,7 +591,7 @@ fn the_whole_map_fact_is_read_from_each_outcome() {
     assert!(c.take_async_drain_batch().unwrap().evictions.is_empty());
     c.apply_drain_outcome(ShDrainOutcome::default()).unwrap();
 
-    c.states[0].state = ClusterResidencyState::Queued;
+    c.force_state(0, ClusterResidencyState::Queued);
     c.permits_in_use = 1;
     admit(&mut c, 0);
     let batch = c.take_async_drain_batch().unwrap();

@@ -68,6 +68,8 @@ fn record(record_kind: u16, local_player: bool) -> RawEntityRecord {
         entity_class: String::new(),
         has_active_weapon_archetype: false,
         active_weapon_archetype: String::new(),
+        has_npc_equipment: false,
+        npc_equipment: crate::wire::WireNpcEquipment::default(),
         components: vec![movement_payload()],
         projectile_presentation: None,
         presentation_binding: None,

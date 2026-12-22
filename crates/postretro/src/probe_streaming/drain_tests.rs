@@ -53,7 +53,7 @@ fn s2_a_probe_that_enters_and_leaves_demand_before_its_drain_installs_nothing() 
         ProbePoolWrite::Tiles { probe: 1, .. } | ProbePoolWrite::SetEntry { probe: 1, .. }
     )));
     assert_eq!(map.entries()[1], ProbeSlotEntry::NON_RESIDENT);
-    assert!(!controller.is_resident(WATER, 1));
+    assert!(!controller.is_planned(WATER, 1));
     assert_eq!(map.resident(), 1, "one slot of two still free");
 }
 
@@ -142,7 +142,7 @@ fn s5_s13_a_teleport_reuses_departed_slots_at_once_and_never_shows_a_previous_ti
     assert!(batch.refused.is_empty());
     gpu.apply(&batch.writes);
     for probe in [2, 4, 5, 6] {
-        assert!(controller.is_resident(WATER, probe), "{probe}");
+        assert!(controller.is_planned(WATER, probe), "{probe}");
     }
 }
 
@@ -310,4 +310,42 @@ fn a_yielded_band_probe_is_read_when_the_portal_walk_resumes_in_the_same_cell() 
     assert_eq!(controller.tier(WATER, 2), Some(ProbeTier::Visible));
     assert_eq!(controller.wanted(WATER).collect::<Vec<_>>(), [2]);
     assert_eq!(pools.drain(&mut controller, WATER, &[2]).install, [2]);
+}
+
+// Planned and landed are two states. An install is planned at once and lands
+// where the renderer says; only landings settle the level. An eviction ends
+// both, and a refused drain restores each evicted probe as it was: one landed,
+// one whose batch was still out.
+#[test]
+fn a_refused_drain_restores_planned_and_landed_apart() {
+    let fixture = Fixture::new(4, vec![water(&[0]), water(&[0]), water(&[3]), water(&[3])])
+        .rows(&[(0, 0, 0), (3, 3, 0)])
+        .pools(2, 0);
+    let set = fixture.residency_set();
+    let mut controller = fixture.controller();
+    step(&mut controller, &set, &view(0, &[0]), 0.0);
+    controller.plan_drain(WATER, &[0, 1]);
+    assert_eq!(controller.unsettled(), Some(2), "planned settles nothing");
+    controller.mark_landed(WATER, 0);
+    assert_eq!(controller.unsettled(), Some(1));
+    assert_eq!(controller.landed_count(WATER), 1);
+    assert_eq!(
+        controller.wanted(WATER).count(),
+        0,
+        "a planned probe is not read"
+    );
+
+    // Both leave demand and their hysteresis runs out.
+    step(&mut controller, &set, &view(3, &[3]), 1.0);
+    step(&mut controller, &set, &view(3, &[3]), 3.0);
+    let plan = controller.plan_drain(WATER, &[2, 3]);
+    assert_eq!((plan.evict.len(), plan.install.len()), (2, 2));
+    assert!(!controller.is_planned(WATER, 0) && !controller.is_landed(WATER, 0));
+    controller.roll_back_drain(WATER, &plan);
+    assert_eq!(residents(&controller, WATER), [0, 1]);
+    assert!(controller.is_landed(WATER, 0), "as it was");
+    assert!(!controller.is_landed(WATER, 1), "its batch is still out");
+    // That batch lands in the drain that refused.
+    controller.mark_landed(WATER, 1);
+    assert_eq!(controller.landed_count(WATER), 2);
 }

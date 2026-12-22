@@ -32,7 +32,11 @@ impl ClusterResidencyState {
     const fn holds_payload(self) -> bool {
         matches!(
             self,
-            Self::Queued | Self::Ready | Self::InstalledUncomposed | Self::Sampleable
+            Self::Queued
+                | Self::Ready
+                | Self::Placed
+                | Self::InstalledUncomposed
+                | Self::Sampleable
         )
     }
 }
@@ -104,15 +108,25 @@ impl ShResidencyController {
         } else {
             self.visible_clusters(target_cells)?
         };
-        self.drawn_outside_targets.clear();
+        let mut outside = BTreeSet::new();
         if !self.full_demand {
             if std::ptr::eq(target_cells, drawn_cells) {
                 self.record_visible_misses(&clusters)?;
             } else {
                 let drawn = self.visible_clusters(drawn_cells)?;
                 self.record_visible_misses(&drawn)?;
-                self.drawn_outside_targets = drawn;
+                outside = drawn;
             }
+        }
+        // Only a cluster that joins or leaves this set changes its place
+        // among the capacity victims.
+        let previous = std::mem::replace(&mut self.drawn_outside_targets, outside);
+        let changed: Vec<u32> = previous
+            .symmetric_difference(&self.drawn_outside_targets)
+            .copied()
+            .collect();
+        for cluster_id in changed {
+            self.mark_dirty(cluster_id);
         }
         if held {
             clusters.retain(|&cluster_id| self.states[cluster_id as usize].state.holds_payload());

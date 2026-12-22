@@ -1,6 +1,8 @@
 // Enemy clip clock: game-time clip time for the drawn animation state, the
 // clip-timed attack's once-per-entry moment, `brain.animationDone`, and a
 // stance release's exit: its moment gate and the flinch that staggers it.
+// Spawn-time warnings cover clip-timed attacks, explicit wield events and
+// repeating releases.
 // See: context/lib/entity_model.md §7c (Clip-timed attacks; Stances and
 //      attacks, Release exit)
 
@@ -19,6 +21,9 @@ use super::graph_eval::animation_for_path;
 use super::{LocomotionIntent, launch, travel_variants};
 use crate::agent_steering;
 use crate::scripting_systems::hit_zones::{HitZoneStore, instance_phase};
+
+mod wield;
+pub(crate) use wield::{WieldEvent, wield_event};
 
 /// Slack, far below one tick, on every comparison of clip time against a
 /// moment or a clip's end. Clip time sums `dt × rate` in floating point, so a
@@ -261,7 +266,15 @@ pub(super) fn settle(
     let defaulted = brain
         .activity_at_depth(owner)
         .and_then(|(_, activity)| activity.action.as_ref())
-        .is_some_and(|ActionVerb::Attack { at_default, .. }| *at_default);
+        .is_some_and(|action| {
+            matches!(
+                action,
+                ActionVerb::Attack {
+                    at_default: true,
+                    ..
+                }
+            )
+        });
     let gated = gate == Some(owner);
     let clock = &mut brain.clip_clock;
     let Some((event, facts)) = timing else {
@@ -699,8 +712,9 @@ pub(super) fn clips_bound(
 /// travel variant of it the mesh can draw. The attack then fires as without
 /// `at`. A state the mesh does not declare is spawn validation's warning.
 ///
-/// Then each repeating release ([`warn_repeating_releases`]), against a tick
-/// of `tick_dt` seconds.
+/// Also warns for each explicit wield event whose clip cannot time it
+/// ([`wield::warn_unclipped_wields`]), then each repeating release
+/// ([`warn_repeating_releases`]), against a tick of `tick_dt` seconds.
 pub(super) fn warn_unclipped_moments(
     graph: &postretro_foundation::BehaviorGraphDescriptor,
     registry: &EntityRegistry,
@@ -709,6 +723,7 @@ pub(super) fn warn_unclipped_moments(
     tick_dt: f32,
     warned: &mut std::collections::HashSet<String>,
 ) {
+    wield::warn_unclipped_wields(graph, registry, clips, entity, warned);
     let mut timed = Vec::new();
     collect_timed_activities(&graph.envelope, &mut timed);
     let mut repeating = Vec::new();

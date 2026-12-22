@@ -20,12 +20,16 @@ mod frame_mark;
 mod playback_ring;
 #[cfg(feature = "dev-tools")]
 mod playback_timing;
+pub(crate) mod span_fill;
 pub(crate) mod staged_uploads;
-mod staging_pool;
+pub(crate) mod staging_pool;
+pub(crate) mod stream_landing;
+#[cfg(test)]
+pub(crate) mod work_counters;
 #[cfg(feature = "dev-tools")]
 pub use playback_timing::{PlaybackGpuSample, PlaybackGpuSpan};
-pub(crate) use staged_uploads::StagedUploads;
-pub(crate) use staging_pool::StagingPool;
+pub(crate) use staged_uploads::{SliceBound, StagedUploads};
+pub(crate) use staging_pool::{StagingCounts, StagingPool};
 
 /// Which marked encoder a frame mark brackets: playback times each apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,6 +39,9 @@ pub(crate) enum MarkSite {
     /// "Streamed SH Upload Copies", and the SH and mover-channel pool
     /// growth copies made inside the SH drain.
     ShUploads,
+    /// "Streamed Probe Installs": the tiles and table rows of the probe batch
+    /// a drain lands.
+    ProbeInstalls,
     /// "Frame Encoder", the frame's last marked encoder.
     Frame,
 }
@@ -143,9 +150,9 @@ impl UploadQueue {
 
     /// Camera-route playback names the frame it records: `Some(k)` brackets
     /// each drain and frame encoder in a `pr-frame <k> <site>` debug group
-    /// (`<site>` is `lightmap`, `sh` or `frame`) until the next call, and
-    /// gives frame `k` a slot group of the playback ring when one is enabled;
-    /// `None` leaves every encoder as it is.
+    /// (`<site>` is `lightmap`, `sh`, `probe` or `frame`) until the next
+    /// call, and gives frame `k` a slot group of the playback ring when one is
+    /// enabled; `None` leaves every encoder as it is.
     #[cfg(feature = "dev-tools")]
     pub(crate) fn set_frame_mark(&self, frame: Option<u64>) {
         self.frame_mark.borrow_mut().set(frame);
@@ -363,6 +370,9 @@ impl UploadQueue {
         &self,
         commands: impl IntoIterator<Item = wgpu::CommandBuffer>,
     ) -> wgpu::SubmissionIndex {
+        // The per-frame batch is frame work, whoever's scope submits it.
+        #[cfg(test)]
+        let _frame_work = work_counters::suspend();
         let mut batch = self.batch.borrow_mut();
         let mut pool = self.pool.borrow_mut();
         let mut counts = self.counts.get();
@@ -402,6 +412,49 @@ impl UploadQueue {
             pool.recycle(staging);
         }
         index
+    }
+
+    /// Submit streamed slices built on another thread as one submission,
+    /// bracketed by `site`'s frame mark while playback marks frames. The
+    /// slices' own encoders were finished elsewhere and cannot carry the
+    /// mark, so it rides two encoders that hold only the mark.
+    pub(crate) fn submit_marked(
+        &self,
+        site: MarkSite,
+        commands: Vec<wgpu::CommandBuffer>,
+    ) -> wgpu::SubmissionIndex {
+        #[cfg(feature = "dev-tools")]
+        if let Some(label) = self.frame_mark.borrow().label(site).map(str::to_owned) {
+            let mut head = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("Streamed Slices Mark Open"),
+                });
+            head.push_debug_group(&label);
+            if let Some(timing) = self.playback_timing.borrow_mut().as_mut() {
+                timing.open(&mut head, site);
+            }
+            head.pop_debug_group();
+            let mut tail = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("Streamed Slices Mark Close"),
+                });
+            tail.push_debug_group(&label);
+            if let Some(timing) = self.playback_timing.borrow_mut().as_mut() {
+                timing.close(&mut tail, site);
+            }
+            tail.pop_debug_group();
+            let head = head.finish();
+            let tail = tail.finish();
+            return self.submit(
+                std::iter::once(head)
+                    .chain(commands)
+                    .chain(std::iter::once(tail)),
+            );
+        }
+        let _ = site;
+        self.submit(commands)
     }
 
     pub(crate) fn submit_unbatched(

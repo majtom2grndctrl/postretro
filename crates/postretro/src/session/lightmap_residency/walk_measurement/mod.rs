@@ -32,6 +32,9 @@
 // deferred it, and as left behind by admission otherwise, undemanded
 // included. The mirror's pool has no device limit, so every deferral is
 // behind a retiring generation (O18).
+// A play drain's batch lands one drain after it is asked for
+// (`BATCH_LANDING_DRAINS`), the soonest the renderer's stream can land it, so
+// a pair is a left-behind block for at least the drain that placed it.
 //
 // Run from the workspace root (debug is fine; the heavy part is the walk):
 //
@@ -62,6 +65,39 @@
 // replaces the lightmap controller's in-hand pair byte total in every walk run
 // (not the bake-gap replay, as above); the band cap is half of it, as in
 // production. The label and `walk-result` line (`in_hand_cap_mib`, null when unset) carry it. It has no dev-tools slider.
+// `POSTRETRO_LIGHTMAP_WALK_SLICE_COUNT` (a positive whole count; zero,
+// non-numbers and overflow refused by name) pins the target units a play
+// drain's slice carries in every walk run (not the bake-gap replay), in place
+// of the size production measures; settling still sends every unit. The label
+// and `walk-result` line (`slice_count`, null when unset) carry it. Unpinned,
+// the controller sizes slices from the mirror's applied-unit price, the
+// slower target's cost in process (`levers::WALK_NS_PER_TARGET_UNIT`): a
+// slice starts at 256 and grows as the estimate falls to that price.
+// `POSTRETRO_LIGHTMAP_WALK_PRICE_SCALE` (a positive factor) multiplies every
+// price the walk charges, each budget unit's and each applied target unit's;
+// the budget's time stays. The label and `walk-result` line (`price_scale`,
+// null when unset) carry it.
+// `tools/lightmap_walk_sweep.py` runs this test once per value of one lever
+// and tabulates late block-frames outside the stream wait with their median
+// and range: the walk repeats exactly but is chaotic in its levers, so judge a
+// hypothesis on a spread of values, not one run.
+// Drain budget (P37): the completed-reads walk pins a fixed-cost clock by
+// default (`levers::PINNED_DRAIN_BUDGET`, each budget unit at a measured
+// price), so its budget cuts and two runs place and cut the same pairs every
+// drain: coverage mode, whose count gates nothing. Measurement mode
+// (`measure`, `levers::MEASURE_DRAIN_BUDGET`) prices each unit at the slower
+// target's measured cost under the renderer's real time budget; judge it as
+// the median of a sweep over `POSTRETRO_LIGHTMAP_WALK_PRICE_SCALE` (e.g.
+// 0.9,0.95,1,1.05,1.1). The real-time walk races disk reads and runs lifted.
+// Levers: `POSTRETRO_LIGHTMAP_WALK_DRAIN_BUDGET` = `pinned` | `measure` |
+// `lifted`,
+// `POSTRETRO_LIGHTMAP_WALK_UNIT_NS` (six prices,
+// `waiters,cut,placement,room,band,clear`) and
+// `POSTRETRO_LIGHTMAP_WALK_BUDGET_US`: over the pinned or measure clock each
+// replaces its half alone; over the real-time default they go together; named
+// `lifted`, neither is accepted; `POSTRETRO_LIGHTMAP_WALK_STEP_ORDER` =
+// `pairs-first` | `room-first`.
+// A priced run's label names its clock. `repeat_tests` runs it twice.
 // Leave `POSTRETRO_LIGHTMAP_STREAMING` unset or `stream`. Camera:
 // `POSTRETRO_LIGHTMAP_WALK_HFOV` (degrees, default 100),
 // `POSTRETRO_LIGHTMAP_WALK_ASPECT` (`W:H`, default `16:9`; horizontal FOV
@@ -131,6 +167,8 @@ mod payload_hash;
 mod pool_mirror;
 #[cfg(test)]
 mod pool_sizing_tests;
+#[cfg(test)]
+mod repeat_tests;
 mod report;
 mod results;
 #[cfg(test)]
@@ -159,10 +197,7 @@ use crate::streaming::issuer_busy::IssuerBusyLog;
 use baked_set::{cell_block_ranges, mandatory_blocks, mandatory_cells, mandatory_set_sizes};
 use busy_stats::BusyStats;
 use frame_driver::{FrameDriver, FrameInput};
-use levers::{
-    DEFAULT_LEVERS, Levers, POOL_LAYERS_ENV, drain_cap_from_env, in_hand_cap_from_env,
-    parse_pool_layers,
-};
+use levers::{DEFAULT_LEVERS, EnvLevers, Levers, POOL_LAYERS_ENV, parse_pool_layers};
 use mirror::{MirrorStats, WalkMirror};
 use modes::{ReadsMode, WalkModes, render_camera};
 use pool_mirror::{PoolMirror, pool_sizing};
@@ -189,12 +224,14 @@ fn section_reads(counters: &PrlReadCounters) -> (u64, u64) {
 
 fn run_label(walk: &Walk, levers: Levers, modes: &WalkModes) -> String {
     format!(
-        "{} | L {} m | {}{}{} | {}",
+        "{} | L {} m | {}{}{}{}{} | {}",
         walk.kind.label(),
         levers.lead_metres,
         levers.pools_label(),
         levers.drain_cap_label(),
         levers.in_hand_cap_label(),
+        levers.slice_count_label(),
+        levers.drain_budget_label(),
         modes.label()
     )
 }
@@ -235,11 +272,16 @@ impl<'w> Rig<'w> {
         if let Some(cap) = levers.in_hand_cap {
             cap.apply(&mut session.controller);
         }
+        if let Some(slices) = levers.slice_count {
+            slices.apply(&mut session.controller);
+        }
         let mirror = PoolMirror::new(
             view.manifest,
             pool_sizing(world, levers.pool_layers),
             reads.retire_clock(),
-        );
+        )
+        .land_after(pool_mirror::BATCH_LANDING_DRAINS);
+        let mirror = plan_at(mirror, levers);
         let mut level = LevelStreaming::default();
         if let Some(cap) = levers.drain_cap {
             cap.apply(&mut level);
@@ -268,6 +310,15 @@ impl<'w> Rig<'w> {
         mirror.begin_play();
         summary
     }
+}
+
+/// `mirror` planning its drains at `levers`: on their drain budget's priced
+/// clock, else lifted, in their step order, else production's.
+fn plan_at(mirror: PoolMirror, levers: Levers) -> PoolMirror {
+    mirror
+        .budget(levers.drain_limits())
+        .price_target_units(levers.target_unit_ns())
+        .step_order(levers.step_order.unwrap_or_default())
 }
 
 /// One run of `walk` at `levers`. `planar` is this run's own freshly
@@ -515,7 +566,7 @@ fn run(
             if let VisibleCells::Culled(cells) = main.visible_cells {
                 scratch.recycle_cells(cells);
             }
-            if modes.reads == ReadsMode::RealTime && driver.permits_in_use() > 0 {
+            if modes.reads == ReadsMode::RealTime && driver.streaming() {
                 report.paced_frames += 1;
                 if let Some(rest) = frame_budget.checked_sub(frame_started.elapsed()) {
                     std::thread::sleep(rest);
@@ -652,26 +703,9 @@ fn lightmap_residency_walks_from_prl() {
             })
             .collect();
     }
-    let drain_cap = drain_cap_from_env().unwrap_or_else(|why| panic!("{why}"));
-    match drain_cap {
-        Some(cap) => println!(
-            "play drain cap: {} MiB ({} bytes) in every walk run; the spawn step admits at \
-             this cap, the walk has no settling",
-            cap.mib, cap.bytes
-        ),
-        None => println!("play drain cap: production"),
-    }
-    let in_hand_cap = in_hand_cap_from_env().unwrap_or_else(|why| panic!("{why}"));
-    match in_hand_cap {
-        Some(cap) => println!(
-            "lightmap in-hand cap: {} MiB ({} bytes) in every run, the band half of it",
-            cap.mib, cap.bytes
-        ),
-        None => println!("lightmap in-hand cap: production"),
-    }
+    let env_levers = EnvLevers::read(modes.reads);
     for config in &mut configs {
-        config.drain_cap = drain_cap;
-        config.in_hand_cap = in_hand_cap;
+        env_levers.apply_to(config);
     }
     let mut records = Vec::new();
     for kind in WalkKind::ALL {

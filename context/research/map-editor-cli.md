@@ -79,7 +79,9 @@ stay in the project.
 - **Game-neutral.** Engine rules are built in. Project conventions are data
   the project supplies. No game name in code, defaults or docs.
 - **The tool models TrenchBroom; it never decides for it.** Where they
-  disagree, the editor is right and the tool changes.
+  disagree, the editor is right and the tool changes. One owner exception: a
+  new face's scale follows the map's own faces of its texture before the
+  project default, where TrenchBroom uses config defaults only.
 - **Agents are a primary user.** `--help` is complete alone; `--json` is
   stable; an agent guide ships with the binary.
 
@@ -161,13 +163,13 @@ roots.
 | `set`, `unset` | Entity keys. Relative ops (`*=`, `+=`) for numbers. Checked against the FGD. A name or tag with references refuses and prints them; `--with-refs` rewrites those in the map, never in scripts |
 | `add` | A point entity, or a brush entity around existing brushes |
 | `remove` | Entities, groups or brushes |
-| `clone` | Copy a selection with an offset or quarter turn. `--count` repeats the step |
+| `clone` | Copy a selection by a step. `--count` repeats it; a turned copy is a clone, then a `rotate` |
 | `drop` | Lower a selection until it rests on the solid below |
 | `attach` | Move a point entity onto a face, offset along its normal; sets facing where the class has one |
-| `move`, `rotate`, `mirror` | Rigid transforms with texture lock. Quarter turns only on Valve 220 |
-| `retexture`, `rename-texture` | One selection, or every map in a directory |
-| `face set` | Scale, offset, rotation, axes on selected faces |
-| `face align` | World-aligned or face-aligned projection; fit; a named offset |
+| `move`, `rotate`, `mirror` | Rigid transforms with texture lock. `rotate` turns by quarter turns only; face edits carry into linked instances an author turned at any angle |
+| `retexture`, `rename-texture` | One selection in one map, or a name across every map under the paths |
+| `face set` | Scale, offset, rotation on selected faces. Axes directly: no consumer yet |
+| `face align` | Default alignment (`reset`), face plane (`plane`, Valve 220), `fit`. Named offsets and other world-aligned modes: no consumer yet |
 | `to-group`, `to-layer`, `ungroup` | Membership |
 | `protect`, `unprotect` | Per-instance keys in linked groups |
 
@@ -241,7 +243,7 @@ Reported when found:
   Spinning movers are not checked and are reported as such.
 
 **Project rules** (data in the project, not code in the tool): vertex and
-bounds grids, face scale per texture family, height bands nothing may occupy
+bounds grids, height bands nothing may occupy
 on a walked floor, maximum face size, required header lines.
 `// Proposed design`:
 
@@ -251,11 +253,11 @@ on a walked floor, maximum face size, required header lines.
 vertex_grid = 4
 bounds_grid = 16
 max_face_extent = 256
-
-[[map.check.texture_scale]]
-match = "concrete_*"
-scale = 2
 ```
+
+Face scale per texture is no project rule: the map's own faces carry it, and
+a new face takes the most common scale of its texture (`build_pipeline.md`
+§Edit verbs). A future `check` reads them.
 
 **Not in `check`:** leaks, SH memory, lost mask channels, cell and portal
 counts, the reflection probe cap. They need the compiler; `compile` reports
@@ -597,7 +599,8 @@ earlier if prefab drift hurts more than geometry.
 - A perspective or lit view drawn by the tool. `render` is orthographic and
   unlit; the engine draws the rest through `shot`.
 - Vertex-level editing, non-convex results, patches, brush primitives.
-- Arbitrary-angle rotation on Valve 220 maps.
+- Arbitrary-angle `rotate` on Valve 220 maps. Face edits still carry into
+  linked instances an author turned at any angle.
 - A scripting language inside the tool. Recipes are flat; logic lives in
   whatever writes them.
 - Bake logic in the tool. It runs the compiler and reports (§4.7).
@@ -607,7 +610,7 @@ earlier if prefab drift hurts more than geometry.
 ## 9. Owner decisions
 
 Settled 2026-11-27: 1, 2, 4 and 6, and the names in 8 and 9; 3 on
-2026-12-02. The rest are open.
+2026-12-02; 7 and 9 on 2026-12-13. The rest are open.
 
 1. **Geometry verbs in scope.** Settled: in scope. The draft plan excludes
    edits below the whole brush; this doc overrides it with construction,
@@ -623,15 +626,16 @@ Settled 2026-11-27: 1, 2, 4 and 6, and the names in 8 and 9; 3 on
 5. **Project rule data in `postretro.toml`**, or in a separate rules file.
 6. **`// Generator:` header.** Settled: never rewritten. TrenchBroom stamps
    it on its own save, so it cannot record the last writer; git does.
-7. **`mirror`.** The reference library refuses it. `merge-brushes` already
-   reads mirrored linked instances; writing a mirror is the open part.
+7. **`mirror`.** Settled 2026-12-13: in scope, across an axis plane where
+   TrenchBroom's flip puts it, with texture lock (`build_pipeline.md`
+   §Edit verbs).
 8. **`map_region` entity.** Classname and its `name` key settled. Open:
    whether regions may overlap, and whether the compiler reports by region
    name.
 9. **`map_note` entity and the `locked` key.** Names settled: `map_note`
-   with `text`; `locked` on `map_region`. Open: whether anything short of
-   the author clearing the key may override a locked region. This doc says
-   no.
+   with `text`; `locked` on `map_region`. Settled 2026-12-13: nothing short
+   of the author clearing the key overrides a locked region; a clone never
+   copies one.
 10. **Compiler and engine work for `compile`, `reach` and `shot`.** The
     needs listed in §4.7 are changes outside the tool crate.
 11. **Player hull for `fit`.** Project data in `postretro.toml`, or read from

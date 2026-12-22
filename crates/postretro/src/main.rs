@@ -4645,6 +4645,7 @@ impl App {
                         prediction,
                         &net_descriptors,
                         hit_zone_store,
+                        mesh_clip_tables,
                         host_agent_params,
                         &combined_collision,
                         environment_volumes,
@@ -5193,20 +5194,20 @@ impl App {
             return;
         };
         let presentation = {
+            let Some(session) = self.session.as_mut() else {
+                return;
+            };
             let Some(netcode::NetEndpoint::Client {
                 replication,
                 time_sync,
                 interpolation_delay,
                 ..
-            }) = self
-                .session
-                .as_mut()
-                .and_then(|session| session.net_endpoint.as_mut())
+            }) = session.net_endpoint.as_mut()
             else {
                 return;
             };
             let mut registry = script_ctx.registry.borrow_mut();
-            netcode::client_sample_interpolation(
+            let presentation = netcode::client_sample_interpolation(
                 &mut registry,
                 replication,
                 time_sync,
@@ -5214,7 +5215,17 @@ impl App {
                 f64::from(frame_dt),
                 frame_anim_time,
                 alpha,
-            )
+            );
+            // An NPC's hand swap or equip queued with its snapshot tick draws
+            // on the frame the render tick just sampled reaches it.
+            netcode::client_present_due_npc_equipment(
+                &mut registry,
+                replication,
+                &script_ctx.data_registry.borrow().entities,
+                &session.hit_zone_store,
+                &session.mesh_clip_tables,
+            );
+            presentation
         };
         self.remote_player_presentation = presentation;
     }
@@ -6694,37 +6705,35 @@ mod tests {
 
     // Regression: a streamed compose encode failure used to be hidden behind
     // a successful surface acquisition and incorrectly published the install.
+    // The renderer now names each cluster sampleable in its drain outcome,
+    // once its promotion lands, so no frame path publishes SH residency from
+    // a frame signal of its own.
     #[test]
-    fn windowed_app_uses_renderer_compose_submission_not_present_success() {
+    fn windowed_app_publishes_sh_residency_only_through_the_drain_outcome() {
         let source = include_str!("main.rs");
         let production = source
             .split_once("#[cfg(test)]\nmod tests")
             .expect("main test module marker remains present")
             .0;
-        // The gameplay frame lives in `App::redraw`.
+        // The gameplay frame lives in `App::redraw`; frontend,
+        // first-launch-hold, and Loading frames share the world-less
+        // presenter.
         let frame_loop = include_str!("frame_loop/mod.rs");
-        for source in [production, frame_loop] {
+        let world_less = include_str!("app/world_less_frame.rs");
+        for source in [production, frame_loop, world_less] {
             assert!(
-                !source.contains("mark_sh_streaming_compose_submitted(present_handle.is_some())"),
-                "surface acquisition/presentation is not proof that SH compose encoded"
+                !source.contains("compose_submitted"),
+                "SH residency follows the drain outcome, not a frame's compose signal"
             );
         }
-        // Frontend, first-launch-hold, and Loading frames share the
-        // world-less presenter.
-        let world_less = include_str!("app/world_less_frame.rs");
         assert_eq!(
-            [production, frame_loop, world_less]
+            [frame_loop, world_less]
                 .iter()
-                .map(|source| {
-                    source
-                        .matches("mark_sh_streaming_compose_submitted(compose_submitted)")
-                        .count()
-                })
+                .map(|source| source.matches("apply_sh_streaming_outcome(").count())
                 .sum::<usize>(),
             2,
-            "gameplay and world-less paths must consume the renderer-owned signal"
+            "gameplay and world-less paths apply the renderer's outcome"
         );
-        assert!(!world_less.contains("present_handle.is_some())"));
     }
 
     #[test]
@@ -7848,6 +7857,7 @@ mod tests {
             mesh: None,
             health: None,
             behavior: None,
+            equipment: None,
         }
     }
 
@@ -9378,6 +9388,7 @@ mod tests {
                 mesh: None,
                 health: None,
                 behavior: None,
+                equipment: None,
             },
         ]);
         let emission = postretro_sim::emission::WeaponEmission {
@@ -12519,6 +12530,7 @@ mod tests {
                 .into_iter()
                 .collect(),
             None,
+            &[],
         );
         crate::spawner::spawn_from_spawner_targets(&mut registry, &[spawner], &context);
 
@@ -12691,6 +12703,7 @@ mod tests {
             }),
             health: None,
             behavior: None,
+            equipment: None,
         }];
 
         let mut registry = EntityRegistry::new();

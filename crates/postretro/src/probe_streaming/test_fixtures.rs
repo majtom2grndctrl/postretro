@@ -283,7 +283,7 @@ impl Pools {
     }
 
     /// Plans one drain of `class` over `ready` and applies it to the slot
-    /// map, which must refuse nothing.
+    /// map, which must refuse nothing; its installs land at once.
     pub(super) fn drain(
         &mut self,
         controller: &mut ProbeResidencyController,
@@ -297,6 +297,9 @@ impl Pools {
             "the slot map refused {:?}",
             batch.refused
         );
+        for &probe in &plan.install {
+            controller.mark_landed(class, probe);
+        }
         plan
     }
 
@@ -309,13 +312,13 @@ impl Pools {
     }
 }
 
-/// Sorted probes of `class` the controller holds resident.
+/// Sorted probes of `class` the controller gives a slot.
 pub(super) fn residents(
     controller: &ProbeResidencyController,
     class: ReflectionProbeClass,
 ) -> Vec<u32> {
     (0..controller.tables().probe_count() as u32)
-        .filter(|&probe| controller.is_resident(class, probe))
+        .filter(|&probe| controller.is_planned(class, probe))
         .collect()
 }
 

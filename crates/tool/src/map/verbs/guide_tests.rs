@@ -209,12 +209,35 @@ impl Project {
             "content/game/scripts/doors.ts",
             "export const door = \"door_east\";\n",
         );
+        // The textures the face section fits, copies and checks.
+        for texture in ["concrete/floor_01", "concrete/wall_03", "trim/cap"] {
+            write_png(
+                &root
+                    .path()
+                    .join(format!("content/game/textures/{texture}.png")),
+                64,
+            );
+        }
         Self { root }
     }
 
     fn mod_root(&self) -> PathBuf {
         self.root.path().join("content/game")
     }
+}
+
+/// A grey square PNG `size` texels on a side.
+fn write_png(path: &Path, size: u32) {
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
+    let file = std::fs::File::create(path).expect("a png");
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), size, size);
+    encoder.set_color(png::ColorType::Grayscale);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()
+        .expect("a header")
+        .write_image_data(&vec![0; (size * size) as usize])
+        .expect("pixels");
 }
 
 /// Shell words of a command line, up to an unquoted `#`. Single quotes
@@ -306,14 +329,191 @@ fn agent_guide_prints_doc_and_its_commands_exit_as_stated() {
         commands.len() >= 10,
         "the guide's commands are found: {commands:?}"
     );
+    let map = project.mod_root().join("maps/e1m1.map");
+    let mut swaps = 0;
     for (line, words, status) in &commands {
+        let swap = texture_swap(words);
+        let dry_run = words.iter().any(|word| word == "--dry-run");
+        let before = std::fs::read_to_string(&map).expect("the guide's map");
         let output = run(&resolved(words, &project, out.path()));
         assert_eq!(
             output.code, *status,
             "{line}\n{}{}",
             output.stdout, output.stderr
         );
+        let after = std::fs::read_to_string(&map).expect("the guide's map");
+        if dry_run {
+            assert_eq!(after, before, "{line} writes nothing");
+        }
+        if let Some((glob, new)) = swap {
+            assert_only_swapped(&before, &after, &glob, &new);
+            swaps += 1;
+        }
     }
+    assert!(
+        swaps > 0,
+        "the guide swaps a texture with kind:face 'texture:…'"
+    );
+    // The cap made `--into group#212` lands in both booths; the guide moved
+    // `group#300` by 0,64,0 earlier.
+    for cap in [
+        "brush[600,600,48..632,632,56]",
+        "brush[800,664,48..832,696,56]",
+    ] {
+        let found = run(&[
+            "find".to_string(),
+            map.display().to_string(),
+            cap.to_string(),
+        ]);
+        assert_eq!(found.code, 0, "{cap}: {}{}", found.stdout, found.stderr);
+        assert!(found.stdout.contains(cap), "{cap}: {}", found.stdout);
+    }
+    // The guide's `fit 2,1` on the cap in one booth lands in the other, and
+    // `show` reads it there.
+    let shown = run(&[
+        "show".to_string(),
+        map.display().to_string(),
+        "brush[800,664,48..832,696,56]:+z".to_string(),
+        "--json".to_string(),
+    ]);
+    assert_eq!(shown.code, 0, "{}{}", shown.stdout, shown.stderr);
+    let shown: serde_json::Value = serde_json::from_str(&shown.stdout).expect("show's JSON");
+    let alignment = &shown["objects"][0]["alignment"];
+    assert_eq!(alignment["texture"], "found", "{alignment}");
+    assert_eq!(
+        alignment["repeats"],
+        serde_json::json!([2, 1]),
+        "{alignment}"
+    );
+    let text = std::fs::read_to_string(&map).expect("the edited map");
+    assert_reads_back(&text);
+}
+
+/// A guide `retexture` that swaps a texture by `kind:face 'texture:<glob>'`
+/// and writes: its glob and new name. A dry run writes nothing, which the
+/// caller checks for every command.
+fn texture_swap(words: &[String]) -> Option<(String, String)> {
+    if words.first().map(String::as_str) != Some("retexture")
+        || !words.iter().any(|word| word == "kind:face")
+        || words.iter().any(|word| word == "--dry-run")
+    {
+        return None;
+    }
+    let glob = words
+        .iter()
+        .find_map(|word| word.strip_prefix("texture:"))?;
+    let new = words.iter().rev().find(|word| !word.starts_with("--"))?;
+    Some((glob.to_string(), new.clone()))
+}
+
+/// The texture name on a face line, or `None` for any other line.
+fn face_texture(line: &str) -> Option<&str> {
+    if !line.trim_start().starts_with('(') {
+        return None;
+    }
+    line.splitn(4, ')').nth(3)?.split_whitespace().next()
+}
+
+/// `*` and `?` against the whole name, as selection globs read.
+fn glob_matches(glob: &[u8], name: &[u8]) -> bool {
+    match (glob.split_first(), name.split_first()) {
+        (None, None) => true,
+        (Some((b'*', rest)), _) => {
+            glob_matches(rest, name) || (!name.is_empty() && glob_matches(glob, &name[1..]))
+        }
+        (Some((b'?', rest)), Some((_, name))) => glob_matches(rest, name),
+        (Some((wanted, rest)), Some((found, name))) => wanted == found && glob_matches(rest, name),
+        _ => false,
+    }
+}
+
+/// The swap renamed every face named by `glob` to `new`, changed
+/// no other byte, and left the other faces of those brushes alone.
+fn assert_only_swapped(before: &str, after: &str, glob: &str, new: &str) {
+    let (before, after): (Vec<&str>, Vec<&str>) =
+        (before.lines().collect(), after.lines().collect());
+    assert_eq!(
+        before.len(),
+        after.len(),
+        "a retexture adds or drops no line"
+    );
+    let mut swapped = 0;
+    let mut kept_beside = 0;
+    let mut brush = (0, 0);
+    for (old_line, new_line) in before.iter().zip(&after) {
+        match face_texture(old_line) {
+            Some(name) if glob_matches(glob.as_bytes(), name.as_bytes()) => {
+                let expected = old_line.replacen(&format!(" {name} "), &format!(" {new} "), 1);
+                assert_eq!(*new_line, expected, "only the name changes");
+                swapped += 1;
+                brush.0 += 1;
+            }
+            Some(_) => {
+                assert_eq!(new_line, old_line, "a face of another name keeps its line");
+                brush.1 += 1;
+            }
+            None => {
+                assert_eq!(new_line, old_line, "a line that is no face stays");
+                if old_line.trim() == "}" {
+                    if brush.0 > 0 {
+                        kept_beside += brush.1;
+                    }
+                    brush = (0, 0);
+                }
+            }
+        }
+    }
+    assert!(swapped > 0, "the swap renamed faces");
+    assert!(
+        kept_beside > 0,
+        "the swapped brushes hold faces of other names, which keep theirs"
+    );
+}
+
+/// `text` prints back byte for byte, and the compiler's parser reads each
+/// face point within one `f32` step of the decimal the tool wrote.
+fn assert_reads_back(text: &str) {
+    use crate::map::document::Document;
+    use crate::map::exact::{Q, face_points};
+    use num_traits::Signed;
+
+    let document = Document::parse(text.to_string()).expect("the map parses");
+    assert_eq!(document.print(), text, "parse and print change no byte");
+
+    // As the compiler normalizes a map: blank and comment lines dropped,
+    // each line trimmed. The guide's map holds no multi-line value.
+    let normalized: String = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with("//"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    let (rest, read) =
+        shambler::shalrath::parser::repr::parse_map(&normalized).expect("the compiler parses");
+    assert!(rest.trim().is_empty(), "the compiler reads the whole map");
+    assert_eq!(read.0.len(), document.entities.len());
+    let mut faces = 0;
+    for (entity, compiled) in document.entities.iter().zip(&read.0) {
+        assert_eq!(entity.brushes.len(), compiled.brushes.0.len());
+        for (brush, compiled) in entity.brushes.iter().zip(&compiled.brushes.0) {
+            assert_eq!(brush.faces.len(), compiled.0.len());
+            for (face, compiled) in brush.faces.iter().zip(&compiled.0) {
+                let exact = face_points(face).expect("each face's points read exactly");
+                let plane = &compiled.plane;
+                for (point, read) in exact.iter().zip([&plane.v0, &plane.v1, &plane.v2]) {
+                    for (value, read) in point.0.iter().zip([read.x, read.y, read.z]) {
+                        let step = Q::from_float(read.next_up() - read)
+                            .expect("a finite step")
+                            .max(Q::from_float(read - read.next_down()).expect("a finite step"));
+                        let off = (Q::from_float(read).expect("a finite read") - value).abs();
+                        assert!(off <= step, "{value} reads as {read}");
+                    }
+                }
+                faces += 1;
+            }
+        }
+    }
+    assert!(faces > 0);
 }
 
 #[test]
@@ -357,6 +557,28 @@ fn agent_guide_states_required_facts() {
         "inside every room you made that holds no entity",
         "`leaks` finds openings to the void, not faces the compiler dropped.",
         "prl-build maps/e1m1.map --fail-on-leak",
+        // Brushes: the oblique push, and where carve and intersect differ
+        // from TrenchBroom.
+        "On an oblique face, `push --by` translates the face's plane, and the brush's other faces trim it",
+        "the texture does not slide along it",
+        "`carve` cuts the selection, not with it",
+        "`intersect` refuses a brush its cutter misses, or only touches, rather than deleting it as TrenchBroom's intersection does",
+        "Exponent form, or more digits than a map can state, is a bad argument (exit status 2).",
+        // Faces: the texture swap, its dry run, checking by numbers, linked
+        // carries, and when to wrap by rotation.
+        "Select a texture swap with `kind:face`.",
+        "Run it with `--dry-run` first.",
+        "You cannot see a texture, so check a realignment with `show` on the face",
+        "A face edit inside a linked instance lands in every instance, turned and mirrored ones included",
+        "Use it when the texture must continue across that edge",
+        "the face's centre projected onto the shared edge",
+        // New faces: the map, then the project, then built-ins; the
+        // manifest read; per-field sources.
+        "The scale most of the map's faces with the same texture hold",
+        "found by walking up from the map's folder, under `[trenchbroom.face_defaults]`",
+        "Every edit verb reads the file before it plans.",
+        "The report names where each field came from",
+        "The read verbs do not read it",
     ] {
         assert!(guide.contains(phrase), "the guide states: {phrase}");
     }
@@ -365,6 +587,41 @@ fn agent_guide_states_required_facts() {
         assert!(
             !line.contains("content/dev"),
             "no content/dev path in the guide: {line}"
+        );
+        // A new face follows the map, then the project; there is no
+        // `face align plane`.
+        for stale in ["TrenchBroom's default alignment", "align plane"] {
+            assert!(
+                !line.contains(stale),
+                "the guide no longer says {stale}: {line}"
+            );
+        }
+    }
+}
+
+/// `face align plane` was replaced by `face copy`: no help names it.
+#[test]
+fn no_help_names_face_align_plane() {
+    let mut every = vec![run(&["--help".to_string()]).stdout, crate::HELP.to_string()];
+    for args in [
+        &["face", "--help"][..],
+        &["face", "align", "--help"],
+        &["face", "set", "--help"],
+        &["face", "copy", "--help"],
+        &["brush", "--help"],
+    ] {
+        let output = run(&args.iter().map(|word| word.to_string()).collect::<Vec<_>>());
+        assert_eq!(output.code, 0, "{args:?}");
+        every.push(output.stdout);
+    }
+    for text in every {
+        let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(!flat.contains("plane]"), "{flat}");
+        assert!(!flat.contains("| plane"), "{flat}");
+        assert!(!flat.contains("align plane"), "{flat}");
+        assert!(
+            !flat.contains("aligned as TrenchBroom aligns a brush it makes"),
+            "{flat}"
         );
     }
 }
@@ -401,6 +658,32 @@ fn leaks_help_and_level_design_say_what_leaks_finds() {
 }
 
 #[test]
+fn carve_intersect_and_push_help_state_where_they_differ() {
+    for (verb, phrases) in [
+        ("carve", &["carve cuts the selection, not with it"][..]),
+        (
+            "intersect",
+            &[
+                "intersect refuses a brush its cutter misses, or only touches, rather than deleting it as TrenchBroom's intersection does",
+            ][..],
+        ),
+        (
+            "push",
+            &[
+                "Under --by the brush's other faces trim the moved plane, so an oblique face's slope stays and its texture does not slide",
+            ][..],
+        ),
+    ] {
+        let help = run(&[verb.to_string(), "--help".to_string()]);
+        assert_eq!(help.code, 0);
+        let flat = help.stdout.split_whitespace().collect::<Vec<_>>().join(" ");
+        for phrase in phrases {
+            assert!(flat.contains(phrase), "{verb} --help states: {phrase}");
+        }
+    }
+}
+
+#[test]
 fn friction_report_template_is_in_docs() {
     let template = guide_path().with_file_name("map-friction-report.md");
     let text = std::fs::read_to_string(&template).expect("the friction-report template");
@@ -423,9 +706,17 @@ fn help_lists_every_edit_verb_and_each_verb_has_help() {
             "map --help lists `{verb}`: {}",
             help.stdout
         );
+        // `brush` names its shape before the map, `face` its command;
+        // `rename-texture` its two names before maps or directories.
+        let (before, map) = match verb {
+            "brush" => ("<shape> ", "<file.map>"),
+            "face" => ("set ", "<file.map>"),
+            "rename-texture" => ("<old> <new> ", "<file.map or directory>…"),
+            _ => ("", "<file.map>"),
+        };
         assert!(
             help.stdout
-                .contains(&format!("postretro map {verb} <file.map>")),
+                .contains(&format!("postretro map {verb} {before}{map}")),
             "map --help gives `{verb}` a usage line"
         );
         let own = run(&[verb.to_string(), "--help".to_string()]);
@@ -433,6 +724,26 @@ fn help_lists_every_edit_verb_and_each_verb_has_help() {
         assert!(
             own.stdout.contains("USAGE:"),
             "{verb} --help: {}",
+            own.stdout
+        );
+    }
+    // Each `face` command has its usage line and its own help.
+    for command in super::edit::FACE_COMMANDS {
+        assert!(
+            help.stdout
+                .contains(&format!("postretro map face {command} <file.map>")),
+            "map --help gives `face {command}` a usage line"
+        );
+        let own = run(&[
+            "face".to_string(),
+            command.to_string(),
+            "--help".to_string(),
+        ]);
+        assert_eq!(own.code, 0, "face {command} --help");
+        assert!(
+            own.stdout
+                .contains(&format!("USAGE:\n  postretro map face {command} <map>")),
+            "face {command} --help: {}",
             own.stdout
         );
     }

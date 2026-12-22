@@ -2,6 +2,8 @@
 //! blocks and reflection probes.
 //! See: context/lib/rendering_pipeline.md §4
 
+#[cfg(test)]
+mod budget_gate_tests;
 mod drain_cap;
 #[cfg(test)]
 mod drain_cap_seed_tests;
@@ -323,6 +325,7 @@ impl LevelStreaming {
                 StreamResource::Sh => {
                     if let (Some(streaming), Some(pending)) = (sh.as_mut(), sh_pending.take()) {
                         batch = streaming.finish_drain(pending, &self.drain)?;
+                        batch.settling = frame.settling;
                     }
                 }
                 StreamResource::LightmapBlock => {
@@ -331,6 +334,7 @@ impl LevelStreaming {
                         lightmap.finish_drain(
                             &self.drain,
                             self.reads.as_ref().map(LevelReadIssuer::issuer),
+                            frame.settling,
                         )?;
                     }
                 }

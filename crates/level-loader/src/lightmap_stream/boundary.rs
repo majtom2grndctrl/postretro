@@ -60,7 +60,8 @@ pub struct PreparedLightmapBlock {
 /// `target_set` and `target_remove` are deltas against the targets the
 /// renderer last accepted; `target_reset` replaces them wholesale (first drain
 /// of a generation, or after a reset). A block leaving every target is freed
-/// at this drain.
+/// at this drain. A play batch carries a counted slice of target changes; the
+/// renderer applies every one in its drain, removes before sets.
 #[derive(Debug, Default)]
 pub struct LightmapDrainBatch {
     pub generation: u64,
@@ -70,8 +71,25 @@ pub struct LightmapDrainBatch {
     pub target_set: Vec<LightmapTarget>,
     /// Blocks leaving every target, sorted by block id, unique.
     pub target_remove: Vec<u32>,
-    /// Pairs admitted by the shared drain budget this drain.
+    /// Every pair this batch places: those admitted by the shared drain
+    /// budget this drain, the waiters that sat out a level hold, and the
+    /// `cut` pairs; the last two ride uncharged.
     pub ready: Vec<PreparedLightmapBlock>,
+    /// The pairs of `ready` that waited out the level's hold, whether a held
+    /// outcome handed them back or the frame budget cut them and they were
+    /// still queued when the hold began. They ride this batch uncharged,
+    /// outside the shared drain budget. Sorted by block id, unique, each one
+    /// of `ready`.
+    pub waiters: Vec<u32>,
+    /// The pairs of `ready` the renderer's frame budget cut in an earlier
+    /// drain, oldest cut first. They ride uncharged, outside the shared drain
+    /// budget, and the renderer places them, on its time budget, ahead of
+    /// newly admitted pairs. Each is one of `ready` and none is a waiter.
+    pub cut: Vec<u32>,
+    /// A Settling drain, or capture's synchronous path: no world frame
+    /// draws, so every ready batch lands and the renderer's time budget and
+    /// lightmap ceilings are lifted.
+    pub settling: bool,
 }
 
 impl LightmapDrainBatch {
@@ -121,7 +139,45 @@ impl LightmapDrainBatch {
                 ));
             }
         }
+        validate_sorted_blocks(&self.waiters, block_count, "waiters")?;
+        if self.waiters.iter().any(|block| !ready.contains(block)) {
+            return Err(lightmap_stream_error(
+                "a waiter carries no ready pair in its drain batch",
+            ));
+        }
+        let mut cut = std::collections::BTreeSet::new();
+        for &block in &self.cut {
+            if !ready.contains(&block) {
+                return Err(lightmap_stream_error(
+                    "a cut pair carries no ready pair in its drain batch",
+                ));
+            }
+            if self.waiters.binary_search(&block).is_ok() {
+                return Err(lightmap_stream_error("a cut pair is also a waiter"));
+            }
+            if !cut.insert(block) {
+                return Err(lightmap_stream_error("a cut pair repeats"));
+            }
+        }
         Ok(())
+    }
+
+    /// The target units the batch carries: its reset's targets, its sets
+    /// and its removes. The renderer applies every one in its drain, so an
+    /// outcome reports this many applied.
+    pub fn target_units(&self) -> usize {
+        self.target_reset.as_ref().map_or(0, Vec::len)
+            + self.target_set.len()
+            + self.target_remove.len()
+    }
+
+    /// Whether the batch carries anything for the pools: a target change or
+    /// a pair. A held renderer takes only a batch that carries nothing.
+    pub fn carries_work(&self) -> bool {
+        self.target_reset.is_some()
+            || !self.target_set.is_empty()
+            || !self.target_remove.is_empty()
+            || !self.ready.is_empty()
     }
 }
 
@@ -159,24 +215,43 @@ pub struct LightmapRefusal {
 /// Renderer-to-controller ownership return.
 #[derive(Debug, Default)]
 pub struct LightmapDrainOutcome {
-    /// Pairs installed this drain; sampleable from this drain on.
+    /// Pairs whose batch landed this drain, whichever drain placed them;
+    /// sampleable from this drain on.
     pub installed: Vec<u32>,
+    /// Pairs of this drain's batch given room, whose batch has yet to land:
+    /// misses until a later outcome names them installed.
+    pub placed: Vec<u32>,
     /// Band pairs that did not fit the pool. Their payloads are dropped;
     /// the controller must not re-request them until the pool that turned
     /// them away has room.
     pub refused: Vec<LightmapRefusal>,
-    /// Pairs the renderer could not place yet. Returned owned. The cause is
-    /// either a mandatory block waiting on a retiring pool (a counted transient
-    /// miss) or a pool that cannot grow past the device's array-layer limit,
-    /// which lasts until demand falls.
+    /// Pairs the renderer could not place yet. Returned owned. Under a
+    /// [`held`](Self::held) outcome they wait for the hold to end, and ride
+    /// the first batch after it. Otherwise the cause is a mandatory block
+    /// waiting on a retiring pool (a counted transient miss), a pool that
+    /// cannot grow past the device's array-layer limit (which lasts until
+    /// demand falls), a pair waiting on a spread reset clear or on a growth
+    /// chain, or the frame budget: every pair of [`cut`](Self::cut) is also
+    /// here.
     pub deferred: Vec<PreparedLightmapBlock>,
+    /// The deferred pairs the renderer's frame budget did not reach,
+    /// mandatory or visible, in the order the drain would have placed them:
+    /// each is also in `deferred`, owned back. Not a deferral by the pool:
+    /// the controller neither offers nor charges them again. Under a
+    /// [`held`](Self::held) outcome they wait the hold out as its waiters.
+    pub cut: Vec<u32>,
+    /// Band pairs the frame budget did not reach, sorted. Their payloads are
+    /// dropped; the controller releases each, its permit and in-hand bytes
+    /// returned, to be read again.
+    pub band_cut: Vec<u32>,
     /// Pairs whose payload could not fill their block at install (a contract
     /// violation, not pressure). Payloads are dropped and entries stay
     /// non-resident; any class may land here. The controller treats them as
     /// failed reads.
     pub failed: Vec<u32>,
     /// Blocks actually released: removed targets, and band blocks evicted to
-    /// make room for mandatory work.
+    /// make room for mandatory work. One evicted while its own batch was out
+    /// is named in the outcome that installs it: apply `installed` first.
     pub evicted: Vec<u32>,
     /// Pool items that newly hold reserved room: a block id in the lightmap
     /// pool, a [`mask_item`] in the mask pool, so one plane can hold room
@@ -189,6 +264,40 @@ pub struct LightmapDrainOutcome {
     /// Pool items that held reserved room and no longer do.
     pub room_returned: PerPool<Vec<u32>>,
     pub pool: LightmapPoolReport,
+    /// The level's pools hold still after this drain: a repack is out, and
+    /// until an outcome reports otherwise the renderer takes only batches
+    /// that carry no target and no pair.
+    pub held: bool,
+    /// The batch's target units the renderer applied: every unit it was
+    /// sent, whatever its clock read ([`LightmapDrainBatch::target_units`]).
+    pub target_units_applied: usize,
+    /// Frame-thread nanoseconds the renderer spent applying them, on the
+    /// apply clock, which is separate from the drain budget's clock: the wall
+    /// clock in play, a fixed price a unit in the harnesses. 0 when it
+    /// applied none. The controller sizes its play slices from the cost a
+    /// unit (the estimator in the engine's `lightmap_streaming/slice_cost.rs`).
+    pub target_apply_ns: u64,
+}
+
+impl LightmapDrainOutcome {
+    /// Check the applied target units against the `sent` units of the batch
+    /// it answers, before the controller changes any state: the renderer
+    /// applies every unit it is sent, so applied equals sent, and no time is
+    /// spent applying none.
+    pub fn validate_applied(&self, sent: usize) -> Result<(), PrlLoadError> {
+        if self.target_units_applied != sent {
+            return Err(lightmap_stream_error(format!(
+                "the renderer applied {} target units of the {sent} its batch carried",
+                self.target_units_applied
+            )));
+        }
+        if sent == 0 && self.target_apply_ns != 0 {
+            return Err(lightmap_stream_error(
+                "an outcome that applied no target unit reports time applying them",
+            ));
+        }
+        Ok(())
+    }
 }
 
 fn sorted_lists_intersect(left: &[u32], right: &[u32]) -> bool {
@@ -298,6 +407,77 @@ mod tests {
             });
         }
         assert!(twice.validate_contract(8, [7; 32]).is_err());
+    }
+
+    fn prepared(block: u32) -> PreparedLightmapBlock {
+        PreparedLightmapBlock {
+            generation: 3,
+            content_tag: [7; 32],
+            block,
+            payload: LightmapBlockPayload::default(),
+        }
+    }
+
+    // A waiter names a pair the batch carries, once, in block order.
+    #[test]
+    fn lightmap_drain_contract_takes_waiters_only_among_the_ready_pairs() {
+        let mut b = batch();
+        b.ready = vec![prepared(5), prepared(3)];
+        b.waiters = vec![3, 5];
+        b.validate_contract(8, [7; 32]).unwrap();
+        assert!(b.carries_work());
+
+        for waiters in [vec![5, 3], vec![3, 3], vec![6], vec![9]] {
+            let mut bad = batch();
+            bad.ready = vec![prepared(5), prepared(3)];
+            bad.waiters = waiters.clone();
+            assert!(bad.validate_contract(8, [7; 32]).is_err(), "{waiters:?}");
+        }
+        let empty = LightmapDrainBatch {
+            generation: 3,
+            content_tag: [7; 32],
+            ..Default::default()
+        };
+        assert!(!empty.carries_work());
+    }
+
+    // A cut pair names a pair the batch carries, once, and is no waiter;
+    // its order is the controller's, oldest cut first, not block order.
+    #[test]
+    fn lightmap_drain_contract_takes_cut_pairs_only_among_ready_and_apart_from_waiters() {
+        let mut b = batch();
+        b.ready = vec![prepared(5), prepared(3), prepared(6)];
+        b.waiters = vec![3];
+        b.cut = vec![6, 5];
+        b.validate_contract(8, [7; 32]).unwrap();
+
+        for cut in [vec![7], vec![3], vec![5, 5]] {
+            let mut bad = batch();
+            bad.ready = vec![prepared(5), prepared(3), prepared(6)];
+            bad.waiters = vec![3];
+            bad.cut = cut.clone();
+            assert!(bad.validate_contract(8, [7; 32]).is_err(), "{cut:?}");
+        }
+    }
+
+    // Applied equals sent: an outcome answers its batch's every target
+    // unit, reset, sets and removes, and spends no time applying none.
+    #[test]
+    fn lightmap_outcome_applies_every_unit_its_batch_carried() {
+        let mut b = batch();
+        b.target_reset = Some(vec![target(0, LightmapBlockClass::Visible)]);
+        assert_eq!(b.target_units(), 4);
+        let applied = |units, ns| LightmapDrainOutcome {
+            target_units_applied: units,
+            target_apply_ns: ns,
+            ..Default::default()
+        };
+        applied(4, 900).validate_applied(b.target_units()).unwrap();
+        applied(4, 0).validate_applied(4).unwrap();
+        applied(0, 0).validate_applied(0).unwrap();
+        assert!(applied(3, 900).validate_applied(4).is_err(), "one short");
+        assert!(applied(5, 900).validate_applied(4).is_err(), "one over");
+        assert!(applied(0, 1).validate_applied(0).is_err(), "time for none");
     }
 
     #[test]

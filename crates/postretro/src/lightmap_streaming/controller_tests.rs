@@ -77,7 +77,10 @@ fn unflagged_cell_is_mandatory_only_through_lead_or_visibility() {
     assert_eq!(rig.controller.target(3), band(3, 20), "lead 20 m > L");
 
     rig.controller
-        .apply_outcome(LightmapDrainOutcome::default())
+        .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
+            ..LightmapDrainOutcome::default()
+        })
         .unwrap();
     rig.portal(0, &[5]);
     assert_eq!(
@@ -87,7 +90,10 @@ fn unflagged_cell_is_mandatory_only_through_lead_or_visibility() {
     );
 
     rig.controller
-        .apply_outcome(LightmapDrainOutcome::default())
+        .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
+            ..LightmapDrainOutcome::default()
+        })
         .unwrap();
     rig.portal(4, &[]);
     assert_eq!(
@@ -97,7 +103,10 @@ fn unflagged_cell_is_mandatory_only_through_lead_or_visibility() {
     );
 
     rig.controller
-        .apply_outcome(LightmapDrainOutcome::default())
+        .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
+            ..LightmapDrainOutcome::default()
+        })
         .unwrap();
     rig.stage.set_lead_metres(24.0);
     rig.portal(0, &[]);
@@ -197,6 +206,7 @@ fn refused_band_block_is_not_requested_again_until_headroom_grows() {
     );
     rig.controller
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
             refused: vec![refusal(3)],
             pool: headroom(1),
             ..LightmapDrainOutcome::default()
@@ -432,6 +442,7 @@ fn only_band_blocks_may_be_evicted() {
         let error = rig
             .controller
             .apply_outcome(LightmapDrainOutcome {
+                target_units_applied: rig.controller.units_sent(),
                 evicted: vec![protected],
                 ..LightmapDrainOutcome::default()
             })
@@ -443,6 +454,7 @@ fn only_band_blocks_may_be_evicted() {
     }
     rig.controller
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
             evicted: vec![4],
             pool: headroom(0),
             ..LightmapDrainOutcome::default()
@@ -502,6 +514,7 @@ fn drawn_cell_outside_the_baked_set_is_visible_demand_never_refused() {
     let error = rig
         .controller
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
             refused: vec![refusal(5)],
             installed: batch
                 .ready
@@ -548,11 +561,11 @@ fn shared_drain_admits_sh_and_lightmap_mandatory_work_without_starving_either() 
         for &item in &sh {
             drain.offer(item);
         }
-        rig.controller.offer_ready(&mut drain).unwrap();
+        rig.controller.offer_ready(&mut drain, false).unwrap();
         drain.admit().unwrap();
         let sh_admitted: Vec<u32> = drain.admitted_keys(StreamResource::Sh).collect();
         sh.retain(|item| !sh_admitted.contains(&item.rank.key()));
-        let batch = rig.controller.finish_drain(&drain).unwrap().unwrap();
+        let batch = rig.controller.finish_drain(&drain, false).unwrap().unwrap();
         for prepared in &batch.ready {
             let payload = &prepared.payload;
             assert_eq!(
@@ -608,7 +621,10 @@ fn repeated_demand_after_delivery_never_requests_a_block_again() {
     }
     assert!(rig.requests.is_empty());
     rig.controller
-        .apply_outcome(LightmapDrainOutcome::default())
+        .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
+            ..LightmapDrainOutcome::default()
+        })
         .unwrap();
     let batch = rig.portal(6, &[]).unwrap();
     rig.install_all(&batch, headroom(8));
@@ -652,6 +668,7 @@ fn failed_mandatory_install_is_not_reread_and_retries_once_after_leaving_demand(
     assert_eq!(batch.ready.len(), 2);
     rig.controller
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
             installed: vec![5],
             failed: vec![6],
             pool: headroom(8),
@@ -683,6 +700,7 @@ fn failed_mandatory_install_is_not_reread_and_retries_once_after_leaving_demand(
     assert_eq!(batch.ready.len(), 1);
     rig.controller
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
             failed: vec![6],
             pool: headroom(8),
             ..LightmapDrainOutcome::default()
@@ -707,6 +725,7 @@ fn outcome_naming_a_pair_both_installed_and_failed_is_rejected() {
     let error = rig
         .controller
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
             installed: vec![5, 6],
             failed: vec![6],
             ..LightmapDrainOutcome::default()
@@ -816,6 +835,7 @@ fn step_limit_frame_raises_a_drawn_resident_band_block_to_visible() {
     let error = rig
         .controller
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
             evicted: vec![3],
             ..LightmapDrainOutcome::default()
         })
@@ -1141,6 +1161,7 @@ fn refused_band_block_waits_for_a_whole_slot_of_new_headroom() {
     rig.portal(0, &[]).unwrap();
     rig.controller
         .apply_outcome(LightmapDrainOutcome {
+            target_units_applied: rig.controller.units_sent(),
             refused: vec![refusal(3)],
             pool: headroom(1),
             ..LightmapDrainOutcome::default()
@@ -1165,10 +1186,10 @@ fn refused_band_block_waits_for_a_whole_slot_of_new_headroom() {
 
 // ---- Renderer failures ----
 
-// A drain the renderer rolled back returns every drained pair to Absent,
-// releases its permit, and re-sends every target in the next batch.
+// A drain the renderer rolled back returns every drained pair to Absent and
+// releases its permit; its target changes ride the next batch, not a reset.
 #[test]
-fn aborted_drain_returns_its_pairs_and_resets_the_targets() {
+fn aborted_drain_returns_its_pairs_and_resends_no_reset() {
     let mut rig = Rig::corridor(None);
     let batch = rig.portal(6, &[]).unwrap();
     rig.install_all(&batch, headroom(8));
@@ -1183,7 +1204,7 @@ fn aborted_drain_returns_its_pairs_and_resets_the_targets() {
     assert_eq!(rig.controller.permits_in_use(), 0);
     assert_eq!(rig.controller.in_hand_bytes(), 0);
     let batch = rig.portal(6, &[]).expect("no outcome is outstanding");
-    assert!(batch.target_reset.is_some());
+    assert!(batch.target_reset.is_none());
     assert_eq!(rig.requested_blocks(), vec![5, 6], "read again");
 }
 

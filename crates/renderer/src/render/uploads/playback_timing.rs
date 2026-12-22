@@ -17,8 +17,8 @@ use crate::render::gpu_create::GpuCreate;
 /// practice.
 pub(crate) const RING_FRAMES: usize = 8;
 
-/// Three spans per frame, a begin and an end slot each.
-pub(super) const QUERIES_PER_FRAME: u32 = 6;
+/// Four spans per frame, a begin and an end slot each.
+pub(super) const QUERIES_PER_FRAME: u32 = 8;
 /// One timestamp is a little-endian `u64`.
 const QUERY_SIZE: wgpu::BufferAddress = size_of::<u64>() as wgpu::BufferAddress;
 const GROUP_BYTES: wgpu::BufferAddress = QUERIES_PER_FRAME as wgpu::BufferAddress * QUERY_SIZE;
@@ -46,7 +46,7 @@ pub struct PlaybackGpuSample {
     /// The frame mark's index.
     pub frame: u64,
     /// Begins at the frame's first marked encoder, which on a drain frame is
-    /// the lightmap drain submitted in the streaming step. It includes
+    /// the first drain submitted in the streaming step. It includes
     /// CPU-side idle time and unmarked command buffers submitted between that
     /// encoder and the Frame Encoder.
     pub whole_frame: PlaybackGpuSpan,
@@ -59,6 +59,10 @@ pub struct PlaybackGpuSample {
     /// the Mac reducer's union. The copies include mover depth-tile flushes
     /// made at the SH drain.
     pub sh_upload: PlaybackGpuSpan,
+    /// The "Streamed Probe Installs" encoder: the tiles and table rows of the
+    /// probe batch the frame's drain landed. Map entries and an eviction's
+    /// clears ride the frame's own uploads and are not in it.
+    pub probe_writes: PlaybackGpuSpan,
 }
 
 /// The playback ring on the GPU. Built when a run enables it, with every

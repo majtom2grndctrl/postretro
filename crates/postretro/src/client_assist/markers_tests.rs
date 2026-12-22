@@ -81,6 +81,7 @@ fn record(
         assist_facts,
         entity_class: None,
         active_weapon_archetype: None,
+        npc_equipment: None,
         projectile_presentation: None,
         presentation_binding: None,
         rays_pass: false,

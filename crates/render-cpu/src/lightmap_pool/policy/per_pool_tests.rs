@@ -19,6 +19,15 @@ macro_rules! pool_suites {
             mod batch_tests {
                 include!("batch_tests.rs");
             }
+            mod budget_tests {
+                include!("budget_tests.rs");
+            }
+            mod budget_pin_tests {
+                include!("budget_pin_tests.rs");
+            }
+            mod capped_pool_fixtures {
+                include!("capped_pool_fixtures.rs");
+            }
             mod compaction_proptests {
                 include!("compaction_proptests.rs");
             }
@@ -28,20 +37,62 @@ macro_rules! pool_suites {
             mod compaction_tests {
                 include!("compaction_tests.rs");
             }
+            mod copy_order_equivalence_tests {
+                include!("copy_order_equivalence_tests.rs");
+            }
+            mod growth_spread_tests {
+                include!("growth_spread_tests.rs");
+            }
             mod occupancy_tests {
                 include!("occupancy_tests.rs");
+            }
+            mod hold_tests {
+                include!("hold_tests.rs");
+            }
+            mod parked_test_fixtures {
+                include!("parked_test_fixtures.rs");
+            }
+            mod parked_tests {
+                include!("parked_tests.rs");
             }
             mod proptests {
                 include!("proptests.rs");
             }
+            mod reopen_latch_tests {
+                include!("reopen_latch_tests.rs");
+            }
+            mod room_hold_tests {
+                include!("room_hold_tests.rs");
+            }
             mod reservation_tests {
                 include!("reservation_tests.rs");
+            }
+            mod reset_spread_fixtures {
+                include!("reset_spread_fixtures.rs");
+            }
+            mod reset_spread_tests {
+                include!("reset_spread_tests.rs");
+            }
+            mod spread_tests {
+                include!("spread_tests.rs");
             }
             mod sizing_tests {
                 include!("sizing_tests.rs");
             }
             mod tests {
                 include!("tests.rs");
+            }
+            mod victim_tests {
+                include!("victim_tests.rs");
+            }
+            mod worker_cancel_tests {
+                include!("worker_cancel_tests.rs");
+            }
+            mod worker_chain_equivalence_tests {
+                include!("worker_chain_equivalence_tests.rs");
+            }
+            mod worker_plan_tests {
+                include!("worker_plan_tests.rs");
             }
             mod whole_demand_tests {
                 include!("whole_demand_tests.rs");

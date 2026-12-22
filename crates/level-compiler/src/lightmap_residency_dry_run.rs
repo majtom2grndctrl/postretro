@@ -44,6 +44,8 @@ mod brief_set_tests;
 #[cfg(test)]
 mod cell_blocks_tests;
 #[cfg(test)]
+mod dry_run_repeat_tests;
+#[cfg(test)]
 mod dry_run_test_fixtures;
 #[cfg(test)]
 mod real_prl_tests;

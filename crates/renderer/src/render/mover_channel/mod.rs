@@ -34,10 +34,13 @@ pub(in crate::render) mod tests;
 
 pub(in crate::render) use depth::DepthBases;
 pub(in crate::render) use gpu::{
-    ClusterChannelWrites, ClusterSparseRow, ClusterTermRows, MoverChannelResources,
+    ChannelCellBuilder, ChannelCellChecks, ChannelCellWrites, ClusterChannelWrites,
+    ClusterSparseRow, ClusterTermRows, MoverChannelResources, stage_cell_writes,
 };
 #[cfg(test)]
 pub(in crate::render) use layout::NO_MOVER_ROWS;
+/// A cell base word that names no pooled payload.
+pub(in crate::render) const NO_BASE: u32 = layout::NO_BASE;
 pub(in crate::render) use layout::{
     MoverChannelError, MoverChannelInputs, MoverChannelRows, TermFamily, WholeTermRows,
 };

@@ -16,9 +16,10 @@ SELECTION:
     group:<name glob>  layer:<name glob>  bounds:x,y,z..x,y,z
     <group descriptor>/<term>   the term's objects inside that group
   A word equal to a descriptor the map prints selects that object before
-  the grammar reads it. Globs take * and ?. Faces are selected only by a
-  face descriptor or kind:face. Run `postretro map --agent-guide` for the
-  full guide.";
+  the grammar reads it. Globs take * and ?. Faces are selected by a face
+  descriptor or kind:face; the face verbs also take a brush, brush entity,
+  group or layer as the faces it holds. Run `postretro map --agent-guide`
+  for the full guide.";
 
 const COMMON: &str = "\
 OPTIONS:
@@ -64,7 +65,7 @@ EXIT STATUS:
      cannot take, for any object; a locked region; a map reference a
      rename or removal would leave; a light the compiler would refuse; a
      linked group that cannot be edited alike; the file changed on disk or
-     is read-only
+     is read-only; a postretro.toml above the map that does not read
   2  bad arguments, a malformed term, or a map that cannot be read";
 
 const EDIT_AFTER: &str = "\
@@ -78,6 +79,55 @@ TrenchBroom does not reload a map changed on disk: reopen
 it there before saving, or that save undoes the edit. The next run warns if
 a later save dropped the edit. An edit inside a TrenchBroom linked group
 lands in every instance of its link, each in its own frame.";
+
+const CUT_OPTIONS: &str = "  --texture <name>\n\
+\x20            the texture on every face the cut exposes\n\
+\x20 --grid <step|none>\n\
+\x20            the grid every vertex the cut makes lies on (default 1);\n\
+\x20            none skips the test, and an exposed face is written through\n\
+\x20            the plane's typed points when no three of its vertices print\n\
+\n\
+The cut of a selected brush inside a linked group's instance lands in every\n\
+instance that is an exact translation of it, the plane or cutter moved by\n\
+each instance's translation; a turned or mirrored instance refuses, and so\n\
+does a selection holding a brush and its copy. A carve or intersect brush\n\
+cutter is removed from every instance it sits in, even when it cut\n\
+nothing, and the run notes that. A brush that is not a closed convex\n\
+solid, read exactly, refuses. The old and new shapes, and a brush cutter,\n\
+pass the lock test. An exposed face takes the alignment brush gives a new\n\
+face of its texture (`postretro map brush --help`).";
+
+/// What `face set`, `face align` and `face copy` select and how each edit
+/// lands.
+const FACE_SELECTION: &str = "\
+A face descriptor, or kind:face with other terms, selects faces; a brush,
+brush entity, group or layer stands for every face it holds. Each face
+changes once however many selected objects reach it. A field whose value
+does not change keeps its text, and a face whose every field keeps its
+value keeps its line. An edit that sets the rotation puts it into
+[0, 360), as TrenchBroom does; one that does not leaves it as held. face
+align reset is the exception: it writes the rotation a new face of the
+texture takes, as the verbs that make faces do, with no reduction.
+region:<name> refuses: in:<name> selects the faces of what lies in the
+region. A face in a TrenchBroom linked group changes in every instance,
+turned and mirrored ones included, carried by texture lock; a copy that
+drew its texture differently takes the carried face whole and is noted. A
+link whose instances are not proved copies refuses, naming it. A changed face
+whose brush, or a linked copy's, lies in a locked region refuses. The
+report counts the faces changed and how many took each field: axes,
+offset, rotation, scale, and for face copy texture.";
+
+const FACE: &str = "\
+Edit the alignment of faces. face set changes their offset, scale and
+rotation fields; face align resets them to a new face's alignment or fits
+the texture across them; face copy gives them another face's texture and
+alignment, wrapped across the edge they share. Run
+`postretro map face <command> --help` for each.
+
+USAGE:
+  postretro map face set <map> <term>… <field>=<value>… [options]
+  postretro map face align <map> <term>… (reset | fit [u,v]) [options]
+  postretro map face copy <map> <source> <term>… [--wrap projection|rotation] [options]";
 
 /// The help text for one edit verb, or `None` for a read verb.
 fn edit_verb(name: &str) -> Option<String> {
@@ -150,16 +200,230 @@ fn edit_verb(name: &str) -> Option<String> {
              brushes; a group moves its members at any depth, and its\n\
              _tb_transformation and every nested group's compose the move. Texture\n\
              lock is always on: each moved face keeps its texture where it was in\n\
-             the world, as TrenchBroom moves it. An object inside a selected group\n\
-             or brush entity moves with it, once. Worldspawn, layers and faces\n\
-             refuse. region:<name> moves every entity of the region. A move\n\
-             into or out of a locked region refuses.",
+             the world, as TrenchBroom moves it; a texture not found under the\n\
+             map's textures folder, or whose PNG cannot be read, warns and wraps\n\
+             its offsets by 1. An object inside a selected group or brush entity\n\
+             moves with it, once. Worldspawn, layers and faces refuse.\n\
+             region:<name> moves every entity of the region. A move into or out\n\
+             of a locked region refuses. A move inside a linked instance gives\n\
+             each copy's faces the moved face carried into the copy's frame, and\n\
+             notes a copy that drew its texture differently.",
             "",
+        ),
+        "retexture" => (
+            "postretro map retexture <map> <term>… <texture> [--all] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--json]",
+            "Set the texture name on every selected face; the last word is the\n\
+             name. A face descriptor, or kind:face with other terms, selects\n\
+             faces; a brush, brush entity, group or layer stands for every face\n\
+             it holds. So kind:face 'texture:a/*' changes only the faces named\n\
+             a/*, while 'texture:a/*' alone changes every face of each brush\n\
+             holding one. Each face changes once however many selected objects\n\
+             reach it, and only its name changes: the rest of its line, its\n\
+             alignment included, keeps its text. A face already holding the name\n\
+             is left as it is. The report counts the faces changed by their old\n\
+             name; run --dry-run first to see what a selection caught.\n\
+             \n\
+             region:<name> refuses: in:<name> selects the faces of what lies in\n\
+             the region, never the region's own brushes. A selection that\n\
+             reaches no face, such as a point entity alone, refuses. A name not\n\
+             under the map's textures folder warns, with close matches, and is\n\
+             written as typed; one a face line cannot hold, a double quote, line\n\
+             break or trailing backslash, or one holding whitespace other than\n\
+             spaces and tabs, is a bad argument (exit 2). A face in a TrenchBroom\n\
+             linked group changes in every instance, turned and mirrored ones\n\
+             included, carried by texture lock; a copy that drew its texture\n\
+             differently takes the carried face whole and is noted, and the\n\
+             counts include every copy. A link whose instances are not proved\n\
+             copies refuses, naming it. A changed face whose brush, or a linked\n\
+             copy's, lies in a locked region refuses.",
+            "",
+        ),
+        "face set" => (
+            "postretro map face set <map> <term>… <field>=<value>… [--all] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--json]",
+            "Set alignment fields on every selected face: words field=value after\n\
+             the selection, each one shell word. offset and scale take u,v, or one\n\
+             number for both axes; rotation takes degrees. field=value writes the\n\
+             value; field+=n and field*=n add to or scale the value the face holds.\n\
+             They apply in order, each seeing the last, at the float precision\n\
+             TrenchBroom keeps. A rotation lands in [0, 360). On a Valve 220 face it\n\
+             turns the texture axes about the texture's normal, from the rotation\n\
+             the face holds to the new one, so the texture turns with it, as\n\
+             TrenchBroom's rotate does; rotation=<held> turns nothing. On a Standard\n\
+             face it sets the field. A typed scale within 0.001 of 0, or a *= factor\n\
+             of 0, is a bad argument (exit 2): TrenchBroom draws such a scale as 1.\n\
+             A scale the map holds there reads as 1 where += or *= reads it; an edit\n\
+             that leaves one there refuses (exit 1). So does a rotation so far below\n\
+             0 that TrenchBroom never brings it into [0, 360), or past the largest\n\
+             number it holds; typed, it is a bad argument, as is any number typed\n\
+             past that largest.",
+            "",
+        ),
+        "face align" => (
+            "postretro map face align <map> <term>… (reset | fit [u,v]) [--all]\n      \
+             [--dry-run] [--resolve <note>] [--force-lock] [--json]",
+            "Realign every selected face. reset gives each face the alignment a new\n\
+             face of its texture takes: the scale most of the map's faces of that\n\
+             texture hold (names case aside, counted in the map as read), else the\n\
+             [trenchbroom.face_defaults] scale of the postretro.toml above the map,\n\
+             else 1 1; offset and rotation from that table, else 0; and on a Valve\n\
+             220 face, axes from the face's normal as TrenchBroom gives a new face.\n\
+             The report names each field's source under new faces.\n\
+             \n\
+             fit scales each face so its texture repeats u times along the texture's\n\
+             u axis and v times along its v axis (default 1,1): the face's extent\n\
+             along the axis over the texture's size times the count, keeping the\n\
+             sign of the scale. No other field of a selected face changes; a linked\n\
+             copy takes the fitted face carried into its frame, offsets included. It\n\
+             sizes a texture as diff does, from textures/ in the map's content root;\n\
+             a texture not found there, or whose PNG cannot be read, refuses, naming\n\
+             it or the file. A count of 0 or below is a bad argument (exit 2); a fit\n\
+             that needs a scale within 0.001 of 0 refuses (exit 1).",
+            "",
+        ),
+        "face copy" => (
+            "postretro map face copy <map> <source> <term>… [--wrap projection|rotation] [--all]\n      \
+             [--dry-run] [--resolve <note>] [--force-lock] [--json]",
+            "Copy one face's texture onto every selected face, as TrenchBroom's\n\
+             Alt-click writes it: <source>, one shell word, selects that face; one\n\
+             that selects no face, or more than one, refuses (exit 1), naming the\n\
+             count. Each selected face takes the source's texture name, offsets,\n\
+             scales and rotation. On a Valve 220 face the source's texture axes\n\
+             wrap onto the face across the edge their planes share: by projection,\n\
+             turning them a quarter only when the face leans more than 45 degrees\n\
+             from the texture's plane; with --wrap rotation, as Alt-Shift-click\n\
+             does, by turning them about that edge. The offsets then move so the\n\
+             face has the source's texel at its centre projected onto that edge;\n\
+             the texture runs on along the whole edge under rotation, and under\n\
+             projection when the axes stay. A face parallel to the source keeps\n\
+             the source's offsets. A Standard face takes the source's fields. The\n\
+             source face, if the selection holds it, keeps its line. A texture\n\
+             not under the map's textures folder warns and is copied as named, and\n\
+             its offsets wrap by 1.\n\
+             \n\
+             A selected face in another instance of the source's linked group\n\
+             stands for its copy in the source's own instance, which takes the\n\
+             copy and carries it to every instance, as TrenchBroom does; one whose\n\
+             copy there is the source face is left as it is and noted.",
+            "  --wrap projection|rotation\n\
+             \x20            wrap a Valve 220 texture by turning it about the shared edge\n\
+             \x20            (rotation, Alt-Shift-click) or by projection (the default,\n\
+             \x20            Alt-click)",
+        ),
+        "push" => (
+            "postretro map push <map> <face term>… (<distance> | --by x,y,z) [--all]\n      \
+             [--grid <step|none>] [--dry-run] [--resolve <note>] [--force-lock] [--json]",
+            "Move brush faces along their normals: a face descriptor such as\n\
+             brush[0,0,0..64,64,64]:+z, or kind:face with other terms. An axial face\n\
+             takes a distance along its outward normal, negative inward. Any face\n\
+             takes --by x,y,z, which translates its plane; an oblique face needs\n\
+             it. Under --by the brush's other faces trim the moved plane, so an\n\
+             oblique face's slope stays and its texture does not slide: the pushed\n\
+             face keeps its texture where it was in the world, as `move` keeps it for\n\
+             a move along the face's normal; the face line's three points each\n\
+             move along the largest axis of the face's normal, by exactly the\n\
+             plane's move along that axis, unsnapped. Every other face keeps its\n\
+             line byte for byte; another face the push leaves with no part of the\n\
+             brush is dropped and noted. A push that carries the pushed face past\n\
+             the brush's other faces, leaving it no part of the brush, refuses, as\n\
+             does a push to or past the opposite side: use remove. Several faces of one\n\
+             brush push in selection order, each reading what the last left; a\n\
+             face an earlier push erased refuses. A face in a linked group pushes\n\
+             in every instance that is an exact translation of its own, each\n\
+             once; a turned or mirrored instance refuses. Every vertex the push\n\
+             makes lies on --grid (default 1; none skips the test), or the run\n\
+             refuses and names it. A brush that is not a closed convex solid,\n\
+             read exactly, refuses.",
+            "  --by x,y,z  translate each selected face's plane by this vector\n\
+             \x20 --grid <step|none>\n\
+             \x20            the grid every vertex the push makes lies on (default 1)",
+        ),
+        "clip" => (
+            "postretro map clip <map> <term>… (x=<n> | y=<n> | z=<n> | x,y,z x,y,z x,y,z)\n      \
+             [--keep front|back|both] [--texture <name>] [--grid <step|none>] [--all]\n      \
+             [--dry-run] [--resolve <note>] [--force-lock] [--json]",
+            "Cut each selected brush by a plane, as x=<n> (or y, z) or three\n\
+             points. Front is the side the axis grows toward, or the side the three\n\
+             points wind clockwise from; --keep front, back or both (default both)\n\
+             says what stays. A brush the plane misses, or one it meets only at a\n\
+             face, is untouched and noted; keeping a side that holds nothing of a\n\
+             brush refuses: use remove. A brush the plane crosses, with one side\n\
+             kept, reports changed; one split in two (--keep both) reports its\n\
+             source removed and each piece added, naming its source, where the\n\
+             source stood in its entity. The new face takes --texture, else the\n\
+             texture covering most of the brush's face area; every other face\n\
+             keeps its line.",
+            CUT_OPTIONS,
+        ),
+        "carve" => (
+            "postretro map carve <map> <term>… (x,y,z..x,y,z | --cutter <brush>)\n      \
+             [--texture <name>] [--grid <step|none>] [--all] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--json]",
+            "Take a cutter's volume out of each selected brush: carve cuts the\n\
+             selection, not with it. TrenchBroom's subtract cuts other brushes\n\
+             with the selection; here the selection is what gets cut, and the\n\
+             cutter is a box, or --cutter naming one closed brush, which the run\n\
+             removes. Each brush splits by the cutter's planes in a fixed order:\n\
+             axial planes first, x then y then z, low before high, so a doorway\n\
+             leaves two full-height jambs and a lintel; then oblique planes, in\n\
+             the cutter's line order. A brush the cutter does not overlap with\n\
+             volume is untouched and noted; one wholly inside it refuses: use\n\
+             remove. One piece left reports the brush changed; several report it\n\
+             removed and each piece added, naming its source. A face the cut\n\
+             exposes takes --texture, else the brush cutter's face on that plane,\n\
+             else the texture covering most of the brush's face area. A cutter\n\
+             that is also selected, or is a brush entity's last brush, refuses.\n\
+             A group, brush entity or region stands for its brushes.",
+            CUT_OPTIONS,
+        ),
+        "intersect" => (
+            "postretro map intersect <map> <term>… (x,y,z..x,y,z | --cutter <brush>)\n      \
+             [--texture <name>] [--grid <step|none>] [--all] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--json]",
+            "Cut each selected brush down to its overlap with a cutter: a box, or\n\
+             --cutter naming one closed brush, which the run removes. intersect\n\
+             refuses a brush its cutter misses, or only touches, rather than\n\
+             deleting it as TrenchBroom's intersection does: use remove for that.\n\
+             A brush wholly inside the cutter is untouched and noted. A face the\n\
+             cut exposes takes --texture, else the brush cutter's face on that\n\
+             plane, else the texture covering most of the brush's face area. A\n\
+             group, brush entity or region stands for its brushes.",
+            CUT_OPTIONS,
         ),
         _ => return None,
     };
+    let about = if name.starts_with("face ") {
+        format!("{about}\n\n{FACE_SELECTION}")
+    } else {
+        about.to_string()
+    };
     let mut text = format!("{about}\n\n{EDIT_AFTER}\n\nUSAGE:\n  {usage}\n\n{SELECTION}\n\n");
-    text.push_str(EDIT_OPTIONS);
+    if matches!(
+        name,
+        "retexture"
+            | "face set"
+            | "face align"
+            | "face copy"
+            | "push"
+            | "clip"
+            | "carve"
+            | "intersect"
+    ) {
+        // These verbs take no --with-refs: they rename nothing, and what they
+        // remove is brushes, which no key references.
+        let (head, tail) = EDIT_OPTIONS
+            .split_once("  --with-refs\n")
+            .expect("EDIT_OPTIONS lists --with-refs");
+        let (_, tail) = tail
+            .split_once("  --json ")
+            .expect("EDIT_OPTIONS lists --json after --with-refs");
+        text.push_str(head);
+        text.push_str("  --json ");
+        text.push_str(tail);
+    } else {
+        text.push_str(EDIT_OPTIONS);
+    }
     if !extra.is_empty() {
         text.push('\n');
         text.push_str(extra);
@@ -168,6 +432,160 @@ fn edit_verb(name: &str) -> Option<String> {
     text.push_str(EDIT_EXIT);
     Some(text)
 }
+
+const BRUSH: &str = "\
+Make brushes from typed corners and points, exactly: each new brush reads
+back as the solid its numbers name. A coordinate is a plain decimal, with
+no exponent form and no more digits than a map can state; any other is a
+bad argument (exit 2).
+
+  box       the box between two corners, given in either order
+  convex    the convex hull of four or more points; a point inside the hull
+            or within one of its faces is dropped and noted
+  ramp      a wedge in the box: its floor the box's floor, its slope
+            climbing toward --rise to the box's top
+  stairs    --steps boxes filling the box toward --rise, each from the
+            box's floor to its tread; every rise and every run equal
+  cylinder  a prism of --sides faces along --axis, its rim the polygon
+            TrenchBroom draws in that box, each rim vertex on the grid
+  room      six slabs --wall thick outside the box, sealing it: floor and
+            ceiling over the full outer extent, walls between them; the
+            room inside is the box typed
+
+Every vertex the run makes lies on --grid, and every new face is written
+through three vertices a map number states exactly; a shape that breaks
+either refuses and names the vertex. New faces take --texture, or the name
+a word +x=, -x=, +y=, -y=, +z= or -z= gives the faces whose normal is that
+axis direction. A texture not under the map's textures folder warns and is
+written as typed. New faces take the map's format, Valve 220 or Standard,
+by most faces (Standard on a tie or in a map with no face). A new face
+takes the scale most of the map's faces of its texture hold (names case
+aside, counted in the map as read); a texture the map lacks, or a tie,
+takes the [trenchbroom.face_defaults] scale of the postretro.toml found by
+walking up from the map. Offset and rotation come from that table. A field
+neither rule sets takes TrenchBroom's built-in: offset 0 0, rotation 0,
+scale 1 1. The report names each field's source under new faces. A
+postretro.toml that does not read refuses the run.
+
+New brushes go after the last brush of worldspawn, or of the group, layer
+or brush entity --into names. Into a group of a linked group, they land in
+every instance, each moved by the exact translation between the instances;
+an instance turned or mirrored against the other, or one no single
+translation carries exactly, refuses and names the link. A new brush that
+overlaps a locked region refuses; one that touches it only at a face does
+not. --into a locked region's own entity always refuses.
+
+USAGE:
+  postretro map brush box <map> x,y,z..x,y,z --texture <name> [options]
+  postretro map brush convex <map> x,y,z x,y,z x,y,z x,y,z… --texture <name>
+  postretro map brush ramp <map> x,y,z..x,y,z --rise <+x|-x|+y|-y> --texture <name>
+  postretro map brush stairs <map> x,y,z..x,y,z --rise <+x|-x|+y|-y> --steps <n>
+      --texture <name>
+  postretro map brush cylinder <map> x,y,z..x,y,z --sides <n> [--axis <x|y|z>]
+      --texture <name>
+  postretro map brush room <map> x,y,z..x,y,z --wall <thickness> --texture <name>
+  each also: [+x=<name>…] [--grid <step|none>] [--into <group, layer or brush entity>]
+      [--dry-run] [--resolve <note>] [--force-lock] [--json]
+
+OPTIONS:
+  --texture <name>
+             the texture on every new face; required
+  +x=<name>  the texture on new faces whose normal is +x; likewise -x, +y,
+             -y, +z and -z
+  --grid <step|none>
+             the grid every new vertex lies on (default 1); none checks
+             only that each face can be written exactly
+  --into <group, layer or brush entity>
+             the container the new brushes join (default worldspawn); a
+             region that is one brush entity names that entity
+  --rise <+x|-x|+y|-y>
+             ramp and stairs: the direction they climb
+  --steps <n>
+             stairs: the number of steps, 1 or more
+  --sides <n>
+             cylinder: the number of sides, 3 or more
+  --axis <x|y|z>
+             cylinder: the axis it runs along (default z)
+  --wall <thickness>
+             room: the slabs' thickness, above 0
+  --dry-run  print the report and write nothing
+  --resolve <note>
+             remove that map_note in the same write
+  --force-lock
+             write a brush that overlaps a locked region, flagging it; a
+             locked region's own entities stay out of reach. Pass it only
+             when the author asks for it
+  --json     print one JSON object on stdout: the report, or the failure;
+             ignored beside --help, which prints text
+  -h, --help print this help
+
+EXIT STATUS:
+  0  done
+  1  refused, and nothing written: a flat or degenerate shape; a vertex
+     off the grid or one no number states; a cylinder whose rim loses a
+     side on the grid; a locked
+     region; a linked group the brush cannot reach alike; an --into that
+     names no container; the file changed on disk or is read-only; a
+     postretro.toml above the map that does not read
+  2  bad arguments: an unknown shape, a missing --texture, a texture name a
+     face line cannot hold, a coordinate in exponent form or with more
+     digits than a map can state, or a map that cannot be read";
+
+const RENAME_TEXTURE: &str = "\
+Rename a texture across maps: every face named <old> takes <new>, in every
+map the paths name and every .map under each directory, recursively,
+skipping TrenchBroom's autosave/ folders. <old> matches without regard to
+case, as TrenchBroom and the compiler read names, so STONE/Wall and
+stone/wall both rename; <new> is written as typed. Only the name changes:
+the rest of each face line, its alignment included, keeps its text. A face
+already holding <new> is left as it is. A map two paths reach, through a
+folder and a link to a map in it, or a second spelling of a folder, is
+read and written once; two hard links to one map are two maps. A face in
+a TrenchBroom linked group renames in place in every instance, turned and
+mirrored ones too, with no copy proof: nothing is carried.
+
+Every map is planned before any is written. A refusal in any map writes
+nothing in any: a renamed face whose brush lies in a locked region, a map
+the run changes that is read-only or changed on disk since it was read, or
+a postretro.toml above a map that the manifest reader refuses. A map with
+no face to rename is read and never written, read-only or not. Then each
+changed map is replaced atomically on its own, in order; a write that fails
+partway, such as a folder that refuses the temporary file, stops the run,
+and the report names the maps written. A run in which no face is named
+<old> refuses, with close matches among the names the maps hold. A <new>
+not under a map's textures folder warns once per textures folder, with
+close matches, and is written as typed. The report lists each map: the
+faces renamed, counted by the name each held, or unchanged, and whether it
+was written. TrenchBroom does not reload a map changed on disk: reopen each
+one written before saving there. The next run warns if a later save
+dropped the edit.
+
+USAGE:
+  postretro map rename-texture <old> <new> <map or directory>… [--dry-run]
+      [--force-lock] [--json]
+
+OPTIONS:
+  --dry-run  print the report and write nothing
+  --force-lock
+             rename faces inside a locked region, flagging each per map; a
+             locked region's own brushes stay out of reach. Pass it only when
+             the author asks for it
+  --json     print one JSON object on stdout: the report, with one entry
+             per map, and any refusal or failed write under error, with the
+             maps it names; a bad argument prints the failure alone. Ignored
+             beside --help, which prints text
+  -h, --help print this help
+
+EXIT STATUS:
+  0  done, or nothing to change
+  1  refused, and nothing written in any map: no face is named <old>; a
+     locked region; a map the run changes is read-only or changed on disk;
+     a postretro.toml the reader refuses. Also a write that failed
+     partway, after the maps the report names as written
+  2  bad arguments (<old> equal to <new> byte for byte, --resolve, or a
+     <new> a face line cannot hold: empty, a double quote, line break or
+     trailing backslash, or whitespace other than spaces and tabs), or a
+     map that cannot be read";
 
 const LEAKS: &str = "\
 Find where the outside reaches into a map. The compiler floods the void
@@ -223,6 +641,15 @@ pub(crate) fn verb(name: &str) -> String {
     if name == "leaks" {
         return LEAKS.to_string();
     }
+    if name == "rename-texture" {
+        return RENAME_TEXTURE.to_string();
+    }
+    if name == "brush" {
+        return format!("{BRUSH}\n\n{EDIT_AFTER}");
+    }
+    if name == "face" {
+        return FACE.to_string();
+    }
     let (usage, about, takes_selection) = match name {
         "ls" => (
             "postretro map ls <map or directory> [--json]",
@@ -241,8 +668,12 @@ pub(crate) fn verb(name: &str) -> String {
         "show" => (
             "postretro map show <map or directory> <term>… [--all] [--json]",
             "Print everything the map says about one object: keys, bounds, volume,\n\
-             container, layer, link, regions. --all shows every match instead of\n\
-             refusing more than one.",
+             container, layer, link, regions. A face also shows its alignment as\n\
+             numbers, per texture axis: the scale as TrenchBroom draws it (0 reads\n\
+             as 1), texels per map unit, and repeats across the face, sized as diff\n\
+             sizes a texture; a texture not found, or whose PNG cannot be read,\n\
+             says so and gives no texel numbers. --all shows every match instead\n\
+             of refusing more than one.",
             true,
         ),
         "get" => (

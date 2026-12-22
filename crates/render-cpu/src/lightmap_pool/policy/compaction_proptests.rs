@@ -28,21 +28,21 @@ struct Cut {
 }
 
 #[derive(Debug, Clone)]
-struct Step {
+pub(super) struct Step {
     /// Bit `b` asks for block `b` as mandatory.
-    arrive: u64,
+    pub(super) arrive: u64,
     /// Bit `b` drops block `b` from every target.
-    leave: u64,
+    pub(super) leave: u64,
     /// Bit `b` asks for block `b` as band.
-    band: u64,
+    pub(super) band: u64,
 }
 
 #[derive(Debug, Clone)]
-struct History {
-    layers: u32,
+pub(super) struct History {
+    pub(super) layers: u32,
     /// Per layer: its cuts, and the one way they all run, if any.
     cuts: Vec<(Vec<Cut>, Option<bool>)>,
-    steps: Vec<Step>,
+    pub(super) steps: Vec<Step>,
 }
 
 fn cut() -> impl Strategy<Value = Cut> {
@@ -60,7 +60,7 @@ fn step() -> impl Strategy<Value = Step> {
     })
 }
 
-fn history() -> impl Strategy<Value = History> {
+pub(super) fn history() -> impl Strategy<Value = History> {
     (2..=MAX_LAYERS).prop_flat_map(|layers| {
         (
             Just(layers),
@@ -81,7 +81,7 @@ fn history() -> impl Strategy<Value = History> {
     })
 }
 
-fn extents_of(history: &History) -> Vec<(u32, u32)> {
+pub(super) fn extents_of(history: &History) -> Vec<(u32, u32)> {
     let mut blocks = Vec::new();
     for (cuts, one_way) in &history.cuts {
         let mut pieces = vec![(EDGE, EDGE)];
@@ -108,7 +108,7 @@ fn extents_of(history: &History) -> Vec<(u32, u32)> {
 }
 
 /// Layers a from-scratch pack of `set` fills, tallest first, if it fits.
-fn scratch_layers(extents: &[(u32, u32)], set: u64) -> Option<u32> {
+pub(super) fn scratch_layers(extents: &[(u32, u32)], set: u64) -> Option<u32> {
     let demand: Vec<(u32, u32)> = (0..extents.len())
         .filter(|&b| set >> b & 1 != 0)
         .map(|b| extents[b])
@@ -117,7 +117,7 @@ fn scratch_layers(extents: &[(u32, u32)], set: u64) -> Option<u32> {
 }
 
 /// The claim's premise: `set` packs from scratch, tallest first, into `layers`.
-fn packs(extents: &[(u32, u32)], set: u64, layers: u32) -> bool {
+pub(super) fn packs(extents: &[(u32, u32)], set: u64, layers: u32) -> bool {
     scratch_layers(extents, set).is_some_and(|used| used <= layers)
 }
 
@@ -226,6 +226,9 @@ fn run(history: &History, tally: &Tally, arrival: Arrival) {
                 target_set: set,
                 target_remove: remove,
                 ready: batch,
+                waiters: &[],
+                cut: &[],
+                settling: false,
             });
             let plan = model.plan();
             add(&tally.drains, 1);

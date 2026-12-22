@@ -517,6 +517,11 @@ impl MoverChannelLayout {
         (cell.static_valid, cell.animated_valid)
     }
 
+    /// Cell `plan`'s payload words.
+    pub(super) fn plan_payload_words(&self, plan: usize) -> usize {
+        self.cells[plan].payload_words()
+    }
+
     /// Each cell's payload words, in plan order: what a pool places.
     pub(super) fn cell_payload_words(&self) -> Vec<u32> {
         self.cells

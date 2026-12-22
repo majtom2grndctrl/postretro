@@ -163,6 +163,9 @@ pub fn rust_to_ts(ty_name: &str) -> String {
         }
         "MeshAttachments" => "{ readonly [socket: string]: string }".to_string(),
         "ZoneMultipliers" => "{ readonly [tag: string]: number }".to_string(),
+        "EquipmentEntry" | "EquipmentOptions" | "EquipmentLayerOverride" | "Equipment" | "Gear" => {
+            short.to_string()
+        }
         "EntityTypeDescriptor" => "EntityTypeDescriptor".to_string(),
         "EntityTypeComponents" => "EntityTypeComponents".to_string(),
         "LifeStatesDescriptor" => "LifeStatesDescriptor".to_string(),
@@ -383,6 +386,9 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         "MeshAnimationStates" => "{ [string]: AnimationStateDescriptor }".to_string(),
         "MeshAttachments" => "{ [string]: string }".to_string(),
         "ZoneMultipliers" => "{ [string]: number }".to_string(),
+        "EquipmentEntry" | "EquipmentOptions" | "EquipmentLayerOverride" | "Equipment" | "Gear" => {
+            short.to_string()
+        }
         "EntityTypeDescriptor" => "EntityTypeDescriptor".to_string(),
         "EntityTypeComponents" => "EntityTypeComponents".to_string(),
         "LifeStatesDescriptor" => "LifeStatesDescriptor".to_string(),

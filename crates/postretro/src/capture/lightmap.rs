@@ -140,9 +140,18 @@ pub(super) fn preload_capture_lightmap(
             drawn_cells,
         ),
     );
+    // Capture waits for every batch: a pair installs in the drain that asks.
+    renderer.land_lightmap_synchronously();
     let summary = session
         .preload(&scene.force_missing_lightmap_blocks, |batch| {
-            renderer.drain_lightmap_residency(batch)
+            let outcome = renderer.drain_lightmap_residency(batch)?;
+            // The synchronous preload waits out a repack chain on the
+            // planning worker, so the hold ends within its bounded drains.
+            // No frame does: only the preload and harnesses wait.
+            if outcome.held {
+                renderer.settle_lightmap_plan();
+            }
+            Ok(outcome)
         })
         .context("[Capture] lightmap preload drain")?;
     if summary.reads.failed != 0

@@ -276,6 +276,7 @@ impl Peer {
             &mut self.prediction,
             &ctx.data_registry.borrow().entities,
             &session.hit_zone_store,
+            &session.mesh_clip_tables,
             None,
             &self.app.collision_world,
             &self.app.environment_volumes,

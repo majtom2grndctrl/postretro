@@ -98,6 +98,7 @@ fn descriptor() -> EntityTypeDescriptor {
             zone_multipliers: Default::default(),
             ..Default::default()
         }),
+        equipment: None,
     }
 }
 
@@ -540,6 +541,7 @@ impl Peer {
             snapshot.server_tick,
             None,
             &HitZoneStore::new(),
+            &Default::default(),
         );
     }
 

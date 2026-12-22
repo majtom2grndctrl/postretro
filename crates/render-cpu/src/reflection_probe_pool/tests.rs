@@ -26,14 +26,14 @@ fn set_entry(probe: u32, slot: u32) -> ProbePoolWrite {
 /// What the GPU holds after some prefix of a batch's writes: each slot's
 /// tiles and row, by the probe written there, and the map.
 #[derive(Clone)]
-struct Gpu {
+pub(super) struct Gpu {
     tiles: Vec<Option<u32>>,
-    rows: Vec<Option<u32>>,
-    map: Vec<ProbeSlotEntry>,
+    pub(super) rows: Vec<Option<u32>>,
+    pub(super) map: Vec<ProbeSlotEntry>,
 }
 
 impl Gpu {
-    fn new(probes: usize, slots: usize) -> Self {
+    pub(super) fn new(probes: usize, slots: usize) -> Self {
         Self {
             tiles: vec![None; slots],
             rows: vec![None; slots],
@@ -41,7 +41,7 @@ impl Gpu {
         }
     }
 
-    fn apply(&mut self, write: ProbePoolWrite) {
+    pub(super) fn apply(&mut self, write: ProbePoolWrite) {
         match write {
             ProbePoolWrite::ClearEntry { probe } => {
                 self.map[probe as usize] = ProbeSlotEntry::NON_RESIDENT
@@ -56,7 +56,7 @@ impl Gpu {
     /// Whether a frame reading this state samples, for every probe a reader
     /// resolves, the tiles and row of that same probe: no entry names a slot
     /// holding another probe's data.
-    fn consistent(&self) -> Result<(), String> {
+    pub(super) fn consistent(&self) -> Result<(), String> {
         for probe in 0..self.map.len() as u32 {
             let slot = resolve_probe_slot(&self.map, probe);
             if slot == FLUID_REFLECTION_NO_PROBE {

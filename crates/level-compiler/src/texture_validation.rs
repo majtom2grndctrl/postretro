@@ -170,6 +170,25 @@ fn collect_sibling_pngs(texture_root: &Path) -> std::io::Result<Vec<(PathBuf, &'
     Ok(out)
 }
 
+/// The same rule for one sibling outside the texture root, such as a model
+/// texture's: a linear-suffix sibling (`suffix` without `.png`, e.g. `_n`) must
+/// be linear; `_e` is exempt.
+pub fn require_sibling_color_space(path: &Path, suffix: &str) -> anyhow::Result<()> {
+    if suffix == "_e" {
+        return Ok(());
+    }
+    let color_space = detect_color_space(path)?;
+    anyhow::ensure!(
+        color_space.is_linear(),
+        "{}: detected {}, required linear (suffix `{suffix}.png`). Surface-map siblings \
+         must be authored in linear color space (no sRGB chunk, no iCCP chunk, gAMA ≈ 1.0); \
+         re-export the file as linear PNG",
+        path.display(),
+        color_space.describe(),
+    );
+    Ok(())
+}
+
 /// Validate `_n.png`, `_s.png`, `_h.png`, `_p.png` and `_t.png` under
 /// `texture_root` for linear color-space metadata. `_e.png` is discovered and
 /// logged but deliberately exempt: emissive is authored as color and validly
@@ -359,6 +378,21 @@ mod tests {
             detect_color_space(&p).unwrap(),
             DetectedColorSpace::Srgb
         ));
+    }
+
+    /// A model texture's sibling takes the texture root's rule one file at a
+    /// time: a tagged linear-suffix sibling fails, `_e` is exempt.
+    #[test]
+    fn single_sibling_check_rejects_srgb_and_exempts_emissive() {
+        let p = write_temp(
+            "single_sibling_srgb.png",
+            &build_test_png(&[(b"sRGB", vec![0u8])]),
+        );
+        let error = require_sibling_color_space(&p, "_n").unwrap_err();
+        assert!(error.to_string().contains("required linear"), "{error}");
+        require_sibling_color_space(&p, "_e").expect("`_e` is exempt");
+        let plain = write_temp("single_sibling_plain.png", &build_test_png(&[]));
+        require_sibling_color_space(&plain, "_s").expect("an untagged sibling is linear");
     }
 
     #[test]

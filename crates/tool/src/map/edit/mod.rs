@@ -8,13 +8,17 @@
 pub(crate) mod decimal;
 pub(crate) mod facing;
 pub(crate) mod lock;
+pub(crate) mod new_face;
 pub(crate) mod ops;
 pub(crate) mod report;
+pub(crate) mod solids;
 #[cfg(test)]
 mod tests;
 pub(crate) mod translate;
+pub(crate) mod uv;
 
-use super::document::{Document, Entity, Label, NodeId};
+use super::document::{Document, Entity, Label, NodeId, Surface};
+use super::exact::{Q, Solid};
 
 /// What the result must hold once written, checked against the re-parsed
 /// text.
@@ -30,6 +34,22 @@ pub(crate) enum Post {
     Absent(NodeId),
     /// The entity or brush is there.
     Present(NodeId),
+    /// Brush `brush` reads back, exactly, as `solid`.
+    Shape { brush: NodeId, solid: Box<Solid> },
+    /// The brushes' exact volumes sum to `volume`: a cut conserves volume.
+    Volume { brushes: Vec<NodeId>, volume: Q },
+    /// Face line `line` of brush `brush` carries texture `texture`.
+    Texture {
+        brush: NodeId,
+        line: usize,
+        texture: String,
+    },
+    /// Face line `line` of brush `brush` carries `surface`, by value.
+    Surface {
+        brush: NodeId,
+        line: usize,
+        surface: Box<Surface>,
+    },
 }
 
 /// The run's working tree, beside the document as read.
@@ -72,10 +92,24 @@ impl<'a> Transaction<'a> {
             Post::Absent(id) => self.posts.retain(|held| match held {
                 Post::Key { entity, .. } => entity != id,
                 Post::Absent(node) | Post::Present(node) => node != id,
+                Post::Shape { brush, .. }
+                | Post::Texture { brush, .. }
+                | Post::Surface { brush, .. } => brush != id,
+                Post::Volume { brushes, .. } => !brushes.contains(id),
             }),
             Post::Present(id) => self
                 .posts
                 .retain(|held| !matches!(held, Post::Absent(gone) if gone == id)),
+            Post::Shape { brush, .. } => self
+                .posts
+                .retain(|held| !matches!(held, Post::Shape { brush: b, .. } if b == brush)),
+            Post::Texture { brush, line, .. } | Post::Surface { brush, line, .. } => {
+                self.posts.retain(|held| {
+                    !matches!(held, Post::Texture { brush: b, line: l, .. }
+                        | Post::Surface { brush: b, line: l, .. } if b == brush && l == line)
+                })
+            }
+            Post::Volume { .. } => {}
         }
         self.posts.push(post);
     }
@@ -224,6 +258,35 @@ fn holds(post: &Post, doc: &Document, reparsed: &Document) -> bool {
             .and_then(|position| reparsed.entities.get(position))
             .is_some_and(|entity| entity.property(key) == value.as_deref()),
         Post::Absent(id) => doc.entity_position(*id).is_none() && doc.brush_position(*id).is_none(),
+        Post::Shape { brush, solid } => reparsed_brush(doc, reparsed, *brush)
+            .and_then(|held| Solid::of_brush(held).ok())
+            .is_some_and(|read| read.same_as(solid)),
+        Post::Volume { brushes, volume } => {
+            let mut sum = <Q as num_traits::Zero>::zero();
+            for &brush in brushes {
+                match reparsed_brush(doc, reparsed, brush)
+                    .and_then(|held| Solid::of_brush(held).ok())
+                {
+                    Some(read) => sum += read.volume,
+                    None => return false,
+                }
+            }
+            &sum == volume
+        }
+        Post::Texture {
+            brush,
+            line,
+            texture,
+        } => reparsed_brush(doc, reparsed, *brush)
+            .and_then(|held| held.faces.get(*line))
+            .is_some_and(|face| &face.surface.texture == texture),
+        Post::Surface {
+            brush,
+            line,
+            surface,
+        } => reparsed_brush(doc, reparsed, *brush)
+            .and_then(|held| held.faces.get(*line))
+            .is_some_and(|face| face.surface == **surface),
         Post::Present(id) => match doc.entity_position(*id) {
             Some(position) => reparsed.entities.get(position).is_some(),
             None => doc.brush_position(*id).is_some_and(|(entity, held)| {
@@ -234,4 +297,14 @@ fn holds(post: &Post, doc: &Document, reparsed: &Document) -> bool {
             }),
         },
     }
+}
+
+/// Brush `id` of `doc` as `reparsed` holds it, at the same place.
+fn reparsed_brush<'a>(
+    doc: &Document,
+    reparsed: &'a Document,
+    id: NodeId,
+) -> Option<&'a crate::map::document::Brush> {
+    let (entity, held) = doc.brush_position(id)?;
+    reparsed.entities.get(entity)?.brushes.get(held)
 }

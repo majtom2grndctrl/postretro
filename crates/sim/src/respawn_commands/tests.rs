@@ -61,6 +61,7 @@ fn install_states(world: &World, pawns: &[EntityId]) {
             state_ids: Default::default(),
             table_revision: 0,
         }),
+        equipment: None,
     };
     world
         .script_ctx

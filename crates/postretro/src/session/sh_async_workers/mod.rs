@@ -19,7 +19,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 
 use postretro_level_format::cluster_sh_payloads::DecodedClusterShPayload;
-use postretro_level_loader::{PrlLoadError, ShStreamManifest};
+use postretro_level_loader::{
+    PrlLoadError, ShChunkChecker, ShChunkVerdict, ShStreamManifest, check_sh_chunk,
+};
 
 use crate::sh_streaming::budget::CpuPhaseLedger;
 use crate::sh_streaming::controller::{MAX_STREAM_PERMITS, ShClusterRequest};
@@ -47,10 +49,16 @@ pub(in crate::session) trait ShWorkerSource: Send + Sync {
         cluster_id: u32,
         bytes: Vec<u8>,
     ) -> Result<DecodedClusterShPayload, PrlLoadError>;
+    /// The renderer's content checks of a decoded chunk, on the decode
+    /// worker: none when the level's renderer names no checker.
+    fn check(&self, _chunk: &DecodedClusterShPayload) -> ShChunkVerdict {
+        ShChunkVerdict::Unchecked
+    }
 }
 
 struct ManifestWorkerSource {
     manifest: Arc<ShStreamManifest>,
+    checker: Option<Arc<dyn ShChunkChecker>>,
 }
 
 impl ShWorkerSource for ManifestWorkerSource {
@@ -76,6 +84,10 @@ impl ShWorkerSource for ManifestWorkerSource {
         bytes: Vec<u8>,
     ) -> Result<DecodedClusterShPayload, PrlLoadError> {
         self.manifest.decode_encoded_cluster(cluster_id, bytes)
+    }
+
+    fn check(&self, chunk: &DecodedClusterShPayload) -> ShChunkVerdict {
+        check_sh_chunk(self.checker.as_deref(), chunk)
     }
 }
 
@@ -160,7 +172,8 @@ impl WorkerShared {
 
 #[derive(Debug)]
 pub(super) enum ShWorkerResult {
-    Prepared(DecodedClusterShPayload),
+    /// The decoded chunk and the renderer's verdict on it.
+    Prepared(DecodedClusterShPayload, ShChunkVerdict),
     Failed(PrlLoadError),
     /// The cluster left the target set before its read or its decode;
     /// nothing was decoded.
@@ -207,6 +220,7 @@ impl ShAsyncWorkers {
         let mut workers = Self::with_source(
             Arc::new(ManifestWorkerSource {
                 manifest: manifest.clone(),
+                checker: None,
             }),
             crate::streaming::decode_pool::decode_pool_size(available),
         )?;
@@ -220,11 +234,13 @@ impl ShAsyncWorkers {
     /// [`Self::attach_issuer`].
     pub(in crate::session) fn prepare(
         manifest: Arc<ShStreamManifest>,
+        checker: Option<Arc<dyn ShChunkChecker>>,
         decode: DecodeQueue,
     ) -> (Self, Box<dyn ReadRoute>) {
         let (mut workers, route) = Self::prepare_with_source(
             Arc::new(ManifestWorkerSource {
                 manifest: manifest.clone(),
+                checker,
             }),
             decode,
         );
@@ -325,6 +341,27 @@ impl ShAsyncWorkers {
     /// submissions.
     pub(super) fn publish_targets(&self, targets: impl IntoIterator<Item = (u32, DrainClass)>) {
         self.shared.targets.publish(targets);
+    }
+
+    /// Applies target changes in place: each key takes its new class, or
+    /// leaves with `None`; no other key is touched. Same call point as
+    /// [`Self::publish_targets`].
+    pub(super) fn apply_target_changes(
+        &self,
+        changes: impl IntoIterator<Item = (u32, Option<DrainClass>)>,
+    ) {
+        for (key, class) in changes {
+            self.shared.targets.set(key, class);
+        }
+    }
+
+    /// Every key the table holds, with its class: what the issuer and the
+    /// decode pool read, for tests to compare with the controller's targets.
+    #[cfg(test)]
+    pub(super) fn published_targets(&self) -> Vec<(u32, DrainClass)> {
+        (0..self.source.cluster_count())
+            .filter_map(|key| self.shared.targets.class(key).map(|class| (key, class)))
+            .collect()
     }
 
     /// Publishes membership only: each pending read and queued decode keeps

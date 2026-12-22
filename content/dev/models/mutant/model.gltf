@@ -879,6 +879,7 @@
 		{
 			"doubleSided": true,
 			"name": "mutant_M",
+			"extras": { "emissive": 2.0 },
 			"pbrMetallicRoughness": {
 				"baseColorTexture": {
 					"index": 0

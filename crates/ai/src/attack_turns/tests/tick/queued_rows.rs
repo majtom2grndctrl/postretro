@@ -337,15 +337,26 @@ fn an_attack_with_no_max_range_adds_no_range_gate() {
     let mut runtime = AiRuntime::deciding_every_tick();
     spawn_player(&mut reg, Vec3::new(9.0, 0.0, 0.0));
     let enemy = spawn_resting(&mut reg, 0, &graph);
+    // Availability requires a real projectile weapon, but its short firing
+    // range must not become an implicit queue range for this attack.
+    let descriptors = [projectile_weapon_descriptor("rifle", 1.0, 6.0, 1000.0)];
     let mut entered = false;
     for _ in 0..16 {
-        tick(&mut reg, &mut runtime);
+        tick_with(&mut reg, &mut runtime, &descriptors);
         if state(&reg, enemy) == hold(SLAM) {
             entered = true;
             break;
         }
     }
-    assert!(entered, "the far target is struck at: no range gate");
+    assert!(
+        entered,
+        "the far target is queued against despite exceeding the weapon range"
+    );
+    assert_eq!(
+        held(&reg, enemy),
+        vec![SLAM],
+        "the available attack receives its turn"
+    );
 }
 
 // W2 / P26(a): a rest's grant on tick N is not released in apply as an

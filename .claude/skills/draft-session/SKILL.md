@@ -60,6 +60,8 @@ Identify what the work must settle: behavior, policy, defaults, ownership, layer
 
 Usually after step 2 — a grounded question is short and a hypothetical one wastes the owner's turn. Ask earlier only when the requested outcome is too ambiguous to aim source research. Ask about choices the repository cannot answer: product behavior, policy, a modder-facing surface, a one-way door. Recommend a direction with each question. Do not ask what source already settles.
 
+**Zoom out before asking** (owner, 2026-12-13). Before a question reaches the owner, restate three things: what PostRetro is, what an agent-enabled engine asks of this work (agents act without eyes or an editor, on content the author owns), and what this work solves. Answer the question against them. Bring that reasoning and the recommendation it yields; when the reflection reverses an earlier recommendation, say so.
+
 ### 5. Define proof
 
 State the observable evidence, split into automated and manual — visual, playtest, audio, network, runtime diagnostics. Name edges, not steady state: start, stop, reverse, zero iterations, two on one tick, a timer across a reset. Pin both sides of every predicate — the case it must refuse and the case it must permit; a guard tested only where it refuses passes while over-tight. Run each row against the Problem: if it could pass with the defect still present, it measures something adjacent.

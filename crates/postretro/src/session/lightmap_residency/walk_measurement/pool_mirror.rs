@@ -8,6 +8,7 @@
 // model has no device layer limit, so every deferral waits behind a retiring
 // generation (O18).
 
+use std::collections::VecDeque;
 use std::time::Instant;
 
 use postretro_level_format::lightmap::{
@@ -20,16 +21,32 @@ use postretro_level_loader::{
     LevelWorld, LightmapDrainBatch, LightmapDrainOutcome, LightmapStreamManifest,
 };
 use postretro_render_cpu::lightmap_pool::{
-    BlockMasks, LightmapPoolModel, PerPool, PoolDemand, PoolKind, PoolPlan, RepackKind, StaticPool,
-    StreamedPoolSizing, payload_mismatch, plan_streaming_pool,
+    BlockMasks, LightmapBudgetLimits, LightmapPoolModel, PairLandings, PerPool, PlannedChain,
+    PoolDemand, PoolKind, StaticPool, StepOrder, StreamedPoolSizing, payload_mismatch,
+    plan_streaming_pool,
 };
 
-use super::payload_hash::PayloadHash;
+mod stats;
+
+use super::levers::WALK_NS_PER_TARGET_UNIT;
+
+pub(super) use stats::{DrainPlacements, PoolRun, PoolStats, first_parting};
 
 /// Ticks a grown-out generation stays alive before its submitted work is
 /// reported done. The renderer polls an `on_submitted_work_done` flag at
 /// drain start; two frames in flight is the stand-in.
 const RETIRE_AFTER_TICKS: u32 = 2;
+
+/// Drains after the one that asked for a repack chain before it lands: the
+/// renderer's fixed harness landing, so repeated walks land alike. The
+/// chain runs at once, off the measured planning time; the walk has no frame
+/// to keep, so it never overruns.
+pub(super) const PLAN_LANDING_DRAINS: u64 = 2;
+
+/// Drains after the one that placed a pair before its batch lands: the
+/// soonest a play drain can land it, as the renderer's stream does when its
+/// thread keeps up.
+pub(super) const BATCH_LANDING_DRAINS: u64 = 1;
 
 /// What advances a retiring generation toward release.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,104 +56,6 @@ pub(super) enum RetireClock {
     /// Each frame, at [`PoolMirror::begin_frame`], however many drains the
     /// frame runs (O17): a second drain never brings release forward.
     Frames,
-}
-
-/// One pool's share of a run.
-#[derive(Debug, Default, Clone)]
-pub(super) struct PoolRun {
-    pub(super) repacks: u64,
-    pub(super) repack_copies: u64,
-    /// Repacks that escalated to compaction, and those that found no order.
-    pub(super) compactions: u64,
-    pub(super) compaction_rollbacks: u64,
-    /// Hops into free space, and target layers built over a layer that would
-    /// not empty.
-    pub(super) parks: u64,
-    pub(super) built_over: u64,
-    pub(super) compaction_copies: u64,
-    /// Copy bytes of each compaction, spare hops included.
-    pub(super) compaction_copy_bytes: Vec<u64>,
-    /// Copy bytes of each downward repack.
-    pub(super) downward_copy_bytes: Vec<u64>,
-    /// CPU time of the model's planning on each drain that compacted, nanoseconds.
-    pub(super) compaction_plan_nanos: Vec<u64>,
-    pub(super) largest_compaction_moves: u32,
-    pub(super) growths: u64,
-    pub(super) first_layers: u32,
-    /// The first generation's bytes, spare layer included.
-    pub(super) first_bytes: u64,
-    pub(super) peak_layers: u32,
-    pub(super) peak_occupied_layers: u32,
-}
-
-impl PoolRun {
-    fn record_repack(&mut self, plan: &PoolPlan, layer_bytes: u64, plan_nanos: u64) {
-        if plan.repack.is_some() {
-            self.repacks += 1;
-            self.repack_copies += plan.copies.len() as u64;
-        }
-        self.compaction_rollbacks += u64::from(plan.compaction_rolled_back);
-        let copied_texels: u64 = plan
-            .copies
-            .iter()
-            .map(|copy| u64::from(copy.width) * u64::from(copy.height))
-            .sum();
-        let copied_bytes = copied_texels * layer_bytes / u64::from(LIGHTMAP_POOL_LAYER_EDGE).pow(2);
-        match plan.repack {
-            Some(RepackKind::Compaction(order)) => {
-                self.compactions += 1;
-                self.parks += u64::from(order.parked);
-                self.built_over += u64::from(order.built_over);
-                self.compaction_copies += plan.copies.len() as u64;
-                self.largest_compaction_moves =
-                    self.largest_compaction_moves.max(order.moved_blocks);
-                self.compaction_plan_nanos.push(plan_nanos);
-                self.compaction_copy_bytes.push(copied_bytes);
-            }
-            Some(RepackKind::Downward) => self.downward_copy_bytes.push(copied_bytes),
-            None => {}
-        }
-    }
-}
-
-#[derive(Debug, Default, Clone)]
-pub(super) struct PoolStats {
-    pub(super) drains: u64,
-    pub(super) submissions: u64,
-    /// Pairs made sampleable: every upload, plus ready pairs already resident.
-    pub(super) installs: u64,
-    pub(super) uploads: u64,
-    pub(super) install_bytes: u64,
-    pub(super) deferred: u64,
-    pub(super) evictions: u64,
-    pub(super) refusals: u64,
-    pub(super) failed: u64,
-    /// Both pools' active plus retiring bytes, spare layers included, at their
-    /// peak.
-    pub(super) peak_pool_bytes: u64,
-    /// Largest active-plus-retiring bytes both pools held at once after a growth.
-    pub(super) growth_transient_peak_bytes: u64,
-    /// CPU time of the model's planning per submitted drain, nanoseconds.
-    pub(super) plan_nanos: Vec<u64>,
-    /// Payload bytes each submitted drain uploaded.
-    pub(super) drain_install_bytes: Vec<u64>,
-    /// The settled-entry preload's one drain: pairs uploaded and their bytes.
-    pub(super) preload_uploads: u64,
-    pub(super) preload_install_bytes: u64,
-    pub(super) pools: PerPool<PoolRun>,
-    /// Every upload's payload and placement, the settled-entry preload's
-    /// included: the identity of what a walk installed, coded or raw.
-    pub(super) payload_hash: PayloadHash,
-}
-
-impl PoolStats {
-    /// Growths of either pool.
-    pub(super) fn growths(&self) -> u64 {
-        PoolKind::ALL
-            .iter()
-            .map(|&kind| self.pools[kind].growths)
-            .sum()
-    }
 }
 
 /// The level's real texel layout, which every planned upload's payload must
@@ -170,6 +89,18 @@ pub(super) struct PoolMirror {
     deferred_on: Vec<u64>,
     /// Per block: its texel area, width × height, the bake-gap gate's unit.
     block_texels: Vec<u64>,
+    /// Drains run, preload included.
+    drains_run: u64,
+    /// Drains a batch takes to land in play; a preload's land in their own.
+    landing_drains: u64,
+    /// Each batch out: the drain that asked, and whether it holds the level.
+    out: VecDeque<(u64, bool)>,
+    pairs: PairLandings,
+    /// Per block: its pair landed and is not evicted, as the controller
+    /// heard.
+    landed: Vec<bool>,
+    /// The chain the worker planned, and the drain that asked for it.
+    chain: Option<(PlannedChain, u64)>,
     pub(super) stats: PoolStats,
 }
 
@@ -246,18 +177,22 @@ impl PoolMirror {
             manifest.content_tag(),
             layer_bytes,
             clock,
+            true,
         )
     }
 
     /// A mirror over a test source's blocks and planes in layers of `edge`²
     /// texels, each pool starting at `first_generation`. Payloads are not
-    /// checked against a texel layout.
+    /// checked against a texel layout. `off_thread` lands chains as the walk
+    /// does; a test of retirement or admission timing may run them in the
+    /// drain that asks.
     #[cfg(test)]
     pub(super) fn for_test_source(
         source: &dyn crate::lightmap_streaming::source::LightmapBlockSource,
         edge: u32,
         first_generation: PerPool<u32>,
         clock: RetireClock,
+        off_thread: bool,
     ) -> Self {
         let summaries: Vec<_> = (0..source.block_count())
             .map(|block| source.block_summary(block).expect("block in range"))
@@ -286,16 +221,18 @@ impl PoolMirror {
             source.content_tag(),
             PerPool::default(),
             clock,
+            off_thread,
         )
     }
 
     fn with_model(
-        model: LightmapPoolModel,
+        mut model: LightmapPoolModel,
         block_texels: Vec<u64>,
         layout: Option<PayloadLayout>,
         content_tag: [u8; 32],
         layer_bytes: PerPool<u64>,
         clock: RetireClock,
+        off_thread: bool,
     ) -> Self {
         let blocks = model.block_count() as usize;
         let pools = PerPool::from_fn(|kind| {
@@ -307,6 +244,13 @@ impl PoolMirror {
                 ..PoolRun::default()
             }
         });
+        // As the renderer's stream: repack chains plan off the drain.
+        if off_thread {
+            model.plan_off_thread();
+        }
+        // Target units apply at a fixed price, the slower target's measured
+        // cost, so the controller's slice sizes repeat exactly.
+        model.price_target_units(Some(WALK_NS_PER_TARGET_UNIT));
         let mut mirror = Self {
             model,
             layout,
@@ -317,6 +261,12 @@ impl PoolMirror {
             frame: 0,
             deferred_on: vec![0; blocks],
             block_texels,
+            drains_run: 0,
+            landing_drains: 0,
+            out: VecDeque::new(),
+            pairs: PairLandings::default(),
+            landed: vec![false; blocks],
+            chain: None,
             stats: PoolStats {
                 pools,
                 ..PoolStats::default()
@@ -328,6 +278,86 @@ impl PoolMirror {
 
     pub(super) fn model(&self) -> &LightmapPoolModel {
         &self.model
+    }
+
+    /// Plan play drains on `limits` from now on: the walk's priced clock.
+    /// `None`, the default, lifts the budget, as the bake-gap replay and the
+    /// level compiler's dry run plan.
+    pub(super) fn budget(mut self, limits: Option<LightmapBudgetLimits>) -> Self {
+        self.set_budget(limits);
+        self
+    }
+
+    /// [`Self::budget`] on a mirror already driven.
+    pub(super) fn set_budget(&mut self, limits: Option<LightmapBudgetLimits>) {
+        match limits {
+            Some(limits) => self.model.budget_drains(limits),
+            None => self.model.lift_drain_budget(),
+        }
+    }
+
+    /// Price each applied target unit at `ns`: the slice cost the
+    /// controller reads. The walk scales it with its other prices.
+    pub(super) fn price_target_units(mut self, ns: u64) -> Self {
+        self.model.price_target_units(Some(ns));
+        self
+    }
+
+    /// Place drain steps in `order`.
+    pub(super) fn step_order(mut self, order: StepOrder) -> Self {
+        self.model.set_step_order(order);
+        self
+    }
+
+    /// Land each play batch `drains` after the drain that asks for it.
+    pub(super) fn land_after(mut self, drains: u64) -> Self {
+        self.landing_drains = drains;
+        if drains > 0 {
+            self.model.land_slices_later();
+        }
+        self
+    }
+
+    /// Whether `block` can be sampled: its batch landed, and the controller
+    /// has not heard it evicted.
+    pub(super) fn landed(&self, block: u32) -> bool {
+        self.landed[block as usize]
+    }
+
+    /// Land the batches due, oldest first; `all` of them after a drain that
+    /// lands its own.
+    fn land_due(&mut self, all: bool) {
+        while let Some(&(asked, holds)) = self.out.front() {
+            if !all && self.drains_run - asked < self.landing_drains {
+                return;
+            }
+            self.out.pop_front();
+            self.pairs.land();
+            if holds {
+                self.model.slices_landed();
+            }
+        }
+    }
+
+    /// The drain's batch goes out. A preload drain's lands at once: it waits
+    /// for every build.
+    fn send_batch(&mut self, was_held: bool) {
+        let plan = self.model.plan();
+        let moves = PoolKind::ALL
+            .iter()
+            .any(|&kind| !plan.pools[kind].copies.is_empty());
+        self.pairs.request(
+            &plan.installed,
+            plan.evicted.iter().map(|eviction| eviction.block),
+        );
+        let holds = moves && (was_held || self.model.level_held());
+        if holds {
+            self.model.slices_requested();
+        }
+        self.out.push_back((self.drains_run, holds));
+        if self.landing_drains == 0 || self.frame == 0 {
+            self.land_due(true);
+        }
     }
 
     pub(super) fn layer_bytes(&self) -> PerPool<u64> {
@@ -359,6 +389,11 @@ impl PoolMirror {
         let s = &mut self.stats;
         s.preload_uploads = s.uploads;
         s.preload_install_bytes = s.install_bytes;
+        s.preload_target_units = s.target_units;
+        s.preload_target_apply_wall_ns = s.target_apply_wall_ns;
+        s.target_units = 0;
+        s.target_apply_wall_ns = 0;
+        s.largest_target_slice = 0;
         s.drains = 0;
         s.submissions = 0;
         s.installs = 0;
@@ -413,9 +448,20 @@ impl PoolMirror {
         batch
             .validate_contract(self.model.block_count(), self.content_tag)
             .expect("the controller's batch honours the drain contract");
+        assert!(
+            !self.model.level_held() || !batch.carries_work(),
+            "the controller sent a target or pair while the level's pools are held"
+        );
         if self.clock == RetireClock::Drains {
             self.tick_retirement();
         }
+        self.drains_run += 1;
+        let was_held = self.model.level_held();
+        self.land_due(batch.settling);
+        if was_held {
+            self.model.hold_through_next_drain();
+        }
+        self.offer_landing_chain();
 
         let started = Instant::now();
         self.model.plan_batch(&batch);
@@ -436,6 +482,8 @@ impl PoolMirror {
                 .expect("a failed block is one of this drain's planned uploads");
         }
         let plan_nanos = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        self.run_plan_request();
+        self.send_batch(was_held);
 
         let plan = self.model.plan();
         debug_assert!(
@@ -471,8 +519,31 @@ impl PoolMirror {
                 &[&payload.irradiance, &payload.direction, mask_a, mask_b],
             );
         }
+        let steps = self.model.drain_steps();
         let s = &mut self.stats;
         s.drains += 1;
+        for step in 0..steps.ns.len() {
+            // A drain whose step took no unit pays the step's fixed cost
+            // alone: left out, so the figure is the cost of a unit.
+            if steps.units[step] > 0 {
+                s.step_ns[step] += steps.ns[step];
+                s.step_units[step] += steps.units[step];
+            }
+        }
+        let units: u64 = steps.units.iter().sum();
+        if units > 0 {
+            s.drain_units.push(units);
+        }
+        s.target_units += steps.target_units;
+        s.target_apply_wall_ns += steps.target_apply_wall_ns;
+        s.largest_target_slice = s.largest_target_slice.max(steps.target_units);
+        s.cut_pairs += plan.cut.len() as u64;
+        s.band_cuts += plan.band_cut.len() as u64;
+        s.drain_log.push(DrainPlacements {
+            placed: plan.installed.clone(),
+            cut: plan.cut.clone(),
+            band_cut: plan.band_cut.clone(),
+        });
         s.installs += plan.installed.len() as u64;
         if submitted {
             s.submissions += 1;
@@ -511,6 +582,31 @@ impl PoolMirror {
         self.outcome(batch)
     }
 
+    /// Offer the chain out once [`PLAN_LANDING_DRAINS`] drains have passed
+    /// since the drain that asked; the model lands it in this drain. A stale
+    /// chain, its level reset since, drops.
+    fn offer_landing_chain(&mut self) {
+        let Some((chain, asked)) = self.chain.take() else {
+            return;
+        };
+        if self.drains_run - asked < PLAN_LANDING_DRAINS {
+            self.chain = Some((chain, asked));
+            return;
+        }
+        let _stale = self.model.offer_plan(chain);
+    }
+
+    /// Run the chain the drain asked for, as the planning worker would.
+    fn run_plan_request(&mut self) {
+        if let Some(request) = self.model.take_plan_request()
+            && let Some(chain) = request.run()
+        {
+            self.chain = Some((chain, self.drains_run));
+        }
+        drop(self.model.take_retired_plan_state());
+        self.stats.plans = self.model.plan_counts();
+    }
+
     fn payload_fits(&self, block: u32, payload: &LightmapBlockPayload) -> bool {
         let Some(layout) = &self.layout else {
             return true;
@@ -520,23 +616,35 @@ impl PoolMirror {
     }
 
     /// As `LightmapStreamState::outcome`.
-    fn outcome(&self, batch: LightmapDrainBatch) -> LightmapDrainOutcome {
+    fn outcome(&mut self, batch: LightmapDrainBatch) -> LightmapDrainOutcome {
+        let landed = self.pairs.take_report();
+        for &block in &landed.installed {
+            self.landed[block as usize] = true;
+        }
+        for &block in &landed.evicted {
+            self.landed[block as usize] = false;
+        }
         let plan = self.model.plan();
-        let deferred = if plan.deferred.is_empty() {
+        let steps = self.model.drain_steps();
+        let deferred = if plan.deferred.is_empty() && plan.cut.is_empty() {
             Vec::new()
         } else {
             batch
                 .ready
                 .into_iter()
-                .filter(|prepared| plan.deferred.binary_search(&prepared.block).is_ok())
+                .filter(|prepared| plan.owned_back(prepared.block))
                 .collect()
         };
         LightmapDrainOutcome {
-            installed: plan.installed.clone(),
+            installed: landed.installed,
+            placed: match self.pairs.has_out() {
+                true => plan.installed.clone(),
+                false => Vec::new(),
+            },
             refused: plan.refused.clone(),
             failed: plan.failed.clone(),
             deferred,
-            evicted: plan.evicted.iter().map(|eviction| eviction.block).collect(),
+            evicted: landed.evicted,
             room_reserved: PerPool {
                 lightmap: plan.pools.lightmap.room_reserved.clone(),
                 mask: plan.pools.mask.room_reserved.clone(),
@@ -546,6 +654,11 @@ impl PoolMirror {
                 mask: plan.pools.mask.room_returned.clone(),
             },
             pool: plan.report,
+            held: self.model.level_held(),
+            cut: plan.cut.clone(),
+            band_cut: plan.band_cut.clone(),
+            target_units_applied: steps.target_units as usize,
+            target_apply_ns: steps.target_apply_ns,
         }
     }
 }

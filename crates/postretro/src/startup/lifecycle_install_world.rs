@@ -5,15 +5,15 @@
 use super::*;
 
 /// Bind PRL member-light links only after the complete mover spawn result is
-/// available. This is intentionally windowed: [`App::install_level_world_stages`],
-/// shared by the commit and the main-thread oracle, owns both the map-light
-/// bridge and the mover spawn result, while the renderer-free installer owns
-/// neither bridge nor a reason to bind lights.
+/// available. Its callers own both the map-light bridge and the mover spawn
+/// result: [`App::install_level_world_stages`], shared by the commit and the
+/// main-thread oracle, and the headless driver. The renderer-free installer owns
+/// no bridge.
 ///
 /// A failed all-or-nothing mover spawn leaves every member unbound. The next
 /// level install builds a new bridge and registry, then calls this pass again;
 /// raw entity ids never survive a reload.
-pub(super) fn resolve_carried_light_bindings_after_mover_spawn(
+pub(crate) fn resolve_carried_light_bindings_after_mover_spawn(
     geometry: &postretro_level_loader::KinematicGeometry,
     spawned_mover_entities: &[postretro_entities::EntityId],
     light_bridge: &crate::scripting_systems::light_bridge::LightBridge,
@@ -99,9 +99,8 @@ impl App {
         // script, the data-archetype sweep (incl. player spawn), the mesh sweep's
         // CPU half, and the `levelLoad` fire — all renderer-free. The one
         // renderer-coupled step (each model's renderer entry + clip-table build)
-        // is injected as the model sweep so it stays windowed; a headless caller
-        // passes a no-op and its clip tables stay empty (the documented headless
-        // shape).
+        // is injected as the model sweep so it stays windowed; the headless driver
+        // passes one that fills the clip tables alone.
         // Cloned so the segment-B handles do not alias a `self.content_root`
         // borrow held across the call.
         let install_content_root = self.content_root.clone();

@@ -173,6 +173,10 @@ someone holding the previous version's bundle takes.
 - With `POSTRETRO_TELEMETRY`, each `sh_streaming_window` event counts the
   probe clusters that waited on the stream as `miss_stream` in `delta` and
   `total`.
+- A headless run's document has a `slots` section: the values in your mod's
+  stores and the `player.*` values a HUD binds to, after the last tick. Set
+  `"slots": false` in the runspec's `dump` to leave it out. See
+  `docs/agent-runs.md`.
 
 ### Changed
 
@@ -203,9 +207,39 @@ someone holding the previous version's bundle takes.
   their baked direct light, which `prl-build` warns about when it withholds
   it, shows them under ambient and dynamic lights only; a second, older path
   stood in before.
+- `out_of_frame`, in a headless document and in a live channel's `dump`, names
+  more of what is missing. A headless run now says it has no UI, and names
+  these parts of play it skips: reactions to gameplay events, player events,
+  `wait`s, state crossings, commands to the app, player respawns, teleporter
+  commands, level seams, ghost links, a mover's auto-close, and the animation of
+  lights, fog volumes, emissive volumes and emitters. A live dump no longer lists
+  gaps that only a headless run has.
+- A headless run's dump changes on a level with a light or an animated model, or
+  whose NPCs use equipment sets or factions, since those now take effect (see
+  Fixed, below). Entity ids move up by the number of lights in the map. Record
+  any dump you compare against again.
 
 ### Fixed
 
+- A headless run now follows your mod's entity and faction declarations. NPCs
+  with an equipment set fire and switch their weapons, and sentiment and friendly
+  fire apply. Before, such an NPC fought as if unarmed, and every NPC treated the
+  player as an enemy.
+- Models animate in a headless run. An NPC draws, aims and flinches as in play,
+  shoots from its weapon's muzzle, and takes hits where its animated body is.
+  Before, every model stayed at its rest pose and an NPC shot from its eye.
+- A headless run has the map's lights as entities, as play does, so a script can
+  find and change them, and `out_of_frame` no longer lists `map_lights`. Before,
+  `getMapEntities("light")` found none, and every entity had a different id than
+  in play.
+- The player's body faces and aims where a headless run's `aim` points. Before,
+  it stayed aimed at yaw 0.
+- A headless run's `aim` straight up or down keeps the player's heading. Before,
+  it turned the player to face +z. A swimming player now dives or rises where
+  the `aim` points; before, they swam level.
+- An impact policy can change a per-player store value in a headless run, such
+  as XP paid for a kill. Before, the engine skipped the write and the value kept
+  its default.
 - In co-op, a joining player's shots can hit another player. In 0.3.0 they
   passed through every other player whose model carries no hit zones, whatever
   the mod allowed. The shot now meets the player's `health.hitbox`, and friendly

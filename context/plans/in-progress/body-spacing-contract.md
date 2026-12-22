@@ -52,7 +52,7 @@ Per nearby body, per tick, on the ground plane. `n` points from self to the othe
 
 **C. Spacing on clients** — `crates/netcode`, `crates/net`, `crates/postretro`. After B.
 - Remote pawns' capsule height already crosses the wire; the client drops it and must retain it.
-- A client cannot tell a living NPC from every corpse: the rays-pass bit marks only corpses that pass shots. One "takes up space" bit joins the entity record, with its version bump.
+- A client cannot tell a living NPC from every corpse: the rays-pass bit marks only corpses that pass shots. An optional "takes up space" field with the body's size joins the entity record, with its version bump.
 
 ## Acceptance
 

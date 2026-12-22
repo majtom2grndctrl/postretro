@@ -125,7 +125,8 @@ player setting.
 
 Data-script Luau VMs install the same mod-root `require` resolver as mod-init
 VMs. File-backed `require` keeps no cache: each call reads and evaluates the
-target `.luau` file.
+target `.luau` file. A player payload resolves them the same way, so it ships
+the mod's Luau files (`build_pipeline.md` §Shipped scripts).
 
 **Luau virtual SDK modules.** Short-lived require-enabled Luau VMs also install
 engine-owned virtual modules for `require("postretro")` and

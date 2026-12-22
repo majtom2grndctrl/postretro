@@ -1,5 +1,6 @@
 // Component-only switches compared with the client equip pass
-// (`commands::run_client_weapon_equip`, the equip-only machine phases).
+// (`commands::run_client_weapon_equip`, the equip-only machine phases), and the
+// local command's switch timing for script-authored weapons.
 // See: context/lib/entity_model.md §2 (Weapon state, Equipment sets)
 
 use super::tests::{fire_command, spawn_switch_pair};
@@ -12,7 +13,7 @@ use crate::scripting_systems::hit_zones::HitZoneStore;
 use postretro_entities::components::{
     inventory::Inventory, weapon::WeaponComponent, wieldable_state::WieldableState,
 };
-use postretro_entities::{EntityRegistry, Transform};
+use postretro_entities::{EntityId, EntityRegistry, Transform};
 use std::{cell::RefCell, rc::Rc};
 
 const DT: f32 = 1.0 / 60.0;
@@ -213,4 +214,100 @@ fn component_switch_expired_lower_stays_parked_and_keeps_reporting_expiry() {
         assert_eq!(weapon.state, WieldableState::Lowering);
         assert!(advance_wieldable_switch(&mut weapon, DT));
     }
+}
+
+/// Two weapons read from Luau source, `durations` spliced into each. Returns the
+/// pawn holding the first, then both weapons.
+fn spawn_script_pair(registry: &mut EntityRegistry, durations: &str) -> (EntityId, [EntityId; 2]) {
+    let lua = mlua::Lua::new();
+    let value: mlua::Value = lua
+        .load(format!(
+            r#"return {{ components = {{ weapon = {{
+                damage = 10, range = 64, resolution = "hitscan",
+                primary = {{ trigger = "press", recoveryMs = 100, steps = {{ {{ kind = "shot" }} }} }},
+                {durations}
+            }} }} }}"#
+        ))
+        .eval()
+        .unwrap();
+    let descriptor = postretro_scripting_core::data_descriptors::entity_descriptor_from_lua(value)
+        .unwrap()
+        .weapon
+        .unwrap();
+    let weapons = [(); 2].map(|()| {
+        let weapon = registry.spawn(Transform::default());
+        registry
+            .set_component(weapon, WeaponComponent::from_descriptor(&descriptor))
+            .unwrap();
+        weapon
+    });
+    let pawn = registry.spawn(Transform::default());
+    let mut inventory = Inventory::default();
+    inventory.wieldables[0] = Some(weapons[0]);
+    inventory.wieldables[1] = Some(weapons[1]);
+    registry.set_component(pawn, inventory).unwrap();
+    (pawn, weapons)
+}
+
+/// Selects slot 1 on tick 0 of the local command. Returns, per tick, the active
+/// slot and the state of the weapon in it.
+fn script_pair_switch(durations: &str, ticks: usize) -> Vec<(usize, WieldableState)> {
+    let registry = Rc::new(RefCell::new(EntityRegistry::new()));
+    let (pawn, weapons) = spawn_script_pair(&mut registry.borrow_mut(), durations);
+    (0..ticks)
+        .map(|tick| {
+            let _ = super::run_local_weapon_command(
+                &registry,
+                Some(pawn),
+                false,
+                (tick == 0).then_some(1),
+                &fire_command(false, false),
+                false,
+                &CollisionWorld::default(),
+                &HitZoneStore::new(),
+                0.0,
+                DT,
+                &mut |_| {},
+            );
+            let registry = registry.borrow();
+            let slot = registry
+                .get_component::<Inventory>(pawn)
+                .unwrap()
+                .active_slot;
+            let weapon = registry
+                .get_component::<WeaponComponent>(weapons[slot])
+                .unwrap();
+            (slot, weapon.state.clone())
+        })
+        .collect()
+}
+
+#[test]
+fn script_weapon_omitting_durations_lowers_then_raises_for_the_defaults() {
+    // 150 ms is 9 ticks, the select tick included; 200 ms is 12 from the next.
+    const REPOINT: usize = 8;
+    const READY: usize = REPOINT + 12;
+    for (tick, observed) in script_pair_switch("", READY + 3).into_iter().enumerate() {
+        let expected = if tick < REPOINT {
+            (0, WieldableState::Lowering)
+        } else if tick < READY {
+            (1, WieldableState::Raising)
+        } else {
+            (1, WieldableState::Idle)
+        };
+        assert_eq!(observed, expected, "tick {tick}");
+    }
+}
+
+#[test]
+fn script_weapon_authoring_zero_durations_switches_in_the_select_tick() {
+    // A zero raise still ends on the incoming weapon's own first tick.
+    assert_eq!(
+        script_pair_switch("lowerMs = 0, raiseMs = 0", 3),
+        [
+            (1, WieldableState::Raising),
+            (1, WieldableState::Idle),
+            (1, WieldableState::Idle),
+        ]
+    );
 }

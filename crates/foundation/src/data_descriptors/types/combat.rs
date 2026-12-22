@@ -290,6 +290,20 @@ const fn default_pellet_count() -> u32 {
     1
 }
 
+/// Lowering duration of a weapon that authors none, for every wielder.
+pub const DEFAULT_LOWER_MS: u32 = 150;
+
+/// Raising duration of a weapon that authors none, for every wielder.
+pub const DEFAULT_RAISE_MS: u32 = 200;
+
+const fn default_lower_ms() -> u32 {
+    DEFAULT_LOWER_MS
+}
+
+const fn default_raise_ms() -> u32 {
+    DEFAULT_RAISE_MS
+}
+
 /// Authored first-person placement relative to the camera's screen center.
 ///
 /// The labels stay author-facing: the render seam maps `right`, `up`, and
@@ -461,9 +475,13 @@ pub struct WeaponDescriptor {
     pub muzzle_offset: Option<[f32; 3]>,
     #[serde(default)]
     pub resource: Option<WeaponResource>,
-    #[serde(default, rename = "lowerMs")]
+    /// Lowering duration when this weapon leaves the hand. Zero repoints within
+    /// the select tick.
+    #[serde(default = "default_lower_ms", rename = "lowerMs")]
     pub lower_ms: u32,
-    #[serde(default, rename = "raiseMs")]
+    /// Raising duration when this weapon enters the hand. Zero is ready on the
+    /// next tick.
+    #[serde(default = "default_raise_ms", rename = "raiseMs")]
     pub raise_ms: u32,
     /// Optional override of the mod-global reload-interrupt policy. Resolution
     /// belongs to the commit gate, so the component retains this unresolved.

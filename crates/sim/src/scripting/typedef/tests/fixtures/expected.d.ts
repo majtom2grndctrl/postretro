@@ -742,9 +742,9 @@ declare module "postretro" {
     muzzleOffset?: readonly [number, number, number];
     /** Optional weapon resource tuning. Omit to preserve unlimited-fire behavior. */
     resource?: WeaponResource;
-    /** Lowering duration in milliseconds. Optional; defaults to 0, which repoints within the same tick. */
+    /** Lowering duration in milliseconds, for every wielder. Optional; defaults to 150. 0 repoints within the same tick. */
     lowerMs?: number;
-    /** Raising duration in milliseconds. Optional; defaults to 0. */
+    /** Raising duration in milliseconds, for every wielder. Optional; defaults to 200. 0 is ready on the next tick. */
     raiseMs?: number;
     /** Optional override of the mod-global switching rule. When present, it determines whether this weapon must finish reload activity before a switch can begin. */
     blockDuringReload?: boolean;

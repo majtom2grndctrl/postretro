@@ -220,6 +220,8 @@ mod tests {
                     font_size: 12.0,
                     color: ColorValue::Literal([1.0; 4]),
                     font: None,
+                    font_weight: None,
+                    font_style: None,
                     bind: Some(TextBind {
                         source: BindSource::Local {
                             local: "count".into(),

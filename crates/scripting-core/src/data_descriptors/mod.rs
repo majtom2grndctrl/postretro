@@ -163,7 +163,8 @@ pub use postretro_entities::data_descriptors::{
 };
 pub use postretro_foundation::data_descriptors::LightDescriptor;
 pub use postretro_foundation::data_descriptors::types::{
-    behavior::*, combat::*, fluid::*, ghost_style::*, knockback::*, manifest::*, movement::*,
+    behavior::*, combat::*, fluid::*, font::*, ghost_style::*, knockback::*, manifest::*,
+    movement::*,
 };
 
 pub use js::audio_profile::*;

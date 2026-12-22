@@ -803,6 +803,7 @@ pub fn drain_theme_lua(table: &Table, scope: &str) -> Result<ModThemeTokens, Des
     Ok(ModThemeTokens {
         colors: f32_array4_map_from_lua(&theme_table, "colors")?,
         fonts: string_map_from_lua(&theme_table, "fonts")?,
+        font_weights: HashMap::new(),
         spacing: f32_map_from_lua(&theme_table, "spacing")?,
     })
 }
@@ -879,7 +880,10 @@ pub fn drain_fonts_lua(table: &Table, scope: &str) -> Result<ModFontAssets, Desc
     match raw {
         LuaValue::Nil => Ok(ModFontAssets::default()),
         LuaValue::Table(_) => Ok(ModFontAssets {
-            families: string_map_from_lua(table, "fonts")?,
+            families: string_map_from_lua(table, "fonts")?
+                .into_iter()
+                .map(|(family, path)| (family, FontFamilyFiles::single(path)))
+                .collect(),
         }),
         _ => {
             log::warn!(

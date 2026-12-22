@@ -487,6 +487,8 @@ mod tests {
             id: None,
             focus_neighbors: Default::default(),
             font: None,
+            font_weight: None,
+            font_style: None,
             bind: Some(TextBind {
                 source: BindSource::Fact {
                     fact: name.to_string(),

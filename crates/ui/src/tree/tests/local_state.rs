@@ -37,6 +37,8 @@ fn scoped_local_tree(scope_id: &str, cell: &str) -> AnchoredTree {
                 font_size: 18.0,
                 color: ColorValue::Literal([1.0, 1.0, 1.0, 1.0]),
                 font: None,
+                font_weight: None,
+                font_style: None,
                 bind: Some(TextBind {
                     source: BindSource::Local { local: cell.into() },
                     format: None,
@@ -183,6 +185,8 @@ fn local_bind_with_no_enclosing_scope_degrades_to_literal_and_warns_at_build() {
             font_size: 18.0,
             color: ColorValue::Literal([1.0, 1.0, 1.0, 1.0]),
             font: None,
+            font_weight: None,
+            font_style: None,
             bind: Some(TextBind {
                 source: BindSource::Local {
                     local: "orphan".into(),

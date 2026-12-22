@@ -1004,6 +1004,7 @@ pub fn drain_theme_js<'js>(
     Ok(ModThemeTokens {
         colors,
         fonts,
+        font_weights: HashMap::new(),
         spacing,
     })
 }
@@ -1089,7 +1090,10 @@ pub fn drain_fonts_js<'js>(
         return Ok(ModFontAssets::default());
     }
     Ok(ModFontAssets {
-        families: string_map_from_js(obj, "fonts")?,
+        families: string_map_from_js(obj, "fonts")?
+            .into_iter()
+            .map(|(family, path)| (family, FontFamilyFiles::single(path)))
+            .collect(),
     })
 }
 

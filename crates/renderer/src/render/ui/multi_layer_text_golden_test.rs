@@ -88,6 +88,8 @@ fn text_tree(content: &str, offset: [f32; 2]) -> AnchoredTree {
             font_size: FONT_SIZE,
             color: ColorValue::Literal([1.0, 1.0, 1.0, 1.0]),
             font: None,
+            font_weight: None,
+            font_style: None,
             bind: None,
             style_ranges: None,
             id: None,

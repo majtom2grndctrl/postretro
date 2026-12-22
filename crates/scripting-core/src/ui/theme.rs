@@ -1,13 +1,14 @@
-// UI theme-token table: named color/font/spacing tokens widgets resolve against,
+// UI theme-token table: named color/font/weight/spacing tokens widgets resolve against,
 // the engine default theme, and the `ThemeDescriptor` wire form with per-token
 // override merge. Pure data — no rendering, no taffy, no GPU.
 // See: context/lib/ui.md
 
 use std::collections::HashMap;
 
+use postretro_foundation::FontWeight;
 use serde::{Deserialize, Serialize};
 
-/// Resolved theme: three flat token tables keyed by token name. Widgets (in
+/// Resolved theme: flat token tables keyed by token name. Widgets (in
 /// later tasks) reference tokens by name (`color: "critical"`); resolution sites
 /// own fallback-and-warn, so the lookups here just return `Option`.
 ///
@@ -24,6 +25,8 @@ pub struct UiTheme {
     colors: HashMap<String, [f32; 4]>,
     /// Token name → registered font family string.
     fonts: HashMap<String, String>,
+    /// Token name → font weight.
+    font_weights: HashMap<String, FontWeight>,
     /// Token name → logical px.
     spacing: HashMap<String, f32>,
 }
@@ -57,6 +60,11 @@ impl UiTheme {
             ("mono".to_string(), "JetBrains Mono".to_string()),
         ]);
 
+        let font_weights = HashMap::from([
+            ("regular".to_string(), FontWeight::REGULAR),
+            ("strong".to_string(), FontWeight::STRONG),
+        ]);
+
         let spacing = HashMap::from([
             ("xs".to_string(), 2.0),
             ("s".to_string(), 4.0),
@@ -67,6 +75,7 @@ impl UiTheme {
         Self {
             colors,
             fonts,
+            font_weights,
             spacing,
         }
     }
@@ -80,6 +89,11 @@ impl UiTheme {
     /// Resolve a font-family token, borrowed.
     pub fn font(&self, name: &str) -> Option<&str> {
         self.fonts.get(name).map(String::as_str)
+    }
+
+    /// Resolve a font-weight token.
+    pub fn font_weight(&self, name: &str) -> Option<FontWeight> {
+        self.font_weights.get(name).copied()
     }
 
     /// Resolve a spacing token (logical px).
@@ -105,6 +119,9 @@ impl UiTheme {
         for (name, value) in &over.fonts {
             merged.fonts.insert(name.clone(), value.clone());
         }
+        for (name, value) in &over.font_weights {
+            merged.font_weights.insert(name.clone(), *value);
+        }
         for (name, value) in &over.spacing {
             merged.spacing.insert(name.clone(), *value);
         }
@@ -123,6 +140,8 @@ pub struct ThemeDescriptor {
     pub colors: HashMap<String, [f32; 4]>,
     #[serde(default)]
     pub fonts: HashMap<String, String>,
+    #[serde(default)]
+    pub font_weights: HashMap<String, FontWeight>,
     #[serde(default)]
     pub spacing: HashMap<String, f32>,
 }

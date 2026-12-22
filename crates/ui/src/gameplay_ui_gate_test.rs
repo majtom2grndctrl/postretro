@@ -67,6 +67,8 @@ fn text(content: &str, font_size: f32) -> Widget {
         font_size,
         color: ColorValue::Literal([1.0, 1.0, 1.0, 1.0]),
         font: None,
+        font_weight: None,
+        font_style: None,
         bind: None,
         style_ranges: None,
         id: None,

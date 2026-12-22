@@ -1097,6 +1097,8 @@ fn tweened_health_layer(rig: &mut Rig, now: f64, snap: bool) -> UiDrawData {
             font_size: 24.0,
             color: ColorValue::Literal([1.0, 1.0, 1.0, 1.0]),
             font: None,
+            font_weight: None,
+            font_style: None,
             bind: Some(TextBind {
                 source: BindSource::Slot {
                     slot: "player.health".into(),

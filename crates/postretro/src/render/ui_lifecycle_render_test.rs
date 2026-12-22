@@ -56,6 +56,8 @@ fn text_tree(content: &str, color: ColorValue, font: Option<String>) -> Anchored
             font_size: 18.0,
             color,
             font,
+            font_weight: None,
+            font_style: None,
             bind: None,
             style_ranges: None,
             id: None,
@@ -506,6 +508,8 @@ fn mixed_tree(scope: &str) -> AnchoredTree {
                     font_size: 18.0,
                     color: ColorValue::Literal([1.0; 4]),
                     font: None,
+                    font_weight: None,
+                    font_style: None,
                     bind: Some(TextBind {
                         source: BindSource::Slot {
                             slot: "player.health".into(),
@@ -526,6 +530,8 @@ fn mixed_tree(scope: &str) -> AnchoredTree {
                     font_size: 18.0,
                     color: ColorValue::Literal([1.0; 4]),
                     font: None,
+                    font_weight: None,
+                    font_style: None,
                     bind: Some(TextBind {
                         source: BindSource::Local {
                             local: "count".into(),

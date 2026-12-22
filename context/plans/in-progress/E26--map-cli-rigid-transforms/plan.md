@@ -24,6 +24,10 @@ Approved as written: Verbs 23 is dropped, and the three answers below stand.
 - Verbs 24, "a plain group nested in it" → a nested group whose link id no other group holds. TrenchBroom gives a nested group in a linked instance the same link id in every instance, which the tool already reads as a nested link; cloning such an instance refuses.
 - Verbs 36 against Verbs 25 → cloning an instance and a member of another instance by a step both share puts the member's copy and the member in the instance's copy on one place. Both rules hold as written: the run refuses the stack and names both. A step the instances' turns part writes.
 - Verbs 31, "to the text it held" → `_tb_transformation` stores doubles. A 30° instance's translation can fill all of a double's digits, and the first turn about a far pivot rounds the last few away: `-23.42562584220407` returned as `-23.425625842204`. No stored form TrenchBroom reads keeps them. Whole and short decimal translations return exactly, and so does every linear part.
+- Decisions, "Every other key is copied verbatim" → a member cloned inside a link copies each instance's own member, a copy that held other keys included. TrenchBroom's next sync writes the source's.
+- Decisions, facing in a link → the entity-edits contract as `set` keeps it: an unprotected facing key ends as the source's result in the copy's frame and a differing copy is noted; a key any instance protects turns only on what the run selected. That "any instance" is wider than TrenchBroom, whose sync unites the source's list with the one target's (`preserveEntityProperties`), not every target's as `done/E26--map-cli-entity-edits/research.md` O18 records. So a copy that does not protect the key itself, beside one that does, turns and keeps its old facing. `set` has the same rule; changing it is the owner's.
+- Added in review, not in the brief: `rotate`, `mirror` and `clone` refuse a result past 524288 on an axis, where the tool reads no solid and named wrong brushes with exit 0; an object already past may stay so. One `clone` makes at most 100000 copies. `move` is unchanged.
+- Added in review: `clone --resolve` does not copy the note it removes.
 - `build_pipeline.md` §Read surface and §Edit verbs already state this brief's contract, marked not yet built. Landing removes those marks and corrects any detail the build changes.
 - `help.rs`, `docs/map-agent-guide.md`, `cut_tests.rs` and `push_tests.rs` state or test that a turned instance refuses. Tasks 1, 2 and 7 change them.
 
@@ -50,59 +54,59 @@ Read from TrenchBroom tag `v2026.2` (4c756be1a), 2026-12-22.
 
 Rows number the brief's bullets in order. Proof names are planned; a task row records any that lands under another name.
 
-| AC | Proof | Status |
-|---|---|---|
-| Verbs 1 — `--count 7` of a light; one warning per duplicated `label` | `clone_writes_a_row_of_lights_and_warns_once` | achievable as stated |
-| Verbs 2 — bad counts exit 2; `--count 1` is the default (RG-1) | `clone_count_arguments` | achievable as stated |
-| Verbs 3 — zero step refuses and names the copy (RG-2) | `clone_onto_its_source_refuses` | achievable as stated |
-| Verbs 4 — group plus its member: one copy of each | `clone_of_a_group_and_its_member_copies_the_member_once` | achievable as stated |
-| Verbs 5 — member of a linked instance: a copy in every instance (RG-3) | `clone_inside_a_link_lands_in_every_instance` | achievable as stated |
-| Verbs 6 — labelled source readdressed; literal `lamp*` | `clone_readdresses_a_labelled_source`, `a_literal_wildcard_label_selects_its_copies` | achievable as stated |
-| Verbs 7 — +x goes to +y | `rotate_90_takes_plus_x_to_plus_y` | achievable as stated |
-| Verbs 8 — four quarter turns return the brush, both formats | `four_quarter_turns_return_a_brush` | achievable as stated |
-| Verbs 9 — `rotate` turns `mangle` and `angle`; unpinned class refuses | `rotate_turns_facing_or_refuses`, `a_brush_entity_turns_its_facing_only_with_all_its_brushes` | achievable as stated |
-| Verbs 10 — `mirror` x and z facing; unpinned class refuses (RG-7) | `mirror_turns_facing_or_refuses` | achievable as stated |
-| Verbs 11 — default pivots off a centre off the grid | `default_pivots_are_trenchbrooms`, `default_pivot_counts_boxes_and_members` | achievable as stated |
-| Verbs 12 — member and counterpart turn once each (RG-4) | `rotate_of_a_member_and_its_counterpart_turns_each_once` | achievable as stated |
-| Verbs 13 — `mirror x` of a brush: solid, face order, projection | `mirror_writes_the_lines_trenchbroom_saved` (fixture F4), `mirror_keeps_the_projection` | achievable as stated |
-| Verbs 14 — off-grid `--about` refuses; `none` writes; off-grid vertex turns | `about_off_the_grid_refuses_and_names_the_vertex` | achievable as stated |
-| Verbs 15 — group ids, `_tb_group`, link ids, `--dry-run` alike (RG-6) | `clone_renews_group_ids_as_duplicate_does` | achievable as stated |
-| Verbs 16 — whole instance alone, member everywhere, nested composition | `rotate_whole_instance_or_member`, `mirror_composes_nested_groups` | achievable as stated |
-| Verbs 17 — locks at both places; clone tests only the copy's (RG-5) | `rigid_verbs_lock_both_places`, `clone_locks_where_copies_land` | achievable as stated |
-| Verbs 18 — locked region never clones (RG-8, RG-16) | `clone_never_copies_a_locked_region` | achievable as stated |
-| Verbs 19 — projection under 90 and 180, Valve; Standard fields | `rotate_keeps_the_projection`, `rotate_writes_the_lines_trenchbroom_saved` (fixture F4) | achievable as stated |
-| Verbs 20 — copy *i* equals `move` by *i* steps | `clone_writes_moves_face_lines` | achievable as stated |
-| Verbs 21 — `clone` off the grid refuses; `move` has no test | `clone_tests_the_grid_and_move_does_not` | achievable as stated |
-| Verbs 22 — default pivots at `--grid 16` and `none` (RG-11, RG-20) | `default_pivots_follow_the_grid` | achievable as stated: at 16 both turn, neither refuses |
-| Verbs 23 — a default pivot off the grid refuses | none: the recorded pivots never move an on-grid vertex off the grid | dropped with the owner's leave, as the row provides; `default_pivots_keep_every_on_grid_vertex` proves the reason, on the row's own brush among others |
-| Verbs 24 — nested link refuses (RG-15); instance with a plain nested group copies (RG-18) | `clone_refuses_to_nest_a_link`, `clone_of_an_instance_brings_its_plain_group` | achievable as stated |
-| Verbs 25 — a rerun refuses, `--dry-run` alike; other keys write (RG-22) | `clone_rerun_refuses_a_stacked_copy` | achievable as stated |
-| Verbs 26 — grid test reads the selected instance alone (RG-19) | `rotate_beside_a_30_degree_instance_passes_the_grid` | achievable as stated |
-| Verbs 27 — pivot from the whole selection as read (RG-21) | `default_pivot_counts_a_counterpart` | achievable as stated |
-| Verbs 28 — two lights share one pivot | `two_lights_turn_about_one_pivot` | achievable as stated |
-| Verbs 29 — `player_spawn` mirrors by its box | `mirror_z_carries_a_spawns_box` | achievable as stated: the FGD box centre is 4 up |
-| Verbs 30 — members' facing at any depth | `a_groups_motion_turns_every_members_facing` | achievable as stated |
-| Verbs 31 — `_tb_transformation` composes; four turns return its text | `four_quarter_turns_return_every_group_transformation`, `four_quarter_turns_return_a_full_length_translation_within_rounding` | achievable except a translation that fills a double's digits, which returns within 1e-12: see Corrections |
-| Verbs 32 — whole instance plus another instance's member, both orders (RG-9) | `whole_instance_and_member_turn_once_each_in_either_order` | achievable as stated |
-| Verbs 33 — mirror carried into each frame (RG-13) | `mirror_inside_a_link_uses_each_frames_plane`, `rigid_verbs_turn_a_copys_facing_in_its_frame` | achievable as stated |
-| Verbs 34 — copy in another instance's locked region (RG-5) | `clone_into_a_locked_counterpart_refuses` | achievable as stated |
-| Verbs 35 — `--count 2` of a whole instance keeps the link | `clone_of_a_linked_instance_stays_linked` | achievable as stated |
-| Verbs 36 — whole instance plus member, both orders (RG-10) | `clone_of_instance_and_member_reaches_the_new_instance`, `clone_of_instance_and_member_by_one_step_refuses_the_stack` | achievable where the copies stand apart; Verbs 25 refuses a stack |
-| Verbs 37 — copied `map_region` name joins the region (RG-12) | `clone_of_a_named_region_joins_it_and_warns` | achievable as stated |
-| Verbs 38 — light under a copy readdressed to `~N` | `clone_onto_a_lights_origin_readdresses_it` | achievable as stated |
-| Verbs 39 — report descriptors select each copy | `clone_report_descriptors_select_the_copies` | achievable as stated |
-| Verbs 40 — texture not found warns, wraps by 1 | `rigid_verbs_warn_of_unsized_textures`, `clone_warns_of_unsized_textures` | achievable as stated |
-| Turned 1 — five geometry verbs land in three instances | `push_lands_in_turned_instances`, `geometry_verbs_land_in_turned_instances`, `every_shape_lands_in_turned_instances` | achievable as stated |
-| Turned 2 — inexact motion refuses and names the link | `an_inexact_instance_refuses_geometry` | achievable as stated |
-| Turned 3 — texture coordinates after `carve`; Standard fields | `carve_in_turned_instances_keeps_each_vertexs_texel` | achievable as stated |
-| Turned 4 — rigid verbs beside a 30° instance (RG-14) | `rigid_verbs_land_beside_a_30_degree_instance`, `clone_lands_beside_a_30_degree_instance` | achievable as stated |
-| Wildcard 1 — refusal, suggestion, literal `*`, `find` and `textures` | `wildcard_label_names_the_glob_form` | achievable as stated |
-| Surface 1 — guide commands from a bundle; `--help` | `agent_guide_prints_doc_and_its_commands_exit_as_stated`, bundle test, `help_lists_the_rigid_verbs` | achievable as stated |
-| Surface 2 — a refused `postretro.toml` stops each verb | `every_command_reading_the_manifest_refuses_an_unknown_key_with_its_close_match`, extended | achievable as stated |
-| Surface 3 — no compiler, level-format, engine or FGD file | `git diff --name-only` against the merge base, recorded at preflight | achievable as stated |
-| Manual 1 — rotated, mirrored, cloned brush and group re-save unchanged | owner, TrenchBroom 2026.2 | manual |
-| Manual 2 — carve in a turned instance opens linked, cut in place | owner, TrenchBroom 2026.2 | manual |
-| Manual 3 — cloned linked instance behaves as a duplicated one | owner, TrenchBroom 2026.2 | manual |
+| AC | Proof | Status | Result |
+|---|---|---|---|
+| Verbs 1 — `--count 7` of a light; one warning per duplicated `label` | `clone_writes_a_row_of_lights_and_warns_once` | achievable as stated | pass |
+| Verbs 2 — bad counts exit 2; `--count 1` is the default (RG-1) | `clone_count_arguments` | achievable as stated | pass |
+| Verbs 3 — zero step refuses and names the copy (RG-2) | `clone_onto_its_source_refuses` | achievable as stated | pass |
+| Verbs 4 — group plus its member: one copy of each | `clone_of_a_group_and_its_member_copies_the_member_once` | achievable as stated | pass |
+| Verbs 5 — member of a linked instance: a copy in every instance (RG-3) | `clone_inside_a_link_lands_in_every_instance` | achievable as stated | pass |
+| Verbs 6 — labelled source readdressed; literal `lamp*` | `clone_readdresses_a_labelled_source`, `a_literal_wildcard_label_selects_its_copies` | achievable as stated | pass |
+| Verbs 7 — +x goes to +y | `rotate_90_takes_plus_x_to_plus_y` | achievable as stated | pass |
+| Verbs 8 — four quarter turns return the brush, both formats | `four_quarter_turns_return_a_brush` | achievable as stated | pass |
+| Verbs 9 — `rotate` turns `mangle` and `angle`; unpinned class refuses | `rotate_turns_facing_or_refuses`, `a_brush_entity_turns_its_facing_only_with_all_its_brushes` | achievable as stated | pass |
+| Verbs 10 — `mirror` x and z facing; unpinned class refuses (RG-7) | `mirror_turns_facing_or_refuses` | achievable as stated | pass |
+| Verbs 11 — default pivots off a centre off the grid | `default_pivots_are_trenchbrooms`, `default_pivot_counts_boxes_and_members` | achievable as stated | pass |
+| Verbs 12 — member and counterpart turn once each (RG-4) | `rotate_of_a_member_and_its_counterpart_turns_each_once` | achievable as stated | pass |
+| Verbs 13 — `mirror x` of a brush: solid, face order, projection | `mirror_writes_the_lines_trenchbroom_saved` (fixture F4), `mirror_keeps_the_projection` | achievable as stated | pass |
+| Verbs 14 — off-grid `--about` refuses; `none` writes; off-grid vertex turns | `about_off_the_grid_refuses_and_names_the_vertex` | achievable as stated | pass |
+| Verbs 15 — group ids, `_tb_group`, link ids, `--dry-run` alike (RG-6) | `clone_renews_group_ids_as_duplicate_does` | achievable as stated | pass |
+| Verbs 16 — whole instance alone, member everywhere, nested composition | `rotate_whole_instance_or_member`, `mirror_composes_nested_groups` | achievable as stated | pass |
+| Verbs 17 — locks at both places; clone tests only the copy's (RG-5) | `rigid_verbs_lock_both_places`, `clone_locks_where_copies_land` | achievable as stated | pass |
+| Verbs 18 — locked region never clones (RG-8, RG-16) | `clone_never_copies_a_locked_region` | achievable as stated | pass |
+| Verbs 19 — projection under 90 and 180, Valve; Standard fields | `rotate_keeps_the_projection`, `rotate_writes_the_lines_trenchbroom_saved` (fixture F4) | achievable as stated | pass |
+| Verbs 20 — copy *i* equals `move` by *i* steps | `clone_writes_moves_face_lines` | achievable as stated | pass |
+| Verbs 21 — `clone` off the grid refuses; `move` has no test | `clone_tests_the_grid_and_move_does_not` | achievable as stated | pass |
+| Verbs 22 — default pivots at `--grid 16` and `none` (RG-11, RG-20) | `default_pivots_follow_the_grid` | achievable as stated: at 16 both turn, neither refuses | pass |
+| Verbs 23 — a default pivot off the grid refuses | none: the recorded pivots never move an on-grid vertex off the grid | dropped with the owner's leave, as the row provides; `default_pivots_keep_every_on_grid_vertex` proves the reason, on the row's own brush among others | dropped |
+| Verbs 24 — nested link refuses (RG-15); instance with a plain nested group copies (RG-18) | `clone_refuses_to_nest_a_link`, `clone_of_an_instance_brings_its_plain_group` | achievable as stated | pass |
+| Verbs 25 — a rerun refuses, `--dry-run` alike; other keys write (RG-22) | `clone_rerun_refuses_a_stacked_copy` | achievable as stated | pass |
+| Verbs 26 — grid test reads the selected instance alone (RG-19) | `rotate_beside_a_30_degree_instance_passes_the_grid` | achievable as stated | pass |
+| Verbs 27 — pivot from the whole selection as read (RG-21) | `default_pivot_counts_a_counterpart` | achievable as stated | pass |
+| Verbs 28 — two lights share one pivot | `two_lights_turn_about_one_pivot` | achievable as stated | pass |
+| Verbs 29 — `player_spawn` mirrors by its box | `mirror_z_carries_a_spawns_box` | achievable as stated: the FGD box centre is 4 up | pass |
+| Verbs 30 — members' facing at any depth | `a_groups_motion_turns_every_members_facing` | achievable as stated | pass |
+| Verbs 31 — `_tb_transformation` composes; four turns return its text | `four_quarter_turns_return_every_group_transformation`, `four_quarter_turns_return_a_full_length_translation_within_rounding` | achievable except a translation that fills a double's digits, which returns within 1e-12: see Corrections | pass, with that limit |
+| Verbs 32 — whole instance plus another instance's member, both orders (RG-9) | `whole_instance_and_member_turn_once_each_in_either_order` | achievable as stated | pass |
+| Verbs 33 — mirror carried into each frame (RG-13) | `mirror_inside_a_link_uses_each_frames_plane`, `rigid_verbs_turn_a_copys_facing_in_its_frame` | achievable as stated | pass |
+| Verbs 34 — copy in another instance's locked region (RG-5) | `clone_into_a_locked_counterpart_refuses` | achievable as stated | pass |
+| Verbs 35 — `--count 2` of a whole instance keeps the link | `clone_of_a_linked_instance_stays_linked` | achievable as stated | pass |
+| Verbs 36 — whole instance plus member, both orders (RG-10) | `clone_of_instance_and_member_reaches_the_new_instance`, `clone_of_instance_and_member_by_one_step_refuses_the_stack` | achievable where the copies stand apart; Verbs 25 refuses a stack | pass, with that limit |
+| Verbs 37 — copied `map_region` name joins the region (RG-12) | `clone_of_a_named_region_joins_it_and_warns` | achievable as stated | pass |
+| Verbs 38 — light under a copy readdressed to `~N` | `clone_onto_a_lights_origin_readdresses_it` | achievable as stated | pass |
+| Verbs 39 — report descriptors select each copy | `clone_report_descriptors_select_the_copies` | achievable as stated | pass |
+| Verbs 40 — texture not found warns, wraps by 1 | `rigid_verbs_warn_of_unsized_textures`, `clone_warns_of_unsized_textures` | achievable as stated | pass |
+| Turned 1 — five geometry verbs land in three instances | `push_lands_in_turned_instances`, `geometry_verbs_land_in_turned_instances`, `every_shape_lands_in_turned_instances` | achievable as stated | pass |
+| Turned 2 — inexact motion refuses and names the link | `an_inexact_instance_refuses_geometry` | achievable as stated | pass |
+| Turned 3 — texture coordinates after `carve`; Standard fields | `carve_in_turned_instances_keeps_each_vertexs_texel` | achievable as stated | pass |
+| Turned 4 — rigid verbs beside a 30° instance (RG-14) | `rigid_verbs_land_beside_a_30_degree_instance`, `clone_lands_beside_a_30_degree_instance` | achievable as stated | pass |
+| Wildcard 1 — refusal, suggestion, literal `*`, `find` and `textures` | `wildcard_label_names_the_glob_form` | achievable as stated | pass |
+| Surface 1 — guide commands from a bundle; `--help` | `agent_guide_prints_doc_and_its_commands_exit_as_stated`, bundle test, `help_lists_the_rigid_verbs` | achievable as stated | pass |
+| Surface 2 — a refused `postretro.toml` stops each verb | `every_command_reading_the_manifest_refuses_an_unknown_key_with_its_close_match`, extended | achievable as stated | pass |
+| Surface 3 — no compiler, level-format, engine or FGD file | `git diff --name-only` against the merge base, recorded at preflight | achievable as stated | pass |
+| Manual 1 — rotated, mirrored, cloned brush and group re-save unchanged | owner, TrenchBroom 2026.2 | manual | outstanding manual |
+| Manual 2 — carve in a turned instance opens linked, cut in place | owner, TrenchBroom 2026.2 | manual | outstanding manual |
+| Manual 3 — cloned linked instance behaves as a duplicated one | owner, TrenchBroom 2026.2 | manual | outstanding manual |
 
 ## Tasks
 

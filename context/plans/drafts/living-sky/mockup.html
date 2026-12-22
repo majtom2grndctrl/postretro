@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Living sky mockup</title>
+<meta name="claude:search" content="Interactive first-person mockup of a pixel-art night sky for a retro shooter. Stand on a wet rooftop, look around, strike lightning, layer the clouds, black out the city and paint the map that decides which windows go dark first. Dark petrol and smog-orange look with chunky pixels. Also: skybox prototype, phase map demo, palette cycling.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jersey+15&family=Rubik:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0e1b1c;--panel:#16292a;--line:#2f4a49;--ink:#f3e6d3;--soft:#b9c2b4;--hot:#ff8a5c;--on:#2a1710}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Rubik,system-ui,sans-serif;overflow-x:clip}
+.w{max-width:1240px;margin:0 auto;padding-inline:max(16px,4vw)}
+h1,h2,h3{font-family:"Jersey 15",Rubik,sans-serif;font-weight:400;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,5vw,48px)}h2{font-size:34px}h3{font-size:25px}
+p{margin:0;max-width:68ch}
+header{padding-block:16px 12px;display:flex;flex-wrap:wrap;gap:4px 24px;align-items:baseline}
+header p,.soft{color:var(--soft)}
+#stage{position:relative;height:min(66vh,680px);min-height:340px;background:#122324}
+#gl{display:block;width:100%;height:100%;touch-action:none;cursor:grab;outline-offset:-4px}
+#gl:active{cursor:grabbing}#gl.ptr{outline:none}
+#fail{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center}
+#fail[hidden]{display:none}
+.bar{background:var(--hot);color:var(--on)}
+.bar .w{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding-block:12px}
+button,select{font:500 16px/1.2 Rubik,sans-serif;min-height:44px;padding:8px 16px;border-radius:3px;cursor:pointer}
+.bar button{background:var(--on);color:#ffe9dc;border:2px solid var(--on)}
+.bar button[aria-pressed=true]{background:transparent;color:var(--on)}
+.bar label{flex:1 1 240px;display:flex;gap:12px;align-items:center;font-weight:500}
+input[type=range]{flex:1;width:100%;height:44px;accent-color:var(--hot);margin:0}
+.bar input[type=range]{accent-color:var(--on)}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}
+section{padding-block:clamp(30px,4vw,56px)}
+.judge{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 48px;margin-top:28px}
+.judge>div{display:flex;flex-direction:column;gap:10px;border-top:2px solid var(--line);padding-top:16px}
+.judge p{color:var(--soft)}
+fieldset{border:0;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+legend{padding:0 0 6px;font-weight:500}
+.opt{position:relative}
+.opt input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.opt span{display:block;padding:10px 16px;min-height:44px;border:2px solid var(--line);border-radius:3px;background:var(--panel)}
+.opt input:checked+span{background:var(--hot);border-color:var(--hot);color:var(--on);font-weight:500}
+.opt input:focus-visible+span{outline:3px solid #fff;outline-offset:2px}
+.row{display:flex;gap:14px;align-items:center}.row>span:first-child{flex:none;width:8.5em}
+.art{background:var(--panel)}
+.strip{margin-top:22px;display:grid;gap:18px}
+.strip figure,.sq figure{margin:0}
+figcaption{padding-bottom:6px;color:var(--soft)}figcaption b{color:var(--ink);font-weight:600}
+canvas.px{display:block;width:100%;image-rendering:pixelated;background:#091213}
+#cPhase{cursor:crosshair;touch-action:none}
+.tools{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;padding-top:10px}
+.tools label{flex:1 1 260px;display:flex;gap:12px;align-items:center}
+.plain{background:transparent;color:var(--ink);border:2px solid var(--line)}
+.sq{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin-top:26px}
+.end{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px 48px}
+.end ul{margin:12px 0 0;padding-left:1.1em;color:var(--soft)}.end li{margin-bottom:8px}
+textarea{width:100%;height:190px;margin:12px 0;padding:12px;font:15px/1.5 Rubik,sans-serif;background:var(--panel);color:var(--ink);border:2px solid var(--line);border-radius:3px;resize:vertical}
+.go{background:var(--hot);color:var(--on);border:2px solid var(--hot)}
+@media(max-width:720px){.judge,.end{grid-template-columns:minmax(0,1fr)}.sq{gap:10px}#stage{height:56vh}}
+</style></head><body>
+<div class="w"><header><h1>Living sky mockup</h1><p>Drag to look. Click the view, then W A S D to walk.</p></header></div>
+<div id="stage"><canvas id="gl" tabindex="0" aria-label="First-person view of a rooftop under a pixel-art night sky"></canvas><div id="fail" hidden><p>This view needs WebGL 2, which this browser has turned off.</p></div></div>
+<div class="bar"><div class="w">
+<button id="bolt">Strike lightning</button><button id="power">Black out the city</button><button id="search" aria-pressed="true">Searchlight on</button><button id="pause" aria-pressed="false">Pause</button>
+<label for="dark">Power lost <input type="range" id="dark" min="0" max="100" value="0"></label></div></div>
+
+<section><div class="w"><h2>What to judge by eye</h2>
+<div class="judge">
+<div><h3>How should clouds move?</h3><p>Fixed grid: sky texels stay put and the cloud passes through them, so its edges form and dissolve one block at a time. Moving grid: the cloud slides as one picture.</p><fieldset id="drift"><legend>Drift</legend></fieldset><label class="row" for="speed"><span>Wind speed</span><input type="range" id="speed" min="0" max="100" value="35"></label></div>
+<div><h3>How should clouds catch light?</h3><p>Turn on the searchlight or strike lightning, then compare. Stepped tones read more like pixel art; continuous tones move more softly.</p><fieldset id="light"><legend>Light falls</legend></fieldset><fieldset id="tones"><legend>Tones</legend></fieldset></div>
+<div><h3>How deep should the clouds feel?</h3><p>Two adds broken low clouds in front. Three adds a thin, slow deck far above. They all drift the same way at different speeds. Wider spacing brings the low clouds closer, so they pass faster and shift more as you walk.</p><fieldset id="layers"><legend>Cloud layers</legend></fieldset><fieldset id="meet"><legend>Where low clouds meet the towers</legend></fieldset><label class="row" for="gap"><span>Layer spacing</span><input type="range" id="gap" min="0" max="100" value="100"></label></div>
+<div><h3>How chunky is the sky?</h3><p>Cloud texels only. The skyline stays at 768 texels for the full circle.</p><label class="row" for="chunk"><span>Cloud texel size</span><input type="range" id="chunk" min="50" max="200" value="50"></label></div>
+<div><h3>How busy is the city?</h3><p>How often windows switch on and off when nothing special is happening.</p><label class="row" for="life"><span>Window activity</span><input type="range" id="life" min="0" max="100" value="6"></label></div>
+<div><h3>How should the city go dark?</h3><p>One painted map decides the order, and one number drives it. Drag “Power lost” to scrub through by hand. The lamp on the rooftop follows the same number.</p><fieldset id="order"><legend>Order</legend></fieldset><fieldset id="edge"><legend>Each window</legend></fieldset></div>
+</div></div></section>
+
+<section class="art"><div class="w"><h2>What an artist would paint</h2><p class="soft" style="margin-top:10px">The skyline is three images of the same size. This is the stretch in front of you.</p>
+<div class="strip">
+<figure><figcaption><b>Colour</b>, with a clear sky above the roofs</figcaption><canvas class="px" id="cCol"></canvas></figure>
+<figure><figcaption><b>Glow</b>, what each texel emits when it has power</figcaption><canvas class="px" id="cGlow"></canvas></figure>
+<figure><figcaption><b>Phase</b>, when each texel goes dark. Black goes first, white goes last. Paint on it.</figcaption><canvas class="px" id="cPhase" aria-label="Phase map. Drag to paint."></canvas>
+<div class="tools"><label for="ink">Brush: early <input type="range" id="ink" min="0" max="100" value="0"> late</label><label for="size">Size <input type="range" id="size" min="2" max="30" value="10"></label><button class="plain" id="reset">Clear my paint</button></div></figure>
+</div>
+<div class="sq"><figure><figcaption><b>Cloud shape</b></figcaption><canvas class="px" id="cCloud"></canvas></figure><figure><figcaption><b>Cloud normals</b></figcaption><canvas class="px" id="cNorm"></canvas></figure><figure><figcaption><b>Lightning phase</b></figcaption><canvas class="px" id="cBolt"></canvas></figure></div>
+</div></section>
+
+<section><div class="w end"><div><h2>What this does and doesn’t show</h2><ul>
+<li>All the art is stand-in, generated by this page. In the engine every image would be an authored PNG.</li>
+<li>Texel edges and highlight roll-off use the engine’s own formulas. Room light and bloom are approximations.</li>
+<li>Puddles reflecting the sky, and lightning lighting the rooftop, preview the second stride.</li>
+<li>Lightning fires once per press, at most once every 1.5 seconds. The engine still needs a proper flash limit for skies.</li>
+<li>Speed here says nothing about speed in the engine.</li></ul>
+<fieldset id="wet" style="margin-top:16px"><legend>Second-stride preview</legend></fieldset></div>
+<div><h2>Send your picks back</h2><textarea id="out" readonly aria-label="Your current settings"></textarea><button class="go" id="copy">Copy settings</button></div></div></section>
+
+<script>
+{
+const $=i=>document.getElementById(i),N=768,HN=112,CN=256,BN=128,X0=N/2-192,XW=384;
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const S={drift:'fixed',light:'texel',tones:'stepped',order:'plant',edge:'flicker',wet:'on',layers:'3',meet:'between',gap:100,speed:35,chunk:50,life:6,dark:0,search:true,strokes:[]};
+const OPT={drift:[['fixed','Fixed grid'],['moving','Moving grid']],light:[['texel','Per texel'],['pixel','Per pixel']],tones:[['stepped','Stepped'],['smooth','Continuous']],
+order:[['plant','Out from the power plant'],['sweep','Left to right'],['block','Building by building'],['scatter','Scattered']],edge:[['flicker','Stutters'],['ease','Fades'],['snap','Cuts']],wet:[['on','On'],['off','Off']],meet:[['behind','Stay behind the city'],['swallow','Swallow the tops'],['between','Drift between towers']],layers:[['1','One'],['2','Two'],['3','Three']]};
+
+/* ---------- stand-in art ---------- */
+let seed=7;const R=()=>{seed=(seed+0x6D2B79F5)|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const ri=(a,b)=>a+Math.floor(R()*(b-a+1)),pick=a=>a[Math.floor(R()*a.length)];
+const PLANT=N/2-84;
+function city(far){
+ const col=new Uint8Array(N*HN*4),glow=new Uint8Array(N*HN*4),ph=new Uint8Array(N*HN*4),bid=new Float32Array(N*HN),wid=new Float32Array(N*HN);
+ const put=(a,x,y,c,al=255)=>{x=((x%N)+N)%N;if(y<0||y>=HN)return;const i=(y*N+x)*4;a[i]=c[0];a[i+1]=c[1];a[i+2]=c[2];a[i+3]=al};
+ const tag=(x,y,b,w,life,anim)=>{x=((x%N)+N)%N;if(y<0||y>=HN)return;const k=y*N+x;bid[k]=b;wid[k]=w;ph[k*4+1]=life*255;ph[k*4+2]=anim*255;ph[k*4+3]=255};
+ const tint=far?[[46,58,62],[52,60,60],[42,54,60]]:[[24,33,37],[30,35,38],[20,31,34],[36,34,36]];
+ const lamps=[[255,206,140],[255,206,140],[255,178,104],[255,232,190],[150,226,214]];
+ const tower=(x,w,h,o={})=>{const c=pick(tint),b=R(),step=!far&&w>22&&R()<.6?ri(3,6):0,lit=o.lit??(.22+R()*.42);
+  for(let i=0;i<w;i++){const top=step&&(i<step||i>=w-step)?h-ri(8,8)-step:h;for(let y=0;y<top;y++){let k=i<2?1.35:i>w-4?.72:1;if(y%9===8&&!far)k*=.82;if(y>=top-1)k*=1.5;put(col,x+i,y,c.map(v=>Math.min(255,v*k)));tag(x+i,y,b,b,0,0)}}
+  const ww=far?1:pick([1,2,2,3]),wh=far?1:pick([1,2,2]),gx=ww+pick(far?[1,2]:[1,2,2]),gy=wh+pick(far?[1,2]:[2,2,3]),lc=pick(lamps);
+  if(!o.blank)for(let y=3;y+wh<h-3;y+=gy){const fl=R()<.16?.95:lit;for(let i=3;i+ww<=w-3;i+=gx){if(step&&(i<step+1||i+ww>w-step-1)&&y>h-16-step)continue;
+   const on=R()<fl,wr=R(),lf=.05+R()*.9,cc=R()<.86?lc:pick(lamps),m=.55+R()*.45;
+   for(let a=0;a<ww;a++)for(let e=0;e<wh;e++){if(on)put(glow,x+i+a,y+e,cc.map(v=>v*m*(far?.6:1)));else put(col,x+i+a,y+e,c.map(v=>v*.62));tag(x+i+a,y+e,b,wr,lf,0)}}}
+  if(!far&&R()<.55){const ax=x+ri(4,w-5),ah=ri(5,14);for(let y=h;y<h+ah;y++){put(col,ax,y,[38,46,48]);tag(ax,y,b,b,0,0)}put(glow,ax,h+ah,[255,60,40]);put(col,ax,h+ah,[60,20,20]);tag(ax,h+ah,b,R(),0,.8+R()*.15)}
+  return b};
+ for(let x=0;x<N;){const w=far?ri(9,24):ri(14,38),d=(x+w/2-(N/2+36))/(far?120:92),k=Math.exp(-d*d);tower(x,w,Math.round((far?24:12)+R()*(far?16:16)+k*(18+R()*(far?50:52))));x+=w+(R()<.3?ri(1,5):0)}
+ if(!far){
+  /* power plant: two stacks with banded tops */
+  for(let x=PLANT-20;x<PLANT+24;x++)for(let y=0;y<HN;y++){const i=(y*N+x)*4;col[i+3]=0;glow[i]=glow[i+1]=glow[i+2]=0;ph[i+1]=ph[i+2]=ph[i+3]=0}
+  tower(PLANT-19,42,13,{lit:.9});
+  for(const[sx,sh]of[[PLANT-13,44],[PLANT+6,37]])for(let y=13;y<sh;y++){const w=y>sh-4?9:Math.round(9+Math.max(0,(26-y)*.18));for(let i=0;i<w;i++){put(col,sx+i-((w-9)>>1),y,(y>sh-15&&((y-sh)>>2)&1?[120,52,38]:[54,58,56]).map(v=>v*(i<2?1.3:i>w-4?.65:1)));tag(sx+i-((w-9)>>1),y,.01,.01,0,0)}
+   if(y===sh-1)for(const i of[1,4,7]){put(glow,sx+i,y,[255,60,40]);tag(sx+i,y,.01,.02,0,.84)}}
+  /* vertical signs, their texels chase */
+  for(const[sx,sy,sh,c]of[[N/2-34,22,26,[255,72,120]],[N/2+66,28,30,[90,235,215]],[N/2+116,14,18,[255,150,60]]]){const b=R();for(let y=0;y<sh;y++)for(let i=0;i<5;i++){const e=i===0||i===4||y===0||y===sh-1,g=!e&&y%6!==5&&R()<.72;put(col,sx+i,sy+y,[22,20,24]);put(glow,sx+i,sy+y,g?c:e?c.map(v=>v*.32):[0,0,0]);tag(sx+i,sy+y,b,b,0,e?0:.06+.36*(y/sh))}}
+  /* noodle billboard: steam climbs by phase */
+  const A=['..............................','.....s.....s.......s..........','......s.....s.....s...........','......s.....s.....s...........','.....s.....s.......s..........','....s.....s.........s.........','....s.....s.........s....w....','.....s.....s.......s....w.....','......................ww......','....yyyyyyyyyyyyyyyyywwyy.....','...yryyyyryyyyryyyyrwyyyyy....','..bbbbbbbbbbbbbbbbbbbbbbbbb...','..bccccccccccccccccccccccb....','...bcbccbccbccbccbccbccbb.....','....bccccccccccccccccccb......','.....bbccccccccccccccbb.......','.......bbbbbbbbbbbbbb.........','..............................'];
+  const P={s:[190,235,225],w:[255,220,170],y:[255,196,90],r:[255,96,70],b:[255,84,96],c:[150,34,52]},bx=N/2+22,by=52,b=.4;
+  for(let y=-2;y<A.length+2;y++)for(let i=-2;i<32;i++){const e=y<-0||y>=A.length||i<0||i>=30,ch=e?'':A[A.length-1-y][i];put(col,bx+i,by+y,e?[62,58,56]:[16,16,20]);put(glow,bx+i,by+y,P[ch]||[0,0,0]);tag(bx+i,by+y,b,b,0,ch==='s'?.06+.36*((y-9)/9):0)}
+ }
+ return{col,glow,ph,bid,wid}}
+const near=city(false),farC=city(true);
+function phases(c){for(let y=0;y<HN;y++)for(let x=0;x<N;x++){const k=y*N+x,b=c.bid[k],w=c.wid[k];let p;
+ if(S.order==='plant')p=Math.min(1,Math.abs(x-PLANT)/215)*.8+b*.12+w*.07;else if(S.order==='sweep')p=Math.min(1,Math.max(0,(x-X0-60)/264))*.92+w*.07;else if(S.order==='block')p=b*.94+w*.05;else p=(w*7.13+x*.0131*(w===b?1:0))%1;
+ c.ph[k*4]=Math.min(254,p*255)}}
+function paint(s){const[cx,cy,r,v]=s;for(let y=-r;y<=r;y++)for(let x=-r;x<=r;x++)if(x*x+y*y<=r*r){const X=cx+x,Y=cy+y;if(X>=0&&X<N&&Y>=0&&Y<HN)near.ph[(Y*N+X)*4]=v}}
+/* clouds: tiling value noise */
+const cloud=(()=>{const lat=[];const noise=(o,x,y,f)=>{const L=lat[o]??=Array.from({length:f*f},R);const X=x*f,Y=y*f,i=Math.floor(X),j=Math.floor(Y);let u=X-i,v=Y-j;u=u*u*(3-2*u);v=v*v*(3-2*v);const g=(a,b)=>L[((b%f+f)%f)*f+((a%f+f)%f)];return(g(i,j)*(1-u)+g(i+1,j)*u)*(1-v)+(g(i,j+1)*(1-u)+g(i+1,j+1)*u)*v};
+ const d=new Float32Array(CN*CN);for(let y=0;y<CN;y++)for(let x=0;x<CN;x++){let s=0,a=.5;[6,12,24,48].forEach((f,o)=>{s+=a*noise(o,x/CN,y/CN,f);a*=.52});d[y*CN+x]=Math.min(1,Math.max(0,(s/.93-.5)*1.45+.5))}
+ const o=new Uint8Array(CN*CN*4),g=(x,y)=>d[((y+CN)%CN)*CN+((x+CN)%CN)];for(let y=0;y<CN;y++)for(let x=0;x<CN;x++){const i=(y*CN+x)*4;o[i]=g(x,y)*255;o[i+1]=Math.min(255,Math.max(0,127.5-(g(x+1,y)-g(x-1,y))*1150));o[i+2]=Math.min(255,Math.max(0,127.5-(g(x,y+1)-g(x,y-1))*1150));o[i+3]=R()*255}return o})();
+const bolt=(()=>{const o=new Uint8Array(BN*BN*4).fill(255),walk=(x,y,a,p,n)=>{for(let i=0;i<n;i++){const X=Math.round(x),Y=Math.round(y);if(X<1||Y<1||X>BN-2||Y>BN-2)return;const k=(Y*BN+X)*4;o[k]=Math.min(o[k],p);p+=2.6;if(p>240)return;if(R()<.036)walk(x,y,a+(R()<.5?-1:1)*(.5+R()*.6),p,n*.55);a+=(R()-.5)*.95;x+=Math.cos(a);y+=Math.sin(a)}};for(const a of[.1,2.5,3.4,5.4])walk(BN/2,BN/2,a,0,64);return o})();
+const stars=(()=>{const o=new Uint8Array(CN*CN*4);for(let i=0;i<560;i++){const k=ri(0,CN*CN-1)*4,b=R();o[k]=70+b*b*b*185;o[k+1]=R()*255;o[k+2]=R()*255}return o})();
+const walls=(()=>{const T=64,o=new Uint8Array(T*T*4*3),set=(l,x,y,v,c,a=255)=>{const i=(l*T*T+y*T+x)*4;for(let k=0;k<3;k++)o[i+k]=Math.min(255,c[k]*v);o[i+3]=a};
+ const pud=[];for(let i=0;i<7;i++)pud.push([R()*T,R()*T,7+R()*11]);
+ for(let y=0;y<T;y++)for(let x=0;x<T;x++){const n=.86+R()*.24;let v=n;if(y%32<1||x%64<1)v*=.5;else if(y%32<2||x%64<2)v*=1.25;if((x%64===6||x%64===58)&&(y%32===6||y%32===26))v*=.4;const drip=Math.sin(x*2.1)*Math.sin(x*.7)>.55&&y%32>14?.8:1;set(0,x,y,v*drip,[104,108,100]);
+  let m=.9+R()*.16;if(x%8===0)m*=.5;else if(x%8===1)m*=1.3;if(y%64<2)m*=.6;set(1,x,y,m*(R()<.03?.6:1),[118,88,74]);
+  let f=.84+R()*.26;if(x%16===0||y%16===0)f*=.55;const d=Math.max(...pud.map(([a,b,r])=>{const q=t=>{t=Math.abs(t);return Math.min(t,T-t)};return r-Math.hypot(q(x-a),q(y-b)*1.4)+R()*2.4}));set(2,x,y,f*(d>0?.42:1),[86,88,84],d>0?255:d>-2?90:0)}return o})();
+
+/* ---------- strips ---------- */
+const strip=(id,fn,w=XW,h=HN)=>{const c=$(id);c.width=w;c.height=h;const g=c.getContext('2d'),im=g.createImageData(w,h);const draw=()=>{for(let y=0;y<h;y++)for(let x=0;x<w;x++){const p=fn(x,h-1-y),i=(y*w+x)*4;im.data[i]=p[0];im.data[i+1]=p[1];im.data[i+2]=p[2];im.data[i+3]=255}g.putImageData(im,0,0)};draw();return draw};
+const at=(a,x,y)=>{const i=(y*N+x+X0)*4;return[a[i],a[i+1],a[i+2],a[i+3]]};
+
+/* ---------- controls ---------- */
+for(const k in OPT)$(k).insertAdjacentHTML('beforeend',OPT[k].map(([v,t])=>`<label class="opt"><input type="radio" name="${k}" id="${k}-${v}" value="${v}"><span>${t}</span></label>`).join(''));
+let dirty=true,phDirty=true,drawPhase=()=>{};
+const name=k=>OPT[k].find(o=>o[0]===S[k])[1];
+function report(){$('out').value=`Cloud drift: ${name('drift')}, wind ${S.speed}\nCloud layers: ${name('layers').toLowerCase()}, spacing ${S.gap}\nLow clouds: ${name('meet').toLowerCase()}\nCloud light: ${name('light')}, ${name('tones').toLowerCase()} tones\nCloud texel size: ${S.chunk}%\nWindow activity: ${S.life}\nBlackout order: ${name('order')}${S.strokes.length?', with my paint':''}\nEach window: ${name('edge').toLowerCase()}`}
+function rebuild(){phases(near);phases(farC);S.strokes.forEach(paint);phDirty=true;drawPhase()}
+function sync(){for(const k in OPT)$(k+'-'+S[k]).checked=true;for(const k of['speed','gap','chunk','life','dark'])$(k).value=S[k];$('search').setAttribute('aria-pressed',S.search);$('search').textContent=S.search?'Searchlight on':'Searchlight off';$('power').textContent=target()?'Restore power':'Black out the city';report();dirty=true}
+let anim=null;const target=()=>anim?anim>0:S.dark>50;
+document.addEventListener('change',e=>{const k=e.target.name;if(k in OPT){S[k]=e.target.value;if(k==='order')rebuild();sync()}});
+for(const k of['speed','gap','chunk','life','dark'])$(k).addEventListener('input',e=>{S[k]=+e.target.value;if(k==='dark'){anim=null;drawPhase()}sync()});
+$('search').onclick=()=>{S.search=!S.search;sync()};
+$('power').onclick=()=>{anim=target()?-1:1;if(still||paused){S.dark=anim>0?100:0;anim=null;drawPhase()}sync()};
+let paused=still;const pb=()=>{$('pause').textContent=paused?'Play':'Pause';$('pause').setAttribute('aria-pressed',paused);dirty=true};pb();$('pause').onclick=()=>{paused=!paused;pb()};
+let strike=-9,org=[0,0],flip=1;
+$('bolt').onclick=()=>{if(clock-strike<1.5&&!paused)return;if(paused){paused=false;pb()}strike=clock;flip=R()<.5?1:-1;const a=yaw+(R()-.5)*.5,e=Math.max(.5,Math.min(1.1,pitch+.25)),d=1/Math.tan(e)/(.03*S.chunk/100);org=[Math.sin(a)*d,-Math.cos(a)*d];dirty=true};
+$('copy').onclick=async()=>{let ok=true;try{await navigator.clipboard.writeText($('out').value)}catch{$('out').select();ok=false}$('copy').textContent=ok?'Copied':'Select and copy the text above';setTimeout(()=>$('copy').textContent='Copy settings',1800)};
+$('reset').onclick=()=>{S.strokes=[];rebuild();sync()};
+let brush=false;const dab=e=>{const r=$('cPhase').getBoundingClientRect(),x=X0+Math.floor((e.clientX-r.left)/r.width*XW),y=HN-1-Math.floor((e.clientY-r.top)/r.height*HN),s=[x,y,+$('size').value,Math.round(+$('ink').value*2.54)];if(S.strokes.length<6000)S.strokes.push(s);paint(s);phDirty=dirty=true;drawPhase();report()};
+$('cPhase').onpointerdown=e=>{brush=true;try{$('cPhase').setPointerCapture(e.pointerId)}catch{}dab(e)};$('cPhase').onpointermove=e=>brush&&dab(e);$('cPhase').onpointerup=$('cPhase').onpointercancel=()=>brush=false;
+
+/* ---------- camera ---------- */
+let yaw=.06,pitch=.24,px=.2,pz=4.4,clock=0,keys={};const cv=$('gl');
+let drag=null;cv.onpointerdown=e=>{drag=[e.clientX,e.clientY];cv.classList.add('ptr');cv.setPointerCapture(e.pointerId);cv.focus({preventScroll:true})};
+cv.onpointermove=e=>{if(!drag)return;const k=1.5/cv.clientHeight;yaw-=(e.clientX-drag[0])*k;pitch=Math.max(-1.2,Math.min(1.45,pitch+(e.clientY-drag[1])*k));drag=[e.clientX,e.clientY];dirty=true};
+cv.onpointerup=cv.onpointercancel=()=>drag=null;
+const KM={KeyW:'f',ArrowUp:'f',KeyS:'b',ArrowDown:'b',KeyA:'l',ArrowLeft:'l',KeyD:'r',ArrowRight:'r'};
+cv.onkeydown=e=>{const k=KM[e.code];if(k&&!e.metaKey&&!e.ctrlKey){keys[k]=1;e.preventDefault();dirty=true}};cv.onkeyup=e=>{const k=KM[e.code];if(k)keys[k]=0};cv.onblur=()=>{keys={};cv.classList.remove('ptr')};
+
+/* ---------- shaders ---------- */
+const VS=`#version 300 es
+void main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);gl_Position=vec4(p,0.,1.);}`;
+const FS=`#version 300 es
+precision highp float;precision highp int;precision highp sampler2D;precision highp sampler2DArray;
+uniform sampler2D nCol,nGlow,nPh,fCol,fGlow,fPh,cl,bo,st;uniform sampler2DArray wa;
+uniform vec2 res,fov,drift,org,sp;uniform vec3 eye;uniform mat3 cam;
+uniform float T,dark,since,flip,cell,life,scale;uniform int moving,smoothL,stepped,edge,srch,wet,layers,meet;uniform float lowH,gapU;
+out vec4 o;
+const float NX=768.,NY=112.,TAU=6.2831853;
+vec3 lin(vec3 c){return pow(c,vec3(2.2));}
+float h21(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
+// The engine's texel-grid reconstruction, in texel units: flat texels, antialiased only across the seam.
+vec2 recon(vec2 p,vec2 w){vec2 s=floor(p+.5);return s+clamp((p-s)/max(w,1e-6),-.5,.5);}
+float powered(){return 1.-smoothstep(.0,1.,dark)*.86;}
+float alive(float ph){float d=dark*1.12-ph;if(d<=0.)return 1.;if(edge==2)return 0.;if(edge==1)return 1.-smoothstep(0.,.1,d);
+ return (d<.016||(d>.034&&d<.052)||(d>.08&&d<.09))?1.:0.;}
+float flash(){return since<0.?0.:smoothstep(0.,.07,since)*exp(-max(0.,since-.12)*3.4);}
+const vec3 BOLT=vec3(.74,.9,1.);
+vec4 lineTexel(sampler2D C,sampler2D G,sampler2D P,ivec2 t,float hz){
+ if(t.y>=int(NY))return vec4(0.);t.y=max(t.y,0);t.x=((t.x%768)+768)%768;
+ vec4 c=texelFetch(C,t,0);if(c.a<.5)return vec4(0.);vec3 g=lin(texelFetch(G,t,0).rgb);vec4 p=texelFetch(P,t,0);
+ float on=alive(p.r*255./254.);
+ if(p.g>.01){float s=fract(p.g*7.31+T*life*.03*(.3+p.g));on*=smoothstep(0.,.012,s)*(1.-smoothstep(.8,.812,s));}
+ if(p.b>.7){float s=fract(T*.42+p.b*9.);on*=.12+.88*smoothstep(0.,.12,s)*(1.-smoothstep(.34,.6,s));}
+ else if(p.b>.01){float s=fract(p.b*2.6-T*.33);on*=.22+.78*smoothstep(.0,.16,s)*(1.-smoothstep(.45,.85,s));}
+ float y=float(t.y)/NY;vec3 smog=mix(vec3(.018,.036,.038),vec3(.27,.1,.048),powered());
+ vec3 a=lin(c.rgb)*(vec3(.55,.8,.85)+smog*1.6);
+ a=mix(a,smog*.62,hz*exp(-y*2.6));a+=lin(c.rgb)*BOLT*flash()*1.5;
+ return vec4(a+g*on*mix(3.4,1.5,min(1.,hz)),1.);}
+vec4 skyline(sampler2D C,sampler2D G,sampler2D P,vec3 d,vec3 dx,vec3 dy,vec3 e,float R,float hz){
+ vec2 E=e.xz/R;float a=dot(d.xz,d.xz);if(a<1e-5)return vec4(0.);float b=dot(E,d.xz),t=(-b+sqrt(max(0.,b*b-a*(dot(E,E)-1.))))/a;
+ vec2 q=E+t*d.xz;float k=NX/TAU;vec2 p=vec2((atan(q.x,-q.y)/TAU+.5)*NX,(t*d.y+(e.y-1.7)/R)*k+1.);
+ if(p.y>NY+1.)return vec4(0.);
+ float il=1./sqrt(a);vec2 w=vec2(abs(d.x*dx.z-d.z*dx.x)+abs(d.x*dy.z-d.z*dy.x),(abs(dx.y)+abs(dy.y))*sqrt(a))*k*il*il;
+ vec2 r=recon(p,w)-.5;ivec2 i=ivec2(floor(r));vec2 f=fract(r);vec4 s=vec4(0.);
+ // State is worked out per texel, then blended: a phase map cannot be filtered first.
+ for(int y=0;y<2;y++)for(int x=0;x<2;x++){float m=(x==1?f.x:1.-f.x)*(y==1?f.y:1.-f.y);if(m>.002)s+=m*lineTexel(C,G,P,i+ivec2(x,y),hz);}
+ return s;}
+vec3 horizon(){return mix(vec3(.02,.05,.055),vec3(.4,.135,.055),powered());}
+// One cloud plane. Heights are in units of the main deck's 300 m; cs is a texel's size at unit height.
+struct Deck{float h,cs,wind,lo,hi,op,moon,city,fr;vec2 off;int id;};
+const vec3 LAMP=vec3(1.2,.1,-3.4);
+vec4 cloudTexel(Deck k,vec2 dr,vec2 c,vec2 p){
+ vec2 q=(c+.5+k.off-(moving==1?vec2(0.):dr))*k.fr/256.,wc=c+.5+(moving==1?dr:vec2(0.));
+ float dn=textureLod(cl,q,0.).r+(h21(mod(c,512.)+k.off)-.5)*.075,a=smoothstep(k.lo,k.hi,dn);
+ vec2 lq=smoothL==1?(p+k.off-(moving==1?vec2(0.):dr))*k.fr/256.:q,lw=smoothL==1?p+(moving==1?dr:vec2(0.)):wc;
+ vec4 s=textureLod(cl,lq,0.);vec3 n=normalize(vec3((s.g*2.-1.)*1.5,-.62,(s.b*2.-1.)*1.5));vec2 uv=lw*k.cs;vec3 pos=vec3(uv.x,1.,uv.y)*k.h;
+ float thin=1.-smoothstep(k.lo+.03,k.lo+.38,s.r);
+ vec3 L=vec3(.016,.034,.039)*mix(.3,1.,min(k.moon,1.))+k.moon*vec3(.1,.16,.17)*pow(max(dot(n,normalize(vec3(-.75,.12,.45))),0.),1.4)+k.moon*vec3(.05,.085,.09)*thin;
+ L+=k.city*vec3(.62,.2,.075)*powered()*(.05+1.05*max(dot(n,normalize(vec3(.35,-.5,-1.))),0.))*(.08+.92*exp(-length(uv-vec2(.3,-2.4))*.5));
+ // The beam crosses each deck at its own height, so one light leaves a separate spot on each.
+ if(srch==1&&k.id<2){vec2 at=mix(LAMP.xz,sp,(k.h-LAMP.y)/(1.-LAMP.y))/k.h;float r=length(uv-at);vec3 to=normalize(vec3(1.2,-.5,-3.4)-vec3(uv.x,1.,uv.y));L+=vec3(1.,.93,.72)*.5*smoothstep(.36,.2,r)*(.1+1.5*pow(max(dot(n,to),0.),1.6));}
+ float F=flash();if(F>0.){vec3 to=vec3(org.x*cell,1.35,org.y*cell)-pos;float r=length(to);L+=BOLT*F*(.55*pow(max(dot(n,to/r),0.),1.4)+.05+.16*thin)/(.45+r*r*1.5);}
+ if(stepped==1){float m=max(max(L.r,L.g),L.b),g=pow(m,.4545)*11.;L*=pow((floor(g)+.5)/11.,2.2)/max(m,1e-4);}
+ if(k.id!=1)return vec4(L*a,a)*k.op;
+ vec2 bc=floor(wc-org)*vec2(flip,1.)+64.;
+ if(since>=0.&&bc.x>=0.&&bc.y>=0.&&bc.x<128.&&bc.y<128.){float ph=texelFetch(bo,ivec2(bc),0).r;if(ph<.98){float x=since-ph*.62;if(x>0.){float g=smoothstep(0.,.03,x)*exp(-x*6.5);L+=BOLT*g*5.*(.3+.7*a);a=max(a,min(1.,g*2.));}}}
+ return vec4(L*a,a);}
+vec4 deck(Deck k,vec2 u,vec2 du,vec3 e,float far){
+ k.cs*=cell/.03;vec2 dr=drift*.03/k.cs*k.wind; // one wind direction for every deck; only the speed differs
+ vec2 p=(u+e.xz/(300.*k.h))/k.cs-(moving==1?dr:vec2(0.)),r=recon(p,du/k.cs)-.5,i=floor(r),f=fract(r);vec4 s=vec4(0.);
+ for(int y=0;y<2;y++)for(int x=0;x<2;x++){float m=(x==1?f.x:1.-f.x)*(y==1?f.y:1.-f.y);if(m>.002)s+=m*cloudTexel(k,dr,i+vec2(x,y),p);}
+ return s*far;}
+vec3 over(vec3 c,vec4 s){return c*(1.-s.a)+s.rgb;}
+// A cloud bank wrapped round the horizon on the skyline's texel grid, so roofs can stand clear above it.
+vec4 bankTexel(vec2 t,float mid,float hf,float sp,float seed){
+ float rel=(t.y-mid)/hf,env=1.-abs(rel);if(env<-.3)return vec4(0.);
+ vec2 q=vec2((t.x-drift.x*sp)*.6666667,t.y*1.5+seed)/256.;vec4 s=textureLod(cl,q,0.);
+ float a=smoothstep(.5,.57,s.r*.72+env*.3+(h21(mod(t,768.)+seed)-.5)*.05);
+ vec3 n=normalize(vec3((s.g*2.-1.)*1.2,(s.b*2.-1.)*1.2-.25,.7));
+ vec3 L=vec3(.02,.04,.045)+vec3(.07,.12,.13)*max(dot(n,normalize(vec3(-.6,.8,.3))),0.)+vec3(.5,.17,.07)*powered()*(.12+.9*max(dot(n,normalize(vec3(.1,-1.,.3))),0.));L+=BOLT*flash()*.12;
+ if(stepped==1){float m=max(max(L.r,L.g),L.b),g=pow(m,.4545)*11.;L*=pow((floor(g)+.5)/11.,2.2)/max(m,1e-4);}
+ return vec4(L*a,a);}
+vec4 bank(vec2 g,vec2 w,float mid,float hf,float sp,float seed){vec2 r=recon(g,w)-.5,i=floor(r),f=fract(r);vec4 s=vec4(0.);
+ for(int y=0;y<2;y++)for(int x=0;x<2;x++){float m=(x==1?f.x:1.-f.x)*(y==1?f.y:1.-f.y);if(m>.002)s+=m*bankTexel(i+vec2(x,y)+.5,mid,hf,sp,seed);}return s;}
+vec3 dirOf(vec2 t){float a=(t.x/NX-.5)*TAU,v=t.y*TAU/NX;return normalize(vec3(sin(a),v,-cos(a)));}
+vec3 sky(vec3 d,vec3 dx,vec3 dy,vec3 e){
+ vec2 g=vec2((atan(d.x,-d.z)/TAU+.5)*NX,d.y/max(length(d.xz),1e-3)*NX/TAU);
+ // Backdrop: banded gradient on the skyline's own texel grid.
+ vec2 gc=floor(g/2.)*2.+1.;float el=clamp(gc.y/150.,-.1,1.6);float bn=floor(el*11.+h21(mod(gc,991.))*.9)/11.;
+ vec3 c=mix(horizon(),vec3(.016,.05,.056),smoothstep(-.05,.5,bn));c=mix(c,vec3(.004,.013,.018),smoothstep(.5,1.4,bn));c+=BOLT*flash()*.012;
+ vec4 low=vec4(0.);if(d.y>.03){
+  vec2 u=d.xz/d.y;vec2 ux=(dx.xz*d.y-d.xz*dx.y)/(d.y*d.y),uy=(dy.xz*d.y-d.xz*dy.y)/(d.y*d.y);
+  float far=smoothstep(.05,.3,d.y);
+  vec2 s=floor(u/.0115);vec4 sr=texelFetch(st,ivec2(mod(s,256.)),0);if(sr.r>0.){float tw=.55+.45*sin(floor(T*2.5+sr.g*9.)*1.7+sr.g*60.);c+=mix(vec3(1.,.8,.6),vec3(.7,.95,1.),sr.b)*sr.r*sr.r*tw*1.5*far;}
+  vec2 du=abs(ux)+abs(uy);
+  if(layers>2)c=over(c,deck(Deck(2.6,.021,.35,.5,.72,.6,1.5,.22,.8,vec2(31.,150.),2),u,du,e,far));
+  c=over(c,deck(Deck(1.,.03,1.,.47,.6,1.,1.,1.,1.,vec2(0.),1),u,du,e,far));
+  if(layers>1&&meet<2)low=deck(Deck(lowH,.042,.62/lowH,.56,.62,.96,.12,.2,2.3,vec2(97.,41.),0),u,du,e,smoothstep(.09,.36,d.y));}
+ if(srch==1&&d.y>0.){vec3 A=normalize(LAMP),B=normalize(vec3(sp.x,1.,sp.y)),D=dirOf(floor(g)+.5),n=normalize(cross(A,B));float al=acos(clamp(dot(D,A),-1.,1.)),ab=acos(clamp(dot(A,B),-1.,1.));float x=al/ab;
+  if(dot(D-A*dot(D,A),B)>0.)c+=vec3(1.,.9,.68)*.13*smoothstep(.01+.05*x,0.,abs(dot(D,n)))*smoothstep(1.06,.9,x)*(1.-.5*x);}
+ // A flat deck meets a skyline where the two are equally far away: above that line the cloud is nearer.
+ float el2=d.y/max(length(d.xz),1e-3),mF=meet==1?smoothstep(0.,.1,el2-lowH*300./900.):0.,mN=meet==1?smoothstep(0.,.1,el2-lowH*300./240.):0.;
+ bool bk=layers>1&&meet==2;vec2 es=vec2(NX/TAU*(e.x*cos((g.x/NX-.5)*TAU)+e.z*sin((g.x/NX-.5)*TAU)),0.);vec2 bw=vec2(length(dx)+length(dy))*NX/TAU*(1.+el2*el2);
+ c=over(c,low*(1.-mF));
+ vec4 l=skyline(fCol,fGlow,fPh,d,dx,dy,e,900.,1.3);c=mix(c,l.rgb/max(l.a,1e-4),l.a);
+ c=over(c,low*(mF-mN));if(bk)c=over(c,bank(g+es/500.,bw,31.,17.,.7,40.)*.95);
+ l=skyline(nCol,nGlow,nPh,d,dx,dy,e,240.,.55);c=mix(c,l.rgb/max(l.a,1e-4),l.a);
+ c=over(c,low*mN*.94);if(bk)c=over(c,bank(g+es/mix(260.,80.,gapU),bw,37.,13.,mix(.8,1.7,gapU),151.)*.88);
+ return c;}
+struct Hit{float t;vec3 n;int m;};
+void box(vec3 ro,vec3 rd,vec3 a,vec3 b,int m,inout Hit h){vec3 iv=1./rd,t0=(a-ro)*iv,t1=(b-ro)*iv,mn=min(t0,t1),mx=max(t0,t1);float n=max(max(mn.x,mn.y),mn.z),f=min(min(mx.x,mx.y),mx.z);if(n<f&&n>1e-3&&n<h.t){h.t=n;h.m=m;h.n=-sign(rd)*(n==mn.x?vec3(1,0,0):n==mn.y?vec3(0,1,0):vec3(0,0,1));}}
+Hit trace(vec3 o,vec3 d){Hit h=Hit(1e9,vec3(0),-1);
+ if(d.y<0.){float t=-o.y/d.y;if(t>1e-3&&abs(o.x+d.x*t)<6.4&&abs(o.z+d.z*t)<7.4)h=Hit(t,vec3(0,1,0),2);}
+ box(o,d,vec3(-6.4,0,-7.4),vec3(6.4,1.05,-7.),0,h);box(o,d,vec3(-6.4,0,-7.4),vec3(-6.,3.,7.4),0,h);box(o,d,vec3(6.,0,-7.4),vec3(6.4,4.2,7.4),0,h);box(o,d,vec3(-6.4,0,7.),vec3(6.4,4.8,7.4),0,h);
+ box(o,d,vec3(-5.4,0,-6.3),vec3(-3.5,1.35,-4.8),1,h);box(o,d,vec3(3.5,0,-4.6),vec3(6.,2.6,-1.5),1,h);box(o,d,vec3(3.4,2.15,-4.2),vec3(3.5,2.3,-1.9),3,h);box(o,d,vec3(-2.12,0,-7.28),vec3(-2.,3.5,-7.16),1,h);box(o,d,vec3(-2.7,2.9,-7.26),vec3(-1.42,3.,-7.18),1,h);return h;}
+const vec3 LP=vec3(3.2,2.2,-3.05),LC=vec3(.25,1.,.82);
+vec3 surface(vec3 o,vec3 d,vec3 dx,vec3 dy,Hit h,out float pud,out vec3 pc){
+ pud=0.;vec3 p=o+d*h.t;pc=p;float lamp=alive(.42);if(h.m==3)return LC*(.04+3.6*lamp);
+ vec3 n=h.n;float dn=dot(d,n);vec3 px=h.t*(dx-d*dot(dx,n)/dn),py=h.t*(dy-d*dot(dy,n)/dn);
+ vec2 uv,ux,uy;if(abs(n.y)>.5){uv=p.xz;ux=px.xz;uy=py.xz;}else if(abs(n.x)>.5){uv=p.zy;ux=px.zy;uy=py.zy;}else{uv=p.xy;ux=px.xy;uy=py.xy;}
+ const float D=22.;uv*=D;ux*=D;uy*=D;vec2 r=recon(uv,abs(ux)+abs(uy));vec4 a=textureGrad(wa,vec3(r/64.,h.m),ux/64.,uy/64.);
+ if(h.m==2){pud=a.a;vec2 c=(floor(uv)+.5)/D;pc=vec3(c.x,0.,c.y);}
+ vec3 al=lin(a.rgb),L=mix(vec3(.05,.085,.09),vec3(.17,.125,.1),powered())*(.62+.38*n.y)+vec3(.12,.19,.2)*max(dot(n,normalize(vec3(-.6,.7,.4))),0.);
+ L+=vec3(.5,.19,.09)*powered()*max(dot(n,normalize(vec3(.1,.35,-1.))),0.);
+ vec3 l=LP-p;float r2=dot(l,l);L+=LC*lamp*2.2*(max(dot(n,normalize(l)),0.)*.9+.1)/(.5+r2);
+ L+=BOLT*flash()*(.12+.6*max(dot(n,normalize(vec3(org.x*cell,1.,org.y*cell))),0.));
+ return al*L;}
+void main(){vec2 s=(gl_FragCoord.xy*2.-res)/res*fov;vec3 rd=cam*vec3(s,-1.),dx=cam[0]*(2./res.x*fov.x),dy=cam[1]*(2./res.y*fov.y);
+ float il=1./length(rd);rd*=il;dx=(dx*il-rd*dot(rd,dx)*il);dy=(dy*il-rd*dot(rd,dy)*il);
+ Hit h=trace(eye,rd);vec3 c;
+ if(h.m<0)c=sky(rd,dx,dy,eye);else{float pu;vec3 pc;c=surface(eye,rd,dx,dy,h,pu,pc);
+  if(wet==1&&pu>.02){vec3 v=normalize(pc-eye),r=reflect(v,vec3(0,1,0));vec3 oo=pc+vec3(0,.002,0);Hit k=trace(oo,r);vec3 q;float f=pu*(.1+.9*pow(1.-max(-v.y,0.),2.2));if(k.m<0)q=sky(r,dx,dy,vec3(oo.x,1.7,oo.z));else{float z;vec3 y;q=surface(oo,r,dx,dy,k,z,y);}c=mix(c,q,min(f,.92));}}
+ o=vec4(c*scale,1.);}`;
+const BF=`#version 300 es
+precision highp float;uniform sampler2D t;uniform vec2 px;uniform float scale;uniform int first;out vec4 o;uniform vec2 res;
+void main(){vec2 u=gl_FragCoord.xy/res;if(first==1){vec3 c=vec3(0.);for(int i=0;i<4;i++)c+=texture(t,u+px*(vec2(i&1,i>>1)*2.-1.)).rgb*.25;c/=scale;float m=max(max(c.r,c.g),c.b);c*=max(0.,m-.85)/max(m,1e-4);o=vec4(min(c,vec3(8.))*scale,1.);return;}
+ float w[5]=float[](.227,.194,.121,.054,.016);vec3 c=texture(t,u).rgb*w[0];for(int i=1;i<5;i++)c+=(texture(t,u+px*float(i)).rgb+texture(t,u-px*float(i)).rgb)*w[i];o=vec4(c,1.);}`;
+const CF=`#version 300 es
+precision highp float;uniform sampler2D t,b;uniform float scale;uniform vec2 res;out vec4 o;
+void main(){vec2 u=gl_FragCoord.xy/res;vec3 c=(texelFetch(t,ivec2(gl_FragCoord.xy),0).rgb+texture(b,u).rgb*.75)/scale;
+ // The engine's soft-knee tonemap.
+ float p=max(max(c.r,c.g),c.b);if(p>.98){float x=p-.98;c*=(.98+.02*x/(x+.02))/p;}
+ o=vec4(pow(max(c,0.),vec3(1./2.2)),1.);}`;
+
+const gl=cv.getContext('webgl2',{antialias:false,alpha:false,powerPreference:'high-performance'});
+function start(saved){
+ if(saved&&saved.drift){Object.assign(S,saved);S.strokes=saved.strokes||[]}
+ strip('cCol',(x,y)=>{const p=at(near.col,x,y);return p[3]?p.map(v=>v*1.7):[9,18,19]});strip('cGlow',(x,y)=>at(near.glow,x,y));
+ drawPhase=strip('cPhase',(x,y)=>{const p=at(near.ph,x,y),c=at(near.col,x,y);if(!c[3])return[9,18,19];const v=p[0],d=S.dark/100*1.12*254;return v<d?[60+v*.5,24,18]:[v,v,v*.96]});
+ strip('cCloud',(x,y)=>{const v=cloud[(y*CN+x)*4];return[v,v,v]},CN,CN);strip('cNorm',(x,y)=>{const i=(y*CN+x)*4;return[cloud[i+1],cloud[i+2],200]},CN,CN);strip('cBolt',(x,y)=>{const v=bolt[(y*BN+x)*4];return v===255?[9,18,19]:[60+v*.76,60+v*.76,60+v*.76]},BN,BN);
+ rebuild();sync();if(!gl){$('fail').hidden=false;return}
+ const prog=(f)=>{const p=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,f]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));const u={},n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);for(let i=0;i<n;i++){const a=gl.getActiveUniform(p,i);u[a.name]=gl.getUniformLocation(p,a.name)}return{p,u}};
+ let A,B,C;try{A=prog(FS);B=prog(BF);C=prog(CF)}catch(e){console.error(e);$('fail').hidden=false;$('fail').firstChild.textContent='The view could not start: '+e.message;return}
+ gl.bindVertexArray(gl.createVertexArray());gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+ const tex=(d,w,h,lin,rep)=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,d);const f=lin?gl.LINEAR:gl.NEAREST,r=rep?gl.REPEAT:gl.CLAMP_TO_EDGE;gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,f);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,f);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,r);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,r);return t};
+ const T={nCol:tex(near.col,N,HN),nGlow:tex(near.glow,N,HN),nPh:tex(near.ph,N,HN),fCol:tex(farC.col,N,HN),fGlow:tex(farC.glow,N,HN),fPh:tex(farC.ph,N,HN),cl:tex(cloud,CN,CN,1,1),bo:tex(bolt,BN,BN),st:tex(stars,CN,CN)};
+ const wt=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D_ARRAY,wt);gl.texImage3D(gl.TEXTURE_2D_ARRAY,0,gl.RGBA8,64,64,3,0,gl.RGBA,gl.UNSIGNED_BYTE,walls);gl.generateMipmap(gl.TEXTURE_2D_ARRAY);gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+ const hdr=!!(gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float')),scale=hdr?1:.2;gl.getExtension('OES_texture_float_linear');
+ let W=0,H=0,rt=[];const target2=(w,h)=>{const t=gl.createTexture(),f=gl.createFramebuffer();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,hdr?gl.RGBA16F:gl.RGBA8,w,h,0,gl.RGBA,hdr?gl.HALF_FLOAT:gl.UNSIGNED_BYTE,null);for(const k of[gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,k,gl.LINEAR);for(const k of[gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE);gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);return{t,f,w,h}};
+ function size(){let w=cv.clientWidth,h=cv.clientHeight,k=Math.min(devicePixelRatio||1,2);k*=Math.min(1,Math.sqrt(2.2e6/(w*h*k*k)));w=Math.max(2,Math.round(w*k));h=Math.max(2,Math.round(h*k));if(w===W&&h===H)return;W=cv.width=w;H=cv.height=h;rt.forEach(r=>{gl.deleteTexture(r.t);gl.deleteFramebuffer(r.f)});const q=[Math.ceil(w/4),Math.ceil(h/4)];rt=[target2(w,h),target2(...q),target2(...q)];dirty=true}
+ const pass=(P,to,t,f)=>{gl.useProgram(P.p);gl.bindFramebuffer(gl.FRAMEBUFFER,to?to.f:null);const w=to?to.w:W,h=to?to.h:H;gl.viewport(0,0,w,h);if(t){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,t.t);gl.uniform1i(P.u.t,0)}gl.uniform2f(P.u.res,w,h);gl.uniform1f(P.u.scale,scale);f&&f(P.u);gl.drawArrays(gl.TRIANGLES,0,3)};
+ let last=performance.now(),dr=[40,12];
+ function frame(now){requestAnimationFrame(frame);const dt=Math.min(.05,(now-last)/1000);last=now;size();
+  const f=(keys.f||0)-(keys.b||0),r=(keys.r||0)-(keys.l||0);if(f||r){const v=3.2*dt/Math.hypot(f,r);px+=(Math.sin(yaw)*f+Math.cos(yaw)*r)*v;pz+=(-Math.cos(yaw)*f+Math.sin(yaw)*r)*v;px=Math.max(-5.6,Math.min(5.6,px));pz=Math.max(-6.6,Math.min(6.6,pz));for(const[a,b,c,d]of[[-5.8,-6.7,-3.1,-4.4],[3,-5,6.4,-1.1]])if(px>a&&px<c&&pz>b&&pz<d){const m=[px-a,c-px,pz-b,d-pz],i=m.indexOf(Math.min(...m));i===0?px=a:i===1?px=c:i===2?pz=b:pz=d}dirty=true}
+  if(!paused){clock+=dt;const v=S.speed/100*2.6*dt;dr[0]+=v;dr[1]+=v*.35;if(anim){S.dark=Math.max(0,Math.min(100,S.dark+anim*dt*17));$('dark').value=S.dark;drawPhase();if(S.dark<=0||S.dark>=100){anim=null;S.dark=Math.round(S.dark);sync()}}dirty=true}
+  if(!dirty||document.hidden)return;dirty=false;
+  if(phDirty){phDirty=false;for(const[t,c]of[[T.nPh,near],[T.fPh,farC]]){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,t);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,N,HN,gl.RGBA,gl.UNSIGNED_BYTE,c.ph)}}
+  const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sn=Math.sin(pitch),tv=.66,th=tv*W/H;let fx=th,fy=tv;if(fx<.5){fy*=.5/fx;fx=.5}if(fx>1.25){fy*=1.25/fx;fx=1.25}
+  pass(A,rt[0],null,u=>{let i=0;for(const k in T){gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,T[k]);gl.uniform1i(u[k],i++)}gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D_ARRAY,wt);gl.uniform1i(u.wa,i);
+   gl.uniform2f(u.fov,fx,fy);gl.uniform2f(u.drift,dr[0],dr[1]);gl.uniform2f(u.org,org[0],org[1]);gl.uniform2f(u.sp,.25+Math.sin(clock*.31)*1.25,-1.75+Math.sin(clock*.47+1)*.55);gl.uniform3f(u.eye,px,1.7,pz);
+   gl.uniformMatrix3fv(u.cam,false,[cy,0,sy,-sy*sn,cp,cy*sn,-sy*cp,-sn,cy*cp]);
+   gl.uniform1f(u.T,clock);gl.uniform1f(u.dark,S.dark/100);gl.uniform1f(u.since,clock-strike<4&&strike>=0?clock-strike:-1);gl.uniform1f(u.flip,flip);gl.uniform1f(u.cell,.03*S.chunk/100);gl.uniform1f(u.life,S.life/40);
+   gl.uniform1i(u.layers,+S.layers);gl.uniform1i(u.meet,{behind:0,swallow:1,between:2}[S.meet]);gl.uniform1f(u.lowH,.75-.0058*S.gap);gl.uniform1f(u.gapU,S.gap/100);gl.uniform1i(u.moving,S.drift==='moving');gl.uniform1i(u.smoothL,S.light==='pixel');gl.uniform1i(u.stepped,S.tones==='stepped');gl.uniform1i(u.edge,{flicker:0,ease:1,snap:2}[S.edge]);gl.uniform1i(u.srch,S.search);gl.uniform1i(u.wet,S.wet==='on')});
+  pass(B,rt[1],rt[0],u=>{gl.uniform1i(u.first,1);gl.uniform2f(u.px,1/W,1/H)});
+  for(const k of[1,2.2]){pass(B,rt[2],rt[1],u=>{gl.uniform1i(u.first,0);gl.uniform2f(u.px,k/rt[1].w,0)});pass(B,rt[1],rt[2],u=>{gl.uniform1i(u.first,0);gl.uniform2f(u.px,0,k/rt[1].h)})}
+  pass(C,null,rt[0],u=>{gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,rt[1].t);gl.uniform1i(u.b,1)});}
+ requestAnimationFrame(frame)}
+window.claude?.hot?.snapshot?.(()=>S);
+if(window.claude?.hot?.ready)window.claude.hot.ready(start);else start(window.claude?.hot?.data??{});
+}
+</script></body></html>

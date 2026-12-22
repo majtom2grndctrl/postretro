@@ -860,6 +860,105 @@ fn textures_unknown_texture_prints_suggestions() {
 }
 
 #[test]
+fn wildcard_label_names_the_glob_form() {
+    let maps = Maps::new();
+    let file = maps.write(
+        "a.map",
+        &map(&[
+            worldspawn(&[]),
+            entity(
+                1,
+                &[
+                    ("classname", "func_group"),
+                    ("_tb_type", "_tb_group"),
+                    ("_tb_name", "hall"),
+                    ("_tb_id", "212"),
+                ],
+                &[plain([0.0; 3], [8.0; 3])],
+            ),
+            light(2, "0 0 0", &[("label", "hall_1"), ("_tb_group", "212")]),
+            light(3, "8 0 0", &[("label", "hall_2")]),
+            light(4, "16 0 0", &[("label", "attic")]),
+        ]),
+    );
+    let names = "so select 'key:label=hall_*'";
+    for verb in ["find", "textures"] {
+        let text = run(&[verb, &file, "label:hall_*"]);
+        assert_eq!((text.code, text.stdout.as_str()), (0, ""), "{verb}");
+        assert!(text.stderr.contains(names), "{verb}: {}", text.stderr);
+        let listed = run(&[verb, &file, "label:hall_*", "--json"]);
+        assert_eq!(listed.code, 0, "{verb}");
+        let listed = json(&listed);
+        let suggestions = listed["suggestions"].as_array().expect("suggestions");
+        assert_eq!(suggestions.len(), 1, "{verb}: {listed}");
+        assert!(
+            suggestions[0]
+                .as_str()
+                .is_some_and(|line| line.contains(names)),
+            "{verb}: {listed}"
+        );
+    }
+    for verb in [
+        vec!["show", &file, "label:hall_*"],
+        vec!["get", &file, "label:hall_*", "light"],
+        vec!["measure", &file, "label:hall_*"],
+    ] {
+        let refused = run(&verb);
+        assert_eq!(refused.code, 1, "{verb:?}");
+        assert!(refused.stderr.contains(names), "{}", refused.stderr);
+    }
+
+    // The term named, and the same inside a group scope, selects the labels.
+    let descriptors = |term: &str| -> Vec<String> {
+        run(&["find", &file, term])
+            .stdout
+            .lines()
+            .map(str::to_string)
+            .collect()
+    };
+    assert_eq!(
+        descriptors("key:label=hall_*"),
+        ["label:hall_1", "label:hall_2"]
+    );
+    let scoped = run(&["find", &file, "group#212/label:hall_*"]);
+    assert_eq!((scoped.code, scoped.stdout.as_str()), (0, ""));
+    assert!(
+        scoped.stderr.contains("'group#212/key:label=hall_*'"),
+        "{}",
+        scoped.stderr
+    );
+    assert_eq!(descriptors("group#212/key:label=hall_*"), ["label:hall_1"]);
+}
+
+/// Over a directory the glob form is named only when no map holds the label
+/// as typed.
+#[test]
+fn wildcard_label_held_in_any_map_of_a_directory_names_no_glob() {
+    let maps = Maps::new();
+    let lamp = |label: &str| map(&[worldspawn(&[]), light(1, "0 0 0", &[("label", label)])]);
+    maps.write("a.map", &lamp("lamp_red"));
+    maps.write("b.map", &lamp("lamp_blue"));
+    let none = run(&["find", &maps.root(), "label:lamp*"]);
+    assert_eq!((none.code, none.stdout.as_str()), (0, ""));
+    assert_eq!(
+        none.stderr.matches("key:label=lamp*").count(),
+        1,
+        "{}",
+        none.stderr
+    );
+
+    maps.write("c.map", &lamp("lamp*"));
+    let held = run(&["find", &maps.root(), "label:lamp*"]);
+    assert_eq!((held.code, held.stderr.as_str()), (0, ""));
+    assert_eq!(held.stdout.lines().count(), 1, "{}", held.stdout);
+    assert!(
+        held.stdout.contains("c.map: 'label:lamp*'"),
+        "{}",
+        held.stdout
+    );
+}
+
+#[test]
 fn get_missing_key_quotes_descriptor_as_one_shell_word() {
     let maps = Maps::new();
     let file = maps.write(

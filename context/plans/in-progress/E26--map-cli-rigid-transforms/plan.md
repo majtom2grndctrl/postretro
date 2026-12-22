@@ -113,7 +113,7 @@ The integrating executor owns shared contracts, Cargo runs, commits and this fil
 | 3 | One rigid-motion path: brush, group and point-entity operations take a rigid motion, facing included; selection expansion, linked copies, locks, composition order and warnings move out of `moves.rs` into a shared module. `move` runs on it with every byte it writes today. | integrating executor | 1 | |
 | 4 | `rotate` and `mirror`: arguments, default pivots, `--about`, the grid test, facing refusals. Verbs 7–14, 16, 17, 19, 22, 23, 26–33, 40; Turned 4. | worker | 3 | |
 | 5 | `clone`: copies, group and link ids, exact-duplicate and nested-link refusals, locked regions, name warnings, copies in linked instances. Verbs 1–6, 15, 17, 18, 20, 21, 24, 25, 34–40; Turned 4. | integrating executor | 3 | |
-| 6 | Wildcard `label:` refusal and suggestion in edit verbs, `find` and `textures`. Wildcard 1; Verbs 6's literal label. | worker | — | |
+| 6 | Wildcard `label:` refusal and suggestion in edit verbs, `find` and `textures`. Wildcard 1; Verbs 6's literal label. | worker | — | done: proofs `wildcard_label_names_the_glob_form`, `wildcard_label_refuses_in_an_edit_and_names_the_glob_form`, `a_literal_wildcard_label_selects_alone`, `wildcard_label_held_in_any_map_of_a_directory_names_no_glob`. The suggestion is quoted for the shell and keeps a typed group scope |
 | 7 | `--help`, `docs/map-agent-guide.md` with its clone-a-row and clone-then-rotate patterns, guide and bundle tests, manifest-refusal test. Surface 1–3. | worker | 2, 4, 5, 6 | |
 
 Tasks 2 and 6 run beside 3 and 4: they share no file with them but `verbs/edit/mod.rs`, which the integrating executor merges.

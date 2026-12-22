@@ -113,6 +113,6 @@ Test names are planned. "Conditioned" is the connected-client harness (`Fixture:
 | 5 | Switching: signals read point, raise, release, repoint, vault lower, composition, `redraw` wiring, fallback gate (rows 1–19, 28–31, 33, 38, 39, 41, 44, 46) | worker; executor owns the `redraw` seam | 4 | done: engine suite 3647 passed; eleven deliberate breaks each fail a test; look lag's clause of row 29 waits for task 7 |
 | 6 | Reload dip, with the client smoother (rows 24–26, 45) | worker | 5 | done: engine suite 3665 passed; dip read through one slot test shared with reload sounds; six deliberate breaks each fail a test |
 | 7 | Look lag, fire and landing kicks, idle drift, scaling (rows 20–23, 27, 32) | worker | 6 | done: engine suite 3693 and netcode 1476 passed; six deliberate breaks each fail a test |
-| 8 | Dev content strengths, `docs/scripting-reference.md`, stale fallback comments (rows 47, 51 prepared) | integrating executor | 7 | |
+| 8 | Dev content strengths, `docs/scripting-reference.md`, stale fallback comments (rows 47, 51 prepared) | integrating executor | 7 | done: dev strengths through `defaultViewmodelMotion`; docs cover the profile, its defaults and the duration defaults; feel and docs read-through stay with the owner |
 
 Tasks run in sequence on the feature branch: 1, 2 and 5–7 share the same modules, and 3 and 4 share the weapon descriptor and typedef fixtures. Each commits with its row here. Preflight, review and the report follow task 8.

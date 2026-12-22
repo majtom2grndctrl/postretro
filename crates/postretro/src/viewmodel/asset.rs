@@ -90,7 +90,8 @@ fn local_viewmodel_asset<'a>(
 }
 
 /// Resolve optional first-person presentation from a shared weapon archetype.
-/// Connected clients use this without constructing a host-only weapon entity.
+/// It needs no weapon entity, so a connected client can use it before its
+/// inventory exists.
 fn viewmodel_asset_for_archetype<'a>(
     archetype: &str,
     descriptors: &'a [EntityTypeDescriptor],

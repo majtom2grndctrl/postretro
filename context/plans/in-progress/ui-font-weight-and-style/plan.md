@@ -10,6 +10,7 @@ No source under `crates/`, `sdk/`, `content/` or `docs/` changed between the bri
 - "Check the upstream Inter release for a variable file that keeps `♪` and `♫`" → `InterVariable.ttf` from release 4.1 maps the same 2852 codepoints as the static cut and has the same advances at 400. Embed that file (879,708 B) instead of the probed Google Fonts build.
 - "One table … must sit beside the session-owned `FontSystem`" → `postretro_ui::text::FontSystem` becomes a wrapper that owns the cosmic-text system and the face table, so every seam that carries one carries both. `register_font`, `font_family_gained_face` and `Renderer::register_ui_font` go away: registration is CPU work, and the text prepare gate reads the wrapper's face generation.
 - "Set normal width too" → each registered face also gets its own private family alias in the font database. The text stack then has one candidate for a request, so neither width class nor a file's own `wght` range can pick another face, and a host copy of the family cannot match.
+- "Separate-file fixture family" → `content/dev/fonts/chakra-petch/` holds subset static cuts of Chakra Petch (OFL): regular, bold, italic and bold italic.
 
 ## AC-to-proof
 Rows are numbered in the brief's order.
@@ -48,9 +49,9 @@ Rows are numbered in the brief's order.
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | First slice: a static family asked for 700 with a host fallback bold loaded, measured by layout and drawn by the renderer | integrating executor | — | |
-| 2 | Shared contract: weight, style and font-file types; theme weight map; `Text` fields | integrating executor | 1 | |
+| 1 | First slice: a static family asked for 700 with a host fallback bold loaded, measured by layout and drawn by the renderer | integrating executor | — | done: `text/tests.rs`; renderer test pending first run |
+| 2 | Shared contract: weight, style and font-file types; theme weight map; `Text` fields | integrating executor | 1 | done |
 | 3 | Authoring half: manifest drains, widget bridges, SDK twins, typedefs, type tests | delegated | 2 | |
-| 4 | Engine half: tree build, family loading, variable engine fonts, warning reset on theme install | integrating executor | 2 | |
+| 4 | Engine half: tree build, family loading, variable engine fonts, warning reset on theme install | integrating executor | 2 | done |
 | 5 | Fixture mod, dev mod `strong` text, fixture proofs | integrating executor | 3, 4 | |
 | 6 | Docs, licences, binary size | integrating executor | 5 | |

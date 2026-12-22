@@ -134,8 +134,8 @@ Results at dc867eb54. Proof names are the planned ones; several tests landed und
 | Surface 1 — guide commands run from a bundle and pass; `--help` lists verbs | `guide_tests` (existing harness), help test | achievable as stated | pass |
 | Surface 2 — guide texture-swap example with `kind:face`, only old-name faces change | guide test assertion | achievable as stated | pass |
 | Surface 3 — grep gate: no compiler, level-format or engine crate calls the reader; no FGD in the diff | `face_defaults_reader_stays_in_the_tool` + diff check at preflight | achievable as stated | pass: grep gate; the diff touches no FGD |
-| Manual 1 — owner, TrenchBroom: turned and mirrored instances open unlinked-free, save changes no face line | owner, in-engine | manual | outstanding: owner, TrenchBroom |
-| Manual 2 — owner: TrenchBroom brush and `brush box` read the same alignment | owner, in-engine | manual | outstanding: owner, TrenchBroom |
+| Manual 1 — owner, TrenchBroom: turned and mirrored instances open unlinked-free, save changes no face line | owner, in-engine | manual | pass (owner, 2026-12-21): `face set` from the turned copy of TrenchBroom-saved F2, carried to the source and the mirror; TrenchBroom opened it with the link intact and its save was byte-identical |
+| Manual 2 — owner: TrenchBroom brush and `brush box` read the same alignment | owner, in-engine | manual | pass (owner, 2026-12-21): F1's TrenchBroom box beside a `brush box` box; the face inspector reads offset 16 8, rotation 30, scale 2 2 on both |
 
 ## Tasks
 

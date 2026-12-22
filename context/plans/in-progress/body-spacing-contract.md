@@ -61,13 +61,13 @@ Automated:
 - [x] A1. The composed skinned shader passes naga validation, and both fragment entries dissolve.
 - [x] A2. CPU twin: nothing survives at the near plane, everything survives from 0.20 m, coverage never falls as depth grows. Constants pinned equal to the shader's.
 - [x] A3. A viewmodel instance packs the opt-out; world instances pack zeros.
-- [ ] B1. A player walking, sprinting and dashing at an NPC never ends a tick inside the distance; walking past at just over it is unimpeded.
-- [ ] B2. An NPC chasing a still player stops at the distance and never moves the player.
-- [ ] B3. A player walking into a still teammate moves them; the same walk into a teammate against a wall, or at a ledge, stops. A teammate shoved at an angle to a ledge slides along it.
-- [ ] B4. Two bodies on one spot separate in open floor and in a corner, with no static overlap.
-- [ ] B5. A corpse, a `down` body and a body one floor up have no effect.
-- [ ] B6. A jab-range NPC still reaches and hits a still player.
-- [ ] B7. A player ringed by chasing NPCs on open floor walks out.
+- [x] B1. A player walking, sprinting and dashing at an NPC never ends a tick inside the distance; walking past at just over it is unimpeded.
+- [x] B2. An NPC chasing a still player stops at the distance and never moves the player.
+- [x] B3. A player walking into a still teammate moves them; the same walk into a teammate against a wall, or at a ledge, stops. A teammate shoved at an angle to a ledge slides along it.
+- [x] B4. Two bodies on one spot separate in open floor and in a corner, with no static overlap.
+- [x] B5. A corpse, a `down` body and a body one floor up have no effect.
+- [x] B6. A jab-range NPC still reaches and hits a still player.
+- [x] B7. A player ringed by chasing NPCs on open floor walks out.
 - [ ] C1. With still bodies, prediction and host agree: no correction in the relay harness.
 - [ ] C2. Walking against a moving NPC under the dev lag profile: every correction smooths, none snaps.
 - [ ] C3. Replay of an unchanged history reproduces the prediction exactly.

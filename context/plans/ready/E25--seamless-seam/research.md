@@ -1,6 +1,6 @@
 # E25--seamless-seam: research
 
-Read at `1f9cf67`; re-anchored at `3e2af3e95` (2026-12-22), after the three `streaming-frame-bounds--` briefs landed. Commit, seam and visibility code barely moved; streaming did. Session-verified facts, cited by symbol; paths relative to `crates/postretro/src/` unless a crate is named. The hub (`drafts/E25--map-transitions/`) holds the epic-level argument; this file holds only what the U3 draft session found.
+Read at `1f9cf67`; re-anchored at `96357a3d9` (2026-12-22), after the three `streaming-frame-bounds--` briefs landed. Commit, seam and visibility code barely moved; streaming did. Session-verified facts, cited by symbol; paths relative to `crates/postretro/src/` unless a crate is named. The hub (`drafts/E25--map-transitions/`) holds the epic-level argument; this file holds only what the U3 draft session found.
 
 ## 1. Commit orders and the frame
 

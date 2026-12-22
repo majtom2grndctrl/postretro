@@ -221,7 +221,7 @@ fn eviction_per_run_matches_the_per_word_reference() {
     for clusters in [16, 64, 256] {
         let mut twins = Twins::new(clusters);
         let request = twins.drain(&ids(clusters, |cluster| cluster % 4 == 0));
-        assert!(!request.sampled.is_empty() && !request.moments.is_empty());
+        assert!(!request.compose.is_empty() && !request.moments.is_empty());
         let tiled = request
             .moments
             .iter()

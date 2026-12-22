@@ -230,7 +230,7 @@ What the NPC bot cannot do: player-only movement, so a map that requires a dash 
 
 ### 3.12 Proof without eyes
 
-Every brief below needs a headless fixture and a scripted run (`testing_guide.md`; `in-progress/E20--scripted-run-capture/`): a follower keeps within its band through a route with a lift; a held shot counts when the leader stands in the lane; a spot's reactions fire once on arrival; a party member appears beside its leader after a level change. Load must reject what play would silently ignore: an unknown leader token, a `use` with no goal, a spot off the navmesh, a `follow` with no way to get a leader.
+Every brief below needs a headless fixture and a scripted run (`testing_guide.md`; `ready/E20--scripted-run-capture/`): a follower keeps within its band through a route with a lift; a held shot counts when the leader stands in the lane; a spot's reactions fire once on arrival; a party member appears beside its leader after a level change. Load must reject what play would silently ignore: an unknown leader token, a `use` with no goal, a spot off the navmesh, a `follow` with no way to get a leader.
 
 ---
 

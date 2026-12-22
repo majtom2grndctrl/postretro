@@ -18,7 +18,6 @@ use crate::render::uploads::span_fill::{FillSpans, SPAN_FILL_MIN_SPANS, SpanFill
 /// while the job waits to build.
 pub(in crate::render::sh_streaming) struct ShStreamTargets {
     compose_indirection: GpuBuffer,
-    sampled_indirection: GpuBuffer,
     depth_moments: GpuTexture,
     /// Each sparse family's row-pair buffer, and, while a growth of that
     /// family spreads, its arrived generation's after it: a clear lands in
@@ -59,7 +58,6 @@ impl StreamingGpuPools {
         }
         Arc::new(ShStreamTargets {
             compose_indirection: self.compose_indirection.clone(),
-            sampled_indirection: self.sampled_indirection.clone(),
             depth_moments: self.depth_moments.clone(),
             row_pairs,
             mover_tables: mover_channel.table_buffers(),
@@ -197,18 +195,18 @@ impl StreamJob for ShStreamJob {
 /// With a span fill, and at least `fill_min_spans` one-value spans (fewer
 /// cost less as copies: `SPAN_FILL_MIN_SPANS`), every write of one value goes
 /// first, as one fill per buffer (more only past a record's size), and
-/// consecutive fills record as one compute pass: row-pair clears, each word
-/// buffer's spans whose captured words are all zero (an eviction's), and
+/// consecutive fills record as one compute pass: row-pair clears, the
+/// compose spans whose captured words are all zero (an eviction's), and
 /// released mover cells.
-/// Then the copies: the other word spans, then moment texels. A word
-/// buffer's spans are disjoint whenever a request captured them at once, so
-/// its fill and its copies touch different words and their order within the
+/// Then the copies: the other compose spans, then moment texels. The compose
+/// spans are disjoint whenever a request captured them at once, so their
+/// fill and their copies touch different words and their order within the
 /// request is free; spans that overlap (pieces appended unmerged) keep a
 /// copy each, in order, and no fill.
 ///
 /// With no fill (the test reference), as before span fills: row-pair clears,
-/// compose and sampled spans, moment texels, mover releases, each run of one
-/// value a copy of adjacent slots cut at `record_cap`.
+/// compose spans, moment texels, mover releases, each run of one value a copy
+/// of adjacent slots cut at `record_cap`.
 pub(super) fn write_word_request(
     uploads: &mut StagedUploads,
     request: &WordRequest,
@@ -216,30 +214,18 @@ pub(super) fn write_word_request(
     record_cap: SliceBound,
 ) -> Result<(), ShResidencyDrainError> {
     let packed = pack_word_request(request, targets.grid)?;
-    let words = [
-        (&targets.compose_indirection, &packed.compose),
-        (&targets.sampled_indirection, &packed.sampled),
-    ];
-    let zero_spans = |spans: &[WordUploadSpan]| {
-        if disjoint(spans) {
-            spans.iter().filter(|span| is_zero(span)).count()
-        } else {
-            0
-        }
-    };
+    let fills = disjoint(&packed.compose);
+    let filled = |span: &WordUploadSpan| fills && is_zero(span);
     let one_value_spans = request.row_clears.len()
         + request.mover_releases.len()
-        + zero_spans(&packed.compose)
-        + zero_spans(&packed.sampled);
+        + packed.compose.iter().filter(|span| filled(span)).count();
     let fill = targets
         .fill
         .as_ref()
         .filter(|_| one_value_spans >= targets.fill_min_spans.max(1));
     let Some(fill) = fill else {
         write_row_clear_copies(uploads, request, targets, record_cap)?;
-        for (buffer, spans) in words {
-            write_word_copies(uploads, buffer, spans.iter())?;
-        }
+        write_word_copies(uploads, &targets.compose_indirection, packed.compose.iter())?;
         write_moments(uploads, targets, &packed.moments)?;
         return write_mover_release_copies(uploads, request, targets, record_cap);
     };
@@ -259,19 +245,12 @@ pub(super) fn write_word_request(
             uploads.write_span_fill(buffer, fill, 0, &spans)?;
         }
     }
-    let zero_words = words.map(|(buffer, packed)| {
-        let fills = disjoint(packed);
-        let filled = move |span: &&WordUploadSpan| fills && is_zero(span);
-        (buffer, packed, filled)
-    });
-    for (buffer, packed, filled) in &zero_words {
-        spans.clear();
-        for span in packed.iter().filter(filled) {
-            spans.push(span.dense_start, word_index(span.bytes.len() as u64 / 4)?);
-        }
-        if !spans.is_empty() {
-            uploads.write_span_fill(buffer, fill, 0, &spans)?;
-        }
+    spans.clear();
+    for span in packed.compose.iter().filter(|span| filled(span)) {
+        spans.push(span.dense_start, word_index(span.bytes.len() as u64 / 4)?);
+    }
+    if !spans.is_empty() {
+        uploads.write_span_fill(&targets.compose_indirection, fill, 0, &spans)?;
     }
     for (table, cells) in fill_runs(mover_release_slots(request), 4, usize::MAX)
         .chunk_by(|a, b| a.0 == b.0)
@@ -283,9 +262,11 @@ pub(super) fn write_word_request(
         }
         uploads.write_span_fill(targets.mover_table(table), fill, NO_BASE, &spans)?;
     }
-    for (buffer, packed, filled) in &zero_words {
-        write_word_copies(uploads, buffer, packed.iter().filter(|span| !filled(span)))?;
-    }
+    write_word_copies(
+        uploads,
+        &targets.compose_indirection,
+        packed.compose.iter().filter(|span| !filled(span)),
+    )?;
     write_moments(uploads, targets, &packed.moments)
 }
 

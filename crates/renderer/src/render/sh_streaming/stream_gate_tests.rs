@@ -486,7 +486,7 @@ fn production_lands_bounded_and_never_waits() {
         [
             "renderer_capture.rs (capture)",
             "renderer_capture.rs (capture)",
-            "sh_streaming.rs"
+            "sh_streaming/renderer_drain.rs"
         ],
         "only capture lands synchronously"
     );

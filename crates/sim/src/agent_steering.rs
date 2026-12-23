@@ -2108,6 +2108,8 @@ mod mover_alloc_tests;
 mod mover_contact_tests;
 #[cfg(test)]
 mod mover_link_tests;
+#[cfg(test)]
+mod slope_tests;
 
 #[cfg(test)]
 mod held_world_participation {

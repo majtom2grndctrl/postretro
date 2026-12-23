@@ -28,6 +28,7 @@ use crate::movement::mover_carry::{
 use crate::movement::overlap_check::check_own_movement;
 use crate::movement::shove_ledge::{Swept, sweep_held_at_ledge};
 use crate::movement::substrate::cast_capsule_query;
+use crate::movement::surface_follow;
 use crate::movement::swept::{
     StepParams, floor_below, ground_stick_reach, resting_floor, snap_to_floor, step_up,
 };
@@ -512,6 +513,22 @@ fn slide(
     // obstacle blocks horizontal motion AND a walkable surface sits within the
     // step beneath the lifted position. Pure walls skip the lift.
     let horiz = Vec3::new(velocity.x, 0.0, velocity.z);
+    // Grounded motion keeps to the surface; a body shoved off it does not.
+    let falling = velocity.y;
+    let follows = previous_ground.is_grounded() && vertical_velocity <= 0.0;
+    // The face the body is following, from the start pose until the sweep meets
+    // another floor.
+    let mut followed = follows
+        .then(|| {
+            surface_follow::carrying_slope(
+                collision,
+                collision_shape,
+                current_pos,
+                horiz,
+                COS_WALKABLE,
+            )
+        })
+        .flatten();
     if velocity.y <= 0.0
         && let Some(lifted) = step_up(
             collision,
@@ -523,6 +540,10 @@ fn slide(
         )
     {
         current_pos = lifted;
+        followed = None;
+    }
+    if let Some(face) = followed {
+        velocity = surface_follow::along(velocity, face);
     }
 
     // Iterative project-and-advance slide.
@@ -565,22 +586,48 @@ fn slide(
                     }
                 }
                 current_pos += dir * toi;
-                // Project velocity onto the contact plane (slide along surface).
-                let v_dot_n = velocity.dot(normal);
-                velocity -= normal * v_dot_n;
-                crate::movement::knockback::project(knockback_velocity, normal);
-                crate::movement::knockback::project(&mut shove, normal);
+                if follows && normal.y >= COS_WALKABLE {
+                    // A following body turns onto the new floor, and no layer
+                    // loses horizontal speed to it.
+                    velocity.y = 0.0;
+                    knockback_velocity.y = 0.0;
+                    shove.y = 0.0;
+                    followed = surface_follow::is_sloped(normal).then_some(normal);
+                } else {
+                    // Project velocity onto the contact plane (slide along surface).
+                    let v_dot_n = velocity.dot(normal);
+                    velocity -= normal * v_dot_n;
+                    crate::movement::knockback::project(knockback_velocity, normal);
+                    crate::movement::knockback::project(&mut shove, normal);
+                    followed = surface_follow::after_wall(followed, normal);
+                }
+                if let Some(face) = followed {
+                    velocity = surface_follow::along(velocity, face);
+                }
 
                 if toi <= 1e-6 {
                     // Resting contact: nudge off the surface (zero-dt) so the
                     // next iteration's sweep makes tangential progress, rather
-                    // than re-reporting TOI=0 in place.
-                    current_pos += normal * NORMAL_NUDGE;
+                    // than re-reporting TOI=0 in place. Off a slope the body
+                    // stands on it goes straight up: along the normal, a body
+                    // at rest would creep downhill a nudge a tick.
+                    let off = if follows && normal.y >= COS_WALKABLE {
+                        Vec3::Y
+                    } else {
+                        normal
+                    };
+                    current_pos += off * NORMAL_NUDGE;
                 } else {
                     remaining_dt = (remaining_dt - consumed).max(0.0);
                 }
             }
         }
+    }
+
+    // Following is this step's path, never momentum: a crest launches nobody,
+    // and running off a downhill edge falls as from level ground.
+    if followed.is_some() {
+        velocity.y = falling.min(0.0);
     }
 
     // Ground-stick: snap the capsule down onto a walkable floor within the step

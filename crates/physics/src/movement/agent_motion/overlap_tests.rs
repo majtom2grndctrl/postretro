@@ -299,7 +299,7 @@ fn the_agent_controller_writes_no_body_position_outside_a_swept_move() {
         "current_pos = lifted;",
         "current_pos += velocity * remaining_dt;",
         "current_pos += dir * toi;",
-        "current_pos += normal * NORMAL_NUDGE;",
+        "current_pos += off * NORMAL_NUDGE;",
         "current_pos = snapped;",
     ];
     let mut writes: Vec<&str> = controller_source()

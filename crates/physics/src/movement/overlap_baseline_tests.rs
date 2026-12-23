@@ -1,5 +1,4 @@
-// Legitimate motion keeps the displacement recorded before the tick overlap
-// invariant converted the substrate's unswept moves.
+// Legitimate motion keeps its recorded displacement, tick by tick.
 // See: context/lib/movement.md §1
 
 use glam::{Vec2, Vec3};
@@ -25,8 +24,8 @@ struct Scenario {
     world: CollisionWorld,
     start: Vec3,
     input: MovementInput,
-    /// Rows of `[x, y, z, embedded]` recorded at b0a5c0f; `embedded` is 1 on a
-    /// tick whose pose overlapped static geometry there.
+    /// Rows of `[x, y, z, embedded]`; `embedded` is 1 on a tick whose
+    /// pose overlapped static geometry when it was recorded.
     recorded: &'static [[f32; 4]],
 }
 
@@ -265,7 +264,7 @@ fn a_run_across_coplanar_seams_keeps_its_recorded_displacement() {
 }
 
 #[test]
-#[ignore = "prints the baseline tables; run on demand only at b0a5c0f behaviour"]
+#[ignore = "prints the baseline tables; read the header of `overlap_baseline_tracks` first"]
 fn print_displacement_baseline() {
     let desc = descriptor();
     for scenario in scenarios(&desc) {

@@ -20,6 +20,7 @@ pub mod overlap_check;
 mod push;
 mod shove_ledge;
 mod substrate;
+mod surface_follow;
 pub mod swept;
 mod swim_transition;
 mod vault;
@@ -576,6 +577,8 @@ mod overlap_baseline_tracks;
 mod overlap_tests;
 #[cfg(test)]
 mod push_tests;
+#[cfg(test)]
+mod slope_tests;
 #[cfg(test)]
 mod swim_tests;
 #[cfg(test)]

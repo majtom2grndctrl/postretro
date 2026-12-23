@@ -147,6 +147,15 @@ impl Geometry {
         self
     }
 
+    /// The same geometry turned about the world's Y axis.
+    pub(super) fn turned(mut self, yaw: f32) -> Self {
+        let turn = Quat::from_rotation_y(yaw);
+        for point in &mut self.points {
+            *point = turn * *point;
+        }
+        self
+    }
+
     pub(super) fn build(self) -> CollisionWorld {
         CollisionWorld::from_triangles_for_test(self.points, self.tris)
     }

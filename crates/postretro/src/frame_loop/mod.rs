@@ -746,25 +746,20 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 };
                 let predict_scope = prediction_cpu.scope(cpu_timing::PredictionStage::Wieldable);
                 let (accepted_switch, repointed) = {
-                    let hit_zone_store = &app
+                    let session = app
                         .session
                         .as_ref()
-                        .expect("connected client session installed")
-                        .hit_zone_store;
-                    sim::simulate_client_wieldable_tick(
-                        script_ctx.registry.clone(),
+                        .expect("connected client session installed");
+                    crate::client_weapon::client_equip_tick(
+                        &script_ctx.registry,
                         &app.collision_world,
-                        hit_zone_store,
+                        &session.hit_zone_store,
+                        session.net_endpoint.as_ref(),
                         local_pawn,
                         app.switching.block_during_reload,
-                        command.select_slot,
-                        command.fire_button,
-                        command.reload,
+                        &command,
                         frame_anim_time,
                         tick_dt,
-                        // No host speed reaches this client yet, and its own
-                        // registry's is never evaluated.
-                        postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED,
                     )
                 };
                 drop(predict_scope);

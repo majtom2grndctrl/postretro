@@ -114,6 +114,7 @@ impl LifeFixture {
                 carried: None,
                 weapon,
                 hold_tuning: false,
+                host: None,
             },
         );
         ctx.registry = fixture.host.clone();

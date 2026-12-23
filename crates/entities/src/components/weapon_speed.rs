@@ -1,5 +1,6 @@
 // Weapon speeds in force on a wielder: how fast it switches and reloads,
-// whichever weapon it holds. Host-only and never replicated.
+// whichever weapon it holds. Host-only: a client's pawn never carries
+// the component, and learns its own switch speed from its tuning payload.
 // See: context/lib/entity_model.md §Components · context/lib/scripting.md §11 (Adopters)
 
 use serde::{Deserialize, Serialize};

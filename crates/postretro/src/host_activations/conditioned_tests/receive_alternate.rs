@@ -9,7 +9,7 @@ use postretro_entities::presentation_binding::{
     PresentationBindingKey, PresentationBindingResolver,
 };
 use postretro_entities::{EntityTypeDescriptor, ScriptCtx, SlotValue};
-use postretro_foundation::{ActivationCursor, ActivationPhase};
+use postretro_foundation::{ActivationCursor, ActivationPhase, Seat};
 use postretro_sim::scripting_systems::ui_proxy::PlayerHudStatePublisher;
 
 pub(super) struct NoBindings;
@@ -33,14 +33,16 @@ pub(super) struct SnapshotReceive {
     pub(super) endpoint: netcode::NetEndpoint,
     /// The client's own descriptor table. Admission gates on mod id, never on
     /// content version, so it may differ from the host's.
-    client_descriptors: Vec<EntityTypeDescriptor>,
+    pub(super) client_descriptors: Vec<EntityTypeDescriptor>,
     /// While set, Control tuning waits in `held_tuning` instead of installing,
     /// as when its resend is still in flight on a lossy link.
     hold_tuning: bool,
     held_tuning: Vec<Vec<u8>>,
+    /// Every tuning payload the client received, in order, held ones included.
+    pub(super) received_tuning: Vec<Vec<u8>>,
     pub(super) set: netcode::ReplicableSet,
     pub(super) last_snapshot_tick: Option<u32>,
-    ctx: ScriptCtx,
+    pub(super) ctx: ScriptCtx,
     hud: PlayerHudStatePublisher,
     pub(super) control_installs: usize,
     pub(super) local_applies: usize,
@@ -67,6 +69,7 @@ impl SnapshotReceive {
             self.endpoint.demote_client_state(registry);
         }
         if let wire::ServerControlMessage::Tuning(bytes) = message {
+            self.received_tuning.push(bytes.clone());
             if self.hold_tuning {
                 self.held_tuning.push(bytes.clone());
             } else {
@@ -108,6 +111,23 @@ pub(super) struct ReceiveSetup {
     pub(super) weapon: WeaponDescriptor,
     /// Hold Control tuning on the client until [`Fixture::release_tuning`].
     pub(super) hold_tuning: bool,
+    /// The host's store and the shooter's seat in it, for scenarios whose host
+    /// evaluates stats. The client keeps its own table.
+    pub(super) host: Option<HostSession>,
+}
+
+/// What a listen host holds before a client enters participation.
+pub(super) struct HostSession {
+    pub(super) ctx: ScriptCtx,
+    pub(super) seat: Seat,
+    pub(super) seed: Option<HostJoinSeed>,
+}
+
+/// A buffered join seed and the identities it is matched against.
+pub(super) struct HostJoinSeed {
+    pub(super) ledger: postretro_scripting_core::store_identity::StoreIdentityLedger,
+    pub(super) committed: BTreeSet<String>,
+    pub(super) values: BTreeMap<String, wire::JoinSeedValue>,
 }
 
 /// The dev mod's script context and its registered entity descriptors.
@@ -134,6 +154,15 @@ pub(super) fn descriptor_named(
         .clone()
 }
 
+/// The environment every fixture host simulates under.
+pub(super) fn host_environment() -> postretro_combat_model::EnvironmentTuning {
+    postretro_combat_model::EnvironmentTuning {
+        level_gravity: 0.0,
+        fluids: Default::default(),
+        status_names: Vec::new(),
+    }
+}
+
 impl Fixture {
     fn with_received_dev_weapon(canonical: &str) -> Self {
         let (ctx, entities) = dev_mod_descriptors();
@@ -151,6 +180,7 @@ impl Fixture {
                 carried: None,
                 weapon: weapon.weapon.unwrap(),
                 hold_tuning: false,
+                host: None,
             },
         );
         fixture.idle(0, 20);
@@ -176,32 +206,16 @@ impl Fixture {
             .unwrap();
         ctx.registry = fixture.local.clone();
         let mut set = netcode::ReplicableSet::default();
-        let pawn = netcode::host_handle_accept_descriptor_at_placement(
-            &mut fixture.host.borrow_mut(),
-            &mut fixture.allocator,
-            &mut set,
-            &mut fixture.slot_pawns,
-            &mut fixture.queues,
-            &mut fixture.owners,
-            &mut fixture.weapon_owners,
-            &mut fixture.open,
-            &mut fixture.pending,
-            &mut fixture.weaponless,
-            CLIENT,
-            &[crate::scripting::map_entity::MapEntity {
-                map_ordinal: None,
-                classname: "player_spawn".into(),
-                origin: Vec3::ZERO,
-                angles: Vec3::ZERO,
-                key_values: Default::default(),
-                tags: Vec::new(),
-            }],
-            0,
-            &fixture.descriptors,
-            None,
-            setup.carried.as_ref(),
-        )
-        .expect("real slot admission composes the remote player's loadout");
+        if let Some(session) = setup.host {
+            let mut host_ctx = session.ctx;
+            host_ctx.registry = fixture.host.clone();
+            sim::weapon_speeds::WeaponSpeeds::install(&host_ctx);
+            fixture.host_ctx = Some(host_ctx);
+            fixture.shooter_seat = Some(session.seat);
+            fixture.join_seed = session.seed;
+        }
+        let seat = fixture.shooter_seat;
+        let pawn = fixture.enter_participation(&mut set, CLIENT, seat, setup.carried.as_ref());
         fixture.host_actors.pawn = pawn;
         fixture.host_actors.weapon = fixture
             .host
@@ -210,37 +224,6 @@ impl Fixture {
             .unwrap()
             .active_wieldable()
             .unwrap();
-        // The fixture host simulates under `EnvironmentView::level_only(0.0)`.
-        let tuning = netcode::tuning_payload_for_pawn(
-            &fixture.host.borrow(),
-            pawn,
-            &fixture.descriptors,
-            None,
-            &postretro_combat_model::EnvironmentTuning {
-                level_gravity: 0.0,
-                fluids: Default::default(),
-                status_names: Vec::new(),
-            },
-            &fixture
-                .descriptors
-                .iter()
-                .filter_map(|descriptor| descriptor.life_states.as_ref())
-                .flat_map(|block| block.states.keys().cloned())
-                .collect::<BTreeSet<_>>()
-                .into_iter()
-                .collect::<Vec<_>>(),
-            fixture
-                .descriptors
-                .iter()
-                .find_map(|descriptor| descriptor.life_states.as_ref())
-                .map_or(0, |block| block.table_revision),
-        );
-        netcode::host_send_tuning_if_changed(
-            &mut fixture.server,
-            &mut Default::default(),
-            CLIENT,
-            tuning,
-        );
         let endpoint = netcode::NetEndpoint::from_role(
             &netcode::NetRole::Connect {
                 addr: std::net::SocketAddr::from((Ipv4Addr::LOCALHOST, 1)),
@@ -254,6 +237,7 @@ impl Fixture {
             client_descriptors: setup.client_descriptors,
             hold_tuning: setup.hold_tuning,
             held_tuning: Vec::new(),
+            received_tuning: Vec::new(),
             set,
             last_snapshot_tick: None,
             hud: PlayerHudStatePublisher::new(ctx.clone()),
@@ -313,6 +297,107 @@ impl Fixture {
             .replication
             .current_baseline_id(fixture.pawn_network());
         fixture
+    }
+
+    /// Participation entry in production's order: a buffered join seed's
+    /// values, the pawn, its seat, then the payload its speeds are read into.
+    pub(super) fn enter_participation(
+        &mut self,
+        set: &mut netcode::ReplicableSet,
+        client_id: u64,
+        seat: Option<Seat>,
+        carried: Option<&postretro_combat_model::CarriedState>,
+    ) -> EntityId {
+        if let Some(seed) = self.join_seed.take() {
+            self.apply_join_seed(seed);
+        }
+        let pawn = netcode::host_handle_accept_descriptor_at_placement(
+            &mut self.host.borrow_mut(),
+            &mut self.allocator,
+            set,
+            &mut self.slot_pawns,
+            &mut self.queues,
+            &mut self.owners,
+            &mut self.weapon_owners,
+            &mut self.open,
+            &mut self.pending,
+            &mut self.weaponless,
+            client_id,
+            &[crate::scripting::map_entity::MapEntity {
+                map_ordinal: None,
+                classname: "player_spawn".into(),
+                origin: Vec3::ZERO,
+                angles: Vec3::ZERO,
+                key_values: Default::default(),
+                tags: Vec::new(),
+            }],
+            0,
+            &self.descriptors,
+            None,
+            carried,
+        )
+        .expect("real slot admission composes the remote player's loadout");
+        if let Some(seat) = seat {
+            self.host.borrow_mut().bind_pawn_seat(pawn, seat);
+        }
+        let (life_state_names, life_state_revision) = self.host_life_state_table();
+        // The fixture host simulates under `EnvironmentView::level_only(0.0)`.
+        let tuning = netcode::tuning_payload_for_pawn(
+            &self.host.borrow(),
+            pawn,
+            &self.descriptors,
+            None,
+            &host_environment(),
+            &life_state_names,
+            life_state_revision,
+        );
+        let mut unprimed = Default::default();
+        let last_tuning = self
+            .switch_receive
+            .as_mut()
+            .map_or(&mut unprimed, |switch| &mut switch.last_tuning);
+        netcode::host_send_tuning_if_changed(&mut self.server, last_tuning, client_id, tuning);
+        pawn
+    }
+
+    /// Write a join seed's values to the shooter's seat, as the host does at
+    /// entry, or when a seed lands after it.
+    pub(super) fn apply_join_seed(&mut self, seed: HostJoinSeed) {
+        crate::apply_host_join_seed(
+            self.host_ctx.as_ref().expect("a seed needs a host store"),
+            &mut self.host.borrow_mut(),
+            Some(&seed.ledger),
+            &seed.committed,
+            self.shooter_seat.expect("a seed needs a seat"),
+            seed.values,
+        );
+    }
+
+    /// The life-state names and revision the host's payloads carry: its
+    /// registry's, or without a host context every declared name, sorted and
+    /// deduplicated, under the first block's revision.
+    pub(super) fn host_life_state_table(&self) -> (Vec<String>, u8) {
+        if let Some(ctx) = self.host_ctx.as_ref() {
+            let data = ctx.data_registry.borrow();
+            return (
+                data.life_state_names.clone(),
+                data.life_state_table_revision,
+            );
+        }
+        let blocks = || {
+            self.descriptors
+                .iter()
+                .filter_map(|descriptor| descriptor.life_states.as_ref())
+        };
+        let names = blocks()
+            .flat_map(|block| block.states.keys().cloned())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        (
+            names,
+            blocks().next().map_or(0, |block| block.table_revision),
+        )
     }
 
     pub(super) fn hold_tuning_updates(&mut self) {
@@ -468,9 +553,10 @@ impl Fixture {
         let Some(receive) = self.receive.as_mut() else {
             return;
         };
+        let host_ctx = self.host_ctx.as_ref().unwrap_or(&receive.ctx);
         let sampled = netcode::host_replicate(
             &self.host.borrow(),
-            &receive.ctx.slot_table.borrow(),
+            &host_ctx.slot_table.borrow(),
             &Default::default(),
             &Default::default(),
             &Default::default(),

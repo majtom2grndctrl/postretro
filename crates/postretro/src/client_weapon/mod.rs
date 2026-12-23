@@ -1,10 +1,12 @@
 // Fixed-command client weapon prediction, rendered-pose presentation, switch
 // settlement and the active-slot re-sync.
 // See: context/lib/networking.md §Combat authority · context/lib/input.md
+mod equip;
 mod frame;
 mod reconcile;
 mod slot_resync;
 mod switch_declaration;
+pub(crate) use equip::client_equip_tick;
 pub(crate) use frame::{ClientWeaponFrame, TickAim};
 #[cfg(test)]
 pub(crate) use slot_resync::ACTIVE_SLOT_RESYNC_WINDOW_SECS;

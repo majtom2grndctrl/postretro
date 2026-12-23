@@ -979,6 +979,21 @@ impl NetEndpoint {
         }
     }
 
+    /// The speed this client's own pawn switches weapons at, from the installed
+    /// tuning payload. Neutral before one installs. A client reads it at each
+    /// press and keeps no copy, so the speed drops with the payload at demotion
+    /// and level unload. It never reads a local speed: only the host evaluates.
+    pub fn client_weapon_switch_speed(&self) -> f32 {
+        match self {
+            Self::Client { tuning, .. } => tuning.as_deref(),
+            Self::Host { .. } => None,
+        }
+        .map_or(
+            postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED,
+            |payload| payload.weapon_switch_speed,
+        )
+    }
+
     /// Install a host tuning payload. A pawn tuning change rematerializes the
     /// armed local pawn: the first payload composes its inventory (a pawn armed
     /// before it holds none), and a later one merges into the live inventory

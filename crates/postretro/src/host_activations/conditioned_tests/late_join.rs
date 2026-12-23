@@ -62,6 +62,7 @@ impl Fixture {
                 carried: Some(carried),
                 weapon: weapons[CARRIED_SLOT].weapon.clone().unwrap(),
                 hold_tuning: true,
+                host: None,
             },
         );
         assert_eq!(fixture.host_active_slot(), CARRIED_SLOT);
@@ -165,18 +166,16 @@ impl Fixture {
         command.input_tick = tick;
 
         let pawn = self.local.borrow().local_player_movement_pawn();
-        let (accepted_switch, _) = sim::simulate_client_wieldable_tick(
-            self.local.clone(),
+        let (accepted_switch, _) = crate::client_weapon::client_equip_tick(
+            &self.local,
             &self.world,
             &self.zones,
+            self.receive.as_ref().map(|receive| &receive.endpoint),
             pawn,
             false,
-            command.select_slot,
-            command.fire_button,
-            command.reload,
+            &command,
             0.0,
             DT,
-            postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED,
         );
         if let Some(switch) = accepted_switch {
             self.declare_switch(SwitchDeclaration::accepted(switch), tick);

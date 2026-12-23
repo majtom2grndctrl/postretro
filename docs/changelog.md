@@ -264,6 +264,9 @@ someone holding the previous version's bundle takes.
 - `postretro dist` ships the levels named in a file your `start-script.luau`
   requires. Before, only paths written in the start script itself counted, and
   the others were left out with no error.
+- A weapon whose raise was cut short by a switch or a drop no longer keeps the
+  rest of that raise as fire cooldown. Before, it could not fire for that long
+  the next time it was raised.
 
 ## 0.3.0 — 2026-12-12
 

@@ -921,6 +921,16 @@ mod ordering;
 mod shipped;
 #[path = "switch_timing_speed.rs"]
 mod speed;
+#[path = "switch_timing_speed_agreement.rs"]
+mod speed_agreement;
+#[path = "switch_timing_speed_delivery.rs"]
+mod speed_delivery;
+#[path = "switch_timing_speed_fixture.rs"]
+mod speed_fixture;
+#[path = "switch_timing_speed_latched.rs"]
+mod speed_latched;
+#[path = "switch_timing_speed_lifecycle.rs"]
+mod speed_lifecycle;
 #[path = "switch_timing_teardown.rs"]
 mod teardown;
 

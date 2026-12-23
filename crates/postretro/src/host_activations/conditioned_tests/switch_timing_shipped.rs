@@ -19,7 +19,10 @@ struct Shipped {
 
 impl Shipped {
     fn new() -> Self {
-        let mut fixture = Fixture::with_slot_timings(TIMINGS, LinkConfig::perfect());
+        Self::over(Fixture::with_slot_timings(TIMINGS, LinkConfig::perfect()))
+    }
+
+    fn over(mut fixture: Fixture) -> Self {
         let spare = netcode::NetEndpoint::from_role(
             &netcode::NetRole::Connect {
                 addr: std::net::SocketAddr::from((Ipv4Addr::LOCALHOST, 1)),
@@ -44,18 +47,17 @@ impl Shipped {
 
     /// The equip pass and declaration of one connected-client frame tick.
     fn tick(&mut self, tick: u32, select: Option<usize>) {
-        let (accepted, _) = sim::simulate_client_wieldable_tick(
-            self.fixture.local.clone(),
+        let command = select.map_or_else(neutral, selecting);
+        let (accepted, _) = crate::client_weapon::client_equip_tick(
+            &self.fixture.local,
             &self.fixture.world,
             &self.fixture.zones,
+            self.app.session.as_ref().unwrap().net_endpoint.as_ref(),
             Some(self.fixture.local_actors.pawn),
             false,
-            select,
-            neutral().fire_button,
-            false,
+            &command,
             0.0,
             DT,
-            postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED,
         );
         if let Some(switch) = accepted {
             self.app.client_declare_switch(switch, tick);
@@ -154,6 +156,46 @@ fn shipped_declaration_carries_the_latched_pair() {
             .collect::<Vec<_>>(),
         [0, 0, 2, 1]
     );
+}
+
+// The app's own press and declaration, at speeds the host sent.
+#[test]
+fn shipped_declaration_carries_the_pair_latched_at_the_payloads_speed() {
+    use wire::SwitchDeclarationKind::Switch;
+    let mut fixture = Fixture::with_switch_stat(TIMINGS, LinkConfig::perfect());
+    let next = fixture.settle_switch_stat(3.0, 90);
+    let quadrupled = fixture.last_received_tuning();
+    fixture.settle_switch_stat(1.0, next);
+    let mut shipped = Shipped::over(fixture);
+
+    // Speed 2: 100 ms down and 50 ms up run as 50 and 25.
+    shipped.tick(300, Some(1));
+    assert_eq!(shipped.declared(), (1, 300, Switch, equip(50, 25)));
+
+    // Speed 4 lands under the running lower. A re-target keeps that lower and
+    // takes the third weapon's 300 ms raise at the new speed.
+    let descriptors = shipped.fixture.descriptors.clone();
+    let session = shipped.app.session.as_mut().unwrap();
+    session
+        .net_endpoint
+        .as_mut()
+        .unwrap()
+        .install_tuning_payload(
+            &quadrupled,
+            &mut shipped.fixture.local.borrow_mut(),
+            &descriptors,
+        );
+    shipped.tick(301, Some(2));
+    assert_eq!(shipped.active_slot(), 0);
+    assert_eq!(shipped.declared(), (2, 301, Switch, equip(50, 75)));
+    // The lower's third tick ends it. The next press latches both at speed 4.
+    shipped.tick(302, None);
+    assert_eq!(shipped.active_slot(), 2);
+    for tick in 303..310 {
+        shipped.tick(tick, None);
+    }
+    shipped.tick(310, Some(3));
+    assert_eq!(shipped.declared(), (3, 310, Switch, equip(0, 175)));
 }
 
 #[test]

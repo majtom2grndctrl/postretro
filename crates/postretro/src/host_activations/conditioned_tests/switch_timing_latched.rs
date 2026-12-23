@@ -13,7 +13,7 @@ fn equip(lower_ms: u32, raise_ms: u32) -> EquipDurations {
 }
 
 /// The client's hand and the state and total of the weapon in it.
-fn owner(fixture: &Fixture) -> (Inventory, WieldableState, u32) {
+pub(super) fn owner(fixture: &Fixture) -> (Inventory, WieldableState, u32) {
     let registry = fixture.local.borrow();
     let inventory = registry
         .get_component::<Inventory>(fixture.local_actors.pawn)
@@ -28,21 +28,21 @@ fn owner(fixture: &Fixture) -> (Inventory, WieldableState, u32) {
 /// What the client's own machine did with one switch: the tick it repointed,
 /// the raise it then began and the tick that raise ended.
 #[derive(Debug, PartialEq, Eq)]
-struct OwnerSwitch {
-    repoint: u32,
-    raise_ms: u32,
-    raised: u32,
+pub(super) struct OwnerSwitch {
+    pub(super) repoint: u32,
+    pub(super) raise_ms: u32,
+    pub(super) raised: u32,
 }
 
 /// Step until the client holds `slot` ready, pressing it on the first tick.
-fn press_until_ready(fixture: &mut Fixture, slot: usize, from: u32) -> OwnerSwitch {
+pub(super) fn press_until_ready(fixture: &mut Fixture, slot: usize, from: u32) -> OwnerSwitch {
     fixture.step(from, selecting(slot));
     wait_until_ready(fixture, slot, from + 1, |_, _| {})
 }
 
 /// Step from `next` until the client holds `slot` ready. `observe` sees each
 /// tick before the repoint.
-fn wait_until_ready(
+pub(super) fn wait_until_ready(
     fixture: &mut Fixture,
     slot: usize,
     next: u32,
@@ -70,7 +70,7 @@ fn wait_until_ready(
 
 /// The host admits the first start and reload exactly where the owner's raise
 /// of `slot` ended.
-fn assert_host_raise_ends(fixture: &Fixture, slot: usize, raised: u32) {
+pub(super) fn assert_host_raise_ends(fixture: &Fixture, slot: usize, raised: u32) {
     let weapon = fixture
         .host
         .borrow()

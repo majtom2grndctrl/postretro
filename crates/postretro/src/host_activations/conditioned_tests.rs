@@ -302,8 +302,18 @@ fn actors(registry: &mut EntityRegistry, descriptor: &WeaponDescriptor, host: bo
 }
 
 struct Fixture {
-    /// Only respawn scenarios move the tick prelude ahead of command admission.
-    respawn_ctx: Option<postretro_entities::ScriptCtx>,
+    /// The host's own script context, for scenarios whose host reads its store
+    /// or respawn queue. With one, the tick prelude runs ahead of command
+    /// admission, as production's does.
+    host_ctx: Option<postretro_entities::ScriptCtx>,
+    /// The seat the shooter's pawn binds to at each participation entry.
+    shooter_seat: Option<postretro_foundation::Seat>,
+    /// The join seed the next participation entry consumes.
+    join_seed: Option<receive_alternate::HostJoinSeed>,
+    /// The listen host's own player presses drop on the next host tick.
+    host_player_drops: bool,
+    /// Every datagram put on a downlink, by client, once a scenario taps it.
+    downlink_tap: Option<Vec<(u64, Vec<u8>)>>,
     life_owner_adoptions: Vec<(u32, netcode::LocalTeleportAdoption)>,
     life_observed: Vec<(u32, netcode::ObservedTeleport)>,
     life_forward_teleports: Vec<postretro_physics::movement::TeleportEvent>,
@@ -445,7 +455,11 @@ impl Fixture {
         let mut down_link = link;
         down_link.seed ^= 0x5a5a;
         let mut fixture = Self {
-            respawn_ctx: None,
+            host_ctx: None,
+            shooter_seat: None,
+            join_seed: None,
+            host_player_drops: false,
+            downlink_tap: None,
             life_owner_adoptions: Vec::new(),
             life_observed: Vec::new(),
             life_forward_teleports: Vec::new(),
@@ -598,6 +612,13 @@ impl Fixture {
             }
         }
         let downlink = self.server.packets_to_send(self.shooter_client_id);
+        if let Some(tap) = self.downlink_tap.as_mut() {
+            tap.extend(
+                downlink
+                    .iter()
+                    .map(|packet| (self.shooter_client_id, packet.to_vec())),
+            );
+        }
         if self.cut_down {
             self.cut_down_packets += downlink.len();
         } else {
@@ -836,18 +857,16 @@ impl Fixture {
         command.input_tick = tick;
         // Match the real main loop: equip/switch first, fixed activation second,
         // spatial resolution last. This catches accidental double advancement.
-        let (accepted_switch, _) = sim::simulate_client_wieldable_tick(
-            self.local.clone(),
+        let (accepted_switch, _) = crate::client_weapon::client_equip_tick(
+            &self.local,
             &self.world,
             &self.zones,
+            self.receive.as_ref().map(|receive| &receive.endpoint),
             Some(self.local_actors.pawn),
             false,
-            command.select_slot,
-            command.fire_button,
-            command.reload,
+            command,
             0.0,
             DT,
-            postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED,
         );
         // Production declares an accepted switch on Input just before the
         // command it was made on, stamped with that command's tick.
@@ -1024,7 +1043,7 @@ impl Fixture {
             before(self);
         }
         let pending_start = self
-            .respawn_ctx
+            .host_ctx
             .as_ref()
             .map(|ctx| self.begin_host_tick(Some(ctx)));
         let retained_before = self
@@ -1074,16 +1093,23 @@ impl Fixture {
         self.host_active.push((self.tick, active));
         let mut commands = Vec::new();
         for resolved in resolved {
-            self.playout
-                .push((self.tick, resolved.client_tick, resolved.source));
-            if let Some(start) = resolved.rejected_activation {
+            // A second seated client's commands run, but the records below follow
+            // the shooter alone.
+            let shooters = resolved.client_id == self.shooter_client_id;
+            if shooters {
+                self.playout
+                    .push((self.tick, resolved.client_tick, resolved.source));
+            }
+            if let Some(start) = resolved.rejected_activation.filter(|_| shooters) {
                 let why = self
                     .queues
                     .lane_refusal(self.shooter_client_id, start)
                     .expect("the lane names why it refused a start");
                 self.lane_refusals.push((self.tick, start, why));
             }
-            self.resolved_commands.push((self.tick, resolved.clone()));
+            if shooters {
+                self.resolved_commands.push((self.tick, resolved.clone()));
+            }
             let mut registry = self.host.borrow_mut();
             if let Some(vault) = self.vault_ticks.clone() {
                 set_vault(
@@ -1123,7 +1149,7 @@ impl Fixture {
             commands.push(command);
         }
         // The production drop route: each remote drop press becomes a touch-stage edge.
-        let drops: std::collections::HashMap<_, _> = commands
+        let mut drops: std::collections::HashMap<_, _> = commands
             .iter()
             .filter(|remote| remote.command.drop_pressed)
             .map(|remote| {
@@ -1133,6 +1159,10 @@ impl Fixture {
                 )
             })
             .collect();
+        if std::mem::take(&mut self.host_player_drops) {
+            let pawn = self.host.borrow().local_player_movement_pawn().unwrap();
+            drops.insert(crate::trigger_system::PlayerId::Local(pawn), true);
+        }
         let factions = postretro_entities::FactionRegistry::default();
         let sentiment = RefCell::new(postretro_entities::FactionSentimentState::default());
         let started = started.unwrap_or_else(|| {
@@ -1234,7 +1264,6 @@ impl Fixture {
             |_, _, _| None,
             |_| {},
         );
-        self.resend_switch_tuning();
         netcode::host_settle_switches(
             &mut self.host.borrow_mut(),
             &mut self.server,
@@ -1242,6 +1271,7 @@ impl Fixture {
             &mut self.queues,
             &mut self.weapon_owners,
         );
+        self.resend_switch_tuning();
         self.publish_receive_snapshots();
         self.tick = self.tick.wrapping_add(1);
     }

@@ -686,8 +686,9 @@ fn replace_client_tuning(
         }
     };
     // An environment-only change (the host's level gravity) applies on arrival:
-    // prediction and replay read it from the installed payload. The generation
-    // holds so the pawn's live movement component is not rebuilt for it.
+    // prediction and replay read it from the installed payload, as the next
+    // switch press reads a changed switch speed. The generation holds so the
+    // pawn's live movement component is not rebuilt for either.
     if previous
         .as_deref()
         .is_none_or(|previous| !previous.same_pawn_tuning(&payload))
@@ -2003,8 +2004,10 @@ pub fn client_sample_interpolation_at(
 /// descriptor refresh retunes existing instances, while loadout changes wait for
 /// the next pawn install. `environment` is the host's current level state
 /// ([`host_environment_tuning`]), shared by every pawn's payload. The payload's
-/// `spawn_active_slot` is the inventory's composition-time selection. The net
-/// crate carries the resulting JSON bytes without learning this vocabulary.
+/// `spawn_active_slot` is the inventory's composition-time selection, and its
+/// `weapon_switch_speed` the speed last evaluated for the pawn: never the reload
+/// speed, because a client predicts no reload. The net crate carries the
+/// resulting JSON bytes without learning this vocabulary.
 pub fn tuning_payload_for_pawn(
     registry: &EntityRegistry,
     pawn: EntityId,
@@ -2093,7 +2096,10 @@ pub fn tuning_payload_for_pawn(
         .get_component::<Inventory>(pawn)
         .map_or(0, |inventory| inventory.spawn_active_slot);
     let mut payload = TuningPayload::new(movement, wieldables, environment.clone())
-        .with_spawn_active_slot(spawn_active_slot);
+        .with_spawn_active_slot(spawn_active_slot)
+        .with_weapon_switch_speed(postretro_entities::components::weapon_speed::switch_speed(
+            registry, pawn,
+        ));
     payload.life_state_names =
         tuning_payload::project_player_life_state_names(descriptors, life_state_names);
     payload.life_state_table_revision = life_state_table_revision;

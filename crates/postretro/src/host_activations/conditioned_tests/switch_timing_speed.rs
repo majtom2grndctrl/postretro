@@ -3,42 +3,16 @@
 // weapon's authored timing on every tick.
 // See: context/lib/entity_model.md §5 · context/lib/scripting.md §11 (Adopters)
 use super::*;
-use postretro_entities::{
-    ReplicationScope, ScriptCtx, SlotOwnership, SlotRecord, SlotSchema, SlotType, SlotValue,
-};
-use postretro_foundation::{
-    IrNode, IrValue, NumberOrIr, ReloadStyle, Seat, WeaponResource, WeaponSpeedDescriptor,
-};
+use postretro_entities::ScriptCtx;
+use postretro_foundation::{NumberOrIr, ReloadStyle, WeaponResource, WeaponSpeedDescriptor};
 use postretro_scripting_core::refresh_plan::{
     apply_descriptor_refresh_plan, plan_descriptor_refresh,
 };
 use sim::ReloadOutcome;
 use sim::weapon_speeds::WeaponSpeeds;
+use speed_fixture::{LOADER, SEAT, declare_skills, set_seat_skill, skilled};
 
-const HANDS: &str = "skills.quickHands";
-const LOADER: &str = "skills.quickReload";
 const PRESS: u32 = 130;
-const SEAT: Seat = Seat(1);
-
-/// `read(slot).plus(1)`.
-fn skill(name: &str) -> Option<NumberOrIr> {
-    Some(NumberOrIr::Ir(IrNode::Add {
-        a: Box::new(IrNode::Input {
-            name: name.to_string(),
-            owner: None,
-        }),
-        b: Box::new(IrNode::Const {
-            value: IrValue::Number(1.0),
-        }),
-    }))
-}
-
-fn skilled() -> Option<WeaponSpeedDescriptor> {
-    Some(WeaponSpeedDescriptor {
-        switch: skill(HANDS),
-        reload: skill(LOADER),
-    })
-}
 
 /// The player's descriptor gains `weapon_speed` and every weapon a four-round
 /// magazine reloading over `reload_ms`, through a hot reload on the host. The
@@ -51,21 +25,7 @@ fn install(
 ) -> ScriptCtx {
     let mut ctx = ScriptCtx::new();
     ctx.registry = fixture.host.clone();
-    for name in [HANDS, LOADER] {
-        let record = SlotRecord::new(SlotSchema {
-            slot_type: SlotType::Number,
-            default: Some(SlotValue::Number(0.0)),
-            range: None,
-            persist: false,
-            readonly: false,
-            ownership: SlotOwnership::Mod,
-            network: ReplicationScope::None,
-            per_owner: true,
-            accumulate: None,
-        });
-        let mut table = ctx.slot_table.borrow_mut();
-        table.insert(name.to_string(), record).unwrap();
-    }
+    declare_skills(&mut ctx.slot_table.borrow_mut());
     let mut edited = fixture.descriptors.clone();
     for descriptor in &mut edited {
         if descriptor.movement.is_some() {
@@ -88,20 +48,14 @@ fn install(
             .borrow_mut()
             .replace_entity_types(edited.clone());
     }
-    fixture.descriptors = edited;
+    // The registry stamps life-state ids into what it commits.
+    fixture.descriptors = ctx.data_registry.borrow().entities.clone();
     WeaponSpeeds::install(&ctx);
+    fixture.host_ctx = Some(ctx.clone());
     let pawn = fixture.host_actors.pawn;
     fixture.host.borrow_mut().bind_pawn_seat(pawn, SEAT);
     edit_host_weapon(fixture, |weapon| weapon.magazine = 0);
     ctx
-}
-
-fn set_skill(ctx: &ScriptCtx, name: &str, value: f32) {
-    ctx.slot_table
-        .borrow_mut()
-        .get_mut(name)
-        .unwrap()
-        .set_per_seat_value(SEAT, SlotValue::Number(value));
 }
 
 fn edit_host_weapon(fixture: &Fixture, edit: impl FnOnce(&mut WeaponComponent)) {
@@ -183,7 +137,7 @@ fn remote_reload_runs_composed_and_meter_follows() {
         for (style, reload_ms, landed) in cases {
             let mut fixture = Fixture::with_switch_timing(50, 50, link);
             let ctx = install(&mut fixture, skilled(), reload_ms, style);
-            set_skill(&ctx, LOADER, 0.5);
+            set_seat_skill(&ctx, SEAT, LOADER, 0.5);
             let meters = run(&mut fixture, PRESS + 120, reload_at(PRESS));
 
             let per_shell = style == ReloadStyle::PerShell;
@@ -222,6 +176,7 @@ fn speeds_at_one_change_no_tick() {
     for link in [LinkConfig::perfect(), mandated_link()] {
         let trace = |weapon_speed| {
             let mut fixture = Fixture::with_switch_timing(100, 200, link);
+            let installs = fixture.receive.as_ref().unwrap().control_installs;
             let _ctx = install(&mut fixture, weapon_speed, 500, ReloadStyle::PerShell);
             let meters = run(&mut fixture, PRESS + 260, |tick| match tick {
                 PRESS => reload_at(PRESS)(tick),
@@ -229,6 +184,11 @@ fn speeds_at_one_change_no_tick() {
                 300 => selecting(0),
                 _ => neutral(),
             });
+            // The client switched at a speed the host sent it.
+            assert!(fixture.receive.as_ref().unwrap().control_installs > installs);
+            assert_eq!(fixture.client_switch_speed(), 1.0);
+            let sent = String::from_utf8(fixture.last_received_tuning()).unwrap();
+            assert!(sent.contains("\"weapon_switch_speed\":1.0"));
             let reloads: Vec<_> = fixture
                 .reloads
                 .iter()

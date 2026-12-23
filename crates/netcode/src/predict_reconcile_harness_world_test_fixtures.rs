@@ -124,6 +124,29 @@ impl LoopbackHarness {
         self
     }
 
+    /// Drop the player's slide block, on the descriptor and the host pawn,
+    /// before the client joins. A pawn that only idles never slides, and the
+    /// smaller tuning payload shares one Control datagram with the join's other
+    /// messages, so the scripted link's losses fall where such a test expects.
+    pub(crate) fn without_player_slide(mut self) -> Self {
+        for descriptor in &mut self.descriptors {
+            if let Some(movement) = descriptor.movement.as_mut() {
+                movement.slide = None;
+            }
+        }
+        let movement = self.descriptors[0]
+            .movement
+            .as_ref()
+            .expect("the shared player descriptor has movement");
+        self.host_registry
+            .set_component(
+                self.host_pawn,
+                PlayerMovementComponent::from_descriptor(movement),
+            )
+            .unwrap();
+        self
+    }
+
     /// Give both peers' shared player descriptor a vault block and
     /// rematerialize the host pawn from it, as [`Self::with_player_swim`] does.
     pub(crate) fn with_player_vault(mut self, vault: VaultParams) -> Self {

@@ -1228,7 +1228,7 @@ impl ScriptingCore {
 
 /// Remedy for a missing `scripts-build`. Bundle holders read it, so it names
 /// what they can check, never a checkout-only command.
-#[cfg(feature = "observability")]
+#[cfg(all(feature = "observability", debug_assertions))]
 const SCRIPTS_BUILD_HINT: &str = "it must sit beside the engine executable, as it does in an SDK \
      bundle's `bin/`";
 
@@ -1260,18 +1260,18 @@ pub(crate) struct HeadlessSession {
 
 #[cfg(feature = "observability")]
 impl HeadlessSession {
-    /// Build the reduced headless session for `map_path`. Derives the content root
-    /// from the map path via `content_root_from_map` (the windowed helper), then
-    /// requires the `scripts-build` sidecar exactly as the windowed engine does —
-    /// rejecting with a diagnostic that names the observe launcher, because
-    /// debug-build `run_mod_init` treats a missing start-script as a non-fatal
-    /// `Ok(None)` rather than an error. Finally builds the scripting core shared
-    /// with [`Session::build`].
+    /// Build the reduced headless session for `map_path`. Debug builds first
+    /// require the `scripts-build` sidecar, which compiles the mod's
+    /// `start-script.ts`; release builds run the precompiled start script and
+    /// never look for it. Derives the content root from the map path via
+    /// `content_root_from_map` (the windowed helper), then builds the scripting
+    /// core shared with [`Session::build`].
     ///
     /// Mod-init, the `None`-manifest check ([`require_headless_mod_manifest`]), and
     /// the manifest drain ([`ScriptingCore::drain_manifest_registrations`]) are
     /// driver steps performed by `observability::driver`, not part of construction.
     pub(crate) fn build(map_path: &std::path::Path) -> Result<Self> {
+        #[cfg(debug_assertions)]
         require_scripts_build_sidecar()?;
         let content_root = crate::startup::session::content_root_from_map(map_path.to_str());
         // Headless has no boot-timing surface; the shared extractor records its
@@ -1286,12 +1286,11 @@ impl HeadlessSession {
     }
 }
 
-/// Reject a headless run when the `scripts-build` sidecar is absent. The headless
-/// path needs it exactly as the windowed engine does; debug-build `run_mod_init`
-/// treats a missing start-script as a non-fatal `Ok(None)`, so this must reject up
-/// front rather than relying on mod-init to fail. Detection touches process env;
-/// the pure decision lives in [`require_scripts_build_present`] for unit testing.
-#[cfg(feature = "observability")]
+/// Reject a headless run when the `scripts-build` sidecar is absent. Debug only,
+/// like the compiler path it detects: only a debug mod-init compiles
+/// `start-script.ts`. Detection touches process env; the pure decision lives in
+/// [`require_scripts_build_present`] for unit testing.
+#[cfg(all(feature = "observability", debug_assertions))]
 fn require_scripts_build_sidecar() -> Result<()> {
     require_scripts_build_present(
         postretro_scripting_core::watcher::TsCompilerPath::detect().is_some(),
@@ -1300,7 +1299,7 @@ fn require_scripts_build_sidecar() -> Result<()> {
 
 /// Pure core of [`require_scripts_build_sidecar`]: error naming where the
 /// sidecar must sit when it is absent.
-#[cfg(feature = "observability")]
+#[cfg(all(feature = "observability", debug_assertions))]
 fn require_scripts_build_present(present: bool) -> Result<()> {
     if present {
         Ok(())
@@ -1313,8 +1312,8 @@ fn require_scripts_build_present(present: bool) -> Result<()> {
 /// `run_mod_init` returns `Ok` with a `None` manifest when no start-script exists,
 /// so a driver must call this after mod-init rather than trusting its `Result` — a
 /// `None` manifest means the entity-type registry stays empty and no player pawn
-/// would spawn. Pure and unit-testable; the driver passes
-/// `runtime.mod_manifest().is_some()`.
+/// would spawn. A release mod-init returns the error itself. Pure and
+/// unit-testable; the driver passes `runtime.mod_manifest().is_some()`.
 #[cfg(feature = "observability")]
 pub(crate) fn require_headless_mod_manifest(manifest_present: bool) -> Result<()> {
     if manifest_present {
@@ -1330,11 +1329,14 @@ pub(crate) fn require_headless_mod_manifest(manifest_present: bool) -> Result<()
 mod headless_tests {
     use super::*;
 
+    // Debug only, like the sidecar requirement under test.
+    #[cfg(debug_assertions)]
     #[test]
     fn scripts_build_present_is_ok_when_sidecar_found() {
         assert!(require_scripts_build_present(true).is_ok());
     }
 
+    #[cfg(debug_assertions)]
     #[test]
     fn scripts_build_absent_errors_and_names_where_it_belongs() {
         let err = require_scripts_build_present(false).expect_err("absent sidecar must reject");

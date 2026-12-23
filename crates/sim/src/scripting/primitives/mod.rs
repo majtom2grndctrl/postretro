@@ -1155,7 +1155,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .finish();
     registry
         .register_type("ThemeTokens")
-        .doc("Theme token maps supplied via `ModManifest.theme`. Three category-scoped maps: colors (linear-RGBA), fonts (registered family name), spacing (logical px). Each is optional; overrides merge per-token into the engine default.")
+        .doc("Theme token maps supplied via `ModManifest.theme`. Four category-scoped maps: colors (linear-RGBA), fonts (registered family name), font weights (whole numbers from 1 to 1000), spacing (logical px). Each is optional; overrides merge per-token into the engine default.")
         .field(
             "colors?",
             "ThemeColorMap",
@@ -1163,8 +1163,13 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         )
         .field(
             "fonts?",
-            "FontFamilyMap",
+            "ThemeFontMap",
             "Font tokens: token name → registered family name. Optional.",
+        )
+        .field(
+            "fontWeights?",
+            "ThemeFontWeightMap",
+            "Font weight tokens: token name → whole number from 1 to 1000. Optional. Text that names no weight draws at `regular` (engine default 400); `strong` (700) is the shared name for emphasis. A bad token warns and is skipped.",
         )
         .field(
             "spacing?",

@@ -221,7 +221,7 @@ pub struct ShResidencySnapshot {
     pub direct_sparse_entry_capacity: u32,
     pub animated_direct_sparse_entry_capacity: u32,
     pub dirty_affinity_rows: usize,
-    /// Bytes of persistent streamed metadata (both indirection mirrors,
+    /// Bytes of persistent streamed metadata (the compose indirection,
     /// compose CSR metadata, and the fixed sample-side grid uniform).
     pub fixed_metadata_bytes: u64,
     /// Bytes physically allocated by the active streamed generation.

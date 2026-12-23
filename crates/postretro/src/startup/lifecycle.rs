@@ -141,6 +141,8 @@ mod spawn_pose_stand_in_fixtures;
 #[path = "spawn_pose_stand_in_tests.rs"]
 mod spawn_pose_stand_in_tests;
 
+#[cfg(feature = "observability")]
+pub(crate) use lifecycle_install_world::resolve_carried_light_bindings_after_mover_spawn;
 #[cfg(test)]
 pub(crate) use lifecycle_model_sweep::parse_sweep_models;
 pub(crate) use lifecycle_model_sweep::{ModelClipEntry, model_clip_entry};

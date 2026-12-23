@@ -19,6 +19,7 @@ use crate::flag::match_flag;
 use crate::project::{Project, ProjectLocation};
 
 pub(crate) mod launcher;
+mod luau_modules;
 pub(crate) mod payload;
 pub(crate) mod remove;
 pub(crate) mod resolve;
@@ -52,7 +53,7 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {
     let engine = cli.binaries.resolve(Helper::ReleaseEngine)?;
 
     let (entry_ext, entry_script) = stages::emit_entry_script(&project, &scripts_build)?;
-    let resolved = stages::resolve_levels(&entry_script, &project)?;
+    let resolved = stages::resolve_levels(entry_ext, &entry_script, &project)?;
     let state = RunState {
         entry_ext,
         entry_script,
@@ -148,18 +149,10 @@ fn assemble_payload(
     .map_err(|error| format!("stage 5: copy release engine {}: {error}", engine.display()))?;
     launcher::emit_launcher(payload_root, package_name, project.mod_name())?;
 
-    let source_mod_root = project.mod_root();
+    copy_filtered_tree(&core, &payload_root.join(engine_trees::CORE_TREE))?;
     copy_filtered_tree(
-        &core,
-        &payload_root.join(engine_trees::CORE_TREE),
-        &source_mod_root,
-        state.entry_ext,
-    )?;
-    copy_filtered_tree(
-        &source_mod_root,
+        &project.mod_root(),
         &payload_root.join(project.mod_root_rel()),
-        &source_mod_root,
-        state.entry_ext,
     )?;
 
     let payload_mod_root = payload_root.join(project.mod_root_rel());

@@ -5,21 +5,22 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
 use super::face::FaceReport;
 use super::linked::Links;
+use super::written::written_objects;
 use super::{Opening, Seams, entity_node, light, new_face_report, refs, refused, select};
-use crate::map::document::{Document, NodeId};
+use crate::map::document::NodeId;
 use crate::map::edit::lock::Locks;
 use crate::map::edit::{Transaction, report, uv};
 use crate::map::editor;
 use crate::map::geometry::{ON_PLANE_EPSILON, Plane};
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
-use crate::map::lost_write::{self, Change, ObjectText, WrittenObject};
+use crate::map::lost_write;
 use crate::map::meta::{NAME_KEY, NOTE_CLASS, REGION_CLASS};
 use crate::map::output::{Failure, Output};
 use crate::map::query::diff::report::{Entry, Sizes};
@@ -56,7 +57,8 @@ pub(in crate::map::verbs) struct Session<'a> {
     /// Objects the lock test has run on, so each says its refusal or its
     /// `--force-lock` flag once however many operations reach it.
     lock_tested: HashSet<ObjectId>,
-    /// Each brush a cut made, with its source's descriptor as read.
+    /// Each brush a cut made and each object `clone` added, with its
+    /// source's descriptor as read.
     pub(super) pieces: Vec<(NodeId, String)>,
     /// A face verb's faces changed, counted for the report.
     pub(super) face_report: Option<FaceReport>,
@@ -159,9 +161,7 @@ impl<'a> Session<'a> {
     /// Remove `--resolve`'s note, check what no single operation can —
     /// region names, references, lights — and report and write.
     pub(super) fn finish(mut self, seams: &Seams<'_>) -> Result<Output, Refusal> {
-        if let Some(typed) = self.resolve.take() {
-            self.resolve_note(&typed)?;
-        }
+        self.resolve()?;
         self.region_names();
         self.unwritable_faces();
         self.problems.extend(self.opening.new_faces.refusals());
@@ -195,9 +195,10 @@ impl<'a> Session<'a> {
     ///
     /// A written face is found as read by its plane: of the read faces on
     /// that plane, the one whose normal is closest. In a brush whose every
-    /// line the run rewrote, as a move does, shifting the planes and
+    /// line the run rewrote, as a shift does, moving the planes and
     /// re-sorting the lines, it is the read face whose normal is closest,
-    /// since a move keeps normals. In a brush the run reshaped in place, a
+    /// since a shift keeps normals; a turn or a mirror refuses a held field
+    /// it cannot turn before this. In a brush the run reshaped in place, a
     /// face on no read plane is one the run made, such as a cut's, and is
     /// named by its brush, as is one whose points are not finite.
     fn unwritable_faces(&mut self) {
@@ -278,21 +279,17 @@ impl<'a> Session<'a> {
             let held_rotation = read
                 .and_then(|face| uv::Alignment::read(&face.surface))
                 .map(|alignment| alignment.attributes.rotation)
-                .and_then(|rotation| Some((uv::unturnable(rotation)?, rotation.is_finite())));
+                .and_then(|rotation| {
+                    Some((uv::unturnable_advice(rotation)?, rotation.is_finite()))
+                });
             let problem = match (fault, held_rotation) {
                 (None, _) => format!(
                     "{named}: the edit would move its points past the largest number a map can \
                      hold"
                 ),
-                // A held rotation that is not finite faults whatever field
-                // the edit reaches: `face set` turns Valve 220 axes by the
-                // rotation's change, which from it is not a number, so only
-                // `face align reset`, which writes fresh axes, clears it.
-                (Some(_), Some((reason, false))) => {
-                    format!("{named}: its {reason}; give it one with face align reset first")
-                }
-                (Some(("rotation", _)), Some((reason, true))) => {
-                    format!("{named}: its {reason}; set one with face set rotation=<angle> first")
+                (Some(_), Some((advice, false)))
+                | (Some(("rotation", _)), Some((advice, true))) => {
+                    format!("{named}: {advice}")
                 }
                 (Some((field, value)), _) => format!(
                     "{named}: the edit would write {} for its {field}, which no map can hold",
@@ -300,6 +297,15 @@ impl<'a> Session<'a> {
                 ),
             };
             self.problems.push(problem);
+        }
+    }
+
+    /// Remove `--resolve`'s note, once: [`Session::finish`] does it for a
+    /// verb that did not.
+    pub(super) fn resolve(&mut self) -> Result<(), Refusal> {
+        match self.resolve.take() {
+            Some(typed) => self.resolve_note(&typed),
+            None => Ok(()),
         }
     }
 
@@ -323,7 +329,7 @@ impl<'a> Session<'a> {
             return Ok(());
         }
         let id = entity_node(&self.index, object).expect("a note is an entity");
-        let copies = match super::remove::mirrored(self, object) {
+        let copies = match super::remove::linked_copies(self, object) {
             Ok(copies) => copies,
             // A note the run removed already is resolved; a link that
             // cannot be mirrored holds no copy of it to take.
@@ -451,7 +457,7 @@ impl Common {
 
 impl Session<'_> {
     /// Finish the transaction, report it, and write unless `--dry-run`. Cut
-    /// pieces get their `source` named in the report.
+    /// pieces and copies get their `source` named in the report.
     fn conclude(self, seams: &Seams<'_>) -> Result<Output, Refusal> {
         let Self {
             opening,
@@ -612,132 +618,30 @@ impl Session<'_> {
     }
 }
 
-/// Each added brush a cut made names its source.
+/// Each brush a cut made, and each copy, names its source.
 fn name_sources(after: &Index<'_>, entries: &mut [Entry], pieces: &[(NodeId, String)]) {
     if pieces.is_empty() {
         return;
     }
     let view = &after.view;
+    let sources: HashMap<NodeId, &String> = pieces.iter().map(|(id, text)| (*id, text)).collect();
     for entry in entries.iter_mut().filter(|entry| entry.old.is_none()) {
-        let Some(ObjectId::Brush(brush)) = entry.new else {
-            continue;
+        let entity = |source: usize| &view.document.entities[source];
+        let id = match entry.new {
+            Some(ObjectId::Brush(brush)) => {
+                let (holder, held) = view.brushes[brush].source;
+                entity(holder).brushes[held].id
+            }
+            Some(ObjectId::Entity(held)) => entity(view.entities[held].source).id,
+            Some(ObjectId::Group(held)) => entity(view.groups[held].source).id,
+            _ => continue,
         };
-        let (entity, held) = view.brushes[brush].source;
-        let id = view.document.entities[entity].brushes[held].id;
-        if let Some((_, source)) = pieces.iter().find(|(piece, _)| *piece == id) {
+        if let Some(source) = sources.get(&id) {
             entry
                 .reports
                 .push(crate::map::query::diff::report::Report::Source(
-                    source.clone(),
+                    source.to_string(),
                 ));
         }
-    }
-}
-
-/// Replace `map`'s lost-write record after a write that turned `before`
-/// into `after`, a run outside the edit session (`merge-brushes`)
-/// included: the record then holds each object that write changed.
-pub(crate) fn record_write(root: &Path, map: &Path, before: &Document, after: &Document) {
-    let old = Index::build(before);
-    let new = Index::build(after);
-    let sizes = TextureSizes::for_map(map);
-    let entries = report::entries(
-        &old,
-        &new,
-        &Sizes {
-            old: &sizes,
-            new: &sizes,
-        },
-    );
-    lost_write::store(root, map, after, written_objects(&old, &new, &entries));
-}
-
-/// What the lost-write record keeps of a write: each changed, added or
-/// removed object's content. Objects only readdressed changed nothing. A
-/// changed entity is recorded by its keys alone, its brushes standing as
-/// their own entries; one whose keys did not change is left out, or a save
-/// that dropped the whole write would still find it and not read as a
-/// revert.
-fn written_objects(before: &Index<'_>, after: &Index<'_>, entries: &[Entry]) -> Vec<WrittenObject> {
-    use crate::map::query::diff::report::Report;
-    entries
-        .iter()
-        .filter(|entry| !matches!(entry.reports.as_slice(), [Report::Readdressed]))
-        .filter_map(|entry| {
-            let (change, index, object) = match (entry.old, entry.new) {
-                (Some(old), Some(new)) if same_keys(before, old, after, new) => return None,
-                (Some(_), Some(new)) => (Change::Changed, after, new),
-                (None, Some(new)) => (Change::Added, after, new),
-                (Some(old), None) => (Change::Removed, before, old),
-                (None, None) => return None,
-            };
-            let keys_only = matches!(change, Change::Changed);
-            Some(WrittenObject {
-                change,
-                descriptor: index.descriptor(object).to_string(),
-                object: object_text(index, object, keys_only)?,
-            })
-        })
-        .collect()
-}
-
-/// Whether `old` and `new` are entities holding the same keys, in any
-/// order: the lost-write comparison reads keys as a set.
-fn same_keys(before: &Index<'_>, old: ObjectId, after: &Index<'_>, new: ObjectId) -> bool {
-    matches!((sorted_keys(before, old), sorted_keys(after, new)), (Some(a), Some(b)) if a == b)
-}
-
-/// The keys of the entity `object` stands for, sorted; `None` for a brush,
-/// a face, a region or the default layer.
-fn sorted_keys(index: &Index<'_>, object: ObjectId) -> Option<Vec<(String, String)>> {
-    let view = &index.view;
-    let position = match object {
-        ObjectId::Worldspawn => view.worldspawn?,
-        ObjectId::Entity(entity) => view.entities[entity].source,
-        ObjectId::Group(group) => view.groups[group].source,
-        ObjectId::Layer(layer) => view.layers[layer].source?,
-        ObjectId::Brush(_) | ObjectId::Face(_) | ObjectId::Region(_) => return None,
-    };
-    let mut keys = view.document.entities[position].properties.clone();
-    keys.sort_unstable();
-    Some(keys)
-}
-
-fn object_text(index: &Index<'_>, object: ObjectId, keys_only: bool) -> Option<ObjectText> {
-    let view = &index.view;
-    let document = view.document;
-    let entity_text = |position: usize, brushes: std::ops::Range<usize>| {
-        let entity = &document.entities[position];
-        ObjectText::Entity {
-            keys: entity.properties.clone(),
-            brushes: if keys_only {
-                Vec::new()
-            } else {
-                brushes
-                    .map(|brush| {
-                        let (owner, held) = view.brushes[brush].source;
-                        document.brush_text(&document.entities[owner].brushes[held])
-                    })
-                    .collect()
-            },
-        }
-    };
-    match object {
-        ObjectId::Worldspawn => Some(entity_text(view.worldspawn?, 0..0)),
-        ObjectId::Entity(entity) => {
-            let held = &view.entities[entity];
-            Some(entity_text(held.source, held.brushes.clone()))
-        }
-        ObjectId::Group(group) => Some(entity_text(view.groups[group].source, 0..0)),
-        ObjectId::Layer(layer) => Some(entity_text(view.layers[layer].source?, 0..0)),
-        ObjectId::Brush(brush) => {
-            let (owner, held) = view.brushes[brush].source;
-            let entity = &document.entities[owner];
-            Some(ObjectText::Brush {
-                owner_classname: entity.classname().to_string(),
-                text: document.brush_text(&entity.brushes[held]),
-            })
-        }
-        ObjectId::Face(_) | ObjectId::Region(_) => None,
     }
 }

@@ -147,10 +147,10 @@ COMMANDS:
                        textures, stats, measure, notes, refs, diff, changes,
                        render, and leaks, which finds where the void outside
                        a map reaches into it. Edit one map in place: set,
-                       unset, add, remove, move, retexture, face set, face
-                       align, face copy, brush, push, clip, carve,
-                       intersect, merge-brushes. Rename a texture across maps:
-                       rename-texture.
+                       unset, add, remove, move, rotate, mirror, clone,
+                       retexture, face set, face align, face copy, brush,
+                       push, clip, carve, intersect, merge-brushes. Rename a
+                       texture across maps: rename-texture.
                        `postretro map --help` gives each command's usage;
                        `postretro map --agent-guide` prints the guide for
                        agents and scripts.

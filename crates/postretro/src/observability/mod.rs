@@ -11,10 +11,10 @@ mod runspec;
 #[cfg(feature = "observability")]
 pub(crate) use driver::run_headless;
 
-#[cfg(feature = "observability")]
-pub(crate) use document::TickEventRecord;
 #[cfg(feature = "observe-live")]
 pub(crate) use document::{OutOfFrame, OutputDocument};
+#[cfg(feature = "observability")]
+pub(crate) use document::{TickEventRecord, slot_dump};
 pub(crate) use document::{build_output_document, build_player_summary};
 #[cfg(feature = "observe-live")]
 pub(crate) use live_memory::LiveMemorySection;

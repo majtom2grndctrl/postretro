@@ -4,8 +4,10 @@
 // See: context/lib/ui.md
 
 use std::collections::BTreeMap;
+use std::fmt;
 
-use serde::{Deserialize, Serialize};
+use postretro_foundation::FontWeight;
+use serde::{Deserialize, Deserializer, Serialize, de};
 
 use super::predicate_compare::PredicateCompare;
 
@@ -75,6 +77,51 @@ pub struct TextTween {
 pub enum SpacingValue {
     Literal(f32),
     Token(String),
+}
+
+/// A `text` widget's font weight: an inline number or a named theme token. The
+/// wire form is a bare JSON number or string, like [`SpacingValue`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum FontWeightValue {
+    Literal(FontWeight),
+    Token(String),
+}
+
+// By hand rather than untagged, so a bad number reports its own reason instead
+// of serde's "did not match any variant".
+impl<'de> Deserialize<'de> for FontWeightValue {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ValueVisitor;
+
+        impl de::Visitor<'_> for ValueVisitor {
+            type Value = FontWeightValue;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a font weight number or a weight token name")
+            }
+
+            fn visit_str<E: de::Error>(self, token: &str) -> Result<Self::Value, E> {
+                Ok(FontWeightValue::Token(token.to_string()))
+            }
+
+            fn visit_f64<E: de::Error>(self, weight: f64) -> Result<Self::Value, E> {
+                FontWeight::try_from(weight)
+                    .map(FontWeightValue::Literal)
+                    .map_err(E::custom)
+            }
+
+            fn visit_i64<E: de::Error>(self, weight: i64) -> Result<Self::Value, E> {
+                self.visit_f64(weight as f64)
+            }
+
+            fn visit_u64<E: de::Error>(self, weight: u64) -> Result<Self::Value, E> {
+                self.visit_f64(weight as f64)
+            }
+        }
+
+        deserializer.deserialize_any(ValueVisitor)
+    }
 }
 
 /// Cross-axis alignment of a container's children.

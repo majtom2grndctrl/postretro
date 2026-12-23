@@ -93,7 +93,7 @@ fn ring_slots(values: &[(&str, f32)]) -> HashMap<String, SlotValue> {
 
 fn retained(
     ui: &mut UiTree,
-    fonts: &mut cosmic_text::FontSystem,
+    fonts: &mut crate::text::FontSystem,
     slots: &HashMap<String, SlotValue>,
     cells: &CellValues,
     now: f64,

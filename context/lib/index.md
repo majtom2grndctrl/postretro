@@ -44,7 +44,7 @@
 - **NPC tick tiers / engaged, idle and dormant / decide ticks / awareness meters / `alwaysActive` / `tacticalRange` / `ai_wake_lead` / replan budget** → `entity_model.md` §7c (Tick tiers) · dormant carry: `movement.md` §6 (Moving bases) · id-51 step: `build_pipeline.md` §PRL section IDs (Id-51 consumers)
 - **Clip-timed attacks / clip events / `action.at` / `animationDone` / enemy clip time on the game tick** → `entity_model.md` §7c (Clip-timed attacks) · event format and converter: `resource_management.md` §7 (Clip events)
 - **Build pipeline / FGD / TrenchBroom** → `build_pipeline.md`
-- **Distribution / packaging a runnable build / `dist` payload layout / launcher / `.dist-incomplete` / which levels ship** → `build_pipeline.md` §Distribution packaging
+- **Distribution / packaging a runnable build / `dist` payload layout / launcher / `.dist-incomplete` / which levels ship / which scripts ship, Luau modules in a payload** → `build_pipeline.md` §Distribution packaging
 - **SDK bundle / shipping the engine and content tools / why the SDK ships no game content / `content/dev` as engine-developer fixtures / the starter mod / `sdk-dist` / `sdk-check` (bundle acceptance outside the repository)** → `build_pipeline.md` §Distribution packaging (§SDK bundle)
 - **Engine release / CI release workflow / version tags / release notes / `docs/changelog.md` / which platforms ship / why Linux is not shipped / unsigned bundles** → `build_pipeline.md` §Distribution packaging (§SDK release) · `.github/workflows/release.yml`
 - **`postretro` CLI / binary and package names (`postretro`, `postretro-engine`) / `postretro.toml` project marker / manifest strictness / `[trenchbroom]` table and `postretro trenchbroom install` / project discovery / helper-binary resolution / why `xtask` cannot ship** → `build_pipeline.md` §Distribution packaging (§The project marker, §Why the tool is not xtask)
@@ -72,7 +72,7 @@
 - **Damage direction indicator / player damage bearing** → `networking.md` §Presentation events vs. replicated state
 - **Impact burst / spark burst / observer impact cue / which peer spawns the burst / when an observer cue presents** → `networking.md` §Presentation events vs. replicated state
 - **Remote presentation timeline / when a remote entity first draws / opening window / emergence offset / where a remote player's projectile first draws / held-gun launch point / projectile retirement at the drawn contact / host enemy animation and removal timing / in-flight baseline resends** → `networking.md` §Time sync, §Wire/codec invariants (Snapshot envelope), §Current contract (Join baseline budget) · observer cue tick per producer: §Message family · drawn flag, presentation surface, offset storage: `entity_model.md` §5
-- **UI fonts / font weight and italics / `fontWeight` tokens / `ModManifest.fonts` / variable fonts / host-font fallback (weight and italics decided, not yet built)** → `ui.md` §2 (tokens), §5 (faces and sources)
+- **UI fonts / font weight and italics / `fontWeight` tokens / `ModManifest.fonts` / variable fonts / host-font fallback** → `ui.md` §2 (tokens), §5 (faces and sources)
 - **UI layer / HUD / widgets / theming / UI state binding / repeated rows (`forEach`)** → `ui.md`
 - **Engine-owned assets / `core/` tree / built-in UI descriptors / splash image / where engine assets live vs. mod content** → `ui.md` §5 · `build_pipeline.md` §Distribution packaging
 - **Resource management / textures / materials** → `resource_management.md`

@@ -7,7 +7,7 @@
 
 use super::depth_tile_texel_tests::{TILED, texels, tiles};
 use super::mover_channel_tests::streamed_channel;
-use super::shared_storage_tests::{gpu_compose_words, gpu_sampled_words, read_words};
+use super::shared_storage_tests::{gpu_compose_words, read_words};
 use super::*;
 use crate::render::GpuDevice;
 use crate::render::gpu_test_harness::{GpuCtx, bc_gpu_or_skip};
@@ -39,8 +39,8 @@ fn fixture(device: &GpuDevice, raw: &wgpu::Queue) -> UploadOrderSh {
 }
 
 /// Today's session clear, before the clean first generation: every sparse
-/// row pair, the whole compose mirror, every dense index's sample word and
-/// moment texel, and every pooled cell's base word, written at once.
+/// row pair, the whole compose mirror, every dense index's moment texel, and
+/// every pooled cell's base word, written at once.
 fn todays_clear(f: &mut UploadOrderSh, device: &GpuDevice, queue: &UploadQueue) {
     let references = f.sh.depth_tiles.references();
     let grid = f.state.grid_dimensions();
@@ -58,7 +58,7 @@ fn todays_clear(f: &mut UploadOrderSh, device: &GpuDevice, queue: &UploadQueue) 
             copies: 1 << 20,
         },
     );
-    gpu.upload_sample_words_and_moments(&mut uploads, &zeros, &updates, grid, references)
+    gpu.upload_moments(&mut uploads, &zeros, &updates, grid, references)
         .unwrap();
     f.state.submit_test_uploads(device, queue, uploads);
     let tables = f.sh.mover_channel.table_buffers();
@@ -69,12 +69,11 @@ fn todays_clear(f: &mut UploadOrderSh, device: &GpuDevice, queue: &UploadQueue) 
     queue.complete_frame();
 }
 
-/// What a clear writes, read back: compose and sampled words, every moment
-/// texel, each sparse family's row pairs, and both id-57 tables.
+/// What a clear writes, read back: compose words, every moment texel (its
+/// sampled word in B/A), each sparse family's row pairs, and both id-57 tables.
 #[derive(Debug, PartialEq, Eq)]
 struct Cleared {
     compose: Vec<u32>,
-    sampled: Vec<u32>,
     texels: Vec<[u16; 4]>,
     row_pairs: Vec<(u32, Vec<u32>)>,
     mover_tables: Vec<Vec<u32>>,
@@ -100,7 +99,6 @@ fn read_cleared(f: &UploadOrderSh, device: &GpuDevice, queue: &UploadQueue) -> C
             .collect();
     Cleared {
         compose: gpu_compose_words(f, device, queue),
-        sampled: gpu_sampled_words(f, device, queue),
         texels: texels(f, device, queue),
         row_pairs,
         mover_tables,

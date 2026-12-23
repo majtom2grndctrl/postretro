@@ -62,18 +62,16 @@ pub(super) fn gpu_compose_words(
     )
 }
 
+/// Every probe's word as the sampler reads it: its moment texel's B/A.
 pub(super) fn gpu_sampled_words(
     f: &UploadOrderSh,
     device: &GpuDevice,
     queue: &UploadQueue,
 ) -> Vec<u32> {
-    let pools = f.state.gpu.as_ref().unwrap();
-    read_words(
-        device,
-        queue,
-        &pools.sampled_indirection,
-        f.state.sampled_words.len(),
-    )
+    super::depth_tile_texel_tests::texels(f, device, queue)
+        .into_iter()
+        .map(|texel| u32::from(texel[2]) | u32::from(texel[3]) << 16)
+        .collect()
 }
 
 /// Brick 0 is shared: cluster 0 names it alone, cluster 1 names it and brick 1.

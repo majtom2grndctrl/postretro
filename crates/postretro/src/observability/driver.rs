@@ -10,6 +10,7 @@
 // See: context/lib/boot_sequence.md §3, context/plans/done/agentic-observability
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -19,6 +20,7 @@ use glam::{Vec2, Vec3};
 use postretro_entities::EntityRegistry;
 #[cfg(test)]
 use postretro_entities::Transform;
+use postretro_entities::components::weapon::{ReloadFeedbackConsumer, WeaponComponent};
 
 use crate::collision::CollisionWorld;
 use crate::movement::MovementInput;
@@ -27,10 +29,11 @@ use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::scripting_systems::mesh_anim::MeshClipTables;
 use crate::scripting_systems::trigger_volume_bridge::TriggerVolumeBridge;
 use crate::session::{HeadlessSession, require_headless_mod_manifest};
-use crate::sim::{PostMovementCommand, SimCommand, simulate_tick};
+use crate::sim::{PostMovementCommand, SimCommand, simulate_tick_with_presentation_aim};
 use crate::startup::StartupTimings;
 use crate::startup::lifecycle::{
-    WorldInstallHandles, install_world_cpu, install_world_gravity_and_nav,
+    WorldInstallHandles, bind_installed_first_player, install_world_cpu,
+    install_world_gravity_and_nav,
 };
 use crate::trigger_pools::TriggerPoolSeedPolicy;
 use crate::weapon::FireButtonState;
@@ -39,7 +42,7 @@ use postretro_scripting_core::state_crossings::CrossingDetector;
 
 use super::{
     AimCommand, CommandEntry, TickEventRecord, build_output_document, build_player_summary,
-    parse_runspec, to_deterministic_json,
+    parse_runspec, slot_dump, to_deterministic_json,
 };
 
 /// Fixed game-logic tick length. Pinned to `1/60` s exactly (NOT
@@ -130,11 +133,14 @@ fn run_headless_inner(
     require_headless_mod_manifest(session.scripting.script_runtime.mod_manifest().is_some())?;
     session.scripting.drain_manifest_registrations();
 
-    // 5. World install, segments A then B back-to-back (headless creates no light
-    //    entities, so the documented fog-first entity-id shape holds). The mesh
-    //    upload hook is a no-op — headless has no renderer, so clip tables stay
-    //    empty. Every session-owned bridge/store the sweep touches is a fresh
-    //    local instance here.
+    // 5. World install, segments A then B, with the map lights' entities between
+    //    them as in play: they take the first registry ids, so an entity here has
+    //    the id it has in play. A looping clip's phase comes from that id. The
+    //    model sweep uploads nothing — headless has no renderer — but fills the clip
+    //    tables from its own parses, because the sim reads them: an NPC's
+    //    animation switches, its aim and every hit zone's pose. Every
+    //    session-owned bridge/store the sweep touches is a fresh local instance
+    //    here.
     let script_ctx = session.scripting.script_ctx.clone();
     // As first mod init does: the mod's `occupancy` references declare their
     // families before the level binds crossings and accumulators against them.
@@ -188,12 +194,22 @@ fn run_headless_inner(
                 .map(|(fluid, status)| (fluid.as_str(), status.as_deref())),
         );
     }
+    // Nothing updates this bridge: a script finds and changes the lights, but no
+    // light animation advances or settles (declared out-of-frame in the dump).
+    let mut light_bridge = crate::scripting_systems::light_bridge::LightBridge::new();
+    light_bridge.populate_from_level_with_influences(
+        &world.lights,
+        &world.light_influences,
+        world.animation_descriptors(),
+        &mut script_ctx.registry.borrow_mut(),
+        0, // no renderer, so no scripted-sample buffer to address
+    );
     let mut fog_volume_bridge = FogVolumeBridge::new();
     let mut emissive_volume_bridge =
         crate::scripting_systems::emissive_volume_bridge::EmissiveVolumeBridge::new();
     // Trigger volumes are populated for parity with the windowed install, but the
-    // tick loop passes no `TriggerTickContext` to `simulate_tick`, so the trigger
-    // system never evaluates them headless (declared out-of-frame in the dump).
+    // tick loop passes no `TriggerTickContext`, so the trigger system never
+    // evaluates them headless (declared out-of-frame in the dump).
     let mut trigger_volume_bridge = TriggerVolumeBridge::new();
     // The sweep plumbing requires a modal-stack handle even though headless has no
     // UI; the level-scope tree registrations it receives are simply never rendered.
@@ -210,6 +226,8 @@ fn run_headless_inner(
     let mut timings = StartupTimings::new();
 
     let products = {
+        // The registry keeps the pawn's seat; nothing reads the table after it.
+        let mut seats = crate::netcode::SeatTable::local_only();
         let handles = WorldInstallHandles {
             world: &world,
             script_ctx: &script_ctx,
@@ -247,16 +265,32 @@ fn run_headless_inner(
         install_world_cpu(
             handles,
             &mut timings,
-            |_models, _clip_tables| {
+            |models, clip_tables| {
+                for model in models {
+                    crate::startup::lifecycle::model_clip_entry(&model.result)
+                        .insert_into(clip_tables, &model.handle);
+                }
                 crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
             },
-            |_first_player| {},
+            |first_player| {
+                bind_installed_first_player(
+                    &mut seats,
+                    &mut script_ctx.registry.borrow_mut(),
+                    first_player,
+                )
+            },
         )
     };
 
     crate::runtime_teleporters::bind_loaded_teleporters(
         &mut collision_world.teleporters,
         &script_ctx.registry.borrow(),
+    );
+    crate::startup::lifecycle::resolve_carried_light_bindings_after_mover_spawn(
+        &world.kinematic_geometry,
+        &products.spawned_mover_entities,
+        &light_bridge,
+        &mut script_ctx.registry.borrow_mut(),
     );
     let mover_colliders = products.mover_colliders;
     let mut mover_tick_states = products.mover_tick_states;
@@ -270,29 +304,41 @@ fn run_headless_inner(
     }
 
     // 6. Tick loop. Persistent per-run state: the registry handle, the progress
-    //    tracker (above), the AI-warning set, the mover tick states, and the
-    //    animation clock advanced by dt each tick.
+    //    tracker (above), the AI-warning set, the mover tick states, item touch
+    //    and assist, and the animation clock advanced by dt each tick.
     let registry = script_ctx.registry.clone();
     let mut ai_runtime = postretro_ai::AiRuntime::new();
+    let mut touch_system = crate::sim::touch::TouchSystem::default();
+    let mut assist_state = crate::sim::assist::AssistState::default();
+    // As the level install does, once the level's descriptors are in place.
+    assist_state.rebind(&script_ctx);
+    let mod_block_during_reload = session
+        .scripting
+        .script_runtime
+        .mod_manifest()
+        .map(|manifest| manifest.switching)
+        .unwrap_or_default()
+        .block_during_reload;
+    // The runspec has no use or drop verb.
+    let no_player_edges = HashMap::new();
     let mut anim_time: f64 = 0.0;
     let mut prev_fire_active = false;
-    // Seeded from tick 0's effective aim (not just `0.0`) so a `ticks: 0` run —
-    // which never enters the loop below — still reports the authored aim
-    // instead of an always-neutral facing.
-    let mut last_facing_yaw = effective_aim_at(&runspec.commands, 0)
-        .map(|aim| yaw_from_direction(aim.direction))
-        .unwrap_or(0.0);
     let mut events: Vec<TickEventRecord> = Vec::new();
     // Deferred removals report after a tick's game-logic event collection, so
     // their progress events become observable in the following tick's dump.
     let mut pending_death_events: Vec<String> = Vec::new();
 
+    // Stamp the installed level's states before a tick changes one, as a windowed
+    // reveal that draws before its first tick does. A switch out of an unstamped
+    // state cuts where it should fade.
+    postretro_entities::components::mesh::resolve_pending_animation_stamps(
+        &mut registry.borrow_mut(),
+        anim_time,
+    );
+
     for tick in 0..runspec.ticks {
-        // Headless has no frame concept, so the scheduler's monotonic frame
-        // counter advances once per tick. Install-time enrollment stamps counter
-        // 0, so a 1-tick wait first advances on this (the first) tick — a defined
-        // offset, not incidental. This driver has no frame-end drain, so it only
-        // proves the counter/evaluate half; landings are exercised by SimHarness.
+        // Keeps the windowed tick's order, but schedules nothing: the session
+        // gives the scheduler no role, so it refuses every `wait`.
         session.scripting.scheduler.begin_frame();
         session.scripting.dispatch_npc_life_state_entries();
         let mut death_events_for_tick = std::mem::take(&mut pending_death_events);
@@ -310,14 +356,14 @@ fn run_headless_inner(
             environment_fluids.viscosities(),
         );
 
-        let facing_yaw = effective_aim
-            .map(|aim| yaw_from_direction(aim.direction))
-            .unwrap_or(0.0);
-        last_facing_yaw = facing_yaw;
+        // Play passes its camera's; here the runspec's aim is the player's view.
+        // Movement reads it as the facing, and the drawn pose of the player's body
+        // as where they look.
+        let camera_aim = camera_aim_at(&runspec.commands, tick);
 
         let movement = match active {
-            Some(entry) => entry.movement_input(facing_yaw),
-            None => neutral_movement(facing_yaw),
+            Some(entry) => entry.movement_input(camera_aim),
+            None => neutral_movement(camera_aim),
         };
         // `fire` is a held/level signal: `active` is this tick's level, `pressed`
         // is the rising edge across consecutive ticks.
@@ -362,14 +408,19 @@ fn run_headless_inner(
             },
         };
 
-        let tick_events = simulate_tick(
+        // The mod's own declarations and live overlays, as the windowed tick reads
+        // them: both borrows span the tick and end before its reactions run.
+        let data_registry = script_ctx.data_registry.borrow();
+        let friendly_fire = script_ctx.friendly_fire.borrow();
+        let tick_events = simulate_tick_with_presentation_aim(
             registry.clone(),
             &collision_world,
             &hit_zone_store,
             nav_graph.as_ref(),
             environment,
-            None,
+            mod_block_during_reload,
             anim_time,
+            camera_aim,
             &mut progress_tracker,
             postretro_ai::tick_runner!(&mut ai_runtime),
             &mover_colliders,
@@ -378,16 +429,58 @@ fn run_headless_inner(
             &command,
             post_movement,
             TICK_DT,
+            &mut touch_system,
+            &mut assist_state,
+            &data_registry.entities,
+            data_registry.entity_types_generation(),
+            &data_registry.factions,
+            script_ctx.faction_sentiment.as_ref(),
+            &friendly_fire,
+            data_registry.default_weapon_placement.as_ref(),
+            &no_player_edges,
+            &no_player_edges,
             // No trigger context headless: trigger volumes are populated but the
             // host-authoritative trigger stage is not driven (no use/overlap
-            // routing), so triggers stay inert — declared out-of-frame in the dump.
+            // routing), so triggers stay inert. The tick also takes script respawns,
+            // teleporter commands and mover auto-close timers from the context,
+            // so none of those run. All are declared out-of-frame in the dump.
             None,
+            |_, _, _| {}, // no remote hits headless
             |registry| session.scripting.evaluate_pending_in_tick_impacts(registry),
+            crate::sim::TimingGate::OFF,
         );
+        drop(friendly_fire);
+        // As the windowed tick does: meshes spawned this tick bind their clips,
+        // then NPC mounts follow this tick's equips and hand swaps.
+        bind_spawned_mesh_clips(
+            &registry,
+            &session.scripting.spawn_context,
+            &mesh_clip_tables,
+            &hit_zone_store,
+            &tick_events.dropped_item_meshes,
+        );
+        postretro_sim::scripting::builtins::npc_mounts::drain_equipment_changes(
+            &mut registry.borrow_mut(),
+            &data_registry.entities,
+            &mesh_clip_tables,
+            &hit_zone_store,
+        );
+        drop(data_registry);
         run_headless_post_tick_reactions(
             &mut session.scripting,
             tick_events.npc_progress.iter().cloned(),
         );
+        // A `spawnFromSpawner` in one of those reactions binds its clips on
+        // this tick too.
+        bind_spawned_mesh_clips(
+            &registry,
+            &session.scripting.spawn_context,
+            &mesh_clip_tables,
+            &hit_zone_store,
+            &[],
+        );
+        // Ahead of the frame-end impacts and removals, as in play.
+        publish_player_slots(&mut session.scripting);
         // Script impacts that landed after the tick evaluate before the
         // removal pass, as the frame loop's do.
         session.scripting.settle_frame_end_impacts(false);
@@ -439,16 +532,30 @@ fn run_headless_inner(
             });
         }
 
+        // In play the frame that draws this tick stamps the states it entered,
+        // at the tick's own clock. Without the stamp a clip never leaves its
+        // first frame, and the hit zones posed from it never move.
+        postretro_entities::components::mesh::resolve_pending_animation_stamps(
+            &mut registry.borrow_mut(),
+            anim_time,
+        );
         anim_time += TICK_DT as f64;
     }
 
-    // 7. Serialize. Build the player summary and full document, then emit through
+    // 7. Settle the `player.*` slots for the dump: past any reload endpoint still
+    //    unread, and with what the last tick's frame end changed. A `ticks: 0`
+    //    run publishes only here.
+    while publish_player_slots(&mut session.scripting) {}
+
+    // 8. Serialize. Build the player summary and full document, then emit through
     //    the deterministic serializer so two identical runs are byte-identical.
     let player = {
         let registry_ref = registry.borrow();
-        build_player_summary(&registry_ref, last_facing_yaw)
+        // The last tick's heading; a `ticks: 0` run reports tick 0's.
+        let (_, facing_yaw) = camera_aim_at(&runspec.commands, runspec.ticks.saturating_sub(1));
+        build_player_summary(&registry_ref, facing_yaw)
     };
-    let doc = {
+    let mut doc = {
         let registry_ref = registry.borrow();
         build_output_document(
             runspec.map.clone(),
@@ -460,7 +567,29 @@ fn run_headless_inner(
             player,
         )?
     };
+    if runspec.dump.slots {
+        doc.slots = Some(slot_dump(&script_ctx.slot_table.borrow()));
+    }
     Ok(to_deterministic_json(&doc)?)
+}
+
+/// Bind clip indices for the meshes spawned since the last call, and for
+/// `dropped` items. Every archetype's clip table was filled at install.
+fn bind_spawned_mesh_clips(
+    registry: &Rc<RefCell<EntityRegistry>>,
+    spawn_context: &postretro_sim::spawner::SpawnContext,
+    clip_tables: &MeshClipTables,
+    hit_zone_store: &HitZoneStore,
+    dropped: &[postretro_entities::EntityId],
+) {
+    let mut spawned = spawn_context.take_pending_mesh_clip_resolves();
+    spawned.extend(dropped.iter().copied());
+    crate::resolve_mesh_entity_bindings_for_entities(
+        &mut registry.borrow_mut(),
+        clip_tables,
+        hit_zone_store,
+        spawned,
+    );
 }
 
 fn run_headless_post_tick_reactions(
@@ -477,6 +606,29 @@ fn run_headless_post_tick_reactions(
     // reaction keeps its full value until the following tick's accumulator.
     scripting.dispatch_npc_life_state_entries();
     scripting.dispatch_npc_progress(npc_progress);
+}
+
+/// Publish the `player.*` slots, then retire the reload endpoint they showed, as
+/// play does each frame. Returns whether they showed one: an endpoint is a
+/// one-frame pulse, not the weapon's live state.
+fn publish_player_slots(scripting: &mut crate::session::ScriptingCore) -> bool {
+    let Some(weapon) = scripting
+        .player_hud_state
+        .tick_for_role_and_report_sampled_weapon(false, None)
+    else {
+        return false;
+    };
+    let mut registry = scripting.script_ctx.registry.borrow_mut();
+    let showed_endpoint = registry
+        .get_component::<WeaponComponent>(weapon)
+        .is_ok_and(|weapon| {
+            weapon
+                .reload_feedback_sample(ReloadFeedbackConsumer::Hud)
+                .endpoint
+                .is_some()
+        });
+    crate::sim::clear_reload_feedback_for_weapon(&mut registry, weapon);
+    showed_endpoint
 }
 
 fn run_headless_frame_end_removals(
@@ -520,8 +672,8 @@ fn fire_button_state(fire_active: bool, prev_fire_active: bool) -> FireButtonSta
 }
 
 /// Neutral movement intent for ticks before the first command (or gaps the
-/// vocabulary treats as neutral), carrying the driver-derived facing yaw.
-fn neutral_movement(facing_yaw: f32) -> MovementInput {
+/// vocabulary treats as neutral), carrying the driver-derived facing.
+fn neutral_movement((facing_pitch, facing_yaw): (f32, f32)) -> MovementInput {
     MovementInput {
         wish_dir: Vec2::ZERO,
         jump_pressed: false,
@@ -531,21 +683,43 @@ fn neutral_movement(facing_yaw: f32) -> MovementInput {
         use_pressed: false,
         drop_pressed: false,
         facing_yaw,
-        facing_pitch: 0.0,
+        facing_pitch,
     }
+}
+
+/// The player's view at `tick`, as the camera's `(pitch, yaw)`. An aim with no
+/// heading of its own keeps the heading before it, `0.0` when there is none.
+fn camera_aim_at(commands: &[CommandEntry], tick: u32) -> (f32, f32) {
+    let pitch =
+        effective_aim_at(commands, tick).map_or(0.0, |aim| pitch_from_direction(aim.direction));
+    let yaw = commands
+        .iter()
+        .filter(|entry| entry.tick <= tick)
+        .rev()
+        .find_map(|entry| yaw_from_direction(entry.aim.as_ref()?.direction))
+        .unwrap_or(0.0);
+    (pitch, yaw)
 }
 
 /// Derive the engine facing yaw from an aim direction's horizontal projection.
 /// Inverts the camera's `forward = (-sin(yaw), 0, -cos(yaw))` mapping, so a
 /// direction of `-Z` yields yaw `0`. Purely horizontal — pitch is ignored.
-/// A zero-length or non-finite direction carries no aim at all; treated as
-/// neutral (yaw `0.0`) rather than `atan2`'s arbitrary `-π` for `(-0.0, -0.0)`.
-fn yaw_from_direction(direction: [f32; 3]) -> f32 {
+/// `None` for a direction that carries no heading: straight up or down,
+/// zero-length, or non-finite. `atan2` would call the first two an arbitrary `-π`.
+fn yaw_from_direction(direction: [f32; 3]) -> Option<f32> {
+    let dir = Vec3::from_array(direction);
+    let vertical = dir.x == 0.0 && dir.z == 0.0;
+    (dir.is_finite() && !vertical).then(|| (-dir.x).atan2(-dir.z))
+}
+
+/// The pitch of an aim direction, positive looking up, as the camera's. Neutral
+/// for a zero-length or non-finite direction, which carries no aim.
+fn pitch_from_direction(direction: [f32; 3]) -> f32 {
     let dir = Vec3::from_array(direction);
     if dir == Vec3::ZERO || !dir.is_finite() {
         return 0.0;
     }
-    (-direction[0]).atan2(-direction[2])
+    dir.y.atan2(dir.x.hypot(dir.z))
 }
 
 /// Warn (stderr) about any command authored at a tick the run never reaches —
@@ -780,13 +954,14 @@ mod tests {
 
     #[test]
     fn yaw_from_negative_z_direction_is_zero() {
-        assert!(yaw_from_direction([0.0, 0.0, -1.0]).abs() < 1e-6);
+        let yaw = yaw_from_direction([0.0, 0.0, -1.0]).unwrap();
+        assert!(yaw.abs() < 1e-6, "got {yaw}");
     }
 
     #[test]
     fn yaw_from_negative_x_direction_is_quarter_turn() {
         // Camera forward at yaw = +pi/2 is (-1, 0, 0), so a -X aim yields +pi/2.
-        let yaw = yaw_from_direction([-1.0, 0.0, 0.0]);
+        let yaw = yaw_from_direction([-1.0, 0.0, 0.0]).unwrap();
         assert!(
             (yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-6,
             "got {yaw}"
@@ -796,31 +971,46 @@ mod tests {
     #[test]
     fn yaw_ignores_pitch_component() {
         // A steeply-pitched aim toward -Z keeps yaw 0 (horizontal projection only).
-        let level = yaw_from_direction([0.0, 0.0, -1.0]);
-        let pitched = yaw_from_direction([0.0, -5.0, -1.0]);
+        let level = yaw_from_direction([0.0, 0.0, -1.0]).unwrap();
+        let pitched = yaw_from_direction([0.0, -5.0, -1.0]).unwrap();
         assert!((level - pitched).abs() < 1e-6);
     }
 
     #[test]
-    fn yaw_from_zero_direction_is_neutral_not_negative_pi() {
-        // Naive atan2(-0.0, -0.0) would yield an arbitrary -π; zero-length aim
-        // carries no facing, so this must report neutral (0.0) instead.
-        assert_eq!(yaw_from_direction([0.0, 0.0, 0.0]), 0.0);
+    fn yaw_from_direction_without_a_heading_is_none() {
+        for direction in [
+            [0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, -1.0, 0.0],
+            [-0.0, 1.0, -0.0],
+            [f32::NAN, 0.0, -1.0],
+            [f32::INFINITY, 0.0, -1.0],
+        ] {
+            assert_eq!(yaw_from_direction(direction), None, "{direction:?}");
+        }
     }
 
     #[test]
-    fn yaw_from_non_finite_direction_is_neutral() {
-        assert_eq!(yaw_from_direction([f32::NAN, 0.0, -1.0]), 0.0);
-        assert_eq!(yaw_from_direction([f32::INFINITY, 0.0, -1.0]), 0.0);
+    fn pitch_from_direction_is_positive_up_and_ignores_heading_and_length() {
+        let up = pitch_from_direction([-3.0, 3.0, 0.0]);
+        assert!((up - std::f32::consts::FRAC_PI_4).abs() < 1e-6, "got {up}");
+        let down = pitch_from_direction([0.0, -2.0, 2.0]);
+        assert!(
+            (down + std::f32::consts::FRAC_PI_4).abs() < 1e-6,
+            "got {down}"
+        );
+        assert_eq!(pitch_from_direction([0.0, 0.0, 0.0]), 0.0);
+        assert_eq!(pitch_from_direction([f32::NAN, 1.0, 0.0]), 0.0);
     }
 
     #[test]
-    fn neutral_movement_is_zeroed_but_carries_yaw() {
-        let movement = neutral_movement(0.75);
+    fn neutral_movement_is_zeroed_but_carries_the_facing() {
+        let movement = neutral_movement((0.5, 0.75));
         assert_eq!(movement.wish_dir, Vec2::ZERO);
         assert!(!movement.jump_pressed);
         assert!(!movement.running);
         assert_eq!(movement.facing_yaw, 0.75);
+        assert_eq!(movement.facing_pitch, 0.5);
     }
 
     fn entry(tick: u32, fire: bool, aim: Option<AimCommand>) -> CommandEntry {
@@ -864,6 +1054,39 @@ mod tests {
     fn effective_aim_is_none_until_first_aim_arrives() {
         let commands = vec![entry(0, false, None)];
         assert!(effective_aim_at(&commands, 0).is_none());
+    }
+
+    // Regression: an aim straight up or down turned the player to yaw -π.
+    #[test]
+    fn camera_aim_keeps_the_heading_through_a_vertical_aim() {
+        let aim = |direction| {
+            Some(AimCommand {
+                origin: [0.0; 3],
+                direction,
+            })
+        };
+        let commands = vec![
+            entry(2, false, aim([0.0, 1.0, 0.0])),
+            entry(4, false, aim([-1.0, 0.0, 0.0])),
+            entry(6, false, aim([0.0, 1.0, 0.0])),
+            entry(8, true, None),
+            entry(10, false, aim([0.0, -1.0, 0.0])),
+        ];
+        let quarter = std::f32::consts::FRAC_PI_2;
+        for (tick, pitch, yaw) in [
+            (0, 0.0, 0.0),
+            (2, quarter, 0.0),
+            (4, 0.0, quarter),
+            (6, quarter, quarter),
+            (8, quarter, quarter),
+            (10, -quarter, quarter),
+        ] {
+            let got = camera_aim_at(&commands, tick);
+            assert!(
+                (got.0 - pitch).abs() < 1e-6 && (got.1 - yaw).abs() < 1e-6,
+                "tick {tick}: got {got:?}, want ({pitch}, {yaw})"
+            );
+        }
     }
 
     #[test]

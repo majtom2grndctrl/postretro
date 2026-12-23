@@ -68,9 +68,9 @@ pub(crate) fn start_installed_presentation_animations(
 /// closure over parsed models is a sweep ([`ModelSweep`]): the models are
 /// parsed here and the hit-zone store consumes the same parses after it; the
 /// windowed caller uploads models and fills the clip tables and returns
-/// renderer ownership of model-load diagnostics; a headless caller passes a
-/// no-op that returns game-side ownership, leaving clips unresolved while
-/// preserving load warnings. A level load's commit passes its bundle's
+/// renderer ownership of model-load diagnostics; the headless driver
+/// fills the clip tables alone and returns game-side ownership, so load
+/// warnings still show. A level load's commit passes its bundle's
 /// prepared models instead, which parses nothing here. Stage durations record into
 /// `timings`, matching the windowed log-line-C labels. The caller-owned
 /// `before_level_load` hook runs after player-pawn materialization and before
@@ -155,7 +155,7 @@ pub(crate) fn install_world_cpu_with_models(
         .presentation_override_validator
         .set(Some(crate::netcode::validate_presentation_override));
 
-    // Fog volumes — one entity per record. Runs after the windowed light-bridge
+    // Fog volumes — one entity per record. Runs after the caller's light-bridge
     // populate so the first fog entity-id lands after the light entities.
     {
         let mut registry = script_ctx.registry.borrow_mut();

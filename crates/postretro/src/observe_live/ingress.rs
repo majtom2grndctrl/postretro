@@ -175,10 +175,7 @@ fn build_live_document(
         Vec::new(),
         build_player_summary(registry, context.facing_yaw),
     )?;
-    output
-        .out_of_frame
-        .present_not_dumped
-        .push("events".to_string());
+    output.out_of_frame = OutOfFrame::live();
     if spec.cpu_timing {
         output.cpu_timing = Some(crate::cpu_timing::live_report(
             context.reads.cpu_timing.gate,
@@ -190,8 +187,6 @@ fn build_live_document(
 }
 
 fn no_world_document(memory: LiveMemorySection) -> OutputDocument {
-    let mut out_of_frame = OutOfFrame::headless();
-    out_of_frame.present_not_dumped.push("events".to_string());
     OutputDocument {
         map: String::new(),
         ticks_run: 0,
@@ -200,9 +195,10 @@ fn no_world_document(memory: LiveMemorySection) -> OutputDocument {
         events: Vec::new(),
         player: None,
         cell_visibility: None,
+        slots: None,
         cpu_timing: None,
         memory: Some(memory),
-        out_of_frame,
+        out_of_frame: OutOfFrame::live(),
     }
 }
 
@@ -303,7 +299,7 @@ mod tests {
     }
 
     #[test]
-    fn service_matches_shared_builder_except_live_events_declaration() {
+    fn service_matches_shared_builder_except_live_declarations() {
         let registry = fixture_registry();
         let world = test_world();
         let spec = DumpSpec::default();
@@ -332,13 +328,41 @@ mod tests {
             build_player_summary(&registry, FACING_YAW),
         )
         .expect("fixture dump builds");
-        expected
-            .out_of_frame
-            .present_not_dumped
-            .push("events".to_string());
+        expected.out_of_frame = OutOfFrame::live();
         // Live-only: every live document carries the memory section.
         expected.memory = Some(LiveMemorySection::NOT_REQUESTED);
         assert_eq!(*dump, expected);
+    }
+
+    // A live session evaluates triggers, runs commands and holds map lights as
+    // entities, so the batch run's declarations would be false here.
+    #[test]
+    fn live_dump_declares_only_its_own_omissions_and_never_carries_slots() {
+        let response = service_installed_request(
+            &dump_payload(DumpSpec {
+                slots: true,
+                ..DumpSpec::default()
+            }),
+            &fixture_registry(),
+            &test_world(),
+        );
+
+        let ObserveResponse::Ok { dump } = decode_response(&response) else {
+            panic!("valid dump request must return an OK response");
+        };
+        assert!(dump.slots.is_none());
+        assert!(dump.out_of_frame.absent_headless.is_empty());
+        assert_eq!(
+            dump.out_of_frame.present_not_dumped,
+            [
+                "collision_geometry",
+                "mover_geometry",
+                "hit_zones",
+                "events",
+                "slots",
+                "ui"
+            ]
+        );
     }
 
     #[test]
@@ -390,10 +414,7 @@ mod tests {
         assert!(dump.events.is_empty());
         assert!(dump.player.is_none());
         assert!(dump.cell_visibility.is_none());
-        assert_eq!(
-            dump.out_of_frame.present_not_dumped.last(),
-            Some(&"events".to_string())
-        );
+        assert_eq!(dump.out_of_frame, OutOfFrame::live());
     }
 
     // Regression: resume exposed retained stale entities before the replacement level installed.

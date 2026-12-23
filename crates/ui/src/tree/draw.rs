@@ -416,10 +416,23 @@ impl UiDrawData {
 
     fn push_translated_text(&mut self, source: &UiText, offset: [f32; 2], opacity: f32) {
         let mut text = if let Some(mut text) = self.spare_texts.pop() {
-            text.content.clone_from(&source.content);
-            text.family.clone_from(&source.family);
-            text.font_size = source.font_size;
-            text.color = source.color;
+            // Exhaustive by destructuring: a field added to `UiText` fails to
+            // compile here until a reused record takes it.
+            let UiText {
+                content,
+                position: _,
+                font_size,
+                color,
+                family,
+                weight,
+                style,
+            } = source;
+            text.content.clone_from(content);
+            text.family.clone_from(family);
+            text.weight = *weight;
+            text.style = *style;
+            text.font_size = *font_size;
+            text.color = *color;
             text
         } else {
             source.clone()

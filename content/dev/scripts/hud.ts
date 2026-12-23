@@ -39,6 +39,9 @@ export const hudTheme = defineTheme({
     primary: "JetBrains Mono",
     mono: "JetBrains Mono",
   },
+  fontWeight: {
+    strong: 700,
+  },
   spacing: {
     hud: {
       gap: 8.0,
@@ -49,12 +52,13 @@ export const hudTheme = defineTheme({
 });
 
 const { player, session } = getGameState();
-const { color, font, spacing } = getDesignTokens(hudTheme);
+const { color, font, fontWeight, spacing } = getDesignTokens(hudTheme);
 
 const ammo = Text({
   content: "AMMO -- / --",
   color: color.hud.text,
   font: font.hud.status,
+  fontWeight: fontWeight.strong,
   fontSize: 24.0,
   bind: bindState(player.ammo, { format: "AMMO {}" }),
 });
@@ -63,6 +67,7 @@ const ammoReserve = Text({
   content: "/ --",
   color: color.hud.text,
   font: font.hud.status,
+  fontWeight: fontWeight.strong,
   fontSize: 24.0,
   bind: bindState(player.ammoReserve, { format: "/ {}" }),
 });
@@ -71,6 +76,7 @@ const xp = Text({
   content: "XP --",
   color: color.hud.text,
   font: font.hud.status,
+  fontWeight: fontWeight.strong,
   fontSize: 24.0,
   bind: bindState(progression.xp, { format: "XP {}" }),
 });

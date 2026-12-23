@@ -10,6 +10,7 @@
 - **Engineering conventions / code style** → `development_guide.md`
 - **Crate layering / where new code goes / dependency direction** → `development_guide.md` §Workspace
 - **Build and run commands / standard build configuration / which cargo profile and features to use** → `development_guide.md` §Build and run
+- **Headless runs from a checkout / `xtask observe` / headless in a release engine / stale `start-script.js`** → `development_guide.md` §Build and run · runspec and document: `docs/agent-runs.md`
 - **Adding an engine command-line flag / `--help` text / unknown-flag rejection / flag registry `cli_flags`** → `development_guide.md` §Build and run (Command-line flags)
 - **Worktree builds / where a worktree's `target/` goes / disk budget for parallel builds / A/B binaries from another commit** → `development_guide.md` §Worktree builds
 - **Crate dependency graph / blast radius / what depends on X** → `crate-graph.md` (generated); live queries via `cargo run -p xtask -- crate-graph --rdeps <crate>`

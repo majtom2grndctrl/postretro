@@ -11,6 +11,8 @@ mod support;
 use support::{compile_dev_map, workspace_root};
 
 fn headless_dump(runspec: &std::path::Path, cpu_timing: Option<&str>) -> std::process::Output {
+    #[cfg(not(debug_assertions))]
+    support::compile_dev_start_script(&workspace_root());
     let mut command = Command::new(env!("CARGO_BIN_EXE_postretro-engine"));
     command
         .arg("--headless")

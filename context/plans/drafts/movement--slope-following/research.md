@@ -48,6 +48,7 @@ Speed carried out of the dash adds more. The chosen rule holds uphill speed to t
 - The dash in from flat gains about one tick of travel before the face is under its centre: 0.77 m across at 46 m/s.
 - Dash climb drops sharply just past the last full-speed point, 17.1 m to 6.6 m. A cap that eased in from the burst's own speed would soften it; not prototyped.
 - Slides were not prototyped.
+- Dashing again each time the dev player's 600 ms cooldown ends climbs a 69° face by 3.7 m a dash, 18.6 m in 3 s. Each dash obeys the rule. Jump-spam climbs about 15 m in the same time.
 - Halving the excess each tick instead held the dash lower, but erased most of a run-up.
 
 Conserving distance along the surface instead would tame climbs but slow every downhill slide, so it lost.
@@ -57,6 +58,15 @@ Conserving distance along the surface instead would tame climbs but slow every d
 Following the surface without added climb, a running jump at 30° gets 4 air ticks, and at 40° or more none: the ramp rises as fast as the pawn. With climb capped at `jumpVelocity`, peaks are 4.4 m at 30° and 4.2 m at 40°, against 1.2 m on flat. The bound is `(jumpVelocity + cap)² / 2g`, or 4.63 m. Uncapped, 40° peaks at 6.4 m and 50° near 10 m. At 50° and a full run the capped jump still gets only a few air ticks.
 
 Jump-spam at 69° climbs about 15 m in 3 s, with or without added climb. Past 70° it gains 1.0 m. Weakening the launch on steep faces did not close this: another jump cadence got it back.
+
+**Landing.** A landing tick starts airborne, so the shipped projection still applies to it. Falling onto a rising ramp at 11 m/s across:
+
+| | 30° | 45° | 50° |
+|---|---|---|---|
+| Today | 4.1 | 1.6 | 1.1 |
+| Horizontal speed kept | 11 | 11 | 11 |
+
+Today a straight drop is also kicked downhill at about 5 m/s; keeping horizontal speed leaves it at 0.
 
 ## Stairs
 
@@ -84,7 +94,7 @@ Rise/tread in map units. Speeds are walk / run / enemy. Today's column uses the 
 
 ## Recorded traces that move
 
-With follow and the stair candidate, 576 physics tests pass and four fail: `overlap_baseline_tests::{a_ramp_walk, a_stair_climb, a_step_up}_keeps_its_recorded_displacement` and `mover_golden_trace_tests::a_recorded_player_mover_run_keeps_its_positions_and_ground_refs`. The scaled wish was off in that run.
+With follow and the stair candidate, the physics suite passes but for four tests: `overlap_baseline_tests::{a_ramp_walk, a_stair_climb, a_step_up}_keeps_its_recorded_displacement` and `mover_golden_trace_tests::a_recorded_player_mover_run_keeps_its_positions_and_ground_refs`. The scaled wish was off in that run.
 
 ## Alternatives weighed
 
@@ -123,3 +133,13 @@ The wire carries the floor normal only while `Sliding` (`movement_state.rs`). An
 ## Test content
 
 No dev map has a reachable steep ramp. `movement-feel`'s 50–66° faces belong to its ceiling dome, and `stress-env-volumes`' 48° face belongs to a gravity volume.
+
+## Ordering pins
+
+| Id | Scenario | Ordering | Expected outcome |
+|---|---|---|---|
+| O1 | Jump and dash pressed on one tick on a 60° face, or an air dash into it | The jump clears grounded before dash entry reads it, so the dash starts airborne and meets the face in that tick or later | The uphill limit applies from the first grounded tick on the face |
+| O2 | Run from flat ground onto a ramp | At tick start the floor is flat; the sweep meets the ramp within the tick | Full horizontal speed on that tick and the next |
+| O3 | Run over a crest, player and enemy, single and multi-tick steps | The ramp ends within the tick; the floor snap follows the sweep | Grounded at tick end, no upward velocity carried to the next tick or sub-step |
+| O4 | Reconcile whose replay window spans a foot, a crest or a 50°-to-60° change, not sliding | The snapshot restores an older pose without its floor normal; the client still holds a newer one | The first replayed tick reads the face under the restored pose |
+| O5 | Ramps built at exactly 50° and exactly 70°, facing several headings | Measured angle rounds to either side of the edge | 50° is full speed and open to enemies on every heading. 70° slips and stays grounded on every heading |

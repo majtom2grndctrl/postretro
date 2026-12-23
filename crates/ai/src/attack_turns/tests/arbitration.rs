@@ -204,12 +204,42 @@ fn a_probe_keeps_its_place_in_line_and_leaves_every_other_request_alone() {
     arbiter.request(group(target), key(2, 1), light, true, 1);
     assert_eq!(grants(&mut arbiter, &table), vec![0, 1]);
 
-    // Behind an earlier request and out of room, it waits.
+    // Behind an earlier request still waiting, it waits.
     arbiter.begin();
-    arbiter.request(group(target), key(1, 1), light, true, 1);
+    arbiter.hold(group(target), light);
+    arbiter.request(group(target), key(1, 1), heavy, true, 1);
     arbiter.probe(group(target), key(2, 0), heavy, 0);
-    arbiter.request(group(target), key(3, 2), light, true, 2);
-    assert_eq!(grants(&mut arbiter, &table), vec![1, 2]);
+    assert_eq!(grants(&mut arbiter, &table), Vec::<usize>::new());
+
+    // A single unit waits for its room: it is served as soon as any frees.
+    arbiter.begin();
+    arbiter.hold(group(target), heavy);
+    arbiter.probe(group(target), key(1, 0), light, 0);
+    assert_eq!(grants(&mut arbiter, &table), Vec::<usize>::new());
+}
+
+// Regression: a request waiting for another token kept a costly probe from its
+// turn for as long as later requests used the room it needed.
+#[test]
+fn a_probe_waits_only_behind_requests_for_its_own_tokens() {
+    let table = table(&[1, 2]);
+    let target = targets(1)[0];
+    let (melee, ranged) = (AttackTokenId(0), AttackTokenId(1));
+    let mut arbiter = Arbiter::default();
+    for (waited_for, expected) in [(melee, vec![0]), (ranged, vec![])] {
+        arbiter.begin();
+        arbiter.hold(group(target), draws(&[(melee.0, 1)]));
+        arbiter.hold(group(target), draws(&[(ranged.0, 1)]));
+        arbiter.request(
+            group(target),
+            key(1, 1),
+            draws(&[(waited_for.0, 2)]),
+            true,
+            1,
+        );
+        arbiter.probe(group(target), key(2, 0), draws(&[(ranged.0, 2)]), 0);
+        assert_eq!(grants(&mut arbiter, &table), expected, "{waited_for:?}");
+    }
 }
 
 // B4 / P8: an attack drawing nothing is always granted, never counts, and

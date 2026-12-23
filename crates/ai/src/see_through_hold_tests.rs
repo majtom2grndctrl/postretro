@@ -606,6 +606,33 @@ fn a_gunner_held_at_glass_costs_its_group_no_turn() {
     assert_eq!(trace(glass()), (behind_wall, 1), "the pane costs nothing");
 }
 
+// Regression: each hold cleared the gunner's wait, so once the pane was gone it
+// joined the back of the line it had headed.
+#[test]
+fn a_gunner_held_at_glass_keeps_its_place_in_line() {
+    let glazed = pane(COLUMN_X, glass());
+    let clear = CollisionWorld::new();
+    let mut scene = scene_at(single_rifle(), FAR_PLAYER);
+    one_refreshing_token(&mut scene, 200.0);
+    let behind = spawn_gunner(&mut scene, 0, &fire_graph(), "fire");
+    let open = spawn_gunner(&mut scene, 1, &fresh_dwell_graph(), "a");
+    set_enemy_position(&mut scene.reg, open, Vec3::new(0.0, 0.0, 4.0));
+    let (mut shots, mut tick) = (0, 0);
+    let mut step = |scene: &mut Scene, world: &CollisionWorld| {
+        let result = tick_in(scene, world);
+        shots += result.projectile_spawns.len();
+        tick += 1;
+        assert!(tick < 200, "fixture: the token keeps coming free");
+        shots
+    };
+    while step(&mut scene, &glazed) < 2 {}
+    // The open gunner asks again before the pane goes, with the token still out.
+    for _ in 0..3 {
+        assert_eq!(step(&mut scene, &glazed), 2, "fixture: the token is out");
+    }
+    while step(&mut scene, &clear) < 3 {}
+    assert_eq!(fired(&scene, behind, 0), 1, "the held gunner is next");
+}
 #[test]
 fn a_near_path_hold_still_starts_its_tokens_refresh_and_a_hold_at_glass_does_not() {
     use postretro_entities::components::brain::{AttackPoolId, AttackTokenId};

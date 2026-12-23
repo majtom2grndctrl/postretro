@@ -317,8 +317,8 @@ pub(crate) fn arbitrate_attack_turns(
         let outcome = &mut outcomes[slot];
         let turns = &mut outcome.brain.attack_turns;
         let Some(request) = turns.request.take() else {
-            // Only a probe leaves no request behind it.
-            turns.wait = None;
+            // Only a probe leaves no request behind it. It took no turn, so it
+            // keeps its place in line for when the shot line clears.
             outcome.turnless_hold = true;
             continue;
         };

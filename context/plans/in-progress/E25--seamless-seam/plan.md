@@ -1,0 +1,122 @@
+# E25--seamless-seam — plan of record
+
+mode: resumable
+status: proposed
+read at: caf2a1aa1
+
+**This plan covers checkpoint 1 only**, in one pull request into `main`. Branch `e25-seam-settle-before-commit`. Checkpoints 2 to 4 each extend this file and get their own approval and pull request.
+
+Every source symbol the Decisions and Path of checkpoint 1 cite was re-read at caf2a1aa1. No Decision premise is false. No Acceptance row needs restatement. Between the brief's read (983985bd3) and here, the headless-run work changed the install files only in comments, one widened visibility and one re-export; the brief's Path claims about them hold.
+
+## What a player sees change
+- **The loading bar fills, then the level commits.** Today the commit comes first and stalls the bar part-way. After this it comes last, on a bar already full, and that frame draws the level. Its length is measured before and after (Task 14).
+- **A mover closed at spawn now blocks an arrival.** Today no arrival check at install sees a mover, because mover poses are published only by a tick, so a classic seam crossing can land a player inside a closed door. The brief's Decision resolves with movers at spawn state, so that player now falls back to a player start, with today's warning.
+
+## Scope and landing
+- Not here: window resizes, PRL id 63, prefetch, the blind check, the swap, the fit guard, the stepper's cap.
+- After this lands, the brief stays in `in-progress/` and U3 stays unticked in `roadmap.md`: three checkpoints remain. This replaces the skill's "move to done" step. `status` returns to `proposed` when checkpoint 2 is planned.
+- Landing updates `boot_sequence.md` §1, §3, §4, §9, `rendering_pipeline.md` §4 and `networking.md` §Slot lifecycle for what checkpoint 1 built. What later checkpoints build stays marked not built.
+
+## Corrections
+Source facts the brief or `research.md` states differently, and how the build plans around each.
+
+- "The SH term of `Session::settle_report` … before commit it reads installed, with its sampleable words landed, instead" → the controller's `Sampleable` already means that the renderer's promotion landed (`sh_streaming/outcome.rs`). The renderer promotes an unpublished set's settle clusters on landing, and the settle report keeps its test. Same meaning, no new state.
+- "Settling is post-commit, so the drains reach B once it publishes" → a lightmap drain that finds no published set answers `NotStreaming`, which declines lightmap streaming for the whole level (`apply_lightmap_drain`). No interim commit may run a bundle's lightmap drain against the published set.
+- "`install_prepared` retires the previous SH session first" (`research.md` §1) → it retires every session and the issuer. Per-load state removes that path.
+- "A's drains all run before B's" → A's SH drain runs inside `render_frame_indirect`, after its lightmap and probe drains and just before the surface acquire. It moves out, ahead of the frame call, for every caller, capture included. The mover depth-tile write that shares its wrapper stays once a frame.
+- "A drain of B's whose fixed work no longer fits its share does not run", "B takes no unit" → both are new. `FrameBudget` always gives a pass its first unit, and SH's budget never drops below its base. The skip is decided before B's batch is handed over: a batch refused late counts as a rollback, and eight in a row decline the resource (P68).
+- "one read issuer" → routes are keyed by resource alone, the queue's capacity is fixed at spawn, one cancel flag stops the whole thread, and a failed delivery ends it. The engine-owned issuer keys routes by load, retires one load's routes on its own thread with no join, and never coalesces or orders by offset across two files.
+- "`start_reads` … thread join" → the frame thread never joins; a new level's reads wait until the old threads have finished. With one issuer that wait goes, in the loading-screen order too.
+- "Streaming reads `script_time`" → true, and during Settling that clock stands at 0. On a running clock, SH's timed re-ask after a whole-map cap refusal can fire during a settle. The set stays unsettled until it lands, as today. Read failures retry on demand returning, not on time, so the failed-read row is unaffected.
+- "`spawn_pose.rs` resolves from … mover colliders" → it passes the colliders with an empty pose table, so movers block nothing at install. One source of spawn-state mover poses serves the pre-commit resolution, the commit's and the host's hints; otherwise P15's warning would fire on every map with a closed door at its arrival.
+- "one resolver" for the presented pose → no function computes it today: install's camera step writes `App::camera`. The held pose becomes a value of the load, which a hint can move, and `App::camera` is written at the commit.
+- A pawn's eye height and the host's hint already differ for a descriptor whose spawn life state crouches: the hint always uses the standing height. One helper serves the spawn, the hint and the resolver, which corrects the hint.
+- `--start-pose`, Continue's saved seam pose and a client's hint are each taken once, and an unknown checkpoint name warns. The pre-commit resolution peeks, and warns nothing the commit will warn.
+- "The identity stage sends the relevel" → that stage also publishes the level's parity and identity, which admission, hints and the reveal read. Its net half moves to the host's bundle-ready frame and the commit mints no second life. The rest stays at the commit.
+- Relevel at bundle-ready keeps a client held, not refused: participation already requires the host's reveal, which publishes at the commit (`participation_cause`). Same meaning as P88.
+- "A cancelled load emits no geometry-install event" → today that event goes out when the bundle is taken, since nothing can cancel it afterwards. It moves to the commit.
+- "Resume does not restore it" (*Every entry*, row 12) → the held bundle is never restored. A command-line boot map loads again from the start after a resume, as it does today, because resume re-drives boot to its destination. Same meaning.
+- §3's table and `research.md` §1 omit install steps that the stage list must hold: environment volumes and planar candidates, `session_players.begin_level`, the join seed, segment A's resets, spawner resolve, traps and trigger pools, the weapon-mount and zone checks, the seat bind before `levelLoad`, `progress_already_met`, the binding tables built after `levelLoad`, player events, the own pawn's weapon attachment and host registration, playback's hooks, and the clock resets. The full list goes in the stepper's module.
+- The headless driver runs the world-CPU stages through `install_world_cpu`, guarded by byte-identity tests. It keeps one call that runs every stage at once, over the same list.
+- Camera-route playback replaces the held pose during Settling and arms at install. It moves with the settle: a route holds its first pose before the commit, and a route that does not match its level still stops the run before any world frame.
+
+## Delegated answers
+- **Commit-edge Line C marks** — `load_dispatch, bundle_ready, commit_checks, settle_hold, commit_frame, first_level_frame`. Beside a running level, `bundle_held` and `running_release` sit before `commit_frame`. `commit_checks` leaves the `commit_frame` group because it runs at bundle-ready. `reveal` retires, since the edge is inside the commit frame. `settle_hold` runs to the start of the commit frame, so the stages still sum to the load.
+- **The entry line** keeps its name, `[Settling] entry`, and its fields. "Reveal frame" fields read the commit frame.
+- **When the commit runs** — the frame after the settle answers. The deciding frame paints the bar at 1.0; the next redraw drains requests first, then commits and draws. This is today's two-frame shape, and it is what P20 needs.
+- **The beside verb's edge** — until checkpoint 4 it applies the loading-screen column. It stays test-only, and its tests name B's settle cells.
+- **Commit-frame compose cost, B's settle progress beside A** — measured and reported in Task 14 (the second offscreen only, since no production verb loads beside a level yet).
+- **Stepper cap, generated distance, six-face walk cost** — checkpoints 3 and 4.
+- **File splits** — `settling.rs`, `lifecycle_world_cpu.rs`, `sh_streaming.rs`, and the streaming step out of `frame_loop/mod.rs`. `session/mod.rs` is not split: this work leaves it shorter, since two streaming fields become one, and three open branches edit it (PR #771, E16's weapon timings, headless release runs on `claude/nice-curie-ti2ezg`).
+
+## AC-to-proof
+
+Rows are numbered within their heading. "Offscreen GPU" tests skip without an adapter; this Mac runs them with `POSTRETRO_REQUIRE_GPU` set.
+
+### Closes in checkpoint 1
+
+| AC | Row (short) | Proof | Status |
+|---|---|---|---|
+| Entry 1 | Five entries each commit after settle or timeout; no tick before; no miss fallback on the first frame | one App test per entry, offscreen GPU, reading tick count and miss counters | achievable as stated |
+| Entry 2 | Installed SH with landed words and no compose answers settled | renderer test on an unpublished set; App test that an SH level's entry settles well short of the timeout with no compose run | achievable as stated |
+| Entry 3 | A 200 ms held frame adds no tick (P1) | App test with scripted instants | achievable as stated |
+| Entry 4 | Commit-edge table, one entry line, none when cancelled | one assertion per table row; log capture. Loading-screen column only | partly open: seam-swap column and swap line, checkpoint 4 |
+| Entry 5 | World-less frames clear only what no load owns | App test over a Loading frame mid-settle and a Frontend frame | achievable as stated |
+| Entry 6 | Client settles from its hint; a later hint moves it, timeout unchanged (P3) | in-process host and client pair | achievable as stated |
+| Entry 7 | Pre-commit pose over the bundle, blocked arrival, mirror-only block, P15 | App tests on a door fixture and the planar fixture; log capture for one warning | achievable as stated |
+| Entry 8 | No `BootState::Settling`; source pins moved | source test plus the re-pointed pins | achievable as stated |
+| Entry 9 | Failed read holds to the timeout, then commits and counts | App test with a failing block source and scripted instants | achievable as stated |
+| Entry 10 | Commit frame composes and draws its settle set (P21, P25, P69, P80) | offscreen GPU: composed rows read back with a `levelLoad` light change; injected no-surface and compose failure; eviction reuse | partly open: P21's stepper-last-frame half, checkpoint 4 |
+| Entry 11 | Checks at bundle-ready; relevel and hints then (P44, P88, P91) | in-process pairs, one per pin; a failing check asserts no settle began | achievable as stated |
+| Entry 12 | Request or suspend cancels a settle (P2, P20) | App tests on each route: set, streaming state, seats, telemetry event | achievable as stated |
+| Load 1 | Shared cap, admission rank, A's reads and decodes first (P77) | issuer and decode-pool model tests; beside-verb test against a run with no second load | partly open: the planar exception past A's window size (P38), checkpoint 2 |
+| Load 2 | A's drains first, B's skip and resume, lane rank, shared limits, B's waits (P66, P68, P78, P79) | test-clock tests through the beside verb | partly open: a resize step A waits on (P75), checkpoint 2; a D8 settle lifting the budgets and the door's wait, checkpoint 4 |
+| Load 3 | One monotonic streaming clock; probe fades (P47, P50, P58) | tests across unload, install and a beside commit | partly open: across a swap and D8 (P47, P58), checkpoint 4 |
+| Load 4 | Releasing one load leaves the other (P24) | beside-verb cancel and commit with reads in flight | achievable as stated; re-run on real prefetch and swap at checkpoints 3 and 4 |
+| Stepper 1, part | At `levelLoad` every placement is registered; what it spawns registers that frame (P87); a loading-screen commit runs the whole list on one frame | registry, host and sprite state read at the `levelLoad` stage; stage-by-stage run equals the all-at-once run | loading-screen clauses close; the rest, checkpoint 4 |
+| Manual 5 | A classic level entry still reads as one | owner, in-engine: boot map, catalog load, restart, menu backdrop, and a co-op relevel if a second machine is at hand | manual; provable here, since every classic entry takes the new path |
+
+### Stays open, by checkpoint
+
+| Rows | Closes at |
+|---|---|
+| *Seam window and fit guard* 1–15; clauses of 1, 4, 7–11 and 15 that need a prefetch target or a swap | 2; those clauses 3 or 4 |
+| *Blind check and holds* 1; the walk and compiler-warning clauses of 2 | 3 |
+| *Blind check and holds* 3–7; row 2's `levelLoad` warning | 4 |
+| *Swap commit* 1, 2 | 4 |
+| *Commit stepper* 1 (swap-frame, cap and two-sweep clauses), 2–10. Row 10's "neither does a loading-screen commit" is tested with the warning | 4 |
+| *Swap presentation* 1–8. Row 1's "a loading-screen entry resets both level clocks as today" also holds here, under Load 3's tests | 4 |
+| Manual 1, 2, 4 | 4 |
+| Manual 3. Task 14 reports the Mac's loading-screen commit frame; every other figure needs a swap or a window | 4 |
+| Hub AC 13, its "first frame draws settled" half for classic entries | here, by Entry 1 and 10 |
+| Hub AC 10–12, 14–21, and the rest of 13 | 2 to 4, with the rows above |
+
+## Tasks
+
+Tasks run in order on the feature branch, one commit or more each, with this file updated in the same commit. The Path names the whole checkpoint as its first slice and nothing thinner, so tasks follow dependency at full scope. Each builder gets the brief, `research.md`, the routed docs, the Acceptance rows and R1–R4 word for word, and does one self-review and fix round. The executor integrates, runs Cargo and commits.
+
+| # | Task | Owner | Depends on | Status |
+|---|---|---|---|---|
+| 1 | Baseline from the saved starting-commit engine: capture pictures over the baked dev maps, compared byte for byte later, and load, settle and first-frame times on five maps. Pilot first. Timings need the screen unlocked | measurement agent | — | engine built and saved |
+| 2 | Behaviour-preserving splits (Delegated answers), each its own commit, source-text pins re-pointed | builder | 1 | |
+| 3 | Renderer drains take a set id. SH's drain leaves the frame call. An unpublished set opens its own stream and growth lanes; the growth nets run on it. Test: its growth's bytes land on its own ledger rows | builder | 2 | |
+| 4 | One engine-owned issuer and decode pool that outlive a level: routes keyed by load, retired without a join, a failed delivery ending only its own route, load rank ahead of class and offset, read live | builder | 2 | |
+| 5 | Streaming state per load: sessions, demand, hints, settle and retirement under one owner per `LevelSetId`; one shared drain and install cap with load rank; each release path drops only its own | builder | 3, 4 | |
+| 6 | Streaming's own clock, advanced on every frame that streams, frozen or world-less frames included. Probe fade stamps take the frame's `script_time` at landing; probes installed before a commit are marked settled | builder | 5 | |
+| 7 | Two loads in one frame: one spend ledger per resource, A before B, B's skip decided ahead of its batch, shared landing and GPU counts, stream-lane rank that a commit changes, B's waits uncounted until its commit. The beside verb settles B on test-named cells | builder | 5, 6 | |
+| 8 | SH promotes an unpublished set's settle clusters on landing. The commit frame composes every such row before the draw; rows stay forced until a compose commits, and a failed compose leaves none of them sampleable | builder | 3, 5 | |
+| 9 | Presented pose and held view from a bundle or the installed level: spawn-state mover poses and sealed portals, one eye helper, the load's own planar instance and environment volumes, peeked one-shot inputs | builder | 2 | |
+| 10 | The commit's stage list as a resumable stepper with an owned cursor, run uncapped by the commit and by the headless call. Host registration and sprite collections move ahead of `levelLoad`, with a pass after it for what it spawns | builder | 2 | |
+| 11 | Pre-commit hold for every entry: checks at bundle-ready, settle, then the commit edge on a frame that ticks nothing and draws. `BootState::Settling` retires. Cancel routes, bar, timeout, entry log, Line C, telemetry, playback | builder; the executor owns the frame-loop seam | 5–10 | |
+| 12 | Net half of identity at the host's bundle-ready: relevel, parity and hints once each; admission between bundle-ready and commit; hints that move a client's held pose; cancel clears seats | builder | 9, 11 | |
+| 13 | Row sweep: every row above has its named test, and each pin its own case | builder that wrote none of 11 or 12 | 12 | |
+| 14 | Same pictures and timings against the baseline; the commit frame's CPU time and compose cost; frame time while B streams beside A, offscreen | measurement agent | 13 | |
+| 15 | `/preflight`, then the review panel and fix loop | executor | 14 | |
+
+**Highest risks.** Task 11 edits the top of `redraw`, where tick count, frame time and the client's lead scale are fixed before a commit can run; the commit frame must reset each. Task 4 rewrites a shared thread whose failure stops all streaming. Task 8 is the one place where a mistake draws wrong light instead of late light.
+
+**Overlap with open work.** PR #771 and E16's weapon timings edit `frame_loop/mod.rs` and `session/mod.rs`, #771 also the commit files. The branch merges `origin/main` before Tasks 2, 11 and 15.
+
+**IP.** Checkpoint 1 resizes nothing, so R1–R4 bind no code here; builders still get them, because Tasks 3 and 7 touch growth and the shared drain order. Task 3's probe drain edit stays inside `the_sums_ip_fences_hold`, which is not changed.
+
+**Disk.** 38 GB free at the baseline build. Free space is checked after each task; below 15 GB, only caches and this worktree's old test objects go.

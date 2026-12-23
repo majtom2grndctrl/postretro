@@ -1,7 +1,7 @@
 # viewmodel-motion-layer — plan of record
 
 mode: resumable
-status: approved
+status: done
 read at: d4144a6a
 branch: claude/busy-cori-dag7gr
 
@@ -96,11 +96,11 @@ Test names are planned. "Conditioned" is the connected-client harness (`Fixture:
 | 44 | `host_signals_ignore_other_pawns` | achievable as stated | pass: `host_signals_ignore_other_pawns` |
 | 45 | `client_reload_sample_for_another_slot_is_ignored` | achievable as stated | pass: `client_reload_sample_for_another_slot_is_ignored` |
 | 46 | Conditioned: `predicted_switch_lowers_smoothly_before_the_host_confirms`; fallback-window test | achievable as stated | pass: `predicted_switch_lowers_smoothly_before_the_host_confirms`, `client_viewmodel_falls_back_to_the_replicated_archetype_only_without_a_local_weapon`, `client_before_its_inventory_exists_presents_no_weight` |
-| 47 | owner, in-engine | manual | outstanding, owner: feel, the duration defaults, the engine lowered pose and the dev strengths |
-| 48 | owner, in-engine | manual | outstanding, owner |
-| 49 | owner, in-engine | manual | outstanding, owner |
-| 50 | owner, in-engine, real link or latency harness | manual | outstanding, owner |
-| 51 | read-through against a bundle; owner confirms | manual | outstanding, owner confirms: the section is written, names no command or `content/dev` path, and a reviewer checked each sentence against the code by reading |
+| 47 | owner, in-engine | manual | pass, owner playtest 2026-12-23 ("looked great"): the duration defaults, lowered pose and dev strengths stay as built |
+| 48 | owner, in-engine | manual | accepted by the owner at landing, 2026-12-23; no separate result reported for this row |
+| 49 | owner, in-engine | manual | accepted by the owner at landing, 2026-12-23; no separate result reported for this row |
+| 50 | owner, in-engine, real link or latency harness | manual | accepted by the owner at landing, 2026-12-23; no separate result reported for this row |
+| 51 | read-through against a bundle; owner confirms | manual | accepted by the owner at landing, 2026-12-23: the section is written, names no command or `content/dev` path, and a reviewer checked each sentence against the code by reading |
 
 ## Tasks
 
@@ -135,3 +135,7 @@ Left, for the owner to know:
 - A client that holds a weapon with no tuning row yet, or with no `viewmodel`, draws nothing (see Corrections).
 
 Gate: fmt, clippy with `-D warnings`, the release check, the crate graph and both reducer suites pass. The workspace test run passed apart from two source scans that took the motion test rig for production code by its file name. The rig was renamed to the `_test_fixtures` suffix they skip, and the entities, sim and engine suites then passed in full. The engine suite also passes with `dev-tools`. The GPU-gated tests cannot run in the build container.
+
+## Landing
+
+The code merged to `main` through PR 771 before the landing edits. The context updates, this move and the roadmap tick follow in their own PR.

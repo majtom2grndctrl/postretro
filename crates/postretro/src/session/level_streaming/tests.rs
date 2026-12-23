@@ -391,12 +391,12 @@ fn the_streaming_step_reports_each_resources_admission_from_the_shared_drain() {
     assert!(begin < prepare);
     assert!(hooks.contains("let planned = probe.take_plan_time();"));
     assert!(hooks.contains("renderer.add_streaming_drain_time(planned + started.elapsed());"));
-    assert!(hooks.contains("renderer.drop_lightmap_batches();"));
+    assert!(hooks.contains("renderer.drop_lightmap_batches(set);"));
     let applied = hooks
         .find("self.level_streaming.apply_probe_drain(result)?;")
         .expect("the probe drain's answer is applied");
     let dropped = hooks
-        .find("renderer.drop_reflection_probe_batches();")
+        .find("renderer.drop_reflection_probe_batches(set);")
         .expect("a declined level's batches drop");
     assert!(probes < applied && applied < dropped);
     assert!(hooks.contains("self.level_streaming.clear_admission();"));
@@ -530,6 +530,7 @@ fn no_sh(
     _: Arc<ShStreamManifest>,
     _: ShStreamingMode,
     _: Option<Arc<ClusterHints>>,
+    _: Option<LevelSetId>,
 ) -> anyhow::Result<ShStreamingSession> {
     unreachable!("the level streams no SH")
 }
@@ -655,7 +656,7 @@ fn settling_frames_install_the_settle_set_and_keep_the_install_session() {
         cluster_directory: world.cluster_directory(),
         residency_set: world.cell_residency_set.as_ref(),
         probe: None,
-        probe_set: None,
+        set: None,
     };
     let mut level = LevelStreaming::default();
     let mut sh = None;
@@ -713,15 +714,16 @@ fn sh_mode_change_mid_level_keeps_the_lightmap_session_and_its_resident_blocks()
     );
     // The SH fixture is a level of its own, so its session decodes its own
     // hints rather than the lightmap level's.
-    let make_sh =
-        |manifest, mode, _: Option<Arc<ClusterHints>>| anyhow::Ok(sh_session(manifest, mode));
+    let make_sh = |manifest, mode, _: Option<Arc<ClusterHints>>, _: Option<LevelSetId>| {
+        anyhow::Ok(sh_session(manifest, mode))
+    };
     let wanted = |mode| WantedStreaming {
         sh: Some((&sh_manifest, mode)),
         lightmap: Some(view),
         cluster_directory: world.cluster_directory(),
         residency_set: world.cell_residency_set.as_ref(),
         probe: None,
-        probe_set: None,
+        set: None,
     };
     let mut level = LevelStreaming::default();
     let mut sh = None;
@@ -779,6 +781,41 @@ fn sh_mode_change_mid_level_keeps_the_lightmap_session_and_its_resident_blocks()
     );
 }
 
+// A level's sessions all fill the set its first one was made for: an SH mode
+// change while another set is published moves none of them.
+#[test]
+fn sh_mode_change_mid_level_keeps_the_levels_renderer_set() {
+    let (_temp, path) = sync_manifest_test_fixture::write_one_cluster_prl();
+    let world = postretro_level_loader::load_prl(path.to_str().unwrap()).unwrap();
+    let manifest = world.sh_stream_manifest().expect("id 50 streams");
+    let own = Some(LevelSetId::for_test(1));
+    let published = Some(LevelSetId::for_test(2));
+    let mut level = LevelStreaming::default();
+    let mut sh = None;
+    let mut made_for = Vec::new();
+    for (mode, set) in [
+        (ShStreamingMode::SyncProof, own),
+        (ShStreamingMode::Async, published),
+    ] {
+        let wanted = WantedStreaming {
+            sh: Some((manifest, mode)),
+            lightmap: None,
+            cluster_directory: world.cluster_directory(),
+            residency_set: None,
+            probe: None,
+            set,
+        };
+        level
+            .ensure_sessions(&mut sh, wanted, |manifest, mode, _, set| {
+                made_for.push(set);
+                anyhow::Ok(sh_session(manifest, mode))
+            })
+            .unwrap();
+    }
+    assert_eq!(made_for, [own, own]);
+    assert_eq!(level.set(), own);
+}
+
 // A renderer that fell back to the placeholder (device limits) does not
 // stream the lightmap: the level drops its lightmap session with one warning
 // rather than exiting, and later frames never recreate it.
@@ -793,7 +830,7 @@ fn a_renderer_that_does_not_stream_the_lightmap_declines_it_for_the_level() {
         cluster_directory: world.cluster_directory(),
         residency_set: world.cell_residency_set.as_ref(),
         probe: None,
-        probe_set: None,
+        set: None,
     };
     let mut level = LevelStreaming::default();
     let mut sh = None;
@@ -840,15 +877,16 @@ fn a_mid_level_lightmap_decline_keeps_sh_for_its_pending_outcome() {
             .sh_stream_manifest()
             .expect("id 50 selects streaming"),
     );
-    let make_sh =
-        |manifest, mode, _: Option<Arc<ClusterHints>>| anyhow::Ok(sh_session(manifest, mode));
+    let make_sh = |manifest, mode, _: Option<Arc<ClusterHints>>, _: Option<LevelSetId>| {
+        anyhow::Ok(sh_session(manifest, mode))
+    };
     let wanted = WantedStreaming {
         sh: Some((&sh_manifest, ShStreamingMode::SyncProof)),
         lightmap: Some(view),
         cluster_directory: world.cluster_directory(),
         residency_set: world.cell_residency_set.as_ref(),
         probe: None,
-        probe_set: None,
+        set: None,
     };
     let mut level = LevelStreaming::default();
     let mut sh = None;
@@ -911,13 +949,13 @@ fn a_mid_level_lightmap_decline_keeps_sh_for_its_pending_outcome() {
     capture.assert_logged_once(log::Level::Warn, "does not stream this level's lightmap");
 }
 
-/// One frame of a lightmap-only level: its renderer drain either fails and
-/// rolls back, or the pool model installs the batch.
+/// One frame of a lightmap-only level: its renderer drain answers `failure`,
+/// or the pool model installs the batch.
 fn lightmap_drain_frame(
     level: &mut LevelStreaming,
     wanted: WantedStreaming<'_>,
     model: &mut postretro_render_cpu::lightmap_pool::LightmapPoolModel,
-    rolled_back: bool,
+    failure: Option<LightmapResidencyDrainError>,
 ) {
     let mut sh = None;
     assert!(level.ensure_sessions(&mut sh, wanted, no_sh).unwrap());
@@ -931,15 +969,52 @@ fn lightmap_drain_frame(
         .lightmap_mut()
         .and_then(LightmapStreamingSession::take_drain_batch_for_renderer)
         .expect("every frame parks a batch");
-    let result = if rolled_back {
-        Err(LightmapResidencyDrainError::GpuCapacity {
-            required_layers: 2,
-            max_layers: 1,
-        })
-    } else {
-        Ok(model_drain(model, batch))
+    let result = match failure {
+        Some(failure) => Err(failure),
+        None => Ok(model_drain(model, batch)),
     };
     level.apply_lightmap_drain(result).unwrap();
+}
+
+fn rolled_back() -> Option<LightmapResidencyDrainError> {
+    Some(LightmapResidencyDrainError::GpuCapacity {
+        required_layers: 2,
+        max_layers: 1,
+    })
+}
+
+// A drain that names a set which is gone says nothing of the level's
+// lightmap: however often it recurs, the session keeps streaming, counts no
+// failed drain, and its next drain on a live set installs.
+#[test]
+fn a_drain_on_a_gone_set_never_declines_the_lightmap() {
+    use super::sessions::MAX_CONSECUTIVE_ROLLED_BACK_DRAINS;
+
+    let prl = StreamedLightmapPrl::write();
+    let world = prl.load();
+    let view = LightmapLevelView::of(&world).unwrap();
+    let mut model = manifest_pool_model(view.manifest);
+    let wanted = WantedStreaming {
+        sh: None,
+        lightmap: Some(view),
+        cluster_directory: world.cluster_directory(),
+        residency_set: world.cell_residency_set.as_ref(),
+        probe: None,
+        set: None,
+    };
+    let mut level = LevelStreaming::default();
+    let gone = LightmapResidencyDrainError::UnknownSet(LevelSetId::for_test(9));
+    for _ in 0..2 * MAX_CONSECUTIVE_ROLLED_BACK_DRAINS {
+        lightmap_drain_frame(&mut level, wanted, &mut model, Some(gone.clone()));
+        let lightmap = level.lightmap().expect("still streaming");
+        assert_eq!(lightmap.consecutive_rolled_back_drains(), 0);
+    }
+    wait_until("a pair installs once the set is there", || {
+        lightmap_drain_frame(&mut level, wanted, &mut model, None);
+        level
+            .lightmap()
+            .is_some_and(|lightmap| lightmap.controller().counters().installs > 0)
+    });
 }
 
 // A rollback that recurs on every drain declines the lightmap for the level
@@ -960,22 +1035,22 @@ fn a_rollback_recurring_on_every_drain_declines_the_lightmap_with_one_error() {
         cluster_directory: world.cluster_directory(),
         residency_set: world.cell_residency_set.as_ref(),
         probe: None,
-        probe_set: None,
+        set: None,
     };
     let mut level = LevelStreaming::default();
     let short_run = MAX_CONSECUTIVE_ROLLED_BACK_DRAINS - 1;
 
     for _ in 0..short_run {
-        lightmap_drain_frame(&mut level, wanted, &mut model, true);
+        lightmap_drain_frame(&mut level, wanted, &mut model, rolled_back());
     }
-    lightmap_drain_frame(&mut level, wanted, &mut model, false);
+    lightmap_drain_frame(&mut level, wanted, &mut model, None);
     for _ in 0..short_run {
-        lightmap_drain_frame(&mut level, wanted, &mut model, true);
+        lightmap_drain_frame(&mut level, wanted, &mut model, rolled_back());
     }
     assert!(level.lightmap().is_some(), "no run reached the bound");
     capture.assert_not_logged(log::Level::Error, "in a row failed");
 
-    lightmap_drain_frame(&mut level, wanted, &mut model, true);
+    lightmap_drain_frame(&mut level, wanted, &mut model, rolled_back());
     assert!(level.lightmap().is_none(), "declined for the level");
     let mut sh = None;
     for _ in 0..3 {
@@ -1231,9 +1306,9 @@ fn sh_device_limit_refusal_holds_until_timeout_and_warns_once_across_mode_replac
         cluster_directory: world.cluster_directory(),
         residency_set: None,
         probe: None,
-        probe_set: None,
+        set: None,
     };
-    let make_sh = |manifest, mode, _| anyhow::Ok(sh_session(manifest, mode));
+    let make_sh = |manifest, mode, _, _| anyhow::Ok(sh_session(manifest, mode));
     let mut level = LevelStreaming::default();
     let mut sh = None;
     let cpu = StageFrame::default();
@@ -1308,7 +1383,7 @@ fn sh_device_limit_refusal_holds_until_timeout_and_warns_once_across_mode_replac
                 cluster_directory: reloaded.cluster_directory(),
                 residency_set: None,
                 probe: None,
-                probe_set: None,
+                set: None,
             },
             make_sh,
         )

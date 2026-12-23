@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use glam::{Mat4, Vec3};
 use postretro_level_format::map_entity::MapEntityRecord;
-use postretro_level_loader::{HandOut, HandOutStage, LevelLoadProgress, LoadPhase, ShDrainBatch};
+use postretro_level_loader::{HandOut, HandOutStage, LevelLoadProgress, LoadPhase};
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 
 use super::test_support::{
@@ -133,9 +133,7 @@ fn capture(renderer: &mut Renderer) -> Vec<u8> {
                 a: 1.0,
             },
             true,
-            ShDrainBatch::default(),
         )
-        .expect("the capture drains")
         .frame
         .expect("the capture records")
 }

@@ -275,6 +275,10 @@ pub struct Renderer {
     /// helper calls; cleared at each frame's first recording step.
     pub(super) cpu_frame:
         std::rc::Rc<postretro_stage_timing::StageFrame<super::cpu_stages::RenderStage>>,
+    /// The CPU of the SH drains since the last frame entry, which folds it
+    /// into `cpu_frame`: a drain runs before its frame's entry.
+    pub(super) drain_cpu:
+        std::rc::Rc<postretro_stage_timing::StageFrame<super::cpu_stages::RenderStage>>,
 
     /// `has_multi_draw_indirect` flag cached for `finish_full_init` and
     /// `install_level_geometry`. Boot-phase: derived from the adapter, needed to

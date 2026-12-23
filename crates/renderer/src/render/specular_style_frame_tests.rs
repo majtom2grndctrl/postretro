@@ -7,7 +7,6 @@
 // See: context/lib/rendering_pipeline.md §4 (Texel-centre highlight)
 
 use glam::{Mat4, Vec3};
-use postretro_level_loader::ShDrainBatch;
 use postretro_render_cpu::frame_uniforms::{
     SPEC_SHADOWMASK_FLAG_STYLE_SMOOTH, SpecularStyle, UNIFORM_SIZE,
 };
@@ -149,9 +148,7 @@ pub(super) fn frame(renderer: &mut Renderer) {
                 a: 1.0,
             },
             true,
-            ShDrainBatch::default(),
         )
-        .expect("capture drains")
         .frame
         .expect("capture records");
 }

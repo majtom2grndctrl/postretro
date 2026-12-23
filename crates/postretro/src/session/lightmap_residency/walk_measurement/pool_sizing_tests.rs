@@ -122,7 +122,7 @@ fn runtime_first_generation(
         .install_level_geometry(&geometry, payloads)
         .expect("the fixture installs");
     let counters = renderer
-        .lightmap_stream_counters()
+        .lightmap_stream_counters(renderer.active_level_set().expect("installed"))
         .expect("the fixture streams its lightmap");
     Some(PerPool::from_fn(|kind| {
         (counters.pool_layers[kind], counters.active_pool_bytes[kind])

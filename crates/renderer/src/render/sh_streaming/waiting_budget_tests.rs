@@ -9,7 +9,7 @@
 //! `gpu/stream_tests.rs`.
 //! See: context/lib/testing_guide.md §Deterministic time
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::drain_limits::{
     DrainBudget, DrainCeilings, DrainLimits, LimitedStep, SH_DRAIN_TIME_BUDGET,
@@ -302,4 +302,21 @@ fn the_raised_budget_is_the_deadline_the_limited_steps_stop_at() {
     let (raised, _) = drain(&mut state, true, us(3_000), Duration::ZERO).unwrap();
     assert_eq!(raised.time, Some(us(1_000)), "the leftover clamps 2.2 ms");
     assert_eq!(records(&raised), 1_001);
+}
+
+// The frame's mover depth write runs after the drain closed, yet counts in the
+// fixed work that bounds the next raised budget.
+#[test]
+fn work_after_a_drain_closed_adds_to_its_fixed_work() {
+    let start = Instant::now();
+    let mut clock = FixedWorkClock::default();
+    clock.open(start);
+    clock.close(start + us(30));
+    clock.reopen(start + us(100));
+    clock.close(start + us(112));
+    assert_eq!(clock.last_fixed(), us(42));
+
+    clock.open(start + us(200));
+    clock.close(start + us(205));
+    assert_eq!(clock.last_fixed(), us(5), "the next drain starts afresh");
 }

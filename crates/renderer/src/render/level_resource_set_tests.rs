@@ -12,7 +12,6 @@ use crate::render::gpu_test_harness::offscreen_renderer_or_skip;
 use crate::render::{ClearColor, ShSampleRegionSets};
 use glam::{Mat4, Vec3};
 use postretro_level_format::prm::PrmFormat;
-use postretro_level_loader::ShDrainBatch;
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 
 const CLEAR: ClearColor = ClearColor {
@@ -69,9 +68,7 @@ pub(in crate::render) fn capture(renderer: &mut Renderer, render_world: bool) ->
             1.0,
             CLEAR,
             render_world,
-            ShDrainBatch::default(),
         )
-        .expect("capture drains")
         .frame
         .expect("capture records")
 }

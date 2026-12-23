@@ -208,6 +208,8 @@ pub(in crate::render) struct FixedWorkClock {
     /// When the running budgeted segment began.
     budgeted_since: Option<Instant>,
     budgeted: Duration,
+    /// The closed drain's fixed work, where a reopening goes on from.
+    carried: Duration,
     last_fixed: Duration,
 }
 
@@ -216,6 +218,13 @@ impl FixedWorkClock {
         self.opened = Some(now);
         self.budgeted_since = None;
         self.budgeted = Duration::ZERO;
+        self.carried = Duration::ZERO;
+    }
+
+    /// Count the time from `now` into the last closed drain's fixed work.
+    pub(super) fn reopen(&mut self, now: Instant) {
+        self.open(now);
+        self.carried = self.last_fixed;
     }
 
     /// The running phase changed: `budgeted` is whether the new one is.
@@ -240,7 +249,8 @@ impl FixedWorkClock {
         }
         self.last_fixed = now
             .saturating_duration_since(opened)
-            .saturating_sub(self.budgeted);
+            .saturating_sub(self.budgeted)
+            .saturating_add(self.carried);
     }
 
     /// The last closed drain's fixed work; zero before the first.

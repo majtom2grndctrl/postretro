@@ -126,6 +126,7 @@ impl LevelStreaming {
                 );
                 self.decline_probe();
             }
+            ProbeRendererFailure::SetGone => {}
             ProbeRendererFailure::RolledBack => {
                 if probe.consecutive_rolled_back_drains() >= MAX_CONSECUTIVE_ROLLED_BACK_DRAINS {
                     log::error!(

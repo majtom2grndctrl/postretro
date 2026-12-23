@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
 use postretro_level_format::map_entity::MapEntityRecord;
-use postretro_level_loader::{HandOut, LevelWorld, ShDrainBatch};
+use postretro_level_loader::{HandOut, LevelWorld};
 use postretro_renderer::gpu_creation_counts;
 use postretro_test_log_capture::LogCapture;
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
@@ -430,9 +430,7 @@ fn frame_hash(app: &mut App) -> u64 {
                 a: 1.0,
             },
             true,
-            ShDrainBatch::default(),
         )
-        .expect("the capture drains")
         .frame
         .expect("the capture records");
     pixels.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {

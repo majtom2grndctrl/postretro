@@ -323,11 +323,11 @@ fn a_level_change_with_probe_batches_out_lands_none_in_the_next_level() {
     }
 }
 
-// A drain planned for another load, or after the level unloads, and
-// a drain into all-resident pools or carrying a record of the wrong size,
-// are refused whole: no slot, entry or tile changes. Unload frees both pools.
+// A drain for a set never built, or for one since released, and a drain into
+// all-resident pools or carrying a record of the wrong size, are refused
+// whole: no slot, entry or tile changes. Unload frees both pools.
 #[test]
-fn a_drain_for_another_load_or_unfit_pools_writes_nothing_and_unload_frees_the_pools() {
+fn a_drain_for_an_unknown_set_or_unfit_pools_writes_nothing_and_unload_frees_the_pools() {
     let Some(mut renderer) = renderer() else {
         return;
     };
@@ -336,17 +336,16 @@ fn a_drain_for_another_load_or_unfit_pools_writes_nothing_and_unload_frees_the_p
     let set = renderer.active_level_set().unwrap();
     let before = frame(&mut renderer, room_view());
 
-    let mut stale = batch(
+    let mut unknown = batch(
         &renderer,
         vec![class_drain(&scene.section, Water, &[], &[0])],
     );
-    stale.set = super::LevelSetId::for_test(u64::MAX);
+    unknown.set = super::LevelSetId::for_test(u64::MAX);
     assert_eq!(
-        drain(&mut renderer, stale),
-        Err(ReflectionProbeDrainError::StaleSet {
-            batch: super::LevelSetId::for_test(u64::MAX),
-            active: Some(set),
-        })
+        drain(&mut renderer, unknown),
+        Err(ReflectionProbeDrainError::UnknownSet(
+            super::LevelSetId::for_test(u64::MAX)
+        ))
     );
     let mut short = batch(
         &renderer,
@@ -395,10 +394,7 @@ fn a_drain_for_another_load_or_unfit_pools_writes_nothing_and_unload_frees_the_p
     let after = batch_for(set, vec![class_drain(&scene.section, Water, &[], &[0])]);
     assert_eq!(
         drain(&mut renderer, after),
-        Err(ReflectionProbeDrainError::StaleSet {
-            batch: set,
-            active: None,
-        })
+        Err(ReflectionProbeDrainError::UnknownSet(set))
     );
 
     scene.install(&mut renderer, &SOFT);

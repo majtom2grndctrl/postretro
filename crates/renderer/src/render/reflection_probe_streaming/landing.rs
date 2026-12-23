@@ -176,7 +176,7 @@ impl ReflectionProbeResources {
     }
 
     /// Drop a batch no pool takes, its tiles on the stream thread.
-    pub(super) fn discard_classes(&self, classes: Vec<ReflectionProbeClassDrain>) {
+    fn discard_classes(&self, classes: Vec<ReflectionProbeClassDrain>) {
         let tiles: Vec<ReflectionProbeInstall> = classes
             .into_iter()
             .flat_map(|drain| drain.installs)

@@ -2406,11 +2406,9 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
         );
         // One level-scope streaming step for SH, lightmap blocks and
         // reflection probes (one read issuer, one shared install budget), run
-        // while no borrowed draw collection is live: it prepares SH's batch,
-        // which drains as the first step inside `render_frame_indirect`, and
-        // drains the lightmap and probes now, so the frame samples what they
-        // made resident. Its CPU folds under
-        // `render_prep` below.
+        // while no borrowed draw collection is live: it prepares SH's batch
+        // and drains the lightmap and probes, so the frame samples what they
+        // made resident. Its CPU folds under `render_prep`.
         let sh_drain_batch = match streaming_step::run_streaming_step(StreamingStepInputs {
             session,
             sh_manifest: sh_stream_manifest.as_ref(),
@@ -2431,6 +2429,18 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 return;
             }
         };
+        // SH drains right after them, and its CPU is the frame's render work.
+        drop(stage_scope.take());
+        let sh_drained = {
+            let _render_scope = cpu_stages.scope(cpu_timing::FrameStage::Render);
+            session.drain_sh_streaming(renderer, sh_drain_batch)
+        };
+        stage_scope = Some(cpu_stages.scope(cpu_timing::FrameStage::RenderPrep));
+        if let Err(err) = sh_drained {
+            app.exit_result = Err(err);
+            event_loop.exit();
+            return;
+        }
         let particle_collections: Vec<(&str, &[u8])> =
             session.particle_render.iter_collections().collect();
 
@@ -2962,7 +2972,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
 
         drop(stage_scope.take());
         let render_scope = cpu_stages.scope(cpu_timing::FrameStage::Render);
-        let sh_frame_result = match renderer.render_frame_indirect(
+        let rendered = renderer.render_frame_indirect(
             &mut session.font_system,
             CameraCullVisibility {
                 cells: &visible_cells,
@@ -2987,29 +2997,16 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 a: 1.0,
             },
             render::FrameScene::World,
-            sh_drain_batch,
-        ) {
-            Ok(result) => result,
-            Err(err) => {
-                app.exit_result = Err(err.into());
-                event_loop.exit();
-                return;
-            }
-        };
+        );
         // The surface request is where a vsync block lands: wait, not render.
-        if let Some(acquire) = sh_frame_result.acquire_nanos {
+        if let Some(acquire) = rendered.acquire_nanos {
             app.cpu_timer.add_wait_within(
                 cpu_timing::FrameStage::Render,
                 cpu_timing::WaitSource::Acquire,
                 acquire,
             );
         }
-        if let Err(err) = session.apply_sh_streaming_outcome(sh_frame_result.outcome, renderer) {
-            app.exit_result = Err(err);
-            event_loop.exit();
-            return;
-        }
-        let present_handle = match sh_frame_result.frame {
+        let present_handle = match rendered.frame {
             Ok(present_handle) => present_handle,
             Err(err) => {
                 app.exit_result = Err(err);

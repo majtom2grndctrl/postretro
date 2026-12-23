@@ -60,6 +60,10 @@ pub(crate) enum RendererDrainFailure {
     /// The renderer holds no streamed pool: it fell back to the placeholder
     /// lightmap (device limits). The level stops streaming its lightmap.
     NotStreaming,
+    /// The set the batch named is gone, whose session its owner retires. Says
+    /// nothing of the level's lightmap, so the session neither declines nor
+    /// counts a failed drain.
+    SetGone,
     /// A GPU-side failure the renderer rolled back whole. The pairs return
     /// to Absent and are read again, until the failure recurs on too many
     /// drains in a row and the level stops streaming its lightmap.
@@ -73,6 +77,7 @@ impl RendererDrainFailure {
     pub(crate) fn of(error: &LightmapResidencyDrainError) -> Self {
         match error {
             LightmapResidencyDrainError::NotStreaming => Self::NotStreaming,
+            LightmapResidencyDrainError::UnknownSet(_) => Self::SetGone,
             LightmapResidencyDrainError::InvalidBatch(_)
             | LightmapResidencyDrainError::StaleGeneration { .. }
             | LightmapResidencyDrainError::GenerationResetRequired { .. }

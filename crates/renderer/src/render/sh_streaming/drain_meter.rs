@@ -62,7 +62,8 @@ pub enum ShDrainPhase {
     /// here whole. A slice's send counts in `StreamSend`.
     PoolGrowth,
     /// The mover depth live tiles and every tile-reference texel they queue,
-    /// with the flush's own upload batch.
+    /// with the flush's own upload batch: the frame entry's, after the drain
+    /// closed.
     MoverDepthTiles,
     /// Dev-tools diagnostics the drain runs on the frame thread: formatting
     /// the `[SH placement split]` and `[SH eviction split]` lines, which a
@@ -303,6 +304,17 @@ impl ShDrainMeter {
         self.pins = 0;
         self.fixed.open(now);
         self.switch_placement(previous, self.since);
+    }
+
+    /// Go on with the last drain's split for the frame's mover depth write:
+    /// SH's fixed work, added to that drain's and charged whole to
+    /// `MoverDepthTiles`. [`Self::close`] ends it.
+    pub(in crate::render) fn reopen_for_mover_depth(&mut self, timed: bool) {
+        let now = Instant::now();
+        self.since = timed.then_some(now);
+        self.current = ShDrainPhase::MoverDepthTiles;
+        self.pins = 1;
+        self.fixed.reopen(now);
     }
 
     /// Charge the running segment and stop the clock.

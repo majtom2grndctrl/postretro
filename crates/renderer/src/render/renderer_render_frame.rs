@@ -5,15 +5,10 @@
 use super::cpu_stages::RenderStage;
 use super::glossy_floor::ColourOutputs;
 use super::*;
-use postretro_level_loader::{ShDrainBatch, ShDrainOutcome};
 
-/// One frame entry's renderer-owned SH admission outcome and its subsequent
-/// scene result. The outcome remains available when a later surface or scene
-/// failure occurs, so the application can release or retain loader permits
-/// exactly once before it propagates that failure.
+/// One frame entry's scene result.
 #[derive(Debug)]
-pub struct ShDrainFrameResult<T> {
-    pub outcome: ShDrainOutcome,
+pub struct FrameResult<T> {
     /// True only after all streamed compose encodes succeeded and their
     /// command buffer was submitted. Promotion does not read it: the drain
     /// that lands a promotion names the cluster sampleable in its outcome.
@@ -72,6 +67,9 @@ pub(super) fn mesh_frame_plans_for_passes(
 }
 
 impl Renderer {
+    /// Record and submit one windowed frame of the published level. Drain its
+    /// streamed resources first: the frame samples what they made resident,
+    /// and hands nothing of theirs back.
     #[allow(clippy::too_many_arguments)]
     pub fn render_frame_indirect(
         &mut self,
@@ -87,8 +85,7 @@ impl Renderer {
         now_seconds: f64,
         clear_color: ClearColor,
         scene: FrameScene,
-        sh_drain_batch: ShDrainBatch,
-    ) -> std::result::Result<ShDrainFrameResult<Option<PresentHandle>>, ShResidencyDrainError> {
+    ) -> FrameResult<Option<PresentHandle>> {
         // The binary commits after its option writes and before building the
         // camera, so this is always a no-op on gameplay and frontend frames. A
         // change here means an extent was recorded after the camera was built.
@@ -97,18 +94,14 @@ impl Renderer {
                 "[Renderer] render extents changed after the camera was built; this frame's projection uses the previous aspect"
             );
         }
-        // This is the sole loader→renderer admission point for a windowed
-        // frame. It precedes surface acquisition so even a skipped frame
-        // returns the ownership outcome to the session controller.
-        self.cpu_frame.clear();
+        self.begin_cpu_frame();
         // A splash acquire leaves its time behind; only this frame's counts.
         self.last_acquire_nanos = None;
         let cpu = std::rc::Rc::clone(&self.cpu_frame);
-        let drain_scope = cpu.scope(RenderStage::ShDrain);
-        let outcome = self.drain_sh_residency(sh_drain_batch)?;
-        drop(drain_scope);
         let mut compose_submitted = false;
         let frame = (|| -> Result<Option<PresentHandle>> {
+            // Before the surface request, so a skipped frame wrote them too.
+            self.write_mover_depth_tiles()?;
             let Some(handle) = self.acquire_present_handle("gameplay frame")? else {
                 self.prepare_streamed_sh_compose(
                     sh_sample_regions,
@@ -161,12 +154,11 @@ impl Renderer {
         if frame.is_ok() {
             self.queue.complete_frame();
         }
-        Ok(ShDrainFrameResult {
-            outcome,
+        FrameResult {
             compose_submitted,
             frame,
             acquire_nanos: self.last_acquire_nanos.take(),
-        })
+        }
     }
 
     /// Record the world-scene passes shared by windowed gameplay and offscreen
@@ -1071,28 +1063,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn drain_outcome_survives_a_later_frame_failure() {
-        let result: ShDrainFrameResult<()> = ShDrainFrameResult {
-            outcome: ShDrainOutcome {
-                placed: vec![4],
-                dropped: vec![9],
-                refused: vec![12],
-                ..ShDrainOutcome::default()
-            },
-            compose_submitted: false,
-            frame: Err(anyhow::anyhow!("surface acquisition failed")),
-            acquire_nanos: None,
-        };
-
-        assert_eq!(result.outcome.placed, vec![4]);
-        assert_eq!(result.outcome.dropped, vec![9]);
-        assert_eq!(result.outcome.refused, vec![12]);
-        assert!(!result.compose_submitted);
-        assert!(result.frame.is_err());
-    }
-
-    #[test]
-    fn windowed_entry_drains_once_before_surface_or_scene_work() {
+    fn windowed_entry_writes_the_mover_depth_tiles_once_before_surface_or_scene_work() {
         let source = include_str!("renderer_render_frame.rs");
         let entry = source
             .find("pub fn render_frame_indirect(")
@@ -1102,9 +1073,9 @@ mod tests {
             .map(|offset| entry + offset)
             .expect("windowed renderer entry must end before scene helper");
         let body = &source[entry..end];
-        let drain = body
-            .find("self.drain_sh_residency(sh_drain_batch)")
-            .expect("windowed entry must accept its drain batch");
+        let write = body
+            .find("self.write_mover_depth_tiles()?")
+            .expect("windowed entry must write the mover depth tiles");
         let acquire = body
             .find("self.acquire_present_handle")
             .expect("windowed entry must acquire its surface");
@@ -1113,15 +1084,15 @@ mod tests {
             .expect("windowed entry must record scene passes");
 
         assert_eq!(
-            body.matches("self.drain_sh_residency(sh_drain_batch)")
-                .count(),
+            body.matches("write_mover_depth_tiles(").count(),
             1,
-            "the loader batch has exactly one renderer admission point"
+            "the mover depth tiles are written once a frame"
         );
         assert!(
-            drain < acquire && acquire < scene,
-            "draining must precede surface acquisition and scene composition"
+            write < acquire && acquire < scene,
+            "the write must precede surface acquisition and scene composition"
         );
+        assert!(!body.contains("drain_sh_residency("), "no frame drains");
     }
 
     // Regression: resolving timestamp queries no pass wrote that frame

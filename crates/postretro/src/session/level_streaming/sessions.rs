@@ -11,7 +11,7 @@ use postretro_level_format::cluster_directory::ClusterDirectorySection;
 use postretro_level_loader::{
     LightmapDrainOutcome, LightmapStreamManifest, ShStreamManifest, ShStreamingMode,
 };
-use postretro_renderer::LightmapResidencyDrainError;
+use postretro_renderer::{LevelSetId, LightmapResidencyDrainError};
 
 use super::LevelStreaming;
 use crate::session::lightmap_residency::{
@@ -34,8 +34,9 @@ pub(crate) struct WantedStreaming<'a> {
     pub(crate) residency_set: Option<&'a CellResidencySetSection>,
     /// The level's streamed probes, when its load chose to stream them.
     pub(crate) probe: Option<ProbeLevelView<'a>>,
-    /// The renderer load whose pools a new probe session fills.
-    pub(crate) probe_set: Option<postretro_renderer::LevelSetId>,
+    /// The renderer set that holds the level, whose pools its sessions fill;
+    /// read when the level's first session is made.
+    pub(crate) set: Option<LevelSetId>,
 }
 
 impl LevelStreaming {
@@ -53,6 +54,7 @@ impl LevelStreaming {
         prepared: super::PreparedLevelStreaming,
     ) {
         let super::PreparedLevelStreaming {
+            set,
             hints,
             sh: sh_session,
             lightmap,
@@ -67,6 +69,7 @@ impl LevelStreaming {
         self.retire(sh);
         // Hints, the cell-demand stage and the device-limit warning belong
         // to the level, and this is a new one.
+        self.set = set;
         self.hints = hints;
         self.cell_demand = residency_set.map(|set| CellDemand::new(set.max_lead));
         self.sh_device_limit_warned = Arc::default();
@@ -101,6 +104,7 @@ impl LevelStreaming {
             Arc<ShStreamManifest>,
             ShStreamingMode,
             Option<Arc<ClusterHints>>,
+            Option<LevelSetId>,
         ) -> Result<ShStreamingSession>,
     ) -> Result<bool> {
         let lightmap = wanted.lightmap.filter(|view| !self.declined(view.manifest));
@@ -169,13 +173,16 @@ impl LevelStreaming {
         } else {
             self.retire(sh);
         }
-        // Hints and the cell-demand stage belong to the level: a session
-        // replaced within it keeps them, and a new manifest invalidates them.
+        // Hints, the cell-demand stage and the renderer set belong to the
+        // level: a session replaced within it keeps them, and a new manifest
+        // invalidates them.
         if level_changed {
+            self.set = None;
             self.hints = None;
             self.cell_demand = None;
             self.sh_device_limit_warned = Arc::default();
         }
+        self.set = self.set.or(wanted.set);
         if self.cell_demand.is_none() {
             self.cell_demand = wanted
                 .residency_set
@@ -187,7 +194,7 @@ impl LevelStreaming {
                 .context("[Streaming] id-49 cluster hints")?;
         }
         if let Some((manifest, mode)) = wanted.sh {
-            let mut streaming = make_sh(Arc::clone(manifest), mode, self.hints.clone())?;
+            let mut streaming = make_sh(Arc::clone(manifest), mode, self.hints.clone(), self.set)?;
             streaming.share_device_limit_warning(Arc::clone(&self.sh_device_limit_warned));
             *sh = Some(streaming);
         }
@@ -201,7 +208,7 @@ impl LevelStreaming {
             && self.probe.is_none()
         {
             let data = ProbeLevelData::build(view, self.hints.as_deref())?;
-            let session = ProbeStreamingSession::new(data, view.section, wanted.probe_set)?;
+            let session = ProbeStreamingSession::new(data, view.section, self.set)?;
             self.install_probe(session);
         }
         Ok(true)
@@ -213,6 +220,7 @@ impl LevelStreaming {
     /// the frame path.
     pub(crate) fn clear(&mut self, sh: &mut Option<ShStreamingSession>) {
         self.retire(sh);
+        self.set = None;
         self.hints = None;
         self.cell_demand = None;
         self.sh_device_limit_warned = Arc::default();
@@ -275,11 +283,11 @@ impl LevelStreaming {
     /// Applies the renderer's result for the parked lightmap batch. An
     /// outcome goes to the controller. An error returns the batch's pairs
     /// to the controller; then a renderer that does not stream the lightmap
-    /// declines it for the level, a rolled-back drain carries on, and a
-    /// drain-contract violation is fatal. A rollback that recurs on
-    /// [`MAX_CONSECUTIVE_ROLLED_BACK_DRAINS`] drains in a row declines the
-    /// lightmap too, with one error, rather than re-reading every pair
-    /// forever. Declining leaves SH's session, and its pending outcome,
+    /// declines it for the level, a rolled-back drain or a level set that is
+    /// gone carries on, and a drain-contract violation is fatal. A rollback
+    /// that recurs on [`MAX_CONSECUTIVE_ROLLED_BACK_DRAINS`] drains in a row
+    /// declines the lightmap too, with one error, rather than re-reading
+    /// every pair forever. Declining leaves SH's session, and its pending outcome,
     /// alone.
     pub(crate) fn apply_lightmap_drain(
         &mut self,
@@ -298,6 +306,7 @@ impl LevelStreaming {
                 self.decline_lightmap();
                 Ok(())
             }
+            RendererDrainFailure::SetGone => Ok(()),
             RendererDrainFailure::RolledBack => {
                 if lightmap.consecutive_rolled_back_drains() >= MAX_CONSECUTIVE_ROLLED_BACK_DRAINS {
                     log::error!(

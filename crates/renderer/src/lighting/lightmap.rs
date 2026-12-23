@@ -328,6 +328,10 @@ impl LightmapResources {
             .is_some_and(LightmapStreamState::settle_plan)
     }
 
+    pub(crate) fn streams(&self) -> bool {
+        self.stream.is_some()
+    }
+
     /// Whether the streamed pools have no upload thread to grow on yet.
     pub(crate) fn stream_needs_uploads(&self) -> bool {
         self.stream
@@ -437,6 +441,11 @@ impl LightmapResources {
                     .bind(device, stream.irradiance(), stream.direction(), shadowmask);
         }
         Ok((outcome, meter_changed))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn streamed_table(&self) -> Option<&wgpu::Buffer> {
+        self.stream.as_ref().map(|stream| &**stream.table())
     }
 
     #[cfg(test)]

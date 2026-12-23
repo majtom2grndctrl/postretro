@@ -1,90 +1,104 @@
-//! The renderer's entry points into streamed SH residency: the drain, capture's
-//! synchronous landing, and what a level set reports before it publishes.
+//! The renderer's entry points into a level set's streamed SH residency: the
+//! drain, capture's synchronous landing, and what the set reports.
 //! See: context/lib/rendering_pipeline.md §4
+
+use std::fmt;
 
 #[cfg(test)]
 use postretro_level_format::cluster_sh_payloads::DecodedClusterShPayload;
 use postretro_level_loader::{ShDrainBatch, ShDrainOutcome};
 
-use super::{
-    ShDrainMeter, ShDrainPhase, ShResidencyDrainError, ShResidencySnapshot, ShResidencyState,
-    chunk_check,
-};
+use super::{ShResidencyDrainError, ShResidencySnapshot, ShResidencyState, chunk_check};
 use crate::render::Renderer;
-use crate::render::level_resource_set::{LevelResourceSet, LevelSetId};
+use crate::render::cpu_stages::RenderStage;
+use crate::render::level_resource_set::{
+    LevelResourceSet, LevelSetId, LevelSetMiss, StreamingLevelSet,
+};
+use crate::render::uploads::stream_landing::LandingPolicy;
+
+/// Why an SH drain placed nothing of its batch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShSetDrainError {
+    /// The set was not there to drain, or streams no SH; nothing changed.
+    /// `ready` names the batch's clusters, for the controller that offered
+    /// them to take back.
+    Missed { miss: LevelSetMiss, ready: Vec<u32> },
+    /// The batch broke the residency contract, or the set's stream failed.
+    Residency(ShResidencyDrainError),
+}
+
+impl ShSetDrainError {
+    fn missed(miss: LevelSetMiss, batch: ShDrainBatch) -> Self {
+        Self::Missed {
+            miss,
+            ready: batch
+                .ready
+                .into_iter()
+                .map(|ready| ready.chunk.cluster_id)
+                .collect(),
+        }
+    }
+}
+
+impl fmt::Display for ShSetDrainError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Missed { miss, .. } => write!(f, "{miss}"),
+            Self::Residency(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for ShSetDrainError {}
 
 impl Renderer {
-    /// Drain the loader-owned batch at the single pre-compose boundary.  The
-    /// application/controller remains responsible for applying the returned
-    /// permit and ready-byte outcome; it never observes renderer pool slots.
+    /// Drain the loader-owned batch into the built set `set`, published or
+    /// not. The controller that offered it applies the returned permit and
+    /// ready-byte outcome; it never observes renderer pool slots.
     ///
-    /// Then, on any level, bring the mover depth live tiles to this frame's
-    /// mover state: every frame entry drains once before it records, so the
-    /// tiles, their references and the compose passes share one t′.
+    /// Call after the set's lightmap and probe drains, whose time bounds a
+    /// raised SH budget, and before the frame that draws the set. The outcome
+    /// is this call's alone, so a frame that then fails or acquires no
+    /// surface never hides it.
     pub fn drain_sh_residency(
         &mut self,
+        set: LevelSetId,
         batch: ShDrainBatch,
-    ) -> Result<ShDrainOutcome, ShResidencyDrainError> {
-        let timed = self.cpu_frame.gate().is_enabled();
-        let earlier_spend = self.streaming_spend.take();
-        let outcome = self.drain_streamed_sh(batch, timed, earlier_spend)?;
-        // The mover flush is frame work, apart from the streaming phases.
-        if let Some(meter) = self.sh_drain_meter() {
-            meter.pin(ShDrainPhase::MoverDepthTiles);
-        }
-        let written = self.write_mover_depth_tiles();
-        if let Some(meter) = self.sh_drain_meter() {
-            meter.close();
-        }
-        written?;
-        Ok(outcome)
-    }
-
-    fn sh_drain_meter(&mut self) -> Option<&mut ShDrainMeter> {
-        let level = self.full.as_mut()?.level.as_mut()?;
-        level.sh_streaming.as_mut().map(|state| &mut state.meter)
-    }
-
-    fn drain_streamed_sh(
-        &mut self,
-        batch: ShDrainBatch,
-        timed: bool,
-        earlier_spend: std::time::Duration,
-    ) -> Result<ShDrainOutcome, ShResidencyDrainError> {
+    ) -> Result<ShDrainOutcome, ShSetDrainError> {
+        let cpu = std::rc::Rc::clone(&self.drain_cpu);
+        let _scope = cpu.scope(RenderStage::ShDrain);
         let Self {
             device,
             queue,
             full,
+            streaming_spend,
             ..
         } = self;
-        let full = full
-            .as_mut()
-            .expect("renderer full-init must complete before full-ready paths run");
-        let stream_thread = &full.stream_thread;
-        let uploads = &full.upload_thread;
-        let Some((state, level)) = full.level.as_mut().and_then(|level| {
-            let LevelResourceSet {
-                sh_streaming,
-                sh_volume_resources,
-                promoted_static_weight_buffer,
-                ..
-            } = level;
-            sh_streaming.as_mut().map(|state| {
-                (
-                    state,
-                    (sh_volume_resources, &*promoted_static_weight_buffer),
-                )
-            })
-        }) else {
-            return Ok(ShDrainOutcome {
-                dropped: batch
-                    .ready
-                    .into_iter()
-                    .map(|ready| ready.chunk.cluster_id)
-                    .collect(),
-                ..ShDrainOutcome::default()
-            });
+        let Some(StreamingLevelSet {
+            level,
+            stream_thread,
+            uploads,
+        }) = full.as_mut().and_then(|full| full.streaming_level_set(set))
+        else {
+            return Err(ShSetDrainError::missed(
+                LevelSetMiss::UnknownSet(set),
+                batch,
+            ));
         };
+        let LevelResourceSet {
+            sh_streaming,
+            sh_volume_resources,
+            promoted_static_weight_buffer,
+            ..
+        } = level;
+        let Some(state) = sh_streaming.as_mut() else {
+            return Err(ShSetDrainError::missed(
+                LevelSetMiss::NotStreaming(set),
+                batch,
+            ));
+        };
+        // What the drain makes lives as long as the set, published or not.
+        let _lifetime = postretro_memory::lifetime(set.lifetime());
         state.attach_stream(stream_thread);
         // A growth's generation builds on the renderer's upload thread, ahead
         // of any level load queued there.
@@ -93,77 +107,61 @@ impl Renderer {
         {
             state.attach_growth_uploads(uploads);
         }
-        state.meter.open(timed);
-        state.set_earlier_spend(earlier_spend);
-        state.drain(device, queue, level.0, level.1, batch)
+        state.meter.open(cpu.gate().is_enabled());
+        state.set_earlier_spend(streaming_spend.take());
+        let drained = state.drain(
+            device,
+            queue,
+            sh_volume_resources,
+            promoted_static_weight_buffer,
+            batch,
+        );
+        state.meter.close();
+        drained.map_err(ShSetDrainError::Residency)
     }
 
-    /// Land every SH batch before the drain that asks for it returns:
-    /// capture's synchronous path. Play lands bounded and never waits.
-    pub(in crate::render) fn land_sh_synchronously(&mut self) {
-        if let Some(state) = self
-            .full
+    /// Land every SH batch of `set` before the drain that asks for it
+    /// returns: capture's synchronous path. Play lands bounded and never
+    /// waits.
+    pub fn land_sh_synchronously(&mut self, set: LevelSetId) -> Result<(), LevelSetMiss> {
+        let state = self
+            .level_set_mut(set)?
+            .sh_streaming
             .as_mut()
-            .and_then(|full| full.level.as_mut())
-            .and_then(|level| level.sh_streaming.as_mut())
-        {
-            state.set_landing_policy(
-                crate::render::uploads::stream_landing::LandingPolicy::Synchronous,
-            );
-            state.limits_off = true;
-        }
+            .ok_or(LevelSetMiss::NotStreaming(set))?;
+        state.set_landing_policy(LandingPolicy::Synchronous);
+        state.limits_off = true;
+        Ok(())
     }
 
-    pub fn sh_residency_snapshot(&self) -> Option<ShResidencySnapshot> {
-        self.full()
-            .level
-            .as_ref()?
+    /// What `set`'s streamed SH holds.
+    pub fn sh_residency_snapshot(
+        &self,
+        set: LevelSetId,
+    ) -> Result<ShResidencySnapshot, LevelSetMiss> {
+        self.level_set(set)?
             .sh_streaming
             .as_ref()
             .map(ShResidencyState::snapshot)
+            .ok_or(LevelSetMiss::NotStreaming(set))
     }
 
-    /// [`Self::sh_residency_snapshot`] for the built set `id`, active or
-    /// resident and unpublished: what a level's commit checks its streaming
-    /// sessions against before it publishes the set. `None` for an unknown
-    /// set or one that streams no SH.
-    pub fn level_set_sh_residency_snapshot(&self, id: LevelSetId) -> Option<ShResidencySnapshot> {
-        let full = self.full.as_ref()?;
-        full.level
-            .iter()
-            .chain(&full.resident_levels)
-            .find(|level| level.id == id)?
-            .sh_streaming
-            .as_ref()
-            .map(ShResidencyState::snapshot)
-    }
-
-    /// The content checks the active level's streamed SH chunks need, for
-    /// whatever decodes them to run beside the decode: every chunk handed to
-    /// [`Self::drain_sh_residency`] carries its verdict. `None` when the
-    /// level streams nothing the renderer checks.
+    /// The content checks `set`'s streamed SH chunks need, for whatever
+    /// decodes them to run beside the decode: every chunk handed to
+    /// [`Self::drain_sh_residency`] carries its verdict. `Ok(None)` when the
+    /// set streams nothing the renderer checks.
     pub fn sh_chunk_checker(
         &self,
-    ) -> Option<std::sync::Arc<dyn postretro_level_loader::ShChunkChecker>> {
-        let level = self.full().level.as_ref()?;
-        level.sh_streaming.as_ref()?;
-        chunk_check::ShChunkChecks::for_level(&level.sh_volume_resources.mover_channel)
-    }
-
-    /// [`Self::sh_chunk_checker`] for the built set `id`, active or resident
-    /// and unpublished.
-    pub fn level_set_sh_chunk_checker(
-        &self,
-        id: LevelSetId,
-    ) -> Option<std::sync::Arc<dyn postretro_level_loader::ShChunkChecker>> {
-        let full = self.full.as_ref()?;
-        let level = full
-            .level
-            .iter()
-            .chain(&full.resident_levels)
-            .find(|level| level.id == id)?;
-        level.sh_streaming.as_ref()?;
-        chunk_check::ShChunkChecks::for_level(&level.sh_volume_resources.mover_channel)
+        set: LevelSetId,
+    ) -> Result<Option<std::sync::Arc<dyn postretro_level_loader::ShChunkChecker>>, LevelSetMiss>
+    {
+        let level = self.level_set(set)?;
+        if level.sh_streaming.is_none() {
+            return Err(LevelSetMiss::NotStreaming(set));
+        }
+        Ok(chunk_check::ShChunkChecks::for_level(
+            &level.sh_volume_resources.mover_channel,
+        ))
     }
 
     /// [`Self::sh_chunk_checker`]'s verdict on `chunk` (tests that hand the
@@ -171,8 +169,10 @@ impl Renderer {
     #[cfg(test)]
     pub(crate) fn check_sh_chunk(
         &self,
+        set: LevelSetId,
         chunk: &DecodedClusterShPayload,
     ) -> postretro_level_loader::ShChunkVerdict {
-        postretro_level_loader::check_sh_chunk(self.sh_chunk_checker().as_deref(), chunk)
+        let checker = self.sh_chunk_checker(set).ok().flatten();
+        postretro_level_loader::check_sh_chunk(checker.as_deref(), chunk)
     }
 }

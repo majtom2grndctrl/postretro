@@ -19,12 +19,16 @@ use crate::probe_streaming::tables::PerClass;
 /// What a failed renderer probe drain means for the level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProbeRendererFailure {
-    /// The active level holds no streamed probe pools: the session has no
+    /// The level's set holds no streamed probe pools: the session has no
     /// pool to fill. The level stops streaming its probes.
     NotStreaming,
-    /// The renderer refused the batch whole and placed none of it (another
-    /// load's pools, or a record whose bytes do not fit its pool). The
-    /// controller takes the drain back; its installs are read again.
+    /// The set the batch named is gone, whose session its owner retires. Says
+    /// nothing of the level's probes, so the session neither declines nor
+    /// counts a failed drain. The controller takes the drain back.
+    SetGone,
+    /// The renderer refused the batch whole and placed none of it (a record
+    /// whose bytes do not fit its pool). The controller takes the drain back;
+    /// its installs are read again.
     RolledBack,
 }
 
@@ -32,8 +36,8 @@ impl ProbeRendererFailure {
     pub(crate) fn of(error: &ReflectionProbeDrainError) -> Self {
         match error {
             ReflectionProbeDrainError::NotStreaming => Self::NotStreaming,
-            ReflectionProbeDrainError::StaleSet { .. }
-            | ReflectionProbeDrainError::InvalidBatch(_) => Self::RolledBack,
+            ReflectionProbeDrainError::UnknownSet(_) => Self::SetGone,
+            ReflectionProbeDrainError::InvalidBatch(_) => Self::RolledBack,
         }
     }
 }

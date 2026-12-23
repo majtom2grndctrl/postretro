@@ -39,9 +39,8 @@ pub(in super::super) struct RunningFrame {
 /// retirement poll (every boot state), the request drain, the beside poll
 /// the Running path runs before its input, then the frame itself: its
 /// clocks advance (the simulation's time), its extent commits, its level
-/// streaming step runs in play (not settling), and it draws through the
-/// offscreen capture with the drain batch that step prepared, whose outcome
-/// the session applies as the play frame does. `None` once the frame is not
+/// streaming step and SH drain run in play (not settling), and it draws
+/// through the offscreen capture. `None` once the frame is not
 /// a Running frame. (The windowed `redraw` itself needs an event loop and a
 /// surface; this is its offscreen stand-in.)
 pub(in super::super) fn running_frame(app: &mut App, exit: &TestExit) -> Option<RunningFrame> {
@@ -87,41 +86,44 @@ pub(in super::super) fn running_frame(app: &mut App, exit: &TestExit) -> Option<
         )
         .expect("the in-play streaming step runs")
         .sh_batch;
-    let result = renderer
-        .capture_frame_indirect(
-            CameraCullVisibility {
-                cells: &cells,
-                path: VisibilityPath::PrlPortal { walk_reach: 1 },
-            },
-            &[],
-            &[],
-            &[],
-            ShSampleRegionSets {
-                visible_cells: &cells,
-                fog_cells: &[],
-                movers: &[],
-            },
-            Some(0),
-            glam::Mat4::IDENTITY,
-            glam::Vec3::new(0.0, 0.0, 1.0),
-            &[],
-            &[],
-            1.0,
-            ClearColor {
-                r: 0.05,
-                g: 0.1,
-                b: 0.2,
-                a: 1.0,
-            },
-            true,
-            batch,
-        )
-        .expect("the frame drains");
-    let sh_installed = result.outcome.installed.len();
-    let composed = result.compose_submitted;
+    let installed = |renderer: &Renderer| {
+        let set = renderer.active_level_set().expect("a published set");
+        let sh = renderer.sh_residency_snapshot(set);
+        sh.map_or(0, |sh| sh.installed_clusters)
+    };
+    let before = installed(renderer);
     session
-        .apply_sh_streaming_outcome(result.outcome, renderer)
-        .expect("the outcome applies");
+        .drain_sh_streaming(renderer, batch)
+        .expect("SH drains");
+    let sh_installed = installed(renderer).saturating_sub(before);
+    let result = renderer.capture_frame_indirect(
+        CameraCullVisibility {
+            cells: &cells,
+            path: VisibilityPath::PrlPortal { walk_reach: 1 },
+        },
+        &[],
+        &[],
+        &[],
+        ShSampleRegionSets {
+            visible_cells: &cells,
+            fog_cells: &[],
+            movers: &[],
+        },
+        Some(0),
+        glam::Mat4::IDENTITY,
+        glam::Vec3::new(0.0, 0.0, 1.0),
+        &[],
+        &[],
+        1.0,
+        ClearColor {
+            r: 0.05,
+            g: 0.1,
+            b: 0.2,
+            a: 1.0,
+        },
+        true,
+    );
+    let composed = result.compose_submitted;
     let pixels = result.frame.expect("the frame records");
     let hash = pixels.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)

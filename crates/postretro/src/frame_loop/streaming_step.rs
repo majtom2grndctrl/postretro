@@ -29,7 +29,7 @@ pub(super) struct StreamingStepInputs<'a> {
     pub(super) playback: &'a mut crate::playback::Playback,
 }
 
-/// Returns SH's prepared batch, which the frame's render drains.
+/// Returns SH's prepared batch, for `Session::drain_sh_streaming` next.
 pub(super) fn run_streaming_step(inputs: StreamingStepInputs<'_>) -> Result<ShDrainBatch> {
     let StreamingStepInputs {
         session,

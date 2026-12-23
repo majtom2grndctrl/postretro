@@ -150,6 +150,7 @@ use pool_rows::ShPoolHighWater;
 use pool_size::plan_initial_pool;
 #[cfg(feature = "dev-tools")]
 pub(in crate::render) use probe_diagnostics::ProbeResidencyClass;
+pub use renderer_drain::ShSetDrainError;
 use row_bitset::{RowBitSet, RowQueue};
 use row_ref_counts::RowRefCounts;
 #[cfg(test)]
@@ -338,7 +339,7 @@ pub(super) struct ShResidencyState {
     direct_compose_epoch: u64,
     install_cpu: InstallCpuCounters,
     /// Each drain's phase split and counted facts (`drain_meter.rs`).
-    meter: ShDrainMeter,
+    pub(in crate::render) meter: ShDrainMeter,
     /// Each drain's eviction loops timed, logged for a cohort
     /// (`eviction_split.rs`); empty without `dev-tools`.
     eviction_split: eviction_split::EvictionSplit,
@@ -429,6 +430,12 @@ impl ShResidencyState {
             stream_busy_ns: self.stream_busy_nanos(),
             ..self.meter.counters()
         }
+    }
+
+    /// The word table compose reads, once the pools exist.
+    #[cfg(test)]
+    pub(in crate::render) fn compose_table(&self) -> Option<&wgpu::Buffer> {
+        self.gpu.as_ref().map(|gpu| &*gpu.compose_indirection)
     }
 
     /// The manifest base lattice, origin and cell size: what this level's

@@ -6,7 +6,6 @@
 use std::time::Instant;
 
 use glam::Mat4;
-use postretro_level_loader::ShDrainBatch;
 use postretro_render_cpu::planar_reflection::PlanarPreset;
 use postretro_visibility::VisibleCells;
 use winit::event_loop::ActiveEventLoop;
@@ -26,12 +25,11 @@ pub(crate) struct HeldLevelView {
     pub(crate) camera: RenderCamera,
 }
 
-/// A held level's prepared frame: its visibility from the held view and the
-/// SH batch its streaming step produced, waiting to be presented.
+/// A held level's prepared frame, its streamed resources drained: its
+/// visibility from the held view, waiting to be presented.
 pub(crate) struct HeldLevelFrame {
     view: HeldLevelView,
     visible_render: VisibleRenderPreparation,
-    sh_drain_batch: ShDrainBatch,
 }
 
 impl HeldLevelFrame {
@@ -45,11 +43,11 @@ impl HeldLevelFrame {
         &self.visible_render.visible_cells
     }
 
-    /// Test seam: the prepared frame's parts (its view, its visibility and
-    /// its SH drain batch), for a test that presents it offscreen.
+    /// Test seam: the prepared frame's view and visibility, for a test that
+    /// presents it offscreen.
     #[cfg(test)]
-    pub(crate) fn into_parts(self) -> (HeldLevelView, VisibleRenderPreparation, ShDrainBatch) {
-        (self.view, self.visible_render, self.sh_drain_batch)
+    pub(crate) fn into_parts(self) -> (HeldLevelView, VisibleRenderPreparation) {
+        (self.view, self.visible_render)
     }
 }
 
@@ -57,8 +55,8 @@ impl App {
     /// Render and present one world-less frame showing `ui_snapshot` over
     /// `clear_color`. Releases any level streaming: nothing is installed to
     /// stream for. Returns false without drawing when the session or a
-    /// full-ready renderer is missing, so a caller can fall back. A render or
-    /// SH-streaming error stores the exit result and stops the event loop.
+    /// full-ready renderer is missing, so a caller can fall back. A render
+    /// error stores the exit result and stops the event loop.
     ///
     /// `export_focus_rects` publishes the frame's focus and hit-test rects for
     /// the next frame's input. Display-only frames (Loading) pass false, so
@@ -82,8 +80,9 @@ impl App {
     }
 
     /// The held level's half of a Settling frame, before its paint: the
-    /// level's visibility and streaming step from `view`. Returns `None`,
-    /// having done nothing, without a level, session or full-ready renderer.
+    /// level's visibility, streaming step and SH drain from `view`. Returns
+    /// `None`, having done nothing, without a level, session or full-ready
+    /// renderer.
     /// The level's streaming sessions survive; the frame that presents the
     /// result composes the SH it made resident.
     ///
@@ -136,10 +135,10 @@ impl App {
                 cpu: &streaming_cpu,
             },
         )?;
+        session.drain_sh_streaming(renderer, streaming_step.sh_batch)?;
         Ok(Some(HeldLevelFrame {
             view,
             visible_render,
-            sh_drain_batch: streaming_step.sh_batch,
         }))
     }
 
@@ -232,7 +231,7 @@ impl App {
             .presentation_pool
             .recycle_draw_inputs(recycled_inputs);
 
-        let (visible_render, camera_cell, view_proj, sh_drain_batch, scene) = match held {
+        let (visible_render, camera_cell, view_proj, scene) = match held {
             Some(held) => {
                 // The mirror the held pose walked: compose covers its cells,
                 // as the reveal frame's will. A compose-only frame records no
@@ -256,7 +255,6 @@ impl App {
                     held.visible_render,
                     camera_cell,
                     held.view.camera.view_projection,
-                    held.sh_drain_batch,
                     render::FrameScene::ComposeOnly,
                 )
             }
@@ -278,12 +276,11 @@ impl App {
                     VisibleRenderPreparation::empty_world(),
                     None,
                     Mat4::IDENTITY,
-                    ShDrainBatch::default(),
                     render::FrameScene::Empty,
                 )
             }
         };
-        let sh_frame_result = match renderer.render_frame_indirect(
+        let rendered = renderer.render_frame_indirect(
             &mut session.font_system,
             visible_render.camera_cull(),
             &visible_render.light_reachable_cell_mask,
@@ -313,21 +310,8 @@ impl App {
             self.script_time,
             clear_color,
             scene,
-            sh_drain_batch,
-        ) {
-            Ok(result) => result,
-            Err(err) => {
-                self.exit_result = Err(err.into());
-                event_loop.exit();
-                return true;
-            }
-        };
-        if let Err(err) = session.apply_sh_streaming_outcome(sh_frame_result.outcome, renderer) {
-            self.exit_result = Err(err);
-            event_loop.exit();
-            return true;
-        }
-        let present_handle = match sh_frame_result.frame {
+        );
+        let present_handle = match rendered.frame {
             Ok(present_handle) => present_handle,
             Err(err) => {
                 self.exit_result = Err(err);

@@ -91,9 +91,9 @@ fn device_limited_mandatory_sh_reveals_into_running_only_at_timeout() {
                 cluster_directory: world.cluster_directory(),
                 residency_set: None,
                 probe: None,
-                probe_set: None,
+                set: None,
             },
-            |manifest, _, hints| ShStreamingSession::from_manifest(manifest, hints.unwrap()),
+            |manifest, _, hints, _| ShStreamingSession::from_manifest(manifest, hints.unwrap()),
         )
         .unwrap();
     let cpu = StageFrame::default();

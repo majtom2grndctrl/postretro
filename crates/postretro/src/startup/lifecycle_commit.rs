@@ -221,14 +221,8 @@ impl App {
                 "the level's set {id:?} is no longer resident"
             )));
         }
-        let streaming = prepare_level_streaming(
-            world,
-            renderer.level_set_sh_residency_snapshot(id),
-            renderer.level_set_sh_chunk_checker(id),
-            streaming,
-            Some(id),
-        )
-        .map_err(|error| LevelLoadFailure::commit(format!("{error:#}")))?;
+        let streaming = prepare_level_streaming(world, streaming, renderer, Some(id))
+            .map_err(|error| LevelLoadFailure::commit(format!("{error:#}")))?;
         Ok(LevelCommitChecks {
             set: Some(id),
             streaming: Some(streaming),

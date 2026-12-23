@@ -23,6 +23,7 @@ use std::sync::{Arc, Weak};
 use anyhow::Result;
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
 use postretro_level_loader::{LightmapStreamManifest, ShDrainBatch};
+use postretro_renderer::LevelSetId;
 use postretro_stage_timing::StageFrame;
 use postretro_visibility::{VisibilityPath, VisibleCells};
 
@@ -80,8 +81,9 @@ pub(crate) struct StreamingFrame<'a> {
 /// decoded bytes.
 pub(crate) type DrainAdmission = PerResource<ResourceAdmission>;
 
-/// One frame's streaming step: SH's batch for the renderer's pre-compose
-/// drain, and what the step admitted.
+/// One frame's streaming step: SH's batch, for
+/// [`crate::session::Session::drain_sh_streaming`] next, and what the step
+/// admitted.
 #[derive(Debug, Default)]
 pub(crate) struct LevelStreamingStep {
     pub(crate) sh_batch: ShDrainBatch,
@@ -100,6 +102,9 @@ pub(crate) struct LevelStreamingStep {
 /// issuer it reads through.
 #[derive(Debug, Default)]
 pub(crate) struct LevelStreaming {
+    /// The renderer set the sessions stream into, which every drain names;
+    /// `None` while nothing streams, or before a renderer holds the level.
+    set: Option<LevelSetId>,
     /// Outlives SH controller generations and resets only with the level.
     sh_device_limit_warned: Arc<std::sync::atomic::AtomicBool>,
     lightmap: Option<LightmapStreamingSession>,
@@ -135,6 +140,10 @@ pub(crate) struct LevelStreaming {
 }
 
 impl LevelStreaming {
+    pub(crate) fn set(&self) -> Option<LevelSetId> {
+        self.set
+    }
+
     /// The level's lightmap session; `None` once the level declined it, even
     /// while the declined session stays parked for the rest of the level.
     pub(crate) fn lightmap(&self) -> Option<&LightmapStreamingSession> {

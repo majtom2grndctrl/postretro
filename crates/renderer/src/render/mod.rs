@@ -347,7 +347,7 @@ pub use level_build::{
     LevelSetBuilder, LevelSetBuilderProbe, PendingLevelSet, SmokeCollectionRequest,
 };
 use level_resource_set::{LevelLightGroups, LevelResourceSet, LevelTextures, SamplerMaps};
-pub use level_resource_set::{LevelSetId, PreviousLevelSet};
+pub use level_resource_set::{LevelSetId, LevelSetMiss, PreviousLevelSet};
 pub use lightmap_residency::{
     LIGHTMAP_ANIMATED_DIRECTION, LIGHTMAP_ANIMATED_IRRADIANCE, LIGHTMAP_SHADOWMASK,
     LIGHTMAP_STATIC_DIRECTION, LIGHTMAP_STATIC_IRRADIANCE, LightmapResidencyReport,
@@ -379,7 +379,7 @@ pub use reflection_probe_streaming::{
 pub use renderer_playback::{
     PlaybackDrainCounters, PlaybackPoolCounters, PlaybackStepCounters, PlaybackStreamWait,
 };
-pub use renderer_render_frame::{FrameScene, ShDrainFrameResult};
+pub use renderer_render_frame::{FrameResult, FrameScene};
 pub use renderer_splash::PresentationDrawInput;
 pub use residency::{
     ResidencyAllocation, ResidencyAllocationShape, ResidencyAllocationState, ResidencySource,
@@ -395,7 +395,8 @@ pub use sh_residency::{
 pub use sh_sample_regions::{ShSampleRegion, ShSampleRegionSets};
 pub use sh_streaming::{
     ShBudgetInForce, ShComposePassDiagnostics, ShDrainCounters, ShDrainPhase, ShLimitedStep,
-    ShMissBuckets, ShResidencyDrainError, ShResidencySnapshot, ShStreamingLiveDiagnostics,
+    ShMissBuckets, ShResidencyDrainError, ShResidencySnapshot, ShSetDrainError,
+    ShStreamingLiveDiagnostics,
 };
 use sh_volume::{ShVolumeResources, ShVolumeSections};
 use smoke::SmokePass;

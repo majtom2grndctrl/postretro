@@ -278,10 +278,7 @@ impl PoolStandIn {
         self.batches += u32::from(carries);
         if set != self.set {
             return ReflectionProbeDrainReport {
-                outcome: Err(ReflectionProbeDrainError::StaleSet {
-                    batch: set,
-                    active: Some(self.set),
-                }),
+                outcome: Err(ReflectionProbeDrainError::UnknownSet(set)),
                 landed: Vec::new(),
             };
         }

@@ -12,7 +12,9 @@ use anyhow::{Context, Result, bail};
 use postretro_level_loader::ShDrainBatch;
 use postretro_level_loader::{ShChunkChecker, ShDrainOutcome, ShStreamManifest, ShStreamingMode};
 use postretro_memory::{HighWaterRead, Pool};
-use postretro_renderer::{MemoryReads, Renderer, ShResidencySnapshot, ShStreamingLiveDiagnostics};
+use postretro_renderer::{
+    LevelSetId, MemoryReads, Renderer, ShResidencySnapshot, ShStreamingLiveDiagnostics,
+};
 use postretro_visibility::VisibleCells;
 
 use super::sh_async_workers::{ShAsyncWorkers, ShWorkerRetirement, ShWorkerStats};
@@ -30,12 +32,22 @@ mod corrupt_chunk_tests;
 #[cfg(test)]
 mod device_limit_tests;
 mod frame_drain;
-mod session_hooks;
 #[cfg(test)]
 mod tests;
 
 #[cfg(test)]
 pub(in crate::session) use crate::sh_streaming::sync_manifest_test_fixture;
+
+/// `set`'s content checks for its SH chunks. Fails when the set is gone or
+/// streams no SH: a streamed level's session has nothing to fill.
+fn streamed_chunk_checker(
+    renderer: &Renderer,
+    set: LevelSetId,
+) -> Result<Option<Arc<dyn ShChunkChecker>>> {
+    renderer
+        .sh_chunk_checker(set)
+        .context("[SH streaming] renderer has no residency snapshot for a streamed level")
+}
 
 /// Controller state whose lifetime belongs to one loaded session, never to the
 /// renderer. A distinct loaded manifest replaces this object before any new
@@ -70,23 +82,23 @@ impl ShStreamingSession {
     pub(crate) fn from_renderer(
         manifest: Arc<ShStreamManifest>,
         renderer: &Renderer,
+        set: LevelSetId,
         hints: Arc<ClusterHints>,
     ) -> Result<Self> {
-        Self::from_renderer_with_mode(manifest, renderer, ShStreamingMode::SyncProof, hints)
+        Self::from_renderer_with_mode(manifest, renderer, set, ShStreamingMode::SyncProof, hints)
     }
 
     pub(in crate::session) fn from_renderer_with_mode(
         manifest: Arc<ShStreamManifest>,
         renderer: &Renderer,
+        set: LevelSetId,
         mode: ShStreamingMode,
         hints: Arc<ClusterHints>,
     ) -> Result<Self> {
-        renderer.sh_residency_snapshot().with_context(
-            || "[SH streaming] renderer has no residency snapshot for a streamed level",
-        )?;
+        let checker = streamed_chunk_checker(renderer, set)?;
         let mut session = Self::from_manifest(manifest.clone(), hints)?;
         session.mode = mode;
-        session.checker = renderer.sh_chunk_checker();
+        session.checker = checker;
         Ok(session)
     }
 
@@ -98,27 +110,26 @@ impl ShStreamingSession {
     pub(crate) fn for_capture(
         manifest: Arc<ShStreamManifest>,
         renderer: &Renderer,
+        set: LevelSetId,
         hints: Arc<ClusterHints>,
     ) -> Result<Self> {
-        Self::from_renderer(manifest, renderer, hints)
+        Self::from_renderer(manifest, renderer, set, hints)
     }
 
     /// As [`Self::from_renderer_with_mode`], over the planner topology the
     /// level's load already derived and checked for `manifest`
-    /// (`level_streaming::decode_streaming_level_data`) and the residency
-    /// snapshot of the renderer set that holds the level, which need not be
-    /// published yet, with that set's content checker. What can still fail
-    /// is not level data: the snapshot's absence, and the generation clock.
-    pub(in crate::session) fn from_snapshot_with_topology(
+    /// (`level_streaming::decode_streaming_level_data`). `set` is the renderer
+    /// set that holds the level, which need not be published yet. What can
+    /// still fail is not level data: a set that streams no SH, and the
+    /// generation clock.
+    pub(in crate::session) fn with_topology(
         manifest: Arc<ShStreamManifest>,
-        snapshot: Option<ShResidencySnapshot>,
-        checker: Option<Arc<dyn ShChunkChecker>>,
+        renderer: &Renderer,
+        set: LevelSetId,
         mode: ShStreamingMode,
         topology: ShLevelTopology,
     ) -> Result<Self> {
-        snapshot.with_context(
-            || "[SH streaming] renderer has no residency snapshot for a streamed level",
-        )?;
+        let checker = streamed_chunk_checker(renderer, set)?;
         let controller = ShResidencyController::with_topology(manifest.clone(), topology)?;
         let mut session = Self::over_controller(manifest, controller);
         session.mode = mode;
@@ -274,12 +285,22 @@ impl ShStreamingSession {
         &mut self,
         outcome: ShDrainOutcome,
         renderer: &Renderer,
+        set: LevelSetId,
     ) -> Result<()> {
         self.apply_controller_outcome(outcome)?;
-        let snapshot = renderer.sh_residency_snapshot().with_context(
-            || "[SH streaming] renderer lost its residency snapshot before outcome accounting",
+        let snapshot = renderer.sh_residency_snapshot(set).context(
+            "[SH streaming] renderer lost its residency snapshot before outcome accounting",
         )?;
         self.refresh_diagnostics(Some(&snapshot), Some(renderer))
+    }
+
+    /// The renderer took none of the last batch: its `ready` clusters give
+    /// back their permits and bytes, and are read again while targeted.
+    pub(in crate::session) fn take_back_ready(&mut self, ready: Vec<u32>) -> Result<()> {
+        self.apply_controller_outcome(ShDrainOutcome {
+            dropped: ready,
+            ..ShDrainOutcome::default()
+        })
     }
 
     /// Warn only after the controller has validated and applied the complete
@@ -383,10 +404,10 @@ impl ShStreamingSession {
         self.controller.stream_facts()
     }
 
-    /// The controller, read by the walk measurement's completion gate and
-    /// report.
+    /// The controller, read by tests and by the walk measurement's completion
+    /// gate and report.
     #[cfg(test)]
-    pub(in crate::session) fn controller(&self) -> &ShResidencyController {
+    pub(crate) fn controller(&self) -> &ShResidencyController {
         &self.controller
     }
 

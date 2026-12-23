@@ -25,7 +25,7 @@ mod textures;
 
 use crate::render::gpu_create::GpuCreate;
 use crate::render::queue_writes::QueueWrites;
-use crate::render::{GpuBuffer, GpuDevice, GpuTexture};
+use crate::render::{GpuBuffer, GpuDevice, GpuTexture, LevelSetId};
 use std::fmt;
 
 use postretro_level_format::lightmap::{LIGHTMAP_POOL_LAYER_EDGE, LightmapHeader};
@@ -88,8 +88,11 @@ pub(crate) fn lightmap_drain_limits() -> LightmapBudgetLimits {
 /// next drain that succeeds reports them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LightmapResidencyDrainError {
-    /// The installed level does not stream its lightmap.
+    /// The set does not stream its lightmap.
     NotStreaming,
+    /// No built set holds the key: it was released, or never built. Says
+    /// nothing of whether its level streams.
+    UnknownSet(LevelSetId),
     /// The batch broke the drain contract: identity, block ids or ordering.
     InvalidBatch(String),
     /// The batch belongs to an older generation: a previous level's, or one
@@ -112,7 +115,8 @@ pub enum LightmapResidencyDrainError {
 impl fmt::Display for LightmapResidencyDrainError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotStreaming => write!(f, "the installed level does not stream its lightmap"),
+            Self::NotStreaming => write!(f, "the level set does not stream its lightmap"),
+            Self::UnknownSet(set) => write!(f, "no built level set holds {set:?}"),
             Self::InvalidBatch(reason) => write!(f, "invalid lightmap drain batch: {reason}"),
             Self::StaleGeneration { current, received } => write!(
                 f,

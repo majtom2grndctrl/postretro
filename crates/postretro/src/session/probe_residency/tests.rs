@@ -437,6 +437,24 @@ fn a_refused_renderer_drain_rolls_back_and_repeated_refusals_decline() {
     assert_eq!(kept, resident, "a declined level keeps its landed records");
 }
 
+// A drain that names a set which is gone says nothing of the level's probes:
+// however often it recurs, the session keeps streaming, counts no failed
+// drain, and lands its probes once the set is there.
+#[test]
+fn a_drain_on_a_gone_set_never_declines_the_probes() {
+    let mut harness = Harness::new(2, 44);
+    let live = std::mem::replace(&mut harness.pools.set, LevelSetId::for_test(45));
+    harness.run_until(0, true, "refused batches past the decline bound", |h| {
+        assert_eq!(h.probe().consecutive_rolled_back_drains(), 0);
+        assert!(h.resident().is_empty());
+        h.pools.batches > 2 * MAX_CONSECUTIVE_ROLLED_BACK_DRAINS
+    });
+    harness.pools.set = live;
+    harness.run_until(0, true, "cell 0's three probes landed", |h| {
+        h.resident() == [0, 1, 2]
+    });
+}
+
 // AC 33 (P16): a batch refused while an earlier one is out, one that would
 // evict that one's probes, rolls back in its own drain: the same probes
 // planned, and the batch out lands in that very drain, its probes shown.

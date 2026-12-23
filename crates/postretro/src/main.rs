@@ -6731,10 +6731,10 @@ mod tests {
         assert_eq!(
             [frame_loop, prologue, streaming_step, world_less]
                 .iter()
-                .map(|source| source.matches("apply_sh_streaming_outcome(").count())
+                .map(|source| source.matches("drain_sh_streaming(").count())
                 .sum::<usize>(),
             2,
-            "gameplay and world-less paths apply the renderer's outcome"
+            "gameplay and world-less paths drain SH, which applies the renderer's outcome"
         );
     }
 

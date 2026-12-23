@@ -508,8 +508,7 @@ fn loading_step_paints_when_bundle_not_ready() {
 /// otherwise the held level's streaming step from the presented pose (the
 /// real `prepare_held_level_frame`), the settle check against the session's
 /// streaming state and its decision (`advance_settle`), the loading screen's
-/// paint, and the held frame drawn with that step's drain batch, whose
-/// outcome the session applies. The frame's report. (The windowed redraw
+/// paint, and the held frame drawn. The frame's report. (The windowed redraw
 /// also polls the transport and staged reloads, which no test here feeds; it
 /// presents through a surface, which an offscreen renderer lacks, so the
 /// held frame draws through `capture_held_level_frame`.)
@@ -534,26 +533,23 @@ fn settling_frame(app: &mut App) -> Option<SettleReport> {
 }
 
 /// Draw `held` through the offscreen capture where a Settling frame presents
-/// it on the surface: the same sample regions (main and mirror), the same
-/// drain batch, its outcome applied and its compose marked as the windowed
-/// frame does. An offscreen renderer has no surface, and a capture has no
+/// it on the surface: the same sample regions (main and mirror). An offscreen renderer has no surface, and a capture has no
 /// compose-only scene, so the frame also records the world draw a held
 /// frame skips; nothing it draws reaches the session's settle state.
 fn capture_held_level_frame(app: &mut App, held: crate::app::world_less_frame::HeldLevelFrame) {
-    let (view, visible_render, batch) = held.into_parts();
+    let (view, visible_render) = held.into_parts();
     let App {
-        session,
         renderer,
         planar_render,
         script_time,
         ..
     } = app;
-    let (Some(session), Some(renderer)) = (session.as_mut(), renderer.as_mut()) else {
-        panic!("a held frame needs a session and a renderer");
+    let Some(renderer) = renderer.as_mut() else {
+        panic!("a held frame needs a renderer");
     };
     renderer.set_planar_reflection_view(planar_render.camera(), planar_render.visible());
     renderer.set_planar_mirror_light_reach(planar_render.mirror_light_cell_aabbs());
-    let result = renderer
+    renderer
         .capture_frame_indirect(
             visible_render.camera_cull(),
             &visible_render.light_reachable_cell_mask,
@@ -572,13 +568,9 @@ fn capture_held_level_frame(app: &mut App, held: crate::app::world_less_frame::H
             *script_time as f32,
             crate::render::SPLASH_CLEAR_COLOR,
             true,
-            batch,
         )
-        .expect("the held frame drains");
-    session
-        .apply_sh_streaming_outcome(result.outcome, renderer)
-        .expect("the outcome applies");
-    result.frame.expect("the held frame draws");
+        .frame
+        .expect("the held frame draws");
 }
 
 /// Settling frames until one reveals, failing past [`APP_LOAD_TIMEOUT`]:
@@ -654,6 +646,115 @@ fn no_texture_map_reaches_reveal() {
     });
 }
 
+fn sh_controller_state(
+    app: &App,
+) -> crate::sh_streaming::controller::ShResidencyControllerSnapshot {
+    let session = app.session.as_ref().expect("a session");
+    let streaming = session.sh_streaming.as_ref().expect("SH streams");
+    streaming.controller().report_snapshot()
+}
+
+// SH's drain runs ahead of the frame, so a frame that presents nothing keeps
+// what it did: held frames whose picture is dropped undrawn install the
+// level's one cluster in the controller, its permit back.
+#[test]
+fn a_frame_that_presents_nothing_still_applies_shs_outcome() {
+    let test = "a_frame_that_presents_nothing_still_applies_shs_outcome";
+    let mut case = CommitCase::streamed_sh();
+    // A cell with no face is never drawn, so no pose would ask for its cluster.
+    case.edit_world = Some(|world| world.cells[0].is_drawable = true);
+    let Some(mut app) = gpu_app(test, &case) else {
+        return;
+    };
+    register_loading_tree(&mut app);
+    use_case(&mut app, &case, |_| {});
+    let exit = TestExit::default();
+    request_path(&mut app, &case.map);
+    run_to_commit(&mut app, &exit, test);
+    app.camera.position = glam::Vec3::ZERO;
+    let deadline = Instant::now() + APP_LOAD_TIMEOUT;
+    while sh_controller_state(&app).installed_uncomposed_clusters == 0 {
+        assert!(
+            Instant::now() < deadline,
+            "no outcome reached the session: {:?}",
+            sh_controller_state(&app)
+        );
+        app.commit_render_extents();
+        let view = app.presented_pose().held_view(app.camera.aspect());
+        let held = app.prepare_held_level_frame(view);
+        drop(held.expect("the held level streams").expect("a held frame"));
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(sh_controller_state(&app).permits_in_use, 0);
+    retire_all(&mut app);
+}
+
+// A drain whose set is gone ends nothing: the session takes its ready
+// cluster and permit back, and streams on until its owner retires it.
+#[test]
+fn an_sh_drain_on_a_gone_set_gives_its_clusters_back() {
+    let test = "an_sh_drain_on_a_gone_set_gives_its_clusters_back";
+    let case = CommitCase::streamed_sh();
+    let Some(mut app) = gpu_app(test, &case) else {
+        return;
+    };
+    register_loading_tree(&mut app);
+    use_case(&mut app, &case, |_| {});
+    let exit = TestExit::default();
+    request_path(&mut app, &case.map);
+    run_to_commit(&mut app, &exit, test);
+    let cells = postretro_visibility::VisibleCells::Culled(vec![0]);
+    let cpu = postretro_stage_timing::StageFrame::default();
+    let deadline = Instant::now() + APP_LOAD_TIMEOUT;
+    let App {
+        level,
+        session,
+        renderer,
+        ..
+    } = &mut app;
+    let (world, session, renderer) = (
+        level.as_ref().unwrap(),
+        session.as_mut().unwrap(),
+        renderer.as_mut().unwrap(),
+    );
+    let batch = loop {
+        assert!(Instant::now() < deadline, "no cluster came ready");
+        let batch = session
+            .run_level_streaming_step(
+                world.sh_stream_manifest(),
+                Some(world),
+                renderer,
+                crate::session::level_streaming::StreamingFrame {
+                    visible_cells: &cells,
+                    main_visible_cells: &cells,
+                    sh_visible_cells: &cells,
+                    camera_cell: Some(0),
+                    path: postretro_visibility::VisibilityPath::PrlPortal { walk_reach: 1 },
+                    monotonic_seconds: 0.0,
+                    settling: true,
+                    cpu: &cpu,
+                },
+            )
+            .expect("the streaming step runs")
+            .sh_batch;
+        if !batch.ready.is_empty() {
+            break batch;
+        }
+        session
+            .drain_sh_streaming(renderer, batch)
+            .expect("SH drains");
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    renderer.release_level_resources();
+    session
+        .drain_sh_streaming(renderer, batch)
+        .expect("a gone set is no error");
+    let state = sh_controller_state(&app);
+    assert_eq!((state.absent_clusters, state.permits_in_use), (1, 0));
+    assert_eq!(state.failed_clusters, 0);
+    retire_all(&mut app);
+}
+
 // Off the main thread 5: a map with no SH manifest reaches reveal. The
 // textured level's SH is a resident volume with no stream manifest, so no
 // residency plan or SH session exists (SH answers "not streamed"); its
@@ -675,8 +776,8 @@ fn no_sh_manifest_map_reaches_reveal() {
 }
 
 /// The first level frame's windowed entry with its surface acquire forced
-/// to skip: the in-play streaming step, then `render_frame_indirect`, which
-/// takes the skipped-acquire path (its drain admitted, no compose recorded,
+/// to skip: the in-play streaming step, SH's drain, then `render_frame_indirect`,
+/// which takes the skipped-acquire path (no compose recorded,
 /// the frame's queued writes flushed) and presents nothing.
 fn skipped_level_frame(app: &mut App) {
     use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
@@ -712,34 +813,31 @@ fn skipped_level_frame(app: &mut App) {
         )
         .expect("the in-play streaming step runs")
         .sh_batch;
-    renderer.skip_next_surface_acquire();
-    let result = renderer
-        .render_frame_indirect(
-            &mut session.font_system,
-            CameraCullVisibility {
-                cells: &cells,
-                path: VisibilityPath::PrlPortal { walk_reach: 1 },
-            },
-            &[],
-            &[],
-            &[],
-            crate::render::ShSampleRegionSets {
-                visible_cells: &cells,
-                fog_cells: &[],
-                movers: &[],
-            },
-            Some(0),
-            glam::Mat4::IDENTITY,
-            &[],
-            now,
-            crate::render::SPLASH_CLEAR_COLOR,
-            crate::render::FrameScene::World,
-            batch,
-        )
-        .expect("the frame drains");
     session
-        .apply_sh_streaming_outcome(result.outcome, renderer)
-        .expect("the outcome applies");
+        .drain_sh_streaming(renderer, batch)
+        .expect("SH drains");
+    renderer.skip_next_surface_acquire();
+    let result = renderer.render_frame_indirect(
+        &mut session.font_system,
+        CameraCullVisibility {
+            cells: &cells,
+            path: VisibilityPath::PrlPortal { walk_reach: 1 },
+        },
+        &[],
+        &[],
+        &[],
+        crate::render::ShSampleRegionSets {
+            visible_cells: &cells,
+            fog_cells: &[],
+            movers: &[],
+        },
+        Some(0),
+        glam::Mat4::IDENTITY,
+        &[],
+        now,
+        crate::render::SPLASH_CLEAR_COLOR,
+        crate::render::FrameScene::World,
+    );
     assert!(
         result.frame.expect("the frame runs").is_none(),
         "the acquire skipped: nothing to present"

@@ -123,6 +123,7 @@ impl BillboardDirectScatterResources {
             let composed = device.new_texture(
                 &allocation.descriptor(Some("Billboard Direct Scatter Composed Volume")),
             );
+            queue.zero_new_layers(&composed, 0..1);
             let sampled = composed.create_view(&wgpu::TextureViewDescriptor {
                 label: Some("Billboard Direct Scatter Composed Sampled View"),
                 dimension: Some(wgpu::TextureViewDimension::D3),
@@ -151,6 +152,12 @@ impl BillboardDirectScatterResources {
             capacity_bytes: scatter_capacity_bytes(base, animated, binding_mode),
             _textures: textures,
         }
+    }
+
+    /// The volume the compose pass writes, when it has one.
+    #[cfg(test)]
+    pub(super) fn composed_texture(&self) -> Option<&GpuTexture> {
+        self._textures.get(1)
     }
 
     /// Predicate input deliberately reads the descriptor active flags rather
@@ -330,10 +337,10 @@ fn padded_slice_bytes(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
-    fn scatter_base_fixture() -> BillboardDirectScatterVolumeSection {
+    pub(in crate::render) fn scatter_base_fixture() -> BillboardDirectScatterVolumeSection {
         BillboardDirectScatterVolumeSection {
             grid_origin: [0.0; 3],
             cell_size: [1.0; 3],
@@ -342,7 +349,8 @@ mod tests {
         }
     }
 
-    fn animated_scatter_fixture() -> AnimatedBillboardDirectScatterDeltaVolumesSection {
+    pub(in crate::render) fn animated_scatter_fixture()
+    -> AnimatedBillboardDirectScatterDeltaVolumesSection {
         AnimatedBillboardDirectScatterDeltaVolumesSection {
             animation_descriptor_indices: vec![0],
             affinity_factor: 4,

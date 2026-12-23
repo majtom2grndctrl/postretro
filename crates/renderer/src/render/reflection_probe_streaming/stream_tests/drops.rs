@@ -48,7 +48,7 @@ fn an_unload_drops_the_batches_out_on_the_stream_thread_and_none_lands_in_the_ne
     assert_eq!(held, 2 * rig.tile_bytes(Water));
 
     let mut next = build_pools(&rig.ctx, &rig.section);
-    next.attach_stream(&rig.thread);
+    next.attach_stream(&rig.ctx.device, &rig.thread);
     drop(std::mem::replace(&mut rig.pools, next));
     assert_eq!(row.reserved(), held, "the frame thread freed no tile");
     drop(park);

@@ -6,9 +6,11 @@
 // finished command buffers cut on record boundaries. The thread creates and
 // maps staging, records copies and finishes encoders; it never submits: the
 // frame thread submits every slice, in order, through the renderer's one
-// submit chokepoint (`uploads::stream_landing`).
+// submit chokepoint (`uploads::stream_landing`). It also frees the staging
+// every pool gives up (`uploads::surplus_staging`).
 
 mod build_clock;
+mod commands;
 mod thread;
 
 #[cfg(test)]

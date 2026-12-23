@@ -118,7 +118,7 @@ fn land(
     uploads.set_record_cap(cap);
     write_word_request(&mut uploads, request, &targets, cap).expect("the request fits");
     let fills = uploads.fill_count();
-    let mut pool = StagingPool::default();
+    let mut pool = StagingPool::new(device);
     let upload_queue = UploadQueue::new(device, queue.clone(), true);
     let _ = uploads.submit_now(&mut pool, device, &upload_queue);
     let read = buffers(&targets)

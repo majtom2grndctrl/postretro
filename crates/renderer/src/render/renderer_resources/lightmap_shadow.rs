@@ -159,6 +159,7 @@ pub(super) fn install_lightmap(
         animated_lightmap,
         animated_block_table,
     } = plan;
+    animated_lightmap.zero_new(writes);
     let lightmap_resources = LightmapResources::new(
         device,
         writes,

@@ -602,7 +602,12 @@ fn larger_return_evicts_enough_smaller_buffers_to_preserve_the_byte_cap() {
     let Some(ctx) = try_init_gpu() else {
         return;
     };
-    let mut pool = StagingPool::bounded(MIB, FRAME_STAGING_MAX_BYTES, FRAME_STAGING_MAX_BUFFERS);
+    let mut pool = StagingPool::bounded(
+        &ctx.device,
+        MIB,
+        FRAME_STAGING_MAX_BYTES,
+        FRAME_STAGING_MAX_BUFFERS,
+    );
     let buffers: Vec<_> = (0..FRAME_STAGING_MAX_BUFFERS)
         .map(|_| pool.acquire(&ctx.device, MIB))
         .collect();
@@ -644,7 +649,7 @@ fn a_warmed_pool_serves_acquires_up_to_its_size_without_creating_and_stops_at_it
         return;
     };
     const MIB: u64 = 1024 * 1024;
-    let mut pool = StagingPool::bounded(MIB, 64 * MIB, 64);
+    let mut pool = StagingPool::bounded(&ctx.device, MIB, 64 * MIB, 64);
     pool.warm(&ctx.device, 3 * MIB, 3);
     assert_eq!(pool.counts().1, 3, "three buffers created at warm");
     assert_eq!(pool.counts().2, 3, "all three warmed buffers are live");
@@ -667,10 +672,10 @@ fn a_warmed_pool_serves_acquires_up_to_its_size_without_creating_and_stops_at_it
     );
 
     // Warming stops at the pool's bounds: here two 4 MiB buffers fill 8 MiB.
-    let mut bounded = StagingPool::bounded(MIB, 8 * MIB, 64);
+    let mut bounded = StagingPool::bounded(&ctx.device, MIB, 8 * MIB, 64);
     bounded.warm(&ctx.device, 4 * MIB, 3);
     assert_eq!(bounded.counts().1, 2);
-    let mut counted = StagingPool::bounded(MIB, 64 * MIB, 1);
+    let mut counted = StagingPool::bounded(&ctx.device, MIB, 64 * MIB, 1);
     counted.warm(&ctx.device, MIB, 3);
     assert_eq!(counted.counts().1, 1);
 }

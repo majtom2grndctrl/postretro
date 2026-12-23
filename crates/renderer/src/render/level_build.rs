@@ -106,12 +106,12 @@ impl SceneTargetTextures {
 }
 
 /// Everything a level build reads from the renderer, captured on the main
-/// thread when the build starts: device and queue clones, the install
-/// pipelines' slot, clones of every layout and pass-owned buffer the set's
-/// groups bind, the scene targets at the current extent, the renderer's
-/// sampler maps, its feature flags, the build's tiers, the live shadow tier
-/// at the build's resolution (if any), and the minted key and reserved
-/// lightmap generation floor. The main-thread oracle builds from one too, so
+/// thread when the build starts: a device clone, the install pipelines' slot,
+/// clones of every layout and pass-owned buffer the set's groups bind, the
+/// scene targets at the current extent, the renderer's sampler maps, its
+/// feature flags, the build's tiers, the live shadow tier at the build's
+/// resolution (if any), and the minted key and reserved lightmap generation
+/// floor. The main-thread oracle builds from one too, so
 /// both paths run the same build functions.
 pub(in crate::render) struct LevelBuildContext {
     pub(in crate::render) device: GpuDevice,
@@ -466,8 +466,8 @@ pub struct SmokeCollectionRequest {
 /// resources drop without reaching the frame path.
 #[derive(Debug)]
 pub enum LevelBuildError {
-    /// A captured wgpu validation or out-of-memory error, a job panic, or the
-    /// upload thread gone.
+    /// A captured wgpu validation or out-of-memory error, a write that could
+    /// not be staged, a job panic, or the upload thread gone.
     Upload(UploadError),
     /// A GPU half rejected the level's data (the streamed-SH residency plan
     /// or its first pool generation).
@@ -1190,7 +1190,7 @@ impl BuildShared {
                     model_creations,
                     token: Arc::clone(&self.context.token),
                     #[cfg(test)]
-                    unsubmitted_at_delivery: super::upload_thread::unsubmitted_bytes_on_this_thread(
+                    unsubmitted_at_delivery: super::upload_writes::unsubmitted_bytes_on_this_thread(
                     ),
                 }));
             }

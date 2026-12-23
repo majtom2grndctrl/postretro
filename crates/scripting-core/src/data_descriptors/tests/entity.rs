@@ -244,6 +244,25 @@ fn js_entity_descriptor_with_inventory_and_weapon_component_deserializes() {
 }
 
 #[test]
+fn weapon_switch_durations_default_when_omitted_and_keep_authored_zero_in_both_runtimes() {
+    for (js, lua, expected) in [
+        ("", "", (150, 200)),
+        (
+            ", lowerMs: 0, raiseMs: 0",
+            ", lowerMs = 0, raiseMs = 0",
+            (0, 0),
+        ),
+        (", lowerMs: 0", ", lowerMs = 0", (0, 200)),
+        (", raiseMs: 0", ", raiseMs = 0", (150, 0)),
+    ] {
+        for descriptor in [parse_js_weapon_stats(js), parse_lua_weapon_stats(lua)] {
+            let weapon = descriptor.unwrap().weapon.expect("weapon present");
+            assert_eq!((weapon.lower_ms, weapon.raise_ms), expected, "{js:?}");
+        }
+    }
+}
+
+#[test]
 fn js_loadout_builder_rejects_invalid_descriptor_references() {
     let rt = rquickjs::Runtime::new().expect("QuickJS runtime creates");
     let ctx = rquickjs::Context::full(&rt).expect("QuickJS context creates");

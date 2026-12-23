@@ -46,7 +46,7 @@ fn no_resources_landing_holds_anothers() {
     });
     let lane = |site, bound: SliceBound| {
         let lane = rig.thread.open_lane(
-            StagingPool::default(),
+            StagingPool::new(&rig.ctx.device),
             bound,
             "other lane",
             postretro_memory::HostRow::new("probe stream proof", "lane scratch"),

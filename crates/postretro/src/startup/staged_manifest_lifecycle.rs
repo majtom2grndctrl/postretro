@@ -453,6 +453,7 @@ mod tests {
                 audio,
                 switching,
                 default_weapon_placement: None,
+                default_viewmodel_motion: None,
                 entities: Vec::new(),
                 factions: Default::default(),
                 sentiment: Vec::new(),

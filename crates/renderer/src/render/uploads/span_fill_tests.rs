@@ -151,7 +151,7 @@ fn fills_write_their_value_over_exactly_their_spans() {
         .unwrap();
     expected[1][100] = 7;
     assert!(uploads.fill_count() >= 3, "the long list splits");
-    let mut pool = StagingPool::default();
+    let mut pool = StagingPool::new(&device);
     let upload_queue = UploadQueue::new(&device, queue.clone(), true);
     let _ = uploads.submit_now(&mut pool, &device, &upload_queue);
     for (target, expected) in targets.iter().zip(&expected) {

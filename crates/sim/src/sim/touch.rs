@@ -804,6 +804,7 @@ mod tests {
             credit_source: Some(canonical_name.to_string()),
             viewmodel: None,
             placement: None,
+            viewmodel_motion: None,
             muzzle_offset: None,
             resource: Some(WeaponResource::Ammo(AmmoResource {
                 ammo_type: "cells".to_string(),
@@ -945,6 +946,7 @@ mod tests {
                 credit_source: Some(canonical_name.to_string()),
                 viewmodel: None,
                 placement: None,
+                viewmodel_motion: None,
                 muzzle_offset: None,
                 resource: Some(WeaponResource::Ammo(AmmoResource {
                     ammo_type: "cells".to_string(),

@@ -489,9 +489,9 @@ impl MeshRenderCollector {
             transform,
             shadow_bias_scale: 1.0,
             phase_seed: weapon_seed,
-            // A connected client may use its pawn id as the stable seed because it
-            // intentionally has no weapon entity. Keep the viewmodel in a distinct
-            // cache-key namespace so it cannot alias the body palette.
+            // A connected client seeds with its pawn id until its inventory
+            // holds a weapon entity. Keep the viewmodel in a distinct cache-key
+            // namespace so it cannot alias the body palette.
             palette_cache_key: MeshPaletteCacheKey::Attachment {
                 holder: weapon_seed,
                 attachment_index: usize::MAX,

@@ -64,6 +64,7 @@ mod tests {
     // Binary-exact tick so per-tick rates accumulate without float residue.
     const DT: f32 = 0.125;
 
+    /// Switches instantly: these tests time resources, not switches.
     fn weapon(fire_mode: &str, resource: serde_json::Value) -> WeaponComponent {
         let mut descriptor: WeaponDescriptor = serde_json::from_value(serde_json::json!({
             "damage": 1.0,
@@ -71,6 +72,7 @@ mod tests {
             "primary": { "trigger": if fire_mode == "auto" { "hold" } else { "press" }, "recoveryMs": 100.0, "steps": [{ "kind": "shot" }] },
 
             "resolution": "hitscan",
+            "lowerMs": 0, "raiseMs": 0,
         }))
         .unwrap();
         descriptor.resource =

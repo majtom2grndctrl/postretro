@@ -188,6 +188,9 @@ fn span_fill_zeroing_lands_what_zero_copies_land_across_a_growth() {
     });
     let queue = UploadQueue::new(&device, raw, true);
     let install = |f: &mut UploadOrderSh, clusters: &[u32]| {
+        // A family still retiring a generation defers whatever needs it to grow
+        // again, and only a controller offers a deferred cluster twice.
+        super::limit_tests::finish_retirement(f, &device);
         f.drain_many(&device, &queue, clusters).unwrap();
         for _ in 0..4 {
             if clusters

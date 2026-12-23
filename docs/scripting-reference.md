@@ -679,8 +679,8 @@ it is forbidden in any selector row or beside a position-goal motion.
 A row to a `wield` that would start nothing is skipped. An active wield activity
 leaves on the next decide if its weapon is neither in hand nor the switch target.
 
-Switching uses the outgoing weapon's `lowerMs`, swaps the hand, then uses the
-incoming weapon's `raiseMs`. The swap follows `swap` (or `at`) in the clip of
+Switching uses the outgoing weapon's `lowerMs` (150 when omitted), swaps the hand,
+then uses the incoming weapon's `raiseMs` (200 when omitted). The swap follows `swap` (or `at`) in the clip of
 the activity whose entry started or retargeted that switch, while still in that
 activity, not thrown into the air by a knockback since the switch began, and
 neither down nor held. Otherwise the lower's timer ends it. Leaving
@@ -1426,9 +1426,10 @@ defineEntity({
 | `splash` | `{ radius, minFraction?, selfDamage?, knockback? }` (optional) | Radial damage at a projectile's impact point. It is currently valid only with `resolution: "projectile"`; hitscan weapons must omit it. |
 | `creditSource` | `string` (optional) | Combat attribution source id for damage caused by this weapon. Must be non-empty ASCII, at most 64 bytes, and use only `A-Z`, `a-z`, `0-9`, `_`, `.`, `:`, or `-`. If omitted, the engine uses the resolved canonical weapon name; if no canonical name is available, it uses a stable engine fallback. |
 | `resource` | `{ kind: "ammo", … }`, `{ kind: "heat", … }`, or `{ kind: "cell", … }` (optional) | What each shot spends. Omit the block for unlimited fire. The three kinds are described below the table. |
-| `lowerMs` | `number` (optional) | How long this weapon takes to lower when its wielder switches away from it, in whole milliseconds, `0..=60000`. Defaults to `0`. A larger value fails load. A baseline: the wielder's [`weaponSpeed.switch`](#componentsweaponspeed) divides it. |
-| `raiseMs` | `number` (optional) | How long this weapon takes to raise after a switch to it, before it can fire. Same range, default and divisor as `lowerMs`. |
+| `lowerMs` | `number` (optional) | Whole milliseconds this weapon takes to leave the hand in a switch, `0..=60000`. Default `150`; `0` swaps at once. A larger value fails load. A baseline: the wielder's [`weaponSpeed.switch`](#componentsweaponspeed) divides it. See [Switching time](#switching-time). |
+| `raiseMs` | `number` (optional) | Whole milliseconds this weapon takes to come up before it can fire. Default `200`; `0` is ready on the next tick. Same range and divisor as `lowerMs`. |
 | `modes`, `defaultMode`, `modeSwitchMs` | attack modes (optional) | The configurations the player switches this weapon between. See [Attack modes](#attack-modes). |
+| `viewmodelMotion` | `ViewmodelMotionDescriptor` (optional) | How the first-person weapon moves. See [First-person weapon motion](#first-person-weapon-motion). |
 
 ### Weapon activations
 
@@ -2043,6 +2044,135 @@ Each of these fails load with a message that names the field path, such as:
 `attackMode.is` given anything but a mode handle throws at the call:
 "attackMode.is takes an attack-mode handle from defineAttackMode".
 
+### Switching time
+
+A switch lowers the weapon in hand for its `lowerMs`, swaps, then raises the
+new weapon for its `raiseMs`. Neither weapon fires until the raise ends. A
+weapon that sets neither takes 150 ms to lower and 200 ms to raise. The same
+defaults apply to every wielder, NPCs included; an NPC activity whose clip has a
+`swap` event [swaps on that event](#availability-and-explicit-switching)
+instead. For an instant switch, set both to `0` on both weapons.
+
+Those numbers are baselines. A wielder's
+[`weaponSpeed.switch`](#componentsweaponspeed) divides them, so a stat can speed
+up or slow down every switch that player or NPC makes.
+
+Picking a third weapon while one is lowering changes where the switch ends, not
+how long the lower takes. In co-op the host's durations apply to everyone.
+
+### First-person weapon motion
+
+The first-person weapon moves with what it is doing and with how the player
+moves, with no animation to author. Out of the box it lowers and raises on a
+switch, and lowers while a climb blocks fire. Everything else is off until you
+turn it on.
+
+Build a profile with `defineViewmodelMotion`. Set it on a weapon as
+`viewmodelMotion`, or for every weapon as `defaultViewmodelMotion` in
+`defineMod`:
+
+```typescript
+import { activation, defineEntity, defineMod, defineViewmodelMotion } from "postretro";
+
+const rifleMotion = defineViewmodelMotion({
+  lowered: { positionFromCenter: { up: -0.45 }, rotation: { pitch: -20 } },
+  fireKick: { positionFromCenter: { forward: -0.03 }, rotation: { pitch: 1.5 }, tension: 18 },
+  reloadDip: { positionFromCenter: { up: -0.12 }, rotation: { roll: 12 } },
+  idleDrift: false,
+});
+
+const rifle = defineEntity({
+  canonicalName: "rifle",
+  components: {
+    weapon: {
+      damage: 12,
+      range: 64,
+      resolution: "hitscan",
+      primary: { trigger: "hold", recoveryMs: 110, steps: [activation.shot()] },
+      lowerMs: 120,
+      raiseMs: 160,
+      viewmodelMotion: rifleMotion,
+    },
+  },
+});
+
+export default defineMod({
+  name: "My Mod",
+  id: "my-mod",
+  version: "1",
+  entities: [rifle],
+  defaultViewmodelMotion: defineViewmodelMotion({
+    lookLag: { yaw: 1.5, pitch: 1, settleRate: 14 },
+    idleDrift: { positionFromCenter: { right: 0.004, up: 0.006 }, frequency: 0.25 },
+  }),
+});
+```
+
+```luau
+local rifleMotion = defineViewmodelMotion({
+  lowered = { positionFromCenter = { up = -0.45 }, rotation = { pitch = -20 } },
+  fireKick = { positionFromCenter = { forward = -0.03 }, rotation = { pitch = 1.5 }, tension = 18 },
+  reloadDip = { positionFromCenter = { up = -0.12 }, rotation = { roll = 12 } },
+  idleDrift = false,
+})
+```
+
+This rifle trails the player's look, because it leaves out `lookLag` and takes
+the mod's. It does not drift, because `false` turns that group off.
+
+**Each group resolves on its own.** The weapon's group replaces the mod's whole:
+its fields do not merge. A group the weapon leaves out comes from
+`defaultViewmodelMotion`, and one left out there too comes from the engine.
+`false` turns a group off at that level. In Luau a `nil` field is one you left
+out, so write `false` to turn a group off.
+
+| Group | What it does | Fields | Engine default |
+|---|---|---|---|
+| `lowered` | The pose the weapon goes down to in a switch, and in a climb that blocks fire. | pose | `up` -0.5, `pitch` -15 |
+| `vault` | When the weapon goes down and comes back during a climb. `false` keeps it up. | `easeIn`, `easeOut` | on; see below |
+| `lookLag` | The weapon trails the player's turn, then catches up. | `yaw`, `pitch`, `settleRate` | off |
+| `fireKick` | A push on every shot, which springs back. | pose, `tension` | off |
+| `landingKick` | A push when the player lands, which springs back. | pose, `tension` | off |
+| `reloadDip` | A pose held through a reload, once per shell for a per-shell reload. | pose, `easeIn`, `easeOut` | off |
+| `idleDrift` | A slow sway while the weapon is idle. | pose, `frequency` | off |
+
+A pose is how far the weapon moves from its placement at full strength. Its axes
+are the screen's: `up` is up on screen however the weapon is tilted. The
+rotation turns the weapon about its own origin.
+
+| Field | Units | Accepted values |
+|---|---|---|
+| `positionFromCenter.right`, `.up`, `.forward` | metres | finite; default 0 |
+| `rotation.yaw`, `.pitch`, `.roll` | degrees | finite in [-180, 180]; default 0 |
+| `vault.easeIn`, `.easeOut` | share of the climb | finite in [0, 0.5] |
+| `reloadDip.easeIn`, `.easeOut` | share of the reload | finite in [0, 1], together at most 1; default 0.2 |
+| `lookLag.yaw`, `.pitch` | degrees, the furthest the weapon trails | finite in [0, 90]; default 0 |
+| `settleRate`, `tension` | per second; larger settles sooner | finite in [0.1, 240]; required in its group |
+| `frequency` | cycles per second | finite in (0, 10]; required in its group |
+
+- **Make `lowered` reach off screen.** The model swaps while the weapon is all
+  the way down. If a `lowered` pose leaves the weapon in view, the player sees
+  the swap.
+- **`lowered: false` removes only the motion.** Fire is still blocked for
+  `lowerMs` and `raiseMs`. For an instant switch, set the durations to 0.
+- **Automatic fire does not stack without limit.** Kicks from repeated shots
+  add up to at most one and a half times a single one on each axis.
+- **Climbs.** The weapon lowers only when `movement.vault.allowFire` is false. A
+  share `vault` leaves out is half the player's
+  [`viewFeel.pose.vault`](#vault-timed-by-the-climb) share, or half of that
+  row's default where the player has none. The weapon takes at least 0.1 s to go
+  down and to come back, or half the climb if that is shorter.
+
+**What the player's settings change.** Look lag, both kicks and idle drift
+follow the view-feel scale, and reduce motion removes them. The lower and raise
+and the reload dip always play in full, because they show when the weapon cannot
+fire.
+
+**Co-op.** Motion is presentation: it never moves the aim, the shot or the
+third-person weapon. Each machine uses its own content's profiles. A client's
+reload dip follows the host's reload, so it starts a moment after the key, as
+the reload sound does.
+
 ### Weapon resources
 
 A weapon carries at most one resource. Its `kind` picks one of three:
@@ -2597,7 +2727,8 @@ view, so a row that already looks down far enough adds no focus.
 ### What the pose touches
 
 The pose moves only the rendered camera. Aim, the shot line, collision and the
-first-person weapon's placement are unchanged; `eyeDrop` lowers the eye, the
+first-person weapon's placement are unchanged (the weapon has a
+[motion of its own](#first-person-weapon-motion)); `eyeDrop` lowers the eye, the
 weapon and the listener together. With `movement.vault.allowFire: true`, the
 crosshair sits off the shot line by the presented pose during the climb, ledge
 focus included, so keep the vault pose small if you allow fire.
@@ -7754,7 +7885,7 @@ resolved value, live during play whether or not a menu is open:
 | `accessibility.reduceMotion` | boolean | Reduce motion. Follows the OS setting until the player chooses. |
 | `accessibility.reduceMotionFollowsSystem` | boolean | True while reduce motion follows the OS. |
 | `accessibility.screenShakeScale` | number, 0–1 | Screen-shake scale. |
-| `accessibility.viewFeelScale` | number, 0–1 | View-feel (bob, tilt, sway, impulses, camera pose and ledge focus) scale. |
+| `accessibility.viewFeelScale` | number, 0–1 | View-feel (bob, tilt, sway, impulses, camera pose, ledge focus, and the first-person weapon's look lag, kicks and idle drift) scale. |
 | `accessibility.flashLimiter` | boolean | Photosensitivity flash limiter. Limits `screen.flash` and `screen.vignette`. |
 | `accessibility.masterVolume`, `sfxVolume`, `musicVolume`, `uiVolume` | number, 0–1 | Volumes. |
 | `accessibility.monoAudio` | boolean | Mono audio. |

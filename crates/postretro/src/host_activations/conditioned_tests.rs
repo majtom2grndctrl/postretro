@@ -215,12 +215,14 @@ fn descriptor_with_damage(
 ) -> WeaponDescriptor {
     // Damage, price, flight, collision, and visual size deliberately have
     // independent authored axes. An ordinary action is 3x; a full charge is 6x.
+    // It switches instantly; `with_switch_timing` covers timed switches.
     let mut value = json!({
         "damage": 10, "range": 100,
         "resolution": if projectile { "projectile" } else { "hitscan" },
         "primary": action(false, shots, trigger, full_damage),
         "secondary": action(charged, shots, "press", full_damage),
         "resource": { "kind": "ammo", "type": "rounds", "magazine": MAGAZINE, "reserve": 0 },
+        "lowerMs": 0, "raiseMs": 0,
         "projectile": { "speed": 60, "radius": 0.125, "lifetimeMs": 5000,
             "visual": { "body": { "kind": "sprite", "sprite": "sprites/test.png", "size": 0.25 } } },
     });
@@ -2169,7 +2171,7 @@ fn conditioned_activation_stale_full_projection_refuses_damage_and_old_verdict_p
 
 /// Reference plasma rifle shape (`content/dev/scripts/reference-projectiles.ts`,
 /// `reference_plasma_bolt` primary): hold, 130 ms recovery, one shot per step,
-/// cell resource, 40 m/s bolt, 96 m range, 5 s lifetime.
+/// cell resource, 40 m/s bolt, 96 m range, 5 s lifetime. It switches instantly.
 fn plasma_rifle(cell_capacity: f32) -> WeaponDescriptor {
     serde_json::from_value::<WeaponDescriptor>(json!({
         "damage": 10, "knockback": { "speed": 3.0, "upwardBias": 0.1 }, "range": 96,
@@ -2177,6 +2179,7 @@ fn plasma_rifle(cell_capacity: f32) -> WeaponDescriptor {
         "primary": { "trigger": "hold", "recoveryMs": 130, "steps": [{ "kind": "shot" }] },
         "resource": { "kind": "cell", "capacity": cell_capacity, "costPerShot": 5,
             "regenPerSecond": 25, "regenDelayMs": 600 },
+        "lowerMs": 0, "raiseMs": 0,
         "projectile": { "speed": 40, "radius": 0.5, "lifetimeMs": 5000,
             "visual": { "body": { "kind": "sprite", "sprite": "sprites/test.png", "size": 1.5 } } },
     }))
@@ -2185,12 +2188,13 @@ fn plasma_rifle(cell_capacity: f32) -> WeaponDescriptor {
     .expect("plasma rifle fixture validates")
 }
 
-/// A one-shot hitscan rifle with an ample magazine.
+/// A one-shot hitscan rifle with an ample magazine and an instant switch.
 fn hitscan_rifle(trigger: &str, recovery_ms: f32) -> WeaponDescriptor {
     serde_json::from_value::<WeaponDescriptor>(json!({
         "damage": 10, "range": 96, "resolution": "hitscan",
         "primary": { "trigger": trigger, "recoveryMs": recovery_ms, "steps": [{ "kind": "shot" }] },
         "resource": { "kind": "ammo", "type": "rounds", "magazine": 100_000, "reserve": 0 },
+        "lowerMs": 0, "raiseMs": 0,
     }))
     .expect("hitscan rifle fixture parses")
     .validate()
@@ -2770,6 +2774,7 @@ const BURST_SHOTS: usize = 3;
 const BURST_PERIOD_TICKS: u32 = 14;
 
 /// Three-round hitscan burst: shots 50 ms apart, then the authored recovery.
+/// It switches instantly.
 fn burst_rifle(trigger: &str, recovery_ms: f32) -> WeaponDescriptor {
     serde_json::from_value::<WeaponDescriptor>(json!({
         "damage": 10, "range": 96, "resolution": "hitscan",
@@ -2779,6 +2784,7 @@ fn burst_rifle(trigger: &str, recovery_ms: f32) -> WeaponDescriptor {
             { "kind": "shot" },
         ] },
         "resource": { "kind": "ammo", "type": "rounds", "magazine": 100_000, "reserve": 0 },
+        "lowerMs": 0, "raiseMs": 0,
     }))
     .expect("burst rifle fixture parses")
     .validate()

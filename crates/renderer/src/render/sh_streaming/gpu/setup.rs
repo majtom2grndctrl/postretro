@@ -114,7 +114,12 @@ impl StreamingGpuPools {
         });
 
         // Created clean: what a session clear leaves, so the level's first
-        // generation needs none (`session_clear.rs`).
+        // generation needs none (`session_clear.rs`). Zeroed here, on a load's
+        // upload thread, so no frame clears what it binds first.
+        for (texture, _) in dense.textures() {
+            queue.zero_new_layers(texture, 0..texture.depth_or_array_layers());
+        }
+        queue.zero_new_layers(&depth_moments, 0..1);
         let moments_started = std::time::Instant::now();
         write_clean_moments(
             queue,
@@ -138,6 +143,7 @@ impl StreamingGpuPools {
                 | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
+        queue.zero_new_buffer(&compose_indirection, 0..indirection_len);
 
         let grid_info = create_grid_info(
             device,
@@ -160,6 +166,7 @@ impl StreamingGpuPools {
             &sparse_compose.indirect,
             sparse_capacities.get(&27).copied(),
         )?;
+        indirect_compose.zero_new(queue);
         let direct_compose = dense
             .direct_pools()
             .views(selection_weights)?
@@ -179,6 +186,12 @@ impl StreamingGpuPools {
                 )
             })
             .transpose()?;
+        if let Some(direct) = &direct_compose {
+            direct.zero_new(queue);
+        }
+        let span_fill =
+            crate::render::uploads::span_fill::SpanFill::new(device, &pipelines.span_fill);
+        span_fill.zero_new(queue);
         let (bind_group, mesh_bind_group) =
             create_sample_bind_groups(device, sh, &dense, &grid_info, &depth_moments);
         if direct_compose_required {
@@ -280,16 +293,52 @@ impl StreamingGpuPools {
             probe_occlusion_enabled,
             sparse_capacities: sparse_capacities.clone(),
             growth: PoolGrowthCounters::default(),
-            staging: Some(StagingPool::default()),
+            staging: Some(StagingPool::new(device)),
             upload_scratch: Vec::new(),
             upload_scratch_row: postretro_memory::HostRow::new("sh streaming", "upload scratch"),
-            span_fill: Some(crate::render::uploads::span_fill::SpanFill::new(
-                device,
-                &pipelines.span_fill,
-            )),
+            span_fill: Some(span_fill),
             span_fill_min_spans: super::stream_job::DEFAULT_SPAN_FILL_MIN_SPANS,
             spread: None,
         })
+    }
+}
+
+#[cfg(test)]
+impl StreamingGpuPools {
+    /// Every texture and buffer creation leaves unwritten that the first
+    /// drain or compose binds.
+    fn unwritten_at_creation(&self) -> (Vec<wgpu::Texture>, Vec<wgpu::Buffer>) {
+        let textures = self
+            .dense_textures()
+            .chain([&self.depth_moments])
+            .map(|texture| (**texture).clone())
+            .collect();
+        let sparse = [27, DIRECT_DELTA_SECTION, ANIMATED_DIRECT_DELTA_SECTION]
+            .into_iter()
+            .filter_map(|section_id| self.live_sparse_family(section_id))
+            .flat_map(|family| [family.row_pairs, family.lights, family.tiles]);
+        let direct = self.direct_compose.iter();
+        let grids = direct
+            .flat_map(StreamingDirectCompose::grid_buffers)
+            .chain([self.indirect_compose.grid_buffer()]);
+        let span_list = self.span_fill.iter().map(|fill| fill.list());
+        let buffers = sparse
+            .chain([self.compose_indirection.clone()])
+            .chain(grids.chain(span_list).cloned())
+            .map(|buffer| (*buffer).clone())
+            .collect();
+        (textures, buffers)
+    }
+}
+
+#[cfg(test)]
+impl crate::render::sh_streaming::ShResidencyState {
+    /// [`StreamingGpuPools::unwritten_at_creation`] of the level's pools.
+    pub(in crate::render) fn unwritten_at_creation(
+        &self,
+    ) -> (Vec<wgpu::Texture>, Vec<wgpu::Buffer>) {
+        let gpu = self.gpu.as_ref().expect("the level streams");
+        gpu.unwritten_at_creation()
     }
 }
 
@@ -309,8 +358,8 @@ fn log_streamed_direct_pool_bytes(extent: wgpu::Extent3d, has_intermediate: bool
 /// The depth-moment texels a session clear leaves, written at creation: zero
 /// moments under the invalid word, G the tile reference for each probe that
 /// has one (`capture_moment_texels`). Every other texel, and every buffer
-/// the pool creates, is wgpu's zero already, which is what a clear leaves
-/// there. Writes only the tiled probes' texels.
+/// the pool creates, is zero already, which is what a clear leaves there.
+/// Writes only the tiled probes' texels.
 pub(super) fn write_clean_moments(
     queue: &dyn crate::render::queue_writes::QueueWrites,
     depth_moments: &wgpu::Texture,

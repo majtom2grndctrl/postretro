@@ -63,7 +63,7 @@ fn action(recovery_ms: f32, shots: usize) -> Value {
 
 /// The rifle: semi (reach 100), burst (three shots, reach 50), long (reach
 /// 200) and charge (a charged shot, reach 300), each reach telling the shot's
-/// mode apart. `modes` names which to list, in order.
+/// mode apart. `modes` names which to list, in order. It switches instantly.
 fn rifle(modes: &[&str], switch_ms: u32) -> WeaponDescriptor {
     let listed: Vec<Value> = modes
         .iter()
@@ -89,15 +89,17 @@ fn rifle(modes: &[&str], switch_ms: u32) -> WeaponDescriptor {
         "primary": action(50.0, 1),
         "modes": listed, "defaultMode": "semi", "modeSwitchMs": switch_ms,
         "resource": { "kind": "ammo", "type": "rounds", "magazine": 999, "reserve": 0 },
+        "lowerMs": 0, "raiseMs": 0,
     }))
     .unwrap()
 }
 
-/// A modeless pistol, reach 30.
+/// A modeless pistol, reach 30, that switches instantly.
 fn pistol() -> WeaponDescriptor {
     serde_json::from_value(json!({
         "damage": 10.0, "range": 30.0, "resolution": "hitscan",
         "primary": action(50.0, 1),
+        "lowerMs": 0, "raiseMs": 0,
     }))
     .unwrap()
 }

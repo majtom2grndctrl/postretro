@@ -76,6 +76,7 @@ pub(crate) fn weapon(primary: WeaponActivationDescriptor) -> WeaponDescriptor {
         credit_source: Some("trap.test-bolt".to_string()),
         viewmodel: None,
         placement: None,
+        viewmodel_motion: None,
         muzzle_offset: None,
         resource: None,
         lower_ms: 0,

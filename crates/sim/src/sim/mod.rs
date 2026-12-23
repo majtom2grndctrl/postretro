@@ -1045,6 +1045,7 @@ mod tests {
             credit_source: Some(credit_source.to_string()),
             viewmodel: None,
             placement: None,
+            viewmodel_motion: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -1088,6 +1089,7 @@ mod tests {
             credit_source: Some(credit_source.to_string()),
             viewmodel: None,
             placement: None,
+            viewmodel_motion: None,
             muzzle_offset: None,
             resource: Some(WeaponResource::Ammo(AmmoResource {
                 ammo_type: "bullets.light".to_string(),

@@ -144,6 +144,7 @@ use postretro_sim::trigger_commands;
 mod trigger_diagnostics;
 use postretro_sim::{trigger_pools, trigger_system};
 mod view_feel;
+mod viewmodel;
 
 #[cfg(test)]
 use postretro_sim::alloc_probe;
@@ -176,7 +177,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
-use glam::{Quat, Vec3};
+use glam::Vec3;
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, KeyEvent, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
@@ -219,10 +220,7 @@ use postretro_scripting_core::runtime::ScriptRuntime;
 pub(crate) use crate::startup::session::resolve_map_path;
 #[cfg(test)]
 use postretro_entities::Transform;
-use postretro_entities::components::inventory::Inventory;
 use postretro_entities::{ComponentKind, ComponentValue, ScriptCtx, SystemReactionCommand};
-#[cfg(test)]
-use postretro_foundation::LEGACY_WEAPON_PLACEMENT;
 #[cfg(test)]
 use postretro_foundation::resolve_weapon_placement;
 use postretro_foundation::{ModThemeTokens, SwitchingDescriptor, WeaponPlacementDescriptor};
@@ -1020,6 +1018,10 @@ pub(crate) struct App {
     /// invalidates movement-state effects while preserving independent bob,
     /// tilt, and sway continuity for the same followed pawn.
     view_feel_descriptor: Option<postretro_foundation::ViewFeelParams>,
+    /// First-person weapon motion, advanced once per render frame. It drops its
+    /// own state when the followed pawn changes, and a descriptor refresh or
+    /// tuning install clears nothing. See: context/lib/movement.md §1
+    viewmodel_motion: viewmodel::motion::layer::ViewmodelMotion,
 
     /// Parallel to `input_system`; same key events, debug actions only.
     /// See: context/lib/input.md §8
@@ -1736,97 +1738,6 @@ fn sync_view_feel_driver(
 
     *followed_pawn = Some(pawn);
     *descriptor = Some(params.clone());
-}
-
-/// Resolve a local first-person asset strictly through the pawn's live weapon
-/// ownership relationship. Model selection remains local descriptor content;
-/// connected-client placement is replaced with host tuning at the caller.
-fn local_viewmodel_asset<'a>(
-    registry: &postretro_entities::EntityRegistry,
-    local_pawn: postretro_entities::EntityId,
-    descriptors: &'a [postretro_entities::EntityTypeDescriptor],
-) -> Option<(
-    postretro_entities::EntityId,
-    &'a str,
-    Option<WeaponPlacementDescriptor>,
-    usize,
-)> {
-    let inventory = registry.get_component::<Inventory>(local_pawn).ok()?;
-    let active_slot = inventory.active_slot;
-    let weapon = inventory.active_wieldable()?;
-    let provenance = registry
-        .get_component::<postretro_entities::provenance::DescriptorProvenance>(weapon)
-        .ok()?;
-    let archetype = provenance.canonical_name.as_str();
-    let (viewmodel, placement) = viewmodel_asset_for_archetype(archetype, descriptors)?;
-    Some((weapon, viewmodel, placement, active_slot))
-}
-
-/// Resolve optional first-person presentation from a shared weapon archetype.
-/// Connected clients use this without constructing a host-only weapon entity.
-fn viewmodel_asset_for_archetype<'a>(
-    archetype: &str,
-    descriptors: &'a [postretro_entities::EntityTypeDescriptor],
-) -> Option<(&'a str, Option<WeaponPlacementDescriptor>)> {
-    let weapon = descriptors
-        .iter()
-        .find(|descriptor| descriptor.canonical_name.as_deref() == Some(archetype))?
-        .weapon
-        .as_ref()?;
-    let viewmodel = weapon.viewmodel.as_deref()?.trim();
-    (!viewmodel.is_empty()).then_some((viewmodel, weapon.placement.clone()))
-}
-
-/// Camera-space placement of the first-person model. World camera yaw/pitch
-/// intentionally do not appear here: [`viewmodel_world_transform`] applies the
-/// render camera afterward. Render-rate bob, sway, and tilt are composed at this
-/// game-side assembly seam before the instance crosses into the renderer.
-fn viewmodel_camera_space_transform(
-    camera_right: Vec3,
-    view_feel_eye_offset: Vec3,
-    view_feel_roll: f32,
-    view_feel_yaw: f32,
-    view_feel_pitch: f32,
-    placement: &WeaponPlacementDescriptor,
-) -> glam::Mat4 {
-    let bob_offset = Vec3::new(
-        view_feel_eye_offset.dot(camera_right),
-        view_feel_eye_offset.y,
-        0.0,
-    );
-    let sway_rotation = Quat::from_rotation_y(view_feel_yaw)
-        * Quat::from_rotation_x(view_feel_pitch)
-        * Quat::from_rotation_z(view_feel_roll);
-    let (placement_offset, placement_rotation) = placement.camera_space();
-    glam::Mat4::from_scale_rotation_translation(
-        Vec3::ONE,
-        sway_rotation * placement_rotation,
-        placement_offset + bob_offset,
-    )
-}
-
-/// Convert camera-relative weapon placement to a world transform. The dedicated
-/// viewmodel camera later applies the same view matrix with its tight projection,
-/// preserving camera-space clip placement while shared mesh shading receives a
-/// genuine world position.
-fn viewmodel_world_transform(
-    view_matrix: glam::Mat4,
-    camera_right: Vec3,
-    view_feel_eye_offset: Vec3,
-    view_feel_roll: f32,
-    view_feel_yaw: f32,
-    view_feel_pitch: f32,
-    placement: &WeaponPlacementDescriptor,
-) -> glam::Mat4 {
-    view_matrix.inverse()
-        * viewmodel_camera_space_transform(
-            camera_right,
-            view_feel_eye_offset,
-            view_feel_roll,
-            view_feel_yaw,
-            view_feel_pitch,
-            placement,
-        )
 }
 
 #[cfg(feature = "dev-tools")]
@@ -4791,37 +4702,20 @@ impl App {
         &mut self,
         client_sounds: &mut Vec<postretro_audio::SoundRequest>,
     ) {
-        use postretro_entities::components::weapon::WeaponComponent;
-
         let Some(session) = self.session.as_ref() else {
             return;
         };
         let script_ctx = &session.scripting.script_ctx;
         let registry = script_ctx.registry.borrow();
         let projection = netcode::client_weapon_projection(session.net_endpoint.as_ref());
-        let held_at = |slot: usize| {
-            let pawn = registry.local_player_movement_pawn()?;
-            let inventory = registry.get_component::<Inventory>(pawn).ok()?;
-            let weapon = inventory.wieldables.get(slot).copied().flatten()?;
-            let component = registry.get_component::<WeaponComponent>(weapon).ok()?;
-            Some((inventory, weapon, component))
-        };
-        let reading = sound_events::ReloadReading::from_projection(&projection, |slot| {
-            let (inventory, weapon, component) = held_at(slot)?;
-            let ammo_stats = component.effective().ammo?;
-            Some(sound_events::ProjectedWeapon {
-                weapon,
-                wielded: inventory.active_slot == slot && inventory.switch_target.is_none(),
-                style: ammo_stats.reload_style,
-                capacity: ammo_stats.capacity,
-            })
-        });
+        let reading = self.client_reload_reading(&registry);
         let reload_weapon = match reading {
             sound_events::ReloadReading::Sample(sample) => Some(sample.weapon),
             _ => None,
         };
         let overheat = sound_events::OverheatReading::from_projection(&projection, |slot| {
-            let (inventory, weapon, component) = held_at(slot)?;
+            let (inventory, weapon, component) =
+                sound_events::local_weapon_in_slot(&registry, slot)?;
             component.heat?;
             Some(sound_events::ProjectedHeatWeapon {
                 weapon,
@@ -6677,6 +6571,8 @@ mod tests {
     use crate::input::{InputSystem, default_bindings};
     use crate::options::CrouchMode;
     use crate::scripting::primitives::register_all;
+    use crate::viewmodel::test_support::{placement, weapon_viewmodel_descriptor};
+    use glam::Quat;
     use postretro_foundation::{
         AirParams, CapsuleParams, FallParams, ForgivenessParams, GroundParams,
         PlayerMovementDescriptor, SpeedParams,
@@ -7784,75 +7680,6 @@ mod tests {
         );
     }
 
-    fn weapon_viewmodel_descriptor(
-        canonical_name: &str,
-        viewmodel: Option<&str>,
-        placement: Option<WeaponPlacementDescriptor>,
-    ) -> postretro_entities::EntityTypeDescriptor {
-        postretro_entities::EntityTypeDescriptor {
-            life_states: None,
-            ghost: false,
-            faction: None,
-            tolerance: None,
-            canonical_name: Some(canonical_name.to_owned()),
-            inventory: None,
-            light: None,
-            emitter: None,
-            movement: None,
-            weapon: Some(postretro_foundation::WeaponDescriptor {
-                secondary_route: None,
-                sounds: None,
-                knockback: None,
-                damage: 1.0,
-                pellet_count: 1,
-                spread_degrees: 0.0,
-                bloom_per_shot_degrees: 0.0,
-                bloom_max_degrees: 0.0,
-                bloom_decay_degrees_per_second: 0.0,
-                bloom_decay_delay_ms: 0.0,
-                movement_spread_degrees: 0.0,
-                spread_vertical_bias: 0.0,
-                range: 1.0,
-                primary: postretro_foundation::WeaponActivationDescriptor::single(
-                    postretro_foundation::ActivationTrigger::Press,
-                    1.0,
-                ),
-                secondary: None,
-                resolution: postretro_foundation::ResolutionMode::Hitscan,
-                projectile: None,
-                splash: None,
-                credit_source: None,
-                viewmodel: viewmodel.map(str::to_owned),
-                placement,
-                muzzle_offset: None,
-                resource: None,
-                lower_ms: 0,
-                raise_ms: 0,
-                block_during_reload: None,
-                damage_type: None,
-                modes: Vec::new(),
-                default_mode: None,
-                mode_switch_ms: 0,
-            }),
-            weapon_speed: None,
-            touchable: None,
-            mesh: None,
-            health: None,
-            behavior: None,
-            equipment: None,
-        }
-    }
-
-    fn placement(right: f32, up: f32, forward: f32, yaw: f32) -> WeaponPlacementDescriptor {
-        WeaponPlacementDescriptor {
-            offset: postretro_foundation::PlacementOffset { right, up, forward },
-            rotation: postretro_foundation::PlacementRotation {
-                yaw,
-                ..Default::default()
-            },
-        }
-    }
-
     #[test]
     fn weapon_placement_resolver_uses_whole_value_precedence() {
         let mod_default = placement(0.10, -0.10, 0.50, 10.0);
@@ -7891,62 +7718,6 @@ mod tests {
             resolve_weapon_placement(Some(&mod_default), None, Some(&sparse_weapon), None),
             sparse_weapon,
             "resolution never merges sparse weapon fields with the mod default"
-        );
-    }
-
-    #[test]
-    fn local_viewmodel_paths_resolve_live_mod_default_and_weapon_placement() {
-        let default_a = placement(0.15, -0.25, 0.55, 5.0);
-        let default_b = placement(0.45, -0.35, 0.75, -5.0);
-        let shared_weapon_placement = placement(0.25, -0.15, 0.65, 12.0);
-        let unauthored = vec![weapon_viewmodel_descriptor(
-            "reference_pistol",
-            Some("models/pistol/view.gltf"),
-            None,
-        )];
-        let authored = vec![weapon_viewmodel_descriptor(
-            "reference_pistol",
-            Some("models/pistol/view.gltf"),
-            Some(shared_weapon_placement.clone()),
-        )];
-
-        let local_raw = viewmodel_asset_for_archetype("reference_pistol", &unauthored)
-            .expect("local archetype lookup must find the viewmodel")
-            .1;
-        assert_eq!(
-            resolve_weapon_placement(Some(&default_a), None, local_raw.as_ref(), None),
-            default_a,
-            "a mod default applies when the archetype omits placement"
-        );
-
-        let host_raw = viewmodel_asset_for_archetype("reference_pistol", &authored)
-            .expect("local archetype lookup must find the viewmodel")
-            .1;
-        assert_eq!(
-            resolve_weapon_placement(Some(&default_a), None, host_raw.as_ref(), None),
-            shared_weapon_placement,
-            "the shared per-weapon placement wholly overrides the mod default"
-        );
-
-        let mut data_registry = postretro_entities::DataRegistry::new();
-        data_registry.set_default_weapon_placement(Some(default_a));
-        let first_frame = resolve_weapon_placement(
-            data_registry.default_weapon_placement.as_ref(),
-            None,
-            None,
-            None,
-        );
-        data_registry.set_default_weapon_placement(Some(default_b.clone()));
-        let next_frame = resolve_weapon_placement(
-            data_registry.default_weapon_placement.as_ref(),
-            None,
-            None,
-            None,
-        );
-        assert_ne!(first_frame, next_frame);
-        assert_eq!(
-            next_frame, default_b,
-            "the next render lookup sees a re-drained default"
         );
     }
 
@@ -8043,273 +7814,6 @@ mod tests {
             Some(Vec3::from_array(replacement_muzzle))
         );
         assert_ne!(terms.muzzle_offset, Some(local_component_muzzle));
-    }
-
-    #[test]
-    fn local_viewmodel_asset_uses_inventory_weapon_and_weapon_provenance() {
-        use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
-        use postretro_entities::{EntityRegistry, Transform};
-
-        let mut registry = EntityRegistry::new();
-        let pawn = registry.spawn(Transform::default());
-        let weapon = registry.spawn(Transform::default());
-        registry
-            .set_component(
-                weapon,
-                DescriptorProvenance {
-                    canonical_name: "reference_pistol".to_owned(),
-                    owned_components: Default::default(),
-                    map_overrides: Default::default(),
-                    spawn_path: DescriptorSpawnPath::DefaultWeapon,
-                },
-            )
-            .unwrap();
-        let mut inventory = postretro_entities::components::inventory::Inventory::default();
-        inventory.wieldables[0] = Some(weapon);
-        registry.set_component(pawn, inventory).unwrap();
-        let descriptors = vec![weapon_viewmodel_descriptor(
-            "reference_pistol",
-            Some("models/pistol/view.gltf"),
-            Some(WeaponPlacementDescriptor {
-                offset: postretro_foundation::PlacementOffset {
-                    right: 0.4,
-                    up: -0.2,
-                    forward: 0.7,
-                },
-                rotation: postretro_foundation::PlacementRotation {
-                    yaw: 15.0,
-                    pitch: 0.0,
-                    roll: 0.0,
-                },
-            }),
-        )];
-
-        let local = local_viewmodel_asset(&registry, pawn, &descriptors)
-            .expect("host inventory lookup must find the viewmodel");
-        assert_eq!(local.0, weapon);
-        assert_eq!(local.1, "models/pistol/view.gltf");
-        assert_eq!(local.3, 0);
-        assert_eq!(
-            local.2,
-            Some(WeaponPlacementDescriptor {
-                offset: postretro_foundation::PlacementOffset {
-                    right: 0.4,
-                    up: -0.2,
-                    forward: 0.7,
-                },
-                rotation: postretro_foundation::PlacementRotation {
-                    yaw: 15.0,
-                    pitch: 0.0,
-                    roll: 0.0,
-                },
-            }),
-        );
-
-        let client = viewmodel_asset_for_archetype("reference_pistol", &descriptors)
-            .expect("client archetype lookup must find the same descriptor");
-        let mod_default = placement(0.3, -0.1, 0.5, 2.0);
-        assert_eq!(
-            resolve_weapon_placement(Some(&mod_default), None, local.2.as_ref(), None),
-            resolve_weapon_placement(Some(&mod_default), None, client.1.as_ref(), None),
-            "host and client resolve the raw placement from their shared descriptor lookup",
-        );
-    }
-
-    #[test]
-    fn missing_viewmodel_descriptor_drops_local_presentation_without_stale_asset() {
-        use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
-        use postretro_entities::{EntityRegistry, Transform};
-
-        let mut registry = EntityRegistry::new();
-        let pawn = registry.spawn(Transform::default());
-        let weapon = registry.spawn(Transform::default());
-        registry
-            .set_component(
-                weapon,
-                DescriptorProvenance {
-                    canonical_name: "reference_pistol".to_owned(),
-                    owned_components: Default::default(),
-                    map_overrides: Default::default(),
-                    spawn_path: DescriptorSpawnPath::DefaultWeapon,
-                },
-            )
-            .unwrap();
-        let mut inventory = postretro_entities::components::inventory::Inventory::default();
-        inventory.wieldables[0] = Some(weapon);
-        registry.set_component(pawn, inventory).unwrap();
-
-        assert!(
-            local_viewmodel_asset(
-                &registry,
-                pawn,
-                &[weapon_viewmodel_descriptor("reference_pistol", None, None)],
-            )
-            .is_none()
-        );
-    }
-
-    #[test]
-    fn replicated_weapon_archetype_resolves_viewmodel_without_weapon_entity() {
-        let descriptors = vec![weapon_viewmodel_descriptor(
-            "reference_pistol",
-            Some("models/pistol/view.gltf"),
-            Some(WeaponPlacementDescriptor {
-                offset: postretro_foundation::PlacementOffset {
-                    right: 0.1,
-                    up: 0.2,
-                    forward: 0.3,
-                },
-                rotation: postretro_foundation::PlacementRotation::default(),
-            }),
-        )];
-        assert_eq!(
-            viewmodel_asset_for_archetype("reference_pistol", &descriptors),
-            Some((
-                "models/pistol/view.gltf",
-                Some(WeaponPlacementDescriptor {
-                    offset: postretro_foundation::PlacementOffset {
-                        right: 0.1,
-                        up: 0.2,
-                        forward: 0.3,
-                    },
-                    rotation: postretro_foundation::PlacementRotation::default(),
-                }),
-            ))
-        );
-        assert!(viewmodel_asset_for_archetype("missing", &descriptors).is_none());
-        assert!(
-            viewmodel_asset_for_archetype(
-                "reference_pistol",
-                &[weapon_viewmodel_descriptor("reference_pistol", None, None)],
-            )
-            .is_none()
-        );
-    }
-
-    #[test]
-    fn viewmodel_transform_applies_view_feel_offsets_without_world_camera_rotation() {
-        let placement = resolve_weapon_placement(None, None, None, None);
-        let transform = viewmodel_camera_space_transform(
-            Vec3::X,
-            Vec3::new(0.1, 0.2, 0.3),
-            0.1,
-            0.2,
-            -0.3,
-            &placement,
-        );
-        let translation = transform.w_axis.truncate();
-
-        assert_eq!(translation, Vec3::new(0.42, -0.08, -0.62));
-        assert_ne!(
-            transform.x_axis.truncate(),
-            Vec3::X,
-            "view-feel tilt must rotate the camera-space model"
-        );
-    }
-
-    #[test]
-    fn viewmodel_placement_preserves_legacy_default_and_applies_continuous_authored_offsets() {
-        let camera_right = Vec3::X;
-        let eye_offset = Vec3::new(0.1, 0.2, 0.3);
-        let roll = 0.1;
-        let yaw = 0.2;
-        let pitch = -0.3;
-        let bob_offset = Vec3::new(eye_offset.dot(camera_right), eye_offset.y, 0.0);
-        let legacy = glam::Mat4::from_scale_rotation_translation(
-            Vec3::ONE,
-            Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch) * Quat::from_rotation_z(roll),
-            LEGACY_WEAPON_PLACEMENT.camera_space().0 + bob_offset,
-        );
-        let absent_placement = resolve_weapon_placement(None, None, None, None);
-        let absent = viewmodel_camera_space_transform(
-            camera_right,
-            eye_offset,
-            roll,
-            yaw,
-            pitch,
-            &absent_placement,
-        );
-        assert_eq!(absent, legacy, "unauthored placement stays byte-identical");
-
-        let base = WeaponPlacementDescriptor {
-            offset: postretro_foundation::PlacementOffset {
-                right: 0.32,
-                up: -0.28,
-                forward: 0.62,
-            },
-            rotation: postretro_foundation::PlacementRotation {
-                yaw: 15.0,
-                pitch: -10.0,
-                roll: 5.0,
-            },
-        };
-        let higher = WeaponPlacementDescriptor {
-            offset: postretro_foundation::PlacementOffset {
-                up: base.offset.up + 0.12,
-                ..base.offset.clone()
-            },
-            rotation: base.rotation.clone(),
-        };
-        let base_transform =
-            viewmodel_camera_space_transform(camera_right, eye_offset, roll, yaw, pitch, &base);
-        let higher_transform =
-            viewmodel_camera_space_transform(camera_right, eye_offset, roll, yaw, pitch, &higher);
-
-        assert_ne!(
-            base_transform, absent,
-            "authored placement changes the transform"
-        );
-        assert_eq!(
-            base_transform.w_axis, absent.w_axis,
-            "right/up/forward map to +X/+Y/-Z without sway rotating the placement offset"
-        );
-        assert_eq!(
-            base_transform,
-            glam::Mat4::from_scale_rotation_translation(
-                Vec3::ONE,
-                (Quat::from_rotation_y(yaw)
-                    * Quat::from_rotation_x(pitch)
-                    * Quat::from_rotation_z(roll))
-                    * (Quat::from_rotation_y(15_f32.to_radians())
-                        * Quat::from_rotation_x((-10_f32).to_radians())
-                        * Quat::from_rotation_z(5_f32.to_radians())),
-                Vec3::new(0.32, -0.28, -0.62) + bob_offset,
-            ),
-            "placement rotation is yaw × pitch × roll below render-only sway"
-        );
-        assert_ne!(base_transform, higher_transform);
-        assert!(
-            (higher_transform.w_axis.y - base_transform.w_axis.y - 0.12).abs() <= 1.0e-6,
-            "vertical placement changes camera-space height continuously",
-        );
-        assert_ne!(
-            base_transform.x_axis.truncate(),
-            absent.x_axis.truncate(),
-            "authored placement rotation composes under sway"
-        );
-    }
-
-    #[test]
-    fn viewmodel_world_transform_keeps_shared_shader_positions_in_world_space() {
-        let view = glam::camera::rh::view::look_at_mat4(
-            Vec3::new(6.0, 2.0, 4.0),
-            Vec3::new(5.0, 2.5, 3.0),
-            Vec3::Y,
-        );
-        let placement = resolve_weapon_placement(None, None, None, None);
-        let camera_space =
-            viewmodel_camera_space_transform(Vec3::X, Vec3::ZERO, 0.0, 0.0, 0.0, &placement);
-        let world = viewmodel_world_transform(view, Vec3::X, Vec3::ZERO, 0.0, 0.0, 0.0, &placement);
-        let model_point = Vec3::new(0.1, 0.2, -0.3).extend(1.0);
-
-        assert!(
-            (view * world * model_point).distance(camera_space * model_point) < 1.0e-5,
-            "world-space instance data must map back to authored camera-relative placement",
-        );
-        assert!(
-            (world.w_axis.truncate() - camera_space.w_axis.truncate()).length() > 1.0,
-            "shared shader world_position must not receive raw camera-space coordinates",
-        );
     }
 
     #[test]
@@ -11840,6 +11344,7 @@ mod tests {
                     audio: Default::default(),
                     switching: Default::default(),
                     default_weapon_placement: None,
+                    default_viewmodel_motion: None,
                     entities: Vec::new(),
                     factions: Default::default(),
                     sentiment: Vec::new(),

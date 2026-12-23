@@ -55,6 +55,7 @@ fn weapon(name: &str) -> EntityTypeDescriptor {
             credit_source: None,
             viewmodel: None,
             placement: None,
+            viewmodel_motion: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -117,11 +118,20 @@ fn environment() -> EnvironmentTuning {
 /// The payload the host builds for a pawn it composed from `slots`, active on
 /// `active` (a carried selection), with every weapon's range set to `range`.
 fn host_payload(slots: &[(usize, &str)], active: usize, range: f32) -> TuningPayload {
+    host_payload_with(slots, active, |weapon| weapon.range = range)
+}
+
+/// [`host_payload`] with `author` applied to every weapon the host registers.
+fn host_payload_with(
+    slots: &[(usize, &str)],
+    active: usize,
+    author: impl Fn(&mut WeaponDescriptor),
+) -> TuningPayload {
     let descriptors: Vec<_> = slots
         .iter()
         .map(|&(_, name)| {
             let mut descriptor = weapon(name);
-            descriptor.weapon.as_mut().unwrap().range = range;
+            author(descriptor.weapon.as_mut().unwrap());
             descriptor
         })
         .chain([player(&[])])
@@ -158,6 +168,32 @@ fn host_payload(slots: &[(usize, &str)], active: usize, range: f32) -> TuningPay
 
 fn bytes(payload: &TuningPayload) -> Vec<u8> {
     tuning_payload::encode_tuning_payload(payload)
+}
+
+#[test]
+fn tuning_payload_built_from_a_weapon_with_a_motion_profile_is_byte_identical() {
+    use postretro_foundation::{
+        ViewmodelKick, ViewmodelMotionDescriptor, ViewmodelMotionGroup, ViewmodelMotionPose,
+    };
+    let slots = [(0, "shotgun"), (1, "rifle")];
+    let profiled = host_payload_with(&slots, 0, |weapon| {
+        weapon.viewmodel_motion = Some(ViewmodelMotionDescriptor {
+            lowered: Some(ViewmodelMotionGroup::Off),
+            fire_kick: Some(ViewmodelMotionGroup::On(ViewmodelKick {
+                pose: ViewmodelMotionPose::default(),
+                tension: 18.0,
+            })),
+            ..Default::default()
+        });
+    });
+    let plain = host_payload_with(&slots, 0, |_| {});
+    let text = String::from_utf8(bytes(&profiled)).unwrap();
+    assert_eq!(
+        text,
+        String::from_utf8(bytes(&plain)).unwrap(),
+        "motion is local presentation: a profile never changes what the host sends"
+    );
+    assert!(!text.contains("iewmodel"), "{text}");
 }
 
 fn client_endpoint() -> NetEndpoint {

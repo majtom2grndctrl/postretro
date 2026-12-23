@@ -50,10 +50,12 @@ mod life_state_tests;
 /// lane is answered within it.
 const PAST_SWITCH_WAIT: u32 = 300;
 
+/// Switches instantly: these tests time the outcome's delivery, not the lower.
 fn rifle() -> WeaponComponent {
     let descriptor = serde_json::from_value::<WeaponDescriptor>(serde_json::json!({
         "damage": 10, "range": 96, "resolution": "hitscan",
         "primary": { "trigger": "press", "recoveryMs": 130, "steps": [{ "kind": "shot" }] },
+        "lowerMs": 0, "raiseMs": 0,
     }))
     .expect("rifle fixture parses")
     .validate()

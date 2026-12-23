@@ -142,7 +142,7 @@ impl Renderer {
     /// Test seam: the upload thread's write counts, `None` before full init
     /// (pin P13).
     #[cfg(feature = "test-seams")]
-    pub fn upload_writes(&self) -> Option<super::upload_thread::UploadWrites> {
+    pub fn upload_writes(&self) -> Option<super::upload_writes::UploadWrites> {
         self.full.as_ref().map(|full| full.upload_thread.writes())
     }
 

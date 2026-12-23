@@ -112,17 +112,42 @@ impl Fixture {
         Self::with_slot_timings([sim::EquipDurations { lower_ms, raise_ms }; 4], link)
     }
 
+    /// The same, on a client whose own content differs from the host's as
+    /// `edit_client` leaves it.
+    pub(in crate::host_activations::conditioned_tests) fn with_switch_timing_and_client_content(
+        lower_ms: u32,
+        raise_ms: u32,
+        link: LinkConfig,
+        edit_client: impl FnOnce(&mut [postretro_entities::EntityTypeDescriptor]),
+    ) -> Self {
+        Self::with_timings_and_client_content(
+            [sim::EquipDurations { lower_ms, raise_ms }; 4],
+            link,
+            edit_client,
+        )
+    }
+
     /// [`Self::with_switch_timing`] with each slot's weapon timed on its own.
     pub(in crate::host_activations::conditioned_tests) fn with_slot_timings(
         timings: SlotTimings,
         link: LinkConfig,
     ) -> Self {
+        Self::with_timings_and_client_content(timings, link, |_| {})
+    }
+
+    fn with_timings_and_client_content(
+        timings: SlotTimings,
+        link: LinkConfig,
+        edit_client: impl FnOnce(&mut [postretro_entities::EntityTypeDescriptor]),
+    ) -> Self {
         let (ctx, entities) = dev_mod_descriptors();
         let descriptors = switch_descriptors(&entities, timings);
+        let mut client_descriptors = descriptors.clone();
+        edit_client(&mut client_descriptors);
         Self::with_switch_setup(SwitchSetup {
             client_ctx: ctx,
-            host_descriptors: descriptors.clone(),
-            client_descriptors: descriptors,
+            host_descriptors: descriptors,
+            client_descriptors,
             observer_slots: dev_mod_descriptors().0.slot_table,
             host: None,
             payload_after_baseline: false,

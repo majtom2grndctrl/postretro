@@ -168,6 +168,12 @@ impl DirectShResources {
             )
         };
 
+        // The base is uploaded whole; the compose passes write only the stored
+        // texels of the rest.
+        for composed in textures.iter().skip(1) {
+            queue.zero_new_layers(composed, 0..composed.depth_or_array_layers());
+        }
+
         let dynamic_direct_params_bytes = build_dynamic_direct_params_bytes(1.0, has_direct);
         let dynamic_direct_params_allocation = buffer_allocation(
             ShAllocationKind::DirectDynamicParams,
@@ -204,6 +210,12 @@ impl DirectShResources {
                 .unwrap_or_default(),
             _textures: textures,
         }
+    }
+
+    /// The atlases the compose passes write.
+    #[cfg(test)]
+    pub(super) fn composed_textures(&self) -> &[GpuTexture] {
+        &self._textures[1..]
     }
 
     pub(super) fn dynamic_direct_params_binding(&self) -> wgpu::BindingResource<'_> {

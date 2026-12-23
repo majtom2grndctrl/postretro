@@ -131,7 +131,7 @@ impl FluidLevelLayout {
         } = prepared?;
         let reflection_probes = usable_probe_section(reflection_probes);
         let probe_index_buffer = create_probe_index_buffer(device, &probe_indices);
-        // An install-time upload takes the raw queue, as the SH atlases do.
+        // An install-time upload goes through the caller's writer.
         let probe_dummies = probes
             .is_none()
             .then(|| ReflectionProbeResources::dummies(device, queue));

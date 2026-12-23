@@ -59,6 +59,11 @@ pub(crate) fn mod_compatibility_digest(
 /// Named skip: `registry.attack_budgets` (`attackTokens`, `attackBudgets`) and
 /// attack `draws`. The attack budget is host-only: clients never arbitrate
 /// turns or read a budget, so peers whose budgets differ stay admitted.
+///
+/// Named skip: `registry.default_viewmodel_motion` and weapon
+/// `viewmodelMotion`. First-person motion is local presentation the tuning
+/// payload never carries: each peer resolves it from its own content, so peers
+/// whose profiles differ stay admitted.
 pub(crate) fn mod_compatibility_digest_from_registry(registry: &DataRegistry) -> [u8; 32] {
     mod_compatibility_digest(
         &registry.factions,
@@ -430,6 +435,7 @@ pub(crate) mod tests {
             movers: Default::default(),
             audio: Default::default(),
             switching: Default::default(),
+            default_viewmodel_motion: None,
             default_weapon_placement: None,
             entities: vec![entity_descriptor()],
             factions: FactionRegistry::default(),
@@ -623,6 +629,7 @@ pub(crate) mod tests {
             credit_source: None,
             viewmodel: None,
             placement: None,
+            viewmodel_motion: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -1387,6 +1394,28 @@ pub(crate) mod tests {
         assert_eq!(baseline, digest_with(true, false), "descriptor ghost");
         assert_eq!(baseline, digest_with(false, true), "projectile.ghost");
         assert_eq!(baseline, digest_with(true, true), "both opt-ins");
+    }
+
+    #[test]
+    fn digest_ignores_viewmodel_motion_on_a_weapon_and_as_the_mod_default() {
+        let motion = Some(postretro_foundation::ViewmodelMotionDescriptor {
+            lowered: Some(postretro_foundation::ViewmodelMotionGroup::Off),
+            ..Default::default()
+        });
+        let digest_with = |weapon_motion, default_motion| {
+            let (_, mut entity) = entity_descriptor_edits()
+                .into_iter()
+                .find(|(field, _)| *field == "weapon")
+                .expect("weapon fixture");
+            entity.weapon.as_mut().unwrap().viewmodel_motion = weapon_motion;
+            let mut registry = DataRegistry::new();
+            registry.replace_entity_types(vec![entity]);
+            registry.set_default_viewmodel_motion(default_motion);
+            mod_compatibility_digest_from_registry(&registry)
+        };
+        let baseline = digest_with(None, None);
+        assert_eq!(baseline, digest_with(motion, None), "weapon profile");
+        assert_eq!(baseline, digest_with(None, motion), "mod default");
     }
 
     fn fluid(name: &str, viscosity: f32) -> postretro_foundation::FluidDescriptor {

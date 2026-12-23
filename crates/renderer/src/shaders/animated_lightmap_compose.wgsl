@@ -4,9 +4,8 @@
 // curves into a screen-resolution-independent `Rgba16Float` atlas that the
 // forward pass samples alongside the static directional lightmap.
 //
-// Compose-only: the atlas is zero-initialized by wgpu at creation and the
-// compose pass writes every texel the forward pass samples, so no per-frame
-// clear is needed.
+// Compose-only: the level build zeroes the atlas and the compose pass writes
+// every texel the forward pass samples, so no per-frame clear is needed.
 //
 // Dispatch shape: one workgroup per 8×8 atlas tile (a `DispatchTile`
 // record). The CPU lays the tile list out as a row-major 2D workgroup grid so

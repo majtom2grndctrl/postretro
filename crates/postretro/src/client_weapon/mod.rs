@@ -66,6 +66,22 @@ pub(crate) fn settle_switch_resolution(
 }
 
 impl App {
+    /// The host's reload of the local pawn's weapon as last replicated here.
+    /// Absent on any role but a connected client's.
+    pub(crate) fn client_reload_reading(
+        &self,
+        registry: &EntityRegistry,
+    ) -> crate::sound_events::ReloadReading {
+        let endpoint = self
+            .session
+            .as_ref()
+            .and_then(|session| session.net_endpoint.as_ref());
+        crate::sound_events::ReloadReading::for_local_pawn(
+            &netcode::client_weapon_projection(endpoint),
+            registry,
+        )
+    }
+
     /// Re-declare the local active slot when the host's owner-private weapon
     /// projection has named a different slot for a full
     /// `ACTIVE_SLOT_RESYNC_WINDOW_SECS` with nothing in flight.

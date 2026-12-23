@@ -312,7 +312,7 @@ fn a_reset_submits_none_of_a_dropped_growths_copies() {
 /// [`hold_thread`] for a fixture whose setup already opened a lane on a
 /// thread of its own: the next level's first drain would, so swap it.
 fn hold_thread_after_setup(stream: &mut Stream) -> crate::render::stream_thread::StreamThread {
-    stream.state.close_stream();
+    stream.state.close_stream(&stream.ctx.device);
     let thread = hold_thread(stream);
     stream.state.set_landing_policy(LandingPolicy::Bounded);
     thread

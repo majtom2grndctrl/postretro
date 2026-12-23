@@ -20,10 +20,10 @@ const MESH_DEFERRAL_WARNING: &str = "[Scripting] staged descriptor refresh defer
 
 const WEAPON: &str = r#"{ damage: 1, range: 10, resolution: "hitscan", primary: { trigger: "press", recoveryMs: 100, steps: [{ kind: "shot" }] } }"#;
 
-struct TempModRoot(PathBuf);
+pub(super) struct TempModRoot(pub(super) PathBuf);
 
 impl TempModRoot {
-    fn new(name: &str) -> Self {
+    pub(super) fn new(name: &str) -> Self {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
         let path = std::env::temp_dir().join(format!(
             "postretro_weapon_mount_reload_{}_{}_{name}",

@@ -232,6 +232,15 @@ pub fn rust_to_ts(ty_name: &str) -> String {
         "PoseRow" => "PoseRow".to_string(),
         "VaultPoseRow" => "VaultPoseRow".to_string(),
         "LedgeFocus" => "LedgeFocus".to_string(),
+        name @ ("ViewmodelMotionDescriptor"
+        | "ViewmodelMotionOffset"
+        | "ViewmodelMotionRotation"
+        | "ViewmodelLoweredGroup"
+        | "ViewmodelVaultGroup"
+        | "ViewmodelLookLagGroup"
+        | "ViewmodelKickGroup"
+        | "ViewmodelReloadDipGroup"
+        | "ViewmodelIdleDriftGroup") => name.to_string(),
         "BobParams" => "BobParams".to_string(),
         "TiltParams" => "TiltParams".to_string(),
         "SwayParams" => "SwayParams".to_string(),
@@ -456,6 +465,15 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         "PoseRow" => "PoseRow".to_string(),
         "VaultPoseRow" => "VaultPoseRow".to_string(),
         "LedgeFocus" => "LedgeFocus".to_string(),
+        name @ ("ViewmodelMotionDescriptor"
+        | "ViewmodelMotionOffset"
+        | "ViewmodelMotionRotation"
+        | "ViewmodelLoweredGroup"
+        | "ViewmodelVaultGroup"
+        | "ViewmodelLookLagGroup"
+        | "ViewmodelKickGroup"
+        | "ViewmodelReloadDipGroup"
+        | "ViewmodelIdleDriftGroup") => name.to_string(),
         "BobParams" => "BobParams".to_string(),
         "TiltParams" => "TiltParams".to_string(),
         "SwayParams" => "SwayParams".to_string(),

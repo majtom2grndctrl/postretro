@@ -86,6 +86,8 @@ pub(crate) mod timing_events;
 #[cfg(test)]
 mod traps_surface_tests;
 #[cfg(test)]
+mod viewmodel_motion_surface_tests;
+#[cfg(test)]
 mod weapon_speed_surface_tests;
 pub(crate) mod worker;
 

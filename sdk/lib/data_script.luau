@@ -853,6 +853,13 @@ function DataScriptSdk.defineWeaponPlacement(desc: WeaponPlacementDescriptor): W
   return desc
 end
 
+--- Pure identity builder for a reusable first-person motion profile. The
+--- returned descriptor may be shared by weapon `viewmodelMotion` fields and
+--- `defineMod({ defaultViewmodelMotion = ... })`; no engine registration occurs.
+function DataScriptSdk.defineViewmodelMotion(desc: ViewmodelMotionDescriptor): ViewmodelMotionDescriptor
+  return desc
+end
+
 local MAGIC_SCHEMA_KEYS = {
   __proto__ = true,
   constructor = true,

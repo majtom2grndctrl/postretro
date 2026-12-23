@@ -22,10 +22,31 @@ SPEC = importlib.util.spec_from_file_location(
 GENERATOR = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(GENERATOR)
 
-# Every fixture's lattice: B bar, . hole. Glass is one tint across both.
+# Every fixture's lattice but the cracked pane's: B bar, . hole. Whole glass is
+# one tint across both.
 BAR_ROW = "BBBBBBBBBBBBBBBB"
 HOLE_ROW = "BBB.....BBB....."
 LATTICE = ([BAR_ROW] * 3 + [HOLE_ROW] * 5) * 2
+# The cracked pane's: B crack, . pane.
+CRACKED = [
+    "B...........B...",
+    "BB.........BB...",
+    ".BB.......BB....",
+    "..BB.....BB.....",
+    "...BB...BB......",
+    "....BB.BB.......",
+    ".....BBB........",
+    ".....BBB........",
+    "....BB.BB.......",
+    "...BB...BBB.....",
+    "..BB......BB....",
+    ".BB........BB...",
+    "BB..........BB..",
+    "B............BB.",
+    "..............BB",
+    "...............B",
+]
+PATTERNS = {"glass_cracked.png": CRACKED, "glass_cracked_h.png": CRACKED}
 # Each file's bar texel and hole texel.
 FIXTURES = {
     "metal_fence_cutout.png": ((236, 112, 20, 255), (236, 112, 20, 0)),
@@ -34,6 +55,10 @@ FIXTURES = {
     "light_lattice_cutout.png": ((90, 90, 90, 255), (90, 90, 90, 0)),
     "light_lattice_cutout_e.png": ((40, 255, 90, 255), (0, 0, 0, 255)),
     "glass_tank.png": ((60, 200, 190, 96), (60, 200, 190, 96)),
+    "glass_amber.png": ((230, 140, 40, 96), (230, 140, 40, 96)),
+    "glass_shots_pass.png": ((150, 235, 110, 80), (150, 235, 110, 80)),
+    "glass_cracked.png": ((235, 245, 250, 200), (190, 215, 230, 64)),
+    "glass_cracked_h.png": ((0, 0, 0, 255), (128, 128, 128, 255)),
 }
 
 
@@ -66,7 +91,8 @@ class SeeThroughFixtures(unittest.TestCase):
         for name, (bar, hole) in FIXTURES.items():
             with self.subTest(name):
                 rows = decode_rgba((folder / name).read_bytes())
-                expected = [[bar if c == "B" else hole for c in row] for row in LATTICE]
+                pattern = PATTERNS.get(name, LATTICE)
+                expected = [[bar if c == "B" else hole for c in row] for row in pattern]
                 self.assertEqual(rows, expected)
 
     def test_committed_fixtures_match_the_lattice(self):

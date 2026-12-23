@@ -185,11 +185,7 @@ No row needs restatement.
 
 ## Resume here
 
-Untested drafts wait on local branch `see-through-surfaces-projection` (worktree `target/see-through-shots`). Bring one in at a time: `git cherry-pick --no-commit <sha>`, then `git reset -q`; compile, test, verify, commit with its row.
-
-| Task | Draft | Before committing |
-|---|---|---|
-| 11 | `6a9aa1a30`, then `dd664f72f` | Compile the playtest map first, then check the light at stations 1, 3 and 4 |
+Every first-stride draft is in. Left before the first stride merges: the AC audit, the playtests, `main`, `/preflight` and `/review-panel`.
 
 - Register screens need a Mac: `fs_pixel_cut` and `fs_smooth_cut` (task 6), `fs_glass` (task 7), which starts from forward's 128 VGPRs. The scripts name all three.
 - Offer the co-op playtest once the playtest map runs.
@@ -214,7 +210,7 @@ The integrating executor owns every commit, shared contract, Cargo run and this 
 | 8 | Shot and sight rules: per-triangle bits, filtered casts, every call site by rule, host validation, march, digest, `mover_shot_gates` (AC 34–40, 49, 52–54) | one worker | 2 | done: lib suites physics 570, sim 2500, ai 716, netcode 1480, xtask 112, engine digest and movers 83 passed; three mutations of the rule, the filter and the digest each turn their own tests red. Opaque levels cast at the same speed; a filtered ray costs about 40 ns more, a ball nothing measurable; no cast allocates. `FINGERPRINT_EPOCH` is 5. The NPC half of AC 49 is task 9's |
 | 9 | NPC holds: debounced shot line, counting, contact strikes ending holds, slot scoring (AC 41–48, 50, 51, and an NPC firing through `shots = "pass"` glass for 49) | one worker | 8 | done: ai 735, physics 571, sim 2502, sim integration 20, xtask 112, `map_leaks` 10, `no_see_through_byte_identity` 9 passed; seven mutations (debounce, per-tick counting, landed strike, refused start, scoring by sight alone, by the shot line alone, skip always on) each turned their tests red |
 | 10 | First-stride mover warning, author docs, SDK comments and typedefs (AC 12, 13, 77). The warning for an unreadable `materials.toml` names glow strengths only; it must name classes and rules too | one worker | 7, 9 | done: sim 2,503, scripting-core 1,287, ai 735, cli 960, xtask 116, compiler units 103, `surface_class_compile` 9, `no_see_through_byte_identity` 9 passed; the warning removed turned its test red. Every doc claim about glass read against the code; typedefs regenerated. The docs name the fence reflection tiers, and `leaks` naming see-through brushes nearest the seed first |
-| 11 | Playtest fixture map, AC audit, co-op build for two machines, measurements (AC 99–104). The co-op playtest is offered as soon as task 9 lands, not held for the end | integrating executor | 10 | |
+| 11 | Playtest fixture map, AC audit, co-op build for two machines, measurements (AC 99–104). The co-op playtest is offered as soon as task 9 lands, not held for the end | integrating executor | 10 | map and this PC's measurements done: five maps compile sealed, 19 views of the eight stations captured and viewed, 20 tool tests passed. Captures carry no dynamic light, so the two lamps were viewed in a throwaway bake as fixed lights of the same strength: the wall throws a shadow, the fence none. Headless runs load no weapons, so stations 7 and 8 wait for the playtest. Outstanding: AC audit, both playtests, the Mac measurements and register screens |
 
 Then `/preflight`, `/review-panel`, fixes, report. The first stride merges on its own and the brief stays in progress.
 
@@ -229,5 +225,20 @@ Then `/preflight`, `/review-panel`, fixes, report. The first stride merges on it
 | 16 | NPC (`shots_and_sight_differ` takes mover surfaces), mover digest, refusals, docs (AC 92, 93, 95, 98) | one worker | 14, 15 | |
 | 17 | AC audit, playtest build, measurements, Mac screens (AC 105–107) | integrating executor | 16 | |
 
+## Measurements
+Report only; no row sets a limit. Windows PC: GTX 1660 Super, Vulkan, `profiling` profile, 1920 × 1080, reflection quality `high`, 120 warm-up frames and 960 samples. Poses are in `content/dev/maps/see-through-perf.README.md`. Each view was run twice; means in ms, see-through against its opaque twin.
+
+| AC | View | Stage | See-through | Opaque |
+|---|---|---|---|---|
+| 101 | `see-through-perf` | GPU depth pre-pass | 0.17, 0.17 | 0.04, 0.04 |
+| 101 | `see-through-perf` | GPU forward | 3.16, 3.19 | 2.03, 2.03 |
+| 101 | `see-through-perf` | GPU sorted stage | 0.03, 0.03 | no pass |
+| 102 | `see-through-units` | CPU ordering, 200 units | 0.89, 0.89 | 0.13, 0.13 (72 water planes) |
+| 102 | `see-through-units` | CPU recording the pass | 0.03, 0.03 | 0.01, 0.01 |
+
+- **AC 101:** the eight fences and the pane add 1.3 ms. The twin's first layer hides the room, so this is the cost against a solid wall.
+- **AC 102:** 2.8 times the units take 6.7 times as long, so ordering grows close to the square of the units in view.
+- **AC 103:** the class pass takes 518 ms on an empty stage cache and 34 to 39 ms warm on `stress-env-volumes`, the largest fixture map; 238 and 20 ms on `campaign-test`. `dev` profile, files already in the system's cache.
+- **Mac:** AC 101, 102 and 104 not measured yet.
 ## Numbers claimed
 Checked free at `c611cd973`: PRL section 64, KinematicGeometry version 9, BVH node flag bit 1. Constants that move: `TRACER_EPOCH` 8 → 9 (task 5), `FINGERPRINT_EPOCH` 4 → 5 (task 8), then again with the mover digest (task 16). `WIRE_VERSION` stays 49 unless a record changes. Recheck each against `main` before using it.

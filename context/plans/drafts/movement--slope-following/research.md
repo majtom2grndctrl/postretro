@@ -108,20 +108,11 @@ With follow and the stair candidate, the physics suite passes but for four tests
 
 **Abstract units**, a climb stat against a difficulty for each slope. The difference still has to be turned into a speed, so it needs a second curve. In degrees the slope is its own difficulty.
 
-**Where the block sits.** Proposed, inside each kind's own block, where `knockback` already sits in both. A constant still serves both, and a player's slopes travel with the rest of `movement`:
+**Where the block sits.** Three shapes were weighed; the owner chose one home inside `movement` (2026-12-23).
 
-```typescript
-const heavy = { climbAngle: 35 };
-defineEntity({ components: { movement: { ...pawn, slopes: heavy } } });
-defineEntity({ components: { behavior: { ...graph, slopes: heavy } } });
-```
-
-Rival, beside them, as `weaponSpeed`, decided but not yet built, does. It needs a rule for a descriptor with neither block:
-
-```typescript
-defineEntity({ components: { movement: pawn, slopes: heavy } });
-defineEntity({ components: { behavior: graph, slopes: heavy } });
-```
+- In `movement` for a player and `behavior` for an NPC, as `knockback` does today. That is one field in two places: `KnockbackResponse` is one type, but the two fields are documented and parsed apart (`js/movement.rs`, `js/entity.rs` and their Luau twins). `spacingRadius` is split the same way, between `movement.capsule` and `behavior`.
+- Beside both, as `weaponSpeed`, decided but not yet built, does. It splits one body's motion between two blocks and needs a rule for a descriptor with neither.
+- In `movement` for both, chosen. No `content/dev` script authors `behavior.knockback`, and none carries `movement` and `behavior` together. Engine code already guards that pairing as "an unusual descriptor" (`player_life::is_player_pawn`).
 
 **Two numbers**, `fullSpeedSlope` and `maxSlope`. They can contradict each other, and cannot say "stands but cannot climb" or "slips".
 

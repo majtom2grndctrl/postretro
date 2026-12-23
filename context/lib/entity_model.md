@@ -285,6 +285,19 @@ Entities collide against static world geometry. At level load, PRL static geomet
 
 **Radial entity overlap.** A one-to-many spatial query, sibling to nearest-entity raycast: given a world center and radius it returns every live damageable entity whose broad-phase volume intersects the sphere, each with its nearest point and distance. Caller-agnostic — no weapon, projectile, or splash knowledge. It reuses the raycast broad phase and shared liveness gate. Optional world occlusion, static geometry plus movers at the caller's poses, drops wall-hidden targets; a caller-supplied predicate handles exclusions. This is the first non-ray query-family member; area damage-over-time can reuse its candidate boundary. Decided, not yet built: melee sweeps share it, through a spatial lookup that returns what a walk of every hittable body would return at that moment, whatever has moved since the tick began.
 
+### Blocking Volumes
+
+*(Decided, not yet built.)* A `blocking_volume` is an invisible static wall. It keeps bodies out of a place and is unknown to everything else.
+
+- **Who.** It stops players and NPCs, or only the kind its `blocks` key names. Every query made for a body says whose body it is, so a new movement query cannot leave a silent hole. A query for no body never meets a volume: shots, splash, strikes, sight, light, sound and foot probes.
+- **As a wall.** Moving, resizing, arriving and being pushed all obey it, and its inside counts as solid. A body can stand on its top. It never offers a ledge to vault onto, since vaults start on their own in the air.
+- **Downed and dead** (owner, 2026-12-23). It holds a downed body, which can get up again and would be stuck inside. A dead one passes once its death settles (§7c, Settling), and gibs will too. A mod that raises a corpse inside a volume leaves it stuck.
+- **Item drops** land on the player's side of anything that stops players, drawn walls and closed doors included, or stay in hand.
+- **Mover riders.** Carry is not swept, so a mover takes its rider through, as through a drawn wall. The build warns when a mover's path crosses a volume (owner, 2026-12-23).
+- **Not world geometry.** It seals nothing, shapes no cell or portal, and plays no part in lighting or drawing.
+
+Stairs are not a use for it: the engine smooths steps itself before it asks modders to lay invisible ramps (owner, 2026-12-23).
+
 ### Entity-Entity Collision
 
 Entity-entity collision uses simple bounding volumes: axis-aligned bounding box (AABB) or bounding sphere. Overlap tests are direct geometric checks, not spatial partitioning.

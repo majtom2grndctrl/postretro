@@ -1428,6 +1428,8 @@
   export function defineMapCatalog(entries: ModMapEntry[]): ModMapEntry[];
   /** Pure identity builder for reusable first-person weapon placement data. The returned descriptor may be shared by weapon `placement` fields and `defineMod({ defaultWeaponPlacement })`; it performs no FFI or registration. */
   export function defineWeaponPlacement(desc: WeaponPlacementDescriptor): WeaponPlacementDescriptor;
+  /** Pure identity builder for a reusable first-person motion profile. The returned descriptor may be shared by weapon `viewmodelMotion` fields and `defineMod({ defaultViewmodelMotion })`; it performs no FFI or registration. */
+  export function defineViewmodelMotion(desc: ViewmodelMotionDescriptor): ViewmodelMotionDescriptor;
   /** Pure identity builder for a trigger-pool declaration returned from a level or mod manifest. Engine parsing owns arming validation. */
   export function defineTriggerPool(pool: TriggerPoolDescriptor): TriggerPoolDescriptor;
 

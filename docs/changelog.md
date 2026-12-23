@@ -47,9 +47,19 @@ someone holding the previous version's bundle takes.
    shot passes the body, where before it landed. Declare the row, e.g.
    `friendlyFire(raiders, raiders, { damage: 1 })`. Players are in the player
    faction, so co-op teammate damage is off by default.
+7. **Set `lowerMs` and `raiseMs` to 0 where a switch must be instant.** A
+   weapon that sets neither now takes 150 ms to lower and 200 ms to raise,
+   where it swapped at once before, and it cannot fire meanwhile. This holds for
+   NPCs' weapons too. See "Switching time" in `docs/scripting-reference.md`.
 
 ### Added
 
+- The first-person weapon moves. It lowers and raises on a switch, and lowers
+  while a climb blocks fire, with nothing to author. `viewmodelMotion` on a
+  weapon and `defaultViewmodelMotion` in `defineMod`, built with
+  `defineViewmodelMotion`, tune that and add look lag, fire and landing kicks,
+  a reload dip and an idle drift. See "First-person weapon motion" in
+  `docs/scripting-reference.md`.
 - Font weight and italics for UI text. `Text` takes `fontWeight`, a theme
   token or a number, and `fontStyle: "italic"`. Themes gain a `fontWeight`
   group with `regular` and `strong`, and Inter and JetBrains Mono now draw at

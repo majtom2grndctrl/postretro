@@ -25,6 +25,8 @@ pub use graphics::{
 };
 pub(crate) use panel_actions::{PanelActionOutcome, apply_panel_action, is_numeric_field};
 pub(crate) use persist::PlayerOptionsLoadStatus;
+#[cfg(test)]
+pub(crate) use resolved::ResolvedAccessibility;
 pub(crate) use resolved::{OsPreferences, apply_to_audio, reduce_motion_from_slots};
 pub(crate) use window::{DisplayMode, WindowMode};
 

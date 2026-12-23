@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use super::super::data_descriptors::{
     EntityTypeDescriptor, FluidRegistry, GhostStyleRegistry, ImpactEventDescriptor, ModThemeTokens,
     PresentationOverlay, PresentationTemplate, RegisteredUiTree, SwitchingDescriptor,
-    TriggerPoolDescriptor, WeaponPlacementDescriptor,
+    TriggerPoolDescriptor, ViewmodelMotionDescriptor, WeaponPlacementDescriptor,
 };
 use super::super::data_registry::{
     FactionRegistry, FactionSentimentDescriptor, ScopedCrossing, ScopedReaction,
@@ -59,6 +59,7 @@ pub struct StagedManifest {
     pub default_npc_life_states: Option<postretro_entities::LifeStatesDescriptor>,
     pub corpse_budget: Option<u32>,
     pub default_weapon_placement: Option<WeaponPlacementDescriptor>,
+    pub default_viewmodel_motion: Option<ViewmodelMotionDescriptor>,
     pub entities: Vec<EntityTypeDescriptor>,
     pub factions: FactionRegistry,
     /// Original authored entries whose values are already resolved in

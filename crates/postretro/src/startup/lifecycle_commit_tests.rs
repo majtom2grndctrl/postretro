@@ -1187,6 +1187,7 @@ fn commit_runs_its_checks_before_any_mutation_and_shares_the_install_stages() {
     assert!(checks < failure_return);
     for mutation in [
         "self.view_feel_state =",
+        "self.viewmodel_motion =",
         "endpoint.set_level_parity(",
         "self.nav_graph =",
         "renderer.publish_level_set(",

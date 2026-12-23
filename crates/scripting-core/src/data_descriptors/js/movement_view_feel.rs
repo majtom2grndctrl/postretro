@@ -2,6 +2,7 @@
 // See: context/lib/scripting.md
 
 use super::super::*;
+use super::strict_block::{has_own_string_key_js, own_field_from_js};
 use rquickjs::{Atom, object::Filter};
 
 pub fn view_feel_params_from_js<'js>(obj: &Object<'js>) -> Result<ViewFeelParams, DescriptorError> {
@@ -66,7 +67,12 @@ pub fn view_feel_params_from_js<'js>(obj: &Object<'js>) -> Result<ViewFeelParams
             }
         }
     }
-    let pose = pose_params_from_value(pose_from_js(obj)?)?;
+    let pose = pose_params_from_value(own_field_from_js(
+        obj,
+        "pose",
+        POSE_BLOCK_DEPTH,
+        inherited_pose_block,
+    )?)?;
     Ok(ViewFeelParams {
         bob,
         tilt,
@@ -74,79 +80,6 @@ pub fn view_feel_params_from_js<'js>(obj: &Object<'js>) -> Result<ViewFeelParams
         impulse,
         pose,
     })
-}
-
-/// Read `viewFeel.pose` for the shared validator. Only an own `pose` counts;
-/// one `viewFeel` inherits is rejected rather than read.
-fn pose_from_js(view_feel: &Object<'_>) -> Result<Option<PoseValue>, DescriptorError> {
-    let raw: JsValue = view_feel.get("pose").map_err(js_err)?;
-    if raw.is_null() || raw.is_undefined() {
-        return Ok(None);
-    }
-    if !has_own_string_key_js(view_feel, "pose")? {
-        return Err(inherited_pose_block());
-    }
-    pose_value_from_js(raw, POSE_BLOCK_DEPTH)
-}
-
-/// Classify one pose value. `blocks_left` counts the blocks that may still
-/// nest here; an object past it is not read.
-fn pose_value_from_js(
-    raw: JsValue<'_>,
-    blocks_left: u8,
-) -> Result<Option<PoseValue>, DescriptorError> {
-    if raw.is_null() || raw.is_undefined() {
-        return Ok(None);
-    }
-    if let Some(value) = raw.as_number() {
-        return Ok(Some(PoseValue::Number(value)));
-    }
-    // Arrays and functions carry the object tag in QuickJS but are not a
-    // block of fields; Luau refuses a table with array entries likewise.
-    if blocks_left == 0 || raw.is_array() || raw.is_function() {
-        return Ok(Some(PoseValue::Other));
-    }
-    let Some(obj) = raw.into_object() else {
-        return Ok(Some(PoseValue::Other));
-    };
-    // A symbol key is the JS twin of a Luau non-string key.
-    if let Some(key) = obj.own_keys::<Atom>(Filter::new().symbol()).next() {
-        key.map_err(js_err)?;
-        return Ok(Some(PoseValue::Other));
-    }
-    let mut block = PoseBlock::default();
-    for key in obj.own_keys::<String>(Filter::new().string()) {
-        let key = key.map_err(js_err)?;
-        let value: JsValue = obj.get(key.as_str()).map_err(js_err)?;
-        if let Some(value) = pose_value_from_js(value, blocks_left - 1)? {
-            block.fields.insert(key, value);
-        }
-    }
-    // Enumerable, non-nullish prototype entries are what `for…in` and a
-    // property read would see; built-in prototypes hold none.
-    let mut proto = obj.get_prototype();
-    for _ in 0..MAX_INHERITANCE_WALK {
-        let Some(current) = proto else {
-            break;
-        };
-        for key in current.own_keys::<String>(Filter::new().string().enum_only()) {
-            let key = key.map_err(js_err)?;
-            let value: JsValue = current.get(key.as_str()).map_err(js_err)?;
-            if !value.is_null() && !value.is_undefined() {
-                block.inherited.insert(key);
-            }
-        }
-        proto = current.get_prototype();
-    }
-    block.inherits_unnamed = proto.is_some();
-    Ok(Some(PoseValue::Block(block)))
-}
-
-fn has_own_string_key_js(obj: &Object<'_>, wanted: &str) -> Result<bool, DescriptorError> {
-    obj.own_keys::<String>(Filter::new().string())
-        .try_fold(false, |found, key| {
-            Ok(found || key.map_err(js_err)? == wanted)
-        })
 }
 
 pub fn impulse_params_from_js<'js>(obj: &Object<'js>) -> Result<ImpulseParams, DescriptorError> {

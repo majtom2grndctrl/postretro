@@ -60,6 +60,19 @@ pub(crate) fn resolve_model_material(
     }
 }
 
+/// Only an explicit boolean opt-in animates a material's glow.
+pub(crate) fn emissive_flicker(extras: &gltf::json::Extras) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Options {
+        #[serde(rename = "emissiveFlicker")]
+        enabled: bool,
+    }
+    extras
+        .as_ref()
+        .and_then(|raw| serde_json::from_str::<Options>(raw.get()).ok())
+        .is_some_and(|options| options.enabled)
+}
+
 fn material_label(material: &gltf::Material) -> String {
     match (material.name(), material.index()) {
         (Some(name), _) => format!("'{name}'"),

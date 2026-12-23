@@ -969,6 +969,12 @@ fn mod_manifest_catalog_helpers_are_covered_by_typedefs() {
             && ts.contains("switching?: SwitchingDescriptor;")
             && ts.contains("blockDuringReload?: boolean;")
             && ts.contains("defaultWeaponPlacement?: WeaponPlacementDescriptor;")
+            && ts.contains("defaultViewmodelMotion?: ViewmodelMotionDescriptor;")
+            && ts.contains("viewmodelMotion?: ViewmodelMotionDescriptor;")
+            && ts.contains("export type ViewmodelLookLagGroup = ViewmodelLookLag | false;")
+            && ts.contains(
+                "export function defineViewmodelMotion(desc: ViewmodelMotionDescriptor): ViewmodelMotionDescriptor;"
+            )
             && ts.contains("export function defineMod(config: ModManifestInput): ModManifest;")
             && ts.contains(
                 "export function defineMapCatalog(entries: ModMapEntry[]): ModMapEntry[];"
@@ -1000,6 +1006,13 @@ fn mod_manifest_catalog_helpers_are_covered_by_typedefs() {
             && luau.contains("switching: SwitchingDescriptor?")
             && luau.contains("blockDuringReload: boolean?")
             && luau.contains("defaultWeaponPlacement: WeaponPlacementDescriptor?")
+            && luau.contains("defaultViewmodelMotion: ViewmodelMotionDescriptor?")
+            && luau.contains("viewmodelMotion: ViewmodelMotionDescriptor?")
+            && luau.contains("export type ViewmodelLookLagGroup = ViewmodelLookLag | false")
+            && luau.contains(
+                "declare function defineViewmodelMotion(desc: ViewmodelMotionDescriptor): ViewmodelMotionDescriptor"
+            )
+            && luau.contains("defineViewmodelMotion: typeof(defineViewmodelMotion),")
             && luau.contains("declare function defineMod(config: ModManifestInput): ModManifest")
             && luau.contains(
                 "declare function defineMapCatalog(entries: {ModMapEntry}): {ModMapEntry}"

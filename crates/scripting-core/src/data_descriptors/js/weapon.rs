@@ -1,11 +1,14 @@
 // Weapon-only raw VM guards and descriptor lowering.
 use super::super::*;
+use super::strict_block::own_field_from_js;
 
 pub(super) fn weapon_descriptor_from_js<'js>(
     ctx: &Ctx<'js>,
     raw: JsValue<'js>,
 ) -> Result<WeaponDescriptor, DescriptorError> {
+    let mut viewmodel_motion = None;
     if let Some(weapon) = raw.as_object() {
+        viewmodel_motion = weapon_motion_from_js(weapon)?;
         validate_optional_weapon_model_paths_js(weapon)?;
         validate_optional_weapon_placement_shape_js(weapon)?;
         validate_optional_projectile_shapes_js(weapon)?;
@@ -13,6 +16,11 @@ pub(super) fn weapon_descriptor_from_js<'js>(
         validate_mode_activation_shapes(weapon)?;
     }
     let mut json = conv::js_to_json(ctx, raw).map_err(js_err)?;
+    // Already validated from the raw value; the bridge would have dropped or
+    // rewritten what the strict checks judge.
+    if let Some(weapon) = json.as_object_mut() {
+        weapon.remove(WEAPON_MOTION_KEY);
+    }
     lower_weapon_attack_modes(&mut json)?;
     // A `null` opt-in reads as omitted, as Luau `nil` does; serde's default
     // covers only a missing key.
@@ -27,11 +35,24 @@ pub(super) fn weapon_descriptor_from_js<'js>(
     if let Some(splash) = json.get("splash") {
         validate_optional_knockback_object(splash, "components.weapon.splash.knockback")?;
     }
-    let descriptor: WeaponDescriptor =
+    let mut descriptor: WeaponDescriptor =
         serde_json::from_value(json).map_err(|e| DescriptorError::InvalidShape {
             reason: format!("`components.weapon` invalid: {e}"),
         })?;
+    descriptor.viewmodel_motion = viewmodel_motion;
     descriptor.validate()
+}
+
+fn weapon_motion_from_js(
+    weapon: &Object<'_>,
+) -> Result<Option<ViewmodelMotionDescriptor>, DescriptorError> {
+    let value = own_field_from_js(
+        weapon,
+        WEAPON_MOTION_KEY,
+        MOTION_BLOCK_DEPTH,
+        inherited_weapon_motion,
+    )?;
+    viewmodel_motion_from_value(value, WEAPON_MOTION_PATH)
 }
 
 /// Reject unsupported VM values before the JSON bridge turns them into null

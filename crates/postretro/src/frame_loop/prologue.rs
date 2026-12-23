@@ -11,7 +11,7 @@ use crate::startup::BootState;
 use crate::{App, netcode};
 
 /// The redraw's clock, fixed once before anything runs.
-pub(super) struct FrameClock {
+pub(super) struct RedrawClock {
     pub(super) now: Instant,
     pub(super) frame_result: FrameTickResult,
     pub(super) tick_dt: f32,
@@ -28,7 +28,7 @@ pub(super) enum BootDispatch {
 }
 
 /// Fix the frame's time scale, tick count, frame time and alpha.
-pub(super) fn begin_frame_clock(app: &mut App) -> FrameClock {
+pub(super) fn begin_frame_clock(app: &mut App) -> RedrawClock {
     let now = Instant::now();
     // Lead control: a client's tick rate follows the host's input-playout
     // record within ±5%; single player and the host seat stay at exactly 1.
@@ -45,7 +45,7 @@ pub(super) fn begin_frame_clock(app: &mut App) -> FrameClock {
     // CPU stage timing: frontend and early-returned frames never
     // commit. See: context/lib/rendering_pipeline.md §12
     app.cpu_timer.begin_frame(now);
-    FrameClock {
+    RedrawClock {
         now,
         frame_result,
         tick_dt,

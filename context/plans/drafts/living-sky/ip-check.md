@@ -5,7 +5,7 @@
 ## Bottom line
 - On the review's reading, every independent claim needs at least one element this design lacks. None needs a change of design.
 - The nearest contact is the stutter, against the window-lighting family. S4 keeps it apart.
-- No filing surfaced that claims flat cloud planes, light quantised to texels, a still cell lattice, horizon strips, or sky faces in a bake. That search was shallow, and one extra query turned up a filing nobody had listed.
+- No filing surfaced that claims flat cloud planes, light quantised to texels, a still cell lattice, horizon layers, or sky faces in a bake. That search was shallow, and one extra query turned up a filing nobody had listed.
 
 ## Filings
 
@@ -47,7 +47,7 @@ Dates are release or publication years, some from general knowledge. Confirm bef
 
 | # | Rule |
 |---|---|
-| S1 | Clouds are flat planes hit analytically, or authored strips. No ray march, volume, scattering model or runtime noise. |
+| S1 | Clouds are flat planes hit analytically, or authored horizon images. No ray march, volume, scattering model or runtime noise. |
 | S2 | Sky and cloud colour comes from the textures and the sky's light colours. Its reason, US6999093B1, is shown as expired; a later time-of-day sky may drop this rule once the USPTO confirms. |
 | S3 | Switch times come from the authored maps. No code, compiler included, detects facades, rooms, floors or windows, or generates a window layer to composite through a cutout. |
 | S4 | The stutter hash takes painted values only: never a texture coordinate, row, or floor, window or building number. Its offset is small, and zero with the control at 0 or 1, so the paint alone sets both end states. Part-way, it may move a texel's switch earlier or later. |

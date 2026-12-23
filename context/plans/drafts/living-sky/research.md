@@ -8,22 +8,22 @@ Source read at `b95ea158`. Symbols, not line numbers. The brief concludes; this 
 What it settled:
 - A flat deck seen from the ground can only hide tower tops. Roofs above cloud need an upright bank, drawn between skylines by list order.
 - Wind carries the depth cue. Crossing a rooftop barely moves a deck 300 m up.
-- A bank that scrolls round a full ring runs with the wind ahead of the viewer and against it behind. Crosswind at the strip's centre, over at most 180°, keeps one direction.
+- A bank that scrolls round a full ring runs with the wind ahead of the viewer and against it behind. Crosswind at the layer's centre, over at most 180°, keeps one direction.
 - State must be decided before blending: four reads a pixel for each map a layer uses.
-- Analytic derivatives of the plane and the cylinder keep the horizon stable; screen derivatives break at the strip's seam.
+- Analytic derivatives of the plane and the cylinder keep the horizon stable; screen derivatives break at the wrapped image's seam.
 - One event drives three controls well: the tower crumbles over 4 s, dust rises at 0.9 s, clouds open from 2.5 s. Dust hides the crumble's end, and the far skyline shows through the gap.
 - Clouds that only blow away need thinning as well: the pattern repeats, so speed alone never empties the sky.
 - An opening must be fixed in the sky. Painted into the cloud image it would drift and repeat.
 - A strike that lit the clouds broadly whited out the sky. The bolt's texels glow; the clouds round it barely do.
 
-Not carried over: the searchlight, the noodle sign as its own billboard (it becomes a strip), and the "Swallow the tops" mode.
+Not carried over: the searchlight, the noodle sign as its own billboard (it becomes a horizon layer), and the "Swallow the tops" mode.
 
-Differences to expect: the mockup hashes stutter per texel; the brief seeds it from the painted values. Its strips drift round the full ring.
+Differences to expect: the mockup's horizon layers drift round the full ring. Its stutter is a flicker at the painted moment, with no randomness.
 
 ## 2. Shape
 - **Sky-face sweep** (chosen). Forward already draws glossy buckets as a second pipeline sweep (`forms.masked`, `forms.written` in `renderer_forward_frame.rs`). A sky bucket is another. Hidden pixels cost nothing, each room can differ, and depth is a wall's.
 - **Full-screen sky after opaque.** One sky a level. Needs a hole in the depth buffer where the sky shows, and the compiler gives none: space outside the sealed level is flooded and dropped (`visibility::find_exterior_leaves`).
-- **Second scene from a sky camera.** Real parallax and modelled buildings, for a second visibility walk, second lighting set and second streaming demand. A `strip` with a distance gives most of the look. Not foreclosed: it would be a layer kind.
+- **Second scene from a sky camera.** Real parallax and modelled buildings, for a second visibility walk, second lighting set and second streaming demand. A horizon layer with a `distance` gives most of the look. Not foreclosed: it would be a layer kind.
 
 ## 3. Compiler
 - Every static face takes one path: draw, BVH (`bvh_build::collect_primitives`), one lightmap chart, collision trimesh. `BrushSide.texture` is the only per-face carrier. No texture name is reserved today.
@@ -64,7 +64,7 @@ Traced from source, and run through the real `scripts-build` with a small protot
 ## 4. Textures
 - `.prm` slots are diffuse, specular, normal, emissive, with fixed formats (`format_allowed_for_slot`) and mips. Order maps fit none: block compression or filtering changes when a texel acts.
 - Forward fragment sits at 16 of 16 sampled textures and 8 of 8 storage buffers. A sky needs its own pipeline layout.
-- Example sky, decoded: planes of 256² and strips of 768×112, four or five images each: about 3 MiB. The 32 MiB bound is ten of those.
+- Example sky, decoded: overhead images of 256² and horizon images of 768×112, four or five images each: about 3 MiB. The 32 MiB bound is ten of those.
 - The mockup's stand-in art, zstd level 7: 2.28 MiB to 0.20 MiB. Skyline images shrink 12 to 110 times; cloud normals hardly at all (128 KB to 115 KB). Painted art will differ.
 - By 8-texel tiles, the near skyline is 69% empty and 15% solid, the far one 58% and 26%, so most tiles can be decided without reading the image.
 - Solidity must be judged per texel of the `visible` order map, not per layer. The falling tower shares a layer with the city, so ruling out the layer would leave nothing solid.
@@ -85,7 +85,7 @@ Traced from source, and run through the real `scripts-build` with a small protot
 - Sky light reaches surfaces as indirect light through the probes. The lightmap holds direct light from authored lights only.
 - Chosen: fixed light, baked at the controls' start values. Rejected: one stored contribution per control, scaled live. `context/research/gi-rtx-lite/ip-check.md` rates a unit response times a live value risky (US12293451B2), and other plans that need it wait on counsel. A binary swap of absolute baked states is rated out-leaning there; it stores a whole second bake, so one control a level is the likely limit.
 - `done/reflection-probes` stores distance 0 for a miss and holds it for a sky. A sky face stored as a hit would pin the reflected sky to the brush.
-- Colour, images, order maps, strip placement, moon and city glow feed the light cache key. Speed, blink timing, transition and wind do not.
+- Colour, images, order maps, horizon layer placement, moon, city glow and each control's start value feed the light cache key. Speed, blink timing, transition and wind do not.
 - In the mockup one point light stands in for the bolt: cloud normals and thinness shape it, and it falls off with the square of distance. The streak's light copies that.
 
 ## 7. API choices
@@ -127,3 +127,11 @@ Chosen: `color` on `streak`. Rival: read it from a `clouds_e.png`, which would d
 
 ### Tokens
 UI tokens from `getDesignTokens` are references the UI theme resolves, not numbers, so a sky cannot take one. A constant can feed both: `defineTheme({ color: { sodium: [...tokens.sodium, 1] } })`. Resolving UI tokens inside a sky would tie baked light to a theme that can change in play.
+
+## 8. Pins
+Each is `(id, scenario, ordering, expected outcome)`.
+- (K1, a play during a play, the first at 0.5 when the second lands, the control restarts from 0 and rests at 0 one full period after the second)
+- (K2, a set during a play, the set lands with the play at 0.5, the control ramps from 0.5 to the set's target and stays; the play's return to 0 never lands)
+- (K3, a play during a set, the play lands with a ramp in flight, the control starts from 0 and rests at 0; the ramp's target never lands)
+- (K4, two plays in one tick, both queued before it, one streak starts)
+- (K5, a restart with a set queued for the next tick and another behind a wait, set queued then restart then first tick, every control opens at its start value and stays there past the wait's due time)

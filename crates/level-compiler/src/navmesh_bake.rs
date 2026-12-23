@@ -213,10 +213,11 @@ fn collect_triangles(geo: &GeometryResult) -> Vec<Triangle> {
     triangles
 }
 
-/// Rasterize triangles into column spans, merge per column, drop the spans the
-/// `see_through` brushes stand over, then erode walkable cells against true
-/// non-walkable boundaries. Returns the surviving walkable grid, or `None` if
-/// the geometry has no finite XZ extent.
+/// Rasterize triangles into column spans, bury the floors the `see_through`
+/// brushes cover, merge per column, drop the spans those brushes block or cut
+/// off, then erode walkable cells against true non-walkable boundaries. Returns
+/// the surviving walkable grid, or `None` if the geometry has no finite XZ
+/// extent.
 fn rasterize(
     triangles: &[Triangle],
     params: &NavParams,
@@ -304,7 +305,7 @@ fn rasterize(
         dim_x,
         dim_z,
     };
-    see_through.bury_floors(&mut fragments);
+    see_through.bury_floors(&mut fragments, merge_distance(params.agent_height));
 
     // Merge fragments per column bottom-up into spans, then keep every walkable
     // span whose clearance admits the agent (ascending by floor height). A
@@ -375,11 +376,17 @@ fn sample_triangle_y(t: &Triangle, x: f32, z: f32) -> Option<f32> {
     Some(l1 * t.a.y + l2 * t.b.y + l3 * t.c.y)
 }
 
+/// The gap up to which [`merge_column`] reads two fragments as one physical
+/// surface sampled by adjacent triangles: a small fraction of agent height.
+fn merge_distance(agent_height: f32) -> f32 {
+    (agent_height * 0.25).max(1.0e-3)
+}
+
 /// Merge a column's raw fragments into bottom-up spans and compute clearance.
-/// Fragments whose floors are within `merge_eps` collapse into one span; a span
-/// is walkable iff any contributing fragment is walkable (a walkable surface is
-/// not masked by a coincident non-walkable one). A merged span's floor tracks
-/// the lowest WALKABLE surface — the height an agent stands on. Non-walkable
+/// Fragments whose floors are within [`merge_distance`] collapse into one span;
+/// a span is walkable iff any contributing fragment is walkable (a walkable
+/// surface is not masked by a coincident non-walkable one). A merged span's floor
+/// tracks the lowest WALKABLE surface — the height an agent stands on. Non-walkable
 /// fragments (e.g. a thin deck's underside) do not drag the floor down: if they
 /// did, the region would sink a slab-thickness below the walk surface and the
 /// step delta to flush ground would exceed `step_height`, leaving it a
@@ -392,9 +399,7 @@ fn merge_column(fragments: &mut [Fragment], agent_height: f32) -> Vec<Span> {
     // Stable sort by floor so identical inputs merge identically.
     fragments.sort_by(|a, b| a.min_y.total_cmp(&b.min_y));
 
-    // Merge threshold: fragments closer than a small fraction of agent height
-    // are the same physical surface sampled by adjacent triangles.
-    let merge_eps = (agent_height * 0.25).max(1.0e-3);
+    let merge_eps = merge_distance(agent_height);
 
     let mut spans: Vec<Span> = Vec::new();
     for frag in fragments.iter() {

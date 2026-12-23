@@ -55,19 +55,24 @@ fn covers(section: &NavMeshSection, x: f32, z: f32, floor: f32) -> bool {
     })
 }
 
-/// A pane 4 map units thick and one 16 units thick, by their extents along x.
-/// The thin one lies between two column centres, 1.875 and 2.125.
-const PANES: [[f64; 2]; 2] = [[1.89, 1.9916], [1.8, 2.2064]];
+/// A pane across x = 2, by its extents along x. No column centre lies in the
+/// first, third or fourth: the centres near them are 1.875 and 2.125.
+const PANES: [(&str, [f64; 2]); 4] = [
+    ("4 units thick", [1.89, 1.9916]),
+    ("16 units thick", [1.8, 2.2064]),
+    ("with a face on a cell line", [2.0, 2.1016]),
+    ("with a face on a column's centre", [1.875, 1.9766]),
+];
 
 #[test]
 fn a_full_height_pane_routes_round_through_the_gap_beside_it() {
-    for [x0, x1] in PANES {
+    for (name, [x0, x1]) in PANES {
         let pane = hull([x0, 0.0, 0.0], [x1, 3.0, 3.0]);
         let section = bake_with(&room(), &[pane], &no_erode_params());
         let path = route(&section, [0.5, 0.0, 0.5], [3.5, 0.0, 0.5]).expect("the gap is open");
         assert!(
             path.iter().any(|point| point.z > 2.99),
-            "x {x0}..{x1}: the path runs through the pane: {path:?}"
+            "{name}: the path runs through the pane: {path:?}"
         );
     }
     let open = bake_with(&room(), &[], &no_erode_params());
@@ -77,64 +82,148 @@ fn a_full_height_pane_routes_round_through_the_gap_beside_it() {
 
 #[test]
 fn a_full_height_pane_across_the_room_leaves_no_route() {
-    for [x0, x1] in PANES {
+    for (name, [x0, x1]) in PANES {
         let pane = hull([x0, 0.0, 0.0], [x1, 3.0, 4.0]);
         let section = bake_with(&room(), &[pane], &no_erode_params());
         assert_eq!(
             route(&section, [0.5, 0.0, 0.5], [3.5, 0.0, 0.5]),
             None,
-            "x {x0}..{x1}"
+            "{name}"
         );
     }
 }
 
-// The pane fills whole columns, so the opaque twin's missing floor is exactly
-// the floor it covers. Equal sections mean equal agent-radius margins too.
+// The panes meet at z = 2.125, the line through a row of column centres, so
+// each only touches the links along it.
 #[test]
-fn a_pane_bakes_what_an_opaque_wall_in_its_place_bakes() {
+fn two_panes_meeting_on_a_line_of_column_centres_leave_no_route() {
+    let panes = [
+        hull([1.89, 0.0, 0.0], [1.9916, 3.0, 2.125]),
+        hull([1.89, 0.0, 2.125], [1.9916, 3.0, 4.0]),
+    ];
+    let section = bake_with(&room(), &panes, &no_erode_params());
+    assert_eq!(route(&section, [0.5, 0.0, 0.5], [3.5, 0.0, 0.5]), None);
+}
+
+// 6 cm thick, one along a diagonal of column centres and one midway between
+// two. Either way it costs one column a row and parts the room.
+#[test]
+fn a_diagonal_pane_drops_one_column_a_row_and_leaves_no_route() {
+    let across = DVec3::new(1.0, 0.0, -1.0).normalize();
+    for (offset, lost) in [(0.0, 0), (0.125, 1)] {
+        let mut pane = hull([0.0; 3], [4.0, 3.0, 4.0]);
+        let middle = across.dot(DVec3::X * offset);
+        for (normal, distance) in [(across, middle + 0.03), (-across, 0.03 - middle)] {
+            pane.planes.push(BrushPlane { normal, distance });
+        }
+        let section = bake_with(&room(), &[pane], &no_erode_params());
+        for z in 0..16_i32 {
+            for x in 0..16_i32 {
+                let at = |cell: i32| cell as f32 * 0.25 + 0.125;
+                assert_eq!(
+                    covers(&section, at(x), at(z), 0.0),
+                    x - z != lost,
+                    "offset {offset}: column {x}, {z}"
+                );
+            }
+        }
+        assert_eq!(route(&section, [3.5, 0.0, 0.5], [0.5, 0.0, 3.5]), None);
+    }
+}
+
+/// Map units to metres.
+const UNIT: f64 = 0.0254;
+
+// A wall 16 units thick with a doorway, against its opaque twin, whose floor
+// stops at its faces. 64 units is 6.5 columns, so where the grid falls decides
+// whether the agent radius leaves a way through; 72 always does.
+#[test]
+fn a_glass_doorway_bakes_what_an_opaque_one_does_wherever_the_grid_falls() {
     let params = NavParams {
         agent_radius: 0.4,
         ..no_erode_params()
     };
-    let pane = hull([1.75, 0.0, 0.0], [2.25, 3.0, 4.0]);
-    let walled = [
-        floor_quad(0.0, 0.0, 1.75, 4.0, 0.0),
-        floor_quad(2.25, 0.0, 4.0, 4.0, 0.0),
-        ceiling_quad(0.0, 0.0, 4.0, 4.0, 3.0),
+    let ceiling = ceiling_quad(0.0, 0.0, 6.0, 6.0, 3.0);
+    let glass_room = [floor_quad(0.0, 0.0, 6.0, 6.0, 0.0), ceiling].concat();
+    let (x0, x1) = (2.9, 2.9 + 16.0 * UNIT);
+    let (from, to) = ([0.9, 0.0, 3.0], [5.1, 0.0, 3.0]);
+    for (width, open_at) in [(64.0, 4), (72.0, 8)] {
+        let mut routed = 0;
+        for eighth in 0..8 {
+            let z0 = 2.0 + (f64::from(eighth) + 0.5) / 8.0 * 0.25;
+            let z1 = z0 + width * UNIT;
+            let panes = [
+                hull([x0, 0.0, 0.0], [x1, 3.0, z0]),
+                hull([x0, 0.0, z1], [x1, 3.0, 6.0]),
+            ];
+            let opaque_room = [
+                floor_quad(0.0, 0.0, x0 as f32, 6.0, 0.0),
+                floor_quad(x1 as f32, 0.0, 6.0, 6.0, 0.0),
+                floor_quad(x0 as f32, z0 as f32, x1 as f32, z1 as f32, 0.0),
+                ceiling,
+            ]
+            .concat();
+            let glass = bake_with(&glass_room, &panes, &params);
+            let opaque = bake_with(&opaque_room, &[], &params);
+            let opens = |section| route(section, from, to).is_some();
+            assert!(
+                opens(&glass) || !opens(&opaque),
+                "{width} units from z {z0}: only the opaque doorway routes"
+            );
+            assert_eq!(glass, opaque, "{width} units from z {z0}");
+            routed += usize::from(opens(&glass));
+        }
+        assert_eq!(routed, open_at, "{width} units: offsets that route");
+    }
+}
+
+// Seven columns wide, which the agent radius cuts to one. The rails stand on
+// its edges with no floor past them in reach of a step.
+#[test]
+fn thin_rails_on_a_catwalk_cost_it_no_width() {
+    let params = NavParams {
+        agent_radius: 0.4,
+        ..no_erode_params()
+    };
+    let triangles = [
+        floor_quad(0.0, 0.0, 6.0, 4.0, 0.0),
+        floor_quad(0.0, 1.0, 6.0, 2.75, 3.0),
+        ceiling_quad(0.0, 1.0, 6.0, 2.75, 2.9),
     ]
     .concat();
-    assert_eq!(
-        bake_with(&room(), &[pane], &params),
-        bake_with(&walled, &[], &params)
-    );
+    let rails = [
+        hull([0.0, 3.0, 1.0], [6.0, 4.0, 1.05]),
+        hull([0.0, 3.0, 2.7], [6.0, 4.0, 2.75]),
+    ];
+    let railed = bake_with(&triangles, &rails, &params);
+    assert!(covers(&railed, 3.1, 1.875, 3.0), "the middle column");
+    assert!(route(&railed, [1.0, 3.0, 1.875], [5.0, 3.0, 1.875]).is_some());
+    assert_eq!(railed, bake_with(&triangles, &[], &params));
 }
 
-// A pane from corner to corner, 6 cm thick. It stands in the columns along the
-// diagonal and reaches a corner of each one beside them, and drops no other.
+// The slab, 16 to 24 units up, is near enough the floor under it to merge with
+// it into one span at floor height, which the slab would then block.
 #[test]
-fn a_diagonal_pane_drops_only_the_columns_it_stands_in() {
-    let across = DVec3::new(1.0, 0.0, -1.0).normalize();
-    let mut pane = hull([0.0; 3], [4.0, 3.0, 4.0]);
-    for normal in [across, -across] {
-        pane.planes.push(BrushPlane {
-            normal,
-            distance: 0.03,
-        });
-    }
-    let section = bake_with(&room(), &[pane], &no_erode_params());
-    for z in 0..16_i32 {
-        for x in 0..16_i32 {
-            let at = |cell: i32| cell as f32 * 0.25 + 0.125;
-            assert_eq!(
-                covers(&section, at(x), at(z), 0.0),
-                (x - z).abs() >= 2,
-                "column {x}, {z}"
-            );
-        }
-    }
-    assert_eq!(route(&section, [3.5, 0.0, 0.5], [0.5, 0.0, 3.5]), None);
+fn a_thin_raised_grate_keeps_its_top_up_a_step() {
+    let [step, under, top] = [12.0, 16.0, 24.0].map(|units| units * UNIT);
+    let triangles = [
+        floor_quad(0.0, 0.0, 1.0, 4.0, 0.0),
+        floor_quad(1.0, 0.0, 2.0, 4.0, step as f32),
+        floor_quad(2.0, 0.0, 4.0, 4.0, 0.0),
+        ceiling_quad(2.0, 0.0, 3.0, 4.0, under as f32),
+        floor_quad(2.0, 0.0, 3.0, 4.0, top as f32),
+    ]
+    .concat();
+    let slab = hull([2.0, under, 0.0], [3.0, top, 4.0]);
+    let params = NavParams {
+        step_height: 0.5,
+        ..no_erode_params()
+    };
+    let section = bake_with(&triangles, &[slab], &params);
+    assert!(covers(&section, 2.6, 2.1, top as f32), "its top");
+    assert!(!covers(&section, 2.6, 2.1, 0.0), "not the floor under it");
+    assert!(route(&section, [0.5, 0.0, 2.0], [2.6, top as f32, 2.0]).is_some());
 }
-
 #[test]
 fn a_catwalk_and_the_floor_under_it_stay_walkable() {
     let mut triangles = floor_quad(0.0, 0.0, 4.0, 4.0, 0.0).to_vec();

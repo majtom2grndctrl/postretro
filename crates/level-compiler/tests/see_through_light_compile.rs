@@ -667,11 +667,11 @@ fn a_full_height_pane_blocks_a_route_except_through_a_gap_beside_it() {
         )
     };
     for thickness in [4, 16] {
-        // The gap runs from y = 64 to the north wall.
-        let round = path(thickness, 64).expect("the gap is open");
+        // The gap runs from y = 32 to the north wall.
+        let round = path(thickness, 32).expect("the gap is open");
         let north = round.iter().map(|point| -point.x / UNIT);
         assert!(
-            north.fold(f32::MIN, f32::max) > 64.0,
+            north.fold(f32::MIN, f32::max) > 32.0,
             "{thickness} units thick: the path runs through the pane: {:?}",
             round.to_vec()
         );

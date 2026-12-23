@@ -112,6 +112,10 @@ fn fold_mover_inputs(
     }
 }
 
+/// Bump when what see-through brushes do to the bake changes. Only maps that have
+/// one fold it, so every other map keeps its entry.
+const SEE_THROUGH_VERSION: u32 = 1;
+
 /// The see-through brushes' hulls, in map order. A map with none folds nothing,
 /// so its key is the one it had before the bake read them. Their textures and
 /// `materials.toml` rules stay out: only being in this list changes the bake.
@@ -120,6 +124,7 @@ fn fold_see_through(buf: &mut Vec<u8>, see_through: &[&BrushVolume]) {
         return;
     }
     buf.extend_from_slice(b"see-through");
+    buf.extend_from_slice(&SEE_THROUGH_VERSION.to_le_bytes());
     fold_len(buf, see_through.len());
     for brush in see_through {
         fold_hull(buf, brush);

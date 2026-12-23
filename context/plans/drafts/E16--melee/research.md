@@ -40,6 +40,8 @@ Weapon machine
 - `holster_others` (netcode `activation_cadence.rs`) freezes the owed recovery of every slot but the one a command names. A command that names the gun would freeze the quick slot's.
 - `Inventory` holds ten `wieldables`, `active_slot`, `switch_target`, `switch_origin` and `spawn_active_slot`. No slot lies outside the ten.
 - `ResolutionMode` is `Hitscan` or `Projectile`. Most readers compare with `==` or `!=` (`weapon/mod.rs`, `weapon_stage/commands/remote.rs`, `traps/install.rs`, `weapon_validation.rs`); only a few `match`.
+- `InstalledAttackMode` holds a mode's own `primary` and `secondary`, which replace the weapon's whole; `resolve` (entities `weapon/attack_modes.rs`) gives a mode's `range_scale` and `damage_type` over the weapon's values. `MAX_ATTACK_MODES` is 10.
+- The owning client receives its weapons' applied modes in the payload. No pawn record or weapon cue tells another client a pawn's mode; a mode with its own projectile shows only as `<weapon>#<mode>` on the shot.
 - `charge.interruptedBy` is a closed map whose one key is `vault` (`ChargeInterrupts`). The doc says later sources join that map.
 - A switch abandons a magazine reload unless `blockDuringReload` refuses the switch (`may_switch` in `run_local_weapon_command_inner`).
 
@@ -126,6 +128,11 @@ A strike is shared: by two steps of a combo, by a blade and a second weapon, by 
 Chosen: no registry and no uniqueness. Diagnostics and `strikes` rows carry the action and the step's position beside the name.
 
 A last strike's `chain` is unread and not refused, so one handle can end one combo and continue another.
+
+### Stances
+A stance needs no new system. A mode already replaces an action whole, and an action holds the combo. Two things were missing. The held pose is what shows which stance is up, and no other client is told a pawn's mode. `defineStance` already names an NPC's pose before an attack, so the script word stays "attack mode".
+
+The mode travels as a position in the weapon's list, as a strike does in its action: each peer resolves the weapon from its own content. A recorded strike carries its own mode, because a selection made mid-swing changes the applied one at once.
 
 ### A clip sets a gameplay duration
 The clips brief keeps art out of balance and `clips` out of the payload. Melee has an owner ruling that a clip times a swing. Three ways to hold both:
@@ -299,6 +306,19 @@ local overhead = defineStrike("overhead", {
   view = { clip = "overhead" }, body = { state = "blade_overhead" },
 })
 
+local rising = defineStrike("rising", {
+  arc = 60, swingMs = 350,
+  window = { startMs = 90, endMs = 170 },
+  view = { clip = "rising" }, body = { state = "blade_rising" },
+})
+
+local highStance = defineAttackMode("highStance", { label = "High" })
+local lowStance = defineAttackMode("lowStance", {
+  label = "Low",
+  primary = { trigger = "press", recoveryMs = 500, steps = { rising } },
+  clips = { view = { idle = { clip = "low_idle" } }, body = { idle = { state = "blade_low" } } },
+})
+
 local blade = defineEntity({
   canonicalName = "blade",
   components = {
@@ -308,7 +328,10 @@ local blade = defineEntity({
       range = 2.2,
       knockback = { speed = 3 },
       primary = { trigger = "press", recoveryMs = 700, steps = { slash, slash, overhead } },
+      secondary = attackMode.cycle(),
+      modes = { highStance, lowStance },
       viewmodel = "models/blade/view.gltf",
+      clips = { view = { idle = { clip = "high_idle" } }, body = { idle = { state = "blade_high" } } },
     },
   },
 })
@@ -430,6 +453,8 @@ Acceptance rows cite these by id. "Start" is the tick a strike begins; ms are af
 | P45 | A speed between thousandths | attack speed 1.1828; chain end 650 ms, 60 Hz; the client presses on its chain's last open tick | Both peers time the swing from the declared thousandths: the chain's last tick and every window tick are the same on both, and the start is admitted as the next strike |
 | P46 | A stat change during a charge | press at speed 1; speed becomes 2 while charging; release | The strike runs at 1, the speed its start declared at the press, on both peers; the next strike runs at 2 |
 | P47 | The target leaves before the moment | A disconnects after the release starts and before its clip moment; B stands in reach and arc; the same for a projectile attack | The swing starts at its moment and hits B once; the cooldown runs. The projectile attack fires nothing and whiffs into its cooldown |
+| P48 | A stance changed mid-swing | a swing starts in the high stance; the low stance is selected before its window; a client joins before the swing ends; the swing ends; press | The swing keeps the high stance's strike to its end on host, owner, observer and joiner. All four then show the low pose, and the press runs the low stance's first strike after recovery |
+| P49 | Speeds that change every tick | attack speed changes on each tick for two seconds; then attack and switch speed both do; then a weapon is picked up mid-run | One payload at once, then at most four a second, both speeds sharing one clock, ending on the last values; the pickup's payload goes at once |
 
 ## Not verified
 - That a declaration always reaches the host before the host resolves its tick in steady state. The own-tick rule holds either way.

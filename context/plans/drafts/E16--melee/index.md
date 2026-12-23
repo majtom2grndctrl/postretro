@@ -23,6 +23,8 @@ Requested capability (owner, 2026-12-15): one melee vocabulary for every wielder
 - **Attack speed** (owner, 2026-12-15; the entry is **[timings]**). `weaponSpeed` gains `attack`, valid on a player and an NPC. It divides a strike's swing, window and chain, and the recovery or cooldown that follows, by the composition rule that block already has. Other weapons ignore it: fire rate stays out, as the timings brief rules. A player's strike latches its speed at its start, and a change moves nothing in flight.
 - **The host follows the declared speed** (owner, 2026-12-23). A start declares the speed its client latched. The host times that swing by it, clamped to the range `weaponSpeed` accepts, as it follows a switch's durations **[timings]**. Cadence admission is bounded by that declared speed too. Accepted: co-op is PvE, anti-cheat is a non-goal (`context/lib/index.md` §4), and a compare would refuse honest swings.
 - **Combos** (session). Every strike but an action's last authors `chain`. A start inside the previous strike's chain, both ends included, is the next strike; any other start is the first, gated by `recoveryMs` from the last strike's start. A chain belongs to its action and mode: a press on the other action, or after a mode change, waits for recovery and starts that action's own first strike (owner, 2026-12-23). A chain is open on every tick its span touches, and on one at least. Host and client each derive the strike from the client ticks of admitted starts, and a refused start ends the chain on both.
+- **A melee stance is an attack mode** (owner, 2026-12-23). A mode replaces an action whole, its combo included, so each stance has its own strikes, and the mode commands and alt-fire routes change stance as they change any mode. A mode's `rangeScale` and `damageType` change only what a strike inherits from the weapon; an authored `reach` or `damageType` stands.
+- **A mode's held pose** (owner, 2026-12-23; the fallbacks are session) **[clips]**. A mode on any weapon may carry an `idle` entry for each view, played in place of the weapon's `idle` while the mode is applied. An omitted entry falls back to the weapon's, and a view entry is unread on a weapon with no viewmodel, since weapons share modes. The pose fades in as any change of action does, after a swing under way ends. The owner's view follows its own selection. Every other peer, a late joiner included, reads the applied mode from the pawn's record. A pose never enters the tuning payload.
 - **A start names its strike** (owner, 2026-12-23). A client learns of a refusal a round trip late, and by then may have started the next strike. So a start carries its strike's index in the action, and the host refuses one that is not the strike it derives. The client retracts it as any refused start, and its next press begins the combo on both.
 - **An early press is kept** (session). A press up to a fixed buffer before the pawn is free starts on the first open tick, on the client, which stamps the start with that tick. A live swing or burst, recovery and a raise all count, and quick melee is buffered alike (owner, 2026-12-23). This diverges from `entity_model.md` §Components (Weapon activations), where a blocked press is consumed: a combo that drops every slightly early press reads as broken. It holds for a melee action only, and an earlier press is consumed.
 - **A swing takes many declarations.** A strike mints one shot. The client sweeps the bodies it draws and, on each tick that finds new victims, declares them at once, stamped with that tick. This diverges from "one authorized fire accepts at most one declaration" (`networking.md` §`shot_id`), for melee shots only.
@@ -46,13 +48,14 @@ Requested capability (owner, 2026-12-15): one melee vocabulary for every wielder
 - **An NPC's live swing stands alone** (session). Once started, a swing runs its window and holds its turn until the window closes, whatever becomes of its target and whatever attack starts next. A strike never cancels a burst from the weapon the NPC wields, nor a burst a strike, so melee and ranged attacks still overlap (`entity_model.md` §7c, Turns). Only the same attack's next swing, a flinch, the NPC's own death or removal, and a cut under **Lifecycle** below end it early.
 - **NPC attack speed** (session) **[clips]**. An activity whose attack swings a strike plays its release and recover states at their rate times the NPC's `attack` speed, latched on entry, through the rate scale the clips brief adds for `wield`. The latched speed also divides the swing's window and the cooldown after it. A tell's hold is never scaled.
 - **A reach that can never land warns** (session). Body spacing keeps an NPC off a player by a distance the author can raise (`movement.md` §6). An NPC attack whose strike cannot touch any player the mod declares across it warns when the graph binds and on each reload, naming the attack and the least reach that works. It runs whether or not `spacingRadius` is authored.
-- **Presentation** (session) **[clips]**. A strike is a fitted action, and the action record names the running strike so observers and late joiners see it. A strike with no resolved view entry fires the drawn weapon's `fireKick`. A quick swing draws the quick weapon's viewmodel in place of the weapon in hand, or kicks the weapon in hand where it has none.
+- **Presentation** (session) **[clips]**. A strike is a fitted action, and the action record names the running strike and the mode it started in, so observers and late joiners see it. A strike with no resolved view entry fires the drawn weapon's `fireKick`. A quick swing draws the quick weapon's viewmodel in place of the weapon in hand, or kicks the weapon in hand where it has none.
 - **Lifecycle.** A switch, drop, death, fire-blocking vault, descriptor replacement or level change cuts a swing as it cancels any execution: the window closes, struck victims stay struck, and the chain resets. A hot reload that changes a strike, its clip's timing included, cuts a running swing on host and client and resends the payload, as any tuning change does (owner, 2026-12-23).
-- **Shape errors** (session) fail load in both parsers, naming descriptor and key path: anything the field table refuses, and also a strike on a weapon that is not melee, or a shot on one that is; `pelletCount` above 1, a spread or bloom field, `projectile`, `splash` or `muzzleOffset` on a melee weapon; `quickMelee` naming a weapon with an `ammo` resource; a mod entity named `fists`. A chain on an action's last strike is legal and unread, so a handle can end one combo and continue another.
+- **Shape errors** (session) fail load in both parsers, naming descriptor and key path: anything the field table refuses, and also a strike on a weapon that is not melee, or a shot on one that is; `pelletCount` above 1, a spread or bloom field, `projectile`, `splash` or `muzzleOffset` on a melee weapon or on a mode it lists; `quickMelee` naming a weapon with an `ammo` resource; a mod entity named `fists`. A chain on an action's last strike is legal and unread, so a handle can end one combo and continue another.
 - **Asset errors** (session) never fail load. A `hit` span that ends after its strike's chain opens delays the next strike to the span's end, and one that ends after the chain closes leaves no next strike; either warns once per level install.
 - **Not doing.**
   - Lunge (its own roadmap item), executions, hitstop, blocking and parries.
   - A weapon that shoots on one action and strikes on another: quick melee covers a gun's melee.
+  - A clip for the change of stance, a combo that flows from one stance into another, and movement speed or blocking per stance: a stance here is its strikes and its pose, and each of these can be added later.
   - Rewind or position history.
   - NPC combos by chain: a graph already chains attacks.
   - Hitscan NPC attacks.
@@ -64,7 +67,8 @@ Requested capability (owner, 2026-12-15): one melee vocabulary for every wielder
 ### Scripting surface
 ```ts
 import {
-  brain, configureCommand, defineAttack, defineEntity, defineMod, defineStance, defineStore, defineStrike, fists, read,
+  attackMode, brain, configureCommand, defineAttack, defineAttackMode, defineEntity, defineMod, defineStance, defineStore,
+  defineStrike, fists, read,
 } from "postretro";
 
 // The numbers time a strike until its view clip carries a `hit` span.
@@ -80,6 +84,20 @@ const overhead = defineStrike({
   view: { clip: "overhead" }, body: { state: "blade_overhead" },
 });
 
+const rising = defineStrike({
+  arc: 60, swingMs: 350,
+  window: { startMs: 90, endMs: 170 },
+  view: { clip: "rising" }, body: { state: "blade_rising" },
+});
+
+// Two stances. The high one sets nothing, so it is the blade's own combo and pose.
+export const highStance = defineAttackMode({ label: "High" });
+export const lowStance = defineAttackMode({
+  label: "Low",
+  primary: { trigger: "press", recoveryMs: 500, steps: [rising] },
+  clips: { view: { idle: { clip: "low_idle" } }, body: { idle: { state: "blade_low" } } },
+});
+
 export const blade = defineEntity({
   canonicalName: "blade",
   components: {
@@ -89,7 +107,10 @@ export const blade = defineEntity({
       range: 2.2, // reach, from the wielder's eye
       knockback: { speed: 3 }, // no direction: away from the wielder
       primary: { trigger: "press", recoveryMs: 700, steps: [slash, slash, overhead] },
+      secondary: attackMode.cycle(), // alt-fire changes stance
+      modes: [highStance, lowStance],
       viewmodel: "models/blade/view.gltf",
+      clips: { view: { idle: { clip: "high_idle" } }, body: { idle: { state: "blade_high" } } },
     },
   },
 });
@@ -172,6 +193,7 @@ export default defineMod({
 | strike `knockback`, `scale` | a `knockback` block; a shot's `damage`, `range`, `knockbackSpeed`, `resourceCost`, multiplying the strike's resolved values; an attack's strike has no charge to read | the weapon's, else none; 1 |
 | strike `view`, `body` | a view entry `{ clip }`; a body entry `{ state }` **[clips]** | no clip for that strike |
 | action `steps`, melee weapon | strike handles, at most 16 | required |
+| mode `clips` | `{ view?: { idle }, body?: { idle } }`, in the entry shapes the clips brief defines **[clips]**; any other action fails load | the weapon's `idle` |
 | `knockback.direction` | `{ right?, up?, forward? }`, finite, not all 0; never with `upwardBias` | travel direction; for a strike, away from the wielder |
 | `inventory.quickMelee` | a melee weapon entity, or `false` | `fists` |
 | `weaponSpeed.attack` | number or Number expression, [0.1, 10] | 1 |
@@ -184,14 +206,14 @@ export default defineMod({
 
 Asset contract: a clip a strike's `view` names may carry one event named `hit`, and an NPC's release clip one of the name `release.at` gives, `hit` when omitted. Either is a span or a point, in the event format the clips brief defines.
 
-A `strikes` row holds `owner` (a weapon's canonical name, or `<archetype>:<attack>`), `action`, `step`, `strike`, `length_ms`, `window_ms`, `chain_ms` or `null`, `clip` or `null`, and `source`: `clip`, `ms`, `ms_clip_lacks_hit` or `ms_clip_missing`. A length taken from a clip with no span and no numbers reads `ms_clip_lacks_hit`. An attack's row reads `clip` when a span times it, else `ms`.
+A `strikes` row holds `owner` (a weapon's canonical name, or `<archetype>:<attack>`), `mode` (the mode whose own action holds the strike, `null` for the weapon's), `action`, `step`, `strike`, `length_ms`, `window_ms`, `chain_ms` or `null`, `clip` or `null`, and `source`: `clip`, `ms`, `ms_clip_lacks_hit` or `ms_clip_missing`. A length taken from a clip with no span and no numbers reads `ms_clip_lacks_hit`. An attack's row reads `clip` when a span times it, else `ms`.
 
 ## Acceptance
 Co-op rows run on the host/client harness `coop--host-switch-timing` built, under its conditioned-link profile and again at 250 ms of injected delay. Automated rows use strikes timed in milliseconds and small models the tests build, so none waits on art.
 
 ### Automated
 Surface
-- [ ] The Scripting surface example, its elided blocks filled in, loads in TypeScript and its Luau mirror to the same descriptors. On a host the blade's three presses run `slash`, `slash`, `overhead`; the player's `quick_melee` swings `fists`; the brute's `jabAttack` strikes with 8 damage at 2 m and its `leap` queues from 50 m.
+- [ ] The Scripting surface example, its elided blocks filled in, loads in TypeScript and its Luau mirror to the same descriptors. On a host the blade's three presses run `slash`, `slash`, `overhead`, and after alt-fire a press runs `rising`; the player's `quick_melee` swings `fists`; the brute's `jabAttack` strikes with 8 damage at 2 m and its `leap` queues from 50 m.
 - [ ] Both parsers accept each field in the table alone and refuse each value the table or Decisions refuses, on first load and on reload, naming descriptor and key path. A melee weapon whose strikes omit every optional field loads.
 - [ ] A strike name string in `steps` or in an attack's `strike` fails load. One handle listed twice in a combo, and in two weapons and an attack, loads; so do two different strikes of one name in one weapon.
 - [ ] An attack that authors `damage`, `maxRange` or `damageType` fails load with a message that names the attack and tells the author to put them on a strike. Grep gate: no attack in `content/dev`, the SDK, its type tests or `docs/` authors one of the three.
@@ -210,8 +232,9 @@ Sweep
 
 Timing and speed
 - [ ] A strike whose view clip carries a `hit` span takes its length and window from the clip; one whose clip lacks the span, or does not resolve, takes `swingMs` and `window`. A clip with no span on a strike with no numbers plays once at its own length and hits on the start tick. The body clip reaches its last frame on the swing's last tick in both cases. **[clips]**
-- [ ] The `strikes` section of a headless run's dump lists the example's strikes with the numbers above and the right `source` for each of: a clip with the span, a clip without it, a clip that does not resolve, and no clip. Lengthening the span in the clip changes that row and nothing else in the document; `strikes: false` omits the section. An attack timed by a point event reads `ms` and logs nothing. **[clips]**
+- [ ] The `strikes` section of a headless run's dump lists the example's strikes with the numbers above and the right `source` for each of: a clip with the span, a clip without it, a clip that does not resolve, and no clip. A strike in a mode's own action names the mode, and one in the weapon's reads `null`. Lengthening the span in the clip changes that row and nothing else in the document; `strikes: false` omits the section. An attack timed by a point event reads `ms` and logs nothing. **[clips]**
 - [ ] At attack speeds below and above 1, swing, window, chain and recovery each compose from their own baseline, and a hitscan weapon's cadence is unchanged. A stat change mid-combo moves nothing in flight, on a host, and on a joined client when the resend that carries it arrives mid-swing. (P8)
+- [ ] Attack speed, and attack and switch speed together, that change on every tick. (P49)
 - [ ] A reload of a strike's clip mid-swing, and peers holding different clips. (P28, P29)
 - [ ] A `hit` span that ends after its strike's chain opens loads and warns once per level install, and a press in the chain starts the next strike once the span ends; one that ends after the chain closes warns, and the next press runs the first strike. A span that ends before the chain opens logs nothing. **[clips]**
 - [ ] The payload row a shipped host sends carries each strike's resolved numbers and no clip name; the tuning epoch advances; a teammate's client receives none of the owner's attack speed.
@@ -219,6 +242,7 @@ Timing and speed
 Combos
 - [ ] A press at each chain boundary, and after the last strike. (P6, P7)
 - [ ] A secondary press inside a primary strike's chain, and a primary press inside it after a mode change, each wait for recovery and run their own first strike, on a host and on a joined client.
+- [ ] A mode with a `rangeScale` and a `damageType` changes the reach and type of a strike that inherits both, and neither on a strike that authors both.
 - [ ] A hold trigger on a melee action runs the combo through and restarts it after recovery.
 - [ ] In co-op, a start the host refuses mid-combo, with the client's next start already sent and with none. (P39)
 - [ ] A chain shorter than a tick, at 30, 60 and 240 Hz, opens on one tick, and a press on it runs the next strike.
@@ -241,7 +265,7 @@ Co-op hits
 - [ ] A swing cut short, and declarations that arrive late. (P15, P16)
 - [ ] The host times each swing by the speed its start declares, and holds a speed outside the range to the range; the client times its own by the same value. (P9, P10, P45, P46)
 - [ ] A quick start and a primary start on one client tick carry distinct shot ids, and the host admits the quick one.
-- [ ] Wire: the quick button, the third lane, the declared speed, the strike index and the declaration tick round-trip the codec; an index past the action's strikes is refused; a lane tag past the third is refused at intake; the wire and snapshot versions advance.
+- [ ] Wire: the quick button, the third lane, the declared speed, the strike index, the declaration tick, the applied mode and a recorded strike's mode round-trip the codec; a mode position past the weapon's list draws the weapon's own pose; an index past the action's strikes is refused; a lane tag past the third is refused at intake; the wire and snapshot versions advance.
 
 Quick melee
 - [ ] With a rifle in hand, with a blade in hand and with no weapon, `quick_melee` swings the slot's weapon. The switch cycle and the number row never select it, and a drop never drops it.
@@ -277,6 +301,8 @@ NPCs
 Lifecycle and presentation
 - [ ] A weapon swing's `fire` sound and Activate cue come once per strike, and an Impact cue once per victim's tick, on host and observers.
 - [ ] An observer, and a client that joins mid-swing, see a remote pawn's strike on its body from the tick the action record names. **[clips]**
+- [ ] A stance changed mid-swing, seen by the owner, an observer and a client that joins. (P48) **[clips]**
+- [ ] A mode's `idle` entry plays in each view while the mode is applied; one it omits plays the weapon's. The same mode on a weapon with no viewmodel loads. The payload row names no pose, and a pose edit resends nothing. **[clips]**
 - [ ] A strike with no view entry fires `fireKick` once; one with a resolved entry fires none.
 
 Measured
@@ -292,17 +318,17 @@ Measured
 
 ## Path
 Non-binding. Derivation is in `research.md`.
-- **Phases, each provable alone.** 1, strikes on a host: the handle, the resolution mode, the sweep through the lookup, combos, attack speed, knockback direction, the `strikes` dump, all timed in milliseconds; the target kept through an attack; and one brute chain (charge, cock, jab) on the `strike` form beside the contact attacks that remain. 2, co-op: the lane, the declared speed, declarations, the payload rows. 3, quick melee and its binding. 4, clips: the `hit` span, host-resolved numbers, strike actions and the record **[clips]**. 5, the remaining conversions and the removal of contact attacks, last. Phase 4 needs the clips brief and phase 5 the see-through brief; a tagged row in an earlier phase waits for its brief.
+- **Phases, each provable alone.** 1, strikes on a host: the handle, the resolution mode, the sweep through the lookup, combos, attack speed, knockback direction, the `strikes` dump, all timed in milliseconds; the target kept through an attack; and one brute chain (charge, cock, jab) on the `strike` form beside the contact attacks that remain. 2, co-op: the lane, the declared speed, declarations, the payload rows. 3, quick melee and its binding. 4, clips: the `hit` span, host-resolved numbers, strike actions and the record, and a mode's held pose **[clips]**. 5, the remaining conversions and the removal of contact attacks, last. Phase 4 needs the clips brief and phase 5 the see-through brief; a tagged row in an earlier phase waits for its brief.
 - **First slice:** a milliseconds-timed blade on the host/client harness under 250 ms of delay. It falsifies two assumptions: that judging the arc by the yaw the client sent for that tick admits the leading edge of a fast turning sweep, and that both peers agree on the chain after the host refuses a start mid-combo.
 - **Strongest rival:** the host sweeps for a client's swing itself, from its own bodies, and the client declares nothing. It needs no validation, and it hits what the client did not see and misses what it did, by up to a round trip of victim travel.
 - **Strongest rival for NPCs:** the brain calls the shared sweep with no weapon behind it. It loses because an NPC may also carry a real melee weapon, so the weapon path must run strikes anyway, and two paths would drift.
 - **Seams, by symbol** (facts in `research.md` §Verified facts). `ResolutionMode` is compared with `==` at most sites, so the compiler will not list them: grep them all. `ActivationStep` and `advance_weapon_activation` gain the strike; the chain memory is a `WieldableState` variant. `entities_in_sphere` and `for_each_hittable_candidate` are what the lookup replaces; `nearest_entity_hit_ignoring` supplies the zone. `knockback_impulse` takes the frame. `run_local_weapon_command_inner` returns before any lane runs when no weapon is held. `deliver_due_start` and `ActivationCadence` take the lane, the slot outside the ten and per-strike recovery ticks. `ingest_hit_declaration` and `apply_valid_hit_record` split a melee path that does not retire on bind. `AttackParams`, `validate_attacks`, `engagement_radius_for_action`, `resolve_projectile_attacks` and the `Contact` arms in `compute.rs` and `apply.rs` are the conversion; `AiWeaponControllers::advance_actor` holds the one-active-weapon, lost-aim and projectile-only rules a strike must escape. `PendingHitDeclarations::push_at` drops a second declaration for a shot id already pending. `predict_with_liveness` and `predict_client_weapon_command` return early with empty hands, as the host does. `derived_relevance` and `RelevanceFacts` take the command. `compute.rs` re-ranks a retained target on every decide (`evaluate_acquisition`), which is where an attack in progress must hold it; `arbitrate_attack_turns` ends a turn, and so an execution, on a switch. `observe_activation` is the precedent for keeping a command's yaw at intake. `HostSwitchTiming::start_refused` matches the weapon being lowered or raised, so the quick lane must ask it about the weapon in hand, not its own.
 - **Speed.** `WeaponSpeedDescriptor::entries` lists the block's entries; the NPC `reload` warning does not apply to `attack` **[timings]**. One composition function serves both peers, since the host recomputes from the declared speed.
-- **Payload.** `strip_local_presentation` is the precedent for what a row leaves out; the attack speed sits with the switch speed **[timings]**.
+- **Payload.** `strip_local_presentation` is the precedent for what a row leaves out, and `modes_from_weapon` builds the modes a row carries; `differs_only_in_switch_speed` gates the resend cadence; the attack speed sits with the switch speed **[timings]**.
 - **Not verified:** listed in `research.md` §Not verified. One could change the plan: whether a headless run preloads viewmodels, whose clips time a player's strike.
-- **Docs.** `docs/scripting-reference.md` gains strikes, melee weapons, the `strike` attack form, `inventory.quickMelee`, the `quick_melee` command and its binding, `knockback.direction` and `weaponSpeed.attack`, and loses contact attacks. Its passages on a tell that follows a switched target, on passes lost to a switch, and on switching while engaged take the kept target. `docs/character-animation.md` gains the `hit` span, and `docs/agent-runs.md` the `strikes` section.
+- **Docs.** `docs/scripting-reference.md` gains strikes, melee weapons, the `strike` attack form, `inventory.quickMelee`, the `quick_melee` command and its binding, `knockback.direction`, `weaponSpeed.attack` and a mode's `clips`, with stances as its example, and loses contact attacks. Its passages on a tell that follows a switched target, on passes lost to a switch, and on switching while engaged take the kept target. `docs/character-animation.md` gains the `hit` span, and `docs/agent-runs.md` the `strikes` section.
 - **Large files** this touches: `crates/netcode/src/lib.rs`, `crates/net/src/wire.rs`, `crates/postretro/src/main.rs`, `crates/sim/src/weapon/mod.rs`, foundation `types/behavior/recursive.rs`. New code goes in its own modules.
-- **At promotion** `context/lib` takes this contract, marked "decided, not yet built", in `entity_model.md` §Components (Weapon vocabulary, Weapon activations, Weapon speed, Weapon clips, Weapon mounts, Equipment sets, Knockback), §7 and §7c, `networking.md` §Combat authority and §`shot_id`, `scripting.md` §2 and `input.md` §2 (Relevance). §7c takes the kept target as an amendment to Noticing, the retaliation bullet (Peers are candidates), Turns and Release exit. **At landing** drop the markers and state the version advances in §Version gates.
+- **At promotion** `context/lib` takes this contract, marked "decided, not yet built", in `entity_model.md` §Components (Weapon vocabulary, Weapon activations, Weapon speed, Weapon clips, Attack modes, Weapon mounts, Equipment sets, Knockback), §7 and §7c, `networking.md` §Combat authority and §`shot_id`, `scripting.md` §2 and `input.md` §2 (Relevance). §7c takes the kept target as an amendment to Noticing, the retaliation bullet (Peers are candidates), Turns and Release exit. **At landing** drop the markers and state the version advances in §Version gates.
 - **Re-read at landing:** `drafts/E10--coop-enemy-telegraph-sounds`, whose contact `sound` half meets the `strike` form; `in-progress/see-through-surfaces`, whose pins S34 and S40 say "contact"; `drafts/E10--stealth-opener`, whose P51 assumes a melee shot's hits resolve on one tick; `drafts/coop--predicted-combat-feedback`, which hands a predicted push over at the tick a shot's first verdict names, where a melee shot's later victims land on later ticks; `drafts/E10--npc-response-to-downed-targets`, whose example authors a contact attack; the roadmap's **Mobile stances and per-enemy reach**, whose choice after a target switch mid-tell no longer arises.
 
 ## Open questions
@@ -319,6 +345,7 @@ Non-binding. Derivation is in `research.md`.
 | strike handle | new declaration, lowered into its step | `{ "kind": "strike", "name", … }`: `"arc"`, `"reach"`, `"damage"`, `"damageType"`, `"swingMs"`, `"window"`, `"chain"`, `"knockback"`, `"scale"`, `"view"`, `"body"` | `defineStrike(options)` | `defineStrike(name, options)` | n/a |
 | window, chain | new structs | `"startMs"`, `"endMs"` | same | same | n/a |
 | strike clips | fields of the strike **[clips]** | `"view"`: `"clip"`; `"body"`: `"state"` | same | same | n/a |
+| mode pose | new field on `AttackModeDescriptor` **[clips]** | `"clips"`: `"view"`, `"body"`, each with `"idle"`; not in the tuning payload | `defineAttackMode({ clips })` | same | n/a |
 | attack strike form | new field `strike` on `AttackParams`, beside today's `cooldown_ms` | `"strike"`, `"cooldownMs"` | `defineAttack({ strike, cooldownMs })` | same | n/a |
 | built-in weapon | lowered weapon descriptor | `"<archetype>:<attack>"` | n/a | n/a | n/a |
 | knockback direction | new field on `KnockbackDescriptor` | `"direction"`: `"right"`, `"up"`, `"forward"` | same | same | n/a |
@@ -330,7 +357,7 @@ Non-binding. Derivation is in `research.md`.
 | command | `Command::QuickMelee`, `Action::QuickMelee` | `"quick_melee"` | `configureCommand("quick_melee", …)` | same | n/a |
 | quick lane | `ActivationLane::Quick` | lane tag 2 | n/a | n/a | n/a |
 | owner attack speed | new field on `TuningPayload` | `"weapon_attack_speed"` | n/a | n/a | n/a |
-| timing dump | new dump section | `"strikes"`; rows: `"owner"`, `"action"`, `"step"`, `"strike"`, `"length_ms"`, `"window_ms"`, `"chain_ms"`, `"clip"`, `"source"` | n/a | n/a | n/a |
+| timing dump | new dump section | `"strikes"`; rows: `"owner"`, `"mode"`, `"action"`, `"step"`, `"strike"`, `"length_ms"`, `"window_ms"`, `"chain_ms"`, `"clip"`, `"source"` | n/a | n/a | n/a |
 
 TypeScript and Luau both ship; `research.md` §Scripting surface in Luau mirrors the whole example.
 
@@ -338,6 +365,6 @@ TypeScript and Luau both ship; `research.md` §Scripting surface in Luau mirrors
 Bitcode owns the byte layout (`networking.md` §Wire/codec invariants); no manual layout.
 - **Input command.** `InputCommand` gains the quick button as a `WireFireButtonState`, appended last. `WireActivationInput` gains the declared attack speed in unsigned whole thousandths, 0 when the start is not a strike, and the strike's index in its action, one byte, 0 likewise. A lane tag of 2 names the quick lane.
 - **Hit declaration.** `HitDeclaration` gains the client tick of its contacts, read for a melee shot and ignored for any other. A melee shot id draws one `ShotVerdict`, for its first declaration.
-- **Tuning payload.** JSON, as the rest of it. A melee weapon's row gains its strikes with resolved length and window, in whole milliseconds at speed 1. The payload gains one optional row for the quick slot and `weapon_attack_speed` at pawn level, to the owning client only. The pawn-tuning compare ignores the speed; the resend compare does not.
-- **Snapshot.** The weapon action record gains a strike kind with its lane and index **[clips]**, and the owner-private weapon projection gains the quick slot.
+- **Tuning payload.** JSON, as the rest of it. A melee weapon's row gains its strikes with resolved length and window, in whole milliseconds at speed 1. The payload gains one optional row for the quick slot and `weapon_attack_speed` at pawn level, to the owning client only. The pawn-tuning compare ignores the speed; the resend compare does not. A resend that changes only the switch speed, the attack speed or both keeps the switch speed's cadence and its one clock **[timings]**, since a start declares the speed it runs at (owner, 2026-12-23).
+- **Snapshot.** The weapon action record gains a strike kind with its lane, its index and the mode it started in **[clips]**. A player pawn's record gains its weapon's applied mode, valid only where `active_weapon_archetype` is. A mode is one byte, its position in the weapon's list counted from 1, 0 for none. The owner-private weapon projection gains the quick slot.
 - **Versions.** `WIRE_VERSION`, `SNAPSHOT_VERSION` and the tuning epoch advance by one each, after the advances the clips brief takes. No message variant is added.

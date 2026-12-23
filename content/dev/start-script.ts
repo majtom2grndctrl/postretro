@@ -5,6 +5,7 @@ import {
   defineGhostStyle,
   defineMod,
   defineTriggerPool,
+  defineViewmodelMotion,
   getGameState,
   players,
   read,
@@ -168,6 +169,15 @@ export default defineMod({
     cycleCommitDwellMs: 128,
     blockDuringReload: false,
   },
+  // Subtle first-person weapon feel for every dev weapon. `lowered` and `vault`
+  // are left out so switches and climbs show the engine's own lower.
+  defaultViewmodelMotion: defineViewmodelMotion({
+    lookLag: { yaw: 2, pitch: 1.5, settleRate: 14 },
+    fireKick: { positionFromCenter: { forward: -0.03 }, rotation: { pitch: 1.5 }, tension: 18 },
+    landingKick: { positionFromCenter: { up: -0.04 }, rotation: { pitch: -2 }, tension: 12 },
+    reloadDip: { positionFromCenter: { up: -0.12 }, rotation: { roll: 12 }, easeIn: 0.2, easeOut: 0.2 },
+    idleDrift: { positionFromCenter: { right: 0.004, up: 0.006 }, frequency: 0.25 },
+  }),
   maps: mapCatalog,
   // Characters and runs the frontend keeps (scripts/frontend-saves.ts).
   saves: { characterSlots: CHARACTER_SLOTS, runSlots: RUN_SLOTS },

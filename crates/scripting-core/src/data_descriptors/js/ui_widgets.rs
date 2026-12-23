@@ -102,6 +102,8 @@ pub fn text_widget_from_js<'js>(
         id: get_optional_string_js(obj, "id")?,
         focus_neighbors: focus_neighbors_from_js(obj)?,
         font: get_optional_string_js(obj, "font")?,
+        font_weight: font_weight_from_js(obj)?,
+        font_style: font_style_from_js(obj)?,
         bind: text_bind_from_js(ctx, obj)?,
         style_ranges: style_ranges_from_js(ctx, obj)?,
         visible_when: predicate_opt_from_js(obj, "visibleWhen")?,

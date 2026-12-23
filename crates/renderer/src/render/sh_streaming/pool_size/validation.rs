@@ -56,11 +56,6 @@ pub(super) fn validate_fixed_storage_bindings(
         .ok_or(ShResidencyDrainError::SlotOverflow)?
         .max(4);
     validate_storage_buffer_size(indirection_bytes, limits, "streamed SH compose indirection")?;
-    validate_storage_buffer_size(
-        indirection_bytes,
-        limits,
-        "streamed SH sampled indirection mirror",
-    )?;
 
     if sources.indirect_delta.is_none() {
         validate_absent_sparse_carrier(base, limits, true)?;

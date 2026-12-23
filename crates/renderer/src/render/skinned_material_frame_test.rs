@@ -128,6 +128,8 @@ struct Slots {
     emissive: Option<[u8; 4]>,
     normal: Option<[u8; 4]>,
     emissive_strength: f32,
+    flicker: bool,
+    time: f32,
     smooth_style: bool,
     record_specular: bool,
 }
@@ -137,6 +139,8 @@ const BARE: Slots = Slots {
     emissive: None,
     normal: None,
     emissive_strength: 0.0,
+    flicker: false,
+    time: 0.0,
     smooth_style: false,
     record_specular: true,
 };
@@ -162,12 +166,13 @@ fn flat_texture(
     .1
 }
 
-/// Group-0 bytes: eye at (0, 0, 3), the style bit, everything else zero.
-fn camera_bytes(smooth_style: bool) -> Vec<u8> {
+/// Group-0 bytes: eye at (0, 0, 3), time and the style bit, everything else zero.
+fn camera_bytes(smooth_style: bool, time: f32) -> Vec<u8> {
     let mut bytes = vec![0u8; 128];
     for (i, value) in [0.0f32, 0.0, 3.0].iter().enumerate() {
         bytes[64 + i * 4..68 + i * 4].copy_from_slice(&value.to_ne_bytes());
     }
+    bytes[84..88].copy_from_slice(&time.to_ne_bytes());
     let flags: u32 = if smooth_style { 4 } else { 0 };
     bytes[124..128].copy_from_slice(&flags.to_ne_bytes());
     bytes
@@ -225,11 +230,16 @@ fn render(ctx: &GpuCtx, slots: Slots, entry: &str) -> (Vec<[f32; 4]>, Vec<[f32; 
             usage: wgpu::BufferUsages::UNIFORM,
         })
     };
-    let camera = uniform("camera", &camera_bytes(slots.smooth_style));
+    let camera = uniform("camera", &camera_bytes(slots.smooth_style, slots.time));
     let material = uniform(
         "material",
-        &postretro_render_cpu::material_plan::model_material_uniform_plan(slots.emissive_strength)
-            .uniform_bytes(postretro_render_cpu::surface_depth::SurfaceDepthQuality::On),
+        &postretro_render_cpu::material_plan::SubmeshMaterial {
+            texture: 0,
+            emissive_strength: slots.emissive_strength,
+            emissive_flicker: slots.flicker,
+        }
+        .uniform_plan()
+        .uniform_bytes(postretro_render_cpu::surface_depth::SurfaceDepthQuality::On),
     );
     let light = uniform("light", &light_bytes());
     let mut harness_bytes = vec![0u8; 16];
@@ -533,6 +543,29 @@ fn emissive_adds_strength_times_texel_on_both_targets() {
         ..glow
     };
     assert_eq!(render(&ctx, unlit, "fs_main").0, legacy);
+}
+
+#[test]
+fn emissive_flicker_moves_only_the_glow_and_reaches_bloom() {
+    let Some(ctx) = gpu_or_skip("emissive_flicker_moves_only_the_glow_and_reaches_bloom") else {
+        return;
+    };
+    let hot = Slots {
+        emissive: Some([255, 112, 0, 255]),
+        emissive_strength: 9.0,
+        flicker: true,
+        ..BARE
+    };
+    let (a, free) = render(&ctx, hot, "fs_main");
+    let (b, _) = render(&ctx, Slots { time: 0.05, ..hot }, "fs_main");
+    let (base, _) = render(&ctx, BARE, "fs_main");
+    assert_eq!(a, free);
+    assert!(a.iter().zip(&b).any(|(x, y)| (x[0] - y[0]).abs() > 1.0));
+    for (pixel, unlit) in a.iter().zip(&base) {
+        assert_eq!(pixel[2], unlit[2], "the blue channel has no glow");
+        let luminance = 0.2126 * (pixel[0] - unlit[0]) + 0.7152 * (pixel[1] - unlit[1]);
+        assert!(luminance > super::bloom::BLOOM_THRESHOLD);
+    }
 }
 
 // An authored normal slot tilts the shading normal: diffuse changes, and the

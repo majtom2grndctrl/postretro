@@ -4,9 +4,11 @@
 //! See: context/lib/testing_guide.md
 
 use super::super::exact_args::box_solid;
+use super::super::face_carry_tests::in_mod;
+use super::super::link_fixture::{assert_instances, mirror, quarter, rooms, turned};
 use super::super::tests::{Bench, json};
 use crate::map::document::Document;
-use crate::map::edit::translate::face_order;
+use crate::map::edit::transform::face_order;
 use crate::map::exact::{Point, Solid};
 use crate::map::output::Output;
 use crate::map::test_maps::{cuboid, entity, map, parse, plain, worldspawn};
@@ -390,7 +392,7 @@ fn booths_at(shift: f64, second: &str, extra: &[String]) -> String {
 const SHIFTED: &str = "1 0 0 200 0 1 0 0 0 0 1 0 0 0 0 1";
 
 #[test]
-fn linked_push_lands_once_in_each_instance_and_turned_or_locked_copies_refuse() {
+fn linked_push_lands_once_in_each_instance_and_a_locked_copy_refuses() {
     let before = booths(SHIFTED, &[]);
     let bench = Bench::new(&before);
     ok(&bench.run("push", &["brush[0,0,0..32,32,32]:+z", "16"]));
@@ -409,16 +411,6 @@ fn linked_push_lands_once_in_each_instance_and_turned_or_locked_copies_refuse() 
     let bench = Bench::new(&before);
     ok(&bench.run("push", &["kind:face", "texture:top", "16", "--all"]));
     assert_eq!(bench.text(), after);
-
-    // A quarter turn about z: the run refuses and names the link.
-    // The cube maps onto itself, so only the placement turns.
-    let turned = booths("0 -1 0 232 1 0 0 0 0 0 1 0 0 0 0 1", &[]);
-    let bench = Bench::new(&turned);
-    refuses(
-        &bench,
-        &["brush[0,0,0..32,32,32]:+z", "16"],
-        &["turned or mirrored", "link:booth"],
-    );
 
     // The copy lies in a locked region.
     let region = entity(
@@ -479,7 +471,7 @@ fn a_push_by_a_texture_not_found_warns() {
         ])
     );
 
-    let (_root, bench) = super::super::face_carry_tests::in_mod(&text, &["wall"]);
+    let (_root, bench) = in_mod(&text, &["wall"]);
     let output = bench.run("push", &args);
     ok(&output);
     assert_eq!(
@@ -487,4 +479,97 @@ fn a_push_by_a_texture_not_found_warns() {
         serde_json::json!([]),
         "{output:?}"
     );
+}
+
+/// A wedge 64 by 32 by 64 whose slope faces +x and up.
+fn wedge() -> String {
+    let sides: String = cuboid([0.0; 3], [64.0, 32.0, 64.0], ["stone/b"; 6])
+        .lines()
+        .enumerate()
+        // The box's +z and +x faces give way to the slope.
+        .filter(|(line, _)| ![3, 5].contains(line))
+        .map(|(_, line)| format!("{line}\n"))
+        .collect();
+    format!(
+        "{sides}( 64 0 0 ) ( 0 0 64 ) ( 64 32 0 ) stone/b [ 0 1 0 3 ] \
+         [ 0.7071067811865476 0 -0.7071067811865476 7 ] 0 1 0.5\n"
+    )
+}
+
+fn marked_box() -> String {
+    plain([0.0; 3], [64.0, 32.0, 16.0])
+        .replace("wall", "stone/a")
+        .replace("[ 0 -1 0 0 ] 0 1 1", "[ 0 -1 0 5 ] 0 0.5 2")
+}
+
+/// A push in one instance lands in a quarter-turned and a mirrored one:
+/// each copy is the pushed brush carried there, texels included, whichever
+/// instance the run names and however the face moves.
+#[test]
+fn push_lands_in_turned_instances() {
+    let placements = [quarter(), mirror()];
+    let points = [("light", "8 8 40"), ("player_spawn", "200 40 24")];
+    let text = rooms(&[marked_box(), wedge()], &points, &placements, &[]);
+    assert_instances(&text, points.len(), &placements);
+    let marked = "brush[0,0,0..64,32,16]";
+    for (face, how) in [
+        (format!("{marked}:+x"), vec!["16"]),
+        (format!("{marked}:+z"), vec!["-4"]),
+        (format!("{marked}:-y"), vec!["8"]),
+        // The quarter turn takes +x to +y, the mirror to -x.
+        ("brush[480,0,0..512,64,16]:+y".to_string(), vec!["16"]),
+        ("brush[-576,0,0..-512,32,16]:-x".to_string(), vec!["16"]),
+        // A sloped face, by a vector.
+        (
+            "brush[0,0,0..64,32,64]:(0.7071,0,0.7071)".to_string(),
+            vec!["--by", "16,0,0"],
+        ),
+    ] {
+        let (_root, bench) = in_mod(&text, &["stone/a", "stone/b"]);
+        let mut args = vec![face.as_str()];
+        args.extend(how);
+        args.push("--json");
+        let output = bench.run("push", &args);
+        ok(&output);
+        assert_eq!(json(&output)["notes"], serde_json::json!([]), "{face}");
+        assert_ne!(bench.text(), text, "{face}");
+        assert_instances(&bench.text(), points.len(), &placements);
+    }
+    // Which way the box grew.
+    let (_root, bench) = in_mod(&text, &["stone/a", "stone/b"]);
+    ok(&bench.run("push", &["brush[0,0,0..64,32,16]:+x", "16"]));
+    let document = parse(&bench.text());
+    assert!(solid(&document, 1, 0).same_as(&boxed("0,0,0", "80,32,16")));
+    assert!(solid(&document, 4, 0).same_as(&boxed("480,0,0", "512,80,16")));
+    assert!(solid(&document, 7, 0).same_as(&boxed("-592,0,0", "-512,32,16")));
+}
+
+/// A face and its copies in turned instances, selected together, push once
+/// each.
+#[test]
+fn a_face_selected_in_every_turned_instance_pushes_once() {
+    let placements = [quarter(), mirror()];
+    let ends = marked_box().replace("stone/a [ 0 1 0 0 ]", "stone/b [ 0 1 0 0 ]");
+    let text = rooms(&[ends], &[], &placements, &[]);
+    let (_root, bench) = in_mod(&text, &["stone/a", "stone/b"]);
+    ok(&bench.run("push", &["kind:face", "texture:stone/b", "16", "--all"]));
+    let document = parse(&bench.text());
+    assert!(solid(&document, 1, 0).same_as(&boxed("0,0,0", "80,32,16")));
+    assert_instances(&bench.text(), 0, &placements);
+}
+
+/// No exact motion carries an instance turned off the axes, or a copy
+/// 0.00005 from its place: the push refuses, names the link and writes
+/// nothing.
+#[test]
+fn a_push_refuses_an_inexact_instance() {
+    let thirty = turned(30.0, glam::DVec3::new(512.0, 0.0, 0.0));
+    let bench = Bench::new(&rooms(&[marked_box()], &[], &[quarter(), thirty], &[]));
+    let args = ["brush[0,0,0..64,32,16]:+z", "16", "--grid", "none"];
+    refuses(&bench, &args, &["quarter turn", "link:room"]);
+
+    let exact = rooms(&[marked_box()], &[], &[quarter()], &[]);
+    let off = exact.replace("( 480 ", "( 480.00005 ");
+    assert_ne!(off, exact);
+    refuses(&Bench::new(&off), &args, &["no exact motion", "link:room"]);
 }

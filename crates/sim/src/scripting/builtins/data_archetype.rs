@@ -2058,6 +2058,7 @@ mod tests {
                 credit_source: None,
                 viewmodel: None,
                 placement: None,
+                viewmodel_motion: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,

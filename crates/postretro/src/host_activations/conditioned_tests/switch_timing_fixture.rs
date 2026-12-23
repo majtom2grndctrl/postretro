@@ -40,6 +40,17 @@ impl Fixture {
         raise_ms: u32,
         link: LinkConfig,
     ) -> Self {
+        Self::with_switch_timing_and_client_content(lower_ms, raise_ms, link, |_| {})
+    }
+
+    /// The same, on a client whose own content differs from the host's as
+    /// `edit_client` leaves it.
+    pub(in crate::host_activations::conditioned_tests) fn with_switch_timing_and_client_content(
+        lower_ms: u32,
+        raise_ms: u32,
+        link: LinkConfig,
+        edit_client: impl FnOnce(&mut [postretro_entities::EntityTypeDescriptor]),
+    ) -> Self {
         let (ctx, entities) = dev_mod_descriptors();
         let mut first = descriptor_named(&entities, "reference_rifle");
         let mut second = first.clone();
@@ -66,11 +77,13 @@ impl Fixture {
             "switch-fourth".into(),
         ];
         let descriptors = vec![player, first.clone(), second, third, fourth];
+        let mut client_descriptors = descriptors.clone();
+        edit_client(&mut client_descriptors);
         let mut fixture = Self::with_snapshot_receive(
             ctx,
             ReceiveSetup {
-                host_descriptors: descriptors.clone(),
-                client_descriptors: descriptors,
+                host_descriptors: descriptors,
+                client_descriptors,
                 carried: None,
                 weapon: first.weapon.unwrap(),
                 hold_tuning: false,

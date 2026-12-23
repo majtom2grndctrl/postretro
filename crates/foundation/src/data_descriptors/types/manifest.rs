@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::data_descriptors::DescriptorError;
+use crate::data_descriptors::{DescriptorError, FontWeight};
 
 /// Mod-global switching policy. Omission preserves the original direct-select
 /// behavior: commits are immediate, wheel selection has no dwell, and reloads
@@ -63,9 +63,9 @@ pub struct ImpactEventDescriptor {
     pub policy: Vec<serde_json::Value>,
 }
 
-/// Theme tokens supplied by `ModManifest.theme`. Three
-/// category-scoped maps mirroring the engine theme tables (colors linear-RGBA,
-/// fonts → registered family name, spacing → logical px). Drained into a
+/// Theme tokens supplied by `ModManifest.theme`: category-scoped maps mirroring
+/// the engine theme tables (colors linear-RGBA, fonts → registered family name,
+/// font weights, spacing → logical px). Drained into a
 /// `ThemeDescriptor`, merged over `engine_default`, and installed via
 /// `Renderer::set_ui_theme` by the boot/level-load callers in `main.rs`.
 /// See: context/lib/ui.md §2.
@@ -73,13 +73,6 @@ pub struct ImpactEventDescriptor {
 pub struct ModThemeTokens {
     pub colors: HashMap<String, [f32; 4]>,
     pub fonts: HashMap<String, String>,
+    pub font_weights: HashMap<String, FontWeight>,
     pub spacing: HashMap<String, f32>,
-}
-
-/// Font assets declared by `ModManifest.fonts`: family name → TTF
-/// asset path. Installed into the font system via `register_ui_font` by the
-/// boot/level-load callers in `main.rs`. See: context/lib/ui.md §2.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct ModFontAssets {
-    pub families: HashMap<String, String>,
 }

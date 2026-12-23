@@ -1,6 +1,6 @@
 use num_bigint::BigInt;
 
-use super::{Q, Solid, Unsound, decimal, printed};
+use super::{ExactMotion, Plane, Point, Q, Solid, Unsound, decimal, printed};
 use crate::map::document::Document;
 use crate::map::test_maps::{HEADER, cuboid};
 
@@ -204,4 +204,74 @@ fn written_faces_print_exactly_and_refuse_a_face_no_printed_number_states() {
     let (piece, _) = wall.split(&cut);
     let error = super::faces(&piece.expect("a piece"), &[], surface).expect_err("unprintable");
     assert_eq!(error.vertex.0[0], q(1, 3));
+}
+
+/// Every signed permutation of the axes carries a solid as it carries its
+/// vertices: the planes are those of the moved vertices, outward, and the
+/// inverse brings the solid back.
+#[test]
+fn an_exact_motion_carries_planes_as_it_carries_points() {
+    let solid = Solid::of_brush(&brush(&crate::map::test_maps::planes_brush(
+        &[
+            ([-1.0, 0.0, 0.0], [0.0, 0.0, 0.0]),
+            ([0.0, -1.0, 0.0], [0.0, 0.0, 0.0]),
+            ([0.0, 0.0, -1.0], [0.0, 0.0, 0.0]),
+            ([1.0, 0.0, 0.0], [32.0, 0.0, 0.0]),
+            ([1.0, 1.0, 0.0], [32.0, 16.0, 0.0]),
+            ([0.0, 0.0, 1.0], [0.0, 0.0, 8.0]),
+        ],
+        "wall",
+    )));
+    let solid = solid.expect("a prism is sound");
+    let orders = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
+    let mut mirrors = 0;
+    for order in orders {
+        for signs in 0..8 {
+            let mut rows = [glam::DVec3::ZERO; 3];
+            for (at, row) in rows.iter_mut().enumerate() {
+                row[order[at]] = if signs >> at & 1 == 1 { -1.0 } else { 1.0 };
+            }
+            let linear = glam::DMat3::from_cols(rows[0], rows[1], rows[2]).transpose();
+            let motion = ExactMotion::turning(&linear)
+                .expect("a signed permutation")
+                .shifted_by(Point([q(1, 10), q(-7, 2), q(5, 1)]));
+            assert_eq!(motion.approx().rotation, linear);
+            assert_eq!(motion.mirrors(), linear.determinant() < 0.0);
+            mirrors += usize::from(motion.mirrors());
+            let moved = solid.moved(&motion);
+            for (plane, face) in moved.planes.iter().zip(&moved.faces) {
+                // Counter-clockwise from outside; a face line runs clockwise.
+                let line = [face[0].clone(), face[2].clone(), face[1].clone()];
+                assert_eq!(Plane::from_points(&line).as_ref(), Some(plane));
+            }
+            assert!(
+                Solid::from_planes(moved.planes.clone())
+                    .expect("a rigid copy is sound")
+                    .same_as(&moved)
+            );
+            let motion_back = motion.inverse();
+            assert!(moved.moved(&motion_back).same_as(&solid));
+        }
+    }
+    assert_eq!(mirrors, 24);
+}
+
+#[test]
+fn an_exact_motion_reads_no_other_turn() {
+    for degrees in [30.0_f64, 45.0, 89.99] {
+        let linear = glam::DMat3::from_rotation_z(degrees.to_radians());
+        assert_eq!(ExactMotion::turning(&linear), None, "{degrees}");
+    }
+    // A quarter turn as a cosine leaves it is one.
+    let linear = glam::DMat3::from_rotation_z(90.0_f64.to_radians());
+    let motion = ExactMotion::turning(&linear).expect("a quarter turn");
+    let x = Point([q(1, 1), q(0, 1), q(0, 1)]);
+    assert_eq!(motion.point(&x), Point([q(0, 1), q(1, 1), q(0, 1)]));
 }

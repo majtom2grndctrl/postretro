@@ -11,6 +11,8 @@ mod support;
 use support::{compile_dev_map, workspace_root};
 
 fn headless_dump(runspec: &std::path::Path, cpu_timing: Option<&str>) -> std::process::Output {
+    #[cfg(not(debug_assertions))]
+    support::compile_dev_start_script(&workspace_root());
     let mut command = Command::new(env!("CARGO_BIN_EXE_postretro-engine"));
     command
         .arg("--headless")
@@ -57,6 +59,22 @@ fn identical_batch_runs_are_byte_identical_whatever_the_cpu_timing_env() {
     for run in &runs[1..] {
         assert_eq!(run.stdout, runs[0].stdout, "batch dump bytes differ");
     }
+
+    // Same bake: the slots match the final pawn.
+    let document: serde_json::Value =
+        serde_json::from_slice(&runs[0].stdout).expect("stdout is one JSON document");
+    let pawn = &document["player"]["health"];
+    assert!(pawn["current"].is_number(), "spawner-test has a player");
+    assert_eq!(document["slots"]["player.health"], pawn["current"]);
+    assert_eq!(document["slots"]["player.maxHealth"], pawn["max"]);
+    // The tick itself publishes health, for impact policies to read. The wielded
+    // weapon reaches its slots only when the driver publishes them.
+    let wielded = &document["slots"]["player.weapon.current"];
+    assert!(
+        wielded.as_str().is_some_and(|name| !name.is_empty()),
+        "{wielded}"
+    );
+    assert_eq!(document["slots"]["player.weaponResource"], "ammo");
 }
 
 #[test]

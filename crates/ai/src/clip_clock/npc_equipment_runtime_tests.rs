@@ -265,6 +265,48 @@ fn npc_equipment_runtime_missing_swap_graph_and_timer_requests_count_start_tick_
     }
 }
 
+/// Re-read every weapon from its authored form without the switch durations.
+fn omit_switch_durations(scene: &mut Scene) {
+    for weapon in scene
+        .descriptors
+        .iter_mut()
+        .filter_map(|descriptor| descriptor.weapon.as_mut())
+    {
+        let mut authored = serde_json::to_value(&*weapon).unwrap();
+        for field in ["lowerMs", "raiseMs"] {
+            authored.as_object_mut().unwrap().remove(field).unwrap();
+        }
+        *weapon = serde_json::from_value(authored).unwrap();
+    }
+}
+
+#[test]
+fn npc_equipment_runtime_omitted_durations_take_the_defaults_and_authored_zero_stays_instant() {
+    // 150 ms is 9 ticks, the start tick included; 200 ms is 12 from the next.
+    // An instant switch swaps on its start tick and is ready on the one after.
+    for (omitted, swap, ready) in [(true, 8, 20), (false, 0, 1)] {
+        let graph = switch_graph(None, true);
+        let (mut scene, enemy) = switch_scene(&graph, &[], 0, 0, false);
+        if omitted {
+            omit_switch_durations(&mut scene);
+        }
+        for tick in 0..ready + 3 {
+            scene.tick();
+            assert_eq!(
+                (hand(&scene, enemy), phase(&scene, enemy)),
+                if tick < swap {
+                    (FIRST, Some(NpcEquipmentSwitchPhase::Lowering))
+                } else if tick < ready {
+                    (NEXT, Some(NpcEquipmentSwitchPhase::Raising))
+                } else {
+                    (NEXT, None)
+                },
+                "omitted={omitted} tick {tick}"
+            );
+        }
+    }
+}
+
 #[test]
 fn npc_equipment_runtime_reenter_same_owner_after_lower_expiry_uses_timer_not_old_event() {
     let graph = switch_graph(Some("drawn"), true);

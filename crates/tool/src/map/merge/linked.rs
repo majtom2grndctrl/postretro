@@ -1,5 +1,6 @@
 //! Linked-group instances: proof that they are rigid copies of each other,
-//! brush for brush, before and after a merge.
+//! brush for brush, before and after a merge, and the rigid [`Motion`] that
+//! carries one onto another.
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
@@ -171,14 +172,79 @@ fn parse_placement(text: &str) -> Option<DMat4> {
     Some(DMat4::from_cols_array(&rows).transpose())
 }
 
-/// A point of a copy moves to `rotation * point + translation` in the
-/// reference.
+/// `p → rotation * p + translation`, a rotation or mirror and a shift.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Motion {
     pub(crate) rotation: DMat3,
     pub(crate) translation: DVec3,
 }
 
 impl Motion {
+    /// The motion that only shifts, by `delta`.
+    pub(crate) fn shift(delta: DVec3) -> Self {
+        Self {
+            rotation: DMat3::IDENTITY,
+            translation: delta,
+        }
+    }
+
+    pub(crate) fn is_shift(&self) -> bool {
+        self.rotation == DMat3::IDENTITY
+    }
+
+    /// Whether it leaves every point in place.
+    pub(crate) fn is_still(&self) -> bool {
+        self.is_shift() && self.translation == DVec3::ZERO
+    }
+
+    /// Whether it turns a clockwise winding counter-clockwise.
+    pub(crate) fn mirrors(&self) -> bool {
+        self.rotation.determinant() < 0.0
+    }
+
+    pub(crate) fn point(&self, point: DVec3) -> DVec3 {
+        self.rotation * point + self.translation
+    }
+
+    pub(crate) fn inverse(&self) -> Self {
+        let rotation = self.rotation.inverse();
+        Self {
+            rotation,
+            translation: -(rotation * self.translation),
+        }
+    }
+
+    /// `self` after `first`.
+    pub(crate) fn after(&self, first: &Self) -> Self {
+        Self {
+            rotation: self.rotation * first.rotation,
+            translation: self.point(first.translation),
+        }
+    }
+
+    /// `self`, made in one frame, as it is in the frame `frame` carries that
+    /// one onto. A shift stays exactly a shift.
+    pub(crate) fn within(&self, frame: &Self) -> Self {
+        if self.is_shift() {
+            return Self::shift(frame.rotation * self.translation);
+        }
+        frame.after(self).after(&frame.inverse()).tidy()
+    }
+
+    /// The rotation with float noise below 1e-9 snapped off, so a quarter
+    /// turn reads as exact.
+    pub(crate) fn tidy(mut self) -> Self {
+        let mut columns = self.rotation.to_cols_array();
+        for value in &mut columns {
+            let rounded = value.round();
+            if (*value - rounded).abs() < 1e-9 {
+                *value = rounded;
+            }
+        }
+        self.rotation = DMat3::from_cols_array(&columns);
+        self
+    }
+
     /// `None` unless `rotation` is a rotation or mirror with no scale or
     /// shear.
     fn rigid(rotation: DMat3, translation: DVec3) -> Option<Self> {

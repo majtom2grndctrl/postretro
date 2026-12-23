@@ -1,13 +1,16 @@
-// Level resource queue writes: direct on the main thread at install, metered into bounded submits on the upload thread, staged into the frame batch in play.
+// Level resource queue writes: direct on the main thread at install, copied through its own staging into bounded submits on the upload thread, staged into the frame batch in play.
 // See: context/plans/done/level-load-pipeline/index.md (Off-main GPU creation) · context/plans/done/per-frame-upload-batching
+
+use std::ops::Range;
 
 use super::uploads::UploadQueue;
 
 /// The queue writes a level build issues. The raw queue implements it
-/// directly (main-thread installs and in-play growth); the upload thread's
-/// [`ChunkedWrites`](super::upload_thread::ChunkedWrites) meters every write
-/// and submits them in batches of at most
-/// [`UPLOAD_SUBMIT_CHUNK_BYTES`](super::upload_thread::UPLOAD_SUBMIT_CHUNK_BYTES);
+/// directly (main-thread installs); the upload thread's
+/// [`ChunkedWrites`](super::upload_writes::ChunkedWrites) copies every write
+/// through its own staging blocks and submits in batches of at most
+/// [`UPLOAD_SUBMIT_CHUNK_BYTES`](super::upload_writes::UPLOAD_SUBMIT_CHUNK_BYTES)
+/// and a bounded count of copies;
 /// the frame writer ([`UploadQueue`]) stages in-play writes, as a landed
 /// probe's map entry, into the frame's one batch.
 /// Every caller still needs a lifecycle class in the upload drift guard: the
@@ -23,14 +26,36 @@ pub(crate) trait QueueWrites {
         size: wgpu::Extent3d,
     );
 
-    /// The queue a `create_texture_with_data` stages its `bytes` of initial
-    /// data on, metered as one write. Only the creation chokepoint
-    /// (`GpuCreate::new_texture_with_data`) calls it.
-    fn queue_for_initial_data(&self, bytes: u64) -> &wgpu::Queue;
+    /// The writer a new texture's initial data goes through. Only the
+    /// creation chokepoint (`GpuCreate::new_texture_with_data`) calls it.
+    fn initial_data_writes(&self) -> &dyn QueueWrites;
+
+    /// Have every mip of `layers` read zero by the time the writer's work is
+    /// submitted, so the first frame to bind them clears nothing. Only for
+    /// layers nothing has written, of a texture with `COPY_DST`; a 3D texture
+    /// has one, its whole volume. Off the upload thread this does nothing:
+    /// they read zero there too, cleared by wgpu at their first use.
+    fn zero_new_layers(&self, _texture: &wgpu::Texture, _layers: Range<u32>) {}
+
+    /// [`Self::zero_new_layers`] for `range` of a buffer with `COPY_DST`, its
+    /// ends on the copy alignment.
+    fn zero_new_buffer(&self, _buffer: &wgpu::Buffer, _range: Range<u64>) {}
+}
+
+/// The raw queue holds a lock every submit takes, and leaves staging for a
+/// frame to free: the upload thread has its own writer.
+#[cfg(debug_assertions)]
+fn assert_off_the_upload_thread() {
+    assert!(
+        super::upload_writes::thread_writer().is_none(),
+        "the upload thread writes through its own writer, never the raw queue"
+    );
 }
 
 impl QueueWrites for wgpu::Queue {
     fn write_buffer(&self, buffer: &wgpu::Buffer, offset: wgpu::BufferAddress, data: &[u8]) {
+        #[cfg(debug_assertions)]
+        assert_off_the_upload_thread();
         wgpu::Queue::write_buffer(self, buffer, offset, data);
     }
 
@@ -41,10 +66,12 @@ impl QueueWrites for wgpu::Queue {
         data_layout: wgpu::TexelCopyBufferLayout,
         size: wgpu::Extent3d,
     ) {
+        #[cfg(debug_assertions)]
+        assert_off_the_upload_thread();
         wgpu::Queue::write_texture(self, texture, data, data_layout, size);
     }
 
-    fn queue_for_initial_data(&self, _bytes: u64) -> &wgpu::Queue {
+    fn initial_data_writes(&self) -> &dyn QueueWrites {
         self
     }
 }
@@ -91,7 +118,7 @@ impl QueueWrites for UploadQueue {
 
     /// Creation with initial data is an install's, never the frame's: it
     /// stays on the raw queue's timeline.
-    fn queue_for_initial_data(&self, _bytes: u64) -> &wgpu::Queue {
+    fn initial_data_writes(&self) -> &dyn QueueWrites {
         self.raw()
     }
 }

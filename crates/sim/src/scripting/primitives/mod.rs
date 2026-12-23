@@ -13,6 +13,7 @@ pub mod light;
 pub(crate) mod manifest;
 mod mesh_types;
 pub mod store;
+mod viewmodel_motion;
 pub(crate) mod world;
 
 use postretro_entities::ctx::ScriptCtx;
@@ -338,6 +339,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("intensity", "f32", "Linear multiplier on `color` that sets how bright the cast light is. Use a finite number of 0 or greater. Under the default `Linear` falloff, the near-field radiance on a surface is roughly `colorChannel * intensity` (bounded), and a surface blooms once that result exceeds the bloom threshold of 1.0 — so keep `intensity` at about 1.0 or below for a bright glow that does not bloom.")
         .field("falloffRange", "f32", "The distance in metres over which the light attenuates to zero. Use a finite number greater than 0.")
         .field("falloffModel?", "FalloffKind", "How the light attenuates with distance. Optional; defaults to `Linear`. `Linear` — bounded attenuation in `[0, 1]`, the default and least likely to bloom. `InverseDistance` — `1/d` falloff. `InverseSquared` — physically-accurate `1/d²` falloff; unbounded near the source so it blooms easily, use with care on fast or close projectiles.")
+        .field("flicker?", "bool", "When true, pulse the light in step with a model material using emissiveFlicker. The light is steady by default.")
         .finish();
     registry
         .register_type("ProjectileImpactLight")
@@ -466,6 +468,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("positionFromCenter?", "PlacementOffset", "Optional camera-relative position in metres: right/up/forward map to +X/+Y/-Z. Omit fields for 0.")
         .field("rotation?", "PlacementRotation", "Optional camera-relative rotation in degrees. Omit fields for zero rotation.")
         .finish();
+    viewmodel_motion::register_types(registry);
     registry
         .register_type("ActivationCharge")
         .doc("Optional charge timing, valid only with trigger `press`. Release before minMs cancels without firing or spending; full charge does not auto-fire.")
@@ -552,10 +555,11 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("viewmodel?", "String", "Optional content-relative model rendered as this weapon's first-person viewmodel. Must be non-empty, use forward slashes, and contain neither an absolute path nor parent traversal.")
         .field("sounds?", "WeaponSounds", "Optional sound keys for this weapon's events, played whoever wields it. Each key names a sound under the mod's `sounds/` directory without its extension (`sfx/pistol_fire`). Presentation only; resolved fire/impact keys accompany observer cues, while weapon tuning excludes sound keys.")
         .field("placement?", "WeaponPlacementDescriptor", "Optional per-weapon first-person placement. Position uses metres from screen center (right/up/forward map to +X/+Y/-Z) and rotation uses degrees. Whole-value resolution is per-instance (future) > this field > character (future) > mod `defaultWeaponPlacement` > legacy BASE_OFFSET with zero rotation. v1 supplies no character or per-instance placement. It never changes a third-person weapon mount (`mesh.mounts`).")
+        .field("viewmodelMotion?", "ViewmodelMotionDescriptor", "Optional first-person motion for this weapon, built with `defineViewmodelMotion`. Unlike `placement` each group resolves on its own: a group set here replaces the mod `defaultViewmodelMotion` group whole, an omitted one inherits it, and `false` turns it off. Presentation only; it never changes when the weapon may fire.")
         .field("muzzleOffset?", "[f32; 3]", "Optional model-local [x, y, z] offset in metres in the viewmodel's own frame. Omit it to spawn projectiles at the camera eye; when set, it moves the projectile spawn to the barrel while still converging on the crosshair. Author values come from the viewmodel rigid `muzzle` socket read.")
         .field("resource?", "WeaponResource", "Optional weapon resource tuning. Omit to preserve unlimited-fire behavior.")
-        .field("lowerMs?", "u32", "Lowering duration in milliseconds. Optional; defaults to 0, which repoints within the same tick.")
-        .field("raiseMs?", "u32", "Raising duration in milliseconds. Optional; defaults to 0.")
+        .field("lowerMs?", "u32", "Lowering duration in milliseconds, for every wielder. Optional; defaults to 150. 0 repoints within the same tick.")
+        .field("raiseMs?", "u32", "Raising duration in milliseconds, for every wielder. Optional; defaults to 200. 0 is ready on the next tick.")
         .field("blockDuringReload?", "bool", "Optional override of the mod-global switching rule. When present, it determines whether this weapon must finish reload activity before a switch can begin.")
         .field("modes?", "Vec<AttackMode>", "Optional attack modes this weapon offers, handles from `defineAttackMode`, in index order: `select_attack_mode_1` reaches the first. At most 10, each listed once. A mode overrides the weapon's lanes, reach, damage type and projectile; every other field stays weapon-wide. Empty or omitted, the weapon has no modes.")
         .field("defaultMode?", "AttackMode", "Optional mode a fresh instance starts in, a handle `modes` lists. Defaults to the first listed mode.")
@@ -1157,7 +1161,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .finish();
     registry
         .register_type("ThemeTokens")
-        .doc("Theme token maps supplied via `ModManifest.theme`. Three category-scoped maps: colors (linear-RGBA), fonts (registered family name), spacing (logical px). Each is optional; overrides merge per-token into the engine default.")
+        .doc("Theme token maps supplied via `ModManifest.theme`. Four category-scoped maps: colors (linear-RGBA), fonts (registered family name), font weights (whole numbers from 1 to 1000), spacing (logical px). Each is optional; overrides merge per-token into the engine default.")
         .field(
             "colors?",
             "ThemeColorMap",
@@ -1165,8 +1169,13 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         )
         .field(
             "fonts?",
-            "FontFamilyMap",
+            "ThemeFontMap",
             "Font tokens: token name → registered family name. Optional.",
+        )
+        .field(
+            "fontWeights?",
+            "ThemeFontWeightMap",
+            "Font weight tokens: token name → whole number from 1 to 1000. Optional. Text that names no weight draws at `regular` (engine default 400); `strong` (700) is the shared name for emphasis. A bad token warns and is skipped.",
         )
         .field(
             "spacing?",

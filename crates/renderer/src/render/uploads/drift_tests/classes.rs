@@ -31,19 +31,14 @@ pub(super) fn direct_class(site: &Site) -> Option<&'static str> {
             Some("guarded chokepoint")
         }
         // The upload thread's own queue timeline: it submits each job's staged
-        // writes before handing the job's result back.
-        ("render/upload_thread.rs", "", "flush_staged_writes")
+        // writes before handing the job's result back. It has no class for a
+        // raw write: every one copies from its staging blocks, since a texture
+        // write holds the lock every submit takes, and a buffer write leaves
+        // staging for a frame to free. Its callers stay classified below.
+        ("render/upload_writes.rs", "", "flush_staged_writes")
             if site.receiver == Receiver::RawQueue && site.method == "submit" =>
         {
             Some("off-main upload flush")
-        }
-        // Off-main level-build writes: the upload thread's metered writer
-        // stages each write on its raw queue and submits in bounded batches
-        // through `flush_staged_writes`. Its callers stay classified below.
-        ("render/upload_thread.rs", "ChunkedWrites", "write_buffer" | "write_texture")
-            if site.receiver == Receiver::RawQueue && site.method != "submit" =>
-        {
-            Some("off-main build write (metered, chunked submits)")
         }
         // The main thread's install writes: the raw queue implementing the
         // same router, writing at once (the frame's submit carries them).
@@ -52,9 +47,16 @@ pub(super) fn direct_class(site: &Site) -> Option<&'static str> {
         {
             Some("install write routing (direct)")
         }
+        // A new texture's initial data, through its creator's writer.
+        ("render/gpu_create.rs", "", "write_initial_data")
+            if site.receiver == Receiver::Named(QUEUE_WRITES.into())
+                && site.method == "write_texture" =>
+        {
+            Some("load (initial data of a new texture)")
+        }
         // A `test-seams` fault for the app's failure tests: one deliberately
         // invalid build write (past a buffer's end) through the upload
-        // thread's metered writer, compiled only with that feature.
+        // thread's writer, compiled only with that feature.
         ("render/level_build.rs", "", "write_past_buffer_end")
             if site.receiver == Receiver::Named(QUEUE_WRITES.into())
                 && site.method == "write_buffer" =>
@@ -87,27 +89,9 @@ pub(super) fn direct_class(site: &Site) -> Option<&'static str> {
         {
             Some("load (clean first generation)")
         }
-        // A growing lightmap pool's layers no slice copies, zeroed by an
-        // upload-thread job through its metered writer, a bounded count a
-        // drain, before the generation is offered to the frame thread.
-        ("lighting/lightmap/stream/textures.rs", "PoolTextures", "zero_layers")
-            if site.receiver == Receiver::Named(QUEUE_WRITES.into())
-                && site.method == "write_texture" =>
-        {
-            Some("off-main growth zeroing (upload thread, metered)")
-        }
-        // A growing SH generation's every dense layer and sparse range,
-        // zeroed by upload-thread jobs through their metered writer, at most
-        // the zero bound a job, before the generation reaches the frame
-        // thread (`sh_streaming/growth/lane.rs`).
-        ("render/sh_streaming/gpu/growth/generation.rs", "ZeroItem", "zero")
-            if site.receiver == Receiver::Named(QUEUE_WRITES.into()) =>
-        {
-            Some("off-main growth zeroing (upload thread, metered)")
-        }
         // A probe pool's install and eviction writes, issued through the
         // caller's writer: tiles, a slot's row and a probe's map entry on the
-        // raw queue at level install; an entry or a freed row alone on the
+        // level build's writer; an entry or a freed row alone on the
         // frame writer (`UploadQueue`, staged) where a streamed batch lands.
         (
             "render/reflection_probe_resources/pool.rs",

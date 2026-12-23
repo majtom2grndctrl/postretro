@@ -341,6 +341,7 @@ fn staged_frontend_commit_replaces_active_frontend_modal() {
             audio: Default::default(),
             switching: Default::default(),
             default_weapon_placement: None,
+            default_viewmodel_motion: None,
             entities: Vec::new(),
             factions: Default::default(),
             sentiment: Vec::new(),

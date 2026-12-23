@@ -147,9 +147,8 @@ impl App {
         // Full renderer initialization runs after the first visible logo frame
         // and completes BEFORE the splash clears and before any Frontend /
         // Loading-completion / Running / UI / scene path executes — AND before
-        // `run_deferred_mod_init`, whose mod-theme / mod-font install drains
-        // (`set_ui_theme` / `register_ui_font`) are full-ready renderer paths
-        // that touch `Renderer::full` and panic if it is not yet built
+        // `run_deferred_mod_init`, whose mod-theme install (`set_ui_theme`) is a full-ready
+        // renderer path that touches `Renderer::full` and panics if it is not yet built
         // (renderer_splash.rs full-ready guard). Session build is CPU-side state
         // and stays ahead of this; only the full-ready-dependent mod-init step
         // had to move behind it (boot_sequence §1, rendering_pipeline §7.8).

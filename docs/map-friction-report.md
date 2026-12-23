@@ -11,8 +11,8 @@ A record of what `postretro map` made hard during one task: a command you wanted
 
 Copy this block once per friction.
 
-- **What I wanted to do:** in the map's terms, as "turn the booth so its door faces the hall".
-- **The command I wanted:** as I would have typed it, as `postretro map rotate maps/e1m1.map group#212 z=90`.
+- **What I wanted to do:** in the map's terms, as "rest the crate on the platform below it".
+- **The command I wanted:** as I would have typed it, as `postretro map drop maps/e1m1.map 'group#212'`.
 - **What I ran instead:** each command in order, with its exit status.
 - **What it cost:** extra commands, a guess I had to check, or a step the author had to do in TrenchBroom.
 - **Output that misled me:** the line or field, what I took it to mean, and what it meant. Write "none" if nothing did.

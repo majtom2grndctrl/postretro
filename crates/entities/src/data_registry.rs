@@ -15,7 +15,8 @@ use super::data_descriptors::{
     TriggerEventDescriptor, TriggerPoolDescriptor, VolumeTriggerEventDescriptor,
 };
 use postretro_foundation::{
-    FluidRegistry, GhostStyleRegistry, ModMapEntry, WeaponPlacementDescriptor,
+    FluidRegistry, GhostStyleRegistry, ModMapEntry, ViewmodelMotionDescriptor,
+    WeaponPlacementDescriptor,
 };
 
 mod friendly_fire;
@@ -851,6 +852,10 @@ pub struct DataRegistry {
     /// content committed with descriptor snapshots and resolved at the render
     /// seam; never copied into session-local presentation state.
     pub default_weapon_placement: Option<WeaponPlacementDescriptor>,
+    /// Optional mod-global first-person motion profile. Engine-global content
+    /// like the placement default, resolved per group with a weapon's own.
+    /// Local presentation: never on the wire, in no digest.
+    pub default_viewmodel_motion: Option<ViewmodelMotionDescriptor>,
 }
 
 impl DataRegistry {
@@ -1170,6 +1175,13 @@ impl DataRegistry {
         self.default_weapon_placement = placement;
     }
 
+    /// Replace the mod-global first-person motion default as part of a
+    /// successful manifest snapshot commit. `None` clears a prior default when
+    /// the replacement manifest omits the field.
+    pub fn set_default_viewmodel_motion(&mut self, motion: Option<ViewmodelMotionDescriptor>) {
+        self.default_viewmodel_motion = motion;
+    }
+
     /// Replace the engine-global reaction definition snapshot as one complete
     /// commit. No dedupe: same-name collisions are preserved intentionally.
     pub fn replace_global_reactions(&mut self, reactions: Vec<ScopedReaction>) {
@@ -1273,6 +1285,7 @@ impl DataRegistry {
             && self.ghost_styles.is_empty()
             && self.maps.is_empty()
             && self.default_weapon_placement.is_none()
+            && self.default_viewmodel_motion.is_none()
             && self.npc_events.is_empty()
             && self.level_npc_events.is_empty()
             && self.default_npc_life_states.is_none()
@@ -2359,6 +2372,33 @@ mod tests {
 
         r.set_default_weapon_placement(None);
         assert_eq!(r.default_weapon_placement, None);
+    }
+
+    #[test]
+    fn default_viewmodel_motion_replaces_whole_manifest_value_and_survives_unload() {
+        use postretro_foundation::ViewmodelMotionGroup;
+
+        let mut r = DataRegistry::new();
+        r.set_default_viewmodel_motion(Some(ViewmodelMotionDescriptor {
+            fire_kick: Some(ViewmodelMotionGroup::Off),
+            ..Default::default()
+        }));
+        let replacement = ViewmodelMotionDescriptor {
+            lowered: Some(ViewmodelMotionGroup::Off),
+            ..Default::default()
+        };
+        r.set_default_viewmodel_motion(Some(replacement));
+        r.clear();
+        assert_eq!(
+            r.default_viewmodel_motion,
+            Some(replacement),
+            "a manifest replaces the earlier default whole, groups included"
+        );
+        assert!(!r.is_empty());
+
+        r.set_default_viewmodel_motion(None);
+        assert_eq!(r.default_viewmodel_motion, None);
+        assert!(r.is_empty());
     }
 
     #[test]

@@ -4,6 +4,11 @@
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
+/// Whether a glob reads any character of `text` as a wildcard.
+pub(crate) fn holds_wildcard(text: &str) -> bool {
+    text.contains(['*', '?'])
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Glob {
     pattern: Vec<char>,

@@ -77,7 +77,7 @@ impl GrowthSpec for ShGrowthSpec {
     }
 }
 
-/// The items the next zeroing job writes, from `first`: at most `bound`
+/// The items the next zeroing job covers, from `first`: at most `bound`
 /// bytes, at least one item.
 fn next_items(items: &[ZeroItem], first: usize, bound: u64) -> usize {
     let mut bytes = 0u64;
@@ -108,7 +108,7 @@ pub(in crate::render::sh_streaming) enum LaneEvent {
 /// One level's SH generation on its way: the shared lane, one key.
 pub(in crate::render::sh_streaming) struct GenerationLane {
     lane: growth_lane::GrowthLane<(), ShGrowthSpec>,
-    /// The most bytes one zeroing job writes, at least one item.
+    /// The most bytes one zeroing job covers, at least one item.
     zero_bound: u64,
     /// Bytes of the generation the upload thread reported zeroed and no
     /// drain has counted yet.
@@ -141,7 +141,7 @@ impl GenerationLane {
         }
     }
 
-    /// The most bytes one zeroing job writes (tests set their own).
+    /// The most bytes one zeroing job covers (tests set their own).
     #[cfg(test)]
     pub(in crate::render::sh_streaming) fn set_zero_bound(&mut self, bytes: u64) {
         self.zero_bound = bytes;

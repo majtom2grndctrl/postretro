@@ -508,6 +508,13 @@ export function defineWeaponPlacement(
   return desc;
 }
 
+/** Pure identity builder for a reusable first-person motion profile. The returned descriptor may be shared by weapon `viewmodelMotion` fields and `defineMod({ defaultViewmodelMotion })`; it performs no FFI or registration. */
+export function defineViewmodelMotion(
+  desc: import("postretro").ViewmodelMotionDescriptor,
+): import("postretro").ViewmodelMotionDescriptor {
+  return desc;
+}
+
 const MAGIC_SCHEMA_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 function schemaPath(parent: string, key: string): string {

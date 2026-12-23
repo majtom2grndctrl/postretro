@@ -79,10 +79,10 @@ pub(crate) struct CommandEntry {
 #[cfg(feature = "observability")]
 impl CommandEntry {
     /// Build the engine `MovementInput` for this command, supplying the
-    /// `facing_yaw` the driver derived from the active aim direction. Centralizes
-    /// the runspec-vocabulary → engine-input mapping so the driver never
-    /// hand-assembles a `MovementInput`.
-    pub(crate) fn movement_input(&self, facing_yaw: f32) -> MovementInput {
+    /// `(pitch, yaw)` the driver derived from the active aim direction.
+    /// Centralizes the runspec-vocabulary → engine-input mapping so the driver
+    /// never hand-assembles a `MovementInput`.
+    pub(crate) fn movement_input(&self, (facing_pitch, facing_yaw): (f32, f32)) -> MovementInput {
         let m = &self.movement;
         MovementInput {
             wish_dir: Vec2::new(m.wish_dir[0], m.wish_dir[1]),
@@ -94,13 +94,13 @@ impl CommandEntry {
             use_pressed: false,
             drop_pressed: false,
             facing_yaw,
-            facing_pitch: 0.0,
+            facing_pitch,
         }
     }
 }
 
 /// Movement intent, field-for-field mirroring the engine `MovementInput` (minus
-/// the driver-derived `facing_yaw`). Every field defaults to neutral so a
+/// the driver-derived facing). Every field defaults to neutral so a
 /// partial `movement` block reads cleanly.
 #[cfg(feature = "observability")]
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -145,6 +145,9 @@ pub(crate) struct DumpSpec {
     pub cap: usize,
     /// Whether the output document includes the per-tick event lists.
     pub events: bool,
+    /// Whether a batch document includes the state slots. A live document never
+    /// carries them.
+    pub slots: bool,
     /// Whether the output includes the baked cell-visibility relation.
     pub cell_visibility: bool,
     /// Live-only: the latest closed CPU stage timing window. Wall-clock timing
@@ -166,6 +169,7 @@ impl Default for DumpSpec {
             entities: None,
             cap: DEFAULT_DUMP_CAP,
             events: true,
+            slots: true,
             cell_visibility: false,
             cpu_timing: false,
             memory: false,
@@ -360,6 +364,7 @@ mod tests {
                 entities: None,
                 cap: 500,
                 events: true,
+                slots: false,
                 cell_visibility: true,
             },
         }
@@ -432,12 +437,13 @@ mod tests {
         assert!(!entry.fire);
         assert!(!entry.reload);
 
-        let input = entry.movement_input(0.25);
+        let input = entry.movement_input((-0.5, 0.25));
         assert_eq!(input.wish_dir, Vec2::ZERO);
         assert!(!input.jump_pressed);
         assert_eq!(
-            input.facing_yaw, 0.25,
-            "driver-supplied yaw threads through"
+            (input.facing_pitch, input.facing_yaw),
+            (-0.5, 0.25),
+            "driver-supplied facing threads through"
         );
     }
 

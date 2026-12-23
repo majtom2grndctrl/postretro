@@ -94,6 +94,12 @@ Validation follows the fluid policy above: a rule broken drops that fluid with a
 
 **Equipment set and gear declarations.** `defineEquipment` and `defineGear` are named by binding as damage types are: TS inserts the name at build and may pass it, and Luau passes it first. A set name is a deliberate exception to the ghost-style explicit-name rule, since a map's `equipment` key names it, as `crush_damage_type` names a damage type. Neither needs `defineMod` registration: load learns sets from the archetypes listing them and gear from those sets. A set body rides inlined in each listing descriptor, so one name is one body mod-wide, and differing bodies fail load naming both archetypes. A set names weapons by handle, an optional `wield`, gear and capacity overrides of declared literal layers. Contract: `entity_model.md` §2 (Equipment sets).
 
+**Sky declarations (decided, not yet built).** `postretro/sky` holds `defineSky`, `defineSkyLayer` and `defineSkyControl`, named by binding as damage types are. `skies.ts` (or `.luau`) at the mod root exports the mod's skies, and `materials.toml` names one. The build evaluates that module alone, in the script evaluator, with the clock and `Math.random` pinned; a development engine evaluates it the same way for live preview. One validator serves both.
+- `defineSkyLayer` takes a function and catches its error, returning a failed-layer note that costs one layer. Without that, a broken sky would throw in every level script that imports it, and the level would lose all its reactions.
+- A control is mod-shared and separate from any sky, so a level script imports only the controls. One name is one control; two start values warn and the first stands.
+- A property says what changes and a helper on it says what decides it: `glow: drivenBy(power)`. A new effect adds a property or a helper, never a flat key for each pairing.
+- Contract: `resource_management.md` §4.9.
+
 **Status declarations.** `defineStatus` declares a status kind, damage over time or a zero-damage marker, named by its binding as a damage type is. `defineMod({ statuses })` registers it; load fails past 64. A bad reference fails per surface as a bad damage-type reference does. Parameters are literals. `stacking: "refresh"`, the default, resets an instance's time left; `"stack"` also adds a stack up to `maxStacks`, and each tick deals `damage × stacks`. Impact policies apply and clear statuses through `impact.target.applyStatus(h)` and `impact.target.clearStatus(h)`; reaction subjects carry host-only `.applyStatus(h)` and `.clearStatus(h)`. A clear removes every instance of the kind, whoever applied it. Either verb skips a subject without health. A fluid applies its `status` each tick to a player pawn inside it. An application made outside a fixed tick takes effect at the next tick's start. `impact.target.hasStatus(h)` and a brain guard's `hasStatus(h)` hold while the entity carries `h`; `impact.status(h)` holds when the impact is a tick of `h`. An optional `presentation` attaches an emitter to each afflicted entity but the local pawn and plays a one-shot `tickSound` every `tickMs`. A handle's `.active` reads the local pawn's presence through the local-only slot `player.status.<name>`; it takes no `byPlayer`, and a player event rejects it as it does the other local-only slots (§12).
 
 **Mod render profile.** `ModManifest.render` is optional static mod data.
@@ -125,7 +131,8 @@ player setting.
 
 Data-script Luau VMs install the same mod-root `require` resolver as mod-init
 VMs. File-backed `require` keeps no cache: each call reads and evaluates the
-target `.luau` file.
+target `.luau` file. A player payload resolves them the same way, so it ships
+the mod's Luau files (`build_pipeline.md` §Shipped scripts).
 
 **Luau virtual SDK modules.** Short-lived require-enabled Luau VMs also install
 engine-owned virtual modules for `require("postretro")` and
@@ -540,6 +547,15 @@ trigger fires included, so it lands the next tick with no same-tick visibility.
 `setGhostAudio` is another target-less system reaction,
 from `postretro/audio`. Like ghost-link handle steps, it applies on the host
 at its next tick and replicates (`networking.md` §Current contract).
+
+**Sky control steps (decided, not yet built).** `control.set(value, { periodMs? })`
+ramps from the current value; `control.play({ periodMs })` runs 0 to 1 once and
+rests at 0. Both are target-less system reactions, applied on the host at its
+next tick. Unlike `setGhostAudio`, each call in a tick starts from what the
+last one left. A level load restores start values, and a `set` without
+`periodMs` from `levelLoad` lands before the host's first drawn frame; at a
+seam, `levelLoad` runs a few frames after the swap. An out-of-range argument
+warns and drops that step.
 
 **System steps.** Every system reaction is also a
 sequence step, unspread, and does what the same reaction does as a body on the

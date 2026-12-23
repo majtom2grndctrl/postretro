@@ -135,6 +135,13 @@ pub(super) fn descriptor_named(
 }
 
 impl Fixture {
+    /// The client's own content; empty for a fixture that installs none.
+    pub(super) fn client_descriptors(&self) -> &[EntityTypeDescriptor] {
+        self.receive
+            .as_ref()
+            .map_or(&[], |receive| &receive.client_descriptors)
+    }
+
     fn with_received_dev_weapon(canonical: &str) -> Self {
         let (ctx, entities) = dev_mod_descriptors();
         let weapon = descriptor_named(&entities, canonical);
@@ -468,7 +475,7 @@ impl Fixture {
         let Some(receive) = self.receive.as_mut() else {
             return;
         };
-        netcode::host_replicate(
+        let sampled = netcode::host_replicate(
             &self.host.borrow(),
             &receive.ctx.slot_table.borrow(),
             &Default::default(),
@@ -493,6 +500,9 @@ impl Fixture {
             &Default::default(),
             &Default::default(),
         );
+        // As the frame loop does, or a reload's projection would stay on its
+        // start for good.
+        sim::clear_owner_reload_feedback_for_weapons(&mut self.host.borrow_mut(), &sampled);
     }
 
     fn alternate_command(

@@ -374,6 +374,7 @@ mod tests {
                 credit_source: None,
                 viewmodel: None,
                 placement: Some(placement),
+                viewmodel_motion: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,
@@ -444,6 +445,7 @@ mod tests {
             credit_source: Some("weapon.test.reload".to_string()),
             viewmodel: None,
             placement: None,
+            viewmodel_motion: None,
             muzzle_offset: None,
             resource: Some(WeaponResource::Ammo(AmmoResource {
                 ammo_type: "bullets.light".to_string(),
@@ -5818,7 +5820,7 @@ mod tests {
     /// allowed or not; `None` returns it to `Normal`. The test world has no
     /// ledge, so the movement tick would abort the vault: each tick re-arms it,
     /// as the weapon stage reads the pawn as the tick starts.
-    fn set_vault(
+    pub(super) fn set_vault(
         registry: &Rc<RefCell<EntityRegistry>>,
         pawn: EntityId,
         vault: Option<(f32, bool)>,

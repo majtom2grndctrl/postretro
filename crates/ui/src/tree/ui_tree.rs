@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use cosmic_text::FontSystem;
+use crate::text::FontSystem;
 use taffy::prelude::{AvailableSpace, Display, NodeId, Size, TaffyTree};
 
 use super::super::descriptor::AnchoredTree;

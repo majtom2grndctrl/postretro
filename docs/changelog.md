@@ -47,9 +47,26 @@ someone holding the previous version's bundle takes.
    shot passes the body, where before it landed. Declare the row, e.g.
    `friendlyFire(raiders, raiders, { damage: 1 })`. Players are in the player
    faction, so co-op teammate damage is off by default.
+7. **Set `lowerMs` and `raiseMs` to 0 where a switch must be instant.** A
+   weapon that sets neither now takes 150 ms to lower and 200 ms to raise,
+   where it swapped at once before, and it cannot fire meanwhile. This holds for
+   NPCs' weapons too. See "Switching time" in `docs/scripting-reference.md`.
 
 ### Added
 
+- The first-person weapon moves. It lowers and raises on a switch, and lowers
+  while a climb blocks fire, with nothing to author. `viewmodelMotion` on a
+  weapon and `defaultViewmodelMotion` in `defineMod`, built with
+  `defineViewmodelMotion`, tune that and add look lag, fire and landing kicks,
+  a reload dip and an idle drift. See "First-person weapon motion" in
+  `docs/scripting-reference.md`.
+- Font weight and italics for UI text. `Text` takes `fontWeight`, a theme
+  token or a number, and `fontStyle: "italic"`. Themes gain a `fontWeight`
+  group with `regular` and `strong`, and Inter and JetBrains Mono now draw at
+  every weight they come in. A family in `fonts` may give one file per weight,
+  and its italics, or one variable font file. The family name you write is now
+  the one that counts, where a font whose own name differed was skipped before.
+  See "Font files" in `docs/scripting-reference.md`.
 - Friendly fire. `friendlyFire(from, to, { damage, knockback?, dispatch?,
   shots? })` rows and `friendlyFireDefaults` in `defineMod` decide what a hit
   between factions does, and whether its shot passes the body. The
@@ -92,6 +109,14 @@ someone holding the previous version's bundle takes.
   in every instance, turned and mirrored ones included. `show` on a face
   gives its alignment as numbers: texels per map unit and repeats across the
   face. See "Retexturing and aligning faces" in `docs/map-agent-guide.md`.
+- `postretro map` turns, mirrors and copies. `rotate` turns entities, brushes
+  and groups by quarter turns about the vertical, `mirror` flips them across
+  an axis plane, and `clone` copies them along a step, `--count` times. An
+  entity's facing turns with it, textures stay locked, and without `--about`
+  the pivot is TrenchBroom's. A copied group takes the ids TrenchBroom's
+  Duplicate gives, so a copy of a linked instance stays linked. A copy that
+  exactly duplicates another object, or that copies a locked region, refuses.
+  See "Turning, mirroring and cloning" in `docs/map-agent-guide.md`.
 - `--lightmap-first-generation <lightmap>,<mask>` starts each streamed
   level's lightmap and mask pools at those layer counts, so a camera-route run
   shows what a pool's growth, and the compactions after it, cost. A player
@@ -158,6 +183,10 @@ someone holding the previous version's bundle takes.
 - With `POSTRETRO_TELEMETRY`, each `sh_streaming_window` event counts the
   probe clusters that waited on the stream as `miss_stream` in `delta` and
   `total`.
+- A headless run's document has a `slots` section: the values in your mod's
+  stores and the `player.*` values a HUD binds to, after the last tick. Set
+  `"slots": false` in the runspec's `dump` to leave it out. See
+  `docs/agent-runs.md`.
 
 ### Changed
 
@@ -182,6 +211,12 @@ someone holding the previous version's bundle takes.
   of the `postretro.toml` above the map, where it took scale `1 1` before.
   Offset and rotation come from that table too. The report names each field's
   source. See "New-face alignment" in `docs/map-agent-guide.md`.
+- `postretro map`'s `brush --into`, `push`, `clip`, `carve` and `intersect`
+  land in every instance of a linked group turned by quarter turns or
+  mirrored, where such an instance refused the run before. One at any other
+  angle still refuses.
+- A `label:` term with a `*` or `?` that no label equals names the form that
+  matches many, `key:label=<glob>`, in every `postretro map` command.
 - `postretro map move` warns when a moved face's texture is not found, or
   its PNG cannot be read, since its offsets then wrap by 1. A moved Standard
   face's offsets are now the ones TrenchBroom 2026.2 writes; before, about one
@@ -191,9 +226,39 @@ someone holding the previous version's bundle takes.
   their baked direct light, which `prl-build` warns about when it withholds
   it, shows them under ambient and dynamic lights only; a second, older path
   stood in before.
+- `out_of_frame`, in a headless document and in a live channel's `dump`, names
+  more of what is missing. A headless run now says it has no UI, and names
+  these parts of play it skips: reactions to gameplay events, player events,
+  `wait`s, state crossings, commands to the app, player respawns, teleporter
+  commands, level seams, ghost links, a mover's auto-close, and the animation of
+  lights, fog volumes, emissive volumes and emitters. A live dump no longer lists
+  gaps that only a headless run has.
+- A headless run's dump changes on a level with a light or an animated model, or
+  whose NPCs use equipment sets or factions, since those now take effect (see
+  Fixed, below). Entity ids move up by the number of lights in the map. Record
+  any dump you compare against again.
 
 ### Fixed
 
+- A headless run now follows your mod's entity and faction declarations. NPCs
+  with an equipment set fire and switch their weapons, and sentiment and friendly
+  fire apply. Before, such an NPC fought as if unarmed, and every NPC treated the
+  player as an enemy.
+- Models animate in a headless run. An NPC draws, aims and flinches as in play,
+  shoots from its weapon's muzzle, and takes hits where its animated body is.
+  Before, every model stayed at its rest pose and an NPC shot from its eye.
+- A headless run has the map's lights as entities, as play does, so a script can
+  find and change them, and `out_of_frame` no longer lists `map_lights`. Before,
+  `getMapEntities("light")` found none, and every entity had a different id than
+  in play.
+- The player's body faces and aims where a headless run's `aim` points. Before,
+  it stayed aimed at yaw 0.
+- A headless run's `aim` straight up or down keeps the player's heading. Before,
+  it turned the player to face +z. A swimming player now dives or rises where
+  the `aim` points; before, they swam level.
+- An impact policy can change a per-player store value in a headless run, such
+  as XP paid for a kill. Before, the engine skipped the write and the value kept
+  its default.
 - In co-op, a joining player's shots can hit another player. In 0.3.0 they
   passed through every other player whose model carries no hit zones, whatever
   the mod allowed. The shot now meets the player's `health.hitbox`, and friendly
@@ -201,6 +266,14 @@ someone holding the previous version's bundle takes.
 - The reference `stance_reference_enemy` no longer picks up a corpse as its
   target again after leaving it. If you copied its behavior, add
   `candidateFilter: candidate.died.not()`.
+- A packaged Luau mod keeps its shared modules. `postretro dist` left out every
+  `.luau` file under `scripts/`, so a level script that required one loaded with
+  none of its behavior, and a start script that required one stopped the game
+  from starting. All of the mod's `.luau` files now ship, as readable source.
+  Package your game again to pick this up.
+- `postretro dist` ships the levels named in a file your `start-script.luau`
+  requires. Before, only paths written in the start script itself counted, and
+  the others were left out with no error.
 
 ## 0.3.0 — 2026-12-12
 

@@ -7,21 +7,26 @@ export type ThemeTokenTree<Leaf> = { [string]: Leaf | ThemeTokenTree<Leaf> }
 export type ThemeDefinition = {
   color: ThemeTokenTree<ThemeColorValue>?,
   font: ThemeTokenTree<string>?,
+  -- Whole numbers from 1 to 1000.
+  fontWeight: ThemeTokenTree<number>?,
   spacing: ThemeTokenTree<number>?,
 }
-export type TokenCategory = "color" | "font" | "spacing"
+export type TokenCategory = "color" | "font" | "fontWeight" | "spacing"
 export type ColorToken = { __postretroToken: "color", token: string }
 export type FontToken = { __postretroToken: "font", token: string }
+export type FontWeightToken = { __postretroToken: "fontWeight", token: string }
 export type SpacingToken = { __postretroToken: "spacing", token: string }
 export type DesignTokenTree<Token> = Token & { [string]: DesignTokenTree<Token> }
 export type DesignTokens = {
   color: DesignTokenTree<ColorToken>,
   font: DesignTokenTree<FontToken>,
+  fontWeight: DesignTokenTree<FontWeightToken>,
   spacing: DesignTokenTree<SpacingToken>,
 }
 export type DefinedTheme = {
   colors: { [string]: ThemeColorValue },
   fonts: { [string]: string },
+  fontWeights: { [string]: number }?,
   spacing: { [string]: number },
 }
 
@@ -99,6 +104,16 @@ local function fontLeaf(value: any, path: string): string?
   end
   if #value == 0 then
     error(`defineTheme: font.{path} must be a non-empty string`)
+  end
+  return value
+end
+
+local function fontWeightLeaf(value: any, path: string): number?
+  if type(value) ~= "number" then
+    return nil
+  end
+  if value % 1 ~= 0 or value < 1 or value > 1000 then
+    error(`defineTheme: fontWeight.{path} must be a whole number from 1 to 1000`)
   end
   return value
 end
@@ -225,22 +240,28 @@ function UiThemeSdk.defineTheme(theme: ThemeDefinition): DefinedTheme
   if rawget(rawTheme, "fonts") ~= nil then
     error("defineTheme: `fonts` is unsupported")
   end
+  if rawget(rawTheme, "fontWeights") ~= nil then
+    error("defineTheme: `fontWeights` is unsupported")
+  end
   if rawget(rawTheme, "tokens") ~= nil then
     error("defineTheme: `tokens` is unsupported")
   end
 
   local colors, colorTokens = flattenThemeGroup(rawTheme.color, "color", colorLeaf)
   local fonts, fontTokens = flattenThemeGroup(rawTheme.font, "font", fontLeaf)
+  local fontWeights, fontWeightTokens = flattenThemeGroup(rawTheme.fontWeight, "fontWeight", fontWeightLeaf)
   local spacing, spacingTokens = flattenThemeGroup(rawTheme.spacing, "spacing", spacingLeaf)
 
   local defined = {
     colors = colors,
     fonts = fonts,
+    fontWeights = if rawTheme.fontWeight ~= nil then fontWeights else nil,
     spacing = spacing,
   }
   designTokensByTheme[defined] = {
     color = colorTokens,
     font = fontTokens,
+    fontWeight = fontWeightTokens,
     spacing = spacingTokens,
   }
 

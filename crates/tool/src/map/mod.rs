@@ -64,6 +64,15 @@ USAGE:
       [--resolve <note>] [--force-lock] [--with-refs] [--json]
   postretro map move <file.map> <term>… <x,y,z> [--all] [--dry-run]
       [--resolve <note>] [--force-lock] [--with-refs] [--json]
+  postretro map rotate <file.map> <term>… <90|180|270> [--about x,y,z]
+      [--grid <step|none>] [--all] [--dry-run] [--resolve <note>]
+      [--force-lock] [--json]
+  postretro map mirror <file.map> <term>… <x|y|z> [--about <coordinate>]
+      [--grid <step|none>] [--all] [--dry-run] [--resolve <note>]
+      [--force-lock] [--json]
+  postretro map clone <file.map> <term>… --by <x,y,z> [--count <n>]
+      [--grid <step|none>] [--all] [--dry-run]
+      [--resolve <note>] [--force-lock] [--json]
   postretro map retexture <file.map> <term>… <texture> [--all] [--dry-run]
       [--resolve <note>] [--force-lock] [--json]
   postretro map rename-texture <old> <new> <file.map or directory>…
@@ -128,6 +137,12 @@ nothing):
             region:<name> removes every entity of the region
   move      move entities, brushes or groups by x,y,z, with texture lock;
             region:<name> moves every entity of the region
+  rotate    turn entities, brushes or groups by a quarter, half or
+            three-quarter turn about the vertical, facing included
+  mirror    flip entities, brushes or groups across the plane normal to an
+            axis, facing included
+  clone     copy entities, brushes or groups, each copy one --by step from
+            the last; --count gives how many
   retexture set the texture name on every selected face, keeping its
             alignment; a brush, entity, group or layer stands for its faces;
             in:<name> takes the region's members, region:<name> refuses
@@ -167,7 +182,7 @@ nothing):
 An edit leaves untouched objects byte for byte; a changed object prints as
 TrenchBroom prints it. An entity's `// brush N` comments renumber, and so do
 `// entity N` comments when the file's were TrenchBroom's exact 0..n sequence
-(a remove or an add shifts them). The file is replaced atomically; a
+(a remove, add or clone shifts them). The file is replaced atomically; a
 read-only file is refused. Save and close the map in TrenchBroom
 first, and reopen it after: TrenchBroom does not reload a file changed on disk.
 An edit reads the postretro.toml above the map, when there is one, for the
@@ -181,8 +196,9 @@ EXIT STATUS:
      regions, or get's key is missing), or --check found changes. An edit
      also refuses for a locked region, a map reference a rename or removal
      would leave, a light the compiler would refuse, a linked group that
-     cannot be edited alike, a file that changed on disk or is read-only,
-     or a postretro.toml above the map that does not read
+     cannot be edited alike, a vertex taken off the grid, a copy that
+     exactly duplicates another object, a file that changed on disk or is
+     read-only, or a postretro.toml above the map that does not read
   2  bad arguments, or a file that cannot be read as an editable map
      (the format is Standard or Valve 220)
 ";

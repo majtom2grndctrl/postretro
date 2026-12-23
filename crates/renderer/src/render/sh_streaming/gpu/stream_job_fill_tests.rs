@@ -30,7 +30,6 @@ fn storage(device: &GpuDevice, label: &'static str, words: u32) -> GpuBuffer {
 fn targets(device: &GpuDevice, fill: Option<SpanFill>, fill_min_spans: usize) -> ShStreamTargets {
     ShStreamTargets {
         compose_indirection: storage(device, "compose", WORDS),
-        sampled_indirection: storage(device, "sampled", WORDS),
         depth_moments: device.new_texture(&wgpu::TextureDescriptor {
             label: Some("moments"),
             size: wgpu::Extent3d {
@@ -60,7 +59,7 @@ fn targets(device: &GpuDevice, fill: Option<SpanFill>, fill_min_spans: usize) ->
 
 /// Every buffer the request writes, in a fixed order.
 fn buffers(targets: &ShStreamTargets) -> Vec<&GpuBuffer> {
-    let mut buffers = vec![&targets.compose_indirection, &targets.sampled_indirection];
+    let mut buffers = vec![&targets.compose_indirection];
     buffers.extend(targets.row_pairs.iter().map(|(_, buffer)| buffer));
     buffers.extend(&targets.mover_tables);
     buffers
@@ -119,7 +118,7 @@ fn land(
     uploads.set_record_cap(cap);
     write_word_request(&mut uploads, request, &targets, cap).expect("the request fits");
     let fills = uploads.fill_count();
-    let mut pool = StagingPool::default();
+    let mut pool = StagingPool::new(device);
     let upload_queue = UploadQueue::new(device, queue.clone(), true);
     let _ = uploads.submit_now(&mut pool, device, &upload_queue);
     let read = buffers(&targets)
@@ -159,7 +158,6 @@ fn request() -> WordRequest {
         ]
         .into(),
         compose: mixed_spans(0),
-        sampled: mixed_spans(5),
         moments: (0..40u32).map(|dense| (dense * 3, [1, 2, 3, 4])).collect(),
         mover_releases: [
             (MoverTable::Direct, 0),
@@ -183,24 +181,22 @@ fn a_word_request_lands_the_same_bytes_by_fill_or_by_copies() {
     let request = request();
     let (filled, fills) = land(&device, &queue, &request, Some(fill.clone()), 1);
     let (copied, no_fills) = land(&device, &queue, &request, None, 1);
-    // Row pairs of two families, both words buffers, both mover tables.
-    assert_eq!((fills, no_fills), (6, 0));
+    // Row pairs of two families, the compose words, both mover tables.
+    assert_eq!((fills, no_fills), (5, 0));
     assert!(filled == copied, "fill and copies land the same bytes");
 
-    let mut expected: Vec<Vec<u32>> = [WORDS, WORDS, ROWS * 2, ROWS * 2, CELLS, CELLS]
+    let mut expected: Vec<Vec<u32>> = [WORDS, ROWS * 2, ROWS * 2, CELLS, CELLS]
         .map(|words| vec![BACKGROUND; words as usize])
         .into();
-    for (buffer, spans) in [(0, &request.compose), (1, &request.sampled)] {
-        for (start, words) in spans.iter() {
-            expected[buffer][start as usize..start as usize + words.len()].copy_from_slice(words);
-        }
+    for (start, words) in request.compose.iter() {
+        expected[0][start as usize..start as usize + words.len()].copy_from_slice(words);
     }
     for &(section, row) in &request.row_clears {
-        let buffer = if section == 27 { 2 } else { 3 };
+        let buffer = if section == 27 { 1 } else { 2 };
         expected[buffer][row as usize * 2..row as usize * 2 + 2].fill(0);
     }
     for &(table, offset) in &request.mover_releases {
-        let buffer = if table == MoverTable::Direct { 4 } else { 5 };
+        let buffer = if table == MoverTable::Direct { 3 } else { 4 };
         expected[buffer][offset as usize / 4] = NO_BASE;
     }
     assert!(filled == expected, "the request's writes, in order");
@@ -223,11 +219,10 @@ fn overlapping_pieces_and_few_spans_keep_their_copies() {
         .map(|word| 100 + word)
         .chain([0, 0, 0, 77])
         .collect();
-    request.sampled.spans = vec![(40, 2)];
-    request.sampled.words = vec![0, 0];
+    request.row_clears = vec![(27, 40)];
     let (filled, fills) = land(&device, &queue, &request, Some(fill.clone()), 1);
     let (copied, _) = land(&device, &queue, &request, None, 1);
-    assert_eq!(fills, 1, "only the sampled buffer's zeroes fill");
+    assert_eq!(fills, 1, "only the row clear fills");
     assert!(filled == copied);
     assert_eq!(
         &filled[0][10..20],
@@ -235,5 +230,5 @@ fn overlapping_pieces_and_few_spans_keep_their_copies() {
     );
 
     let (_, fills) = land(&device, &queue, &request, Some(fill), 4);
-    assert_eq!(fills, 0, "one zero span is under a threshold of four");
+    assert_eq!(fills, 0, "one row clear is under a threshold of four");
 }

@@ -692,13 +692,8 @@ fn loading_frames_render_the_tree_over_the_splash_or_its_background() {
     let background_corner = background_corner.expect("the background image decodes");
     // The dev theme, merged as mod init installs it, so tokens resolve as in play.
     renderer.set_ui_theme(
-        postretro_ui::theme::UiTheme::engine_default().with_override(
-            &postretro_ui::theme::ThemeDescriptor {
-                colors: manifest.theme.colors.clone(),
-                fonts: manifest.theme.fonts.clone(),
-                spacing: manifest.theme.spacing.clone(),
-            },
-        ),
+        postretro_ui::theme::UiTheme::engine_default()
+            .with_override(&manifest.theme.clone().into()),
     );
 
     let mut app = test_app();

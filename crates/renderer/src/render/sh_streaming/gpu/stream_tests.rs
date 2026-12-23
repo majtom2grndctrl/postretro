@@ -180,11 +180,8 @@ impl Rig {
         }
     }
 
-    fn texel_words(&self) -> Vec<u32> {
-        texels(&self.f, &self.device, &self.queue)
-            .into_iter()
-            .map(texel_word)
-            .collect()
+    fn sampled_words(&self) -> Vec<u32> {
+        gpu_sampled_words(&self.f, &self.device, &self.queue)
     }
 
     /// Once everything has landed the GPU holds the mirrors.
@@ -196,12 +193,7 @@ impl Rig {
             "compose buffer = mirror"
         );
         assert_eq!(
-            gpu_sampled_words(&self.f, &self.device, &self.queue),
-            self.f.state.sampled_words,
-            "sampled buffer = mirror"
-        );
-        assert_eq!(
-            self.texel_words(),
+            self.sampled_words(),
             self.f.state.sampled_words,
             "moment texel B/A = sampled mirror"
         );
@@ -483,12 +475,13 @@ fn a_cluster_back_while_its_eviction_is_out_ends_resident_without_a_stale_zero()
     eprintln!("[ShStreamProof] re-requested and first-writing clusters resident; GPU");
 }
 
-/// AC 13 (P32, live case): a promotion whose bridged span covers words an
+/// AC 13 (P32, live case): a promotion whose words interleave with those an
 /// out eviction zeroes ends with the later state, and the mirror matches the
 /// GPU.
 #[test]
-fn a_promotion_bridging_words_an_out_eviction_zeroes_ends_with_the_later_state() {
-    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH stream bridged promotion") else {
+fn a_promotion_among_words_an_out_eviction_zeroes_ends_with_the_later_state() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH stream interleaved promotion")
+    else {
         return;
     };
     let mut rig = Rig::new(&device, raw, eight_clusters(), LandingPolicy::Bounded, WIDE);
@@ -499,13 +492,16 @@ fn a_promotion_bridging_words_an_out_eviction_zeroes_ends_with_the_later_state()
     assert_eq!(outcome.placed, [1]);
     let mut promoted = rig.dense_of(1);
     promoted.sort_unstable();
-    // Some word of cluster 0 lies inside a promotion bridge of cluster 1.
-    let bridged = zeroed.iter().any(|&dense| {
-        promoted.windows(2).any(|pair| {
-            pair[0] < dense && dense < pair[1] && pair[1] - pair[0] <= WORD_SPAN_MAX_GAP + 1
-        })
+    // Some word of cluster 0 lies between two of cluster 1's.
+    let interleaved = zeroed.iter().any(|&dense| {
+        promoted
+            .windows(2)
+            .any(|pair| pair[0] < dense && dense < pair[1])
     });
-    assert!(bridged, "the fixture interleaves the two clusters' words");
+    assert!(
+        interleaved,
+        "the fixture interleaves the two clusters' words"
+    );
 
     // Cluster 1's install lands as cluster 0 departs; the zeroing stays out.
     rig.wait_idle();
@@ -530,7 +526,7 @@ fn a_promotion_bridging_words_an_out_eviction_zeroes_ends_with_the_later_state()
         assert!(valid(rig.f.state.sampled_words[dense as usize]));
     }
     rig.assert_gpu_matches_mirror();
-    eprintln!("[ShStreamProof] bridged promotion over an out zeroing; GPU");
+    eprintln!("[ShStreamProof] interleaved promotion over an out zeroing; GPU");
 }
 
 /// A deterministic history: departures and installs over eight clusters,
@@ -603,19 +599,17 @@ fn no_sampleable_word_names_reused_storage_between_request_and_landing() {
                 .filter(|word| word.valid)
                 .map(|word| word.slot)
                 .collect();
-            let sampled = gpu_sampled_words(&rig.f, &rig.device, &rig.queue);
-            let texel_words = rig.texel_words();
+            let sampled = rig.sampled_words();
             for (dense, mirror) in state.sampled_words.iter().enumerate() {
-                for gpu in [sampled[dense], texel_words[dense]] {
-                    if valid(gpu) && gpu != *mirror {
-                        stale_seen += 1;
-                        assert!(state.stream_out() > 0, "a stale word only while out");
-                        let slot = decode_probe_indirection_word(gpu).slot;
-                        assert!(
-                            !live.contains(&slot),
-                            "probe {dense}: stale word names slot {slot}, reused by a landed install"
-                        );
-                    }
+                let gpu = sampled[dense];
+                if valid(gpu) && gpu != *mirror {
+                    stale_seen += 1;
+                    assert!(state.stream_out() > 0, "a stale word only while out");
+                    let slot = decode_probe_indirection_word(gpu).slot;
+                    assert!(
+                        !live.contains(&slot),
+                        "probe {dense}: stale word names slot {slot}, reused by a landed install"
+                    );
                 }
                 if state.stream_out() == 0 && valid(*mirror) {
                     assert!(live.contains(&decode_probe_indirection_word(*mirror).slot));

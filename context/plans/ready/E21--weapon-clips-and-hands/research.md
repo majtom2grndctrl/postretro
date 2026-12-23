@@ -39,7 +39,7 @@ Draw path
 - `MeshPaletteCacheKey` is `Entity`, `Attachment { holder, attachment_index }` or `Ghost`; none names the model. `SnapshotStore` keys fade snapshots by a bare seed, and the client's archetype-fallback viewmodel uses the pawn's id as its seed.
 - `plan_mesh_frame_plans` admits each priority's world instances before that priority's viewmodel instances. `holder_group` makes consecutive instances with one holder and plan a single atomic admission. `MAX_PALETTE_ENTRIES` bounds the frame.
 - Nothing culls the viewmodel plan by bounds (read, not run). Bodies out of view skip pose sampling and distant ones thin it.
-- `in-progress/E20--scripted-run-capture` records the viewmodel pass through `collect_viewmodel` at zero view-feel offsets, opt-in per capture.
+- `ready/E20--scripted-run-capture` records the viewmodel pass through `collect_viewmodel` at zero view-feel offsets, opt-in per capture.
 
 Content
 - `content/dev/models/cyberpunk_weapons/` holds c4, grenade, grenade_launcher, melee_baton, pistol, revolver, rifle, rpg, sci_fi_weapon, shotgun, smg and sniper. Each `model.gltf` is one rigid mesh with no skin and no clip. All but c4, grenade and melee_baton carry a `muzzle` socket on a child node; none has a grip socket. Pistol, rifle, rpg, sci_fi_weapon, shotgun and smg also hold an `exo_red.gltf` mount bake.

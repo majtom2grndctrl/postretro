@@ -7,11 +7,10 @@
 
 use glam::DVec3;
 
-use super::linked::carried_origin;
 use super::set::{assignment, owned, suggest, unwritable};
 use super::{Opening, Seams, Session, open, path_and_rest};
 use crate::map::document::{Brush, NodeId};
-use crate::map::edit::facing;
+use crate::map::edit::facing::{self, carried_origin};
 use crate::map::edit::ops::typed_vector;
 use crate::map::fgd::{self, ClassKind, ValueCheck};
 use crate::map::index::Index;
@@ -226,7 +225,7 @@ fn run(
                 }
             }
         }
-        let after = last_child(&session.index, target.into);
+        let after = last_child(&session.index, target.into, |_| true);
         let ids: Vec<NodeId> = target
             .taken
             .iter()
@@ -243,7 +242,6 @@ fn run(
         let position = match after {
             Some(id) => session
                 .run
-                .doc
                 .entity_position(id)
                 .map_or(usize::MAX, |at| at + 1),
             None => usize::MAX,
@@ -364,7 +362,7 @@ fn mirror(
             }
             place_point(session, &new, carried);
         }
-        match facing::turned(classname, &copy, counterpart.motion.linear) {
+        match facing::turned(classname, &copy, counterpart.motion.rotation) {
             Ok(None) => {}
             Ok(Some((key, value))) => match copy.iter_mut().find(|(name, _)| *name == key) {
                 Some(held) => held.1 = value,
@@ -416,8 +414,13 @@ fn into(session: &mut Session<'_>, typed: &str) -> Result<Option<Container>, Ref
 }
 
 /// The entity a new child of `container` follows: its last child at any
-/// depth in file order, or the container itself. `None` puts it last.
-fn last_child(index: &Index<'_>, container: Container) -> Option<NodeId> {
+/// depth in file order that is `there`, or the container itself. `None` puts
+/// it last.
+pub(super) fn last_child(
+    index: &Index<'_>,
+    container: Container,
+    there: impl Fn(NodeId) -> bool,
+) -> Option<NodeId> {
     let view = &index.view;
     let inside = |object: ObjectId| match container {
         Container::Group(group) => index.contains(group, object),
@@ -443,8 +446,9 @@ fn last_child(index: &Index<'_>, container: Container) -> Option<NodeId> {
             positions.push(held.source);
         }
     }
-    positions
+    positions.sort_unstable();
+    let ids = positions
         .into_iter()
-        .max()
-        .map(|position| view.document.entities[position].id)
+        .map(|position| view.document.entities[position].id);
+    ids.rev().find(|&id| there(id))
 }

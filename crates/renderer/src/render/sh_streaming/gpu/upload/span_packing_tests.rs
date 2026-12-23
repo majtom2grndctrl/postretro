@@ -115,32 +115,6 @@ fn depth_moment_rows_of_equal_extent_stack_into_one_region() {
 }
 
 #[test]
-fn sampled_word_uploads_scale_with_changed_probes() {
-    // Regression: promotion uploaded the complete sampled-word mirror for a few probes.
-    let mut words = vec![0; 4_096];
-    words[2] = 0x0002_0001;
-    words[3] = 0x0004_0003;
-    words[1_024] = 0x0006_0005;
-    let spans = pack_word_upload_spans(&words, [1_024, 2, 3, 1_024]).unwrap();
-
-    assert_eq!(
-        spans,
-        [
-            WordUploadSpan {
-                dense_start: 2,
-                bytes: u32_bytes(&[0x0002_0001, 0x0004_0003]),
-            },
-            WordUploadSpan {
-                dense_start: 1_024,
-                bytes: u32_bytes(&[0x0006_0005]),
-            },
-        ]
-    );
-    assert_eq!(spans.iter().map(|span| span.bytes.len()).sum::<usize>(), 12);
-    assert!(spans.iter().map(|span| span.bytes.len()).sum::<usize>() < words.len() * 4);
-}
-
-#[test]
 fn word_spans_bridge_short_gaps_from_the_mirror() {
     let mut words = vec![0; 4_096];
     words[10] = 0xa;

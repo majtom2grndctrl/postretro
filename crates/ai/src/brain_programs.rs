@@ -730,6 +730,7 @@ mod tests {
                 credit_source: Some("enemy.rifle".to_string()),
                 viewmodel: None,
                 placement: None,
+                viewmodel_motion: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,

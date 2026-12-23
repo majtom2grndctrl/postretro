@@ -150,6 +150,46 @@ fn apart() -> (SlotTimings, SlotTimings) {
     )
 }
 
+// The host had begun the first choice when the re-target reached it: it keeps
+// that lower's end, takes the re-target's own raise and refuses the first
+// choice while the client is still lowering.
+#[test]
+fn retarget_keeps_the_hosts_repoint_and_raises_by_its_own_declared_raise() {
+    let (client, host) = apart();
+    let mut fixture = Fixture::with_host_slots_timed_apart(client, host, mandated_link());
+    fixture.step(PRESS, selecting(1));
+    for tick in 91..95 {
+        fixture.step(tick, neutral());
+    }
+    fixture.step(95, selecting(2));
+    let mut refused_at = None;
+    let switch = wait_until_ready(&mut fixture, 2, 96, |fixture, tick| {
+        let (inventory, state, total_ms) = owner(fixture);
+        assert_eq!((state, total_ms), (WieldableState::Lowering, 600));
+        assert_eq!(inventory.switch_target, Some(2));
+        assert_eq!(inventory.switch_raise_ms, Some(500));
+        let outcomes = &fixture.switch_receive.as_ref().unwrap().raw_outcomes;
+        if let Some(&(_, id, accepted)) = outcomes.first() {
+            assert_eq!((id, accepted), (0, false));
+            refused_at.get_or_insert(tick);
+        }
+    });
+    let refused_at = refused_at.expect("the refusal lands before the repoint");
+    assert!(refused_at > 95 && refused_at < switch.repoint);
+    assert_eq!(
+        switch,
+        OwnerSwitch {
+            repoint: 125,
+            raise_ms: 500,
+            raised: 155,
+        }
+    );
+    fixture.idle(156, 100);
+    assert_eq!(fixture.host_selection_changes(), [(switch.repoint, 2)]);
+    assert_host_raise_ends(&fixture, 2, switch.raised);
+    fixture.assert_settled_selection(2, &["switch-origin", "switch-third"]);
+}
+
 // The chain's first answer names a slot the player already left. Rolling back
 // on it, or dropping the latch with it, would lose the re-target.
 #[test]

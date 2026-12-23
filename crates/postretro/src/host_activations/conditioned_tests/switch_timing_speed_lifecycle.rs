@@ -137,7 +137,7 @@ fn first_switch_runs_at_the_stats_speed_after_a_seeded_join() {
         let join = SpeedJoin {
             seed: Some(hands_seed(1.0)),
             payload_after_baseline,
-            edit: None,
+            ..Default::default()
         };
         let mut fixture = Fixture::with_switch_stat_join(TIMINGS, mandated_link(), join);
         let speeds = fixture.received_speeds();
@@ -155,7 +155,7 @@ fn first_switch_runs_at_the_stats_speed_after_a_late_seed() {
         let join = SpeedJoin {
             seed: None,
             payload_after_baseline,
-            edit: None,
+            ..Default::default()
         };
         let mut fixture = Fixture::with_switch_stat_join(TIMINGS, mandated_link(), join);
         assert_eq!(fixture.host_switch_speed(), 1.0);

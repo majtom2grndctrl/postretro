@@ -66,7 +66,7 @@ Rows are numbered in the brief's order. Test names are the ones to be written.
 | 13 Host times from the declared pair (P6, P8, P9) | `host_times_a_switch_from_the_declared_pair`: differing, 0, and out-of-range cases | achievable as stated |
 | 14 Host-local slot sets a remote client's speed; client gets neither slot nor expression | `host_local_slot_speed_reaches_only_its_owner` | achievable as stated |
 | 15 A speed change arriving mid-action (P12) | `speed_only_payload_cancels_and_rebuilds_nothing` | achievable as stated |
-| 16 Re-target with a different raise; superseded refusal (P3, P18) | `superseded_refusal_keeps_the_retarget_latch` | achievable as stated |
+| 16 Re-target with a different raise; superseded refusal (P3, P18) | `retarget_keeps_the_hosts_repoint_and_raises_by_its_own_declared_raise` (the host accepted the first choice), `superseded_refusal_keeps_the_retarget_latch` (it never could) | achievable as stated |
 | 17 Re-target after a forced repoint (P7) | `late_retarget_runs_its_own_declared_lower_and_raise` | achievable as stated |
 | 18 Resync ignores its duration fields (P10) | `resync_reads_no_durations` | achievable as stated |
 | 19 The shipped client's declaration | `shipped_declaration_carries_the_latched_pair`: ordinary, lower ending on the press tick, re-target, resync | achievable as stated |
@@ -91,7 +91,7 @@ The integrating executor owns shared contracts, seams, tests run and commits. Wo
 | 4 | Speeds and composition, each in its own module: the evaluator, a host-only component on the wielder, the tick-start step, the on-demand sites (spawn, seat bind, respawn, seed write), the hot-reload pass, the composition function. Rows 3 and 5 (table). | evaluator worker | 3 | done: `weapon_speed_tests`, `weapon_speed_surface_tests`, `composition_table`; the layer tests pass on the shared evaluator |
 | 5 | Host-started actions take the speed: local switch and reload, per-shell restart, a remote player's reload, NPC switches by script and by graph. Rows 1, 4–11, 21, 23 (host side). | sim worker | 2, 4 | done: `weapon_speed_tests/{action,npc,client_pass}`, `npc_switch_speed_tests`, harness `switch_timing_speed`; suites of the four touched crates green, no pinned tick edited |
 | 6 | Delivery and agreement: `weapon_switch_speed` in the payload, epoch 21, the client composing at the press, and every co-op and lifecycle row on the harness. Rows 12–24. | co-op worker | 5 | done: harness `switch_timing_speed_{agreement,delivery,latched,lifecycle}`, codec tests; combat-model 11, entities 411, netcode 1476, engine 3452 passed; three deliberate breaks each caught. The payload grew 26 bytes past one 1200-byte slice, so three netcode tests' idle pawns dropped their unused slide block |
-| 7 | Measure control bytes per second and the tick-start step, and report both. Row 25. | measurement worker | 6 | |
+| 7 | Measure control bytes per second and the tick-start step, and report both. Row 25. | measurement worker | 6 | done: ignored tests `switch_speed_control_bandwidth` and `weapon_speed_step_stress_by_npc_count`; figures under *Measured* |
 | 8 | `docs/scripting-reference.md`: `components.weaponSpeed` and the weapon timing baselines. Row 27. | docs worker | 5 | done: section, table rows and changelog; reread "When a speed applies" once 5 and 6 land |
 
 ## First slice result
@@ -99,3 +99,36 @@ The integrating executor owns shared contracts, seams, tests run and commits. Wo
 The host drops its own numbers at every site without disturbing a pinned ordering. Beyond the new tests, the whole `switch_timing` suite ran three times with the host's lower and raise forced to 0, 1 and 1500 ms through a throwaway switch, not committed: 38 of 39 tests held each time. The other, `conditioned_switch_during_raise_starts_a_fresh_lower_and_replaces_the_raise_gate`, copies the host's rows onto the client itself, so its client was retimed too and its hardcoded ticks moved; the host followed the client there as well.
 
 `context/lib` changes at landing: `entity_model.md` §Components, `scripting.md` §11, `networking.md` (§What gates, §Remote equip follows client ticks, §Version gates).
+
+## Measured
+
+Shared cloud container, 4 vCPUs, Xeon at 2.10 GHz: the times are not the owner's hardware. Byte counts do not depend on the machine.
+
+**Control bytes to the owning client** (renet datagrams; 60 resends a second is the ceiling, because speeds change at a tick start and production checks once per rendered frame):
+
+| Stat | Link | 4 weapons (9.9 kB payload) | 7 weapons (14.8 kB payload) |
+|---|---|---|---|
+| still | any | 0 | 0 |
+| moves once | perfect | 10 kB | 15 kB |
+| moves once | 75 ms each way | 20 kB | 30 kB |
+| moves every tick | perfect | 599 kB/s | 897 kB/s |
+| moves every tick | 75 ms each way | 1,199 kB/s | 1,794 kB/s |
+| moves every tick | 45–105 ms, 5% loss | 1,230 kB/s | 1,841 kB/s |
+
+A quiet downlink is about 9.4 kB/s in all. A slow link doubles the figure because Control resends what is unacknowledged after 100 ms, as it does for every tuning send.
+
+A stat that moves rarely (gear, levels) costs little. One that moves continuously, such as a decaying buff read by `switch`, is out of line with today's control traffic. Options for the owner, none built:
+
+1. Nothing, plus a line in the scripting reference against reading a continuously moving value in `switch`.
+2. Cap resends of a speed-only change, always sending the last value and never delaying any other change. At 10 a second the cost is a sixth. Late speeds are safe: the host follows the declared pair.
+3. A small speed-only message. It nearly removes the cost, and adds a protocol message that needs ordering against the payload.
+
+**Tick-start step**, release build, 20,000 ticks, three runs, 1,000 unrelated entities present; median / p99 in µs, worst run:
+
+| NPCs with an expression | Global read | Own `@state` read | Layer step, same entities |
+|---|---|---|---|
+| 32 | 5.6 / 17 | 6.9 / 22 | 53 / 81 |
+| 128 | 16 / 39 | 22 / 46 | 84 / 132 |
+| 512 | 62 / 111 | 87 / 152 | 206 / 305 |
+
+512 NPCs cost 0.5% of a 16.667 ms tick at the median, so evaluating every NPC stands.

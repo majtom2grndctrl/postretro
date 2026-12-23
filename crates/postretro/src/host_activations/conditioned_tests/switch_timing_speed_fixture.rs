@@ -8,7 +8,7 @@ use postretro_entities::{
     SlotTable, SlotType, SlotValue,
 };
 use postretro_foundation::{IrNode, IrValue, NumberOrIr, Seat, WeaponSpeedDescriptor};
-use receive_alternate::{HostJoinSeed, HostSession, dev_mod_descriptors};
+use receive_alternate::{HostJoinSeed, HostSession, descriptor_named, dev_mod_descriptors};
 use sim::EquipDurations;
 
 pub(super) const HANDS: &str = "skills.quickHands";
@@ -110,6 +110,9 @@ pub(super) struct SpeedJoin {
     pub(super) payload_after_baseline: bool,
     /// Edits both peers' descriptors before anything spawns.
     pub(super) edit: Option<DescriptorEdit>,
+    /// Dev-mod weapons the player carries, as authored, in place of the four
+    /// timed rifles. Empty keeps the rifles.
+    pub(super) loadout: &'static [&'static str],
 }
 
 impl Fixture {
@@ -127,6 +130,12 @@ impl Fixture {
     ) -> Self {
         let (client_ctx, entities) = dev_mod_descriptors();
         let mut descriptors = switch_descriptors(&entities, timings);
+        if !join.loadout.is_empty() {
+            descriptors[0].inventory.as_mut().unwrap().loadout =
+                join.loadout.iter().map(ToString::to_string).collect();
+            let carried = join.loadout.iter();
+            descriptors.extend(carried.map(|name| descriptor_named(&entities, name)));
+        }
         if let Some(edit) = join.edit {
             edit(&mut descriptors);
         }

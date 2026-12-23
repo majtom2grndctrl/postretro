@@ -923,6 +923,8 @@ mod shipped;
 mod speed;
 #[path = "switch_timing_speed_agreement.rs"]
 mod speed_agreement;
+#[path = "switch_timing_speed_bandwidth.rs"]
+mod speed_bandwidth;
 #[path = "switch_timing_speed_delivery.rs"]
 mod speed_delivery;
 #[path = "switch_timing_speed_fixture.rs"]

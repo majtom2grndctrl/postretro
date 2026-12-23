@@ -39,6 +39,7 @@ use crate::scripting::builtins::npc_equipment::resolved_weapon_names;
 mod action_timing_tests;
 mod client_pass_tests;
 mod npc_timing_tests;
+mod step_stress_tests;
 
 const DT: f32 = 1.0 / 60.0;
 

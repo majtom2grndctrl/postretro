@@ -14,7 +14,7 @@ fn fixture(assistable: bool) -> ScriptCtx {
     let descriptor: PlayerMovementDescriptor = serde_json::from_value(serde_json::json!({
         "capsule": { "radius": 0.4, "half_height": 0.8, "eye_height": 0.5 },
         "ground": { "speed": { "walk": 7.0, "run": 11.0, "crouch": 3.0 }, "accel": 10.0, "step_height": 0.3, "max_slope": 45.0, "friction": 8.0, "stop_speed": 2.5 },
-        "air": { "forward_steer": 0.0, "accel": 0.7, "max_control_speed": 0.5, "bunny_hop": false, "jumps": 0, "jump_velocity": 5.5, "jump_ceiling": 0.0 },
+        "air": { "forward_steer": 0.0, "accel": 0.7, "max_control_speed": 0.5, "bunny_hop": false, "jumps": 0, "jump_velocity": 5.5, "climb_jump_cap": 5.5, "jump_ceiling": 0.0 },
         "fall": { "terminal_velocity": 40.0 }, "stuck_stop_enabled": true, "stuck_stop_threshold": 0.001
     })).unwrap();
     let mut movement = PlayerMovementComponent::from_descriptor(&descriptor);

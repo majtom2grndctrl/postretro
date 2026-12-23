@@ -32,6 +32,7 @@ Path and source:
 - "`Fragment` already sees each triangle's normal" → `rasterize` drops it before `Fragment`. The gradient travels through `Fragment`, `Span` and `WalkGrid`.
 - "`0` for ground no taller than a step" → the bake sees loose triangles, so a tall face split in two reads short. A pass groups edge-touching coplanar triangles first.
 - `NavParams` default from foundation → `level-compiler` has `foundation` as a test dependency only. It becomes a normal one, which points down the graph; `crate-graph.md` is regenerated. `NAVMESH_STAGE_VERSION` goes to 8.
+- The bigger tuning payload moved every seeded packet draw in the netcode harness, and no longer fits one datagram there. Three tests leaned on that by luck: one now looks for a seed that shows its case, one joins with a pared-down player, and one keeps its deck reversals under the 3 m that snap by design. Task 5 grows the payload again and should not disturb them.
 - An enemy at rest on a ramp crept downhill about 6 mm/s, since the separation nudge runs along the contact normal. A followed floor now nudges straight up.
 - Exact 50° and 70° → one angle comparison with a small fixed tolerance lives beside the slopes type, and motion, routes and bake all use it.
 - "`EntityTypeComponents` can be a union" → it is generated, from `primitives/entity_types.rs`, and the generator has no union of objects yet. The union is added there for TypeScript, and for Luau if its analyzer accepts one.
@@ -118,7 +119,7 @@ Phase one is 1–4, phase two 5–7, phase three 8–15. "Delegated" means one w
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
 | 1 | Follow, for players and enemies, plus the co-op rows follow can meet | integrating executor | — | done: P, A, N; seven of ten P tests fail on b8770db0's substrate; slide and swim guards hold its figures; ramp, stair and step-up tracks re-recorded, the mover trace holds |
-| 2 | Landing keeps speed; the pre-intent face stage; `air.climbJumpCap` through both languages, types, tuning payload and epoch 22 | delegated | 1 | |
+| 2 | Landing keeps speed; the pre-intent face stage; `air.climbJumpCap` through both languages, types, tuning payload and epoch 22 | integrating executor | 1 | done: `slope_launch_tests.rs`, `movement_climb_jump.rs` in both languages, the re-blessed payload fixture; the ramp track is re-recorded, since its first tick is a landing |
 | 3 | Stairs: sampled step-up and its contact-height limit; answer the narrow-tread question; re-record traces | delegated | 1 | |
 | 4 | Dev course map: ramps, stairs, curbs, crest, barrier wall, README and menu entry; floor above world height 0 | delegated, beside 2 or 3 | — | |
 | 5 | Descriptors: `slopes`, the shared entries, the NPC block, leftovers rejected, both parsers, generated types, dev content | delegated | 2 | |

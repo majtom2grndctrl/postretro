@@ -540,6 +540,7 @@ fn shooter_movement_descriptor() -> PlayerMovementDescriptor {
             bunny_hop: false,
             jumps: 1,
             jump_velocity: 5.0,
+            climb_jump_cap: 5.0,
             jump_ceiling: 2.0,
         },
         fall: FallParams {

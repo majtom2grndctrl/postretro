@@ -228,6 +228,7 @@ mod tests {
                 bunny_hop: true,
                 jumps: 2,
                 jump_velocity: 5.5,
+                climb_jump_cap: 3.25,
                 jump_ceiling: 1.5,
             },
             fall: FallParams {
@@ -614,6 +615,7 @@ mod tests {
         );
         let movement = decoded.movement.unwrap();
         assert_eq!(movement.capsule.spacing_radius, Some(0.6));
+        assert_eq!(movement.air.climb_jump_cap, 3.25);
         assert!((movement.knockback.air_drag - 3.0).abs() < 1.0e-6);
         assert!((movement.knockback.control - 0.4).abs() < 1.0e-6);
         let dash = movement.dash.as_ref().unwrap();

@@ -126,8 +126,10 @@ pub fn restore_carried_layers(
 /// and the mode it applies; an epoch-19 client would predict every weapon in
 /// its own primary and send numbers the host never interned. 21: the movement
 /// descriptor's `capsule` gains `spacing_radius`; an epoch-20 client would drop
-/// it and predict its pawn nearer to a teammate than the host lets it.
-pub const TUNING_PAYLOAD_EPOCH: u32 = 21;
+/// it and predict its pawn nearer to a teammate than the host lets it. 22: the
+/// movement descriptor's `air` gains `climb_jump_cap`; an epoch-21 client would
+/// predict its uphill jumps lower than the host launches them.
+pub const TUNING_PAYLOAD_EPOCH: u32 = 22;
 
 /// Host-resolved values for one occupied wieldable slot.
 ///

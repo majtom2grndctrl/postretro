@@ -167,28 +167,20 @@ pub(super) fn integrate_collision(
     // obstacle is in front AND a walkable surface sits beneath the lifted
     // position. Pure walls skip the lift to avoid intra-tick camera jitter.
     let horiz_vel = Vec3::new(component.velocity.x, 0.0, component.velocity.z);
-    // Grounded motion keeps to the surface. A swimmer's floor and a vault's path
-    // are not footing, and a body leaving the ground follows nothing.
-    let follows = previous_ground.is_grounded()
-        && component.is_grounded()
-        && !jumped
-        && !matches!(
-            component.movement_state,
-            MovementState::Swim { .. } | MovementState::Vault { .. }
-        );
+    // Motion keeps to the floor it meets, landing included. A swimmer's floor
+    // and a vault's path are not footing.
+    let keeps_to_floor = !matches!(
+        component.movement_state,
+        MovementState::Swim { .. } | MovementState::Vault { .. }
+    );
     // The face the body is following, from the tick-start pose until the sweep
-    // meets another floor.
-    let mut followed = follows
-        .then(|| {
-            surface_follow::carrying_slope(
-                collision,
-                body,
-                current_pos,
-                horiz_vel,
-                component.cos_walkable,
-            )
-        })
-        .flatten();
+    // meets another floor. A body leaving the ground follows nothing.
+    let mut followed =
+        (keeps_to_floor && previous_ground.is_grounded() && component.is_grounded() && !jumped)
+            .then(|| {
+                surface_follow::carrying_slope(collision, body, current_pos, component.cos_walkable)
+            })
+            .flatten();
     if component.is_grounded()
         && let Some(lifted) =
             swept::step_up(collision, body, current_pos, horiz_vel, remaining_dt, step)
@@ -260,9 +252,10 @@ pub(super) fn integrate_collision(
                     // before the projection lets the dot product
                     // re-introduce a small non-zero y component
                     // (= -normal.y * (vx*nx + vz*nz)) on the next iteration.
-                    if follows {
-                        // A following body turns onto the new floor instead,
-                        // and no layer loses horizontal speed to it.
+                    if keeps_to_floor {
+                        // The body turns onto the new floor instead, and no
+                        // layer loses horizontal speed to it. A straight drop
+                        // has none to turn, so it gains none.
                         component.velocity.y = 0.0;
                         followed = surface_follow::is_sloped(normal).then_some(normal);
                         if let Some(face) = followed {

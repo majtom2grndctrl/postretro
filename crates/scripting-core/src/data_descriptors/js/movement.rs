@@ -90,6 +90,10 @@ pub fn movement_descriptor_from_js<'js>(
             field: "jumpCeiling",
         });
     }
+    let jump_velocity = validate_non_negative_finite(
+        get_required_f32_js(&air_obj, "jumpVelocity")?,
+        "movement.air.jumpVelocity",
+    )?;
     let air = AirParams {
         forward_steer: validate_in_range_finite(
             get_required_f32_js(&air_obj, "forwardSteer")?,
@@ -107,10 +111,11 @@ pub fn movement_descriptor_from_js<'js>(
         )?,
         bunny_hop: get_required_bool_js(&air_obj, "bunnyHop")?,
         jumps,
-        jump_velocity: validate_non_negative_finite(
-            get_required_f32_js(&air_obj, "jumpVelocity")?,
-            "movement.air.jumpVelocity",
-        )?,
+        jump_velocity,
+        climb_jump_cap: match get_optional_f32_js(&air_obj, "climbJumpCap")? {
+            Some(v) => validate_non_negative_finite(v, "movement.air.climbJumpCap")?,
+            None => jump_velocity,
+        },
         jump_ceiling: if jumps > 0 || jump_ceiling_present {
             get_required_f32_js(&air_obj, "jumpCeiling")?
         } else {

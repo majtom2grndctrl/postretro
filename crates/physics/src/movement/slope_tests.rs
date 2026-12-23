@@ -16,30 +16,31 @@ use super::{MovementInput, tick_with_immersion};
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider, MoverPose, MoverPoseSource};
 use crate::collision::{CollisionWorld, SKIN_DISTANCE};
 
-const DT: f32 = 1.0 / 60.0;
-const ENV: EnvironmentView<'static> = EnvironmentView::level_only(-20.0);
+pub(super) const DT: f32 = 1.0 / 60.0;
+pub(super) const ENV: EnvironmentView<'static> = EnvironmentView::level_only(-20.0);
 
 /// Quarter turns and headings between them, so no result leans on an axis.
-const HEADINGS_DEG: [f32; 5] = [0.0, 27.0, 90.0, 135.0, 211.0];
+pub(super) const HEADINGS_DEG: [f32; 5] = [0.0, 27.0, 90.0, 135.0, 211.0];
 
 /// The dev player's ground tuning, standing on anything up to 70 degrees.
-fn runner() -> PlayerMovementDescriptor {
+pub(super) fn runner() -> PlayerMovementDescriptor {
     let mut desc = descriptor();
     desc.capsule.radius = 0.2;
     desc.ground.accel = 15.0;
     desc.ground.step_height = 0.5;
     desc.ground.max_slope = 70.0;
     desc.air.jump_velocity = 6.86;
+    desc.air.climb_jump_cap = 6.86;
     desc
 }
 
 /// Uphill for a ramp built along +X and turned by `yaw_deg`.
-fn uphill(yaw_deg: f32) -> Vec3 {
+pub(super) fn uphill(yaw_deg: f32) -> Vec3 {
     Quat::from_rotation_y(yaw_deg.to_radians()) * Vec3::X
 }
 
 /// Input pushing along the world direction `dir`, facing down -Z.
-fn push(dir: Vec3, running: bool) -> MovementInput {
+pub(super) fn push(dir: Vec3, running: bool) -> MovementInput {
     MovementInput {
         running,
         ..walk(Vec2::new(dir.x, -dir.z))
@@ -51,7 +52,7 @@ fn horizontal(v: Vec3) -> Vec3 {
 }
 
 /// An endless ramp through the origin.
-fn ramp(deg: f32, yaw_deg: f32) -> CollisionWorld {
+pub(super) fn ramp(deg: f32, yaw_deg: f32) -> CollisionWorld {
     let rise = 60.0 * deg.to_radians().tan();
     Geometry::default()
         .slope((-60.0, 60.0), (-rise, rise))
@@ -60,7 +61,7 @@ fn ramp(deg: f32, yaw_deg: f32) -> CollisionWorld {
 }
 
 /// Flat ground, a ramp starting at the origin and rising `rise`, a flat top.
-fn ramp_between_floors(deg: f32, rise: f32, yaw_deg: f32) -> CollisionWorld {
+pub(super) fn ramp_between_floors(deg: f32, rise: f32, yaw_deg: f32) -> CollisionWorld {
     let run = rise / deg.to_radians().tan();
     Geometry::default()
         .floor((-60.0, 0.0), 0.0)
@@ -72,14 +73,14 @@ fn ramp_between_floors(deg: f32, rise: f32, yaw_deg: f32) -> CollisionWorld {
 
 /// The centre height of a pawn at rest over a face of `deg` whose surface under
 /// the centre is at `surface_y`.
-fn rest_over(desc: &PlayerMovementDescriptor, deg: f32, surface_y: f32) -> f32 {
+pub(super) fn rest_over(desc: &PlayerMovementDescriptor, deg: f32, surface_y: f32) -> f32 {
     surface_y
         + desc.capsule.half_height
         + (desc.capsule.radius + SKIN_DISTANCE) / deg.to_radians().cos()
 }
 
 /// A grounded pawn that has stood still long enough to settle.
-fn standing(
+pub(super) fn standing(
     desc: &PlayerMovementDescriptor,
     world: &CollisionWorld,
     position: Vec3,
@@ -95,11 +96,11 @@ fn standing(
 }
 
 /// Horizontal metres per second over one tick.
-fn speed(from: Vec3, to: Vec3) -> f32 {
+pub(super) fn speed(from: Vec3, to: Vec3) -> f32 {
     horizontal(to - from).length() / DT
 }
 
-fn crouching(desc: &mut PlayerMovementDescriptor) {
+pub(super) fn crouching(desc: &mut PlayerMovementDescriptor) {
     desc.crouch = Some(CrouchParams {
         half_height: 0.4,
         eye_height: 0.3,

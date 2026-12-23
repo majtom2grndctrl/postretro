@@ -17,7 +17,7 @@ fn movement(state: u8) -> PlayerMovementComponent {
             "accel": 10.0, "step_height": 0.3, "max_slope": 45.0,
             "friction": 8.0, "stop_speed": 2.5 },
         "air": { "forward_steer": 0.0, "accel": 0.7, "max_control_speed": 0.5,
-            "bunny_hop": false, "jumps": 0, "jump_velocity": 5.5, "jump_ceiling": 0.0 },
+            "bunny_hop": false, "jumps": 0, "jump_velocity": 5.5, "climb_jump_cap": 5.5, "jump_ceiling": 0.0 },
         "fall": { "terminal_velocity": 40.0 },
         "stuck_stop_enabled": true, "stuck_stop_threshold": 0.001
     }))

@@ -513,22 +513,17 @@ fn slide(
     // obstacle blocks horizontal motion AND a walkable surface sits within the
     // step beneath the lifted position. Pure walls skip the lift.
     let horiz = Vec3::new(velocity.x, 0.0, velocity.z);
-    // Grounded motion keeps to the surface; a body shoved off it does not.
-    let falling = velocity.y;
-    let follows = previous_ground.is_grounded() && vertical_velocity <= 0.0;
+    // Motion keeps to the floor it meets, landing included; a body thrown
+    // upward does not.
+    let keeps_to_floor = vertical_velocity <= 0.0;
     // The face the body is following, from the start pose until the sweep meets
     // another floor.
-    let mut followed = follows
+    let mut followed = (keeps_to_floor && previous_ground.is_grounded())
         .then(|| {
-            surface_follow::carrying_slope(
-                collision,
-                collision_shape,
-                current_pos,
-                horiz,
-                COS_WALKABLE,
-            )
+            surface_follow::carrying_slope(collision, collision_shape, current_pos, COS_WALKABLE)
         })
         .flatten();
+    let mut falling = velocity.y;
     if velocity.y <= 0.0
         && let Some(lifted) = step_up(
             collision,
@@ -586,10 +581,11 @@ fn slide(
                     }
                 }
                 current_pos += dir * toi;
-                if follows && normal.y >= COS_WALKABLE {
-                    // A following body turns onto the new floor, and no layer
-                    // loses horizontal speed to it.
+                if keeps_to_floor && normal.y >= COS_WALKABLE {
+                    // The body turns onto the new floor, and no layer loses
+                    // horizontal speed to it.
                     velocity.y = 0.0;
+                    falling = 0.0;
                     knockback_velocity.y = 0.0;
                     shove.y = 0.0;
                     followed = surface_follow::is_sloped(normal).then_some(normal);
@@ -611,7 +607,7 @@ fn slide(
                     // than re-reporting TOI=0 in place. Off a slope the body
                     // stands on it goes straight up: along the normal, a body
                     // at rest would creep downhill a nudge a tick.
-                    let off = if follows && normal.y >= COS_WALKABLE {
+                    let off = if keeps_to_floor && normal.y >= COS_WALKABLE {
                         Vec3::Y
                     } else {
                         normal

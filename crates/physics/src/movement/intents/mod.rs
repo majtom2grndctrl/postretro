@@ -5,6 +5,7 @@ use glam::{Vec2, Vec3};
 
 use crate::movement::MovementInput;
 use crate::movement::substrate::pm_accelerate;
+use crate::movement::surface_follow;
 use postretro_foundation::PlayerMovementComponent;
 
 mod crouching;
@@ -24,6 +25,18 @@ pub(super) use slide::SLIDE_MAX_MS;
 pub(super) use slide::sliding_intent;
 pub(super) use swim::{fluid_jump_input, leave_swim, swim_intent};
 pub(super) use vault::vault_intent;
+
+/// The launch speed of a jump off the ground: the jump velocity plus the rate
+/// the pawn was climbing `face`, up to `air.climb_jump_cap`, so a jump up a ramp
+/// leaves it. Downhill takes nothing off. A coyote or air jump has no face: the
+/// ground that gave the climb is gone.
+pub(super) fn grounded_launch(component: &PlayerMovementComponent, face: Option<Vec3>) -> f32 {
+    let climb = face.map_or(0.0, |face| {
+        let moving = component.velocity + component.knockback_velocity + component.push_velocity;
+        surface_follow::along(moving, face).y
+    });
+    component.air.jump_velocity + climb.min(component.air.climb_jump_cap).max(0.0)
+}
 
 /// Ground friction on a horizontal velocity, in place. Each tick removes
 /// `max(speed, stop_speed) * friction * dt`, floored at zero: exponential decay

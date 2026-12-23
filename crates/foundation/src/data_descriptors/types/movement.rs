@@ -207,6 +207,9 @@ pub struct AirParams {
     pub bunny_hop: bool,
     pub jumps: u32,
     pub jump_velocity: f32,
+    /// Most of the pawn's climb rate a grounded jump adds to its launch,
+    /// metres/sec. Always resolved: an omitted entry takes `jump_velocity`.
+    pub climb_jump_cap: f32,
     pub jump_ceiling: f32,
 }
 

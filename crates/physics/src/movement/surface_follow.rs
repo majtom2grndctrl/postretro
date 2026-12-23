@@ -13,9 +13,6 @@ use crate::collision::{CollisionCapsule, SKIN_DISTANCE};
 /// beside the curb, so that floor does not steer it.
 const CARRY_GAP: f32 = 2.0 * SKIN_DISTANCE;
 
-/// Slower than this along the ground, a body has no direction to follow.
-const MIN_FOLLOW_SPEED: f32 = 1.0e-4;
-
 /// A contact facing further down than this is overhead, not a wall.
 const OVERHEAD_UP_DOT: f32 = -0.05;
 
@@ -24,7 +21,7 @@ const OVERHEAD_UP_DOT: f32 = -0.05;
 const LEVEL_UP_DOT: f32 = 0.999_99;
 
 /// The walkable, sloped face carrying a capsule at `position`, by its normal.
-/// `None` on level ground, off the ground, or while standing still.
+/// `None` on level ground or off the ground.
 ///
 /// A ray under the centre, not the contact normal: a capsule touching a curb's
 /// edge reports a steep one, and following it would launch the body. It reads
@@ -34,12 +31,8 @@ pub(super) fn carrying_slope(
     collision: &CombinedCollisionWorld<'_>,
     capsule: CollisionCapsule,
     position: Vec3,
-    velocity: Vec3,
     cos_walkable: f32,
 ) -> Option<Vec3> {
-    if velocity.x.hypot(velocity.z) < MIN_FOLLOW_SPEED {
-        return None;
-    }
     // On a slope the round cap touches uphill of the centre, so the ray reaches
     // the face `radius / n.y` below the cap's centre.
     let reach = capsule.half_height + (capsule.radius + CARRY_GAP) / cos_walkable.max(0.1);

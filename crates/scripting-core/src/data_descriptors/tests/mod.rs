@@ -25,6 +25,7 @@ mod loading_manifest;
 mod maps;
 mod mesh;
 mod mounts;
+mod movement_climb_jump;
 mod movement_core;
 mod movement_crouch_forgiveness;
 mod movement_dash;

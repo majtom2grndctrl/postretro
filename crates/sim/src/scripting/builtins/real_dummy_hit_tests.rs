@@ -325,6 +325,7 @@ fn player_movement() -> PlayerMovementDescriptor {
             bunny_hop: true,
             jumps: 0,
             jump_velocity: 9.0,
+            climb_jump_cap: 9.0,
             jump_ceiling: 0.0,
         },
         fall: FallParams {

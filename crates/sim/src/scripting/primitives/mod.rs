@@ -888,6 +888,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("bunnyHop", "bool", "Permit chained jumps on landing without releasing the jump input.")
         .field("jumps", "u32", "Additional jumps allowed in air after the initial ground jump. 0 disables air jumps.")
         .field("jumpVelocity", "f32", "Upward velocity in metres/sec applied by a ground jump. Must be finite and ≥ 0.")
+        .field("climbJumpCap?", "f32", "Most upward speed in metres/sec that a ground jump adds from running uphill. A jump up a slope launches at `jumpVelocity` plus the pawn's climb rate, up to this cap; running downhill takes nothing off, and coyote and air jumps add none. Must be finite and ≥ 0; 0 turns it off. Defaults to `jumpVelocity`.")
         .field("jumpCeiling", "f32", "Air-jump activation threshold in metres/sec: an air jump may fire only while current vertical velocity is ≤ this value, after which velocity is set to `jumpVelocity`. Required when `jumps > 0`; 0 is conventional when air jumps are disabled.")
         .finish();
     registry

@@ -382,11 +382,26 @@ pub fn tick_with_immersion_and_armed(
             &mut events,
         );
     }
+    // The slope under the pawn, read once for the intent, which may not query
+    // collision itself. The cast starts where mover carry will put the pawn,
+    // since movers already stand at their tick-end poses.
+    let face = component
+        .is_grounded()
+        .then(|| {
+            surface_follow::carrying_slope(
+                &collision,
+                body_capsule(component),
+                mover_carry::apply_mover_carry(position, carry_ground, &collision),
+                component.cos_walkable,
+            )
+        })
+        .flatten();
     let state_before_dispatch = component.movement_state.kind();
     let transition = dispatch_state_intent(
         component,
         input,
         jump_edges,
+        face,
         &resolved_environment,
         fluid_jump,
         dt,
@@ -578,6 +593,8 @@ mod overlap_tests;
 #[cfg(test)]
 mod push_tests;
 #[cfg(test)]
+mod slope_launch_tests;
+#[cfg(test)]
 mod slope_tests;
 #[cfg(test)]
 mod swim_tests;
@@ -638,6 +655,7 @@ mod tests {
                 bunny_hop: false,
                 jumps: 0,
                 jump_velocity: 5.5,
+                climb_jump_cap: 5.5,
                 jump_ceiling: 0.0,
             },
             fall: FallParams {

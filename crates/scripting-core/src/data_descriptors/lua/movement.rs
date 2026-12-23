@@ -81,6 +81,10 @@ pub fn movement_descriptor_from_lua(
             field: "jumpCeiling",
         });
     }
+    let jump_velocity = validate_non_negative_finite(
+        get_required_f32_lua(&air_table, "jumpVelocity")?,
+        "movement.air.jumpVelocity",
+    )?;
     let air = AirParams {
         forward_steer: validate_in_range_finite(
             get_required_f32_lua(&air_table, "forwardSteer")?,
@@ -98,10 +102,11 @@ pub fn movement_descriptor_from_lua(
         )?,
         bunny_hop: get_required_bool_lua(&air_table, "bunnyHop")?,
         jumps,
-        jump_velocity: validate_non_negative_finite(
-            get_required_f32_lua(&air_table, "jumpVelocity")?,
-            "movement.air.jumpVelocity",
-        )?,
+        jump_velocity,
+        climb_jump_cap: match get_optional_f32_lua(&air_table, "climbJumpCap")? {
+            Some(v) => validate_non_negative_finite(v, "movement.air.climbJumpCap")?,
+            None => jump_velocity,
+        },
         jump_ceiling: if jumps > 0 || jump_ceiling_present {
             get_required_f32_lua(&air_table, "jumpCeiling")?
         } else {

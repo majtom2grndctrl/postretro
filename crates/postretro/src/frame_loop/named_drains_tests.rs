@@ -56,6 +56,7 @@ fn movement_descriptor() -> postretro_foundation::PlayerMovementDescriptor {
             bunny_hop: false,
             jumps: 1,
             jump_velocity: 6.0,
+            climb_jump_cap: 6.0,
             jump_ceiling: 0.0,
         },
         fall: FallParams {

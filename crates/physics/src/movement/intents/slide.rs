@@ -13,6 +13,8 @@ use crate::movement::substrate::{
 use crate::movement::{MovementEvents, MovementInput, Transition};
 use postretro_foundation::{MovementState, PlayerMovementComponent};
 
+use super::grounded_launch;
+
 /// Generous hard safety bound for a slide. Terrain, release, and drag are the
 /// normal exits; this makes a frictionless held-crouch slide finite.
 pub(crate) const SLIDE_MAX_MS: f32 = 3_000.0;
@@ -147,6 +149,7 @@ pub(crate) fn sliding_intent(
     component: &mut PlayerMovementComponent,
     input: &MovementInput,
     jump_edges: JumpEdges,
+    face: Option<Vec3>,
     gravity: f32,
     dt: f32,
     collision: &CombinedCollisionWorld<'_>,
@@ -181,7 +184,7 @@ pub(crate) fn sliding_intent(
     // Jump is intentionally first among exits. Coyote / air-jump edges can fire
     // on the same stale-airborne tick that would otherwise hand off to crouch.
     let jumped = if jump_edges.grounded {
-        component.velocity.y = component.air.jump_velocity;
+        component.velocity.y = grounded_launch(component, face);
         component.set_grounded(false);
         component.jump_spent = true;
         events.jumped = true;

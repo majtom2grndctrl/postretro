@@ -13,7 +13,7 @@ use crate::movement::{MovementEvents, MovementInput, Transition};
 use postretro_foundation::PlayerMovementComponent;
 
 use super::dash::try_enter_dash;
-use super::ground_locomotion;
+use super::{ground_locomotion, grounded_launch};
 
 /// The `Crouching` state's per-tick velocity intent. Locomotion mirrors
 /// `Normal` (gravity, jump/air-jump, ground/air acceleration, friction, the
@@ -52,6 +52,7 @@ pub(crate) fn crouching_intent(
     component: &mut PlayerMovementComponent,
     input: &MovementInput,
     jump_edges: JumpEdges,
+    face: Option<Vec3>,
     gravity: f32,
     dt: f32,
     collision: &CombinedCollisionWorld<'_>,
@@ -88,7 +89,7 @@ pub(crate) fn crouching_intent(
     // here we only launch the arc and record that a jump fired this tick.
     let mut jumped_this_tick = false;
     if jump_edges.grounded {
-        component.velocity.y = component.air.jump_velocity;
+        component.velocity.y = grounded_launch(component, face);
         component.set_grounded(false);
         component.jump_spent = true;
         events.jumped = true;

@@ -13,8 +13,8 @@ use crate::movement::{MovementEvents, MovementInput, Transition};
 use postretro_foundation::{MovementState, PlayerMovementComponent};
 
 use super::dash::try_enter_dash;
-use super::ground_locomotion;
 use super::slide::try_enter_slide;
+use super::{ground_locomotion, grounded_launch};
 
 /// gravity, jump/air-jump, ground/air acceleration, ground friction, and the
 /// airborne horizontal cap. This is the walk/run/jump/air-control baseline —
@@ -43,6 +43,7 @@ pub(crate) fn normal_intent(
     component: &mut PlayerMovementComponent,
     input: &MovementInput,
     jump_edges: JumpEdges,
+    face: Option<Vec3>,
     gravity: f32,
     dt: f32,
     collision: &CombinedCollisionWorld<'_>,
@@ -61,7 +62,7 @@ pub(crate) fn normal_intent(
     // raw `jump_pressed`. Consumes NO air-jump charge: a coyote/buffered jump is
     // a grounded jump. Sets `jump_spent` so coyote cannot re-arm this stretch.
     if jump_edges.grounded {
-        component.velocity.y = component.air.jump_velocity;
+        component.velocity.y = grounded_launch(component, face);
         component.set_grounded(false);
         component.jump_spent = true;
         events.jumped = true;

@@ -344,6 +344,7 @@ mod tests {
                 bunny_hop: true,
                 jumps: 2,
                 jump_velocity: 5.5,
+                climb_jump_cap: 5.5,
                 jump_ceiling: 0.0,
             },
             fall: FallParams {

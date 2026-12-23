@@ -1,0 +1,95 @@
+# ui-text-shadow — plan of record
+
+mode: resumable
+status: proposed
+read at: fd4372c7
+
+Branch: `claude/kind-curie-ts7nei`. The UI, scripting, SDK, core and docs sources the brief cites are unchanged since 7ff16f83. Every Decision premise holds.
+
+## Corrections
+- One mask with two channels at one resolution → a wide blur must drop resolution to hold the sample cap, and a 1 px outline cannot survive that. Planning around it: both channels stay in one tile, each at its own resolution.
+- Letters rasterized on one frame need separate scratch regions, because uploads land before any pass → one upload buffer holds every new letter, and the encoder copies it to a small scratch page by page, between passes. Order is explicit, so scratch stays small with no per-frame limit.
+- A full atlas clears and rebuilds its live masks → it frees masks no live text uses first, and repacks only when that is not enough and the live set fits. Live masks then rarely move. O1, O2 and O9 hold as written.
+- "GPU timing added" → `FrameTiming` averages 120 readbacks, so it cannot isolate a first frame. The checkpoint runs in an ignored test with its own timestamps. It falls back to submit-and-wait time, an upper bound, where the adapter has no timestamps (`sh_eviction_clear_cost` is the precedent). The engine also gains `ui` and `ui_shadow_masks` timing pairs.
+- `fontWeight` is the precedent for "warns once per tree build" → `resolve_font_weight` warns once per widget. The shadow resolver dedupes by token name within a build.
+- The fade row's "darkness" → the shadow's alpha in the UI layer, which is linear and is what the layer stores. In sRGB steps no smooth fade could meet both fade rows. This is a clarification; the bounds stand.
+- "The largest dev title size" → 32 logical px today, so 96 device px at 4K.
+- `ui.md` §5 as promoted broke `ui_md_states_the_change_gated_text_contract` → reworded so §2 alone carries the "not yet built" status. Fixed in this commit, and still broken on `main` until it lands there.
+
+## Delegated answers
+- Atlas size — 2048², two 8-bit channels (8 MiB), or the device's texture limit if smaller. The default shadow on a 4K HUD letter takes about 48×53 texels, which leaves room for over 1,000 letters.
+- Mask resolution — halve the blur channel until its sigma is at most 4 texels, and the outline channel until its reach is at most 16 texels. That caps samples at 64 per texel per pass, at any size. Outlines up to 16 device px stay at full resolution. Task 5 checks it by eye against full resolution.
+
+## Design
+- **Modules**, all in `crates/renderer/src/render/ui/text_shadow/`: `mask_plan.rs` (tile size, resolution, samples; CPU only), `atlas.rs` (keys, packing, eviction; CPU only), `build.rs` (raster, copies, passes), `draw.rs` (instances, pipeline), `mod.rs` (the per-encode sequence). `text.rs` calls in at two points: after prepare, and before each span draws.
+- **Seam**: `UiText` gains an optional shadow in device px and linear color. `UiText::new` keeps its arguments and sets none, so the existing gate tests stay unchanged. `resolve_text_shadow` in `crates/ui` is the one place that decides which text gets which shadow. Task 1 returns the engine constant there; task 3 resolves the real rule.
+- **Mask key**: the letter's `CacheKey` with zeroed subpixel bins, font generation, blur in device px, and outline reach in whole device px.
+- **Placement**: positions come from the same shaped glyphs glyphon reads, through the same `physical` call, with the quarter-pixel snap kept as the quad's offset.
+- **Overflow**: a letter that does not fit is marked denied, by key. Denied letters retry only when the whole live set fits a trial packing on the CPU. The trial runs only when the live set changes.
+- **Fade**: shadow opacity is the text's opacity cubed. Halfway through a fade that tints a white letter by about 3/100 of linear light, and the largest of sixteen steps removes about 18%.
+- **Drawing**: one quad per letter samples both channels, in the same blend state as UI quads. A span whose letters failed to prepare skips its shadows too.
+
+## AC-to-proof
+
+Rows are numbered in the brief's order. GPU rows run here on a software Vulkan adapter (`mesa-vulkan-drivers`) with `POSTRETRO_REQUIRE_GPU=1`.
+
+| AC | Row | Proof | Status |
+|---|---|---|---|
+| 1 | Example in both runtimes | fixture mod in TS and Luau, run as the font-weight fixture is | achievable as stated |
+| 2 | Neither name used | serialized theme and trees equal goldens taken before the change | achievable as stated |
+| 3 | Refusals and limits | SDK tests in both runtimes, boundary values and NaN | achievable as stated |
+| 4 | Bad raw data | drain tests in both runtimes, serde tests for JSON trees | achievable as stated |
+| 5 | Where the default draws | `crates/ui` build tests over `UiText`, one per case | achievable as stated |
+| 6 | `"none"`, token, literal, unknown | build tests, glyph resolution tests, log capture | achievable as stated |
+| 7 | Layout identical | layout comparison with and without | achievable as stated |
+| 8 | Scale at two sizes | collect tests for a tree and a presentation template | achievable as stated |
+| 9 | White on white | pixel test | achievable as stated |
+| 10 | Stacked rows, covering panel | pixel test | achievable as stated |
+| 11 | Offset, scroll clip | pixel test | achievable as stated |
+| 12 | Halfway fade | pixel test with a control at the text's own opacity, which must fail | achievable as stated |
+| 13 | Sixteen fade steps | pixel test on layer alpha | achievable, clarified above |
+| 14 | 1 px outline at blur 4 and 32 | pixel test | achievable as stated |
+| 15 | Failed prepare | pixel test on the pinned-atlas rig | achievable as stated |
+| 16 | First frame has its shadow | pixels against a fresh pass: boot, font reload, theme reload, resize | achievable as stated |
+| 17 | What builds a mask | mask counter per change | achievable as stated |
+| 18 | Outline 1 beside 8 | mask counter, tile sizes, pixels, both orders | achievable as stated |
+| 19 | Drift | counter and pixels at sixteenth-pixel steps, both axes | achievable as stated |
+| 20 | Settled | mask, upload and span counters all zero | achievable as stated |
+| 21 | Long passage, shared glyph | mask counter | achievable as stated |
+| 22 | Menu returns | pixels against a fresh pass, mask counter | achievable as stated |
+| 23 | Empty and zero cases | pixels, with device validation errors failing the test | achievable as stated |
+| 24 | Cycling masks | pixels against a fresh pass on every frame, atlas size held | achievable as stated |
+| 25 | Live set over the atlas | pixels, counters, one warning, on a small device limit | achievable as stated |
+| 26 | Small texture limit | pinned-atlas rig; existing gate tests with no diff | achievable as stated |
+| 27 | Sample cap | CPU sweep over every size; shader loop bounds read from the same constant | achievable as stated |
+| 28 | Every limit at once | pixel test at 96 px letters, 4K scale | achievable as stated |
+| 29 | Memory ledger | ledger rows under UI, after a growth during play | achievable as stated |
+| 30 | Docs advice | grep gate | achievable as stated |
+| 31 | Look, default tuning | owner, in-engine | manual |
+| 32 | Moving 1 px outline, wide corners | owner, in-engine | manual |
+| 33 | Combat, before and after | engine run, CPU stage window | manual, measure and report |
+| 34 | Checkpoint | the task 1 test, Mac and Windows | manual, stops the build if over |
+| 35 | Finished costs | the same test with the brief's three screens, Mac and Windows | manual, measure and report |
+
+## Tasks
+
+Every task after the first waits for the checkpoint. If it fails, the way masks are built may change, and only the owner picks the way out.
+
+| # | Task | Owner | Depends on | Status |
+|---|---|---|---|---|
+| 1 | The brief's first slice: a hard-coded shadow on bare HUD text, on the real mask path and span gate, with GPU timing and the checkpoint test. A mask that does not fit is skipped. AC 34 | one worker; integrating executor owns the `UiText` seam | — | |
+| 2 | Shadow types and limits, theme category, widget prop on four widgets, both runtimes, SDK factories, generated types, fixture mod. AC 1–4 | one worker | 1 passing | |
+| 3 | `resolve_text_shadow`: the bare-text rule, tokens, literals, `"none"`, labels, glyph labels, presentation, scale. AC 5–8 | one worker | 2 | |
+| 4 | Atlas under pressure: eviction, repack, denied letters, returning menus, failed prepares, small devices, ledger. AC 15–22, 24–26, 29 | one worker | 1 passing | |
+| 5 | Every allowed style: outline and blur ranges, offset, clip, fade, zero and color-glyph cases, sample cap. AC 9–14, 23, 27, 28 | same worker as 4 | 4 | |
+| 6 | Finished-screen measurements, `docs/scripting-reference.md`, changelog, and splitting any file the change pushed past its size guidance. AC 30, 33, 35; hand AC 31 and 32 to the owner | integrating executor | 3, 5 | |
+
+Tasks 2 and 4 share no files and run at the same time in separate worktrees.
+
+## Running the checkpoint
+
+On an idle machine, with no build, bake or engine running:
+
+`cargo test --release -p postretro-renderer --lib text_shadow_checkpoint -- --ignored --nocapture --test-threads=1`
+
+It draws 40 letters at 4K HUD size with the shadow on and off. Each repeat nudges the font size, so no letter was seen before, and pipelines are warm. It prints median added CPU time and median added GPU time for the mask passes and the UI pass. It names its timing source, so an upper bound is never read as a timestamp. Record the GPU clock beside the result. On the Mac, confirm a submit-and-wait figure near the limit with an Instruments trace (`rendering_pipeline.md` §12).

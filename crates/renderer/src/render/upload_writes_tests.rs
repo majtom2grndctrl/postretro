@@ -493,15 +493,18 @@ fn tiny_writes_submit_at_the_copy_bound() {
     writes.flush();
     assert_eq!(writes.take_batches(), [bound * 4, bound * 4, 12]);
     assert!(contents(&ctx, &buffer) == data, "bytes differ");
-    // Zeroing's copies count too: here the last of a batch's.
-    let texture = ctx
-        .device
-        .create_texture(&descriptor(RGBA8, extent(4, 4, 1)));
-    for _ in 0..bound {
+    // A layer's zeroing and a texture's copy count too: a batch they fill
+    // has no room for one more write.
+    let case = Case::whole("", descriptor(RGBA8, extent(4, 1, 1)), 0, 0);
+    let texture = ctx.device.create_texture(&case.descriptor);
+    for _ in 0..bound - 2 {
         writes.write_buffer(&buffer, 0, &[0; 4]);
     }
     writes.zero_new_layers(&texture, 0..1);
-    assert_eq!(writes.take_batches(), [bound * 4]);
+    case.write(&writes, &texture, &[1; 16]);
+    assert!(writes.take_batches().is_empty(), "still within the bound");
+    writes.write_buffer(&buffer, 0, &[0; 4]);
+    assert_eq!(writes.take_batches(), [(bound - 2) * 4 + 256]);
     writes.flush();
     assert_eq!(writes.take_failure(), None);
 }

@@ -91,7 +91,7 @@ pub(super) fn direct_class(site: &Site) -> Option<&'static str> {
         }
         // A probe pool's install and eviction writes, issued through the
         // caller's writer: tiles, a slot's row and a probe's map entry on the
-        // raw queue at level install; an entry or a freed row alone on the
+        // level build's writer; an entry or a freed row alone on the
         // frame writer (`UploadQueue`, staged) where a streamed batch lands.
         (
             "render/reflection_probe_resources/pool.rs",

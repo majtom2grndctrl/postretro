@@ -4,8 +4,8 @@
 use super::*;
 
 impl ChunkedWrites {
-    /// Each submit's zeroed bytes so far, emptied.
-    fn take_zero_submits(&self) -> Vec<u64> {
+    /// Each zeroing submit's zeroed bytes and copies so far, emptied.
+    fn take_zero_submits(&self) -> Vec<(u64, u32)> {
         std::mem::take(&mut self.batch.borrow_mut().zeroing.submits)
     }
 }
@@ -82,18 +82,23 @@ fn zeroing_spreads_over_submits_of_a_bounded_share() {
         .create_texture(&descriptor(RGBA8, extent(2048, KIB, 5)));
     writes.zero_new_layers(&pool, 0..5);
     writes.flush();
-    assert_eq!(writes.take_zero_submits(), [16 * MIB, 16 * MIB, 8 * MIB]);
-    // A buffer past the share is a submit of its own, staged bytes and all.
+    assert_eq!(
+        writes.take_zero_submits(),
+        [(16 * MIB, 2), (16 * MIB, 2), (8 * MIB, 1)]
+    );
+    assert_eq!(writes.staging_created(), 0, "zeroing took no staging block");
+    // A buffer past the share shares its submit with nothing, neither a
+    // write staged before it nor zeroing on either side.
     let large = buffer(24);
     let small = buffer(1);
-    writes.zero_new_buffer(&small, 0..small.size());
+    writes.write_buffer(&small, 0, &[1; 4]);
     writes.zero_new_buffer(&large, 0..large.size());
-    assert_eq!(writes.take_zero_submits(), [MIB, 24 * MIB]);
+    assert_eq!(writes.take_batches(), [4]);
+    assert_eq!(writes.take_zero_submits(), [(24 * MIB, 1)]);
     assert_eq!(unsubmitted_bytes_on_this_thread(), 0, "sent at once");
     writes.zero_new_buffer(&small, 0..small.size());
     writes.flush();
-    assert_eq!(writes.take_zero_submits(), [MIB]);
-    assert_eq!(writes.staging_created(), 0, "zeroing took no staging block");
+    assert_eq!(writes.take_zero_submits(), [(MIB, 1)]);
 }
 
 // Regression: a source that failed to allocate stayed, so every retry of the

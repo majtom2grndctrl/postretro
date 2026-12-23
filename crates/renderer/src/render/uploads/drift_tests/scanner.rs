@@ -40,7 +40,7 @@ const MAPPED_STAGING: &str = "staging mapped at creation";
 /// Whether `expr` describes a buffer mapped from its start, whatever its
 /// usage: staging of its own, or a buffer whose contents wgpu stages, for a
 /// later submit to free. So does a buffer descriptor that takes the field
-/// from another. One created with contents and used for nothing but copying
+/// from another; one assigned to a field later goes unseen. One created with contents and used for nothing but copying
 /// out is staging mapped inside wgpu.
 fn maps_staging_at_creation(expr: &syn::ExprStruct) -> bool {
     let field = |name: &str| {

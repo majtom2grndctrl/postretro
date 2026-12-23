@@ -11,8 +11,9 @@ use crate::render::texture_bytes::texture_bytes;
 use crate::render::{GpuBuffer, GpuDevice};
 
 /// The most bytes of new pools' zeroing one upload-thread submit carries. A
-/// single layer or buffer larger than it is a submit of its own. wgpu records the clears
-/// inside the submit, which holds off the frame thread's submit throughout.
+/// single layer or buffer larger than it is a submit of its own. wgpu records
+/// the clears inside the submit, which holds off the frame thread's submit
+/// throughout.
 const ZERO_SUBMIT_BYTES: u64 = 16 * 1024 * 1024;
 
 /// The zero source's bytes: one row at the copy pitch, which holds one texel
@@ -30,9 +31,10 @@ pub(super) struct Zeroing {
     /// Every subresource and buffer range zeroed; tests read and clear it.
     #[cfg(test)]
     pub(super) log: Vec<Zeroed>,
-    /// Each submit's zeroed bytes, oldest first; tests read and clear it.
+    /// Each zeroing submit's zeroed bytes and its copies of every kind,
+    /// oldest first; tests read and clear it.
     #[cfg(test)]
-    pub(super) submits: Vec<u64>,
+    pub(super) submits: Vec<(u64, u32)>,
 }
 
 /// One zeroed mip layer or buffer range, as the writer recorded it.
@@ -51,13 +53,16 @@ pub(crate) enum Zeroed {
 }
 
 impl Zeroing {
-    /// The batch is on its way: returns the bytes it zeroes.
-    pub(super) fn submitted(&mut self) -> u64 {
+    /// The batch, of `copies` in all, is on its way: returns the bytes it
+    /// zeroes.
+    pub(super) fn submitted(&mut self, copies: u32) -> u64 {
         let bytes = std::mem::take(&mut self.bytes);
         #[cfg(test)]
         if bytes > 0 {
-            self.submits.push(bytes);
+            self.submits.push((bytes, copies));
         }
+        #[cfg(not(test))]
+        let _ = copies;
         bytes
     }
 

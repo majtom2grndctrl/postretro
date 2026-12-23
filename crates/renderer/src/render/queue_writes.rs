@@ -9,7 +9,8 @@ use super::uploads::UploadQueue;
 /// directly (main-thread installs); the upload thread's
 /// [`ChunkedWrites`](super::upload_writes::ChunkedWrites) copies every write
 /// through its own staging blocks and submits in batches of at most
-/// [`UPLOAD_SUBMIT_CHUNK_BYTES`](super::upload_writes::UPLOAD_SUBMIT_CHUNK_BYTES);
+/// [`UPLOAD_SUBMIT_CHUNK_BYTES`](super::upload_writes::UPLOAD_SUBMIT_CHUNK_BYTES)
+/// and a bounded count of copies;
 /// the frame writer ([`UploadQueue`]) stages in-play writes, as a landed
 /// probe's map entry, into the frame's one batch.
 /// Every caller still needs a lifecycle class in the upload drift guard: the

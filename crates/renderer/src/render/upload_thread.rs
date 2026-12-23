@@ -12,7 +12,7 @@ use super::upload_writes::{UploadWriteLedger, UploadWrites};
 
 /// How long the thread waits for another job before it drops its staging:
 /// past any gap between one load's jobs, so a load builds the set once. A
-/// pool growing in play makes one block again, for its few bytes of contents.
+/// pool growing in play makes one block again, for its small tables.
 const STAGING_IDLE: Duration = Duration::from_secs(1);
 
 /// What a job sees on the upload thread: a clone of the renderer's device,

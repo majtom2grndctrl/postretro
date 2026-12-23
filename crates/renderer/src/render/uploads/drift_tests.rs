@@ -49,7 +49,8 @@ fn renderer_maps_staging_only_in_the_frames_pool_and_the_upload_threads_blocks()
     );
 }
 
-/// Every function that writes on the raw queue, and the method: the raw
+/// Every function of the renderer's that writes on the raw queue itself (not
+/// through glyphon or egui, both the frame's), and the method: the raw
 /// queue's own router, the frame writer's direct paths, and those that take
 /// the queue the main thread alone holds.
 const MAIN_THREAD_RAW_WRITES: [(&str, &str, &str, &str); 8] = [

@@ -42,10 +42,11 @@ const UPLOAD_SUBMIT_COPIES: u32 = 1024;
 
 /// The upload thread's byte-counting writer: submits the pending batch
 /// before a write would carry it past [`UPLOAD_SUBMIT_CHUNK_BYTES`] or
-/// [`UPLOAD_SUBMIT_COPIES`]. Every job ends with [`Self::flush`], so a job's writes are submitted before its
-/// result is delivered (pin P13). Clones share one pending batch: the
-/// creation chokepoint reaches the thread's own through [`thread_writer`], so
-/// a buffer's contents join the same batch as the job's writes.
+/// [`UPLOAD_SUBMIT_COPIES`]. Every job ends with [`Self::flush`], so a job's
+/// writes are submitted before its result is delivered (pin P13). Clones
+/// share one pending batch: the creation chokepoint reaches the thread's own
+/// through [`thread_writer`], so a buffer's contents join the same batch as
+/// the job's writes.
 ///
 /// Nothing writes through the queue. `Queue::write_texture` holds wgpu's
 /// pending-writes lock, which every submit takes, while it allocates and
@@ -183,8 +184,8 @@ impl ChunkedWrites {
         let (commands, zeroed) = {
             let mut batch = self.batch.borrow_mut();
             batch.blocks.close();
-            batch.copies = 0;
-            let zeroed = batch.zeroing.submitted();
+            let copies = std::mem::take(&mut batch.copies);
+            let zeroed = batch.zeroing.submitted(copies);
             let commands = batch.encoder.take().map(wgpu::CommandEncoder::finish);
             (commands, zeroed)
         };

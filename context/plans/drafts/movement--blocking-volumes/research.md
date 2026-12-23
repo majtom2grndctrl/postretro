@@ -6,6 +6,7 @@ Source read at f802b3cd.
 
 - `CollisionWorld::from_level` builds one parry mesh from every triangle of static geometry, and `SolidCells` answers point-in-solid from the cell tree. Host, client prediction and reconcile replay share that type.
 - Nothing invisible is solid. No texture name changes how a face behaves, and brush entities are either static geometry, movers, or non-solid volumes.
+- `resolve_drop_position` casts down from a point up to 1.25 m ahead and never looks between, so by reading, a weapon can land behind a thin drawn wall. Not run.
 - `cast_ray_parry` serves movement, shots, sight, foot probes and item drops, so what a query is for must come from its caller.
 - E24 listed clip volumes as a later step, after convex mover collision and mesh cleanup (`done/E24--water-and-environment-volumes/research.md` §Substrate direction), with "the section stores convex volumes, never brushes". This brief needs neither earlier step.
 
@@ -14,7 +15,7 @@ Source read at f802b3cd.
 | Player slide, step, ground probe, ledge probe, resize, teleport, seam and spawn arrival | players |
 | Enemy slide, leap, knockback, combat-slot placement, downed and dead enemies settling | NPCs |
 | Mover pin, push and escape | the kind of body pushed |
-| Item drop | players |
+| Item drop | players, as drawn walls and movers do |
 | Hitscan, projectile, splash, contact strike, host hit check, NPC sight, foot probe | none |
 
 ## Body state

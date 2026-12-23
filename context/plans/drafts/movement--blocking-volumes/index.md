@@ -1,8 +1,8 @@
 # movement--blocking-volumes
 
-Brief · compact · Epic 11 · reads: `context/lib/movement.md` §1 §4 §6, `context/lib/entity_model.md` §7, `context/lib/build_pipeline.md` §Custom FGD §Navigation bake §PRL section IDs, `context/lib/networking.md` §What gates · read at f802b3cd
+Brief · compact · Epic 11 · reads: `context/lib/movement.md` §1 §4 §6, `context/lib/entity_model.md` §7, `context/lib/build_pipeline.md` §Custom FGD §Navigation bake §PRL section IDs, `context/lib/networking.md` §What gates, `context/lib/development_guide.md` §Workspace · read at f802b3cd
 
-**Sequence:** needs no other brief. `movement--slope-following` and `see-through-surfaces` are in progress in the same collision, controller and navmesh files, so merge `main` first and fit what has landed.
+**Sequence:** needs no other brief. `movement--slope-following` and `see-through-surfaces` are in progress in the same collision, controller and navmesh files, so merge `main` first and fit what has landed. The second gives every static cast a stop rule; read its branch if it has not merged.
 
 ## Problem
 
@@ -10,7 +10,7 @@ Owner-requested capability (2026-12-23), for a need foreseen at level edges. A m
 
 ## Decisions
 
-Placement: the compiler records convex shapes and whom they stop. The engine decides which queries meet them. The map chooses where they go.
+Placement: the compiler records convex shapes and whom they stop. The engine decides which queries meet them. The map chooses where they go. E24 planned clip volumes after two other collision steps; this needs neither, so it comes first. Its shapes live beside today's static mesh and move down to `postretro-collision` with it.
 
 - **A brush entity, `blocking_volume`** (owner). Unreal uses this name for the same thing. It has no surface, so it joins the `*_volume` classes instead of going by texture, as glass and sky do. One entity may own several convex brushes; their textures mean nothing.
 - **It stops everyone unless `blocks` narrows it** (owner). `players` or `npcs` names the one kind it stops; a missing or blank key means both. Any other value, or an entity with no brushes, fails the build and names the entity: a silent fallback would leave a hole the author cannot see.
@@ -18,7 +18,7 @@ Placement: the compiler records convex shapes and whom they stop. The engine dec
 - **It never offers a ledge to vault onto.** Vaults start on their own in the air, so a low barrier would otherwise lift players over itself.
 - **Dead and downed bodies obey it too.** A downed enemy can get up again, and one that had sunk into a volume would be stuck there for good. The cost is a rare corpse resting on an invisible top.
 - **Everything that is not a body passes.** Shots, splash, NPC contact strikes, sight, light and sound meet only what is drawn.
-- **A dropped item never lands past a volume that stops players.** With no spot on the near side it stays in hand, as it does today where no floor is found. Otherwise a player throws a weapon out of reach for good.
+- **A dropped item never lands past anything that stops players, drawn or not.** With no spot on the near side it stays in hand, as it does today where no floor is found. Otherwise a player throws a weapon out of reach for good. Thin drawn walls have this fault today, and one check cures both.
 - **NPC routes go round it.** `build_pipeline.md` §Navigation bake promises never to mark walkable what collision rejects, so ground inside a volume that stops NPCs is not walkable. Its top carries no route either: it is a barrier, not a floor. A `players` volume leaves the navmesh alone.
 - **It is not world geometry.** It never seals a leak, shapes cells or portals, casts or receives light, or draws.
 - **Peers must hold the same ones.** Clients predict against volumes that stop players, so a peer with different ones is refused, as for any level mismatch. `npcs` volumes do not count: only the host moves NPCs.
@@ -55,7 +55,7 @@ None in script. The mapper's surface, as `.map` text:
 - [ ] In every row here, no body ends a tick deeper in a volume that stops it than the shipped overlap limit allows.
 #### What passes
 - [ ] Hitscan, a projectile, splash, an NPC's contact strike and NPC sight each reach a target through a volume of each kind, and the host accepts a client's hit through one. The same setup with a drawn wall stops them all.
-- [ ] An item dropped facing a volume that stops players lands on the near side, or stays in hand when there is no room. The same holds over a pit covered by such a volume. Facing an `npcs` volume, it drops as if nothing were there.
+- [ ] An item dropped facing a volume that stops players, or a thin drawn wall, lands on the near side, or stays in hand when there is no room. An item dropped over a pit that such a volume covers does not land in the pit. Facing an `npcs` volume, it drops as if nothing were there.
 #### Routes
 - [ ] An enemy with a volume across its straight path walks round it, and reports its target unreachable when the volume closes the only way. A volume 1 unit thick still closes the way, straight or diagonal to the grid. A `players` volume in the same place changes no route.
 - [ ] A thin volume that stops NPCs, standing between a lift and its landing, leaves no route across, as a drawn wall there does. Marked `players`, it changes nothing.
@@ -79,13 +79,13 @@ None in script. The mapper's surface, as `.map` text:
 
 ## Path
 
-- **Shape chosen:** a second collision mesh beside the drawn one, met only by queries that carry a body. Rival: tag triangles in the one mesh and reject them inside each cast. That puts a filter in every shot and sight query, and one missed caller makes an invisible bullet-stop. Separate meshes fail safe.
+- **Shape chosen:** a second collision mesh beside the drawn one, met only by queries that carry a body. Rival: mark volume triangles in the one mesh and pass them by `StopRule`, which `see-through-surfaces` adds in `collision/surfaces.rs`. But its capsule casts take no rule, and its `EveryClass` serves foot probes and movement alike, so volumes would leak into the first.
 - **First slice:** the runtime side with a hand-built volume, player only: the boundary row, and hitscan through it. It tests the seam choice.
-- **Which body a query is for.** `CombinedCollisionWorld` already travels through `substrate`, `swept`, `ledge_probe`, `agent_motion` and the arrival checks. Carry the body kind there, defaulting to none, so shots, sight and foot probes stay blind without edits. It is `Copy`, and some movement code rebuilds it from its parts (`agent_motion`, `teleport`): those must keep the kind.
+- **Which body a query is for.** `CombinedCollisionWorld` already travels through `substrate`, `swept`, `ledge_probe`, `agent_motion` and the arrival checks. Carry the body kind there as a required argument, as `StopRule` is, with a value for no body. A default would turn a missed movement query into a silent hole in a barrier. Some movement code rebuilds the world from its parts (`agent_motion`, `teleport`): those must pass the kind on.
 - **Queries outside it:** `kinematic_mover/pin.rs` and `pin_escape.rs`, `mover_push_is_blocked_by_static`, `capsule_static_placement_center` (enemies), `static_overlap`, and `resolve_drop_position`.
 - **Vault.** `probe_ledge` takes its top from a down ray whose hit already names a `CollisionSource`; refuse a top that is a volume.
 - **Inside a volume.** `SolidCells` answers for the drawn world. A volume needs its own test, from its planes. `postretro-collision` has a convex-leaf BVH to reuse or learn from.
-- **Items.** `resolve_drop_position` casts straight down from a point ahead and never looks between. Check the span from the pawn to that point, and the fall below it, against volumes that stop players. A dropped enemy is a body, so its spot must clear volumes that stop NPCs.
+- **Items.** `resolve_drop_position` casts straight down from a point ahead and never looks between. Check the span from the pawn to that point against drawn walls, movers and volumes that stop players, and the fall below it against those volumes. A dropped enemy is a body, so its spot must clear volumes that stop NPCs.
 - **Navmesh.** The bake sees only upward triangles at cell centres, so a wall standing on an uncut floor is invisible to it. Remove spans by volume, before erosion; `MoverFootprints` tests a brush against a span's agent band. Lift links ask only the drawn triangles whether a wall stands between deck and landing (`wall_between` in `mover_links.rs`): give it the volumes too. Fold only NPC-stopping volumes into `stage_key`.
 - **Compiler.** Route the class out before the static set, as the environment volumes are. Do not store the entity's file index, as `Teleporters` does: the digest would then count it, and nothing reads it.
 - **Parity:** `level_content_digest`.

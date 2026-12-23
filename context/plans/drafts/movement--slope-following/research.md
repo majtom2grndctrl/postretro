@@ -112,7 +112,7 @@ With follow and the stair candidate, the physics suite passes but for four tests
 
 - In `movement` for a player and `behavior` for an NPC, as `knockback` does today. That is one field in two places: `KnockbackResponse` is one type, but the two fields are documented and parsed apart (`js/movement.rs`, `js/entity.rs` and their Luau twins). `spacingRadius` is split the same way, between `movement.capsule` and `behavior`.
 - Beside both, as `weaponSpeed`, decided but not yet built, does. It splits one body's motion between two blocks and needs a rule for a descriptor with neither.
-- In `movement` for both, chosen. No `content/dev` script authors `behavior.knockback`, and none carries `movement` and `behavior` together. Engine code already guards that pairing as "an unusual descriptor" (`player_life::is_player_pawn`).
+- In `movement` for both, chosen. No `content/dev` script authors `behavior.knockback`; nine author an NPC's `spacingRadius`, and `player.ts` a player's. None carries `movement` and `behavior` together. Engine code already guards that pairing as "an unusual descriptor" (`player_life::is_player_pawn`).
 
 **Raise the per-tick floor push** instead of following the surface. It keeps a hidden speed cap and lifts flat-wall contacts, which is the jitter the cap was added to stop.
 
@@ -176,6 +176,11 @@ For the follow-up brief. Read from source, not run in the game.
 - **Routing gives up sooner than reach does.** `resolve_region_at` snaps a target to the mesh within agent radius + 1.5 cells, 0.775 m across. Past that a chaser has no route: it finishes the one it holds, then stands. A distant enemy never sets out.
 - **Not only slopes.** A target on a disconnected region, such as a crate top taller than a step, has no route either. With equal slopes, a default enemy now follows a player up any face that player can climb.
 - `brain.targetReachable` already tells a behavior graph.
+- **Going down after a target is one question for slopes and ledges** (raised by the owner, 2026-12-23: melee enemies might chase down where ranged ones hold).
+  - It is mostly a slide, not a walk. Under the default `falloff` an NPC can stand but not climb only from 19° to 20° past its `climbAngle`; past that it slides, as off a ledge.
+  - Slopes need no new bake, since version 4 records them. Ledge drops need baked drop links, which the roadmap lists under Baked spatial-AI data.
+  - The engine has no melee or ranged label. An attack is contact stats or a weapon, and `E16--melee` gives weapons a melee mode. Reach tells them apart: a default could hold while any attack the NPC carries can reach the target from where it stands, and go down otherwise.
+  - It is a choice, so its setting belongs in `behavior`.
 
 ## Test content
 
@@ -194,5 +199,5 @@ No dev map has a reachable steep ramp. `movement-feel`'s 50–66° faces belong 
 | O7 | Five dashes on a 69° face, each as the cooldown ends | The pawn stands between dashes, since the scale is 0 | Each gains no more than the first |
 | O8 | Enemies with different slopes pick slots around one target on one tick | The batch shares target-side work; whichever is scored first fills the cache | Each verdict matches the enemy scored alone, in any order |
 | O9 | An enemy is knocked onto ground past its climb or its footing while it holds a route planned elsewhere | Knockback ends after the route was planned; the route's next waypoint lies up the face | It never climbs the face toward the old route. Past its footing it slides, below 0 it slips, and it replans from the face or from where it comes to rest |
-| O10 | An enemy holds a route over a face it cannot climb after a knock off the ledge above, and no other way exists | The replan fails while the old route still has waypoints ahead | The old route is dropped, as one through a closed door is. It reads as blocked and stands |
+| O10 | An enemy holds a route over a face it cannot climb, after a knock off the ledge above or a reload that lowers its `climbAngle`, and no other way exists | The replan fails while the old route still has waypoints ahead | The old route is dropped, as one through a closed door is. It reads as blocked and stands |
 | O11 | A default enemy and a `climbAngle: 35` one are scored for the same slot on a 60° face in one batch | Whichever is scored first fills the shared slot-grounding answer | The first may claim it and the second may not, in either order |

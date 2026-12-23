@@ -3185,53 +3185,13 @@ impl App {
         let text_entry_consumed_nav = self.resolve_text_entry_intents(&ui_intents);
         self.apply_text_shortcuts(&ui_intents, frame_dt);
 
-        let mut nav_intents: Vec<input::NavIntent> = Vec::new();
-        let mut click_positions: Vec<input::PointerPos> = Vec::new();
-        for intent in &ui_intents {
-            match &intent.payload {
-                input::UiIntentPayload::Nav(nav) => {
-                    if text_entry_consumed_nav
-                        && matches!(nav, input::NavIntent::Confirm | input::NavIntent::Cancel)
-                    {
-                        continue;
-                    }
-                    nav_intents.push(*nav);
-                }
-                input::UiIntentPayload::PointerClick { pos } => click_positions.push(*pos),
-                input::UiIntentPayload::Text(_)
-                | input::UiIntentPayload::Backspace
-                | input::UiIntentPayload::Enter
-                | input::UiIntentPayload::TextShortcut(_) => {}
-            }
-        }
-        self.apply_slider_nav_capture(&mut nav_intents);
-
         let frontend_menu_tree_name = self.frontend_menu_tree_name().to_string();
-        let cursor_pos = self.cursor_pos;
-        let focus_result = {
-            let session = self.session.as_mut().expect("frontend session installed");
-            let (active_key, active_name) = session.ui_focus_target(&frontend_menu_tree_name);
-            session.prune_ui_focus();
-            let rects =
-                crate::session::focus_rects_for(session.ui_focus_rects.as_ref(), &active_name);
-            session.ui_focus.tick(
-                Some(active_key.as_str()),
-                rects,
-                &nav_intents,
-                cursor_pos,
-                &click_positions,
-                session.ui_input_mode,
-                frame_dt,
-            )
-        };
-        self.ui_focused_id = focus_result.focused.clone();
-        self.apply_slider_repeat_steps(focus_result.slider_steps);
-        for tab in &focus_result.activations {
-            self.fire_focused_button_activation(Some(tab));
-        }
-        if focus_result.confirmed {
-            self.fire_focused_button_activation(focus_result.focused.as_deref());
-        }
+        let focus_result = self.run_ui_focus_step(
+            &ui_intents,
+            text_entry_consumed_nav,
+            &frontend_menu_tree_name,
+            frame_dt,
+        );
         if focus_result.cancelled
             && !text_entry_consumed_nav
             && !self.frontend_menu_is_top()
@@ -3254,13 +3214,7 @@ impl App {
             return false;
         }
 
-        let has_system_commands = self
-            .session
-            .as_ref()
-            .is_some_and(|session| !session.scripting.script_ctx.system_commands.is_empty());
-        if has_system_commands {
-            self.dispatch_system_commands();
-        }
+        self.dispatch_system_commands();
         // Commit reloads before options stage uploads for the upcoming frame.
         self.poll_staged_manifest_results();
         self.update_player_options(frame_dt, options_menu_was_open);
@@ -3357,9 +3311,11 @@ impl App {
     }
 
     /// Drain the system-reaction command queue and route each typed command to
-    /// its subsystem consumer. Runs once per frame after the post-tick event
-    /// drains (and again after the crossing detector fires), so audio / input /
-    /// UI services stay out of the scripting surface — the queue is the seam.
+    /// its subsystem consumer, then apply the frame's pending slider steps. Runs
+    /// every frame after the post-tick event drains (and again after the crossing
+    /// detector fires), so audio / input / UI services stay out of the scripting
+    /// surface — the queue is the seam. Callers never gate it on the queue: a
+    /// slider step is pending work of its own.
     /// See: context/lib/scripting.md §10.4.
     ///
     /// - `PlaySound` → the M12 audio module `play()` on the named bus (default
@@ -3402,6 +3358,16 @@ impl App {
         else {
             return;
         };
+        if !script_ctx.system_commands.is_empty() {
+            self.route_system_commands(&script_ctx);
+        }
+        // Slider steps land after this frame's queued writes, and on a frame
+        // that queued none.
+        self.apply_pending_slider_steps(&script_ctx);
+    }
+
+    /// The command half of `dispatch_system_commands`, for a non-empty queue.
+    fn route_system_commands(&mut self, script_ctx: &postretro_entities::ScriptCtx) {
         // Presentation a player event fired for one player goes to that
         // player's machine; whatever stays here joins this drain. It routes
         // before the drain, so a step queued after an `endSession` in this
@@ -3663,7 +3629,7 @@ impl App {
                             .system_reaction_ir_bindings
                             .borrow()
                             .apply_set_state(
-                                &script_ctx,
+                                script_ctx,
                                 &slot,
                                 &value,
                                 &dispatch_source,
@@ -3681,10 +3647,7 @@ impl App {
                     // The helper validates their faction names, then its authority
                     // gate suppresses the local overlay write and v1 uplink.
                     if let Err(error) = scripting_systems::system_reactions::apply_set_sentiment(
-                        &script_ctx,
-                        &from,
-                        &to,
-                        value,
+                        script_ctx, &from, &to, value,
                     ) {
                         log::warn!(
                             "[Scripting] setSentiment from `{from}` to `{to}` failed: {error}; skipping"
@@ -3698,10 +3661,7 @@ impl App {
                 }
                 SystemReactionCommand::AdjustSentiment { from, to, delta } => {
                     if let Err(error) = scripting_systems::system_reactions::apply_adjust_sentiment(
-                        &script_ctx,
-                        &from,
-                        &to,
-                        delta,
+                        script_ctx, &from, &to, delta,
                     ) {
                         log::warn!(
                             "[Scripting] adjustSentiment from `{from}` to `{to}` failed: {error}; skipping"
@@ -3711,10 +3671,7 @@ impl App {
                 SystemReactionCommand::SetFriendlyFire { from, to, row } => {
                     // Same frame-end route and host-only gate as `setSentiment`.
                     if let Err(error) = scripting_systems::system_reactions::apply_set_friendly_fire(
-                        &script_ctx,
-                        &from,
-                        &to,
-                        &row,
+                        script_ctx, &from, &to, &row,
                     ) {
                         log::warn!(
                             "[Scripting] setFriendlyFire from `{from}` to `{to}` failed: {error}; skipping"
@@ -3741,29 +3698,27 @@ impl App {
                 // with no state sink. Same write and warnings as the sink.
                 SystemReactionCommand::AppendText { slot, text } => {
                     scripting_systems::system_reactions::apply_text_edit_command(
-                        &script_ctx,
+                        script_ctx,
                         &slot,
                         &postretro_entities::TextEditCommand::Append(text),
                     );
                 }
                 SystemReactionCommand::BackspaceText { slot } => {
                     scripting_systems::system_reactions::apply_text_edit_command(
-                        &script_ctx,
+                        script_ctx,
                         &slot,
                         &postretro_entities::TextEditCommand::Backspace,
                     );
                 }
                 SystemReactionCommand::ClearText { slot } => {
                     scripting_systems::system_reactions::apply_text_edit_command(
-                        &script_ctx,
+                        script_ctx,
                         &slot,
                         &postretro_entities::TextEditCommand::Clear,
                     );
                 }
             }
         }
-        // Slider steps land after this frame's queued writes.
-        self.apply_pending_slider_steps(&script_ctx);
     }
 
     /// Net poll plus client apply (M15 Phase 1). Thin delegation to

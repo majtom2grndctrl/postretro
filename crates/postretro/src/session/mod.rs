@@ -104,7 +104,7 @@ pub(crate) struct Session {
     pub(crate) controls: crate::app::controls_panel::ControlsPanelState,
 
     /// Slider value steps captured this frame, applied at the command drain.
-    pub(crate) pending_slider_steps: Vec<crate::app::ui_actions::PendingSliderStep>,
+    pub(crate) pending_slider_steps: Vec<crate::app::slider_input::PendingSliderStep>,
 
     /// Per-tick gameplay-input latch; neutralized while a modal captures input.
     pub(crate) gameplay_input_latch: input::GameplayInputLatch,

@@ -7,66 +7,42 @@ Source read at f802b3cd.
 - `CollisionWorld::from_level` builds one parry mesh from every triangle of static geometry, and `SolidCells` answers point-in-solid from the cell tree. Host, client prediction and reconcile replay share that type.
 - Nothing invisible is solid. No texture name changes how a face behaves, and brush entities are either static geometry, movers, or non-solid volumes.
 - `cast_ray_parry` serves movement, shots, sight, foot probes and item drops, so what a query is for must come from its caller.
-- E24 listed clip volumes as a later step (`done/E24--water-and-environment-volumes/research.md` §Substrate direction), with "the section stores convex volumes, never brushes".
+- E24 listed clip volumes as a later step, after convex mover collision and mesh cleanup (`done/E24--water-and-environment-volumes/research.md` §Substrate direction), with "the section stores convex volumes, never brushes". This brief needs neither earlier step.
 
 | Query | Meets a volume that stops |
 |---|---|
 | Player slide, step, ground probe, ledge probe, resize, teleport, seam and spawn arrival | players |
-| Enemy slide, leap, knockback, combat-slot placement | NPCs |
-| Mover pin, push and escape | the kind of body pushed; a corpse, none |
-| Item drop | players, between pawn and spot only |
-| Hitscan, projectile, splash, contact strike, host hit check, NPC sight, foot probe, corpse | none |
+| Enemy slide, leap, knockback, combat-slot placement, downed and dead enemies settling | NPCs |
+| Mover pin, push and escape | the kind of body pushed |
+| Item drop | players |
+| Hitscan, projectile, splash, contact strike, host hit check, NPC sight, foot probe | none |
 
-## Stair ramps, prototyped
+## Body state
 
-A throwaway test in `crates/physics` ran the shipped substrate over a ramp alone and over the same ramp laid on stairs, 240 ticks at walk and run, up and down. Figures are the largest distance between the two runs.
+- To movement, a corpse is any quiescent agent (`is_quiescent`), a `down` one included. `combat-lifecycle.ts` returns a downed zombie to `alive` after 3 s.
+- Nothing frees an agent embedded in static collision, and the overlap check skips a tick that starts overlapping. So a body that sank into a volume and got up would stay stuck, unreported.
+- Dead player pawns are not corpses in this sense (`movement.md` §6).
 
-| Flight (rise/tread, units) | Flush with the step edges | One unit above |
-|---|---|---|
-| 16/32 | 4 mm | 0 |
-| 16/24 | 6 mm | 0 |
-| 12/28 | 163 mm | 0 |
-| 16/16 | 1.48 m | 0 |
+## File position in the digest
 
-- Casts along the slope at run speed never touched a step edge on the first three flights, flush or raised.
-- Flush, a contact now and then lands in the skin band and costs a little speed. One unit clears it.
-- The shipped substrate crawls up ramps, so these runs climbed at about 1.2 m/s. They prove that stairs under a ramp change nothing, not that the ramp is fast; slope-following supplies that.
-
-## How ramped stairs play
-
-Computed from the dev player's tuning at 20 m/s² gravity, slopes as `movement--slope-following` defines them. Not run.
-
-| | Bare stairs | Ramp, 26.6° | Ramp, 33.7° |
-|---|---|---|---|
-| Peak of a running jump uphill, `climbJumpCap` at its default | 1.2 m | 3.8 m | 4.7 m |
-| Slide acceleration downhill, after drag | none from the slope | about 90 m/s² | about 105 m/s² |
-
-- `climbJumpCap` bounds the first row; `slopeAssist` 12 gives the second.
-- Default characters climb both pitches at full speed.
-- The dev player vaults on its own in the air, up to 1.6 m above the feet. A barrier near flat ground must therefore top about 2.8 m, and one beside a ramped stairway about 6.3 m above the launch point.
-
-## Dev-map stairways
-
-Found by a script over world and group brushes: straight flights of three or more steps along an axis. Curved or diagonal stairs would be missed.
-
-| Map | Flights | Rise/tread | Pitch |
-|---|---|---|---|
-| `campaign-test` | 3 | 16/32 | 26.6° |
-| `reflection-probes-test` | 1 | 16/24 | 33.7° |
-| `stress-env-volumes`, its baseline, `stress-warren-hallway-inspection`, its mini | 1 each | 12/28 | 23.2° |
-| `stress-warren-mini`, its glossy copy, `stress-warren-showcase` | 1 each | 12/28 | 23.2° |
-
-- Two `campaign-test` flights end one riser below their landing, so the ramp's last edge is the landing's own.
-- **Generated flights.** `emit_arena` centres the staircase under the mezzanine's -Y rim, 384 units deep, so the upper steps run into the slab. The maps from `gen_stress_map.py` hold the main performance baselines. The last row's maps climb 384 units where today's generator would climb about 324, so a regenerate may change more than the stairs. Not run.
+`parse.rs` numbers every source entity. Environment volumes and teleporters store that number and `level_content_digest` hashes it, so inserting any entity above one of them changes the digest. That holds for every class today.
 
 ## Names in other engines
 
-- Unreal: Blocking Volume, an invisible brush that stops actors. An Epic tutorial for UDK uses one as an invisible staircase, and shots pass it.
+- Unreal: Blocking Volume, an invisible brush that stops actors.
 - Source: brushes textured Clip (everyone), Player Clip or NPC Clip. The same three audiences, with everyone as the plain case.
 - Godot: no built-in name found; the func_godot plugin uses a Clip texture. Unity: nothing found.
 
 ## Alternatives weighed
 
-- **A reserved `clip` texture on world brushes.** Familiar to Quake mappers, and it works inside a mover's brushes. It reserves texture names, needs one per audience, needs a rule for a brush with mixed sides, and every static-world stage must learn to skip it.
-- **Players only.** The first wording of the request. An enemy knocked through a boundary would then stand where no player can follow.
-- **Camera smoothing on step-up** instead of ramps. It would cover every stairway with no authoring, and leaves jumps, slides and `climbAngle` alone. But the body still hops for other players, and enemies gain nothing. The owner chose ramps knowing this (2026-12-23). The two can coexist.
+- **A reserved `clip` texture on world brushes.** Familiar to Quake mappers, and it works inside a mover's brushes. It reserves texture names, needs one per audience, needs a rule for a brush with mixed sides, and every static-world stage must learn to skip it. "Clip" also already means animation clips and a `postretro map` verb.
+- **Players only.** An enemy knocked through a boundary would then stand where no player can follow.
+- **Final corpses pass, downed bodies do not.** It would settle a dead enemy onto the drawn floor, but it splits one body's rule by life state, and a mod can raise a corpse too. It earned its place only while stair ramps were in scope.
+
+## Stair ramps, dropped
+
+The first draft also laid invisible ramps over dev-map stairs. The owner dropped them (2026-12-23) in favour of engine-side smoothing. What that work found, for whoever takes stairs up:
+
+- No camera step smoothing exists: the eye jumps about 0.4 m at a 16-unit riser.
+- Foot planting ignores ground more than 0.15 m below the animated foot (`PLANT_BLEND_BAND`), a pinned and accepted limit. The probe itself reaches 0.5 m. Nothing lowers the hips.
+- `emit_arena` in `tools/gen_stress_map.py` centres its staircase under the mezzanine's -Y rim, so the upper steps run into the slab. Seven committed maps carry that staircase; three of them climb higher than today's generator would, by arithmetic, not by a run.

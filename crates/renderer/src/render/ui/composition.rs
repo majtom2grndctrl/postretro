@@ -168,13 +168,18 @@ impl<'a> UiComposition<'a> {
                         .iter()
                         .map(|(_, list)| list.len())
                         .sum::<usize>()
+                    + draw
+                        .borders
+                        .iter()
+                        .map(|(_, borders)| borders.len())
+                        .sum::<usize>()
                     + draw.rings.len()
                     + draw.texts.len();
                 debug_assert_eq!(
                     draw.paint_order.len(),
                     grouped_len,
                     "UiDrawData.paint_order is non-empty but incomplete: {} ops vs {} grouped items \
-                     (quads + images + rings + texts). A non-empty-but-incomplete paint_order silently drops \
+                     (quads + images + borders + rings + texts). A non-empty-but-incomplete paint_order silently drops \
                      whichever grouped items were added directly instead of through push_quad/push_image/push_text. \
                      All production collection must route through those push_* helpers to keep the stream complete.",
                     draw.paint_order.len(),
@@ -220,6 +225,31 @@ impl<'a> UiComposition<'a> {
                             commands.push(UiDrawCommand::Quad(batches.len() - 1));
                             order += 1;
                         }
+                    }
+                    tree::UiPaintOp::Border { batch, index } => {
+                        let Some((texture, borders)) = draw.borders.get(batch) else {
+                            continue;
+                        };
+                        let Some(border) = borders.get(index) else {
+                            continue;
+                        };
+                        let (bind_group, instance) = match images.resolve_sized(texture) {
+                            Some((bind_group, size)) => (bind_group, border.instance(size)),
+                            // Its decode is in flight: the frame pops in late,
+                            // as an image does.
+                            None if images.is_expected(texture) => continue,
+                            None => (white_bind_group, border.missing_instance()),
+                        };
+                        append_ordered_quad_batch(
+                            &mut batches,
+                            bind_group,
+                            instance,
+                            cursor.slot(order),
+                            false,
+                            clip,
+                        );
+                        commands.push(UiDrawCommand::Quad(batches.len() - 1));
+                        order += 1;
                     }
                     tree::UiPaintOp::Ring { index } => {
                         if let Some(instance) = draw.rings.get(index).copied() {

@@ -140,15 +140,13 @@ pub fn resolve_font_weight(weight: Option<&FontWeightValue>, theme: &UiTheme) ->
 }
 
 /// Resolve a `Border`'s theme-tokened `tint` against the active theme into a
-/// concrete-RGBA `Border`. `None` passes through (no border). The `texture` and
-/// `slice` are wire literals carried unchanged; only the `tint` color slot
-/// resolves (a `Token` against the theme, an unknown token degrading to opaque
+/// concrete-RGBA `Border`. `None` passes through (no border). Every other field
+/// is a wire literal carried unchanged; only the `tint` color slot resolves (a `Token` against the theme, an unknown token degrading to opaque
 /// magenta + one warn via `resolve_color`).
 pub fn resolve_border(border: Option<&Border>, theme: &UiTheme) -> Option<Border> {
     border.map(|b| Border {
-        texture: b.texture.clone(),
-        slice: b.slice,
         tint: ColorValue::Literal(resolve_color(&b.tint, theme)),
+        ..b.clone()
     })
 }
 

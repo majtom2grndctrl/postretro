@@ -1,18 +1,18 @@
-// Key→bind-group registry for UI `image` widget assets, with natural sizes for
-// layout. See: context/lib/ui.md §5
+// Key→bind-group registry for UI images (`Image` assets, tree backgrounds and
+// border textures), with their natural sizes. See: context/lib/ui.md §5
 
 use super::*;
 use crate::render::GpuTexture;
 
-/// Small key→bind-group registry for `image` widget assets. The descriptor's
-/// `image` nodes reference a texture by string key; the renderer pre-registers
-/// the known keys and resolves each image batch's key through this map to the
-/// bind group the draw binds. The same entries also expose natural image sizes
-/// to the CPU layout pass so image nodes measure from uploaded asset dimensions.
+/// Small key→bind-group registry for UI images. Descriptors reference a texture
+/// by string key; the renderer pre-registers the known keys and resolves each
+/// image or border batch's key through this map to the bind group the draw
+/// binds. The same entries also expose natural image sizes to the CPU layout
+/// pass so image nodes measure from uploaded asset dimensions.
 ///
-/// Only registered keys resolve. An unknown key is skipped-with-warn at draw
-/// time — the image batch simply does not draw, and a single warning names the
-/// missing key. Each entry owns its texture so the bind group's view stays
+/// Only registered keys resolve. An unknown key logs a single warning naming
+/// it: an image batch does not draw, and a border draws its missing-texture
+/// rim. Each entry owns its texture so the bind group's view stays
 /// valid while the key is registered.
 ///
 /// Producers, all through `register_uploaded`: the engine's own images
@@ -27,6 +27,8 @@ pub(crate) struct UiImageRegistry {
     pub(super) image_sizes: tree::ImageSizes,
     pub(super) image_sizes_generation: u64,
     pub(super) warned_missing: std::cell::RefCell<std::collections::HashSet<String>>,
+    /// Keys whose decode is in flight; see `expect`.
+    pub(super) expected: std::cell::RefCell<std::collections::HashSet<String>>,
 }
 
 pub(super) struct UiImageEntry {
@@ -50,6 +52,7 @@ impl UiImageRegistry {
         let key = key.into();
         self.set_natural_size(&key, size);
         self.warned_missing.borrow_mut().remove(&key);
+        self.expected.borrow_mut().remove(&key);
         self.entries.insert(
             key,
             UiImageEntry {
@@ -65,10 +68,23 @@ impl UiImageRegistry {
     }
 
     /// A decode for `key` is on its way: a draw that misses it before the
-    /// upload lands is expected, so the missing-key warning skips it. The
-    /// decode reports its own failure.
+    /// upload lands is expected, so it neither warns nor draws a border's
+    /// missing-texture rim. Holds until the key registers or `stop_expecting`.
     pub fn expect(&self, key: &str) {
-        self.warned_missing.borrow_mut().insert(key.to_string());
+        self.expected.borrow_mut().insert(key.to_string());
+    }
+
+    /// The decode for `key` ended. If it registers nothing, the decode's own
+    /// failure report stands in for the missing-key warning.
+    pub fn stop_expecting(&self, key: &str) {
+        if self.expected.borrow_mut().remove(key) {
+            self.warned_missing.borrow_mut().insert(key.to_string());
+        }
+    }
+
+    /// Whether a decode for `key` is in flight.
+    pub fn is_expected(&self, key: &str) -> bool {
+        self.expected.borrow().contains(key)
     }
 
     /// Drop `key`'s texture and natural size. The size generation moves, so a
@@ -105,12 +121,16 @@ impl UiImageRegistry {
         if let Some(entry) = self.entries.get(key) {
             return Some(&entry.bind_group);
         }
-        if self.warned_missing.borrow_mut().insert(key.to_string()) {
-            log::warn!(
-                "[Renderer] UI image asset key '{key}' is not registered; skipping its draw"
-            );
+        if !self.is_expected(key) && self.warned_missing.borrow_mut().insert(key.to_string()) {
+            log::warn!("[Renderer] UI image asset key '{key}' is not registered");
         }
         None
+    }
+
+    /// `resolve`, with the texture's size in texels.
+    pub fn resolve_sized(&self, key: &str) -> Option<(&wgpu::BindGroup, [f32; 2])> {
+        let bind_group = self.resolve(key)?;
+        Some((bind_group, self.image_sizes.get(key).copied()?))
     }
 
     fn set_natural_size(&mut self, key: &str, size: [u32; 2]) {
@@ -183,6 +203,18 @@ mod tests {
         assert!(registry.resolve("dev/loading/typo").is_none());
         capture.assert_not_logged(log::Level::Warn, KEY);
         capture.assert_logged_once(log::Level::Warn, "'dev/loading/typo' is not registered");
+    }
+
+    #[test]
+    fn image_registry_failed_decode_stops_being_expected_without_a_second_warning() {
+        let registry = UiImageRegistry::default();
+        registry.expect(KEY);
+        assert!(registry.is_expected(KEY));
+        registry.stop_expecting(KEY);
+        assert!(!registry.is_expected(KEY));
+        let capture = postretro_test_log_capture::LogCapture::start();
+        assert!(registry.resolve(KEY).is_none());
+        capture.assert_not_logged(log::Level::Warn, KEY);
     }
 
     /// Releasing a loading-only image must stop a retained tree drawing it,

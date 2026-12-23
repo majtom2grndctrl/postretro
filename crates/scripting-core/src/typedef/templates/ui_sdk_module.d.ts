@@ -114,7 +114,8 @@ declare module "postretro/ui" {
   export type BarMaxProp = number | ComputedRef<number>;
   export type StyleRangeEntry = { upTo?: number; color?: WidgetColor; pulse?: { periodMs: number }; flash?: { durationMs: number } };
   export type StyleRangesProp = { max: number; entries: StyleRangeEntry[] };
-  export type BorderProp = { texture: string; slice: [number, number, number, number]; tint: WidgetColor };
+  /** 9-slice border descriptor. `texture` names a UI image; `slice` is `[left, top, right, bottom]` in texture pixels; `tint` multiplies every texel. `scale` is layout pixels per texture pixel, default 1. `drawCenter: false` skips the texture's middle region so `fill` shows. */
+  export type BorderProp = { texture: string; slice: [number, number, number, number]; tint: WidgetColor; scale?: number; drawCenter?: boolean };
   export type FocusNeighborsProp = { up?: string; down?: string; left?: string; right?: string };
   export type RepeatPolicyProp = { initialDelayMs: number; intervalMs: number };
   export type ReactionHandleRef = { name: string };

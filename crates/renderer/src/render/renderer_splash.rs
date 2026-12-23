@@ -136,6 +136,14 @@ impl Renderer {
         }
     }
 
+    /// The decode `expect_ui_image` announced for `key` ended. No-op before
+    /// full init.
+    pub fn stop_expecting_ui_image(&self, key: &str) {
+        if let Some(full) = self.full.as_ref() {
+            full.ui_images.stop_expecting(key);
+        }
+    }
+
     /// Drop the UI image registered under `key`, releasing its texture. A
     /// retained tree drawing it rebuilds without it. Returns whether the key
     /// was registered; false before full init.

@@ -7967,8 +7967,9 @@ loaded: a new or changed file draws after a restart.
 
 `uiImages` maps an image name to a PNG inside your mod. Each entry loads into
 the engine's UI image registry under its name, so any tree — HUD, menu, or
-loading screen — draws it with `Image({ asset: name })`, or across the whole
-window with `Tree({ background: { image: name } })`:
+loading screen — draws it with `Image({ asset: name })`, around a panel with
+`border: { texture: name, ... }`, or across the whole window with
+`Tree({ background: { image: name } })`:
 
 ```typescript
 export default defineMod({
@@ -8016,6 +8017,50 @@ Image({ asset: "hud/portrait", width: 64, height: 64, label: "Portrait" }); // e
 
 Give `width` alone or `height` alone and the other follows the image's aspect
 ratio; give both for an exact box. Sizes must be positive numbers.
+
+### Framed panels (`border`)
+
+`Panel`, `VStack` and `HStack` take a `border`: one image cut into nine regions,
+so a single piece of art frames a panel of any size. The four corners keep their
+size, the edges stretch along their length, and the middle stretches both ways.
+
+```typescript
+VStack(
+  {
+    padding: 20,
+    fill: [0.02, 0.03, 0.05, 0.9],
+    border: {
+      texture: "ui/frame",     // a uiImages name
+      slice: [24, 24, 24, 24], // left, top, right, bottom, in the PNG's pixels
+      tint: [0.1, 0.8, 0.9, 1],
+      scale: 0.5,              // optional; these corners draw 12 layout pixels wide
+      drawCenter: false,       // optional; the middle shows `fill`
+    },
+  },
+  [Text({ content: "LOADOUT", fontSize: 24 })],
+);
+```
+
+- **`slice`** says how far in from each side to cut the art, in the PNG's own
+  pixels. Values may not be negative.
+- **`scale`** says how many layout pixels one PNG pixel draws as. Leave it out
+  and it is 1, so a 24-pixel corner draws 24 layout pixels wide, as an `Image`
+  would. For art that stays sharp on a 4K screen, draw it larger and give a
+  smaller `scale`: at `scale: 0.5`, 48-pixel corners take the same room as
+  24-pixel ones and hold twice the detail.
+- **`tint`** multiplies the art, so white art takes any color, a theme token
+  included. `[1, 1, 1, 1]` draws the art as it is.
+- **`drawCenter`** decides the middle. Leave it out, or `true`, and the art's
+  middle draws over `fill`; `false` leaves the middle out, so `fill` shows, and
+  a `bind` or `styleRanges` that recolors a `Panel` stays visible.
+- `fill` covers the panel's whole rectangle beneath the art. If your corners are
+  cut or rounded, `fill` shows through the gap: leave it off a stack, or give a
+  `Panel` a `fill` with zero alpha, and paint the middle in the art.
+- A border takes no room of its own. Give a stack enough `padding` to keep its
+  children off the frame.
+- A panel too small for its corners shrinks all four sides together.
+- If the image is missing, the panel gets a magenta rim and the log names the
+  image once.
 
 ### Loading screens
 

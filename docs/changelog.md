@@ -50,6 +50,13 @@ someone holding the previous version's bundle takes.
 
 ### Added
 
+- Framed UI panels. The `border` on `Panel`, `VStack` and `HStack` now draws its
+  texture, where before it was accepted and ignored. `slice` cuts the image in
+  its own pixels, corners keep their size as the panel grows, and `tint` colors
+  the art. Two new fields are optional: `scale` sets the size the corners draw
+  at, and `drawCenter: false` leaves the middle to `fill`. A negative `slice` is
+  now refused, as presentation templates already did. See "Framed panels" in
+  `docs/scripting-reference.md`.
 - Font weight and italics for UI text. `Text` takes `fontWeight`, a theme
   token or a number, and `fontStyle: "italic"`. Themes gain a `fontWeight`
   group with `regular` and `strong`, and Inter and JetBrains Mono now draw at

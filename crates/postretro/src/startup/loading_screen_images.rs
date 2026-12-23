@@ -21,6 +21,8 @@ pub(crate) trait LoadingImageRegistry {
     fn contains(&self, key: &str) -> bool;
     fn register(&mut self, image: DecodedUiImage) -> Result<(), String>;
     fn unregister(&mut self, key: &str);
+    /// The decode for `key` ended, whether or not it registers.
+    fn stop_expecting(&mut self, key: &str);
 }
 
 impl LoadingImageRegistry for crate::render::Renderer {
@@ -37,6 +39,10 @@ impl LoadingImageRegistry for crate::render::Renderer {
 
     fn unregister(&mut self, key: &str) {
         self.unregister_ui_image(key);
+    }
+
+    fn stop_expecting(&mut self, key: &str) {
+        self.stop_expecting_ui_image(key);
     }
 }
 
@@ -139,6 +145,7 @@ impl LoadingImages {
                 None => true,
             });
         for (key, path, result) in arrived {
+            registry.stop_expecting(&key);
             let decode = match result {
                 Ok(decode) => decode,
                 // The task panicked, or the pool dropped it unrun.
@@ -182,9 +189,17 @@ impl LoadingImages {
         }
     }
 
+    /// The keys whose decodes have not arrived yet.
+    pub(crate) fn pending_keys(&self) -> impl Iterator<Item = &str> {
+        self.pending.keys().map(String::as_str)
+    }
+
     /// Unregister every image this load uploaded. Decodes still in flight are
     /// cancelled as `self` drops.
     pub(crate) fn release(self, registry: &mut impl LoadingImageRegistry) {
+        for key in self.pending_keys() {
+            registry.stop_expecting(key);
+        }
         for key in &self.uploaded {
             registry.unregister(key);
         }
@@ -230,6 +245,7 @@ pub(crate) fn promote_level_images<'a>(
 ) {
     let mut registered = HashSet::new();
     for (key, path) in images.promote(level_keys) {
+        registry.stop_expecting(&key);
         if registry.contains(&key) {
             // This load's upload, or glyph art that wins the key.
             registered.insert(key);
@@ -336,6 +352,7 @@ mod tests {
         fn unregister(&mut self, key: &str) {
             self.0.remove(key);
         }
+        fn stop_expecting(&mut self, _key: &str) {}
     }
 
     /// A mod root holding a 4×2 screenshot at `ui/e1m1.png` and at

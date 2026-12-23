@@ -179,6 +179,8 @@ fn project_element(elem: &UiElement, device_size: [u32; 2], scale: f32) -> UiIns
         uv_rect: elem.uv_rect,
         color: elem.color,
         margin,
+        uv_margin: [0.0; 4],
+        draw_center: 1,
     }
 }
 

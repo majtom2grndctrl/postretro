@@ -75,7 +75,7 @@ Automated:
 - [x] B9. Every humanoid dev character, teammate included, in each looping clip, keeps its head and torso outside the dissolve band against a camera pressed into it and facing it, from a small, a stock and a tall player's eye.
 - [x] B10. Teammates of different reaches keep the longer one apart, host and client agreeing. A player's reach changes no NPC's distance.
 
-Manual, owner:
+Manual, owner. Outstanding when landed (2026-12-23): one playtest ran before characters authored their own size, and found the mutant's face dissolving. The fix has not been seen in the engine.
 
 - [ ] M1. Press into each enemy model and a teammate, looking up, down and level: no model interior shows.
 - [ ] M2. A melee enemy at strike range draws whole; only a limb reaching the camera breaks up.

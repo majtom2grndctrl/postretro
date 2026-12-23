@@ -118,8 +118,18 @@ Tasks run in order on the feature branch, one commit or more each, with this fil
 | 11 | Pre-commit hold for every entry: checks at bundle-ready, settle, then the commit edge on a frame that ticks nothing and draws. `BootState::Settling` retires. Cancel routes, bar, timeout, entry log, Line C, telemetry, playback | builder; the executor owns the frame-loop seam | 5–10 | |
 | 12 | Net half of identity at the host's bundle-ready: relevel, parity and hints once each; admission between bundle-ready and commit; hints that move a client's held pose; cancel clears seats | builder | 9, 11 | |
 | 13 | Row sweep: every row above has its named test, and each pin its own case | builder that wrote none of 11 or 12 | 12 | |
-| 14 | Same pictures against the baseline. Load, settle and first-frame times on five maps, the starting engine and the new one interleaved in one sitting; needs the screen unlocked and the Mac idle, so ask first. The commit frame's CPU time and compose cost; frame time while B streams beside A, offscreen | measurement agent | 13 | |
+| 14 | Same pictures against the baseline. Load, settle and first-frame times on five maps, the starting engine and the new one interleaved in one sitting; needs the screen unlocked and the Mac idle, so ask first. The commit frame's CPU time and compose cost; frame time while B streams beside A, offscreen | measurement agent | 13 | method tried on the starting engine (below) |
 | 15 | `/preflight`, then the review panel and fix loop | executor | 14 | |
+
+**Starting engine's load times** (Mac 5300M, release, 5 runs a map after one warm-up, median and range in ms, from line C). The commit frame resolves a 10 ms change on every map; the total resolves 50 ms on all but the two stress warrens, which need more runs.
+
+| Map | Load total | Commit frame | Settle hold | First level frame, from the commit's end |
+|---|---|---|---|---|
+| campaign-test | 935 (908–954) | 37 (36–40) | 246 (227–265) | 342 |
+| stress-warren-hallway-inspection | 1886 (1855–1949) | 35 (29–39) | 281 (249–286) | 367 |
+| stress-warren-mini-glossy | 1742 (1692–1838) | 26 (24–28) | 505 (441–608) | 614 |
+| seam-pair-a | 453 (445–474) | 30 (30–32) | 70 (54–87) | 159 |
+| movement-feel | 777 (754–798) | 17 (16–18) | 300 (285–316) | 390 |
 
 **Highest risks.** Task 11 edits the top of `redraw`, where tick count, frame time and the client's lead scale are fixed before a commit can run; the commit frame must reset each. Task 4 rewrites a shared thread whose failure stops all streaming. Task 8 is the one place where a mistake draws wrong light instead of late light.
 

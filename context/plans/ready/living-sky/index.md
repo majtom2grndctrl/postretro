@@ -1,8 +1,8 @@
 # living-sky
 
-Brief · resumable · reads: `context/lib/rendering_pipeline.md` §7.2, §7.3, §7.3a, §7.3b, §7.8, §10, §13 · `context/lib/build_pipeline.md` §Compiler pipeline, §Ray traversal, §Build Cache, §PRL section IDs · `context/lib/resource_management.md` §3, §4.5, §4.8, §4.9, §5, §9 · `context/lib/networking.md` §Current contract, §Level identity · `context/lib/scripting.md` §1, §2, §10.4, §12 · `context/lib/player_options.md` §4 · `context/lib/testing_guide.md` §Resource bounds · `context/plans/in-progress/see-through-surfaces/` · `context/plans/ready/E25--seamless-seam/` · `context/plans/done/reflection-probes/` · `research.md` · `ip-check.md` · `mockup.html` · read at b95ea158
+Brief · resumable · reads: `context/lib/rendering_pipeline.md` §7.2, §7.3, §7.3a, §7.3b, §7.8, §10, §13 · `context/lib/build_pipeline.md` §Compiler pipeline, §Ray traversal, §Build Cache, §PRL section IDs · `context/lib/resource_management.md` §3, §4.5, §4.8, §4.9, §5, §9 · `context/lib/networking.md` §Current contract, §Level identity · `context/lib/scripting.md` §1, §2, §10.4, §12 · `context/lib/player_options.md` §4 · `context/lib/testing_guide.md` §Resource bounds · `context/lib/boot_sequence.md` §2, §3, §4 · `context/lib/entity_model.md` §7e · the plans `see-through-surfaces` and `E25--seamless-seam` · `context/plans/done/reflection-probes/` · `research.md` · `ip-check.md` · `mockup.html` · read at b95ea158
 
-**Sequence:** after the first stride of `in-progress/see-through-surfaces` (class table, `materials.toml` keys, draw sweeps by class). Seamless crossing (`ready/E25--seamless-seam`) is not built: whichever brief lands second wires the carry to the swap, adds sky controls to "What a swap keeps", and owns the rows marked for it.
+**Sequence** (owner): after `E25--seamless-seam`, and after the first stride of `see-through-surfaces` (class table, `materials.toml` keys, draw sweeps by class). Both must be on `main`; re-read the source this brief cites once they are.
 
 **Before the second stride starts:** screen the reflection read by direction (`ip-check.md`, For counsel), and the owner decides whether a screen-space reflection that hits a sky face shows the baked reflection instead.
 
@@ -70,14 +70,14 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 - **A level holds the controls its skies use.** Moving any other does nothing. One name with two start values warns, and the first stands.
 - **State, not events.** A control applies on the host at its next tick and replicates as `setGhostAudio` does, so a late joiner sees the same blackout. Drift and blinks run on each peer's own clock and may differ.
 - **Calls in one tick build on each other** (owner), unlike `setGhostAudio`'s: each starts from what the last one left, so snapping to 1 and then fading works.
-- **Level load restores start values.** A `set` without `periodMs` from `levelLoad` lands before the host's first drawn frame, with nothing for the limiter to fade (owner), so a level can open dark.
+- **Level load restores start values.** A `set` without `periodMs` from `levelLoad` lands before the host's first drawn frame, with nothing for the limiter to fade (owner), so a level can open dark. At a seam `levelLoad` runs a few frames after the swap, so a change it makes there shows.
 - **Every player in the level sees a whole play** (owner). A client draws a play from its start when it hears of it, a network delay late. One that joins after a play started draws none of it.
-- **A seamless seam keeps the sky going** (owner). A control that skies in both levels use keeps its value, a change under way, and a call already made. That call lands ahead of every call the next level makes, so its `levelLoad` has the last word. Waiting script steps are dropped, as `ready/E25--seamless-seam` rules for all of them: dust due to settle hangs until the next level clears it, and the docs say so. A `seamless` seam that falls back to a loading screen carries the same, so load speed never decides what a player sees.
+- **A seamless seam keeps the sky going** (owner). A control that skies in both levels use keeps its value, a change under way, and a call already made. That call lands ahead of every call the next level makes, so its `levelLoad` has the last word. Waiting script steps are dropped, as at every seam: dust due to settle hangs until the next level clears it, and the docs say so. A `seamless` seam that falls back to a loading screen carries the same, so load speed never decides what a player sees.
 - **A sky seen through a seam jumps at the swap** (owner). `prl-build` warns when a sky face touches a `seamless` seam's cells, and the docs say to roof a seam with something solid.
 - **Flashes are limited from the first version.** With the flash limiter on, a control crosses its range in no less than 250 ms, and no texel it drives flashes more than three times in any second. A stutter's two relightings count toward the three (owner), so a blackout flickers for everyone, and a control that moves again within that second switches texels as `cut` does. At most three streaks start in any second, and one refused is not drawn. Always, a blink shorter than 500 ms is raised to it, and warns. Limits are per control and per peer, and never reach a script or the wire. A budget shared by a whole sky joins the open list in `rendering_pipeline.md` §7.8, which this extends.
 
 **Bounds**
-- A level holds up to 16 controls. A level's sky images hold up to 32 MiB decoded, counted before upload. A sky that would pass the control or image bound is dropped as a broken one is.
+- A level holds up to 16 controls. A level's sky images hold up to 32 MiB decoded, counted before upload. While a next level waits beside the running one, each holds its own. A sky that would pass the control or image bound is dropped as a broken one is.
 - A bad value warns and costs what this table says (owner). A number that is not finite is out of range everywhere, `speed` and angles included.
 
 | Value | Accepted | Otherwise |
@@ -277,6 +277,7 @@ end)
 - [ ] `sky` beside `surface`, `shots` or `sight` makes the texture sky and warns once. A mover wearing a sky texture draws that texture's PNG and warns. Two controls with one name and two start values warn, and the first start stands.
 - [ ] A sky module that reads the clock and draws random numbers gives the same data in the build and in the engine, on every read, in TypeScript and in Luau.
 - [ ] The Build Summary gives each sky's layers, dropped layers, controls, image bytes decoded and stored, share of tiles empty and solid, and face count.
+- [ ] A sky face that touches a `seamless` seam's cells warns at the build; one elsewhere does not.
 - [ ] The loader refuses, naming the fault, a surface class above 3, a skip value above 2, and a level whose sky textures and texture map disagree.
 - [ ] One sky module gives identical data in the build and in the engine, in TypeScript and in Luau.
 - [ ] A level whose sky images pass the bound drops the sky that crosses it. The compiler's peak stays within the stored section plus one image's decode and encode buffers; the loader's stays within the stored section plus one decoded image, and nothing remains after upload.
@@ -338,14 +339,14 @@ end)
 - [ ] A client whose level lists its controls in another order moves the control the host moved, and ignores one its level lacks.
 - [ ] The carry, given two levels' controls: a half-finished blackout goes on where skies in both use that control, the same sky or not; where the next level's skies do not use it, nothing carries. A play under way, levels that list controls in different orders, and a call made on the crossing frame each end where their pin says (pins K6–K8).
 - [ ] A plain level load carries nothing.
+- [ ] A half-finished blackout goes on through a `seamless` seam, and through one that fell back to a loading screen. A `set` still waiting behind a `wait` never lands.
+- [ ] A co-op client that reloads for the host's crossing ends on the host's value (pin K9).
+- [ ] The swap frame draws the next level's sky whole, at the carried values. No sky image is decoded or uploaded on it or on the commit frames after it.
+- [ ] Across a swap, a control under the flash limiter presents no jump, and flashes from before the swap still count toward the three.
+- [ ] A mod-wide reaction that sets a control between the swap and the next level's `levelLoad` lands, and `levelLoad` still wins (pin K10).
 - [ ] Limiter on: a six-second blackout with `stutter` relights each window twice. A control toggled every tick, with `stutter` and without, flashes no texel more than three times in any second, and streaks played every tick start at most three. Limiter off: both pass unchanged. The replicated value is the script's in both.
 - [ ] Limiter on: a control set from 1 to 0 at once takes at least 250 ms to get there on screen, at 30 and at 240 frames a second. When a streak ends it goes dark at once, and never runs back along its path.
 - [ ] Limiter on or off: a blink authored under 500 ms runs at 500 ms, with a warning that names its layer.
-
-**Once seamless crossing exists** (owned by whichever brief lands second)
-- [ ] A half-finished blackout goes on through a `seamless` seam, and through one that fell back to a loading screen. A `set` still waiting behind a `wait` never lands.
-- [ ] A co-op client that reloads for the host's crossing ends on the host's value (pin K9).
-- [ ] A sky face that touches a `seamless` seam's cells warns at the build; one elsewhere does not.
 
 **Second stride**
 - [ ] A white room open to a red sky takes red bounce light; with a black sky the bake equals the first stride's.
@@ -381,8 +382,9 @@ end)
 - **Reading skies:** `scripts-build` evaluates `setupLevel` today for light membership (`light_membership.rs`); a second mode evaluates the sky module and writes versioned JSON. Its Luau prelude is a hand-kept mirror of the engine's, so the parity row matters. Cache keys take the evaluated data and image bytes, never script text.
 - **Live preview:** level scripts do not reload, so the engine evaluates the sky module itself, as the staged manifest path does.
 - **Control state:** `setGhostAudio` end to end: SDK constructor, host-tick apply, level-scoped envelope record, client rebase on change only. Its bus gives every call in a tick the value from before it; a control must not.
-- **The carry** is one function: old controls, calls already queued and the next level's controls in; new controls out. The test-only beside load (`lifecycle_beside.rs`) can drive it before the swap exists. A swap drains level requests before the next tick, so a call from a seam's `ready` is still queued then.
-- **Opening dark:** install's queued commands wait for the reveal frame, and the first tick follows it, so a `levelLoad` `set` needs an earlier landing.
+- **The carry** is one function: old controls, calls already queued and the next level's controls in; new controls out. Run it in the swap frame's commit, before that frame draws. A swap drains level requests before the next tick, so a call from a seam's `ready` is still queued then. The limiter's window and presented value go with a control; a plain load starts them fresh.
+- **Images load off the main thread**, in the renderer resource set the upload thread builds, so a sky is ready before its level commits in either order.
+- **Opening dark:** a loading-screen commit frame runs no tick, dispatches `levelLoad`, then draws. A `set` from there must land without waiting for a tick.
 - **Flash limits:** `ValueClamp` fits `set`. It would run a streak backwards at its reset, so `play` needs a counter over `FlashWindow`. A flicker happens in the shader, where the clamp cannot count it: charge each stuttering move its texels' switches, and tell the shader when to cut instead.
 - **Speed:** integrate drift from the replicated ramp. Multiplying time by a changing speed makes the pattern jump.
 - **Impacts:** `see-through-surfaces` gives world hits a per-triangle rule; the no-impact fact sits beside it.

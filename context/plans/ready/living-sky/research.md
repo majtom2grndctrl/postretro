@@ -32,7 +32,7 @@ Differences to expect: the mockup's horizon layers drift round the full ring. It
 - `segment_clear_remembering` returns at the first blocker the traversal yields, or at the remembered one. Neither is the nearest. A sky test after the fact cannot tell a beam before the sky from a room beyond it.
 - Tracers outside that function: `ray_clear`, `gather_hit`, `bounce_hit`, the reflection tracer's `closest_hit`.
 - A bounce ray that meets a face gathers light there by the face's albedo (`sample_radiance_rgb`). An unmarked sky face would bounce sunlight in its placeholder PNG's colour. `SKY_COLOR` is the value for a ray that meets nothing; a sky face is met, so the second stride needs no change to it.
-- Section ids: 63 is `ready/E25--seamless-seam`'s, 64 is `see-through-surfaces`'. 65 is free.
+- Section ids: 63 is `E25--seamless-seam`'s, 64 is `see-through-surfaces`'. 65 is free.
 
 ### Script lifecycle
 Traced from source, and run through the real `scripts-build` with a small prototype in TypeScript and Luau.
@@ -80,7 +80,7 @@ Traced from source, and run through the real `scripts-build` with a small protot
 - Rival: named events ("strike"). A late joiner misses an event; a value survives.
 - `ValueClamp`: at most 4 of full range a second, so 250 ms across, and 3 flashes a second. Judged as a full-screen change, so it is conservative for a sky that fills part of the view.
 - The flash limiter is on by default and only the player can turn it off (`player_options.md`).
-- A seam drops steps parked behind a `wait` (`ready/E25--seamless-seam`, owner). Dust waiting to settle therefore hangs in the next level. That level's `levelLoad` can clear it. Rejected: landing each control's last waiting `set` at the crossing. It breaks that rule for one feature, and has to define which waits count.
+- A seam drops steps parked behind a `wait` (`E25--seamless-seam`, owner). Dust waiting to settle therefore hangs in the next level. That level's `levelLoad` can clear it. Rejected: landing each control's last waiting `set` at the crossing. It breaks that rule for one feature, and has to define which waits count.
 - Controls cross the wire by name: presentation is outside the level digest, so two peers' levels may hold different control lists and still pass parity.
 - A `play` ends where nothing shows, so a client that placed a short one on the host's clock would see its tail or nothing. Hence drawing it whole on arrival.
 - Two relightings make two flashes, inside WCAG 2.0's three a second. The limiter counts them; that is not a proof of conformance.
@@ -144,3 +144,4 @@ Each is `(id, scenario, ordering, expected outcome)`.
 - (K7, both levels use a control their lists place differently, swap with it mid-ramp, value and ramp follow its name)
 - (K8, a seam's `ready` event calls `power.set(0)`, the call is queued then the maps swap then the next level's `levelLoad` runs, the blackout starts in the next level unless its `levelLoad` sets `power`, which wins)
 - (K9, a co-op client reloads while the host crosses, host swaps then the client's load restores start values then the host's record lands, the client shows the host's carried value)
+- (K10, a mod-wide reaction calls `power.set(0)` during the frames that finish a swap's commit, swap then the call then the next tick then `levelLoad`, the call lands on that tick and a `levelLoad` set on `power` wins)

@@ -209,7 +209,7 @@ fn render_single_composition(ctx: &GpuCtx) -> Readback {
             label: Some("multi_layer_text single-composition encoder"),
         });
     let uploads = UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
-    pass.encode(
+    let stats = pass.encode(
         &mut font_system,
         &ctx.device,
         &uploads,
@@ -218,6 +218,7 @@ fn render_single_composition(ctx: &GpuCtx) -> Readback {
         [TARGET_W, TARGET_H],
         wgpu::LoadOp::Clear(wgpu::Color::BLACK),
         &composition,
+        Default::default(),
     );
 
     let expected_writes = 1
@@ -231,7 +232,12 @@ fn render_single_composition(ctx: &GpuCtx) -> Readback {
             .iter()
             .filter(|batch| !batch.instances.is_empty())
             .count();
-    assert_eq!(uploads.counts().writes, expected_writes as u64);
+    // Both layers' text is bare, so it takes the default shadow.
+    assert!(stats.shadow_uploads > 0);
+    assert_eq!(
+        uploads.counts().writes,
+        expected_writes as u64 + u64::from(stats.shadow_uploads)
+    );
     read_texture_rgba8_staged(ctx, &uploads, &target, TARGET_W, TARGET_H, encoder)
 }
 
@@ -291,6 +297,7 @@ fn render_cross_layer_panel(ctx: &GpuCtx, alpha: f32) -> Readback {
         [TARGET_W, TARGET_H],
         wgpu::LoadOp::Clear(wgpu::Color::BLACK),
         &composition,
+        Default::default(),
     );
 
     let expected_writes = 1

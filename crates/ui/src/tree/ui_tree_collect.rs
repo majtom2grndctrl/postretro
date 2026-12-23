@@ -24,6 +24,7 @@ use super::draw::{
 use super::node_context::{NodeContext, RingScalar, VisibilityState};
 use super::predicate::evaluate_predicate;
 use super::scroll::{ScrollState, scroll_offset};
+use super::text_shadow::shadow_in_device_px;
 use super::ui_tree::UiTree;
 
 impl UiTree {
@@ -422,6 +423,7 @@ fn collect_node(
             predicate_scope,
             value_text,
             mask,
+            shadow,
             ..
         }) => {
             // A bound text node resolves its drawn string from the slot
@@ -505,7 +507,7 @@ fn collect_node(
             // laid out in flow (its container's `align` centers it on the
             // measured run width), so no per-node centering shift is applied.
             let rect = project_rect(ref_origin, layout, scale);
-            data.push_text(UiText::new(
+            let mut text = UiText::new(
                 resolved,
                 [rect[0], rect[1]],
                 font_size * scale,
@@ -517,7 +519,9 @@ fn collect_node(
                     weight: *weight,
                     style: *style,
                 },
-            ));
+            );
+            text.shadow = shadow.map(|shadow| shadow_in_device_px(shadow, scale));
+            data.push_text(text);
         }
         None => {}
     }

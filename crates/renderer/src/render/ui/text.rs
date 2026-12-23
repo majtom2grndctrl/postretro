@@ -3,7 +3,9 @@
 // glyphon's pipeline records into the UI pass alongside `mod.rs`'s.
 // See: context/lib/ui.md §5
 
-use crate::render::GpuDevice;
+use super::text_shadow::{ShadowFrame, SpanShadows, TextShadows};
+use crate::render::uploads::UploadQueue;
+use crate::render::{GpuBuffer, GpuDevice};
 #[cfg(debug_assertions)]
 use std::collections::HashSet;
 
@@ -12,8 +14,8 @@ use glyphon::{
     Resolution, Shaping, SwashCache, TextArea, TextAtlas, TextBounds, TextRenderer, Viewport,
 };
 
-use postretro_ui::UiText;
 use postretro_ui::text::{FontSystem, LINE_HEIGHT_FACTOR};
+use postretro_ui::{UiText, UiTextShadow};
 
 /// Encodes with text before a reclaim falls due: one CPU-timing window. With
 /// prepare gated, trim is the only point where glyphs that no live span draws
@@ -49,6 +51,7 @@ pub(crate) struct UiTextRenderer {
     /// mark: a reopened menu or a new damage number reuses its renderer and
     /// vertex buffer instead of allocating them again.
     slots: Vec<Vec<TextSlot>>,
+    shadows: TextShadows,
     depth_stencil: wgpu::DepthStencilState,
     /// Encodes with text since the last trim, saturating.
     encodes_since_reclaim: u32,
@@ -78,6 +81,11 @@ struct TextSlot {
     /// hold, the span retries alone each frame, logs nothing more, and forces
     /// no recovery: trimming again would not make room it lacked after a trim.
     failed_after_trim: bool,
+    /// Drawn beneath the letters, and like them only while `key_valid`.
+    shadows: SpanShadows,
+    /// The span shaped since `shadows` was placed. Glyph masks outlive a
+    /// letter-atlas trim, so a forced prepare of unchanged text leaves it unset.
+    shadows_stale: bool,
 }
 
 /// How a span's inputs compare with its slot this encode.
@@ -157,6 +165,7 @@ fn same_text(a: &UiText, b: &UiText) -> bool {
         family,
         weight,
         style,
+        shadow,
     } = a;
     *content == b.content
         && *family == b.family
@@ -165,6 +174,18 @@ fn same_text(a: &UiText, b: &UiText) -> bool {
         && *color == b.color
         && font_size.to_bits() == b.font_size.to_bits()
         && position.map(f32::to_bits) == b.position.map(f32::to_bits)
+        && shadow.map(shadow_bits) == b.shadow.map(shadow_bits)
+}
+
+fn shadow_bits(shadow: UiTextShadow) -> [u32; 9] {
+    let UiTextShadow {
+        color: [r, g, b, a],
+        outline,
+        blur,
+        offset: [x, y],
+        strength,
+    } = shadow;
+    [r, g, b, a, outline, blur, x, y, strength].map(f32::to_bits)
 }
 
 /// One span of the composition, as the gate reads it. Depths and clips are the
@@ -192,6 +213,9 @@ pub(crate) struct TextPrepareStats {
     /// or every live span was preparing anyway.
     pub(crate) reclaimed: bool,
     pub(crate) atlas_full_recovered: bool,
+    pub(crate) shadow_masks_built: u32,
+    /// Buffer writes for shadows; zero while no text changes.
+    pub(crate) shadow_uploads: u32,
 }
 
 impl UiTextRenderer {
@@ -200,6 +224,7 @@ impl UiTextRenderer {
         queue: &wgpu::Queue,
         color_format: wgpu::TextureFormat,
         depth_stencil: wgpu::DepthStencilState,
+        viewport_uniform: &GpuBuffer,
     ) -> Self {
         // Build glyphon's own GPU/cache state here so `TextAtlas` construction
         // happens in `Renderer::new` (not on the first shaped frame). We do NOT
@@ -210,6 +235,12 @@ impl UiTextRenderer {
         let viewport = Viewport::new(device, &glyph_cache);
         // Text draws into the UI target alongside its matching quad pipelines.
         let text_atlas = TextAtlas::new(device, queue, &glyph_cache, color_format);
+        let shadows = TextShadows::new(
+            device,
+            color_format,
+            depth_stencil.clone(),
+            viewport_uniform,
+        );
 
         Self {
             swash_cache,
@@ -217,6 +248,7 @@ impl UiTextRenderer {
             viewport,
             text_atlas,
             slots: Vec::new(),
+            shadows,
             depth_stencil,
             encodes_since_reclaim: 0,
             #[cfg(debug_assertions)]
@@ -347,6 +379,39 @@ impl UiTextRenderer {
         stats
     }
 
+    /// Place the shadows of every span whose letters changed and prepared, and
+    /// record the masks they lack. Runs after `prepare_spans`, before the UI
+    /// pass opens.
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare_shadows(
+        &mut self,
+        font_system: &mut FontSystem,
+        device: &GpuDevice,
+        uploads: &UploadQueue,
+        encoder: &mut wgpu::CommandEncoder,
+        viewport: [u32; 2],
+        spans: &[TextSpan<'_>],
+        timestamps: Option<wgpu::RenderPassTimestampWrites<'_>>,
+        stats: &mut TextPrepareStats,
+    ) {
+        let mut frame = ShadowFrame {
+            font_system,
+            swash_cache: &mut self.swash_cache,
+            device,
+            uploads,
+            viewport,
+        };
+        for span in spans {
+            let slot = &mut self.slots[span.layer][span.span];
+            if slot.key_valid && std::mem::take(&mut slot.shadows_stale) {
+                self.shadows
+                    .place_span(&mut frame, span, &slot.buffers, &mut slot.shadows, stats);
+            }
+        }
+        self.shadows
+            .build_masks(device, uploads, encoder, timestamps, stats);
+    }
+
     fn span_state(
         &self,
         span: &TextSpan<'_>,
@@ -396,6 +461,7 @@ impl UiTextRenderer {
             }
             if state == SpanState::Changed {
                 shape_span(font_system, &mut slot.buffers, span.texts, pass.viewport);
+                slot.shadows_stale = true;
             }
 
             // Invalid until this prepare succeeds: a failed prepare clears and
@@ -469,6 +535,8 @@ impl UiTextRenderer {
                 drawn: false,
                 prepares: 0,
                 failed_after_trim: false,
+                shadows: SpanShadows::default(),
+                shadows_stale: true,
             });
         }
     }
@@ -490,11 +558,11 @@ impl UiTextRenderer {
         self.encodes_since_reclaim = 0;
     }
 
-    /// Record one span into an already-open render pass at its retained
-    /// paint-stream position. A span this encode does not draw, or whose prepare
-    /// failed, records nothing. A failed draw is logged, not propagated —
-    /// `render` only fails if the atlas grew after prepare, so a panic here would
-    /// needlessly crash the frame.
+    /// Record one span, its shadows first, into an already-open render pass at
+    /// its retained paint-stream position. A span this encode does not draw, or
+    /// whose prepare failed, records nothing. A failed draw is logged, not
+    /// propagated — `render` only fails if the atlas grew after prepare, so a
+    /// panic here would needlessly crash the frame.
     pub fn render_span<'pass>(
         &'pass self,
         layer: usize,
@@ -507,6 +575,7 @@ impl UiTextRenderer {
         if !(slot.drawn && slot.key_valid) {
             return;
         }
+        self.shadows.draw(&slot.shadows, pass);
         if let Err(e) = slot.renderer.render(&self.text_atlas, &self.viewport, pass) {
             log::warn!("UI text render failed: {e}");
         }
@@ -582,7 +651,7 @@ struct PreparePass {
 /// own face at its device-pixel font size. Glyph metadata is the text's
 /// index within the span, which the depth lookup reads, so a span's prepare
 /// never depends on texts outside it.
-fn shape_span(
+pub(super) fn shape_span(
     font_system: &mut FontSystem,
     buffers: &mut Vec<TextBuffer>,
     texts: &[UiText],
@@ -610,7 +679,7 @@ fn shape_span(
 /// glyphon bounds for one text run: its scroll viewport cut to the layer, or
 /// the whole layer when nothing clips it. A clip outside the layer collapses
 /// to an empty box, which draws no glyph.
-fn text_bounds(clip: Option<[f32; 4]>, viewport: [u32; 2]) -> TextBounds {
+pub(super) fn text_bounds(clip: Option<[f32; 4]>, viewport: [u32; 2]) -> TextBounds {
     let (right, bottom) = (viewport[0] as i32, viewport[1] as i32);
     let Some(clip) = clip else {
         return TextBounds {

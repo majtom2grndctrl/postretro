@@ -188,6 +188,7 @@ fn draw_ui(
         [viewport.width, viewport.height],
         load,
         &composition,
+        Default::default(),
     );
     assert!(uploads.counts().writes > 0);
     assert_eq!(uploads.counts().direct_writes, 0);

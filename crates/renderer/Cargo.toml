@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 bytemuck.workspace = true
+etagere.workspace = true
 glam.workspace = true
 glyphon.workspace = true
 image.workspace = true

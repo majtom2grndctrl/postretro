@@ -56,7 +56,7 @@ impl PresentationTemplateLayout {
     /// reuse bounded per-instance storage.
     pub fn from_widget(root_widget: &Widget, theme: &UiTheme) -> Self {
         let mut taffy = TaffyTree::new();
-        let root = build_node(&mut taffy, root_widget, theme, None);
+        let root = build_node(&mut taffy, root_widget, theme, None, false);
 
         let mut node_ids = Vec::new();
         collect_node_ids(&taffy, root, &mut node_ids);

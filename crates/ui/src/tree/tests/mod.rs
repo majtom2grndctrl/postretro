@@ -21,6 +21,7 @@ mod ring;
 mod scroll;
 mod slider;
 mod style_ranges;
+mod text_shadow;
 mod theming;
 mod tween_panel;
 mod tween_text;

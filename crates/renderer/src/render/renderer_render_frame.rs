@@ -1174,6 +1174,19 @@ mod tests {
     }
 
     #[test]
+    fn the_ui_and_its_shadow_masks_own_labeled_timing_pairs() {
+        const { assert!(TIMING_PAIR_UI < TIMING_PAIR_COUNT) }
+        const { assert!(TIMING_PAIR_UI_SHADOW_MASKS < TIMING_PAIR_COUNT) }
+        let labels = include_str!("renderer_init_resources.rs");
+        for line in [
+            "pass_labels[TIMING_PAIR_UI] = \"ui\"",
+            "pass_labels[TIMING_PAIR_UI_SHADOW_MASKS] = \"ui_shadow_masks\"",
+        ] {
+            assert!(labels.contains(line), "missing timing label `{line}`");
+        }
+    }
+
+    #[test]
     fn billboard_scatter_compose_is_after_shared_descriptor_flush_and_before_sprite_draw() {
         let frame_update = include_str!("renderer_frame.rs");
         assert_eq!(

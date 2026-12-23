@@ -103,7 +103,7 @@ impl UiTree {
         let mut taffy = TaffyTree::new();
         // No enclosing scope at the root: a container declaring its own
         // `localState` opens one for its subtree inside `build_node`.
-        let root = build_node(&mut taffy, &tree.root, theme, None);
+        let root = build_node(&mut taffy, &tree.root, theme, None, false);
         // Harvest `visibleWhen` predicates in lockstep with the just-built taffy
         // tree (M13 G2, Task 2b). The first `resolve_bindings` applies each
         // predicate's resolved state (`prev` starts `None`, so the first frame is

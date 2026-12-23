@@ -129,6 +129,7 @@ fn render_layers(ctx: &GpuCtx, layers: &[tree::UiDrawData]) -> Readback {
         [TARGET, TARGET],
         wgpu::LoadOp::Clear(wgpu::Color::BLACK),
         &composition,
+        Default::default(),
     );
     let expected_writes = 1
         + composition

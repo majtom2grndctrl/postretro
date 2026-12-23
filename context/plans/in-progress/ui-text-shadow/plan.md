@@ -60,7 +60,7 @@ Rows are numbered in the brief's order. GPU rows run here on a software Vulkan a
 | 23 | Empty and zero cases | pixels, with device validation errors failing the test | achievable as stated |
 | 24 | Cycling masks | pixels against a fresh pass on every frame, atlas size held | achievable as stated |
 | 25 | Live set over the atlas | pixels, counters, one warning, on a small device limit | achievable as stated |
-| 26 | Small texture limit | pinned-atlas rig; existing gate tests with no diff | achievable as stated |
+| 26 | Small texture limit | pinned-atlas rig; existing gate tests with no test body changed (`encode` gained an argument) | achievable as stated |
 | 27 | Sample cap | CPU sweep over every size; shader loop bounds read from the same constant | achievable as stated |
 | 28 | Every limit at once | pixel test at 96 px letters, 4K scale | achievable as stated |
 | 29 | Memory ledger | ledger rows under UI, after a growth during play | achievable as stated |
@@ -77,11 +77,11 @@ Every task after the first waits for the checkpoint. If it fails, the way masks 
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | The brief's first slice: a hard-coded shadow on bare HUD text, on the real mask path and span gate, with GPU timing and the checkpoint test. A mask that does not fit is skipped. AC 34 | one worker; integrating executor owns the `UiText` seam | — | |
+| 1 | The brief's first slice: a hard-coded shadow on bare HUD text, on the real mask path and span gate, with GPU timing and the checkpoint test. A mask that does not fit is skipped. AC 34 | one worker; integrating executor owns the `UiText` seam | — | built, 28 new renderer UI tests pass; waiting for the checkpoint runs on the Mac and Windows |
 | 2 | Shadow types and limits, theme category, widget prop on four widgets, both runtimes, SDK factories, generated types, fixture mod. AC 1–4 | one worker | 1 passing | |
 | 3 | `resolve_text_shadow`: the bare-text rule, tokens, literals, `"none"`, labels, glyph labels, presentation, scale. AC 5–8 | one worker | 2 | |
-| 4 | Atlas under pressure: eviction, repack, denied letters, returning menus, failed prepares, small devices, ledger. AC 15–22, 24–26, 29 | one worker | 1 passing | |
-| 5 | Every allowed style: outline and blur ranges, offset, clip, fade, zero and color-glyph cases, sample cap. AC 9–14, 23, 27, 28 | same worker as 4 | 4 | |
+| 4 | Atlas under pressure: eviction, repack, denied letters, returning menus, failed prepares, small devices, ledger, letters refused by a full atlas rasterizing again on each change. AC 15–22, 24–26, 29 | one worker | 1 passing | |
+| 5 | Every allowed style: outline and blur ranges, offset, clip, fade, zero and color-glyph cases, sample cap, and the blocky banding the slice shows at blur 32, `strength` 4 on 4K. AC 9–14, 23, 27, 28 | same worker as 4 | 4 | |
 | 6 | Finished-screen measurements, `docs/scripting-reference.md`, changelog, and splitting any file the change pushed past its size guidance. AC 30, 33, 35; hand AC 31 and 32 to the owner | integrating executor | 3, 5 | |
 
 Tasks 2 and 4 share no files and run at the same time in separate worktrees.

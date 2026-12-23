@@ -473,7 +473,7 @@ fn the_floor_march_starts_from_the_probe_terms_point_and_writes_premultiplied() 
     ));
     assert!(frame.contains("render_pass_writes(TIMING_PAIR_GLOSSY_FLOOR_MARCH)"));
     const { assert!(TIMING_PAIR_GLOSSY_FLOOR_MARCH < TIMING_PAIR_COUNT) }
-    assert_eq!(TIMING_PAIR_COUNT, 27);
+    assert_eq!(TIMING_PAIR_COUNT, 29);
     // The march uniform is the shader's struct, member for member: the
     // tier's march, then the section's term blur at offset 16, the struct's
     // own 16-byte span padding it to 32.

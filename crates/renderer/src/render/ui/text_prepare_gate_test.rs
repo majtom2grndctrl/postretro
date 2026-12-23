@@ -24,7 +24,7 @@ const H: u32 = 192;
 const SIZE: f32 = 24.0;
 const WHITE: [u8; 4] = [255, 255, 255, 255];
 
-fn text(content: &str, position: [f32; 2], font_size: f32) -> UiText {
+pub(super) fn text(content: &str, position: [f32; 2], font_size: f32) -> UiText {
     UiText::new(
         content,
         position,
@@ -35,12 +35,12 @@ fn text(content: &str, position: [f32; 2], font_size: f32) -> UiText {
 }
 
 /// One layer's paint stream, in order.
-enum Item {
+pub(super) enum Item {
     Text(UiText),
     Panel([f32; 4], [f32; 4]),
 }
 
-fn layer(items: Vec<Item>) -> UiDrawData {
+pub(super) fn layer(items: Vec<Item>) -> UiDrawData {
     let mut draw = UiDrawData::default();
     for item in items {
         match item {
@@ -68,7 +68,7 @@ pub(super) struct Rig {
 }
 
 pub(super) struct Frame {
-    stats: TextPrepareStats,
+    pub(super) stats: TextPrepareStats,
     prepared: Vec<(usize, usize)>,
     prepare_counts: Vec<((usize, usize), u8)>,
     pub(super) pixels: Readback,
@@ -133,7 +133,12 @@ impl Rig {
         .1
     }
 
-    fn assert_matches_reference(&self, frame: &Frame, layers: &[UiDrawData], what: &str) {
+    pub(super) fn assert_matches_reference(
+        &self,
+        frame: &Frame,
+        layers: &[UiDrawData],
+        what: &str,
+    ) {
         let reference = self.reference(layers);
         let differing = differing_pixels(&frame.pixels, &reference);
         assert_eq!(
@@ -187,6 +192,7 @@ fn encode_and_read(
         size,
         wgpu::LoadOp::Clear(wgpu::Color::BLACK),
         &composition,
+        Default::default(),
     );
     let pixels = read_texture_rgba8_staged(ctx, &uploads, target, size[0], size[1], encoder);
     (stats, pixels)
@@ -418,7 +424,7 @@ fn layers_of(prepared: &[(usize, usize)]) -> Vec<usize> {
     layers
 }
 
-fn pinned_atlas_rig() -> Option<Rig> {
+pub(super) fn pinned_atlas_rig() -> Option<Rig> {
     const LIMIT: u32 = 256;
     let limits = wgpu::Limits {
         max_texture_dimension_2d: LIMIT,

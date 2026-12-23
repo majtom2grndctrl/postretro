@@ -426,6 +426,7 @@ impl UiDrawData {
                 family,
                 weight,
                 style,
+                shadow,
             } = source;
             text.content.clone_from(content);
             text.family.clone_from(family);
@@ -433,6 +434,7 @@ impl UiDrawData {
             text.style = *style;
             text.font_size = *font_size;
             text.color = *color;
+            text.shadow = *shadow;
             text
         } else {
             source.clone()

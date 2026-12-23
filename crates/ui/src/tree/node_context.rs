@@ -10,6 +10,7 @@ use super::super::descriptor::{
     BarExitFade, BarMax, Border, BoundScalar, FontStyle, FontWeight, PanelBind, Predicate,
     RingRadiusRange, SliderBind, TextBind, ValueTextCase,
 };
+use super::super::output::UiTextShadow;
 use super::super::style_ranges::{StyleEffectState, StyleRanges};
 use super::style::TweenState;
 
@@ -145,6 +146,8 @@ pub enum NodeContext {
         /// in `last_resolved`, so a change re-measures like a bound text change.
         /// `None` on every other text run.
         value_text: Option<ValueText>,
+        /// Resolved at tree build, in logical-reference px.
+        shadow: Option<UiTextShadow>,
     },
     /// Solid-fill panel quad, optionally framed by a 9-slice `border`. `fill`
     /// stays linear `[f32; 4]` — no sRGB conversion on the quad path. Carried by

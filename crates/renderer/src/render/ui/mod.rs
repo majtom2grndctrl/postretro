@@ -28,6 +28,7 @@ mod composition;
 mod image_registry;
 mod pipelines;
 mod retained_layers;
+mod text_shadow;
 
 pub(crate) use composition::UiComposition;
 use composition::*;
@@ -67,6 +68,14 @@ mod tree_background_gpu_test;
 
 #[cfg(test)]
 mod text_prepare_gate_test;
+
+/// Checkpoint measurement: the first-frame cost of 40 new shadowed letters at
+/// 4K. Ignored by default.
+#[cfg(test)]
+mod text_shadow_checkpoint;
+/// Headless pixels and counters for text shadows, on the gate test's rig.
+#[cfg(test)]
+mod text_shadow_test;
 
 const UI_QUAD_WGSL: &str = include_str!("../../shaders/ui_quad.wgsl");
 const UI_RING_WGSL: &str = include_str!("../../shaders/ui_ring.wgsl");
@@ -134,6 +143,14 @@ impl GpuUiRingInstance {
             depth,
         }
     }
+}
+
+/// GPU timestamps an encode writes. `shadow_masks` goes unwritten on a frame
+/// that builds no mask, since no pass runs to write it.
+#[derive(Default)]
+pub(crate) struct UiPassTimestamps<'a> {
+    pub(crate) shadow_masks: Option<wgpu::RenderPassTimestampWrites<'a>>,
+    pub(crate) ui: Option<wgpu::RenderPassTimestampWrites<'a>>,
 }
 
 /// Instanced quad / 9-slice pass for panels and images. Owns its pipeline, BGL,
@@ -333,6 +350,7 @@ impl UiPass {
             queue,
             color_format,
             pipelines::ui_depth_stencil_state(false),
+            &uniform_buffer,
         );
 
         Self {
@@ -421,6 +439,7 @@ impl UiPass {
         viewport: [u32; 2],
         load: wgpu::LoadOp<wgpu::Color>,
         composition: &UiComposition<'_>,
+        timestamps: UiPassTimestamps<'_>,
     ) -> TextPrepareStats {
         self.text.begin_encode();
         // Keep ordered batch/text slices internal to the pass. The public
@@ -477,9 +496,19 @@ impl UiPass {
             .collect();
         // glyphon writes through the raw queue: its vertex writes are the
         // documented exception to the frame upload batch (ui.md §5).
-        let text_stats =
+        let mut text_stats =
             self.text
                 .prepare_spans(font_system, device, queue.raw(), viewport, &text_spans);
+        self.text.prepare_shadows(
+            font_system,
+            device,
+            queue,
+            encoder,
+            viewport,
+            &text_spans,
+            timestamps.shadow_masks,
+            &mut text_stats,
+        );
 
         self.ensure_depth_target(device, viewport);
         let depth_view = self
@@ -506,7 +535,7 @@ impl UiPass {
                 }),
                 stencil_ops: None,
             }),
-            timestamp_writes: None,
+            timestamp_writes: timestamps.ui,
             ..Default::default()
         });
 

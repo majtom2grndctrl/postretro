@@ -51,7 +51,7 @@ No false Decision premise. Claims that moved, or that Path leaves out, each with
 - Pose memo keys → settled: they fold posed geometry, not class. Dropping see-through brushes before posing re-keys them, with no epoch bump. Keep every mover in the list so indices stay aligned.
 - Extraction does not know the source brush; its caller does. Number only brushes that emit a face.
 - **The navmesh did not block at a see-through brush** (review). An opaque wall blocks routes only by burying the floor under it, and a see-through one buries none, so research's "walkable and blocking" held for the floor and not for a wall: routes ran through full-height glass and fences. The bake now reads those brushes' hulls. A map with none keeps its navmesh bytes and its key.
-- **An attack held at glass takes no attack turn** (review). The hold is counted when its turn would have come, but it starts no refresh and takes no room, so its pool fares as it would with that NPC behind a wall. A near-path hold still spends its turn, as before the brief.
+- **An attack held at glass takes no attack turn** (review). The hold is counted when its turn would have come, but it starts no refresh and takes no room, so its pool fares as it would with that NPC behind a wall, and it keeps its place in line for when the shot clears. A near-path hold still spends its turn, as before the brief.
 - **The sorted stage projects from the eye** (review). From world positions, two pools that only touch rounded to an overlap some 60 m from the origin, and with a pane on their joint two draws swapped on some frames.
 - **Between the strides:** a mover wearing a see-through texture draws opaque, but shares the texture's sunk height map, so a cutout with a `_h` shows pits where its holes will be, and translucent `glass` with one is carved a texel deep.
 
@@ -236,11 +236,11 @@ Report only; no row sets a limit. Windows PC: GTX 1660 Super, Vulkan, `profiling
 | 101 | `see-through-perf` | GPU depth pre-pass | 0.17, 0.17 | 0.04, 0.04 |
 | 101 | `see-through-perf` | GPU forward | 3.16, 3.19 | 2.03, 2.03 |
 | 101 | `see-through-perf` | GPU sorted stage | 0.03, 0.03 | no pass |
-| 102 | `see-through-units` | CPU ordering, 200 units | 0.89, 0.89 | 0.13, 0.13 (72 water planes) |
-| 102 | `see-through-units` | CPU recording the pass | 0.03, 0.03 | 0.01, 0.01 |
+| 102 | `see-through-units` | CPU ordering, 200 units | 0.25, 0.25 | 0.06, 0.06 (72 water planes) |
+| 102 | `see-through-units` | CPU recording the pass | 0.02, 0.02 | 0.01, 0.01 |
 
 - **AC 101:** the eight fences and the pane add 1.3 ms. The twin's first layer hides the room, so this is the cost against a solid wall.
-- **AC 102:** 2.8 times the units take 6.7 times as long, so ordering grows close to the square of the units in view.
+- **AC 102:** 2.8 times the units take 4.4 times as long, so ordering grows faster than the units in view. Measured after the review's screen-box reject; 0.89 ms before it.
 - **AC 103:** the class pass takes 518 ms on an empty stage cache and 34 to 39 ms warm on `stress-env-volumes`, the largest fixture map; 238 and 20 ms on `campaign-test`. `dev` profile, files already in the system's cache.
 - **Mac:** AC 101, 102 and 104 not measured yet.
 ## Numbers claimed

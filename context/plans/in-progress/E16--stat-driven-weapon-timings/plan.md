@@ -77,7 +77,7 @@ Rows are numbered in the brief's order.
 | 24 Join with seed, level change, respawn; both landing orders; demotion and unload (P11, P17) | `first_switch_runs_at_the_stats_speed_after_*`: a seeded join, a late seed, a level change, a respawn; `a_join_seed_applies_to_the_joiners_speed_at_once`, `a_level_change_arrives_at_each_seats_own_speed`, `speed_drops_at_demotion_and_unload` | pass |
 | 25 Control bytes per second; tick-start time with many NPCs | `switch_speed_control_bandwidth`, `weapon_speed_step_stress_by_npc_count` (ignored; run by hand) | measured: a speed that moves every tick costs 0.6–1.8 MB/s to its owner, one change 10–30 kB; the tick-start step takes 62–87 µs at 512 NPCs. See *Measured* |
 | 26 Co-op playtest | owner, in-engine | outstanding manual |
-| 27 Docs coverage; every command and path works from a bundle | owner reads the entry | outstanding manual; `sdk-check` support run pending |
+| 27 Docs coverage; every command and path works from a bundle | owner reads the entry | outstanding manual; `sdk-check` passed, which proves the bundle but does not read the entry |
 
 ## Tasks
 

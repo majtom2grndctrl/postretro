@@ -24,7 +24,7 @@ Requested capability (owner, 2026-12-15): one melee vocabulary for every wielder
 - **The host follows the declared speed** (owner, 2026-12-23). A start declares the speed its client latched. The host times that swing by it, clamped to the range `weaponSpeed` accepts, as it follows a switch's durations **[timings]**. Cadence admission is bounded by that declared speed too. Accepted: co-op is PvE, anti-cheat is a non-goal (`context/lib/index.md` §4), and a compare would refuse honest swings.
 - **Combos** (session). Every strike but an action's last authors `chain`. A start inside the previous strike's chain, both ends included, is the next strike; any other start is the first, gated by `recoveryMs` from the last strike's start. A chain belongs to its action and mode: a press on the other action, or after a mode change, waits for recovery and starts that action's own first strike (owner, 2026-12-23). A chain is open on every tick its span touches, and on one at least. Host and client each derive the strike from the client ticks of admitted starts, and a refused start ends the chain on both.
 - **A melee stance is an attack mode** (owner, 2026-12-23). A mode replaces an action whole, its combo included, so each stance has its own strikes, and the mode commands and alt-fire routes change stance as they change any mode. A mode's `rangeScale` and `damageType` change only what a strike inherits from the weapon; an authored `reach` or `damageType` stands.
-- **A mode's held pose** (owner, 2026-12-23; the fallbacks are session) **[clips]**. A mode on any weapon may carry an `idle` entry for each view, played in place of the weapon's `idle` while the mode is applied. An omitted entry falls back to the weapon's, and a view entry is unread on a weapon with no viewmodel, since weapons share modes. The pose fades in as any change of action does, after a swing under way ends. The owner's view follows its own selection. Every other peer, a late joiner included, reads the applied mode from the pawn's record. A pose never enters the tuning payload.
+- **A mode's held pose** (owner, 2026-12-23; the fallbacks are session) **[clips]**. A mode on any weapon may carry an `idle` entry for each view, played in place of the weapon's `idle` while the mode is applied. An omitted entry falls back to the weapon's, and a view entry is unread on a weapon with no viewmodel, since weapons share modes. The pose fades in as any change of action does, after a swing under way ends. The owner's view follows its own selection. A connected owner's own body, and every other peer, a late joiner included, read the applied mode from the pawn's record. A pose never enters the tuning payload.
 - **A start names its strike** (owner, 2026-12-23). A client learns of a refusal a round trip late, and by then may have started the next strike. So a start carries its strike's index in the action, and the host refuses one that is not the strike it derives. The client retracts it as any refused start, and its next press begins the combo on both.
 - **An early press is kept** (session). A press up to a fixed buffer before the pawn is free starts on the first open tick, on the client, which stamps the start with that tick. A live swing or burst, recovery and a raise all count, and quick melee is buffered alike (owner, 2026-12-23). This diverges from `entity_model.md` §Components (Weapon activations), where a blocked press is consumed: a combo that drops every slightly early press reads as broken. It holds for a melee action only, and an earlier press is consumed.
 - **A swing takes many declarations.** A strike mints one shot. The client sweeps the bodies it draws and, on each tick that finds new victims, declares them at once, stamped with that tick. This diverges from "one authorized fire accepts at most one declaration" (`networking.md` §`shot_id`), for melee shots only.
@@ -242,7 +242,7 @@ Timing and speed
 
 Combos
 - [ ] A press at each chain boundary, and after the last strike. (P6, P7)
-- [ ] A secondary press inside a primary strike's chain, and a primary press inside it after a mode change, each wait for recovery and run their own first strike, on a host and on a joined client.
+- [ ] A secondary press inside a primary strike's chain, and a primary press inside it after a mode change, or after a stance changed and changed back, each wait for recovery and run their own first strike, on a host and on a joined client. (P53)
 - [ ] A mode with a `rangeScale` and a `damageType` changes the reach and type of a strike that inherits both, and neither on a strike that authors both.
 - [ ] A hold trigger on a melee action runs the combo through and restarts it after recovery.
 - [ ] In co-op, a start the host refuses mid-combo, with the client's next start already sent and with none. (P39)
@@ -270,7 +270,7 @@ Co-op hits
 
 Quick melee
 - [ ] With a rifle in hand, with a blade in hand and with no weapon, `quick_melee` swings the slot's weapon. The switch cycle and the number row never select it, and a drop never drops it.
-- [ ] Over a reload, a blocking reload, a charge, a switch, the gun's trigger, and a primary press on the same tick. (P17, P18, P19, P20, P21, P22)
+- [ ] Over a reload, a blocking reload, a charge, a switch, the gun's trigger, a primary press on the same tick, and a stance change on the same tick. (P17, P18, P19, P20, P21, P22, P52)
 - [ ] A shell reload cut by a quick swing keeps the shells it loaded. A weapon holstered through a quick swing keeps its recovery frozen, and the weapon in hand does not.
 - [ ] On a joined client with a rifle in hand, two quick presses one recovery apart are both admitted, each at its own client tick, and the rifle's recovery loses no tick to either swing.
 - [ ] With and without a weapon in hand, on a host and on a joined client, a quick press swings nothing in a life state that blocks fire and in a fire-blocking vault.
@@ -304,6 +304,7 @@ Lifecycle and presentation
 - [ ] A weapon swing's `fire` sound and Activate cue come once per strike, and an Impact cue once per victim's tick, on host and observers.
 - [ ] An observer, and a client that joins mid-swing, see a remote pawn's strike on its body from the tick the action record names. **[clips]**
 - [ ] A stance changed mid-swing, seen by the owner, an observer and a client that joins. (P48) **[clips]**
+- [ ] A switch between two weapons that both list modes, seen by an observer and on the host seat. (P51) **[clips]**
 - [ ] A mode's `idle` entry plays in each view while the mode is applied; one it omits plays the weapon's. The same mode on a weapon with no viewmodel loads. The payload row names no pose, and a pose edit resends nothing. **[clips]**
 - [ ] A strike with no view entry fires `fireKick` once; one with a resolved entry fires none.
 

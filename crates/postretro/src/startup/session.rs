@@ -351,6 +351,7 @@ pub(crate) fn build_session() -> Result<BootSession> {
         life_state_eye: Default::default(),
         view_feel_followed_pawn: None,
         view_feel_descriptor: None,
+        viewmodel_motion: Default::default(),
         diagnostic_inputs: input::DiagnosticInputs::new(input::default_diagnostic_chords()),
         capture_portal_walk_next_frame: false,
         portal_walk_scratch: Default::default(),

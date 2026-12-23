@@ -309,6 +309,11 @@ pub(crate) fn register_sdk_type(registry: &mut PrimitiveRegistry) {
             "Optional mod-global first-person weapon placement. It is the lowest authored tier in whole-value resolution: per-instance (future) > per-weapon > character (future) > this default > legacy BASE_OFFSET with zero rotation. v1 supplies no character or per-instance placement. It never changes a third-person weapon mount (`mesh.mounts`).",
         )
         .field(
+            "defaultViewmodelMotion?",
+            "ViewmodelMotionDescriptor",
+            "Optional mod-global first-person motion, built with `defineViewmodelMotion`. A weapon's `viewmodelMotion` overrides it group by group; a group neither sets falls back to the engine: the weapon lowers on a switch and on a vault that blocks fire, and nothing else moves.",
+        )
+        .field(
             "defaultNpcLifeStates?",
             "NpcLifeStatesDescriptor",
             "Life states for brain-bearing NPCs whose descriptors omit lifeStates. A descriptor's own table replaces this default whole.",
@@ -800,6 +805,7 @@ mod tests {
             input: None,
             switching: SwitchingDescriptor::default(),
             default_weapon_placement: None,
+            default_viewmodel_motion: None,
             default_npc_life_states: None,
             corpse_budget: None,
             entities: Vec::new(),
@@ -840,6 +846,7 @@ mod tests {
             "input",
             "switching",
             "defaultWeaponPlacement",
+            "defaultViewmodelMotion",
             "defaultNpcLifeStates",
             "corpses",
             "entities",

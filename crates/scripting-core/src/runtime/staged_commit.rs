@@ -59,6 +59,7 @@ impl ScriptRuntime {
                 next_fluids,
                 next_ghost_styles,
                 next_default_weapon_placement,
+                next_default_viewmodel_motion,
                 next_default_npc_life_states,
                 next_corpse_budget,
                 next_global_npc_events,
@@ -97,6 +98,7 @@ impl ScriptRuntime {
                         manifest.fluids.clone(),
                         manifest.ghost_styles.clone(),
                         manifest.default_weapon_placement.clone(),
+                        manifest.default_viewmodel_motion,
                         manifest.default_npc_life_states.clone(),
                         manifest.corpse_budget,
                         manifest.npc_events.clone(),
@@ -134,6 +136,7 @@ impl ScriptRuntime {
                         Vec::new(),
                         crate::data_descriptors::FluidRegistry::default(),
                         crate::data_descriptors::GhostStyleRegistry::default(),
+                        None,
                         None,
                         None,
                         None,
@@ -442,7 +445,7 @@ impl ScriptRuntime {
             let previous_life_state_names = ctx.data_registry.borrow().life_state_names.clone();
             // One mutable registry borrow commits the staged whole snapshot, so
             // a render frame cannot observe new descriptors without their
-            // matching mod-global weapon-placement default.
+            // matching mod-global weapon-placement and motion defaults.
             {
                 let mut data_registry = ctx.data_registry.borrow_mut();
                 let mut faction_sentiment = ctx.faction_sentiment.borrow_mut();
@@ -462,6 +465,7 @@ impl ScriptRuntime {
                 // level's ghost links against them.
                 data_registry.replace_ghost_styles(next_ghost_styles);
                 data_registry.set_default_weapon_placement(next_default_weapon_placement);
+                data_registry.set_default_viewmodel_motion(next_default_viewmodel_motion);
                 data_registry.corpse_budget = next_corpse_budget;
                 data_registry.npc_events = next_global_npc_events;
                 data_registry.replace_global_reactions(next_global_reactions);

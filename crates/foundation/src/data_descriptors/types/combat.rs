@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::data_descriptors::types::light::FalloffKind;
 use crate::data_descriptors::types::weapon_resource::{CellResource, HeatResource};
 use crate::data_descriptors::{
-    DescriptorError, KnockbackDescriptor, SplashKnockbackDescriptor,
+    DescriptorError, KnockbackDescriptor, SplashKnockbackDescriptor, ViewmodelMotionDescriptor,
     is_portable_content_relative_asset_path, validate_ascii_identifier, validate_sound_key,
 };
 
@@ -290,6 +290,20 @@ const fn default_pellet_count() -> u32 {
     1
 }
 
+/// Lowering duration of a weapon that authors none, for every wielder.
+pub const DEFAULT_LOWER_MS: u32 = 150;
+
+/// Raising duration of a weapon that authors none, for every wielder.
+pub const DEFAULT_RAISE_MS: u32 = 200;
+
+const fn default_lower_ms() -> u32 {
+    DEFAULT_LOWER_MS
+}
+
+const fn default_raise_ms() -> u32 {
+    DEFAULT_RAISE_MS
+}
+
 /// Authored first-person placement relative to the camera's screen center.
 ///
 /// The labels stay author-facing: the render seam maps `right`, `up`, and
@@ -327,15 +341,27 @@ pub struct PlacementRotation {
     pub roll: f32,
 }
 
+/// `[right, up, forward]` metres and `[yaw, pitch, roll]` degrees to camera
+/// space. The one place the authored signs and rotation order live, so a
+/// placement and a motion delta on top of it always agree.
+pub(super) fn author_axes_to_camera_space(
+    [right, up, forward]: [f32; 3],
+    [yaw, pitch, roll]: [f32; 3],
+) -> (Vec3, Quat) {
+    let offset = Vec3::new(right, up, -forward);
+    let rotation = Quat::from_rotation_y(yaw.to_radians())
+        * Quat::from_rotation_x(pitch.to_radians())
+        * Quat::from_rotation_z(roll.to_radians());
+    (offset, rotation)
+}
+
 impl WeaponPlacementDescriptor {
     /// Convert author-facing placement into the viewmodel camera-space frame.
     /// Camera space is right-handed with -Z forward, matching the renderer.
     pub fn camera_space(&self) -> (Vec3, Quat) {
-        let offset = Vec3::new(self.offset.right, self.offset.up, -self.offset.forward);
-        let rotation = Quat::from_rotation_y(self.rotation.yaw.to_radians())
-            * Quat::from_rotation_x(self.rotation.pitch.to_radians())
-            * Quat::from_rotation_z(self.rotation.roll.to_radians());
-        (offset, rotation)
+        let PlacementOffset { right, up, forward } = self.offset;
+        let PlacementRotation { yaw, pitch, roll } = self.rotation;
+        author_axes_to_camera_space([right, up, forward], [yaw, pitch, roll])
     }
 
     pub fn validate(&self) -> Result<(), DescriptorError> {
@@ -455,15 +481,24 @@ pub struct WeaponDescriptor {
     /// future character and per-instance tiers.
     #[serde(default)]
     pub placement: Option<WeaponPlacementDescriptor>,
+    /// Optional first-person motion profile. Unlike placement it resolves per
+    /// group and stays local: each peer reads it from its own content, and the
+    /// tuning payload never carries it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub viewmodel_motion: Option<ViewmodelMotionDescriptor>,
     /// Optional model-local projectile origin in metres. This composes through
     /// the resolved steady first-person placement at fire time.
     #[serde(default)]
     pub muzzle_offset: Option<[f32; 3]>,
     #[serde(default)]
     pub resource: Option<WeaponResource>,
-    #[serde(default, rename = "lowerMs")]
+    /// Lowering duration when this weapon leaves the hand. Zero repoints within
+    /// the select tick.
+    #[serde(default = "default_lower_ms", rename = "lowerMs")]
     pub lower_ms: u32,
-    #[serde(default, rename = "raiseMs")]
+    /// Raising duration when this weapon enters the hand. Zero is ready on the
+    /// next tick.
+    #[serde(default = "default_raise_ms", rename = "raiseMs")]
     pub raise_ms: u32,
     /// Optional override of the mod-global reload-interrupt policy. Resolution
     /// belongs to the commit gate, so the component retains this unresolved.
@@ -686,6 +721,7 @@ mod tests {
             credit_source: credit_source.map(str::to_string),
             viewmodel: None,
             placement: None,
+            viewmodel_motion: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,

@@ -389,13 +389,15 @@ fn conditioned_drop_mid_lower_releases_outgoing_and_holds_switch_target() {
     fixture.assert_switches_accepted(2);
 }
 
-/// A rifle with a small magazine and a 50 ms reload from the pawn's reserve.
+/// A rifle with a small magazine, a 50 ms reload from the pawn's reserve and an
+/// instant switch.
 fn reloading_rifle() -> WeaponDescriptor {
     serde_json::from_value::<WeaponDescriptor>(json!({
         "damage": 10, "range": 96, "resolution": "hitscan",
         "primary": { "trigger": "press", "recoveryMs": 130, "steps": [{ "kind": "shot" }] },
         "resource": { "kind": "ammo", "type": "rounds", "magazine": 4, "reserve": 0,
             "reloadMs": 50 },
+        "lowerMs": 0, "raiseMs": 0,
     }))
     .expect("reloading rifle fixture parses")
     .validate()

@@ -143,7 +143,9 @@ fn advance_critical(
     advance_channel(&mut position.roll, &mut velocity.roll, tension, dt);
 }
 
-fn advance_channel(position: &mut f32, velocity: &mut f32, tension: f32, dt: f32) {
+/// The exact step for one channel toward zero, so any split of `dt` lands on
+/// the same state.
+pub(crate) fn advance_channel(position: &mut f32, velocity: &mut f32, tension: f32, dt: f32) {
     if !position.is_finite() || !velocity.is_finite() || !tension.is_finite() || !dt.is_finite() {
         *position = 0.0;
         *velocity = 0.0;

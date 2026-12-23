@@ -164,6 +164,7 @@ export {
   defineGhostStyle,
   defineMapCatalog,
   defineWeaponPlacement,
+  defineViewmodelMotion,
   defineTriggerPool,
   defineStore,
   defineDefenseLayer,

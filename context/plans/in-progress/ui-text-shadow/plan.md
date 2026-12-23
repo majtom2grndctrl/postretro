@@ -1,7 +1,7 @@
 # ui-text-shadow — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: fd4372c7
 
 Branch: `claude/kind-curie-ts7nei`. The UI, scripting, SDK, core and docs sources the brief cites are unchanged since 7ff16f83. Every Decision premise holds.

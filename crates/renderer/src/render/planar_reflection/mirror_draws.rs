@@ -22,10 +22,11 @@ pub(super) struct MirrorDraw {
 pub(super) struct MirrorDraws {
     ranges: crate::VisibleSpanRanges,
     draws: Vec<MirrorDraw>,
-    /// The same leaves as `draws`, in index order and merged wherever they
-    /// abut whatever their bucket: the depth prepass binds no material, and
-    /// the index buffer is cell-major, so one cell's buckets often sit end
-    /// to end.
+    /// The leaves of `draws` outside the cutout buckets, in index order and
+    /// merged wherever they abut whatever their bucket: their depth binds no
+    /// material, and the index buffer is cell-major, so one cell's buckets
+    /// often sit end to end. A cutout's holes need its material, so it keeps
+    /// its per-bucket draws.
     depth_runs: Vec<std::ops::Range<u32>>,
 }
 
@@ -46,8 +47,8 @@ impl MirrorDraws {
     /// The leaves of `visible`'s spans (every bucket under `DrawAll` or
     /// without a cell draw index) whose bounds reach inside `planes`, merged
     /// into runs where consecutive leaves of one bucket abut in the index
-    /// buffer, and the depth runs over the same leaves. Allocation-free once
-    /// warm.
+    /// buffer, and the depth runs over the leaves whose bucket is not a
+    /// `cutout`. Allocation-free once warm.
     pub fn rebuild(
         &mut self,
         leaves: &[BvhLeaf],
@@ -55,6 +56,7 @@ impl MirrorDraws {
         index: Option<&postretro_level_loader::CellDrawIndex>,
         visible: &VisibleCells,
         planes: &[Vec4; 6],
+        cutout: impl Fn(u32) -> bool,
     ) {
         self.draws.clear();
         self.ranges.rebuild(index, visible, buckets);
@@ -83,14 +85,15 @@ impl MirrorDraws {
                 }
             }
         }
-        self.rebuild_depth_runs();
+        self.rebuild_depth_runs(cutout);
     }
 
-    fn rebuild_depth_runs(&mut self) {
+    fn rebuild_depth_runs(&mut self, cutout: impl Fn(u32) -> bool) {
         self.depth_runs.clear();
         self.depth_runs.extend(
             self.draws
                 .iter()
+                .filter(|draw| !cutout(draw.bucket))
                 .map(|draw| draw.first_index..draw.end_index),
         );
         self.depth_runs.sort_unstable_by_key(|run| run.start);
@@ -148,7 +151,14 @@ mod tests {
         // Every plane passes every point.
         let planes = [Vec4::new(0.0, 0.0, 0.0, 1.0); 6];
         let mut draws = MirrorDraws::default();
-        draws.rebuild(&leaves, &buckets, None, &VisibleCells::DrawAll, &planes);
+        draws.rebuild(
+            &leaves,
+            &buckets,
+            None,
+            &VisibleCells::DrawAll,
+            &planes,
+            |_| false,
+        );
         assert_eq!(draws.draws().len(), 4, "one run per leaf");
         assert_eq!(draws.depth_runs(), &[0..9, 12..15]);
 
@@ -162,5 +172,37 @@ mod tests {
 
         draws.clear();
         assert!(draws.depth_runs().is_empty());
+    }
+
+    // A cutout leaf between two opaque ones abuts both. A run that took it in
+    // would write depth across its holes, and the reflection would show the
+    // clear colour through them.
+    #[test]
+    fn mirror_depth_runs_never_join_a_cutout_to_an_opaque_leaf() {
+        let leaves = [leaf(0, 0), leaf(0, 6), leaf(1, 3), leaf(2, 9)];
+        let buckets = [(0, 0, 2), (1, 2, 1), (2, 3, 1)].map(
+            |(material_bucket_id, first_leaf, leaf_count)| BucketRange {
+                material_bucket_id,
+                first_leaf,
+                leaf_count,
+            },
+        );
+        let planes = [Vec4::new(0.0, 0.0, 0.0, 1.0); 6];
+        let mut draws = MirrorDraws::default();
+        draws.rebuild(
+            &leaves,
+            &buckets,
+            None,
+            &VisibleCells::DrawAll,
+            &planes,
+            |bucket| bucket == 1,
+        );
+        assert_eq!(draws.depth_runs(), &[0..3, 6..12]);
+        // Forward still draws it, in its own bucket.
+        assert!(draws.draws().contains(&MirrorDraw {
+            bucket: 1,
+            first_index: 3,
+            end_index: 6,
+        }));
     }
 }

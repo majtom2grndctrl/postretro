@@ -138,6 +138,7 @@ impl Renderer {
             cull,
             &|bucket| level.bucket_is_glossy(bucket),
             &|bucket| level.glossy_overlay_form(bucket),
+            &|bucket| level.bucket_is_cutout(bucket),
             &bind_material,
         );
     }

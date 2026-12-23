@@ -10,6 +10,8 @@ pub(crate) const CUTOUT_DEPTH_SHADER_SOURCE: &str = concat!(
     include_str!("../shaders/depth_prepass_cutout.wgsl"),
     "\n",
     include_str!("../shaders/material_shading.wgsl"),
+    "\n",
+    include_str!("../shaders/surface_depth.wgsl"),
 );
 
 /// The sweep's pipeline: the vertex-only pre-pass's depth and raster state,
@@ -18,6 +20,22 @@ pub(in crate::render) fn build_cutout_depth_pipeline(
     device: &GpuDevice,
     uniform_bind_group_layout: &wgpu::BindGroupLayout,
     texture_bind_group_layout: &wgpu::BindGroupLayout,
+) -> wgpu::RenderPipeline {
+    cutout_depth_pipeline(
+        device,
+        uniform_bind_group_layout,
+        texture_bind_group_layout,
+        CUTOUT_DEPTH_SHADER_SOURCE,
+    )
+}
+
+/// [`build_cutout_depth_pipeline`] over `source`, so a proof can draw the
+/// sweep with its march taken out.
+pub(in crate::render) fn cutout_depth_pipeline(
+    device: &GpuDevice,
+    uniform_bind_group_layout: &wgpu::BindGroupLayout,
+    texture_bind_group_layout: &wgpu::BindGroupLayout,
+    source: &str,
 ) -> wgpu::RenderPipeline {
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("Cutout Depth Pre-Pass Pipeline Layout"),
@@ -29,7 +47,7 @@ pub(in crate::render) fn build_cutout_depth_pipeline(
     });
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("Cutout Depth Pre-Pass Shader"),
-        source: wgpu::ShaderSource::Wgsl(CUTOUT_DEPTH_SHADER_SOURCE.into()),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
     });
     device.new_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("Cutout Depth Pre-Pass Pipeline"),
@@ -51,6 +69,12 @@ pub(in crate::render) fn build_cutout_depth_pipeline(
                         offset: 12,
                         shader_location: 1,
                         format: wgpu::VertexFormat::Float32x2,
+                    },
+                    // The octahedral normal the march descends along.
+                    wgpu::VertexAttribute {
+                        offset: 20,
+                        shader_location: 2,
+                        format: wgpu::VertexFormat::Uint16x2,
                     },
                 ],
             })],
@@ -83,4 +107,4 @@ pub(in crate::render) fn build_cutout_depth_pipeline(
 
 #[cfg(test)]
 #[path = "cutout_depth_tests.rs"]
-mod tests;
+pub(crate) mod tests;

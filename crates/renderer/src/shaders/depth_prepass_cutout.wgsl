@@ -1,26 +1,44 @@
 // Cutout depth pre-pass — the pre-pass's second sweep, over the buckets whose
 // texture is a cutout: a texel under half alpha writes no depth, so forward,
 // testing `Equal`, never shades it and draws no `discard` of its own.
-// See: context/lib/rendering_pipeline.md §7.2
+// See: context/lib/rendering_pipeline.md §7.2, §7.3 (Surface Depth)
 //
-// Composed with `material_shading.wgsl` (the shared texel reconstruction).
-// Opaque buckets keep `depth_prepass.wgsl` and run no fragment stage.
+// Composed with `material_shading.wgsl` (the shared texel reconstruction) and
+// `surface_depth.wgsl` (forward's march). Opaque buckets keep
+// `depth_prepass.wgsl` and run no fragment stage.
 
 struct Uniforms {
-    // The leading field of forward's group 0; a larger buffer may be bound.
+    // The leading fields of forward's group 0; a larger buffer may be bound.
     view_proj: mat4x4<f32>,
+    camera_position: vec3<f32>,
 };
 @group(0) @binding(0) var<uniform> uniforms: Uniforms;
 
-// The world material bind group forward binds; only the diffuse and its
-// sampler are read.
+// The world material bind group forward binds: the diffuse and its sampler for
+// the cut, the specular slot's height and the material's Surface Depth words
+// for the march to it.
 @group(1) @binding(0) var base_texture: texture_2d<f32>;
+@group(1) @binding(2) var spec_texture: texture_2d<f32>;
+// forward.wgsl's `MaterialUniform`, member for member. The player's switch
+// rewrites the Surface Depth words live, so both passes flatten on one frame.
+struct MaterialUniform {
+    shininess: f32,
+    emissive_strength: f32,
+    surface_depth_peak_raise: f32,
+    surface_depth_trough: f32,
+    surface_depth_meters: f32,
+    surface_depth_fade_distance: f32,
+    surface_depth_quantize_levels: f32,
+    surface_depth_march: u32,
+};
+@group(1) @binding(3) var<uniform> material: MaterialUniform;
 @group(1) @binding(5) var aniso_sampler: sampler;
 
 // The leading attributes of forward's vertex stream.
 struct VertexInput {
     @location(0) position: vec3<f32>,
     @location(1) base_uv: vec2<f32>,
+    @location(2) normal_oct: vec2<u32>,
 };
 
 struct VertexOutput {
@@ -28,13 +46,35 @@ struct VertexOutput {
     // forward's `Equal` test needs this Z bit for bit.
     @invariant @builtin(position) clip_position: vec4<f32>,
     @location(0) uv: vec2<f32>,
+    // Interpolated as forward's, so the march reads forward's inputs.
+    @location(1) world_position: vec3<f32>,
+    @location(2) world_normal: vec3<f32>,
 };
+
+// forward.wgsl's `oct_decode`, statement for statement.
+fn oct_decode(enc: vec2<u32>) -> vec3<f32> {
+    let ox = f32(enc.x) / 65535.0 * 2.0 - 1.0;
+    let oy = f32(enc.y) / 65535.0 * 2.0 - 1.0;
+    let z = 1.0 - abs(ox) - abs(oy);
+    var x: f32;
+    var y: f32;
+    if z < 0.0 {
+        x = (1.0 - abs(oy)) * select(-1.0, 1.0, ox >= 0.0);
+        y = (1.0 - abs(ox)) * select(-1.0, 1.0, oy >= 0.0);
+    } else {
+        x = ox;
+        y = oy;
+    }
+    return normalize(vec3<f32>(x, y, z));
+}
 
 @vertex
 fn vs_main(in: VertexInput) -> VertexOutput {
     var out: VertexOutput;
     out.clip_position = uniforms.view_proj * vec4<f32>(in.position, 1.0);
     out.uv = in.base_uv;
+    out.world_position = in.position;
+    out.world_normal = oct_decode(in.normal_oct);
     return out;
 }
 
@@ -49,12 +89,33 @@ fn sample_post_retro(tex: texture_2d<f32>, samp: sampler, uv: vec2<f32>,
 
 @fragment
 fn fs_main(in: VertexOutput) {
-    // Derivatives of the unmarched UV, as forward takes them.
+    // The head of forward's `forward_shade`, statement for statement, down to
+    // `shade_uv`: the cut reads the texel forward will shade. A flat material,
+    // or Surface Depth at Off, returns `in.uv` from the march's first test.
     let ddx = dpdx(in.uv);
     let ddy = dpdy(in.uv);
-    // Surface Depth would march here, before the sample, as forward's
-    // `shade_uv` does. This sweep reads the flat surface.
-    let shade_uv = in.uv;
+    let ddx_world = dpdx(in.world_position);
+    let ddy_world = dpdy(in.world_position);
+
+    let mesh_n = normalize(in.world_normal);
+
+    let view_vector = uniforms.camera_position - in.world_position;
+    let view_distance = length(view_vector);
+    let V = normalize(view_vector);
+
+    let depth = surface_depth_resolve(
+        in.uv,
+        in.world_position,
+        mesh_n,
+        V,
+        view_distance,
+        ddx,
+        ddy,
+        ddx_world,
+        ddy_world,
+    );
+    let shade_uv = depth.uv;
+
     if sample_post_retro(base_texture, aniso_sampler, shade_uv, ddx, ddy).a < 0.5 {
         discard;
     }

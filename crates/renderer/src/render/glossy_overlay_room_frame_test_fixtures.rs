@@ -569,6 +569,17 @@ impl RoomMaterial {
 /// measured from the slot's height bytes and its uniform at the renderer's
 /// Surface Depth setting.
 pub(super) fn set_room_material(renderer: &mut Renderer, material: &RoomMaterial) {
+    set_room_bucket_material(renderer, 0, material, true);
+}
+
+/// [`set_room_material`] for material bucket `bucket`, glossy when `reflects`
+/// holds. A bucket one past the level's materials is appended.
+pub(super) fn set_room_bucket_material(
+    renderer: &mut Renderer,
+    bucket: usize,
+    material: &RoomMaterial,
+    reflects: bool,
+) {
     use super::loaded_texture::{placeholder_loaded_texture, upload_texture_data};
     use postretro_render_cpu::surface_depth::surface_relief_from_surface_map;
     let device = renderer.device.clone();
@@ -607,7 +618,7 @@ pub(super) fn set_room_material(renderer: &mut Renderer, material: &RoomMaterial
         );
         texture_material.emissive_strength = strength;
     }
-    texture.reflects = true;
+    texture.reflects = reflects;
     let surface_depth_quality = renderer.surface_depth_quality;
     let full = renderer.full();
     let sampler = full
@@ -626,8 +637,17 @@ pub(super) fn set_room_material(renderer: &mut Renderer, material: &RoomMaterial
         "Glossy Room Material",
     );
     let level = renderer.level_mut();
-    level.loaded_textures[0] = texture;
-    level.gpu_textures[0] = binding.into();
+    assert!(
+        bucket <= level.loaded_textures.len(),
+        "buckets fill in order"
+    );
+    if bucket == level.loaded_textures.len() {
+        level.loaded_textures.push(texture);
+        level.gpu_textures.push(binding.into());
+    } else {
+        level.loaded_textures[bucket] = texture;
+        level.gpu_textures[bucket] = binding.into();
+    }
 }
 
 /// Run `frame` with the overlay's fragment `entry` from `source` (extra WGSL

@@ -22,12 +22,18 @@ SPEC = importlib.util.spec_from_file_location(
 GENERATOR = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(GENERATOR)
 
-# metal_fence_cutout: B bar, . hole.
+# Every fixture's lattice: B bar, . hole.
 BAR_ROW = "BBBBBBBBBBBBBBBB"
 HOLE_ROW = "BBB.....BBB....."
-FENCE = ([BAR_ROW] * 3 + [HOLE_ROW] * 5) * 2
-BAR = (236, 112, 20, 255)
-HOLE = (236, 112, 20, 0)
+LATTICE = ([BAR_ROW] * 3 + [HOLE_ROW] * 5) * 2
+# Each file's bar texel and hole texel.
+FIXTURES = {
+    "metal_fence_cutout.png": ((236, 112, 20, 255), (236, 112, 20, 0)),
+    "grate_deep_cutout.png": ((236, 112, 20, 255), (236, 112, 20, 0)),
+    "grate_deep_cutout_h.png": ((160, 160, 160, 255), (128, 128, 128, 255)),
+    "light_lattice_cutout.png": ((90, 90, 90, 255), (90, 90, 90, 0)),
+    "light_lattice_cutout_e.png": ((40, 255, 90, 255), (0, 0, 0, 255)),
+}
 
 
 def decode_rgba(data):
@@ -55,19 +61,21 @@ def decode_rgba(data):
 
 
 class SeeThroughFixtures(unittest.TestCase):
-    def assert_fence(self, folder):
-        rows = decode_rgba((folder / "metal_fence_cutout.png").read_bytes())
-        expected = [[BAR if c == "B" else HOLE for c in row] for row in FENCE]
-        self.assertEqual(rows, expected)
+    def assert_fixtures(self, folder):
+        for name, (bar, hole) in FIXTURES.items():
+            with self.subTest(name):
+                rows = decode_rgba((folder / name).read_bytes())
+                expected = [[bar if c == "B" else hole for c in row] for row in LATTICE]
+                self.assertEqual(rows, expected)
 
-    def test_committed_fence_matches_its_lattice(self):
-        self.assert_fence(COMMITTED)
+    def test_committed_fixtures_match_the_lattice(self):
+        self.assert_fixtures(COMMITTED)
 
-    def test_fresh_run_writes_the_fence_alone(self):
+    def test_fresh_run_writes_the_fixtures_alone(self):
         with tempfile.TemporaryDirectory() as out:
             GENERATOR.write_fixtures(Path(out))
-            self.assertEqual([p.name for p in Path(out).iterdir()], ["metal_fence_cutout.png"])
-            self.assert_fence(Path(out))
+            self.assertEqual({p.name for p in Path(out).iterdir()}, set(FIXTURES))
+            self.assert_fixtures(Path(out))
 
 
 if __name__ == "__main__":

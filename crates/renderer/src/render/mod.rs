@@ -101,6 +101,10 @@ mod animated_atlas_parity_test;
 pub(crate) mod composed_tiles;
 #[cfg(test)]
 mod curve_eval_test;
+#[cfg(test)]
+mod cutout_frame_test;
+#[cfg(test)]
+mod cutout_frame_test_fixtures;
 #[cfg(all(test, feature = "dev-tools"))]
 mod debug_ui_gpu_test;
 #[cfg(test)]

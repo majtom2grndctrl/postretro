@@ -93,8 +93,9 @@ siblings are untagged linear grey. Its test checks every byte. Run with
 
 ### `gen_see_through_fixtures.py`
 
-Generates the see-through fixture textures in `content/dev/textures/test/`: `metal_fence_cutout`, an RGBA bar
-lattice whose holes are alpha 0, worn by the `see-through-fence` dev map. Standard library only, no randomness.
+Generates the see-through fixture textures in `content/dev/textures/test/`, RGBA bar lattices whose holes are
+alpha 0: `metal_fence_cutout`, `grate_deep_cutout` with a height map, and `light_lattice_cutout` with a glow. The
+`see-through-fence` and `see-through-cutouts` dev maps wear them. Standard library only, no randomness.
 Its test checks every texel. Run with `python3 tools/gen_see_through_fixtures.py`; its tests run with
 `python3 -m unittest discover -s tools/tests -p test_gen_see_through_fixtures.py`.
 

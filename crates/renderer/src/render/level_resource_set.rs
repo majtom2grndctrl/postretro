@@ -412,11 +412,16 @@ impl LevelResourceSet {
     }
 
     /// Whether material bucket `bucket` is glossy: its material passes the
-    /// glossy opt-in over its uploaded specular slot.
+    /// glossy opt-in over its uploaded specular slot. A translucent texture
+    /// never is: it writes no depth for the overlay to redraw at.
     pub(in crate::render) fn bucket_is_glossy(&self, bucket: u32) -> bool {
         self.loaded_textures
             .get(bucket as usize)
             .is_some_and(|texture| texture.reflects)
+            && !self
+                .texture_surfaces
+                .get(bucket as usize)
+                .is_some_and(|surface| surface.class() == SurfaceClass::Translucent)
     }
 
     /// Whether material bucket `bucket`'s texture is a cutout, whose faces the

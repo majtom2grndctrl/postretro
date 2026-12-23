@@ -77,7 +77,8 @@ fn rust_violations(sources: &[Source]) -> Vec<String> {
             }
             // Bucket subsets over the same indirect buffer: the depth
             // pre-pass's two sweeps with a cutout in view, forward's two on a
-            // glossy level, the glossy overlay and the floor layer's march.
+            // glossy level, the glossy overlay and the floor layer's march,
+            // cutouts apart.
             ("method", "draw_indirect_subset") => {
                 let whole = matches!(
                     site.index_binding.as_deref(),
@@ -113,8 +114,10 @@ fn rust_violations(sources: &[Source]) -> Vec<String> {
                     "render/glossy_floor/march.rs",
                     "GlossyFloorPass",
                     "record_march",
-                ) && site.pipeline.as_deref()
-                    == Some("self.march.for_style(style,drawn)");
+                ) && matches!(
+                    site.pipeline.as_deref(),
+                    Some("self.march.for_style(style,drawn)" | "self.march.cut_for_style(style)")
+                );
                 whole && (depth || forward || overlay || march)
             }
             ("method", "indirect_buffer") => {
@@ -428,7 +431,7 @@ fn indirect_contract_production_consumers_keep_guarded_ownership() {
         ("path", "INDIRECT", 1),
         ("call", "ComputeCullPipeline::new", 1),
         ("method", "draw_indirect", 2),
-        ("method", "draw_indirect_subset", 6),
+        ("method", "draw_indirect_subset", 7),
         ("call", "Instance::new", 2),
         ("call", "renderer_instance_flags_from_env", 2),
         ("literal", "WGPU_VALIDATION_INDIRECT_CALL", 1),

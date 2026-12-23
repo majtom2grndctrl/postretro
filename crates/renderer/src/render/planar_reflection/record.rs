@@ -160,6 +160,7 @@ impl Renderer {
             level.cell_draw_index.as_ref(),
             visible,
             &camera.cull_planes(),
+            |bucket| level.bucket_is_cutout(bucket),
         );
         let sh = level.sh_bind_group().clone();
         let sh_mesh = level.sh_mesh_bind_group().clone();
@@ -190,6 +191,31 @@ struct PlanarFrame<'a> {
     meshes: Option<&'a mesh_instances::MeshFramePlan>,
     sh: &'a wgpu::BindGroup,
     sh_mesh: &'a wgpu::BindGroup,
+}
+
+/// The mirror prepass's alpha-tested sweep, as the main view's: `draws`'
+/// cutout runs, each through its bucket's material, over the vertex and index
+/// buffers the opaque runs bound. Binds nothing with no cutout in view.
+fn record_cutout_depth(
+    depth: &mut wgpu::RenderPass<'_>,
+    full: &crate::render::renderer_types::FullRenderer,
+    level: &crate::render::LevelResourceSet,
+    draws: &[mirror_draws::MirrorDraw],
+) {
+    let mut bound_bucket = None;
+    for draw in draws {
+        if bound_bucket != Some(draw.bucket) {
+            if !level.bucket_is_cutout(draw.bucket) {
+                continue;
+            }
+            if bound_bucket.is_none() {
+                depth.set_pipeline(&full.cutout_depth_pipeline);
+            }
+            depth.set_bind_group(1, level.material_bind_group(draw.bucket), &[]);
+            bound_bucket = Some(draw.bucket);
+        }
+        depth.draw_indexed(draw.first_index..draw.end_index, 0, 0..1);
+    }
 }
 
 /// Record the mask, the mirror's world, movers, skinned meshes and
@@ -265,6 +291,9 @@ fn record_planar_passes(
             depth.set_index_buffer(level.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
             for run in pass.draws.depth_runs() {
                 depth.draw_indexed(run.clone(), 0, 0..1);
+            }
+            if level.has_cutout_texture {
+                record_cutout_depth(&mut depth, full, level, pass.draws.draws());
             }
         }
         if movers {

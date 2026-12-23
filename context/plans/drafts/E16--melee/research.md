@@ -168,7 +168,7 @@ The victim gets no check. The client drew it in the past and the host has only t
 A declaration stamped in the window may reach the host after the host resolved the window's last tick. The shot stays open for `MAX_OPEN_SHOT_AGE_TICKS` past that tick, the budget an open shot already has, and the stamp decides. One verdict answers the swing, on its first declaration: the client closes its record on the first and reads no other.
 
 ### The sweep's shape
-Reach is a distance in three dimensions from the eye to the nearest point of the victim's body volume, so height counts with no extra rule. The arc is a wedge about the wielder's yaw, not a cone about its aim: a level view still hits a low target inside reach, and an NPC needs no pitch. The hit zone comes from one ray along the full aim.
+Reach is a distance in three dimensions from the wielder's body, the upright line from feet to eye, to the nearest point of the victim's body volume, so height counts with no extra rule. The eye alone was weighed and lost. An NPC's eye is the top of its hitbox, and it stands off by ground distance, so on a 45 degree slope the dev shadow hunter would plant 1.8 m from a player below it and reach 1.4 m. From the line, bodies that overlap in height have no gap to cross. The arc is a wedge about the wielder's yaw, not a cone about its aim: a level view still hits a low target inside reach, and an NPC needs no pitch. The hit zone comes from one ray along the full aim.
 
 Static geometry and movers occlude by their shot rule, so a pane stops a swing and a fence does not **[surfaces]**. Bodies do not occlude, so a swing reaches the second row of a crowd.
 

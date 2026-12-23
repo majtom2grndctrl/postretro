@@ -11,7 +11,7 @@ The owner requests a capability: UI text that stays legible with no panel behind
 - **One effect, two parts.** A crisp outline hugs the letters; a blurred shadow surrounds them. One color tints both. `offset` moves only the blur, so the outline stays even on every side.
 - **Bare text gets the theme's `default` shadow.** Text is bare when no container above it in its own tree has a fill with alpha above zero. A tree's `background` image is not a fill. The rule covers `Text`, button and slider labels, `Glyph` labels, and presentation templates. This changes the look of existing mods and of `core/ui/hud.json`.
 - **Dark text gets no default.** When the authored text color contrasts less than 3:1 with the `default` shadow's color, the default is skipped, because a dark shadow would smear it. The check runs at tree build against the authored color, so `styleRanges` never toggles a shadow.
-- **`Text` takes `textShadow`: a token, a literal, or `"none"`.** A token or literal draws even over a fill. Buttons and sliders get no prop, as they have no font props.
+- **`Text`, `Button` and `Slider` take `textShadow`: a token, a literal, or `"none"`.** A token or literal draws even over a fill. Buttons and sliders need the prop because their labels take the default.
 - **Shadows never affect layout.** Sizes are logical px and scale with the UI. A scroll viewport clips them.
 - **Shadows sit under neighboring text.** Within one run of consecutive text, every shadow draws beneath every letter. Across panels and layers, painter order holds (`ui.md` §5).
 - **A fading text's shadow fades faster than the text.** Otherwise the dark shape shows through the letters.
@@ -25,7 +25,7 @@ The owner requests a capability: UI text that stays legible with no panel behind
 - **Shadows are cached per glyph, not per string.** Each glyph's outline and blur bake into one mask, reused by every string in that face, size and shadow shape. A changing number builds nothing once its digits are known. Color and opacity are not in the mask.
 - **Masks are built on the CPU and drawn from glyphon's atlas.** No new render pass, target or shader. Rejected: our own GPU blur (`research.md` §Rivals).
 - **Masks stream in.** Text draws at once. A worker thread builds missing masks, and each glyph's shadow appears when its mask is ready. Per glyph, not per string, so one new digit never blinks a whole readout's shadow.
-- **A captured frame waits for its shadows.** `--capture` output never depends on worker timing.
+- **Shadows snap to whole pixels.** Text that drifts by fractions of a pixel then reuses one mask per glyph instead of up to 16. The cost is an outline off by up to half a pixel on moving text.
 - **Shadows give way to text.** If the glyph atlas cannot hold both, text draws without shadows. A lost worker does the same and logs once.
 - **Mask memory is capped.** Any authored content, CJK and large titles included, stays within a fixed budget.
 - **Placement.** Style is descriptor and theme data resolved at tree build. Masks, streaming and caching are renderer policy that no mod sees. Undo cost: the prop and theme category are authored formats.
@@ -34,7 +34,7 @@ The owner requests a capability: UI text that stays legible with no panel behind
 - Pre-warming: streaming already keeps the cost off the frame, and pre-warming would have to guess characters and sizes to save a frame or two of missing shadow. The queue can take it later.
 - Shadows on images, bars, rings and panels. Binding or tweening a shadow. A general UI blur. SDF fonts.
 - `border.texture`, which the renderer ignores today: a separate defect.
-- The high-contrast shadow and player text scale: `E23--accessibility` U2 owns both. Whichever lands second makes shadows scale with text scale.
+- The high-contrast shadow and player text scale: `E23--accessibility` U2. Its high-contrast set does not list shadows today, so promotion adds the token there. Whichever lands second makes shadows scale with text scale.
 
 ### Scripting surface
 ```typescript
@@ -76,7 +76,7 @@ An object with a `color` key is a shadow; one without is a group. A top-level to
 **Which text gets one**
 - [ ] The default draws on bare `Text`, button and slider labels, and presentation text. It does not draw under a filled ancestor at any depth, and does under one whose fill has zero alpha.
 - [ ] Bare text at exactly 3:1 against the default's color gets it; just under does not. A `styleRanges` color change crossing 3:1 changes nothing.
-- [ ] `"none"` removes it from bare text. A token and a literal each draw over a fill. An unknown token draws `default` and warns once per tree build.
+- [ ] `"none"` removes it from a bare `Text`, button label and slider label. A token and a literal each draw over a fill. An unknown token draws `default` and warns once per tree build.
 - [ ] Layout is identical with and without shadows.
 
 **Drawing**
@@ -91,7 +91,7 @@ An object with a `color` key is a shadow; one without is a group. A top-level to
 - [ ] One unseen digit in a known readout leaves the other glyphs' shadows on screen.
 - [ ] Once shadows have arrived, a settled UI prepares no text spans.
 - [ ] Font reload, theme reload, resize, or text removal while masks are in flight: the late result never draws on the wrong glyph or size, and visible text ends with its new shadow.
-- [ ] A capture's first frame has every shadow, and repeats byte-identical.
+- [ ] Text drifting by fractions of a pixel, its glyphs already seen, requests no mask and never loses its shadow.
 
 **Bounds**
 - [ ] Atlas growth with shadows live keeps every shadow and never panics. With the atlas pinned too small for both, all text draws.
@@ -101,9 +101,11 @@ An object with a `color` key is a shadow; one without is a group. A top-level to
 ### Manual
 - [ ] Visual, owner: the dev HUD and damage numbers over bright, dark and busy scenes, still, moving and fading. The default values are tuned here.
 - [ ] Visual: a 1 px outline looks even at 1280×720 on moving text.
+- [ ] Measure and report: steady combat with damage numbers, before and after: UI stage time and text spans prepared per frame. Record the machine.
 - [ ] Measure and report: frame-thread cost of first opening a 4K menu with 40 or more new glyphs, frames until its shadows land, settled UI cost before and after, and mask and atlas memory. Record the machine.
 
 ## Path
+- Chosen: per-glyph CPU masks in glyphon's atlas. Strongest rival: offset copies of the text, which need no masks but give no soft shadow and show overlaps under translucent colors.
 - glyphon's `CustomGlyph` through `TextRenderer::prepare_with_depth_and_custom` carries the masks. `UiTextRenderer::prepare_pass` is the call site. `research.md` §glyphon lists the constraints that bite: growth panics, 16-bit ids, one area's shadows over the previous area's text.
 - `SpanKey` must also cover which masks have arrived, or a landed mask never shows. `same_text` and `push_translated_text` destructure `UiText`, so a new field fails to compile until both handle it.
 - Bare-text resolution belongs in the tree build walk (`build_node`), which passes scope down but not fill. `fontWeight` is the precedent from descriptor to theme to `resolve_font_weight`; it differs in that a shadow leaf is an object, which `flattenThemeGroup` would read as a group.
@@ -112,7 +114,7 @@ An object with a `color` key is a shadow; one without is a group. A top-level to
 - `text.rs`, `draw.rs`, `ui_tree.rs`, `descriptor/widgets.rs` and `sdk/lib/ui/widgets.*` are near or past 800 lines. Put masks and the worker in their own module; split what the change grows.
 
 ## Open questions
-- Is the `textShadow` shape above right: names, fields, `"none"`, and omitted numbers meaning none? Rivals: `research.md` §Surface. — owner: Dan — **blocks build**
-- Should dark bare text skip the default? This narrows the rule the owner accepted. — owner: Dan — **blocks build**
+- Is the `textShadow` shape above right, one color for outline and blur included? Rivals: `research.md` §Surface. — owner: Dan — **blocks build**
+- Should dark bare text skip the default? Recommendation: drop that rule. — owner: Dan — **blocks build**
+- Build masks on a worker thread, or on the frame thread under a small time budget? Recommendation: the budget. — owner: Dan — **blocks build**
 - Mask memory budget, set from a measured run — **delegated**
-- Whether moving text's shadow snaps to whole pixels or keeps glyphon's subpixel steps, which multiply masks by up to 16 — **delegated**

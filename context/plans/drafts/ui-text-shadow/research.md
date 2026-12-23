@@ -6,7 +6,7 @@ Source read at 7ff16f83; glyphon 0.12.0 and cosmic-text 0.19.0 read from their p
 - `prepare_with_depth_and_custom` draws each `TextArea`'s custom glyphs before that area's letters, clips both to `TextBounds`, and takes depth from `metadata`. A later area's custom glyphs therefore land over an earlier area's letters. Emitting shadow-only areas first, over an empty buffer, fixes the order within a span.
 - UI text tests depth `LessEqual` and does not write it, so order within a span is submission order.
 - Cache key: `u16` id, width, height, subpixel bins. The id must stand for face, glyph, size and shadow shape. Reusing an id while its old mask is still cached draws the wrong mask.
-- `InnerAtlas::grow` re-requests every cached glyph and panics when the rasterizer returns `None`. glyphon never reports evictions, so a mask can be dropped safely only together with the atlas.
+- `InnerAtlas::grow` re-requests every cached glyph and panics when the rasterizer returns `None`. glyphon never reports evictions. Dropping a mask needs either an atlas reset or a blank mask of the same size returned for its retired id: `validate` checks only size and content type.
 - The rasterizer callback runs while the font system is borrowed, so letters must be rasterized before `prepare`.
 - `PrepareError::AtlasFull` fails the whole span, letters included. The fallback re-prepares without shadows.
 - `SubpixelBin` has four steps per axis: up to 16 masks per glyph for text that drifts.
@@ -31,7 +31,7 @@ Forty new HUD glyphs at 4K take about 8.5 ms with the row kernel: half a 60 Hz f
 - **Offset copies of the text.** No masks, gives an outline or hard shadow only. Overlaps show under translucent colors.
 - **SDF font.** Cheap shadows at any size, but replaces glyphon's shaping-to-atlas path.
 - **Pre-warm only.** Hides the known set and still hitches on player names, resizes and unforeseen characters.
-- **Per-frame build budget, no thread.** At 1 ms a frame, forty 4K glyphs arrive over about nine frames, long enough to see.
+- **Per-frame build budget, no thread.** Streams too, with no lost-worker case or late results. At 1 ms a frame, ten digits land in one frame at 1440p and about three at 4K; forty new 4K glyphs take about nine. The dev menus sit on fills, so that last case is rare today. A worker can replace it later without touching the surface.
 
 ## Surface
 ```typescript

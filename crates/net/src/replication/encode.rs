@@ -124,6 +124,7 @@ impl ServerReplication {
                 projectile_presentation: None,
                 presentation_binding: None,
                 rays_pass: false,
+                takes_up_space: None,
                 components: Vec::new(),
             });
         }
@@ -326,6 +327,7 @@ fn entity_record(
         presentation_binding: entity.presentation_binding,
         components: entity.components.iter().map(raw_from_payload).collect(),
         rays_pass: entity.rays_pass,
+        takes_up_space: entity.takes_up_space,
     }
 }
 

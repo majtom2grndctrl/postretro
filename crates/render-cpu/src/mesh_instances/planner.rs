@@ -410,6 +410,7 @@ fn plan_instance_group(
                 MeshPresentation::Ghost(look) => Some(look),
                 MeshPresentation::World | MeshPresentation::Viewmodel => None,
             },
+            skips_near_dissolve: matches!(instance.presentation, MeshPresentation::Viewmodel),
         };
 
         if let Some(group) = groups

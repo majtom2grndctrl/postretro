@@ -134,15 +134,68 @@ pub enum Align {
     Stretch,
 }
 
-/// 9-slice border descriptor: the source `texture` asset key, the `slice`
-/// inset (logical px, `[left, top, right, bottom]`) that splits it into the
-/// nine regions, and a linear-RGBA `tint`.
+/// 9-slice border descriptor: the UI image key `texture`, the `slice` insets
+/// that cut it into nine regions, and the linear-RGBA `tint` multiplied into
+/// every texel.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Border {
     pub texture: String,
+    /// `[left, top, right, bottom]` in texture px.
+    #[serde(deserialize_with = "deserialize_border_slice")]
     pub slice: [f32; 4],
     pub tint: ColorValue,
+    /// Logical px drawn per texture px of `slice`. Absent means 1.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_border_scale"
+    )]
+    pub scale: Option<f32>,
+    /// Whether the texture's middle region draws over the widget's `fill`.
+    #[serde(default = "default_draw_center", skip_serializing_if = "draws_center")]
+    pub draw_center: bool,
+}
+
+/// serde default for `Border::draw_center`: the whole texture draws.
+pub(crate) fn default_draw_center() -> bool {
+    true
+}
+
+/// `skip_serializing_if` predicate: the default stays off the wire.
+fn draws_center(draw_center: &bool) -> bool {
+    *draw_center
+}
+
+pub(crate) fn validate_border_slice(slice: [f32; 4]) -> Result<[f32; 4], String> {
+    if slice.iter().all(|inset| inset.is_finite() && *inset >= 0.0) {
+        Ok(slice)
+    } else {
+        Err("`border.slice` must hold finite non-negative numbers".to_string())
+    }
+}
+
+pub(crate) fn validate_border_scale(scale: Option<f32>) -> Result<Option<f32>, String> {
+    match scale {
+        Some(value) if !value.is_finite() || value <= 0.0 => {
+            Err("`border.scale` must be a finite number greater than zero".to_string())
+        }
+        _ => Ok(scale),
+    }
+}
+
+fn deserialize_border_slice<'de, D>(deserializer: D) -> Result<[f32; 4], D::Error>
+where
+    D: Deserializer<'de>,
+{
+    validate_border_slice(<[f32; 4]>::deserialize(deserializer)?).map_err(de::Error::custom)
+}
+
+fn deserialize_border_scale<'de, D>(deserializer: D) -> Result<Option<f32>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    validate_border_scale(Option::<f32>::deserialize(deserializer)?).map_err(de::Error::custom)
 }
 
 /// Easing curve for a value tween (M13). A closed serde enum: each variant maps

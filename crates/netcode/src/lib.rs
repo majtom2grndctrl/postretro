@@ -1413,6 +1413,8 @@ fn snapshot_requires_descriptor_table(snapshot: &SnapshotMessage) -> bool {
 pub struct ClientPredictionTickContext<'a, C: MovementCollisionSource> {
     pub command: &'a SimCommand,
     pub collision: &'a C,
+    /// The replicated bodies the pawn keeps its distance from.
+    pub replication: &'a ClientReplication,
     /// This client's own environment volumes; the level gravity comes from
     /// `host_tuning` through [`client_environment_view`].
     pub environment_volumes: &'a EnvironmentVolumes,
@@ -1454,6 +1456,7 @@ pub(crate) fn client_predict_tick_with_sender<C: MovementCollisionSource>(
     let ClientPredictionTickContext {
         command,
         collision,
+        replication,
         environment_volumes,
         host_tuning,
         tick_dt,
@@ -1505,7 +1508,12 @@ pub(crate) fn client_predict_tick_with_sender<C: MovementCollisionSource>(
     };
 
     // 4. Advance the local pawn one predicted tick through the movement-only helper
-    //    and record it in the history ring.
+    //    and record it, with the bodies it read, in the history ring.
+    let bodies = replication.near_bodies(
+        collision.combined_collision().poses,
+        &prev.1,
+        prev.0.position,
+    );
     let Some((transform, movement, movement_events)) = prediction
         .predict_tick_with_events_and_armed(
             input,
@@ -1513,6 +1521,7 @@ pub(crate) fn client_predict_tick_with_sender<C: MovementCollisionSource>(
             collision,
             environment,
             tick_dt,
+            bodies,
             |index| {
                 collision
                     .combined_collision()
@@ -7695,6 +7704,7 @@ mod tests {
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
+            takes_up_space: None,
             components: vec![ComponentPayload::Transform(sample_wire_transform())],
         });
         let classless = snapshot_with_record(EntityRecord::FullBaseline {
@@ -7709,6 +7719,7 @@ mod tests {
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
+            takes_up_space: None,
             components: vec![ComponentPayload::Transform(sample_wire_transform())],
         });
 
@@ -7907,6 +7918,7 @@ mod tests {
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
+            takes_up_space: None,
             components: vec![ComponentPayload::Transform(WireTransform {
                 position: [x, 0.0, 0.0],
                 rotation: [0.0, 0.0, 0.0, 1.0],
@@ -7999,6 +8011,7 @@ mod tests {
                     projectile_presentation: None,
                     presentation_binding: None,
                     rays_pass: false,
+                    takes_up_space: None,
                     components: vec![ComponentPayload::Transform(WireTransform {
                         position: [4.0, 0.0, 0.0],
                         rotation: [0.0, 0.0, 0.0, 1.0],
@@ -8121,6 +8134,7 @@ mod tests {
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
+            takes_up_space: None,
             components: vec![
                 ComponentPayload::Transform(WireTransform {
                     position: [transform_x, 0.0, 0.0],
@@ -8223,6 +8237,7 @@ mod tests {
                     radius: 0.4,
                     half_height: 0.8,
                     eye_height: 0.5,
+                    spacing_radius: None,
                 },
                 ground: GroundParams {
                     speed: SpeedParams {
@@ -8715,6 +8730,7 @@ mod tests {
                             projectile_presentation: None,
                             presentation_binding: None,
                             rays_pass: false,
+                            takes_up_space: None,
                             components: vec![
                                 ComponentPayload::Transform(WireTransform {
                                     position: [3.0, 0.0, 0.0],
@@ -8758,6 +8774,7 @@ mod tests {
                             projectile_presentation: None,
                             presentation_binding: None,
                             rays_pass: false,
+                            takes_up_space: None,
                             components: vec![ComponentPayload::Transform(WireTransform {
                                 position: [9.0, 0.0, 0.0],
                                 rotation: [0.0, 0.0, 0.0, 1.0],

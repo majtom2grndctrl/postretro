@@ -216,11 +216,19 @@ export type StyleRangeEntry = {
  */
 export type StyleRangesProp = { max: number; entries: StyleRangeEntry[] };
 
-/** 9-slice border descriptor. Mirrors `descriptor.rs` `Border`. */
+/**
+ * 9-slice border descriptor. `slice` is `[left, top, right, bottom]` in texture
+ * pixels; a corner draws at `slice * scale` layout pixels. `drawCenter: false`
+ * leaves the middle to the widget's `fill`. Mirrors `descriptor.rs` `Border`.
+ */
 export type BorderProp = {
   texture: string;
   slice: [number, number, number, number];
   tint: WidgetColor;
+  /** Layout pixels per texture pixel. Defaults to 1. */
+  scale?: number;
+  /** Draw the texture's middle region over `fill`. Defaults to true. */
+  drawCenter?: boolean;
 };
 
 /**
@@ -801,13 +809,30 @@ export function validateBorder(value: unknown, factory: string): BorderProp {
   }
   for (let i = 0; i < 4; i++) {
     requireFiniteNumber(b.slice[i], `border.slice[${i}]`, factory);
+    if (b.slice[i] < 0) {
+      throw new Error(`${factory}: \`border.slice[${i}]\` must be non-negative`);
+    }
   }
   const tint = requireColor(b.tint, "border.tint", factory);
-  return {
+  const out: BorderProp = {
     texture: b.texture as string,
     slice: b.slice as [number, number, number, number],
     tint: tint as WidgetColor,
   };
+  if (b.scale !== undefined) {
+    requireFiniteNumber(b.scale, "border.scale", factory);
+    if ((b.scale as number) <= 0) {
+      throw new Error(`${factory}: \`border.scale\` must be greater than zero`);
+    }
+    out.scale = b.scale as number;
+  }
+  if (b.drawCenter !== undefined) {
+    if (typeof b.drawCenter !== "boolean") {
+      throw new Error(`${factory}: \`border.drawCenter\` must be a boolean`);
+    }
+    out.drawCenter = b.drawCenter;
+  }
+  return out;
 }
 
 // --- Image ------------------------------------------------------------------

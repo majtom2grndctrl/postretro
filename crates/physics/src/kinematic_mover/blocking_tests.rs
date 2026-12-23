@@ -62,6 +62,7 @@ fn player_movement() -> PlayerMovementComponent {
             radius: 0.25,
             half_height: 0.5,
             eye_height: 0.4,
+            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {

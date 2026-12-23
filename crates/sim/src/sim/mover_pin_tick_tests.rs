@@ -502,6 +502,26 @@ fn a_pinned_agent_steps_clear_and_the_door_docks_within_two_seconds() {
     }
 }
 
+// Body spacing never holds an agent in a mover's way: players stand where it
+// must step to, past either end of the leaf.
+#[test]
+fn a_pinned_agent_steps_clear_past_players_in_its_way() {
+    let mut rig = Rig::agent_at_jamb(BlockPolicy::Displace);
+    for z in [-2.2, 2.2] {
+        let mut registry = rig.registry.borrow_mut();
+        let player = registry.spawn(Transform {
+            position: Vec3::new(-0.55, 1.2 + SKIN_DISTANCE, z),
+            ..Transform::default()
+        });
+        registry.set_component(player, trigger_movement()).unwrap();
+    }
+    rig.close_until_held();
+    assert!(
+        rig.ticks_until_docked(120).is_some(),
+        "the door never docks"
+    );
+}
+
 #[test]
 fn a_pinned_agent_steps_clear_whatever_held_it_still() {
     // Blocked with a destination, or with no steering and no knockback at all.

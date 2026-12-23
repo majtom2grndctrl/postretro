@@ -24,6 +24,7 @@ fn movement() -> PlayerMovementComponent {
             radius: RADIUS,
             half_height: HALF_HEIGHT,
             eye_height: 0.5,
+            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {

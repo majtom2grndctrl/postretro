@@ -1335,6 +1335,7 @@ fn host_armed_trap_pool_spawn_reaches_client() {
                     radius: 0.4,
                     half_height: 0.8,
                     eye_height: 0.5,
+                    spacing_radius: None,
                 },
                 ground: GroundParams {
                     speed: SpeedParams {
@@ -1470,6 +1471,7 @@ fn remote_enemy_spawn_baseline_applies_initial_mesh_animation_state() {
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
+            takes_up_space: None,
             components: vec![
                 ComponentPayload::Transform(WireTransform {
                     position: [0.0, 0.0, 0.0],
@@ -2042,6 +2044,7 @@ fn remote_enemy_rebaseline_does_not_resurface_materialize_or_reset_animation() {
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
+            takes_up_space: None,
             components: vec![ComponentPayload::Transform(WireTransform {
                 position: [5.0, 0.0, 0.0],
                 rotation: [0.0, 0.0, 0.0, 1.0],

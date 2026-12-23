@@ -74,6 +74,7 @@ fn record(record_kind: u16, local_player: bool) -> RawEntityRecord {
         projectile_presentation: None,
         presentation_binding: None,
         rays_pass: false,
+        takes_up_space: None,
     }
 }
 

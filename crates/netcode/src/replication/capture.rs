@@ -127,9 +127,24 @@ pub fn produce_owned_snapshots_with_host_aim(
             projectile_presentation: set.projectile_presentations.get(&id).copied(),
             presentation_binding: binding,
             rays_pass: registry.rays_pass(id),
+            takes_up_space: taken_up_space(registry, id),
         });
     }
     snapshots
+}
+
+/// The space `id` takes up on the host, the recipient's own pawn included: a
+/// client cannot tell on its own who takes up space.
+fn taken_up_space(registry: &EntityRegistry, id: EntityId) -> Option<WireSpacedBody> {
+    let body = postretro_sim::body_spacing::spaced_body(registry, id)?;
+    Some(WireSpacedBody {
+        // The id host movement orders bodies by.
+        order: id.to_raw(),
+        radius: body.size.radius,
+        reach: body.size.reach,
+        half_extent: body.half_extent,
+        player: body.size.kind == BodyKind::Player,
+    })
 }
 
 /// Collect the wire-mirror payloads for one replicable entity, in a stable order:

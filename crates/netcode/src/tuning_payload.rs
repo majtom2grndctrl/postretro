@@ -226,6 +226,7 @@ mod tests {
                 radius: 0.4,
                 half_height: 0.8,
                 eye_height: 0.5,
+                spacing_radius: Some(0.6),
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -681,6 +682,7 @@ mod tests {
             TuningPayload::new(payload.movement, payload.wieldables, payload.environment)
         );
         let movement = decoded.movement.unwrap();
+        assert_eq!(movement.capsule.spacing_radius, Some(0.6));
         assert!((movement.knockback.air_drag - 3.0).abs() < 1.0e-6);
         assert!((movement.knockback.control - 0.4).abs() < 1.0e-6);
         let dash = movement.dash.as_ref().unwrap();
@@ -1015,19 +1017,19 @@ mod tests {
         ));
     }
 
-    // Epoch 20 predates `weapon_switch_speed`. A payload stamped 20 reports the
+    // Epoch 21 predates `weapon_switch_speed`. A payload stamped 21 reports the
     // stale epoch rather than fail as a shape error on the field.
     #[test]
-    fn payload_rejects_epoch_20_before_the_switch_speed() {
+    fn payload_rejects_epoch_21_before_the_switch_speed() {
         let mut json: serde_json::Value =
             serde_json::from_slice(&encode_tuning_payload(&full_payload())).unwrap();
-        json["epoch"] = serde_json::json!(20);
+        json["epoch"] = serde_json::json!(21);
         json.as_object_mut().unwrap().remove("weapon_switch_speed");
         assert!(matches!(
             decode_tuning_payload(&serde_json::to_vec(&json).unwrap()),
             Err(TuningPayloadError::EpochMismatch {
                 expected: TUNING_PAYLOAD_EPOCH,
-                received: 20,
+                received: 21,
             })
         ));
     }

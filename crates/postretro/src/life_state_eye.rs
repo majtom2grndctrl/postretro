@@ -302,6 +302,7 @@ mod tests {
                     postretro_collision::EnvironmentView::level_only(-20.0),
                     1.0 / 60.0,
                     position,
+                    &[],
                     |_| true,
                 );
                 registry.set_component(pawn, component.clone()).unwrap();

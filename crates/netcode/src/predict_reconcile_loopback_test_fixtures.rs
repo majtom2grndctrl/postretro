@@ -464,6 +464,7 @@ impl LoopbackHarness {
             ClientPredictionTickContext {
                 command,
                 collision: &combined_collision,
+                replication: &self.client_replication,
                 environment_volumes: &self.client_environment_volumes,
                 host_tuning: self.client_tuning.as_deref(),
                 tick_dt: DT,

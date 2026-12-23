@@ -215,6 +215,18 @@ fn planned_forward_sample_bounds_omit_viewmodel_for_offscreen_scene() {
 }
 
 #[test]
+fn only_the_viewmodel_skips_the_near_dissolve() {
+    let fixed = joints(&[("world", 1), ("weapon", 1)]);
+    let world = instance("world", 1.0, 1);
+    let mut viewmodel = instance("weapon", 2.0, 2);
+    viewmodel.presentation = MeshPresentation::Viewmodel;
+    let plans = plan_mesh_frame_plans(&[world, viewmodel], &[], &fixed);
+
+    assert!(plans.viewmodel.groups[0].instances[0].skips_near_dissolve);
+    assert!(!plans.world.groups[0].instances[0].skips_near_dissolve);
+}
+
+#[test]
 fn has_forward_draws_ignores_instances_the_main_view_never_draws() {
     let fixed = joints(&[("body", 1), ("enemy", 1)]);
     let mut body = instance("body", 1.0, 1);
@@ -677,6 +689,7 @@ fn caster_cull_keeps_in_cone_drops_out_of_cone() {
         dynamic_shadow_visible: true,
         mirror: MirrorReach::Hidden,
         ghost_look: None,
+        skips_near_dissolve: false,
     };
     assert!(
         instance_casts_into_cone(&inside, &planes),
@@ -700,6 +713,7 @@ fn caster_cull_keeps_in_cone_drops_out_of_cone() {
         dynamic_shadow_visible: true,
         mirror: MirrorReach::Hidden,
         ghost_look: None,
+        skips_near_dissolve: false,
     };
     assert!(
         !instance_casts_into_cone(&outside, &planes),
@@ -761,6 +775,7 @@ fn caster_cull_encloses_rotated_bound() {
         dynamic_shadow_visible: true,
         mirror: MirrorReach::Hidden,
         ghost_look: None,
+        skips_near_dissolve: false,
     };
     assert!(
         instance_casts_into_cone(&inst, &planes),

@@ -227,6 +227,7 @@ impl World {
             EnvironmentView::level_only(-20.0),
             DT,
             transform.position,
+            &[],
             |_| false,
         )
         .0;

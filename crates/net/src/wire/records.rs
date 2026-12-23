@@ -16,6 +16,7 @@ impl RawEntityRecord {
                 let active_weapon_archetype = self.validate_active_weapon_metadata(&components)?;
                 let assist_facts = self.validate_assist_facts()?;
                 let npc_equipment = self.validate_npc_equipment()?;
+                let takes_up_space = self.validate_spaced_body(&components)?;
                 self.validate_projectile_presentation(&components, entity_class.as_deref())?;
                 self.validate_presentation_binding(&components, entity_class.as_deref())?;
                 Ok(EntityRecord::FullBaseline {
@@ -31,6 +32,7 @@ impl RawEntityRecord {
                     projectile_presentation: self.projectile_presentation,
                     presentation_binding: self.presentation_binding,
                     rays_pass: self.rays_pass,
+                    takes_up_space,
                 })
             }
             RECORD_KIND_DELTA => {
@@ -40,6 +42,7 @@ impl RawEntityRecord {
                 let active_weapon_archetype = self.validate_active_weapon_metadata(&components)?;
                 let assist_facts = self.validate_assist_facts()?;
                 let npc_equipment = self.validate_npc_equipment()?;
+                let takes_up_space = self.validate_spaced_body(&components)?;
                 self.validate_projectile_presentation(&components, entity_class.as_deref())?;
                 self.validate_presentation_binding(&components, entity_class.as_deref())?;
                 Ok(EntityRecord::Delta {
@@ -56,6 +59,7 @@ impl RawEntityRecord {
                     projectile_presentation: self.projectile_presentation,
                     presentation_binding: self.presentation_binding,
                     rays_pass: self.rays_pass,
+                    takes_up_space,
                 })
             }
             // Despawn is tombstone-only. It carries no component state and no
@@ -73,6 +77,7 @@ impl RawEntityRecord {
                     || self.presentation_binding.is_some()
                     || self.carries_npc_equipment_fields()
                     || self.rays_pass
+                    || self.takes_up_space.is_some()
                 {
                     return Err(ValidationError::MetadataOnDespawn);
                 }

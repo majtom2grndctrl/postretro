@@ -7,9 +7,11 @@ use std::collections::HashMap;
 use taffy::prelude::Layout;
 use unicode_segmentation::UnicodeSegmentation;
 
-use super::super::descriptor::{BarMax, BindSource, Border, PanelBind, SliderBind, TextBind};
+use super::super::descriptor::{
+    BarMax, BindSource, Border, ColorValue, PanelBind, SliderBind, TextBind,
+};
 use super::super::layout::Anchor;
-use super::super::{UiDrawList, UiInstance, UiRingInstance, UiText};
+use super::super::{UiBorder, UiDrawList, UiInstance, UiRingInstance, UiText};
 use postretro_entities::SlotValue;
 
 use super::CellValues;
@@ -226,13 +228,15 @@ impl From<&super::super::descriptor::FocusNeighbors> for FocusNeighbors {
 }
 
 /// One draw item in a tree's painter-order stream. Payload data stays in the
-/// grouped lists (`quads`, `images`, `texts`); this stream records which payload
-/// was emitted at each point in the layout walk, so the renderer can batch
-/// without collapsing A/B/A image order or moving focus rings below content.
+/// grouped lists (`quads`, `images`, `borders`, `rings`, `texts`); this stream
+/// records which payload was emitted at each point in the layout walk, so the
+/// renderer can batch without collapsing A/B/A image order or moving focus rings
+/// below content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiPaintOp {
     Quad { index: usize },
     Image { batch: usize, index: usize },
+    Border { batch: usize, index: usize },
     Ring { index: usize },
     Text { index: usize },
 }
@@ -275,6 +279,10 @@ pub struct UiDrawData {
     /// Image quad batches keyed by `asset`, in first-seen order. Each entry is
     /// `(asset_key, quads)`; the renderer binds the key's texture for its quads.
     pub images: Vec<(String, UiDrawList)>,
+    /// 9-slice borders keyed by `texture`, in first-seen order. They share the
+    /// image key namespace; the renderer finishes each one from its texture's
+    /// size.
+    pub borders: Vec<(String, Vec<UiBorder>)>,
     /// SDF ring/arc instances in painter-stream order. Unlike image quads they
     /// need no asset-key batch; the renderer owns one dedicated ring pipeline.
     pub rings: Vec<UiRingInstance>,
@@ -308,6 +316,7 @@ impl UiDrawData {
                 instances: Vec::with_capacity(quad_count),
             },
             images: Vec::with_capacity(image_count),
+            borders: Vec::new(),
             rings: Vec::with_capacity(instance_count),
             texts: Vec::with_capacity(text_count),
             paint_order: Vec::with_capacity(paint_count),
@@ -325,6 +334,9 @@ impl UiDrawData {
         self.quads.clear();
         for (_, list) in &mut self.images {
             list.clear();
+        }
+        for (_, borders) in &mut self.borders {
+            borders.clear();
         }
         self.rings.clear();
         self.spare_texts.append(&mut self.texts);
@@ -372,15 +384,16 @@ impl UiDrawData {
         });
     }
 
-    /// `true` when this tree produced no drawable output: no panel quads, no
-    /// image quads, and no text. The renderer early-outs at the composed
-    /// `UiComposition` level; this per-layer predicate is test-only.
+    /// `true` when this tree produced no drawable output. The renderer
+    /// early-outs at the composed `UiComposition` level; this per-layer
+    /// predicate is test-only.
     #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.quads.is_empty()
             && self.texts.is_empty()
             && self.rings.is_empty()
             && self.images.iter().all(|(_, list)| list.is_empty())
+            && self.borders.iter().all(|(_, borders)| borders.is_empty())
     }
 
     pub fn push_quad(&mut self, instance: UiInstance) {
@@ -394,6 +407,19 @@ impl UiDrawData {
         let index = self.images[batch].1.len();
         self.images[batch].1.push(instance);
         self.push_op(UiPaintOp::Image { batch, index });
+    }
+
+    pub fn push_border(&mut self, texture: &str, border: UiBorder) {
+        let batch = match self.borders.iter().position(|(key, _)| key == texture) {
+            Some(batch) => batch,
+            None => {
+                self.borders.push((texture.to_string(), Vec::new()));
+                self.borders.len() - 1
+            }
+        };
+        let index = self.borders[batch].1.len();
+        self.borders[batch].1.push(border);
+        self.push_op(UiPaintOp::Border { batch, index });
     }
 
     pub fn push_ring(&mut self, instance: UiRingInstance) {
@@ -474,6 +500,14 @@ impl UiDrawData {
                     instance.color[3] *= opacity;
                     self.push_image(asset, instance);
                 }
+                UiPaintOp::Border { batch, index } => {
+                    let (texture, borders) = &source.borders[batch];
+                    let mut border = borders[index];
+                    border.rect[0] += offset[0];
+                    border.rect[1] += offset[1];
+                    border.tint[3] *= opacity;
+                    self.push_border(texture, border);
+                }
                 UiPaintOp::Ring { index } => {
                     let mut instance = source.rings[index];
                     instance.rect[0] += offset[0];
@@ -523,28 +557,20 @@ pub fn project_rect(ref_origin: [f32; 2], layout: &Layout, scale: f32) -> [f32; 
     [x, y, dev_right.round() - x, dev_bottom.round() - y]
 }
 
-/// Project a panel rect into a `UiInstance`, scaling/snapping any 9-slice border
-/// margin the same way `layout::project_element` does so the shader's corner
-/// regions land on whole device pixels.
-pub fn project_quad(
-    ref_origin: [f32; 2],
-    layout: &Layout,
-    scale: f32,
-    fill: [f32; 4],
-    border: Option<&Border>,
-) -> UiInstance {
-    let rect = project_rect(ref_origin, layout, scale);
-    let margin = match border {
-        // 9-slice insets are `[left, top, right, bottom]` logical px; scale + snap.
-        Some(b) => [
-            (b.slice[0] * scale).round(),
-            (b.slice[1] * scale).round(),
-            (b.slice[2] * scale).round(),
-            (b.slice[3] * scale).round(),
-        ],
-        None => [0.0; 4],
+/// Lay a node's border out on its device `rect`. The tint was resolved to a
+/// literal at tree build.
+pub fn project_border(rect: [f32; 4], border: &Border, scale: f32) -> UiBorder {
+    let tint = match border.tint {
+        ColorValue::Literal(tint) => tint,
+        ColorValue::Token(_) => [1.0; 4],
     };
-    UiInstance::panel(rect, fill, margin)
+    UiBorder::new(
+        rect,
+        border.slice,
+        border.scale.unwrap_or(1.0) * scale,
+        tint,
+        border.draw_center,
+    )
 }
 
 /// Fractional anchor position in `[0,1]` per axis, x right / y down — the same

@@ -61,6 +61,7 @@ use super::{
 use crate::collision::CollisionWorld;
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider};
 use crate::kinematic_mover::{MoverTickStateTable, run_kinematic_mover_tick};
+use crate::movement::MovementInput;
 use crate::scripting_systems::hit_zones::HitZoneStore;
 use crate::sim::SimCommand;
 
@@ -141,13 +142,16 @@ pub(crate) struct RelayHarness {
     /// resolution, read through the queue's test surface.
     pub(crate) queue_trace: Vec<QueueTickTrace>,
     pub(crate) post_movement: Option<HostPostMovement>,
+    /// Movement for the host's other pawns, stepped each tick beside the
+    /// client's: the host's own player, or another client's.
+    pub(crate) companion_inputs: Vec<(EntityId, MovementInput)>,
 
     // --- Client ---
     /// The production client endpoint, its transport the relay `NetClient`
     /// and its time sync on the virtual clock.
     pub(crate) endpoint: NetEndpoint,
     pub(crate) client_registry: EntityRegistry,
-    client_mover_states: MoverTickStateTable,
+    pub(crate) client_mover_states: MoverTickStateTable,
     client_slot_table: SlotTable,
     client_factions: FactionRegistry,
     client_faction_sentiment: RefCell<FactionSentimentState>,
@@ -198,6 +202,10 @@ pub(crate) struct RelayHarness {
     /// (`client_sample_interpolation`) after every client receive. Off by
     /// default: the movement harness family never draws remotes.
     pub(crate) sample_remotes: bool,
+    /// Sample remotes after the fixed tick, as the engine's frame does, so a
+    /// predicted tick reads the pose the last frame drew. Off by default:
+    /// [`Self::frame`] samples ahead of its tick.
+    pub(crate) sample_after_tick: bool,
     /// The render tick each sampling frame presented at, `None` before time
     /// sync names one. One entry per frame while `sample_remotes` is on.
     pub(crate) render_ticks: Vec<Option<f64>>,
@@ -324,6 +332,7 @@ impl RelayHarness {
             host_trace: Vec::new(),
             queue_trace: Vec::new(),
             post_movement: None,
+            companion_inputs: Vec::new(),
             endpoint,
             client_registry,
             client_mover_states: MoverTickStateTable::default(),
@@ -353,6 +362,7 @@ impl RelayHarness {
             frame: 0,
             frame_dt: Duration::ZERO,
             sample_remotes: false,
+            sample_after_tick: false,
             render_ticks: Vec::new(),
             presented_cues: Vec::new(),
             flash_frames: Vec::new(),
@@ -869,6 +879,7 @@ impl RelayHarness {
         let pawn_inputs = resolved
             .iter()
             .map(|resolved| (resolved.pawn, resolved.command.movement.clone()))
+            .chain(self.companion_inputs.iter().cloned())
             .collect::<Vec<_>>();
         let collision = CombinedCollisionWorld::new(
             &self.world,
@@ -931,11 +942,14 @@ impl RelayHarness {
     /// and sends `command` and decays the presentation offset once.
     fn client_frame(&mut self, command: &SimCommand) {
         self.client_poll_and_receive();
-        if self.sample_remotes {
+        if self.sample_remotes && !self.sample_after_tick {
             self.client_sample_remotes();
         }
         self.client_fixed_tick(command);
         self.client_end_frame();
+        if self.sample_remotes && self.sample_after_tick {
+            self.client_sample_remotes();
+        }
     }
 
     /// The engine's frame close after the fixed ticks
@@ -1198,6 +1212,7 @@ impl RelayHarness {
                 ClientPredictionTickContext {
                     command,
                     collision: &collision,
+                    replication,
                     environment_volumes: &self.client_environment_volumes,
                     host_tuning: tuning.as_deref(),
                     tick_dt: DT,

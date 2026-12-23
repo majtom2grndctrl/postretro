@@ -125,10 +125,12 @@ pub fn restore_carried_layers(
 /// wieldable row gains its attack modes with the host's interned numbers, the
 /// default mode, the alt-fire route, `mode_switch_ms`, and the host instance
 /// and the mode it applies; an epoch-19 client would predict every weapon in
-/// its own primary and send numbers the host never interned. 21: the payload
-/// gains `weapon_switch_speed`, the pawn's evaluated switch speed; an epoch-20
-/// client would switch at the authored timing whatever its stats.
-pub const TUNING_PAYLOAD_EPOCH: u32 = 21;
+/// its own primary and send numbers the host never interned. 21: the movement
+/// descriptor's `capsule` gains `spacing_radius`; an epoch-20 client would drop
+/// it and predict its pawn nearer to a teammate than the host lets it. 22: the
+/// payload gains `weapon_switch_speed`, the pawn's evaluated switch speed; an
+/// epoch-21 client would switch at the authored timing whatever its stats.
+pub const TUNING_PAYLOAD_EPOCH: u32 = 22;
 
 /// Host-resolved values for one occupied wieldable slot.
 ///

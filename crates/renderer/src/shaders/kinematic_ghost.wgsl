@@ -1,7 +1,7 @@
 // Kinematic ghost shader: unlit translucent mover geometry at a link's mapped model.
 // See: context/lib/rendering_pipeline.md §7.9
 //
-// Composed with `ghost_look.wgsl` (shade, opacity, screen-door) and
+// Composed with `ghost_look.wgsl` (shade, opacity), `screen_door.wgsl` and
 // `material_shading.wgsl` (the shared texel reconstruction): ghosts bind no
 // lights, shadows or SH, so the layout is camera (0), the world material (1)
 // and the ghost instances (2). `sample_post_retro` is the kinematic brush

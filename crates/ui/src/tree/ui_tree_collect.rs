@@ -19,7 +19,7 @@ use super::CellValues;
 use super::bindings::{DrawWalkCtx, bound_scalar_value};
 use super::draw::{
     UiDrawData, bar_max_value, bar_slot_value, intersect_rects, linear_rgba_to_srgb_u8,
-    project_quad, project_rect, resolve_panel_fill, resolve_text, style_text_value, style_value,
+    project_border, project_rect, resolve_panel_fill, resolve_text, style_text_value, style_value,
 };
 use super::node_context::{NodeContext, RingScalar, VisibilityState};
 use super::predicate::evaluate_predicate;
@@ -214,13 +214,11 @@ fn collect_node(
                     time_seconds,
                 );
             }
-            data.push_quad(project_quad(
-                ref_origin,
-                layout,
-                scale,
-                fill,
-                border.as_ref(),
-            ));
+            let rect = project_rect(ref_origin, layout, scale);
+            data.push_quad(UiInstance::panel(rect, fill, [0.0; 4]));
+            if let Some(border) = border {
+                data.push_border(&border.texture, project_border(rect, border, scale));
+            }
         }
         Some(NodeContext::Image { asset, .. }) => {
             // White-tinted image quad grouped by its `asset` key so the

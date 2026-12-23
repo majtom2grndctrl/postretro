@@ -1,7 +1,7 @@
 // Skinned ghost shader: unlit translucent skinned instances at a mapped pose.
 // See: context/lib/rendering_pipeline.md §7.9
 //
-// Composed with `ghost_look.wgsl` only (shade, opacity, screen-door): ghosts
+// Composed with `ghost_look.wgsl` (shade, opacity) and `screen_door.wgsl`: ghosts
 // bind no lights, shadows or SH, so the pipeline layout is camera (0), material
 // (1) and the shared skinned instance data at group 3, the slot the skinned
 // pass binds it at; group 2 is empty, as in the skinned depth pipeline.

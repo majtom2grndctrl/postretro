@@ -266,6 +266,9 @@ fn validate_presentation_widget(widget: &Widget, path: &str) -> Result<(), Strin
                     validate_non_negative_f32(value, &format!("{path}.border.slice[{index}]"))?;
                 }
                 validate_color(&border.tint, &format!("{path}.border.tint"))?;
+                if let Some(scale) = border.scale {
+                    validate_positive_f32(scale, &format!("{path}.border.scale"))?;
+                }
             }
             for (index, child) in container.children.iter().enumerate() {
                 validate_presentation_widget(child, &format!("{path}.children[{index}]"))?;

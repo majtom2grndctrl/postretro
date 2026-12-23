@@ -14,6 +14,7 @@ fn descriptor(name: &str, radius: f32, half_height: f32) -> EntityTypeDescriptor
                 radius,
                 half_height,
                 eye_height: 0.5,
+                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {

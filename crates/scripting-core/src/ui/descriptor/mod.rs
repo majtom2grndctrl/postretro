@@ -30,6 +30,7 @@ pub use values::{
     Align, BindSource, Border, BoundScalar, CellInit, ColorValue, Easing, FontWeightValue,
     LocalState, Predicate, PredicateValue, ScalarValue, SpacingValue, TextTween,
 };
+pub(crate) use values::{default_draw_center, validate_border_scale, validate_border_slice};
 pub use widgets::{
     AnnounceWidget, BarExitFade, BarMax, BarMaxStateRef, BarWidget, ButtonWidget, ContainerWidget,
     GlyphWidget, GridWidget, PanelBind, PanelTween, PanelWidget, Priority, RingRadiusRange,
@@ -81,6 +82,35 @@ mod tests {
             assert!(result.is_err(), "width {width} must be rejected");
         }
         assert!(validate_stack_width(Some(f32::NAN)).is_err());
+    }
+
+    #[test]
+    fn border_scale_and_center_round_trip_and_bad_numbers_are_rejected() {
+        let panel = |extra: &str, slice: &str| {
+            format!(
+                r#"{{"kind":"panel","fill":[0.0,0.0,0.0,1.0],"border":{{"texture":"ui/frame","slice":{slice},"tint":[1.0,1.0,1.0,1.0]{extra}}}}}"#
+            )
+        };
+        const SLICE: &str = "[8.0,8.0,8.0,8.0]";
+        let json = panel(r#","scale":0.5,"drawCenter":false"#, SLICE);
+        let widget: Widget = serde_json::from_str(&json).expect("must deserialize");
+        assert_eq!(serde_json::to_string(&widget).unwrap(), json);
+
+        // The default centre is absent from the wire.
+        let explicit = panel(r#","drawCenter":true"#, SLICE);
+        let widget: Widget = serde_json::from_str(&explicit).expect("must deserialize");
+        assert_eq!(serde_json::to_string(&widget).unwrap(), panel("", SLICE));
+
+        for json in [
+            panel(r#","scale":0.0"#, SLICE),
+            panel(r#","scale":-1.0"#, SLICE),
+            panel("", "[8.0,-1.0,8.0,8.0]"),
+        ] {
+            assert!(serde_json::from_str::<Widget>(&json).is_err(), "{json}");
+        }
+        assert!(validate_border_scale(Some(f32::NAN)).is_err());
+        assert!(validate_border_slice([f32::INFINITY, 0.0, 0.0, 0.0]).is_err());
+        assert!(validate_border_slice([0.0; 4]).is_ok());
     }
 
     #[test]

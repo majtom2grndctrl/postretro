@@ -63,6 +63,18 @@ Text({ content, textShadow: [{ color, blur: 0, spread: 1 }, { color, blur: 4 }] 
 ```
 A lets a variant strengthen both parts with one token.
 
+## Ordering pins
+| id | scenario | ordering | expected outcome |
+|---|---|---|---|
+| O1 | Live masks exceed the atlas, or one mask alone does; the screen holds still, then another text moves for many frames, then the excess leaves | full → reset → still full, on consecutive frames | one reset when the live set first overflows; later frames with the same live set reset nothing and rebuild nothing, moving text included; the same letters keep their shadows on every frame; the missing shadows return on the frame the live set fits |
+| O2 | A static text's span is unchanged; a later span on the same frame needs a mask that does not fit | static span gated → masks built for earlier spans → atlas fills → reset → live masks rebuilt, one submit | the static text's shadow instances follow its masks to their new places without preparing its letters; letters uploaded before and after the reset never overwrite each other; the frame matches a fresh pass |
+| O3 | A menu closes, other text fills and resets the shadow atlas, the menu reopens with identical text | pop → reset → return | the returning text rebuilds the masks it lost on its return frame and draws its own letters' shadows; if no reset happened, it builds none |
+| O4 | A text run's letters fail to prepare after an atlas recovery while its masks exist | letter prepare fails → shadow batch would record | the run draws neither letters nor shadows; both return on the same frame |
+| O5 | Two texts share face, size and blur, one with outline 1 and one with outline 8 | same frame; narrow first; wide first; the wide one appears frames later | both outlines draw whole in every order; the pair settles, never rebuilding in turn |
+| O6 | Text drifts slowly on either axis | the letter snaps to a quarter pixel across and a whole pixel down; its shadow is placed on the same frame | the shadow follows where the letter drew, not where the text is; the outline keeps its shape between snaps and moves with each one |
+| O7 | Spaces, empty text, a color-bitmap glyph; blur 0, outline 0, strength 0, each alone and together | one frame, mixed with ordinary letters | a glyph with no pixels builds no mask; blur 0 with an offset draws a hard-edged copy; outline 0 draws no rim; strength 0 leaves the outline alone; a color glyph draws with no validation error and neighbors keep their shadows |
+| O8 | Text fades from full to zero | opacity steps down each frame | the shadow darkens nothing at zero, falls at every step, and no single step drops it out |
+
 ## Existing behavior
 - `Text` has no shadow field; every run enters through `UiDrawData::push_text`.
 - A container's fill draws from `container_backdrop`. Buttons and slider labels are `NodeContext::Text` leaves with no fill of their own.

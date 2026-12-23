@@ -1,6 +1,6 @@
 # ui-text-shadow
 
-Brief · compact · reads: `context/lib/ui.md` §1, §2, §5 · `context/lib/rendering_pipeline.md` §1, §12 · `context/lib/testing_guide.md` §3 (Resource bounds) · read at 7ff16f83
+Brief · compact · reads: `context/lib/ui.md` §1, §2, §5 · `context/lib/rendering_pipeline.md` §1, §4, §12 · `context/lib/testing_guide.md` §3 (Resource bounds) · read at 7ff16f83
 
 ## Problem
 The owner requests a capability: UI text that stays legible with no panel behind it. Bare text (damage numbers, the open-seats line, floating prompts) disappears against bright or busy scenes, and `Text` has no shadow or outline to separate it. When this is done, bare text carries a dark outline and a soft shadow without the author asking, and a theme or a single `Text` can restyle or remove it. The default matters most to agents, who author HUDs without seeing them. A shadow always arrives with its text.
@@ -76,28 +76,38 @@ An object with a `color` key is a shadow; one without is a group. A top-level to
 - [ ] A bad raw theme shadow skips only itself. A bad widget shadow rejects its tree or template, naming the field.
 
 **Which text gets one**
-- [ ] The default draws on bare `Text`, button and slider labels, and presentation text. It does not draw under a filled ancestor at any depth, and does under one whose fill has zero alpha.
+- [ ] The default draws on bare `Text`, button and slider labels, `Glyph` labels, and presentation text. It does not draw under a filled ancestor at any depth. It does draw under an ancestor whose fill has zero alpha, under one with a border and no fill, and in a tree whose only backing is a `background` image.
 - [ ] `"none"` removes it from a bare `Text`, button label, slider label and `Glyph` label. A `Glyph` drawing art ignores the prop. A token and a literal each draw over a fill. An unknown token draws `default` and warns once per tree build.
 - [ ] Layout is identical with and without shadows.
+- [ ] The same tree laid out at 1280×720 and 2560×1440 gives outline, blur and offset twice as large in device pixels at the second size, for tree text and presentation text.
 
 **Drawing**
 - [ ] White bare text on a white background shows letters darker at their edges than the background; with `"none"` it does not.
 - [ ] Two tightly stacked text rows with shadows keep the first row's letter color where the second row's shadow overlaps them. A panel painted over text still covers its shadow.
 - [ ] `offset` moves the blur and leaves the outline symmetric. A scroll viewport cuts a shadow at its edge.
 - [ ] Halfway through a fade, letter color over a white background matches the same fade without a shadow to within a stated tolerance.
+- [ ] Through a fade in sixteen even steps the shadow lightens at every step, and no step removes more than a quarter of its full darkness (O8).
+- [ ] A 1 px outline meets the drift row's evenness bound at blur 32 as at blur 4.
+- [ ] A text run whose letters fail to prepare draws no shadow either, and both return on the same frame (O4).
 
 **Building and caching**
 - [ ] New text draws with its shadow on its first frame, including text shown on the first UI frame after boot, a font reload, a theme reload and a resize.
-- [ ] After every digit has been seen, a changing number builds no mask. A new character, size, face or blur radius builds one per new glyph. A color, opacity, `strength` or `offset` change builds none.
-- [ ] Text drifting by fractions of a pixel, its glyphs already seen, builds no mask and never loses its shadow. A 1 px outline keeps left and right darkness within 1.5 to 1 at every quarter-pixel step.
+- [ ] After every digit has been seen, a changing number builds no mask, across a letter-atlas reclaim included. A new character, size, face or blur radius builds one per new glyph. A color, opacity, `strength` or `offset` change builds none, nor does an outline change within the mask's margin.
+- [ ] Two texts that differ only in outline, 1 and 8, both draw whole outlines in either order, then settle (O5).
+- [ ] Text drifting by fractions of a pixel on either axis, its glyphs already seen, builds no mask and never loses its shadow. At every sixteenth-pixel step a 1 px outline keeps left and right darkness within 1.5 to 1, and its top and bottom darkness do not change as the text moves vertically (O6).
 - [ ] A settled UI with shadows builds no masks, uploads no shadow data and prepares no text spans.
 - [ ] A long passage in one style builds one mask per distinct glyph. The same glyph needed by two texts on one frame builds once.
+- [ ] A menu that closes and reopens with the same text matches a fresh pass on its return frame, whether or not the shadow atlas reset while it was away. Without a reset it builds no mask (O3).
+- [ ] Spaces and empty text build no mask. Blur 0 with an offset draws a hard-edged shadow, outline 0 draws no rim, and `strength` 0 leaves only the outline. None of these, nor a color-bitmap glyph, fails device validation or disturbs neighboring shadows (O7).
 
 **Bounds**
-- [ ] Text that cycles through more masks than the atlas holds never grows it, and every live text has its shadow on every frame, the reset frame included.
-- [ ] With more live masks than the atlas holds, every letter still draws, the excess draws without shadows, and one warning is logged.
+- [ ] Text that cycles through more masks than the atlas holds never grows it. On every frame, the reset frame included, the pixels match a fresh pass's render of the same screen to within rounding, an unchanged label beside the cycling text included (O2).
+- [ ] With more live masks than the atlas holds, every letter still draws, the excess draws without shadows, and one warning is logged. While that live set holds, no frame resets the atlas or builds a mask, even as other text moves, and the same letters stay shadowed. Shadows return on the frame the live set fits (O1).
+- [ ] On a device whose texture limit is below the atlas size, the atlas takes the limit. The existing text-gate tests pass unchanged, and the overflow rows run on such a device.
+- [ ] Across every allowed blur and outline, at 720p, 1440p and 4K scale, the resolution rule keeps samples per texel at or under one named cap, and the shader's loops cannot exceed it.
 - [ ] A shadow at every limit at once, on the largest dev title size at 4K, draws or falls back as above and never fails device validation.
-- [ ] Shadow textures and buffers appear in the memory ledger under UI.
+- [ ] Shadow textures and buffers appear in the memory ledger under UI, a buffer that grew during play included.
+- [ ] The authoring docs for `textShadow` tell authors to put long passages on a filled container (grep gate).
 
 ### Manual
 - [ ] Visual, owner: the dev HUD and damage numbers over bright, dark and busy scenes, still, moving and fading. The default values are tuned here.

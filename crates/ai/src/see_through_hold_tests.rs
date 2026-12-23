@@ -635,6 +635,21 @@ fn a_gunner_held_at_glass_keeps_its_place_in_line() {
     assert_eq!(fired(&scene, behind, 0), 1, "the held gunner is next");
 }
 #[test]
+fn a_held_attack_that_draws_nothing_earns_no_place_in_line() {
+    let world = pane(COLUMN_X, glass());
+    for (draws, waits) in [(None, true), (Some(Vec::new()), false)] {
+        let mut graph = fire_graph();
+        graph.attacks.get_mut(VOLLEY).expect("the volley").draws = draws;
+        let mut scene = scene_at(single_rifle(), FAR_PLAYER);
+        let enemy = spawn_gunner(&mut scene, 0, &graph, "fire");
+        for _ in 0..5 {
+            tick_in(&mut scene, &world);
+        }
+        assert_eq!(held(&scene, enemy, 0), 1, "waits {waits}: the hold counts");
+        assert_eq!(scene.brain(enemy).attack_turns.wait.is_some(), waits);
+    }
+}
+#[test]
 fn a_near_path_hold_still_starts_its_tokens_refresh_and_a_hold_at_glass_does_not() {
     use postretro_entities::components::brain::{AttackPoolId, AttackTokenId};
     for (label, world, player, refreshing) in [

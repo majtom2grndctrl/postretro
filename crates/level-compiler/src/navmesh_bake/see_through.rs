@@ -115,7 +115,8 @@ impl SeeThroughSolid<'_> {
 
     /// The spans to drop so that no route passes a hull that parts every pair of
     /// columns it runs between, however thin it is or however it lies: the far
-    /// span of each link a hull crosses. Regions grow and join only along links.
+    /// span of each link a hull crosses, unless only a corner crosses it (see
+    /// [`Self::is_corner`]). Regions grow and join only along links.
     /// A hull with no floor past it crosses no link and costs nothing.
     fn cut_links(&self, cells: &[Vec<f32>], params: &NavParams) -> BTreeSet<Place> {
         let mut sides: BTreeMap<Link, [bool; 2]> = BTreeMap::new();
@@ -159,9 +160,11 @@ impl SeeThroughSolid<'_> {
 
     /// Whether only a corner of a solid pokes across `link`: its two spans are
     /// joined clear of every hull round the block of four columns to one side,
-    /// so they lie on one side of any pane, and to the other side the hulls
-    /// leave no such ring at all. The free end of a thin pane leaves a crossed
-    /// one, and its link is cut to keep the agent radius off that end.
+    /// so they lie on one side of any pane, and to the other side there is no
+    /// such ring at all. A crossed ring there is how a thin pane's free end
+    /// looks, and its link is cut to keep the agent radius off that end. A wall
+    /// under about a column thick, or a sharp jamb, can look the same when
+    /// turned off the grid, and a doorway in it may lose a column.
     fn is_corner(
         &self,
         cells: &[Vec<f32>],

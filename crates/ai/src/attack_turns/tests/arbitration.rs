@@ -218,6 +218,19 @@ fn a_probe_keeps_its_place_in_line_and_leaves_every_other_request_alone() {
     assert_eq!(grants(&mut arbiter, &table), Vec::<usize>::new());
 }
 
+// Later requests could take turns filling either token, so a probe of one unit
+// from each heads its line as a costly one does.
+#[test]
+fn a_probe_of_two_tokens_counts_with_only_one_of_them_free() {
+    let table = table(&[1, 1]);
+    let target = targets(1)[0];
+    let mut arbiter = Arbiter::default();
+    arbiter.begin();
+    arbiter.hold(group(target), draws(&[(0, 1)]));
+    arbiter.probe(group(target), key(1, 0), draws(&[(0, 1), (1, 1)]), 0);
+    assert_eq!(grants(&mut arbiter, &table), vec![0]);
+}
+
 // Regression: a request waiting for another token kept a costly probe from its
 // turn for as long as later requests used the room it needed.
 #[test]

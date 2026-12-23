@@ -270,6 +270,10 @@ pub(crate) fn arbitrate_attack_turns(
             };
             if probes {
                 arbiter.probe(group, key, request.draws, slot);
+                if request.draws.is_empty() {
+                    // It waits for nothing, so it earns no place in line.
+                    turns.wait = None;
+                }
             } else {
                 arbiter.request(group, key, request.draws, grantable, slot);
             }

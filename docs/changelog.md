@@ -47,13 +47,23 @@ someone holding the previous version's bundle takes.
    shot passes the body, where before it landed. Declare the row, e.g.
    `friendlyFire(raiders, raiders, { damage: 1 })`. Players are in the player
    faction, so co-op teammate damage is off by default.
-7. **Check any `border` your UI already sets.** It was ignored before and now
+7. **Set `lowerMs` and `raiseMs` to 0 where a switch must be instant.** A
+   weapon that sets neither now takes 150 ms to lower and 200 ms to raise,
+   where it swapped at once before, and it cannot fire meanwhile. This holds for
+   NPCs' weapons too. See "Switching time" in `docs/scripting-reference.md`.
+8. **Check any `border` your UI already sets.** It was ignored before and now
    draws. List its `texture` in `uiImages`, or the panel gets a magenta rim, and
    replace any negative `slice` value, which is now refused. Remove a `border`
    you do not want drawn. See "Framed panels" in `docs/scripting-reference.md`.
 
 ### Added
 
+- The first-person weapon moves. It lowers and raises on a switch, and lowers
+  while a climb blocks fire, with nothing to author. `viewmodelMotion` on a
+  weapon and `defaultViewmodelMotion` in `defineMod`, built with
+  `defineViewmodelMotion`, tune that and add look lag, fire and landing kicks,
+  a reload dip and an idle drift. See "First-person weapon motion" in
+  `docs/scripting-reference.md`.
 - Framed UI panels. The `border` on `Panel`, `VStack` and `HStack` now draws its
   texture, where before it was accepted and ignored. `slice` cuts the image in
   its own pixels, corners keep their size as the panel grows, and `tint` colors

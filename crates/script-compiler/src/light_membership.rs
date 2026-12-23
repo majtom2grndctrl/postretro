@@ -762,6 +762,7 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "defineGhostStyle",
     "defineMapCatalog",
     "defineWeaponPlacement",
+    "defineViewmodelMotion",
     "defineTriggerPool",
     "defineStore",
     "defineDefenseLayer",

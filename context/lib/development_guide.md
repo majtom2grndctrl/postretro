@@ -60,6 +60,15 @@ cargo run -p postretro-level-compiler -- <in>.map -o <out>.prl   # compile a lev
 
 Other profiles are deliberate exceptions. `--release` (thin LTO, no incremental: an edit rebuild takes a minute or more) is for distribution, perf validation, and preflight's release check. `--profile dev-debug` drops workspace optimization and restores full debug info for stepping through code in a debugger. `--profile profiling` keeps `dev` codegen and incremental builds but drops debug assertions and overflow checks; use it for perf iteration and profiling with `dev-tools` or `tracy`: `cargo run -p xtask -- run --profile profiling --features dev-tools -- <map>.prl`. Debug assertions skew `dev` timings: on Mac, `objc2` checks every Objective-C message, about 2.7 ms of Metal submit per frame. Shipped numbers stay on `--release`.
 
+**Headless runs in a release engine.** `cargo run -p xtask -- observe <runspec.json>` builds the sidecar and a debug engine, which recompiles the mod's start script on every run. A release engine takes the same `--headless` flag but runs the precompiled `start-script.js` or `start-script.luau`, never looks for `scripts-build`, and fails before any tick when neither script exists. Compile a TypeScript entry first:
+
+```bash
+cargo run --release -p postretro-script-compiler -- --in <mod>/start-script.ts --out <mod>/start-script.js
+cargo run --release -p postretro-engine --features observability -- --headless <runspec.json>
+```
+
+A release run cannot tell that `start-script.js` is older than its sources, and logs nothing. Recompile after every script edit. `--profile profiling` behaves as release here: the compiler path is gated on debug assertions.
+
 Runtime-only environment variables never trigger a rebuild: `RUST_LOG`, `WGPU_BACKEND`, and the `POSTRETRO_*` diagnostics (§6.4). SDK bundle: `cargo run -p xtask -- sdk-dist` builds it; `cargo run -p xtask -- sdk-check` builds it and runs its `dist` on an external project outside the repository (`build_pipeline.md` §Distribution packaging, §SDK bundle).
 
 **Command-line flags.** Every shipped binary answers `-h`/`--help` with its usage and exits, so a flag can be looked up without launching anything.

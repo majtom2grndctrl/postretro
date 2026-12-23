@@ -553,7 +553,9 @@ ramps from the current value; `control.play({ periodMs })` runs 0 to 1 once and
 rests at 0. Both are target-less system reactions, applied on the host at its
 next tick. Unlike `setGhostAudio`, each call in a tick starts from what the
 last one left. A level load restores start values, and a `set` without
-`periodMs` from `levelLoad` lands before the host's first drawn frame. An out-of-range argument warns and drops that step.
+`periodMs` from `levelLoad` lands before the host's first drawn frame; at a
+seam, `levelLoad` runs a few frames after the swap. An out-of-range argument
+warns and drops that step.
 
 **System steps.** Every system reaction is also a
 sequence step, unspread, and does what the same reaction does as a body on the

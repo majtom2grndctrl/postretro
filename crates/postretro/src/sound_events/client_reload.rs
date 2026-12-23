@@ -1,11 +1,14 @@
 // Connected-client reload edges, derived from the replicated owner-private
-// reload and ammo slots so a client hears its own reloads. Presentation only;
-// they lag the host by one round trip.
+// reload and ammo slots so a client hears its own reloads. The first-person
+// weapon's reload dip reads the same per-frame state. Presentation only; both
+// lag the host by one round trip.
 // See: context/lib/audio.md §4 · context/lib/networking.md §Combat authority
 
-use postretro_entities::EntityId;
+use postretro_entities::{EntityId, EntityRegistry};
 use postretro_foundation::ReloadStyle;
 use postretro_sim::weapon::ReplicatedWeaponProjection;
+
+use super::local_weapon_in_slot;
 
 /// What this client holds in the host wieldable slot a replicated reload flag
 /// names.
@@ -19,7 +22,8 @@ pub(crate) struct ProjectedWeapon {
     pub(crate) capacity: u32,
 }
 
-/// One frame's replicated reload state, as the tracker reads it.
+/// One frame's replicated reload state, as the sounds and the reload dip read
+/// it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum ReloadReading {
     /// Every value describes one reload-capable weapon.
@@ -35,6 +39,25 @@ pub(crate) enum ReloadReading {
 }
 
 impl ReloadReading {
+    /// Read the projection against what the local pawn holds. Everything that
+    /// presents a host reload on a client reads it here, so sound and motion
+    /// trust the same samples.
+    pub(crate) fn for_local_pawn(
+        projection: &ReplicatedWeaponProjection,
+        registry: &EntityRegistry,
+    ) -> Self {
+        Self::from_projection(projection, |slot| {
+            let (inventory, weapon, component) = local_weapon_in_slot(registry, slot)?;
+            let ammo_stats = component.effective().ammo?;
+            Some(ProjectedWeapon {
+                weapon,
+                wielded: inventory.active_slot == slot && inventory.switch_target.is_none(),
+                style: ammo_stats.reload_style,
+                capacity: ammo_stats.capacity,
+            })
+        })
+    }
+
     /// Read the projection against the weapon its reload flag's host slot
     /// holds. The magazine, progress and reserve must describe that slot too.
     pub(crate) fn from_projection(

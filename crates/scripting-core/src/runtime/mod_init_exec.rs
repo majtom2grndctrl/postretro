@@ -8,7 +8,8 @@ use rquickjs::{Array as JsArray, Context as JsContext, Object as JsObject, Value
 
 use crate::data_descriptors::{
     EntityTypeDescriptor, PlayerEventSite, drain_attack_budgets_js, drain_attack_budgets_lua,
-    drain_audio_profile_js, drain_audio_profile_lua, drain_default_weapon_placement_js,
+    drain_audio_profile_js, drain_audio_profile_lua, drain_default_viewmodel_motion_js,
+    drain_default_viewmodel_motion_lua, drain_default_weapon_placement_js,
     drain_default_weapon_placement_lua, drain_defense_vocabulary_js, drain_defense_vocabulary_lua,
     drain_faction_sentiment_decay_js, drain_faction_sentiment_decay_lua,
     drain_faction_sentiments_js, drain_faction_sentiments_lua, drain_factions_js,
@@ -494,6 +495,17 @@ pub(super) fn run_mod_init_quickjs(
                     return;
                 }
             };
+        let default_viewmodel_motion = match drain_default_viewmodel_motion_js(&obj) {
+            Ok(motion) => motion,
+            Err(e) => {
+                out = Err(ScriptError::InvalidArgument {
+                    reason: format!(
+                        "mod-init: `{source_path}` default mod manifest export invalid: {e}"
+                    ),
+                });
+                return;
+            }
+        };
         let frontend = match drain_frontend_js(&obj, "default mod manifest export") {
             Ok(frontend) => frontend,
             Err(e) => {
@@ -643,6 +655,7 @@ pub(super) fn run_mod_init_quickjs(
             input,
             switching,
             default_weapon_placement,
+            default_viewmodel_motion,
             default_npc_life_states,
             corpse_budget,
             npc_events,
@@ -964,6 +977,10 @@ pub(super) fn run_mod_init_luau(
             "mod-init: `{source_path}` returned mod manifest `defaultWeaponPlacement` invalid: {e}"
         ),
     })?;
+    let default_viewmodel_motion =
+        drain_default_viewmodel_motion_lua(&table).map_err(|e| ScriptError::InvalidArgument {
+            reason: format!("mod-init: `{source_path}` returned mod manifest invalid: {e}"),
+        })?;
     let frontend = drain_frontend_lua(&table, "returned mod manifest").map_err(|e| {
         ScriptError::InvalidArgument {
             reason: format!(
@@ -1074,6 +1091,7 @@ pub(super) fn run_mod_init_luau(
         input,
         switching,
         default_weapon_placement,
+        default_viewmodel_motion,
         default_npc_life_states,
         corpse_budget,
         npc_events,

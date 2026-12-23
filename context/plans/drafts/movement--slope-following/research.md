@@ -114,6 +114,10 @@ With follow and the stair candidate, the physics suite passes but for four tests
 - Beside both, as `weaponSpeed`, decided but not yet built, does. It splits one body's motion between two blocks and needs a rule for a descriptor with neither.
 - In `movement` for both, chosen. No `content/dev` script authors `behavior.knockback`, and none carries `movement` and `behavior` together. Engine code already guards that pairing as "an unusual descriptor" (`player_life::is_player_pawn`).
 
+**Raise the per-tick floor push** instead of following the surface. It keeps a hidden speed cap and lifts flat-wall contacts, which is the jitter the cap was added to stop.
+
+**One mesh per climb class** instead of steepness per region. It costs a bake and a section for each class, and ties maps to the NPCs that existed at bake time.
+
 **Two numbers**, `fullSpeedSlope` and `maxSlope`. They can contradict each other, and cannot say "stands but cannot climb" or "slips".
 
 **Pairs**, as `timeline` keyframes:
@@ -136,7 +140,7 @@ JavaScript keys are strings, integer keys iterate before decimals, and a repeate
 
 The wire carries the floor normal only while `Sliding` (`movement_state.rs`). Any other state that reads `last_floor_normal` at tick start can diverge on the first replayed tick. A down-cast from the tick-start pose needs no wire field. The jump launch is set in the intent, before the substrate runs, so its climb needs that same cast.
 
-`GroundParams` and `AirParams` serialize into the tuning payload (`TUNING_PAYLOAD_EPOCH`, 21).
+The player movement descriptor serializes whole into the tuning payload (`TUNING_PAYLOAD_EPOCH`, 21).
 
 ## Three walkable limits today
 
@@ -189,4 +193,6 @@ No dev map has a reachable steep ramp. `movement-feel`'s 50–66° faces belong 
 | O6 | Running jump lands on a rising ramp with a jump buffered | The landing tick starts airborne and ends grounded; the buffered jump fires on the next tick | Landing keeps horizontal speed, so the jump adds the climb a grounded run would |
 | O7 | Five dashes on a 69° face, each as the cooldown ends | The pawn stands between dashes, since the scale is 0 | Each gains no more than the first |
 | O8 | Enemies with different slopes pick slots around one target on one tick | The batch shares target-side work; whichever is scored first fills the cache | Each verdict matches the enemy scored alone, in any order |
-| O9 | An enemy is knocked onto ground past its climb while it holds a route up it, or onto ground past its footing | Knockback ends after the route was planned | It never climbs the stale route; it slips or slides down, then replans from where it stops |
+| O9 | An enemy is knocked onto ground past its climb or its footing while it holds a route planned elsewhere | Knockback ends after the route was planned; the route's next waypoint lies up the face | It never climbs the face toward the old route. Past its footing it slides, below 0 it slips, and it replans from the face or from where it comes to rest |
+| O10 | An enemy holds a route over a face it cannot climb after a knock off the ledge above, and no other way exists | The replan fails while the old route still has waypoints ahead | The old route is dropped, as one through a closed door is. It reads as blocked and stands |
+| O11 | A default enemy and a `climbAngle: 35` one are scored for the same slot on a 60° face in one batch | Whichever is scored first fills the shared slot-grounding answer | The first may claim it and the second may not, in either order |

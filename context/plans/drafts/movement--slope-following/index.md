@@ -1,6 +1,6 @@
 # movement--slope-following
 
-Brief · resumable · reads: `context/lib/movement.md` §1 §2 §4 §6, `context/lib/scripting.md` §5, `context/lib/entity_model.md` §7c, `context/lib/build_pipeline.md` §Navigation bake, `context/lib/networking.md` (tuning payload) · read at 176f3583
+Brief · resumable · reads: `context/lib/movement.md` §1 §2 §4 §6, `context/lib/scripting.md` §5 §9, `context/lib/entity_model.md` §7c, `context/lib/build_pipeline.md` §Navigation bake, `context/lib/networking.md` (tuning payload) · read at 176f3583
 
 ## Problem
 
@@ -12,7 +12,7 @@ The owner reported that walk and run speed "crater to a crawl" on any slope. Thi
 - **Landing keeps horizontal speed**, on a ramp as on flat ground. Otherwise every jump up a ramp ends in the crawl. A straight drop gains no sideways speed.
 - **A `slopes` block gives each character its climbing** (owner, 2026-12-23). It sits inside `movement`, for players and NPCs alike. `climbAngle` is the steepest slope climbed at full speed. `falloff` is an ordered list of what happens past it, by degrees past, linear between points. Raising the angle moves the whole curve. This departs from the typed command buffer that `movement.md` §2 names for response curves: an expression cannot say where footing ends, and a list is checked whole at load.
 - **An NPC descriptor takes a `movement` block** (owner, 2026-12-23: one home, never two). `behavior` decides what an NPC does; `movement` says how its body moves. It holds what players and NPCs share, `slopes` and `knockback`, each declared, parsed and documented once. `behavior` on the descriptor picks the NPC shape, as it already does for `lifeStates`. The block is optional. A player-only key in it, such as `capsule` or `ground`, rejects the descriptor and names the key, so no descriptor makes a player with a brain.
-- **`behavior.knockback` moves to `movement.knockback`.** Kept, it would give one field two homes. A leftover rejects the descriptor and names its replacement. Values and defaults are unchanged.
+- **`behavior.knockback` moves to `movement.knockback`.** A leftover rejects the descriptor and names its replacement. Values and defaults are unchanged.
 - **`slopes` replaces `ground.maxSlope`.** A leftover `maxSlope` rejects the descriptor and names its replacement, as a leftover `viewFeel.slide` does.
 - **What a point means.** `speedScale` multiplies the uphill part of a player's walk, run or crouch target, and of an NPC's steering speed. Across, downhill and at rest are unscaled at `0` and above. At `0` the character stands but cannot climb. Below `0` it slips downhill at that share of its walk speed, input or none, unless its input already carries it down faster. Slipping is lost grip, not driven movement, so a life state's `speedScale` does not stop it.
 - **Footing ends at the last point.** Steeper than `climbAngle` plus its `degreesPast`, a surface is not floor for that character and gravity slides it, as past `maxSlope` today. Without that end a negative scale would creep pawns down walls.
@@ -26,9 +26,9 @@ The owner reported that walk and run speed "crater to a crawl" on any slope. Thi
 - **Stairs climb without a stall when each rise fits the step height and the pitch is at most 50°**, for players and enemies. Full speed needs treads as deep as the capsule is wide; narrower treads may cost speed, never progress. Step-up still ends at the shipped limit it shares with the vault, 1 cm above `stepHeight` measured from the feet. A top above it is refused by its contact height, not by the capsule's rounded edge.
 - **An NPC routes by its own slopes.** It plans over no ground where its scale is 0 or less, up or down, so it never walks down a slope it cannot climb back. It weighs a slow climb by the time it takes, so a heavy goes round where a scout goes straight up. Every reachability answer is that NPC's own: chase, `brain.targetReachable`, combat slots, leap landings. It claims no slot where it would slip.
 - **The navmesh records how steep each region is.** This is the explicit migration `build_pipeline.md` §Navigation bake asks for before the one canonical agent changes: its slope limit moves to each NPC, while radius, height and step stay one per map. A new NPC needs no rebake. `nav_max_slope` becomes the map's ceiling and defaults to 70, where default footing ends; an NPC that climbs steeper routes only up to it. A section baked before this loads with the rebake warning and routes as it does today.
-- **Slope never cuts a route by cell size.** Neighbouring cells join along a face's own rise, not only within a step. Today a straight ramp stops connecting at 63° on default cells, and at 27° on the stress maps' 1 m cells.
+- **Slope never cuts a route by cell size.** A ramp an NPC can climb connects at any cell size and heading.
 - **Slope checks derive from the tick-start pose.** `movement.md` §4 allows it, and reconcile replay recomputes them on its first tick. No command, snapshot or entity field changes. A player's `slopes` and `climbJumpCap` reach clients in the tuning payload, whose epoch bumps. An NPC's stay on the host, which alone moves NPCs.
-- **Accepted: hopping and repeated dashes beat the slowdown.** Near the top of the default list, jump-spam climbs about 5 m/s where walking cannot, and a dash on every cooldown about 6 m/s. A face meant to hold everyone must be steeper than the best climber's footing; there jump-spam gains about 1 m.
+- **Accepted: hopping and repeated dashes beat the slowdown.** Near the end of the default `falloff`, jump-spam climbs about 5 m/s where walking cannot, and a dash on every cooldown about 6 m/s. A face meant to hold everyone must be steeper than the best climber's footing; there jump-spam gains about 1 m.
 - **Non-goals.** What an NPC does when its target is out of its reach: its own brief, since a crate top has the same gap. Slopes that change in play, by gear or level: `climbAngle` can widen from a number to an expression as `weaponSpeed` does, but a player's then needs a predicted, replicated value. Negative angles for downhill tuning. Per-surface friction. Vaulting a face the player can now stand on: it is floor, so the pawn walks it. Foot planting and corpses, which keep the fixed 50°. Moving an NPC's `moveSpeed` and `spacingRadius` out of `behavior`: they belong in `movement` too, but most NPC content authors them and slopes needs neither.
 
 ### Scripting surface
@@ -70,21 +70,22 @@ Luau ships the same shape: `{ degreesPast = 19, speedScale = 0 }`.
 ### Automated
 
 #### Ramps, default slopes
-- [ ] Walk, run and crouch hold full horizontal speed uphill, across and down at 5°, 30°, 45° and 50°, with no airborne tick and no static overlap past the shipped invariant.
+- [ ] Walk, run and crouch hold full horizontal speed uphill, across and down at 5°, 30°, 45° and 50°, with no airborne tick and no static overlap past the shipped invariant. A ramp built at exactly 50° does so on every heading. (O5)
 - [ ] At 60° an uphill run settles at the interpolated scale, and a diagonal run loses only its uphill part. At 69° held input gains nothing. An idle pawn at 60° and at 69° stays put.
 - [ ] At 69.5° a pawn slips downhill at about 5% of walk speed, idle and with uphill input alike, and stays grounded. Downhill input there still runs at full speed. A life state with `speedScale: 0` slips the same, and so does a crouched pawn.
 - [ ] A run from flat ground onto a 69° face carries more than 2 m up it, then stops and holds. On each tick of the climb the stored horizontal velocity matches the distance moved.
+- [ ] At exactly 70° a pawn slips and stays grounded, on every heading. (O5)
 - [ ] At 71° a pawn loses footing and slides. Three seconds of jump-spam gains less than 1.5 m.
 - [ ] A run from a flat floor onto a 30°, 45° and 50° ramp has no tick below full horizontal speed as it crosses the foot, for players and for enemies. (O2)
 - [ ] A run up onto a flat top, and down onto a flat floor, stays grounded and keeps its speed. (30°, 50°)
-- [ ] An enemy with default slopes meets the 60°, 69°, 69.5° and 71° rows above at its own speed. A slow climb never trips stuck recovery.
-- [ ] A pawn on a ramp carried by a mover climbs as on a static ramp.
+- [ ] An enemy with default slopes meets the 60°, 69°, 69.5°, 70° and 71° rows above at its own speed, stepped every tick and several ticks at once. At 69.5° it slips at about 5% of its `moveSpeed` whether it chases, has arrived or has no destination, and whatever its activity's `speed`. A slow climb never trips stuck recovery.
+- [ ] A player and an enemy on a ramp carried by a mover climb as on a static ramp. An enemy resting on a 60° mover face is carried between its steps too.
 #### Small features
 - [ ] A run crosses curbs of 5, 15, 40 and 49 cm, and 60° bevels up to step height, with no tick below full speed.
 #### Authored slopes
 - [ ] Two player classes and two NPCs, each with its own angle and curve, move on one course at once, each by its own values. With `climbAngle: 35` alone, each kind climbs 35° at full speed, stands but cannot climb at 54°, and slides at 56°.
-- [ ] A one-point `falloff` runs at full speed 1° under the climb angle and slides 1° over it. `climbAngle: 0` with points 0→1, 45→0.6, 69→0 and 70→-0.1 runs at 0.8 scale at 22.5°.
-- [ ] TypeScript and Luau load the Scripting surface example, and its first entity moves identically to a descriptor that omits both additions. Both reject, naming the entry and point: an empty list; a first point other than 0 and 1; equal or falling degrees; footing past 80°; a negative `climbAngle`; a scale outside [-1, 1]; a non-finite value; a leftover `maxSlope`; a negative `climbJumpCap`; a leftover `behavior.knockback`; a player-only key in an NPC's `movement`. With `jumpVelocity` at 5 and `climbJumpCap` omitted, the cap is 5.
+- [ ] A one-point `falloff` runs at full speed 1° under the climb angle and slides 1° over it. At exactly the climb angle it is floor on every heading, and an enemy routes up it. (O5) `climbAngle: 0` with points 0→1, 45→0.6, 69→0 and 70→-0.1 runs at 0.8 scale at 22.5°.
+- [ ] TypeScript and Luau load the Scripting surface example, and its first entity moves identically to a descriptor that omits both additions. Both reject, naming the entry and point: an empty list; a first point other than 0 and 1; equal or falling degrees; footing past 80°, `climbAngle: 65` alone included, where the message says the default `falloff` ends 20° past it; a negative `climbAngle`; a scale outside [-1, 1]; a non-finite value; a leftover `maxSlope`; a negative `climbJumpCap`; a leftover `behavior.knockback`; a player-only key in an NPC's `movement`. With `jumpVelocity` at 5 and `climbJumpCap` omitted, the cap is 5.
 - [ ] An NPC that authors `movement.knockback` is shoved exactly as one that authored the same `behavior.knockback` was. An NPC with a `movement` block still spawns, targets, replicates and takes a faction as an NPC, and never as a player.
 - [ ] A hot-reloaded `slopes` reaches live players and NPCs as their other movement tuning does.
 #### Jumps
@@ -98,10 +99,13 @@ Luau ships the same shape: `{ degreesPast = 19, speedScale = 0 }`.
 #### Enemies and routes
 - [ ] An enemy holds its speed up 30°, 45° and 50° ramps, on every heading. (O5)
 - [ ] Ramps of 30°, 50°, 60° and 69° join foot to top at 0.25 m and 1 m cells, straight and diagonal to the grid. A 71° ramp and a 0.55 m ledge do not. An authored `nav_max_slope` still wins. Two cold bakes are byte-identical.
+- [ ] The floor and the landing that a 60° ramp joins stay level ground in the bake, on every heading and at any offset from the grid, including a ramp whose edge runs through cell centres. An enemy with `climbAngle: 35` crosses both, right past the ramp's foot and lip.
 - [ ] With only a 60° ramp to a ledge, `brain.targetReachable` is true for a default enemy and false for one with `climbAngle: 35`, on the same tick. The second never starts up the ramp. Placed on the ledge, it does not walk down it either.
-- [ ] Given a short 60° ramp and a longer 30° one, each enemy takes the quicker for its own slopes.
+- [ ] Given a short 60° ramp and a longer 30° one, sized so each is the quicker for its climber, an enemy with `climbAngle: 60` goes up the short one and a default enemy goes up the long one. Coming down, both take the short one.
 - [ ] A 60° bevel no taller than a step blocks no enemy's route.
 - [ ] No enemy claims a combat slot or leap landing it cannot reach or would slip on. In a mixed crowd each gets the same verdicts as it would alone. (O8)
+- [ ] On a 60° face a default enemy claims combat slots as on flat ground, and one with `climbAngle: 35` in the same batch claims none there, whichever is scored first. (O11)
+- [ ] An enemy knocked off a ledge whose only way back is a face it cannot climb drops the route it held and stands. It does not run at the face. (O10)
 - [ ] An enemy knocked onto a face it cannot climb slips or slides off it, then routes on. (O9)
 - [ ] A map baked before this change loads with the rebake warning and routes as before.
 - [ ] Measure and report: AI tick cost for a crowd climbing ramps, and for a crowd of mixed slopes whose target none can reach. Also route cost, region count and bake time on a map of many diagonal ramps, before and after.
@@ -112,7 +116,7 @@ Luau ships the same shape: `{ degreesPast = 19, speedScale = 0 }`.
 - [ ] On a 69° face, each of five dashes thrown as the cooldown allows gains no more than the first. (O7)
 - [ ] A knockback shove into a 30° ramp carries a player, and an enemy, up it instead of stopping at its foot.
 - [ ] On a 69° face, an uphill knockback shove and an uphill push volume each carry an idle player up it, over the same horizontal distance as on flat ground.
-- [ ] Downhill slides keep their shipped speeds and exits. Swim is unchanged, sloped pool floors included, and so is vault on faces steeper than the last point. (regression guard)
+- [ ] Downhill slides keep their shipped speeds and exits. Swim is unchanged, sloped pool floors included, and so is vault on faces past footing. (regression guard)
 #### Co-op
 - [ ] Client and host agree while a client walks, slips, jumps and dashes on ramps under latency. A reconcile whose replay window spans a ramp's foot, its crest, or a change from a 50° to a 60° face adds no correction of its own, walking, crouched, dashing or sliding. (O4)
 - [ ] A client predicts with the host's `slopes` and `climbJumpCap`, not its local descriptor's. A payload of the older epoch is refused.
@@ -127,21 +131,21 @@ Luau ships the same shape: `{ degreesPast = 19, speedScale = 0 }`.
 
 ## Path
 
-- **Phases, each playable:** follow, landing, `climbJumpCap` and stairs; player `slopes` and bursts; the NPC `movement` block and its `slopes`, with the navmesh and routes, since a brute that cannot route by its slopes would stall on them. The first alone fixes the reported crawl and can land first. Without the jump cap in it, a running jump would never leave a steep ramp.
-- **Follow.** After step-up in `integrate_collision`, set vertical velocity from the floor normal so motion is tangent, for each layer. Enemies need the same in `agent_motion`'s own loop, which has no clamp on upward velocity after a crest. Rival: raise the per-tick floor push. It keeps a hidden speed cap and lifts flat-wall contacts, which is the jitter the cap was added to stop.
+- **Phases, each playable:** follow, landing, `climbJumpCap` and stairs; player `slopes` and bursts; the NPC `movement` block and its `slopes`, with the navmesh and routes, since a brute that cannot route by its slopes would stall on them. The first alone fixes the reported crawl and can land first. Without the jump cap in it, a running jump would never leave a steep ramp. Start it with follow plus the co-op rows, since a floor normal read from the prior tick is what would break replay.
+- **Follow.** After step-up in `integrate_collision`, set vertical velocity from the floor normal so motion is tangent, for each layer. Enemies need the same in `agent_motion`'s own loop, which has no clamp on upward velocity after a crest.
 - **Scale.** Turn the wish in `normal_intent` and `crouching_intent` before `ground_locomotion`: scale the uphill part, or hold it at the slip speed. The prototype clamped velocity in the substrate first, and lost the run-up.
 - **Bursts.** Where the scale is below 1, hold uphill speed to the run speed, then bleed a dash's or slide's excess at ground friction. That needs no new state (`research.md`).
 - **Which face.** One helper for players and NPCs. Read the angle under the capsule centre with a down ray, never the contact normal: a capsule touching a curb's edge reports a steep one. Then confirm that the face spans more than a step.
 - **Stairs.** `swept::step_up` samples a few spots just past the riser and takes the first whose contact height fits the step. Players and enemies share it.
-- **NPC block.** Many sites read `descriptor.movement.is_some()` as "is a player". Keep that true: parse the NPC block into its own field, with `slopes` and `knockback` in one struct that both descriptors embed. `life_states_from_js` shows the split by `behavior`.
+- **NPC block.** Many sites read `descriptor.movement.is_some()` as "is a player". Keep that true: parse the NPC block into its own field, with `slopes` and `knockback` in one struct that both descriptors embed. `life_states.rs` `validate_entity` and both faction readers test `movement` before `behavior` today, so a descriptor with both reads as a player; each must learn the NPC block.
 - **NPC speed.** Scale the steering velocity before it reaches `agent_motion`, so `update_stuck_ticks` judges progress against the scaled intent. `COS_WALKABLE` there and in `step_params` becomes the NPC's footing.
-- **Bake.** `Fragment` already sees each triangle's normal; keep the slope beside the span height. The join rule is prototyped and passes the shipped bake tests.
-- **Search.** `astar_search` nodes are directed portal crossings, so uphill cost and refusal fit there. `endpoints_are_topologically_connected` ignores slope and is the fallback for a refused funnel. `placement_cache` shares target routes across a batch, so key them by slopes. A search for a goal it cannot reach visits everything it can, and slope makes that commoner: labelling connected regions per distinct slopes would answer it early. Rival: one mesh per climb class, which costs a bake and a section for each and ties maps to the NPCs that existed at bake time.
+- **Bake.** `Fragment` already sees each triangle's normal; keep the slope beside the span height. Join neighbours along a face's own rise, not only within a step: prototyped, and it passes the shipped bake tests. Region growth compares heights alone, so one cell at a ramp's foot can mark a whole floor steep; compare slope too.
+- **Search.** `astar_search` nodes are directed portal crossings, so uphill cost and refusal fit there. `endpoints_are_topologically_connected` ignores slope and is the fallback for a refused funnel. `placement_cache` shares target routes across a batch, so key them by slopes. A search for a goal it cannot reach visits everything it can, and slope makes that commoner: labelling connected regions per distinct slopes would answer it early. When a replan fails, the agent keeps its old route unless a mover closed the way; a route over ground it can no longer climb must drop the same way.
 - **Region count.** A diagonal ramp already bakes about one region per cell, and `extract_portals` compares every pair. Merging coplanar cells is the likely fix if the measured cost is bad.
-- **First slice:** follow plus the co-op rows, since a floor normal read from the prior tick is what would break replay. NPC slowing and routing by slope are not prototyped; the rest is, slides aside (`research.md`).
-- **Fixed-threshold sites.** `COS_WALKABLE` also classifies floors for mover contact and teleporter touch. Audit each for a character standing past 50°. Foot planting and corpses share the constant and stay as they are.
+- **Not prototyped:** NPC slowing, routing by slope and slides. The rest is (`research.md`).
+- **Fixed-threshold sites.** `COS_WALKABLE` also classifies floors for mover contact, teleporter touch and combat-slot grounding, whose answer the batch caches by position alone. Audit each for a character standing past 50°.
 - **Order.** Land before the `player-descriptor-composition` draft, which renames the ground block, and update that draft's field list. `navmesh_bake.rs`, `path.rs`, `agent_steering.rs`, `overlap_tests.rs` and `movement/mod.rs` are past 800 lines; put new tests in their own file. `E10--enemy-cover` also bumps the navmesh version; whichever lands second takes the next number and keeps both changes.
-- **Docs:** `docs/scripting-reference.md`, the FGD's `nav_max_slope` text, `brain.targetReachable`, the `jumpVelocity` field doc, and the apex comment in `player.ts`. In `context/lib/`: `movement.md` §1 and §2, `entity_model.md` §7c, `build_pipeline.md` §Navigation bake.
+- **Docs:** `docs/scripting-reference.md`, the FGD's `nav_max_slope` text, `brain.targetReachable`, the `jumpVelocity` field doc, and the apex comment in `player.ts`. In `context/lib/`: `movement.md` §1 and §2, `scripting.md` §9 (`knockback` leaves its exception), `entity_model.md` §7c and its Knockback paragraph, `build_pipeline.md` §Navigation bake.
 
 ## Boundary inventory
 

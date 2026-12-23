@@ -265,6 +265,7 @@ end)
 ### Automated
 **Faces and build**
 - [ ] A room sealed on one side only by a sky face builds without a leak; its walls keep their faces.
+- [ ] A sky texture whose own PNG has clear texels still seals, stops shots and sight, and builds as a wall. With its sky missing it draws opaque, holes and all.
 - [ ] A brush with one sky side and five brick sides lights, charts and draws its brick sides as before.
 - [ ] Movement, a hitscan shot, a projectile, splash and an NPC's sightline all stop at a sky face. The shot and the projectile leave no impact on any peer.
 - [ ] A missing sky, a sky script that throws outside a layer function, an unknown layer kind, a missing image and each sky value the Bounds table refuses finish the build of a level whose script imports no sky, warn with the names Decisions asks for, and leave the result Decisions names.
@@ -374,6 +375,7 @@ end)
 - **Skip map:** a pixel blends the texels round it, so test every tile they touch. Look an overhead layer up in its drifting pattern. An overhead layer with a streak skips empty tiles only while the streak rests, and one with a `visible` control hides what is behind it only where that control removes nothing. A horizon layer's fill below its bottom row takes that row's class.
 - **Drawing order for skipping:** find the nearest solid layer first, then draw from there forward.
 - **Rival shapes:** a full-screen sky after opaque, and a second scene from a sky camera (`research.md` §2).
+- **Class:** `TextureSurface::is_see_through` means "not opaque", and a brush with any such side leaves the tree. Sky must answer no. In `surface_classes.rs`, `classify` makes a texture with holes a cutout, so a `sky` key has to be read before its alpha.
 - **Draw sweep:** `ForwardGlossySweeps` and `see-through-surfaces`' class sweeps are the precedent. The planar mirror has its own bucket runs.
 - **Sun rays:** `segment_clear_remembering` stops at any hit, not the nearest. Cut a sun segment at its nearest sky hit, leave sky faces out of its occluders, and the remembered occluder stays valid. Not every sun caller branches on `LightType::Directional`: probe bounce, direct probes, surface radiance, billboard scatter and mover bounce trace any light through one closure. Chunk light lists trace from the sun toward the receiver, so their nearest hit is the sky face's far side.
 - **Names:** `apply_binding_name_sugar` gains `defineSky` and `defineSkyControl`, keyed on an object literal or no argument as `defineDefenseLayer` is, and `defineSkyLayer`, keyed on arity as `defineImpactEvent` is.
@@ -387,7 +389,7 @@ end)
 - **Opening dark:** a loading-screen commit frame runs no tick, dispatches `levelLoad`, then draws. A `set` from there must land without waiting for a tick.
 - **Flash limits:** `ValueClamp` fits `set`. It would run a streak backwards at its reset, so `play` needs a counter over `FlashWindow`. A flicker happens in the shader, where the clamp cannot count it: charge each stuttering move its texels' switches, and tell the shader when to cut instead.
 - **Speed:** integrate drift from the replicated ramp. Multiplying time by a changing speed makes the pattern jump.
-- **Impacts:** `see-through-surfaces` gives world hits a per-triangle rule; the no-impact fact sits beside it.
+- **Impacts:** the collision world keeps a rule per triangle (`crates/physics/src/collision/surfaces.rs`); the no-impact fact sits beside it.
 - **Charts:** a sky face needs no lightmap chart. Skipping it saves pool space and touches every pass that expects one chart a face.
 
 ## Open questions

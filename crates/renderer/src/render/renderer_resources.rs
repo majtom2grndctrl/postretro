@@ -432,6 +432,16 @@ pub(in crate::render) fn build_level_set_core(
             .texture_surfaces
             .iter()
             .any(|surface| surface.class() == SurfaceClass::Cutout),
+        has_translucent_texture: geometry
+            .texture_surfaces
+            .iter()
+            .any(|surface| surface.class() == SurfaceClass::Translucent),
+        panes: sorted_stage::LevelPanes::collect(
+            geometry.texture_surfaces,
+            &geometry.bvh.leaves,
+            geometry.vertices,
+            geometry.indices,
+        ),
         vertex_buffer: world.vertex_buffer,
         spec_owner_buffer: world.spec_owner_buffer,
         emissive_volumes,
@@ -568,6 +578,7 @@ fn reset_level_frame_state(full: &mut FullRenderer) {
     full.bone_palette_scratch.clear();
     full.mesh_pass.clear_for_level_load();
     full.planar_reflection.clear_level();
+    full.sorted_stage.clear();
     full.fog.clear_frame_counts();
     clear_kinematic_mover_frame_state(
         &mut full.kinematic_mover_draws,

@@ -22,7 +22,7 @@ SPEC = importlib.util.spec_from_file_location(
 GENERATOR = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(GENERATOR)
 
-# Every fixture's lattice: B bar, . hole.
+# Every fixture's lattice: B bar, . hole. Glass is one tint across both.
 BAR_ROW = "BBBBBBBBBBBBBBBB"
 HOLE_ROW = "BBB.....BBB....."
 LATTICE = ([BAR_ROW] * 3 + [HOLE_ROW] * 5) * 2
@@ -33,6 +33,7 @@ FIXTURES = {
     "grate_deep_cutout_h.png": ((160, 160, 160, 255), (128, 128, 128, 255)),
     "light_lattice_cutout.png": ((90, 90, 90, 255), (90, 90, 90, 0)),
     "light_lattice_cutout_e.png": ((40, 255, 90, 255), (0, 0, 0, 255)),
+    "glass_tank.png": ((60, 200, 190, 96), (60, 200, 190, 96)),
 }
 
 

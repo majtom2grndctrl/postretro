@@ -48,7 +48,9 @@ impl MirrorDraws {
     /// without a cell draw index) whose bounds reach inside `planes`, merged
     /// into runs where consecutive leaves of one bucket abut in the index
     /// buffer, and the depth runs over the leaves whose bucket is not a
-    /// `cutout`. Allocation-free once warm.
+    /// `cutout`. A `translucent` bucket is in neither: no reflection shows
+    /// glass. Allocation-free once warm.
+    #[allow(clippy::too_many_arguments)]
     pub fn rebuild(
         &mut self,
         leaves: &[BvhLeaf],
@@ -57,10 +59,14 @@ impl MirrorDraws {
         visible: &VisibleCells,
         planes: &[Vec4; 6],
         cutout: impl Fn(u32) -> bool,
+        translucent: impl Fn(u32) -> bool,
     ) {
         self.draws.clear();
         self.ranges.rebuild(index, visible, buckets);
         for range in self.ranges.ranges() {
+            if translucent(range.material_bucket_id) {
+                continue;
+            }
             let first = range.first_leaf as usize;
             let end = (first + range.leaf_count as usize).min(leaves.len());
             for leaf in &leaves[first.min(end)..end] {
@@ -158,6 +164,7 @@ mod tests {
             &VisibleCells::DrawAll,
             &planes,
             |_| false,
+            |_| false,
         );
         assert_eq!(draws.draws().len(), 4, "one run per leaf");
         assert_eq!(draws.depth_runs(), &[0..9, 12..15]);
@@ -196,6 +203,7 @@ mod tests {
             &VisibleCells::DrawAll,
             &planes,
             |bucket| bucket == 1,
+            |_| false,
         );
         assert_eq!(draws.depth_runs(), &[0..3, 6..12]);
         // Forward still draws it, in its own bucket.
@@ -204,5 +212,41 @@ mod tests {
             first_index: 3,
             end_index: 6,
         }));
+    }
+
+    // Glass is in no reflection: the mirror draws exactly what it draws with
+    // the pane deleted.
+    #[test]
+    fn mirror_draws_leave_out_every_translucent_leaf() {
+        let planes = [Vec4::new(0.0, 0.0, 0.0, 1.0); 6];
+        let bucket = |material_bucket_id, first_leaf| BucketRange {
+            material_bucket_id,
+            first_leaf,
+            leaf_count: 1,
+        };
+        let rebuilt = |leaves: &[BvhLeaf], buckets: &[BucketRange], glass| {
+            let mut draws = MirrorDraws::default();
+            draws.rebuild(
+                leaves,
+                buckets,
+                None,
+                &VisibleCells::DrawAll,
+                &planes,
+                |_| false,
+                |bucket| Some(bucket) == glass,
+            );
+            draws
+        };
+        let with_pane = [leaf(0, 0), leaf(1, 3), leaf(2, 6)];
+        let ranges = [bucket(0, 0), bucket(1, 1), bucket(2, 2)];
+        let with = rebuilt(&with_pane, &ranges, Some(1));
+        let without = rebuilt(
+            &[leaf(0, 0), leaf(2, 6)],
+            &[bucket(0, 0), bucket(2, 1)],
+            None,
+        );
+        assert_eq!(with.draws(), without.draws());
+        assert_eq!(with.depth_runs(), without.depth_runs());
+        assert_eq!(rebuilt(&with_pane, &ranges, None).draws().len(), 3);
     }
 }

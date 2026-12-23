@@ -40,6 +40,23 @@ fn planar_routing_splits_ranges_by_bound_horizontal_plane() {
             );
         }
     }
+    // A range inside a run, across two and past the last is cut to its share.
+    let (first, second) = (parts[0], parts[1]);
+    let cut = |start, end| cut_parts(&parts, start..end).collect::<Vec<_>>();
+    let half = first.start + first.count / 6 * 3;
+    assert_eq!(cut(0, mesh.indices.len() as u32), parts);
+    assert_eq!(cut(half, half), []);
+    assert_eq!(
+        cut(half, second.start + 3),
+        [
+            PlanarIndexRange {
+                start: half,
+                count: second.start - half,
+                ..first
+            },
+            PlanarIndexRange { count: 3, ..second },
+        ]
+    );
     // Without a probe section no run has a plane.
     let unbound = split_planar_ranges(&mesh, &volumes, None);
     assert!(unbound.iter().all(|part| part.height.is_none()));

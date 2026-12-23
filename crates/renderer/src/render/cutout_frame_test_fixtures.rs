@@ -3,12 +3,14 @@
 //! with its alpha.
 //! See: context/lib/rendering_pipeline.md §7.2
 
-use glam::{UVec2, Vec2, Vec3, Vec4};
+use glam::{DVec3, UVec2, Vec2, Vec3, Vec4};
 use postretro_level_format::environment_volumes::EnvironmentVolumeRecord;
 use postretro_level_format::octahedral::encode;
 use postretro_level_format::reflection_probes::ReflectionProbesSection;
 use postretro_level_format::surface_class::{SeeThroughRules, TextureSurface};
+use postretro_level_loader::MapLight;
 use postretro_render_cpu::sh_compose::f16_bits_to_f32;
+use postretro_render_data::influence::LightInfluence;
 use postretro_render_data::material::Material;
 
 use super::fluid_reflection_frame_test_fixtures::{View, project, read_back};
@@ -103,7 +105,26 @@ pub(super) fn install(
     probes: Option<&ReflectionProbesSection>,
     fluids: &[EnvironmentVolumeRecord],
 ) {
+    install_lit(renderer, faces, worn, probes, fluids, &[]);
+}
+
+/// [`install`] under `lights`.
+pub(super) fn install_lit(
+    renderer: &mut Renderer,
+    faces: &[FixtureFace],
+    worn: &[Worn],
+    probes: Option<&ReflectionProbesSection>,
+    fluids: &[EnvironmentVolumeRecord],
+    lights: &[MapLight],
+) {
     renderer.release_level_resources();
+    let influences: Vec<_> = lights
+        .iter()
+        .map(|light| LightInfluence {
+            center: DVec3::from(light.origin).as_vec3(),
+            radius: light.falloff_range,
+        })
+        .collect();
     let surfaces: Vec<_> = worn.iter().map(|worn| worn.surface).collect();
     with_faces(faces, probes, None, |geometry| {
         let mut vertices = geometry.vertices.to_vec();
@@ -120,6 +141,8 @@ pub(super) fn install(
                 &LevelGeometry {
                     vertices: &vertices,
                     texture_surfaces: &surfaces,
+                    lights,
+                    light_influences: &influences,
                     sh_storage: LevelGeometryShStorage::Legacy,
                     ..*geometry
                 },
@@ -133,8 +156,13 @@ pub(super) fn install(
     }
 }
 
-/// Reclass bucket `bucket` in the installed level.
+/// Reclass bucket `bucket` in the installed level. Glass is built with the
+/// geometry, so only an install makes a bucket translucent.
 pub(super) fn set_surface(renderer: &mut Renderer, bucket: usize, surface: TextureSurface) {
+    assert!(
+        !matches!(surface, TextureSurface::Translucent(_)),
+        "install the bucket as glass instead"
+    );
     let level = renderer.level_mut();
     level.texture_surfaces[bucket] = surface;
     level.has_cutout_texture = level
@@ -158,6 +186,11 @@ impl SceneTexels {
 /// One frame through `view`: the scene colour it left.
 pub(super) fn scene_texels(renderer: &mut Renderer, view: View) -> SceneTexels {
     frame_at(renderer, view, 0.0);
+    last_scene_texels(renderer)
+}
+
+/// The scene colour the last frame left.
+pub(super) fn last_scene_texels(renderer: &Renderer) -> SceneTexels {
     let texture = renderer
         .full()
         .screen_effects

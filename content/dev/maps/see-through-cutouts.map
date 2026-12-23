@@ -1,12 +1,13 @@
 // Game: Generic
 // Format: Standard
-// see-through-cutouts: one sealed 384 x 512 x 192 room of free-standing cutout
-// surfaces, each seen from the south against a blue north wall: a fence, a
+// see-through-cutouts: one sealed 384 x 512 x 192 room of free-standing
+// see-through surfaces, each seen from the south against a blue north wall: a fence, a
 // grate with a height map, a switch and a light_area panel. Every cutout is at
 // scale 4, so a bar covers 12 of each 32 units and a hole 20. The room's one
 // light casts a runtime soft shadow; a block behind the fence keeps it off the
 // wall the fence's holes show. The panel glows at 1: the default blooms over
-// its holes.
+// its holes. North-west, clear of the cutouts' sight lines, a glass tank half
+// full of water.
 // entity 0
 {
 "classname" "worldspawn"
@@ -93,6 +94,39 @@
 ( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/grate_deep_cutout 0 0 0 4 4
 ( 0 0 64 ) ( 0 1 64 ) ( 1 0 64 ) test/grate_deep_cutout 0 0 0 4 4
 }
+// glass tank by the north wall, open at the top, its water flush against its walls
+{
+( 32 0 0 ) ( 32 1 0 ) ( 32 0 1 ) test/glass_tank 0 0 0 4 4
+( 128 0 0 ) ( 128 0 1 ) ( 128 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 400 0 ) ( 0 400 1 ) ( 1 400 0 ) test/glass_tank 0 0 0 4 4
+( 0 404 0 ) ( 1 404 0 ) ( 0 404 1 ) test/glass_tank 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 0 64 ) ( 0 1 64 ) ( 1 0 64 ) test/glass_tank 0 0 0 4 4
+}
+{
+( 32 0 0 ) ( 32 1 0 ) ( 32 0 1 ) test/glass_tank 0 0 0 4 4
+( 128 0 0 ) ( 128 0 1 ) ( 128 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 476 0 ) ( 0 476 1 ) ( 1 476 0 ) test/glass_tank 0 0 0 4 4
+( 0 480 0 ) ( 1 480 0 ) ( 0 480 1 ) test/glass_tank 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 0 64 ) ( 0 1 64 ) ( 1 0 64 ) test/glass_tank 0 0 0 4 4
+}
+{
+( 32 0 0 ) ( 32 1 0 ) ( 32 0 1 ) test/glass_tank 0 0 0 4 4
+( 36 0 0 ) ( 36 0 1 ) ( 36 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 404 0 ) ( 0 404 1 ) ( 1 404 0 ) test/glass_tank 0 0 0 4 4
+( 0 476 0 ) ( 1 476 0 ) ( 0 476 1 ) test/glass_tank 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 0 64 ) ( 0 1 64 ) ( 1 0 64 ) test/glass_tank 0 0 0 4 4
+}
+{
+( 124 0 0 ) ( 124 1 0 ) ( 124 0 1 ) test/glass_tank 0 0 0 4 4
+( 128 0 0 ) ( 128 0 1 ) ( 128 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 404 0 ) ( 0 404 1 ) ( 1 404 0 ) test/glass_tank 0 0 0 4 4
+( 0 476 0 ) ( 1 476 0 ) ( 0 476 1 ) test/glass_tank 0 0 0 4 4
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/glass_tank 0 0 0 4 4
+( 0 0 64 ) ( 0 1 64 ) ( 1 0 64 ) test/glass_tank 0 0 0 4 4
+}
 }
 // entity 1
 {
@@ -127,6 +161,20 @@
 }
 // entity 3
 {
+"classname" "fluid_volume"
+"fluid" "water"
+// the tank's water
+{
+( 36 0 0 ) ( 36 1 0 ) ( 36 0 1 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 124 0 0 ) ( 124 0 1 ) ( 124 1 0 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 0 404 0 ) ( 0 404 1 ) ( 1 404 0 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 0 476 0 ) ( 1 476 0 ) ( 0 476 1 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) DebugTextures/debug_floor_red 0 0 0 1 1
+( 0 0 48 ) ( 0 1 48 ) ( 1 0 48 ) DebugTextures/debug_floor_red 0 0 0 1 1
+}
+}
+// entity 4
+{
 "classname" "light"
 "origin" "182 60 170"
 "light" "900"
@@ -134,7 +182,7 @@
 "_falloff_range" "1400"
 "_shadow_type" "sdf"
 }
-// entity 4
+// entity 5
 {
 "classname" "player_spawn"
 "origin" "182 40 24"

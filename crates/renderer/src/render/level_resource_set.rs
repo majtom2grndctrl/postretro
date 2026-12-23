@@ -210,6 +210,11 @@ pub(in crate::render) struct LevelResourceSet {
     /// Whether any of them is a cutout: false spares the pre-pass its look
     /// for one.
     pub(in crate::render) has_cutout_texture: bool,
+    /// Whether any of them is translucent: false spares the opaque sweeps
+    /// their look for glass.
+    pub(in crate::render) has_translucent_texture: bool,
+    /// The faces those textures are on. Only the sorted stage draws them.
+    pub(in crate::render) panes: sorted_stage::LevelPanes,
 
     // --- World geometry and cull ---
     pub(in crate::render) vertex_buffer: GpuBuffer,
@@ -418,18 +423,26 @@ impl LevelResourceSet {
         self.loaded_textures
             .get(bucket as usize)
             .is_some_and(|texture| texture.reflects)
-            && !self
-                .texture_surfaces
-                .get(bucket as usize)
-                .is_some_and(|surface| surface.class() == SurfaceClass::Translucent)
+            && !self.bucket_is_translucent(bucket)
     }
 
     /// Whether material bucket `bucket`'s texture is a cutout, whose faces the
     /// pre-pass alpha-tests.
     pub(in crate::render) fn bucket_is_cutout(&self, bucket: u32) -> bool {
+        self.bucket_class(bucket) == SurfaceClass::Cutout
+    }
+
+    /// Whether material bucket `bucket`'s texture is translucent. Its faces
+    /// are the level's `panes`: no pass that draws or reads the opaque world
+    /// holds them.
+    pub(in crate::render) fn bucket_is_translucent(&self, bucket: u32) -> bool {
+        self.bucket_class(bucket) == SurfaceClass::Translucent
+    }
+
+    fn bucket_class(&self, bucket: u32) -> SurfaceClass {
         self.texture_surfaces
             .get(bucket as usize)
-            .is_some_and(|surface| surface.class() == SurfaceClass::Cutout)
+            .map_or(SurfaceClass::Opaque, |surface| surface.class())
     }
 
     /// The glossy overlay form of material bucket `bucket`'s world

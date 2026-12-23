@@ -116,6 +116,8 @@ impl Renderer {
 
             if let Some(cull) = &self.level().compute_cull {
                 let level = self.level();
+                // A pane has no depth to match: the sorted stage draws it.
+                let translucent = |bucket: u32| level.bucket_is_translucent(bucket);
                 let bind_material = |pass: &mut wgpu::RenderPass<'_>, bucket: u32| {
                     pass.set_bind_group(1, level.material_bind_group(bucket), &[]);
                 };
@@ -130,13 +132,21 @@ impl Renderer {
                     let glossy = |bucket: u32| self.level().bucket_is_glossy(bucket);
                     render_pass.set_pipeline(&forms.masked);
                     cull.draw_indirect_subset(&mut render_pass, Some(&bind_material), &|bucket| {
-                        !glossy(bucket)
+                        !glossy(bucket) && !translucent(bucket)
                     });
                     render_pass.set_pipeline(&forms.written);
                     cull.draw_indirect_subset(&mut render_pass, Some(&bind_material), &glossy);
                 } else {
                     render_pass.set_pipeline(&self.full().pipeline);
-                    cull.draw_indirect(&mut render_pass, Some(&bind_material));
+                    if level.has_translucent_texture && cull.draws_bucket(translucent) {
+                        cull.draw_indirect_subset(
+                            &mut render_pass,
+                            Some(&bind_material),
+                            &|bucket| !translucent(bucket),
+                        );
+                    } else {
+                        cull.draw_indirect(&mut render_pass, Some(&bind_material));
+                    }
                 }
             }
         }

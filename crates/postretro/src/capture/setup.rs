@@ -505,11 +505,16 @@ pub(super) fn capture_static_lights_and_shadow_selection(
 }
 
 /// The capture's texture table: the same derivation a level load runs, so a
-/// capture binds the baked glow strength (id 60) the game binds.
+/// capture binds the baked glow strength (id 60) and class (id 64) the game
+/// binds.
 pub(super) fn derive_texture_materials(
     world: &postretro_level_loader::LevelWorld,
 ) -> Vec<postretro_render_data::material::TextureMaterial> {
-    crate::level_load::level_texture_materials(&world.texture_names, &world.emissive)
+    crate::level_load::level_texture_materials(
+        &world.texture_names,
+        &world.emissive,
+        &world.surface_classes,
+    )
 }
 
 /// The static capture camera's view-projection; see [`capture_camera`].

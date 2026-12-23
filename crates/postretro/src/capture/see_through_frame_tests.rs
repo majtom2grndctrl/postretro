@@ -1,12 +1,13 @@
-// Frame-level proof of a cutout grate's relief on the compiled
-// `see-through-cutouts` dev map, through the capture harness's offscreen
-// frames, where Surface Depth can be switched between two frames of one level.
-// Compile the map beside its source and run with
+// Frame-level proofs of Surface Depth by class on compiled dev maps, a cutout
+// grate's relief and opaque glass's flatness, through the capture harness's
+// offscreen frames, where Surface Depth can be switched between two frames of
+// one level. Compile each map beside its source and run with
 // `SEE_THROUGH_CUTOUTS_PRL=<absolute path to see-through-cutouts.prl>
+// SPECULAR_TEXEL_PRL=<absolute path to specular-texel-sharpness.prl>
 // POSTRETRO_SH_STREAMING=sync-proof`, `--features capture -- --ignored`.
 // See: context/lib/rendering_pipeline.md §7.2, §7.3 (Surface Depth)
 
-use glam::Vec3;
+use glam::{Mat4, Vec3};
 use postretro_render_cpu::surface_depth::SurfaceDepthQuality;
 
 use super::prepared::PreparedCapture;
@@ -31,11 +32,39 @@ fn engine([x, y, z]: [f32; 3]) -> Vec3 {
     Vec3::new(-y, z, -x) * UNIT
 }
 
-/// The compiled dev map. An ignored test run without it fails rather than
-/// passing on a skip.
-fn map() -> String {
-    std::env::var("SEE_THROUGH_CUTOUTS_PRL")
-        .expect("set SEE_THROUGH_CUTOUTS_PRL to the compiled dev map's absolute path")
+/// The compiled dev map `variable` names. An ignored test run without it fails
+/// rather than passing on a skip.
+fn map(variable: &str) -> String {
+    std::env::var(variable)
+        .unwrap_or_else(|_| panic!("set {variable} to the compiled dev map's absolute path"))
+}
+
+/// Frames of `map` from map-space `eye`, level, at Surface Depth On, then Off,
+/// and their view-projection.
+fn on_and_off(map: String, eye: [f32; 3], yaw_deg: f32) -> ([Vec<u8>; 2], Mat4) {
+    let scene = serde_json::json!({
+        "map": map,
+        "camera": {
+            "position": engine(eye).to_array(),
+            "yaw_deg": yaw_deg,
+            "pitch_deg": 0.0,
+            "fov_deg": 60.0
+        },
+        "resolution": [WIDTH, HEIGHT],
+        "output": "unused.png",
+        "force_full_resident_sh_compose": true,
+    });
+    let scene = parse_scene(&scene.to_string()).expect("the scene parses");
+    let mut capture = PreparedCapture::prepare(&scene).expect("the capture prepares");
+    let frames = [SurfaceDepthQuality::On, SurfaceDepthQuality::Off].map(|quality| {
+        capture.renderer_mut().set_surface_depth_quality(quality);
+        for _ in 0..WARMUP {
+            capture.capture_frame().expect("frame captures");
+        }
+        capture.capture_frame().expect("frame captures")
+    });
+    let view_proj = capture_view_projection(&scene.camera, WIDTH, HEIGHT);
+    (frames, view_proj)
 }
 
 /// Whether a pixel shows the grate, the one orange thing in view.
@@ -62,30 +91,7 @@ fn dump(label: &str, frame: &[u8]) {
 #[test]
 #[ignore = "requires a GPU adapter and SEE_THROUGH_CUTOUTS_PRL (see-through-cutouts compiled under content/dev/maps); run under POSTRETRO_SH_STREAMING=sync-proof"]
 fn dev_map_grate_shows_inner_walls_in_its_holes_with_surface_depth_on_alone() {
-    let scene = serde_json::json!({
-        "map": map(),
-        "camera": {
-            "position": engine(EYE).to_array(),
-            "yaw_deg": YAW_DEG,
-            "pitch_deg": 0.0,
-            "fov_deg": 60.0
-        },
-        "resolution": [WIDTH, HEIGHT],
-        "output": "unused.png",
-        "force_full_resident_sh_compose": true,
-    });
-    let scene = parse_scene(&scene.to_string()).expect("the scene parses");
-    let view_proj = capture_view_projection(&scene.camera, WIDTH, HEIGHT);
-    let mut capture = PreparedCapture::prepare(&scene).expect("the capture prepares");
-    let mut frame = |quality| {
-        capture.renderer_mut().set_surface_depth_quality(quality);
-        for _ in 0..WARMUP {
-            capture.capture_frame().expect("frame captures");
-        }
-        capture.capture_frame().expect("frame captures")
-    };
-    let on = frame(SurfaceDepthQuality::On);
-    let off = frame(SurfaceDepthQuality::Off);
+    let ([on, off], view_proj) = on_and_off(map("SEE_THROUGH_CUTOUTS_PRL"), EYE, YAW_DEG);
     dump("grate-on", &on);
     dump("grate-off", &off);
 
@@ -114,4 +120,25 @@ fn dev_map_grate_shows_inner_walls_in_its_holes_with_surface_depth_on_alone() {
         on[open],
         off[open]
     );
+}
+
+/// Map units: the glass panel on `specular-texel-sharpness`' north wall fills
+/// the view, and so does the carved concrete of its south wall.
+const PANEL_EYE: [f32; 3] = [64.0, 444.0, 64.0];
+const CARVED_EYE: [f32; 3] = [200.0, 60.0, 64.0];
+
+// Flat by intent: `test/glass_gloss_tiles` has a height map and no `surface`
+// key, so it is opaque and never marches. The carved wall is the control.
+#[test]
+#[ignore = "requires a GPU adapter and SPECULAR_TEXEL_PRL (specular-texel-sharpness compiled under content/dev/maps); run under POSTRETRO_SH_STREAMING=sync-proof"]
+fn dev_map_opaque_glass_with_a_height_map_captures_alike_at_surface_depth_on_and_off() {
+    let ([on, off], _) = on_and_off(map("SPECULAR_TEXEL_PRL"), PANEL_EYE, 90.0);
+    dump("glass-tiles-on", &on);
+    dump("glass-tiles-off", &off);
+    assert!(on == off, "opaque glass marches");
+
+    let ([on, off], _) = on_and_off(map("SPECULAR_TEXEL_PRL"), CARVED_EYE, 270.0);
+    dump("carved-on", &on);
+    dump("carved-off", &off);
+    assert!(on != off, "the carved wall marches at On alone");
 }

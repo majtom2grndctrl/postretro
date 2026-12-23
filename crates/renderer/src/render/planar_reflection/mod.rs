@@ -7,6 +7,8 @@ mod frame_content_tests;
 #[cfg(test)]
 mod frame_cutout_tests;
 #[cfg(test)]
+mod frame_glass_tests;
+#[cfg(test)]
 mod frame_light_tests;
 #[cfg(test)]
 mod frame_port_tests;

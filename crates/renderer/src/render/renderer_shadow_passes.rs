@@ -71,11 +71,19 @@ impl Renderer {
 
                 if let Some(cull) = &level.compute_cull {
                     let cutout = |bucket: u32| level.bucket_is_cutout(bucket);
+                    let translucent = |bucket: u32| level.bucket_is_translucent(bucket);
                     let cutout_in_view = level.has_cutout_texture && cull.draws_bucket(cutout);
-                    if !cutout_in_view {
+                    let glass_in_view =
+                        level.has_translucent_texture && cull.draws_bucket(translucent);
+                    if !cutout_in_view && !glass_in_view {
                         cull.draw_indirect(&mut depth_pass, None); // None = no texture bind (group 0 only)
                     } else {
-                        cull.draw_indirect_subset(&mut depth_pass, None, &|bucket| !cutout(bucket));
+                        // Glass writes no depth: the world behind it does.
+                        cull.draw_indirect_subset(&mut depth_pass, None, &|bucket| {
+                            !cutout(bucket) && !translucent(bucket)
+                        });
+                    }
+                    if cutout_in_view {
                         // Holes are dropped here, so everything that reads
                         // this depth, forward's `Equal` first, sees through
                         // them.

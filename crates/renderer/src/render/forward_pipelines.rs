@@ -10,6 +10,8 @@ use crate::render::gpu_create::GpuCreate;
 /// One forward pipeline over forward's layout, shader and vertex streams:
 /// every form shares the vertex stage, depth state and `@invariant` clip
 /// position, and differs only in its fragment entry and colour targets.
+///
+/// Pre-pass filled the buffer; the `Equal` test shades each pixel once.
 pub(super) fn forward_pipeline(
     device: &GpuDevice,
     layout: &wgpu::PipelineLayout,
@@ -17,6 +19,28 @@ pub(super) fn forward_pipeline(
     label: &str,
     entry_point: &str,
     targets: &[Option<wgpu::ColorTargetState>],
+) -> wgpu::RenderPipeline {
+    forward_pipeline_at(
+        device,
+        layout,
+        shader,
+        label,
+        entry_point,
+        targets,
+        wgpu::CompareFunction::Equal,
+    )
+}
+
+/// [`forward_pipeline`] at another depth test, for the world faces the
+/// pre-pass leaves out.
+pub(super) fn forward_pipeline_at(
+    device: &GpuDevice,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    label: &str,
+    entry_point: &str,
+    targets: &[Option<wgpu::ColorTargetState>],
+    depth_compare: wgpu::CompareFunction,
 ) -> wgpu::RenderPipeline {
     device.new_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
@@ -115,10 +139,9 @@ pub(super) fn forward_pipeline(
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
-            // Pre-pass filled the buffer; Equal test → one shade per pixel.
-            // Write disabled to skip redundant rewrite of pre-pass values.
+            // Read-only: the pre-pass owns the opaque world's depth.
             depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::Equal),
+            depth_compare: Some(depth_compare),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),

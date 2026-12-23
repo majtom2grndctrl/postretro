@@ -87,6 +87,7 @@ mod sh_volume;
 mod shadow_tier;
 mod shadowmask;
 mod smoke;
+pub(crate) mod sorted_stage;
 mod splash_pass;
 pub(crate) mod stream_thread;
 mod streaming_spend;
@@ -263,6 +264,12 @@ mod renderer_textures;
 mod renderer_types;
 mod renderer_ui_layer;
 mod renderer_world_less_capture;
+#[cfg(test)]
+mod see_through_frame_test;
+#[cfg(test)]
+mod see_through_frame_test_fixtures;
+#[cfg(test)]
+mod see_through_order_frame_test;
 #[cfg(test)]
 mod shadow_reach_probes;
 mod shadow_world_draws;

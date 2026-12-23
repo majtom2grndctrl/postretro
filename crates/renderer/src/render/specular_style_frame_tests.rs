@@ -313,6 +313,7 @@ fn surface_depth_toggles_and_specular_style_changes_leave_each_other_alone() {
     let materials = [TextureMaterial {
         material: Material::Concrete,
         emissive_strength: 0.0,
+        translucent: false,
     }];
     renderer.install_textures(
         &["concrete_relief".to_owned()],

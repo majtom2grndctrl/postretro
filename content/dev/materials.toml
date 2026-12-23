@@ -10,3 +10,8 @@ emissive = 4.0
 
 ["neon/dim_panel"]
 emissive = 4.0
+
+# see-through-cutouts' tank. Its diffuse is one tint under half alpha, which would
+# read as a hole without the key.
+["test/glass_tank"]
+surface = "translucent"

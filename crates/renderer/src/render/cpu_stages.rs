@@ -70,6 +70,11 @@ pub enum RenderStage {
     /// cull and every mirror and resolve pass it records. Absent on a frame
     /// that records no planar pass.
     PlanarReflection,
+    /// Ordering the glass faces and fluid planes in view, before the pass that
+    /// draws them. Absent on a level with neither.
+    SeeThroughSort,
+    /// The pass that draws them, and the reflection work its fluid reads.
+    /// Absent on a frame with none in view.
     FluidSurface,
     Smoke,
     Fog,
@@ -118,6 +123,7 @@ impl StageSet for RenderStage {
         Self::GlossyFloorMarch,
         Self::GhostMesh,
         Self::PlanarReflection,
+        Self::SeeThroughSort,
         Self::FluidSurface,
         Self::Smoke,
         Self::Fog,
@@ -164,6 +170,7 @@ impl StageSet for RenderStage {
             Self::GlossyFloorMarch => "rec_glossy_floor_march",
             Self::GhostMesh => "rec_ghost_mesh",
             Self::PlanarReflection => "rec_planar",
+            Self::SeeThroughSort => "rec_see_through_sort",
             Self::FluidSurface => "rec_fluid_surface",
             Self::Smoke => "rec_smoke",
             Self::Fog => "rec_fog",
@@ -261,6 +268,26 @@ mod tests {
         // site stays one line.
         let record = include_str!("planar_reflection/record.rs");
         assert!(record.contains("cpu.scope(RenderStage::PlanarReflection)"));
+    }
+
+    #[test]
+    fn see_through_sort_is_timed_apart_from_the_pass_it_orders() {
+        assert_eq!(RenderStage::SeeThroughSort.label(), "rec_see_through_sort");
+        assert_eq!(
+            RenderStage::SeeThroughSort.parent(),
+            Some(RenderStage::Record)
+        );
+        assert_eq!(RenderStage::SeeThroughSort.kind(), StageKind::Time);
+        let count = |source: &str, stage: &str| {
+            source
+                .matches(&format!("cpu.scope(RenderStage::{stage})"))
+                .count()
+        };
+        let sort = include_str!("renderer_fluid_frame.rs");
+        assert_eq!(count(sort, "SeeThroughSort"), 1);
+        assert_eq!(count(sort, "FluidSurface"), 0);
+        let frame = include_str!("renderer_render_frame.rs");
+        assert_eq!(count(frame, "FluidSurface"), 1);
     }
 
     #[test]

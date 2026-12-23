@@ -14,6 +14,8 @@ pub(in crate::render) struct FullRenderer {
     pub(in crate::render) depth_prepass_pipeline: wgpu::RenderPipeline,
     /// The pre-pass's second sweep, over the cutout buckets.
     pub(in crate::render) cutout_depth_pipeline: wgpu::RenderPipeline,
+    /// What the sorted stage draws a level's panes through.
+    pub(in crate::render) glass_pipeline: wgpu::RenderPipeline,
     /// `Some` when `POSTRETRO_GPU_TIMING=1` AND the adapter supports both base
     /// and encoder-level timestamp queries; `None` → no timing writes.
     pub(in crate::render) frame_timing: Option<FrameTiming>,
@@ -245,6 +247,9 @@ pub(in crate::render) struct FullRenderer {
     /// This frame's skinned and mover ghosts, farthest first; retained
     /// scratch rebuilt on frames with such ghosts.
     pub(in crate::render) ghost_order: ghost_order::GhostDrawOrder,
+    /// This frame's panes and fluid planes in view, farthest first; retained
+    /// scratch rebuilt every world frame.
+    pub(in crate::render) sorted_stage: sorted_stage::SortedStage,
 
     /// Post-scene compositor seam: owns the `scene_color` offscreen target every
     /// gameplay scene/UI pass renders into, plus the resolve pass that blits it

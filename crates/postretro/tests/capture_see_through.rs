@@ -1,6 +1,7 @@
-// GPU capture proof of the cutout depth sweep: the `see-through-fence` dev map
-// seen from its green room, through the fence, into its blue one, and the
-// free-standing cutouts of `see-through-cutouts` against its blue north wall.
+// GPU capture proofs of see-through surfaces on dev maps: the
+// `see-through-fence` fence seen from its green room into its blue one, the
+// free-standing cutouts and glass tank of `see-through-cutouts` against its
+// blue north wall, and a level with no glass against its earlier frame.
 // See: context/lib/rendering_pipeline.md §7.2, §7.8
 //
 // Positions are map units (TrenchBroom, Z up). Each camera looks straight
@@ -51,6 +52,26 @@ const PANEL: Look = Look {
     face_y: 120.0,
 };
 const NORTH_WALL_Y: f32 = 512.0;
+
+/// The glass tank's near wall, and two points of it: over its water, and
+/// under the water's level, 48 units up.
+const TANK: Look = Look {
+    name: "see-through-cutouts-tank",
+    eye: [80.0, 300.0, 40.0],
+    face_y: 400.0,
+};
+const DRY_TANK: Look = Look {
+    name: "see-through-cutouts-dry-tank",
+    ..TANK
+};
+const OPAQUE_TANK: Look = Look {
+    name: "see-through-cutouts-opaque-tank",
+    ..TANK
+};
+const OVER_WATER: [f32; 2] = [80.0, 58.0];
+const IN_WATER: [f32; 2] = [80.0, 24.0];
+/// Names the folder of frames recorded before see-through surfaces drew.
+const BASELINE_DIR_ENV: &str = "POSTRETRO_SEE_THROUGH_BASELINE_DIR";
 
 /// A camera looking along +y at a cutout whose near face lies at `face_y`.
 struct Look {
@@ -191,4 +212,103 @@ fn free_standing_cutouts_show_the_wall_behind_their_holes_as_the_light_leaves_it
     );
     assert_orange_bar(bar, "the fence's bar");
     assert!(bar[0] > 100, "the bar is lit: {bar:?}");
+}
+
+// Glass buries no fluid face: the water's side flush against the tank's wall
+// keeps its place in the level, and shows through the wall. Two controls. The
+// tank with no water shows what the water alone changes: the map's light
+// reaches a fluid only by its bounce, so the water darkens the glass and shows
+// little of its red. The tank in an opaque texture buries the side, and hides
+// the water.
+#[test]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture --test capture_see_through -- --ignored`"]
+fn water_against_a_glass_tank_wall_shows_through_it() {
+    let workspace = workspace_root();
+    let map = compile_dev_map(&workspace, "see-through-cutouts");
+    let look = |look: &Look, map: &Path| {
+        let frame = look.capture(&workspace, map);
+        let [over, water] = [OVER_WATER, IN_WATER].map(|point| look.pixel(&frame, point));
+        eprintln!("{}: over the water {over:?}, in it {water:?}", look.name);
+        [over, water]
+    };
+    let twin = |prefix: &str, source: &str| {
+        let maps = workspace.join("content/dev/maps");
+        let file = tempfile::Builder::new()
+            .prefix(prefix)
+            .suffix(".map")
+            .tempfile_in(maps)
+            .expect("reserve the twin's source");
+        fs::write(file.path(), source).expect("the twin writes");
+        let name = file.path().file_stem().expect("a map name");
+        compile_dev_map(&workspace, name.to_str().expect("a UTF-8 name"))
+    };
+    let source = fs::read_to_string(workspace.join("content/dev/maps/see-through-cutouts.map"))
+        .expect("the map reads");
+
+    let (before, rest) = source.split_once("// entity 3\n").expect("the water");
+    let (water, after) = rest.split_once("// entity 4\n").expect("what follows it");
+    assert!(water.contains("\"fluid_volume\""), "{water}");
+    let dry = twin("dry-tank-", &format!("{before}{after}"));
+    let [wet_over, wet_in] = look(&TANK, &map);
+    let [dry_over, dry_in] = look(&DRY_TANK, &dry);
+    let apart = |a: [u8; 3], b: [u8; 3]| (0..3).map(|i| a[i].abs_diff(b[i])).max().unwrap();
+    assert!(
+        apart(wet_over, dry_over) <= 2,
+        "glass alone over the water: {wet_over:?}, {dry_over:?} with none"
+    );
+    assert!(
+        apart(wet_in, dry_in) >= 12,
+        "the water shows through the glass: {wet_in:?}, {dry_in:?} with none"
+    );
+
+    assert_eq!(source.matches("test/glass_tank ").count(), 24, "four walls");
+    let opaque = source.replace("test/glass_tank ", "DebugTextures/debug_floor_grey ");
+    let [over, water] = look(&OPAQUE_TANK, &twin("opaque-tank-", &opaque));
+    let redness = |[r, _, b]: [u8; 3]| i32::from(r) - i32::from(b);
+    assert!(
+        (redness(water) - redness(over)).abs() < 10,
+        "the opaque wall shows itself alone: {water:?}, {over:?}"
+    );
+}
+// Fluid alone draws as it did before glass could draw beside it. `vault-test`
+// has one fluid volume, its top alone in view, and no translucent texture.
+#[test]
+#[ignore = "requires a GPU adapter, a local prl-build bake and POSTRETRO_SEE_THROUGH_BASELINE_DIR; run with `cargo test -p postretro-engine --features capture --test capture_see_through -- --ignored`"]
+fn one_fluid_volume_and_no_glass_captures_byte_equal_to_its_earlier_frame() {
+    let baselines = std::env::var(BASELINE_DIR_ENV).unwrap_or_else(|_| {
+        panic!("set {BASELINE_DIR_ENV} to the absolute folder holding vault-test-water.png")
+    });
+    let baselines = Path::new(&baselines);
+    let baseline = load_capture_rgba(&baselines.join("vault-test-water.png"));
+    let scene = fs::read(baselines.join("vault-test-water.scene.json")).expect("its scene reads");
+    let mut scene: serde_json::Value = serde_json::from_slice(&scene).expect("its scene parses");
+
+    let workspace = workspace_root();
+    let map = compile_dev_map(&workspace, "vault-test");
+    let scratch = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    fs::create_dir_all(scratch).expect("test tmpdir");
+    let output_path = scratch.join("vault-test-water.png");
+    let _ = fs::remove_file(&output_path);
+    scene["map"] = map.display().to_string().into();
+    scene["output"] = output_path.display().to_string().into();
+    let scene_path = scratch.join("vault-test-water.scene.json");
+    fs::write(&scene_path, serde_json::to_vec_pretty(&scene).unwrap()).unwrap();
+    let run = capture_command(&workspace, &scene_path)
+        .env("RUST_LOG", "warn")
+        .output()
+        .expect("launch postretro capture");
+    assert!(
+        run.status.success(),
+        "capture failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr),
+    );
+    let frame = load_capture_rgba(&output_path);
+    assert_eq!(frame.dimensions(), baseline.dimensions());
+    let changed = frame
+        .pixels()
+        .zip(baseline.pixels())
+        .filter(|(now, before)| now != before)
+        .count();
+    assert_eq!(changed, 0, "pixels changed; see {}", output_path.display());
 }

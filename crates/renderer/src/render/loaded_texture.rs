@@ -399,6 +399,7 @@ mod tests {
             postretro_render_data::material::TextureMaterial {
                 material,
                 emissive_strength: 2.0,
+                translucent: false,
             },
             format,
             mip_count,
@@ -731,6 +732,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let material = postretro_render_data::material::TextureMaterial {
             material: postretro_render_data::material::Material::Concrete,
             emissive_strength: 2.0,
+            translucent: false,
         };
 
         // (case, channels stored, `_h`, has-depth, expected wgpu format);

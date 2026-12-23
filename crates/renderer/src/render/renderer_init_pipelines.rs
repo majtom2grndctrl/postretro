@@ -9,6 +9,7 @@ use crate::render::gpu_create::GpuCreate;
 pub(crate) struct RendererPipelines {
     pub pipeline: wgpu::RenderPipeline,
     pub forward_static_diffuse: ForwardStaticDiffusePipelines,
+    pub glass_pipeline: wgpu::RenderPipeline,
     pub wireframe_cull_status_layout: wgpu::BindGroupLayout,
     pub wireframe_cull_status_pipeline: wgpu::RenderPipeline,
     pub wireframe_visible_pipeline: wgpu::RenderPipeline,
@@ -80,6 +81,11 @@ pub(crate) fn build_renderer_pipelines(
     );
     let forward_static_diffuse =
         ForwardStaticDiffusePipelines::new(device, &pipeline_layout, &shader, &scene_colour_target);
+    let glass_pipeline = sorted_stage::pipeline::build_glass_pipeline(
+        device,
+        &pipeline_layout,
+        cube_array_supported,
+    );
 
     // Wireframe: group 0 = uniforms, group 1 = per-leaf cull status from compute shader.
     let wireframe_cull_status_layout =
@@ -396,6 +402,7 @@ pub(crate) fn build_renderer_pipelines(
     RendererPipelines {
         pipeline,
         forward_static_diffuse,
+        glass_pipeline,
         wireframe_cull_status_layout,
         wireframe_cull_status_pipeline,
         wireframe_visible_pipeline,

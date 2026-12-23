@@ -121,6 +121,7 @@ fn install_mip_coded_material(renderer: &mut Renderer) {
         TextureMaterial {
             material: Material::Default,
             emissive_strength: 0.0,
+            translucent: false,
         },
         renderer.surface_depth_quality,
         "Glossy March Inputs Material",

@@ -170,7 +170,8 @@ tools/metal_register_screen/screen_glossy_floor.sh <out dir> [fragment entry...]
 
 Screens the glossy floor layer's march pipelines, every style and material
 form by default (`fs_pixel`, `fs_smooth`, `fs_pixel_flat`, `fs_smooth_flat`,
-`fs_pixel_plain`, `fs_smooth_plain`). The capture test
+`fs_pixel_plain`, `fs_smooth_plain`, and `fs_pixel_cut`, `fs_smooth_cut` for
+cutout textures). The capture test
 `glossy_floor_march_msl_capture_for_the_register_screen` builds every entry of
 `GLOSSY_FLOOR_MARCH_SHADER_SOURCE` through the production pipeline
 constructor over the production layout entries, and writes `vertex_layout`
@@ -195,9 +196,10 @@ tools/metal_register_screen/screen_forward.sh <out dir> [fragment entry...]
 Screens world forward's fragment entries: `fs_main` (the one-output form),
 `fs_main_static_diffuse` (colour and D_static), and the glossy floor layer's
 `fs_main_highlight_free` and `fs_main_static_diffuse_highlight_free`, which
-also write the highlight-free colour, by default. The capture test
+also write the highlight-free colour, and `fs_glass`, the translucent faces'
+form of the same text, by default. The capture test
 `forward_pipeline_msl_capture_for_the_register_screen` builds the one-output
-pipeline and `ForwardStaticDiffusePipelines::new` over the production layout
+pipeline, `ForwardStaticDiffusePipelines::new` and the glass pipeline over the production layout
 entries with cube-array shadows on, and writes `color_formats` and
 `vertex_layout`, forward's three vertex streams.
 With `POSTRETRO_REGISTER_SCREEN_MAIN` set to an older `forward.wgsl` (or, for

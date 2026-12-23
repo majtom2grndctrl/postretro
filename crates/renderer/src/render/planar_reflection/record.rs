@@ -161,6 +161,7 @@ impl Renderer {
             visible,
             &camera.cull_planes(),
             |bucket| level.bucket_is_cutout(bucket),
+            |bucket| level.bucket_is_translucent(bucket),
         );
         let sh = level.sh_bind_group().clone();
         let sh_mesh = level.sh_mesh_bind_group().clone();

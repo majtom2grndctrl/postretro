@@ -110,19 +110,24 @@ pub(crate) fn specular_slot_is_surface_map(format: wgpu::TextureFormat) -> bool 
 /// One material's uniform plan from the facts of its loaded specular slot:
 /// its format (has-depth), its uploaded mip count (the base-mip clamp) and its
 /// measured relief. [`build_material_bind_group`] plans every material here.
+/// The carve is the texture's, not the prefix's: a translucent pane has its
+/// own.
 pub(crate) fn material_uniform_plan(
     material: TextureMaterial,
     specular_format: wgpu::TextureFormat,
     specular_mip_count: u32,
     surface_relief: postretro_render_cpu::surface_depth::SurfaceReliefLevels,
 ) -> MaterialUniformPlan {
-    MaterialUniformPlan::new(
-        material.material,
-        material.emissive_strength,
-        specular_slot_is_surface_map(specular_format),
-        specular_mip_count,
-        surface_relief,
-    )
+    MaterialUniformPlan {
+        surface_depth: material.surface_depth(),
+        ..MaterialUniformPlan::new(
+            material.material,
+            material.emissive_strength,
+            specular_slot_is_surface_map(specular_format),
+            specular_mip_count,
+            surface_relief,
+        )
+    }
 }
 
 /// One material's group-1 bind group together with the uniform buffer behind
@@ -312,6 +317,36 @@ mod tests {
             );
             assert_eq!(specular_surface_map_bytes_per_texel(other), None);
         }
+    }
+
+    // A `glass` texture with a height map stays flat until the level bakes it
+    // translucent; Surface Depth `Off` flattens it again.
+    #[test]
+    fn glass_height_map_marches_only_on_a_translucent_texture() {
+        use postretro_render_cpu::surface_depth::{SurfaceRelief, SurfaceReliefLevels};
+        use postretro_render_data::material::Material;
+        let plan = |translucent, format| {
+            material_uniform_plan(
+                TextureMaterial {
+                    material: Material::Glass,
+                    emissive_strength: 0.0,
+                    translucent,
+                },
+                format,
+                5,
+                SurfaceReliefLevels::splat(SurfaceRelief::FULL_RANGE),
+            )
+        };
+        let surface_map = wgpu::TextureFormat::Rg8Unorm;
+        assert!(!plan(false, surface_map).can_march());
+        assert!(!plan(true, wgpu::TextureFormat::R8Unorm).can_march());
+        let cracked = plan(true, surface_map);
+        assert!(cracked.can_march());
+        assert_eq!(cracked.shininess, Material::Glass.shininess());
+        assert_eq!(
+            cracked.uniform_bytes(SurfaceDepthQuality::Off),
+            plan(false, surface_map).uniform_bytes(SurfaceDepthQuality::On)
+        );
     }
 
     #[test]

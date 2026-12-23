@@ -19,13 +19,15 @@ pub enum Material {
 }
 
 /// One world texture as the renderer binds it: the material its name's prefix
-/// derives, and the glow strength the level baked for it (PRL Emissive, id 60;
-/// `resource_management.md` §4.5). Strength never derives from the name: the
-/// bake and the runtime read one baked number.
+/// derives, the glow strength the level baked for it (PRL Emissive, id 60;
+/// `resource_management.md` §4.5) and whether the level baked it translucent
+/// (id 64, §4.8). Neither baked value derives from the name: the bake and the
+/// runtime read one record.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TextureMaterial {
     pub material: Material,
     pub emissive_strength: f32,
+    pub translucent: bool,
 }
 
 impl TextureMaterial {
@@ -33,7 +35,27 @@ impl TextureMaterial {
     pub const DEFAULT: Self = Self {
         material: Material::Default,
         emissive_strength: 0.0,
+        translucent: false,
     };
+
+    /// Surface Depth tuning: the prefix's, except that translucent `glass`
+    /// carves. A pane drawn solid is flat by intent; drawn see-through, its
+    /// height map is cracks and etching, and they are cut one texel deep.
+    pub fn surface_depth(self) -> SurfaceDepth {
+        if self.material != Material::Glass || !self.translucent {
+            return self.material.surface_depth();
+        }
+        SurfaceDepth {
+            depth_meters: if surface_depth_is_texel_relative() {
+                1.0
+            } else {
+                0.005
+            },
+            quantize_levels: 1,
+            max_steps: 32,
+            fade_distance_meters: 10.0,
+        }
+    }
 }
 
 /// Per-material property flags. Later phases consume these to drive
@@ -665,6 +687,37 @@ mod tests {
     fn glass_is_deliberately_flat() {
         assert_eq!(Material::Glass.surface_depth(), SurfaceDepth::FLAT);
         assert!(!Material::Glass.surface_depth().is_enabled());
+    }
+
+    #[test]
+    fn glass_carves_one_texel_only_where_it_is_translucent() {
+        let texture = |material, translucent| TextureMaterial {
+            material,
+            emissive_strength: 0.0,
+            translucent,
+        };
+        assert_eq!(
+            texture(Material::Glass, false).surface_depth(),
+            SurfaceDepth::FLAT
+        );
+        assert_eq!(
+            texture(Material::Glass, true).surface_depth(),
+            SurfaceDepth {
+                depth_meters: 1.0,
+                quantize_levels: 1,
+                max_steps: 32,
+                fade_distance_meters: 10.0,
+            }
+        );
+        // Every other prefix keeps its own carve, blended or not.
+        for material in [Material::Metal, Material::Grate, Material::Default] {
+            for translucent in [false, true] {
+                assert_eq!(
+                    texture(material, translucent).surface_depth(),
+                    material.surface_depth()
+                );
+            }
+        }
     }
 
     /// Both tables, not just the active one. The inactive table is invisible to

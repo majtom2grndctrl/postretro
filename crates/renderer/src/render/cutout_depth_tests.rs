@@ -120,7 +120,8 @@ fn cutout_depth_alone_discards_and_writes_no_colour() {
 }
 
 /// Sampled textures, samplers, uniform and storage buffers `stage` is charged
-/// for over `entries`, checked against the device limits every tier meets.
+/// for over `entries`, checked against the limits the engine requests: wgpu's
+/// defaults.
 pub(crate) fn stage_counts(
     entries: &[wgpu::BindGroupLayoutEntry],
     stage: wgpu::ShaderStages,
@@ -145,7 +146,7 @@ pub(crate) fn stage_counts(
         };
         counts[slot] += 1;
     }
-    let limits = wgpu::Limits::downlevel_defaults();
+    let limits = wgpu::Limits::default();
     let caps = [
         limits
             .max_sampled_textures_per_shader_stage

@@ -183,6 +183,7 @@ pub(crate) fn build_full_renderer(
     let RendererPipelines {
         pipeline,
         forward_static_diffuse,
+        glass_pipeline,
         wireframe_cull_status_layout,
         wireframe_cull_status_pipeline,
         wireframe_visible_pipeline,
@@ -371,6 +372,7 @@ pub(crate) fn build_full_renderer(
         pipeline,
         depth_prepass_pipeline,
         cutout_depth_pipeline,
+        glass_pipeline,
         frame_timing,
         level: None,
         resident_levels: Vec::new(),
@@ -445,6 +447,7 @@ pub(crate) fn build_full_renderer(
         depth_view,
         ghost_depth,
         ghost_order: ghost_order::GhostDrawOrder::default(),
+        sorted_stage: sorted_stage::SortedStage::default(),
         screen_effects,
         bloom,
         wireframe_cull_status_pipeline,

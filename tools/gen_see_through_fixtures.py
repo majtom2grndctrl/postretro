@@ -3,7 +3,8 @@
 
 Writes 8-bit RGBA PNGs into `content/dev/textures/test/` (or `--out`).
 prl-build classes a texture by its diffuse alpha: one texel of 127 or less
-makes it a cutout. Every fixture is one 16 x 16 square lattice: bars three
+makes it a cutout, unless `materials.toml` names it translucent. Every cutout
+is one 16 x 16 square lattice: bars three
 texels wide on the low edges of each 8 x 8 cell (x % 8 < 3 or y % 8 < 3) at
 alpha 255, holes of 5 x 5 texels at alpha 0. A hole holds its bars' colour, so
 filtering at an edge pulls in no other hue.
@@ -17,6 +18,8 @@ filtering at an edge pulls in no other hue.
 * `light_lattice_cutout`: grey bars (90 90 90) that glow green (`_e` 40 255 90)
   around dark holes, for a `light_area` panel. Worn in
   `see-through-cutouts.map`.
+* `glass_tank`: one 16 x 16 tint (60 200 190) at alpha 96, translucent by its
+  `materials.toml` entry. Worn in `see-through-cutouts.map`.
 
 Rows run top to bottom and columns left to right, as PNG stores them. Standard
 library only, no randomness: the same bytes on every run.
@@ -38,6 +41,7 @@ LIGHT_RGB = (90, 90, 90)
 GLOW_RGB = (40, 255, 90)
 BAR_HEIGHT = 160
 HOLE_HEIGHT = 128
+GLASS_RGBA = (60, 200, 190, 96)
 
 
 def lattice(bar, hole):
@@ -63,6 +67,7 @@ def fixtures():
         ),
         "light_lattice_cutout.png": cutout(LIGHT_RGB),
         "light_lattice_cutout_e.png": lattice(GLOW_RGB + (255,), (0, 0, 0, 255)),
+        "glass_tank.png": lattice(GLASS_RGBA, GLASS_RGBA),
     }
 
 

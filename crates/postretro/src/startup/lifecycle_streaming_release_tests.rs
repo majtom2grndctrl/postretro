@@ -226,3 +226,45 @@ fn sh_admitted(app: &App) -> usize {
     let streaming = &app.session.as_ref().unwrap().streaming;
     streaming.admission()[StreamResource::Sh].admitted
 }
+
+// A level's install restarts the level clocks, not streaming's: a load begun
+// under one level streams on past that level's end and the next one's install,
+// and every session takes each frame's time.
+#[test]
+fn streaming_time_runs_on_across_an_unload_and_an_install() {
+    let test = "streaming_time_runs_on_across_an_unload_and_an_install";
+    let case = streamed_case();
+    let Some((mut app, exit)) = running_level(test, &case) else {
+        return;
+    };
+    let clock = |app: &App| app.session.as_ref().unwrap().streaming.clock_seconds();
+    app.script_time = 300.0;
+    app.session.as_mut().unwrap().streaming.set_clock(300.0);
+    running_frame(&mut app, &exit).expect("the long-running level streams");
+    let before = clock(&app);
+    assert!(before > 300.0);
+
+    request_path(&mut app, &case.map);
+    run_to_commit(&mut app, &exit, "the next level");
+    assert_eq!(app.script_time, 0.0, "the scene clock restarts");
+    assert!(clock(&app) >= before, "streaming's never steps back");
+    reveal(&mut app);
+    retire_all(&mut app);
+    let installed = clock(&app);
+    running_frame(&mut app, &exit).expect("the next level streams");
+    assert!(clock(&app) > installed);
+    assert!(app.script_time < 1.0);
+}
+
+// Every redraw moves streaming's time on, before its boot state decides what,
+// if anything, the frame streams: held, world-less and time-frozen frames
+// included.
+#[test]
+fn every_redraw_moves_streaming_time_on() {
+    let prologue = include_str!("../frame_loop/prologue.rs");
+    let advance = prologue.find("session.streaming.advance_clock(frame_dt);");
+    let dispatch = prologue.find("app.drive_boot_state_for_redraw(");
+    assert!(advance.expect("the clock moves") < dispatch.expect("the boot state runs"));
+    let redraw = include_str!("../frame_loop/mod.rs");
+    assert!(!redraw.contains("advance_clock("), "once a redraw");
+}

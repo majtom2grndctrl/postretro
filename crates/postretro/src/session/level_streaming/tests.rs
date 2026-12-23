@@ -376,14 +376,14 @@ fn the_streaming_step_reports_each_resources_admission_from_the_shared_drain() {
         .find("self.drain_lightmap_streaming(renderer, set, cpu, now_seconds)?;")
         .expect("the step drains");
     assert!(prepare < read && read < drain);
-    // The probe drain runs every frame, batch or none, on the frame's own
-    // clock; its stream's failure ends the step, and a decline takes the
+    // The probe drain runs every frame, batch or none, its fades on the
+    // scene's clock; its stream's failure ends the step, and a decline takes the
     // renderer's batches out with it.
     let probes = hooks
         .find("self.drain_probe_streaming(renderer, set, frame.level, cpu, probe_mode)?;")
         .expect("the step drains the probes");
     assert!(drain < probes);
-    assert!(hooks.contains("landing_mode(frame.settling, now_seconds)"));
+    assert!(hooks.contains("landing_mode(rank, frame.settling, scene_time)"));
     // Each frame's streaming time starts at zero, and the probe drain's,
     // planning included, counts toward the one ceiling SH's budget reads.
     let begin = hooks

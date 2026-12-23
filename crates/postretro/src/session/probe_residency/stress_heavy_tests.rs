@@ -31,6 +31,7 @@ use crate::session::level_streaming::settle::ResourceSettle;
 use crate::session::level_streaming::test_fixture::{OneLoadFrame, RunningLoad};
 use crate::streaming::cell_demand::CellDemand;
 use crate::streaming::cluster_hints::decode_level_hints;
+use crate::streaming::load::LoadRank;
 
 /// The old level cap: level ids past it prove the cap is gone.
 const OLD_LEVEL_CAP: u32 = 256;
@@ -94,7 +95,7 @@ impl Walk {
             .unwrap();
         let records = &self.world.reflection_probes.as_ref().unwrap().probes;
         let pools = &mut self.pools;
-        let mode = landing_mode(settling, self.time);
+        let mode = landing_mode(LoadRank::Running, settling, self.time);
         let probe = self.level.probe_mut().expect("probes stream");
         let result = probe.drain_to_renderer(records, mode, |batch| Ok(pools.drain(batch)));
         self.level.apply_probe_drain(result).unwrap();

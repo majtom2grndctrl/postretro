@@ -725,7 +725,7 @@ fn an_sh_drain_on_a_gone_set_gives_its_clusters_back() {
             .run_level_streaming_step(
                 renderer,
                 StreamingFrame {
-                    monotonic_seconds: 0.0,
+                    scene_time: 0.0,
                     cpu: &cpu,
                 },
                 &[LevelFrame {
@@ -810,7 +810,7 @@ fn skipped_level_frame(app: &mut App) {
         .run_level_streaming_step(
             renderer,
             StreamingFrame {
-                monotonic_seconds: now,
+                scene_time: now,
                 cpu: &cpu,
             },
             &[LevelFrame {

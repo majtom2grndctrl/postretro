@@ -8,8 +8,9 @@ use std::sync::{Arc, Weak};
 use anyhow::Result;
 use postretro_level_loader::{LightmapStreamManifest, ReflectionProbeStreamSource, ShDrainBatch};
 use postretro_renderer::LevelSetId;
+use postretro_stage_timing::StageFrame;
 
-use super::{LoadFrame, StreamingFrame};
+use super::LoadFrame;
 use crate::cpu_timing::StreamingStage;
 use crate::probe_streaming::controller::ProbeDemandFrame;
 use crate::session::lightmap_residency::LightmapStreamingSession;
@@ -132,12 +133,13 @@ impl LevelStreaming {
         Ok(())
     }
 
-    /// Each resource, in [`StreamResource::ALL`] order, updates its demand,
-    /// admits completions, and offers its ready items.
+    /// Each resource, in [`StreamResource::ALL`] order, updates its demand at
+    /// `now_seconds` on streaming's clock, admits completions, and offers its ready items.
     pub(super) fn begin_drains(
         &mut self,
         load: &LoadFrame<'_>,
-        frame: &StreamingFrame<'_>,
+        now_seconds: f64,
+        cpu: &StageFrame<StreamingStage>,
         offers: &mut LoadOffers<'_>,
     ) -> Result<BegunDrains> {
         let view = &load.view;
@@ -167,7 +169,7 @@ impl LevelStreaming {
                             view.sh_visible_cells,
                             demand_frame,
                             load.settling,
-                            frame.monotonic_seconds,
+                            now_seconds,
                             offers,
                         )?);
                     }
@@ -176,7 +178,7 @@ impl LevelStreaming {
                     if let (Some(lightmap), Some(lightmap_frame)) =
                         (self.lightmap.as_mut(), demand_frame)
                     {
-                        let _scope = frame.cpu.scope(StreamingStage::LightmapResidency);
+                        let _scope = cpu.scope(StreamingStage::LightmapResidency);
                         lightmap.begin_drain(lightmap_frame, load.settling, offers)?;
                         begun.lightmap = true;
                     }
@@ -186,12 +188,8 @@ impl LevelStreaming {
                         cells,
                         main_view_cells: view.main_visible_cells,
                     });
-                    begun.probe = self.begin_probe_drain(
-                        probe_frame,
-                        load.settling,
-                        frame.monotonic_seconds,
-                        offers,
-                    )?;
+                    begun.probe =
+                        self.begin_probe_drain(probe_frame, load.settling, now_seconds, offers)?;
                 }
             }
         }
@@ -205,7 +203,7 @@ impl LevelStreaming {
         &mut self,
         mut begun: BegunDrains,
         settling: bool,
-        frame: &StreamingFrame<'_>,
+        cpu: &StageFrame<StreamingStage>,
         share: LoadShare<'_>,
     ) -> Result<Option<ShDrainBatch>> {
         let mut sh_batch = None;
@@ -220,13 +218,13 @@ impl LevelStreaming {
                 }
                 StreamResource::LightmapBlock => {
                     if let Some(lightmap) = self.lightmap.as_mut().filter(|_| begun.lightmap) {
-                        let _scope = frame.cpu.scope(StreamingStage::LightmapResidency);
+                        let _scope = cpu.scope(StreamingStage::LightmapResidency);
                         lightmap.finish_drain(share, settling)?;
                     }
                 }
                 StreamResource::ReflectionProbe => {
                     if begun.probe {
-                        self.finish_probe_drain(settling, frame.cpu, share)?;
+                        self.finish_probe_drain(settling, cpu, share)?;
                     }
                 }
             }

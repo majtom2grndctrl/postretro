@@ -22,8 +22,8 @@ pub(crate) use landing::ProbeStream;
 pub struct ReflectionProbeDrainBatch {
     pub set: LevelSetId,
     /// This frame's: what starts the fade of the probes this drain lands,
-    /// never of those it only asks for. `Settled` while settling, `Play` at
-    /// the frame's scene clock in play.
+    /// never of those it only asks for. `Settled` while settling or
+    /// before the load commits, `Play` at the frame's scene clock in play.
     pub mode: ProbeInstallMode,
     pub classes: Vec<ReflectionProbeClassDrain>,
 }

@@ -21,7 +21,7 @@ pub(super) struct StreamingStepInputs<'a> {
     pub(super) visible_cells: &'a VisibleCells,
     /// The main view's camera walk.
     pub(super) stats: &'a VisibilityStats,
-    pub(super) monotonic_seconds: f64,
+    pub(super) scene_time: f64,
     pub(super) cpu_timer: &'a mut cpu_timing::CpuFrameTimer,
     #[cfg(feature = "dev-tools")]
     pub(super) playback: &'a mut crate::playback::Playback,
@@ -36,7 +36,7 @@ pub(super) fn run_streaming_step(inputs: StreamingStepInputs<'_>) -> Result<ShLo
         planar,
         visible_cells,
         stats,
-        monotonic_seconds,
+        scene_time,
         cpu_timer,
         #[cfg(feature = "dev-tools")]
         playback,
@@ -65,7 +65,7 @@ pub(super) fn run_streaming_step(inputs: StreamingStepInputs<'_>) -> Result<ShLo
     let streaming_step = session.run_level_streaming_step(
         renderer,
         StreamingFrame {
-            monotonic_seconds,
+            scene_time,
             cpu: &streaming_cpu,
         },
         running.as_slice(),

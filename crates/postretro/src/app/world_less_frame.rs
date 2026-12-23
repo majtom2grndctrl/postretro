@@ -138,7 +138,7 @@ impl App {
         let streaming_step = session.run_level_streaming_step(
             renderer,
             StreamingFrame {
-                monotonic_seconds: self.script_time,
+                scene_time: self.script_time,
                 cpu: &streaming_cpu,
             },
             &[held],

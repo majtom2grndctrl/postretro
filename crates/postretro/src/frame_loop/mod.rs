@@ -2408,7 +2408,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             planar: &app.planar_render,
             visible_cells: &visible_cells,
             stats: &stats,
-            monotonic_seconds: app.script_time,
+            scene_time: app.script_time,
             cpu_timer: &mut app.cpu_timer,
             #[cfg(feature = "dev-tools")]
             playback: &mut app.playback,

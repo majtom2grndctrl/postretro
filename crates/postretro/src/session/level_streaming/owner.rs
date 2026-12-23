@@ -7,13 +7,14 @@ use std::sync::Arc;
 use anyhow::Result;
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
 use postretro_renderer::LevelSetId;
+use postretro_stage_timing::StageFrame;
 
 #[cfg(any(test, feature = "dev-tools"))]
 use super::PlayDrainCapSource;
 use super::{
     DrainAdmission, LevelStreaming, LoadFrame, PreparedLevelStreaming, ShLoadBatch, ShLoadBatches,
-    StreamingFrame,
 };
+use crate::cpu_timing::StreamingStage;
 use crate::streaming::issuer_busy::IssuerBusyLog;
 use crate::streaming::load::{LoadRank, StreamLoad};
 use crate::streaming::request::PerResource;
@@ -31,6 +32,9 @@ pub(crate) struct SessionStreaming {
     /// The read issuer and decode pool. Outlives every level.
     pub(super) io: StreamIo,
     pub(super) drain: SharedDrain,
+    /// Streaming's own time, in seconds: every load's hysteresis, retries and
+    /// log windows read it. Nothing resets it, so no load sees it step back.
+    clock_seconds: f64,
     /// Where each load installed from now on has its issuer busy time
     /// logged; `None` (play) times nothing. The walk measurement installs one.
     issuer_busy: Option<Arc<IssuerBusyLog>>,
@@ -118,6 +122,23 @@ impl SessionStreaming {
         self.loads = Default::default();
     }
 
+    /// Moves streaming's time on by one rendered frame. It runs through held,
+    /// world-less and time-frozen frames, across every level's end and start.
+    pub(crate) fn advance_clock(&mut self, frame_dt: f32) {
+        if frame_dt.is_finite() && frame_dt > 0.0 {
+            self.clock_seconds += f64::from(frame_dt);
+        }
+    }
+
+    pub(crate) fn clock_seconds(&self) -> f64 {
+        self.clock_seconds
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_clock(&mut self, seconds: f64) {
+        self.clock_seconds = seconds;
+    }
+
     /// The load the player is in.
     pub(crate) fn running(&self) -> Option<&LevelStreaming> {
         self.at(LoadRank::Running)
@@ -177,7 +198,7 @@ impl SessionStreaming {
     /// A frame naming a set no load streams into is an error.
     pub(crate) fn prepare_drains<'f>(
         &mut self,
-        frame: StreamingFrame<'_>,
+        cpu: &StageFrame<StreamingStage>,
         loads: impl Iterator<Item = LoadFrame<'f>> + Clone,
     ) -> Result<ShLoadBatches> {
         self.drain.begin();
@@ -199,7 +220,8 @@ impl SessionStreaming {
                 continue;
             };
             level.open_reads(&mut self.io)?;
-            let drains = level.begin_drains(&load, &frame, &mut self.drain.offers(rank))?;
+            let drains =
+                level.begin_drains(&load, self.clock_seconds, cpu, &mut self.drain.offers(rank))?;
             *begun = Some((drains, load.settling));
         }
         // A settle beside another load shares the running level's frame, so
@@ -218,7 +240,7 @@ impl SessionStreaming {
                 continue;
             };
             *batch = level
-                .finish_drains(begun, settling, &frame, self.drain.share(rank))?
+                .finish_drains(begun, settling, cpu, self.drain.share(rank))?
                 .map(|batch| ShLoadBatch {
                     set: level.set(),
                     batch,

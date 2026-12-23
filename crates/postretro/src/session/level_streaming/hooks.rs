@@ -33,14 +33,14 @@ impl crate::session::Session {
     pub(crate) fn prepare_streaming_drains(
         &mut self,
         renderer: &Renderer,
-        frame: StreamingFrame<'_>,
+        cpu: &StageFrame<StreamingStage>,
         levels: &[LevelFrame<'_>],
     ) -> Result<ShLoadBatches> {
         for level in levels {
             self.ensure_level_streaming_sessions(renderer, level)?;
         }
         self.streaming
-            .prepare_drains(frame, levels.iter().map(LevelFrame::load))
+            .prepare_drains(cpu, levels.iter().map(LevelFrame::load))
     }
 
     /// The frame's whole streaming step, shared by every frame that holds a
@@ -57,12 +57,10 @@ impl crate::session::Session {
         frame: StreamingFrame<'_>,
         levels: &[LevelFrame<'_>],
     ) -> Result<LevelStreamingStep> {
-        let StreamingFrame {
-            monotonic_seconds: now_seconds,
-            cpu,
-        } = frame;
+        let StreamingFrame { scene_time, cpu } = frame;
+        let now_seconds = self.streaming.clock_seconds();
         renderer.begin_streaming_drains();
-        let sh_batches = self.prepare_streaming_drains(renderer, frame, levels)?;
+        let sh_batches = self.prepare_streaming_drains(renderer, cpu, levels)?;
         let admission = self.streaming.admission();
         // The lightmap and probe drains run before the frame records its
         // passes, so the frame samples what they made resident.
@@ -73,7 +71,7 @@ impl crate::session::Session {
             let Some(frame) = levels.iter().find(|frame| frame.set == set) else {
                 continue;
             };
-            let probe_mode = landing_mode(frame.settling, now_seconds);
+            let probe_mode = landing_mode(rank, frame.settling, scene_time);
             self.drain_lightmap_streaming(renderer, set, cpu, now_seconds)?;
             self.drain_probe_streaming(renderer, set, frame.level, cpu, probe_mode)?;
         }
@@ -217,7 +215,7 @@ impl crate::session::Session {
     /// Without a streamed lightmap it does nothing.
     ///
     /// `cpu` times the renderer drain and the controller's share apart;
-    /// `now_seconds` is the monotonic time the log window throttles on.
+    /// `now_seconds` is streaming's clock, which the log window throttles on.
     pub(crate) fn drain_lightmap_streaming(
         &mut self,
         renderer: &mut Renderer,

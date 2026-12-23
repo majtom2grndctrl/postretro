@@ -15,6 +15,7 @@ use super::{PendingProbeDrain, ProbeStreamingSession};
 use crate::probe_streaming::drain::ProbeDrainPlan;
 use crate::probe_streaming::reads::ReadyRecord;
 use crate::probe_streaming::tables::PerClass;
+use crate::streaming::load::LoadRank;
 
 /// What a failed renderer probe drain means for the level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,16 +48,18 @@ impl ProbeRendererFailure {
 pub(crate) type ProbeDrainAnswer =
     Option<Result<ReflectionProbeDrainOutcome, (ProbeRendererFailure, ReflectionProbeDrainError)>>;
 
-/// How the probes a frame lands start their fade. `monotonic_seconds` is the
-/// frame's `script_time`, the scene clock its frame uniforms carry: in play a
-/// probe fades in from weight 0 on the frame that first draws it. A settling
-/// drain's probes draw at full weight.
-pub(crate) fn landing_mode(settling: bool, monotonic_seconds: f64) -> ProbeInstallMode {
-    if settling {
+/// How the probes a frame lands start their fade. `scene_time` is the frame's
+/// `script_time`, which its uniforms carry: in play a probe fades in from
+/// weight 0 on the frame that first draws it. A settling drain's probes draw at
+/// full weight, and so do all of a load beside the running level: none is drawn
+/// before that load commits, when the scene clock may restart below any stamp
+/// taken here.
+pub(crate) fn landing_mode(rank: LoadRank, settling: bool, scene_time: f64) -> ProbeInstallMode {
+    if settling || rank == LoadRank::Beside {
         ProbeInstallMode::Settled
     } else {
         ProbeInstallMode::Play {
-            scene_time: monotonic_seconds as f32,
+            scene_time: scene_time as f32,
         }
     }
 }
@@ -215,5 +218,31 @@ fn class_index(class: ReflectionProbeClass) -> usize {
     match class {
         ReflectionProbeClass::Water => 0,
         ReflectionProbeClass::World => 1,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use postretro_render_cpu::reflection_probe_pool::probe_install_fade;
+
+    use super::*;
+
+    // In play the fade starts on the scene clock its shader reads. A settling
+    // probe, or any of a load no frame draws yet, is at full weight whatever
+    // that clock reads at the commit, a restart included.
+    #[test]
+    fn a_landed_probe_fades_only_when_a_frame_already_draws_its_load() {
+        let fade = |rank, settling, landed_at, drawn_at| {
+            probe_install_fade(
+                landing_mode(rank, settling, landed_at).install_time(),
+                drawn_at,
+            )
+        };
+        assert_eq!(fade(LoadRank::Running, false, 2.0, 2.0), 0.0);
+        assert_eq!(fade(LoadRank::Running, false, 2.0, 2.125), 0.5);
+        assert_eq!(fade(LoadRank::Running, true, 0.0, 0.0), 1.0);
+        for settling in [false, true] {
+            assert_eq!(fade(LoadRank::Beside, settling, 300.0, 0.0), 1.0);
+        }
     }
 }

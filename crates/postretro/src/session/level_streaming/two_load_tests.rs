@@ -87,7 +87,7 @@ fn step(streaming: &mut SessionStreaming, loads: &[(LevelSetId, bool)]) -> Vec<L
     let frames = loads
         .iter()
         .map(|&(set, settling)| OneLoadFrame { settling, ..frame }.load(set, Some(&residency_set)));
-    let batches = streaming.prepare_drains(frame.clock(), frames).unwrap();
+    let batches = streaming.prepare_drains(&cpu, frames).unwrap();
     batches
         .into_iter()
         .flatten()
@@ -481,9 +481,37 @@ fn a_frame_naming_a_set_no_load_fills_is_an_error() {
     };
     let load = frame.load(LevelSetId::for_test(9), None);
     let error = streaming
-        .prepare_drains(frame.clock(), std::iter::once(load))
+        .prepare_drains(&cpu, std::iter::once(load))
         .unwrap_err();
     assert!(error.to_string().contains("no installed load fills"));
+}
+
+// Each load's sessions refuse a time before their last, so the one clock may
+// only move on: past a load's end, past the next one's start, and past a frame
+// time that is no time at all.
+#[test]
+fn the_clock_moves_on_whatever_loads_come_and_go() {
+    let (running, beside) = sets();
+    let (_temp, world) = sh_world();
+    let mut streaming = SessionStreaming::default();
+    let install = |streaming: &mut SessionStreaming, rank, set| {
+        let session = sh_session(&world, ShStreamingMode::SyncProof);
+        streaming.install_empty(rank, set).install_sh(session);
+    };
+    install(&mut streaming, LoadRank::Running, running);
+    streaming.advance_clock(300.0);
+    install(&mut streaming, LoadRank::Beside, beside);
+    step(&mut streaming, &[(running, false), (beside, true)]);
+    streaming.release(running);
+    streaming.promote(beside);
+    step(&mut streaming, &[(beside, false)]);
+    streaming.release_all();
+    install(&mut streaming, LoadRank::Running, running);
+    for no_time in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+        streaming.advance_clock(no_time);
+    }
+    step(&mut streaming, &[(running, true)]);
+    assert_eq!(streaming.clock_seconds(), 300.0);
 }
 
 fn empty_level(set: LevelSetId) -> PreparedLevelStreaming {

@@ -11,7 +11,7 @@ use postretro_renderer::LevelSetId;
 use postretro_stage_timing::StageFrame;
 use postretro_visibility::{VisibilityPath, VisibleCells};
 
-use super::{LevelStreaming, LoadFrame, SessionStreaming, StreamingFrame, StreamingView};
+use super::{LevelStreaming, LoadFrame, SessionStreaming, StreamingView};
 use crate::cpu_timing::StreamingStage;
 use crate::session::lightmap_residency::LightmapStreamingSession;
 use crate::session::probe_residency::ProbeStreamingSession;
@@ -19,7 +19,7 @@ use crate::session::sh_residency::ShStreamingSession;
 use crate::streaming::cell_demand::CellDemand;
 use crate::streaming::load::LoadRank;
 
-/// One frame of a single load, its view and the frame's clock together.
+/// One frame of a single load, its view and streaming's clock together.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct OneLoadFrame<'a> {
     pub(crate) visible_cells: &'a VisibleCells,
@@ -33,13 +33,6 @@ pub(crate) struct OneLoadFrame<'a> {
 }
 
 impl<'a> OneLoadFrame<'a> {
-    pub(crate) fn clock(&self) -> StreamingFrame<'a> {
-        StreamingFrame {
-            monotonic_seconds: self.monotonic_seconds,
-            cpu: self.cpu,
-        }
-    }
-
     pub(crate) fn view(&self) -> StreamingView<'a> {
         StreamingView {
             visible_cells: self.visible_cells,
@@ -99,9 +92,10 @@ impl RunningLoad {
         frame: OneLoadFrame<'_>,
     ) -> Result<ShDrainBatch> {
         let load = frame.load(self.set(), residency_set);
+        self.streaming.set_clock(frame.monotonic_seconds);
         let [running, beside] = self
             .streaming
-            .prepare_drains(frame.clock(), std::iter::once(load))?;
+            .prepare_drains(frame.cpu, std::iter::once(load))?;
         assert!(beside.is_none(), "one load");
         Ok(running.map(|running| running.batch).unwrap_or_default())
     }

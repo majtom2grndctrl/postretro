@@ -51,7 +51,10 @@ use crate::streaming::shared_drain::ResourceAdmission;
 /// What every load of one frame's streaming step shares.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct StreamingFrame<'a> {
-    pub(crate) monotonic_seconds: f64,
+    /// The frame's `script_time`, which its uniforms carry: what a probe's
+    /// install fade starts from. Streaming itself keeps its own time
+    /// ([`SessionStreaming::advance_clock`]).
+    pub(crate) scene_time: f64,
     /// This frame's streaming CPU stages; the binary folds them under
     /// `render_prep`.
     pub(crate) cpu: &'a StageFrame<StreamingStage>,

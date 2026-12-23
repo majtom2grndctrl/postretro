@@ -27,6 +27,7 @@ use crate::session::level_streaming::test_fixture::{OneLoadFrame, RunningLoad};
 use crate::session::level_streaming::{DrainAdmission, MAX_CONSECUTIVE_ROLLED_BACK_DRAINS};
 use crate::streaming::cell_demand::CellDemand;
 use crate::streaming::drain_budget::MAX_INSTALL_DECODED_BYTES_PER_DRAIN;
+use crate::streaming::load::LoadRank;
 use crate::streaming::request::StreamResource;
 
 /// A streamed-probe level on the level-scope streaming owner, its renderer
@@ -114,7 +115,7 @@ impl Harness {
                 .as_slice(),
             true => &[],
         };
-        let mode = landing_mode(settling, self.time);
+        let mode = landing_mode(LoadRank::Running, settling, self.time);
         let pools = &mut self.pools;
         let result = match self.level.probe_mut() {
             Some(probe) => probe.drain_to_renderer(records, mode, |batch| Ok(pools.drain(batch))),

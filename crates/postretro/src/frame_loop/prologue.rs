@@ -76,6 +76,11 @@ pub(super) fn run_boot_dispatch(
     // here, once per frame, because a Splash/install frame can drain the
     // transport more than once.
     app.advance_seat_hold_clock(frame_dt);
+    // Streaming's time runs on every redraw too, whatever it draws: a level's
+    // install resets the level clocks, never this one.
+    if let Some(session) = app.session.as_mut() {
+        session.streaming.advance_clock(frame_dt);
+    }
     // An ended host delivers its closing causes in every boot state.
     app.pump_closing_host_transport(std::time::Duration::from_secs_f32(frame_dt.max(0.0)));
 

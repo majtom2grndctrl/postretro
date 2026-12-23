@@ -15,7 +15,7 @@ use crate::session::level_streaming::LevelStreaming;
 
 /// Longer than a log window, so a frame after this step closes one when
 /// anything was counted since the last.
-const WINDOW_STEP_SECONDS: f64 = 6.0;
+const WINDOW_STEP_SECONDS: f32 = 6.0;
 
 /// Running frames that each may close a window before the test gives up.
 const WINDOW_FRAMES: usize = 12;
@@ -47,7 +47,8 @@ fn streaming_events_match_pool_rows_after_drain() {
         let mut seen = windows(&hub, kind).len();
         let mut matched = false;
         for _ in 0..WINDOW_FRAMES {
-            app.script_time += WINDOW_STEP_SECONDS;
+            let streaming = &mut app.session.as_mut().expect("a session").streaming;
+            streaming.advance_clock(WINDOW_STEP_SECONDS);
             running_frame(&mut app, &exit).expect("Running");
             let windows = windows(&hub, kind);
             let closed = windows[seen..]

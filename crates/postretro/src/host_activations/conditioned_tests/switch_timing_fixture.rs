@@ -5,7 +5,6 @@ use super::*;
 use receive_alternate::{
     HostSession, ReceiveSetup, descriptor_named, dev_mod_descriptors, host_environment,
 };
-use std::collections::HashMap;
 
 pub(in crate::host_activations::conditioned_tests) const OBSERVER: u64 = 8;
 
@@ -77,8 +76,7 @@ pub(in crate::host_activations::conditioned_tests) struct SwitchReceive {
     /// The lower and raise every resend names for each slot, once the host's
     /// own rows were forced apart from them.
     pub(in crate::host_activations::conditioned_tests) client_equip: Option<SlotTimings>,
-    pub(in crate::host_activations::conditioned_tests) last_tuning:
-        HashMap<u64, postretro_combat_model::TuningPayload>,
+    pub(in crate::host_activations::conditioned_tests) last_tuning: netcode::SentTuning,
     pub(in crate::host_activations::conditioned_tests) raw_outcomes: Vec<(u32, u32, bool)>,
     pub(in crate::host_activations::conditioned_tests) resolutions:
         Vec<netcode::CurrentSwitchResolution>,
@@ -422,6 +420,7 @@ impl Fixture {
                 &host_environment(),
                 &life_state_names,
                 life_state_revision,
+                self.tick,
             );
             return;
         };
@@ -445,6 +444,7 @@ impl Fixture {
             &mut switch.last_tuning,
             self.shooter_client_id,
             payload,
+            self.tick,
         );
     }
 

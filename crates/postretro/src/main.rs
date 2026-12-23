@@ -4357,6 +4357,7 @@ impl App {
                                     last_sent_tuning,
                                     *client_id,
                                     payload,
+                                    *tick,
                                 );
                             }
                             if let Some(seats) = seat_table.as_deref_mut() {
@@ -4968,6 +4969,7 @@ impl App {
                     &netcode::host_environment_tuning(&script_ctx),
                     &data_registry.life_state_names,
                     data_registry.life_state_table_revision,
+                    *tick,
                 );
             }
             let slot_table = script_ctx.slot_table.borrow();

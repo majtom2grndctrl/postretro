@@ -403,7 +403,7 @@ pub(super) struct Loopback {
     tuning_holder: Option<EntityId>,
     /// The host's last tuning sent to the measured client, for the
     /// whole-struct dedupe that decides a resend.
-    last_sent_tuning: std::collections::HashMap<u64, postretro_combat_model::TuningPayload>,
+    last_sent_tuning: netcode::SentTuning,
     /// Host pawn index whose fire the client probes on every frame
     /// ([`PresentedFrame::fire_voices`]).
     pub client_fire_probe: Option<usize>,
@@ -778,6 +778,7 @@ impl Loopback {
             &mut self.last_sent_tuning,
             CLIENT_A,
             payload,
+            self.tick,
         );
     }
 

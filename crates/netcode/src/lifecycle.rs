@@ -965,7 +965,7 @@ mod tests {
             .expect("listen-host pawn carries movement presentation state");
         assert!((host_movement.aim_pitch + 0.37).abs() <= 1.0e-6);
 
-        let mut last_sent_tuning = std::collections::HashMap::new();
+        let mut last_sent_tuning = crate::SentTuning::default();
         crate::netcode::host_handle_lifecycle(
             &mut registry,
             &mut allocator,

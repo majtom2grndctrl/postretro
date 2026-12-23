@@ -427,8 +427,8 @@ pub struct TuningPayload {
     /// client divides each weapon's lower and raise by it, at the press. Only
     /// the result travels, because the authored expression may read host-local
     /// slots. Not pawn tuning: [`Self::same_pawn_tuning`] ignores it, so a
-    /// change rebuilds nothing and leaves a switch in flight alone, while the
-    /// host's whole-struct dedupe still resends it.
+    /// change rebuilds nothing and leaves a switch in flight alone. The host
+    /// still resends it, a run of changes at most four times a second.
     pub weapon_switch_speed: f32,
     pub environment: EnvironmentTuning,
     /// Player-declared names keyed by their id in the host's shared life-state

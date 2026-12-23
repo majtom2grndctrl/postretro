@@ -341,6 +341,61 @@ fn speed_change_leaves_weapon_rows_byte_equal() {
     }
 }
 
+// A stat may move on every host tick. Its owner hears of it four times a
+// second, so a press latches a speed the host has already left, and both peers
+// still end that lower and raise on the same ticks.
+#[test]
+fn a_speed_moving_every_tick_is_resent_four_times_a_second_and_peers_agree() {
+    const MOVING: u32 = 180;
+    const PRESS: u32 = 170;
+    for link in [LinkConfig::perfect(), mandated_link()] {
+        let mut fixture = Fixture::with_switch_stat([equip(600, 200); 4], link);
+        let first = fixture.receive.as_ref().unwrap().received_tuning.len();
+        let (mut repoint, mut raised, mut pressed_at) = (None, None, None);
+        for offset in 0..MOVING {
+            let tick = 90 + offset;
+            fixture.set_switch_stat(0.5 + offset as f32 / 100.0);
+            let mut command = neutral();
+            if tick == PRESS {
+                pressed_at = Some(fixture.client_switch_speed());
+                assert!(fixture.host_switch_speed() > pressed_at.unwrap());
+                command = selecting(1);
+            }
+            fixture.step(tick, command);
+            let (inventory, state, _) = super::latched::owner(&fixture);
+            if inventory.active_slot == 1 {
+                repoint.get_or_insert(tick);
+                if state == WieldableState::Idle {
+                    raised.get_or_insert(tick);
+                }
+            }
+        }
+        fixture.idle(90 + MOVING, 60);
+
+        // One at once, then one every 15 ticks, and the last value reached.
+        let received = &fixture.receive.as_ref().unwrap().received_tuning[first..];
+        assert_eq!(
+            received.len(),
+            180 / 15 + 1,
+            "the last is owed after it stops"
+        );
+        assert_eq!(fixture.host_switch_speed(), 1.5 + 179.0 / 100.0);
+        assert_eq!(fixture.client_switch_speed(), fixture.host_switch_speed());
+
+        let (repoint, raised) = (repoint.unwrap(), raised.unwrap());
+        let [sent] = fixture.sent_switches[..] else {
+            panic!("one press declares once")
+        };
+        let at_press = |baseline: f32| (baseline / pressed_at.unwrap()).round() as u32;
+        assert_eq!(
+            (sent.lower_ms, sent.raise_ms),
+            (at_press(600.0), at_press(200.0))
+        );
+        assert_eq!(fixture.host_selection_changes(), [(repoint, 1)]);
+        super::latched::assert_host_raise_ends(&fixture, 1, raised);
+    }
+}
+
 /// What the owner is doing when the speed lands.
 #[derive(Clone, Copy, Debug)]
 enum Doing {

@@ -123,10 +123,8 @@ pub enum NetEndpoint {
         /// projected values and produces per-client state records spliced into the
         /// entity snapshot envelope. Boxed to keep the variant compact.
         state_slots: Box<state_slots::HostStateReplication>,
-        /// Last authoritative tuning sent for each participating slot. This is a
-        /// change detector only: demotion removes the entry and promotion sends a
-        /// fresh payload.
-        last_sent_tuning: HashMap<u64, TuningPayload>,
+        /// Last authoritative tuning sent for each participating slot.
+        last_sent_tuning: SentTuning,
         /// Per-connection persisted values received during parity. The engine
         /// owns this buffer because applying a seed requires the slot registry.
         join_seeds: HostJoinSeeds,
@@ -589,7 +587,7 @@ impl NetEndpoint {
                     loaded_ghost_links: std::collections::HashSet::new(),
                     demo_mover: DemoMoverState::from_env(),
                     state_slots: Box::new(state_slots::HostStateReplication::new()),
-                    last_sent_tuning: HashMap::new(),
+                    last_sent_tuning: SentTuning::default(),
                     join_seeds: HostJoinSeeds::default(),
                     missing_identity_warned: false,
                     client_pawn_presentation: RemoteInterpolationBuffer::default(),

@@ -231,12 +231,21 @@ fn measure(label: &str, link: LinkConfig, loadout: &'static [&'static str], stat
         Stat::MovesEveryTick => SAMPLED_TICKS,
     };
     assert_eq!(speeds_changed, expected, "host speed changes in the window");
+    // Four resends a second carry a speed that keeps moving.
+    let expected = match stat {
+        Stat::MovesEveryTick => SAMPLED_TICKS / 15,
+        _ => expected,
+    };
     // The link drains to the speed last evaluated: nothing was shed.
     fixture.idle(start + SAMPLED_TICKS, 120);
     assert_eq!(fixture.client_switch_speed(), fixture.host_switch_speed());
 
     let tally = ControlTally::of(&before_window, &tap);
-    assert_eq!(tally.messages.len() as u32, expected, "one resend a change");
+    assert_eq!(
+        tally.messages.len() as u32,
+        expected,
+        "resends in the window"
+    );
     let seconds = TICK_DURATION.as_secs_f64() * f64::from(SAMPLED_TICKS);
     eprintln!(
         "[SpeedBandwidth] {} weapons | {label} | {stat:?}: {} messages ({:.1}/s, {sampled_receipts} received), \

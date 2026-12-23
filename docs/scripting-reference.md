@@ -2600,9 +2600,11 @@ once per descriptor and entry.
 - Each shell of a `"perShell"` reload is its own action, so the next shell takes
   the new speed.
 - **Co-op.** A client learns its new switch speed from the host, about one
-  network trip after it changes, and switches at the old one until then. The
-  host times that player's switch by the durations the client used, so the two
-  agree on when it ends. The host runs every reload.
+  network trip after it changes, and switches at the old one until then. A
+  `switch` that keeps changing, such as a buff that fades, reaches the client
+  at most four times a second, ending on its last value. The host times that
+  player's switch by the durations the client used, so the two agree on when it
+  ends. The host runs every reload.
 
 **NPCs.** An NPC never reloads, so its `reload` entry does nothing and warns
 once at load. `switch` divides an NPC's timers only: a lower that a clip's

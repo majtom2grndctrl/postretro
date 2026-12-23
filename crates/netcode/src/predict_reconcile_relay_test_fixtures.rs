@@ -12,7 +12,7 @@
 #![cfg(test)]
 
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -53,9 +53,10 @@ use super::replication::ReplicableSet;
 use super::state_slots::{ClientStateApply, HostStateReplication, ReplicatedSlotIdentity};
 use super::{
     ClientPredictionTickContext, NetworkIdAllocator, OpenAuthorizedShots, PendingHitDeclarations,
-    SERVER_TICK_MICROS, client_decay_local_correction, client_drive_time_sync, client_predict_tick,
-    client_receive_and_apply, complete_host_fixed_tick, host_handle_client_messages,
-    host_replicate, host_send_tuning_if_changed, tuning_payload_for_pawn,
+    SERVER_TICK_MICROS, SentTuning, client_decay_local_correction, client_drive_time_sync,
+    client_predict_tick, client_receive_and_apply, complete_host_fixed_tick,
+    host_handle_client_messages, host_replicate, host_send_tuning_if_changed,
+    tuning_payload_for_pawn,
 };
 use crate::collision::CollisionWorld;
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider};
@@ -129,7 +130,7 @@ pub(crate) struct RelayHarness {
     open_shots: OpenAuthorizedShots,
     host_slot_table: SlotTable,
     host_faction_sentiment: FactionSentimentState,
-    host_last_sent_tuning: HashMap<u64, TuningPayload>,
+    host_last_sent_tuning: SentTuning,
     /// Completed host fixed ticks: the time-sync echo's server tick.
     pub(crate) host_tick: u32,
     last_emitted_snapshot_tick: Option<u32>,
@@ -317,7 +318,7 @@ impl RelayHarness {
             open_shots: OpenAuthorizedShots::new(),
             host_slot_table: SlotTable::new(),
             host_faction_sentiment: FactionSentimentState::default(),
-            host_last_sent_tuning: HashMap::new(),
+            host_last_sent_tuning: SentTuning::default(),
             host_tick: 0,
             last_emitted_snapshot_tick: None,
             host_trace: Vec::new(),
@@ -764,7 +765,7 @@ impl RelayHarness {
                     self.server_replication.remove_client(*client_id);
                     self.server_state.remove_client(*client_id);
                     self.command_queues.remove_client(*client_id);
-                    self.host_last_sent_tuning.remove(client_id);
+                    self.host_last_sent_tuning.remove(*client_id);
                 }
             }
         }
@@ -921,6 +922,7 @@ impl RelayHarness {
             &mut self.host_last_sent_tuning,
             CLIENT_ID,
             payload,
+            self.host_tick,
         );
     }
 

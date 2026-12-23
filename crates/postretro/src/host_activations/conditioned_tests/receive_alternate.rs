@@ -380,7 +380,13 @@ impl Fixture {
             .switch_receive
             .as_mut()
             .map_or(&mut unprimed, |switch| &mut switch.last_tuning);
-        netcode::host_send_tuning_if_changed(&mut self.server, last_tuning, client_id, tuning);
+        netcode::host_send_tuning_if_changed(
+            &mut self.server,
+            last_tuning,
+            client_id,
+            tuning,
+            self.tick,
+        );
         pawn
     }
 

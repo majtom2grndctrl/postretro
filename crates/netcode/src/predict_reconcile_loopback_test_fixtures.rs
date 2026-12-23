@@ -48,8 +48,8 @@ use super::prediction::{ClientPrediction, CorrectionClass};
 use super::reconcile::reconcile_local_pawn_with_mover_history;
 use super::replication::{ReplicableSet, produce_owned_snapshots};
 use super::{
-    OpenAuthorizedShots, PendingHitDeclarations, SERVER_TICK_MICROS, client_drive_time_sync,
-    client_predict_tick, decode_snapshot, host_handle_client_messages,
+    OpenAuthorizedShots, PendingHitDeclarations, SERVER_TICK_MICROS, SentTuning,
+    client_drive_time_sync, client_predict_tick, decode_snapshot, host_handle_client_messages,
     host_send_tuning_if_changed as send_tuning_if_changed,
 };
 use crate::collision::CollisionWorld;
@@ -167,7 +167,7 @@ pub(crate) struct LoopbackHarness {
     open_shots: OpenAuthorizedShots,
     pub(crate) server_tick: u32,
     /// The production per-slot tuning change detector.
-    pub(crate) host_last_sent_tuning: HashMap<u64, TuningPayload>,
+    pub(crate) host_last_sent_tuning: SentTuning,
 
     // --- Client side (predicting) ---
     /// The client's relay transport.
@@ -350,7 +350,7 @@ impl LoopbackHarness {
             pending_hit_declarations: PendingHitDeclarations::new(),
             open_shots: OpenAuthorizedShots::new(),
             server_tick: 0,
-            host_last_sent_tuning: HashMap::new(),
+            host_last_sent_tuning: SentTuning::default(),
             client,
             time_sync,
             client_clock_us,
@@ -571,7 +571,7 @@ impl LoopbackHarness {
                     self.server_replication.remove_client(*client_id);
                     self.server_state.remove_client(*client_id);
                     self.command_queues.remove_client(*client_id);
-                    self.host_last_sent_tuning.remove(client_id);
+                    self.host_last_sent_tuning.remove(*client_id);
                 }
             }
         }
@@ -1023,6 +1023,7 @@ impl LoopbackHarness {
             &mut self.host_last_sent_tuning,
             CLIENT_ID,
             payload,
+            self.server_tick,
         );
     }
 

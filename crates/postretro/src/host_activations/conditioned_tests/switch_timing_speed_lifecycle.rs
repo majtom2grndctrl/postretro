@@ -354,9 +354,18 @@ fn picked_up_weapon_uses_the_new_wielders_speed() {
             .get_component::<WeaponComponent>(weapon)
             .unwrap()
             .clone();
-        let mut reserve = AmmoReserve::default();
-        reserve.credit(&picked_up.ammo.as_ref().unwrap().ammo_type, 500);
-        registry.set_component(host_player, reserve).unwrap();
+        registry
+            .set_component(host_player, AmmoReserve::default())
+            .unwrap();
+        assert_eq!(
+            postretro_entities::components::grant::grant_ammo(
+                &mut registry,
+                host_player,
+                &picked_up.ammo.as_ref().unwrap().ammo_type,
+                500.0,
+            ),
+            postretro_entities::components::grant::GrantOutcome::Applied
+        );
         let own = registry.spawn(Transform::default());
         registry.set_component(own, picked_up).unwrap();
         registry

@@ -397,6 +397,22 @@ fn an_outline_keeps_a_fans_corners_and_splits_a_dented_face() {
     assert!(UnitOutline::from_triangles(&[[Vec3::ZERO, Vec3::X, Vec3::X * 2.0]]).is_none());
 }
 
+#[test]
+fn a_flat_view_with_its_eye_elsewhere_shows_every_unit_on_screen() {
+    let units = [
+        pane([-1.0, 1.0], [-1.0, 1.0], 0.5),
+        pane([2.0, 3.0], [-1.0, 1.0], 0.5),
+    ];
+    for eye in [Vec3::NEG_Z, Vec3::new(0.7, -0.4, -3.0)] {
+        let mut order = SortedStageOrder::default();
+        order.begin(StageView::new(Mat4::IDENTITY, eye));
+        for (id, unit) in units.iter().enumerate() {
+            order.push(id as u32, unit.as_unit());
+        }
+        assert_eq!(order.resolve(), [0], "eye {eye}: the second is off screen");
+    }
+}
+
 // Projected from world positions, the pools' shared edge rounds to an overlap
 // in these views, which closes a ring with the pane and draws it over the near
 // pool.

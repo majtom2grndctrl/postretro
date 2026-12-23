@@ -41,10 +41,11 @@ impl StageView {
             view_proj.row(3).truncate(),
         );
         let inverse = rows.inverse();
-        let eye_depth = view_proj.row(2).dot(eye.extend(1.0));
         Self {
+            // The whole projected eye, though a view centred on it leaves
+            // only depth: a flat view must still show its units.
             from_eye: Mat4 {
-                w_axis: Vec4::Z * eye_depth,
+                w_axis: view_proj * eye.extend(1.0),
                 ..view_proj
             },
             eye,

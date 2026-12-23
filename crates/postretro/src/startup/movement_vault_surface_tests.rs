@@ -96,6 +96,7 @@ fn vaults_in_a_test_world(movement: &PlayerMovementDescriptor) -> bool {
             EnvironmentView::level_only(-20.32),
             1.0 / 60.0,
             position,
+            &[],
             |_| false,
         )
         .0;
@@ -273,6 +274,7 @@ fn peak_dev_focus(movement: &PlayerMovementDescriptor, top_y: f32, gap: f32) -> 
             EnvironmentView::level_only(-20.32),
             DT,
             position,
+            &[],
             |_| false,
         )
         .0;

@@ -40,14 +40,16 @@ A real constraint solver may eventually earn a *scoped, opt-in* place (e.g. a de
 - **Render only.** Tick input, host aim and shots read the aim camera, so under `allowFire` the reticle sits off the shot line by the presented pose. Nothing rides the wire: `view_feel` is stripped from the tuning payload.
 - **Accessibility and lifecycle.** The pose follows the resolved view-feel scale and reduced motion (`player_options.md` §5) while its weights keep advancing, so a restored scale resumes from the live blend. A zero-length frame holds every row's weight and values, while still marking a join and taking its reference. A descriptor refresh, hot reload included, clears the pose to neutral with no release; a pawn change, no view-feel driver and level install reset all view-feel state. Only the local pawn drives view feel.
 
-**Viewmodel motion (decided, not yet built).** A render-rate layer beside view feel moves the first-person weapon with weapon state, look, shots and landings, and writes nothing back. Its state lives engine-side. Only the local pawn drives it, with or without a `viewFeel` block.
+**Viewmodel motion.** A render-rate layer beside view feel moves the first-person weapon with weapon state, look, shots and landings, and writes nothing back. Its state lives engine-side. Only the local pawn drives it, with or without a `viewFeel` block.
 
 - **Two kinds.** Weapon actions (lower, raise, reload dip) show what the weapon is doing and always play in full. View-feel channels (look lag, fire kick, landing kick, idle drift) follow the view-feel scale and reduce motion (`player_options.md` §5).
-- **Lockouts show.** The weapon lowers and raises on a switch, and lowers while a vault blocks fire (§4, Firing). The engine supplies a fallback lowered pose; view-feel channels have none, because view feel is opt-in.
+- **Lockouts show.** The weapon lowers and raises on a switch, and lowers while a vault blocks fire (§4, Firing). Both durations default non-zero, so an unauthored switch shows; an authored 0 is instant. The engine supplies a fallback lowered pose; view-feel channels have none, because view feel is opt-in.
+- **Profile.** `viewmodelMotion` on a weapon over `defaultViewmodelMotion` on the mod over the engine, resolved per group; `false` turns a group off.
 - **Timing.** Motion runs over the duration the transition began with, never the authored one, so a change mid-switch moves nothing.
 - **Continuity.** The lowered weight never steps while one weapon stays in hand. At a swap each weapon plays its own half with no blend: the model changes on that frame.
 - **Composition.** Offsets apply on top of placement, in camera axes. They never feed the fire origin, muzzle, aim, the camera or the third-person mount. The whole offset is one value, so an arms model can move with the weapon.
 - **Local.** Each peer resolves the profile from its own content; it never enters the tuning payload. Lower and raise durations gate fire, so they stay host values.
+- **Look lag follows player look only.** Mover carry, teleports, respawns and host corrections cause none.
 - **Weapon signals.** The weapon state machine is the one source of truth for every wielder, and tick-side work reads it directly. The layer's per-frame signals cover the local pawn's weapon, for drawing only.
 
 ## 2. Author surface: declarative
@@ -251,6 +253,22 @@ Movers react to what they hit through a per-mover **block policy** — `displace
 The decision is host-only, off the wire and digest; a client reconciles to the held mover (`networking.md` §Current contract). Agent yields and corpse yields are host-only too.
 
 **Docked.** A mover is docked at a waypoint on a tick it begins and ends at rest there: a timed wait, a finished run, a `goToPathNode` hold, never started, or held there by a pin after a command to leave. Touching a waypoint within one tick's motion is no dock. A mover *rests at its stops* when its own motion ends each leg docked: `once` mode, or a wait of at least two fixed ticks (about 33.3 ms). The mover tick reads dock state from phase, for the movers navigation records name, into a host-only dock table whose generation changes with every dock and undock. Navigation gates and lift links switch on it (`build_pipeline.md` §Navigation bake); collision never does. Camera occlusion keeps its stricter docked-closed test.
+
+### Body spacing
+
+Players in play and living NPCs keep a minimum distance, which keeps torsos out of the camera in ordinary movement. Not always: a vault ignores bodies, bodies spawned on one spot part over several ticks, and a reaching limb goes further than a torso. The near-camera dissolve hides the inside of a mesh then (`rendering_pipeline.md` §9). `movement::body_spacing` owns the distance and the rule; who takes up space is one predicate in `sim`.
+
+- **Distance.** Centre to centre on the ground plane: the two capsule radii added, or the longer reach plus 0.3 m, whichever is more; the same from either side. Reach is how far the head and chest stand from the centre in the idle, run and crouch clips, not the rest pose. It defaults to the capsule's radius and is authored as `spacingRadius`: on an NPC's `behavior`, on a player's `movement.capsule`. Characters may be any size, so never assume one distance for a pair. Between a player and an NPC only the NPC's reach counts: an NPC has no camera, and a large player model must not leave a short attack out of range. Reach feeds this distance alone, never a collision, path or hitbox. A test plays every humanoid dev character's looping clips against a pressed camera facing it, from several eye heights, and fails one that reaches the dissolve band; a camera turned aside can still graze a running one. The 0.3 m is an engine floor, never authored. Anything that needs a melee reach, standoff or lunge stop derives it from the one function.
+- **Who.** Living NPCs, and players in play (`scripting.md` §5, the life state's `occupancy`). Not corpses, downed players or NPCs held in an inventory. Bodies whose heights do not overlap ignore each other: no body stands on another's head by this rule.
+- **A velocity limit, never a position write.** The rule limits velocity just before the sweep, so the overlap invariant (§1) holds as for walking. It limits the whole recomposed velocity: walking, sprint, dash, slide, knockback and a leap all stop at the distance. Speed lost to it stays lost. A tick run as `Vault` ignores bodies.
+- **Pressing.** A player may press in at a small fixed speed, and the overlap pushes both back in proportion. So an NPC gives way at about 1 m/s and a still teammate at about 1.5 m/s, settling with no bounce; one against a wall holds. The settled overlap keeps a torso outside the band where meshes dissolve near the camera. Retune press speeds against that band.
+- **NPCs never push players.** An NPC closes to the distance and stops. It gives way to a pressing player, but never into a second one.
+- **A shove leaves no momentum.** The outward part moves a body through this tick's sweep, up steps and slopes included, then is gone. It is never state and never on the wire.
+- **Ledges.** A shove never carries a grounded body over a drop taller than its step height. It keeps the part that runs along the edge. Judged where the tick's sweep really ends, not where the shove aims: a wall can turn a shove over the edge, or stop it short. A body's own motion is never held.
+- **One moment.** Host movement reads one snapshot of every body, taken before any pawn moves, so step order never shows. Two closing players each take half the gap. Agents step later and read players where they ended up.
+- **Pure.** The rule depends on its arguments alone: the body, its velocity and the nearest few others. With none near enough, the tick is bit-identical to one with no bodies.
+- **Clients predict it.** A joined client applies the same rule to its own pawn, against bodies where it draws them (`networking.md` §Current contract, Predicted body spacing).
+- **Movers win.** Spacing limits a body's own motion only. Carry, displacement and an agent stepping clear of a pinning mover ignore it.
 
 ### Teleport
 

@@ -247,6 +247,11 @@ impl ClientReplication {
         self.enemy_presentation.presented_tick = presented_tick;
     }
 
+    /// The render tick remotes were last drawn at.
+    pub(super) fn presented_tick(&self) -> Option<f64> {
+        self.enemy_presentation.presented_tick
+    }
+
     /// Take the newest equipment change per NPC that the render tick has
     /// reached; before the render clock names a tick, every queued change.
     pub(crate) fn take_due_npc_equipment(&mut self) -> Vec<DueNpcEquipment> {
@@ -277,8 +282,8 @@ impl ClientReplication {
 
     /// A host enemy's tombstone: acked on receipt by the caller. The enemy stays
     /// drawn, presentation only, until the render tick reaches `server_tick`:
-    /// shots stop intersecting it now, including its tagged mesh hit zones. Returns `true`
-    /// when the removal is deferred.
+    /// shots stop intersecting it now, including its tagged mesh hit zones, and it
+    /// takes up no space. Returns `true` when the removal is deferred.
     pub(super) fn tombstone_enemy(
         &mut self,
         registry: &mut EntityRegistry,
@@ -292,6 +297,7 @@ impl ClientReplication {
             return false;
         };
         registry.set_replicated_rays_pass(entity_id, true);
+        self.taken_up_space.forget(network_id);
         let _ = registry.remove_component_kind(entity_id, ComponentKind::HitVolume);
         self.enemy_presentation
             .retiring

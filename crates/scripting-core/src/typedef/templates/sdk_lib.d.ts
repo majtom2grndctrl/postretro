@@ -1270,8 +1270,8 @@
   export type StyleRangeEntry = { upTo?: number; color?: WidgetColor; pulse?: { periodMs: number }; flash?: { durationMs: number } };
   /** Continuous value-to-style map for text, panel, and bar widgets. Values are normalized by `max`; entries are evaluated in order, and bars commonly use `max: 1.0` because they style their displayed fill fraction. */
   export type StyleRangesProp = { max: number; entries: StyleRangeEntry[] };
-  /** 9-slice border descriptor. `texture` names a UI texture asset; `slice` is `[left, top, right, bottom]` in source pixels; `tint` is an inline color or theme token. */
-  export type BorderProp = { texture: string; slice: [number, number, number, number]; tint: WidgetColor };
+  /** 9-slice border descriptor. `texture` names a UI image; `slice` is `[left, top, right, bottom]` in texture pixels; `tint` multiplies every texel. `scale` is layout pixels per texture pixel, default 1. `drawCenter: false` skips the texture's middle region so `fill` shows. */
+  export type BorderProp = { texture: string; slice: [number, number, number, number]; tint: WidgetColor; scale?: number; drawCenter?: boolean };
   /** Per-direction focus-neighbor overrides. Each set direction names the widget id focus should jump to, bypassing automatic spatial/linear focus search for that direction. */
   export type FocusNeighborsProp = { up?: string; down?: string; left?: string; right?: string };
   /** Hold-to-repeat timing in milliseconds. Used by repeatable buttons and container nav-repeat policies: wait `initialDelayMs`, then fire every `intervalMs` while held. */
@@ -1428,6 +1428,8 @@
   export function defineMapCatalog(entries: ModMapEntry[]): ModMapEntry[];
   /** Pure identity builder for reusable first-person weapon placement data. The returned descriptor may be shared by weapon `placement` fields and `defineMod({ defaultWeaponPlacement })`; it performs no FFI or registration. */
   export function defineWeaponPlacement(desc: WeaponPlacementDescriptor): WeaponPlacementDescriptor;
+  /** Pure identity builder for a reusable first-person motion profile. The returned descriptor may be shared by weapon `viewmodelMotion` fields and `defineMod({ defaultViewmodelMotion })`; it performs no FFI or registration. */
+  export function defineViewmodelMotion(desc: ViewmodelMotionDescriptor): ViewmodelMotionDescriptor;
   /** Pure identity builder for a trigger-pool declaration returned from a level or mod manifest. Engine parsing owns arming validation. */
   export function defineTriggerPool(pool: TriggerPoolDescriptor): TriggerPoolDescriptor;
 

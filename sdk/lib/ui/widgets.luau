@@ -467,8 +467,29 @@ local function validateBorder(value: any, factory: string): any
   end
   for i = 1, 4 do
     requireFiniteNumber(value.slice[i], `border.slice[{i}]`, factory)
+    if value.slice[i] < 0 then
+      error(`{factory}: \`border.slice[{i}]\` must be non-negative`)
+    end
   end
-  return { texture = value.texture, slice = value.slice, tint = requireColor(value.tint, "border.tint", factory) }
+  local out: any = {
+    texture = value.texture,
+    slice = value.slice,
+    tint = requireColor(value.tint, "border.tint", factory),
+  }
+  if value.scale ~= nil then
+    requireFiniteNumber(value.scale, "border.scale", factory)
+    if value.scale <= 0 then
+      error(`{factory}: \`border.scale\` must be greater than zero`)
+    end
+    out.scale = value.scale
+  end
+  if value.drawCenter ~= nil then
+    if type(value.drawCenter) ~= "boolean" then
+      error(`{factory}: \`border.drawCenter\` must be a boolean`)
+    end
+    out.drawCenter = value.drawCenter
+  end
+  return out
 end
 UiWidgetsSdk.validateBorder = validateBorder
 

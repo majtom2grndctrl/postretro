@@ -117,6 +117,31 @@ fn compile_dev_map_by(
     map
 }
 
+/// Compile `content/dev/start-script.ts`, once per test binary, before a
+/// headless run of that mod. A debug engine recompiles it on every run. A release
+/// engine runs the `start-script.js` it finds, which git ignores: missing from a
+/// fresh checkout, and out of date after an edit.
+#[cfg(not(debug_assertions))]
+#[allow(dead_code)]
+pub(super) fn compile_dev_start_script(workspace: &Path) {
+    static COMPILED: std::sync::Once = std::sync::Once::new();
+    COMPILED.call_once(|| {
+        let compile = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+            .args(["run", "--quiet", "-p", "postretro-script-compiler"])
+            .args(["--bin", "scripts-build", "--"])
+            .args(["--in", "content/dev/start-script.ts"])
+            .args(["--out", "content/dev/start-script.js"])
+            .current_dir(workspace)
+            .output()
+            .expect("launch scripts-build");
+        assert!(
+            compile.status.success(),
+            "dev start script compile failed\nstderr:\n{}",
+            String::from_utf8_lossy(&compile.stderr),
+        );
+    });
+}
+
 /// The capture child for `scene_path`, run from the workspace root.
 ///
 /// Static capture accepts streamed SH (ids 49/50, which `prl-build` emits for

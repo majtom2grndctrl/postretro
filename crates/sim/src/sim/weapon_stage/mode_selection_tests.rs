@@ -33,8 +33,9 @@ fn action(trigger: &str, recovery: f32, count: usize) -> Value {
     json!({"trigger":trigger,"recoveryMs":recovery,"steps":steps})
 }
 
+/// A hitscan weapon that switches instantly unless `descriptor` says otherwise.
 fn weapon(mut descriptor: Value) -> WeaponComponent {
-    let base = json!({"damage":10.0,"range":100.0,"resolution":"hitscan","primary":action("press", 100.0, 1)});
+    let base = json!({"damage":10.0,"range":100.0,"resolution":"hitscan","primary":action("press", 100.0, 1),"lowerMs":0,"raiseMs":0});
     let object = descriptor.as_object_mut().unwrap();
     for (key, value) in base.as_object().unwrap() {
         object.entry(key.clone()).or_insert(value.clone());

@@ -5,6 +5,7 @@
 //! boundary.
 
 pub mod actions;
+pub mod border;
 pub mod core_root;
 pub mod demo;
 pub mod descriptor;
@@ -19,6 +20,7 @@ pub mod tree;
 pub mod tree_asset;
 pub mod ui_texture;
 
+pub use border::UiBorder;
 pub use core_root::CoreRoot;
 pub use output::{
     UiDrawList, UiInstance, UiReadSnapshot, UiRingInstance, UiText, UiTextShadow, UiTreeEntry,

@@ -2,6 +2,7 @@ import { activation, defineEntity, defineWeaponPlacement } from "postretro";
 import { explosive, plasma } from "./damage-types";
 
 const PLASMA_RIFLE_MODEL = "models/cyberpunk_weapons/rpg/model.gltf";
+const ROCKET_MODEL = "models/projectiles/rocket/model.gltf";
 const ROCKET_LAUNCHER_MODEL = "models/cyberpunk_weapons/sci_fi_weapon/model.gltf";
 
 const plasmaRiflePlacement = defineWeaponPlacement({
@@ -117,13 +118,12 @@ export const referenceRocketEntity = defineEntity({
         // (maps/ghost-links.map). The plasma bolt does not.
         ghost: true,
         visual: {
-          // The rocket-launcher model is the model-body fixture;
-          // the trailing smoke makes the separate body + trail forms obvious.
-          body: { kind: "model", model: ROCKET_LAUNCHER_MODEL },
+          body: { kind: "model", model: ROCKET_MODEL },
           light: {
-            color: [1.0, 0.65, 0.25],
+            color: [0.94386, 0.79851, 0.47873],
             intensity: 1.5,
             falloffRange: 12.0,
+            flicker: true,
           },
           // A larger warm shockwave expands as it fades.
           impactLight: {
@@ -136,12 +136,13 @@ export const referenceRocketEntity = defineEntity({
             sprite: "smoke_puff/smoke_puff_00.png",
             rate: 60.0,
             lifetime: 1.75,
-            spread: 1.75,
-            velocity: [0.8, 0.4, 0.2],
+            spread: 0.55,
+            velocity: [0.3, 0.15, 0.08],
             buoyancy: 0.03,
             drag: 1.0,
-            sizeOverLifetime: [0.33, 1.5, 2.5],
-            opacityOverLifetime: [0.9, 0.3, 0.0],
+            // Keep fresh puffs small around the rocket. Older smoke expands behind it.
+            sizeOverLifetime: [0.12, 0.24, 0.38, 1.5, 2.5],
+            opacityOverLifetime: [0.24, 0.3, 0.0],
             color: [0.9, 0.9, 0.9],
             spinRate: -1.5,
           },

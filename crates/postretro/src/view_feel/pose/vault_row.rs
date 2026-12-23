@@ -7,15 +7,10 @@ use postretro_foundation::{LedgeFocus, VaultPoseRow};
 use postretro_physics::movement::vault_path_ms;
 
 use super::PoseValues;
+use crate::view_feel::presented_weight::{Cycle, CycleWeight, EaseShares, WeightFrame};
 
-/// Shortest ease back to neutral, seconds, after a vault ends with weight
-/// left: an early end, or the end of a vault whose `easeOut` is 0. A longer
-/// one comes from the climb's time × `easeOut`.
-pub(super) const MIN_RELEASE_S: f32 = 0.1;
-
-/// Progress drop, as a share of the vault, that reads as a new vault rather
-/// than a reconcile nudging the current one.
-const RESTART_PROGRESS_DROP: f32 = 0.05;
+#[cfg(test)]
+pub(super) use crate::view_feel::presented_weight::MIN_RELEASE_S;
 
 /// Floor on the eye's horizontal distance to the landing spot, metres. As the
 /// eye passes over the landing spot the distance goes to 0 and the ledge line
@@ -70,21 +65,13 @@ impl VaultViewInput {
 /// Render-side integrator for the vault row. Not tick state.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(super) struct VaultRowState {
-    /// Weight presented last frame, before the view-feel scale.
-    weight: f32,
+    /// The row's timing, before the view-feel scale.
+    weight: CycleWeight,
     /// Values presented last frame, unweighted and unscaled: a release fades
     /// these, since the vault's geometry is gone once it ends.
     values: PoseValues,
-    /// Progress last frame, while vaulting.
-    progress: Option<f32>,
-    /// The weight and values a release started from, and how long it has run.
-    release_from: f32,
+    /// The values a release started from.
     release_values: PoseValues,
-    release_elapsed_s: f32,
-    release_s: f32,
-    /// Time since the pose started following this vault, seconds: the ease-in
-    /// from neutral a vault that appears already in progress takes.
-    join_elapsed_s: f32,
     /// Ledge focus reference, degrees: the aim pitch the pose's first frame on
     /// this vault rendered, plus the row's literal pitch.
     pub(super) reference_deg: f32,
@@ -93,125 +80,63 @@ pub(super) struct VaultRowState {
     pub(super) focus_deg: f32,
 }
 
-/// The vault row's timing for one frame, before its values are known: the
-/// live vault's and the release's weights, unscaled.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct VaultWeights {
-    live: f32,
-    release: f32,
-    /// A zero-length frame: weights and values hold.
-    hold: bool,
+fn ease_shares(row: &VaultPoseRow) -> EaseShares {
+    EaseShares {
+        ease_in: row.ease_in,
+        ease_out: row.ease_out,
+    }
 }
 
-/// Weight of the held pose at `progress`: up over the first `ease_in` share,
-/// held, down over the last `ease_out` share to exactly 0 at the end. Both
-/// ramps are smoothsteps, so the pose starts and settles with no velocity
-/// step. A zero `ease_in` starts at full weight; a zero `ease_out` holds full
-/// weight to the end, and the release that follows the vault's end
-/// ([`MIN_RELEASE_S`]) eases it back.
+#[cfg(test)]
 pub(super) fn envelope(row: &VaultPoseRow, progress: f32) -> f32 {
-    let up = if row.ease_in > 0.0 {
-        smoothstep(progress / row.ease_in)
-    } else {
-        1.0
-    };
-    let down = if row.ease_out > 0.0 {
-        smoothstep((1.0 - progress) / row.ease_out)
-    } else {
-        1.0
-    };
-    up.min(down)
-}
-
-fn smoothstep(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
+    ease_shares(row).envelope(progress)
 }
 
 /// Advance the row's timing by one frame and take a ledge-focus reference when
 /// the pose starts following a vault.
 ///
-/// While `vaulting` is set the live weight is the envelope at the presented
-/// progress, so it tracks the climb itself rather than a timer. Every other
-/// way out — an abort, death, a reconcile that ends the vault with no edge —
-/// starts a release: the presented weight and values ease to 0 on a
-/// smoothstep over the climb's time × `easeOut`, at least [`MIN_RELEASE_S`].
-/// A descriptor refresh clears the state instead (`clear_state_effects`).
-///
-/// A vault the pose was not following — one that starts, one a reconcile or
-/// a mid-vault reset shows already in progress, or a rewind past
-/// [`RESTART_PROGRESS_DROP`] read as a new vault — eases in from neutral over
-/// the climb's time × `easeIn`, and takes the reference from this frame's
-/// `aim_pitch_deg`. The ramp counts this frame, so it never holds back a vault
-/// that started this frame. A zero-length frame still marks the join and takes
-/// the reference, but holds the weights.
+/// While `vaulting` is set the live weight tracks the climb itself, not a
+/// timer. Every other way out (an abort, death, a reconcile that ends the vault
+/// with no edge) releases the presented weight and values. A vault the pose was
+/// not following takes the reference from this frame's `aim_pitch_deg`, on a
+/// zero-length frame too. A descriptor refresh clears the state instead
+/// (`clear_state_effects`).
 pub(super) fn advance(
     row: &VaultPoseRow,
     vaulting: Option<VaultViewInput>,
     aim_pitch_deg: f32,
     state: &mut VaultRowState,
     frame_dt: f32,
-) -> VaultWeights {
-    let rewound = match (vaulting, state.progress) {
-        (Some(input), Some(last)) => input.progress < last - RESTART_PROGRESS_DROP,
-        _ => false,
-    };
-    let joined = rewound || (vaulting.is_some() && state.progress.is_none());
-    let ended = vaulting.is_none() && state.progress.is_some();
-    if rewound || ended {
-        state.release_from = state.weight;
+) -> WeightFrame {
+    let climb = vaulting.map(|input| Cycle {
+        progress: input.progress,
+        length_s: input.path_s,
+        shares: ease_shares(row),
+    });
+    let frame = state.weight.advance(climb, frame_dt);
+    if frame.released {
         state.release_values = state.values;
-        state.release_elapsed_s = 0.0;
     }
-    if joined {
-        state.join_elapsed_s = 0.0;
+    if frame.joined {
         state.reference_deg = aim_pitch_deg + row.channels.pitch;
         state.focus_deg = 0.0;
     }
-    if let Some(input) = vaulting {
-        state.release_s = (input.path_s * row.ease_out).max(MIN_RELEASE_S);
-    }
-    state.progress = vaulting.map(|input| input.progress);
-    let frame_dt = frame_dt.max(0.0);
-    state.release_elapsed_s += frame_dt;
-    state.join_elapsed_s += frame_dt;
-    let release = if state.release_s > 0.0 {
-        state.release_from * (1.0 - smoothstep(state.release_elapsed_s / state.release_s))
-    } else {
-        0.0
-    };
-    let live = match vaulting {
-        Some(input) => {
-            let ease_in_s = input.path_s * row.ease_in;
-            let join = if ease_in_s > 0.0 {
-                smoothstep(state.join_elapsed_s / ease_in_s)
-            } else {
-                1.0
-            };
-            envelope(row, input.progress).min(join)
-        }
-        None => 0.0,
-    };
-    VaultWeights {
-        live,
-        release,
-        hold: frame_dt == 0.0,
-    }
+    frame.weight
 }
 
-/// The row's presented weight and values this frame, recorded for the next.
+/// The row's presented weight and values this frame, the values recorded for the
+/// next.
 ///
-/// A release and a live vault overlapping present the larger weight with the
-/// two value sets blended by their weights, so a re-vault at a different ledge
-/// or a rewind never steps; equal value sets present exactly as one.
-/// `live_values` carries this frame's ledge focus in its pitch.
+/// A release and a live vault overlapping blend the two value sets by their
+/// weights, so a re-vault at a different ledge or a rewind never steps; equal
+/// value sets present exactly as one. `live_values` carries this frame's ledge
+/// focus in its pitch.
 pub(super) fn present(
-    weights: VaultWeights,
+    weights: WeightFrame,
     live_values: PoseValues,
     state: &mut VaultRowState,
 ) -> (f32, PoseValues) {
     if !weights.hold {
-        state.weight = weights.live.max(weights.release);
         state.values = blend(
             weights.release,
             state.release_values,
@@ -219,28 +144,27 @@ pub(super) fn present(
             live_values,
         );
     }
-    (state.weight, state.values)
+    (weights.presented, state.values)
 }
 
 /// The row's weight and blended eye drop this frame, before the line is
 /// measured: eye drop never depends on focus, so its blend is known early.
 pub(super) fn eye_drop(
-    weights: VaultWeights,
+    weights: WeightFrame,
     live_eye_drop: f32,
     state: &VaultRowState,
 ) -> (f32, f32) {
-    if weights.hold {
-        return (state.weight, state.values.eye_drop);
-    }
-    (
-        weights.live.max(weights.release),
+    let drop = if weights.hold {
+        state.values.eye_drop
+    } else {
         blend_channel(
             weights.release,
             state.release_values.eye_drop,
             weights.live,
             live_eye_drop,
-        ),
-    )
+        )
+    };
+    (weights.presented, drop)
 }
 
 fn blend(w_a: f32, a: PoseValues, w_b: f32, b: PoseValues) -> PoseValues {

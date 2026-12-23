@@ -341,6 +341,7 @@ pub(super) fn install_skinned_model(renderer: &mut Renderer, handle: &str, quads
         submeshes: vec![Submesh {
             material_key: "0".repeat(64),
             emissive_strength: 0.0,
+            emissive_flicker: false,
             indices: 0..index_count,
         }],
         joint_zones: vec![None],

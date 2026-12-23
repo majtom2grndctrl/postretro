@@ -207,6 +207,7 @@ mod tests {
                 radius: 0.4,
                 half_height: 0.8,
                 eye_height: 0.5,
+                spacing_radius: Some(0.6),
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -612,6 +613,7 @@ mod tests {
             TuningPayload::new(payload.movement, payload.wieldables, payload.environment)
         );
         let movement = decoded.movement.unwrap();
+        assert_eq!(movement.capsule.spacing_radius, Some(0.6));
         assert!((movement.knockback.air_drag - 3.0).abs() < 1.0e-6);
         assert!((movement.knockback.control - 0.4).abs() < 1.0e-6);
         let dash = movement.dash.as_ref().unwrap();

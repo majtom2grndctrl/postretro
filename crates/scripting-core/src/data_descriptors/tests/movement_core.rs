@@ -689,3 +689,58 @@ fn lua_ground_friction_rejects_negative_and_non_finite_values() {
         );
     }
 }
+
+#[test]
+fn movement_spacing_radius_is_optional_positive_and_reads_the_same_in_both_languages() {
+    let capsule = |js_field: &str, lua_field: &str| {
+        let js = format!(
+            r#"({{
+                canonicalName: "player",
+                components: {{ movement: {{
+                    capsule: {{ radius: 0.4, halfHeight: 0.8, eyeHeight: 0.5{js_field} }},
+                    ground: {{ speed: {{ walk: 7.0, run: 11.0, crouch: 3.0 }}, accel: 10.0, stepHeight: 0.3, maxSlope: 45.0 }},
+                    air: {{ forwardSteer: 0.0, accel: 0.7, maxControlSpeed: 0.5, bunnyHop: false, jumps: 0, jumpVelocity: 5.5, jumpCeiling: 0.0 }},
+                    fall: {{ terminalVelocity: 40.0 }}
+                }} }}
+            }})"#
+        );
+        let lua = format!(
+            r#"return {{
+                canonicalName = "player",
+                components = {{ movement = {{
+                    capsule = {{ radius = 0.4, halfHeight = 0.8, eyeHeight = 0.5{lua_field} }},
+                    ground = {{ speed = {{ walk = 7.0, run = 11.0, crouch = 3.0 }}, accel = 10.0, stepHeight = 0.3, maxSlope = 45.0 }},
+                    air = {{ forwardSteer = 0.0, accel = 0.7, maxControlSpeed = 0.5, bunnyHop = false, jumps = 0, jumpVelocity = 5.5, jumpCeiling = 0.0 }},
+                    fall = {{ terminalVelocity = 40.0 }}
+                }} }}
+            }}"#
+        );
+        let read = |descriptor: Result<EntityTypeDescriptor, DescriptorError>| {
+            descriptor.map(|descriptor| descriptor.movement.unwrap().capsule)
+        };
+        let from_js = read(eval_js(&js, |ctx, v| entity_descriptor_from_js(ctx, v)));
+        let from_lua = read(eval_lua(&lua, entity_descriptor_from_lua));
+        assert_eq!(from_js, from_lua);
+        from_js
+    };
+
+    let absent = capsule("", "").unwrap();
+    assert_eq!(absent.spacing_radius, None);
+    assert!(
+        serde_json::to_value(&absent)
+            .unwrap()
+            .get("spacing_radius")
+            .is_none(),
+        "an unauthored reach adds no bytes to the tuning payload"
+    );
+    let authored = capsule(", spacingRadius: 0.75", ", spacingRadius = 0.75").unwrap();
+    assert_eq!(authored.spacing_radius, Some(0.75));
+    for (js, lua) in [("0", "0"), ("-1", "-1"), ("Infinity", "math.huge")] {
+        let error = capsule(
+            &format!(", spacingRadius: {js}"),
+            &format!(", spacingRadius = {lua}"),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("spacingRadius"), "{error}");
+    }
+}

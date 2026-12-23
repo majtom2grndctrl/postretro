@@ -135,6 +135,7 @@ fn respawn_conditioned_o33_admits_start_in_new_state_and_turns_its_aim_before_on
                 postretro_collision::EnvironmentView::level_only(0.0),
                 DT,
                 ARRIVAL,
+                &[],
                 |_| false,
             );
             assert!(

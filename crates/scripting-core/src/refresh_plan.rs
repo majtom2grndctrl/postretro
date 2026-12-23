@@ -584,6 +584,7 @@ mod tests {
                 credit_source: None,
                 viewmodel: None,
                 placement: None,
+                viewmodel_motion: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,
@@ -692,6 +693,7 @@ mod tests {
                     radius,
                     half_height,
                     eye_height,
+                    spacing_radius: None,
                 },
                 ground: GroundParams {
                     speed: SpeedParams {

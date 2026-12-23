@@ -71,6 +71,14 @@ fn skinned_material(
         emissive = sample_post_retro(emissive_texture, aniso_sampler, in.uv, ddx, ddy).rgb
             * material.emissive_strength;
     }
+    if material.emissive_flicker != 0u {
+        // Match the pulse sampled by LightComponent::for_projectile. A small
+        // UV wave moves the hottest patch without changing the shared pulse.
+        let cycle = fract(camera.time) * 6.2831853;
+        let pulse = 0.55 + 0.33 * sin(3.0 * cycle) + 0.12 * sin(7.0 * cycle + 0.8);
+        let detail = 0.94 + 0.06 * sin(11.0 * cycle + 18.0 * in.uv.x - 12.0 * in.uv.y);
+        emissive *= pulse * detail;
+    }
     return SkinnedMaterial(n, spec_point, spec, emissive);
 }
 

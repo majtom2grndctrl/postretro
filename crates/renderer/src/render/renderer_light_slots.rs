@@ -3535,6 +3535,7 @@ mod tests {
             dynamic_shadow_visible: false,
             mirror: postretro_render_cpu::mesh_instances::MirrorReach::Hidden,
             ghost_look: None,
+            skips_near_dissolve: false,
         };
         let planned_outside = PlannedInstance {
             transform: glam::Mat4::from_translation(Vec3::new(20.0, 0.0, 0.0)),

@@ -155,6 +155,12 @@ pub struct CapsuleParams {
     /// tick to derive eye position. Must lie in `(0, half_height + radius]` —
     /// the upper bound is the top of the capsule.
     pub eye_height: f32,
+    /// How far the model's head and chest reach from its centre, in meters, for
+    /// the distance teammates keep. Never a collision size. `None`, or less than
+    /// `radius`, is `radius`. Skipped when absent, so a descriptor without it
+    /// encodes as it did before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing_radius: Option<f32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

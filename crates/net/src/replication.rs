@@ -94,6 +94,9 @@ pub struct EntitySnapshot {
     pub presentation_binding: Option<WirePresentationBinding>,
     /// A change advances the baseline even when the body's pose is unchanged.
     pub rays_pass: bool,
+    /// The space the entity takes up now; a change advances the baseline, as
+    /// `rays_pass` does.
+    pub takes_up_space: Option<crate::wire::WireSpacedBody>,
 }
 
 impl EntitySnapshot {
@@ -113,6 +116,7 @@ impl EntitySnapshot {
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
+            takes_up_space: None,
         }
     }
 }
@@ -151,6 +155,7 @@ struct EntityState {
     projectile_presentation: Option<WireProjectilePresentation>,
     presentation_binding: Option<WirePresentationBinding>,
     rays_pass: bool,
+    takes_up_space: Option<crate::wire::WireSpacedBody>,
 }
 
 /// A despawned entity awaiting per-client tombstone acks. Held until every client
@@ -850,6 +855,7 @@ mod tests {
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
+            takes_up_space: None,
         }
     }
 
@@ -983,6 +989,59 @@ mod tests {
                 presentation_binding: None,
                 ..
             })
+        ));
+    }
+
+    #[test]
+    fn losing_taken_up_space_alone_emits_a_delta_until_acked() {
+        let space = Some(crate::wire::WireSpacedBody {
+            order: 3,
+            radius: 0.35,
+            reach: 0.35,
+            half_extent: 0.9,
+            player: false,
+        });
+        let mut server = ServerReplication::new();
+        let mut body = entity(1, vec![transform(0.0)]);
+        body.takes_up_space = space;
+        server.ingest_tick(vec![body.clone()]);
+        server.register_client(CLIENT_A);
+        let first = server.encode_for_client(CLIENT_A, 1).unwrap();
+        let Some(EntityRecord::FullBaseline {
+            baseline_id,
+            takes_up_space,
+            ..
+        }) = record_for(&first, 1)
+        else {
+            panic!("a late join receives a full baseline");
+        };
+        assert_eq!(takes_up_space, space);
+        server.apply_ack(CLIENT_A, first.sequence, &[(1, baseline_id)], &[]);
+        server.ingest_tick(vec![body.clone()]);
+        let unchanged = server.encode_for_client(CLIENT_A, 2).unwrap();
+        assert!(unchanged.records.is_empty());
+
+        // Dying in place changes nothing else about the body.
+        body.takes_up_space = None;
+        server.ingest_tick(vec![body.clone()]);
+        // The first delta is lost, so the change is sent again.
+        for tick in 3..5 {
+            let changed = server.encode_for_client(CLIENT_A, tick).unwrap();
+            assert!(matches!(
+                record_for(&changed, 1),
+                Some(EntityRecord::Delta {
+                    takes_up_space: None,
+                    ..
+                })
+            ));
+        }
+
+        server.ingest_tick(Vec::new());
+        let removed = server.encode_for_client(CLIENT_A, 5).unwrap();
+        assert!(removed.records[0].takes_up_space.is_none());
+        assert!(matches!(
+            record_for(&removed, 1),
+            Some(EntityRecord::Despawn { .. })
         ));
     }
 
@@ -1969,6 +2028,7 @@ mod tests {
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
+            takes_up_space: None,
         }
     }
 
@@ -2034,6 +2094,7 @@ mod tests {
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
+            takes_up_space: None,
         }]);
 
         let snap = server.encode_for_client(CLIENT_A, 60).unwrap();
@@ -2153,6 +2214,7 @@ mod tests {
             projectile_presentation: None,
             presentation_binding: None,
             rays_pass: false,
+            takes_up_space: None,
         }]);
 
         let snap = server.encode_for_client(CLIENT_A, 60).unwrap();

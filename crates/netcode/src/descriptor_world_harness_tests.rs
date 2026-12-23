@@ -39,6 +39,7 @@ pub(super) fn wieldable_descriptor() -> WeaponDescriptor {
         credit_source: None,
         viewmodel: None,
         placement: None,
+        viewmodel_motion: None,
         muzzle_offset: None,
         resource: None,
         lower_ms: 0,
@@ -260,6 +261,7 @@ fn descriptor_hit_credits_owner_and_despawns(meshless: bool) {
             radius: 0.35,
             half_height: 0.9,
             eye_height: 1.1,
+            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {

@@ -103,6 +103,7 @@ fn staged_manifest_result(
             audio: Default::default(),
             switching: Default::default(),
             default_weapon_placement: None,
+            default_viewmodel_motion: None,
             entities: Vec::new(),
             factions: Default::default(),
             sentiment: Vec::new(),

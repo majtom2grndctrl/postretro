@@ -714,6 +714,7 @@ mod tests {
                 radius: 0.4,
                 half_height: 0.8,
                 eye_height: 0.5,
+                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -804,6 +805,7 @@ mod tests {
             credit_source: Some(canonical_name.to_string()),
             viewmodel: None,
             placement: None,
+            viewmodel_motion: None,
             muzzle_offset: None,
             resource: Some(WeaponResource::Ammo(AmmoResource {
                 ammo_type: "cells".to_string(),
@@ -945,6 +947,7 @@ mod tests {
                 credit_source: Some(canonical_name.to_string()),
                 viewmodel: None,
                 placement: None,
+                viewmodel_motion: None,
                 muzzle_offset: None,
                 resource: Some(WeaponResource::Ammo(AmmoResource {
                     ammo_type: "cells".to_string(),

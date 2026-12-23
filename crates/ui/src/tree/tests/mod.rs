@@ -9,6 +9,7 @@ mod aspect;
 mod background;
 mod bar;
 mod binding;
+mod border;
 mod focus;
 mod font_weight;
 mod gating;

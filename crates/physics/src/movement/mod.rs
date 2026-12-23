@@ -4,6 +4,7 @@
 use glam::{Vec2, Vec3};
 
 pub mod agent_motion;
+pub mod body_spacing;
 mod carry;
 pub mod seam_arrival;
 pub mod teleport;
@@ -17,6 +18,7 @@ mod life_capabilities;
 mod mover_carry;
 pub mod overlap_check;
 mod push;
+mod shove_ledge;
 mod substrate;
 pub mod swept;
 mod swim_transition;
@@ -27,12 +29,13 @@ pub use push::steady_drift_velocity;
 pub use vault_path::{vault_clock, vault_path_ms, vault_path_ticks};
 
 use crate::collision::moving::CombinedCollisionWorld;
+use crate::movement::body_spacing::{NearBody, Spacing, sweep_spaced};
 use crate::movement::carry::CarryRule;
 use crate::movement::dispatch::{
     apply_environment_transition, apply_vault_entry, dispatch_state_intent,
 };
 use crate::movement::environment::resolve_at_tick_start;
-use crate::movement::substrate::{advance_forgiveness, derive_jump_edges, integrate_collision};
+use crate::movement::substrate::{advance_forgiveness, derive_jump_edges};
 use postretro_collision::EnvironmentView;
 use postretro_foundation::{GroundRef, MovementState, MovementStateKind, PlayerMovementComponent};
 
@@ -254,6 +257,7 @@ pub fn tick_with_immersion(
         environment,
         dt,
         position,
+        &[],
         |index| world.static_world.teleporters.records()[index].enabled_on_spawn,
     );
     (position, events, immersion.immersion)
@@ -264,7 +268,9 @@ pub fn tick_with_immersion(
 /// plus the installed volumes; the tick resolves it once, at the tick-start
 /// `position`, and hands the result to the state intent, which never queries it.
 /// `armed` reports whether teleporter `index` (map order) is armed this tick;
-/// callers read the installed armed state, so all three agree.
+/// callers read the installed armed state, so all three agree. `bodies` are the
+/// players and NPCs near this pawn that take up space, where they stood when the
+/// tick began ([`body_spacing::NearBodies`]).
 ///
 /// Also returns the tick's resolved immersion (0..=1): the tick-start resolve
 /// the state intent used, after any swim entry re-resolved it for the standing
@@ -279,6 +285,7 @@ pub fn tick_with_immersion_and_armed(
     environment: EnvironmentView<'_>,
     dt: f32,
     position: Vec3,
+    bodies: &[NearBody],
     armed: impl FnMut(usize) -> bool,
 ) -> (
     Vec3,
@@ -457,10 +464,19 @@ pub fn tick_with_immersion_and_armed(
         component.jump_buffer_timer_ms = component.jump_buffer_ms;
     }
 
+    // Body spacing limits the whole recomposed velocity, so walking, dashing,
+    // sliding and knockback all stop at another body. A vault's path was probed
+    // clear of the world and ignores bodies.
+    let spacing = if vaulting || bodies.is_empty() {
+        Spacing::default()
+    } else {
+        body_spacing::space_player(component, position, bodies, dt)
+    };
+
     // 7 + 8. Shared physics substrate: sweep-and-slide, step-up, floor-push,
     // ground-stick, and collision-state/landing resolution. States change
     // intent (steps 1–6 above), not collision.
-    let (current_pos, substrate) = integrate_collision(
+    let (current_pos, substrate) = sweep_spaced(
         component,
         &collision,
         dt,
@@ -468,6 +484,7 @@ pub fn tick_with_immersion_and_armed(
         previous_ground,
         carry_ground,
         events.jumped || launched || left_ground,
+        spacing,
     );
 
     events.static_overlap = resize_overlap.or_else(|| {
@@ -544,6 +561,8 @@ pub fn tick_with_immersion_and_armed(
 }
 
 #[cfg(test)]
+mod body_spacing_tests;
+#[cfg(test)]
 mod environment_tests;
 #[cfg(test)]
 mod friction_tests;
@@ -595,6 +614,7 @@ mod tests {
                 radius: 0.4,
                 half_height: 0.8,
                 eye_height: 0.5,
+                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {

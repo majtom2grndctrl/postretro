@@ -74,6 +74,7 @@ const ALL_KINDS: [ComponentKind; ComponentKind::COUNT] = [
     ComponentKind::Seam,
     ComponentKind::StatusPresence,
     ComponentKind::EmissiveVolume,
+    ComponentKind::WeaponSpeed,
 ];
 
 /// Snake_case name for a component kind, matching `ComponentValue`'s serde
@@ -117,6 +118,7 @@ fn component_kind_snake(kind: ComponentKind) -> &'static str {
         ComponentKind::Seam => "seam",
         ComponentKind::StatusPresence => "status_presence",
         ComponentKind::EmissiveVolume => "emissive_volume",
+        ComponentKind::WeaponSpeed => "weapon_speed",
     }
 }
 
@@ -516,6 +518,13 @@ mod tests {
             ),
             ComponentKind::EmissiveVolume => ComponentValue::EmissiveVolume(
                 postretro_entities::EmissiveVolumeComponent::authored(0.0, 1.0, [1.0, 0.5, 0.0]),
+            ),
+            ComponentKind::WeaponSpeed => ComponentValue::WeaponSpeed(
+                postretro_entities::components::weapon_speed::WeaponSpeedComponent {
+                    descriptor: Some("player".to_string()),
+                    switch: 1.5,
+                    reload: 1.0,
+                },
             ),
             ComponentKind::Immersion => ComponentValue::Immersion(
                 postretro_entities::components::immersion::ImmersionComponent {

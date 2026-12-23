@@ -305,8 +305,12 @@ impl App {
                     );
                     // The committed vocabulary and descriptors are live now.
                     // Spawns before the next level install evaluate layer
-                    // parameters against them, not the previous commit's.
+                    // parameters and weapon speeds against them, not the
+                    // previous commit's.
                     postretro_sim::sim::defense_parameters::DefenseParameters::install(
+                        &session.scripting.script_ctx,
+                    );
+                    postretro_sim::sim::weapon_speeds::WeaponSpeeds::install(
                         &session.scripting.script_ctx,
                     );
                     // The commit replaces the mod's `occupancy` references whole,
@@ -342,6 +346,15 @@ impl App {
             if committed && self.has_installed_level() {
                 self.rebuild_reactions_after_staged_commit();
                 self.refresh_respawn_placements();
+            }
+            // Live wielders take the reloaded speeds now, even in a frame that
+            // runs no tick. After the subscriber rebuild, which binds the
+            // expressions again: each binding warns once per fault, and one
+            // reload must warn once.
+            if committed && let Some(session) = self.session.as_ref() {
+                postretro_sim::sim::weapon_speeds::reevaluate_weapon_speeds(
+                    &mut session.scripting.script_ctx.registry.borrow_mut(),
+                );
             }
             if committed {
                 // A reload that declares, drops or reorders fluids re-resolves

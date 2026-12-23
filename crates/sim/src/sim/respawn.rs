@@ -169,6 +169,7 @@ pub(super) fn drain(ctx: &ScriptCtx, registry: &mut EntityRegistry) -> Vec<Arriv
             set_health_absolute(registry, pawn, health);
         }
         postretro_entities::components::defense_layers::refill_layers_on_respawn(registry, pawn);
+        postretro_entities::components::weapon_speed::evaluate_weapon_speeds_now(registry, pawn);
         // Statuses are transient: a respawned pawn arrives with none.
         registry.clear_statuses(pawn);
         crate::scripting_systems::health::cancel_owned_weapon_activations(registry, pawn);

@@ -37,6 +37,7 @@ pub mod touchable;
 pub mod trigger_volume;
 pub mod weapon;
 pub mod weapon_resource;
+pub mod weapon_speed;
 pub mod wieldable_state;
 
 pub mod map_ordinal;

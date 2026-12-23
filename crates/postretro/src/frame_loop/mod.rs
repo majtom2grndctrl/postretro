@@ -871,6 +871,13 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                     &mut script_ctx.registry.borrow_mut(),
                 );
             }
+            // Before any lane of this tick can begin a switch or a reload.
+            {
+                let _scope = sim_cpu.scope(postretro_sim::sim::cpu_stages::SimStage::WeaponSpeeds);
+                postretro_sim::sim::weapon_speeds::evaluate_weapon_speeds(
+                    &mut script_ctx.registry.borrow_mut(),
+                );
+            }
             let mut resolved_remote_commands = app.host_resolve_remote_commands(tick_dt);
             let local_pawn = script_ctx.registry.borrow().local_player_movement_pawn();
             let (started_tick, respawn_turns) = sim::finish_tick_start(

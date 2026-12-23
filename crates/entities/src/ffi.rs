@@ -190,6 +190,7 @@ fn component_kind_name(k: ComponentKind) -> &'static str {
         ComponentKind::Seam => "seam",
         ComponentKind::StatusPresence => "status_presence",
         ComponentKind::EmissiveVolume => "emissive_volume",
+        ComponentKind::WeaponSpeed => "weapon_speed",
     }
 }
 
@@ -285,6 +286,10 @@ impl<'js> FromJs<'js> for ComponentValue {
             "defense_layers" => Err(rquickjs::Exception::throw_type(
                 ctx,
                 "DefenseLayers component is engine-managed and not exposed to scripts",
+            )),
+            "weapon_speed" => Err(rquickjs::Exception::throw_type(
+                ctx,
+                "WeaponSpeed component is engine-managed and not exposed to scripts",
             )),
             "attack_pool" => Err(rquickjs::Exception::throw_type(
                 ctx,
@@ -444,6 +449,10 @@ impl<'js> IntoJs<'js> for ComponentValue {
                 ctx,
                 "DefenseLayers component is engine-managed and not exposed to scripts",
             )),
+            ComponentValue::WeaponSpeed(_) => Err(rquickjs::Exception::throw_type(
+                ctx,
+                "WeaponSpeed component is engine-managed and not exposed to scripts",
+            )),
             ComponentValue::AttackPool(_) => Err(rquickjs::Exception::throw_type(
                 ctx,
                 "AttackPool component is engine-managed and not exposed to scripts",
@@ -544,6 +553,9 @@ impl FromLua for ComponentValue {
             )),
             "defense_layers" => Err(mlua::Error::RuntimeError(
                 "DefenseLayers component is engine-managed and not exposed to scripts".to_string(),
+            )),
+            "weapon_speed" => Err(mlua::Error::RuntimeError(
+                "WeaponSpeed component is engine-managed and not exposed to scripts".to_string(),
             )),
             "attack_pool" => Err(mlua::Error::RuntimeError(
                 "AttackPool component is engine-managed and not exposed to scripts".to_string(),
@@ -666,6 +678,9 @@ impl IntoLua for ComponentValue {
             )),
             ComponentValue::DefenseLayers(_) => Err(mlua::Error::RuntimeError(
                 "DefenseLayers component is engine-managed and not exposed to scripts".to_string(),
+            )),
+            ComponentValue::WeaponSpeed(_) => Err(mlua::Error::RuntimeError(
+                "WeaponSpeed component is engine-managed and not exposed to scripts".to_string(),
             )),
             ComponentValue::AttackPool(_) => Err(mlua::Error::RuntimeError(
                 "AttackPool component is engine-managed and not exposed to scripts".to_string(),

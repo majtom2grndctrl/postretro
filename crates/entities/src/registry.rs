@@ -45,6 +45,7 @@ use crate::components::teleporter::TeleporterComponent;
 use crate::components::touchable::TouchableComponent;
 use crate::components::trigger_volume::TriggerVolumeComponent;
 use crate::components::weapon::WeaponComponent;
+use crate::components::weapon_speed::WeaponSpeedComponent;
 use crate::presentation_correction::PoseCorrection;
 use crate::provenance::DescriptorProvenance;
 use postretro_foundation::{
@@ -203,6 +204,9 @@ pub enum ComponentKind {
     /// brightness, colour and animation. Scripts address it through member
     /// handles and the `setEmissive*` primitives.
     EmissiveVolume = 31,
+    /// Host-owned switch and reload speeds of a wielder. Never replicated as a
+    /// component.
+    WeaponSpeed = 32,
 }
 
 impl ComponentKind {
@@ -244,6 +248,7 @@ impl ComponentKind {
             ComponentKind::Seam,
             ComponentKind::StatusPresence,
             ComponentKind::EmissiveVolume,
+            ComponentKind::WeaponSpeed,
         ];
         VARIANTS.len()
     };
@@ -325,6 +330,7 @@ pub enum ComponentValue {
     Seam(SeamComponent),
     StatusPresence(crate::components::statuses::StatusPresenceComponent),
     EmissiveVolume(EmissiveVolumeComponent),
+    WeaponSpeed(WeaponSpeedComponent),
 }
 
 impl ComponentValue {
@@ -362,6 +368,7 @@ impl ComponentValue {
             ComponentValue::Seam(_) => ComponentKind::Seam,
             ComponentValue::StatusPresence(_) => ComponentKind::StatusPresence,
             ComponentValue::EmissiveVolume(_) => ComponentKind::EmissiveVolume,
+            ComponentValue::WeaponSpeed(_) => ComponentKind::WeaponSpeed,
         }
     }
 }
@@ -870,6 +877,19 @@ impl Component for DefenseLayersComponent {
     }
 }
 
+impl Component for WeaponSpeedComponent {
+    const KIND: ComponentKind = ComponentKind::WeaponSpeed;
+    fn from_value(value: &ComponentValue) -> Option<&Self> {
+        match value {
+            ComponentValue::WeaponSpeed(value) => Some(value),
+            _ => None,
+        }
+    }
+    fn into_value(self) -> ComponentValue {
+        ComponentValue::WeaponSpeed(self)
+    }
+}
+
 impl Component for HitVolumeComponent {
     const KIND: ComponentKind = ComponentKind::HitVolume;
 
@@ -1037,6 +1057,9 @@ pub struct EntityRegistry {
     /// and until the simulation binds one.
     defense_parameters:
         Option<std::rc::Rc<dyn crate::components::defense_layers::DefenseParameterSource>>,
+    /// The host's evaluator of expression weapon speeds; `None` until the
+    /// simulation binds one.
+    weapon_speeds: Option<std::rc::Rc<dyn crate::components::weapon_speed::WeaponSpeedSource>>,
     /// App-side presentation producers enqueue transient spawn facts here. The
     /// registry is the sole bridge between fixed-tick producers and the
     /// frame-time presentation pool; it owns no presentation lifetime or GPU
@@ -1094,6 +1117,7 @@ impl EntityRegistry {
             attack_budgets:
                 postretro_foundation::attack_budget::AttackBudgetVocabulary::shared_default(),
             defense_parameters: None,
+            weapon_speeds: None,
             presentation_spawns: Vec::with_capacity(MAX_PENDING_PRESENTATION_SPAWNS),
             impact_particle_requests: Vec::with_capacity(MAX_PENDING_IMPACT_PARTICLE_REQUESTS),
             dropped_impact_particle_requests: 0,
@@ -1134,6 +1158,8 @@ impl EntityRegistry {
         self.pawn_seats.insert(pawn, seat);
         // Layer capacities that read the seat's per-owner values evaluate now.
         crate::components::defense_layers::settle_layers_on_seat_bind(self, pawn);
+        // So do weapon speeds that read them.
+        crate::components::weapon_speed::evaluate_weapon_speeds_now(self, pawn);
     }
 
     /// The pawn `seat` owns, if any.
@@ -1638,6 +1664,21 @@ impl EntityRegistry {
         self.defense_parameters = source;
     }
 
+    /// The host's evaluator of expression weapon speeds, when one is installed.
+    pub fn weapon_speeds(
+        &self,
+    ) -> Option<&std::rc::Rc<dyn crate::components::weapon_speed::WeaponSpeedSource>> {
+        self.weapon_speeds.as_ref()
+    }
+
+    /// Install (or clear) the host's evaluator of expression weapon speeds.
+    pub fn set_weapon_speeds(
+        &mut self,
+        source: Option<std::rc::Rc<dyn crate::components::weapon_speed::WeaponSpeedSource>>,
+    ) {
+        self.weapon_speeds = source;
+    }
+
     /// Visit every live entity's defense layers with the rest of the registry
     /// readable: each component is lent out of its column for its visit and
     /// put back after, so a visitor can read health, entity state and seats.
@@ -1646,22 +1687,47 @@ impl EntityRegistry {
         &mut self,
         mut visit: impl FnMut(&EntityRegistry, EntityId, &mut DefenseLayersComponent),
     ) {
+        self.for_each_lent(ComponentKind::DefenseLayers, |registry, id, value| {
+            if let ComponentValue::DefenseLayers(component) = value {
+                visit(registry, id, component);
+            }
+        });
+    }
+
+    /// [`Self::for_each_defense_layers_lent`] for every wielder's weapon speeds.
+    pub fn for_each_weapon_speed_lent(
+        &mut self,
+        mut visit: impl FnMut(&EntityRegistry, EntityId, &mut WeaponSpeedComponent),
+    ) {
+        self.for_each_lent(ComponentKind::WeaponSpeed, |registry, id, value| {
+            if let ComponentValue::WeaponSpeed(component) = value {
+                visit(registry, id, component);
+            }
+        });
+    }
+
+    /// Lend each live entity's component of `kind` to `visit` with the rest of
+    /// the registry readable, in slot order.
+    fn for_each_lent(
+        &mut self,
+        kind: ComponentKind,
+        mut visit: impl FnMut(&EntityRegistry, EntityId, &mut ComponentValue),
+    ) {
         #[cfg(any(test, feature = "test-support"))]
         column_walks::record();
-        let kind = ComponentKind::DefenseLayers as usize;
+        let kind = kind as usize;
         for index in 0..self.slots.len() {
             let slot = &self.slots[index];
             if !slot.live || slot.retired {
                 continue;
             }
             let id = EntityId::new(index as u16, slot.generation);
-            let Some(ComponentValue::DefenseLayers(mut component)) =
-                self.components[kind].get_mut(index).and_then(Option::take)
+            let Some(mut value) = self.components[kind].get_mut(index).and_then(Option::take)
             else {
                 continue;
             };
-            visit(self, id, &mut component);
-            self.components[kind][index] = Some(ComponentValue::DefenseLayers(component));
+            visit(self, id, &mut value);
+            self.components[kind][index] = Some(value);
         }
     }
 
@@ -3118,8 +3184,9 @@ mod tests {
 
 /// Test-only count of whole-column walks on this thread, for proofs that a
 /// pass's walks do not scale with how many entities it serves. It counts
-/// `iter_with_kind`, `for_each_with_kind_mut`, `for_each_with_kind_mut_reading`
-/// and `for_each_defense_layers_lent`; other slot walks are not counted.
+/// `iter_with_kind`, `for_each_with_kind_mut`, `for_each_with_kind_mut_reading`,
+/// `for_each_defense_layers_lent` and `for_each_weapon_speed_lent`; other slot
+/// walks are not counted.
 #[cfg(any(test, feature = "test-support"))]
 pub mod column_walks {
     use std::cell::Cell;

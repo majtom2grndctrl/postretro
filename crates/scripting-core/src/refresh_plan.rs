@@ -5,6 +5,7 @@ mod combat;
 mod equipment;
 mod movement;
 mod presentation;
+mod weapon_speed;
 
 use combat::*;
 use movement::*;
@@ -185,9 +186,11 @@ pub fn plan_descriptor_refresh(
                     registry,
                     &mut plan,
                 );
+                weapon_speed::plan_weapon_speed(entity, Some(new_descriptor), registry, &mut plan);
                 plan_existing_descriptor(entity, &provenance, new_descriptor, registry, &mut plan);
             }
             None => {
+                weapon_speed::plan_weapon_speed(entity, None, registry, &mut plan);
                 plan_removed_descriptor(entity, &provenance, registry, &mut plan);
             }
         }

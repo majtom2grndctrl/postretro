@@ -1,18 +1,21 @@
 // Component-only switches compared with the client equip pass
-// (`commands::run_client_weapon_equip`, the equip-only machine phases).
+// (`commands::run_client_weapon_equip`, the equip-only machine phases), and the
+// local command's switch timing for script-authored weapons.
 // See: context/lib/entity_model.md §2 (Weapon state, Equipment sets)
 
-use super::tests::{fire_command, spawn_switch_pair};
+use super::tests::{fire_command, set_vault, spawn_switch_pair};
 use super::{
     advance_wieldable_switch, begin_wieldable_lower, begin_wieldable_raise,
     cancel_wieldable_switch, finish_wieldable_lower, wieldable_switch_request,
 };
 use crate::collision::CollisionWorld;
 use crate::scripting_systems::hit_zones::HitZoneStore;
+use crate::sim::tests::{run_local_only_tick, sim_command_at, trigger_movement};
+use crate::weapon::FireButtonState;
 use postretro_entities::components::{
     inventory::Inventory, weapon::WeaponComponent, wieldable_state::WieldableState,
 };
-use postretro_entities::{EntityRegistry, Transform};
+use postretro_entities::{EntityId, EntityRegistry, Transform};
 use std::{cell::RefCell, rc::Rc};
 
 const DT: f32 = 1.0 / 60.0;
@@ -213,4 +216,184 @@ fn component_switch_expired_lower_stays_parked_and_keeps_reporting_expiry() {
         assert_eq!(weapon.state, WieldableState::Lowering);
         assert!(advance_wieldable_switch(&mut weapon, DT));
     }
+}
+
+/// Two weapons read from Luau source, `fields` spliced into each. Returns the
+/// pawn holding the first, then both weapons.
+fn spawn_script_pair(registry: &mut EntityRegistry, fields: &str) -> (EntityId, [EntityId; 2]) {
+    let lua = mlua::Lua::new();
+    let value: mlua::Value = lua
+        .load(format!(
+            r#"return {{ components = {{ weapon = {{
+                damage = 10, range = 64, resolution = "hitscan",
+                primary = {{ trigger = "press", recoveryMs = 100, steps = {{ {{ kind = "shot" }} }} }},
+                {fields}
+            }} }} }}"#
+        ))
+        .eval()
+        .unwrap();
+    let descriptor = postretro_scripting_core::data_descriptors::entity_descriptor_from_lua(value)
+        .unwrap()
+        .weapon
+        .unwrap();
+    let weapons = [(); 2].map(|()| {
+        let weapon = registry.spawn(Transform::default());
+        registry
+            .set_component(weapon, WeaponComponent::from_descriptor(&descriptor))
+            .unwrap();
+        weapon
+    });
+    let pawn = registry.spawn(Transform::default());
+    let mut inventory = Inventory::default();
+    inventory.wieldables[0] = Some(weapons[0]);
+    inventory.wieldables[1] = Some(weapons[1]);
+    registry.set_component(pawn, inventory).unwrap();
+    (pawn, weapons)
+}
+
+/// Selects slot 1 on tick 0 of the local command. Returns, per tick, the active
+/// slot and the state of the weapon in it.
+fn script_pair_switch(durations: &str, ticks: usize) -> Vec<(usize, WieldableState)> {
+    let registry = Rc::new(RefCell::new(EntityRegistry::new()));
+    let (pawn, weapons) = spawn_script_pair(&mut registry.borrow_mut(), durations);
+    (0..ticks)
+        .map(|tick| {
+            let _ = super::run_local_weapon_command(
+                &registry,
+                Some(pawn),
+                false,
+                (tick == 0).then_some(1),
+                &fire_command(false, false),
+                false,
+                &CollisionWorld::default(),
+                &HitZoneStore::new(),
+                0.0,
+                DT,
+                &mut |_| {},
+            );
+            let registry = registry.borrow();
+            let slot = registry
+                .get_component::<Inventory>(pawn)
+                .unwrap()
+                .active_slot;
+            let weapon = registry
+                .get_component::<WeaponComponent>(weapons[slot])
+                .unwrap();
+            (slot, weapon.state.clone())
+        })
+        .collect()
+}
+
+#[test]
+fn script_weapon_omitting_durations_lowers_then_raises_for_the_defaults() {
+    // 150 ms is 9 ticks, the select tick included; 200 ms is 12 from the next.
+    const REPOINT: usize = 8;
+    const READY: usize = REPOINT + 12;
+    for (tick, observed) in script_pair_switch("", READY + 3).into_iter().enumerate() {
+        let expected = if tick < REPOINT {
+            (0, WieldableState::Lowering)
+        } else if tick < READY {
+            (1, WieldableState::Raising)
+        } else {
+            (1, WieldableState::Idle)
+        };
+        assert_eq!(observed, expected, "tick {tick}");
+    }
+}
+
+#[test]
+fn script_weapon_authoring_zero_durations_switches_in_the_select_tick() {
+    // A zero raise still ends on the incoming weapon's own first tick.
+    assert_eq!(
+        script_pair_switch("lowerMs = 0, raiseMs = 0", 3),
+        [
+            (1, WieldableState::Raising),
+            (1, WieldableState::Idle),
+            (1, WieldableState::Idle),
+        ]
+    );
+}
+
+/// Holds the trigger of a hold-fire, magazine-fed pair from tick 1 with the
+/// given weapon fields authored, selecting slot 1 on tick 1 or keeping the pawn
+/// mid-vault through tick `vaulting`. Returns, per tick, the active slot, its
+/// weapon's state, and whether that weapon has fired.
+fn lockout_trace(
+    fields: &str,
+    select: bool,
+    vaulting: u32,
+    ticks: u32,
+) -> Vec<(usize, WieldableState, bool)> {
+    let registry = Rc::new(RefCell::new(EntityRegistry::new()));
+    let fields = format!(
+        r#"resource = {{ kind = "ammo", type = "rounds", magazine = 10, reserve = 0 }},
+        primary = {{ trigger = "hold", recoveryMs = 100, steps = {{ {{ kind = "shot" }} }} }},
+        {fields}"#
+    );
+    let (pawn, weapons) = spawn_script_pair(&mut registry.borrow_mut(), &fields);
+    {
+        let mut registry = registry.borrow_mut();
+        registry.set_component(pawn, trigger_movement()).unwrap();
+        registry.mark_local_player_pawn(pawn).unwrap();
+    }
+    let active = |registry: &Rc<RefCell<EntityRegistry>>| {
+        registry
+            .borrow()
+            .get_component::<Inventory>(pawn)
+            .unwrap()
+            .active_slot
+    };
+    (1..=ticks)
+        .map(|tick| {
+            set_vault(
+                &registry,
+                pawn,
+                (tick <= vaulting).then_some((16.0 * tick as f32, false)),
+            );
+            let mut command = sim_command_at(tick, false, false);
+            command.fire_button = FireButtonState {
+                pressed: tick == 1,
+                active: true,
+            };
+            command.select_slot = (select && tick == 1).then_some(1);
+            run_local_only_tick(registry.clone(), weapons[active(&registry)], &command, DT);
+            let slot = active(&registry);
+            let registry = registry.borrow();
+            let weapon = registry
+                .get_component::<WeaponComponent>(weapons[slot])
+                .unwrap();
+            (slot, weapon.state, weapon.magazine < 10)
+        })
+        .collect()
+}
+
+#[test]
+fn motion_groups_set_to_false_leave_the_switch_and_vault_fire_lockouts_unchanged() {
+    const OFF: &str = "viewmodelMotion = { lowered = false, vault = false },";
+
+    // 150 ms down and 200 ms up; the first shot leaves the raised weapon.
+    let switch = lockout_trace(OFF, true, 0, 26);
+    assert_eq!(switch, lockout_trace("", true, 0, 26));
+    let first_shot = switch.iter().position(|(_, _, fired)| *fired);
+    let last_raise = switch
+        .iter()
+        .rposition(|(_, state, _)| *state == WieldableState::Raising);
+    assert!(
+        switch
+            .iter()
+            .any(|(_, state, _)| *state == WieldableState::Lowering),
+        "{switch:?}"
+    );
+    assert!(
+        last_raise.is_some() && first_shot > last_raise,
+        "fire stays refused through the lower and the raise: {switch:?}"
+    );
+
+    let vault = lockout_trace(OFF, false, 5, 8);
+    assert_eq!(vault, lockout_trace("", false, 5, 8));
+    assert!(
+        vault[..5].iter().all(|(_, _, fired)| !fired),
+        "fire stays refused through the vault: {vault:?}"
+    );
+    assert!(vault[5].2, "and returns with its end: {vault:?}");
 }

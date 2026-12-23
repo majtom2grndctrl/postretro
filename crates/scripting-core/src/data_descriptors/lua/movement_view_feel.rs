@@ -2,6 +2,7 @@
 // See: context/lib/scripting.md
 
 use super::super::*;
+use super::strict_block::own_field_from_lua;
 
 pub fn view_feel_params_from_lua(table: &Table) -> Result<ViewFeelParams, DescriptorError> {
     let bob = match read_optional_subtable_lua(table, "bob", "movement.viewFeel.bob")? {
@@ -25,7 +26,12 @@ pub fn view_feel_params_from_lua(table: &Table) -> Result<ViewFeelParams, Descri
             return Err(moved_view_block(moved));
         }
     }
-    let pose = pose_params_from_value(pose_from_lua(table)?)?;
+    let pose = pose_params_from_value(own_field_from_lua(
+        table,
+        "pose",
+        POSE_BLOCK_DEPTH,
+        inherited_pose_block,
+    )?)?;
     Ok(ViewFeelParams {
         bob,
         tilt,
@@ -33,80 +39,6 @@ pub fn view_feel_params_from_lua(table: &Table) -> Result<ViewFeelParams, Descri
         impulse,
         pose,
     })
-}
-
-/// Read `viewFeel.pose` for the shared validator. Only a raw `pose` entry
-/// counts; one `viewFeel` reaches through `__index` is rejected rather than
-/// read.
-fn pose_from_lua(view_feel: &Table) -> Result<Option<PoseValue>, DescriptorError> {
-    let raw: LuaValue = view_feel.raw_get("pose").map_err(lua_err)?;
-    if raw.is_nil() {
-        if !view_feel.get::<LuaValue>("pose").map_err(lua_err)?.is_nil() {
-            return Err(inherited_pose_block());
-        }
-        return Ok(None);
-    }
-    pose_value_from_lua(raw, POSE_BLOCK_DEPTH)
-}
-
-/// Classify one pose value, the twin of the JS `pose_value_from_js`.
-/// `blocks_left` counts the blocks that may still nest here; a table past it
-/// is not read.
-fn pose_value_from_lua(
-    raw: LuaValue,
-    blocks_left: u8,
-) -> Result<Option<PoseValue>, DescriptorError> {
-    let table = match raw {
-        LuaValue::Nil => return Ok(None),
-        LuaValue::Integer(value) => return Ok(Some(PoseValue::Number(value as f64))),
-        LuaValue::Number(value) => return Ok(Some(PoseValue::Number(value))),
-        LuaValue::Table(table) if blocks_left > 0 => table,
-        _ => return Ok(Some(PoseValue::Other)),
-    };
-    let mut block = PoseBlock::default();
-    for pair in table.pairs::<LuaValue, LuaValue>() {
-        let (key, value) = pair.map_err(lua_err)?;
-        // JS rejects an array as a block, so a table with array entries, or
-        // any key but a string, is no block either.
-        let LuaValue::String(key) = key else {
-            return Ok(Some(PoseValue::Other));
-        };
-        let key = key.to_str().map_err(lua_err)?.to_string();
-        if let Some(value) = pose_value_from_lua(value, blocks_left - 1)? {
-            block.fields.insert(key, value);
-        }
-    }
-    // Walk the `__index` tables a read would fall through to. A function or
-    // any other `__index` hides what it supplies, so it cannot be named.
-    let mut current = table;
-    let mut walked = 0;
-    loop {
-        let Some(metatable) = current.metatable() else {
-            break;
-        };
-        match metatable.raw_get::<LuaValue>("__index").map_err(lua_err)? {
-            LuaValue::Nil => break,
-            LuaValue::Table(index) if walked < MAX_INHERITANCE_WALK => {
-                for pair in index.pairs::<LuaValue, LuaValue>() {
-                    match pair.map_err(lua_err)?.0 {
-                        LuaValue::String(key) => {
-                            block
-                                .inherited
-                                .insert(key.to_str().map_err(lua_err)?.to_string());
-                        }
-                        _ => block.inherits_unnamed = true,
-                    }
-                }
-                current = index;
-                walked += 1;
-            }
-            _ => {
-                block.inherits_unnamed = true;
-                break;
-            }
-        }
-    }
-    Ok(Some(PoseValue::Block(block)))
 }
 
 pub fn impulse_params_from_lua(table: &Table) -> Result<ImpulseParams, DescriptorError> {

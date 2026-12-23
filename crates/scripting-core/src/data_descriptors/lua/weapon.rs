@@ -1,11 +1,14 @@
 // Weapon-only raw VM guards and descriptor lowering.
 use super::super::*;
 use super::entity::validate_optional_string_field_lua;
+use super::strict_block::own_field_from_lua;
 
 pub(super) fn weapon_descriptor_from_lua(
     raw: LuaValue,
 ) -> Result<WeaponDescriptor, DescriptorError> {
+    let mut viewmodel_motion = None;
     if let LuaValue::Table(weapon) = &raw {
+        viewmodel_motion = weapon_motion_from_lua(weapon)?;
         validate_optional_weapon_model_paths_lua(weapon)?;
         validate_optional_weapon_placement_shape_lua(weapon)?;
         validate_optional_projectile_shapes_lua(weapon)?;
@@ -14,16 +17,34 @@ pub(super) fn weapon_descriptor_from_lua(
         validate_mode_activation_shapes(weapon)?;
     }
     let mut json = conv::lua_to_json(raw).map_err(lua_err)?;
+    // Already validated from the raw value; the bridge would have dropped or
+    // rewritten what the strict checks judge.
+    if let Some(weapon) = json.as_object_mut() {
+        weapon.remove(WEAPON_MOTION_KEY);
+    }
     lower_weapon_attack_modes(&mut json)?;
     validate_optional_knockback_object(&json, "components.weapon.knockback")?;
     if let Some(splash) = json.get("splash") {
         validate_optional_knockback_object(splash, "components.weapon.splash.knockback")?;
     }
-    let descriptor: WeaponDescriptor =
+    let mut descriptor: WeaponDescriptor =
         serde_json::from_value(json).map_err(|e| DescriptorError::InvalidShape {
             reason: format!("`components.weapon` invalid: {e}"),
         })?;
+    descriptor.viewmodel_motion = viewmodel_motion;
     descriptor.validate()
+}
+
+fn weapon_motion_from_lua(
+    weapon: &Table,
+) -> Result<Option<ViewmodelMotionDescriptor>, DescriptorError> {
+    let value = own_field_from_lua(
+        weapon,
+        WEAPON_MOTION_KEY,
+        MOTION_BLOCK_DEPTH,
+        inherited_weapon_motion,
+    )?;
+    viewmodel_motion_from_value(value, WEAPON_MOTION_PATH)
 }
 
 /// Reject unsupported VM values before the JSON bridge can treat them as omission.

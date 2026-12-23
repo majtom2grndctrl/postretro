@@ -44,5 +44,6 @@ mod sounds;
 mod stance_handles;
 mod ui_bridge;
 mod ui_bridge_drains;
+mod viewmodel_motion;
 
 mod activation;

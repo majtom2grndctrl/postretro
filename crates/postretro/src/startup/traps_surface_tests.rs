@@ -63,6 +63,8 @@ struct Level {
     shots: Vec<Shot>,
     /// `activate` emissions on trap entities, per tick.
     fire_cues: Vec<(u32, EntityId, Option<postretro_foundation::ShotId>)>,
+    /// Shots the first-person weapon kicks for, out of those emissions.
+    own_shots: u32,
 }
 
 impl Level {
@@ -89,6 +91,7 @@ impl Level {
             anim_time: 0.0,
             shots: Vec::new(),
             fire_cues: Vec::new(),
+            own_shots: 0,
         }
     }
 
@@ -402,6 +405,7 @@ impl Level {
                 self.fire_cues.push((self.tick, id, emission.shot_id));
             }
         }
+        self.own_shots += crate::viewmodel::motion::signals::shots_by(self.pawn, &tick.weapon);
         self.shots.extend(shots.iter().cloned());
         session
             .scripting
@@ -525,6 +529,7 @@ fn volley_sentry_starts_on_spawn_with_attackerless_mirrored_shots() {
             "an activate cue carries the shot's id"
         );
     }
+    assert_eq!(level.own_shots, 0, "a trap's shot is not the player's");
     for tag in ["volley", "updown"] {
         for trap in level.traps(tag) {
             assert!(

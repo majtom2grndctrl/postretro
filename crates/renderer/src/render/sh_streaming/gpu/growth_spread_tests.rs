@@ -750,7 +750,7 @@ fn a_grown_generation_is_zeroed_whole_on_the_upload_thread() {
 
 /// AC 48 and AC 56: at pool sizes N and 4N, each drain's slice walks and
 /// copies under its bound, a record larger than it alone and none split,
-/// and each zeroing job writes under its own, a layer larger alone. AC 57's
+/// and each zeroing job covers under its own, a layer larger alone. AC 57's
 /// growth facts: the drain meter counts every slot and row the slices
 /// copied, every byte the upload thread zeroed, and the one ask and swap.
 #[test]

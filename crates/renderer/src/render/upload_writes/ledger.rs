@@ -3,7 +3,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// One upload thread's writes, counted where they are metered and where
+/// One upload thread's writes, counted where they are staged and where
 /// they are submitted. Test seam: the app's acquire-skip test reads it
 /// against the first frame that presents (pin P13).
 #[derive(Debug, Default)]

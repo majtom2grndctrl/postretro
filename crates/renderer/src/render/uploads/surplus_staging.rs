@@ -67,8 +67,8 @@ impl SurplusStaging {
         self.lock().places -= 1;
     }
 
-    /// Free `buffer`, whose place is held, on the serving thread. Never
-    /// waits, never allocates.
+    /// Free `buffer`, whose place is held, on the serving thread, or here
+    /// with none. Never allocates.
     pub(super) fn hand_over(&self, buffer: GpuBuffer) {
         let mut waiting = self.lock();
         waiting.places -= 1;

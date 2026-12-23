@@ -1020,7 +1020,7 @@ fn buffer_contents_created_on_the_upload_thread_stage_with_its_writes() {
     let staged = thread.submit(move |context: &UploadContext| {
         let _ = context.writes.take_batches();
         let target = context.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("buffer-init meter proof target"),
+            label: Some("buffer contents proof target"),
             size: 24 * MIB,
             usage: wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -1031,7 +1031,7 @@ fn buffer_contents_created_on_the_upload_thread_stage_with_its_writes() {
         let _ = context
             .device
             .new_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("buffer-init meter proof contents"),
+                label: Some("buffer contents proof contents"),
                 contents: &vec![0u8; (16 * MIB) as usize],
                 usage: wgpu::BufferUsages::VERTEX,
             });

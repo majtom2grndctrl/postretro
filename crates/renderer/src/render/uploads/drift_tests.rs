@@ -49,37 +49,78 @@ fn renderer_maps_staging_only_in_the_frames_pool_and_the_upload_threads_blocks()
     );
 }
 
-/// Every function that writes textures on the raw queue: the raw queue's own
-/// router, two that take the queue the main thread alone holds, and the
-/// frame writer's.
-const MAIN_THREAD_TEXTURE_WRITES: [(&str, &str, &str); 4] = [
-    ("render/queue_writes.rs", "Queue", "write_texture"),
-    ("render/splash_pass.rs", "BootSplashPass", "install_logo"),
-    ("render/ui/mod.rs", "", "upload_ui_texture"),
-    ("render/uploads/mod.rs", "UploadQueue", "write_texture_mip"),
+/// Every function that writes on the raw queue, and the method: the raw
+/// queue's own router, the frame writer's direct paths, and those that take
+/// the queue the main thread alone holds.
+const MAIN_THREAD_RAW_WRITES: [(&str, &str, &str, &str); 8] = [
+    (
+        "render/mesh_pass/frame_upload.rs",
+        "MeshPass",
+        "upload_identity_palette",
+        "write_buffer",
+    ),
+    (
+        "render/queue_writes.rs",
+        "Queue",
+        "write_buffer",
+        "write_buffer",
+    ),
+    (
+        "render/queue_writes.rs",
+        "Queue",
+        "write_texture",
+        "write_texture",
+    ),
+    (
+        "render/splash_pass.rs",
+        "BootSplashPass",
+        "encode",
+        "write_buffer",
+    ),
+    (
+        "render/splash_pass.rs",
+        "BootSplashPass",
+        "install_logo",
+        "write_texture",
+    ),
+    ("render/ui/mod.rs", "", "upload_ui_texture", "write_texture"),
+    (
+        "render/uploads/mod.rs",
+        "UploadQueue",
+        "direct_write_buffer",
+        "write_buffer",
+    ),
+    (
+        "render/uploads/mod.rs",
+        "UploadQueue",
+        "write_texture_mip",
+        "write_texture",
+    ),
 ];
 
-// A raw texture write holds wgpu's pending-writes lock, which every submit
-// takes, while it allocates and copies: on the upload thread it stalls frames.
-// So the raw-queue sites are the main thread's own, by name.
+// A raw write on the upload thread stalls frames: a texture's holds wgpu's
+// pending-writes lock, which every submit takes, while it allocates and
+// copies, and a buffer's leaves staging for a frame's submit to free. So the
+// raw-queue sites are the main thread's own, by name.
 #[test]
-fn raw_queue_texture_writes_stay_on_the_main_thread() {
+fn raw_queue_writes_stay_on_the_main_thread() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let (sites, _) = scan(&load_sources(&root));
     let mut raw: Vec<_> = sites
         .iter()
-        .filter(|site| site.receiver == Receiver::RawQueue && site.method == "write_texture")
+        .filter(|site| site.receiver == Receiver::RawQueue && site.method != "submit")
         .map(|site| {
             (
                 site.path.as_str(),
                 site.owner.as_str(),
                 site.function.as_str(),
+                site.method.as_str(),
             )
         })
         .collect();
     raw.sort_unstable();
     raw.dedup();
-    assert_eq!(raw, MAIN_THREAD_TEXTURE_WRITES);
+    assert_eq!(raw, MAIN_THREAD_RAW_WRITES);
 }
 
 // Regression: a write method passed as a value, not called, went unseen.
@@ -145,8 +186,13 @@ fn drift_scanner_admits_mapped_staging_only_in_its_owners() {
         assert_eq!(scan_at(sibling, staging, mapped).len(), 1, "{mapped}");
     }
     assert!(scan_at(sibling, staging, "false").is_empty());
+    // wgpu stages what a buffer with no mappable usage was given mapped.
     let uniform = "wgpu::BufferUsages::UNIFORM";
-    assert!(scan_at(sibling, uniform, "true").is_empty());
+    assert_eq!(scan_at(sibling, uniform, "true").len(), 1);
+    let inherited = "fn make(device: &GpuDevice) {
+        device.new_buffer(&wgpu::BufferDescriptor { usage, ..descriptor });
+    }";
+    assert_eq!(scan(&fixture(inherited)).1.len(), 1);
 }
 
 // Regression: staging filled at its creation named no mapping and went unseen.

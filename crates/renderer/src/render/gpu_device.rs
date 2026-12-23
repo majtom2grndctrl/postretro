@@ -1,4 +1,4 @@
-// The renderer's device: a wgpu device carrying its memory ledger, and the per-frame epoch close.
+// The renderer's device: a wgpu device carrying its memory ledger and surplus staging, and the per-frame epoch close.
 // See: context/lib/rendering_pipeline.md §12 (Memory Accounting)
 
 use std::ops::Deref;
@@ -16,7 +16,8 @@ use super::uploads::surplus_staging::SurplusStaging;
 /// The ledger rides the device handle because `wgpu::Device` gives no
 /// identity to key on: it compares by its wgpu-core id, which each instance
 /// numbers from zero, so devices from two instances (every GPU test makes
-/// its own) compare equal. Clones share one ledger: the upload thread's
+/// its own) compare equal. The staging its pools gave up rides it for the
+/// same reason. Clones share both: the upload thread's
 /// clone records into the main thread's ledger, and a device made apart
 /// (another test, another renderer) never shares rows.
 #[derive(Clone, Debug)]

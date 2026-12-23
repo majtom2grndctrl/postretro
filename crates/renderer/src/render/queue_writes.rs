@@ -1,4 +1,4 @@
-// Level resource queue writes: direct on the main thread at install, metered into bounded submits on the upload thread, staged into the frame batch in play.
+// Level resource queue writes: direct on the main thread at install, copied through its own staging into bounded submits on the upload thread, staged into the frame batch in play.
 // See: context/plans/done/level-load-pipeline/index.md (Off-main GPU creation) · context/plans/done/per-frame-upload-batching
 
 use std::ops::Range;
@@ -6,7 +6,7 @@ use std::ops::Range;
 use super::uploads::UploadQueue;
 
 /// The queue writes a level build issues. The raw queue implements it
-/// directly (main-thread installs and in-play growth); the upload thread's
+/// directly (main-thread installs); the upload thread's
 /// [`ChunkedWrites`](super::upload_writes::ChunkedWrites) copies every write
 /// through its own staging blocks and submits in batches of at most
 /// [`UPLOAD_SUBMIT_CHUNK_BYTES`](super::upload_writes::UPLOAD_SUBMIT_CHUNK_BYTES);

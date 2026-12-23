@@ -11,11 +11,12 @@ use super::upload_writes::ChunkedWrites;
 use super::upload_writes::{UploadWriteLedger, UploadWrites};
 
 /// How long the thread waits for another job before it drops its staging:
-/// past any gap between one load's jobs, so a load builds the set once.
+/// past any gap between one load's jobs, so a load builds the set once. A
+/// pool growing in play makes one block again, for its few bytes of contents.
 const STAGING_IDLE: Duration = Duration::from_secs(1);
 
 /// What a job sees on the upload thread: a clone of the renderer's device,
-/// and the metered writer every write goes through (the raw queue stays
+/// and the staging writer every write goes through (the raw queue stays
 /// inside it). Nothing a job creates is reachable from the frame path until
 /// the main thread installs its result.
 pub struct UploadContext {
@@ -335,15 +336,16 @@ fn run_job<T>(
     let validation = pollster::block_on(validation.pop());
     // Taken whatever the job's outcome, so it never reads as the next job's.
     let staging = context.writes.take_failure();
-    let result = result?;
     // A wgpu error explains a staging failure it caused, so it reports first.
-    if let Some(error) = validation.or(out_of_memory) {
-        return Err(UploadError::Wgpu(error.to_string()));
+    let result = result.and_then(|value| match (validation.or(out_of_memory), staging) {
+        (Some(error), _) => Err(UploadError::Wgpu(error.to_string())),
+        (None, Some(error)) => Err(UploadError::Staging(error)),
+        (None, None) => Ok(value),
+    });
+    if result.is_err() {
+        context.writes.release_zero_source();
     }
-    match staging {
-        Some(error) => Err(UploadError::Staging(error)),
-        None => Ok(result),
-    }
+    result
 }
 
 /// A caught panic's message, for an [`UploadError::Panicked`].

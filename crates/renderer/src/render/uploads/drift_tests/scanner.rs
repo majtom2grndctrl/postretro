@@ -37,18 +37,12 @@ fn qualified_method(path: &syn::ExprPath) -> Option<String> {
 /// The mechanism [`maps_staging_at_creation`] finds.
 const MAPPED_STAGING: &str = "staging mapped at creation";
 
-/// Whether `expr` describes a buffer a copy may read, mapped from its start:
-/// staging that asks for no `MAP_WRITE`. One created with contents and used
-/// for nothing but copying out is the same, mapped inside wgpu.
+/// Whether `expr` describes a buffer mapped from its start, whatever its
+/// usage: staging of its own, or a buffer whose contents wgpu stages, for a
+/// later submit to free. So does a buffer descriptor that takes the field
+/// from another. One created with contents and used for nothing but copying
+/// out is staging mapped inside wgpu.
 fn maps_staging_at_creation(expr: &syn::ExprStruct) -> bool {
-    /// Whether a usage expression names `COPY_SRC` anywhere in it.
-    #[derive(Default)]
-    struct CopySource(bool);
-    impl Visit<'_> for CopySource {
-        fn visit_ident(&mut self, ident: &proc_macro2::Ident) {
-            self.0 |= ident == "COPY_SRC";
-        }
-    }
     let field = |name: &str| {
         expr.fields
             .iter()
@@ -65,15 +59,12 @@ fn maps_staging_at_creation(expr: &syn::ExprStruct) -> bool {
             |usage| matches!(usage, Expr::Path(usage) if named(&usage.path, "COPY_SRC")),
         );
     }
-    let mapped = field("mapped_at_creation").is_some_and(|value| {
-        !matches!(value, Expr::Lit(syn::ExprLit { lit: syn::Lit::Bool(mapped), .. }) if !mapped.value)
-    });
-    mapped
-        && field("usage").is_some_and(|usage| {
-            let mut source = CopySource::default();
-            source.visit_expr(usage);
-            source.0
-        })
+    match field("mapped_at_creation") {
+        Some(value) => {
+            !matches!(value, Expr::Lit(syn::ExprLit { lit: syn::Lit::Bool(mapped), .. }) if !mapped.value)
+        }
+        None => named(&expr.path, "BufferDescriptor") && expr.rest.is_some(),
+    }
 }
 
 pub(super) fn expression_attrs(expr: &Expr) -> &[Attribute] {

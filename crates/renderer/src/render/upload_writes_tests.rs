@@ -1,4 +1,4 @@
-// The upload thread's writer: staged texture contents match the queue's own, the staging set stays bounded, waits end, the set is freed on the thread that used it, and writes land in call order.
+// The upload thread's writer: staged texture and buffer contents match the queue's own, the staging set stays bounded, waits end, the set is freed on the thread that used it, and writes land in call order.
 // See: context/lib/testing_guide.md §3 (GPU tests)
 
 use std::sync::mpsc;
@@ -10,7 +10,7 @@ use crate::render::gpu_create::GpuCreate;
 use crate::render::gpu_test_harness::{GpuCtx, bc_gpu_or_skip, gpu_or_skip};
 use crate::render::texture_bytes::texture_bytes;
 use crate::render::upload_thread::tests::wait_for;
-use crate::render::{UploadContext, UploadError, UploadThread};
+use crate::render::{GpuBuffer, UploadContext, UploadError, UploadThread};
 
 const KIB: u32 = 1024;
 const MIB: u64 = 1024 * 1024;
@@ -64,6 +64,16 @@ fn read_buffer(ctx: &GpuCtx, encoder: wgpu::CommandEncoder, buffer: &wgpu::Buffe
         .poll(wgpu::PollType::wait_indefinitely())
         .expect("the readback completes");
     slice.get_mapped_range().expect("mapped above").to_vec()
+}
+
+/// A buffer writes land in and [`contents`] reads.
+fn copy_target(device: &GpuDevice, size: u64) -> GpuBuffer {
+    device.new_buffer(&wgpu::BufferDescriptor {
+        label: Some("upload writes target"),
+        size,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    })
 }
 
 /// All of `buffer`, which allows `COPY_SRC`.
@@ -448,18 +458,62 @@ fn a_write_over_a_new_buffers_contents_lands_after_them() {
 }
 
 #[test]
+fn a_buffer_write_split_past_an_offset_lands_whole() {
+    let test = "a_buffer_write_split_past_an_offset_lands_whole";
+    let Some(ctx) = gpu_or_skip(test) else {
+        return;
+    };
+    let writes = writer(&ctx.device, &ctx.queue);
+    let data = pattern(2 * STAGING_BLOCK_BYTES as usize + 12);
+    let buffer = copy_target(&ctx.device, data.len() as u64 + 16);
+    writes.write_buffer(&buffer, 8, &data);
+    writes.flush();
+    assert_eq!(writes.take_failure(), None);
+    let mut expected = vec![0; 8];
+    expected.extend_from_slice(&data);
+    expected.extend_from_slice(&[0; 8]);
+    assert!(contents(&ctx, &buffer) == expected, "bytes differ");
+}
+
+// Regression: only bytes bounded a submit, so a level's thousands of tiny
+// spans encoded in one go, under a lock a frame's present waits for.
+#[test]
+fn tiny_writes_submit_at_the_copy_bound() {
+    let Some(ctx) = gpu_or_skip("tiny_writes_submit_at_the_copy_bound") else {
+        return;
+    };
+    let writes = writer(&ctx.device, &ctx.queue);
+    let bound = u64::from(UPLOAD_SUBMIT_COPIES);
+    let count = 2 * bound + 3;
+    let data = pattern(count as usize * 4);
+    let buffer = copy_target(&ctx.device, data.len() as u64);
+    for (index, word) in data.as_chunks::<4>().0.iter().enumerate() {
+        writes.write_buffer(&buffer, index as u64 * 4, word);
+    }
+    writes.flush();
+    assert_eq!(writes.take_batches(), [bound * 4, bound * 4, 12]);
+    assert!(contents(&ctx, &buffer) == data, "bytes differ");
+    // Zeroing's copies count too: here the last of a batch's.
+    let texture = ctx
+        .device
+        .create_texture(&descriptor(RGBA8, extent(4, 4, 1)));
+    for _ in 0..bound {
+        writes.write_buffer(&buffer, 0, &[0; 4]);
+    }
+    writes.zero_new_layers(&texture, 0..1);
+    assert_eq!(writes.take_batches(), [bound * 4]);
+    writes.flush();
+    assert_eq!(writes.take_failure(), None);
+}
+
+#[test]
 fn a_buffer_write_off_the_copy_alignment_fails_the_job() {
     let test = "a_buffer_write_off_the_copy_alignment_fails_the_job";
     let Some(ctx) = gpu_or_skip(test) else {
         return;
     };
     let writes = writer(&ctx.device, &ctx.queue);
-    let buffer = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("misaligned write"),
-        size: 8,
-        usage: wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
+    let buffer = copy_target(&ctx.device, 8);
     writes.write_buffer(&buffer, 0, &[0; 4]);
     assert_eq!(writes.take_failure(), None);
     writes.write_buffer(&buffer, 0, &[0; 5]);
@@ -643,6 +697,11 @@ fn staging_is_freed_on_the_upload_thread_once_idle_and_a_later_load_recreates_it
         // Two jobs of one load, back to back: the second reuses the set.
         let job = |context: &UploadContext| {
             write_textures(context, 40);
+            // Makes the zero source, which must go too.
+            let zeroed = context
+                .device
+                .new_texture(&descriptor(RGBA8, extent(4, 4, 1)));
+            context.writes.zero_new_layers(&zeroed, 0..1);
             Ok(context.writes.staging_created())
         };
         let first = thread.submit(job);
@@ -675,22 +734,28 @@ fn the_raw_queue_as_a_level_writer_is_refused_on_the_upload_thread() {
         return;
     };
     let thread = UploadThread::spawn(ctx.device.clone(), ctx.queue.clone()).unwrap();
-    let write = |writes: &dyn QueueWrites, device: &GpuDevice| {
+    type Write = fn(&dyn QueueWrites, &GpuDevice);
+    let texture: Write = |writes, device| {
         let case = Case::whole("", descriptor(RGBA8, extent(4, 4, 1)), 0, 0);
         case.write(writes, &device.new_texture(&case.descriptor), &[1; 64]);
     };
-    let raw = ctx.queue.clone();
-    let refused = wait_for(thread.submit(move |context: &UploadContext| {
-        write(&raw, &context.device);
-        Ok(())
-    }));
-    match refused {
-        Err(UploadError::Panicked(message)) => {
-            assert!(message.contains("never the raw queue"), "{message}");
+    let buffer: Write = |writes, device| {
+        writes.write_buffer(&copy_target(device, 4), 0, &[1; 4]);
+    };
+    for write in [texture, buffer] {
+        let raw = ctx.queue.clone();
+        let refused = wait_for(thread.submit(move |context: &UploadContext| {
+            write(&raw, &context.device);
+            Ok(())
+        }));
+        match refused {
+            Err(UploadError::Panicked(message)) => {
+                assert!(message.contains("never the raw queue"), "{message}");
+            }
+            other => panic!("the raw queue must be refused, got {other:?}"),
         }
-        other => panic!("the raw queue must be refused, got {other:?}"),
+        write(&ctx.queue, &ctx.device);
     }
-    write(&ctx.queue, &ctx.device);
 }
 
 #[test]

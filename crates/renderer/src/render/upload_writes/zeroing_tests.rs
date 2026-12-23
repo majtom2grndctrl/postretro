@@ -83,14 +83,48 @@ fn zeroing_spreads_over_submits_of_a_bounded_share() {
     writes.zero_new_layers(&pool, 0..5);
     writes.flush();
     assert_eq!(writes.take_zero_submits(), [16 * MIB, 16 * MIB, 8 * MIB]);
-    // A buffer past the share is a submit of its own.
+    // A buffer past the share is a submit of its own, staged bytes and all.
     let large = buffer(24);
-    writes.zero_new_buffer(&large, 0..large.size());
     let small = buffer(1);
     writes.zero_new_buffer(&small, 0..small.size());
+    writes.zero_new_buffer(&large, 0..large.size());
+    assert_eq!(writes.take_zero_submits(), [MIB, 24 * MIB]);
+    assert_eq!(unsubmitted_bytes_on_this_thread(), 0, "sent at once");
+    writes.zero_new_buffer(&small, 0..small.size());
     writes.flush();
-    assert_eq!(writes.take_zero_submits(), [24 * MIB, MIB]);
+    assert_eq!(writes.take_zero_submits(), [MIB]);
     assert_eq!(writes.staging_created(), 0, "zeroing took no staging block");
+}
+
+// Regression: a source that failed to allocate stayed, so every retry of the
+// job copied from a buffer wgpu refuses.
+#[test]
+fn a_zero_source_that_failed_goes_with_its_job() {
+    let test = "a_zero_source_that_failed_goes_with_its_job";
+    let Some(ctx) = gpu_or_skip(test) else {
+        return;
+    };
+    let thread = UploadThread::spawn(ctx.device.clone(), ctx.queue.clone()).unwrap();
+    let zero = |context: &UploadContext| {
+        let texture = context
+            .device
+            .new_texture(&descriptor(RGBA8, extent(4, 4, 1)));
+        context.writes.zero_new_layers(&texture, 0..1);
+        Ok(())
+    };
+    let failed = wait_for(thread.submit(move |context: &UploadContext| {
+        // Refused, as an allocation out of memory is.
+        let refused = context.device.new_buffer(&wgpu::BufferDescriptor {
+            label: Some("refused zero source"),
+            size: 256,
+            usage: wgpu::BufferUsages::empty(),
+            mapped_at_creation: false,
+        });
+        context.writes.batch.borrow_mut().zeroing.source = Some(refused);
+        zero(context)
+    }));
+    assert!(matches!(failed, Err(UploadError::Wgpu(_))), "{failed:?}");
+    wait_for(thread.submit(zero)).expect("the retry makes its own source");
 }
 
 // Regression: zeroing counted as no unsubmitted work, so a job delivered

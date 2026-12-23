@@ -1,6 +1,6 @@
 //! A growth's next generation: the plan a size becomes, the plain-data spec
-//! the upload thread creates it from, and the writes its zeroing makes
-//! before it arrives.
+//! the upload thread creates it from, and the zeroing it gets before
+//! it arrives.
 //! See: context/lib/rendering_pipeline.md §4 (Bounded SH pool)
 
 use std::collections::BTreeMap;
@@ -264,7 +264,7 @@ impl GenerationSpec {
 }
 
 impl ShGeneration {
-    /// Every write its zeroing makes, in order: each dense texture's every
+    /// Every item its zeroing covers, in order: each dense texture's every
     /// layer, then each sparse family's row pairs, entries and tiles in
     /// ranges of at most `chunk` bytes. The compaction tables and the grid
     /// uniform were written whole at creation. Before the generation

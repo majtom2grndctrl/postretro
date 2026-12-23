@@ -34,9 +34,15 @@ use super::queue_writes::QueueWrites;
 /// (and the frame after it) pays.
 pub const UPLOAD_SUBMIT_CHUNK_BYTES: u64 = 32 * 1024 * 1024;
 
+/// The most copies one upload-thread submit carries, a new layer's zeroing
+/// included. wgpu encodes them all as the encoder finishes, under a lock that
+/// presenting a frame waits for, so tiny writes need a bound of their own: a
+/// level's thousands of single-row spans fit well inside the byte bound.
+const UPLOAD_SUBMIT_COPIES: u32 = 1024;
+
 /// The upload thread's byte-counting writer: submits the pending batch
-/// before a write would carry it past [`UPLOAD_SUBMIT_CHUNK_BYTES`]. Every
-/// job ends with [`Self::flush`], so a job's writes are submitted before its
+/// before a write would carry it past [`UPLOAD_SUBMIT_CHUNK_BYTES`] or
+/// [`UPLOAD_SUBMIT_COPIES`]. Every job ends with [`Self::flush`], so a job's writes are submitted before its
 /// result is delivered (pin P13). Clones share one pending batch: the
 /// creation chokepoint reaches the thread's own through [`thread_writer`], so
 /// a buffer's contents join the same batch as the job's writes.
@@ -55,7 +61,7 @@ pub(crate) struct ChunkedWrites {
     chunk_bytes: u64,
     pending: Rc<Cell<u64>>,
     batch: Rc<RefCell<Batch>>,
-    /// Every metered and submitted byte, shared with the owning renderer so
+    /// Every staged and submitted byte, shared with the owning renderer so
     /// the app's tests can read the writer's state against a frame (P13).
     #[cfg(feature = "test-seams")]
     ledger: std::sync::Arc<UploadWriteLedger>,
@@ -73,9 +79,11 @@ type Releases = std::sync::Arc<std::sync::Mutex<Vec<(std::thread::ThreadId, usiz
 /// What the next submit carries.
 struct Batch {
     encoder: Option<wgpu::CommandEncoder>,
+    /// Copies and clears in the encoder, against [`UPLOAD_SUBMIT_COPIES`].
+    copies: u32,
     blocks: StagingBlocks,
     zeroing: Zeroing,
-    /// The job's first staging failure; its later texture writes do nothing.
+    /// The job's first staging failure; its later writes do nothing.
     failure: Option<String>,
 }
 
@@ -121,6 +129,7 @@ impl ChunkedWrites {
             pending: Rc::new(Cell::new(0)),
             batch: Rc::new(RefCell::new(Batch {
                 encoder: None,
+                copies: 0,
                 blocks: StagingBlocks::new(),
                 zeroing: Zeroing::default(),
                 failure: None,
@@ -141,11 +150,12 @@ impl ChunkedWrites {
         ThreadWritesGuard
     }
 
-    /// Submit the pending batch first when `bytes` more would carry it past
-    /// the chunk.
+    /// Submit the pending batch first when one more copy, of `bytes`, would
+    /// carry it past either bound.
     fn submit_before(&self, bytes: u64) {
         let pending = self.pending.get();
-        if pending > 0 && pending.saturating_add(bytes) > self.chunk_bytes {
+        let past_bytes = pending > 0 && pending.saturating_add(bytes) > self.chunk_bytes;
+        if past_bytes || self.batch.borrow().copies == UPLOAD_SUBMIT_COPIES {
             self.flush();
         }
     }
@@ -166,12 +176,14 @@ impl ChunkedWrites {
         let _ = bytes;
     }
 
-    /// Submit every staged write and clear. A batch with no bytes still
-    /// submits, so what wgpu itself has pending goes too.
+    /// Submit every staged write and clear. An empty batch still submits: the
+    /// ledger counts one a job, and wgpu frees, inside a submit, what the GPU
+    /// has finished with, better here than in a frame's.
     pub(crate) fn flush(&self) {
         let (commands, zeroed) = {
             let mut batch = self.batch.borrow_mut();
             batch.blocks.close();
+            batch.copies = 0;
             let zeroed = batch.zeroing.submitted();
             let commands = batch.encoder.take().map(wgpu::CommandEncoder::finish);
             (commands, zeroed)
@@ -228,12 +240,18 @@ impl ChunkedWrites {
             log::warn!("[Renderer] the upload thread's staging was dropped with its device");
             self.batch.borrow_mut().blocks.abandon();
         }
-        self.batch.borrow_mut().zeroing.release_source();
+        self.release_zero_source();
         #[cfg(test)]
         self.releases.lock().unwrap().push((
             std::thread::current().id(),
             self.batch.borrow().blocks.held(),
         ));
+    }
+
+    /// Drop the zero source, for the next zeroing to make again. A failed job
+    /// drops it too: one that ran out of memory left a buffer wgpu refuses.
+    pub(super) fn release_zero_source(&self) {
+        self.batch.borrow_mut().zeroing.release_source();
     }
 
     /// Stage one texture write; a failure is the job's, which its end reports.
@@ -302,6 +320,7 @@ impl ChunkedWrites {
             .encoder
             .get_or_insert_with(|| new_encoder(&self.device))
             .copy_buffer_to_buffer(staging, start, buffer, target, bytes);
+        batch.copies += 1;
         self.count(bytes);
         Ok(())
     }
@@ -349,6 +368,7 @@ impl ChunkedWrites {
                     target,
                     extent,
                 );
+            batch.copies += 1;
             self.count(bytes);
         }
         Ok(())

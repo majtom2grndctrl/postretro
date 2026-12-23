@@ -56,7 +56,7 @@ pub(super) fn direct_class(site: &Site) -> Option<&'static str> {
         }
         // A `test-seams` fault for the app's failure tests: one deliberately
         // invalid build write (past a buffer's end) through the upload
-        // thread's metered writer, compiled only with that feature.
+        // thread's writer, compiled only with that feature.
         ("render/level_build.rs", "", "write_past_buffer_end")
             if site.receiver == Receiver::Named(QUEUE_WRITES.into())
                 && site.method == "write_buffer" =>

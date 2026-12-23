@@ -86,10 +86,11 @@ fn count(bump: impl FnOnce(&mut GpuCreationCounts)) {
 /// the level-load pipeline's commit-frame gates read.
 pub(crate) trait GpuCreate {
     fn new_buffer(&self, desc: &wgpu::BufferDescriptor) -> GpuBuffer;
-    /// Its contents ride the next submit like a queued write. On the upload
-    /// thread they are staged like any of its writes, which adds `COPY_DST`;
-    /// elsewhere wgpu stages them, and frees that staging inside a later
-    /// submit.
+    /// On the upload thread its contents are staged like any of the thread's
+    /// writes, which adds `COPY_DST`, and go out with the job's own flush: a
+    /// buffer made after it, as the result is delivered, reads zero.
+    /// Elsewhere wgpu stages them, they ride the next submit like a queued
+    /// write, and a later submit frees that staging.
     fn new_buffer_init(&self, desc: &wgpu::util::BufferInitDescriptor) -> GpuBuffer;
     fn new_texture(&self, desc: &wgpu::TextureDescriptor) -> GpuTexture;
     /// Its initial data is written through `queue`, a mip of a layer at a

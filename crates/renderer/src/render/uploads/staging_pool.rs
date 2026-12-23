@@ -252,6 +252,9 @@ impl StagingPool {
     fn recycle_inner(&self, buffer: GpuBuffer) {
         self.state.surplus.hold_place();
         let state = Arc::clone(&self.state);
+        // Another thread's poll may run the callback, and the stream thread
+        // free the clone, before this returns: the last handle then drops
+        // here. Too rare and too small to guard against.
         let remapped = gpu_call(|| buffer.clone());
         gpu_call(|| {
             buffer
@@ -301,7 +304,7 @@ impl StagingPool {
     }
 
     /// A reader of this pool's counts that another thread may hold: the
-    /// SH stream thread owns the pool, the drain reads whether it created.
+    /// stream thread owns the pool, the drain reads whether it created.
     pub(crate) fn counts_reader(&self) -> StagingCounts {
         StagingCounts(Arc::clone(&self.state))
     }

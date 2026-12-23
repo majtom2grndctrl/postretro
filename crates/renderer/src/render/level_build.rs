@@ -466,8 +466,8 @@ pub struct SmokeCollectionRequest {
 /// resources drop without reaching the frame path.
 #[derive(Debug)]
 pub enum LevelBuildError {
-    /// A captured wgpu validation or out-of-memory error, a job panic, or the
-    /// upload thread gone.
+    /// A captured wgpu validation or out-of-memory error, a write that could
+    /// not be staged, a job panic, or the upload thread gone.
     Upload(UploadError),
     /// A GPU half rejected the level's data (the streamed-SH residency plan
     /// or its first pool generation).

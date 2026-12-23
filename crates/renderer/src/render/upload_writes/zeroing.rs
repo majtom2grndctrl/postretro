@@ -10,8 +10,8 @@ use crate::render::gpu_create::GpuCreate;
 use crate::render::texture_bytes::texture_bytes;
 use crate::render::{GpuBuffer, GpuDevice};
 
-/// The most bytes of new pools' zeroing one upload-thread submit carries,
-/// except a single layer or buffer larger than it. wgpu records the clears
+/// The most bytes of new pools' zeroing one upload-thread submit carries. A
+/// single layer or buffer larger than it is a submit of its own. wgpu records the clears
 /// inside the submit, which holds off the frame thread's submit throughout.
 const ZERO_SUBMIT_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -24,7 +24,7 @@ const ZERO_SOURCE_BYTES: u32 = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
 pub(super) struct Zeroing {
     /// Never written and never mapped: wgpu clears it once, inside the submit
     /// that first reads it, so zeroing takes no staging block.
-    source: Option<GpuBuffer>,
+    pub(super) source: Option<GpuBuffer>,
     /// Bytes this batch zeroes, against [`ZERO_SUBMIT_BYTES`].
     bytes: u64,
     /// Every subresource and buffer range zeroed; tests read and clear it.
@@ -147,23 +147,34 @@ impl ChunkedWrites {
     }
 
     /// Record `bytes` of zeroing into the pending batch, submitted first when
-    /// one submit may not carry both.
+    /// one submit may not carry both, and again after when it goes alone.
     fn zero(
         &self,
         bytes: u64,
         record: impl FnOnce(&mut Zeroing, &GpuDevice, &mut wgpu::CommandEncoder),
     ) {
-        let zeroed = self.batch.borrow().zeroing.bytes;
-        if zeroed > 0 && zeroed + bytes > ZERO_SUBMIT_BYTES {
+        let alone = bytes > ZERO_SUBMIT_BYTES;
+        self.submit_before(0);
+        let (started, zeroed) = {
+            let batch = self.batch.borrow();
+            (batch.encoder.is_some(), batch.zeroing.bytes)
+        };
+        if started && (alone || zeroed + bytes > ZERO_SUBMIT_BYTES) {
             self.flush();
         }
-        let batch = &mut *self.batch.borrow_mut();
+        let mut pending = self.batch.borrow_mut();
+        let batch = &mut *pending;
         let encoder = batch
             .encoder
             .get_or_insert_with(|| new_encoder(&self.device));
         record(&mut batch.zeroing, &self.device, encoder);
+        batch.copies += 1;
         batch.zeroing.bytes += bytes;
+        drop(pending);
         self.note_unsubmitted(bytes);
+        if alone {
+            self.flush();
+        }
     }
 
     /// Everything zeroed so far, emptied.

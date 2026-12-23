@@ -1,7 +1,7 @@
 # E16--stat-driven-weapon-timings — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: 652b63e6
 
 Branch: `claude/confident-lovelace-7xhq5e`, cut from the claim commit. Every symbol that Decisions and Path cite was re-read there. No Decision premise is false, and no Acceptance row needs restatement. Nothing was built or run for this plan: it rests on source reading alone.

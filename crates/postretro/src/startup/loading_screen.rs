@@ -1,6 +1,6 @@
 // Loading screen: which UI tree a level load shows, the two `loading.*`
-// slots it publishes (the bar reads the whole load's phase-weighted
-// progress), and the world-less frame it draws on.
+// slots it publishes (a bar reads the whole load's phase-weighted
+// progress), the developer bar over it, and the world-less frame it draws on.
 // See: context/lib/boot_sequence.md §1, §4 · context/lib/ui.md §1, §3, §5
 
 use std::collections::HashSet;
@@ -10,6 +10,9 @@ use std::time::Instant;
 use postretro_entities::slot_table::SlotValue;
 use postretro_level_loader::{LevelLoadProgress, LoadPhase};
 use postretro_scripting_core::runtime::ModLoading;
+use postretro_ui::UiTreeEntry;
+use postretro_ui::descriptor::AnchoredTree;
+use postretro_ui::modal_stack::ScopeTier;
 use winit::event_loop::ActiveEventLoop;
 
 use crate::App;
@@ -25,17 +28,31 @@ use images::{LoadingImages, wanted_loading_images};
 /// A mod tree under the same name shadows it.
 pub(crate) const LOADING_SCREEN_NAME: &str = "loadingScreen";
 
+/// The developer bar's asset and its snapshot entry's name. It never enters the
+/// UI tree registry, so no mod tree shadows it and no loading pool picks it.
+const DEVELOPER_BAR_ASSET: &str = "developerLoadingBar.json";
+const DEVELOPER_BAR_NAME: &str = "developerLoadingBar";
+
 const PROGRESS_SLOT: &str = "loading.progress";
 const LEVEL_NAME_SLOT: &str = "loading.levelName";
 
-/// Session-owned loading-screen state: the committed mod-wide pool and the
-/// load in progress, if any.
+/// Whether this build draws the developer loading bar: a debug or `dev-tools`
+/// build, so the SDK's authoring engine does. A player payload's engine is a
+/// release build with neither, so players see only the loading tree.
+pub(crate) const fn draws_developer_bar() -> bool {
+    cfg!(any(debug_assertions, feature = "dev-tools"))
+}
+
+/// Session-owned loading-screen state: the committed mod-wide pool, the
+/// developer bar, and the load in progress, if any.
 #[derive(Default)]
 pub(crate) struct LoadingScreenState {
     /// The committed manifest's `loading.tree` pool.
     mod_pool: Vec<String>,
     /// Pool names already reported as unregistered.
     warned_unregistered: HashSet<String>,
+    /// The progress bar drawn over every loading tree. `None` in a player build.
+    developer_bar: Option<AnchoredTree>,
     active: Option<ActiveLoad>,
 }
 
@@ -58,6 +75,17 @@ struct ActiveLoad {
 }
 
 impl LoadingScreenState {
+    /// `developer_bar` is [`draws_developer_bar`], passed in so tests cover
+    /// both builds.
+    pub(crate) fn new(core_root: &postretro_ui::CoreRoot, developer_bar: bool) -> Self {
+        Self {
+            developer_bar: developer_bar
+                .then(|| core_root.ui_asset_path(DEVELOPER_BAR_ASSET))
+                .and_then(|path| postretro_ui::tree_asset::load_named_tree(&path)),
+            ..Self::default()
+        }
+    }
+
     /// Commit the manifest's `loading` block (mod init or a committed staged
     /// reload). A load already showing keeps its tree.
     pub(crate) fn commit(&mut self, loading: ModLoading) {
@@ -153,7 +181,7 @@ impl App {
             |name| {
                 modal_stack
                     .resolve_with_tier(name)
-                    .is_some_and(|(tier, _)| tier != postretro_ui::modal_stack::ScopeTier::Level)
+                    .is_some_and(|(tier, _)| tier != ScopeTier::Level)
             },
             &mut state.warned_unregistered,
             random_index,
@@ -323,10 +351,9 @@ impl App {
             .map(|load| Arc::clone(&load.progress))
     }
 
-    /// Paint one Loading frame: the chosen loading tree as the frame's only UI
-    /// layer, world-less, over the splash background. Without a session, a
-    /// full-ready renderer, or any registered loading tree, paint the boot
-    /// splash as before.
+    /// Paint one Loading frame: the loading snapshot, world-less, over the
+    /// splash background. Without a session, a full-ready renderer, or any
+    /// registered loading tree, paint the boot splash as before.
     pub(crate) fn paint_loading_frame(&mut self, event_loop: &ActiveEventLoop, frame_dt: f32) {
         let frame_start = Instant::now();
         self.advance_loading_screen(frame_dt);
@@ -350,28 +377,38 @@ impl App {
         }
     }
 
-    /// The Loading frame's UI snapshot: the chosen tree alone, at the load's
-    /// UI time. No HUD, no modal layers, no focus ring.
+    /// The Loading frame's UI snapshot: the chosen tree, then the developer bar
+    /// on top where the build has one, at the load's UI time. No HUD, no modal
+    /// layers, no focus ring.
     pub(crate) fn loading_screen_snapshot(&mut self) -> Option<postretro_ui::UiReadSnapshot> {
         let session = self.session.as_mut()?;
         let load = session.loading_screen.active.as_ref()?;
         let name = load.tree.as_deref()?;
         let (tier, descriptor) = session.modal_stack.resolve_with_tier(name)?;
-        let entry = postretro_ui::UiTreeEntry {
+        let entry = |name: &str, tier, descriptor: &AnchoredTree| UiTreeEntry {
             name: name.to_string(),
             tier,
             capture_mode: descriptor.capture_mode,
             descriptor: descriptor.clone(),
             on_commit: None,
         };
+        let mut trees = vec![entry(name, tier, descriptor)];
+        trees.extend(
+            session
+                .loading_screen
+                .developer_bar
+                .as_ref()
+                .map(|bar| entry(DEVELOPER_BAR_NAME, ScopeTier::Engine, bar)),
+        );
         // Reconcile against every tree the frontend would retain as well, so
         // the menu under a backdrop load keeps its local state.
         let always_on = session.modal_stack.always_on_layers();
-        let retained: Vec<&postretro_ui::descriptor::AnchoredTree> =
-            std::iter::once(&entry.descriptor)
-                .chain(always_on.iter().map(|layer| &layer.descriptor))
-                .chain(session.modal_stack.retained_descriptors())
-                .collect();
+        let retained: Vec<&AnchoredTree> = trees
+            .iter()
+            .chain(&always_on)
+            .map(|layer| &layer.descriptor)
+            .chain(session.modal_stack.retained_descriptors())
+            .collect();
         session.presentation_cells.reconcile(&retained);
         let cell_values = session.presentation_cells.snapshot();
         let slot_values = Self::build_ui_display_slot_snapshot(
@@ -382,7 +419,7 @@ impl App {
         );
         let reduce_motion = crate::options::reduce_motion_from_slots(&slot_values);
         let mut snapshot = postretro_ui::UiReadSnapshot::with_trees(
-            vec![entry],
+            trees,
             slot_values,
             cell_values,
             load.ui_time,

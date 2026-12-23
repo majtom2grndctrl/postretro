@@ -180,6 +180,12 @@ someone holding the previous version's bundle takes.
 
 ### Changed
 
+- Players see a loading bar only if your loading screen draws one. The engine's
+  own `loadingScreen` is now the logo alone, at the size the boot splash draws
+  it. The authoring engine draws its own thin progress bar over any loading
+  screen, along the bottom of the window; a player payload never does.
+  `loading.progress` is unchanged. See "Loading screens" in
+  `docs/scripting-reference.md`.
 - An NPC's attack that cannot fire is skipped: the behavior takes its next
   row on the same decide, and an NPC already in that attack leaves it on its
   next decide. Before, the NPC entered the attack and fired nothing.

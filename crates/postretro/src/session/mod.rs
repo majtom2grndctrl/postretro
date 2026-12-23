@@ -754,7 +754,10 @@ impl Session {
             bindings,
             glyph_art: Default::default(),
             mod_ui_images: Default::default(),
-            loading_screen: Default::default(),
+            loading_screen: crate::startup::loading_screen::LoadingScreenState::new(
+                core_root,
+                crate::startup::loading_screen::draws_developer_bar(),
+            ),
             device_family: Default::default(),
             controls: Default::default(),
             pending_slider_steps: Vec::new(),

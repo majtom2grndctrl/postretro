@@ -1,0 +1,22 @@
+{
+  "anchor": "bottom",
+  "offset": [
+    0.0,
+    0.0
+  ],
+  "root": {
+    "kind": "bar",
+    "bind": {
+      "slot": "loading.progress",
+      "tween": {
+        "durationMs": 200.0,
+        "easing": "easeOut"
+      }
+    },
+    "max": 1.0,
+    "fill": "focus.ring",
+    "background": "panel.default",
+    "width": 1280.0,
+    "height": 4.0
+  }
+}

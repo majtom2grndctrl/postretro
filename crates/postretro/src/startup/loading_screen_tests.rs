@@ -1,4 +1,4 @@
-// Loading-screen tree choice, slot lifecycle, and the bar over the whole load's progress.
+// Loading-screen tree choice, slot lifecycle, the whole load's progress, and the developer bar.
 // See: context/lib/boot_sequence.md §1 · context/lib/ui.md §1
 
 use std::collections::HashSet;
@@ -479,36 +479,91 @@ fn staged_loading_fields_commit_only_with_a_committed_generation() {
     assert!(mod_pool(&app).is_empty());
 }
 
+/// The fallback draws the splash logo and no bar. The renderer's splash pass
+/// tests check the logo's rect against the splash's own.
 #[test]
-fn engine_loading_screen_tree_centers_the_logo_and_binds_the_bar() {
+fn engine_loading_screen_tree_draws_only_the_splash_logo() {
     let tree = fallback_tree();
-    let Widget::VStack(stack) = &tree.root else {
-        panic!("the fallback root is a vstack");
-    };
-    let [Widget::Image(logo), Widget::Bar(bar)] = stack.children.as_slice() else {
-        panic!("the fallback is the logo over a bar");
+    let Widget::Image(logo) = &tree.root else {
+        panic!("the fallback is the logo alone, so it binds no progress");
     };
     assert_eq!(logo.asset, crate::app::ui_images::SPLASH_LOGO_IMAGE);
+    assert_eq!(tree.background, None);
+}
+
+/// Give the app the loading screen a developer or a player build starts with.
+fn use_build(app: &mut App, developer: bool) {
+    app.session.as_mut().unwrap().loading_screen =
+        LoadingScreenState::new(&workspace_core_root(), developer);
+}
+
+#[test]
+fn developer_bar_gate_follows_the_build_flags() {
     assert_eq!(
-        logo.width,
-        Some(489.0),
-        "the splash's logo width on the reference canvas"
+        draws_developer_bar(),
+        cfg!(debug_assertions) || cfg!(feature = "dev-tools")
     );
-    assert_eq!(logo.height, None, "the height follows the art's aspect");
+}
+
+#[test]
+fn player_build_draws_only_the_chosen_tree_and_a_developer_build_adds_the_bar_on_top() {
+    for developer in [false, true] {
+        let mut app = test_app();
+        use_build(&mut app, developer);
+        register(&mut app, LOADING_SCREEN_NAME, ScopeTier::Engine);
+        register(&mut app, "modLoading", ScopeTier::Mod);
+        for (pool, chosen, tier) in [
+            (&[][..], LOADING_SCREEN_NAME, ScopeTier::Engine),
+            (&["modLoading"][..], "modLoading", ScopeTier::Mod),
+        ] {
+            app.begin_loading_screen(&entry("Entryway", pool));
+            let snapshot = app.loading_screen_snapshot().expect("the tree resolves");
+            let drawn: Vec<_> = snapshot
+                .trees
+                .iter()
+                .map(|layer| (layer.name.as_str(), layer.tier))
+                .collect();
+            let mut expected = vec![(chosen, tier)];
+            if developer {
+                expected.push((DEVELOPER_BAR_NAME, ScopeTier::Engine));
+            }
+            assert_eq!(drawn, expected, "developer build: {developer}");
+        }
+    }
+}
+
+#[test]
+fn a_mod_tree_under_the_developer_bars_name_never_replaces_the_bar() {
+    let mut app = test_app();
+    use_build(&mut app, true);
+    register(&mut app, LOADING_SCREEN_NAME, ScopeTier::Engine);
+    // Unregistered, the name is no loading candidate.
+    app.begin_loading_screen(&entry("Entryway", &[DEVELOPER_BAR_NAME]));
+    assert_eq!(active_tree(&app).as_deref(), Some(LOADING_SCREEN_NAME));
+
+    register(&mut app, DEVELOPER_BAR_NAME, ScopeTier::Mod);
+    let snapshot = app.loading_screen_snapshot().expect("the tree resolves");
+    let bar = snapshot.trees.last().unwrap();
+    assert_eq!(bar.tier, ScopeTier::Engine);
+    assert!(matches!(bar.descriptor.root, Widget::Bar(_)));
+}
+
+#[test]
+fn developer_bar_binds_load_progress_and_takes_no_input() {
+    let state = LoadingScreenState::new(&workspace_core_root(), true);
+    let tree = state.developer_bar.expect("the bar's asset loads");
+    let Widget::Bar(bar) = &tree.root else {
+        panic!("the developer bar is one bar");
+    };
     assert!(matches!(
         &bar.bind.source,
-        postretro_ui::descriptor::BindSource::Slot { slot, .. } if slot == PROGRESS_SLOT
+        postretro_ui::descriptor::BindSource::Slot { slot } if slot == PROGRESS_SLOT
     ));
     assert_eq!(bar.max, BarMax::Literal(1.0));
-    // The stack is centered and shifted down by half of what sits under the
-    // logo, so the logo's center lands where the splash centers it.
-    let gap = match stack.gap {
-        postretro_ui::descriptor::SpacingValue::Literal(gap) => gap,
-        ref other => panic!("literal gap expected, got {other:?}"),
-    };
-    let below_logo = gap + bar.height.expect("the bar authors its height");
-    assert_eq!(tree.anchor, postretro_ui::layout::Anchor::Center);
-    assert_eq!(tree.offset, [0.0, below_logo / 2.0]);
+    assert_eq!(
+        tree.capture_mode,
+        postretro_ui::descriptor::CaptureMode::Passthrough
+    );
 }
 
 #[test]
@@ -618,7 +673,7 @@ fn dev_mod_declares_per_map_screenshot_trees_plain_pool_and_images() {
 }
 
 /// Renders a Loading frame offscreen through the real snapshot and the
-/// windowed UI + resolve passes. Self-skips without a GPU adapter. With
+/// windowed UI + resolve passes, with and without the developer bar. Self-skips without a GPU adapter. With
 /// `POSTRETRO_LOADING_CAPTURE_DIR` set, writes the frames there as PNGs.
 #[test]
 fn loading_frames_render_the_tree_over_the_splash_or_its_background() {
@@ -697,6 +752,7 @@ fn loading_frames_render_the_tree_over_the_splash_or_its_background() {
     );
 
     let mut app = test_app();
+    use_build(&mut app, true);
     register(&mut app, LOADING_SCREEN_NAME, ScopeTier::Engine);
     app.session
         .as_mut()
@@ -720,19 +776,35 @@ fn loading_frames_render_the_tree_over_the_splash_or_its_background() {
         progress.phase(LoadPhase::Parse).begin(100);
         progress.phase(LoadPhase::Parse).advance(60);
         // Two frames a second apart, so the bar's tween settles.
-        let mut pixels = Vec::new();
-        for dt in [0.016, 1.0] {
-            app.advance_loading_screen(dt);
-            let snapshot = app.loading_screen_snapshot().expect("a tree resolves");
+        let mut render = |snapshot: postretro_ui::UiReadSnapshot| {
             let time = snapshot.time_seconds;
             renderer.set_ui_snapshot(snapshot);
-            pixels = renderer
+            let pixels = renderer
                 .capture_world_less_frame(&mut font_system, crate::render::SPLASH_CLEAR_COLOR, time)
                 .expect("the world-less frame renders");
-        }
+            image::RgbaImage::from_raw(SIZE[0], SIZE[1], pixels).unwrap()
+        };
+        app.advance_loading_screen(0.016);
+        render(app.loading_screen_snapshot().expect("a tree resolves"));
+        app.advance_loading_screen(1.0);
+        let snapshot = app.loading_screen_snapshot().expect("a tree resolves");
+        let mut player_snapshot = snapshot.clone();
+        player_snapshot.trees.pop();
+        let developer_image = render(snapshot);
+        let image = render(player_snapshot);
         app.end_loading_screen();
 
-        let image = image::RgbaImage::from_raw(SIZE[0], SIZE[1], pixels).unwrap();
+        // The developer bar redraws the window's bottom edge and nothing else,
+        // filled as far as the load has come.
+        let bar_top = SIZE[1] - 4;
+        for (x, y, pixel) in developer_image.enumerate_pixels() {
+            let changed = pixel != image.get_pixel(x, y);
+            assert_eq!(changed, y >= bar_top, "{label}: ({x}, {y})");
+        }
+        let filled = (progress.fraction() * SIZE[0] as f32) as u32;
+        let fill = developer_image.get_pixel(0, bar_top);
+        assert_eq!(developer_image.get_pixel(filled - 2, bar_top), fill);
+        assert_ne!(developer_image.get_pixel(filled + 2, bar_top), fill);
         // The engine fallback shows the splash background, sRGB 8-bit
         // (28, 33, 39), within rounding. The dev tree's full-window background
         // covers it with the screenshot, within filtering.
@@ -759,9 +831,11 @@ fn loading_frames_render_the_tree_over_the_splash_or_its_background() {
         assert!(drawn > 1000, "{label}: the loading tree draws ({drawn} px)");
         if let Some(dir) = &out_dir {
             std::fs::create_dir_all(dir).unwrap();
-            image
-                .save(dir.join(format!("loading-{label}.png")))
-                .unwrap();
+            for (build, image) in [("player", &image), ("developer", &developer_image)] {
+                image
+                    .save(dir.join(format!("loading-{label}-{build}.png")))
+                    .unwrap();
+            }
         }
     }
 }

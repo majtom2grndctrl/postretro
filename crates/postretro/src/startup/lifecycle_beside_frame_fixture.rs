@@ -96,9 +96,7 @@ pub(super) fn running_frame_in(
     let mut levels = vec![level_frame(set, world, cells, false)];
     if let Some(cells) = beside {
         let bundle = app.level_loads.held_bundle().expect("a held bundle");
-        let BundleSet::Resident(set) = bundle.set else {
-            panic!("the held bundle's set is resident");
-        };
+        let set = bundle.set.expect("the held bundle's set is resident");
         levels.push(level_frame(set, &bundle.world, cells, true));
     }
     let streaming = session

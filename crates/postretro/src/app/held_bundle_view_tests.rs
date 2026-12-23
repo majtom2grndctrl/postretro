@@ -242,7 +242,9 @@ fn the_commit_carries_a_bundles_mirror_selection_into_its_first_frame() {
     };
     for settled in [false, true] {
         let mut app = water_app();
-        let mut bundle = two_plane_bundle();
+        let mut bundle = app
+            .check_level_bundle(two_plane_bundle())
+            .unwrap_or_else(|failure| panic!("the checks pass: {failure}"));
         let load = load_entry("held");
         if settled {
             let mut held = std::mem::take(&mut bundle.view);
@@ -253,7 +255,7 @@ fn the_commit_carries_a_bundles_mirror_selection_into_its_first_frame() {
             assert_eq!(plane.candidate_index, 1, "held under the margin");
             bundle.view = held;
         }
-        app.commit_level_bundle(bundle).expect("the bundle commits");
+        app.commit_checked_level_bundle(bundle);
         app.held_level_visibility(&view(), planar()).unwrap();
         let expected = if settled { 1 } else { 0 };
         assert_eq!(selected(&app), Some(expected), "settled: {settled}");

@@ -13,11 +13,9 @@ use super::lifecycle_world_cpu::WorldInstallState;
 use super::*;
 use crate::app::held_bundle_view::BundleView;
 use crate::level_load::{
-    BundleSet, CheckedLevelBundle, LevelCollision, LevelCommitReport, ModelInstallParams,
-    add_creation_counts,
+    CheckedLevelBundle, LevelCollision, LevelCommitReport, ModelInstallParams, add_creation_counts,
 };
 use crate::render::LevelSetId;
-use crate::session::level_streaming::CommitStreaming;
 use crate::startup::render_profile::renderer_surface_depth_quality;
 use postretro_level_loader::LevelWorld;
 use postretro_renderer::gpu_creation_counts;
@@ -34,7 +32,6 @@ pub(super) struct CommitState {
     models: LevelModels,
     pub(super) fog_masks: LevelFogMasks,
     pub(super) sounds: Option<LevelSounds>,
-    pub(super) streaming: Option<CommitStreaming>,
     pub(super) role: WorldInstallRole,
     pub(super) installed: WorldInstallState,
     pub(super) report: LevelCommitReport,
@@ -79,7 +76,7 @@ impl StageRun {
             tiers,
             prm_cache_root,
             set,
-            streaming,
+            entry: _,
             view,
         } = bundle;
         app.committing_set = set;
@@ -102,7 +99,6 @@ impl StageRun {
                 models: LevelModels::Prepared(PreparedModelSweep::new(presentation.models, params)),
                 fog_masks: LevelFogMasks::InSet,
                 sounds: Some(LevelSounds::Decoded(presentation.sounds)),
-                streaming,
                 role: app.world_install_role(),
                 installed: WorldInstallState::default(),
                 report: LevelCommitReport::default(),
@@ -164,9 +160,8 @@ impl StageRun {
         log::debug!("[Loader] commit stages: {}", self.time_summary());
     }
 
-    /// Add GPU objects created on this thread for this install outside its
-    /// stages, or by the stage that just ran.
-    pub(super) fn count_created(&mut self, created: postretro_renderer::GpuCreationCounts) {
+    /// Add GPU objects the stage that just ran created on this thread.
+    fn count_created(&mut self, created: postretro_renderer::GpuCreationCounts) {
         let total = &mut self.state.report.created;
         *total = add_creation_counts(*total, created);
     }
@@ -209,7 +204,7 @@ impl App {
     /// level's own release already took them.
     pub(super) fn release_committing_set(&mut self) {
         if let Some(set) = self.committing_set.take() {
-            self.release_bundle_set(&BundleSet::Resident(set));
+            self.release_bundle_set(set);
         }
     }
 }
@@ -236,7 +231,6 @@ impl StageRun {
                 models: LevelModels::Parse,
                 fog_masks: LevelFogMasks::Upload,
                 sounds: Some(LevelSounds::Load),
-                streaming: None,
                 role: app.world_install_role(),
                 installed: WorldInstallState::default(),
                 report: LevelCommitReport::default(),

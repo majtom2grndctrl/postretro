@@ -36,6 +36,8 @@ const LOAD_STAGE_MODULES: &[&str] = &[
     "startup/lifecycle_beside.rs",
     "startup/lifecycle_beside_tests.rs",
     "startup/lifecycle_boot_state.rs",
+    "startup/lifecycle_bundle_ready.rs",
+    "startup/lifecycle_bundle_ready_tests.rs",
     "startup/lifecycle_commit.rs",
     "startup/lifecycle_commit_registration_tests.rs",
     "startup/lifecycle_commit_run.rs",

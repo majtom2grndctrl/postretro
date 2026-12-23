@@ -2855,9 +2855,9 @@ fn settle_and_reveal(app: &mut App) {
 
 // Marks: line C names each staged-load stage (dispatch; the stages inside
 // `bundle_ready`: the parse, the off-main set build as `upload`, each prep
-// kind), the progress-membership capture and every other stage of the
-// commit frame inside `commit_frame`, the settle hold and the reveal, then
-// the reveal frame. Read from the real line an App load logs, its
+// kind), the commit's checks, the progress-membership capture and every other
+// stage of the commit frame inside `commit_frame`, the settle hold and the
+// reveal, then the reveal frame. Read from the real line an App load logs, its
 // top-level marks add up to the wall time from the load's start to its
 // reveal, and the commit frame's marks add up to it.
 #[test]
@@ -2890,6 +2890,7 @@ fn line_c_names_staged_marks_and_adds_up() {
         [
             "load_dispatch",
             "bundle_ready",
+            "commit_checks",
             "commit_frame",
             "settle_hold",
             "reveal",
@@ -2935,7 +2936,7 @@ fn line_c_names_staged_marks_and_adds_up() {
         );
     }
 
-    // Inside `commit_frame`: the commit's stages from the bundle taken to
+    // Inside `commit_frame`: the commit's stages from the first that marks to
     // Settling entered, the progress-membership capture among them, adding
     // up to it.
     let commit = mark("commit_frame");
@@ -2944,7 +2945,7 @@ fn line_c_names_staged_marks_and_adds_up() {
         .iter()
         .map(|(name, _)| name.as_str())
         .collect();
-    assert_eq!(stages.first(), Some(&"commit_checks"), "{line}");
+    assert_eq!(stages.first(), Some(&"set_publish"), "{line}");
     assert_eq!(stages.last(), Some(&"enter_settling"), "{line}");
     let at = |name: &str| {
         stages
@@ -3070,12 +3071,21 @@ fn commit_path_has_no_blocking_wait() {
         "run_loading_frame",
         "step_loading_frame",
         "next_loading_step",
-        "commit_ready_level_bundle",
         "cancel_active_level_load",
         "abandon_level_load_for_frontend",
         "cancel_level_load_for_suspend",
     ] {
         checked.push((name.to_string(), function_source(load, name).to_string()));
+    }
+    let ready = include_str!("lifecycle_bundle_ready.rs");
+    for name in [
+        "poll_active_bundle",
+        "hold_checked_bundle",
+        "check_level_bundle",
+        "check_level_commit",
+        "release_bundle_set",
+    ] {
+        checked.push((name.to_string(), function_source(ready, name).to_string()));
     }
     for name in [
         "begin_level_load_stages",
@@ -3133,9 +3143,9 @@ fn commit_path_has_no_blocking_wait() {
         ),
         ("enter_settling", settling, "enter_settling"),
         (
-            "install_prepared_level_streaming_sessions",
+            "promote_committed_streaming",
             residency,
-            "install_prepared_level_streaming_sessions",
+            "promote_committed_streaming",
         ),
         ("prepare_level_streaming", hooks, "prepare_level_streaming"),
         (

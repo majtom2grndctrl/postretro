@@ -113,7 +113,7 @@ fn held_streaming_bundle(app: &mut App, exit: &TestExit, case: &CommitCase) -> L
     begin_beside(app, case, |_| {});
     run_running_until(app, exit, "the held bundle", held, |_, _| {});
     let set = held_set(app);
-    assert!(app.stream_held_beside_level().unwrap());
+    assert!(streams(app, set), "it streams from its checks on");
     set
 }
 
@@ -126,14 +126,26 @@ fn a_held_bundle_that_never_commits_releases_only_its_own_streaming() {
     let Some((mut app, exit)) = running_level(test, &case) else {
         return;
     };
-    let ends: [(&str, End); 2] = [
-        ("cancelled", |app, _, _| {
-            app.cancel_active_level_load();
+    type NeverCommits = fn(&mut App, &TestExit, &CommitCase) -> LevelSetId;
+    let ends: [(&str, NeverCommits); 2] = [
+        ("cancelled", |app, exit, case| {
+            let set = held_streaming_bundle(app, exit, case);
+            assert!(app.cancel_active_level_load());
+            set
         }),
-        ("refused by the commit's checks", |app, exit, _| {
-            let set = held_set(app);
-            assert!(app.renderer.as_mut().unwrap().release_level_set(set));
-            assert!(app.commit_ready_beside_bundle(exit).is_none());
+        ("refused by the commit's checks", |app, exit, case| {
+            let refused = std::rc::Rc::new(Cell::new(None));
+            let taken = std::rc::Rc::clone(&refused);
+            begin_beside(app, case, |_| {});
+            app.level_loads.test.edit_bundle = Some(Box::new(move |app, bundle| {
+                let crate::level_load::BundleSet::Resident(set) = bundle.set else {
+                    panic!("a dispatched load builds a resident set");
+                };
+                assert!(app.renderer.as_mut().unwrap().release_level_set(set));
+                taken.set(Some(set));
+            }));
+            run_running_until(app, exit, "the refusal", load_ended, |_, _| {});
+            refused.get().expect("the bundle reached its checks")
         }),
     ];
     for (label, end) in ends {
@@ -143,8 +155,7 @@ fn a_held_bundle_that_never_commits_releases_only_its_own_streaming() {
             load.sh().expect("its SH streams").generation()
         };
         let before = generation(&app);
-        let beside = held_streaming_bundle(&mut app, &exit, &case);
-        end(&mut app, &exit, &case);
+        let beside = end(&mut app, &exit, &case);
         assert!(!streams(&app, beside), "{label}: the bundle's load went");
         assert_eq!(streamed_set(&app), Some(running), "{label}");
         assert_eq!(generation(&app), before, "{label}: its session is the same");
@@ -173,7 +184,7 @@ fn unloading_the_running_level_leaves_the_load_beside_it() {
 
 /// One frame that draws no world, through the real presenter: its surface
 /// acquire is skipped, as an occluded window's is.
-fn world_less_frame(app: &mut App, exit: &TestExit, export_focus_rects: bool) {
+pub(super) fn world_less_frame(app: &mut App, exit: &TestExit, export_focus_rects: bool) {
     let renderer = app.renderer.as_mut().expect("a renderer");
     renderer.skip_next_surface_acquire();
     let presented = app.present_world_less_frame(

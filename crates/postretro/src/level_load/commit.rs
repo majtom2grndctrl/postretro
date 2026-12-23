@@ -1,44 +1,20 @@
-//! What a level load's commit takes and reports: a ready bundle, checked or
-//! not, and the set it published with every GPU object it created on the
-//! main thread, by counted fallback.
+//! What a level load's commit takes and reports: a checked bundle, and the set
+//! it published with every GPU object it created on the main thread, by counted
+//! fallback.
 //! See: context/plans/done/level-load-pipeline/index.md (Commit holds only main-pinned work, Off the main thread, One pipeline, two commit orders)
 
 use std::path::PathBuf;
 
 use postretro_level_loader::LevelWorld;
 
-use super::{LevelBundle, LevelCollision, LevelTiers, PreparedPresentation};
+use super::{LevelCollision, LevelEntry, LevelTiers, PreparedPresentation};
 use crate::app::held_bundle_view::BundleView;
 use crate::render::{LevelSetId, ModelCacheCommit};
-use crate::session::level_streaming::CommitStreaming;
 use postretro_renderer::GpuCreationCounts;
 
-/// A ready bundle on its way into the commit. Both variants are boxed: each
-/// carries a whole level.
-pub(crate) enum CommitBundle {
-    /// Its checks run first, in the commit: the loading-screen order.
-    Unchecked(Box<LevelBundle>),
-    /// Its checks already passed: the beside order runs them before it
-    /// releases the running level, so a check that fails leaves that level
-    /// running.
-    Checked(Box<CheckedLevelBundle>),
-}
-
-impl From<LevelBundle> for CommitBundle {
-    fn from(bundle: LevelBundle) -> Self {
-        Self::Unchecked(Box::new(bundle))
-    }
-}
-
-impl From<CheckedLevelBundle> for CommitBundle {
-    fn from(bundle: CheckedLevelBundle) -> Self {
-        Self::Checked(Box::new(bundle))
-    }
-}
-
-/// A bundle whose commit checks passed: what the commit installs, with what
-/// the checks built for it in place of the bundle's set and streaming data.
-/// Past the checks the commit cannot fail.
+/// A ready bundle whose commit checks passed: what the active load holds until
+/// its commit, and nothing past the checks can fail. Its level's streaming
+/// sessions fill `set` from then on.
 pub(crate) struct CheckedLevelBundle {
     pub(crate) world: LevelWorld,
     pub(crate) collision: LevelCollision,
@@ -48,10 +24,8 @@ pub(crate) struct CheckedLevelBundle {
     /// The set to publish, resident and unpublished; `None` for a
     /// renderer-less commit.
     pub(crate) set: Option<LevelSetId>,
-    /// The level's streaming sessions, built against that set's residency
-    /// snapshot or streaming into it already; `None` for a renderer-less
-    /// commit.
-    pub(crate) streaming: Option<CommitStreaming>,
+    /// What the level's entry resolves its presented pose from.
+    pub(crate) entry: LevelEntry,
     /// What the bundle's held view kept: the commit takes its planar mirror.
     pub(crate) view: BundleView,
 }

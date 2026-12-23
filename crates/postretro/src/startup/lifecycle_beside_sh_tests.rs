@@ -9,7 +9,7 @@ use crate::startup::settle_hold::SETTLE_TIMEOUT;
 
 /// The one-cluster level whose SH streams, its cell drawn, so its cluster is
 /// a settle target from cell 0.
-fn sh_case() -> CommitCase {
+pub(super) fn sh_case() -> CommitCase {
     let mut case = CommitCase::streamed_sh();
     case.edit_world = Some(|world| world.cells[0].is_drawable = true);
     case
@@ -43,7 +43,6 @@ fn settled_beside_then_committed(test: &str) -> Option<(App, TestExit, LevelSetI
     begin_beside(&mut app, &beside, |_| {});
     run_running_until(&mut app, &exit, "the held bundle", held, |_, _| {});
     let set = held_set(&app);
-    assert!(app.stream_held_beside_level().unwrap());
     let started = Instant::now();
     let settled = |app: &App| {
         let session = app.session.as_ref().unwrap();
@@ -62,7 +61,7 @@ fn settled_beside_then_committed(test: &str) -> Option<(App, TestExit, LevelSetI
     }
     assert_eq!(sh_state(&app, set).sampleable_clusters, 1);
     assert_eq!(rows_composed(&app, set), 0, "no frame composed it");
-    commit_held(&mut app, &exit);
+    commit_held(&mut app);
     reveal(&mut app);
     Some((app, exit, set))
 }

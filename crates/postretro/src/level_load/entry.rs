@@ -9,7 +9,7 @@ use postretro_foundation::NavAgentParams;
 use postretro_level_loader::LevelWorld;
 use postretro_sim::seam_stage::SeamStage;
 
-use super::{LevelBundle, LevelCollision};
+use super::{CheckedLevelBundle, LevelCollision};
 use crate::scripting::map_entity::MapEntity;
 use crate::startup::InFlightLevelLoad;
 
@@ -45,7 +45,7 @@ pub(crate) struct BundleLevel<'a> {
     pub(crate) load: &'a InFlightLevelLoad,
 }
 
-impl LevelBundle {
+impl CheckedLevelBundle {
     /// The bundle's level under `load`. Walking its held view keeps state in
     /// [`Self::view`], which a caller holding the bundle inside the App takes
     /// out for the walk and puts back.

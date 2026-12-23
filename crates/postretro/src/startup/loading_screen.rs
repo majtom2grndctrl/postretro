@@ -17,7 +17,7 @@ use winit::event_loop::ActiveEventLoop;
 
 use crate::App;
 use crate::app::ui_images::ManifestImageRefs;
-use crate::level_load::{LevelBundle, LevelLoadFailure};
+use crate::level_load::LevelLoadFailure;
 use crate::startup::LevelLoadEntry;
 
 #[path = "loading_screen_images.rs"]
@@ -105,8 +105,8 @@ impl LoadingScreenState {
 pub(crate) enum LoadingStep {
     /// Keep painting the loading screen.
     Paint,
-    /// Commit this bundle now, on the frame it became ready.
-    Commit(Box<LevelBundle>),
+    /// Commit the bundle the load holds now, on the frame it became ready.
+    Commit,
     /// The load failed: its one failure.
     Fail(LevelLoadFailure),
 }

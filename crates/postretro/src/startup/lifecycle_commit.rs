@@ -1,176 +1,98 @@
-//! A level load's commit: the one frame that installs a bundle the load's
-//! stages built off the main thread. Its checks run first and are all that can
-//! fail; then the commit's stages (`lifecycle_commit_stages`) take each product
-//! the bundle holds in place of computing it, and create no GPU object outside
-//! the counted fallbacks. The stages only a commit runs live here too: the set
-//! publish and the model cache sweep.
+//! A level load's commit: the one frame that installs the checked bundle the
+//! active load holds. Nothing here can fail: the checks ran when the bundle was
+//! ready (`lifecycle_bundle_ready`). The commit's stages
+//! (`lifecycle_commit_stages`) take each product the bundle holds in place of
+//! computing it, and create no GPU object outside the counted fallbacks. The
+//! stages only a commit runs live here too: the set publish and the model cache
+//! sweep.
 //! See: context/lib/boot_sequence.md §3 · context/plans/done/level-load-pipeline/index.md (Commit holds only main-pinned work, The commit cannot fail on level data, Settings and scene extent, dispatch to commit)
 
 use super::lifecycle_commit_run::{CommitState, StageRun};
 use super::*;
-use crate::level_load::{
-    BundleSet, CheckedLevelBundle, CommitBundle, LevelBundle, LevelCommitReport, LevelLoadFailure,
-};
-use crate::render::{LevelSetId, ModelCacheCommit};
-use crate::session::level_streaming::{
-    CommitStreaming, StreamingLevelData, prepare_level_streaming,
-};
+use crate::level_load::LevelCommitReport;
+use crate::render::ModelCacheCommit;
+use crate::startup::level_loads::{ActivePhase, LoadOrder};
 use postretro_renderer::{PreviousLevelSet, gpu_creation_counts};
 
-/// What the commit's checks hand on: the set to publish (`None` for a
-/// renderer-less commit) and the level's streaming sessions, built against
-/// that set.
-struct LevelCommitChecks {
-    set: Option<LevelSetId>,
-    streaming: Option<CommitStreaming>,
-}
-
 impl App {
-    /// Install `bundle` in one frame: the load state machine calls this on
-    /// the Loading frame its bundle is ready, and the beside order on its
-    /// caller's commit, with the bundle already checked.
+    /// Commit the checked bundle the active load holds, in either order; its
+    /// report, or `None`, changing nothing, when no load holds one.
     ///
-    /// The checks that can still fail run before anything mutates
-    /// ([`Self::check_level_bundle`]; an already checked bundle skips them):
-    /// none reads level data, as every level-data check ran in prep. A failure
-    /// releases the bundle's set and returns the load's one `LevelLoadFailure`,
-    /// with nothing else changed and no parity published. Past them nothing
-    /// returns an error, and every stage of the list runs before this returns.
-    pub(crate) fn commit_level_bundle(
-        &mut self,
-        bundle: impl Into<CommitBundle>,
-    ) -> Result<LevelCommitReport, LevelLoadFailure> {
-        let commit_start = gpu_creation_counts();
-        // Before anything mutates: every check that can still fail, unless
-        // the beside order ran them before it released the running level.
-        let checked = match bundle.into() {
-            CommitBundle::Checked(checked) => *checked,
-            CommitBundle::Unchecked(bundle) => match self.check_level_bundle(*bundle) {
-                Err(failure) => {
-                    return Err(failure);
-                }
-                Ok(checked) => {
-                    self.level_timings.record("commit_checks");
-                    checked
-                }
-            },
-        };
-        let checks_created = gpu_creation_counts().since(commit_start);
-        let mut run = StageRun::of_bundle(self, checked);
-        run.count_created(checks_created);
+    /// Line C folds the commit frame into one `commit_frame` mark, its stage
+    /// marks inside it and summing to it.
+    pub(super) fn commit_held_bundle(&mut self) -> Option<LevelCommitReport> {
+        let level = postretro_telemetry::active()
+            .then(|| self.level_loads.active())
+            .flatten()
+            .map(|active| {
+                crate::startup::timing_events::committed_level(active.generation, &active.map_path)
+            });
+        let mut run = self.begin_held_commit()?;
+        self.level_timings.open_group();
         run.run_all(self);
-        Ok(run.report())
-    }
-
-    /// The commit's checks on `bundle` ([`Self::check_level_commit`]),
-    /// before anything mutates: the bundle, checked, for
-    /// [`Self::commit_level_bundle`], or the load's one failure with the
-    /// bundle's own set released, since nothing commits. They read only the
-    /// bundle's unpublished set and its streaming data, touch no session
-    /// state and start no thread, so the beside order runs them while the
-    /// running level still runs, before it releases that level.
-    pub(super) fn check_level_bundle(
-        &mut self,
-        bundle: LevelBundle,
-    ) -> Result<CheckedLevelBundle, LevelLoadFailure> {
-        let LevelBundle {
-            world,
-            collision,
-            streaming,
-            presentation,
-            timings: _,
-            upload_time: _,
-            tiers,
-            prm_cache_root,
-            set,
-            entry: _,
-            view,
-        } = bundle;
-        match self.check_level_commit(&world, &set, streaming) {
-            Ok(checks) => Ok(CheckedLevelBundle {
-                world,
-                collision,
-                presentation,
-                tiers,
-                prm_cache_root,
-                set: checks.set,
-                streaming: checks.streaming,
-                view,
-            }),
-            Err(failure) => {
-                // Nothing commits: the bundle's own set goes with it.
-                self.release_bundle_set(&set);
-                Err(failure)
-            }
+        self.level_timings.close_group("commit_frame");
+        // The level every later event names.
+        postretro_telemetry::set_level(level);
+        let report = run.report();
+        let uncounted = report.uncounted_creations();
+        if uncounted.total() > 0 {
+            log::warn!(
+                "[Loader] the level commit created GPU objects outside its counted fallbacks: {uncounted:?}"
+            );
         }
+        Some(report)
     }
 
-    /// A bundle that commits nothing gives back its unpublished set, and any
-    /// streaming load that fills it.
-    pub(super) fn release_bundle_set(&mut self, set: &BundleSet) {
-        let BundleSet::Resident(id) = *set else {
+    /// End the active load and start its commit's run. The load owns the
+    /// bundle's set, and a cancel releases it, until this takes the load; from
+    /// there the run does ([`App::committing_set`]).
+    ///
+    /// First the load's geometry install is reported, while the envelope still
+    /// names any level it replaces, and a running level it commits over is
+    /// released, which frees and cancels nothing the bundle holds.
+    pub(super) fn begin_held_commit(&mut self) -> Option<StageRun> {
+        self.level_loads.held_bundle()?;
+        self.report_geometry_install();
+        if self.level_loads.beside_active() {
+            self.level_timings.record("bundle_held");
+            if self.level_is_installed_state() {
+                self.unload_level();
+            }
+            self.level_timings.record("running_release");
+        }
+        let active = self.level_loads.take_active()?;
+        let ActivePhase::Ready(bundle) = active.phase else {
+            unreachable!("a load holding its bundle keeps it until it commits");
+        };
+        let run = StageRun::of_bundle(self, *bundle);
+        if let LoadOrder::Beside(load) = active.order {
+            self.level_load = Some(*load);
+        }
+        // The poll that found the bundle took any error held for this load.
+        if active.error_capture_armed
+            && let Some(renderer) = self.renderer.as_ref()
+        {
+            renderer.disarm_load_error_capture();
+        }
+        Some(run)
+    }
+
+    /// Emit the geometry install of the set the active load is about to commit.
+    fn report_geometry_install(&self) {
+        let Some(active) = self
+            .level_loads
+            .active()
+            .filter(|_| postretro_telemetry::active())
+        else {
             return;
         };
-        if let Some(renderer) = self.renderer.as_mut() {
-            renderer.release_level_set(id);
-        }
-        if let Some(session) = self.session.as_mut() {
-            session.streaming.release(id);
-        }
-    }
-
-    /// The commit's checks, before it mutates anything: a full renderer
-    /// still holding the bundle's set, built and unpublished, and the
-    /// level's streaming sessions, built against that set's residency
-    /// snapshot (`prepare_level_streaming`: the snapshot's presence, the
-    /// budget it yields, the generation clocks). A level that streams into
-    /// that set already, beside the running one, needs none built. None reads
-    /// level data: every level-data check ran in prep. A prep-only bundle checks
-    /// nothing; its renderer-less route creates no session.
-    fn check_level_commit(
-        &self,
-        world: &postretro_level_loader::LevelWorld,
-        set: &BundleSet,
-        streaming: StreamingLevelData,
-    ) -> Result<LevelCommitChecks, LevelLoadFailure> {
-        let id = match set {
-            BundleSet::PrepOnly(_) => {
-                return Ok(LevelCommitChecks {
-                    set: None,
-                    streaming: None,
-                });
-            }
-            BundleSet::Resident(id) => *id,
-        };
-        let Some(renderer) = self
-            .renderer
-            .as_ref()
-            .filter(|renderer| renderer.is_full_ready())
-        else {
-            return Err(LevelLoadFailure::commit(
-                "the renderer that built the level's set is gone",
-            ));
-        };
-        if !renderer.resident_level_sets().contains(&id) {
-            return Err(LevelLoadFailure::commit(format!(
-                "the level's set {id:?} is no longer resident"
-            )));
-        }
-        let streams_already = self
-            .session
-            .as_ref()
-            .is_some_and(|session| session.streaming.load(id).is_some());
-        let streaming = if streams_already {
-            CommitStreaming::Promote(id)
-        } else {
-            let prepared = prepare_level_streaming(world, streaming, renderer, id)
-                .map_err(|error| LevelLoadFailure::commit(format!("{error:#}")))?;
-            CommitStreaming::Install(Box::new(prepared))
-        };
-        Ok(LevelCommitChecks {
-            set: Some(id),
-            streaming: Some(streaming),
-        })
+        let timing = self
+            .level_loads
+            .held_bundle()
+            .and_then(|bundle| bundle.set)
+            .zip(self.renderer.as_ref())
+            .and_then(|(set, renderer)| renderer.level_set_geometry_install(set));
+        crate::startup::timing_events::emit_geometry_install(active.generation, timing);
     }
 
     /// Publish the bundle's set, retiring the active one: the set already

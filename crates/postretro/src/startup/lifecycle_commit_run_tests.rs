@@ -15,10 +15,8 @@ use super::lifecycle_commit_tests::{
 };
 use super::lifecycle_test_fixtures::script_ctx;
 use super::*;
+use crate::level_load::LevelLoadStages;
 use crate::level_load::test_support::{retire_app_load, test_pool};
-use crate::level_load::{BundleSet, LevelLoadStages};
-use crate::session::level_streaming::prepare_level_streaming;
-use crate::streaming::load::LoadRank;
 
 /// `levelLoad` fires the spawner, then spawns a puff nothing on the map names.
 fn spawning_level_load(world: &mut LevelWorld) {
@@ -332,15 +330,6 @@ fn the_fallback_sprite_collection_is_the_first_one_the_level_names() {
     }
 }
 
-/// How a run's streaming load gets to the commit.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Streaming {
-    /// Built by the checks, installed by its stage.
-    Installs,
-    /// Already streaming beside the running level.
-    Promotes,
-}
-
 fn assert_nothing_left(app: &App, dropped_at: &str) {
     let ctx = script_ctx(app);
     assert_eq!(
@@ -383,42 +372,30 @@ fn a_run_dropped_after_any_stage_unloads_clean() {
     };
     prepare_host(&mut app);
     let pool = test_pool();
-    for streaming in [Streaming::Installs, Streaming::Promotes] {
-        for ran in 0..=COMMIT_STAGES.len() {
-            let at = match ran.checked_sub(1) {
-                Some(last) => format!("{streaming:?} after {}", COMMIT_STAGES[last].name),
-                None => format!("{streaming:?} before any stage"),
-            };
-            host_level_change(&mut app, &streamed.map);
-            let (stages, mut bundle) = load_case(&mut app, &pool, &streamed, |_| {});
-            let BundleSet::Resident(set) = bundle.set else {
-                panic!("a resident set");
-            };
-            if streaming == Streaming::Promotes {
-                let data = std::mem::take(&mut bundle.streaming);
-                let renderer = app.renderer.as_ref().unwrap();
-                let prepared = prepare_level_streaming(&bundle.world, data, renderer, set)
-                    .expect("the level streams beside");
-                app.session
-                    .as_mut()
-                    .unwrap()
-                    .install_prepared_level_streaming(LoadRank::Beside, &bundle.world, prepared);
-            }
-            let checked = app
-                .check_level_bundle(bundle)
-                .unwrap_or_else(|failure| panic!("{at}: {failure}"));
-            let mut run = StageRun::of_bundle(&mut app, checked);
-            for _ in 0..ran {
-                run.run_next(&mut app).expect("a stage left");
-            }
-            drop(run);
-            app.unload_level();
-            assert_nothing_left(&app, &at);
-            assert!(
-                app.session.as_ref().unwrap().streaming.load(set).is_none(),
-                "{at}: the set's load"
-            );
-            retire_app_load(stages, &mut app);
+    for ran in 0..=COMMIT_STAGES.len() {
+        let at = match ran.checked_sub(1) {
+            Some(last) => format!("after {}", COMMIT_STAGES[last].name),
+            None => "before any stage".to_string(),
+        };
+        host_level_change(&mut app, &streamed.map);
+        let (stages, bundle) = load_case(&mut app, &pool, &streamed, |_| {});
+        let checked = app
+            .check_level_bundle(bundle)
+            .unwrap_or_else(|failure| panic!("{at}: {failure}"));
+        let set = checked.set.expect("a resident set");
+        let streams = |app: &App| {
+            let session = app.session.as_ref().unwrap();
+            session.streaming.load(set).is_some()
+        };
+        assert!(streams(&app), "{at}: it streams from its checks on");
+        let mut run = StageRun::of_bundle(&mut app, checked);
+        for _ in 0..ran {
+            run.run_next(&mut app).expect("a stage left");
         }
+        drop(run);
+        app.unload_level();
+        assert_nothing_left(&app, &at);
+        assert!(!streams(&app), "{at}: the set's load");
+        retire_app_load(stages, &mut app);
     }
 }

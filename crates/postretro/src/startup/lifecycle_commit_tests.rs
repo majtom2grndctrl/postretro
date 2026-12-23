@@ -1,6 +1,6 @@
 //! The one-frame commit of a level bundle against the main-thread install,
 //! the oracle: equal results on the app's fixtures, no GPU creation beyond
-//! its counted fallbacks, every failing check before any mutation, parity at
+//! its counted fallbacks, a failing check mutating nothing, parity at
 //! the commit, tiers from dispatch, one extent rebuild, and a forced model
 //! miss loaded and logged once.
 //! See: context/plans/done/level-load-pipeline/index.md (Acceptance: Off the main thread 2, Settings, Equivalence 2–3, Failure 4, Co-op, Models 1) · research.md §9 (P14, P16, P17, P23)
@@ -252,7 +252,7 @@ pub(super) fn load_case(
 pub(super) fn commit_case(app: &mut App, pool: &LoadPool, case: &CommitCase) -> LevelCommitReport {
     let (stages, bundle) = load_case(app, pool, case, |_| {});
     let report = app
-        .commit_level_bundle(bundle)
+        .check_and_commit_level_bundle(bundle)
         .unwrap_or_else(|failure| panic!("{}: the commit failed: {failure}", case.label));
     retire_app_load(stages, app);
     report
@@ -469,7 +469,7 @@ fn assert_commit_matches_oracle(test: &str, case: &CommitCase) -> Option<LevelCo
         case.label
     );
     let report = committed
-        .commit_level_bundle(bundle)
+        .check_and_commit_level_bundle(bundle)
         .unwrap_or_else(|failure| panic!("{}: the commit failed: {failure}", case.label));
     retire_app_load(stages, &mut committed);
 
@@ -577,7 +577,7 @@ fn pipeline_install_matches_main_thread_oracle_on_dev_maps() {
             .map(String::from)
             .collect();
         let report = committed
-            .commit_level_bundle(bundle)
+            .check_and_commit_level_bundle(bundle)
             .unwrap_or_else(|failure| panic!("{label}: the commit failed: {failure}"));
         retire_app_load(stages, &mut committed);
         let Some(mut oracle) = gpu_app(test, &content_root) else {
@@ -625,7 +625,7 @@ fn pipeline_commit_creates_no_gpu_objects() {
     let (stages, bundle) = load_case(&mut app, &pool, &case, |_| {});
     let before = gpu_creation_counts();
     let report = app
-        .commit_level_bundle(bundle)
+        .check_and_commit_level_bundle(bundle)
         .expect("the fixture commits");
     let created = gpu_creation_counts().since(before);
     retire_app_load(stages, &mut app);
@@ -681,7 +681,7 @@ fn creation_counter_counts_oracle_install() {
 }
 
 /// What a failed commit must leave untouched, read from `app`.
-fn untouched_state(app: &App) -> String {
+pub(super) fn untouched_state(app: &App) -> String {
     let renderer = app.renderer.as_ref().unwrap();
     format!(
         "level={} tags={:?} source={:?} script_time={} nav={} identity={:?} collision={} \
@@ -757,7 +757,7 @@ fn streaming_session_checks_fail_before_commit() {
     let before = untouched_state(&app);
     let created = gpu_creation_counts();
     let failure = app
-        .commit_level_bundle(bundle)
+        .check_and_commit_level_bundle(bundle)
         .expect_err("a set without a snapshot fails the commit");
     assert_eq!(failure.stage, LoadStage::Commit, "{failure}");
     assert!(
@@ -793,7 +793,7 @@ fn streaming_session_checks_fail_before_commit() {
         .break_for_tests();
     let before = untouched_state(&app);
     let failure = app
-        .commit_level_bundle(bundle)
+        .check_and_commit_level_bundle(bundle)
         .expect_err("a rejected topology fails the commit");
     assert_eq!(failure.stage, LoadStage::Commit, "{failure}");
     assert!(failure.message.contains("topology"), "{failure}");
@@ -814,7 +814,7 @@ fn streaming_session_checks_fail_before_commit() {
 
     // The same level with nothing broken commits, and publishes parity.
     let (stages, bundle) = load_case(&mut app, &pool, &streamed, |_| {});
-    app.commit_level_bundle(bundle)
+    app.check_and_commit_level_bundle(bundle)
         .expect("the unbroken level commits");
     retire_app_load(stages, &mut app);
     assert!(app.published_level_identity.is_some());
@@ -864,7 +864,7 @@ fn host_level_change_publishes_parity_at_commit() {
         bundle.collision.static_world.vertex_count(),
     );
     assert!(collision.0 > 0, "prep built the collision mesh");
-    app.commit_level_bundle(bundle)
+    app.check_and_commit_level_bundle(bundle)
         .expect("the fixture commits");
     retire_app_load(stages, &mut app);
     assert_eq!(
@@ -953,7 +953,7 @@ fn commit_frame_tier_change_applies_after_commit() {
         options.reflection_quality = reflection;
     }
     let report = app
-        .commit_level_bundle(bundle)
+        .check_and_commit_level_bundle(bundle)
         .expect("the fixture commits");
     retire_app_load(stages, &mut app);
     assert_eq!(report.reflection_tier_rebuilds, 0, "{report:?}");
@@ -1026,7 +1026,7 @@ fn extent_change_before_commit_rebuilds_once() {
             renderer.commit_extents();
         }
         let report = app
-            .commit_level_bundle(bundle)
+            .check_and_commit_level_bundle(bundle)
             .expect("the fixture commits");
         retire_app_load(stages, &mut app);
         assert_eq!(report.extent_rebuilds, 1, "{sizes:?}: {report:?}");
@@ -1064,7 +1064,7 @@ fn resize_after_last_loading_paint_counts_no_rebuild() {
     let built_at = app.renderer.as_ref().unwrap().scene_extent();
     app.renderer.as_mut().unwrap().record_surface_size(96, 80);
     let report = app
-        .commit_level_bundle(bundle)
+        .check_and_commit_level_bundle(bundle)
         .expect("the fixture commits");
     retire_app_load(stages, &mut app);
     assert_eq!(report.extent_rebuilds, 0, "{report:?}");
@@ -1118,7 +1118,7 @@ fn forced_model_miss_loads_and_logs_once() {
     );
     let capture = LogCapture::start();
     let report = app
-        .commit_level_bundle(bundle)
+        .check_and_commit_level_bundle(bundle)
         .expect("the fixture commits");
     retire_app_load(stages, &mut app);
     assert_eq!(report.model_misses, 1, "{report:?}");
@@ -1153,26 +1153,25 @@ fn forced_model_miss_loads_and_logs_once() {
     );
 }
 
-// Equivalence 3, what the list's order cannot show: every check that can fail
-// runs, and returns, before the run that mutates anything starts; and no stage
-// applies a player tier (P17) or does what the bundle's set already holds.
+// Equivalence 3, what the list's order cannot show: the commit runs no check,
+// for its bundle comes checked, and starts its run only once the running level
+// it replaces went; and no stage applies a player tier (P17) or does what the
+// bundle's set already holds.
 #[test]
-fn commit_runs_its_checks_before_any_stage_and_builds_nothing_the_set_holds() {
-    let commit = method_source(include_str!("lifecycle_commit.rs"), "commit_level_bundle").unwrap();
+fn commit_runs_no_check_and_builds_nothing_the_set_holds() {
+    let source = include_str!("lifecycle_commit.rs");
+    for check in ["check_level_bundle(", "LevelLoadFailure", "Err("] {
+        assert!(!source.contains(check), "the commit fails nowhere: {check}");
+    }
+    let begin = method_source(source, "begin_held_commit").unwrap();
     let at = |needle: &str| {
-        commit
+        begin
             .find(needle)
             .unwrap_or_else(|| panic!("the commit reaches `{needle}`"))
     };
-    let failure_return = at("return Err(failure);");
-    assert!(at("self.check_level_bundle(") < failure_return);
-    for mutation in ["self.level_timings.record(", "StageRun::of_bundle("] {
-        assert!(
-            failure_return < at(mutation),
-            "a failed check precedes {mutation}"
-        );
-    }
-    assert!(at("StageRun::of_bundle(") < at("run.run_all(self)"));
+    assert!(at("self.report_geometry_install()") < at("self.unload_level()"));
+    assert!(at("self.unload_level()") < at("self.level_loads.take_active()"));
+    assert!(at("self.level_loads.take_active()") < at("StageRun::of_bundle("));
     let stages = commit_stage_source();
     for forbidden in [
         "apply_player_",

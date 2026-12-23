@@ -92,7 +92,7 @@ impl LevelStreaming {
         self.load.rank()
     }
 
-    /// The load beside becomes the running one at `now_seconds` on
+    /// The load commits and becomes the running one at `now_seconds` on
     /// streaming's clock: its reads and decodes, in flight and to come, move
     /// to that rank, and its waits and log windows start here.
     pub(super) fn promote(&mut self, now_seconds: f64) {
@@ -105,8 +105,8 @@ impl LevelStreaming {
         }
     }
 
-    /// A load beside the running level reports no wait, miss or window of its
-    /// own. Told every frame, as a session may be made within the load.
+    /// A load that is not the running level reports no wait, miss or window of
+    /// its own. Told every frame, as a session may be made within the load.
     fn note_rank(&mut self) {
         if self.rank() == LoadRank::Running {
             return;

@@ -12,7 +12,8 @@ use super::issuer_busy::IssuerBusyLog;
 pub(crate) enum LoadRank {
     /// The level the player is in.
     Running,
-    /// A level that settles beside the running one.
+    /// A level whose load has not committed: beside the running one, or alone
+    /// behind a loading screen, where it has the whole frame.
     Beside,
 }
 

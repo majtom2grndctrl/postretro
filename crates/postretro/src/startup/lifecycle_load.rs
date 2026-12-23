@@ -1,12 +1,13 @@
 //! The level-load state machine's App side: starting a load, dispatching its
-//! stages, the Loading frame that polls them and commits the bundle on the
-//! frame it is ready, and cancellation (supersede, a queued unload, suspend)
+//! stages, the Loading frame that polls the load and commits it on the frame
+//! its bundle is ready, and cancellation (supersede, a queued unload, suspend)
 //! with every cancelled load's stages handed to the App's one retirement list.
 //! Nothing here waits on a stage thread or the GPU.
 //! See: context/lib/boot_sequence.md §1 (Loading screen), §4 · context/plans/done/level-load-pipeline/index.md (Cancellation, The commit cannot fail on level data, Settings and scene extent, dispatch to commit) · research.md §9 (P1–P8, P10, P12, P20, P22, P24)
 
+use super::lifecycle_bundle_ready::BundlePoll;
 use super::*;
-use crate::level_load::{BundleSet, CommitBundle, LevelCommitReport, LevelLoadFailure};
+use crate::level_load::LevelLoadFailure;
 use crate::startup::level_loads::{ActivePhase, LoadOrder};
 use crate::startup::loading_screen::LoadingStep;
 
@@ -153,8 +154,8 @@ impl App {
         }
         match self.next_loading_step() {
             LoadingStep::Paint => LoadingFrame::Paint,
-            LoadingStep::Commit(bundle) => {
-                self.commit_ready_level_bundle(*bundle, event_loop);
+            LoadingStep::Commit => {
+                self.commit_held_bundle();
                 LoadingFrame::Ended
             }
             LoadingStep::Fail(failure) => {
@@ -164,163 +165,26 @@ impl App {
         }
     }
 
-    /// Decide one Loading frame: dispatch a queued load when it may start,
-    /// route an uncaptured wgpu error held for this load, then poll the
-    /// stages once. A ready bundle is taken now and its stages handed to
-    /// retirement; nothing here blocks.
+    /// Decide one Loading frame: dispatch a queued load when it may start, then
+    /// poll the load once; nothing here blocks.
     pub(in crate::startup) fn next_loading_step(&mut self) -> LoadingStep {
         if let Some(failure) = self.level_loads.pending_dispatch_failure.take() {
             return LoadingStep::Fail(failure);
         }
         self.try_dispatch_level_load();
-        let Some(active) = self.level_loads.active_mut() else {
-            return LoadingStep::Paint;
-        };
-        let generation = active.generation;
-        let ActivePhase::Staged(stages) = &mut active.phase else {
-            return LoadingStep::Paint;
-        };
-        if let Some(error) = self
-            .renderer
-            .as_ref()
-            .and_then(|renderer| renderer.take_load_error(generation))
-        {
-            return LoadingStep::Fail(LevelLoadFailure::uncaptured(error));
+        match self.poll_active_bundle() {
+            BundlePoll::Pending => LoadingStep::Paint,
+            BundlePoll::Held => LoadingStep::Commit,
+            BundlePoll::Failed(failure) => LoadingStep::Fail(failure),
         }
-        match stages.try_take(self.renderer.as_mut()) {
-            None => LoadingStep::Paint,
-            Some(Err(failure)) => LoadingStep::Fail(failure),
-            Some(Ok(bundle)) => {
-                // The bundle is taken: line C's `bundle_ready` closes here,
-                // with the stages that ran inside it.
-                self.level_timings
-                    .record_containing("bundle_ready", bundle.line_c_marks());
-                #[cfg(test)]
-                let creations = stages
-                    .upload_creations()
-                    .zip(stages.model_upload_creations());
-                #[cfg(test)]
-                {
-                    self.level_loads.test.last_upload_creations = creations;
-                }
-                // An uncaptured error recorded since the check above is still
-                // this load's failure: retiring disarms the capture and would
-                // drop it. The failure route retires the stages; the bundle
-                // never commits, so its own set goes with it.
-                if let Some(error) = self
-                    .renderer
-                    .as_ref()
-                    .and_then(|renderer| renderer.take_load_error(generation))
-                {
-                    self.release_bundle_set(&bundle.set);
-                    return LoadingStep::Fail(LevelLoadFailure::uncaptured(error));
-                }
-                // Taken and checked for errors, the load can no longer be
-                // cancelled: its geometry install is reported now.
-                let set = match &bundle.set {
-                    BundleSet::Resident(id) => Some(*id),
-                    BundleSet::PrepOnly(_) => None,
-                };
-                self.note_uncancellable_load(generation, set);
-                // The stages are done: retire them now (the bundle owns the
-                // set, so nothing is released) and drop the error capture
-                // before any commit-frame GPU work.
-                self.retire_active_level_load();
-                LoadingStep::Commit(Box::new(bundle))
-            }
-        }
-    }
-
-    /// Commit a ready bundle, checked or not; its report, or `None` when a
-    /// commit check failed and took the one failure route. Nothing else here
-    /// can fail, and a checked bundle (the beside order's) fails nowhere.
-    ///
-    /// Line C folds the commit frame into one `commit_frame` mark, from the
-    /// mark before it (the bundle taken, or the running level's release
-    /// beside it) to Settling entered, its stage marks inside it and summing
-    /// to it.
-    pub(in crate::startup) fn commit_ready_level_bundle(
-        &mut self,
-        bundle: impl Into<CommitBundle>,
-        event_loop: &impl LoopExit,
-    ) -> Option<LevelCommitReport> {
-        self.level_timings.open_group();
-        let committed = self.commit_level_bundle(bundle);
-        self.level_timings.close_group("commit_frame");
-        // Committed, the load is the running level every later event names;
-        // a failed commit leaves none.
-        let commit_level = self.telemetry_commit_level.take();
-        if committed.is_ok() {
-            postretro_telemetry::set_level(commit_level);
-        }
-        match committed {
-            Ok(report) => {
-                let uncounted = report.uncounted_creations();
-                if uncounted.total() > 0 {
-                    log::warn!(
-                        "[Loader] the level commit created GPU objects outside its counted fallbacks: {uncounted:?}"
-                    );
-                }
-                Some(report)
-            }
-            Err(failure) => {
-                self.finish_level_failure(failure.to_string(), event_loop);
-                None
-            }
-        }
-    }
-
-    /// The active load can no longer be cancelled: emit its set's geometry
-    /// install under its generation and capture the level it commits as.
-    /// The loading-screen order reaches here at the bundle take, the beside
-    /// order at its commit, before the running level's release.
-    pub(in crate::startup) fn note_uncancellable_load(
-        &mut self,
-        generation: u64,
-        set: Option<crate::render::LevelSetId>,
-    ) {
-        if !postretro_telemetry::active() {
-            return;
-        }
-        let Some(map_path) = self
-            .level_loads
-            .active()
-            .map(|active| active.map_path.clone())
-        else {
-            return;
-        };
-        self.note_beside_commit(generation, &map_path, set);
-    }
-
-    /// [`Self::note_uncancellable_load`] for a load no longer in
-    /// `level_loads`: the beside commit took it before its checks.
-    pub(in crate::startup) fn note_beside_commit(
-        &mut self,
-        generation: u64,
-        map_path: &std::path::Path,
-        set: Option<crate::render::LevelSetId>,
-    ) {
-        if !postretro_telemetry::active() {
-            return;
-        }
-        let timing = set.and_then(|id| {
-            self.renderer
-                .as_ref()
-                .and_then(|renderer| renderer.level_set_geometry_install(id))
-        });
-        crate::startup::timing_events::emit_geometry_install(generation, timing);
-        self.telemetry_commit_level = Some(crate::startup::timing_events::committed_level(
-            generation, map_path,
-        ));
     }
 
     /// End the active load's tenure without reporting anything: cancel its
     /// stages (a cancelled load's errors, the cancel included, reach no
     /// failure path, pin P20), hand them to the retirement list, and disarm
-    /// the uncaptured-error capture. Also how a load whose outcome was taken
-    /// hands back its stages. A load beside a running level holding a ready
-    /// bundle releases the bundle's set; its stages already retire. Returns
-    /// whether a load was active.
+    /// the uncaptured-error capture. A load holding its checked bundle releases
+    /// the bundle's set and what streams into it; its stages already retire.
+    /// Returns whether a load was active.
     pub(in crate::startup) fn cancel_active_level_load(&mut self) -> bool {
         let Some(active) = self.level_loads.take_active() else {
             return false;
@@ -338,17 +202,18 @@ impl App {
                     .push_load(active.generation, retirement);
             }
             ActivePhase::Ready(bundle) => {
-                // Nothing commits: the bundle's set goes with it, and the
-                // model entries it would have offered drop uncommitted.
-                self.release_bundle_set(&bundle.set);
+                // The model entries it would have offered drop uncommitted.
+                if let Some(set) = bundle.set {
+                    self.release_bundle_set(set);
+                }
             }
         }
         self.level_loads.pending_dispatch_failure = None;
         true
     }
 
-    /// [`Self::cancel_active_level_load`] for a load that ended (committed
-    /// or failed): the same hand-off, under the name its callers mean.
+    /// [`Self::cancel_active_level_load`] for a load that failed: the same
+    /// hand-off, under the name its callers mean.
     pub(in crate::startup) fn retire_active_level_load(&mut self) {
         self.cancel_active_level_load();
     }

@@ -345,7 +345,6 @@ pub(crate) fn build_session() -> Result<BootSession> {
         baked_root,
         core_root,
         exit_result: Ok(()),
-        telemetry_commit_level: None,
         camera: Camera::new(initial_camera_pos, 0.0, 0.0),
         // The entire `Session` (options, audio, scripting core, input/UI/modal
         // group, net endpoint) is built post-first-pixel by

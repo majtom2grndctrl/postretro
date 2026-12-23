@@ -121,23 +121,27 @@ impl crate::session::Session {
             .active_level_set()
             .context("[Streaming] no level set holds the installed level")?;
         let prepared = prepare_level_streaming(level, data, renderer, set)?;
-        self.install_prepared_level_streaming(LoadRank::Running, level, prepared);
+        self.install_prepared_level_streaming(level, prepared);
+        self.streaming.promote(set);
         Ok(())
     }
 
-    /// Level install's second half: `level` streams at `rank`, as the level
-    /// the player enters or beside it, through the sessions
-    /// [`prepare_level_streaming`] built for it. Fails on nothing: whatever
-    /// session creation can fail on already ran there. A level already at
-    /// `rank` must have been released.
+    /// `level`, whose load is not committed yet, streams from here on, through
+    /// the sessions [`prepare_level_streaming`] built for it, once a frame names
+    /// its cells. Its commit promotes it
+    /// ([`super::SessionStreaming::promote`]). Fails on nothing: whatever
+    /// session creation can fail on already ran there. No other uncommitted
+    /// load may still stream.
     pub(crate) fn install_prepared_level_streaming(
         &mut self,
-        rank: LoadRank,
         level: &LevelWorld,
         prepared: PreparedLevelStreaming,
     ) {
-        self.streaming
-            .install(rank, level.cell_residency_set.as_ref(), prepared);
+        self.streaming.install(
+            LoadRank::Beside,
+            level.cell_residency_set.as_ref(),
+            prepared,
+        );
     }
 
     /// Makes one load's streaming sessions match its level (see
@@ -323,10 +327,9 @@ impl crate::session::Session {
     }
 }
 
-/// A level's streaming sessions, built for a level an install is about to
-/// take in and not yet installed: SH's session over the residency
-/// snapshot of the renderer set that holds the level, the lightmap session
-/// over its block map, and the id-49 hints both share. Building them is
+/// A level's streaming sessions, built and not yet installed: SH's session over
+/// the residency snapshot of the renderer set that holds the level, the lightmap
+/// session over its block map, and the id-49 hints both share. Building them is
 /// everything session creation can fail on; installing them
 /// ([`crate::session::Session::install_prepared_level_streaming`]) fails on
 /// nothing.

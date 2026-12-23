@@ -7,18 +7,8 @@ use postretro_level_loader::{DrainBounds, LevelWorld};
 use postretro_renderer::{LevelSetId, Renderer};
 
 use super::level::BegunDrains;
-use super::{PreparedLevelStreaming, ShLoadBatch, StreamingFrame};
+use super::{ShLoadBatch, StreamingFrame};
 use crate::session::probe_residency::landing_mode;
-
-/// How a commit's level comes to stream as the running one.
-#[derive(Debug)]
-pub(crate) enum CommitStreaming {
-    /// Through sessions the commit's checks built.
-    Install(Box<PreparedLevelStreaming>),
-    /// It streams already, beside the running level: its residency and its
-    /// reads carry on.
-    Promote(LevelSetId),
-}
 
 /// The half-step of a load beside the running level, if one streams.
 #[derive(Debug, Default)]

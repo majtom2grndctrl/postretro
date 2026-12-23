@@ -63,7 +63,6 @@ pub(crate) fn test_app() -> App {
         baked_root: None,
         core_root: postretro_ui::CoreRoot::working_directory(),
         exit_result: Ok(()),
-        telemetry_commit_level: None,
         camera: Camera::new(Vec3::ZERO, 0.0, 0.0),
         // Tests exercise level load/unload in the Running state, which touches
         // the session-owned modal stack and the whole script tranche; construct
@@ -773,6 +772,27 @@ pub(in crate::startup) fn method_source<'a>(source: &'a str, name: &str) -> Opti
     let rest = &source[start..];
     let end = rest.find("\n    }\n")? + "\n    }".len();
     Some(&rest[..end])
+}
+
+impl App {
+    /// Check `bundle` and commit it with no load around it: what its load does
+    /// when the bundle is ready, then its commit's run.
+    pub(crate) fn check_and_commit_level_bundle(
+        &mut self,
+        bundle: crate::level_load::LevelBundle,
+    ) -> Result<crate::level_load::LevelCommitReport, crate::level_load::LevelLoadFailure> {
+        let checked = self.check_level_bundle(bundle)?;
+        Ok(self.commit_checked_level_bundle(checked))
+    }
+
+    pub(crate) fn commit_checked_level_bundle(
+        &mut self,
+        bundle: crate::level_load::CheckedLevelBundle,
+    ) -> crate::level_load::LevelCommitReport {
+        let mut run = super::lifecycle_commit_run::StageRun::of_bundle(self, bundle);
+        run.run_all(self);
+        run.report()
+    }
 }
 
 /// Everything a commit runs on `App`: its checks, the list, the runner and the

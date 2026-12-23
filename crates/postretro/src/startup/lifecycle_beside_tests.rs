@@ -12,11 +12,13 @@ use postretro_entities::components::mesh::MeshComponent;
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 
 use super::*;
-use crate::level_load::{BundleSet, LevelCommitReport, ModelCacheUse};
+use crate::level_load::{LevelCommitReport, ModelCacheUse};
 use crate::render::{ClearColor, LevelSetId, ModelContentKey, ShSampleRegionSets};
 use crate::session::level_streaming::{LevelFrame, StreamingFrame, StreamingView};
 use crate::startup::lifecycle::lifecycle_beside::BesideLoadStep;
 
+#[path = "lifecycle_bundle_ready_tests.rs"]
+mod bundle_ready;
 #[path = "lifecycle_beside_frame_fixture.rs"]
 mod frame_fixture;
 #[path = "lifecycle_beside_sh_tests.rs"]
@@ -153,10 +155,8 @@ fn held(app: &App) -> bool {
 
 /// The held bundle's resident set.
 fn held_set(app: &App) -> LevelSetId {
-    match app.level_loads.held_bundle().expect("a held bundle").set {
-        BundleSet::Resident(id) => id,
-        BundleSet::PrepOnly(_) => panic!("a dispatched load builds a resident set"),
-    }
+    let bundle = app.level_loads.held_bundle().expect("a held bundle");
+    bundle.set.expect("a dispatched load builds a resident set")
 }
 
 fn active_set(app: &App) -> Option<LevelSetId> {
@@ -330,7 +330,7 @@ fn beside_load_runs_to_bundle_ready_while_level_runs() {
     // It commits through the ordinary commit: Settling, its streaming
     // sessions built against its set.
     let report = app
-        .commit_ready_beside_bundle(&exit)
+        .commit_ready_beside_bundle()
         .expect("the held bundle commits");
     assert_eq!(report.set, Some(beside_set));
     assert_eq!(app.boot_state, BootState::Settling);
@@ -379,10 +379,10 @@ fn without_smoke(summary: &str) -> String {
 }
 
 /// Commit the held bundle, the report and the set it published.
-fn commit_held(app: &mut App, exit: &TestExit) -> (LevelCommitReport, LevelSetId) {
+fn commit_held(app: &mut App) -> (LevelCommitReport, LevelSetId) {
     let id = held_set(app);
     let report = app
-        .commit_ready_beside_bundle(exit)
+        .commit_ready_beside_bundle()
         .expect("the held bundle commits");
     assert_eq!(report.set, Some(id));
     (report, id)
@@ -444,7 +444,7 @@ fn release_then_commit_frees_nothing_the_bundle_holds() {
         );
         let built = without_smoke(&set_summary(&app, held_set(&app)));
         let before = gpu_creation_counts();
-        let (report, id) = commit_held(&mut app, &exit);
+        let (report, id) = commit_held(&mut app);
         assert_eq!(
             gpu_creation_counts().since(before),
             report.created,
@@ -867,7 +867,7 @@ fn hot_reload_beside_load_installs_reloaded_models() {
     );
 
     capture.clear();
-    let (report, id) = commit_held(&mut app, &exit);
+    let (report, id) = commit_held(&mut app);
     // (b)
     assert_eq!(report.model_misses, 1, "{report:?}");
     assert!(report.model_miss_created.total() > 0, "{report:?}");
@@ -1007,7 +1007,7 @@ fn commit_miss_reuses_released_level_model() {
     );
 
     let capture = LogCapture::start();
-    let (report, id) = commit_held(&mut app, &exit);
+    let (report, id) = commit_held(&mut app);
     assert_eq!(report.model_misses, 1, "{report:?}");
     capture.assert_logged_once(
         log::Level::Warn,
@@ -1042,12 +1042,11 @@ fn commit_miss_reuses_released_level_model() {
     retire_all(&mut app);
 }
 
-// The beside order runs the commit's checks before it releases the running
-// level: a held bundle whose check fails (the SH controller rejecting its
-// level's topology, the commit checks' own seam) takes the failure route's
-// beside half. The running level keeps Running on its own set with its
-// registry and cache entries, the bundle's set is released, nothing
-// commits, and the load reports once.
+// The beside order runs the commit's checks while the running level runs: a
+// bundle whose check fails (the SH controller rejecting its level's topology)
+// takes the failure route's beside half. The running level keeps Running on
+// its own set with its registry and cache entries, the bundle's set is
+// released, no bundle is held, and the load reports once.
 #[test]
 fn beside_commit_check_failure_keeps_level_running() {
     let test = "beside_commit_check_failure_keeps_level_running";
@@ -1061,27 +1060,30 @@ fn beside_commit_check_failure_keeps_level_running() {
     let entities = registry_fingerprint(&app);
     let keys = cache_keys(&app);
     begin_beside(&mut app, &beside, |_| {});
-    run_running_until(&mut app, &exit, "the held bundle", held, |_, _| {});
-    let bundle_set = held_set(&app);
-    match &mut app
-        .level_loads
-        .active_mut()
-        .expect("the held load is active")
-        .phase
-    {
-        crate::startup::level_loads::ActivePhase::Ready(bundle) => bundle
-            .streaming
-            .sh
-            .as_mut()
-            .expect("the fixture streams SH")
+    let taken = std::rc::Rc::new(Cell::new(None));
+    let bundle_set = std::rc::Rc::clone(&taken);
+    app.level_loads.test.edit_bundle = Some(Box::new(move |_, bundle| {
+        let crate::level_load::BundleSet::Resident(set) = bundle.set else {
+            panic!("a dispatched load builds a resident set");
+        };
+        bundle_set.set(Some(set));
+        let sh = bundle.streaming.sh.as_mut();
+        sh.expect("the fixture streams SH")
             .topology
-            .break_for_tests(),
-        _ => panic!("a held load's bundle is ready"),
-    }
+            .break_for_tests();
+    }));
     let capture = LogCapture::start();
+    run_running_until(
+        &mut app,
+        &exit,
+        "the refused bundle",
+        |app| !app.level_load_in_flight(),
+        |app, _| assert!(!held(app), "a refused bundle is never held"),
+    );
+    let bundle_set = taken.get().expect("the bundle reached its checks");
     assert!(
-        app.commit_ready_beside_bundle(&exit).is_none(),
-        "the check refuses the bundle"
+        app.commit_ready_beside_bundle().is_none(),
+        "nothing to commit"
     );
     assert_eq!(
         app.boot_state,
@@ -1244,7 +1246,7 @@ fn running_frame_extent_change_rebuilds_beside_bundle_once() {
         held_summary.contains(&format!("extent=({built_at:?}")),
         "the load's set keeps the extent it was built at: {held_summary}"
     );
-    let (report, _) = commit_held(&mut app, &exit);
+    let (report, _) = commit_held(&mut app);
     assert_eq!(report.extent_rebuilds, 1, "{report:?}");
     assert!(report.publish_created.total() > 0, "{report:?}");
     assert_eq!(report.uncounted_creations().total(), 0, "{report:?}");
@@ -1331,9 +1333,8 @@ fn loading_screen_request_supersedes_beside_load() {
 
 // Marks, beside a running level: the load logs its own line C, after its
 // reveal like any load: dispatch, `bundle_ready` closed on the Running frame
-// that took the bundle (its stages inside), `bundle_held` until its caller
-// commits, the commit's checks (run before the release), the running
-// level's release, the commit frame, the settle hold and the reveal. No
+// that took the bundle (its stages inside), the commit's checks on that frame,
+// `bundle_held` until its caller commits, the running level's release, the commit frame, the settle hold and the reveal. No
 // loading-screen mark: it has none. It adds up from the beside entry to the
 // reveal. The running level's own line C, still waiting for a present when
 // the load begins beside it, is logged at the beside entry with its own
@@ -1364,18 +1365,22 @@ fn beside_load_logs_its_own_line_c() {
         Some("first_level_frame"),
         "{running_line}"
     );
-    for beside_mark in ["bundle_held", "commit_checks", "running_release"] {
+    for beside_mark in ["bundle_held", "running_release"] {
         assert!(
             !running_marks.iter().any(|mark| mark == beside_mark),
             "the running level's line holds none of the load's marks: {running_line}"
         );
+    }
+    for own_mark in ["load_dispatch", "bundle_ready", "commit_checks"] {
+        let seen = running_marks.iter().filter(|mark| *mark == own_mark);
+        assert_eq!(seen.count(), 1, "its own {own_mark} alone: {running_line}");
     }
     capture.clear();
     run_running_until(&mut app, &exit, "the held bundle", held, |_, _| {});
     for _ in 0..2 {
         running_frame(&mut app, &exit).expect("Running while held");
     }
-    commit_held(&mut app, &exit);
+    commit_held(&mut app);
     settle_and_reveal(&mut app);
     let wall = wall_start.elapsed();
     app.level_timings.log_level_line();
@@ -1388,8 +1393,8 @@ fn beside_load_logs_its_own_line_c() {
         [
             "load_dispatch",
             "bundle_ready",
-            "bundle_held",
             "commit_checks",
+            "bundle_held",
             "running_release",
             "commit_frame",
             "settle_hold",
@@ -1402,14 +1407,14 @@ fn beside_load_logs_its_own_line_c() {
     let bundle_ready = &marks[1];
     assert_eq!(bundle_ready.inside[0].0, "prl_parse", "{line}");
     assert_eq!(bundle_ready.inside[1].0, "upload", "{line}");
-    assert!(marks[2].ms > 0.0, "held across Running frames: {line}");
+    assert!(marks[3].ms > 0.0, "held across Running frames: {line}");
     let commit_frame = &marks[5];
     assert!(
         !commit_frame
             .inside
             .iter()
             .any(|(name, _)| name == "commit_checks"),
-        "the checks ran before the release, not again in the commit: {line}"
+        "the checks ran when the bundle was ready, not again in the commit: {line}"
     );
     assert_group_sums(commit_frame);
     retire_all(&mut app);
@@ -1446,7 +1451,6 @@ fn beside_path_has_no_blocking_wait() {
     for name in [
         "begin_level_load_beside",
         "poll_beside_level_load",
-        "hold_beside_bundle",
         "commit_ready_beside_bundle",
         "cancel_beside_level_load",
         "finish_beside_level_failure",
@@ -1469,27 +1473,13 @@ fn beside_path_has_no_blocking_wait() {
         let waits = blocking_waits_in(source);
         assert!(waits.is_empty(), "`{name}` blocks: {waits:?}");
     }
-    // The commit it calls is the Loading frame's, under the existing gate,
-    // with the bundle its checks passed; those checks (the commit's own,
-    // under the same gate) run before the release, and a failing one takes
-    // the beside half of the failure route.
-    let commit = function_source(beside, "commit_ready_beside_bundle");
-    let checks = commit
-        .find("self.check_level_bundle(*bundle)")
-        .expect("the beside commit checks the bundle");
-    let failure = commit
-        .find("self.finish_beside_level_failure(")
-        .expect("a failed check keeps the running level running");
-    let release = commit
-        .find("self.unload_level();")
-        .expect("the running level's release");
-    let committed = commit
-        .find("self.commit_ready_level_bundle(checked, event_loop)")
-        .expect("the checked bundle commits");
-    assert!(
-        checks < failure && failure < release && release < committed,
-        "check, then release, then commit"
-    );
+    // Its poll and its commit are the Loading frame's, under the existing gate.
+    for (name, shared) in [
+        ("poll_beside_level_load", "self.poll_active_bundle()"),
+        ("commit_ready_beside_bundle", "self.commit_held_bundle()"),
+    ] {
+        assert!(function_source(beside, name).contains(shared), "{name}");
+    }
 }
 
 // Telemetry P4 and the beside commit: the new load's geometry install
@@ -1516,7 +1506,7 @@ fn telemetry_beside_commit_orders_install_then_running_release_then_phases() {
     let new_generation = begin_beside(&mut app, &beside, |_| {});
     let before_commit = super::super::lifecycle_test_fixtures::lifecycle_events(&hub).len();
     run_running_until(&mut app, &exit, "the held bundle", held, |_, _| {});
-    commit_held(&mut app, &exit);
+    commit_held(&mut app);
     settle_and_reveal(&mut app);
     app.level_timings.log_level_line();
     retire_all(&mut app);

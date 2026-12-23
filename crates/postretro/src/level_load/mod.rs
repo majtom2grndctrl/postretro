@@ -53,10 +53,8 @@ use postretro_level_loader::{LevelLoadProgress, LoadCancel, LoadPhase};
 use crate::load_pool::{CancelToken, GroupRetirement, TaskGroup};
 
 pub(crate) use collision::LevelCollision;
-pub(crate) use commit::{CheckedLevelBundle, CommitBundle, LevelCommitReport, add_creation_counts};
-pub(crate) use entry::BundleLevel;
-#[cfg(test)]
-pub(crate) use entry::LevelEntry;
+pub(crate) use commit::{CheckedLevelBundle, LevelCommitReport, add_creation_counts};
+pub(crate) use entry::{BundleLevel, LevelEntry};
 pub(crate) use failure::{LevelLoadFailure, LoadStage, PrepKind};
 pub(crate) use inputs::{LevelPrepInputs, LevelTiers, next_install_descriptors};
 #[cfg(test)]

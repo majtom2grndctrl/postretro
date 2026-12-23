@@ -951,10 +951,6 @@ pub(crate) struct App {
     core_root: postretro_ui::CoreRoot,
 
     exit_result: Result<()>,
-    /// The telemetry level a load becomes once it commits: captured when it
-    /// can no longer be cancelled, because nothing else keeps its generation
-    /// past the commit. See: context/lib/development_guide.md §6.5
-    telemetry_commit_level: Option<postretro_telemetry::Level>,
 
     camera: Camera,
 

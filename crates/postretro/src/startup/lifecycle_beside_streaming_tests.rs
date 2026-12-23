@@ -19,7 +19,7 @@ use crate::session::probe_residency::test_fixture::{PROBES, StreamedProbePrl};
 use crate::streaming::load::LoadRank;
 
 /// The five-cell level whose lightmap and water probes stream.
-fn probes_case(label: &'static str) -> CommitCase {
+pub(super) fn probes_case(label: &'static str) -> CommitCase {
     let level = StreamedProbePrl::write(PROBES);
     CommitCase {
         label,
@@ -90,8 +90,6 @@ fn a_held_level_streams_on_what_the_running_one_leaves_and_its_commit_keeps_it()
     run_running_until(&mut app, &exit, "the held bundle", held, |_, _| {});
     let running = active_set(&app).unwrap();
     let set = held_set(&app);
-    assert!(app.stream_held_beside_level().unwrap(), "it streams");
-    assert!(!app.stream_held_beside_level().unwrap(), "already");
     assert_eq!(load_of(&app, set).rank(), LoadRank::Beside);
 
     // The cells it will be entered in: from cell 3, all of them but cell 0
@@ -148,7 +146,7 @@ fn a_held_level_streams_on_what_the_running_one_leaves_and_its_commit_keeps_it()
         lightmap.controller().generation()
     };
     let session = generation(&app);
-    let (_, committed) = commit_held(&mut app, &exit);
+    let (_, committed) = commit_held(&mut app);
     assert_eq!(committed, set);
     assert_eq!(load_of(&app, set).rank(), LoadRank::Running);
     assert_eq!(generation(&app), session, "the same session streams on");
@@ -173,7 +171,6 @@ fn cancelling_a_level_that_streams_beside_ends_its_streaming_alone() {
     begin_beside(&mut app, &beside, |_| {});
     run_running_until(&mut app, &exit, "the held bundle", held, |_, _| {});
     let set = held_set(&app);
-    assert!(app.stream_held_beside_level().unwrap());
     let named = VisibleCells::Culled(vec![3]);
     running_frame_beside(&mut app, &exit, Some(&named)).expect("Running");
     assert!(app.cancel_beside_level_load());

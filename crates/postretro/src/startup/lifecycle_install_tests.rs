@@ -659,7 +659,7 @@ fn install_range_rejection_precedes_all_level_state_mutations() {
     };
     assert!(app.renderer.as_mut().unwrap().release_level_set(set));
     let failure = app
-        .commit_level_bundle(bundle)
+        .check_and_commit_level_bundle(bundle)
         .expect_err("a bundle whose set is gone is refused");
     assert_eq!(
         failure.stage,

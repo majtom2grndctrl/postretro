@@ -1,6 +1,6 @@
 //! Level streaming: SH, lightmap blocks and reflection probes, for the level
-//! the player is in and one that may settle beside it, over the session's one
-//! read issuer and one drain step.
+//! the player is in and one that may settle before its commit, over the
+//! session's one read issuer and one drain step.
 //! See: context/lib/rendering_pipeline.md §4
 
 mod beside;
@@ -35,7 +35,7 @@ use postretro_renderer::LevelSetId;
 use postretro_stage_timing::StageFrame;
 use postretro_visibility::{VisibilityPath, VisibleCells};
 
-pub(crate) use beside::{BesideStep, CommitStreaming};
+pub(crate) use beside::BesideStep;
 #[cfg(test)]
 pub(crate) use drain_cap::{PLAY_DRAIN_CAP_SEED_ENV, parse_cap_mib};
 #[cfg(any(test, feature = "dev-tools"))]

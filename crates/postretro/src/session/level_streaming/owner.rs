@@ -22,8 +22,8 @@ use crate::streaming::shared_drain::{LoadShare, SharedDrain};
 use crate::streaming::stream_io::StreamIo;
 
 /// What every streamed load shares, and the loads: at most one running, at
-/// most one beside it, each found by the renderer set it fills. Installing or
-/// releasing one touches nothing of the other's.
+/// most one not committed yet, each found by the renderer set it fills.
+/// Installing or releasing one touches nothing of the other's.
 #[derive(Debug, Default)]
 pub(crate) struct SessionStreaming {
     /// The loads, at their rank's index. Dropped before `io`, whose drop
@@ -81,11 +81,13 @@ impl SessionStreaming {
         LevelStreaming::new(set, StreamLoad::new(rank, self.issuer_busy.clone()))
     }
 
-    /// The load beside becomes the running one. Its rank changes, from its next
-    /// read and decode on, and its waits and log windows start now: its
-    /// sessions, permits, reads and demand carry on.
+    /// The load that fills `set` commits: it becomes the running one. Its rank
+    /// changes, from its next read and decode on, and its waits and log windows
+    /// start now: its sessions, permits, reads and demand carry on. One that
+    /// never drained has nothing to carry.
     ///
-    /// Panics if `set` is not the load beside, or another load still runs.
+    /// Panics if `set` has no load waiting to commit, or another load still
+    /// runs.
     pub(crate) fn promote(&mut self, set: LevelSetId) {
         if let Some(running) = self.running() {
             panic!(
@@ -96,7 +98,7 @@ impl SessionStreaming {
         let Some(mut level) =
             self.loads[LoadRank::Beside as usize].take_if(|level| level.set() == set)
         else {
-            panic!("[Streaming] {set:?} promoted without streaming beside the running level");
+            panic!("[Streaming] {set:?} promoted without a load waiting to commit");
         };
         level.promote(self.clock_seconds);
         self.loads[LoadRank::Running as usize] = Some(level);

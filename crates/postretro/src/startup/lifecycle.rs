@@ -26,6 +26,8 @@ mod host_named_level_tests;
 mod lifecycle_beside;
 #[path = "lifecycle_boot_state.rs"]
 mod lifecycle_boot_state;
+#[path = "lifecycle_bundle_ready.rs"]
+mod lifecycle_bundle_ready;
 #[cfg(test)]
 #[path = "lifecycle_client_assist_tests.rs"]
 mod lifecycle_client_assist_tests;

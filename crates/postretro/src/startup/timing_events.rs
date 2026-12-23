@@ -139,9 +139,9 @@ impl GeometryInstallEvent {
     }
 }
 
-/// Emit a load's geometry install once the load can no longer be
-/// cancelled, under its generation; the envelope names the running level
-/// (none in the loading-screen order, the level it replaces beside one).
+/// Emit a load's geometry install at its commit, under its generation; the
+/// envelope names the running level (none in the loading-screen order, the level
+/// it replaces beside one).
 pub(crate) fn emit_geometry_install(
     generation: u64,
     timing: Option<postretro_renderer::GeometryInstallTiming>,

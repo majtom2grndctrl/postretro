@@ -315,7 +315,7 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         "streaming_sessions",
         Some("streaming_sessions"),
         Presented,
-        |app, state| app.install_prepared_level_streaming_sessions(state.streaming.take()),
+        |app, state| app.promote_committed_streaming(state.set),
     ),
     app("enter_settling", Some("enter_settling"), Level, |app, _| {
         app.enter_installed_level_settling()

@@ -1,8 +1,8 @@
 # E16--melee: research
 
-Read at a64cbc1d9. Unmerged, read by ref only: `origin/claude/confident-lovelace-7xhq5e` @ 06ad1829f (stat-driven timings) and `origin/integration/viewmodel-motion-body-spacing` @ d7dac9fa3 (body spacing). `ready/E21--weapon-clips-and-hands` is a design with no code, and `in-progress/see-through-surfaces` was read as a plan only. Facts are named by symbol or doc section. Nothing here was run: no build, test or engine session.
+Read at 99c4208b8. Unmerged, read by ref only: `origin/claude/confident-lovelace-7xhq5e` @ 06ad1829f (stat-driven timings). `ready/E21--weapon-clips-and-hands` is a design with no code, and `in-progress/see-through-surfaces` was read as a plan only. Facts are named by symbol or doc section. Nothing here was run: no build, test or engine session.
 
-Labels used below: **[timings]** rests on the unmerged timings branch, **[spacing]** on the unmerged spacing branch, **[clips]** on the unbuilt clips brief, **[surfaces]** on the see-through plan.
+Labels used below: **[timings]** rests on the unmerged timings branch, **[clips]** on the unbuilt clips brief, **[surfaces]** on the see-through plan.
 
 ## Verified facts
 
@@ -21,7 +21,7 @@ Starts and cadence
 - `ActivationCadence` keeps one record per firing slot with its `recovery_ticks`; `window_bound` is the admission bound `networking.md` states.
 - `ActivationLane` is `Primary` or `Secondary`; `from_tag` refuses any other tag. `ShotId` is pawn, start tick, lane and ordinal.
 - `InputCommand` (net `wire.rs`) holds `fire_button`, `secondary_button`, `reload` and `WireActivationInput { initiation, release, cancel, attack_mode_press }`. A third button has no field.
-- `WIRE_VERSION` is 49 and `SNAPSHOT_VERSION` 31 at read; `TUNING_PAYLOAD_EPOCH` is 20.
+- `WIRE_VERSION` is 50 and `SNAPSHOT_VERSION` 32 at read; `TUNING_PAYLOAD_EPOCH` is 21.
 
 Weapon machine
 - `WieldableState` is `Idle`, `Charging`, `Executing`, `Reloading`, `ShellLoading`, `Lowering`, `Raising`. `entity_model.md` §Components (Weapon state): a new timed state is a variant, never a field.
@@ -46,6 +46,7 @@ NPC attacks
 - `engagement_radius_for_action` is the attack's `engagement_radius`, else its `max_range`, else the graph's. `standoff_distance_for_action` is the attack's `standoff_distance`, else that radius.
 - `whiffed_release` starts the cooldown of a release that struck nothing: `params.cooldown_ms` for a contact attack, the resolved weapon's for a weapon attack.
 - `AiWeaponControllers::advance_actor` runs every NPC weapon. A weapon is ready when the NPC has no equipment, or carries it and it is built in, or it is wielded with no switch running. It `expect`s a projectile on every shot.
+- `advance_actor` keeps one `active` weapon per NPC. A request for another cancels the running one, and an aim of `None` cancels all of them. `apply.rs` clears `weapon_aim` once the selected target is dead, quiescent or removed. A contact attack uses none of this, which is why `entity_model.md` §7c (Turns) can say melee and ranged attacks overlap.
 - `MeshDescriptor::is_builtin_weapon` (entities `types/mounts.rs`) is true only for an entry with `muzzle_socket` and no `attachments`. `entity_model.md` §Components: an entry with neither rejects load.
 - `entity_model.md` §7c: an impact flinch over a release cancels its hit and any burst in flight; a repeating release strikes once per pass and a later pass skips the cooldown; a dormant run resolves each moment inside its step once.
 - `entity_model.md` §7c, What behavior sees: `attacksHeldInActivity` counts each attack's hold once, ending on that attack's own launched shot. Decided, not yet built there: a surface that passes sight and stops shots holds every attack across it, contact strikes included, and a landed contact strike ends its own attack's hold.
@@ -66,7 +67,8 @@ Speed
 - **[timings]** A switch declaration carries the latched lower and raise, and the host times from them without comparing.
 
 Spacing
-- **[spacing]** `min_body_distance(radius_a, radius_b)` (physics `movement/body_spacing.rs`) is the floor: `max(a + b, max(a, b) + 0.3)` metres, centre to centre on the ground plane. An NPC stops at the floor and never pushes a player.
+- `min_body_distance(a, b)` (physics `movement/body_spacing.rs`) owns the distance, centre to centre on the ground plane: the two capsule radii added, or the NPC's reach plus `BODY_CLEARANCE` (0.3 m), whichever is more. `spacingRadius` on a `behavior` raises that reach, so no one distance fits every NPC (`movement.md` §6, Body spacing). An NPC stops there and never pushes a player.
+- `warn_unreachable_contact_attacks` (`brain_programs.rs`) warns, once per archetype, attack and descriptor generation, of a `max_range` that an authored `spacingRadius` keeps out of reach. It never fails load.
 
 Input
 - `input.md` §2, Layering: a new gameplay command ships with no engine default input, and each mod binds it in its `input` block.
@@ -76,7 +78,7 @@ Input
 - `content/dev/scripts/input.ts` holds the dev mod's block, built with `configureCommand`; a binding is `{ input, activator }`.
 
 Agent surfaces
-- `docs/agent-runs.md`: `postretro run --headless spec.json` prints one JSON document; its `dump` keys choose sections (`slots`, `events`, `cell_visibility`), and the live channel's `dump` verb takes the same spec. The engine log goes to stderr and shows only errors unless `RUST_LOG` is set.
+- `docs/agent-runs.md`: `postretro run --headless spec.json` prints one JSON document; its `dump` keys choose sections (`slots`, `events`, `cell_visibility`), and the live channel's `dump` verb takes the same spec. The engine log goes to stderr and shows only errors unless `RUST_LOG` is set. `run_headless_inner` (`observability/driver.rs`) fills `MeshClipTables` at install through `model_clip_entry`, so a headless run holds placed models' clips. A weapon's viewmodel is not placed, so the `strikes` rows need the host's own clip resolution.
 
 Users of contact attacks
 - TypeScript: `content/dev/scripts/reference-enemy.ts` (seven), `stance-surface.ts` (four), `shadow-hunter.ts`, `positional-sound.ts`, `equipment-surface.ts` (one of four), `sdk/behaviors/reference/entities.ts` (three), and the type tests `e10-typed-attacks.ts`, `e10-equipment.ts`, `e16-attack-modes.ts`. Luau mirrors exist for the dev scripts and the SDK reference. `docs/scripting-reference.md` names `maxRange` or `cooldownMs` on about 45 lines.
@@ -165,8 +167,11 @@ A hold ends when a swing starts. The see-through plan says "a contact strike tha
 ### Binding the command
 The dev mod binds `right_shoulder`, which the engine table gives `cycle_attack_mode_next`. An omitted class keeps the engine default, so the dev block must author an empty gamepad list for that command, which the author layer supports. Relevance follows the pattern of reload: derived from a descriptor fact, here a player inventory that resolves a quick weapon. The warning reads the author layer, not the effective table, so a player's own rebind never raises or hides it.
 
-### Reach and the spacing floor
-**[spacing]** At default sizes a player and an NPC stand 0.7 m apart, centre to centre. Reach is measured to the body volume, so a strike lands at the floor only when its reach plus the victim's radius covers that distance. The check runs per wielder, against a body of default player size.
+### Reach and body spacing
+Reach is measured to the body volume, so a strike lands across the spacing distance only when its reach plus the victim's radius covers it. A contact attack that falls short warns today and does not fail load, and a strike keeps that: `spacingRadius` is tuned per archetype, and raising it should not stop a mod from loading.
+
+### An NPC's swing beside its gun
+A contact attack lands in the brain and never touches the weapon controller, so an NPC claws while its rifle fires. Once strikes run as weapons, the controller's two rules would end that: a second weapon cancels the first, and a lost aim cancels both. The second also cuts a wide slam short when its first victim is the target it was aimed at, against the owner's ruling that a swing hits everyone in reach. A gun burst keeps both rules, since each of its shots needs a target to aim at.
 
 ## Rivals as code
 
@@ -247,6 +252,8 @@ const slamAttack = defineAttack({ weapon: slamFist });
 It gives the same runtime as the chosen form and makes the author name and list a weapon entity for every punch.
 
 Rival, inline melee on the attack, which the roadmap excludes: it is a contact attack under a new key.
+
+Rival, the same authored form with no weapon behind it: the brain calls the shared sweep. The author sees no difference, and the controller's one-active-weapon rule never arises. An NPC may also carry a real melee weapon, so the weapon path must run strikes anyway, and two paths would each need the window, the speed and the cuts.
 
 ### The built-in weapon's name
 Chosen: `<archetype>:<attack name>`. Attack names are unique inside one archetype only. The dev mod's `reference-enemy.ts` and `shadow-hunter.ts` each declare a `claw`, with 15 and 6 damage, and `arm-cannon.ts` and `limitator.ts` each a `shoot`.
@@ -364,12 +371,13 @@ Acceptance rows cite these by id. "Start" is the tick a strike begins; ms are af
 | P31 | Held, swung, held (S40) | one parent activity; held at the pane; the player steps into the open and a swing starts; held at the pane again | The parent counts two |
 | P32 | A pane at a clip moment | release plays; at the moment the eye line to the target crosses the pane; a bystander stands in reach on the NPC's side; a second moment, same state | No swing at either moment and the bystander takes nothing; one hold counted per moment; the cooldown runs as for a whiff |
 | P33 | Each attack's cooldown is its own | the brute's charge (5000 ms) swings, then its jab (800 ms) is offered; its leap (6000 ms) swings, then its slam is offered | The jab swings on its first clear tick, and the slam on its own; neither waits on the other attack's cooldown, and a second charge waits its 5000 ms |
+| P34 | A strike beside a burst | an NPC's rifle burst is mid-way and its claw starts; then a multi-tick claw is mid-window and its burst starts | Both run to their ends: every shot of the burst leaves on its tick, and the claw sweeps every window tick |
+| P35 | The target is gone mid-window | a five-tick window kills its chosen target on the first tick; a second player enters reach on the third; then the same with the target disconnecting | The second player is hit on the third tick, once; the cooldown runs from the start |
 
 ## Not verified
 - That `sample_into_registry` runs before a client resolves its own shots in a frame, so that a client's sweep reads the bodies it draws.
 - That a declaration always reaches the host before the host resolves its tick in steady state. The own-tick rule holds either way.
 - That every melee weapon's viewmodel is in the host's preload when only a client or a pickup uses it.
-- That a headless run at this checkout binds model clips, which the `strikes` rows of a clip-timed strike need. `ready/E20--scripted-run-capture` describes animated models in a batch run as arriving with fixes on another branch.
 - Whether an NPC archetype can load and spawn with no `canonicalName`, which would leave its built-in weapons without an archetype to name.
 - That a relevant command with no input is listed in the controls panel today. The comment on `MIN_SLOTS` (`controls_panel.rs`) says an unbound command still offers binding slots; no test was read.
 - That a client handles several `ShotVerdict`s for one shot id.

@@ -47,6 +47,9 @@ someone holding the previous version's bundle takes.
    shot passes the body, where before it landed. Declare the row, e.g.
    `friendlyFire(raiders, raiders, { damage: 1 })`. Players are in the player
    faction, so co-op teammate damage is off by default.
+7. **Keep `lowerMs` and `raiseMs` at 60000 or less.** A weapon that authors a
+   longer lower or raise now fails load, naming the weapon and the field, where
+   it loaded before.
 
 ### Added
 
@@ -65,6 +68,12 @@ someone holding the previous version's bundle takes.
   reads the row's scale on a hit. A sentiment row's `tolerance` is optional,
   and both sentiment and friendly-fire rows accept `playerFaction` and
   `defaultEnemyFaction`. See "Friendly fire" in `docs/scripting-reference.md`.
+- Weapon speed from stats. `components.weaponSpeed` on a player or NPC takes a
+  `switch` and a `reload` entry, each a number or an expression over slots or
+  the entity's own state, that divides the `lowerMs` and `raiseMs`, and the
+  `reloadMs`, of every weapon it carries. A change applies from the next
+  switch, reload or shell. See "components.weaponSpeed" in
+  `docs/scripting-reference.md`.
 - NPC equipment sets. An archetype declares named sets of carried weapons, worn
   gear (`defineGear`) and defense-layer capacities with `defineEquipment`. The
   `equipment` key on an enemy placement or an `entity_spawner` picks a set;

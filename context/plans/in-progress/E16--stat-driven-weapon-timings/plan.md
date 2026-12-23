@@ -92,7 +92,7 @@ The integrating executor owns shared contracts, seams, tests run and commits. Wo
 | 5 | Host-started actions take the speed: local switch and reload, per-shell restart, a remote player's reload, NPC switches by script and by graph. Rows 1, 4–11, 21, 23 (host side). | sim worker | 2, 4 | |
 | 6 | Delivery and agreement: `weapon_switch_speed` in the payload, epoch 21, the client composing at the press, and every co-op and lifecycle row on the harness. Rows 12–24. | co-op worker | 5 | |
 | 7 | Measure control bytes per second and the tick-start step, and report both. Row 25. | measurement worker | 6 | |
-| 8 | `docs/scripting-reference.md`: `components.weaponSpeed` and the weapon timing baselines. Row 27. | docs worker | 5 | |
+| 8 | `docs/scripting-reference.md`: `components.weaponSpeed` and the weapon timing baselines. Row 27. | docs worker | 5 | done: section, table rows and changelog; reread "When a speed applies" once 5 and 6 land |
 
 ## First slice result
 

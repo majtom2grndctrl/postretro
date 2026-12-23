@@ -268,11 +268,11 @@ fn loading_screen_ends_at_reveal_and_on_failure() {
         );
     }
 
-    let settling_source = include_str!("settling.rs")
+    let reveal_source = include_str!("settle_reveal.rs")
         .split("#[cfg(test)]")
         .next()
         .unwrap();
-    let reveal = settling_source.split("fn reveal_level(").nth(1).unwrap();
+    let reveal = reveal_source.split("fn reveal_level(").nth(1).unwrap();
     let ended = reveal.find("self.end_loading_screen();").unwrap();
     let running = reveal
         .find("self.boot_state = BootState::Running;")
@@ -882,7 +882,11 @@ fn every_loading_screen_end_path_goes_through_the_releasing_end() {
         &rest[..rest.find("\n    }\n").unwrap_or(rest.len())]
     }
     for (file, source, function) in [
-        ("settling.rs", include_str!("settling.rs"), "reveal_level"),
+        (
+            "settle_reveal.rs",
+            include_str!("settle_reveal.rs"),
+            "reveal_level",
+        ),
         (
             "lifecycle.rs",
             include_str!("lifecycle.rs"),

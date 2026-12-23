@@ -804,7 +804,11 @@ fn a_recording_frame_within_capacity_allocates_nothing() {
 const FRAME_LOOP: &str = include_str!("../frame_loop/mod.rs");
 const MAIN: &str = include_str!("../main.rs");
 const BOOT_STATE: &str = include_str!("../startup/lifecycle_boot_state.rs");
-const SETTLING: &str = include_str!("../startup/settling.rs");
+const SETTLING_SOURCES: [&str; 3] = [
+    include_str!("../startup/settling.rs"),
+    include_str!("../startup/settle_hold.rs"),
+    include_str!("../startup/settle_reveal.rs"),
+];
 const SESSION_ENTRY: &str = include_str!("../startup/session_entry.rs");
 
 fn at(haystack: &str, needle: &str, from: usize) -> usize {
@@ -838,7 +842,9 @@ fn frame_loop_records_the_eye_inputs_before_view_feel_and_after_the_aim() {
     let end = at(FRAME_LOOP, "app.playback_end_frame(event_loop);", presented);
     assert!(aim < inputs && record < eye && eye < presented && presented < end);
     assert!(
-        !SETTLING.contains("playback_record_eye"),
+        SETTLING_SOURCES
+            .iter()
+            .all(|source| !source.contains("playback_record_eye")),
         "a Settling frame offers no eye"
     );
 }

@@ -16,7 +16,7 @@ use super::*;
 use crate::session::level_streaming::settle::ResourceSettle;
 use crate::spawn_pose::{SpawnPose, UnbackedSpawn};
 use crate::startup::presented_pose::PresentedPose;
-use crate::startup::settling::SETTLE_TIMEOUT;
+use crate::startup::settle_hold::SETTLE_TIMEOUT;
 use postretro_net::wire::{DivergenceReason, RevealedLevel, ServerControlMessage, SpawnPoseHint};
 use postretro_sim::scripting::map_entity::MapEntity;
 use std::time::{Duration, Instant};

@@ -623,7 +623,7 @@ fn assert_reaches_reveal(test: &str, case: &CommitCase, check: impl Fn(&App)) {
         case.label
     );
     assert!(
-        entered.elapsed() < super::super::settling::SETTLE_TIMEOUT,
+        entered.elapsed() < super::super::settle_hold::SETTLE_TIMEOUT,
         "{}: before the timeout",
         case.label
     );
@@ -2229,7 +2229,7 @@ fn load_progress_spans_every_phase() {
         if timeout {
             app.advance_settle(
                 unsettled(1),
-                started + super::super::settling::SETTLE_TIMEOUT,
+                started + super::super::settle_hold::SETTLE_TIMEOUT,
             );
         } else {
             app.advance_settle(

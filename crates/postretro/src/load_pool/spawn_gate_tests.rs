@@ -49,7 +49,14 @@ const LOAD_STAGE_MODULES: &[&str] = &[
     "startup/loading_screen_images.rs",
     "startup/loading_screen_tests.rs",
     "startup/lifecycle_model_sweep.rs",
+    "startup/settle_hold.rs",
+    "startup/settle_hold_tests.rs",
+    "startup/settle_log.rs",
+    "startup/settle_reveal.rs",
+    "startup/settle_reveal_tests.rs",
     "startup/settling.rs",
+    "startup/settling_test_fixtures.rs",
+    "startup/settling_tests.rs",
 ];
 
 /// Load-stage modules whose own tests start stand-in threads: only their

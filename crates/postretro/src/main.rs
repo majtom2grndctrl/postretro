@@ -1243,7 +1243,7 @@ pub(crate) struct App {
     published_level_identity: Option<String>,
 
     /// The current level entry's Settling stretch; `Some` only in Settling.
-    settle: Option<crate::startup::settling::SettleState>,
+    settle: Option<crate::startup::settle_hold::SettleState>,
 
     /// The revealed entry's Settling record, set at the reveal edge and
     /// logged at the end of the reveal frame, once its misses are counted.

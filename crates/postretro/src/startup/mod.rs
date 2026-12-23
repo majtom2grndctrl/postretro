@@ -67,8 +67,12 @@ pub(crate) mod save_verbs;
 mod script_impact_surface_tests;
 mod seam_level_change;
 pub(crate) mod session;
+pub(crate) mod settle_hold;
 pub(crate) mod settle_log;
+mod settle_reveal;
 pub(crate) mod settling;
+#[cfg(test)]
+mod settling_test_fixtures;
 pub(crate) mod splash_lifecycle;
 pub(crate) mod staged_manifest_lifecycle;
 pub(crate) mod start_pose;

@@ -6,10 +6,10 @@ use std::time::{Duration, Instant};
 
 use postretro_test_log_capture::LogCapture;
 
-use super::{SETTLE_TIMEOUT, SettleRelease};
 use crate::session::level_streaming::settle::{ResourceSettle, SettleReport};
 use crate::startup::BootState;
 use crate::startup::lifecycle::tests::test_app;
+use crate::startup::settle_hold::{SETTLE_TIMEOUT, SettleRelease};
 use crate::streaming::request::PerResource;
 
 // Probes still unsettled at the deadline release the level with the

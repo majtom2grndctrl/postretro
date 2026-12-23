@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use postretro_visibility::VisibilityPath;
 
+use crate::App;
 use crate::session::level_streaming::settle::{ResourceSettle, SettleReport, SettleSetSize};
 use crate::streaming::request::StreamResource::{LightmapBlock, ReflectionProbe, Sh};
 
@@ -174,6 +175,24 @@ impl SettleSummary {
 
     pub(crate) fn log(&self, reveal_misses: Option<u32>, planar_reveal: Option<f32>) {
         log::info!("{}", self.line(reveal_misses, planar_reveal));
+    }
+}
+
+impl App {
+    /// The reveal frame's tail, after its lightmap drain counted the frame's
+    /// visible misses: logs the entry's one `[Settling]` line, with the plane
+    /// the reveal frame's mirror drew. An entry abandoned before its reveal
+    /// logs none.
+    pub(crate) fn log_settle_summary(&mut self) {
+        let Some(summary) = self.settle_summary.take() else {
+            return;
+        };
+        let reveal_misses = self
+            .session
+            .as_ref()
+            .and_then(|session| session.last_frame_lightmap_misses());
+        let planar_reveal = self.planar_render.camera().map(|mirror| mirror.h);
+        summary.log(reveal_misses, planar_reveal);
     }
 }
 

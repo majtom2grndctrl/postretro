@@ -84,8 +84,9 @@ pub(crate) struct BrainFacts {
     /// statechart evaluator re-points this scope-relative snapshot to each
     /// active depth before evaluating that envelope's rows.
     pub attacks_fired_in_activity: u32,
-    /// Shots the near-path test held since the root activity was entered;
-    /// re-pointed per depth like the fired count.
+    /// Attacks held since the root activity was entered, shots and contact
+    /// strikes alike: at a surface that passes sight and stops shots, or by the
+    /// near-path test. Re-pointed per depth like the fired count.
     pub attacks_held_in_activity: u32,
     /// Whether the enemy held any attack turn as of the previous tick.
     pub has_attack_turn: bool,

@@ -50,7 +50,10 @@ No false Decision premise. Claims that moved, or that Path leaves out, each with
 - `mover_surface_distance`, behind `exit_enclosing_movers`, casts the whole mesh → it must skip passed faces too, or they use up `MAX_HULL_EXITS`.
 - Pose memo keys → settled: they fold posed geometry, not class. Dropping see-through brushes before posing re-keys them, with no epoch bump. Keep every mover in the list so indices stay aligned.
 - Extraction does not know the source brush; its caller does. Number only brushes that emit a face.
-- **Between the strides:** a mover wearing a see-through texture draws opaque, but shares the texture's sunk height map, so a cutout with a `_h` shows pits where its holes will be.
+- **The navmesh did not block at a see-through brush** (review). An opaque wall blocks routes only by burying the floor under it, and a see-through one buries none, so research's "walkable and blocking" held for the floor and not for a wall: routes ran through full-height glass and fences. The bake now reads those brushes' hulls. A map with none keeps its navmesh bytes and its key.
+- **An attack held at glass takes no attack turn** (review). The hold is counted when its turn would have come, but it starts no refresh and takes no room, so its pool fares as it would with that NPC behind a wall. A near-path hold still spends its turn, as before the brief.
+- **The sorted stage projects from the eye** (review). From world positions, two pools that only touch rounded to an overlap some 60 m from the origin, and with a pane on their joint two draws swapped on some frames.
+- **Between the strides:** a mover wearing a see-through texture draws opaque, but shares the texture's sunk height map, so a cutout with a `_h` shows pits where its holes will be, and translucent `glass` with one is carved a texel deep.
 
 ## Delegated answers
 - Do touching see-through brushes bury each other? — **Yes, when they wear the same texture.** A side is buried by a see-through brush whose every side wears that side's texture. A long pane built from two brushes then shows no seam. Different textures bury nothing: a fence touching glass must not take away glass that stops a shot. Opaque sides never take a see-through candidate.

@@ -648,6 +648,40 @@ fn a_grate_catwalk_is_walkable_and_a_path_crosses_it() {
     assert!(path(&[]).is_none(), "nothing else joins the platforms");
 }
 
+// 4 units is thinner than a nav cell and straddles no column centre here.
+#[test]
+fn a_full_height_pane_blocks_a_route_except_through_a_gap_beside_it() {
+    let path = |thickness: i32, north: i32| {
+        let half = thickness / 2;
+        let mut world = shell([-128, -128, 0], [128, 128, 128]);
+        world.push(box_brush([-half, -128, 0], [half, north, 128], PANE));
+        let map = entity("worldspawn", "", &world)
+            + &entity("player_spawn", "\"origin\" \"-96 0 32\"\n", &[])
+            + &light("64 0 112", "");
+        let level = compile(&map, &materials(Panels::SeeThrough), &[]);
+        let section = NavMeshSection::from_bytes(level.bake.section(SectionId::NavMesh)).unwrap();
+        find_path(
+            &NavGraph::from_section(&section),
+            engine([-88.0, -64.0, 1.0]),
+            engine([88.0, -64.0, 1.0]),
+        )
+    };
+    for thickness in [4, 16] {
+        // The gap runs from y = 64 to the north wall.
+        let round = path(thickness, 64).expect("the gap is open");
+        let north = round.iter().map(|point| -point.x / UNIT);
+        assert!(
+            north.fold(f32::MIN, f32::max) > 64.0,
+            "{thickness} units thick: the path runs through the pane: {:?}",
+            round.to_vec()
+        );
+        assert!(
+            path(thickness, 128).is_none(),
+            "{thickness} units thick: the pane parts the room"
+        );
+    }
+}
+
 #[test]
 fn a_see_through_area_light_lights_the_wall_it_faces() {
     const GLOW: &str = "bounce/glow";

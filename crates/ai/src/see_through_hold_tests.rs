@@ -3,9 +3,12 @@
 // See: context/lib/entity_model.md §7c (What behavior sees)
 
 use super::*;
+use crate::alloc_probe::AllocSnapshot;
 use crate::collision::test_surfaces::{
-    SeeThroughRules, SurfaceRule, SurfacedLevel, TextureSurface, fence, glass,
+    SeeThroughRules, SurfaceRule, SurfacedLevel, TextureSurface, fence, glass, shot_through_glass,
 };
+use crate::npc_launch::ShotLaunch;
+use crate::weapon_controller::{WeaponAim, WeaponAttackRequest};
 use postretro_entities::DEFAULT_ENEMY_FACTION_NAME;
 use postretro_entities::PLAYER_FACTION_NAME;
 
@@ -34,14 +37,6 @@ fn pane_to(x: f32, top: f32, surface: TextureSurface) -> CollisionWorld {
 /// A pane over every line between the gunner and its target.
 fn pane(x: f32, surface: TextureSurface) -> CollisionWorld {
     pane_to(x, 4.0, surface)
-}
-
-/// Glass authored to let shots through.
-fn open_glass() -> TextureSurface {
-    TextureSurface::Translucent(SeeThroughRules {
-        shots: SurfaceRule::Pass,
-        ..SeeThroughRules::TRANSLUCENT_DEFAULT
-    })
 }
 
 /// A cutout authored to block sight.
@@ -98,6 +93,34 @@ fn fire_graph() -> BehaviorGraphDescriptor {
     volley_graph("fire", vec![("fire", firing("shoot"))], vec![])
 }
 
+/// Two activities firing the volley, swapping every tick: a fresh dwell each
+/// tick, so every tick the gates pass can fire.
+fn fresh_dwell_graph() -> BehaviorGraphDescriptor {
+    volley_graph(
+        "a",
+        vec![("a", firing("shoot")), ("b", firing("shoot"))],
+        vec![
+            ("a", vec![edge("b", after_ms(0.0))]),
+            ("b", vec![edge("a", after_ms(0.0))]),
+        ],
+    )
+}
+
+/// One turn at a time for every volley, each refreshing `refresh_ms` once it
+/// ends.
+fn one_refreshing_token(scene: &mut Scene, refresh_ms: f32) {
+    let vocabulary = postretro_foundation::attack_budget::AttackBudgetVocabulary::from_manifest(
+        None,
+        Some(&serde_json::json!({ "default": [{
+            "token": { "kind": "attackToken", "name": "default" },
+            "limit": 1,
+            "refreshMs": refresh_ms,
+        }] })),
+    )
+    .expect("a valid token budget");
+    scene.reg.set_attack_budgets(Arc::new(vocabulary));
+}
+
 /// `engage` over an `offense` layer whose leaves `a` and `b` run as given,
 /// swapping every `swap_ms`.
 fn swapping_graph(
@@ -141,7 +164,10 @@ fn a_gunner_fires_through_a_surface_that_passes_shots_wherever_it_crosses_the_li
     };
     let (_, _, struck) = fly(&open);
     assert!(struck < 100.0, "fixture: in the open the burst lands");
-    for (label, surface) in [("fence", fence()), ("glass passing shots", open_glass())] {
+    for (label, surface) in [
+        ("fence", fence()),
+        ("glass passing shots", shot_through_glass()),
+    ] {
         for x in [AT_THE_GUN, NEAR, FAR] {
             let (shots, held_count, health) = fly(&pane(x, surface));
             assert_eq!(ticks_of(&shots), ticks, "{label} at {x}: the whole burst");
@@ -470,15 +496,7 @@ fn a_pane_stepping_in_mid_burst_flies_and_holds_what_an_opaque_wall_does() {
 #[test]
 fn a_pane_takes_the_loss_grace_an_opaque_wall_does_before_it_holds_the_next_attack() {
     const FROM: usize = 10;
-    // A fresh dwell every tick, so every tick the gate passes can fire.
-    let graph = volley_graph(
-        "a",
-        vec![("a", firing("shoot")), ("b", firing("shoot"))],
-        vec![
-            ("a", vec![edge("b", after_ms(0.0))]),
-            ("b", vec![edge("a", after_ms(0.0))]),
-        ],
-    );
+    let graph = fresh_dwell_graph();
     let open = CollisionWorld::new();
     let shot_ticks = |surface| {
         let world = pane(FAR, surface);
@@ -547,6 +565,120 @@ fn an_attack_held_at_glass_leaves_another_weapons_burst_in_flight() {
     // Due inside the grace, it starts and cancels the burst.
     let (shots, long, _) = fly(0.0);
     assert_eq!(long, 29, "fixture: {shots:?}");
+}
+
+// ---------------------------------------------------------------------------
+// The group's attack budget
+// ---------------------------------------------------------------------------
+
+// Regression: a gunner held at glass took the group's one turn each time it
+// freed and started its refresh, though it fired nothing. Refunding that refresh
+// alone still leaves the open gunner a tick late: the held one is first in line.
+#[test]
+fn a_gunner_held_at_glass_costs_its_group_no_turn() {
+    // Beside the pane, its own line to the player clear of it.
+    const OPEN_AT: Vec3 = Vec3::new(0.0, 0.0, 4.0);
+    let trace = |surface| {
+        let world = pane(COLUMN_X, surface);
+        let mut scene = scene_at(single_rifle(), FAR_PLAYER);
+        one_refreshing_token(&mut scene, 200.0);
+        let behind = spawn_gunner(&mut scene, 0, &fire_graph(), "fire");
+        let open = spawn_gunner(&mut scene, 1, &fresh_dwell_graph(), "a");
+        set_enemy_position(&mut scene.reg, open, OPEN_AT);
+        let mut shots = Vec::new();
+        for tick in 0..90 {
+            let result = tick_in(&mut scene, &world);
+            shots.extend(record(&scene, open, tick, &result));
+            assert!(
+                !scene.brain(behind).attack_turns.holds_any(),
+                "{surface:?}, tick {tick}: the blocked gunner holds no turn"
+            );
+        }
+        assert_eq!(fired(&scene, behind, 0), 0, "{surface:?}");
+        (ticks_of(&shots), held(&scene, behind, 0))
+    };
+    let (behind_wall, none_held) = trace(TextureSurface::Opaque);
+    assert!(
+        behind_wall.len() >= 3,
+        "fixture: the open gunner fires each time the token frees: {behind_wall:?}"
+    );
+    assert_eq!(none_held, 0, "an opaque wall counts no hold");
+    assert_eq!(trace(glass()), (behind_wall, 1), "the pane costs nothing");
+}
+
+#[test]
+fn a_near_path_hold_still_starts_its_tokens_refresh_and_a_hold_at_glass_does_not() {
+    use postretro_entities::components::brain::{AttackPoolId, AttackTokenId};
+    for (label, world, player, refreshing) in [
+        ("low cover at the gun", cover(LOW_LIP), PLAYER, 1),
+        ("glass", pane(FAR, glass()), FAR_PLAYER, 0),
+    ] {
+        let mut scene = scene_at(single_rifle(), player);
+        one_refreshing_token(&mut scene, 4000.0);
+        let enemy = spawn_gunner(&mut scene, 0, &fire_graph(), "fire");
+        for tick in 0..5 {
+            tick_in(&mut scene, &world);
+            assert_eq!(held(&scene, enemy, 0), 1, "{label}, tick {tick}");
+            assert_eq!(
+                scene
+                    .runtime
+                    .turns
+                    .refreshing_now((AttackPoolId::Default, scene.pawn), AttackTokenId(0)),
+                refreshing,
+                "{label}, tick {tick}"
+            );
+        }
+    }
+}
+
+// Regression: each held tick built the whole frozen shot (a sound set, a
+// projectile, a credit name) to read its radius.
+#[test]
+fn deciding_a_held_start_allocates_nothing_and_asks_at_the_shots_radius() {
+    let mut scene = scene_at(single_rifle(), FAR_PLAYER);
+    let enemy = spawn_gunner(&mut scene, 0, &fire_graph(), "fire");
+    tick_in(&mut scene, &pane(FAR, glass()));
+    let weapons = &mut scene.runtime.weapons;
+    weapons.begin_tick(&mut scene.reg, 0.0, |_, _| false);
+
+    let request = WeaponAttackRequest {
+        canonical_weapon: RIFLE.to_string(),
+        attack_name: VOLLEY.to_string(),
+        mode: None,
+        clip_moment: false,
+        shot_line_clear: false,
+    };
+    let aim = WeaponAim {
+        origin: EYE,
+        direction: Vec3::X,
+    };
+    let asked = std::cell::Cell::new(None);
+    let launch = |_: &str, radius: f32| {
+        asked.set(Some(radius));
+        ShotLaunch::Launch(aim)
+    };
+    let mut on_impact = |_: &mut EntityRegistry| {};
+    let mut host = crate::ai_host::SimAiHost::new(
+        postretro_entities::LiveFriendlyFire::engine_defaults(),
+        &mut on_impact,
+    );
+    let snapshot = AllocSnapshot::arm();
+    let advance = weapons.advance_actor(
+        &mut scene.reg,
+        enemy,
+        Some(request),
+        Some(aim),
+        &launch,
+        0.0,
+        &mut host,
+    );
+    let allocations = snapshot.allocs_since();
+    assert!(
+        advance.withheld_request.is_some_and(|held| held.held),
+        "fixture: the start is held"
+    );
+    assert_eq!(asked.get(), Some(0.15), "the rifle's own radius");
+    assert_eq!(allocations, 0);
 }
 
 // ---------------------------------------------------------------------------

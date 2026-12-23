@@ -955,7 +955,7 @@ declare module "postretro" {
     | "hold"
     /** Touch neither destination nor steering — terminal presentation. */
     | "freeze"
-    /** Engaged: circle the target at standoff in one direction as a continuous orbit, reversing when the way ahead is unreachable, occupied or out of sight. Faces the target by default. Takes no parameters. */
+    /** Engaged: circle the target at standoff in one direction as a continuous orbit, reversing when the way ahead is unreachable, occupied, out of sight or behind glass. Faces the target by default. Takes no parameters. */
     | "strafe"
     /** Engaged: claim a combat slot at least one slot spacing from the slot held at entry, within the activity's `reposition` bounds, and hold on arrival or when none qualifies. Never backs straight off. Faces the target by default. */
     | "reposition"

@@ -5,7 +5,7 @@ use glam::Vec3;
 
 use super::graph::DrawGraph;
 use super::pair::{PairScratch, Relation, ViewedUnit, relate};
-use super::view::{Projected, ScreenPieces, StageView};
+use super::view::{Projected, ScreenBox, ScreenPieces, StageView};
 
 /// One flat unit in world space, borrowed for a push. A level's units come
 /// from [`super::UnitOutline`]; a unit that moves passes its own corners.
@@ -30,6 +30,8 @@ pub struct SortedUnit<'a> {
 pub struct SortedStageOrder {
     view: Option<StageView>,
     units: Vec<ViewedUnit>,
+    /// Each unit's extent on screen.
+    boxes: Vec<ScreenBox>,
     /// What the caller named each unit in `units`.
     ids: Vec<u32>,
     hulls: Vec<Vec3>,
@@ -68,13 +70,16 @@ impl SortedStageOrder {
         self.hulls.extend_from_slice(unit.hull);
         let eye_height = unit.normal.dot(view.eye - unit.point);
         let nearest = view.eye.clamp(unit.bounds_min, unit.bounds_max);
+        let pieces = first_piece..self.pieces.len();
+        self.boxes
+            .push(ScreenBox::around(self.pieces.slice(&pieces)));
         self.units.push(ViewedUnit {
             normal: unit.normal,
             point: unit.point,
             eye_height,
             nearness: view.nearness(unit.normal, eye_height),
             hull: first_corner..self.hulls.len() as u32,
-            pieces: first_piece..self.pieces.len(),
+            pieces,
             distance: nearest.distance_squared(view.eye),
         });
         self.ids.push(id);
@@ -87,9 +92,18 @@ impl SortedStageOrder {
     /// through the same view give the same order.
     pub fn resolve(&mut self) -> &[u32] {
         self.graph.reset(self.units.len());
-        for (second, unit) in self.units.iter().enumerate() {
-            for (first, earlier) in self.units[..second].iter().enumerate() {
-                let relation = relate(earlier, unit, &self.hulls, &self.pieces, &mut self.scratch);
+        for (second, extent) in self.boxes.iter().enumerate() {
+            for (first, earlier) in self.boxes[..second].iter().enumerate() {
+                if !earlier.meets(extent) {
+                    continue;
+                }
+                let relation = relate(
+                    &self.units[first],
+                    &self.units[second],
+                    &self.hulls,
+                    &self.pieces,
+                    &mut self.scratch,
+                );
                 if matches!(
                     relation,
                     Relation::SecondOver | Relation::Flush | Relation::Tangled
@@ -105,8 +119,8 @@ impl SortedStageOrder {
         let units = &self.units;
         self.graph.order_into(&mut self.order, |ring| {
             ring.sort_unstable_by(|&a, &b| {
-                let (near, far) = (&units[a as usize], &units[b as usize]);
-                far.distance.total_cmp(&near.distance).then(a.cmp(&b))
+                let distance = |unit: u32| units[unit as usize].distance;
+                distance(b).total_cmp(&distance(a)).then(a.cmp(&b))
             });
         });
         for unit in &mut self.order {
@@ -119,6 +133,7 @@ impl SortedStageOrder {
     pub fn clear(&mut self) {
         self.view = None;
         self.units.clear();
+        self.boxes.clear();
         self.ids.clear();
         self.hulls.clear();
         self.pieces.clear();
@@ -133,6 +148,7 @@ impl SortedStageOrder {
     #[cfg(test)]
     pub(super) fn capacity(&self) -> usize {
         self.units.capacity()
+            + self.boxes.capacity()
             + self.ids.capacity()
             + self.hulls.capacity()
             + self.pieces.capacity()

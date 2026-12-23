@@ -799,6 +799,7 @@ pub(super) fn evaluate(
             engaged_ring,
             queued_attack,
             fresh_unmarked_grant: None,
+            turnless_hold: false,
             flinched,
             brain,
         });

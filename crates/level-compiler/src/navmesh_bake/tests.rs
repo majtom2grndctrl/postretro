@@ -60,7 +60,7 @@ pub(super) fn floor_quad(x0: f32, z0: f32, x1: f32, z1: f32, y: f32) -> [[[f32; 
 
 /// A downward-facing (-Y normal) quad at height `y` — a ceiling. Reverses
 /// `floor_quad`'s winding so the bake never treats it as walkable.
-fn ceiling_quad(x0: f32, z0: f32, x1: f32, z1: f32, y: f32) -> [[[f32; 3]; 3]; 2] {
+pub(super) fn ceiling_quad(x0: f32, z0: f32, x1: f32, z1: f32, y: f32) -> [[[f32; 3]; 3]; 2] {
     [
         [[x0, y, z0], [x1, y, z0], [x1, y, z1]],
         [[x0, y, z0], [x1, y, z1], [x0, y, z1]],
@@ -71,7 +71,7 @@ fn ceiling_quad(x0: f32, z0: f32, x1: f32, z1: f32, y: f32) -> [[[f32; 3]; 3]; 2
 /// rasterization/region logic is exercised in isolation. `step_height` is
 /// fixed at 0.3 (not the engine default of 0.5) — chosen to suit the
 /// thin-deck and step fixtures in this suite.
-fn no_erode_params() -> NavParams {
+pub(super) fn no_erode_params() -> NavParams {
     NavParams {
         agent_radius: 0.0,
         agent_height: 1.8,

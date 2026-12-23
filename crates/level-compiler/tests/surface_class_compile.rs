@@ -347,7 +347,11 @@ fn identical_pixels_under_two_names_bake_by_each_names_class() {
     let cutout = key(&bake, FENCE);
     assert_ne!(cutout, shared);
     assert_eq!(key(&bake, FENCE_SPELLING), cutout, "one class, one bundle");
-    assert!(sidecar(&bake, PANE) != sidecar(&bake, FENCE));
+    let (solid, holed) = (
+        sidecar(&bake, PANE).to_vec(),
+        sidecar(&bake, FENCE).to_vec(),
+    );
+    assert!(solid != holed);
 
     // The opaque sidecar is the one the mip bake gives the texture alone.
     let alone = fixture.root().join("alone");
@@ -355,7 +359,7 @@ fn identical_pixels_under_two_names_bake_by_each_names_class() {
     bake_world_texture_mips(&[PANE.to_owned()], &textures, &alone).unwrap();
     let alone = sidecars(&alone);
     assert_eq!(alone.len(), 1);
-    assert!(alone[&format!("{}.prm", cache_filename_for_key(&shared))] == sidecar(&bake, PANE));
+    assert!(alone[&format!("{}.prm", cache_filename_for_key(&shared))] == solid);
 
     materials(&fixture, "[\"bounce/pane\"]\nsurface = \"translucent\"\n");
     let bake = cold(&fixture, "glass");
@@ -365,7 +369,11 @@ fn identical_pixels_under_two_names_bake_by_each_names_class() {
         glass != shared && glass != cutout,
         "a third class, a third key"
     );
-    assert!(!sidecar(&bake, PANE).is_empty());
+    let pane = sidecar(&bake, PANE);
+    assert!(
+        pane != solid && pane != holed,
+        "a third class, a third sidecar"
+    );
 }
 
 #[test]

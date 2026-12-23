@@ -20,7 +20,10 @@ const MIN_DOUBLED_AREA: f32 = 1.0e-9;
 /// A perspective `view_proj` with its eye, `[0, 1]` depth, near at 0.
 #[derive(Debug, Clone, Copy)]
 pub struct StageView {
-    view_proj: Mat4,
+    /// `view_proj` taking an offset from the eye. Rounding grows with the
+    /// numbers projected: from world positions, two units that only touch come
+    /// to overlap far from the origin, and the pair flickers.
+    from_eye: Mat4,
     pub(super) eye: Vec3,
     /// Takes a plane normal to the weights of `(x, y, 1)` in clip units that
     /// give `normal . ray`, for the ray whose view depth is 1.
@@ -38,8 +41,12 @@ impl StageView {
             view_proj.row(3).truncate(),
         );
         let inverse = rows.inverse();
+        let eye_depth = view_proj.row(2).dot(eye.extend(1.0));
         Self {
-            view_proj,
+            from_eye: Mat4 {
+                w_axis: Vec4::Z * eye_depth,
+                ..view_proj
+            },
             eye,
             // A view that projects nothing orders by index alone.
             ray_weights: if inverse.is_finite() {
@@ -63,7 +70,7 @@ impl StageView {
     }
 
     fn clip(&self, p: Vec3) -> Vec4 {
-        self.view_proj * p.extend(1.0)
+        self.from_eye * (p - self.eye).extend(1.0)
     }
 }
 
@@ -74,6 +81,39 @@ pub(super) struct ScreenPiece {
     span: Range<u32>,
     min: Vec2,
     max: Vec2,
+}
+
+/// The screen rectangle around a unit's shown pieces, on its own so that the
+/// pairs which share no pixel, nearly all of them, cost one compare each.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct ScreenBox {
+    min: Vec2,
+    max: Vec2,
+}
+
+impl ScreenBox {
+    pub(super) fn around(pieces: &[ScreenPiece]) -> Self {
+        pieces.iter().fold(
+            Self {
+                min: Vec2::INFINITY,
+                max: Vec2::NEG_INFINITY,
+            },
+            |all, piece| Self {
+                min: all.min.min(piece.min),
+                max: all.max.max(piece.max),
+            },
+        )
+    }
+
+    /// Whether any piece of one could overlap a piece of the other: the
+    /// compare [`ScreenPieces::overlap`] starts with, on boxes no smaller.
+    #[inline]
+    pub(super) fn meets(&self, other: &Self) -> bool {
+        self.min.x < other.max.x
+            && other.min.x < self.max.x
+            && self.min.y < other.max.y
+            && other.min.y < self.max.y
+    }
 }
 
 /// Every pushed unit's pieces on screen, in shared buffers kept across frames.

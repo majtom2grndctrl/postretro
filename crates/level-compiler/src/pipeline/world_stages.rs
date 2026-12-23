@@ -242,11 +242,12 @@ pub(super) fn run_cell_visibility(
     Ok(cell_visibility_section)
 }
 
-/// The NavMesh stage.
+/// The NavMesh stage. `see_through_brushes` indexes the map's whole brush list.
 pub(super) fn run_navmesh(
     geo_result: &geometry::GeometryResult,
     pre_atlas_geometry: Option<&LazyGeometryDigests<'_>>,
     map_data: &map_data::MapData,
+    see_through_brushes: &[bool],
     stage_cache: &Option<cache::StageCache>,
     reporter: &Arc<dyn Reporter>,
     timings: &mut Timings,
@@ -260,13 +261,15 @@ pub(super) fn run_navmesh(
     // (already filtered to empty, non-exterior leaf faces), plus mover gates and
     // links from the kinematic movers and waypoints. `None` when no walkable
     // region survives — the section is then omitted and the build still
-    // succeeds (SDF-atlas precedent). This runs before atlas preparation, so the
-    // stage key sees no lightmap attributes.
+    // succeeds (SDF-atlas precedent). The see-through brushes go in beside the
+    // geometry, which still holds the floor under them. This runs before atlas
+    // preparation, so the stage key sees no lightmap attributes.
     let (navmesh_section, navmesh_hit) = navmesh_bake::bake_or_load_navmesh(
         geo_result,
         &map_data.nav_params,
         &map_data.kinematic_movers,
         &map_data.kinematic_waypoints,
+        &navmesh_bake::see_through_hulls(&map_data.brush_volumes, see_through_brushes),
         stage_cache
             .as_ref()
             .zip(pre_atlas_geometry)

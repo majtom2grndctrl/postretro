@@ -8,7 +8,8 @@ use super::tests::{
 use super::*;
 use crate::collision::CollisionWorld;
 use crate::collision::test_surfaces::{
-    SeeThroughRules, SurfaceRule, SurfacedLevel, TextureSurface, fence, glass,
+    GLASS_BEHIND_FENCE, SurfacedLevel, TextureSurface, blind_glass, eight_fences, fence,
+    fence_before_glass, glass, shot_through_glass, stopping_fence, three_fences,
 };
 use postretro_foundation::ActivationTrigger;
 
@@ -68,36 +69,20 @@ fn hitscan_passes_a_fence_and_stops_at_glass_and_an_opaque_wall() {
 
 #[test]
 fn hitscan_reads_an_authored_shot_rule_over_its_class() {
-    let stopping_fence = TextureSurface::Cutout(SeeThroughRules {
-        shots: SurfaceRule::Stop,
-        ..SeeThroughRules::CUTOUT_DEFAULT
-    });
-    assert_stops_at(&pane(stopping_fence), 3.0, "a fence authored to stop shots");
-    let shot_through_glass = TextureSurface::Translucent(SeeThroughRules {
-        shots: SurfaceRule::Pass,
-        ..SeeThroughRules::TRANSLUCENT_DEFAULT
-    });
-    assert_passes(&pane(shot_through_glass), "glass authored to pass shots");
-    let blind_glass = TextureSurface::Translucent(SeeThroughRules {
-        sight: SurfaceRule::Stop,
-        ..SeeThroughRules::TRANSLUCENT_DEFAULT
-    });
-    assert_stops_at(&pane(blind_glass), 3.0, "glass authored to stop sight");
-}
-
-fn three_fences() -> SurfacedLevel {
-    [2.0, 4.0, 6.0]
-        .into_iter()
-        .fold(SurfacedLevel::default(), |level, x| {
-            level.with_pane(Vec3::X, x, 0.1, fence())
-        })
+    assert_stops_at(
+        &pane(stopping_fence()),
+        3.0,
+        "a fence authored to stop shots",
+    );
+    assert_passes(&pane(shot_through_glass()), "glass authored to pass shots");
+    assert_stops_at(&pane(blind_glass()), 3.0, "glass authored to stop sight");
 }
 
 #[test]
 fn hitscan_crosses_three_fences_and_stops_at_glass_anywhere_on_the_line() {
-    assert_passes(&three_fences(), "three fences");
+    assert_passes(&three_fences(Vec3::X), "three fences");
     for x in [1.0, 3.0, 7.0] {
-        let glazed = three_fences().with_pane(Vec3::X, x, 0.1, glass());
+        let glazed = three_fences(Vec3::X).with_pane(Vec3::X, x, 0.1, glass());
         assert_stops_at(&glazed, x, "glass among three fences");
     }
 }
@@ -106,18 +91,16 @@ fn hitscan_crosses_three_fences_and_stops_at_glass_anywhere_on_the_line() {
 fn hitscan_stops_at_a_surface_flush_behind_a_passed_one() {
     let grate_on_wall = pane(fence()).with_pane(Vec3::X, 3.1, 0.1, TextureSurface::Opaque);
     assert_stops_at(&grate_on_wall, 3.1, "a grate laid on a wall");
-    let fence_before_glass = SurfacedLevel::default()
-        .with_pane(Vec3::X, 3.0, 0.05, fence())
-        .with_pane(Vec3::X, 3.07, 0.05, glass());
-    assert_stops_at(&fence_before_glass, 3.07, "a fence just before glass");
+    assert_stops_at(
+        &fence_before_glass(Vec3::X),
+        GLASS_BEHIND_FENCE,
+        "a fence just before glass",
+    );
 }
 
 #[test]
 fn hitscan_crosses_eight_fence_layers() {
-    let layers = (0..8).fold(SurfacedLevel::default(), |level, layer| {
-        level.with_pane(Vec3::X, 1.0 + 0.5 * layer as f32, 0.1, fence())
-    });
-    assert_passes(&layers, "eight layers");
+    assert_passes(&eight_fences(Vec3::X), "eight layers");
 }
 
 // ---- Muzzle launches, aimed down -Z ----

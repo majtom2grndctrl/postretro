@@ -363,9 +363,9 @@ fn surface_depth_honors_the_hard_renderer_constraints() {
         let code = strip_line_comments(composed);
         assert!(
             !code.contains("builtin(frag_depth)"),
-            "{label}: the depth pre-pass is vertex-only and the forward pass runs \
-             depth_compare: Equal with writes disabled — a fragment that writes depth \
-             fails its own equality test",
+            "{label}: the forward pass runs depth_compare: Equal against the plane the \
+             pre-pass wrote, with writes disabled — a fragment that writes depth fails \
+             its own equality test",
         );
     }
 

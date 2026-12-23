@@ -5,10 +5,11 @@
 //! `<map>.prl` for each map below, each compiled by the `prl-build` before
 //! see-through surfaces (engine source `c611cd973`) from
 //! `content/dev/maps/<map>.map` with exactly [`FLAGS`], a `--baked-root` of
-//! its own, and `POSTRETRO_LIGHTMAP_REACH_VERIFY=1`. A data-script map needs
+//! its own (`<map>-baked/`; none for `vault-test`, whose sidecars are not
+//! compared), and `POSTRETRO_LIGHTMAP_REACH_VERIFY=1`. A data-script map needs
 //! that commit's `scripts-build` beside its `prl-build`. Each test compiles
 //! one map the same way with the current compiler and compares every section,
-//! and every sidecar with the baseline's `<map>-baked/`; filter by map name to
+//! and every sidecar with the baseline's; filter by map name to
 //! run the maps in pieces. The half-alpha test bakes its own small room with
 //! the baseline's compiler, `bin/prl-build` in that directory.
 //!
@@ -135,8 +136,7 @@ fn assert_byte_identical(map: &str) {
         "{map}: the baseline already has a SurfaceClass table"
     );
     let recorded = sidecars(&baseline_dir().join(format!("{map}-baked")));
-    // One recorded bake shared a root with other maps: it has no sidecars of
-    // its own to compare.
+    // `vault-test` was recorded without a root of its own.
     assert_eq!(
         recorded.is_empty(),
         map == "vault-test",

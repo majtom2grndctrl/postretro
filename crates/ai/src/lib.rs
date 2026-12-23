@@ -258,6 +258,9 @@ pub(crate) struct EnemyOutcome {
     /// An unmarked turn granted this tick, by attack index. Released in apply
     /// unless that attack starts this tick.
     fresh_unmarked_grant: Option<u16>,
+    /// This tick's attack reached its turn with its shot line blocked: apply
+    /// holds it there, and no turn was taken for it.
+    turnless_hold: bool,
     /// A flinch played over an activity routing flinches (`staggerTo`) as
     /// this tick began, even one a transition this tick then left: apply
     /// cancels the burst in flight.
@@ -293,6 +296,19 @@ pub(crate) enum AttackOutcome {
     Projectile {
         request: weapon_controller::WeaponAttackRequest,
     },
+}
+
+impl AttackOutcome {
+    /// Shots pass along the eye's line. An attack whose line is blocked never
+    /// starts: apply holds it.
+    fn shot_line_clear(&self) -> bool {
+        match self {
+            Self::Contact {
+                shot_line_clear, ..
+            } => *shot_line_clear,
+            Self::Projectile { request } => request.shot_line_clear,
+        }
+    }
 }
 
 /// The AI tick's run-long state, owned by `App` across ticks.

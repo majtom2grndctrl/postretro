@@ -40,10 +40,13 @@
 // feet, props and projectiles draw at the true plane. Collision is untouched.
 //
 // HARD CONSTRAINTS THIS CODE HONORS
-//  * It never writes `@builtin(frag_depth)`. The depth pre-pass is vertex-only
-//    and the forward pass runs `depth_compare: Equal` with depth writes off; a
-//    fragment that wrote depth would fail its own equality test. The technique
-//    is depth-free by construction.
+//  * It never writes `@builtin(frag_depth)`. The forward pass runs
+//    `depth_compare: Equal` with depth writes off, against the plane the depth
+//    pre-pass wrote; a fragment that wrote depth would fail its own equality
+//    test. The technique is depth-free by construction.
+//  * Two passes run it over a cutout: the pre-pass (`depth_prepass_cutout.wgsl`)
+//    and forward. Both cut at the marched texel, so both must hand it the same
+//    inputs, or the two cut different texels.
 //  * It offsets `base_uv` ONLY. `lightmap_texel` is never touched — lightmap
 //    charts carry just `CHART_PADDING_TEXELS = 2` of gutter, so an offset would
 //    pull a neighbouring chart. `base_uv` has no atlas and uses

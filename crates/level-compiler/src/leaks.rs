@@ -37,9 +37,11 @@ pub(crate) enum SeedOutcome {
     /// shortest chain of empty leaves crosses from the seed toward the
     /// outside, stopping before the first centre outside the map's brush
     /// bounds. It is empty when the seed already lies in the void or at its
-    /// edge. `see_through` holds the see-through brushes that way out
-    /// crosses, by index, nearest the seed first: they seal nothing, so
-    /// where they are all that closes the map, one of them is the leak.
+    /// edge, and when every brush is see-through: with nothing solid there are
+    /// no portals, and the way out is a straight line. `see_through` holds the
+    /// see-through brushes that way out crosses, by index, nearest the seed
+    /// first: they seal nothing, so where they are all that closes the map,
+    /// one of them is the leak.
     Leaks {
         path: Vec<DVec3>,
         see_through: Vec<usize>,
@@ -121,6 +123,16 @@ fn test_point(
 ) -> SeedOutcome {
     if !point.is_finite() || outside(bounds, point) {
         return SeedOutcome::Outside;
+    }
+    // Only solid brushes shape the tree, so a map of see-through ones has no
+    // leaves. Everything inside its bounds is open to the void: go straight
+    // to a point past their high corner, where the probe stands in other maps.
+    if tree.leaves.is_empty() {
+        let past = bounds.max + DVec3::ONE;
+        return SeedOutcome::Leaks {
+            path: Vec::new(),
+            see_through: crossed(panes, point, &[], Some(past)),
+        };
     }
     let empty: Vec<usize> = leaves_near(tree, point, SEED_SURFACE_TOLERANCE_METERS)
         .into_iter()
@@ -254,7 +266,8 @@ pub(crate) fn warn_leaks(
                 } else {
                     format!(
                         " Its way out crosses a see-through brush, which seals nothing: {}. \
-                         Close the map behind it with an opaque brush.",
+                         If one of these is all that closes an opening, put an opaque brush \
+                         behind it.",
                         brush_names(see_through, brush_name)
                     )
                 };

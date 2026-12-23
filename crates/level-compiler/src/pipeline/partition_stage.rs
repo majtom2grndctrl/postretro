@@ -48,7 +48,9 @@ pub(crate) fn watertight_open_edge_provenance(
 /// geometry and the leaf face counts) reads these faces, after the flood.
 /// The leak test runs on the same flood's portals: each leaking point entity
 /// warns, naming by `surface_classes` any see-through brush its way out
-/// crosses, and `fail_on_leak` fails the build on one.
+/// crosses, and `fail_on_leak` fails the build on one. A map whose every brush
+/// is see-through has no solid to build cells from, so it stops here, its leaks
+/// told.
 pub(super) fn run_partitioning(
     map_data: &map_data::MapData,
     see_through: &[bool],
@@ -95,6 +97,12 @@ pub(super) fn run_partitioning(
     leaks::warn_leaks(&leaks, &map_data.leak_seeds, &brush_name);
     if fail_on_leak {
         leaks::fail_on_leak(&leaks, &map_data.leak_seeds, &brush_name)?;
+    }
+    if !see_through.is_empty() && see_through.iter().all(|&brush| brush) {
+        anyhow::bail!(
+            "every world brush is see-through, and a see-through brush seals nothing, so the map \
+             has no solid to build: close it with opaque brushes"
+        );
     }
     Ok(partition)
 }

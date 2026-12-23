@@ -141,11 +141,11 @@ impl AiWeapon {
         // An empty weapon initiates and ends on the same tick with no shot.
         let starts = advanced.initiated.is_some()
             && (advanced.shot.is_some() || advanced.terminal.is_none());
-        let shot_radius = advanced.shot.map(|attempt| {
-            freeze_weapon_shot(&self.component, attempt)
-                .projectile
-                .map_or(0.0, |projectile| projectile.radius)
-        });
+        // The radius the frozen shot would carry, without building it: its
+        // values were scaled from the started mode's own projectile.
+        let shot_radius = advanced
+            .shot
+            .map(|attempt| attempt.values.projectile_radius.unwrap_or(0.0));
         checkpoint.restore(&mut self.component);
         DryStart {
             starts,
@@ -250,13 +250,16 @@ impl AiWeaponControllers {
                 Some(ShotLaunch::Held) => Some(true),
                 Some(ShotLaunch::Launch(_)) | None => line_holds.then_some(true),
             };
-            outcome.withheld_request = held.map(|held| WithheldStart {
-                attack_name: requested.attack_name.clone(),
-                clip_moment: requested.clip_moment,
-                held,
-            });
             if held.is_some() || !requested.shot_line_clear {
-                request = None;
+                outcome.withheld_request =
+                    request
+                        .take()
+                        .zip(held)
+                        .map(|(request, held)| WithheldStart {
+                            attack_name: request.attack_name,
+                            clip_moment: request.clip_moment,
+                            held,
+                        });
             }
         }
         if let Some(request) = request.as_ref()

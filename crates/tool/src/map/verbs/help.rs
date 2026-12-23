@@ -685,8 +685,8 @@ outside, with no path; one in the void just inside them can leak with none.
 map_note and map_region are not seeds: the build drops them.
 
 A see-through brush, such as glass or a grate, closes nothing. A leak whose
-way out crosses any lists them under see_through, each with its texture:
-close the map behind them with an opaque brush.
+way out crosses any lists them under see_through, each with its texture.
+If one of them is all that closes an opening, put an opaque brush behind it.
 
 leaks finds openings to the void, not holes where the compiler dropped a
 face: a dropped face leaves the map sealed. A room no entity stands in can

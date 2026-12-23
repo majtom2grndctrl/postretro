@@ -313,6 +313,7 @@ fn run_after_parsing(
         &geo_result,
         pre_atlas_geometry.as_ref(),
         &map_data,
+        &see_through_brushes,
         &stage_cache,
         &reporter,
         &mut timings,

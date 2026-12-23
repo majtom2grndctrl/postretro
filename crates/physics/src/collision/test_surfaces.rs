@@ -22,6 +22,56 @@ pub fn glass() -> TextureSurface {
     TextureSurface::with_default_rules(SurfaceClass::Translucent)
 }
 
+/// A cutout authored to stop shots; sight still passes.
+pub fn stopping_fence() -> TextureSurface {
+    TextureSurface::Cutout(SeeThroughRules {
+        shots: SurfaceRule::Stop,
+        ..SeeThroughRules::CUTOUT_DEFAULT
+    })
+}
+
+/// A translucent surface authored to let shots through.
+pub fn shot_through_glass() -> TextureSurface {
+    TextureSurface::Translucent(SeeThroughRules {
+        shots: SurfaceRule::Pass,
+        ..SeeThroughRules::TRANSLUCENT_DEFAULT
+    })
+}
+
+/// A translucent surface authored to stop sight, which stops shots too.
+pub fn blind_glass() -> TextureSurface {
+    TextureSurface::Translucent(SeeThroughRules {
+        sight: SurfaceRule::Stop,
+        ..SeeThroughRules::TRANSLUCENT_DEFAULT
+    })
+}
+
+/// Fences 0.1 thick across `direction` at 2, 4 and 6.
+pub fn three_fences(direction: Vec3) -> SurfacedLevel {
+    [2.0, 4.0, 6.0]
+        .into_iter()
+        .fold(SurfacedLevel::default(), |level, distance| {
+            level.with_pane(direction, distance, 0.1, fence())
+        })
+}
+
+/// Eight fences 0.1 thick across `direction`, from 1 to 4.5.
+pub fn eight_fences(direction: Vec3) -> SurfacedLevel {
+    (0..8).fold(SurfacedLevel::default(), |level, layer| {
+        level.with_pane(direction, 1.0 + 0.5 * layer as f32, 0.1, fence())
+    })
+}
+
+/// The near face of the glass in [`fence_before_glass`].
+pub const GLASS_BEHIND_FENCE: f32 = 3.07;
+
+/// A fence across `direction` at 3, glass two centimetres behind it.
+pub fn fence_before_glass(direction: Vec3) -> SurfacedLevel {
+    SurfacedLevel::default()
+        .with_pane(direction, 3.0, 0.05, fence())
+        .with_pane(direction, GLASS_BEHIND_FENCE, 0.05, glass())
+}
+
 /// A static level of axis-aligned boxes, each wearing one surface.
 #[derive(Debug, Default, Clone)]
 pub struct SurfacedLevel {

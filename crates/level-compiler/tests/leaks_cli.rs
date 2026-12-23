@@ -256,6 +256,29 @@ fn a_build_names_the_see_through_brush_a_leak_goes_through_and_the_gate_fails_on
     assert!(!logs(&output).contains("Leak:"), "{}", logs(&output));
 }
 
+// Nothing solid is left to build cells from. The author reads the leak and
+// that reason, not an encoder's.
+#[test]
+fn a_build_of_see_through_brushes_alone_warns_of_the_leak_and_says_why_it_stops() {
+    let dir = fixture_dir("build-all-fence");
+    let map = place(&dir, "sealed");
+    let text = std::fs::read_to_string(&map).expect("the fixture reads");
+    std::fs::write(&map, text.replace(" wall ", " fences/grate ")).expect("the map writes");
+    paint_grate(&dir, 0);
+
+    let output = build(&map, &[]);
+    assert!(!output.status.success(), "{}", logs(&output));
+    let logs = logs(&output);
+    for told in [
+        "Its way out crosses a see-through brush, which seals nothing: \
+         entity 0 'worldspawn' brush 1 ('fences/grate')",
+        "every world brush is see-through",
+    ] {
+        assert!(logs.contains(told), "{told}: {logs}");
+    }
+    assert!(!logs.contains("cannot encode"), "{logs}");
+}
+
 #[test]
 fn leak_only_run_leaves_an_over_budget_cache_of_another_map_byte_unchanged() {
     let dir = fixture_dir("leak-only-cache");

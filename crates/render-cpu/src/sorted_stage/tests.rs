@@ -396,3 +396,32 @@ fn an_outline_keeps_a_fans_corners_and_splits_a_dented_face() {
     assert_eq!(outline.as_unit().piece_ends, [3, 6]);
     assert!(UnitOutline::from_triangles(&[[Vec3::ZERO, Vec3::X, Vec3::X * 2.0]]).is_none());
 }
+
+// Projected from world positions, the pools' shared edge rounds to an overlap
+// on some frames, which closes a ring with the pane and swaps two draws.
+#[test]
+fn touching_pools_and_the_pane_on_their_joint_hold_one_order_far_from_the_origin() {
+    let level = 1.6256;
+    for joint in [59.9948, 119.9896] {
+        let units = [
+            water([joint - 4.064, joint], level, [-66.0908, -57.9628]),
+            water([joint, joint + 4.064], level, [-68.1228, -56.9468]),
+            quad(
+                Vec3::new(joint, level - 1.0, -58.9948),
+                Vec3::NEG_Z * 6.0,
+                Vec3::Y * 2.2,
+            ),
+        ];
+        let mut order = SortedStageOrder::default();
+        for frame in 0..4000 {
+            let along = frame as f32 * 5.0e-4;
+            let eye = Vec3::new(joint - 0.282, level + 0.4, -60.6 - along);
+            let target = eye + Vec3::new(0.771, -0.305, -0.559);
+            assert_eq!(
+                draw_order(&mut order, &units, eye, target),
+                [1, 2, 0],
+                "joint {joint}, frame {frame}: far pool, pane, near pool"
+            );
+        }
+    }
+}

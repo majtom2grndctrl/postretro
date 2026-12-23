@@ -25,7 +25,8 @@ use super::see_through_frame_test_fixtures::{
 };
 use super::{ClearColor, Renderer, ShSampleRegionSets, SpriteCollectionRegistration};
 
-fn glass_renderer() -> Option<Renderer> {
+/// Every surface shows its texture's colour.
+pub(super) fn glass_renderer() -> Option<Renderer> {
     let mut renderer = renderer()?;
     renderer.set_ambient_floor(1.0);
     Some(renderer)

@@ -51,9 +51,27 @@ someone holding the previous version's bundle takes.
    weapon that sets neither now takes 150 ms to lower and 200 ms to raise,
    where it swapped at once before, and it cannot fire meanwhile. This holds for
    NPCs' weapons too. See "Switching time" in `docs/scripting-reference.md`.
+8. **Rebuild every level.** The engine refuses a level built by an earlier
+   `prl-build`, naming the missing SurfaceClass section and asking for a
+   rebuild. `bin/postretro dist` rebuilds every level it ships.
+9. **Check which textures now have holes.** The alpha of a world texture's
+   diffuse was ignored before. Now one texel with alpha 127 or less makes every
+   world brush wearing that texture see-through: it closes no room, casts no
+   shadow, and shots and sight pass it. After the rebuild, read the see-through
+   textures the Build Summary lists. For one you meant to be solid, fill in the
+   PNG's alpha, or set `surface = "opaque"` on it in `materials.toml`. Then run
+   `bin/postretro map leaks` on the map, since a brush that closes nothing can
+   open a leak. See "Fences, Grates and Glass" in `docs/level_design.md`.
 
 ### Added
 
+- Fences, grates and glass. A world texture whose diffuse has holes draws with
+  them cut away, and shots and sight pass it. One that `materials.toml` declares
+  `surface = "translucent"` draws as glass, which stops shots and lets enemies
+  see through; they hold their attacks behind it. `shots` and `sight` there
+  change either rule for a texture. Light passes both, and bodies stop at both. On a
+  moving brush either still draws solid and stops everything, and the build
+  warns. See "Fences, Grates and Glass" in `docs/level_design.md`.
 - The first-person weapon moves. It lowers and raises on a switch, and lowers
   while a climb blocks fire, with nothing to author. `viewmodelMotion` on a
   weapon and `defaultViewmodelMotion` in `defineMod`, built with

@@ -46,22 +46,28 @@ fn check_with(boxes: &[([i32; 3], [i32; 3])], see_through: bool) -> (MapData, Le
     let flags: Vec<bool> = (0..map.brush_volumes.len())
         .map(|brush| see_through && brush < boxes.len())
         .collect();
+    let check = check_flagged(&map, &flags);
+    assert_eq!(check.outcomes.len(), 1, "the hall's light");
+    (map, check)
+}
+
+/// What the test finds for every seed of `map`, its brushes see-through where
+/// `flags` says so.
+fn check_flagged(map: &MapData, flags: &[bool]) -> LeakCheck {
     let partition = runtime_cells::partition_with_occluders(
         &map.brush_volumes,
-        &flags,
+        flags,
         &map.kinematic_movers,
         runtime_cells::quake_pitch_m(),
     )
     .expect("partitions");
-    let check = check(
+    check(
         &partition.result.tree,
         &partition.void_reach,
         &map.brush_volumes,
-        &flags,
+        flags,
         map.leak_seeds.iter().map(|seed| seed.point),
-    );
-    assert_eq!(check.outcomes.len(), 1, "the hall's light");
-    (map, check)
+    )
 }
 
 /// The see-through brushes the light's way out crosses, nearest first.
@@ -119,7 +125,8 @@ fn the_warning_and_the_gate_name_the_see_through_brush_by_place_and_texture() {
     );
     capture.assert_logged_once(
         log::Level::Warn,
-        "entity 0 'worldspawn' brush 0 ('grate'). Close the map behind it",
+        "entity 0 'worldspawn' brush 0 ('grate'). If one of these is all that closes an opening, \
+         put an opaque brush behind it.",
     );
     let error = fail_on_leak(&check, &map.leak_seeds, &name).expect_err("a leak fails");
     assert!(
@@ -128,6 +135,32 @@ fn the_warning_and_the_gate_name_the_see_through_brush_by_place_and_texture() {
             .ends_with("through see-through entity 0 'worldspawn' brush 0 ('grate')"),
         "{error}"
     );
+}
+
+// The `sealed` room with every brush see-through: no solid is left, so no tree
+// and no portal. The straight way out leaves through the ceiling, brush 1.
+#[test]
+fn a_seed_in_a_room_of_see_through_brushes_alone_leaks_naming_the_one_in_its_way() {
+    let fixture =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/leaks/sealed.map");
+    let mut map = crate::parse::parse_map_file(&fixture, MapFormat::IdTech2).expect("parses");
+    let mut beyond = map.leak_seeds[0].clone();
+    beyond.point += DVec3::splat(100.0);
+    map.leak_seeds.push(beyond);
+
+    let check = check_flagged(&map, &vec![true; map.brush_volumes.len()]);
+    assert_eq!(
+        check.outcomes,
+        [
+            SeedOutcome::Leaks {
+                path: Vec::new(),
+                see_through: vec![1],
+            },
+            SeedOutcome::Outside,
+        ]
+    );
+    let sealed = check_flagged(&map, &vec![false; map.brush_volumes.len()]);
+    assert_eq!(sealed.outcomes, [SeedOutcome::Sealed, SeedOutcome::Outside]);
 }
 
 /// A 1 m cube at the origin's positive corner.

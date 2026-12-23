@@ -7,17 +7,11 @@ use glam::{Quat, Vec3};
 use super::Renderer;
 use super::cutout_frame_test_fixtures::{colour_gap, pixel_at, scene_texels, upright};
 use super::fluid_reflection_frame_test_fixtures::{FRAME, view_from};
-use super::glossy_overlay_frame_test_fixtures::{FixtureFace, renderer};
+use super::glossy_overlay_frame_test_fixtures::FixtureFace;
+use super::see_through_frame_test::glass_renderer;
 use super::see_through_frame_test_fixtures::{
     GREEN, RED, Unit, YELLOW, assert_stack, dump, install_scene, show, stacked,
 };
-
-/// The glass renderer: every surface shows its texture's colour.
-fn glass_renderer() -> Option<Renderer> {
-    let mut renderer = renderer()?;
-    renderer.set_ambient_floor(1.0);
-    Some(renderer)
-}
 
 /// An upright pane at `z`.
 fn pane(x: [f32; 2], y: [f32; 2], z: f32, bucket: u32) -> Unit {

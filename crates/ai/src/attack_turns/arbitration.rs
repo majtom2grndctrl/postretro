@@ -40,6 +40,8 @@ struct Waiter {
     /// False while the requester holds a turn sharing a token with this
     /// request: it waits in line but cannot be granted yet.
     grantable: bool,
+    /// An attack that will be held rather than start: see [`Arbiter::probe`].
+    probe: bool,
     tag: usize,
 }
 
@@ -89,11 +91,34 @@ impl Arbiter {
             key,
             draws,
             grantable,
+            probe: false,
             tag,
         });
     }
 
-    /// Grant this tick's requests and return the granted tags.
+    /// Ask when a request would be granted, for an attack that is held rather
+    /// than started. It keeps its place in line and its tag comes back when a
+    /// request there would be granted, but it takes nothing and reserves
+    /// nothing, so every other request fares as if it were not there.
+    pub(crate) fn probe(
+        &mut self,
+        group: GroupKey,
+        key: WaitKey,
+        draws: ResolvedDraws,
+        tag: usize,
+    ) {
+        self.waiters.push(Waiter {
+            group,
+            key,
+            draws,
+            grantable: true,
+            probe: true,
+            tag,
+        });
+    }
+
+    /// Grant this tick's requests and return the granted tags, probes that
+    /// reached their turn included.
     ///
     /// Per pool and target, longest wait first (slot index breaks ties). A
     /// request fits a token when held plus refreshing counts, plus the
@@ -159,7 +184,11 @@ impl Arbiter {
                         let counted = count.saturating_add(reservations[token].amount);
                         counted == 0 || counted.saturating_add(draw.cost) <= limit
                     });
-                if fits {
+                if waiter.probe {
+                    if fits {
+                        granted.push(waiter.tag);
+                    }
+                } else if fits {
                     for draw in waiter.draws.as_slice() {
                         if let Some(count) = counts.get_mut(draw.token.0 as usize) {
                             *count = count.saturating_add(draw.cost);

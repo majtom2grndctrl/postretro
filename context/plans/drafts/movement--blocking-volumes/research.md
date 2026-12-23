@@ -32,6 +32,19 @@ A throwaway test in `crates/physics` ran the shipped substrate over a ramp alone
 - Flush, a contact now and then lands in the skin band and costs a little speed. One unit clears it.
 - The shipped substrate crawls up ramps, so these runs climbed at about 1.2 m/s. They prove that stairs under a ramp change nothing, not that the ramp is fast; slope-following supplies that.
 
+## How ramped stairs play
+
+Computed from the dev player's tuning at 20 m/s² gravity, slopes as `movement--slope-following` defines them. Not run.
+
+| | Bare stairs | Ramp, 26.6° | Ramp, 33.7° |
+|---|---|---|---|
+| Peak of a running jump uphill, `climbJumpCap` at its default | 1.2 m | 3.8 m | 4.7 m |
+| Slide acceleration downhill, after drag | none from the slope | about 90 m/s² | about 105 m/s² |
+
+- `climbJumpCap` bounds the first row; `slopeAssist` 12 gives the second.
+- Default characters climb both pitches at full speed.
+- The dev player vaults on its own in the air, up to 1.6 m above the feet. A barrier near flat ground must therefore top about 2.8 m, and one beside a ramped stairway about 6.3 m above the launch point.
+
 ## Dev-map stairways
 
 Found by a script over world and group brushes: straight flights of three or more steps along an axis. Curved or diagonal stairs would be missed.
@@ -56,4 +69,4 @@ Found by a script over world and group brushes: straight flights of three or mor
 
 - **A reserved `clip` texture on world brushes.** Familiar to Quake mappers, and it works inside a mover's brushes. It reserves texture names, needs one per audience, needs a rule for a brush with mixed sides, and every static-world stage must learn to skip it.
 - **Players only.** The first wording of the request. An enemy knocked through a boundary would then stand where no player can follow.
-- **Camera smoothing on step-up** instead of ramps. It would cover every stairway with no authoring, but the body still jumps for other players. It does not keep anyone in bounds. The two can coexist.
+- **Camera smoothing on step-up** instead of ramps. It would cover every stairway with no authoring, and leaves jumps, slides and `climbAngle` alone. But the body still hops for other players, and enemies gain nothing. The owner chose ramps knowing this (2026-12-23). The two can coexist.

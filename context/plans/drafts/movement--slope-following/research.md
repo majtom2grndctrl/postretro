@@ -181,6 +181,7 @@ For the follow-up brief. Read from source, not run in the game.
   - Slopes need no new bake, since version 4 records them. Ledge drops need baked drop links, which the roadmap lists under Baked spatial-AI data.
   - The engine has no melee or ranged label. An attack is contact stats or a weapon, and `E16--melee` gives weapons a melee mode. Reach tells them apart: a default could hold while any attack the NPC carries can reach the target from where it stands, and go down otherwise.
   - It is a choice, so its setting belongs in `behavior`.
+  - The owner's shape (2026-12-23): each NPC class carries how strongly it prefers close quarters and how strongly it prefers range. A sniper keeps the high ground; a brute with animal instincts chases its prey with no regard for getting back up. Reach then settles only what those values leave open.
 
 ## Test content
 
@@ -201,3 +202,4 @@ No dev map has a reachable steep ramp. `movement-feel`'s 50–66° faces belong 
 | O9 | An enemy is knocked onto ground past its climb or its footing while it holds a route planned elsewhere | Knockback ends after the route was planned; the route's next waypoint lies up the face | It never climbs the face toward the old route. Past its footing it slides, below 0 it slips, and it replans from the face or from where it comes to rest |
 | O10 | An enemy holds a route over a face it cannot climb, after a knock off the ledge above or a reload that lowers its `climbAngle`, and no other way exists | The replan fails while the old route still has waypoints ahead | The old route is dropped, as one through a closed door is. It reads as blocked and stands |
 | O11 | A default enemy and a `climbAngle: 35` one are scored for the same slot on a 60° face in one batch | Whichever is scored first fills the shared slot-grounding answer | The first may claim it and the second may not, in either order |
+| O12 | An enemy spawns on, or is knocked onto, a face where its scale is exactly 0 | It comes to rest there, and its first plan starts on refused ground | It walks down off the face and routes on. It never climbs it |

@@ -29,7 +29,7 @@ use super::layout::Anchor;
 use super::theme::{ThemeDescriptor, UiTheme};
 use super::tree::UiTree;
 
-fn font_system() -> cosmic_text::FontSystem {
+fn font_system() -> crate::text::FontSystem {
     crate::text::build_font_system()
 }
 
@@ -72,7 +72,7 @@ impl RetainedGate {
         descriptor: &AnchoredTree,
         generation: u64,
         theme: &UiTheme,
-        fs: &mut cosmic_text::FontSystem,
+        fs: &mut crate::text::FontSystem,
     ) -> [u8; 4] {
         let needs_build = self.descriptor != *descriptor || self.generation != generation;
         if needs_build {
@@ -102,6 +102,8 @@ fn token_text(token: &str) -> AnchoredTree {
             font_size: 20.0,
             color: ColorValue::Token(token.into()),
             font: None,
+            font_weight: None,
+            font_style: None,
             bind: None,
             style_ranges: None,
             id: None,
@@ -131,6 +133,8 @@ fn srgb_of(linear: [f32; 4]) -> [u8; 4] {
             font_size: 20.0,
             color: ColorValue::Literal(linear),
             font: None,
+            font_weight: None,
+            font_style: None,
             bind: None,
             style_ranges: None,
             id: None,
@@ -264,6 +268,8 @@ fn unknown_font_token_warns_exactly_once_per_build() {
             font_size: 20.0,
             color: ColorValue::Literal([1.0; 4]),
             font: Some("no.such.font".into()),
+            font_weight: None,
+            font_style: None,
             bind: None,
             style_ranges: None,
             id: None,

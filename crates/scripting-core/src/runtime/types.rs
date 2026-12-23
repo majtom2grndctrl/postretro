@@ -18,7 +18,7 @@ use crate::data_descriptors::{
     EntityTypeDescriptor, FluidRegistry, GhostStyleRegistry, ImpactEventDescriptor, ModFontAssets,
     ModThemeTokens, PlayerEventDescriptor, PresentationOverlay, PresentationTemplate,
     RegisteredUiTree, SwitchingDescriptor, TriggerEventDescriptor, TriggerPoolDescriptor,
-    WeaponPlacementDescriptor,
+    ViewmodelMotionDescriptor, WeaponPlacementDescriptor,
 };
 use crate::data_registry::{
     FactionRegistry, FactionSentimentDescriptor, ScopedCrossing, ScopedReaction,
@@ -292,6 +292,9 @@ pub struct ModManifestResult {
     /// overrides this whole descriptor at the render seam; no field merging is
     /// performed.
     pub default_weapon_placement: Option<WeaponPlacementDescriptor>,
+    /// Optional mod-global first-person motion profile. Each weapon's own
+    /// groups override it one by one where the profile resolves.
+    pub default_viewmodel_motion: Option<ViewmodelMotionDescriptor>,
     /// Entity-type descriptors returned by the mod manifest. Empty when the
     /// returned object omits the `entities` field. Drained into `DataRegistry`
     /// by the boot caller after `run_mod_init` returns.
@@ -356,9 +359,9 @@ pub struct ModManifestResult {
     /// run. Counts were clamped to the engine caps, or defaulted to 1, with a
     /// warning at parse time.
     pub saves: Option<SavesManifest>,
-    /// Font assets (family → TTF path) from the mod manifest's `fonts` field.
-    /// Default (empty) when absent. Installed via `register_ui_font` by the
-    /// boot caller.
+    /// Font assets (family → files) from the mod manifest's `fonts` field.
+    /// Default (empty) when absent. The boot caller registers them with the
+    /// session's font system.
     pub fonts: ModFontAssets,
     /// Map catalog entries from the mod manifest's `maps` field. Empty when absent.
     /// Drained into `DataRegistry` by the boot caller after `run_mod_init`

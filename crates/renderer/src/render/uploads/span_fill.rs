@@ -120,6 +120,16 @@ impl SpanFill {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn list(&self) -> &GpuBuffer {
+        &self.list
+    }
+
+    /// Zero the list buffer, before anything writes it.
+    pub(crate) fn zero_new(&self, writes: &dyn crate::render::queue_writes::QueueWrites) {
+        writes.zero_new_buffer(&self.list, 0..self.list.size());
+    }
+
     /// Whether `other` dispatches through the same list buffer, so their
     /// records group.
     pub(super) fn shares_list(&self, other: &SpanFill) -> bool {

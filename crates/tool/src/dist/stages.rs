@@ -21,6 +21,7 @@ use crate::binaries::run_checked;
 use crate::model_textures::bake_model_textures_for_gltf;
 use crate::project::Project;
 
+use super::luau_modules::required_modules;
 use super::payload::write_marker;
 use super::resolve::{
     EntryExt, Resolved, bake_order, entry_script_choice, outstanding_outputs, resolve_map_set,
@@ -78,8 +79,10 @@ pub(crate) fn emit_entry_script(
     Ok((choice, output))
 }
 
-/// Stage 3: read the shipped level set out of the script stage 2 emitted.
+/// Stage 3: read the shipped level set out of the script stage 2 emitted, and
+/// out of the modules a Luau one requires, which stage 2 does not bundle.
 pub(crate) fn resolve_levels(
+    entry_ext: EntryExt,
     entry_script: &Path,
     project: &Project,
 ) -> Result<Vec<Resolved>, String> {
@@ -90,7 +93,18 @@ pub(crate) fn resolve_levels(
             entry_script.display()
         )
     })?;
-    let scanned = scan_map_literals(&script);
+    let mut scanned = scan_map_literals(&script);
+    if entry_ext == EntryExt::Luau {
+        let modules = required_modules(&String::from_utf8_lossy(&script), &project.mod_root())
+            .map_err(|error| format!("stage 3: {error}"))?;
+        for module in modules {
+            let named = scan_map_literals(module.code.as_bytes());
+            for level in &named {
+                println!("  {} names {level}", module.path.display());
+            }
+            scanned.extend(named);
+        }
+    }
     let resolved = resolve_map_set(&scanned, project.manifest(), project.root())
         .map_err(|error| format!("stage 3: {error}"))?;
     println!("  resolved {} map outputs", resolved.len());
@@ -433,7 +447,7 @@ mod tests {
 
         let source = project.mod_root();
         let payload = dir.path().join("payload").join(project.mod_root_rel());
-        copy_filtered_tree(&source, &payload, &source, EntryExt::Js).expect("the mod tree copies");
+        copy_filtered_tree(&source, &payload).expect("the mod tree copies");
         fs::remove_dir_all(&source).unwrap();
 
         for file in ["library.gltf", "library.bin"] {
@@ -450,6 +464,142 @@ mod tests {
                 .iter()
                 .map(|clip| &clip.name)
                 .collect::<Vec<_>>()
+        );
+    }
+
+    fn write_script(project: &Project, path: &str, source: &str) {
+        let path = project.mod_root().join(path);
+        fs::create_dir_all(path.parent().unwrap()).expect("script directory created");
+        fs::write(path, source).expect("script written");
+    }
+
+    // Regression: stage 5 dropped `.luau` files as source-only, yet the engine
+    // reads a Luau script's required modules from the mod root at run time. The
+    // packaged level then loaded with none of its behavior, and a start script
+    // requiring one failed mod init.
+    #[test]
+    fn every_luau_file_in_a_mod_ships_in_the_payload() {
+        let (dir, project) = project();
+        let modules = [
+            "scripts/defenses.luau",
+            "scripts/shared/tuning.luau",
+            "actors/player.luau",
+            "helpers.luau",
+        ];
+        for module in modules {
+            write_script(&project, module, "return {}");
+        }
+
+        let payload = dir.path().join("payload").join(project.mod_root_rel());
+        copy_filtered_tree(&project.mod_root(), &payload).expect("the mod tree copies");
+
+        for module in modules {
+            assert!(payload.join(module).is_file(), "{module} ships");
+        }
+    }
+
+    fn write_map(project: &Project, stem: &str) {
+        write_script(project, &format!("maps/{stem}.map"), "");
+    }
+
+    fn resolved_outputs(project: &Project) -> Vec<String> {
+        // Luau stage 2 only copies, so the helper is never run.
+        let (entry_ext, entry) = emit_entry_script(project, Path::new("unused-scripts-build"))
+            .expect("stage 2 emits the Luau entry script");
+        resolve_levels(entry_ext, &entry, project)
+            .expect("the level set resolves")
+            .into_iter()
+            .map(|resolved| resolved.output)
+            .collect()
+    }
+
+    // Regression: stage 3 read only the start script itself, so a catalog split
+    // into a required module shipped without that module's levels and said
+    // nothing. The cycle between the two modules must not hang the walk.
+    #[test]
+    fn stage_three_reads_catalogs_in_modules_the_luau_start_script_requires() {
+        let (_dir, project) = project();
+        for stem in ["first", "second", "third", "unlisted"] {
+            write_map(&project, stem);
+        }
+        write_script(
+            &project,
+            "start-script.luau",
+            r#"
+            local Postretro = require("postretro")
+            local campaign = require("./scripts/campaign")
+            return Postretro.defineMod({ maps = { { path = "maps/first.prl" }, campaign } })
+            "#,
+        );
+        write_script(
+            &project,
+            "scripts/campaign.luau",
+            r#"
+            local finale = require("scripts/finale.luau")
+            return { path = "maps/second.prl", finale = finale }
+            "#,
+        );
+        write_script(
+            &project,
+            "scripts/finale.luau",
+            r#"
+            local function campaign() return require("./scripts/campaign") end
+            return { path = "maps/third.prl" }
+            "#,
+        );
+        write_script(
+            &project,
+            "scripts/level.luau",
+            r#"-- not required by the start script: maps/unlisted.prl"#,
+        );
+
+        assert_eq!(
+            resolved_outputs(&project),
+            ["maps/first.prl", "maps/second.prl", "maps/third.prl"]
+        );
+    }
+
+    // Regression: the walk read a module's comments, so a note naming a level
+    // shipped it, and one naming a deleted map failed the whole run. Bundled
+    // TypeScript carries no comments, so a Luau module's count for nothing.
+    #[test]
+    fn stage_three_ignores_comments_in_required_modules_and_commented_requires() {
+        let (_dir, project) = project();
+        for stem in ["first", "second", "retired"] {
+            write_map(&project, stem);
+        }
+        write_script(
+            &project,
+            "start-script.luau",
+            r#"
+            local player = require("./actors/player")
+            -- local old = require("./scripts/old-campaign")
+            local ok, campaign = pcall(require, "./scripts/campaign")
+            return { maps = { { path = "maps/first.prl" }, campaign } }
+            "#,
+        );
+        write_script(
+            &project,
+            "actors/player.luau",
+            "-- feel tuned on maps/deleted.prl\nreturn {}",
+        );
+        write_script(
+            &project,
+            "scripts/old-campaign.luau",
+            r#"return { path = "maps/retired.prl" }"#,
+        );
+        write_script(
+            &project,
+            "scripts/campaign.luau",
+            r#"
+            --[[ was maps/retired.prl ]]
+            return { name = "Act 2 -- the descent", path = "maps/second.prl" }
+            "#,
+        );
+
+        assert_eq!(
+            resolved_outputs(&project),
+            ["maps/first.prl", "maps/second.prl"]
         );
     }
 }

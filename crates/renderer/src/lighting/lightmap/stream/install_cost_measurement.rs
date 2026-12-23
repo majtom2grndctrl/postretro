@@ -118,7 +118,7 @@ impl Rig {
             first_generation_layers: PerPool::both(LAYERS),
             max_array_layers: ctx.device.limits().max_texture_array_layers,
         };
-        let mut state = LightmapStreamState::new(&ctx.device, &plan, 0);
+        let mut state = LightmapStreamState::new(&ctx.device, &ctx.queue, &plan, 0);
         // The measurement costs whole drains.
         state.model.lift_drain_budget();
         Self {

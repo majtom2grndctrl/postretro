@@ -44,7 +44,12 @@ fn a_production_state_drains_on_the_lightmap_time_budget() {
     };
     let fixture = fixture(&[(64, 64); 2]);
     let layers = mask_holds_every_plane(&fixture, 1);
-    let state = LightmapStreamState::new(&ctx.device, &plan(&ctx, &fixture, layers, u32::MAX), 0);
+    let state = LightmapStreamState::new(
+        &ctx.device,
+        &ctx.queue,
+        &plan(&ctx, &fixture, layers, u32::MAX),
+        0,
+    );
     assert!(state.model().budgets_drains());
 }
 

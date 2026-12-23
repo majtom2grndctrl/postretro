@@ -24,6 +24,7 @@ export type LocalizedText = string
 
 export type ColorToken = { __postretroToken: "color", token: string }
 export type FontToken = { __postretroToken: "font", token: string }
+export type FontWeightToken = { __postretroToken: "fontWeight", token: string }
 
 --- A widget color slot: an inline `{r, g, b, a}` tuple (0-1) or a color token.
 export type WidgetColor = { number } | ColorToken
@@ -159,6 +160,20 @@ local function requireFontToken(value: any, field: string, factory: string): str
     error(`{factory}: \`{field}\` must be a font token`)
   end
   return token
+end
+
+local function requireFontWeight(value: any, field: string, factory: string): any
+  local token = unwrapToken(value, "fontWeight", field, factory)
+  if token ~= nil then
+    return token
+  end
+  if type(value) == "string" then
+    error(`{factory}: \`{field}\` must be a fontWeight token record, not a raw string`)
+  end
+  if type(value) ~= "number" or value % 1 ~= 0 or value < 1 or value > 1000 then
+    error(`{factory}: \`{field}\` must be a whole number from 1 to 1000 or a fontWeight token`)
+  end
+  return value
 end
 
 local function validateEasing(value: any, field: string, factory: string)
@@ -478,11 +493,11 @@ UiWidgetsSdk.resolveReactionName = resolveReactionName
 -- --- Text -------------------------------------------------------------------
 
 --- A `text` leaf. `content` is the literal/fallback string; `fontSize` defaults
---- to 12 (logical px); `color` defaults to opaque white. An optional `bind`
---- resolves the rendered string from a store slot; `styleRanges` recolors by
---- value. `mask = true` draws one `*` per character (grapheme) instead, for a
---- password field, and keeps the content from screen readers. Mirrors
---- `descriptor.rs` `TextWidget`.
+--- to 12 (logical px); `color` defaults to opaque white; `fontWeight` and
+--- `fontStyle` pick a face of `font`. An optional `bind` resolves the rendered
+--- string from a store slot; `styleRanges` recolors by value. `mask = true` draws
+--- one `*` per character (grapheme) instead, for a password field, and keeps the
+--- content from screen readers. Mirrors `descriptor.rs` `TextWidget`.
 function UiWidgetsSdk.Text(props: any): WidgetDescriptor
   requireObject(props, "Text")
   requireString(props.content, "content", "Text")
@@ -495,6 +510,15 @@ function UiWidgetsSdk.Text(props: any): WidgetDescriptor
   applyFocusFields(out, props, "Text")
   if props.font ~= nil then
     out.font = requireFontToken(props.font, "font", "Text")
+  end
+  if props.fontWeight ~= nil then
+    out.fontWeight = requireFontWeight(props.fontWeight, "fontWeight", "Text")
+  end
+  if props.fontStyle ~= nil then
+    if props.fontStyle ~= "normal" and props.fontStyle ~= "italic" then
+      error('Text: `fontStyle` must be "normal" or "italic"')
+    end
+    out.fontStyle = props.fontStyle
   end
   local bind = buildBind(props.bind, "Text", "text")
   if bind ~= nil then

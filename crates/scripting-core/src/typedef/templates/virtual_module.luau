@@ -232,6 +232,8 @@ export type PostretroModule = {
   defineMapCatalog: typeof(defineMapCatalog),
   --- Pure identity builder for reusable first-person weapon placement data.
   defineWeaponPlacement: typeof(defineWeaponPlacement),
+  --- Pure identity builder for a reusable first-person motion profile.
+  defineViewmodelMotion: typeof(defineViewmodelMotion),
   --- Pure identity builder for trigger-pool declarations returned from level or mod manifests.
   defineTriggerPool: typeof(defineTriggerPool),
   --- Pure state-store builder returning a flattened, frozen schema-keyed handle.

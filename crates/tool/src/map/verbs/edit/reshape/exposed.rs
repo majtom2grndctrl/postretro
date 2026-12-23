@@ -12,7 +12,9 @@ use num_traits::ToPrimitive;
 use super::cut::{Blade, Tool};
 use super::{Held, planed};
 use crate::map::document::{Brush, Surface};
-use crate::map::exact::{Dialect, Plane, Point, Solid, as_printed, faces_with, new_surface};
+use crate::map::exact::{
+    Dialect, ExactMotion, Plane, Point, Solid, as_printed, faces_with, new_surface,
+};
 use crate::map::verbs::edit::linked_exact::Carried;
 use crate::map::verbs::edit::{Opening, Session};
 
@@ -65,13 +67,13 @@ impl<'a> Exposed<'a> {
 }
 
 /// For a linked copy's cut, the selected brush's own lines for each piece,
-/// moved back by `by`, to carry into the copy. `tool` is the selected
-/// brush's, untranslated. `None` for a piece the selected brush cannot
-/// write: its own cut then refuses the run.
+/// to carry into the copy by `motion`. `pieces` are the copy's, and `tool` is
+/// the selected brush's, unmoved. `None` for a piece the selected brush
+/// cannot write: its own cut then refuses the run.
 pub(super) fn carried(
     session: &Session<'_>,
     original: Held,
-    by: &Point,
+    motion: &ExactMotion,
     pieces: &[Solid],
     tool: &Tool,
     texture: Option<&str>,
@@ -83,14 +85,14 @@ pub(super) fn carried(
     let kept = planed(brush);
     let given = given(tool.blades());
     let fresh = Exposed::of(session.opening, brush, &source, tool.blades(), texture);
-    let back = by.negated();
+    let back = motion.inverse();
     pieces
         .iter()
         .map(|piece| {
-            let selected = piece.translated(&back);
+            let selected = piece.moved(&back);
             let surface = |plane: &Plane, points: &[DVec3; 3]| fresh.surface(plane, points);
             let lines = faces_with(&selected, &kept, &given, surface).ok()?;
-            Some(Carried::new(lines, by))
+            Some(Carried::new(lines, motion))
         })
         .collect()
 }

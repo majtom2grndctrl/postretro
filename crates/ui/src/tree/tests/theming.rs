@@ -13,6 +13,8 @@ fn themed_text(color: ColorValue, font: Option<&str>) -> AnchoredTree {
             font_size: 20.0,
             color,
             font: font.map(str::to_string),
+            font_weight: None,
+            font_style: None,
             bind: None,
             style_ranges: None,
             id: None,

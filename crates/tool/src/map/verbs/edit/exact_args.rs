@@ -100,16 +100,23 @@ pub(super) fn off_grid(solid: &Solid, grid: &Option<Q>) -> Option<String> {
         .map(point_text)
 }
 
-/// A point as `x,y,z`, each exact where a number states it and otherwise
-/// as the nearest double.
+/// A point as `x,y,z`, each as [`coordinate_text`] gives it.
 pub(super) fn point_text(point: &Point) -> String {
-    let coordinate = |value: &Q| {
-        printed(value).unwrap_or_else(|| {
-            let approx = num_traits::ToPrimitive::to_f64(value).unwrap_or(f64::NAN);
-            format!("{approx}…")
-        })
-    };
-    point.0.iter().map(coordinate).collect::<Vec<_>>().join(",")
+    point
+        .0
+        .iter()
+        .map(coordinate_text)
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// A coordinate, exact where a number states it and otherwise as the
+/// nearest double.
+pub(super) fn coordinate_text(value: &Q) -> String {
+    printed(value).unwrap_or_else(|| {
+        let approx = num_traits::ToPrimitive::to_f64(value).unwrap_or(f64::NAN);
+        format!("{approx}…")
+    })
 }
 
 /// A solid's bounds as a brush descriptor prints them.

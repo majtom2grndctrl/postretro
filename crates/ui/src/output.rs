@@ -5,7 +5,9 @@
 
 use bytemuck::{Pod, Zeroable};
 
+use super::text::FaceRequest;
 use super::{descriptor, tree};
+use descriptor::{FontStyle, FontWeight};
 
 /// Per-instance CPU draw-list record for one UI quad. Layout is byte-stable for
 /// app->renderer handoff and bytemuck-based CPU tests; the renderer converts
@@ -158,10 +160,11 @@ pub struct UiText {
     pub font_size: f32,
     /// Glyph color, sRGB 0..=255 per channel + alpha.
     pub color: [u8; 4],
-    /// Registered font family name to shape this line with. It must match a
-    /// family registered in the text renderer's font system; an unregistered name
-    /// falls back to a system face.
+    /// Font family to shape this line with. A family the font system has not
+    /// registered falls back to the host's fonts.
     pub family: String,
+    pub weight: FontWeight,
+    pub style: FontStyle,
 }
 
 impl UiText {
@@ -171,14 +174,25 @@ impl UiText {
         position: [f32; 2],
         font_size: f32,
         color: [u8; 4],
-        family: impl Into<String>,
+        face: FaceRequest<'_>,
     ) -> Self {
         Self {
             content: content.into(),
             position,
             font_size,
             color,
-            family: family.into(),
+            family: face.family.to_string(),
+            weight: face.weight,
+            style: face.style,
+        }
+    }
+
+    /// The face this line shapes and draws with.
+    pub fn face(&self) -> FaceRequest<'_> {
+        FaceRequest {
+            family: &self.family,
+            weight: self.weight,
+            style: self.style,
         }
     }
 }

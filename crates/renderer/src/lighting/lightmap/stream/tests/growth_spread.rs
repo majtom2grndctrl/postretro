@@ -6,6 +6,7 @@ use postretro_render_cpu::streaming_gpu_limits::streaming_gpu_limits;
 use super::super::growth::{CreationHold, GenerationEvent};
 use super::*;
 use crate::render::UploadThread;
+use crate::render::level_pool_zeroing_tests::{Zeroed, take_zeroed};
 
 /// Every block one layer tall: `live` mandatory blocks fill the lightmap
 /// pool's live layers, and as many more wait to be targeted, so a growth
@@ -408,6 +409,39 @@ fn land_the_next_growth(stream: &mut Stream, live: u32) -> Vec<GenerationEvent> 
     assert!(alive.iter().all(|&count| count <= 2), "{alive:?}");
     drop(ledger);
     lightmap_events(&stream.state.growth.ledger)
+}
+
+// The slices copy live layers alone, so the upload thread zeroes the rest
+// before the generation arrives, or wgpu clears them in a frame's submit.
+#[test]
+fn a_growths_uncopied_layers_are_zeroed_on_the_upload_thread() {
+    let test = "a_growths_uncopied_layers_are_zeroed_on_the_upload_thread";
+    const LIVE: u32 = 4;
+    let Some(mut stream) = full_pool(test, LIVE) else {
+        return;
+    };
+    let thread = spawn_attached(&mut stream);
+    let _ = take_zeroed(&thread);
+    ask_for_growth(&mut stream, LIVE);
+    land_the_next_growth(&mut stream, LIVE);
+    let zeroed = take_zeroed(&thread);
+    for texture in [stream.state.irradiance(), stream.state.direction()] {
+        let layers = texture.depth_or_array_layers();
+        assert!(layers > LIVE + 1, "it grew past the spare: {layers}");
+        let expected: Vec<_> = (LIVE..layers)
+            .map(|layer| Zeroed::Layer {
+                texture: (**texture).clone(),
+                mip: 0,
+                layer,
+            })
+            .collect();
+        let zeroed: Vec<_> = zeroed
+            .iter()
+            .filter(|item| matches!(item, Zeroed::Layer { texture: zeroed, .. } if zeroed == &**texture))
+            .cloned()
+            .collect();
+        assert_eq!(zeroed, expected, "no live layer, and every other once");
+    }
 }
 
 // AC 46 (P28): a creation a reset dropped while still queued builds nothing,

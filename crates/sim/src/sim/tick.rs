@@ -3,9 +3,9 @@
 
 use super::*;
 
-/// Fixed-tick simulation with the render-assembly camera aim captured by the App.
-/// Headless callers retain the wrapper above and intentionally use the neutral
-/// camera; production local-player presentation passes the live camera aim here.
+/// Fixed-tick simulation. `presentation_camera_aim` is the local player's view as
+/// `(pitch, yaw)`, for the drawn pose of their body: play passes the live
+/// camera's, a headless run its runspec's aim.
 #[allow(clippy::too_many_arguments)]
 pub fn simulate_started_tick_with_presentation_aim<AiResult>(
     _started: StartedTick,

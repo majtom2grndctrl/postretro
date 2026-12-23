@@ -111,7 +111,7 @@ pub(crate) fn outstanding_outputs(ordered: &[Resolved], completed: usize) -> Vec
         .collect()
 }
 
-/// Scan an emitted entry script for `maps/<name>.prl` literals.
+/// Scan a script's text for `maps/<name>.prl` literals.
 pub(crate) fn scan_map_literals(script: &[u8]) -> BTreeSet<String> {
     const PREFIX: &[u8] = b"maps/";
     const SUFFIX: &[u8] = b".prl";
@@ -166,7 +166,9 @@ pub(crate) fn resolve_map_set(
     let mut problems = Vec::new();
 
     if scanned.is_empty() {
-        problems.push("emitted entry script contains no maps/*.prl literals".to_string());
+        problems.push(
+            "the entry script and the modules it loads contain no maps/*.prl literals".to_string(),
+        );
     }
 
     for recipe in &manifest.recipes {

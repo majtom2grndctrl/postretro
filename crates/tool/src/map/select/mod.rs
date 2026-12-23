@@ -11,11 +11,11 @@ mod tests;
 
 use std::collections::{BTreeSet, HashSet};
 
-use glob::Glob;
+use glob::{Glob, holds_wildcard};
 use suggest::close_matches;
 
 use crate::map::geometry::{Hull, ON_PLANE_EPSILON};
-use crate::map::index::descriptor::{self, Address, GroupPath, Malformed};
+use crate::map::index::descriptor::{self, Address, GroupPath, Malformed, shell_word};
 use crate::map::index::{Ambiguous, Index, LABEL_KEY, NAME_KEY, Several, number};
 use crate::map::view::{Bounds, ObjectId};
 
@@ -50,6 +50,8 @@ pub(crate) enum Term {
     /// `<group>/<term>`: the term's objects inside the group.
     Scoped {
         scope: GroupPath,
+        /// The scope as typed, its last `/` included.
+        typed: String,
         inner: Box<Term>,
     },
 }
@@ -62,6 +64,9 @@ pub(crate) struct Suggestion {
     pub(crate) what: &'static str,
     pub(crate) typed: String,
     pub(crate) close: Vec<String>,
+    /// For a `label:` holding a wildcard, which it matches literally: the
+    /// term that matches labels by glob, in the scope typed.
+    pub(crate) by_glob: Option<String>,
 }
 
 impl std::fmt::Display for Suggestion {
@@ -74,6 +79,13 @@ impl std::fmt::Display for Suggestion {
                 .map(|value| format!("`{value}`"))
                 .collect();
             write!(formatter, "; did you mean {}?", quoted.join(", "))?;
+        }
+        if let Some(term) = &self.by_glob {
+            write!(
+                formatter,
+                "; `label:` takes no wildcard, so select {}",
+                shell_word(term)
+            )?;
         }
         Ok(())
     }
@@ -156,6 +168,7 @@ fn read(word: &str, printed: Printed<'_>) -> Result<Term, Malformed> {
             None => Term::Descriptor(Address::Group(path)),
             Some(rest) => Term::Scoped {
                 scope: path,
+                typed: word[..word.len() - rest.len()].to_string(),
                 // The error names the word as typed, scope and all.
                 inner: Box::new(read(rest, printed).map_err(|_| malformed())?),
             },
@@ -342,6 +355,7 @@ fn prepare(
             what,
             typed: typed.to_string(),
             close: close_matches(typed, known),
+            by_glob: None,
         });
     };
     let entities = || {
@@ -364,6 +378,14 @@ fn prepare(
                     values
                 };
                 match address {
+                    Address::Label(label) if holds_wildcard(label) => {
+                        suggestions.push(Suggestion {
+                            what: "label",
+                            typed: label.clone(),
+                            close: Vec::new(),
+                            by_glob: Some(format!("key:{LABEL_KEY}={label}")),
+                        });
+                    }
                     Address::Label(label) => suggest("label", label, known(LABEL_KEY)),
                     Address::Name(name) => suggest("name", name, known(NAME_KEY)),
                     Address::Region(name) => suggest("region", name, region_names(index)),
@@ -430,11 +452,24 @@ fn prepare(
         Term::Bounds(bounds) => {
             Matcher::Bounds(Hull::of_box(bounds.min, bounds.max).map(Box::new), *bounds)
         }
-        Term::Scoped { scope: path, inner } => match one_group(index, path)? {
-            Some(group) => Matcher::Scoped {
-                group,
-                inner: Box::new(prepare(index, inner, Some(group), face_mode, suggestions)?),
-            },
+        Term::Scoped {
+            scope: path,
+            typed,
+            inner,
+        } => match one_group(index, path)? {
+            Some(group) => {
+                let outside = suggestions.len();
+                let inner = prepare(index, inner, Some(group), face_mode, suggestions)?;
+                for suggestion in &mut suggestions[outside..] {
+                    if let Some(term) = &mut suggestion.by_glob {
+                        term.insert_str(0, typed);
+                    }
+                }
+                Matcher::Scoped {
+                    group,
+                    inner: Box::new(inner),
+                }
+            }
             None => Matcher::Nothing,
         },
     })

@@ -101,6 +101,32 @@ impl StreamingAnimatedPass {
 }
 
 impl StreamingDirectCompose {
+    /// Both passes' grid records.
+    #[cfg(test)]
+    pub(in crate::render::sh_streaming) fn grid_buffers(&self) -> impl Iterator<Item = &GpuBuffer> {
+        let animated = self.animated.iter().map(|pass| &pass.grid_buffer);
+        std::iter::once(&self.promotion.grid_buffer).chain(animated)
+    }
+
+    /// Zero every backing both passes' creation left unwritten, before
+    /// anything writes one.
+    pub(in crate::render::sh_streaming) fn zero_new(
+        &self,
+        writes: &dyn crate::render::queue_writes::QueueWrites,
+    ) {
+        let promotion = (&self.promotion.sparse, &self.promotion.grid_buffer);
+        let animated = self.animated.as_ref();
+        for (sparse, grid_buffer) in [promotion]
+            .into_iter()
+            .chain(animated.map(|pass| (&pass.sparse, &pass.grid_buffer)))
+        {
+            let sparse = [sparse.row_pairs(), sparse.lights(), sparse.tile_words()];
+            for buffer in sparse.into_iter().chain([grid_buffer]) {
+                writes.zero_new_buffer(buffer, 0..buffer.size());
+            }
+        }
+    }
+
     /// Bind both direct passes to the arrived generation's atlases as well.
     pub(in crate::render::sh_streaming) fn set_spread_dense(
         &mut self,

@@ -29,6 +29,7 @@ use crate::render::install_cost_model::{
     CostRun, DrainClass, MIB, SHOWCASE_PRICES, Shape, mark_drain, run_context, shuffled,
     staging_buffers_created,
 };
+use crate::render::uploads::stream_landing::LandingPolicy;
 use crate::render::{ShSampleRegion, ShSampleRegionSets};
 use postretro_render_cpu::frame_uniforms::LightTermMask;
 
@@ -231,6 +232,27 @@ struct Frame {
     rows_composed: u64,
 }
 
+/// Wait until every batch sent is built: its staging is counted then.
+fn wait_built(rig: &mut Rig) {
+    let (send, receive) = std::sync::mpsc::channel();
+    rig.fixture
+        .state
+        .hand_off_to_stream(Box::new(move || {
+            let _ = send.send(());
+        }))
+        .expect("the stream thread takes work");
+    receive.recv().expect("the stream thread answers");
+}
+
+/// Wait until every landed batch's staging is back in its pool: the stream
+/// thread has asked for each, and the GPU is done with it.
+fn settle(rig: &mut Rig, device: &GpuDevice) {
+    wait_built(rig);
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .expect("poll");
+}
+
 /// Evict `retiring` in a drain of its own, so the measured drain after it
 /// carries installs only, then wait for the GPU. Returns its CPU time.
 fn evict(rig: &mut Rig, device: &GpuDevice, queue: &UploadQueue, retiring: &[u32]) -> u64 {
@@ -243,9 +265,7 @@ fn evict(rig: &mut Rig, device: &GpuDevice, queue: &UploadQueue, retiring: &[u32
         retiring.len(),
         "every cluster evicts"
     );
-    device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .expect("poll");
+    settle(rig, device);
     micros
 }
 
@@ -259,6 +279,7 @@ fn frame(rig: &mut Rig, device: &GpuDevice, queue: &UploadQueue, ready: &[u32]) 
     let started = Instant::now();
     let outcome = rig.drain(device, queue, batch);
     let drain_micros = started.elapsed().as_micros() as u64;
+    wait_built(rig);
     let created_after_drain = rig.created(queue);
     let compose_started = Instant::now();
     rig.compose(device, queue);
@@ -273,9 +294,7 @@ fn frame(rig: &mut Rig, device: &GpuDevice, queue: &UploadQueue, ready: &[u32]) 
     } else {
         None
     };
-    device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .expect("poll");
+    settle(rig, device);
     Frame {
         install_micros: rig.fixture.state.install_cpu.last_drain_micros,
         drain_micros,
@@ -427,9 +446,9 @@ fn sh_install_cost_model() {
     composed.report(&context, &SHOWCASE_PRICES);
 }
 
-// Pin P12: a drain needing a staging class larger than every earlier drain's
-// finds none in the pool, so it runs cold and never counts warm. Both pools
-// the SH drain can draw from are watched, as in the measurement.
+// Pin P12: a drain with more staging out at once than every earlier drain
+// finds too little in the pool, so it runs cold and never counts warm. Both
+// pools the SH drain can draw from are watched, as in the measurement.
 #[test]
 fn sh_install_cost_run_reports_a_drain_larger_than_every_earlier_one_cold() {
     let Some(ctx) =
@@ -442,8 +461,8 @@ fn sh_install_cost_run_reports_a_drain_larger_than_every_earlier_one_cold() {
     let chunk_bytes = Rig::new(device, &ctx.queue, sheet(cluster_bricks, 2)).chunks[0]
         .bytes
         .len() as u64;
-    // One small chunk fits the pool's smallest staging class; the large drain
-    // carries about 9 MiB of chunks, a class several times larger.
+    // Each install is a batch of its own in the pool's smallest staging
+    // class; the large drain sends about 9 MiB of them.
     assert!(
         chunk_bytes < MIB as u64 / 2,
         "a chunk is far below the smallest class"
@@ -451,6 +470,22 @@ fn sh_install_cost_run_reports_a_drain_larger_than_every_earlier_one_cold() {
     let large = (9.0 * MIB / chunk_bytes as f64).ceil() as u32;
     let mut rig = Rig::new(device, &ctx.queue, sheet(cluster_bricks, large + 1));
     let queue = UploadQueue::new(device, ctx.queue.clone(), true);
+    // Pools sized for the whole map from the start, as a rig that installed
+    // it grew them, so the large drain places everything and grows nothing.
+    {
+        let mut whole = Rig::new(device, &ctx.queue, sheet(cluster_bricks, large + 1));
+        let all: Vec<u32> = (0..=large).collect();
+        frame(&mut whole, device, &queue, &all);
+        let grown = whole.fixture.state.gpu.as_ref().expect("GPU pools");
+        super::limit_tests::replace_pools(
+            &mut rig.fixture,
+            device,
+            &ctx.queue,
+            &device.limits(),
+            grown.shape,
+            &grown.sparse_capacities,
+        );
+    }
     let small_set = vec![large];
     let large_set: Vec<u32> = (0..large).collect();
     let mut classes = Vec::new();
@@ -461,6 +496,18 @@ fn sh_install_cost_run_reports_a_drain_larger_than_every_earlier_one_cold() {
     for ready in [&small_set, &small_set, &large_set] {
         if !retiring.is_empty() {
             evict(&mut rig, device, &queue, &retiring);
+        }
+        if ready.len() > 1 {
+            // Regression: landing each install as it was sent, the drain ran
+            // warm on one buffer whenever the GPU returned it before the next
+            // install. Play builds a drain's installs before it lands any.
+            assert!(
+                rig.created(&queue) < ready.len() as u64,
+                "the drain needs more buffers than exist"
+            );
+            rig.fixture
+                .state
+                .set_landing_policy(LandingPolicy::FixedCount(1));
         }
         classes.push(frame(&mut rig, device, &queue, ready).drain_class);
         retiring = ready.clone();

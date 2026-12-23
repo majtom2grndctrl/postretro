@@ -3,6 +3,7 @@
 // See: context/lib/movement.md §6 (Moving bases)
 
 use super::*;
+use glam::Quat;
 
 /// The view yaw on a carry_yaw deck drawn at `drawn`: the settled yaw, which
 /// stands at the tick start of `state`, plus the deck's drawn world-up turn

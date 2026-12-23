@@ -35,8 +35,9 @@ use crate::render::level_resource_set::PreviousLevelSet;
 use crate::render::level_resource_set_tests::{capture, hash, spot_light};
 use crate::render::queue_writes::QueueWrites;
 use crate::render::renderer_textures::tests::{chain, with_one_triangle, write_prm};
+use crate::render::upload_thread::UploadThread;
 use crate::render::upload_thread::tests::wait_for;
-use crate::render::upload_thread::{UPLOAD_SUBMIT_CHUNK_BYTES, UploadThread};
+use crate::render::upload_writes::UPLOAD_SUBMIT_CHUNK_BYTES;
 use crate::render::{LevelGeometryShStorage, sh_streaming};
 
 /// Poll `pending` until it reports, failing after a bound; its outcome is
@@ -83,7 +84,7 @@ pub(in crate::render) fn smoke_registration() -> SpriteCollectionRegistration {
     }
 }
 
-fn no_extras() -> GeometryExtras<'static> {
+pub(in crate::render) fn no_extras() -> GeometryExtras<'static> {
     GeometryExtras {
         volumes: &[],
         reflection_probes: None,
@@ -93,7 +94,7 @@ fn no_extras() -> GeometryExtras<'static> {
     }
 }
 
-fn rest() -> GeometryRest {
+pub(in crate::render) fn rest() -> GeometryRest {
     GeometryRest {
         gpu_lighting_payloads: Default::default(),
         sh_plan: None,
@@ -994,22 +995,23 @@ fn upload_writes_submit_in_bounded_chunks() {
     let batches =
         wait_for(thread.submit(|context: &UploadContext| Ok(context.writes.take_batches())))
             .expect("the batch log reads");
-    assert_eq!(batches, vec![24 * MIB, 12 * MIB, 40 * MIB, 4 * MIB]);
+    assert_eq!(batches, vec![32 * MIB, 32 * MIB, 16 * MIB]);
     assert_eq!(batches.iter().sum::<u64>(), writes.iter().sum::<u64>());
-    for batch in &batches {
-        assert!(
-            *batch <= UPLOAD_SUBMIT_CHUNK_BYTES || writes.contains(batch),
-            "batch {batch} exceeds the chunk and is not one oversized write"
-        );
-    }
+    assert!(
+        batches
+            .iter()
+            .all(|&batch| batch <= UPLOAD_SUBMIT_CHUNK_BYTES),
+        "a write larger than the chunk splits"
+    );
 }
 
-// A buffer created with contents stages them on the queue like a write, so
-// on the upload thread they meter into the same chunks as the job's writes.
+// Regression: wgpu staged a new buffer's contents itself, whole, and a frame's
+// submit freed that staging: 10 ms for a 110 MB buffer. On the upload thread
+// they join the job's own staged writes.
 #[test]
-fn buffer_contents_created_on_the_upload_thread_meter_into_its_chunks() {
+fn buffer_contents_created_on_the_upload_thread_stage_with_its_writes() {
     use crate::render::gpu_create::GpuCreate;
-    let test = "buffer_contents_created_on_the_upload_thread_meter_into_its_chunks";
+    let test = "buffer_contents_created_on_the_upload_thread_stage_with_its_writes";
     let Some(ctx) = gpu_or_skip(test) else {
         return;
     };
@@ -1018,7 +1020,7 @@ fn buffer_contents_created_on_the_upload_thread_meter_into_its_chunks() {
     let staged = thread.submit(move |context: &UploadContext| {
         let _ = context.writes.take_batches();
         let target = context.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("buffer-init meter proof target"),
+            label: Some("buffer contents proof target"),
             size: 24 * MIB,
             usage: wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -1026,12 +1028,10 @@ fn buffer_contents_created_on_the_upload_thread_meter_into_its_chunks() {
         context
             .writes
             .write_buffer(&target, 0, &vec![0u8; (24 * MIB) as usize]);
-        // 16 MiB more would carry the pending 24 MiB past the chunk: the
-        // pending batch submits before the buffer's contents stage.
         let _ = context
             .device
             .new_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("buffer-init meter proof contents"),
+                label: Some("buffer contents proof contents"),
                 contents: &vec![0u8; (16 * MIB) as usize],
                 usage: wgpu::BufferUsages::VERTEX,
             });
@@ -1041,7 +1041,7 @@ fn buffer_contents_created_on_the_upload_thread_meter_into_its_chunks() {
     let batches =
         wait_for(thread.submit(|context: &UploadContext| Ok(context.writes.take_batches())))
             .expect("the batch log reads");
-    assert_eq!(batches, vec![24 * MIB, 16 * MIB]);
+    assert_eq!(batches, vec![32 * MIB, 8 * MIB]);
 }
 
 #[test]

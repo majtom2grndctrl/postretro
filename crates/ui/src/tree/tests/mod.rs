@@ -10,6 +10,7 @@ mod background;
 mod bar;
 mod binding;
 mod focus;
+mod font_weight;
 mod gating;
 mod image;
 mod layout;

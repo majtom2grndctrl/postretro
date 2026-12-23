@@ -350,6 +350,8 @@ mod tests {
                 font_size: 24.0,
                 color: descriptor::ColorValue::Literal([1.0; 4]),
                 font: None,
+                font_weight: None,
+                font_style: None,
                 bind: None,
                 style_ranges: None,
                 id: None,

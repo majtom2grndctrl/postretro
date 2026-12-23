@@ -9,9 +9,12 @@ use super::*;
 
 const COHORT_SIZES: [u32; 3] = [16, 64, 256];
 
-/// What one changed word costs staged once: its compose and sampled words,
-/// four bytes each, and its eight-byte moment texel.
-const ONCE_PER_WORD: u64 = 16;
+/// What one zeroed word costs staged once: its four-byte compose word and
+/// its eight-byte moment texel, which carries the sampled word.
+const ONCE_PER_WORD: u64 = 12;
+
+/// What one promoted word costs staged once: its moment texel alone.
+const ONCE_PER_PROMOTED_WORD: u64 = 8;
 
 /// AC 1's c, in bytes per changed word: half again the staged-once cost.
 /// The per-cluster path, whose spans bridge over neighbouring clusters' words
@@ -109,13 +112,12 @@ impl Cohort {
             Packing::Batch(rule) => probe.rule = Some(rule),
         }
         probe.reset_counts();
-        // The mirrors equal the GPU here; the moment texture's earlier
-        // contents are not modelled, and both packings start from the same.
-        probe.image = Some(WordImage {
-            compose: state.compose_words.clone(),
-            sampled: state.sampled_words.clone(),
-            moments: vec![[0; 4]; state.sampled_words.len()],
-        });
+        // The mirrors equal the GPU here; the texels' earlier moments are not
+        // modelled, and both packings start from the same.
+        probe.image = Some(WordImage::of_mirrors(
+            &state.compose_words,
+            &state.sampled_words,
+        ));
         cohort
     }
 
@@ -233,7 +235,7 @@ fn compare(scenario: Scenario, clusters: u32) -> (Staged, Staged) {
         "{context}"
     );
     assert_eq!(
-        batch.image().sampled,
+        batch.image().sampled_words(),
         batch.state.sampled_words,
         "{context}"
     );
@@ -294,6 +296,11 @@ fn a_promotion_drain_stages_no_more_than_per_cluster() {
             assert!(
                 batch.bytes <= reference.bytes,
                 "{scenario:?} at {clusters}: {batch:?} against {reference:?}"
+            );
+            assert_eq!(
+                batch.bytes,
+                ONCE_PER_PROMOTED_WORD * batch.changed,
+                "{scenario:?} at {clusters}: a promotion stages its texels alone"
             );
         }
     }
@@ -365,7 +372,6 @@ fn eviction_gap_table() {
         candidates.push((
             format!("one merged gap {gap}"),
             Packing::Batch(WordSpanRule {
-                promotion: gap,
                 eviction: gap,
                 across: gap,
             }),

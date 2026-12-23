@@ -242,6 +242,8 @@ fn resolved_widget(
             id: glyph.id.clone(),
             focus_neighbors: Default::default(),
             font: Some("mono".to_string()),
+            font_weight: None,
+            font_style: None,
             bind: None,
             style_ranges: None,
             visible_when: glyph.visible_when.clone(),

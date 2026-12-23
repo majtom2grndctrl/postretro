@@ -9,6 +9,8 @@ fn styled_text(base: [f32; 4], slot: &str, ranges: StyleRanges) -> Widget {
         font_size: 20.0,
         color: ColorValue::Literal(base),
         font: None,
+        font_weight: None,
+        font_style: None,
         bind: Some(TextBind {
             source: BindSource::Slot { slot: slot.into() },
             format: None,
@@ -152,6 +154,8 @@ fn style_ranges_without_a_bind_are_dropped_and_keep_the_base_color() {
             font_size: 20.0,
             color: ColorValue::Literal([0.2, 0.4, 0.6, 1.0]),
             font: None,
+            font_weight: None,
+            font_style: None,
             bind: None,
             style_ranges: Some(health_style_ranges()),
             id: None,
@@ -201,6 +205,8 @@ fn style_ranges_evaluate_the_eased_display_value_mid_tween() {
             font_size: 20.0,
             color: ColorValue::Literal([1.0, 1.0, 1.0, 1.0]),
             font: None,
+            font_weight: None,
+            font_style: None,
             bind: Some(TextBind {
                 source: BindSource::Slot {
                     slot: "player.health".into(),

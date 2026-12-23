@@ -10,6 +10,7 @@ mod entity;
 mod equipment;
 mod equipment_sdk;
 mod fluids;
+mod fonts;
 mod frontend;
 mod g2_fields;
 mod ghost_styles;
@@ -43,5 +44,6 @@ mod sounds;
 mod stance_handles;
 mod ui_bridge;
 mod ui_bridge_drains;
+mod viewmodel_motion;
 
 mod activation;

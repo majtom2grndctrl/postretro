@@ -8,8 +8,8 @@ use postretro_foundation::{
 use serde::{Deserialize, Serialize};
 
 use crate::ui::descriptor::{
-    AnchoredTree, BarMax, BindSource, ColorValue, Predicate, ScalarValue, SpacingValue, TextTween,
-    Widget,
+    AnchoredTree, BarMax, BindSource, ColorValue, FontWeightValue, Predicate, ScalarValue,
+    SpacingValue, TextTween, Widget,
 };
 use crate::ui::style_ranges::StyleRanges;
 
@@ -218,6 +218,11 @@ fn validate_presentation_widget(widget: &Widget, path: &str) -> Result<(), Strin
         Widget::Text(text) => {
             validate_positive_f32(text.font_size, &format!("{path}.fontSize"))?;
             validate_color(&text.color, &format!("{path}.color"))?;
+            if let Some(FontWeightValue::Token(token)) = &text.font_weight
+                && token.is_empty()
+            {
+                return Err(format!("{path}.fontWeight token must be nonempty"));
+            }
             if let Some(bind) = &text.bind {
                 validate_text_tween(bind.tween.as_ref(), &format!("{path}.bind.tween"))?;
             }

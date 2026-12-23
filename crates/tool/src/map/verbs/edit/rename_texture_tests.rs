@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::Seams;
 use super::tests::{Fixed, changed_lines, json};
@@ -408,7 +408,8 @@ fn rename_texture_dedupes_a_firmlinked_spelling() {
     let text = holding(0.0, "stone/a");
     tree.write("maps/a.map", &text);
     let real = tree.canonical("maps/a.map");
-    let other = Path::new("/System/Volumes/Data").join(real.strip_prefix("/").expect("absolute"));
+    let other = std::path::Path::new("/System/Volumes/Data")
+        .join(real.strip_prefix("/").expect("absolute"));
     if !other.exists() {
         return;
     }

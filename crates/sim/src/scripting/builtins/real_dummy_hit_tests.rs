@@ -201,6 +201,7 @@ fn pistol() -> (WeaponComponent, WeaponPlacementDescriptor) {
         credit_source: None,
         viewmodel: None,
         placement: Some(placement.clone()),
+        viewmodel_motion: None,
         muzzle_offset: Some([0.0, 0.225, -0.574]),
         resource: None,
         lower_ms: 0,

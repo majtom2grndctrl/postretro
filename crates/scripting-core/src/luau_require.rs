@@ -134,6 +134,8 @@ fn canonical_require_dependency(
 
 /// Resolve a `require(...)` argument to an absolute path under `mod_root`.
 /// Rejects absolute paths and `..` traversal. Appends `.luau` if missing.
+/// `crates/tool/src/dist/luau_modules.rs` repeats this rule to find shipped
+/// levels; change both together.
 fn resolve_require_path(mod_root: &Path, path: &str) -> Result<PathBuf, String> {
     let trimmed = path.trim();
     if trimmed.is_empty() {
@@ -460,6 +462,7 @@ mod tests {
                 "defineGhostStyle",
                 "defineMapCatalog",
                 "defineWeaponPlacement",
+                "defineViewmodelMotion",
                 "defineTriggerPool",
                 "defineStore",
                 "defineDefenseLayer",

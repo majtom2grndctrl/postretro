@@ -7,50 +7,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::time::Instant;
 
+use super::commands::{Command, CommandSender, Leftovers, RunAhead, ThreadGone};
 use super::{BuildClock, BuiltBatch, StreamJob};
 use crate::render::uploads::{SliceBound, StagingCounts, StagingPool};
 use crate::render::{GpuBuffer, GpuDevice};
 
+#[cfg(test)]
+mod handshakes;
+#[cfg(test)]
+pub(crate) use handshakes::without_waiting;
+
 /// Largest lane scratch kept between builds; a larger batch's is released.
 const MAX_RETAINED_SCRATCH_BYTES: usize = 16 * 1024 * 1024;
-
-type Leftovers = Box<dyn Send>;
-
-enum Command {
-    Open {
-        lane: u64,
-        pool: StagingPool,
-        bound: SliceBound,
-        label: &'static str,
-        out: mpsc::Sender<LaneMessage>,
-        cancel: Arc<AtomicU64>,
-        scratch_row: postretro_memory::HostRow,
-        clock: BuildClock,
-    },
-    Job {
-        lane: u64,
-        ticket: u64,
-        job: Box<dyn StreamJob>,
-    },
-    /// A landed slice's staging, recycled once its submission completes.
-    Recycle { lane: u64, staging: GpuBuffer },
-    /// Anything the frame thread hands back to drop here.
-    Discard(Leftovers),
-    /// The lane's owner is gone: drop its pool, scratch and everything out.
-    Close { lane: u64, leftovers: Leftovers },
-    /// CPU work the frame thread hands off, run in order with the jobs (a
-    /// replacement clear's fresh session), and test handshakes (`lane`
-    /// `None`). A panic in it fails its lane, as a failed build does.
-    Run {
-        lane: Option<u64>,
-        work: Box<dyn FnOnce() + Send>,
-    },
-    /// Wakes the thread to run what waits on its run-ahead channel.
-    Wake,
-    /// Test only: end the thread as if it had died.
-    #[cfg(test)]
-    Exit,
-}
 
 /// One finished slice of a batch: commands the frame thread submits, and the
 /// staging they read, which goes back to the thread once submitted.
@@ -90,26 +58,40 @@ pub(crate) enum LaneMessage {
 /// them are gone. Dropping never joins.
 #[derive(Clone)]
 pub(crate) struct StreamThread {
-    commands: mpsc::Sender<Command>,
-    ahead: mpsc::Sender<RunAhead>,
+    commands: CommandSender,
     next_lane: Arc<AtomicU64>,
+    #[cfg(test)]
+    parks: Arc<AtomicU64>,
 }
-
-/// Work picked up ahead of every queued job, a growth's sizing, with the
-/// lane a panic in it fails.
-type RunAhead = (u64, Box<dyn FnOnce() + Send>);
 
 impl StreamThread {
     pub(crate) fn spawn(device: GpuDevice) -> std::io::Result<Self> {
         let (commands, receiver) = mpsc::channel();
         let (ahead, ahead_receiver) = mpsc::channel();
-        std::thread::Builder::new()
+        let surplus = Arc::clone(device.surplus_staging());
+        #[cfg(test)]
+        let parks = Arc::new(AtomicU64::new(0));
+        #[cfg(test)]
+        let counted = Arc::clone(&parks);
+        let handle = std::thread::Builder::new()
             .name("render-stream".into())
-            .spawn(move || run(device, receiver, ahead_receiver))?;
+            .spawn(move || {
+                run(
+                    device,
+                    receiver,
+                    ahead_receiver,
+                    #[cfg(test)]
+                    &counted,
+                );
+            })?;
+        // Here, not on the thread: of two threads the later spawned serves,
+        // whichever the scheduler runs first.
+        surplus.served_by(handle.thread().clone());
         Ok(Self {
-            commands,
-            ahead,
+            commands: CommandSender::new(commands, ahead, handle.thread().clone()),
             next_lane: Arc::new(AtomicU64::new(0)),
+            #[cfg(test)]
+            parks,
         })
     }
 
@@ -145,7 +127,6 @@ impl StreamThread {
         StreamLane {
             id: lane,
             commands: self.commands.clone(),
-            ahead: self.ahead.clone(),
             slices: Some(slices),
             cancel,
             next_ticket: 0,
@@ -154,52 +135,6 @@ impl StreamThread {
             gone: !opened,
         }
     }
-
-    /// Run `work` on the thread after everything sent before it (test
-    /// handshakes: park, wait for idle).
-    #[cfg(test)]
-    pub(crate) fn run_on_thread(&self, work: impl FnOnce() + Send + 'static) {
-        let _ = self.commands.send(Command::Run {
-            lane: None,
-            work: Box::new(work),
-        });
-    }
-
-    /// Return once every job sent so far is built and its slices are on
-    /// their lane (test only).
-    #[cfg(test)]
-    pub(crate) fn wait_idle(&self) {
-        let (send, receive) = std::sync::mpsc::channel();
-        self.run_on_thread(move || send.send(()).unwrap());
-        receive.recv().expect("the stream thread answers");
-    }
-
-    /// Hold the thread until the sender is sent to or dropped (test only).
-    #[cfg(test)]
-    pub(crate) fn park(&self) -> std::sync::mpsc::Sender<()> {
-        let (send, receive) = std::sync::mpsc::channel::<()>();
-        self.run_on_thread(move || {
-            let _ = receive.recv();
-        });
-        send
-    }
-
-    /// The thread's counted streaming work since the last read (test only).
-    #[cfg(test)]
-    pub(crate) fn take_work(&self) -> crate::render::uploads::work_counters::StreamWork {
-        let (send, receive) = std::sync::mpsc::channel();
-        self.run_on_thread(move || {
-            send.send(crate::render::uploads::work_counters::take())
-                .unwrap();
-        });
-        receive.recv().expect("the stream thread answers")
-    }
-
-    /// End the thread after everything sent before it (test only).
-    #[cfg(test)]
-    pub(crate) fn exit(&self) {
-        let _ = self.commands.send(Command::Exit);
-    }
 }
 
 /// The frame side of one consumer's lane: sends jobs, receives slices.
@@ -207,8 +142,7 @@ impl StreamThread {
 /// there, off the frame thread.
 pub(crate) struct StreamLane {
     id: u64,
-    commands: mpsc::Sender<Command>,
-    ahead: mpsc::Sender<RunAhead>,
+    commands: CommandSender,
     slices: Option<mpsc::Receiver<LaneMessage>>,
     cancel: Arc<AtomicU64>,
     next_ticket: u64,
@@ -217,10 +151,6 @@ pub(crate) struct StreamLane {
     clock: BuildClock,
     gone: bool,
 }
-
-/// The stream thread is gone: nothing sent reaches it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ThreadGone;
 
 impl StreamLane {
     /// Queue `job`; its slices come back under the returned ticket.
@@ -292,22 +222,17 @@ impl StreamLane {
     /// Run `work` on the thread after every job sent before it and before
     /// any sent after. `Err` when the thread is gone: the work drops unrun.
     pub(crate) fn run(&self, work: Box<dyn FnOnce() + Send>) -> Result<(), ThreadGone> {
-        self.commands
-            .send(Command::Run {
-                lane: Some(self.id),
-                work,
-            })
-            .map_err(|_| ThreadGone)
+        self.commands.send(Command::Run {
+            lane: Some(self.id),
+            work,
+        })
     }
 
     /// Run `work` on the thread ahead of every job queued and not yet
     /// started: after the build running now, if any, and before the next.
     /// `Err` when the thread is gone: the work drops unrun.
     pub(crate) fn run_ahead(&self, work: Box<dyn FnOnce() + Send>) -> Result<(), ThreadGone> {
-        self.ahead.send((self.id, work)).map_err(|_| ThreadGone)?;
-        // An idle thread waits on its command channel: wake it.
-        let _ = self.commands.send(Command::Wake);
-        Ok(())
+        self.commands.send_ahead((self.id, work))
     }
 
     /// The thread drops every job, and every slice it builds, with a ticket
@@ -360,13 +285,37 @@ struct LaneState {
     clock: BuildClock,
 }
 
-fn run(device: GpuDevice, commands: mpsc::Receiver<Command>, ahead: mpsc::Receiver<RunAhead>) {
+fn run(
+    device: GpuDevice,
+    commands: mpsc::Receiver<Command>,
+    ahead: mpsc::Receiver<RunAhead>,
+    #[cfg(test)] parks: &AtomicU64,
+) {
+    // Dropped last, so it frees what the lanes' pools give up at the end.
+    let surplus = device.surplus_staging().server();
     let mut lanes: HashMap<u64, LaneState> = HashMap::new();
-    while let Ok(command) = commands.recv() {
+    loop {
+        surplus.free_waiting();
+        let next = commands.try_recv();
         // Run-ahead work goes before the next queued command, whatever it is.
+        let mut ran_ahead = false;
         while let Ok((lane, work)) = ahead.try_recv() {
             run_handed_off(&lanes, Some(lane), work);
+            ran_ahead = true;
         }
+        let command = match next {
+            Ok(command) => command,
+            // Work may park for its own reasons and take a wake meant for
+            // this loop, so look again after any before sleeping.
+            Err(mpsc::TryRecvError::Empty) if ran_ahead => continue,
+            Err(mpsc::TryRecvError::Empty) => {
+                #[cfg(test)]
+                parks.fetch_add(1, Ordering::AcqRel);
+                std::thread::park();
+                continue;
+            }
+            Err(mpsc::TryRecvError::Disconnected) => break,
+        };
         match command {
             Command::Open {
                 lane,
@@ -409,7 +358,6 @@ fn run(device: GpuDevice, commands: mpsc::Receiver<Command>, ahead: mpsc::Receiv
                 drop(lanes.remove(&lane));
             }
             Command::Run { lane, work } => run_handed_off(&lanes, lane, work),
-            Command::Wake => {}
             #[cfg(test)]
             Command::Exit => break,
         }
@@ -579,25 +527,4 @@ fn build_slices(
     } else {
         Ok((slices, Some(bytes)))
     }
-}
-
-/// Fire `release` if `work` has not returned within a generous bound, and
-/// report whether it had to: a drain that waits on a parked thread would
-/// otherwise hang the test.
-#[cfg(test)]
-pub(crate) fn without_waiting<T>(
-    release: std::sync::mpsc::Sender<()>,
-    work: impl FnOnce() -> T,
-) -> (T, bool) {
-    let (done, finished) = std::sync::mpsc::channel::<()>();
-    let watchdog = std::thread::spawn(move || {
-        let fired = finished
-            .recv_timeout(std::time::Duration::from_secs(20))
-            .is_err();
-        let _ = release.send(());
-        fired
-    });
-    let value = work();
-    let _ = done.send(());
-    (value, watchdog.join().unwrap())
 }

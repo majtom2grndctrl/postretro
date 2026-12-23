@@ -6,14 +6,15 @@
 use glam::DVec3;
 
 use super::{Post, Transaction};
-use super::{translate, uv};
+use super::{facing, transform, uv};
 use crate::map::document::{Brush, Entity, Face, NodeId, SurfaceField};
+use crate::map::merge::linked::Motion;
 use crate::map::query::diff::textures::Size;
-
-/// A group's transformation since it was made or last unlinked.
-const TRANSFORMATION_KEY: &str = "_tb_transformation";
 use crate::map::style;
 use crate::map::vm;
+
+/// A group's transformation since it was made or last unlinked.
+pub(crate) const TRANSFORMATION_KEY: &str = "_tb_transformation";
 
 /// Why a move whose result overflows refuses: no map can hold `inf`.
 const PAST_LIMIT: &str = "would pass the largest number a map can hold";
@@ -53,7 +54,7 @@ impl Transaction<'_> {
 
     /// Remove entity `id`, with its brushes. Removing it again is nothing.
     pub(crate) fn remove_entity(&mut self, id: NodeId) -> Result<(), Refused> {
-        if let Some(position) = self.doc.entity_position(id) {
+        if let Some(position) = self.entity_position(id) {
             let brushes: Vec<NodeId> = self.doc.entities[position]
                 .brushes
                 .iter()
@@ -73,7 +74,7 @@ impl Transaction<'_> {
     /// Take brush `id` out of its entity, its bytes intact, to place it
     /// elsewhere or drop it. `None` when the run took it already.
     pub(crate) fn take_brush(&mut self, id: NodeId) -> Option<Brush> {
-        let (entity, held) = self.doc.brush_position(id)?;
+        let (entity, held) = self.brush_position(id)?;
         let owner = &mut self.doc.entities[entity];
         let mut mask = vec![false; owner.brushes.len()];
         mask[held] = true;
@@ -88,7 +89,7 @@ impl Transaction<'_> {
         line: usize,
         name: &str,
     ) -> Result<String, Refused> {
-        let (entity, held) = self.doc.brush_position(id).ok_or("the brush is gone")?;
+        let (entity, held) = self.brush_position(id).ok_or("the brush is gone")?;
         let face = self.doc.entities[entity].brushes[held]
             .faces
             .get_mut(line)
@@ -114,7 +115,7 @@ impl Transaction<'_> {
         line: usize,
         face: Face,
     ) -> Result<Face, Refused> {
-        let (entity, held) = self.doc.brush_position(id).ok_or("the brush is gone")?;
+        let (entity, held) = self.brush_position(id).ok_or("the brush is gone")?;
         let slot = self.doc.entities[entity].brushes[held]
             .faces
             .get_mut(line)
@@ -144,27 +145,46 @@ impl Transaction<'_> {
             self.require(Post::Present(brush.id));
         }
         let position = position.min(self.doc.entities.len());
+        self.places.added(position, &entity);
         self.doc.entities.insert(position, entity);
         self.require(Post::Present(id));
     }
 
-    /// Move brush `id` by `delta` with texture lock; `size` gives each
+    /// Append a copy of `source` after entity `entity`'s last brush. Returns
+    /// the copy's id.
+    pub(crate) fn copy_brush(&mut self, entity: NodeId, source: &Brush) -> Result<NodeId, Refused> {
+        let copy = self.doc.copy_brush(source);
+        let id = copy.id;
+        let position = self
+            .entity_position(entity)
+            .ok_or("the entity the brush goes into is gone")?;
+        let holder = &mut self.doc.entities[position];
+        self.places
+            .brush_added(id, (position, holder.brushes.len()));
+        holder.push_brush(copy);
+        self.require(Post::Present(id));
+        Ok(id)
+    }
+
+    /// Carry brush `id` by `motion` with texture lock; `size` gives each
     /// texture's size as TrenchBroom finds it.
-    pub(crate) fn translate_brush(
+    pub(crate) fn transform_brush(
         &mut self,
         id: NodeId,
-        delta: DVec3,
+        motion: &Motion,
         size: impl Fn(&str) -> Size,
     ) -> Result<(), Refused> {
-        let (entity, held) = self.doc.brush_position(id).ok_or("the brush is gone")?;
-        // A zero move would still reprint, re-sort and turn every face.
-        if delta != DVec3::ZERO {
+        let (entity, held) = self.brush_position(id).ok_or("the brush is gone")?;
+        // A motion that moves nothing would still reprint, re-sort and turn
+        // every face.
+        if !motion.is_still() {
             let mut moved = self.doc.entities[entity].brushes[held].clone();
-            translate::translate_brush(&mut moved, delta, size);
+            transform::transform_brush(&mut moved, motion, size);
             // Texture coordinates are `f32`, so a far move can overflow
             // them before the points overflow `f64`. A rotation that is not
             // a number is the face's, not the move's (one TrenchBroom never
-            // turns into `[0, 360)`): the run's last check names the face.
+            // turns into `[0, 360)`): the run's last check names the face,
+            // by its normal, which only a shift keeps.
             let finite = moved.faces.iter().all(|face| {
                 let rotation = uv::rotation_field(&face.surface);
                 face.points.iter().all(|point| point.is_finite())
@@ -174,7 +194,9 @@ impl Transaction<'_> {
                         .iter()
                         .enumerate()
                         .all(|(at, field)| match field {
-                            SurfaceField::Number(value) => at == rotation || value.is_finite(),
+                            SurfaceField::Number(value) => {
+                                (at == rotation && motion.is_shift()) || value.is_finite()
+                            }
                             SurfaceField::Word(_) => true,
                         })
             });
@@ -187,14 +209,13 @@ impl Transaction<'_> {
         Ok(())
     }
 
-    /// Compose a translation by `delta` into group `id`'s
-    /// `_tb_transformation`, a row-major 4×4 matrix; a result within
-    /// [`vm::CORRECT_EPSILON`] of identity drops the key, as TrenchBroom
-    /// writes only a non-identity one. A zero move leaves the key's text
-    /// alone.
-    pub(crate) fn translate_group(&mut self, id: NodeId, delta: DVec3) -> Result<(), Refused> {
+    /// Compose `motion` into group `id`'s `_tb_transformation`, a row-major
+    /// 4×4 matrix; a result within [`vm::CORRECT_EPSILON`] of identity drops
+    /// the key, as TrenchBroom writes only a non-identity one. A motion that
+    /// moves nothing leaves the key's text alone.
+    pub(crate) fn transform_group(&mut self, id: NodeId, motion: &Motion) -> Result<(), Refused> {
         let entity = self.entity(id).ok_or("the group is gone")?;
-        if delta == DVec3::ZERO {
+        if motion.is_still() {
             return Ok(());
         }
         let mut matrix: [f64; 16] = [
@@ -209,13 +230,24 @@ impl Transaction<'_> {
                 .ok_or("its _tb_transformation is not sixteen finite numbers")?;
             matrix.copy_from_slice(&numbers);
         }
-        // Translation by `delta` on the left adds it to the last column.
-        for (row, by) in [delta.x, delta.y, delta.z].into_iter().enumerate() {
+        // `motion` on the left: its rotation turns each column's first three
+        // rows, then its translation adds to them by the last row.
+        if !motion.is_shift() {
+            for column in 0..4 {
+                let turned = motion.rotation
+                    * DVec3::new(matrix[column], matrix[4 + column], matrix[8 + column]);
+                for (row, value) in turned.to_array().into_iter().enumerate() {
+                    // `-0` prints its sign, which no placement means.
+                    matrix[row * 4 + column] = value + 0.0;
+                }
+            }
+        }
+        for (row, by) in motion.translation.to_array().into_iter().enumerate() {
             for column in 0..4 {
                 matrix[row * 4 + column] += by * matrix[12 + column];
             }
         }
-        // Moves that cancel leave float residue (`0.1 + 0.2 - 0.3`), which
+        // Motions that cancel leave float residue (`0.1 + 0.2 - 0.3`), which
         // the moved brushes' own snap already absorbs.
         let identity = matrix.iter().enumerate().all(|(at, &value)| {
             let unit = if at % 5 == 0 { 1.0 } else { 0.0 };
@@ -239,15 +271,18 @@ impl Transaction<'_> {
         Ok(())
     }
 
-    /// Move point entity `id` by `delta`: its `origin` changes in place, or
-    /// is added when absent, as TrenchBroom writes it.
-    pub(crate) fn translate_origin(&mut self, id: NodeId, delta: DVec3) -> Result<(), Refused> {
+    /// Carry the `origin` of point entity `id` by `motion`: it changes in
+    /// place, or is added when absent. Its facing is
+    /// [`Transaction::turned_facing`]'s.
+    pub(crate) fn carry_origin(&mut self, id: NodeId, motion: &Motion) -> Result<(), Refused> {
         let entity = self.entity(id).ok_or("the object is gone")?;
         let origin = match entity.property("origin") {
             Some(text) => parse_vector(text).ok_or("its origin is not three finite numbers")?,
             None => DVec3::ZERO,
         };
-        let moved = origin + delta;
+        let classname = entity.classname();
+        let moved = facing::carried_origin(motion, classname, origin)
+            .ok_or_else(|| format!("class `{classname}` is not in the engine FGD"))?;
         if !moved.is_finite() {
             return Err(format!("its origin {PAST_LIMIT}"));
         }
@@ -255,6 +290,17 @@ impl Transaction<'_> {
             self.set_key(id, "origin", &style::origin_value(moved))?;
         }
         Ok(())
+    }
+
+    /// The facing key `motion` turns on entity `id`, and the value
+    /// TrenchBroom writes there; `None` when it turns none.
+    pub(crate) fn turned_facing(
+        &self,
+        id: NodeId,
+        motion: &Motion,
+    ) -> Result<Option<(String, String)>, Refused> {
+        let entity = self.entity(id).ok_or("the object is gone")?;
+        facing::turned(entity.classname(), &entity.properties, motion.rotation)
     }
 }
 

@@ -1,11 +1,9 @@
-//! Staging compose words, sampled words and depth-moment texels.
+//! Staging compose words and depth-moment texels.
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency).
 
-use super::span_packing::stack_moment_texels;
 #[cfg(test)]
-use super::span_packing::{
-    MomentUploadSpan, WordUploadSpan, pack_moment_upload_spans, pack_word_upload_spans,
-};
+use super::span_packing::pack_moment_upload_spans;
+use super::span_packing::stack_moment_texels;
 use super::*;
 #[cfg(test)]
 use postretro_render_cpu::sh_depth_tiles::ProbeDepthTileReferences;
@@ -22,7 +20,7 @@ impl StreamingGpuPools {
     }
 
     #[cfg(test)]
-    pub(in crate::render::sh_streaming) fn upload_sample_words_and_moments(
+    pub(in crate::render::sh_streaming) fn upload_moments(
         &self,
         uploads: &mut StagedUploads,
         words: &[u32],
@@ -30,13 +28,24 @@ impl StreamingGpuPools {
         grid: [u32; 3],
         references: &ProbeDepthTileReferences,
     ) -> Result<(), ShResidencyDrainError> {
-        let spans = pack_moment_upload_spans(words, updates, grid, references)?;
-        write_word_spans(
-            uploads,
-            &self.sampled_indirection,
-            pack_word_upload_spans(words, updates.iter().map(|&(dense, _, _)| dense))?,
-        )?;
-        self.upload_moment_spans(uploads, spans)
+        for span in pack_moment_upload_spans(words, updates, grid, references)? {
+            let row_bytes =
+                u32::try_from(span.row_bytes()).map_err(|_| ShResidencyDrainError::SlotOverflow)?;
+            uploads.write_texture(
+                &self.depth_moments,
+                span.origin,
+                &span.bytes,
+                row_bytes,
+                span.rows,
+                wgpu::Extent3d {
+                    width: row_bytes / 8,
+                    height: span.rows,
+                    depth_or_array_layers: 1,
+                },
+            )?;
+            uploads.end_record();
+        }
+        Ok(())
     }
 
     /// Moment texels alone, packed by the caller, in the frame thread's own
@@ -65,47 +74,4 @@ impl StreamingGpuPools {
         }
         Ok(())
     }
-
-    #[cfg(test)]
-    fn upload_moment_spans(
-        &self,
-        uploads: &mut StagedUploads,
-        spans: Vec<MomentUploadSpan>,
-    ) -> Result<(), ShResidencyDrainError> {
-        for span in spans {
-            let row_bytes =
-                u32::try_from(span.row_bytes()).map_err(|_| ShResidencyDrainError::SlotOverflow)?;
-            uploads.write_texture(
-                &self.depth_moments,
-                span.origin,
-                &span.bytes,
-                row_bytes,
-                span.rows,
-                wgpu::Extent3d {
-                    width: row_bytes / 8,
-                    height: span.rows,
-                    depth_or_array_layers: 1,
-                },
-            )?;
-            uploads.end_record();
-        }
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-fn write_word_spans(
-    uploads: &mut StagedUploads,
-    destination: &wgpu::Buffer,
-    spans: Vec<WordUploadSpan>,
-) -> Result<(), ShResidencyDrainError> {
-    for span in spans {
-        uploads.write_buffer(
-            destination,
-            u64::from(span.dense_start) * std::mem::size_of::<u32>() as u64,
-            &span.bytes,
-        )?;
-        uploads.end_record();
-    }
-    Ok(())
 }

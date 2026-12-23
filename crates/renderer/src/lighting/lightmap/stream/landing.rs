@@ -130,8 +130,11 @@ impl LightmapStreamState {
         if self.stream.landing.has_lane() {
             return;
         }
+        let Some(staging) = self.staging.take() else {
+            return;
+        };
         let lane = thread.open_lane(
-            std::mem::take(&mut self.staging),
+            staging,
             WHOLE_BATCH,
             SLICE_LABEL,
             HostRow::new("lightmap stream", "stream scratch"),
@@ -151,8 +154,9 @@ impl LightmapStreamState {
 
     /// Close the lane with nothing out, so a test can attach its own thread.
     #[cfg(test)]
-    pub(super) fn close_stream(&mut self) {
+    pub(super) fn close_stream(&mut self, device: &GpuDevice) {
         assert!(!self.stream.landing.has_out());
+        self.staging = Some(crate::render::StagingPool::new(device));
         self.stream.landing = StreamLanding::new(None, WHOLE_BATCH, MarkSite::LightmapDrain);
     }
 
@@ -418,7 +422,8 @@ impl LightmapStreamState {
         self.stream
             .landing
             .staging_counts()
-            .map_or(self.staging.counts().1, |(_, created, _)| created)
+            .or_else(|| self.staging.as_ref().map(|pool| pool.counts()))
+            .map_or(0, |(_, created, _)| created)
     }
 
     /// Drop pairs the drain turned away on the stream thread.

@@ -1,4 +1,4 @@
-// The upload thread's texture staging: a fixed set of mapped blocks, reused as the GPU finishes with them and dropped, on this thread, once the thread idles.
+// The upload thread's staging: a fixed set of mapped blocks, reused as the GPU finishes with them and dropped, on this thread, once the thread idles.
 // See: context/lib/boot_sequence.md §2 (Upload thread) · context/lib/rendering_pipeline.md §1 (Per-frame uploads)
 
 use std::sync::Arc;
@@ -14,6 +14,10 @@ use crate::render::{GpuBuffer, GpuDevice};
 pub(super) const STAGING_BLOCK_BYTES: u64 = 4 * 1024 * 1024;
 /// Blocks in the set: the whole of it is 32 MiB, never more.
 pub(super) const STAGING_BLOCKS: usize = 8;
+
+/// Where a staged write may start: a multiple of every format's block size,
+/// and of the alignment a mapped range takes.
+const STAGED_ALIGNMENT: u64 = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as u64;
 
 /// How long a wait for a block sleeps between polls.
 const RETURN_POLL: Duration = Duration::from_micros(200);
@@ -156,7 +160,8 @@ impl StagingBlocks {
             .map_err(|error| format!("a staging block is not mapped: {error}"))?;
         write(&mut view);
         drop(view);
-        block.used = start + bytes;
+        // Every texture copy's offset rule, whatever the write before it left.
+        block.used = (start + bytes).next_multiple_of(STAGED_ALIGNMENT);
         let block = self.open.insert(block);
         Ok((&block.buffer, start))
     }

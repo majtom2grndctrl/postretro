@@ -66,6 +66,19 @@ fn read_buffer(ctx: &GpuCtx, encoder: wgpu::CommandEncoder, buffer: &wgpu::Buffe
     slice.get_mapped_range().expect("mapped above").to_vec()
 }
 
+/// All of `buffer`, which allows `COPY_SRC`.
+fn contents(ctx: &GpuCtx, buffer: &wgpu::Buffer) -> Vec<u8> {
+    let readback = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("upload writes buffer readback"),
+        size: buffer.size(),
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let mut encoder = ctx.device.create_command_encoder(&Default::default());
+    encoder.copy_buffer_to_buffer(buffer, 0, &readback, 0, buffer.size());
+    read_buffer(ctx, encoder, &readback)
+}
+
 /// Every texel of `mip`, all layers or slices, rows tight.
 fn texels(ctx: &GpuCtx, texture: &wgpu::Texture, mip: u32) -> Vec<u8> {
     let format = texture.format();
@@ -352,6 +365,106 @@ fn initial_data_staged_a_mip_at_a_time_matches_the_queues_own() {
             }
         }
     }
+}
+
+// Lengths off the copy alignment, at a block's edge and past it, each beside a
+// texture write, whose copies hold stricter offsets.
+#[test]
+fn staged_buffer_contents_match_wgpus_own() {
+    use wgpu::util::DeviceExt;
+    let test = "staged_buffer_contents_match_wgpus_own";
+    let Some(ctx) = gpu_or_skip(test) else {
+        return;
+    };
+    let writes = writer(&ctx.device, &ctx.queue);
+    let block = STAGING_BLOCK_BYTES as usize;
+    let case = Case::whole("", descriptor(RGBA8, extent(64, 2, 1)), 0, 0);
+    // Every block used once and back, so the padding below lands on old bytes.
+    let _thread_writes = writes.install_on_thread();
+    let full = vec![0xFF; block * STAGING_BLOCKS];
+    fn with(contents: &[u8]) -> wgpu::util::BufferInitDescriptor<'_> {
+        wgpu::util::BufferInitDescriptor {
+            label: Some("staged contents proof"),
+            contents,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        }
+    }
+    ctx.device.new_buffer_init(&with(&full));
+    writes.flush();
+    ctx.device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .expect("the blocks come back");
+    let _ = writes.take_batches();
+    for len in [0, 1, 4, 5, 257, block - 1, block, block + 3, 3 * block + 8] {
+        let data = pattern(len);
+        let direct = ctx.device.create_buffer_init(&with(&data));
+        let staged = ctx.device.new_buffer_init(&with(&data));
+        let texture = ctx.device.create_texture(&case.descriptor);
+        let texel_bytes = pattern(case.source);
+        case.write(&writes, &texture, &texel_bytes);
+        writes.flush();
+        assert_eq!(writes.take_failure(), None, "{len} bytes");
+        assert_eq!(staged.size(), direct.size(), "{len} bytes");
+        assert_eq!(
+            writes.take_batches().iter().sum::<u64>(),
+            direct.size() + 512,
+            "{len} bytes: the contents staged beside the texture"
+        );
+        if len > 0 {
+            assert!(
+                contents(&ctx, &staged) == contents(&ctx, &direct),
+                "{len} bytes: contents differ"
+            );
+        }
+        assert_eq!(texels(&ctx, &texture, 0), texel_bytes, "{len} bytes");
+    }
+    assert_eq!(writes.staging_created(), STAGING_BLOCKS);
+}
+
+// A write through the queue would run ahead of the staged contents in the
+// submit that carries both, and the contents would erase it.
+#[test]
+fn a_write_over_a_new_buffers_contents_lands_after_them() {
+    let test = "a_write_over_a_new_buffers_contents_lands_after_them";
+    let Some(ctx) = gpu_or_skip(test) else {
+        return;
+    };
+    let writes = writer(&ctx.device, &ctx.queue);
+    let _thread_writes = writes.install_on_thread();
+    let buffer = ctx
+        .device
+        .new_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("written over"),
+            contents: &[1; 12],
+            usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::STORAGE,
+        });
+    writes.write_buffer(&buffer, 4, &[2; 4]);
+    writes.flush();
+    assert_eq!(writes.take_batches(), [16], "one batch carried both");
+    assert_eq!(
+        contents(&ctx, &buffer),
+        [1, 1, 1, 1, 2, 2, 2, 2, 1, 1, 1, 1]
+    );
+}
+
+#[test]
+fn a_buffer_write_off_the_copy_alignment_fails_the_job() {
+    let test = "a_buffer_write_off_the_copy_alignment_fails_the_job";
+    let Some(ctx) = gpu_or_skip(test) else {
+        return;
+    };
+    let writes = writer(&ctx.device, &ctx.queue);
+    let buffer = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("misaligned write"),
+        size: 8,
+        usage: wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    writes.write_buffer(&buffer, 0, &[0; 4]);
+    assert_eq!(writes.take_failure(), None);
+    writes.write_buffer(&buffer, 0, &[0; 5]);
+    assert!(writes.take_failure().unwrap().contains("copy alignment"));
+    writes.flush();
 }
 
 // The frame thread submits and polls nothing here: this test only waits on a

@@ -10,8 +10,8 @@ impl ChunkedWrites {
     }
 }
 
-// The queue's own writes run ahead of an encoder's commands in the submit
-// that carries both, so a clear and a later write may not share one.
+// A write through the queue would run ahead of the clear in the submit that
+// carries both, and the clear would erase it.
 #[test]
 fn a_buffer_zeroed_then_written_keeps_the_write() {
     let test = "a_buffer_zeroed_then_written_keeps_the_write";
@@ -32,16 +32,9 @@ fn a_buffer_zeroed_then_written_keeps_the_write() {
     writes.zero_new_buffer(&buffer, 8..16);
     writes.write_buffer(&buffer, 4, &[7; 8]);
     writes.flush();
-    let readback = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("zeroed then written readback"),
-        size: 16,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let mut encoder = ctx.device.create_command_encoder(&Default::default());
-    encoder.copy_buffer_to_buffer(&buffer, 0, &readback, 0, 16);
+    assert_eq!(writes.take_batches().len(), 1, "one submit carried both");
     assert_eq!(
-        read_buffer(&ctx, encoder, &readback),
+        contents(&ctx, &buffer),
         [0, 0, 0, 0, 7, 7, 7, 7, 7, 7, 7, 7, 0, 0, 0, 0]
     );
 }

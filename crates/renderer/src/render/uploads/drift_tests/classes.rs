@@ -31,21 +31,14 @@ pub(super) fn direct_class(site: &Site) -> Option<&'static str> {
             Some("guarded chokepoint")
         }
         // The upload thread's own queue timeline: it submits each job's staged
-        // writes before handing the job's result back.
+        // writes before handing the job's result back. It has no class for a
+        // raw write: every one copies from its staging blocks, since a texture
+        // write holds the lock every submit takes, and a buffer write leaves
+        // staging for a frame to free. Its callers stay classified below.
         ("render/upload_writes.rs", "", "flush_staged_writes")
             if site.receiver == Receiver::RawQueue && site.method == "submit" =>
         {
             Some("off-main upload flush")
-        }
-        // Off-main level-build writes: the upload thread's metered writer
-        // stages each buffer write on its raw queue and submits in bounded
-        // batches through `flush_staged_writes`. Its callers stay classified
-        // below. Buffers only: a raw texture write holds the lock every
-        // submit takes, so its texture writes copy from staging blocks.
-        ("render/upload_writes.rs", "ChunkedWrites", "write_buffer")
-            if site.receiver == Receiver::RawQueue && site.method == "write_buffer" =>
-        {
-            Some("off-main build write (metered, chunked submits)")
         }
         // The main thread's install writes: the raw queue implementing the
         // same router, writing at once (the frame's submit carries them).

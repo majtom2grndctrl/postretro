@@ -1,4 +1,4 @@
-// The upload thread's writer: buffer writes on its queue, texture writes copied through reused staging blocks, all submitted in bounded batches.
+// The upload thread's writer: every write copied through reused staging blocks, in call order, submitted in bounded batches.
 // See: context/lib/boot_sequence.md §2 (Upload thread) · context/lib/rendering_pipeline.md §1 (Per-frame uploads)
 
 mod copy_plan;
@@ -26,30 +26,28 @@ use super::GpuDevice;
 use super::queue_writes::QueueWrites;
 
 /// The most staged bytes one upload-thread submit carries. Every byte a job
-/// stages is metered as it is staged: its [`QueueWrites`] buffer writes, its
-/// texture writes and a new texture's initial data at the padded size their
-/// staged copies take, and the contents of a buffer created through
-/// `GpuCreate::new_buffer_init` at the size wgpu pads them to (it stages them
-/// on the queue's pending writes when it unmaps the buffer). One that would
-/// push the pending batch past this submits the batch first, so every batch
-/// stays within it except a single buffer write larger than the chunk, which
-/// is its own batch. Bounds the flush any one submit (and the frame after it)
-/// pays.
+/// stages counts, at the padded size its copy takes: its [`QueueWrites`]
+/// writes, a new texture's initial data, and the contents of a buffer created
+/// through `GpuCreate::new_buffer_init`. A write splits into pieces of at most
+/// one block, and a piece that would push the pending batch past this submits
+/// the batch first, so no batch passes it. Bounds the flush any one submit
+/// (and the frame after it) pays.
 pub const UPLOAD_SUBMIT_CHUNK_BYTES: u64 = 32 * 1024 * 1024;
 
 /// The upload thread's byte-counting writer: submits the pending batch
 /// before a write would carry it past [`UPLOAD_SUBMIT_CHUNK_BYTES`]. Every
 /// job ends with [`Self::flush`], so a job's writes are submitted before its
 /// result is delivered (pin P13). Clones share one pending batch: the
-/// thread's creation meter ([`meter_initial_buffer_data`]) holds one, so
-/// buffer contents count into the same batch as the job's writes.
+/// creation chokepoint reaches the thread's own through [`thread_writer`], so
+/// a buffer's contents join the same batch as the job's writes.
 ///
-/// Buffer writes go through `Queue::write_buffer`, which allocates its
-/// staging before it takes wgpu's pending-writes lock. Texture writes never
-/// touch the queue: `Queue::write_texture` holds that lock, which every
-/// submit takes, while it allocates and copies. They copy from
-/// [`StagingBlocks`] in one encoder instead, and when the blocks run out this
-/// thread waits, never the frame.
+/// Nothing writes through the queue. `Queue::write_texture` holds wgpu's
+/// pending-writes lock, which every submit takes, while it allocates and
+/// copies; and any staging wgpu makes for a write or a buffer's contents is
+/// freed inside whichever submit next sees it done, often the frame's, at a
+/// cost by its size. All copy from [`StagingBlocks`] in one encoder instead,
+/// so they land in call order, and when the blocks run out this thread waits,
+/// never the frame.
 #[derive(Clone)]
 pub(crate) struct ChunkedWrites {
     device: GpuDevice,
@@ -72,7 +70,7 @@ pub(crate) struct ChunkedWrites {
 #[cfg(test)]
 type Releases = std::sync::Arc<std::sync::Mutex<Vec<(std::thread::ThreadId, usize)>>>;
 
-/// What the next submit carries beside the queue's own writes.
+/// What the next submit carries.
 struct Batch {
     encoder: Option<wgpu::CommandEncoder>,
     blocks: StagingBlocks,
@@ -82,7 +80,7 @@ struct Batch {
 }
 
 // The upload thread's writer, installed when the thread starts: what the
-// creation chokepoint meters a buffer's initial contents through. Unset on
+// creation chokepoint stages a buffer's initial contents through. Unset on
 // every other thread.
 thread_local! {
     static THREAD_WRITES: RefCell<Option<ChunkedWrites>> = const { RefCell::new(None) };
@@ -104,28 +102,10 @@ impl Drop for ThreadWritesGuard {
     }
 }
 
-/// Meter `bytes` of a buffer's initial contents through the calling thread's
-/// upload writer, before the buffer is created: on the upload thread they
-/// count toward its submit chunk like any queued write (the pending batch
-/// submits first when they would carry it past the chunk); on any other
-/// thread this does nothing, and the contents ride that thread's next
-/// submit. Only the creation chokepoint (`GpuCreate::new_buffer_init`)
-/// calls it, with the contents' length.
-pub(super) fn meter_initial_buffer_data(bytes: u64) {
-    // wgpu sizes the buffer, and so the staged copy, up to the copy alignment
-    // (empty contents stay zero).
-    let staged = bytes.next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT);
-    THREAD_WRITES.with(|writes| {
-        if let Some(writes) = writes.borrow().as_ref() {
-            writes.meter(staged);
-        }
-    });
-}
-
-/// Whether the calling thread is an upload thread, its writer installed.
-#[cfg(debug_assertions)]
-pub(super) fn installed_on_this_thread() -> bool {
-    THREAD_WRITES.with(|writes| writes.borrow().is_some())
+/// The calling thread's upload writer: `None` off the upload thread. Only the
+/// creation chokepoint (`GpuCreate::new_buffer_init`) writes through it.
+pub(super) fn thread_writer() -> Option<ChunkedWrites> {
+    THREAD_WRITES.with(|writes| writes.borrow().clone())
 }
 
 impl ChunkedWrites {
@@ -154,7 +134,7 @@ impl ChunkedWrites {
         }
     }
 
-    /// Make this writer the one the calling thread's buffer contents meter
+    /// Make this writer the one the calling thread's buffer contents stage
     /// through, until the guard drops.
     pub(super) fn install_on_thread(&self) -> ThreadWritesGuard {
         THREAD_WRITES.with(|writes| *writes.borrow_mut() = Some(self.clone()));
@@ -162,12 +142,7 @@ impl ChunkedWrites {
     }
 
     /// Submit the pending batch first when `bytes` more would carry it past
-    /// the chunk; then count them in.
-    fn meter(&self, bytes: u64) {
-        self.submit_before(bytes);
-        self.count(bytes);
-    }
-
+    /// the chunk.
     fn submit_before(&self, bytes: u64) {
         let pending = self.pending.get();
         if pending > 0 && pending.saturating_add(bytes) > self.chunk_bytes {
@@ -191,8 +166,8 @@ impl ChunkedWrites {
         let _ = bytes;
     }
 
-    /// Submit every staged write and recorded copy. A batch with no bytes
-    /// still submits, so a job's writes staged outside this writer flush too.
+    /// Submit every staged write and clear. A batch with no bytes still
+    /// submits, so what wgpu itself has pending goes too.
     pub(crate) fn flush(&self) {
         let (commands, zeroed) = {
             let mut batch = self.batch.borrow_mut();
@@ -285,6 +260,50 @@ impl ChunkedWrites {
         if let Err(error) = staged {
             self.batch.borrow_mut().fail(error);
         }
+    }
+
+    /// Stage a new buffer's whole `contents`, the bytes past them up to the
+    /// copy alignment zero.
+    pub(super) fn write_contents(&self, buffer: &wgpu::Buffer, contents: &[u8]) {
+        self.stage_buffer(buffer, 0, contents);
+    }
+
+    /// Stage one buffer write; a failure is the job's, which its end reports.
+    fn stage_buffer(&self, buffer: &wgpu::Buffer, offset: u64, data: &[u8]) {
+        if self.batch.borrow().failure.is_some() {
+            return;
+        }
+        let mut target = offset;
+        for piece in data.chunks(STAGING_BLOCK_BYTES as usize) {
+            if let Err(error) = self.stage_buffer_piece(buffer, target, piece) {
+                self.batch.borrow_mut().fail(error);
+                return;
+            }
+            target += piece.len() as u64;
+        }
+    }
+
+    fn stage_buffer_piece(
+        &self,
+        buffer: &wgpu::Buffer,
+        target: u64,
+        piece: &[u8],
+    ) -> Result<(), String> {
+        let bytes = (piece.len() as u64).next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT);
+        self.submit_before(bytes);
+        self.make_room(bytes)?;
+        let batch = &mut *self.batch.borrow_mut();
+        let (staging, start) = batch.blocks.stage(bytes, |view| {
+            view.slice(..piece.len()).copy_from_slice(piece);
+            // A reused block still holds what it last carried.
+            view.slice(piece.len()..).fill(0);
+        })?;
+        batch
+            .encoder
+            .get_or_insert_with(|| new_encoder(&self.device))
+            .copy_buffer_to_buffer(staging, start, buffer, target, bytes);
+        self.count(bytes);
+        Ok(())
     }
 
     /// Copy the write's rows into staging and record the copies, a piece at a
@@ -394,7 +413,7 @@ fn piece_target<'a>(
     (target, extent)
 }
 
-/// Submit the queue's staged writes, and after them `commands`.
+/// Submit `commands`, after anything wgpu has pending on the queue.
 fn flush_staged_writes(queue: &wgpu::Queue, commands: Option<wgpu::CommandBuffer>) {
     queue.submit(commands);
 }
@@ -415,12 +434,15 @@ pub(crate) fn unsubmitted_bytes_on_this_thread() -> u64 {
 
 impl QueueWrites for ChunkedWrites {
     fn write_buffer(&self, buffer: &wgpu::Buffer, offset: wgpu::BufferAddress, data: &[u8]) {
-        let clear_pending = self.batch.borrow().zeroing.clears(buffer);
-        if clear_pending {
-            self.flush();
+        // The queue's own rule, which padding would otherwise hide.
+        if !(data.len() as u64).is_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT) {
+            self.batch.borrow_mut().fail(format!(
+                "a buffer write of {} bytes is off the copy alignment",
+                data.len()
+            ));
+            return;
         }
-        self.meter(data.len() as u64);
-        self.queue.write_buffer(buffer, offset, data);
+        self.stage_buffer(buffer, offset, data);
     }
 
     fn write_texture(

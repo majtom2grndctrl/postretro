@@ -460,7 +460,7 @@ fn drift_scanner_admits_only_the_upload_thread_flush_and_its_job_queue() {
 }
 
 #[test]
-fn drift_scanner_classifies_routed_writes_and_admits_only_the_metered_writer() {
+fn drift_scanner_admits_no_raw_write_in_the_upload_threads_writer() {
     let parse = |source: &str| syn::parse_file(source).unwrap();
     let sources = vec![
         Source {
@@ -504,14 +504,10 @@ fn drift_scanner_classifies_routed_writes_and_admits_only_the_metered_writer() {
             &Receiver::Named(QUEUE_WRITES.into()),
         ]
     );
-    assert_eq!(
-        direct_class(&sites[0]),
-        Some("off-main build write (metered, chunked submits)")
-    );
     let errors = violations(&sites);
     assert_eq!(
         errors.len(),
-        4,
-        "only the metered writer's buffer write is classified; a routed write still needs its own lifecycle class: {errors:?}"
+        5,
+        "the writer stages everything, and a routed write still needs its own lifecycle class: {errors:?}"
     );
 }

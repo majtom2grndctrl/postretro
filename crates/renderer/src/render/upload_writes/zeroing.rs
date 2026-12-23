@@ -27,10 +27,6 @@ pub(super) struct Zeroing {
     source: Option<GpuBuffer>,
     /// Bytes this batch zeroes, against [`ZERO_SUBMIT_BYTES`].
     bytes: u64,
-    /// Buffers the encoder clears. The queue's writes run ahead of the
-    /// encoder in the submit that carries both, so a write to one of these
-    /// submits the clear first, or the clear would erase it.
-    cleared: Vec<wgpu::Buffer>,
     /// Every subresource and buffer range zeroed; tests read and clear it.
     #[cfg(test)]
     pub(super) log: Vec<Zeroed>,
@@ -55,13 +51,8 @@ pub(crate) enum Zeroed {
 }
 
 impl Zeroing {
-    pub(super) fn clears(&self, buffer: &wgpu::Buffer) -> bool {
-        self.cleared.contains(buffer)
-    }
-
     /// The batch is on its way: returns the bytes it zeroes.
     pub(super) fn submitted(&mut self) -> u64 {
-        self.cleared.clear();
         let bytes = std::mem::take(&mut self.bytes);
         #[cfg(test)]
         if bytes > 0 {
@@ -130,9 +121,6 @@ impl Zeroing {
         range: Range<u64>,
     ) {
         encoder.clear_buffer(buffer, range.start, Some(range.end - range.start));
-        if !self.clears(buffer) {
-            self.cleared.push(buffer.clone());
-        }
         #[cfg(test)]
         self.log.push(Zeroed::Buffer {
             buffer: buffer.clone(),

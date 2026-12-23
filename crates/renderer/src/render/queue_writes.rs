@@ -7,9 +7,8 @@ use super::uploads::UploadQueue;
 
 /// The queue writes a level build issues. The raw queue implements it
 /// directly (main-thread installs and in-play growth); the upload thread's
-/// [`ChunkedWrites`](super::upload_writes::ChunkedWrites) meters every write,
-/// copies texture writes through its own staging blocks, and submits in
-/// batches of at most
+/// [`ChunkedWrites`](super::upload_writes::ChunkedWrites) copies every write
+/// through its own staging blocks and submits in batches of at most
 /// [`UPLOAD_SUBMIT_CHUNK_BYTES`](super::upload_writes::UPLOAD_SUBMIT_CHUNK_BYTES);
 /// the frame writer ([`UploadQueue`]) stages in-play writes, as a landed
 /// probe's map entry, into the frame's one batch.
@@ -42,12 +41,12 @@ pub(crate) trait QueueWrites {
     fn zero_new_buffer(&self, _buffer: &wgpu::Buffer, _range: Range<u64>) {}
 }
 
-/// The raw queue holds a lock every submit takes, and an upload job's writes
-/// through it would skip the metering: the upload thread has its own writer.
+/// The raw queue holds a lock every submit takes, and leaves staging for a
+/// frame to free: the upload thread has its own writer.
 #[cfg(debug_assertions)]
 fn assert_off_the_upload_thread() {
     assert!(
-        !super::upload_writes::installed_on_this_thread(),
+        super::upload_writes::thread_writer().is_none(),
         "the upload thread writes through its own writer, never the raw queue"
     );
 }

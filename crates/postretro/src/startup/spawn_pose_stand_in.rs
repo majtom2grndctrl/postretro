@@ -13,7 +13,7 @@ use postretro_net::wire::SpawnPoseHint;
 use crate::App;
 use crate::netcode::ClientSpawnPoseHint;
 use crate::startup::BootState;
-use crate::startup::presented_pose::PresentedPose;
+use crate::startup::presented_pose::{PresentedPose, resolve_presented_pose};
 
 fn hint_pose(hint: &SpawnPoseHint) -> PresentedPose {
     PresentedPose {
@@ -27,7 +27,7 @@ impl App {
     /// The install a hint must name: the published parity identity and the
     /// followed host level life, the pair the reveal declares. `None` with no
     /// installed or installing level.
-    fn stand_in_install(&self) -> Option<(String, Option<u64>)> {
+    pub(in crate::startup) fn stand_in_install(&self) -> Option<(String, Option<u64>)> {
         let identity = self.published_level_identity.clone()?;
         Some((identity, self.followed_level_life()))
     }
@@ -55,15 +55,25 @@ impl App {
             .client_spawn_pose_hint_mut()
     }
 
-    /// Install's stand-in on a connected client: the latest hint's pose when
-    /// it names this install, spent so no later frame moves the camera to it
-    /// again. `None` leaves install's first-spawn stand-in.
-    pub(super) fn take_install_spawn_pose_hint(&mut self) -> Option<PresentedPose> {
-        let (identity, level_life) = self.stand_in_install()?;
-        let store = self.spawn_pose_hint_store_mut()?;
-        let pose = hint_pose(store.matching(&identity, level_life)?);
-        store.spend();
-        Some(pose)
+    /// The pose of a connected client's latest hint, when it names the level
+    /// `identity` and `level_life` describe: that level's stand-in, before or
+    /// after its commit. Spends nothing.
+    pub(in crate::startup) fn spawn_pose_hint_naming(
+        &self,
+        identity: &str,
+        level_life: Option<u64>,
+    ) -> Option<PresentedPose> {
+        self.spawn_pose_hint_store()?
+            .matching(identity, level_life)
+            .map(hint_pose)
+    }
+
+    /// Install took the latest hint's pose, so no later frame moves the camera
+    /// to it again.
+    pub(super) fn spend_install_spawn_pose_hint(&mut self) {
+        if let Some(store) = self.spawn_pose_hint_store_mut() {
+            store.spend();
+        }
     }
 
     /// The reveal edge on a connected client. Its frame's Control drain, the
@@ -143,9 +153,9 @@ impl App {
         if armed {
             return;
         }
-        self.camera.position = pose.position;
-        self.camera.yaw = pose.yaw;
-        self.camera.pitch = pose.pitch;
-        self.place_camera_at_presented_pose();
+        self.hold_camera_at(resolve_presented_pose(
+            self.frontend_menu_camera().as_ref(),
+            pose,
+        ));
     }
 }

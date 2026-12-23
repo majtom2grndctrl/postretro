@@ -160,7 +160,7 @@ pub(super) fn seam_app() -> App {
     app
 }
 
-fn load_entry(catalog_id: &str) -> InFlightLevelLoad {
+pub(crate) fn load_entry(catalog_id: &str) -> InFlightLevelLoad {
     InFlightLevelLoad {
         map_path: PathBuf::from(format!("content/dev/maps/{catalog_id}.prl")),
         content_root: PathBuf::from("content/dev"),
@@ -192,8 +192,10 @@ pub(super) fn install(app: &mut App, catalog_id: &str, world: postretro_level_lo
     }
     app.level_load = Some(load);
     app.install_level_identity(&world);
-    app.collision_world =
-        crate::collision::CollisionWorld::from_level(&world).expect("fixture collision is valid");
+    let collision =
+        crate::level_load::LevelCollision::from_level(&world).expect("fixture collision is valid");
+    app.collision_world = collision.static_world;
+    app.kinematic_mover_colliders = collision.movers;
     app.level = Some(world);
     let ctx = script_ctx(app);
     let content_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/dev");
@@ -421,6 +423,18 @@ pub(super) fn request_seam(app: &mut App, target: &str, seam: &str) {
         catalog_id: target.into(),
         seam: seam.into(),
     });
+}
+
+/// `world` with a door mover whose wall stands through `at` at its first
+/// waypoint, and through `opens_to` once it opened: closed at spawn state on
+/// `at`, open on `opens_to`.
+pub(super) fn door_from(
+    mut world: postretro_level_loader::LevelWorld,
+    at: Vec3,
+    opens_to: Vec3,
+) -> postretro_level_loader::LevelWorld {
+    world.kinematic_geometry = crate::runtime_movers::spawn_state_tests::door(at, opens_to);
+    world
 }
 
 /// `world` with a wall standing through `point`: a capsule there does not fit.

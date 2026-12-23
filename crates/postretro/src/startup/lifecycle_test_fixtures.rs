@@ -994,3 +994,33 @@ pub(crate) fn payload_generation(event: &postretro_telemetry::Envelope) -> Optio
         .get("generation")
         .and_then(serde_json::Value::as_u64)
 }
+
+/// A fluid whose surface reflects.
+pub(crate) fn fluid(name: &str) -> postretro_foundation::FluidDescriptor {
+    postretro_foundation::FluidDescriptor {
+        name: name.to_string(),
+        viscosity: 2.0,
+        view_tint: [0.1, 0.3, 0.4, 0.35],
+        muffle: 0.8,
+        surface_opacity: 0.6,
+        enter_sound: None,
+        exit_sound: None,
+        fog_distance: None,
+        fog_color: None,
+        wave_period: None,
+        wave_amplitude: 8.0,
+        wave_length: [64.0, 80.0],
+        surface_reflectivity: 1.0,
+        status: None,
+    }
+}
+
+/// The mod's fluids are `names`, each a [`fluid`].
+pub(crate) fn declare_fluids(app: &App, names: &[&str]) {
+    script_ctx(app).data_registry.borrow_mut().replace_fluids(
+        postretro_foundation::FluidRegistry::from_declarations(
+            "test",
+            names.iter().map(|name| Ok(fluid(name))),
+        ),
+    );
+}

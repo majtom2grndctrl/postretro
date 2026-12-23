@@ -85,24 +85,24 @@ impl App {
         // Before parity, navigation, textures, or any other install mutation:
         // release indirect draws rely on this unchanged BVH/index mapping.
         render::validate_level_geometry_ranges(&world.bvh.leaves, world.indices.len())?;
-        // The static collision trimesh is built here, also before any mutation,
-        // so a mesh parry rejects fails the load through the same route. Install
-        // always follows unload, so what stays untouched is the empty world.
-        // Committed just before segment B.
-        let static_collision = crate::collision::CollisionWorld::from_level(&world)?;
+        // The collision trimeshes are built here, also before any mutation, so
+        // a static mesh parry rejects fails the load through the same route.
+        // Install always follows unload, so what stays untouched is the empty
+        // world. Committed just before segment B.
+        let collision = crate::level_load::LevelCollision::from_level(&world)?;
         self.level_timings.record("static_collision");
         self.install_level_identity(&world);
         let script_ctx = self.install_level_segment_a(&world);
         let Some(light_seed) = self.install_level_renderer_stage(&mut world, &prm_cache_root)?
         else {
-            self.install_level_without_renderer(world, static_collision);
+            self.install_level_without_renderer(world, collision);
             return Ok(());
         };
         self.install_level_world_stages(
             world,
             &script_ctx,
             light_seed,
-            static_collision,
+            collision,
             &prm_cache_root,
             LevelPresentation {
                 models: LevelModels::Parse,
@@ -119,9 +119,10 @@ impl App {
     pub(super) fn install_level_without_renderer(
         &mut self,
         world: postretro_level_loader::LevelWorld,
-        static_collision: crate::collision::CollisionWorld,
+        collision: crate::level_load::LevelCollision,
     ) {
-        self.collision_world = static_collision;
+        self.collision_world = collision.static_world;
+        self.kinematic_mover_colliders = collision.movers;
         self.level_data_row = Some(super::lifecycle_level_data::level_data_row(&world));
         self.level = Some(world);
         // Keeps the App's drift current for tests and later
@@ -141,7 +142,7 @@ impl App {
         world: postretro_level_loader::LevelWorld,
         script_ctx: &postretro_entities::ScriptCtx,
         light_seed: LevelLightSeed,
-        static_collision: crate::collision::CollisionWorld,
+        collision: crate::level_load::LevelCollision,
         prm_cache_root: &Path,
         presentation: LevelPresentation<'_>,
     ) -> postretro_renderer::GpuCreationCounts {
@@ -160,13 +161,8 @@ impl App {
         // placements and the boot pawn (`false` for single-player, listen host,
         // and headless installs).
         let suppress = self.is_connected_client();
-        let products = self.install_level_segment_b(
-            script_ctx,
-            prm_cache_root,
-            static_collision,
-            suppress,
-            models,
-        );
+        let products =
+            self.install_level_segment_b(script_ctx, prm_cache_root, collision, suppress, models);
         let first_spawn = self.install_level_post_load_passes(script_ctx, products);
         let first_spawn = self.install_level_seams(first_spawn);
         self.send_install_spawn_pose_hints();

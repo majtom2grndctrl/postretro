@@ -7,11 +7,13 @@ use std::time::Instant;
 
 use anyhow::Context;
 use glam::Mat4;
+use postretro_level_loader::LevelWorld;
 use postretro_render_cpu::planar_reflection::PlanarPreset;
-use postretro_visibility::VisibleCells;
+use postretro_visibility::{PortalWalkScratch, TimingGate, VisibleCells};
 
 use crate::camera::RenderCamera;
-use crate::render_preparation::VisibleRenderPreparation;
+use crate::frame_loop::planar::prepare_mirror;
+use crate::render_preparation::{PlanarRenderPreparation, VisibleRenderPreparation};
 use crate::session::level_streaming::{LevelFrame, StreamingFrame, StreamingView};
 use crate::startup::LoopExit;
 use crate::{App, cpu_timing, render};
@@ -50,6 +52,47 @@ impl HeldLevelFrame {
     #[cfg(test)]
     pub(crate) fn into_parts(self) -> (HeldLevelView, VisibleRenderPreparation) {
         (self.view, self.visible_render)
+    }
+}
+
+/// One level's held walk: the installed level's, over the App's own state, or
+/// a ready bundle's, over the bundle's.
+pub(super) struct HeldWalk<'a> {
+    pub(super) world: &'a LevelWorld,
+    pub(super) blocked_portals: &'a [bool],
+    pub(super) scratch: &'a mut PortalWalkScratch,
+    pub(super) planar: &'a mut PlanarRenderPreparation,
+    pub(super) renderer: Option<&'a render::Renderer>,
+    pub(super) gate: TimingGate,
+}
+
+impl HeldWalk<'_> {
+    /// The camera walk, then the planar mirror at `preset` (`None` below very
+    /// high), left in `planar`.
+    pub(super) fn walk(
+        self,
+        view: &HeldLevelView,
+        preset: Option<PlanarPreset>,
+    ) -> VisibleRenderPreparation {
+        let main = VisibleRenderPreparation::for_level(
+            self.world,
+            view.camera.eye_position,
+            view.camera.view_projection,
+            self.blocked_portals,
+            false,
+            self.scratch,
+            self.gate,
+        );
+        prepare_mirror(
+            self.planar,
+            self.renderer,
+            self.world,
+            &view.camera,
+            &main,
+            preset,
+            self.blocked_portals,
+        );
+        main
     }
 }
 
@@ -174,17 +217,17 @@ impl App {
                 self.renderer.as_mut(),
             );
         }
-        let visible_render = VisibleRenderPreparation::for_level(
-            world,
-            view.camera.eye_position,
-            view.camera.view_projection,
-            &self.blocked_portals,
-            false,
-            &mut self.portal_walk_scratch,
-            self.cpu_timer.gate(),
-        );
-        self.prepare_planar_mirror_at(&view.camera, &visible_render, preset);
-        Some(visible_render)
+        Some(
+            HeldWalk {
+                world,
+                blocked_portals: &self.blocked_portals,
+                scratch: &mut self.portal_walk_scratch,
+                planar: &mut self.planar_render,
+                renderer: self.renderer.as_ref(),
+                gate: self.cpu_timer.gate(),
+            }
+            .walk(view, preset),
+        )
     }
 
     /// Present a world-less frame over the held level `held` prepared:

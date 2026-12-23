@@ -431,11 +431,24 @@ impl App {
     /// so its reveal never promotes. With the published identity, it names
     /// the install a reveal declares and a spawn-pose hint must match.
     pub(crate) fn followed_level_life(&self) -> Option<u64> {
-        if !self.active_level_host_named {
+        self.relevel_life_of(
+            self.active_level_host_named,
+            self.active_level_source.as_ref(),
+        )
+    }
+
+    /// [`Self::followed_level_life`] of any level: one loaded from `source`,
+    /// `host_named` or not, installed or only loaded.
+    pub(in crate::startup) fn relevel_life_of(
+        &self,
+        host_named: bool,
+        source: Option<&LevelSource>,
+    ) -> Option<u64> {
+        if !host_named {
             return None;
         }
-        match (&self.active_level_source, &self.last_relevel) {
-            (Some(LevelSource::Catalog(active)), Some((id, life))) if active == id => Some(*life),
+        match (source, &self.last_relevel) {
+            (Some(LevelSource::Catalog(level)), Some((id, life))) if level == id => Some(*life),
             _ => None,
         }
     }

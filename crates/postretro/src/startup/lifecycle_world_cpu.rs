@@ -55,7 +55,7 @@ pub(crate) fn start_installed_presentation_animations(
 /// stage's borrow of the session; [`WorldInstallHandles`] holds what they borrow.
 #[derive(Default)]
 pub(super) struct WorldInstallState {
-    pub(super) mover_colliders: Vec<crate::collision::moving::MoverCollider>,
+    pub(super) mover_tick_states: crate::kinematic_mover::MoverTickStateTable,
     pub(super) spawned_mover_entities: Vec<postretro_entities::registry::EntityId>,
     pub(super) level_spawn_points: Vec<crate::scripting::map_entity::MapEntity>,
     /// Arrival, respawn and joiners choose within this set of them.
@@ -103,9 +103,9 @@ pub(super) struct WorldInstallState {
 /// `before_level_load` hook runs after player-pawn materialization and before
 /// the event fire, with the first player's pawn and the `player_spawn` it took,
 /// so session state may bind a local pawn and its placement without making
-/// this installer depend on the seat table. Static collision is not built here: each
-/// caller builds it with `CollisionWorld::from_level` (fallible, before any
-/// install mutation) and commits it before this call.
+/// this installer depend on the seat table. Collision, mover colliders included, is
+/// not built here: each caller builds it with `LevelCollision::from_level` (fallible,
+/// before any install mutation) and commits it before this call.
 // The headless driver and tests install through closures; the windowed
 // install and the commit pass their own sweep, so this compiles only for
 // them.
@@ -187,11 +187,10 @@ pub(crate) fn install_world_cpu_with_models(
     WorldInstallProducts {
         teleporter_bindings,
         seam_bindings,
-        mover_colliders: state.mover_colliders,
         spawned_mover_entities: state.spawned_mover_entities,
         trigger_bindings: state.trigger_bindings,
         trigger_pool_report: state.trigger_pool_report,
-        mover_tick_states: crate::kinematic_mover::MoverTickStateTable::default(),
+        mover_tick_states: state.mover_tick_states,
         first_spawn: state.first_spawn,
         spawn_points: state.spawn_points,
         level_spawn_points: state.level_spawn_points,

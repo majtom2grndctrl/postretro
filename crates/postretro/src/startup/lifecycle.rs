@@ -9,6 +9,12 @@ mod allegiance_drain_tests;
 #[path = "attack_mode_content_tests.rs"]
 mod attack_mode_content_tests;
 #[cfg(test)]
+#[path = "bundle_pose_tests.rs"]
+mod bundle_pose_tests;
+#[cfg(test)]
+#[path = "bundle_reservation_tests.rs"]
+mod bundle_reservation_tests;
+#[cfg(test)]
 #[path = "character_loadout_wire_tests.rs"]
 mod character_loadout_wire_tests;
 #[path = "host_named_level.rs"]
@@ -166,6 +172,7 @@ pub(crate) use lifecycle_world_cpu::install_world_cpu;
 pub(crate) use lifecycle_world_cpu::{
     install_world_cpu_with_models, is_region_companion, start_installed_presentation_animations,
 };
+pub(crate) use lifecycle_world_entities::level_spawn_points;
 pub(crate) use lifecycle_world_handles::{
     WorldInstallHandles, WorldInstallProducts, bind_installed_first_player,
     install_world_gravity_and_nav,
@@ -198,7 +205,7 @@ pub(crate) const FRONTEND_CLEAR_COLOR: render::ClearColor = render::ClearColor {
     a: 1.0,
 };
 
-fn level_source_for_load_entry(entry: &LevelLoadEntry) -> LevelSource {
+pub(in crate::startup) fn level_source_for_load_entry(entry: &LevelLoadEntry) -> LevelSource {
     if let Some(id) = entry.catalog_id.as_ref() {
         LevelSource::Catalog(id.clone())
     } else {
@@ -389,7 +396,8 @@ fn failed_level_label(entry: &LevelLoadEntry) -> String {
 pub(crate) mod tests {
     pub(super) use super::lifecycle_test_fixtures::descriptor;
     pub(crate) use super::lifecycle_test_fixtures::{
-        connect_test_app_as_client, drop_in_flight_load, install_capture_world,
+        connect_test_app_as_client, declare_fluids, drop_in_flight_load, install_capture_world,
         install_descriptor_world, level_world, runtime_audience_manifest, script_ctx, test_app,
     };
+    pub(crate) use super::seam_test_fixtures::load_entry;
 }

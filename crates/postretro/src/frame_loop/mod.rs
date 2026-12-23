@@ -3,7 +3,7 @@
 
 mod mirror_content;
 pub(crate) mod named_drains;
-mod planar;
+pub(crate) mod planar;
 mod prologue;
 mod streaming_step;
 

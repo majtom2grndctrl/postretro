@@ -711,7 +711,7 @@ fn install_range_errors_use_the_existing_boot_and_runtime_failure_routes() {
         .find("render::validate_level_geometry_ranges(")
         .unwrap();
     let collision = install
-        .find("crate::collision::CollisionWorld::from_level(")
+        .find("crate::level_load::LevelCollision::from_level(")
         .unwrap();
     for mutation in [
         "self.view_feel_state =",

@@ -143,6 +143,17 @@ impl PlanarRenderPreparation {
         };
     }
 
+    /// Take `settled`, the mirror another instance settled for the level this
+    /// one just installed, its selection history included. The crop switch
+    /// stays this one's, as across an install.
+    pub(crate) fn adopt(&mut self, settled: Self) {
+        *self = Self {
+            #[cfg(any(test, feature = "capture", feature = "dev-tools"))]
+            crop: self.crop,
+            ..settled
+        };
+    }
+
     /// Drop the level's candidates and mirror state at unload.
     pub(crate) fn clear(&mut self) {
         *self = Self::default();

@@ -329,8 +329,10 @@ impl Level {
             )
         };
         // The windowed install's post-install wiring (`lifecycle.rs`).
-        app.collision_world =
-            crate::collision::CollisionWorld::from_level(&world).expect("static collision builds");
+        let collision =
+            crate::level_load::LevelCollision::from_level(&world).expect("static collision builds");
+        app.collision_world = collision.static_world;
+        app.kinematic_mover_colliders = collision.movers;
         crate::runtime_teleporters::bind_loaded_teleporters(
             &mut app.collision_world.teleporters,
             &ctx.registry.borrow(),
@@ -344,7 +346,6 @@ impl Level {
         app.ghost_links
             .bind_styles(&world, &ctx.data_registry.borrow().ghost_styles);
         app.rebuild_active_system_reaction_bindings();
-        app.kinematic_mover_colliders = products.mover_colliders;
         app.kinematic_mover_tick_states = products.mover_tick_states;
         app.trigger_bindings = products.trigger_bindings;
         app.teleporter_bindings = products.teleporter_bindings;

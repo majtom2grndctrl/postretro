@@ -22,7 +22,7 @@ use postretro_entities::EntityRegistry;
 use postretro_entities::Transform;
 use postretro_entities::components::weapon::{ReloadFeedbackConsumer, WeaponComponent};
 
-use crate::collision::CollisionWorld;
+use crate::level_load::LevelCollision;
 use crate::movement::MovementInput;
 use crate::scripting_systems::fog_volume_bridge::FogVolumeBridge;
 use crate::scripting_systems::hit_zones::HitZoneStore;
@@ -161,8 +161,11 @@ fn run_headless_inner(
     }
     let nav_graph = install_world_gravity_and_nav(&world, &script_ctx);
 
-    let mut collision_world =
-        CollisionWorld::from_level(&world).context("static collision mesh rejected")?;
+    let LevelCollision {
+        static_world: mut collision_world,
+        movers: mover_colliders,
+        ..
+    } = LevelCollision::from_level(&world).context("static collision mesh rejected")?;
     // Built from the level's records exactly as the windowed install builds them,
     // resolving fluid names against the drained manifest's declarations.
     let environment_fluids = postretro_combat_model::FluidMovementTable::from_registry(
@@ -293,7 +296,6 @@ fn run_headless_inner(
         &light_bridge,
         &mut script_ctx.registry.borrow_mut(),
     );
-    let mover_colliders = products.mover_colliders;
     let mut mover_tick_states = products.mover_tick_states;
     let mut nav_graph = nav_graph;
     if let Some(graph) = nav_graph.as_mut() {

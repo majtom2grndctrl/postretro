@@ -5,7 +5,7 @@
 use super::lifecycle_world_cpu::WorldInstallState;
 use super::*;
 use crate::scripting::builtins::data_archetype::projectile_presentation_assets;
-use crate::scripting::builtins::player_spawn::{first_player_spawn_order, standing_position};
+use crate::scripting::builtins::player_spawn::{first_spawn_pose, warn_malformed_coop_only};
 use crate::scripting::builtins::{
     apply_data_archetype_dispatch, filter_out_client_host_replicated_placements,
     movement_descriptor_mesh_models, spawn_from_player_starts_with_carried_loadout,
@@ -104,6 +104,7 @@ pub(super) fn spawn_boot_pawn(handles: &WorldInstallHandles<'_>, state: &mut Wor
     // pawn, and the host gives joiners the free ones.
     let first_player = if handles.suppress_boot_pawn {
         log::info!("[Loader] connected client: deferring player spawn to host baseline");
+        warn_malformed_coop_only(spawn_points);
         None
     } else if !spawn_points.is_empty() {
         spawn_from_player_starts_with_carried_loadout(
@@ -132,18 +133,12 @@ pub(super) fn spawn_boot_pawn(handles: &WorldInstallHandles<'_>, state: &mut Wor
     // Camera pose: where a pawn stands at the first player's spawn, seeded
     // regardless of spawn success (a connected client holds it until the
     // net baseline arms its pawn).
-    let camera_spawn = first_player.map(|spawned| spawned.placement).or_else(|| {
-        first_player_spawn_order(spawn_points)
-            .first()
-            .map(|&(index, _)| index)
-    });
-    let first_spawn: Option<(Vec3, Vec3)> = camera_spawn.map(|index| {
-        let spawn = &spawn_points[index];
-        (
-            standing_position(spawn, descriptors, agent_params),
-            spawn.angles,
-        )
-    });
+    let first_spawn = first_spawn_pose(
+        spawn_points,
+        first_player.map(|spawned| spawned.placement),
+        descriptors,
+        agent_params,
+    );
 
     state.first_player = first_player;
     state.first_spawn = first_spawn;

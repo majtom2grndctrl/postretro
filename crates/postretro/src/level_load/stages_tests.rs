@@ -722,7 +722,7 @@ fn renderer_less_dispatch_yields_a_prep_only_bundle() {
     // tiers.
     assert_eq!(bundle.tiers, gpu.tiers);
     assert!(
-        bundle.collision.triangle_count() > 0,
+        bundle.collision.static_world.triangle_count() > 0,
         "the quad's collision"
     );
     assert!(

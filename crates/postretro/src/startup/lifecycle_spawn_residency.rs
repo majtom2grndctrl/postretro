@@ -2,25 +2,11 @@
 //! Settling drains the presented pose's set.
 //! See: context/lib/boot_sequence.md §3 · context/lib/rendering_pipeline.md §4
 
-use glam::Vec3;
-
 use crate::App;
 use crate::session::level_streaming::CommitStreaming;
 use crate::streaming::load::LoadRank;
 
 impl App {
-    /// The followed local pawn's eye at install, `None` when no pawn is
-    /// followed (a pawnless fly camera, a client awaiting its pawn). Install
-    /// carries no reconcile history, so no presentation offset.
-    pub(super) fn followed_pawn_eye(&self) -> Option<Vec3> {
-        self.session.as_ref().and_then(|session| {
-            crate::local_pawn_eye_position(
-                &session.scripting.script_ctx.registry.borrow(),
-                Vec3::ZERO,
-            )
-        })
-    }
-
     /// Creates the level's streaming sessions at install. Nothing is read
     /// here; Settling's drains make the presented pose's set resident. A
     /// failure is fatal, as it is for the frame's streaming step.

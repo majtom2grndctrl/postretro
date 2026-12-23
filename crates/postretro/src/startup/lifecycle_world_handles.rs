@@ -35,8 +35,6 @@ pub(crate) fn install_world_gravity_and_nav(
 /// nav graph produced by [`install_world_gravity_and_nav`] and the handles it
 /// passed in (populated registry, collision world, hit-zone store).
 pub(crate) struct WorldInstallProducts {
-    /// Static colliders for every loaded kinematic mover.
-    pub(crate) mover_colliders: Vec<crate::collision::moving::MoverCollider>,
     /// Spawned mover entity ids aligned with `KinematicGeometry::movers`.
     /// A failed all-or-nothing mover spawn returns an empty vector.
     pub(crate) spawned_mover_entities: Vec<postretro_entities::registry::EntityId>,
@@ -47,13 +45,9 @@ pub(crate) struct WorldInstallProducts {
     /// Host-only trigger-pool outcome retained by `App` for diagnostics and
     /// tests. Connected clients receive the default empty report.
     pub(crate) trigger_pool_report: TriggerPoolInstallReport,
-    /// A fresh, empty mover tick-state table. Not an install product — it is
-    /// caller-owned per-tick state — returned only so the headless batch runner
-    /// has one to hand `simulate_tick` without reaching into `App` (the windowed
-    /// `App` field is its own `MoverTickStateTable::default()` and ignores this).
-    /// The headless driver (`observability::driver`) is the sole reader, so the
-    /// field is dead only in a build without that feature.
-    #[cfg_attr(not(feature = "observability"), allow(dead_code))]
+    /// The mover tick-state table the caller ticks from, holding each mover's
+    /// spawn-state pose: what an arrival, a hint and a promotion test against
+    /// until the first mover tick. Empty when the mover spawn failed.
     pub(crate) mover_tick_states: crate::kinematic_mover::MoverTickStateTable,
     /// Where a pawn stands at the first player's `player_spawn`, plus that
     /// spawn's engine-convention YXZ angles (x=pitch, y=yaw), for the windowed

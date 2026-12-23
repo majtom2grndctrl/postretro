@@ -7,8 +7,8 @@ use std::path::PathBuf;
 
 use postretro_level_loader::LevelWorld;
 
-use super::{LevelBundle, LevelTiers, PreparedPresentation};
-use crate::collision::CollisionWorld;
+use super::{LevelBundle, LevelCollision, LevelTiers, PreparedPresentation};
+use crate::app::held_bundle_view::BundleView;
 use crate::render::{LevelSetId, ModelCacheCommit};
 use crate::session::level_streaming::CommitStreaming;
 use postretro_renderer::GpuCreationCounts;
@@ -41,7 +41,7 @@ impl From<CheckedLevelBundle> for CommitBundle {
 /// Past the checks the commit cannot fail.
 pub(crate) struct CheckedLevelBundle {
     pub(crate) world: LevelWorld,
-    pub(crate) collision: CollisionWorld,
+    pub(crate) collision: LevelCollision,
     pub(crate) presentation: PreparedPresentation,
     pub(crate) tiers: LevelTiers,
     pub(crate) prm_cache_root: PathBuf,
@@ -52,6 +52,8 @@ pub(crate) struct CheckedLevelBundle {
     /// snapshot or streaming into it already; `None` for a renderer-less
     /// commit.
     pub(crate) streaming: Option<CommitStreaming>,
+    /// What the bundle's held view kept: the commit takes its planar mirror.
+    pub(crate) view: BundleView,
 }
 
 /// One commit's report. The commit creates no GPU object of its own; what

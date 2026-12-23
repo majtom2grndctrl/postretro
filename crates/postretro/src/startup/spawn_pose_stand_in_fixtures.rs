@@ -245,6 +245,16 @@ impl ClientView {
         self.app.enter_installed_level_settling();
     }
 
+    /// The level the next [`Self::commit`] installs, and its load.
+    pub(super) fn loaded(&self) -> (postretro_level_loader::LevelWorld, InFlightLevelLoad) {
+        let load = self
+            .app
+            .level_load
+            .clone()
+            .unwrap_or_else(uncatalogued_load);
+        (client_world(&self.points), load)
+    }
+
     /// The stand-in install takes without a matching hint: this client's
     /// first `player_spawn`, standing.
     pub(super) fn first_spawn_pose(&self) -> PresentedPose {

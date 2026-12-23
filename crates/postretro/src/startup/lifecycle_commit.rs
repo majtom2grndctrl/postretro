@@ -47,7 +47,8 @@ impl App {
     ///    `LevelLoadFailure`, with nothing else changed and no parity
     ///    published.
     /// 2. Identity: environment volumes, the planar verdict, the level tags,
-    ///    then parity, the join seed and the relevel id (pin P14).
+    ///    then parity, the join seed and the relevel id (pin P14); then the
+    ///    planar mirror the bundle's held view settled, if any walked it.
     /// 3. Segment A: gravity and navigation.
     /// 4. The renderer stage: publish the set, enter its models' offers in
     ///    the cache, apply the planar verdict, read the light seed. A
@@ -98,8 +99,10 @@ impl App {
             prm_cache_root,
             set,
             streaming,
+            view,
         } = checked;
         self.install_level_identity(&world);
+        self.adopt_bundle_mirror(&world, view);
         let script_ctx = self.install_level_segment_a(&world);
         let mut report = LevelCommitReport::default();
         match set {
@@ -165,6 +168,8 @@ impl App {
             tiers,
             prm_cache_root,
             set,
+            entry: _,
+            view,
         } = bundle;
         match self.check_level_commit(&world, &set, streaming) {
             Ok(checks) => Ok(CheckedLevelBundle {
@@ -175,6 +180,7 @@ impl App {
                 prm_cache_root,
                 set: checks.set,
                 streaming: checks.streaming,
+                view,
             }),
             Err(failure) => {
                 // Nothing commits: the bundle's own set goes with it.

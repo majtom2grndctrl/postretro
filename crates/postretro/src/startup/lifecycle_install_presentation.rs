@@ -27,48 +27,25 @@ pub(super) enum LevelSounds {
 }
 
 impl App {
-    /// Camera at the stand-in (a connected client's matching spawn-pose hint,
-    /// else the first spawn), the `--start-pose` probe, then the presented
-    /// pose.
+    /// Place the camera at the pose the installed level's entry resolves to
+    /// ([`EntryPose`](crate::startup::entry_pose::EntryPose)), spending the
+    /// one-shots it took: a connected client's hint naming this install, and
+    /// `--start-pose`, which also moves the local pawn.
     pub(super) fn install_level_camera_pose(&mut self, first_spawn: Option<(Vec3, Vec3)>) {
-        // A connected client's hint naming this install is the eye, yaw and
-        // pitch its pawn spawns with, so it replaces the first spawn. Else
-        // teleport the camera to the first player spawn (or the geometry
-        // center when the map has none). Independent of spawn success.
-        if let Some(hint) = self.take_install_spawn_pose_hint() {
-            self.camera.position = hint.position;
-            self.camera.yaw = hint.yaw;
-            self.camera.pitch = hint.pitch;
-        } else if let Some((pos, angles)) = first_spawn {
-            self.camera.position = pos;
-            // angles is engine-convention radians (YXZ): x=pitch, y=yaw.
-            self.camera.yaw = angles.y;
-            self.camera.pitch = angles.x;
-        } else if let Some(world) = self.level.as_ref() {
-            // Fallback when no player_spawn: center on level geometry.
-            self.camera.position = world.spawn_position();
+        let entry = self.installed_entry_pose(first_spawn);
+        if entry.hint.is_some() {
+            self.spend_install_spawn_pose_hint();
         }
-        // `--start-pose` moves the local pawn (or, pawnless, the fly camera)
-        // to a checked-in measurement probe instead of the map spawn, on the
-        // session's first gameplay install only. A frontend backdrop install
-        // (menu on the stack) leaves the pose for the map the player picks.
-        let start_pose = if self.frontend_menu_is_present() {
-            None
-        } else {
-            self.session_boot_config.take_start_pose()
-        };
         // Whether the start pose moved the local pawn: what a camera route's
         // record says held it, since a pawnless session places the camera only.
-        let start_pose_moved_pawn = if let Some(pose) = start_pose {
+        let start_pose_moved_pawn = if let Some(pose) = entry.start_pose {
+            let _ = self.session_boot_config.take_start_pose();
             let moved = self.session.as_ref().is_some_and(|session| {
                 crate::startup::start_pose::place_local_pawn(
                     &mut session.scripting.script_ctx.registry.borrow_mut(),
                     pose,
                 )
             });
-            self.camera.position = pose.position;
-            self.camera.yaw = pose.yaw;
-            self.camera.pitch = pose.pitch;
             log::info!(
                 "[Startup] start pose {:?} yaw {:.1}° pitch {:.1}° ({})",
                 pose.position,
@@ -82,15 +59,11 @@ impl App {
         };
         #[cfg(not(feature = "dev-tools"))]
         let _ = start_pose_moved_pawn;
-        // Put the camera at the followed local pawn's eye (the point every tick
-        // moves it to), else leave it where the start pose placed it, then move
-        // it to the presented pose: that spawn pose, or the menu pose when the
-        // frontend menu is up. Both interpolation endpoints hold it, so a frame
-        // before the first tick renders from the pose Settling made resident,
-        // and the first tick blends from it rather than from the pawn's origin
-        // or the previous level's pose.
-        self.camera.position = self.followed_pawn_eye().unwrap_or(self.camera.position);
-        self.place_camera_at_presented_pose();
+        // Both interpolation endpoints hold the pose too, so a frame before the
+        // first tick renders from the pose Settling made resident, and the
+        // first tick blends from it rather than from the pawn's origin or the
+        // previous level's pose.
+        self.hold_camera_at(entry.resolve());
         // A camera route checks its bake against the session's first
         // gameplay level and arms; the pawn and its camera stay as placed.
         #[cfg(feature = "dev-tools")]

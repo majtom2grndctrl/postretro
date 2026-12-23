@@ -14,6 +14,7 @@ mod area_lights_surface_tests;
 #[cfg(test)]
 mod assist_rebind_tests;
 pub(crate) mod audio_profile;
+mod bundle_pose;
 pub(crate) mod camera_route_flags;
 #[cfg(test)]
 mod camera_route_gate_tests;
@@ -31,6 +32,7 @@ pub(crate) mod data_script_staleness;
 mod e16_content_tests;
 #[cfg(test)]
 mod emissive_volumes_surface_tests;
+mod entry_pose;
 pub(crate) mod environment_install;
 pub(crate) mod first_launch_hold;
 #[cfg(test)]

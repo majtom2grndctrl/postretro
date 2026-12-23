@@ -5,7 +5,10 @@
 
 use super::lifecycle_world_cpu::WorldInstallState;
 use super::*;
+use crate::scripting::builtins::player_spawn::{active_spawn_set, warn_spawn_set_fallback};
 use crate::scripting::builtins::{PLAYER_START_CLASSNAME, apply_classname_dispatch};
+use crate::scripting::map_entity::MapEntity;
+use postretro_level_loader::LevelWorld;
 
 pub(super) fn reset_presentation_context(handles: &WorldInstallHandles<'_>) {
     let script_ctx = handles.script_ctx;
@@ -78,19 +81,28 @@ pub(super) fn spawn_volumes_and_links(handles: &mut WorldInstallHandles<'_>) {
     }
 }
 
-/// The caller commits the static collision world (built and validated before
-/// any install mutation) ahead of this stage.
+/// Spawn the level's movers and publish the pose each stands at, before any
+/// pawn spawns. The caller commits the level's collision (built and validated
+/// before any install mutation) ahead of this stage.
 pub(super) fn spawn_movers(handles: &mut WorldInstallHandles<'_>, state: &mut WorldInstallState) {
     let script_ctx = handles.script_ctx;
     let world = handles.world;
-    state.mover_colliders = crate::runtime_movers::build_loaded_mover_colliders(world);
     state.spawned_mover_entities = if !world.kinematic_geometry.movers.is_empty() {
         let mut registry = script_ctx.registry.borrow_mut();
-        match crate::runtime_movers::spawn_loaded_kinematic_movers(
-            &mut registry,
-            world,
-            handles.mover_auto_close_ms,
-        ) {
+        let geometry = &world.kinematic_geometry;
+        let auto_close_ms = handles.mover_auto_close_ms;
+        let spawned = crate::runtime_movers::SpawnStateMovers::resolve(geometry, auto_close_ms)
+            .and_then(|movers| {
+                let spawned = crate::runtime_movers::spawn_resolved_movers(
+                    &mut registry,
+                    geometry,
+                    &movers,
+                    auto_close_ms,
+                )?;
+                movers.publish(&spawned, &mut state.mover_tick_states);
+                Ok(spawned)
+            });
+        match spawned {
             Ok(spawned) => {
                 log::info!(
                     "[Loader] spawned {} kinematic mover entity/entities",
@@ -114,14 +126,38 @@ pub(super) fn partition_placements(
     handles: &WorldInstallHandles<'_>,
     state: &mut WorldInstallState,
 ) {
-    let world = handles.world;
-    let all_entities: Vec<crate::scripting::map_entity::MapEntity> = world
+    let level_spawn_points = level_spawn_points(handles.world);
+    // Arrival, respawn and joiners choose within the active set: the
+    // level-start spawns, or Continue's checkpoint's.
+    let checkpoint = handles.spawn_checkpoint.as_deref();
+    warn_spawn_set_fallback(
+        &level_spawn_points,
+        checkpoint,
+        handles.spawn_checkpoint_seam,
+    );
+    state.spawn_points = active_spawn_set(&level_spawn_points, checkpoint);
+    state.level_spawn_points = level_spawn_points;
+    state.map_entities = placements(handles.world, |classname| {
+        classname != PLAYER_START_CLASSNAME && !is_region_companion(classname)
+    });
+}
+
+/// Every `player_spawn` of `world`, in map order: what a pose resolves over
+/// before anything of the level spawns, and what the install retains.
+pub(crate) fn level_spawn_points(world: &LevelWorld) -> Vec<MapEntity> {
+    placements(world, |classname| classname == PLAYER_START_CLASSNAME)
+}
+
+/// `world`'s placements whose classname `keeps` answers for, in map order, each
+/// with its map ordinal.
+fn placements(world: &LevelWorld, keeps: impl Fn(&str) -> bool) -> Vec<MapEntity> {
+    world
         .map_entities
         .iter()
-        .cloned()
         .enumerate()
+        .filter(|(_, record)| keeps(&record.classname))
         .map(|(index, record)| {
-            let mut entity = crate::scripting::map_entity::MapEntity::from(record);
+            let mut entity = MapEntity::from(record.clone());
             // Unreachable from level data: `map_entities` is exactly the
             // MapEntity section's entries, whose count the section stores as
             // a u32 (`MapEntitySection::from_bytes`), so every ordinal fits.
@@ -129,20 +165,7 @@ pub(super) fn partition_placements(
                 Some(u32::try_from(index).expect("PRL map-entity ordinal fits u32"));
             entity
         })
-        .collect();
-    let (level_spawn_points, map_entities): (Vec<_>, Vec<_>) = all_entities
-        .into_iter()
-        .filter(|entity| !is_region_companion(&entity.classname))
-        .partition(|e| e.classname == PLAYER_START_CLASSNAME);
-    // Arrival, respawn and joiners choose within the active set: the
-    // level-start spawns, or Continue's checkpoint's.
-    state.spawn_points = crate::scripting::builtins::player_spawn::spawn_set_for(
-        &level_spawn_points,
-        handles.spawn_checkpoint.as_deref(),
-        handles.spawn_checkpoint_seam,
-    );
-    state.level_spawn_points = level_spawn_points;
-    state.map_entities = map_entities;
+        .collect()
 }
 
 /// Dispatch the remaining placements through built-in handlers. The handled set

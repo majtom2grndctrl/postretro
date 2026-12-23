@@ -7,17 +7,21 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use glam::Vec3;
+use postretro_combat_model::CarriedState;
 use postretro_entities::{EntityRegistry, EntityTypeDescriptor};
-use postretro_foundation::{NavAgentParams, Seat};
+use postretro_foundation::{CapsuleParams, NavAgentParams, Seat};
 use postretro_net::wire::{ServerControlMessage, SpawnPoseHint};
 use postretro_sim::placement_occupancy::PlacementSite;
+use postretro_sim::sim::player_life::SpawnedBody;
 
+use crate::local_eye::body_eye;
 use crate::netcode::SeatTable;
 use crate::scripting::builtins::data_archetype::{find_descriptor, spawn_origin_shift};
 use crate::scripting::builtins::player_spawn::{
     joinable_sites, spawn_descriptor, standing_position,
 };
 use crate::scripting::map_entity::MapEntity;
+use crate::seam_crossing::SeamSpawnArrival;
 use postretro_net::transport::NetServer;
 
 /// Eye position plus yaw and pitch, radians in engine convention (YXZ: the
@@ -41,7 +45,7 @@ pub(crate) struct UnbackedSpawn {
     pub(crate) single_use: bool,
     /// A seam crossing's arrival this pose comes from: participation entry
     /// applies its motion and latch, and promotion re-tests its fit.
-    pub(crate) arrival: Option<crate::seam_crossing::SeamSpawnArrival>,
+    pub(crate) arrival: Option<SeamSpawnArrival>,
 }
 
 /// Where a seat spawns, as resolved and recorded.
@@ -113,20 +117,53 @@ impl<'a> SpawnPlacements<'a> {
     }
 
     /// The pose a pawn spawned at `map_index` presents: its standing position
-    /// plus its class's eye height, facing the placement's yaw and pitch.
-    fn pose_at(&self, map_index: usize) -> Option<SpawnPose> {
+    /// raised to the eye of the body `carried` spawns in (its life state may
+    /// crouch it), facing the placement's yaw and pitch.
+    fn pose_at(&self, map_index: usize, carried: Option<&CarriedState>) -> Option<SpawnPose> {
         let spawn = self.spawn_points.get(map_index)?;
-        let eye_height = spawn_descriptor(spawn, self.descriptors)?
-            .movement
-            .as_ref()
-            .map_or(0.0, |movement| movement.capsule.eye_height);
+        let descriptor = spawn_descriptor(spawn, self.descriptors)?;
+        let standing = standing_position(spawn, self.descriptors, self.agent_params);
         Some(SpawnPose {
-            eye: standing_position(spawn, self.descriptors, self.agent_params)
-                + Vec3::Y * eye_height,
+            eye: SpawnedBody::of(descriptor, carried).map_or(standing, |body| {
+                body_eye(body.centre(standing), &body.capsule)
+            }),
             yaw: spawn.angles.y,
             pitch: spawn.angles.x,
         })
     }
+
+    /// The capsule a pawn of `class` spawns with from `carried`; `None` for a
+    /// class with no movement.
+    fn spawned_capsule(
+        &self,
+        class: &str,
+        carried: Option<&CarriedState>,
+    ) -> Option<CapsuleParams> {
+        SpawnedBody::of(find_descriptor(self.descriptors, class)?, carried).map(|body| body.capsule)
+    }
+
+    /// Whether a seam arrival's capsule, in place of `spawned`, fits the
+    /// placements' world and every live pawn. With no world supplied, or no
+    /// capsule, it fits.
+    fn arrival_fits(
+        &self,
+        arrival: &SeamSpawnArrival,
+        spawned: &Option<CapsuleParams>,
+        registry: &EntityRegistry,
+    ) -> bool {
+        let (Some(world), Some(spawned)) = (self.arrival_world.as_ref(), spawned) else {
+            return true;
+        };
+        arrival.fits(world, registry, None, spawned)
+    }
+}
+
+fn warn_blocked_seat_arrival(arrival: &SeamSpawnArrival, seat: Seat) {
+    crate::seam_crossing::warn_fallback(
+        &arrival.seam,
+        crate::seam_crossing::ArrivalFallback::Blocked,
+        &format!("seat {}", seat.0),
+    );
 }
 
 impl ResolvedSpawn {
@@ -152,30 +189,29 @@ impl ResolvedSpawn {
 
     /// The placement a net-slot spawn materializes this pawn from. A
     /// placement-backed spawn borrows its `player_spawn`. An unbacked one is a
-    /// synthetic placement whose standing position puts the eye at the pose
-    /// and whose angles carry its yaw and pitch; `None` when its class is not
-    /// registered.
+    /// synthetic placement whose spawned body, in the posture `carried` gives
+    /// it, puts the eye at the pose, and whose angles carry its yaw and pitch;
+    /// `None` when its class is not registered.
     pub(crate) fn spawn_placement<'a>(
         &self,
         spawn_points: &'a [MapEntity],
         descriptors: &[EntityTypeDescriptor],
         agent_params: Option<NavAgentParams>,
+        carried: Option<&CarriedState>,
     ) -> Option<Cow<'a, MapEntity>> {
         match self {
             Self::Placement { map_index, .. } => spawn_points.get(*map_index).map(Cow::Borrowed),
             Self::Unbacked(unbacked) => {
                 let descriptor = find_descriptor(descriptors, &unbacked.entity_class)?;
-                let eye_height = descriptor
-                    .movement
-                    .as_ref()
-                    .map_or(0.0, |movement| movement.capsule.eye_height);
+                // The eye of a body standing at the origin.
+                let eye = SpawnedBody::of(descriptor, carried).map_or(Vec3::ZERO, |body| {
+                    body_eye(body.centre(Vec3::ZERO), &body.capsule)
+                });
                 let pose = unbacked.pose;
                 Some(Cow::Owned(MapEntity {
                     map_ordinal: None,
                     classname: "player_spawn".to_string(),
-                    origin: pose.eye
-                        - Vec3::Y * eye_height
-                        - spawn_origin_shift(descriptor, agent_params),
+                    origin: pose.eye - eye - spawn_origin_shift(descriptor, agent_params),
                     angles: Vec3::new(pose.pitch, pose.yaw, 0.0),
                     key_values: [("entity_class".to_string(), unbacked.entity_class.clone())]
                         .into_iter()
@@ -199,7 +235,7 @@ pub(crate) struct SpawnPoseResolver {
     /// Remote seats' seam arrivals for the installed level, each offered
     /// before any player start until the seat's first spawn consumes it, or
     /// its arrival is found blocked. Level-scoped.
-    seam_offers: BTreeMap<Seat, crate::seam_crossing::SeamSpawnArrival>,
+    seam_offers: BTreeMap<Seat, SeamSpawnArrival>,
 }
 
 /// The spawn promotion materializes, and whether its client's hint must be
@@ -259,12 +295,59 @@ impl SpawnPoseResolver {
         registry: &EntityRegistry,
         placements: &SpawnPlacements<'_>,
     ) -> Option<ResolvedSpawn> {
-        self.awaiting_resolution.remove(&seat);
-        if let Some(spawn) = self.seam_spawn(seat, seats, registry, placements) {
-            seats.release_placement(seat);
-            self.resolved.insert(seat, spawn.clone());
-            return Some(spawn);
+        let (spawn, blocked) = self.resolve_silently(seat, seats, registry, placements);
+        if let Some(arrival) = blocked {
+            warn_blocked_seat_arrival(&arrival, seat);
         }
+        spawn
+    }
+
+    /// Resolve `bound` seats, in seat order, over a level no install has
+    /// reached yet, reserving the start each takes: the seats' assignments are
+    /// sticky, so the install's own resolution of the same level finds them.
+    /// `offers` is what the install will offer. It spends none and warns of no
+    /// blocked one: the install offers and tests every arrival again.
+    // Its caller is the level entry's settle before the commit.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn reserve(
+        &mut self,
+        offers: BTreeMap<Seat, SeamSpawnArrival>,
+        bound: &[Seat],
+        seats: &mut SeatTable,
+        registry: &EntityRegistry,
+        placements: &SpawnPlacements<'_>,
+    ) -> Vec<(Seat, ResolvedSpawn)> {
+        self.seam_offers = offers;
+        let mut bound = bound.to_vec();
+        bound.sort_unstable();
+        bound
+            .into_iter()
+            .filter_map(|seat| {
+                let (spawn, _) = self.resolve_silently(seat, seats, registry, placements);
+                Some((seat, spawn?))
+            })
+            .collect()
+    }
+
+    /// [`Self::resolve`], returning the seam arrival it found blocked rather
+    /// than warning.
+    fn resolve_silently(
+        &mut self,
+        seat: Seat,
+        seats: &mut SeatTable,
+        registry: &EntityRegistry,
+        placements: &SpawnPlacements<'_>,
+    ) -> (Option<ResolvedSpawn>, Option<SeamSpawnArrival>) {
+        self.awaiting_resolution.remove(&seat);
+        let blocked = match self.seam_spawn(seat, seats, registry, placements) {
+            Some(Ok(spawn)) => {
+                seats.release_placement(seat);
+                self.resolved.insert(seat, spawn.clone());
+                return (Some(spawn), None);
+            }
+            Some(Err(arrival)) => Some(arrival),
+            None => None,
+        };
         if let Some(unbacked) = self
             .unbacked_source
             .as_ref()
@@ -273,9 +356,12 @@ impl SpawnPoseResolver {
             seats.release_placement(seat);
             let spawn = ResolvedSpawn::Unbacked(unbacked);
             self.resolved.insert(seat, spawn.clone());
-            return Some(spawn);
+            return (Some(spawn), blocked);
         }
-        self.resolve_placement(seat, seats, registry, placements)
+        (
+            self.resolve_placement(seat, seats, registry, placements),
+            blocked,
+        )
     }
 
     /// Resolve `seat` on `level`, republish respawn's reservations and send
@@ -319,12 +405,13 @@ impl SpawnPoseResolver {
                 arrival: Some(arrival),
                 entity_class,
                 ..
-            })) if !Self::arrival_fits(arrival, entity_class, registry, placements) => {
-                crate::seam_crossing::warn_fallback(
-                    &arrival.seam,
-                    crate::seam_crossing::ArrivalFallback::Blocked,
-                    &format!("seat {}", seat.0),
-                );
+            })) if !placements.arrival_fits(
+                arrival,
+                &placements.spawned_capsule(entity_class, seats.carried_state(seat)),
+                registry,
+            ) =>
+            {
+                warn_blocked_seat_arrival(arrival, seat);
                 self.seam_offers.remove(&seat);
                 self.resolved.remove(&seat);
                 self.resolve_placement(seat, seats, registry, placements)?
@@ -351,7 +438,7 @@ impl SpawnPoseResolver {
         let map_index = seats.assign_joiner_placement(registry, seat, &placements.sites)?;
         let spawn = ResolvedSpawn::Placement {
             map_index,
-            pose: placements.pose_at(map_index)?,
+            pose: placements.pose_at(map_index, seats.carried_state(seat))?,
         };
         self.resolved.insert(seat, spawn.clone());
         Some(spawn)
@@ -433,23 +520,20 @@ impl SpawnPoseResolver {
     }
 
     /// The installed level's remote seam arrivals, replacing any before.
-    pub(crate) fn set_seam_offers(
-        &mut self,
-        offers: BTreeMap<Seat, crate::seam_crossing::SeamSpawnArrival>,
-    ) {
+    pub(crate) fn set_seam_offers(&mut self, offers: BTreeMap<Seat, SeamSpawnArrival>) {
         self.seam_offers = offers;
     }
 
     /// `seat`'s seam arrival as an unbacked spawn of the class of the start
     /// it would otherwise take, or `None` with no offer. An arrival blocked
-    /// now warns once and is consumed: the seat's spawn falls back to a start.
+    /// now is consumed and handed back: the seat's spawn falls back to a start.
     fn seam_spawn(
         &mut self,
         seat: Seat,
         seats: &mut SeatTable,
         registry: &EntityRegistry,
         placements: &SpawnPlacements<'_>,
-    ) -> Option<ResolvedSpawn> {
+    ) -> Option<Result<ResolvedSpawn, SeamSpawnArrival>> {
         let arrival = self.seam_offers.get(&seat)?.clone();
         let class = seats
             .assign_joiner_placement(registry, seat, &placements.sites)
@@ -465,55 +549,21 @@ impl SpawnPoseResolver {
                     .to_owned()
             })?;
         seats.release_placement(seat);
-        if !Self::arrival_fits(&arrival, &class, registry, placements) {
-            crate::seam_crossing::warn_fallback(
-                &arrival.seam,
-                crate::seam_crossing::ArrivalFallback::Blocked,
-                &format!("seat {}", seat.0),
-            );
+        let spawned = placements.spawned_capsule(&class, seats.carried_state(seat));
+        if !placements.arrival_fits(&arrival, &spawned, registry) {
             self.seam_offers.remove(&seat);
-            return None;
+            return Some(Err(arrival));
         }
-        let capsule = find_descriptor(placements.descriptors, &class)?
-            .movement
-            .as_ref()?
-            .capsule
-            .clone();
-        let eye_height = arrival
-            .motion
-            .crouched_capsule
-            .as_ref()
-            .map_or(capsule.eye_height, |crouched| crouched.eye_height);
-        Some(ResolvedSpawn::Unbacked(UnbackedSpawn {
+        Some(Ok(ResolvedSpawn::Unbacked(UnbackedSpawn {
             pose: SpawnPose {
-                eye: arrival.body_point() + Vec3::Y * eye_height,
+                eye: body_eye(arrival.body_point(), arrival.capsule(&spawned?)),
                 yaw: arrival.view_yaw(),
                 pitch: arrival.motion.view_pitch,
             },
             entity_class: class,
             single_use: true,
             arrival: Some(arrival),
-        }))
-    }
-
-    /// Whether a seam arrival's capsule, of `class`, fits the placements'
-    /// world and every live pawn. With no world supplied, it fits.
-    fn arrival_fits(
-        arrival: &crate::seam_crossing::SeamSpawnArrival,
-        class: &str,
-        registry: &EntityRegistry,
-        placements: &SpawnPlacements<'_>,
-    ) -> bool {
-        let Some(world) = placements.arrival_world.as_ref() else {
-            return true;
-        };
-        let Some(capsule) = find_descriptor(placements.descriptors, class)
-            .and_then(|descriptor| descriptor.movement.as_ref())
-            .map(|movement| movement.capsule.clone())
-        else {
-            return true;
-        };
-        arrival.fits(world, registry, None, &capsule)
+        })))
     }
 
     /// No production source exists until a consumer supplies one; tests

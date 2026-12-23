@@ -80,6 +80,20 @@ impl SessionBootConfig {
         }
     }
 
+    /// A config as `--start-pose` would parse `pose`.
+    #[cfg(test)]
+    pub(crate) fn with_start_pose(pose: super::start_pose::StartPose) -> Self {
+        Self {
+            pool_seed_override: None,
+            start_pose: Some(pose),
+        }
+    }
+
+    /// `--start-pose`, while no install has taken it.
+    pub(crate) fn start_pose(&self) -> Option<super::start_pose::StartPose> {
+        self.start_pose
+    }
+
     /// `--start-pose` override, handed out once: only the session's first
     /// gameplay install starts there; later installs use their map spawn.
     pub(crate) fn take_start_pose(&mut self) -> Option<super::start_pose::StartPose> {

@@ -9,8 +9,10 @@
 //! worker and the main-thread install remain only as the tests' oracle.
 //! See: context/lib/boot_sequence.md §2, §4 · context/plans/done/level-load-pipeline/index.md (Staged pipeline)
 
+mod collision;
 mod commit;
 mod coordinator;
+mod entry;
 mod failure;
 mod inputs;
 mod model_cache;
@@ -50,9 +52,13 @@ use postretro_level_loader::{LevelLoadProgress, LoadCancel, LoadPhase};
 
 use crate::load_pool::{CancelToken, GroupRetirement, TaskGroup};
 
+pub(crate) use collision::LevelCollision;
 pub(crate) use commit::{CheckedLevelBundle, CommitBundle, LevelCommitReport, add_creation_counts};
+pub(crate) use entry::BundleLevel;
+#[cfg(test)]
+pub(crate) use entry::LevelEntry;
 pub(crate) use failure::{LevelLoadFailure, LoadStage, PrepKind};
-pub(crate) use inputs::{LevelPrepInputs, LevelTiers};
+pub(crate) use inputs::{LevelPrepInputs, LevelTiers, next_install_descriptors};
 #[cfg(test)]
 pub(crate) use model_cache::ModelCacheUse;
 pub(crate) use model_cache::{ModelMissFallback, ModelOverPredictions};

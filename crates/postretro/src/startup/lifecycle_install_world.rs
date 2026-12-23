@@ -90,7 +90,7 @@ impl App {
         &mut self,
         script_ctx: &postretro_entities::ScriptCtx,
         prm_cache_root: &Path,
-        static_collision: crate::collision::CollisionWorld,
+        collision: crate::level_load::LevelCollision,
         suppress: bool,
         models: super::lifecycle_model_sweep::LevelModels<'_>,
     ) -> WorldInstallProducts {
@@ -117,9 +117,10 @@ impl App {
             source: models,
         };
 
-        // Collision is ready before the first game tick; segment B's mover
-        // build and spawn sweep follow it.
-        self.collision_world = static_collision;
+        // Collision, mover colliders included, is ready before the first game
+        // tick; segment B's mover spawn sweep follows it.
+        self.collision_world = collision.static_world;
+        self.kinematic_mover_colliders = collision.movers;
         let session = self
             .session
             .as_mut()
@@ -166,7 +167,7 @@ impl App {
             spawn_checkpoint_seam: session.saves.spawn_checkpoint_is_seam(),
         };
         let mut first_player_placement = None;
-        let products = install_world_cpu_with_models(
+        let mut products = install_world_cpu_with_models(
             handles,
             &mut self.level_timings,
             model_sweep,
@@ -200,7 +201,7 @@ impl App {
             postretro_sim::nav::install_mover_records(
                 graph,
                 &script_ctx.registry.borrow(),
-                &mut self.kinematic_mover_tick_states,
+                &mut products.mover_tick_states,
             );
         }
         self.ghost_links = crate::ghost_links::GhostLinks::install(
@@ -255,7 +256,7 @@ impl App {
         // The CPU install rebuilt the session's `setState` bindings before
         // `levelLoad` fired, so its writes evaluated at dispatch.
 
-        self.kinematic_mover_colliders = products.mover_colliders;
+        self.kinematic_mover_tick_states = products.mover_tick_states;
         self.trigger_bindings = products.trigger_bindings;
         self.teleporter_bindings = products.teleporter_bindings;
         self.seam_bindings = products.seam_bindings;

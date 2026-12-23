@@ -13,6 +13,7 @@ use postretro_level_format::environment_volumes::{
 };
 use postretro_level_loader::LevelWorld;
 
+use super::lifecycle_test_fixtures::{declare_fluids, fluid};
 use super::tests::{level_world, script_ctx, test_app};
 use crate::App;
 
@@ -105,7 +106,7 @@ fn level_install_builds_environment_volumes_before_parity_digest_and_any_tick() 
     // The sequencer with every stage it calls spliced in at its call.
     let install = super::lifecycle_test_fixtures::install_level_payload_source();
     let collision = install
-        .find("crate::collision::CollisionWorld::from_level(")
+        .find("crate::level_load::LevelCollision::from_level(")
         .expect("install builds static collision");
     let volumes = install
         .find("self.install_environment_volumes(")
@@ -314,34 +315,6 @@ fn two_set_gravity_calls_in_one_turn_leave_the_later_value_and_the_volume_holds(
     assert_eq!(script_ctx(&app).gravity.get(), 1.5);
     assert_eq!(resolve_at(&app, outside).gravity, 1.5);
     assert_eq!(resolve_at(&app, inside).gravity, VOLUME_GRAVITY);
-}
-
-fn fluid(name: &str) -> postretro_foundation::FluidDescriptor {
-    postretro_foundation::FluidDescriptor {
-        name: name.to_string(),
-        viscosity: 2.0,
-        view_tint: [0.1, 0.3, 0.4, 0.35],
-        muffle: 0.8,
-        surface_opacity: 0.6,
-        enter_sound: None,
-        exit_sound: None,
-        fog_distance: None,
-        fog_color: None,
-        wave_period: None,
-        wave_amplitude: 8.0,
-        wave_length: [64.0, 80.0],
-        surface_reflectivity: 1.0,
-        status: None,
-    }
-}
-
-fn declare_fluids(app: &App, names: &[&str]) {
-    script_ctx(app).data_registry.borrow_mut().replace_fluids(
-        postretro_foundation::FluidRegistry::from_declarations(
-            "test",
-            names.iter().map(|name| Ok(fluid(name))),
-        ),
-    );
 }
 
 /// A level with one fluid volume, map entity `source_entity`, naming `fluid`
@@ -1546,12 +1519,12 @@ fn planar_candidates_install_and_refresh_with_local_fluid_reflectivity_and_probe
     app.install_level_payload(level_with_reflecting_pool(), PathBuf::from("baked"))
         .expect("reflecting fixture installs");
     let world = app.level.as_ref().expect("installed level");
-    assert_eq!(app.planar_reflecting_volumes(world), vec![0]);
+    assert_eq!(app.installed_reflecting_volumes(world), vec![0]);
     assert_eq!(app.planar_render.candidate_planes(), 1);
 
     let mut unbound = level_with_reflecting_pool();
     unbound.reflection_probes = None;
-    assert!(app.planar_reflecting_volumes(&unbound).is_empty());
+    assert!(app.installed_reflecting_volumes(&unbound).is_empty());
 
     let mut water = fluid("water");
     water.surface_reflectivity = 0.0;
@@ -1560,7 +1533,7 @@ fn planar_candidates_install_and_refresh_with_local_fluid_reflectivity_and_probe
     );
     app.refresh_environment_fluids();
     assert!(
-        app.planar_reflecting_volumes(app.level.as_ref().expect("installed level"))
+        app.installed_reflecting_volumes(app.level.as_ref().expect("installed level"))
             .is_empty()
     );
     assert_eq!(

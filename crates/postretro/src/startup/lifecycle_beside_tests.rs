@@ -23,6 +23,8 @@ mod frame_fixture;
 mod sh;
 #[path = "lifecycle_beside_streaming_tests.rs"]
 mod streaming;
+#[path = "lifecycle_beside_view_tests.rs"]
+mod view;
 
 pub(in super::super) use frame_fixture::{RunningFrame, running_frame};
 use frame_fixture::{running_frame_beside, running_frame_in};

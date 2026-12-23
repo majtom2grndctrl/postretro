@@ -44,6 +44,17 @@ impl PresentedPose {
     }
 }
 
+impl PresentedPose {
+    /// Whether this pose, a commit's, presents anything but `settled`, the last
+    /// one resolved before that commit: exact on position, yaw and pitch, since
+    /// a settled view covers that pose alone.
+    // The level entry that settles a bundle before its commit asks it.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn differs_from(self, settled: Self) -> bool {
+        self != settled
+    }
+}
+
 /// The menu pose whenever the frontend menu is present, otherwise the spawn
 /// pose install placed. A backdrop install and a co-op client following a
 /// relevel with the menu pushed both take the menu pose; install cannot tell
@@ -62,17 +73,8 @@ impl App {
     /// when one names the install: install's camera step and a hint arriving
     /// during Settling put it on the camera (`spawn_pose_stand_in`).
     pub(crate) fn presented_pose(&self) -> PresentedPose {
-        let menu = self
-            .frontend_menu_is_present()
-            .then(|| {
-                self.session
-                    .as_ref()
-                    .and_then(|session| session.frontend.as_ref())
-                    .map(|frontend| &frontend.camera)
-            })
-            .flatten();
         resolve_presented_pose(
-            menu,
+            self.frontend_menu_camera().as_ref(),
             PresentedPose {
                 position: self.camera.position,
                 yaw: self.camera.yaw,
@@ -81,11 +83,18 @@ impl App {
         )
     }
 
-    /// Install's last camera step: moves the camera to the presented pose and
-    /// holds both interpolation endpoints there, so a frame before the first
-    /// tick renders from it.
-    pub(crate) fn place_camera_at_presented_pose(&mut self) {
-        let pose = self.presented_pose();
+    /// The frontend menu's camera while the menu is present.
+    pub(super) fn frontend_menu_camera(&self) -> Option<MenuCamera> {
+        if !self.frontend_menu_is_present() {
+            return None;
+        }
+        let frontend = self.session.as_ref()?.frontend.as_ref()?;
+        Some(frontend.camera.clone())
+    }
+
+    /// Moves the camera to `pose` and holds both interpolation endpoints there,
+    /// so a frame before the first tick renders from it.
+    pub(crate) fn hold_camera_at(&mut self, pose: PresentedPose) {
         self.camera.position = pose.position;
         self.camera.yaw = pose.yaw;
         self.camera.pitch = pose.pitch;

@@ -860,8 +860,8 @@ fn host_level_change_publishes_parity_at_commit() {
         "unset when the bundle is ready"
     );
     let collision = (
-        bundle.collision.triangle_count(),
-        bundle.collision.vertex_count(),
+        bundle.collision.static_world.triangle_count(),
+        bundle.collision.static_world.vertex_count(),
     );
     assert!(collision.0 > 0, "prep built the collision mesh");
     app.commit_level_bundle(bundle)
@@ -893,7 +893,7 @@ fn host_level_change_publishes_parity_at_commit() {
     let relevel = commit.find("endpoint.set_relevel_catalog_id(").unwrap();
     let seed = commit.find("endpoint.set_join_seed(").unwrap();
     let collision_install = commit
-        .find("self.collision_world = static_collision;")
+        .find("self.collision_world = collision.static_world;")
         .unwrap();
     for (at, what) in [
         (parity, "parity"),

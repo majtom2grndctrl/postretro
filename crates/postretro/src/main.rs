@@ -10,11 +10,12 @@ mod camera;
 mod local_eye;
 use local_eye::{
     PresentedAimPose, apply_authoritative_mover_corrections, apply_mover_yaw_carry,
-    follow_camera_to_local_pawn, local_pawn_eye_position, local_player_ground, pawn_eye_position,
+    follow_camera_to_local_pawn, local_player_ground, pawn_eye_position,
 };
 #[cfg(test)]
 use local_eye::{
-    effective_render_yaw, mover_yaw_render_residual, world_up_yaw_delta, yaw_after_mover_carry,
+    effective_render_yaw, local_pawn_eye_position, mover_yaw_render_residual, world_up_yaw_delta,
+    yaw_after_mover_carry,
 };
 mod client_assist;
 #[cfg(test)]
@@ -481,12 +482,28 @@ fn client_drain_control(app: &mut App, controls: Vec<ServerControlMessage>) {
 }
 
 /// Rebuild the render-only blocked-portal input from the final post-tick mover
-/// phase. It is intentionally cleared before every refill so a prior map or
-/// phase can never leave a portal latched closed.
+/// phase.
 fn rebuild_blocked_portals(
     blocked_portals: &mut Vec<bool>,
     world: Option<&postretro_level_loader::LevelWorld>,
     registry: &postretro_entities::EntityRegistry,
+) {
+    let movers = registry
+        .iter_with_kind(ComponentKind::KinematicMover)
+        .filter_map(|(_, value)| match value {
+            ComponentValue::KinematicMover(mover) => Some(mover),
+            _ => None,
+        });
+    seal_blocked_portals(blocked_portals, world, movers);
+}
+
+/// The portals `movers` seal, those docked closed. The mask is intentionally
+/// cleared before every refill so a prior map or phase can never leave a portal
+/// latched closed.
+fn seal_blocked_portals<'a>(
+    blocked_portals: &mut Vec<bool>,
+    world: Option<&postretro_level_loader::LevelWorld>,
+    movers: impl Iterator<Item = &'a postretro_entities::KinematicMoverComponent>,
 ) {
     blocked_portals.clear();
     let Some(world) = world else {
@@ -494,10 +511,7 @@ fn rebuild_blocked_portals(
     };
     blocked_portals.resize(world.portals.len(), false);
 
-    for (_, value) in registry.iter_with_kind(ComponentKind::KinematicMover) {
-        let ComponentValue::KinematicMover(mover) = value else {
-            continue;
-        };
+    for mover in movers {
         if !kinematic_mover::mover_is_docked_closed(mover) {
             continue;
         }
@@ -4248,6 +4262,7 @@ impl App {
                                                 &host_spawn_points,
                                                 &net_descriptors,
                                                 host_agent_params,
+                                                carried_loadout.as_ref(),
                                             )
                                             .and_then(|placement| {
                                                 netcode::host_handle_accept_descriptor_at_placement(

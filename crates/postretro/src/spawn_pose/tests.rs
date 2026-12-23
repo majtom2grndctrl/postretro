@@ -9,6 +9,9 @@ use postretro_foundation::{
 use postretro_sim::scripting::builtins::data_archetype::spawn_from_player_starts;
 use postretro_sim::scripting::builtins::net_descriptor::spawn_net_slot_pawn_with_carried_loadout;
 
+#[path = "posture_tests.rs"]
+pub(crate) mod posture;
+
 pub(crate) fn movement_descriptor(
     name: &str,
     radius: f32,
@@ -184,15 +187,23 @@ impl Fixture {
 
     /// Materialize `spawn` through the production net-slot spawn.
     fn spawn(&mut self, spawn: &ResolvedSpawn) -> EntityId {
+        self.spawn_carrying(spawn, None)
+    }
+
+    fn spawn_carrying(
+        &mut self,
+        spawn: &ResolvedSpawn,
+        carried: Option<&CarriedState>,
+    ) -> EntityId {
         let placement = spawn
-            .spawn_placement(&self.points, &self.descriptors, None)
+            .spawn_placement(&self.points, &self.descriptors, None, carried)
             .expect("spawn class resolves");
         spawn_net_slot_pawn_with_carried_loadout(
             &placement,
             &self.descriptors,
             &mut self.registry,
             None,
-            None,
+            carried,
         )
         .expect("pawn spawns")
     }

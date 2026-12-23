@@ -113,6 +113,23 @@ impl Geometry {
         self
     }
 
+    /// A vertical wall from `from` to `to` on the ground plane over heights `y`,
+    /// facing `facing`.
+    pub(super) fn wall(mut self, from: Vec2, to: Vec2, y: (f32, f32), facing: Vec3) -> Self {
+        quad(
+            &mut self.points,
+            &mut self.tris,
+            [
+                Vec3::new(from.x, y.0, from.y),
+                Vec3::new(to.x, y.0, to.y),
+                Vec3::new(to.x, y.1, to.y),
+                Vec3::new(from.x, y.1, from.y),
+            ],
+            facing,
+        );
+        self
+    }
+
     /// A ceiling at height `y` over x in `x`, facing down.
     pub(super) fn ceiling(mut self, x: (f32, f32), y: f32) -> Self {
         let (z0, z1) = SPAN;

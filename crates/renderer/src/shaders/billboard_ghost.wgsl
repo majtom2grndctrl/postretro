@@ -1,7 +1,8 @@
 // Billboard ghost shader: unlit camera-facing quads for projectile ghosts.
 // See: context/lib/rendering_pipeline.md §7.9, §7.4
 //
-// Composed with `ghost_look.wgsl` only: no lights, shadows or SH. Layout:
+// Composed with `ghost_look.wgsl` and `screen_door.wgsl` only: no lights,
+// shadows or SH. Layout:
 // camera (0), the real billboard pass's sprite-sheet group (1) and the ghost
 // sprite instances (2), bound per collection at a dynamic offset as the
 // billboard pass binds its own. `corner_for_vertex`, `corner_data`,

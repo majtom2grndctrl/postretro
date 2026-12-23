@@ -296,7 +296,7 @@ fn real_dummy_torso_aim_hits_local_and_mesh_only_display_copy() {
 }
 
 fn player_movement() -> PlayerMovementDescriptor {
-    assert!(PLAYER.contains("capsule: { radius: 0.2, halfHeight: 0.8, eyeHeight: 0.5 }"));
+    assert!(PLAYER.contains("capsule: { radius: 0.2, halfHeight: 0.8, eyeHeight: 0.5"));
     PlayerMovementDescriptor {
         sounds: None,
         knockback: Default::default(),
@@ -304,6 +304,7 @@ fn player_movement() -> PlayerMovementDescriptor {
             radius: 0.2,
             half_height: 0.8,
             eye_height: 0.5,
+            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {
@@ -406,6 +407,7 @@ fn real_dummy_splash_direct_settled_player_eye_aim_hits_local_and_display_copy()
             ),
             1.0 / 60.0,
             transform.position,
+            &[],
             |_| false,
         )
         .0;

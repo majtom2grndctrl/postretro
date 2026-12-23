@@ -675,6 +675,8 @@ pub use movement_overlap::report_static_overlap;
 #[cfg(test)]
 mod attack_pool_tick_tests;
 #[cfg(test)]
+mod body_spacing_tests;
+#[cfg(test)]
 pub(crate) mod determinism_tests;
 #[cfg(test)]
 mod divergence_spike_tests;
@@ -699,14 +701,15 @@ struct LocalMovementTickEvents {
 }
 
 /// Local-pawn movement stage. Resolves the local movement pawn from the registry
-/// marker and advances it through `host_movement::run_host_movement_tick` as a
-/// one-pawn list. Single-player and the listen host both move their own pawn here;
-/// the host moves remote pawns in a separate, earlier call.
+/// marker and advances it through `host_movement::step_pawns` as a one-pawn list.
+/// Single-player and the listen host both move their own pawn here; the host moves
+/// remote pawns in a separate, earlier call, which read the same `bodies`.
 fn run_movement_tick(
     registry: &Rc<RefCell<EntityRegistry>>,
     collision: &impl crate::movement::MovementCollisionSource,
     environment: EnvironmentView<'_>,
     input: &MovementInput,
+    bodies: &crate::body_spacing::BodySnapshot,
     tick_dt: f32,
 ) -> LocalMovementTickEvents {
     let local = {
@@ -724,11 +727,12 @@ fn run_movement_tick(
 
     let pawn_inputs = [(id, input.clone())];
     let mut registry = registry.borrow_mut();
-    let events = host_movement::run_host_movement_tick(
+    let events = host_movement::step_pawns(
         &mut registry,
         collision,
         environment,
         &pawn_inputs,
+        bodies,
         tick_dt,
     );
     let stepped_pawn = events.iter().any(|(pawn, _)| *pawn == id).then_some(id);
@@ -1202,6 +1206,7 @@ mod tests {
                 radius: 0.4,
                 half_height: 0.8,
                 eye_height: 0.5,
+                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {

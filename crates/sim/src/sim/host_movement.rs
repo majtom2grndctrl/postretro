@@ -9,9 +9,9 @@
 // `simulate_tick` calls it twice per tick: first with the remote pawns (none in
 // single-player), then through `run_movement_tick` with the local pawn, which that
 // wrapper resolves from the marker. Separate calls keep remote pawns' events out
-// of the host's script registry. The order is safe only because movement never
-// reads another pawn: remote pawns write before the local pawn reads. Pawn-pawn
-// collision would need one call over every pawn.
+// of the host's script registry. A pawn reads other bodies only through the
+// `BodySnapshot` both calls share, taken before the first: remote pawns write
+// before the local pawn reads, and a live read would show it their new positions.
 //
 // Boundary: registry-driven (it reads/writes Transform + PlayerMovementComponent),
 // but it adds no networking branch to `movement::tick` — the per-pawn input is
@@ -19,6 +19,7 @@
 
 use glam::{Quat, Vec3};
 
+use crate::body_spacing::BodySnapshot;
 use crate::movement::{
     MovementCollisionSource, MovementEvents, MovementInput, tick_with_immersion_and_armed,
 };
@@ -35,7 +36,8 @@ use postretro_foundation::PlayerMovementComponent;
 /// caller owns event scope: host gameplay selects only its local pawn, while client
 /// prediction advances exactly one local pawn. Reading all pawns before writing any
 /// keeps each pawn's input applied to its start-of-tick state, never to another
-/// pawn's mid-tick write.
+/// pawn's mid-tick write. `bodies` is where everyone stood when the tick began: a
+/// tick that steps pawns in several calls passes them all the same one.
 ///
 /// Precondition: `pawn_inputs` must name each `EntityId` at most once. The seam pushes
 /// one snapshot per occurrence, so a duplicated id would double-apply its input and
@@ -48,11 +50,12 @@ use postretro_foundation::PlayerMovementComponent;
 /// skipped (a stale id from a despawn racing the command queue); they contribute no
 /// events and no write. The caller is responsible for ordering: the host runs this
 /// BEFORE AI/agent/weapon/death, matching `simulate_tick`'s movement-first order.
-pub fn run_host_movement_tick(
+pub(super) fn step_pawns(
     registry: &mut EntityRegistry,
     collision: &impl MovementCollisionSource,
     environment: EnvironmentView<'_>,
     pawn_inputs: &[(EntityId, MovementInput)],
+    bodies: &BodySnapshot,
     tick_dt: f32,
 ) -> Vec<(EntityId, MovementEvents)> {
     // Snapshot every pawn's mutable movement state + position up front. Reading all
@@ -75,6 +78,7 @@ pub fn run_host_movement_tick(
     let mut events_out = Vec::with_capacity(snapshots.len());
     for (id, mut component, position, input) in snapshots {
         let world = collision.combined_collision();
+        let near = bodies.near(id);
         let (new_pos, events, immersion) = tick_with_immersion_and_armed(
             &mut component,
             &input,
@@ -82,6 +86,7 @@ pub fn run_host_movement_tick(
             environment,
             tick_dt,
             position,
+            near.as_slice(),
             |index| world.static_world.teleporters.armed(registry, index),
         );
         if let Some(overlap) = &events.static_overlap {
@@ -113,6 +118,26 @@ pub fn run_host_movement_tick(
     }
 
     events_out
+}
+
+/// [`step_pawns`] for a harness that moves every pawn of its tick in one call.
+#[cfg(any(test, feature = "test-support"))]
+pub fn run_host_movement_tick(
+    registry: &mut EntityRegistry,
+    collision: &impl MovementCollisionSource,
+    environment: EnvironmentView<'_>,
+    pawn_inputs: &[(EntityId, MovementInput)],
+    tick_dt: f32,
+) -> Vec<(EntityId, MovementEvents)> {
+    let bodies = BodySnapshot::take(registry);
+    step_pawns(
+        registry,
+        collision,
+        environment,
+        pawn_inputs,
+        &bodies,
+        tick_dt,
+    )
 }
 
 /// Settle the vault bar before a pawn's movement tick and break off a barred
@@ -178,6 +203,7 @@ mod tests {
                 radius: 0.4,
                 half_height: 0.8,
                 eye_height: 0.5,
+                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {

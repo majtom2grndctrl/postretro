@@ -22,6 +22,8 @@ pub(super) const KINEMATIC_GHOST_SHADER_SOURCE: &str = concat!(
     "\n",
     include_str!("../shaders/ghost_look.wgsl"),
     "\n",
+    include_str!("../shaders/screen_door.wgsl"),
+    "\n",
     // `post_retro_texel_uv`, which `sample_post_retro` reconstructs through.
     include_str!("../shaders/material_shading.wgsl"),
 );

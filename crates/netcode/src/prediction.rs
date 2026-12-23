@@ -19,6 +19,7 @@ use glam::Vec3;
 
 use postretro_net::wire::{InputCommand, NetworkId};
 
+use crate::movement::body_spacing::{NearBodies, NearBody};
 use crate::movement::{self, MovementCollisionSource, MovementEvents, MovementInput};
 use crate::netcode::wire_convert::input_command_to_sim_at_yaw;
 use postretro_collision::EnvironmentView;
@@ -168,6 +169,10 @@ pub(crate) struct PredictedTick {
     /// that started in `Vault` and left it. Reconciliation uses the wider dash-tier
     /// visual correction band for any of them.
     pub(crate) included_dash: bool,
+    /// The bodies this tick kept its distance from. Replay passes the same ones
+    /// again, though the pose it replays from may differ: remotes have moved on
+    /// since, and an unchanged history must reproduce its prediction exactly.
+    pub(crate) bodies: NearBodies,
 }
 
 /// The armed local-pawn identity: the `NetworkId` the host flagged
@@ -440,7 +445,8 @@ impl ClientPrediction {
     /// [`Self::predict_tick`] keeping the tick's movement events. Test-only: it
     /// reads each teleporter's `enabled_on_spawn`, never replicated armed state.
     /// Production forward prediction (`client_predict_tick`) and reconcile replay
-    /// supply the registry's bound armed state through the `_and_armed` forms.
+    /// supply the registry's bound armed state and the bodies near the pawn
+    /// through the `_and_armed` forms.
     #[cfg(test)]
     pub(crate) fn predict_tick_with_events(
         &mut self,
@@ -457,6 +463,7 @@ impl ClientPrediction {
             collision,
             environment,
             dt,
+            NearBodies::EMPTY,
             |index| world.static_world.teleporters.records()[index].enabled_on_spawn,
         )
     }
@@ -469,6 +476,7 @@ impl ClientPrediction {
         collision: &impl MovementCollisionSource,
         environment: EnvironmentView<'_>,
         dt: f32,
+        bodies: NearBodies,
         armed: impl FnMut(usize) -> bool,
     ) -> Option<(Transform, PlayerMovementComponent, MovementEvents)> {
         // Inert until armed: before the local_player baseline, drive no pawn.
@@ -500,6 +508,7 @@ impl ClientPrediction {
             collision,
             environment,
             dt,
+            bodies.as_slice(),
             armed,
         );
         if events.teleport.is_some() {
@@ -529,6 +538,7 @@ impl ClientPrediction {
             client_tick: command.client_tick,
             command,
             included_dash,
+            bodies,
         });
 
         Some((transform, movement, events))
@@ -545,6 +555,14 @@ impl ClientPrediction {
             .is_some_and(|entry| client_tick_le(entry.client_tick, acked_tick))
         {
             self.history.pop_front();
+        }
+    }
+
+    /// Drop the bodies each unacked tick recorded, as if it had met nobody.
+    #[cfg(test)]
+    pub(crate) fn forget_bodies_for_test(&mut self) {
+        for entry in &mut self.history {
+            entry.bodies = NearBodies::EMPTY;
         }
     }
 
@@ -690,6 +708,7 @@ pub(crate) fn replay(
         collision,
         environment,
         dt,
+        &[],
         |index| world.static_world.teleporters.records()[index].enabled_on_spawn,
     )
 }
@@ -713,6 +732,7 @@ pub(crate) fn replay_with_armed(
     collision: &impl MovementCollisionSource,
     environment: EnvironmentView<'_>,
     dt: f32,
+    bodies: &[NearBody],
     armed: impl FnMut(usize) -> bool,
 ) -> (Transform, PlayerMovementComponent, MovementEvents) {
     let (new_position, events, _) = movement::tick_with_immersion_and_armed(
@@ -722,6 +742,7 @@ pub(crate) fn replay_with_armed(
         environment,
         dt,
         transform.position,
+        bodies,
         armed,
     );
     let mut new_transform = transform;
@@ -777,6 +798,7 @@ mod tests {
                 radius: 0.4,
                 half_height: 0.8,
                 eye_height: 0.5,
+                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {

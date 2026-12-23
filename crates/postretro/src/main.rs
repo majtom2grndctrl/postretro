@@ -32,6 +32,8 @@ mod life_state_display;
 mod life_state_eye;
 #[cfg(test)]
 mod presentation_budget_measurement_tests;
+#[cfg(test)]
+mod press_camera_tests;
 mod respawn_placements;
 mod spawn_pose;
 #[cfg(test)]
@@ -6085,6 +6087,7 @@ impl App {
         let Some(netcode::NetEndpoint::Client {
             client,
             prediction,
+            replication,
             tuning,
             ..
         }) = self
@@ -6117,6 +6120,7 @@ impl App {
             netcode::ClientPredictionTickContext {
                 command: &command,
                 collision: &combined_collision,
+                replication,
                 environment_volumes: &self.environment_volumes,
                 host_tuning: tuning.as_deref(),
                 tick_dt,
@@ -8016,6 +8020,7 @@ mod tests {
                 radius: 0.4,
                 half_height: 0.8,
                 eye_height: 0.5,
+                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {

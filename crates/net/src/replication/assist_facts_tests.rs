@@ -54,6 +54,7 @@ fn pawn(network_id: u32, owner: Option<u64>) -> EntitySnapshot {
         projectile_presentation: None,
         presentation_binding: None,
         rays_pass: false,
+        takes_up_space: None,
     }
 }
 

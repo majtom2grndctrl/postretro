@@ -314,9 +314,9 @@ pub fn restore_carried_life_state(
 pub(crate) fn apply_spawn_life_posture(movement: &mut PlayerMovementComponent) -> f32 {
     let previous_height = movement.capsule.half_height;
     let standing = CapsuleParams {
-        radius: movement.capsule.radius,
         half_height: movement.standing_half_height,
         eye_height: movement.standing_eye_height,
+        ..movement.capsule.clone()
     };
     movement.capsule = posture_capsule(&standing, movement.crouch.as_ref(), movement.life_posture);
     movement.movement_state = match movement.crouch.as_ref() {

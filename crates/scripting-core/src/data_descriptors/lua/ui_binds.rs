@@ -2,6 +2,7 @@
 // See: context/lib/scripting.md
 
 use super::super::*;
+use crate::ui::descriptor::{default_draw_center, validate_border_scale, validate_border_slice};
 
 pub fn lua_table(value: LuaValue, what: &str) -> Result<Table, DescriptorError> {
     match value {
@@ -215,8 +216,12 @@ pub fn border_from_lua(
     let slice_val: LuaValue = o.get("slice").map_err(lua_err)?;
     Ok(Some(Border {
         texture: get_required_string_lua(&o, "texture")?,
-        slice: read_f32_array_n_lua::<4>(slice_val, "border.slice")?,
+        slice: validate_border_slice(read_f32_array_n_lua::<4>(slice_val, "border.slice")?)
+            .map_err(|reason| DescriptorError::InvalidShape { reason })?,
         tint: color_value_from_lua(&o, "tint")?,
+        scale: validate_border_scale(get_optional_f32_lua(&o, "scale")?)
+            .map_err(|reason| DescriptorError::InvalidShape { reason })?,
+        draw_center: get_optional_bool_lua(&o, "drawCenter")?.unwrap_or_else(default_draw_center),
     }))
 }
 

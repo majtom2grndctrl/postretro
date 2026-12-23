@@ -13,6 +13,9 @@
 use glam::Vec3;
 use parry3d::shape::Capsule;
 
+mod spacing;
+pub use spacing::space_from_players;
+
 use crate::collision::moving::{
     CollisionSource, CombinedCollisionWorld, MoverPose, MoverPoseSource, MoverTranslationLeg,
     point_inside_mover,
@@ -23,6 +26,7 @@ use crate::movement::mover_carry::{
     ground_ref_from_hit, mover_release_velocity,
 };
 use crate::movement::overlap_check::check_own_movement;
+use crate::movement::shove_ledge::{Swept, sweep_held_at_ledge};
 use crate::movement::substrate::cast_capsule_query;
 use crate::movement::swept::{
     StepParams, floor_below, ground_stick_reach, resting_floor, snap_to_floor, step_up,
@@ -144,24 +148,19 @@ pub fn collide_and_slide(
     environment: EnvironmentView<'_>,
     dt: f32,
 ) -> SlideResult {
-    let mut result = slide(
+    collide_and_slide_in_parts(
         collision,
         capsule,
         position,
         previous_ground,
         desired_horizontal,
+        Vec3::ZERO,
         vertical_velocity,
         knockback_velocity,
         environment,
         dt,
-    );
-    if let Some(release) =
-        mover_release_velocity(previous_ground, result.ground, collision, result.position)
-    {
-        result.velocity += release;
-        *knockback_velocity += release;
-    }
-    result
+        1,
+    )
 }
 
 /// [`collide_and_slide`] for a step spanning several ticks, swept as
@@ -171,6 +170,10 @@ pub fn collide_and_slide(
 /// land once, in the first part; the rest sweep against movers at rest in
 /// their tick-end poses. Release velocity is judged once, across the whole
 /// step. One part is [`collide_and_slide`] exactly.
+///
+/// `shove` moves the agent with the rest of the step but leaves no momentum: the
+/// returned velocity excludes it ([`space_from_players`]). Each part holds it at
+/// a ledge the agent stands above.
 #[allow(clippy::too_many_arguments)]
 pub fn collide_and_slide_in_parts(
     collision: &CombinedCollisionWorld<'_>,
@@ -178,32 +181,22 @@ pub fn collide_and_slide_in_parts(
     position: Vec3,
     previous_ground: GroundRef,
     desired_horizontal: Vec3,
+    shove: Vec3,
     vertical_velocity: f32,
     knockback_velocity: &mut Vec3,
     environment: EnvironmentView<'_>,
     dt: f32,
     substeps: u32,
 ) -> SlideResult {
-    if substeps <= 1 {
-        return collide_and_slide(
-            collision,
-            capsule,
-            position,
-            previous_ground,
-            desired_horizontal,
-            vertical_velocity,
-            knockback_velocity,
-            environment,
-            dt,
-        );
-    }
+    let substeps = substeps.max(1);
     let part_dt = dt / substeps as f32;
-    let mut result = slide(
+    let mut result = slide_held_at_ledge(
         collision,
         capsule,
         position,
         previous_ground,
         desired_horizontal,
+        shove,
         vertical_velocity,
         knockback_velocity,
         environment,
@@ -214,12 +207,13 @@ pub fn collide_and_slide_in_parts(
     };
     let resting = CombinedCollisionWorld::new(collision.static_world, collision.movers, &at_rest);
     for _ in 1..substeps {
-        let part = slide(
+        let part = slide_held_at_ledge(
             &resting,
             capsule,
             result.position,
             result.ground,
             desired_horizontal,
+            shove,
             result.velocity.y,
             knockback_velocity,
             environment,
@@ -353,11 +347,13 @@ pub fn settle_corpse(
         position,
         previous_ground,
         Vec3::ZERO,
+        Vec3::ZERO,
         vertical_velocity,
         &mut knockback,
         environment,
         dt,
     )
+    .outcome
 }
 
 /// Mover carry and displacement alone, for a body whose own step does not run
@@ -432,6 +428,50 @@ fn carry_and_displace(
     )
 }
 
+/// [`slide`] with as much of `shove` as leaves a grounded agent on its floor.
+#[allow(clippy::too_many_arguments)]
+fn slide_held_at_ledge(
+    collision: &CombinedCollisionWorld<'_>,
+    capsule: &AgentCapsule,
+    position: Vec3,
+    previous_ground: GroundRef,
+    desired_horizontal: Vec3,
+    shove: Vec3,
+    vertical_velocity: f32,
+    knockback_velocity: &mut Vec3,
+    environment: EnvironmentView<'_>,
+    dt: f32,
+) -> SlideResult {
+    let start = *knockback_velocity;
+    let mut sweep = |shove: Vec3| {
+        *knockback_velocity = start;
+        slide(
+            collision,
+            capsule,
+            position,
+            previous_ground,
+            desired_horizontal,
+            shove,
+            vertical_velocity,
+            knockback_velocity,
+            environment,
+            dt,
+        )
+    };
+    if shove == Vec3::ZERO || !previous_ground.is_grounded() {
+        return sweep(shove).outcome;
+    }
+    sweep_held_at_ledge(
+        collision,
+        capsule.collision_shape(),
+        capsule.step_params(),
+        desired_horizontal,
+        shove,
+        dt,
+        sweep,
+    )
+}
+
 /// Everything in [`collide_and_slide`] short of release velocity.
 #[allow(clippy::too_many_arguments)]
 fn slide(
@@ -440,22 +480,23 @@ fn slide(
     position: Vec3,
     previous_ground: GroundRef,
     desired_horizontal: Vec3,
+    mut shove: Vec3,
     vertical_velocity: f32,
     knockback_velocity: &mut Vec3,
     environment: EnvironmentView<'_>,
     dt: f32,
-) -> SlideResult {
+) -> Swept<SlideResult> {
     let collision_shape = capsule.collision_shape();
     let parry_shape = collision_shape.parry();
     let step = capsule.step_params();
     let gravity = agent_gravity(environment, position);
 
-    // Compose the tick velocity: steering horizontal + integrated gravity. The
-    // horizontal Y is dropped — steering never authors vertical motion.
+    // Compose the tick velocity: steering and shove horizontal + integrated
+    // gravity. The horizontal Y is dropped — steering never authors vertical motion.
     let mut velocity = Vec3::new(
-        desired_horizontal.x,
+        desired_horizontal.x + shove.x,
         vertical_velocity + gravity * dt,
-        desired_horizontal.z,
+        desired_horizontal.z + shove.z,
     );
 
     let mut current_pos = carry_and_displace(collision, &parry_shape, position, previous_ground);
@@ -528,6 +569,7 @@ fn slide(
                 let v_dot_n = velocity.dot(normal);
                 velocity -= normal * v_dot_n;
                 crate::movement::knockback::project(knockback_velocity, normal);
+                crate::movement::knockback::project(&mut shove, normal);
 
                 if toi <= 1e-6 {
                     // Resting contact: nudge off the surface (zero-dt) so the
@@ -560,6 +602,8 @@ fn slide(
         step,
     );
 
+    velocity -= shove;
+
     // Once resting on the floor, stop accumulating downward speed so the next
     // tick's gravity integration starts from rest (no runaway fall while
     // grounded). Wall-projected residual +Y is also cleared when grounded.
@@ -568,7 +612,7 @@ fn slide(
         knockback_velocity.y = 0.0;
     }
 
-    SlideResult {
+    let outcome = SlideResult {
         position: current_pos,
         ground,
         velocity,
@@ -579,6 +623,11 @@ fn slide(
             collision_shape,
         ),
         walled_by_moving_mover,
+    };
+    Swept {
+        from: checked_start,
+        to: current_pos,
+        outcome,
     }
 }
 

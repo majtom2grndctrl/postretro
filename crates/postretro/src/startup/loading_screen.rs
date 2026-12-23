@@ -200,19 +200,19 @@ impl App {
                 })
             })
             .unwrap_or_default();
-        // An `Image` drawing one of them misses it until its upload lands;
-        // that is the decode's wait, not an unregistered key.
-        if let Some(renderer) = renderer {
-            for (key, _) in &wanted {
-                renderer.expect_ui_image(key);
-            }
-        }
         // The pool is built on the first load that wants an image.
         let images = if wanted.is_empty() {
             LoadingImages::default()
         } else {
             LoadingImages::start(self.load_pool.get_or_build(), &self.content_root, wanted)
         };
+        // A widget drawing one of them misses it until its upload lands; that
+        // is the decode's wait, not an unregistered key.
+        if let Some(renderer) = renderer {
+            for key in images.pending_keys() {
+                renderer.expect_ui_image(key);
+            }
+        }
         state.active = Some(ActiveLoad {
             tree,
             progress: progress.clone(),

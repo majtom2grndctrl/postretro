@@ -566,7 +566,9 @@ fn spawned_body_is_the_one_either_route_spawns() {
         (descriptor("alive", Some("spectating")), None, 0.8),
         (cannot_crouch, None, 0.8),
     ];
-    for (descriptor, left_in, half_height) in cases {
+    for (mut descriptor, left_in, half_height) in cases {
+        let movement_descriptor = descriptor.movement.as_mut().unwrap();
+        movement_descriptor.capsule.spacing_radius = Some(0.6);
         for route in ROUTES {
             let ctx = context(descriptor.clone());
             let carried = record(left_in, None);
@@ -575,6 +577,7 @@ fn spawned_body_is_the_one_either_route_spawns() {
             let class = ctx.data_registry.borrow().entities[0].clone();
             let body = SpawnedBody::of(&class, Some(&carried)).expect("the class moves");
             assert_eq!(body.capsule.half_height, half_height);
+            assert_eq!(body.capsule.spacing_radius, Some(0.6));
             assert_eq!(body.capsule, movement(&ctx, pawn).capsule);
             let standing = crate::scripting::builtins::player_spawn::standing_position(
                 &placement(foot),

@@ -25,6 +25,7 @@ pub(crate) fn movement_descriptor(
                 radius,
                 half_height,
                 eye_height,
+                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {

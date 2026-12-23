@@ -5,7 +5,7 @@ Brief · resumable · Epic 26 · reads: `context/lib/build_pipeline.md` §Map ed
 **Sequence:** eighth stride of Epic 26, after `done/E26--map-cli-rigid-transforms`. Four phases, built and landed in order: new maps and groups, `apply`, project classes and `check`, prefabs. Replaces `drafts/map-cli--prefab-map`.
 
 ## Problem
-The owner wants agents to build TrenchBroom maps with `postretro map` that an author then keeps editing. An agent given only the SDK built an arena on 2026-12-23 and had to leave the tool to finish it (`research.md` §Trial). No verb creates a map, a group or a linked copy, so it hand-wrote map text and edited a link id with `sed`. About half its runs were near-repeats, because one run is one operation. Its enemy spawners named no enemy, and nothing said so before a headless run. A fixture it built lives in one map, because nothing carries a group between maps. When this is done, an agent takes a project from no map to a grouped, linked, checked level using verbs alone. It writes many operations as one save, learns of dead entities before it hands off, and reuses a fixture across maps as a prefab the author edits in TrenchBroom.
+The owner wants agents to build TrenchBroom maps with `postretro map` that an author then keeps editing. An agent given only the SDK built an arena on 2026-12-23 and had to leave the tool to finish it (`research.md` §Trial). No verb creates a map, a group or a linked copy, so it hand-wrote map text and edited a link id with `sed`. About half its runs were near-repeats, because one run is one operation. Its enemy spawners named no enemy, and nothing said so before a headless run. A fixture it built lives in one map, because nothing carries a group between maps; the reference game project holds 115 prefabs, 481 instances in one level, and its own code to sync them (design doc §2). When this is done, an agent takes a project from no map to a grouped, linked, checked level using verbs alone. It writes many operations as one save, learns of dead entities before it hands off, and reuses a fixture across maps as a prefab the author edits in TrenchBroom.
 
 ## Decisions
 
@@ -125,7 +125,7 @@ rotate $row 180 --about 512,384,0 --all
 - [ ] The report compares the first map with the last: an object added then removed is absent. `--json` also gives each bound name's final descriptors.
 - [ ] A map changed on disk during the run is not written. One lost-write record covers the recipe. An empty recipe writes nothing and exits 0.
 - [ ] A verb `apply` does not take refuses and says to run it alone.
-- [ ] Measured and reported: a 200-line recipe on the largest dev map, wall time and peak memory, against the same lines run singly.
+- [ ] Measured and reported: a 200-line recipe on the largest dev map and on the edit verbs' stress fixture, wall time and peak memory, against the same lines run singly.
 
 **Project classes and `check`**
 - [ ] With a project FGD whose class inherits an engine base, `add` and `set` accept its keys, refuse an undeclared one and an ill-typed value, and `rotate` turns its facing. Outside the project the same map behaves as today.
@@ -158,7 +158,7 @@ rotate $row 180 --about 512,384,0 --all
 - [ ] A fresh agent repeats the 2026-12-23 trial (`research.md` §Trial) with the new bundle: no hand-written map text, `check` clean, runs and refusals recorded beside the first trial's. Then it turns the lamp into a prefab and places it in a second map.
 
 ## Path
-- **Phase 2 shape:** a chain of the existing sessions. Each line's finished text is parsed again and takes over the previous tree's node ids, so every verb keeps planning against "the map as read" and the final report pairs by id. Rival: make all verbs plan against a live tree; every verb and postcondition changes, for speed the measurement may show nobody needs.
+- **Phase 2 shape:** a chain of the existing sessions. Each line's finished text is parsed again and takes over the previous tree's node ids, so every verb keeps planning against "the map as read" and the final report pairs by id. Rival: make every verb and postcondition plan against a live tree. Design doc §6.2 chose the edit model to avoid a parse per operation, and at stress size a chain pays it: single edits there take about 7 s. So measure after the first slice, and bring the owner the figure before building the rest if a recipe at stress size takes minutes.
 - **First slice of phase 2:** `brush box`, `clip`, then `push` on a piece, chained and compared with single runs. It falsifies the claim that ids and bytes survive the chain.
 - **First slice of phase 4:** the digest, over instances TrenchBroom itself moved, turned and saved. If alignment cannot be compared reliably, stop before any prefab verb.
 - Seams: verbs open their own file and `Session::conclude` saves, so both ends need a split. `Opening` can hold an in-memory document. `GroupIds` seeds new ids from the file text.

@@ -62,7 +62,7 @@ Descriptor union changes one case. `label:lamp light@…` naming one entity twic
 
 ## Phase 2 facts: chaining
 
-- An edit costs 0.33 s on `stress-env-volumes` (22,898 faces), 0.19 s on `stress-warren-hallway-inspection`, 0.03 s on `campaign-test`, whole process, one run each on a 4-core cloud container. So 200 lines on the largest is about a minute at worst.
+- An edit costs 0.33 s on `stress-env-volumes` (22,898 faces), 0.19 s on `stress-warren-hallway-inspection`, 0.03 s on `campaign-test`, whole process, one run each on a 4-core cloud container. So 200 lines on the largest is about a minute at worst. On the 69,066-brush stress fixture an edit takes about 7 s (`done/E26--map-cli-entity-edits`), so 200 lines run singly take over 20 minutes. How much of that a chain saves by skipping the save and the final guards is unmeasured.
 - Node ids are stable and new nodes take fresh ones from `Document::next_id`, which a clone of the tree carries. `Transaction::finish` proves the printed text matches the tree node for node, so ids can move across by position.
 - Reusing the finished tree without re-parsing differs from a fresh read: changed faces hold no source text, and `push` and `face_carry` read that text.
 - Postconditions assume one operation per object (`edit/posts.rs`). `Post::Shape` from a `brush` survives a later `move` of it in one transaction and would fail as an internal error. A chain checks each line's own.

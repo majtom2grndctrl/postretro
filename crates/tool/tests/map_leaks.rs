@@ -6,8 +6,8 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::OnceLock;
+use std::process::{Command, Output, Stdio};
+use std::sync::{Mutex, OnceLock};
 
 use serde_json::{Value, json};
 
@@ -48,6 +48,11 @@ fn prl_build() -> PathBuf {
         .clone()
 }
 
+/// Held while a test writes an executable and while it starts a child. A child
+/// started mid-write inherits the write handle until it execs, and running the
+/// new file meanwhile fails with "text file busy".
+static WRITE_OR_SPAWN: Mutex<()> = Mutex::new(());
+
 /// A project folder holding the named fixtures under `maps/`.
 struct Project {
     root: tempfile::TempDir,
@@ -77,13 +82,23 @@ impl Project {
     }
 
     fn run_with(&self, binary: &Path, verb: &str, name: &str, rest: &[&str]) -> Output {
-        Command::new(binary)
+        let mut command = Command::new(binary);
+        command
             .args(["map", verb])
             .arg(self.map(name))
             .args(rest)
             .current_dir(self.root.path())
             .env("POSTRETRO_MAP_CACHE_DIR", self.root.path().join(".cache"))
-            .output()
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        // `spawn` returns once the child has exec'd, so the lock spans no run.
+        let child = {
+            let _guard = WRITE_OR_SPAWN.lock().expect("the lock");
+            command.spawn()
+        };
+        child
+            .and_then(|child| child.wait_with_output())
             .expect("postretro runs")
     }
 
@@ -334,7 +349,10 @@ fn bad_points_a_missing_compiler_and_a_rejected_map_exit_2() {
     let copy = alone
         .path()
         .join(format!("postretro{}", std::env::consts::EXE_SUFFIX));
-    std::fs::copy(postretro(), &copy).expect("the tool copies");
+    {
+        let _guard = WRITE_OR_SPAWN.lock().expect("the lock");
+        std::fs::copy(postretro(), &copy).expect("the tool copies");
+    }
     let output = project.run_with(&copy, "leaks", "sealed", &["--json"]);
     assert_eq!(output.status.code(), Some(2));
     let report = json_of(&output);
@@ -393,7 +411,10 @@ fn stand_in(project: &Project, script: &str) -> String {
         "fake-prl-build-{}",
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
-    std::fs::write(&fake, format!("#!/bin/sh\n{script}\n")).expect("writes");
+    {
+        let _guard = WRITE_OR_SPAWN.lock().expect("the lock");
+        std::fs::write(&fake, format!("#!/bin/sh\n{script}\n")).expect("writes");
+    }
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     fake.display().to_string()
 }

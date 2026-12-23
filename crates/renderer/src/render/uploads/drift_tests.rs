@@ -94,6 +94,10 @@ fn drift_scanner_reports_write_methods_taken_as_values() {
         fn staged() { each(UploadQueue::write_buffer); }
         fn bare() { each(write_texture); }
         impl Writer { fn own(&self) { each(Self::write_buffer); } }
+        fn qualified(queue: &wgpu::Queue) {
+            each(<wgpu::Queue>::write_texture);
+            <wgpu::Queue>::write_texture(queue, target, bytes, layout, size);
+        }
     "#,
     ));
     assert_eq!(
@@ -106,9 +110,11 @@ fn drift_scanner_reports_write_methods_taken_as_values() {
             ("write_buffer", &Receiver::RawQueue),
             ("write_buffer", &Receiver::UploadQueue),
             ("write_buffer", &Receiver::Named("Writer".into())),
+            ("write_texture", &Receiver::RawQueue),
+            ("write_texture", &Receiver::RawQueue),
         ]
     );
-    assert_eq!(violations(&sites).len(), 3, "all but the frame writer's");
+    assert_eq!(violations(&sites).len(), 5, "all but the frame writer's");
     assert!(mechanisms.is_empty());
 }
 
@@ -141,6 +147,26 @@ fn drift_scanner_admits_mapped_staging_only_in_its_owners() {
     assert!(scan_at(sibling, staging, "false").is_empty());
     let uniform = "wgpu::BufferUsages::UNIFORM";
     assert!(scan_at(sibling, uniform, "true").is_empty());
+}
+
+// Regression: staging filled at its creation named no mapping and went unseen.
+#[test]
+fn drift_scanner_reports_a_buffer_created_with_contents_only_to_copy_out() {
+    let mechanisms = |usage: &str| {
+        let source = format!(
+            "fn make(device: &GpuDevice) {{
+                device.new_buffer_init(&wgpu::util::BufferInitDescriptor {{
+                    label: None,
+                    contents,
+                    usage: {usage},
+                }});
+            }}"
+        );
+        scan(&fixture(&source)).1.len()
+    };
+    assert_eq!(mechanisms("wgpu::BufferUsages::COPY_SRC"), 1);
+    let read_back = "wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC";
+    assert_eq!(mechanisms(read_back), 0);
 }
 
 fn fixture(source: &str) -> Vec<Source> {

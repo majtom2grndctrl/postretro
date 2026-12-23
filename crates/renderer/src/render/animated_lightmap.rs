@@ -1,7 +1,7 @@
 // Animated-lightmap compose compute pass.
 // See: context/lib/rendering_pipeline.md §4, §7.1
 //
-// The upload thread zeroes a level's atlases at install; the compose pass
+// The upload thread zeroes a level's atlases in its build; the compose pass
 // writes every texel the forward pass samples, so no per-frame clear is needed.
 //
 // Visibility: only tiles whose owning chunk belongs to a visible cell are

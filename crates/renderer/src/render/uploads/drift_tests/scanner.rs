@@ -26,11 +26,20 @@ fn upload_path(path: &syn::Path) -> Option<String> {
     (path.segments.len() >= 2 && upload_method(&method)).then_some(method)
 }
 
+/// The upload method `<Type>::method` names: a path of one segment, its type
+/// held apart.
+fn qualified_method(path: &syn::ExprPath) -> Option<String> {
+    let method = path.path.segments.last()?.ident.to_string();
+    (path.qself.is_some() && path.path.segments.len() == 1 && upload_method(&method))
+        .then_some(method)
+}
+
 /// The mechanism [`maps_staging_at_creation`] finds.
 const MAPPED_STAGING: &str = "staging mapped at creation";
 
 /// Whether `expr` describes a buffer a copy may read, mapped from its start:
-/// staging that asks for no `MAP_WRITE`.
+/// staging that asks for no `MAP_WRITE`. One created with contents and used
+/// for nothing but copying out is the same, mapped inside wgpu.
 fn maps_staging_at_creation(expr: &syn::ExprStruct) -> bool {
     /// Whether a usage expression names `COPY_SRC` anywhere in it.
     #[derive(Default)]
@@ -46,6 +55,16 @@ fn maps_staging_at_creation(expr: &syn::ExprStruct) -> bool {
             .find(|field| matches!(&field.member, syn::Member::Named(member) if member == name))
             .map(|field| &field.expr)
     };
+    let named = |path: &syn::Path, name: &str| {
+        path.segments
+            .last()
+            .is_some_and(|segment| segment.ident == name)
+    };
+    if named(&expr.path, "BufferInitDescriptor") {
+        return field("usage").is_some_and(
+            |usage| matches!(usage, Expr::Path(usage) if named(&usage.path, "COPY_SRC")),
+        );
+    }
     let mapped = field("mapped_at_creation").is_some_and(|value| {
         !matches!(value, Expr::Lit(syn::ExprLit { lit: syn::Lit::Bool(mapped), .. }) if !mapped.value)
     });
@@ -626,7 +645,7 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
         // The first argument names the receiver a call's path may leave out;
         // `visit_path` reports the path of any other expression.
         if let Expr::Path(path) = expr.func.as_ref()
-            && let Some(method) = upload_path(&path.path)
+            && let Some(method) = upload_path(&path.path).or_else(|| qualified_method(path))
         {
             self.sites.push(Site {
                 path: self.path.into(),
@@ -692,6 +711,21 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
             }
         }
         tokens(self, mac.tokens.clone());
+    }
+    fn visit_expr_path(&mut self, path: &'ast syn::ExprPath) {
+        if let Some(method) = qualified_method(path)
+            && let Some(from) = &path.qself
+        {
+            self.sites.push(Site {
+                path: self.path.into(),
+                line: path.span().start().line,
+                owner: self.owner.clone(),
+                function: self.function.clone(),
+                method,
+                receiver: type_receiver(&from.ty),
+            });
+        }
+        visit::visit_expr_path(self, path);
     }
     fn visit_path(&mut self, path: &'ast syn::Path) {
         for segment in &path.segments {

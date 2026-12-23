@@ -1,10 +1,10 @@
-//! Level install stages the commit shares with the main-thread oracle
-//! (identity and parity, segment A, world stages, light bridge), plus the
-//! oracle's own sequencer and renderer stage, compiled for tests only.
+//! Level install stages before the world's: identity and parity, segment A,
+//! the light bridge. Plus the main-thread oracle, which runs the commit's list
+//! around its own renderer stage, compiled for tests only.
 //! See: context/lib/boot_sequence.md §3
 
-use super::lifecycle_install_presentation::{LevelFogMasks, LevelSounds};
-use super::lifecycle_model_sweep::LevelModels;
+#[cfg(test)]
+use super::lifecycle_commit_run::StageRun;
 use super::*;
 
 /// Why a delivered level payload was refused before any install mutation.
@@ -24,26 +24,6 @@ pub(crate) enum LevelInstallRejection {
     #[error(transparent)]
     RendererInstall(#[from] render::LevelInstallError),
 }
-
-/// Where the stages after the renderer stage take the level's models, fog
-/// masks and sounds from: computed on this thread (the main-thread install),
-/// or a level load's bundle products (the commit).
-pub(super) struct LevelPresentation<'a> {
-    pub(super) models: LevelModels<'a>,
-    pub(super) fog_masks: LevelFogMasks,
-    pub(super) sounds: LevelSounds,
-}
-
-/// What the renderer stage hands the light bridge: map lights, their
-/// influences, the baked animation descriptors, the animated baked roster, and
-/// the scripted-sample float count.
-pub(super) type LevelLightSeed = (
-    Vec<postretro_level_loader::MapLight>,
-    Vec<postretro_render_data::influence::LightInfluence>,
-    Vec<postretro_level_format::sh_volume::AnimationDescriptor>,
-    Vec<u32>,
-    u32,
-);
 
 impl App {
     pub(super) fn retain_active_level_tags_for_install(&mut self) {
@@ -79,7 +59,7 @@ impl App {
     #[cfg(test)]
     pub(super) fn install_level_payload(
         &mut self,
-        mut world: postretro_level_loader::LevelWorld,
+        world: postretro_level_loader::LevelWorld,
         prm_cache_root: PathBuf,
     ) -> Result<(), LevelInstallRejection> {
         // Before parity, navigation, textures, or any other install mutation:
@@ -88,95 +68,20 @@ impl App {
         // The collision trimeshes are built here, also before any mutation, so
         // a static mesh parry rejects fails the load through the same route.
         // Install always follows unload, so what stays untouched is the empty
-        // world. Committed just before segment B.
+        // world.
         let collision = crate::level_load::LevelCollision::from_level(&world)?;
         self.level_timings.record("static_collision");
-        self.install_level_identity(&world);
-        let script_ctx = self.install_level_segment_a(&world);
-        let Some(light_seed) = self.install_level_renderer_stage(&mut world, &prm_cache_root)?
-        else {
-            self.install_level_without_renderer(world, collision);
-            return Ok(());
-        };
-        self.install_level_world_stages(
-            world,
-            &script_ctx,
-            light_seed,
-            collision,
-            &prm_cache_root,
-            LevelPresentation {
-                models: LevelModels::Parse,
-                fog_masks: LevelFogMasks::Upload,
-                sounds: LevelSounds::Load,
-            },
-        );
+        let mut run = StageRun::on_main_thread(self, world, collision, prm_cache_root);
+        run.run_to(self, "set_publish");
+        let (world, prm_cache_root) = run.renderer_stage_inputs();
+        if self.install_level_renderer_stage(world, prm_cache_root)? {
+            run.skip_next();
+            run.run_to(self, "model_cache_sweep");
+        } else {
+            run.stop_short_of_the_world();
+            run.run_to(self, "loading_images");
+        }
         Ok(())
-    }
-
-    /// The renderer-less route: no renderer, so no renderer stage and none
-    /// of the stages after it. The level stays installed, so its collision
-    /// does too.
-    pub(super) fn install_level_without_renderer(
-        &mut self,
-        world: postretro_level_loader::LevelWorld,
-        collision: crate::level_load::LevelCollision,
-    ) {
-        self.collision_world = collision.static_world;
-        self.kinematic_mover_colliders = collision.movers;
-        self.level_data_row = Some(super::lifecycle_level_data::level_data_row(&world));
-        self.level = Some(world);
-        // Keeps the App's drift current for tests and later
-        // refreshes; there is no renderer to hand it to.
-        self.resolve_fluid_surface_drift();
-    }
-
-    /// Every stage after the renderer stage, shared by the main-thread
-    /// install and a level load's commit: the level becomes `App::level`,
-    /// then the light bridge, segment B with the level's models, the
-    /// post-load passes, the camera pose, fog masks, sprite collections,
-    /// sounds, and the level clocks. `presentation` says where the models,
-    /// fog masks and sounds come from. Returns what sprite registration
-    /// created, a counted exception at commit.
-    pub(super) fn install_level_world_stages(
-        &mut self,
-        world: postretro_level_loader::LevelWorld,
-        script_ctx: &postretro_entities::ScriptCtx,
-        light_seed: LevelLightSeed,
-        collision: crate::level_load::LevelCollision,
-        prm_cache_root: &Path,
-        presentation: LevelPresentation<'_>,
-    ) -> postretro_renderer::GpuCreationCounts {
-        let LevelPresentation {
-            models,
-            fog_masks,
-            sounds,
-        } = presentation;
-        // Stash the world after the renderer mutations so downstream reads of
-        // `self.level` (and segment B) see the normalized vertices.
-        self.level_data_row = Some(super::lifecycle_level_data::level_data_row(&world));
-        self.level = Some(world);
-        self.install_level_light_bridge(script_ctx, light_seed);
-
-        // `suppress` gates connected-client suppression of host-replicated world
-        // placements and the boot pawn (`false` for single-player, listen host,
-        // and headless installs).
-        let suppress = self.is_connected_client();
-        let products =
-            self.install_level_segment_b(script_ctx, prm_cache_root, collision, suppress, models);
-        let first_spawn = self.install_level_post_load_passes(script_ctx, products);
-        let first_spawn = self.install_level_seams(first_spawn);
-        self.send_install_spawn_pose_hints();
-        self.install_level_camera_pose(first_spawn);
-        self.install_level_fog_masks(fog_masks);
-        let sprite_created =
-            self.install_level_sprite_collections(script_ctx, prm_cache_root, suppress);
-        self.install_level_sounds(sounds);
-
-        self.script_time = 0.0;
-        // Animation clock is level-relative like `script_time`. The scale field
-        // is engine config, not level state, so it is not reset here.
-        self.anim_time = 0.0;
-        sprite_created
     }
 
     /// Environment volumes, per-level view-feel resets and the retained level
@@ -185,8 +90,8 @@ impl App {
         // Before the parity digest is published and before any tick: a peer
         // admitted on this level's digest, and the first tick, resolve against
         // this level's volumes, never an empty or stale set. Assigned whole, so
-        // no earlier level's volume survives; the renderer-less return in
-        // `install_level_payload` keeps it installed.
+        // no earlier level's volume survives; an install without a renderer
+        // keeps it installed.
         self.install_environment_volumes(world);
         self.view_feel_state = crate::view_feel::ViewFeelState::default();
         self.life_state_eye = Default::default();
@@ -274,71 +179,55 @@ impl App {
         }
     }
 
-    /// The script handle the later stages share, deferred presentation
-    /// descriptors, segment A (gravity and navigation), and the per-level resets
-    /// of session presentation state.
-    pub(super) fn install_level_segment_a(
-        &mut self,
-        world: &postretro_level_loader::LevelWorld,
-    ) -> postretro_entities::ScriptCtx {
-        // The whole script tranche lives on `Session` (built post-first-pixel).
-        // Level install only runs in Loading/Running, where the session is
-        // installed. Clone the `ScriptCtx` handle (cheap `Rc` bump) so the many
-        // `script_ctx.*` reads below borrow nothing of `self` — the non-`Clone`
-        // session subsystems (bridges, collectors, registries) are reached
-        // through disjoint `self.session.as_mut()` borrows at each site, kept
-        // disjoint from the long-lived `renderer` borrow.
-        let script_ctx = self
-            .session
-            .as_ref()
-            .expect("session installed before level install")
-            .scripting
-            .script_ctx
-            .clone();
-        if self
-            .session
-            .as_mut()
-            .expect("session installed before level install")
-            .scripting
+    /// Presentation descriptors a hot reload deferred to the next model sweep.
+    pub(super) fn install_level_deferred_descriptors(&mut self) {
+        let scripting = &mut self.level_session_mut().scripting;
+        if scripting
             .script_runtime
-            .install_deferred_mesh_descriptors(&script_ctx)
+            .install_deferred_mesh_descriptors(&scripting.script_ctx)
         {
             log::info!(
                 "[Scripting] installed deferred presentation descriptors for the next level model sweep"
             );
         }
-        // Segment A of the CPU world install: seed gravity from the level's
-        // authored value (before the data script runs, so a `getGravity()`
-        // in `setupLevel` / `levelLoad` reactions sees it) and build the runtime
-        // navigation graph. Renderer-free; the nav build reads the un-normalized
-        // navmesh section, which the renderer UV pass below does not touch. The
-        // windowed path runs its renderer upload and — critically — the
-        // light-bridge populate BETWEEN segments A and B, so light entity ids
-        // precede the fog entity ids segment B creates (both bridges key dirty
-        // tracking on `EntityId`).
-        self.nav_graph = install_world_gravity_and_nav(world, &script_ctx);
+    }
+
+    /// Segment A of the CPU world install: seed gravity from the level's
+    /// authored value (before the data script runs, so a `getGravity()` in
+    /// `setupLevel` or a `levelLoad` reaction sees it) and build the runtime
+    /// navigation graph. Renderer-free; the nav build reads the un-normalized
+    /// navmesh section.
+    pub(super) fn install_level_gravity_and_navigation(
+        &mut self,
+        world: &postretro_level_loader::LevelWorld,
+    ) {
+        self.nav_graph =
+            install_world_gravity_and_nav(world, &self.level_session_mut().scripting.script_ctx);
         self.npc_scheduler = Some(postretro_sim::npc_tiers::NpcScheduler::for_level(world));
-        let session = self
-            .session
+    }
+
+    /// The per-level resets of session presentation state: a flash, vignette or
+    /// shake decay in flight and a mid-transition input mode never bleed across
+    /// a level load.
+    pub(super) fn reset_level_presentation(&mut self) {
+        let scripting = &mut self.level_session_mut().scripting;
+        scripting.flash_decay.reset();
+        scripting.vignette_decay.reset();
+        scripting.shake_decay.reset();
+        scripting.input_mode_tracker.reset();
+    }
+
+    /// The session every install stage runs in: installs run only in Loading
+    /// and Running, after it exists.
+    pub(super) fn level_session_mut(&mut self) -> &mut crate::session::Session {
+        self.session
             .as_mut()
-            .expect("session installed before level install");
-        // Clear any in-flight `screen.flash` decay so a flash never bleeds
-        // across a level load.
-        session.scripting.flash_decay.reset();
-        // Clear any in-flight vignette/shake (SE) so neither bleeds across a
-        // level load — the slots reset to their identity rest values.
-        session.scripting.vignette_decay.reset();
-        session.scripting.shake_decay.reset();
-        // Reset the input-mode tracker so a mid-transition mode never bleeds
-        // across levels.
-        session.scripting.input_mode_tracker.reset();
-        script_ctx
+            .expect("session installed before level install")
     }
 
     /// Player render tiers, then textures, UV normalize, geometry and fluid
-    /// surfaces. Returns what the light bridge needs, or `None` when no
-    /// renderer exists and the caller takes the renderer-less return. A
-    /// renderer refusal of the level's resources is a rejection.
+    /// surfaces. False when no renderer exists, so none of it ran. A renderer
+    /// refusal of the level's resources is a rejection.
     // The main-thread oracle's, compiled for tests only: a load's set
     // already holds this work when its bundle commits.
     #[cfg(test)]
@@ -346,7 +235,7 @@ impl App {
         &mut self,
         world: &mut postretro_level_loader::LevelWorld,
         prm_cache_root: &Path,
-    ) -> Result<Option<LevelLightSeed>, LevelInstallRejection> {
+    ) -> Result<bool, LevelInstallRejection> {
         // Derive material properties from texture names, and take each
         // texture's baked glow strength, so the renderer can populate
         // per-material uniforms without re-parsing. Load prep builds the same
@@ -378,7 +267,7 @@ impl App {
             Some(r) => r,
             None => {
                 log::error!("[Engine] install_level_payload called with no renderer");
-                return Ok(None);
+                return Ok(false);
             }
         };
 
@@ -419,86 +308,57 @@ impl App {
             world.reflection_probe_streaming,
         );
 
-        Ok(Some(self.install_level_renderer_tail(world)))
+        Ok(true)
     }
 
-    /// The renderer stage's tail on both paths, once the level's set is the
-    /// active one: reseed the SH diagnostics and hand the light bridge its
-    /// seed, whose scripted-sample count the active set decides.
-    pub(super) fn install_level_renderer_tail(
-        &mut self,
-        world: &postretro_level_loader::LevelWorld,
-    ) -> LevelLightSeed {
-        let renderer = self
-            .renderer
-            .as_ref()
-            .expect("the renderer stage runs only with a renderer");
-        let fgd_sample_float_count = (renderer.scripted_sample_byte_offset() / 4) as u32;
-        // Reseed the SH diagnostic per-light visibility bitmap to match the
-        // freshly-installed level's animated-light count. Reset `seeded` so the
-        // panel re-pulls defaults on the next open. `debug_ui` is session-owned;
-        // read the renderer's delta count (disjoint `self.renderer` borrow) first.
+    /// The level becomes the installed one. After the renderer stage, so every
+    /// later read of it sees the normalized vertices.
+    pub(super) fn install_level_world(&mut self, world: postretro_level_loader::LevelWorld) {
+        self.level_data_row = Some(super::lifecycle_level_data::level_data_row(&world));
+        self.level = Some(world);
+    }
+
+    /// Static and mover collision, ready before the first game tick and before
+    /// the movers spawn into it.
+    pub(super) fn install_level_collision(&mut self, collision: crate::level_load::LevelCollision) {
+        self.collision_world = collision.static_world;
+        self.kinematic_mover_colliders = collision.movers;
+    }
+
+    /// One light entity per map-authored light, whose stable `EntityId`s the
+    /// bridge's dirty tracker keys off for the level's lifetime. Before the
+    /// world stages create the fog entities: both bridges track by id, and
+    /// lights take theirs first. The level's set is active by now, and decides
+    /// the scripted-sample offset.
+    pub(super) fn install_level_light_bridge(&mut self) {
+        let (Some(renderer), Some(world), Some(session)) = (
+            self.renderer.as_ref(),
+            self.level.as_ref(),
+            self.session.as_mut(),
+        ) else {
+            return;
+        };
+        // Reseed the SH diagnostic per-light visibility bitmap to the installed
+        // level's animated-light count; unseeded, the panel re-pulls defaults on
+        // the next open.
         #[cfg(feature = "dev-tools")]
-        {
-            let delta_count = renderer.sh_delta_volumes().len();
-            if let Some(debug_ui) = self
-                .session
-                .as_mut()
-                .and_then(|session| session.debug_ui.as_mut())
-            {
-                debug_ui.sh_diagnostics_state.per_light_visible.clear();
-                debug_ui
-                    .sh_diagnostics_state
-                    .per_light_visible
-                    .resize(delta_count, false);
-                debug_ui.sh_diagnostics_state.seeded = false;
-            }
+        if let Some(debug_ui) = session.debug_ui.as_mut() {
+            let diagnostics = &mut debug_ui.sh_diagnostics_state;
+            diagnostics.per_light_visible.clear();
+            diagnostics
+                .per_light_visible
+                .resize(renderer.sh_delta_volumes().len(), false);
+            diagnostics.seeded = false;
         }
-
-        (
-            world.lights.clone(),
-            world.light_influences.clone(),
-            world.animation_descriptors().to_vec(),
-            world.animated_direct_descriptor_indices().to_vec(),
-            fgd_sample_float_count,
-        )
-    }
-
-    /// One light entity per map-authored light, before segment B creates the
-    /// fog entities.
-    fn install_level_light_bridge(
-        &mut self,
-        script_ctx: &postretro_entities::ScriptCtx,
-        light_seed: LevelLightSeed,
-    ) {
-        let (
-            map_lights,
-            map_light_influences,
-            baked_light_descriptors,
-            animated_baked_descriptor_indices,
-            fgd_sample_float_count,
-        ) = light_seed;
-        // One `LightComponent` entity per map-authored light; stable
-        // `EntityId`s the bridge's dirty tracker keys off for the level's
-        // lifetime.
-        {
-            let mut registry = script_ctx.registry.borrow_mut();
-            self.session
-                .as_mut()
-                .expect("session installed before level install")
-                .light_bridge
-                .populate_from_level_with_influences(
-                    &map_lights,
-                    &map_light_influences,
-                    &baked_light_descriptors,
-                    &mut registry,
-                    fgd_sample_float_count,
-                );
-            self.session
-                .as_mut()
-                .expect("session installed before level install")
-                .light_bridge
-                .set_animated_baked_promotion_roster(&animated_baked_descriptor_indices);
-        }
+        session.light_bridge.populate_from_level_with_influences(
+            &world.lights,
+            &world.light_influences,
+            world.animation_descriptors(),
+            &mut session.scripting.script_ctx.registry.borrow_mut(),
+            (renderer.scripted_sample_byte_offset() / 4) as u32,
+        );
+        session
+            .light_bridge
+            .set_animated_baked_promotion_roster(world.animated_direct_descriptor_indices());
     }
 }

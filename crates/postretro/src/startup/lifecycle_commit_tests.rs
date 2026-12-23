@@ -194,7 +194,7 @@ pub(super) fn add_entities(world: &mut LevelWorld) {
     world.fog_pixel_scale = FOG_SCALE;
 }
 
-fn add_model_and_entities(world: &mut LevelWorld) {
+pub(super) fn add_model_and_entities(world: &mut LevelWorld) {
     add_entities(world);
     if !world
         .map_entities
@@ -704,7 +704,7 @@ fn untouched_state(app: &App) -> String {
 
 /// A host endpoint and an in-flight catalog load, as a hosted level change
 /// has when its bundle commits.
-fn host_level_change(app: &mut App, map: &Path) {
+pub(super) fn host_level_change(app: &mut App, map: &Path) {
     use crate::netcode::{NetEndpoint, NetRole};
     app.session.as_mut().unwrap().net_endpoint = Some(
         NetEndpoint::from_role(&NetRole::Host { port: 0 }, None)
@@ -885,24 +885,6 @@ fn host_level_change_publishes_parity_at_commit() {
         collision,
         "the bundle's collision installed"
     );
-    // Parity publishes after the commit's checks, and the collision installs
-    // in segment B, where the oracle installs it.
-    let commit = commit_level_bundle_source();
-    let checks = commit.find("self.check_level_commit(").unwrap();
-    let parity = commit.find("endpoint.set_level_parity(").unwrap();
-    let relevel = commit.find("endpoint.set_relevel_catalog_id(").unwrap();
-    let seed = commit.find("endpoint.set_join_seed(").unwrap();
-    let collision_install = commit
-        .find("self.collision_world = collision.static_world;")
-        .unwrap();
-    for (at, what) in [
-        (parity, "parity"),
-        (relevel, "relevel id"),
-        (seed, "join seed"),
-    ] {
-        assert!(checks < at, "{what} publishes after the commit's checks");
-    }
-    assert!(parity < collision_install);
 }
 
 /// The renderer tiers `tiers`' options map to.
@@ -1171,42 +1153,27 @@ fn forced_model_miss_loads_and_logs_once() {
     );
 }
 
-// Equivalence 3, the commit's source half of the install-order guards: every
-// check that can fail runs before the first mutation; light entity ids are
-// assigned before segment B creates the fog entities; and the commit applies
-// no player tier (P17) and parses nothing a prepared product covers.
+// Equivalence 3, what the list's order cannot show: every check that can fail
+// runs, and returns, before the run that mutates anything starts; and no stage
+// applies a player tier (P17) or does what the bundle's set already holds.
 #[test]
-fn commit_runs_its_checks_before_any_mutation_and_shares_the_install_stages() {
-    let commit = commit_level_bundle_source();
-    let checks = commit
-        .find("self.check_level_commit(")
-        .expect("the commit checks first");
-    let failure_return = commit
-        .find("return Err(failure);")
-        .expect("a failed check returns");
-    assert!(checks < failure_return);
-    for mutation in [
-        "self.view_feel_state =",
-        "self.viewmodel_motion =",
-        "endpoint.set_level_parity(",
-        "self.nav_graph =",
-        "renderer.publish_level_set(",
-        "self.collision_world =",
-        "self.level = Some(",
-        "self.install_environment_volumes(",
-        "self.level_timings.record(",
-    ] {
-        let at = commit
-            .find(mutation)
-            .unwrap_or_else(|| panic!("the commit reaches {mutation}"));
+fn commit_runs_its_checks_before_any_stage_and_builds_nothing_the_set_holds() {
+    let commit = method_source(include_str!("lifecycle_commit.rs"), "commit_level_bundle").unwrap();
+    let at = |needle: &str| {
+        commit
+            .find(needle)
+            .unwrap_or_else(|| panic!("the commit reaches `{needle}`"))
+    };
+    let failure_return = at("return Err(failure);");
+    assert!(at("self.check_level_bundle(") < failure_return);
+    for mutation in ["self.level_timings.record(", "StageRun::of_bundle("] {
         assert!(
-            failure_return < at,
-            "the commit's checks and failure return precede {mutation}"
+            failure_return < at(mutation),
+            "a failed check precedes {mutation}"
         );
     }
-    let light_bridge = commit.find("self.install_level_light_bridge(").unwrap();
-    let fog = commit.find("install_world_cpu_with_models(").unwrap();
-    assert!(light_bridge < fog, "light ids before fog ids");
+    assert!(at("StageRun::of_bundle(") < at("run.run_all(self)"));
+    let stages = commit_stage_source();
     for forbidden in [
         "apply_player_",
         "configure_player_shadow_quality",
@@ -1217,7 +1184,7 @@ fn commit_runs_its_checks_before_any_mutation_and_shares_the_install_stages() {
         "commit_render_extents(",
     ] {
         assert!(
-            !commit.contains(forbidden),
+            !stages.contains(forbidden),
             "the commit never calls {forbidden}"
         );
     }

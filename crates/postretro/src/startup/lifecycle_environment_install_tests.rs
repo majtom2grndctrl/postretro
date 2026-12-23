@@ -103,64 +103,21 @@ fn run_luau_data_script(app: &App, source: &str) {
 
 #[test]
 fn level_install_builds_environment_volumes_before_parity_digest_and_any_tick() {
-    // The sequencer with every stage it calls spliced in at its call.
-    let install = super::lifecycle_test_fixtures::install_level_payload_source();
-    let collision = install
-        .find("crate::level_load::LevelCollision::from_level(")
-        .expect("install builds static collision");
-    let volumes = install
-        .find("self.install_environment_volumes(")
-        .expect("install builds the environment volumes");
-    let digest = install
-        .find("level_content_digest(")
-        .expect("install computes the parity digest");
-    let parity = install
-        .find("endpoint.set_level_parity(")
-        .expect("install publishes level parity");
-    let renderer_less_return = install
-        .find("return Ok(());")
-        .expect("install has a renderer-less return");
-    assert!(
-        collision < volumes,
-        "a rejected collision mesh fails the load before the volumes change"
-    );
-    for (later, what) in [
-        (digest, "the parity digest"),
-        (parity, "publishing level parity"),
-        (renderer_less_return, "the renderer-less return"),
-    ] {
-        assert!(
-            volumes < later,
-            "the volumes must be installed before {what}"
-        );
-    }
-    // The commit, spliced the same way: its checks (the collision mesh was
-    // built in prep) precede the volumes, which precede the digest, parity
-    // and the renderer-less route.
-    let commit = super::lifecycle_test_fixtures::commit_level_bundle_source();
-    let checks = commit
-        .find("self.check_level_commit(")
-        .expect("the commit checks first");
-    let volumes = commit
-        .find("self.install_environment_volumes(")
-        .expect("the commit builds the environment volumes");
-    assert!(checks < volumes);
-    for (marker, what) in [
-        ("level_content_digest(", "the parity digest"),
-        ("endpoint.set_level_parity(", "publishing level parity"),
-        (
-            "self.install_level_without_renderer(",
-            "the renderer-less route",
-        ),
-    ] {
-        let later = commit
-            .find(marker)
-            .unwrap_or_else(|| panic!("the commit reaches {what}"));
-        assert!(
-            volumes < later,
-            "the commit installs the volumes before {what}"
-        );
-    }
+    // One stage does all three, first in every install that runs any stage.
+    let identity = super::lifecycle_test_fixtures::method_source(
+        include_str!("lifecycle_install.rs"),
+        "install_level_identity",
+    )
+    .expect("the identity stage exists");
+    let at = |needle: &str| {
+        identity
+            .find(needle)
+            .unwrap_or_else(|| panic!("the identity stage reaches `{needle}`"))
+    };
+    let volumes = at("self.install_environment_volumes(");
+    let digest = at("level_content_digest(");
+    assert!(volumes < digest, "the volumes precede the parity digest");
+    assert!(digest < at("endpoint.set_level_parity(Some("));
 
     // Install itself never ticks: once it returns, the first tick's view
     // already resolves this level's volume.
@@ -1086,35 +1043,6 @@ const WADE_ONLY_WARNING: &str = "has no movement.swim block; this level has flui
 // no swim block, warns once naming the descriptor.
 #[test]
 fn a_fluid_level_for_a_player_without_a_swim_block_warns_once_naming_the_descriptor() {
-    // The warning runs once per install, right after the boot pawn spawns.
-    // The sequencer with every stage it calls spliced in at its call.
-    let install = super::lifecycle_test_fixtures::install_level_payload_source();
-    let spawn = install
-        .find("install_world_cpu_with_models(")
-        .expect("install spawns the boot pawn");
-    let warn = install
-        .find("self.warn_if_local_player_cannot_swim();")
-        .expect("install warns about a wade-only player");
-    assert!(spawn < warn, "the warning reads the spawned pawn");
-    assert_eq!(
-        install.matches("warn_if_local_player_cannot_swim").count(),
-        1,
-        "once per install"
-    );
-    let commit = super::lifecycle_test_fixtures::commit_level_bundle_source();
-    let spawn = commit
-        .find("install_world_cpu_with_models(")
-        .expect("the commit spawns the boot pawn");
-    let warn = commit
-        .find("self.warn_if_local_player_cannot_swim();")
-        .expect("the commit warns about a wade-only player");
-    assert!(spawn < warn, "the commit's warning reads the spawned pawn");
-    assert_eq!(
-        commit.matches("warn_if_local_player_cannot_swim").count(),
-        1,
-        "once per commit"
-    );
-
     let mut app = test_app();
     declare_fluids(&app, &["water"]);
     app.install_level_payload(level_with_fluid_volume(7, "water"), PathBuf::from("baked"))

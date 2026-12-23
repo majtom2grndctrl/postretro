@@ -55,6 +55,5 @@ impl App {
             }
             CommitStreaming::Promote(set) => session.streaming.promote(set),
         }
-        self.level_timings.record("streaming_sessions");
     }
 }

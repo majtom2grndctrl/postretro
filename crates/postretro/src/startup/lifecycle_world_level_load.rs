@@ -30,12 +30,9 @@ pub(super) fn capture_progress(
 
 /// Fire `levelLoad`. Headless fires it too so data-script reactions and
 /// crossings compose identically; runs after the clip resolve so a
-/// `setAnimationState` reaction sees concrete clip indices. This fire now
-/// precedes the windowed light/sprite enrollment passes
-/// (`absorb_dynamic_lights`, sprite-collection registration), which run after
-/// the install returns — so a `levelLoad` reaction that spawns a dynamic
-/// light or emitter is enrolled and renders (previously dropped). Intentional,
-/// accepted improvement.
+/// `setAnimationState` reaction sees concrete clip indices. A windowed install
+/// has registered every placement for replication and its sprite collection by
+/// now, and covers what this fire spawns, dynamic lights included, after it.
 /// Capture the returned chained names (a `fire` step's target, or a fired
 /// `Primitive`'s `on_complete`) and feed them into the deferred dispatcher —
 /// previously discarded here, so a `fire` step in `levelLoad` dispatched
@@ -119,20 +116,17 @@ pub(super) fn bind_level_load_spawned_models(handles: &mut WorldInstallHandles<'
 /// composed set.
 pub(super) fn build_link_bindings(
     handles: &WorldInstallHandles<'_>,
-) -> (
-    postretro_sim::teleporter_system::TeleporterBindingTable,
-    postretro_sim::seam_system::SeamBindingTable,
+    state: &mut WorldInstallState,
 ) {
     let script_ctx = handles.script_ctx;
-    let teleporter_bindings = postretro_sim::teleporter_system::TeleporterBindingTable::build(
+    state.teleporter_bindings = postretro_sim::teleporter_system::TeleporterBindingTable::build(
         script_ctx,
         handles.command_diagnostics.clone(),
         handles.spawn_context.clone(),
     );
-    let seam_bindings = postretro_sim::seam_system::SeamBindingTable::build(
+    state.seam_bindings = postretro_sim::seam_system::SeamBindingTable::build(
         script_ctx,
         handles.command_diagnostics.clone(),
         handles.spawn_context.clone(),
     );
-    (teleporter_bindings, seam_bindings)
 }

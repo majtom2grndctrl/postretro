@@ -32,6 +32,22 @@ mod lifecycle_client_assist_tests;
 #[path = "lifecycle_commit.rs"]
 mod lifecycle_commit;
 #[cfg(test)]
+#[path = "lifecycle_commit_registration_tests.rs"]
+mod lifecycle_commit_registration_tests;
+#[path = "lifecycle_commit_run.rs"]
+mod lifecycle_commit_run;
+#[cfg(test)]
+#[path = "lifecycle_commit_run_fixtures.rs"]
+mod lifecycle_commit_run_fixtures;
+#[cfg(test)]
+#[path = "lifecycle_commit_run_tests.rs"]
+mod lifecycle_commit_run_tests;
+#[cfg(test)]
+#[path = "lifecycle_commit_stage_tests.rs"]
+mod lifecycle_commit_stage_tests;
+#[path = "lifecycle_commit_stages.rs"]
+mod lifecycle_commit_stages;
+#[cfg(test)]
 #[path = "lifecycle_commit_tests.rs"]
 mod lifecycle_commit_tests;
 #[cfg(test)]
@@ -170,12 +186,11 @@ pub(crate) use lifecycle_spawners::{resolve_spawners_for_level, resolved_spawner
 #[cfg(any(test, feature = "observability"))]
 pub(crate) use lifecycle_world_cpu::install_world_cpu;
 pub(crate) use lifecycle_world_cpu::{
-    install_world_cpu_with_models, is_region_companion, start_installed_presentation_animations,
+    is_region_companion, start_installed_presentation_animations,
 };
 pub(crate) use lifecycle_world_entities::level_spawn_points;
 pub(crate) use lifecycle_world_handles::{
-    WorldInstallHandles, WorldInstallProducts, bind_installed_first_player,
-    install_world_gravity_and_nav,
+    WorldInstallHandles, bind_installed_first_player, install_world_gravity_and_nav,
 };
 
 use std::path::{Component, Path, PathBuf};

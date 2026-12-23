@@ -1261,6 +1261,11 @@ pub(crate) struct App {
     /// endpoint.
     published_level_identity: Option<String>,
 
+    /// The set of a commit whose stages have not all run. Until they have, the
+    /// set may be unpublished and its streaming load beside, which the level's
+    /// own release does not reach.
+    committing_set: Option<render::LevelSetId>,
+
     /// The current level entry's Settling stretch; `Some` only in Settling.
     settle: Option<crate::startup::settle_hold::SettleState>,
 

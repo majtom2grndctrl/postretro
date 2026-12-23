@@ -236,7 +236,7 @@ fn loading_slots_are_set_at_begin_and_reset_at_end() {
 /// none reaches Running without Settling.
 #[test]
 fn loading_screen_ends_at_reveal_and_on_failure() {
-    use crate::startup::lifecycle::lifecycle_test_fixtures::method_source;
+    use crate::startup::lifecycle::lifecycle_test_fixtures::{commit_stage_source, method_source};
     let success =
         method_source(include_str!("lifecycle_finish.rs"), "finish_level_payload").unwrap();
     let installed = success.find("self.install_level_payload(").unwrap();
@@ -244,20 +244,15 @@ fn loading_screen_ends_at_reveal_and_on_failure() {
         .find("self.enter_installed_level_settling();")
         .unwrap();
     assert!(installed < settling);
-    // A level load's commit ends the same way, after its install stages.
-    let commit = method_source(include_str!("lifecycle_commit.rs"), "commit_level_bundle").unwrap();
-    let committed = commit.find("self.install_level_world_stages(").unwrap();
-    let commit_settling = commit
-        .find("self.enter_installed_level_settling();")
-        .unwrap();
-    assert!(committed < commit_settling);
+    // A level load's commit ends the same way: its last stage enters Settling.
+    let stages = commit_stage_source();
     let tail = method_source(
         include_str!("lifecycle_finish.rs"),
         "enter_installed_level_settling",
     )
     .unwrap();
     assert!(tail.contains("self.enter_settling("));
-    for source in [success, commit, tail] {
+    for source in [success, stages.as_str(), tail] {
         assert!(
             !source.contains("self.end_loading_screen();"),
             "the loading tree stays active through Settling"

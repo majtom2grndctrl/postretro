@@ -32,8 +32,7 @@ use crate::session::{HeadlessSession, require_headless_mod_manifest};
 use crate::sim::{PostMovementCommand, SimCommand, simulate_tick_with_presentation_aim};
 use crate::startup::StartupTimings;
 use crate::startup::lifecycle::{
-    WorldInstallHandles, bind_installed_first_player, install_world_cpu,
-    install_world_gravity_and_nav,
+    WorldInstallHandles, install_world_cpu, install_world_gravity_and_nav,
 };
 use crate::trigger_pools::TriggerPoolSeedPolicy;
 use crate::weapon::FireButtonState;
@@ -262,28 +261,17 @@ fn run_headless_inner(
             suppress_host_replicated: false,
             suppress_boot_pawn: false,
             frontend_backdrop: false,
-            local_carried_loadout: None,
+            seat_table: Some(&mut seats),
             spawn_checkpoint: None,
             spawn_checkpoint_seam: false,
         };
-        install_world_cpu(
-            handles,
-            &mut timings,
-            |models, clip_tables| {
-                for model in models {
-                    crate::startup::lifecycle::model_clip_entry(&model.result)
-                        .insert_into(clip_tables, &model.handle);
-                }
-                crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
-            },
-            |first_player| {
-                bind_installed_first_player(
-                    &mut seats,
-                    &mut script_ctx.registry.borrow_mut(),
-                    first_player,
-                )
-            },
-        )
+        install_world_cpu(handles, &mut timings, |models, clip_tables| {
+            for model in models {
+                crate::startup::lifecycle::model_clip_entry(&model.result)
+                    .insert_into(clip_tables, &model.handle);
+            }
+            crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
+        })
     };
 
     crate::runtime_teleporters::bind_loaded_teleporters(

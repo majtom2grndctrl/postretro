@@ -3051,7 +3051,7 @@ fn function_source<'a>(source: &'a str, name: &str) -> &'a str {
 
 // Off the main thread 3, the gate: the commit path and the Loading step
 // contain no blocking receive, thread join, device wait or oracle pipeline
-// wait. Read: the commit with every install stage it calls spliced in, the
+// wait. Read: the commit, its stage list and every stage method, the
 // Loading step and its dispatch, the stage handle's main-thread half, prep's
 // main-thread half, and the retirement polls.
 #[test]
@@ -3061,8 +3061,8 @@ fn commit_path_has_no_blocking_wait() {
     let prep = include_str!("../level_load/mod.rs");
     let retirements = include_str!("../app/stage_retirements.rs");
     let mut checked: Vec<(String, String)> = vec![(
-        "commit_level_bundle (spliced)".to_string(),
-        super::lifecycle_test_fixtures::commit_level_bundle_source(),
+        "the commit and its stages".to_string(),
+        super::lifecycle_test_fixtures::commit_stage_source(),
     )];
     for name in [
         "begin_level_load",
@@ -3112,7 +3112,7 @@ fn commit_path_has_no_blocking_wait() {
             function_source(retirements, name).to_string(),
         ));
     }
-    // What the commit calls outside the spliced install files: the commit
+    // What the commit calls outside its stage files: the commit
     // checks' streaming preparation and its install, the model sweep with
     // its miss fallback, sprite registration, the world's CPU install, the
     // loading-tree promotion, Settling's entry, and the renderer's receipt,

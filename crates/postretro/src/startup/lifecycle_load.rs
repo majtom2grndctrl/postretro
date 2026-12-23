@@ -246,9 +246,6 @@ impl App {
     ) -> Option<LevelCommitReport> {
         self.level_timings.open_group();
         let committed = self.commit_level_bundle(bundle);
-        if committed.is_ok() {
-            self.level_timings.record("enter_settling");
-        }
         self.level_timings.close_group("commit_frame");
         // Committed, the load is the running level every later event names;
         // a failed commit leaves none.

@@ -4,7 +4,7 @@
 //! See: context/lib/networking.md §Slot lifecycle
 
 use super::lifecycle_test_fixtures::{
-    commit_level_bundle_source, connect_test_app_as_client, level_world, script_ctx, test_app,
+    connect_test_app_as_client, level_world, script_ctx, test_app,
 };
 use super::spawn_pose_handoff_fixtures::{
     LEVEL, Naming, OfferOne, Relay, hint_pose_of, pose, spawn_points, standing_on,
@@ -171,28 +171,6 @@ fn unbacked_test_pose_reserves_nothing_and_its_pawn_spawns_there() {
     );
     relay.assert_pawn_at_hint(other_pawn, &other_hint);
     assert_eq!(relay.placement(offered_client), None);
-}
-
-// O8: production install sends the hints after Relevel, the host pawn's bind
-// and the retained spawn points, as the fixture's install orders them.
-#[test]
-fn commit_sends_spawn_pose_hints_after_relevel_host_bind_and_spawn_points() {
-    let commit = commit_level_bundle_source();
-    let at = |needle: &str| {
-        commit
-            .find(needle)
-            .unwrap_or_else(|| panic!("commit reaches `{needle}`"))
-    };
-    let hints = at("self.send_install_spawn_pose_hints()");
-    assert!(at("endpoint.set_relevel_catalog_id(") < hints);
-    assert!(at("bind_installed_first_player(") < hints);
-    assert!(at("self.host_spawn_points = products.spawn_points") < hints);
-    assert_eq!(
-        commit
-            .matches("self.send_install_spawn_pose_hints()")
-            .count(),
-        1
-    );
 }
 
 // R9, Running host.

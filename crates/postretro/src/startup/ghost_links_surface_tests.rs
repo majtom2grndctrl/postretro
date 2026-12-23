@@ -308,25 +308,14 @@ impl Level {
                 suppress_host_replicated: false,
                 suppress_boot_pawn: false,
                 frontend_backdrop: false,
-                local_carried_loadout: None,
+                // The windowed host's seat binding.
+                seat_table: Some(&mut seats),
                 spawn_checkpoint: None,
                 spawn_checkpoint_seam: false,
             };
-            install_world_cpu(
-                handles,
-                &mut StartupTimings::new(),
-                |_models, _clips| {
-                    crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
-                },
-                // The windowed host's seat binding (`lifecycle.rs`).
-                |first_player| {
-                    crate::startup::lifecycle::bind_installed_first_player(
-                        &mut seats,
-                        &mut ctx.registry.borrow_mut(),
-                        first_player,
-                    )
-                },
-            )
+            install_world_cpu(handles, &mut StartupTimings::new(), |_models, _clips| {
+                crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
+            })
         };
         // The windowed install's post-install wiring (`lifecycle.rs`).
         let collision =

@@ -129,7 +129,7 @@ pub(super) fn partition_placements(
     let level_spawn_points = level_spawn_points(handles.world);
     // Arrival, respawn and joiners choose within the active set: the
     // level-start spawns, or Continue's checkpoint's.
-    let checkpoint = handles.spawn_checkpoint.as_deref();
+    let checkpoint = handles.spawn_checkpoint;
     warn_spawn_set_fallback(
         &level_spawn_points,
         checkpoint,

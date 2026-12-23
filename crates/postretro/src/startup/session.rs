@@ -439,6 +439,7 @@ pub(crate) fn build_session() -> Result<BootSession> {
         settle: None,
         settle_summary: None,
         published_level_identity: None,
+        committing_set: None,
         pending_splash_override: None,
         boot_timings,
         session_boot_config,

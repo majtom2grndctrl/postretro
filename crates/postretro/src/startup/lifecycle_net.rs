@@ -209,10 +209,13 @@ impl App {
         // The level's streaming load ends with it: its sessions, manifests and
         // retained file go now, not at the next install. A load beside it, and
         // the threads both read through, stay.
+        if let Some(session) = self.session.as_mut()
+            && let Some(set) = session.streaming.running().map(LevelStreaming::set)
+        {
+            session.streaming.release(set);
+        }
+        self.release_committing_set();
         if let Some(session) = self.session.as_mut() {
-            if let Some(set) = session.streaming.running().map(LevelStreaming::set) {
-                session.streaming.release(set);
-            }
             crate::respawn_placements::clear_for_level_unload(&session.scripting.script_ctx);
             // Assist progress is level-scoped; the bound pair table survives
             // until the next install rebinds it.

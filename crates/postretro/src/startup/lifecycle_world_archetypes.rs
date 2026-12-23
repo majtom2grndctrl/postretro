@@ -112,7 +112,10 @@ pub(super) fn spawn_boot_pawn(handles: &WorldInstallHandles<'_>, state: &mut Wor
             descriptors,
             &mut registry,
             agent_params,
-            handles.local_carried_loadout.as_ref(),
+            handles
+                .seat_table
+                .as_deref()
+                .and_then(|seats| seats.carried_state(postretro_foundation::Seat(0))),
         )
     } else {
         // A map with no spawn (often Quake's `info_player_start` written by
@@ -142,6 +145,18 @@ pub(super) fn spawn_boot_pawn(handles: &WorldInstallHandles<'_>, state: &mut Wor
 
     state.first_player = first_player;
     state.first_spawn = first_spawn;
+}
+
+/// Bind the boot pawn to seat 0 once every placement exists, before `levelLoad`
+/// can address its owner.
+pub(super) fn bind_first_player(handles: &mut WorldInstallHandles<'_>, state: &WorldInstallState) {
+    if let Some(seats) = handles.seat_table.as_deref_mut() {
+        bind_installed_first_player(
+            seats,
+            &mut handles.script_ctx.registry.borrow_mut(),
+            state.first_player,
+        );
+    }
 }
 
 pub(super) fn resolve_spawners(handles: &WorldInstallHandles<'_>, state: &WorldInstallState) {

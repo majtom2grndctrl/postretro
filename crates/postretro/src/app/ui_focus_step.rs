@@ -5,8 +5,9 @@
 use crate::*;
 
 impl App {
-    /// Split the drained UI intents into nav and clicks, move focus through the
-    /// top tree, then step the focused slider and fire this tick's activations.
+    /// Run the slider drag, split the drained UI intents into nav and clicks, move
+    /// focus through the top tree, then step the focused slider and fire this
+    /// tick's activations.
     /// `fallback_tree` is the tree that takes focus when no modal is up.
     ///
     /// Focus resolves against the rects the renderer exported last frame, so the
@@ -18,6 +19,19 @@ impl App {
         fallback_tree: &str,
         frame_dt: f32,
     ) -> input::FocusTickResult {
+        let Some(session) = self.session.as_mut() else {
+            return input::FocusTickResult::default();
+        };
+        let (active_key, active_name) = session.ui_focus_target(fallback_tree);
+        session.prune_ui_focus();
+        let rects = crate::session::focus_rects_for(session.ui_focus_rects.as_ref(), &active_name);
+        let mut sets = session
+            .ui_focus
+            .drive_slider_drag(&active_key, rects, ui_intents);
+        let before_nav = sets.iter().take_while(|set| !set.after_nav).count();
+        let sets_after_nav = sets.split_off(before_nav);
+        self.queue_slider_sets(sets);
+
         let mut nav_intents: Vec<input::NavIntent> = Vec::new();
         let mut click_positions: Vec<input::PointerPos> = Vec::new();
         for intent in ui_intents {
@@ -32,7 +46,15 @@ impl App {
                     }
                     nav_intents.push(*nav);
                 }
-                input::UiIntentPayload::PointerClick { pos } => click_positions.push(*pos),
+                input::UiIntentPayload::Pointer(input::PointerIntent::Press { pos, .. }) => {
+                    click_positions.push(*pos);
+                }
+                // The rest of a slider drag, driven above.
+                input::UiIntentPayload::Pointer(
+                    input::PointerIntent::Drag { .. }
+                    | input::PointerIntent::Release { .. }
+                    | input::PointerIntent::Cancel,
+                ) => {}
                 // Text-entry input, resolved before this step.
                 input::UiIntentPayload::Text(_)
                 | input::UiIntentPayload::Backspace
@@ -43,13 +65,12 @@ impl App {
         // The focused slider gets first refusal on its `capturesNav` names;
         // captured intents never reach the focus engine, so focus stays put.
         self.apply_slider_nav_capture(&mut nav_intents);
+        self.queue_slider_sets(sets_after_nav);
 
         let cursor_pos = self.cursor_pos;
         let Some(session) = self.session.as_mut() else {
             return input::FocusTickResult::default();
         };
-        let (active_key, active_name) = session.ui_focus_target(fallback_tree);
-        session.prune_ui_focus();
         let rects = crate::session::focus_rects_for(session.ui_focus_rects.as_ref(), &active_name);
         let focus_result = session.ui_focus.tick(
             Some(active_key.as_str()),

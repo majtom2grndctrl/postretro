@@ -37,7 +37,7 @@ Options persist as `settings.toml` in the per-user config directory named by `--
 
 Player options load once before window creation so the saved window mode applies before the first redraw. The side-effect-free read travels with the pending-session owner into post-first-pixel session construction; the same document and resolved settings path supply every later save. Session construction seeds input preferences, generates missing device identity and completes first-launch persistence. No settings write precedes the first presented frame. The OS preference reader starts at session build, after the first splash frame has presented, and never blocks a frame. Whatever follows mod init waits for its first reply up to 150 ms from the end of mod init, so the first frames show OS-seeded values; a later reply applies as a live change (`boot_sequence.md` §1). Missing identity also completes for an existing valid settings file created before that field shipped.
 
-The runtime options bridge saves accepted menu changes after a deterministic 250 ms settle window. Closing the options menu or exiting cleanly flushes a pending write synchronously; failures warn, preserve the in-memory value and existing file, and a later change retries through the same atomic path.
+The runtime options bridge saves accepted menu changes after a deterministic 250 ms settle window. The window holds while a slider drag is down, so one drag saves once, after its release. Closing the options menu or exiting cleanly flushes a pending write synchronously; failures warn, preserve the in-memory value and existing file, and a later change retries through the same atomic path.
 
 ---
 

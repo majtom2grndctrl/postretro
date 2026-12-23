@@ -140,6 +140,25 @@ mod tests {
         );
     }
 
+    // Regression: both frame paths skipped the drain while no command was queued,
+    // which stranded slider writes until some other command ran.
+    #[test]
+    fn neither_frame_path_gates_the_command_drain_on_its_queue() {
+        let redraw = &FRAME_LOOP[position(FRAME_LOOP, "fn redraw(", 0)..];
+        let (start, end) = frontend_logic_range();
+        for (path, body, drains) in [("gameplay", redraw, 2), ("frontend", &MAIN[start..end], 1)] {
+            assert_eq!(
+                body.matches("dispatch_system_commands();").count(),
+                drains,
+                "{path} frame drains"
+            );
+            assert!(
+                !body.contains("system_commands.is_empty"),
+                "{path} frame checks the queue, not the drain"
+            );
+        }
+    }
+
     // P1, P3–P5: window events only record; nothing rebuilds inside a handler.
     #[test]
     fn window_events_record_size_and_scale_without_rebuilding() {

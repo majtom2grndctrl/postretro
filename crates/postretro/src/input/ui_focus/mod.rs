@@ -23,13 +23,18 @@ use postretro_ui::tree::{FocusRectList, NodeInteraction, RepeatPolicy};
 mod nesting;
 mod repeat;
 mod slider;
+mod slider_drag;
+#[cfg(test)]
+mod slider_drag_tests;
 #[cfg(test)]
 mod tests;
 mod traversal;
 
 use nesting::{Candidate, first_enabled_stop, group_contains, step_from};
 use repeat::{ConfirmRepeatClock, ENGINE_DEFAULT_REPEAT, RepeatClock, RepeatTimer};
-pub use slider::{capture_slider_step, slider_value};
+pub use slider::{capture_slider_step, slider_value, snap_to_step};
+use slider_drag::SliderDragState;
+pub use slider_drag::SliderSet;
 use traversal::{Dir, hit_test_topmost, initial_focus_id, linear_index_step, neighbor_override};
 
 /// Pointer-vs-focus interaction mode, taken as an input (the app writes the
@@ -116,6 +121,8 @@ pub struct UiFocusEngine {
     /// rebuild may renumber groups or remove the member. Nested by tree so a
     /// lookup by `&str` key allocates nothing.
     group_memory: std::collections::HashMap<String, std::collections::HashMap<usize, String>>,
+    /// The pointer drag on a slider's track, driven ahead of the tick.
+    drag: SliderDragState,
 }
 
 /// Result of one focus-engine tick: the focused node id to send back on the next
@@ -219,7 +226,9 @@ impl UiFocusEngine {
         // (hover), then any click below hit-tests and activates. Hover never
         // enqueues an intent (it is tracked cursor state), so it is applied here
         // directly from the tracked position; the click loop runs regardless of mode.
+        // A slider drag keeps focus while the cursor crosses other controls.
         if mode == InputMode::Pointer
+            && !self.drag.is_live()
             && let Some(cursor) = cursor
             && let Some(hit) = hit_test_topmost(rects, cursor)
         {
@@ -292,6 +301,12 @@ impl UiFocusEngine {
         // uses. Released externally (the app drives `release_confirm_repeat`).
         if self.advance_confirm_repeat(active_key, rects, confirm_pressed, dt) {
             result.confirmed = true;
+        }
+
+        // A direction pressed earlier in the frame than the drag never repeats
+        // under it.
+        if self.drag.is_live() {
+            self.repeat = None;
         }
 
         self.remember_group_focus(active_key, rects);

@@ -7485,7 +7485,10 @@ text some `padding`, or its last letter can be cut off.
   `["nav.left", "nav.right"]`, not a bool) the slider claims first refusal on:
   a captured directional nav steps the bound value by `step` within `[min, max]`
   and emits a `setState` write to the bound slot (applied on the next frame).
-  `bind` is `{ slot, tween? }`.
+  With the mouse, pressing the track sets the value there and dragging keeps
+  adjusting it until release; this needs no `capturesNav`. Every device lands on
+  the same values: `min` plus whole steps, and always `max` at the end of the
+  track. `bind` is `{ slot, tween? }`.
 - **`bar`** — `{ kind: "bar", bind, max, fill, background, id?, styleRanges? }`.
   Passive (not focusable). Renders a `background` quad with a `fill` quad whose
   width is `value/max` clamped to `[0, 1]`. On a bar, `styleRanges` recolors the

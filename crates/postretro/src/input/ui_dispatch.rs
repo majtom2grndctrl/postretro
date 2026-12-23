@@ -18,8 +18,9 @@
 //! ## Intent vocabulary
 //!
 //! Captured events queue a kinded [`UiIntent`]: a [`NavIntent`] for directional
-//! navigation/confirm/cancel/menu, a [`UiIntent::PointerClick`] for a mouse
-//! click at a device-pixel position, or a [`UiIntent::Text`] for typed text.
+//! navigation/confirm/cancel/menu, a [`PointerIntent`] for a mouse press, held
+//! drag or release at a device-pixel position, or a [`UiIntentPayload::Text`] for
+//! typed text. The pointer half of the seam lives in [`super::ui_pointer`].
 //! `Text` is defined here so there is one queue and one ordering contract, but
 //! it is produced only by the text-entry plan — the nav-intent stage never emits
 //! it. The action→intent mapping (which keys/buttons/stick edges become which
@@ -42,6 +43,7 @@
 //! they share this contract.
 
 use super::ui_nav::NavIntent;
+use super::ui_pointer::PointerIntent;
 use postretro_scripting_core::ui::descriptor::CaptureMode;
 
 /// Whether the active UI layer captures input events or lets them pass through to
@@ -93,7 +95,7 @@ impl UiDispatchOutcome {
 }
 
 /// A position in device pixels, top-left origin, as winit reports cursor and
-/// click coordinates. Carried by [`UiIntent::PointerClick`] for hit-testing.
+/// click coordinates. Carried by [`PointerIntent`] for hit-testing.
 #[cfg_attr(not(test), allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PointerPos {
@@ -106,7 +108,7 @@ pub struct PointerPos {
 ///
 /// `Text` is part of the closed payload so the queue and ordering contract are
 /// defined in one place, but it is produced only by the text-entry plan; the
-/// nav-intent stage emits `Nav` and `PointerClick` only.
+/// nav-intent stage emits `Nav` and `Pointer` only.
 #[cfg_attr(not(test), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq)]
 pub enum UiIntentPayload {
@@ -116,9 +118,8 @@ pub enum UiIntentPayload {
     /// `text_commit`), produced only while a text-entry tree is on top. It
     /// activates the keyboard tree's own key without moving focus.
     TextShortcut(super::commands::Command),
-    /// A pointer click at a device-pixel position (hit-tested by the focus
-    /// engine, Task 3).
-    PointerClick { pos: PointerPos },
+    /// A pointer press, held drag or release, hit-tested by the focus engine.
+    Pointer(PointerIntent),
     /// Typed text. Produced only while a text-entry tree is the top of the modal
     /// stack: the input stage maps a printable, non-control `KeyEvent.text` to
     /// this. The focus-resolution stage turns it into an `AppendText` edit against
@@ -171,7 +172,7 @@ pub struct UiDispatch {
 
     /// Captures recorded during the current frame's Input stage. Promoted to
     /// `ready` only on the next frame's `advance_frame`.
-    pending: Vec<UiIntent>,
+    pub(super) pending: Vec<UiIntent>,
 
     /// Captures promoted from a prior frame, awaiting the current frame's
     /// `take_ready`. Separated from `pending` so the same-frame captures never
@@ -180,6 +181,10 @@ pub struct UiDispatch {
 
     /// Monotonic sequence stamp for captured events.
     next_seq: u64,
+
+    /// The primary mouse button is down from a press the UI captured. Movement
+    /// queues drags only while it is.
+    pub(super) primary_held: bool,
 }
 
 impl UiDispatch {
@@ -258,8 +263,10 @@ impl UiDispatch {
         std::mem::take(&mut self.ready)
     }
 
-    /// Drop every queued intent: frames that draw no UI never deliver input.
+    /// Drop every queued intent and any pointer hold: frames that draw no UI
+    /// never deliver input.
     pub fn discard_all(&mut self) {
+        self.primary_held = false;
         self.pending.clear();
         self.ready.clear();
     }

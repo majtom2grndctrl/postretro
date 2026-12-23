@@ -987,8 +987,8 @@ pub(crate) struct App {
     /// Last cursor position in device pixels, tracked from winit `CursorMoved`
     /// while the cursor is released (UI mode). Tracked *state*, never queued:
     /// hover never enqueues an intent — the focus engine (Task 3) reads this
-    /// position for hit-testing, and a mouse *click* pairs it into a
-    /// `PointerClick` intent. `None` until the first `CursorMoved`.
+    /// position for hit-testing, and a mouse *press* pairs it into a pointer
+    /// intent. `None` until the first `CursorMoved`.
     /// See: context/lib/input.md §7
     cursor_pos: Option<input::PointerPos>,
 
@@ -2033,19 +2033,22 @@ impl ApplicationHandler for App {
                 self.handle_keyboard_input(&key_event, egui_consumed);
             }
             WindowEvent::MouseInput { button, state, .. } => {
+                let primary = button == winit::event::MouseButton::Left;
+                // A slider drag hears its release even when egui takes it.
+                if primary
+                    && !state.is_pressed()
+                    && let Some(session) = self.session.as_mut()
+                {
+                    session.ui_dispatch.release_pointer(self.cursor_pos);
+                }
                 if egui_consumed {
                     return;
                 }
                 // Same UI-dispatch seam as the keyboard path: a captured event
                 // is consumed by the UI layer and not forwarded to the action
-                // system this frame. A *press* (not release) at the tracked
-                // cursor position queues a `PointerClick` for hit-testing; a
-                // release captures with no payload (suppresses the gameplay
-                // forward, queues nothing).
-                let click_intent = match (state.is_pressed(), self.cursor_pos) {
-                    (true, Some(pos)) => Some(input::UiIntentPayload::PointerClick { pos }),
-                    _ => None,
-                };
+                // system this frame. A *press* queues for hit-testing at the
+                // tracked cursor position; a release captures with no payload
+                // here (a held drag's release queued above).
                 // Boot phase ignores mouse input until the session installs.
                 let Some(session) = self.session.as_mut() else {
                     return;
@@ -2061,11 +2064,12 @@ impl ApplicationHandler for App {
                     }
                     return;
                 }
-                if !session
-                    .ui_dispatch
-                    .dispatch_event(click_intent)
-                    .forwards_to_gameplay()
-                {
+                let outcome = if state.is_pressed() {
+                    session.ui_dispatch.press_pointer(self.cursor_pos, primary)
+                } else {
+                    session.ui_dispatch.dispatch_event(None)
+                };
+                if !outcome.forwards_to_gameplay() {
                     return;
                 }
                 // Same focus gate as the keyboard path: mouse-button actions
@@ -2138,15 +2142,19 @@ impl ApplicationHandler for App {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 // Track cursor *position* (not delta) for UI hit-testing while
-                // the cursor is released. This is tracked state, never queued —
-                // hover never enqueues an intent. A later mouse click pairs this
-                // position into a `PointerClick`. Gameplay look uses raw deltas
+                // the cursor is released. This is tracked state: hover never
+                // enqueues an intent, only movement under a held primary button
+                // does. A later press pairs with it. Gameplay look uses raw deltas
                 // from `device_event`, not this position, so tracking here is
                 // independent of the focus gate. See: context/lib/input.md §7
-                self.cursor_pos = Some(input::PointerPos {
+                let pos = input::PointerPos {
                     x: position.x,
                     y: position.y,
-                });
+                };
+                self.cursor_pos = Some(pos);
+                if let Some(session) = self.session.as_mut() {
+                    session.ui_dispatch.move_pointer(pos);
+                }
                 // Mouse motion is the `pointer`-mode signal. Recorded as tracked
                 // state (resolved into `input.mode` at the game-logic phase head);
                 // a same-frame nav press still wins (see `record_mode_signal`).
@@ -2154,7 +2162,8 @@ impl ApplicationHandler for App {
             }
             WindowEvent::CursorLeft { .. } => {
                 // Cursor left the window: drop the tracked position so a stale
-                // coordinate can't seed a click after re-entry.
+                // coordinate can't seed a click after re-entry. A slider drag
+                // continues: the platform keeps reporting a held button's moves.
                 self.cursor_pos = None;
             }
             WindowEvent::Focused(focused) => {
@@ -2174,6 +2183,8 @@ impl ApplicationHandler for App {
                     if let Some(session) = self.session.as_mut() {
                         // Leaving the window abandons a capture unchanged.
                         session.abandon_capture();
+                        // The release may go to another window.
+                        session.ui_dispatch.cancel_pointer();
                         session.input_system.clear_all();
                         self.client_weapon
                             .suspend(&session.scripting.script_ctx.registry.borrow());
@@ -3311,11 +3322,11 @@ impl App {
     }
 
     /// Drain the system-reaction command queue and route each typed command to
-    /// its subsystem consumer, then apply the frame's pending slider steps. Runs
+    /// its subsystem consumer, then apply the frame's pending slider writes. Runs
     /// every frame after the post-tick event drains (and again after the crossing
     /// detector fires), so audio / input / UI services stay out of the scripting
     /// surface — the queue is the seam. Callers never gate it on the queue: a
-    /// slider step is pending work of its own.
+    /// slider write is pending work of its own.
     /// See: context/lib/scripting.md §10.4.
     ///
     /// - `PlaySound` → the M12 audio module `play()` on the named bus (default
@@ -3361,9 +3372,9 @@ impl App {
         if !script_ctx.system_commands.is_empty() {
             self.route_system_commands(&script_ctx);
         }
-        // Slider steps land after this frame's queued writes, and on a frame
+        // Slider writes land after this frame's queued writes, and on a frame
         // that queued none.
-        self.apply_pending_slider_steps(&script_ctx);
+        self.apply_pending_slider_writes(&script_ctx);
     }
 
     /// The command half of `dispatch_system_commands`, for a non-empty queue.
@@ -6291,6 +6302,10 @@ impl App {
             return;
         };
         session.input_focus = focus;
+        // The debug overlay takes input from a menu whose slider may be mid-drag.
+        if focus == InputFocus::DevTools {
+            session.ui_dispatch.cancel_pointer();
+        }
         if let Some(ws) = self.window_state.as_ref() {
             match focus {
                 InputFocus::Gameplay => {

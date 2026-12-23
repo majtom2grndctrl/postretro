@@ -1121,7 +1121,8 @@ export type SliderProps = {
 
 /**
  * An interactive `slider`. Nav wires in `capturesNav` step the bound value by
- * `step` within `[min, max]`. `id` is required. Exactly one of `label` /
+ * `step` within `[min, max]`. Pressing or dragging the track with the mouse sets
+ * the value and needs no `capturesNav`. `id` is required. Exactly one of `label` /
  * `labelledBy` is required (the bridge enforces the same precondition).
  */
 export function Slider(props: SliderProps): WidgetDescriptor {

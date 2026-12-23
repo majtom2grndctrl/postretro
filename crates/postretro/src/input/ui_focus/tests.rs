@@ -82,6 +82,7 @@ fn slider_interaction(captures: &[&str]) -> NodeInteraction {
         max: 1.0,
         step: 0.1,
         captures_nav: captures.iter().map(|s| s.to_string()).collect(),
+        track: [0.0, 0.0, 100.0, 10.0],
     }
 }
 

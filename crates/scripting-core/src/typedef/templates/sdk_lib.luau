@@ -2119,7 +2119,7 @@ declare function Button(props: ButtonProps): WidgetDescriptor
 --- Props for `Slider`. `bind` is a `SliderBindProp` (numeric slot); required. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `disabled` makes it non-interactive.
 export type SliderValueDisplay = { min: number, max: number, suffix: string?, decimalPlaces: number? }
 export type SliderProps = { id: string, bind: SliderBindProp, min: number, max: number, step: number, valueDisplay: SliderValueDisplay?, capturesNav: {string}?, focusNeighbors: FocusNeighborsProp?, disabled: boolean?, visibleWhen: Predicate?, role: WidgetRole? } & ({ label: LocalizedText } | { labelledBy: string })
---- An interactive `slider`. Nav wires in `capturesNav` step the bound value by `step` within `[min, max]`. Exactly one of `label` / `labelledBy` is required.
+--- An interactive `slider`. Nav wires in `capturesNav` step the bound value by `step` within `[min, max]`. Pressing or dragging the track with the mouse sets the value and needs no `capturesNav`. Exactly one of `label` / `labelledBy` is required.
 declare function Slider(props: SliderProps): WidgetDescriptor
 
 --- State binding for a readonly numeric `Bar`. Stamped facts are accepted only

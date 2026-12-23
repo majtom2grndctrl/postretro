@@ -1,17 +1,36 @@
-// Slider value input: nav capture, held repeat, and the pending steps the
-// command drain applies to each slider's slot.
+// Slider value input: nav capture, held repeat, pointer drags, and the pending
+// writes the command drain applies to each slider's slot.
 // See: context/lib/ui.md §4
 
 use crate::*;
 
-/// Signed value steps for a slider's slot, applied at the command drain.
+/// A slider write queued this frame, applied at the command drain.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct PendingSliderStep {
-    slot: String,
-    steps: i32,
-    step: f32,
-    min: f32,
-    max: f32,
+pub(crate) enum PendingSliderWrite {
+    /// Signed steps from whatever the slot holds at the drain.
+    Step {
+        slot: String,
+        steps: i32,
+        step: f32,
+        min: f32,
+        max: f32,
+    },
+    /// The value a pointer drag put the slider at.
+    Set(input::SliderSet),
+}
+
+/// A numeric slot's value now, or `None` when it is unset or not a number.
+fn slot_number(script_ctx: &postretro_entities::ScriptCtx, slot: &str) -> Option<f32> {
+    let table = script_ctx.slot_table.borrow();
+    match table.get(slot).and_then(|record| record.value.as_ref()) {
+        Some(postretro_entities::SlotValue::Number(n)) => Some(*n),
+        _ => None,
+    }
+}
+
+fn slot_is_readonly(script_ctx: &postretro_entities::ScriptCtx, slot: &str) -> bool {
+    let table = script_ctx.slot_table.borrow();
+    table.get(slot).is_some_and(|record| record.schema.readonly)
 }
 
 impl App {
@@ -22,7 +41,7 @@ impl App {
     /// against the exported focus rects; if it is a `slider`, each nav intent whose
     /// wire name is in the slider's `captures_nav` is REMOVED from `nav_intents`
     /// (the focus engine never sees it) and, when directional, queues a relative
-    /// `PendingSliderStep` for the slider's slot. `apply_pending_slider_steps`
+    /// `PendingSliderWrite` for the slider's slot. `apply_pending_slider_writes`
     /// resolves it at the game-logic command drain: it reads the slot then, steps
     /// it by `step` clamped to the slider's min/max, and writes the result (the
     /// bound slot changes on N+1).
@@ -117,50 +136,91 @@ impl App {
             return;
         }
         if let Some(session) = self.session.as_mut() {
-            session.pending_slider_steps.push(PendingSliderStep {
-                slot: slot.clone(),
-                steps,
-                step: *step,
-                min: *min,
-                max: *max,
-            });
+            session
+                .pending_slider_writes
+                .push(PendingSliderWrite::Step {
+                    slot: slot.clone(),
+                    steps,
+                    step: *step,
+                    min: *min,
+                    max: *max,
+                });
         }
     }
 
-    /// Apply queued slider steps against each slot's value at the command
-    /// drain, so a same-frame external write lands first and the step adds to
-    /// it, never to the value read before it.
-    pub(crate) fn apply_pending_slider_steps(
+    /// Queue the values a pointer drag set this frame. An engine-tier slider on a
+    /// readonly `accessibility.*` slot sets its field directly instead.
+    pub(crate) fn queue_slider_sets(&mut self, sets: Vec<input::SliderSet>) {
+        for set in sets {
+            if self.set_engine_accessibility_slider(&set.slot, set.owner.as_ref(), set.value) {
+                continue;
+            }
+            if let Some(session) = self.session.as_mut() {
+                session
+                    .pending_slider_writes
+                    .push(PendingSliderWrite::Set(set));
+            }
+        }
+    }
+
+    /// Apply queued slider writes at the command drain, after the frame's other
+    /// writes. A step adds to the slot's value then, so a same-frame external
+    /// write is never lost to a value read before it. A drag's value replaces it,
+    /// and writes nothing when the slot already holds it.
+    pub(crate) fn apply_pending_slider_writes(
         &mut self,
         script_ctx: &postretro_entities::ScriptCtx,
     ) {
         let Some(session) = self.session.as_mut() else {
             return;
         };
-        for pending in session.pending_slider_steps.drain(..) {
-            // The slot's value now, or `min` as a floor when it is unset or
-            // non-numeric (a sane starting point).
-            let current = {
-                let table = script_ctx.slot_table.borrow();
-                match table.get(&pending.slot).and_then(|r| r.value.as_ref()) {
-                    Some(postretro_entities::SlotValue::Number(n)) => *n,
-                    _ => pending.min,
+        for pending in session.pending_slider_writes.drain(..) {
+            match pending {
+                PendingSliderWrite::Step {
+                    slot,
+                    steps,
+                    step,
+                    min,
+                    max,
+                } => {
+                    // An unset slot steps from `min`, a sane starting point.
+                    let current = slot_number(script_ctx, &slot).unwrap_or(min);
+                    let next = input::slider_value(current, steps, step, min, max);
+                    if let Err(err) = write_slider_slot(script_ctx, &slot, next) {
+                        log::warn!("[UI] slider write to `{slot}` failed: {err}");
+                    }
                 }
-            };
-            let next = input::slider_value(
-                current,
-                pending.steps,
-                pending.step,
-                pending.min,
-                pending.max,
-            );
-            if let Err(err) = crate::scripting::primitives::store::write_state_slot_json(
-                script_ctx,
-                &pending.slot,
-                &serde_json::json!(next),
-            ) {
-                log::warn!("[UI] slider write to `{}` failed: {err}", pending.slot);
+                PendingSliderWrite::Set(set) => {
+                    if slot_number(script_ctx, &set.slot) == Some(set.value) {
+                        continue;
+                    }
+                    // The readonly gate warns on every write, so a drag offers
+                    // it one and drops the rest.
+                    if slot_is_readonly(script_ctx, &set.slot) {
+                        if session.ui_focus.note_slider_drag_refused(set.drag) {
+                            let _ = write_slider_slot(script_ctx, &set.slot, set.value);
+                        }
+                        continue;
+                    }
+                    if let Err(err) = write_slider_slot(script_ctx, &set.slot, set.value)
+                        && session.ui_focus.note_slider_drag_refused(set.drag)
+                    {
+                        log::warn!("[UI] slider drag on `{}` failed: {err}", set.slot);
+                    }
+                }
             }
         }
     }
+}
+
+fn write_slider_slot(
+    script_ctx: &postretro_entities::ScriptCtx,
+    slot: &str,
+    value: f32,
+) -> Result<(), postretro_entities::ScriptError> {
+    crate::scripting::primitives::store::write_state_slot_json(
+        script_ctx,
+        slot,
+        &serde_json::json!(value),
+    )
 }

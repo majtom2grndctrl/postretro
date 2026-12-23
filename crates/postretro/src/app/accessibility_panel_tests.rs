@@ -181,6 +181,7 @@ fn export_slider(app: &mut App, slot: &str, from: Option<FocusRectOwner>) {
                 max: 1.0,
                 step: 0.1,
                 captures_nav: vec!["nav.left".into(), "nav.right".into()],
+                track: [0.0, 0.0, 100.0, 20.0],
             },
         )],
         owner: from,
@@ -243,7 +244,7 @@ fn a_mod_tier_slider_on_a_resolved_slot_warns_and_writes_nothing() {
         !app.session
             .as_ref()
             .unwrap()
-            .pending_slider_steps
+            .pending_slider_writes
             .is_empty(),
         "the step rides the ordinary slider write"
     );

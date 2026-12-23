@@ -103,8 +103,9 @@ pub(crate) struct Session {
     /// The engine controls panel's capture prompt and pending conflict.
     pub(crate) controls: crate::app::controls_panel::ControlsPanelState,
 
-    /// Slider value steps captured this frame, applied at the command drain.
-    pub(crate) pending_slider_steps: Vec<crate::app::slider_input::PendingSliderStep>,
+    /// Slider steps and drag values queued this frame, applied at the command
+    /// drain.
+    pub(crate) pending_slider_writes: Vec<crate::app::slider_input::PendingSliderWrite>,
 
     /// Per-tick gameplay-input latch; neutralized while a modal captures input.
     pub(crate) gameplay_input_latch: input::GameplayInputLatch,
@@ -757,7 +758,7 @@ impl Session {
             loading_screen: Default::default(),
             device_family: Default::default(),
             controls: Default::default(),
-            pending_slider_steps: Vec::new(),
+            pending_slider_writes: Vec::new(),
             gameplay_input_latch: input::GameplayInputLatch::new(),
             ui_dispatch: input::UiDispatch::new(),
             gamepad_system: input::gamepad::GamepadSystem::new(),

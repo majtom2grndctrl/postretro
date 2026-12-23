@@ -785,8 +785,9 @@ end
 -- --- Slider -----------------------------------------------------------------
 
 --- An interactive `slider`. Nav wires in `capturesNav` step the bound value by
---- `step` within `[min, max]`. `id` and `bind` are required. Name-XOR (M13 G2):
---- exactly one of `label` / `labelledBy` is required. `disabled` makes it
+--- `step` within `[min, max]`. Pressing or dragging the track with the mouse sets
+--- the value and needs no `capturesNav`. `id` and `bind` are required. Name-XOR
+--- (M13 G2): exactly one of `label` / `labelledBy` is required. `disabled` makes it
 --- non-interactive.
 function UiWidgetsSdk.Slider(props: any): WidgetDescriptor
   requireObject(props, "Slider")

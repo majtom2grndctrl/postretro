@@ -17,6 +17,8 @@ pub(crate) mod options_menu;
 pub(crate) mod render_extents;
 #[cfg(test)]
 mod saves_surface_fixture_tests;
+#[cfg(test)]
+mod slider_drag_tests;
 pub(crate) mod slider_input;
 #[cfg(test)]
 mod slider_input_tests;

@@ -233,7 +233,7 @@ declare module "postretro/ui" {
   /** Props for `Slider`. `bind` must be writable numeric state/local cell. `min`, `max`, and `step` are finite numbers; navigation clamps writes into `[min, max]`. Exactly one of `label` or `labelledBy` is required. */
   export type SliderValueDisplay = { min: number; max: number; suffix?: string; decimalPlaces?: number };
   export type SliderProps = { id: string; bind: SliderBindProp; min: number; max: number; step: number; valueDisplay?: SliderValueDisplay; capturesNav?: string[]; focusNeighbors?: FocusNeighborsProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
-  /** Build an interactive slider descriptor. */
+  /** Build an interactive slider descriptor. Pressing or dragging the track with the mouse sets the value and needs no `capturesNav`. */
   export function Slider(props: SliderProps): WidgetDescriptor;
   /** Linear retained-UI exit fade for a `Bar` with `visibleWhen`. */
   export type BarExitFade = { durationMs: number };

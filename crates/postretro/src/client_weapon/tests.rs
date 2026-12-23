@@ -1675,6 +1675,7 @@ fn a_repoint_remounts_a_single_player_pawn_and_leaves_a_client_own_pawn_mount_al
         emitter: None,
         movement: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: Some(MeshDescriptor {
             model: "models/rig.gltf".to_string(),

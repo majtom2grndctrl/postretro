@@ -56,10 +56,11 @@ pub use components::{
     COMPONENT_KIND_PROJECTILE_TRAP, COMPONENT_KIND_SEAM, COMPONENT_KIND_SPAWNER,
     COMPONENT_KIND_SPRITE_VISUAL, COMPONENT_KIND_STATUS_PRESENCE, COMPONENT_KIND_TELEPORTER,
     COMPONENT_KIND_TOUCHABLE, COMPONENT_KIND_TRANSFORM, COMPONENT_KIND_TRIGGER_VOLUME,
-    COMPONENT_KIND_WEAPON, ComponentPayload, MAX_WIRE_CURVE_KEYS, RawComponentPayload,
-    WireEmitterState, WireFogAnimation, WireFogState, WireGroundRef, WireKinematicMoverState,
-    WireLightAnimation, WireLightState, WireMeshAnimationState, WireMovementState,
-    WirePlayerMovementState, WireSpinAnimation, WireStatusPresence, WireTransform,
+    COMPONENT_KIND_WEAPON, COMPONENT_KIND_WEAPON_SPEED, ComponentPayload, MAX_WIRE_CURVE_KEYS,
+    RawComponentPayload, WireEmitterState, WireFogAnimation, WireFogState, WireGroundRef,
+    WireKinematicMoverState, WireLightAnimation, WireLightState, WireMeshAnimationState,
+    WireMovementState, WirePlayerMovementState, WireSpinAnimation, WireStatusPresence,
+    WireTransform,
 };
 pub use emissive::{WireEmissiveAnimation, WireEmissiveState};
 pub use ghost::{

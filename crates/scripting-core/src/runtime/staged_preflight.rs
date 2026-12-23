@@ -1,6 +1,7 @@
 // Validate the effective reload snapshot and retained movement before commit.
 // See: context/lib/scripting.md, context/lib/movement.md, context/lib/entity_model.md §7c
 
+use postretro_entities::data_descriptors::descriptor_label;
 use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::{ComponentKind, ComponentValue, EntityRegistry, EntityTypeDescriptor};
 use postretro_foundation::{LifeStatePosture, PlayerMovementComponent};
@@ -33,7 +34,7 @@ pub(super) fn validate_life_state_snapshots(
     if let Some((index, name)) = first_life_state_name_overflow(incoming) {
         return Err(format!(
             "next-level descriptor snapshot: {} `components.lifeStates.states.{name}` {LIFE_STATE_NAME_LIMIT}",
-            descriptor_label(&incoming[index]),
+            descriptor_label(incoming[index].canonical_name.as_deref()),
         ));
     }
     let Some((index, name)) = first_life_state_name_overflow(active) else {
@@ -55,15 +56,8 @@ pub(super) fn validate_life_state_snapshots(
     };
     Err(format!(
         "active-level descriptor snapshot (including retained presentation descriptors): {}{origin} keeps `components.lifeStates.states.{name}`, which {LIFE_STATE_NAME_LIMIT}; reload the level to drop retained descriptors",
-        descriptor_label(descriptor),
+        descriptor_label(descriptor.canonical_name.as_deref()),
     ))
-}
-
-fn descriptor_label(descriptor: &EntityTypeDescriptor) -> String {
-    match descriptor.canonical_name.as_deref() {
-        Some(name) => format!("descriptor `{name}`"),
-        None => "an unnamed descriptor".to_string(),
-    }
 }
 
 /// A rejected or skipped movement refresh still adopts the committed profiles.

@@ -310,6 +310,8 @@ declare module "postretro" {
     inventory?: InventoryDescriptor | null;
     /** Weapon tuning preset. Weapon archetypes are instantiated as wieldable entities when named by `components.inventory.loadout`. */
     weapon?: WeaponDescriptor | null;
+    /** How fast this player or NPC switches and reloads whatever weapon it wields. Valid only beside `movement` or `behavior`; omit for the weapon's authored durations. */
+    weaponSpeed?: WeaponSpeedDescriptor | null;
     /** Host-authoritative touch interaction tuning. Its presence makes a descriptor directly map-placeable and permits its weapon component to attach to that world instance. */
     touchable?: TouchableDescriptor | null;
     /** Mesh preset: model handle plus an optional per-state animation map. A descriptor carrying this is directly map-placeable by canonicalName. */
@@ -742,9 +744,9 @@ declare module "postretro" {
     muzzleOffset?: readonly [number, number, number];
     /** Optional weapon resource tuning. Omit to preserve unlimited-fire behavior. */
     resource?: WeaponResource;
-    /** Lowering duration in milliseconds. Optional; defaults to 0, which repoints within the same tick. */
+    /** Lowering duration in milliseconds, at most 60000. Optional; defaults to 0, which repoints within the same tick. */
     lowerMs?: number;
-    /** Raising duration in milliseconds. Optional; defaults to 0. */
+    /** Raising duration in milliseconds, at most 60000. Optional; defaults to 0. */
     raiseMs?: number;
     /** Optional override of the mod-global switching rule. When present, it determines whether this weapon must finish reload activity before a switch can begin. */
     blockDuringReload?: boolean;
@@ -821,6 +823,14 @@ declare module "postretro" {
     rechargeRate?: NumberValue;
     /** This layer's resistance per damage type, keyed by the type's name: scales that type on this layer only. Each value is a literal in [0, 64] or a Number expression, clamped there. A missing type is ×1. */
     resist?: { readonly [damageType: string]: NumberValue };
+  };
+
+  /** Multipliers on a wielder's weapon timings, authored on the player or NPC and applied to every weapon it holds. A duration is the weapon's authored one divided by the multiplier, so 1.25 is 25% faster. Each entry is a literal in [0.1, 10] or a Number expression over global store values, the entity's own per-entity state and, on the player entity only, its seat's per-owner store values; results clamp into that range. An omitted entry is 1. */
+  export type WeaponSpeedDescriptor = {
+    /** Weapon switch speed: scales the weapon's `lowerMs` and `raiseMs` alike. Defaults to 1. */
+    switch?: NumberValue;
+    /** Reload speed: scales the weapon's `reloadMs`. Defaults to 1. An NPC never reloads, so authoring it beside `behavior` without `movement` warns once per load. */
+    reload?: NumberValue;
   };
 
   /** What a behavior activity does with the enemy's movement. Closed vocabulary: the engine owns steering; the activity picks the mode. Valid values: `chaseTarget`, `moveToAnchor`, `moveToLastKnown`, `patrol`, `hold`, `freeze`, `strafe`, `reposition`, `leap`. */

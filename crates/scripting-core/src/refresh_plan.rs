@@ -5,6 +5,7 @@ mod combat;
 mod equipment;
 mod movement;
 mod presentation;
+mod weapon_speed;
 
 use combat::*;
 use movement::*;
@@ -185,9 +186,11 @@ pub fn plan_descriptor_refresh(
                     registry,
                     &mut plan,
                 );
+                weapon_speed::plan_weapon_speed(entity, Some(new_descriptor), registry, &mut plan);
                 plan_existing_descriptor(entity, &provenance, new_descriptor, registry, &mut plan);
             }
             None => {
+                weapon_speed::plan_weapon_speed(entity, None, registry, &mut plan);
                 plan_removed_descriptor(entity, &provenance, registry, &mut plan);
             }
         }
@@ -594,6 +597,7 @@ mod tests {
                 default_mode: None,
                 mode_switch_ms: 0,
             }),
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,
@@ -619,6 +623,7 @@ mod tests {
             emitter: None,
             movement: None,
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,
@@ -657,6 +662,7 @@ mod tests {
             emitter: Some(emitter_component(sprite, rate)),
             movement: None,
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,
@@ -728,6 +734,7 @@ mod tests {
                 view_feel: None,
             }),
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,
@@ -780,6 +787,7 @@ mod tests {
             emitter: None,
             movement: None,
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: Some(HealthDescriptor {
@@ -1998,6 +2006,7 @@ mod tests {
             emitter: None,
             movement: None,
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: Some(mesh_descriptor.clone()),
             health: None,

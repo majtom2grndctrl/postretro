@@ -339,6 +339,7 @@ fn descriptor(name: &str, placement: WeaponPlacementDescriptor) -> EntityTypeDes
             placement: Some(placement),
             ..projectile_descriptor()
         }),
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,

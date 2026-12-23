@@ -871,6 +871,7 @@ pub(crate) fn component_kind_discriminant(kind: ComponentKind) -> u16 {
         ComponentKind::Seam => postretro_net::wire::COMPONENT_KIND_SEAM,
         ComponentKind::StatusPresence => postretro_net::wire::COMPONENT_KIND_STATUS_PRESENCE,
         ComponentKind::EmissiveVolume => postretro_net::wire::COMPONENT_KIND_EMISSIVE_VOLUME,
+        ComponentKind::WeaponSpeed => postretro_net::wire::COMPONENT_KIND_WEAPON_SPEED,
     }
 }
 
@@ -3648,6 +3649,7 @@ mod tests {
                 default_mode: None,
                 mode_switch_ms: 0,
             }),
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,
@@ -7839,7 +7841,8 @@ mod tests {
                 ComponentKind::AttackPool => Some(ComponentKind::Seam),
                 ComponentKind::Seam => Some(ComponentKind::StatusPresence),
                 ComponentKind::StatusPresence => Some(ComponentKind::EmissiveVolume),
-                ComponentKind::EmissiveVolume => None,
+                ComponentKind::EmissiveVolume => Some(ComponentKind::WeaponSpeed),
+                ComponentKind::WeaponSpeed => None,
             }
         }
 
@@ -8303,6 +8306,7 @@ mod tests {
                 view_feel: None,
             }),
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: Some(MeshDescriptor {
                 model: "models/exo_red/model.gltf".to_string(),

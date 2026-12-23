@@ -117,6 +117,7 @@ pub fn rust_to_ts(ty_name: &str) -> String {
         "DamageType" => "DamageType".to_string(),
         "Status" => "Status".to_string(),
         "DefenseLayerEntry" => "DefenseLayerEntry".to_string(),
+        "WeaponSpeedDescriptor" => "WeaponSpeedDescriptor".to_string(),
         "DefenseResistMap" => "{ readonly [damageType: string]: NumberValue }".to_string(),
         "AttackToken" => "AttackToken".to_string(),
         "AttackBudgetProfiles" => {
@@ -356,6 +357,7 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         "DamageType" => "DamageType".to_string(),
         "Status" => "Status".to_string(),
         "DefenseLayerEntry" => "DefenseLayerEntry".to_string(),
+        "WeaponSpeedDescriptor" => "WeaponSpeedDescriptor".to_string(),
         "DefenseResistMap" => "{ [string]: NumberValue }".to_string(),
         "AttackToken" => "AttackToken".to_string(),
         "AttackBudgetProfiles" => "{ [string]: {AttackToken | AttackTokenRef} }".to_string(),

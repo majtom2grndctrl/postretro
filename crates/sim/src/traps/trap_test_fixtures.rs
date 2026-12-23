@@ -105,6 +105,7 @@ pub(crate) fn entity(name: &str, weapon: WeaponDescriptor) -> EntityTypeDescript
         emitter: None,
         movement: None,
         weapon: Some(weapon),
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,

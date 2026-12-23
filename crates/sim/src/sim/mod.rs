@@ -21,6 +21,7 @@ mod assist_scratch;
 pub mod assist_snapshot;
 #[cfg(test)]
 mod attack_mode_lifetime_tests;
+pub mod composed_durations;
 pub mod cpu_stages;
 #[cfg(test)]
 mod damage_in_activity_tests;
@@ -34,6 +35,7 @@ pub(crate) mod defense_parameter_tests;
 pub mod defense_parameters;
 #[cfg(test)]
 mod dev_npc_lifecycle_tests;
+mod entity_expressions;
 #[cfg(test)]
 mod grant_layer_tests;
 #[cfg(test)]
@@ -82,6 +84,9 @@ mod remote_presence_tests;
 mod scheduled_tick_tests;
 pub mod splash;
 pub mod touch;
+#[cfg(test)]
+mod weapon_speed_tests;
+pub mod weapon_speeds;
 #[cfg(any(test, feature = "test-support"))]
 pub use crate::scripting::builtins::{acquire_wieldable_at_for_test, release_wieldable_for_test};
 

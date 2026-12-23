@@ -114,7 +114,6 @@ An object with a `color` key is a shadow; one without is a group. A top-level to
 - `text.rs`, `draw.rs`, `ui_tree.rs`, `descriptor/widgets.rs` and `sdk/lib/ui/widgets.*` are near or past 800 lines. Put masks and the worker in their own module; split what the change grows.
 
 ## Open questions
-- Is the `textShadow` shape above right, one color for outline and blur included? Rivals: `research.md` §Surface. — owner: Dan — **blocks build**
 - Should dark bare text skip the default? Recommendation: drop that rule. — owner: Dan — **blocks build**
 - Build masks on a worker thread, or on the frame thread under a small time budget? Recommendation: the budget. — owner: Dan — **blocks build**
 - Mask memory budget, set from a measured run — **delegated**

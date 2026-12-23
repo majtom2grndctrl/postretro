@@ -28,6 +28,10 @@ Forty new HUD glyphs at 4K take about 8.5 ms with the row kernel: half a 60 Hz f
 
 ## Rivals
 - **Whole-string GPU blur.** Offscreen mask, two blur passes, composite, cached per string. Needs a second glyphon atlas format or target, splits the UI pass at every shadow to keep painter order, and re-blurs on every value change. Better only for very wide blurs.
+- **Per-glyph masks built on the GPU.** Same cache as the chosen shape, with the outline and blur in fragment passes. Feasible on every backend: `R8Unorm` is a core render target (not a core storage format, so fragment rather than compute), needs no optional feature, and `bloom.rs` is a blur precedent.
+  - Gains: shadows land on the frame the text does, so no budget, worker or streaming. Rough texture-rate arithmetic puts forty 4K glyphs well under 1 ms of GPU time. Not measured.
+  - Costs: glyphon's atlas is private and not a render target, so the engine needs its own atlas, allocator, eviction and draw path. Letters still rasterize on the CPU. The settled frame gains a draw per text span, and unless uploads are change-gated, a write as well; glyphon's retained vertices cost neither.
+  - Worth revisiting for wide blurs, many large titles, CJK-heavy screens, or animated shadow shapes.
 - **Offset copies of the text.** No masks, gives an outline or hard shadow only. Overlaps show under translucent colors.
 - **SDF font.** Cheap shadows at any size, but replaces glyphon's shaping-to-atlas path.
 - **Pre-warm only.** Hides the known set and still hitches on player names, resizes and unforeseen characters.

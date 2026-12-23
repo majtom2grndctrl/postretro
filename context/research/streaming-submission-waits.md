@@ -1,6 +1,6 @@
 # What the frame thread waits on when it submits a streaming batch
 
-Research, 2026-12-22, at `c413df15b` with wgpu 30.0.1. Machine: i9-9980HK and Radeon Pro 5300M, Metal. Not built from; the roadmap's *Streaming submission waits* holds the work.
+Research, 2026-12-22, at `c413df15b` with wgpu 30.0.1. Machine: i9-9980HK and Radeon Pro 5300M, Metal. All three causes are fixed; what the engine does now is in `context/lib/boot_sequence.md` §2 and `context/lib/rendering_pipeline.md` §1. The roadmap's *Streaming submission waits* holds what is left.
 
 Three causes, one per situation. Two are CPU work wgpu does inside `Queue::submit`. The third is a lock.
 
@@ -28,7 +28,7 @@ Burst route on the showcase map, offscreen, two interleaved pairs (measured):
 
 **The rule it leaves:** a large buffer that takes scattered copies and is later bound whole needs its contents written at creation, or a reader that binds only what was written.
 
-## 2. Lightmap: freeing staging buffers
+## 2. Lightmap: freeing staging buffers (fixed)
 
 `submit` runs the `map_async` callbacks of finished batches. When a `StagingPool` is full, its callback drops buffers there, and freeing CPU-visible memory on Metal costs about 0.07 to 0.1 ms a MiB (measured).
 
@@ -46,20 +46,42 @@ Windowed glossy teleport route (measured):
 - What stays, up to 1.0 ms, is ordinary: 160 to 200 command buffers committed.
 - The callback serves every pool, so a lightmap submit can pay for another stream's buffers.
 
-Directions: free evicted buffers on another thread, or evict at most a set number of MiB a frame.
+The stream thread now frees them. Same route, two runs an arm in balanced order, the CPU held near half speed by heat throughout, so compare arms only within this table (measured):
 
-## 3. Level load: a lock
+| Arm | Lightmap submits over 1 ms | Worst, ms |
+|---|---|---|
+| 8 MiB bound, before | 7, 8 | 4.67, 2.82 |
+| 8 MiB bound, after | 0, 0 | 0.99, 0.82 |
+| Shipped bound, before | 0, 2 | 0.87, 1.64 |
+| Shipped bound, after | 0, 0 | 0.87, 0.80 |
 
-`Queue::write_texture` holds wgpu's `pending_writes` lock while it allocates and copies, and `Queue::submit` takes the same lock (`device/queue.rs`; read). The upload thread writes level textures that way (`render/upload_thread.rs`).
+- An extra run at the shipped bound, after the change, had one at 1.17 ms. The spikes there stay too rare to decide it.
+- Around the slow submits, all the probe keeps, the stream thread freed every pool buffer after the change. Before it, the frame thread freed at least 20 to 22 MiB a run there at the shipped bound, and at least 270 to 281 MiB at 8 MiB.
 
-- The frame thread waited 67 to 79 ms at worst while the showcase map loaded, over 8 offscreen runs (measured). That the upload thread held the lock is inferred.
+## 3. Level load: a lock (fixed)
+
+`Queue::write_texture` holds wgpu's `pending_writes` lock while it allocates and copies, and `Queue::submit` takes the same lock (`device/queue.rs`; read). The upload thread wrote level textures that way.
+
+- The frame thread waited 67 to 79 ms at worst while the showcase map loaded, over 8 offscreen runs (measured). Taking that thread's texture writes off the queue removed the wait, so it held the lock.
 - In the bench, `write_texture` on another thread stalled a submit up to 3.5 ms at 1 MiB, 7.7 at 4 MiB and 13.5 at 8 MiB. Buffer writes, buffer creation, pipeline builds and command recording on another thread did not (0.8 ms at most) (measured).
-- A loading screen hides it today. A second level loading during play would not.
-- SH and lightmap pool growth also zero layers with `write_texture` on that thread during play. No route here grew a pool, so that wait is possible but unseen.
+- A loading screen hid it. A second level loading during play would not have.
+- SH and lightmap pool growth also zeroed layers with `write_texture` on that thread during play. No route here grew a pool, so that wait was possible but never seen.
 
-Direction: stage textures through the engine's own buffers and `copy_buffer_to_texture`. Smaller writes only shorten each wait.
+The upload thread now copies textures from 32 MiB of its own staging, and waits there when it is full. It also zeroes new light pools, which the first frame to bind them used to pay for. Showcase map, offscreen, four pairs in balanced order after two warm-up runs, load phase only (measured):
+
+| | Before | After |
+|---|---|---|
+| Worst frame submit, ms | 78.1, 76.9, 18.9, 78.0 | 5.1, 4.9, 4.4, 4.7 |
+| Worst lock wait, ms | 77.9, 76.6, 7.2, 77.7 | 0.0 in all |
+| Submits over 1 ms | 97, 100, 95, 106 | 3, 5, 3, 5 |
+| Median frame over the whole run, ms | 5.00, 4.74, 4.89, 4.92 | 4.72, 4.75, 4.91, 4.92 |
+
+- What is left is one submit of 4 to 5 ms a load, where wgpu frees its own boot staging, and one of about 3 ms that first uses the shared shadow arrays. Both were there before.
+- Smaller `write_texture` calls would only have shortened each wait.
 
 ## Not measured
 
+- A level loading during play: no path does that yet.
+- A pool growing during play.
 - The GTX 1660 Super. The pool and wgpu-core code are the same there. The Vulkan and DX12 allocator mutex is a further suspect.
 - The SH figures in a window. The spike matches the windowed 7.3 to 9.0 ms in `done/streaming-frame-bounds--lightmap-and-probes/plan.md`; the 65 ms frame has only been seen offscreen.

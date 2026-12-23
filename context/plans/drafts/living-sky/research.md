@@ -18,7 +18,7 @@ What it settled:
 
 Not carried over: the searchlight, the noodle sign as its own billboard (it becomes a horizon layer), and the "Swallow the tops" mode.
 
-Differences to expect: the mockup's horizon layers drift round the full ring. Its stutter is a flicker at the painted moment, with no randomness.
+Differences to expect: the mockup's horizon layers drift round the full ring. Its stutter is what the brief wants: a texel relights twice within about a twelfth of the control's travel past its painted place (`alive`), with no randomness.
 
 ## 2. Shape
 - **Sky-face sweep** (chosen). Forward already draws glossy buckets as a second pipeline sweep (`forms.masked`, `forms.written` in `renderer_forward_frame.rs`). A sky bucket is another. Hidden pixels cost nothing, each room can differ, and depth is a wall's.
@@ -39,9 +39,9 @@ Traced from source, and run through the real `scripts-build` with a small protot
 
 | Where a sky module is evaluated | When | What it needs |
 |---|---|---|
-| Sky read, build helper | every bake of a level with sky faces | the whole sky |
+| Sky read, build evaluator | every bake of a level with sky faces | the whole sky |
 | Sky read, engine | development, on save | the whole sky |
-| Light membership, build helper | every bake whose level script imports a sky | `set` and `play` only |
+| Light membership, build evaluator | every bake whose level script imports a sky | `set` and `play` only |
 | Level script, engine | every level load, **shipped game included** | `set` and `play` only |
 | Start script, engine | if a mod-wide reaction imports a sky | `set` and `play` only |
 
@@ -80,10 +80,15 @@ Traced from source, and run through the real `scripts-build` with a small protot
 - Rival: named events ("strike"). A late joiner misses an event; a value survives.
 - `ValueClamp`: at most 4 of full range a second, so 250 ms across, and 3 flashes a second. Judged as a full-screen change, so it is conservative for a sky that fills part of the view.
 - The flash limiter is on by default and only the player can turn it off (`player_options.md`).
+- A seam drops steps parked behind a `wait` (`ready/E25--seamless-seam`, owner). Dust waiting to settle therefore hangs in the next level. That level's `levelLoad` can clear it. Rejected: landing each control's last waiting `set` at the crossing. It breaks that rule for one feature, and has to define which waits count.
+- Controls cross the wire by name: presentation is outside the level digest, so two peers' levels may hold different control lists and still pass parity.
+- A `play` ends where nothing shows, so a client that placed a short one on the host's clock would see its tail or nothing. Hence drawing it whole on arrival.
+- Two relightings make two flashes, inside WCAG 2.0's three a second. The limiter counts them; that is not a proof of conformance.
 
 ## 6. Second stride
 - Sky light reaches surfaces as indirect light through the probes. The lightmap holds direct light from authored lights only.
 - Chosen: fixed light, baked at the controls' start values. Rejected: one stored contribution per control, scaled live. `context/research/gi-rtx-lite/ip-check.md` rates a unit response times a live value risky (US12293451B2), and other plans that need it wait on counsel. A binary swap of absolute baked states is rated out-leaning there; it stores a whole second bake, so one control a level is the likely limit.
+- Light probes weigh themselves down past a wall by stored distance. A miss there is four cell diagonals, so a sky face stored as a miss would stop holding light back.
 - `done/reflection-probes` stores distance 0 for a miss and holds it for a sky. A sky face stored as a hit would pin the reflected sky to the brush.
 - Colour, images, order maps, horizon layer placement, moon, city glow and each control's start value feed the light cache key. Speed, blink timing, transition and wind do not.
 - In the mockup one point light stands in for the bolt: cloud normals and thinness shape it, and it falls off with the square of distance. The streak's light copies that.
@@ -135,3 +140,7 @@ Each is `(id, scenario, ordering, expected outcome)`.
 - (K3, a play during a set, the play lands with a ramp in flight, the control starts from 0 and rests at 0; the ramp's target never lands)
 - (K4, two plays in one tick, both queued before it, one streak starts)
 - (K5, a restart with a set queued for the next tick and another behind a wait, set queued then restart then first tick, every control opens at its start value and stays there past the wait's due time)
+- (K6, a crossing during a play, swap with the play at 0.5, it finishes in the next level and rests at 0 with the same streak map throughout)
+- (K7, both levels use a control their lists place differently, swap with it mid-ramp, value and ramp follow its name)
+- (K8, a seam's `ready` event calls `power.set(0)`, the call is queued then the maps swap then the next level's `levelLoad` runs, the blackout starts in the next level unless its `levelLoad` sets `power`, which wins)
+- (K9, a co-op client reloads while the host crosses, host swaps then the client's load restores start values then the host's record lands, the client shows the host's carried value)

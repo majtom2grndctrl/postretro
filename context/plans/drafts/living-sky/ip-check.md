@@ -4,14 +4,14 @@
 
 ## Bottom line
 - On the review's reading, every independent claim needs at least one element this design lacks. None needs a change of design.
-- The nearest contact is the stutter, against the window-lighting family. S4 keeps it apart.
+- The nearest contact was a hashed stutter, against the window-lighting family. The design no longer has one: S4.
 - No filing surfaced that claims flat cloud planes, light quantised to texels, a still cell lattice, horizon layers, or sky faces in a bake. That search was shallow, and one extra query turned up a filing nobody had listed.
 
 ## Filings
 
 | Filing | Status | What every independent claim needs | This design | Confidence |
 |---|---|---|---|---|
-| US10380790B2, procedural window lighting. Robert Bosch | Active; est. expiry 2035-12-22 | Floor boundaries found from a facade texture's window areas; a window layer generated from them; a pseudo-random function against a threshold, per pixel along each floor; combined through a transparency cutout | No boundaries, no generated layer, no cutout. The stutter hash is arguable as the pseudo-random function | High without stutter, medium-high with it |
+| US10380790B2, procedural window lighting. Robert Bosch | Active; est. expiry 2035-12-22 | Floor boundaries found from a facade texture's window areas; a window layer generated from them; a pseudo-random function against a threshold, per pixel along each floor; combined through a transparency cutout | No boundaries, no generated layer, no cutout, no pseudo-random function (S4) | High |
 | EP3238179B1, same family | **Granted 2026-02-11**; est. expiry 2035-12-22 | All that, plus a 3D building model, ray-traced room interiors and an in-vehicle navigation application | Absent | High |
 | WO2016106365A1, same family | Ceased | Room or floor boundaries, a generated layer, a cutout | Absent | High |
 | US9582929B2, dynamic skydome. Wolfgang Engel, once Confetti | Active; est. expiry 2035-02-10 | Blending depth and weight into a buffer by given formulas, then lighting from the rebuilt depth. Volumetrics and scattering are in dependent claims only, so lacking them is not what separates this design | Absent under S11 | High |
@@ -50,7 +50,7 @@ Dates are release or publication years, some from general knowledge. Confirm bef
 | S1 | Clouds are flat planes hit analytically, or authored horizon images. No ray march, volume, scattering model or runtime noise. |
 | S2 | Sky and cloud colour comes from the textures and the sky's light colours. Its reason, US6999093B1, is shown as expired; a later time-of-day sky may drop this rule once the USPTO confirms. |
 | S3 | Switch times come from the authored maps. No code, compiler included, detects facades, rooms, floors or windows, or generates a window layer to composite through a cutout. |
-| S4 | The stutter hash takes painted values only: never a texture coordinate, row, or floor, window or building number. Its offset is small, and zero with the control at 0 or 1, so the paint alone sets both end states. Part-way, it may move a texel's switch earlier or later. |
+| S4 | The stutter is one fixed pattern of the control's travel past a texel's painted place. No random or pseudo-random function, and no input from a texture coordinate, row, or floor, window or building number. The paint alone sets both end states. |
 | S5 | One control number drives switching. Never build a texture from a timing tree of animations. |
 | S10 | The skip map records only whether a tile can show. It never sets timing or light, and never groups texels into windows or buildings. |
 | S9 | An order map on `visible` stores order alone. Edge width, softness and speed never come from the map's values: they are fixed or authored numbers. |
@@ -66,7 +66,7 @@ The limiter is a safety measure. Capping one number does not prove the picture m
 
 ## For counsel
 Worth asking before a commercial release:
-- US10380790B2: could an order map count as an equivalent of the cutout layer, and the stutter hash as the pseudo-random function? Does an artist painting noise change that? What did the applicant argue to get the floor limits allowed?
+- US10380790B2: could an order map count as an equivalent of the cutout layer? Does an artist painting noise into one count as the pseudo-random function? What did the applicant argue to get the floor limits allowed?
 - US6999093B1: confirm the expiry.
 - The NetEase filings, if the game ships in China: a native reading of CN114359081B, and a watch on CN118142175A.
 - Whether a wider search is worth its cost.
@@ -74,4 +74,4 @@ Worth asking before a commercial release:
 Not screened: a baked reflection read by direction where its distance is a miss. Baked sky light scaled live by a control meets a rule the project already has: `context/research/gi-rtx-lite/ip-check.md` §Design rules, on US12293451B2.
 
 ## Searches with nothing on point
-English and some Chinese queries: parallax cloud skyboxes; cloud normal-map lighting by game companies; texel-quantised lighting; still-lattice clouds; cylindrical skylines; sky brushes in light bakes. The outside review found no dated example of lightning revealed from a painted order, or of a stutter hashed from a painted value; it did not search for lit cloud under a bolt, still cells, or tile classification.
+English and some Chinese queries: parallax cloud skyboxes; cloud normal-map lighting by game companies; texel-quantised lighting; still-lattice clouds; cylindrical skylines; sky brushes in light bakes. The outside review found no dated example of lightning revealed from a painted order; it did not search for lit cloud under a bolt, still cells, or tile classification.

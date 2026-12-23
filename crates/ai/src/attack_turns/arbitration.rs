@@ -96,10 +96,11 @@ impl Arbiter {
         });
     }
 
-    /// Ask when a request would be granted, for an attack that is held rather
-    /// than started. It keeps its place in line and its tag comes back when a
-    /// request there would be granted, but it takes nothing and reserves
-    /// nothing, so every other request fares as if it were not there.
+    /// Ask when an attack that is held rather than started has its turn. Its tag
+    /// comes back when a request in its place would be granted, or once no
+    /// request waits ahead of it. It takes nothing and reserves nothing, so every
+    /// other request fares as if it were not there, and later ones could
+    /// otherwise keep the room a costly probe waits for full for good.
     pub(crate) fn probe(
         &mut self,
         group: GroupKey,
@@ -172,6 +173,7 @@ impl Arbiter {
                 *count = count.saturating_add(refreshing(group, AttackTokenId(token as u16)));
             }
 
+            let mut first_in_line = true;
             for waiter in &waiters[start..end] {
                 let fits = waiter.grantable
                     && waiter.draws.as_slice().iter().all(|draw| {
@@ -185,10 +187,13 @@ impl Arbiter {
                         counted == 0 || counted.saturating_add(draw.cost) <= limit
                     });
                 if waiter.probe {
-                    if fits {
+                    if fits || first_in_line {
                         granted.push(waiter.tag);
                     }
-                } else if fits {
+                    continue;
+                }
+                first_in_line = false;
+                if fits {
                     for draw in waiter.draws.as_slice() {
                         if let Some(count) = counts.get_mut(draw.token.0 as usize) {
                             *count = count.saturating_add(draw.cost);

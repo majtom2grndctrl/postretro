@@ -61,9 +61,9 @@ pub(crate) fn admit(turns: &mut AttackTurnState, tick: u64, present_last_tick: b
 /// never drops an undrawn attack; past its capacity it fires holding no turn.
 ///
 /// An unmarked attack whose shot line is blocked will be held, not started, so
-/// it only asks when its turn comes: it waits in line, reaches apply on the
-/// tick it would have started, and takes no turn, no room and no refresh. Its
-/// pool fares as if the enemy stood behind a wall.
+/// it only asks when its turn comes ([`super::arbitration::Arbiter::probe`]): it
+/// waits in line, reaches apply on that tick, and takes no turn, no room and no
+/// refresh. Its pool fares as if the enemy stood behind a wall.
 ///
 /// Every turn that ended since the last tick starts its refresh before any
 /// grant, on its target, in its holder's current pool: a turn counts in that

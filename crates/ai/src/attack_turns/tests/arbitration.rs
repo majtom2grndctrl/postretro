@@ -195,12 +195,21 @@ fn a_probe_keeps_its_place_in_line_and_leaves_every_other_request_alone() {
     arbiter.probe(group(target), key(2, 0), light, 0);
     assert_eq!(grants(&mut arbiter, &table), vec![1]);
 
-    // Refused beside a holder, it keeps no room from a later request.
+    // First in line beside a holder that leaves it no room, its turn comes all
+    // the same, since later requests could keep that room full for good. It
+    // keeps none from them.
     arbiter.begin();
     arbiter.hold(group(target), light);
     arbiter.probe(group(target), key(1, 0), heavy, 0);
     arbiter.request(group(target), key(2, 1), light, true, 1);
-    assert_eq!(grants(&mut arbiter, &table), vec![1]);
+    assert_eq!(grants(&mut arbiter, &table), vec![0, 1]);
+
+    // Behind an earlier request and out of room, it waits.
+    arbiter.begin();
+    arbiter.request(group(target), key(1, 1), light, true, 1);
+    arbiter.probe(group(target), key(2, 0), heavy, 0);
+    arbiter.request(group(target), key(3, 2), light, true, 2);
+    assert_eq!(grants(&mut arbiter, &table), vec![1, 2]);
 }
 
 // B4 / P8: an attack drawing nothing is always granted, never counts, and

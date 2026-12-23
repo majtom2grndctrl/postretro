@@ -355,7 +355,7 @@ fn write_pointfile(map: &Path, leaks: &[Leak], notes: &mut Vec<String>) -> Optio
         };
         if !leaks.is_empty() {
             notes.push(format!(
-                "no leak has a path to write: each leaking seed lies in the void or at its edge{kept}"
+                "no leak has a path to write: each leaking seed lies in the void or at its edge, or no brush of the map is solid{kept}"
             ));
         } else if !kept.is_empty() {
             notes.push(format!("no leak has a path to write{kept}"));

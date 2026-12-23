@@ -1394,6 +1394,7 @@ mod tests {
             credit_source: None,
             viewmodel: viewmodel.map(str::to_string),
             placement: None,
+            viewmodel_motion: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -2046,3 +2047,7 @@ mod tests {
 #[cfg(all(test, debug_assertions))]
 #[path = "weapon_mount_reload_tests.rs"]
 mod weapon_mount_reload_tests;
+
+#[cfg(all(test, debug_assertions))]
+#[path = "viewmodel_motion_reload_tests.rs"]
+mod viewmodel_motion_reload_tests;

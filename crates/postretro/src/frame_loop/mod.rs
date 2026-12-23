@@ -10,7 +10,6 @@ use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use glam::Vec3;
-use postretro_foundation::resolve_weapon_placement;
 use postretro_scripting_core::reaction_dispatch::dispatch_deferred_named_events_with_sequences;
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 use winit::event_loop::ActiveEventLoop;
@@ -18,17 +17,18 @@ use winit::event_loop::ActiveEventLoop;
 use crate::input::{Action, ButtonState};
 use crate::netcode::frame_order;
 use crate::startup::BootState;
+use crate::viewmodel::asset::{client_viewmodel, host_viewmodel};
+use crate::viewmodel::motion::{FrameClock, FrameInputs};
+use crate::viewmodel::transform::viewmodel_world_transform;
 use crate::{
     App, GamepadPollVotes, append_tick_weapon_script_events, apply_mover_yaw_carry,
     build_post_movement_command, build_sim_command, camera, cpu_timing,
     follow_camera_to_local_pawn, followed_player_pawn, frame_eye, frontend_root_is_pushed,
     gameplay_capture_gate_for_frame, gameplay_snapshot_for_capture_state, has_player_pawn,
-    impact_effects, input, local_active_wieldable, local_player_ground, local_viewmodel_asset,
-    local_wieldable_occupancy, maybe_save_connected_client_per_owner_state, netcode, poll_gamepad,
-    rebuild_blocked_portals, render, render_preparation, resolve_crouch_intent,
-    resolve_mesh_entity_bindings_for_entities, resolve_sprint_intent, scripting_systems, sim,
-    sound_events, trigger_system, view_feel, viewmodel_asset_for_archetype,
-    viewmodel_world_transform,
+    impact_effects, input, local_active_wieldable, local_player_ground, local_wieldable_occupancy,
+    maybe_save_connected_client_per_owner_state, netcode, poll_gamepad, rebuild_blocked_portals,
+    render, render_preparation, resolve_crouch_intent, resolve_mesh_entity_bindings_for_entities,
+    resolve_sprint_intent, scripting_systems, sim, sound_events, trigger_system, view_feel,
 };
 #[cfg(feature = "dev-tools")]
 use crate::{
@@ -405,7 +405,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     // cannot move while a modal owns input. The reveal frame's look is
     // neutral too, so it presents the settled orientation even under a
     // stick held through the hold.
-    let gameplay_snapshot = {
+    let (gameplay_snapshot, look_turn) = {
         let session = app.session.as_mut().expect("running session installed");
         let drained_look = session.input_system.drain_look_inputs();
         let look = if ui_captures_gameplay || reveal_frame {
@@ -460,13 +460,13 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             .set_pending_weapon_slot(pending_weapon_slot);
         // Apply look rotation once at render rate, not once per tick —
         // so zero-tick frames still consume accumulated mouse motion.
-        crate::life_state_eye::apply_look(
+        let look_turn = crate::life_state_eye::apply_look(
             &session.scripting.script_ctx.registry.borrow(),
             &mut app.camera,
             look.yaw_delta(frame_dt),
             look.pitch_delta(frame_dt),
         );
-        gameplay_snapshot
+        (gameplay_snapshot, look_turn)
     };
 
     // The script tranche lives on `Session` (built post-first-pixel).
@@ -1977,6 +1977,34 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             descriptor: &mut app.view_feel_descriptor,
         },
     );
+    // Beside the eye, so every frame that ticked advances it exactly once,
+    // whether or not it goes on to draw a weapon.
+    {
+        let registry = script_ctx.registry.borrow();
+        app.viewmodel_motion.advance(
+            &registry,
+            &script_ctx.data_registry.borrow(),
+            FrameInputs {
+                pawn: followed_player_pawn(&registry),
+                host_reload: app.client_reload_reading(&registry),
+                look: look_turn,
+                weapon_events: &pending_weapon_script_events,
+                movement_events: &pending_movement_events,
+                // A camera route shows no view feel, the weapon's included, so
+                // every run of it draws the weapon alike.
+                view_feel_scale: match playing_route_hfov {
+                    Some(_) => 0.0,
+                    None => view_feel_scale,
+                },
+                clock: FrameClock {
+                    tick_dt,
+                    ticks,
+                    alpha: frame_result.alpha,
+                    frame_dt,
+                },
+            },
+        );
+    }
     let render_camera = eye.camera;
     let view_proj = render_camera.view_projection;
     // The render eye and matrix are assembled together.
@@ -2551,52 +2579,24 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                         replication,
                         tuning,
                         ..
-                    }) => local_viewmodel_asset(&registry, local_pawn, &descriptors.entities)
-                        .and_then(|(weapon, model, _, active_slot)| {
-                            Some((
-                                weapon.to_raw(),
-                                model,
-                                tuning.as_deref()?.placement_for_slot(active_slot)?.clone(),
-                            ))
-                        })
-                        .or_else(|| {
-                            let archetype = replication.local_active_weapon_archetype()?;
-                            let (model, _) =
-                                viewmodel_asset_for_archetype(archetype, &descriptors.entities)?;
-                            let placement = tuning
-                                .as_deref()?
-                                .placement_for_archetype(archetype)?
-                                .clone();
-                            Some((local_pawn.to_raw(), model, placement))
-                        }),
-                    _ => local_viewmodel_asset(&registry, local_pawn, &descriptors.entities).map(
-                        |(weapon, model, placement, _)| {
-                            (
-                                weapon.to_raw(),
-                                model,
-                                resolve_weapon_placement(
-                                    descriptors.default_weapon_placement.as_ref(),
-                                    None,
-                                    placement.as_ref(),
-                                    None,
-                                ),
-                            )
-                        },
+                    }) => client_viewmodel(
+                        &registry,
+                        local_pawn,
+                        &descriptors.entities,
+                        tuning.as_deref(),
+                        replication.local_active_weapon_archetype(),
                     ),
+                    _ => host_viewmodel(&registry, local_pawn, &descriptors),
                 };
-                if let Some((weapon_seed, model, placement)) = viewmodel {
+                if let Some(viewmodel) = viewmodel {
                     session.mesh_render.collect_viewmodel(
-                        model,
+                        viewmodel.model,
                         viewmodel_world_transform(
-                            render_camera.view_matrix,
-                            eye.camera_right,
-                            eye.eye_offset,
-                            eye.roll,
-                            eye.yaw_offset,
-                            eye.pitch_offset,
-                            &placement,
+                            &eye,
+                            &viewmodel.placement,
+                            app.viewmodel_motion.offset(),
                         ),
-                        weapon_seed,
+                        viewmodel.seed.to_raw(),
                     );
                 }
             }

@@ -715,6 +715,7 @@ fn install_range_errors_use_the_existing_boot_and_runtime_failure_routes() {
         .unwrap();
     for mutation in [
         "self.view_feel_state =",
+        "self.viewmodel_motion =",
         "endpoint.set_level_parity(",
         "self.nav_graph =",
         "renderer.install_textures(",
@@ -737,6 +738,7 @@ fn install_range_errors_use_the_existing_boot_and_runtime_failure_routes() {
     assert!(check < failed);
     for mutation in [
         "self.view_feel_state =",
+        "self.viewmodel_motion =",
         "endpoint.set_level_parity(",
         "self.nav_graph =",
         "renderer.publish_level_set(",
@@ -1326,4 +1328,46 @@ fn streamed_sh_install_error_rejects_the_load_instead_of_panicking() {
         "{error}"
     );
     assert!(app.level.is_none(), "a refused level is never stashed");
+}
+
+#[test]
+fn level_install_returns_the_first_person_weapon_to_rest() {
+    use crate::viewmodel::motion::layer::ViewmodelMotion;
+    use crate::viewmodel::motion::{FrameClock, FrameInputs};
+    use postretro_entities::components::inventory::Inventory;
+    use postretro_entities::components::weapon::WeaponComponent;
+
+    // A weapon part-way through its lower, as the old level left it.
+    let descriptor =
+        crate::viewmodel::test_support::weapon_viewmodel_descriptor("rifle", None, None);
+    let mut component = WeaponComponent::from_descriptor(descriptor.weapon.as_ref().unwrap());
+    component.lower_ms = 150;
+    crate::sim::begin_wieldable_lower(&mut component);
+    crate::sim::advance_wieldable_switch(&mut component, 0.1);
+    let mut registry = postretro_entities::EntityRegistry::new();
+    let pawn = registry.spawn(Transform::default());
+    let weapon = registry.spawn(Transform::default());
+    registry.set_component(weapon, component).unwrap();
+    let mut inventory = Inventory::default();
+    inventory.wieldables[0] = Some(weapon);
+    registry.set_component(pawn, inventory).unwrap();
+
+    let mut app = test_app();
+    app.viewmodel_motion.advance(
+        &registry,
+        &postretro_entities::DataRegistry::new(),
+        FrameInputs::quiet(
+            Some(pawn),
+            FrameClock {
+                tick_dt: 1.0 / 60.0,
+                ticks: 1,
+                alpha: 0.5,
+                frame_dt: 1.0 / 60.0,
+            },
+        ),
+    );
+    assert!(app.viewmodel_motion.lowered_weight() > 0.3);
+
+    app.install_level_identity(&level_world("maps/next.prl", 1));
+    assert_eq!(app.viewmodel_motion, ViewmodelMotion::default());
 }

@@ -88,10 +88,20 @@ pub(in crate::startup) mod lifecycle_test_fixtures;
 #[cfg(test)]
 #[path = "lifecycle_unload_tests.rs"]
 mod lifecycle_unload_tests;
+#[path = "lifecycle_world_archetypes.rs"]
+mod lifecycle_world_archetypes;
 #[path = "lifecycle_world_cpu.rs"]
 mod lifecycle_world_cpu;
+#[path = "lifecycle_world_data_script.rs"]
+mod lifecycle_world_data_script;
+#[path = "lifecycle_world_entities.rs"]
+mod lifecycle_world_entities;
 #[path = "lifecycle_world_handles.rs"]
 mod lifecycle_world_handles;
+#[path = "lifecycle_world_level_load.rs"]
+mod lifecycle_world_level_load;
+#[path = "lifecycle_world_models.rs"]
+mod lifecycle_world_models;
 #[cfg(test)]
 #[path = "save_verbs_tests.rs"]
 mod save_verbs_tests;

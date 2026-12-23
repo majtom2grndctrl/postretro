@@ -3063,8 +3063,28 @@ fn commit_path_has_no_blocking_wait() {
     }
     for (name, source) in [
         (
+            "lifecycle_world_archetypes.rs",
+            include_str!("lifecycle_world_archetypes.rs"),
+        ),
+        (
             "lifecycle_world_cpu.rs",
             include_str!("lifecycle_world_cpu.rs"),
+        ),
+        (
+            "lifecycle_world_data_script.rs",
+            include_str!("lifecycle_world_data_script.rs"),
+        ),
+        (
+            "lifecycle_world_entities.rs",
+            include_str!("lifecycle_world_entities.rs"),
+        ),
+        (
+            "lifecycle_world_level_load.rs",
+            include_str!("lifecycle_world_level_load.rs"),
+        ),
+        (
+            "lifecycle_world_models.rs",
+            include_str!("lifecycle_world_models.rs"),
         ),
         (
             "lifecycle_model_sweep.rs",

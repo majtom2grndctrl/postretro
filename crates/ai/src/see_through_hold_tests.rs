@@ -614,8 +614,9 @@ fn a_gunner_held_at_glass_keeps_its_place_in_line() {
     let clear = CollisionWorld::new();
     let mut scene = scene_at(single_rifle(), FAR_PLAYER);
     one_refreshing_token(&mut scene, 200.0);
-    let behind = spawn_gunner(&mut scene, 0, &fire_graph(), "fire");
-    let open = spawn_gunner(&mut scene, 1, &fresh_dwell_graph(), "a");
+    // Spawned first, the open gunner wins a tie in waiting time.
+    let open = spawn_gunner(&mut scene, 0, &fresh_dwell_graph(), "a");
+    let behind = spawn_gunner(&mut scene, 1, &fire_graph(), "fire");
     set_enemy_position(&mut scene.reg, open, Vec3::new(0.0, 0.0, 4.0));
     let (mut shots, mut tick) = (0, 0);
     let mut step = |scene: &mut Scene, world: &CollisionWorld| {

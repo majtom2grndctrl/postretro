@@ -78,83 +78,83 @@ No row needs restatement.
 
 | AC | Row | Proof | Status |
 |---|---|---|---|
-| 1 | Opaque compile byte-equal; one clear texel flips it | compile + baseline | achievable as stated |
-| 2 | Scripting-surface fixture parses and classes | unit, compile | achievable as stated |
-| 3 | Partial alpha, rules on opaque, bad values warn | unit, `test-log-capture` | achievable as stated |
-| 4 | PNG or toml class flip: warm equals cold | compile | achievable as stated |
-| 5 | Rule edits re-bake nothing; digest moves for `shots` only | compile + unit | achievable as stated |
-| 6 | One PNG, two names, two keys | compile | achievable as stated |
-| 7 | All-zero table; malformed tables and flag refused | unit (format, loader) | achievable as stated |
-| 8 | Fluid-only alpha texture stays opaque | compile | achievable as stated |
-| 9 | Two spellings, one class | compile | achievable as stated |
-| 10 | Cutout `switch`: holes, shot, same trigger and reach | frame + sim + unit | achievable as stated |
-| 11 | Cutout `light_area`: holes, emitter, baked light | frame + compile | achievable as stated |
-| 12 | Author docs state the rules | unit doc-phrase gate, integrator read | achievable as stated |
-| 13 | SDK comments, typedefs, weapon-mounts docs | unit (`committed.rs`, phrase gate) | achievable as stated |
-| 14 | Build Summary lists each see-through texture | unit | achievable as stated |
-| 15 | Refused build bakes no texture; missing and undecodable diffuse | compile | achievable as stated |
-| 16 | Floor face under a flush brush | unit | achievable as stated |
-| 17 | Water against a glass tank wall | compile + frame | achievable as stated |
-| 18 | Pane in a doorway leaves a portal | compile | achievable as stated |
-| 19 | Leak names the brush; `map leaks` writes nothing | compile + tool test | achievable as stated |
-| 20 | Embedded part emits nothing; one face per cell | unit | achievable as stated |
-| 21 | On or 0.5 mm off a split plane: one face, front cell | unit, after the routing fix | achievable as stated |
-| 22 | Floor texel, probe, distance field match brush deleted | compile, per-texel and per-probe compare | achievable as stated |
-| 23 | Grate texel under a static light is lit | compile | achievable as stated |
-| 24 | Light inside a grate; buried when opaque | unit | achievable as stated |
-| 25 | Navmesh covers a catwalk; a path resolves | compile + sim | achievable as stated |
-| 26 | Clipped pane: no coverage hole, reach cull on | compile | achievable as stated |
-| 27 | Probe captures past pane and fence; probe derivation | compile | achievable as stated |
-| 28 | Oversize pane and catwalk through the atlas cut | compile + unit bucket sweep | achievable as stated |
-| 29 | Switch reach clamps at a pane or fence | unit | achievable as stated |
-| 30 | Coverage share at every mip | unit | achievable: ranked texel choice, since scaling alpha misses on ties |
-| 31 | Red bar stays red at every mip | unit | achievable as stated |
-| 32 | Opaque sidecar key and bytes unchanged | unit + baseline digest | achievable as stated |
-| 33 | Mid-gray height map: full sink under clear texels | unit | achievable as stated |
-| 34 | Class matrix over hitscan, projectile, splash, movement, sight | sim | achievable as stated |
-| 35 | Three fences in line; glass on the line | sim | achievable as stated |
-| 36 | Flush grate; fence 2 cm before glass; three shot shapes | sim | achievable as stated |
-| 37 | Muzzle convergence through fence and glass | sim | achievable as stated |
-| 38 | Eight fence layers | sim | achievable as stated |
-| 39 | Foot, item, grounding, vault | sim | achievable as stated |
-| 40 | `shots = "stop"` cutout; `sight = "stop"` glass | sim | achievable as stated |
-| 41 | NPC fires through a fence, not through glass | sim (AI) | achievable as stated |
-| 42 | One count per hold; graph row leaves | sim (AI) | achievable as stated |
-| 43 | No count before the attack is due; clip-timed counts | sim (AI) | achievable as stated |
-| 44 | Opaque eye line counts nothing | sim (AI) | achievable as stated |
-| 45 | Mid-burst pane equals opaque wall | sim (AI) | achievable as stated |
-| 46 | Contact strike across pane and fence | sim (AI) | achievable as stated |
-| 47 | Held, landed, held counts two | sim (AI) | achievable as stated |
-| 48 | No spot while glass covers all; then takes one | sim (AI) | achievable as stated |
-| 49 | `shots = "pass"` on translucent | sim + frame | achievable as stated |
-| 50 | Cutout with `sight = "stop"` | sim (AI) | achievable as stated |
-| 51 | NPC still fires into a far column | sim (AI) | achievable as stated |
-| 52 | Host accepts through cutout, rejects through glass | sim (netcode) | achievable as stated |
-| 53 | Host splash march through fence and glass | sim (netcode), plus the orphaned march | achievable as stated |
-| 54 | Parity on the shot rule | unit | achievable as stated |
-| 55 | Forward budget pins unchanged | existing pins | achievable as stated |
-| 56 | Pins for the new sweeps | unit | achievable as stated |
-| 57 | Fence hole, bar and soft shadow | frame | achievable as stated |
-| 58 | Glossy cutout plate; glass joins no overlay | frame + unit | achievable as stated |
-| 59 | Glossy grate over glossy floor | frame | achievable as stated |
-| 60 | Billboard in front of a pane | frame, in-crate renderer test: scene JSON carries no particles | achievable as stated |
-| 61 | Inner walls at hole and crack edges; depth Off | frame, in-crate `PreparedCapture`: scene JSON has no Surface Depth switch | achievable as stated |
-| 62 | Opaque `glass` flat at On and Off | frame, as 61 | achievable as stated |
-| 63 | No see-through face in shadow draw ranges | unit | achievable as stated |
-| 64 | Two panes, pane and water, long and short | unit order + frame | achievable as stated |
-| 65 | Railing over a pool | unit order + frame | achievable as stated |
-| 66 | S37 scenes; 200 units with rings | unit order + frame | achievable as stated |
-| 67 | S38 at both angles; crossing planes | unit order + frame | achievable as stated |
-| 68 | Tank wall and water in one plane, moving eye | unit order | achievable as stated |
-| 69 | Cutting panes and rings, still eye | unit order | achievable as stated |
-| 70 | One fluid volume captures byte-equal | frame + baseline | achievable as stated |
-| 71 | Pane without fluid draws; empty stage records no pass | frame + unit | achievable as stated |
-| 72 | Level change queues only the new level | unit | achievable as stated |
-| 73 | Reflection passes' draws unchanged by a pane | unit draw-list compare | achievable as stated |
-| 74 | Wall shows by alpha; highlight and glow full strength | frame | achievable as stated |
-| 75 | Final alpha opaque | frame | achievable as stated |
-| 76 | Planar fence with holes; no pane in any reflection | frame | achievable as stated |
-| 77 | First stride: mover warns, draws opaque, stops all | compile + sim + frame | achievable as stated |
+| 1 | Opaque compile byte-equal; one clear texel flips it | compile + baseline | level-compiler `no_see_through_byte_identity` (nine, baselines required), `a_texture_is_cutout_when_one_texel_falls_under_half_alpha` |
+| 2 | Scripting-surface fixture parses and classes | unit, compile | level-compiler `the_authoring_example_yields_each_commented_class_and_rules_silently` |
+| 3 | Partial alpha, rules on opaque, bad values warn | unit, `test-log-capture` | level-compiler `partial_alpha_without_a_hole_or_a_surface_key_warns_once_and_stays_opaque`, `a_rule_on_an_opaque_texture_warns_once_each_and_changes_nothing`, `a_bad_surface_value_reads_as_the_key_absent` |
+| 4 | PNG or toml class flip: warm equals cold | compile | level-compiler `a_warm_build_after_a_png_or_toml_edit_equals_a_cold_one`, `a_class_flip_over_a_warm_cache_bakes_what_a_cold_build_does` |
+| 5 | Rule edits re-bake nothing; digest moves for `shots` only | compile + unit | level-compiler `a_rule_edit_bakes_no_sidecar_and_misses_no_cache_entry`; engine `level_content_digest_follows_each_triangles_shot_rule_and_nothing_else_it_wears` |
+| 6 | One PNG, two names, two keys | compile | level-compiler `identical_pixels_under_two_names_bake_by_each_names_class` |
+| 7 | All-zero table; malformed tables and flag refused | unit (format, loader) | level-format `surface_class_section_refuses_*`; level-loader `load_prl_refuses_a_surface_class_table_that_does_not_fit_the_level`, `load_prl_rejects_the_no_shadow_flag_on_an_internal_bvh_node` |
+| 8 | Fluid-only alpha texture stays opaque | compile | level-compiler `a_texture_no_brush_wears_is_opaque_and_unread`, `the_class_table_follows_the_texture_not_its_spelling_or_a_fluid` |
+| 9 | Two spellings, one class | compile | level-compiler `every_spelling_of_a_texture_takes_its_class` |
+| 10 | Cutout `switch`: holes, shot, same trigger and reach | frame + sim + unit | in parts: level-compiler `a_switch_wearing_a_cutout_keeps_its_trigger_and_passes_shots_on_every_side`; engine `free_standing_cutouts_show_the_wall_behind_their_holes_as_the_light_leaves_it` (ignored: map capture), `a_loaded_levels_collision_stops_each_line_by_the_surface_its_triangle_wears`. No one test casts a line at a switch |
+| 11 | Cutout `light_area`: holes, emitter, baked light | frame + compile | level-compiler `a_see_through_panel_emits_the_polygons_an_opaque_one_does`, `a_see_through_area_light_lights_the_wall_it_faces`; the capture named at 10 |
+| 12 | Author docs state the rules | unit doc-phrase gate, integrator read | xtask `docs_state_what_a_see_through_brush_does`, `level_design_shows_the_authoring_example_the_compiler_proves` |
+| 13 | SDK comments, typedefs, weapon-mounts docs | unit (`committed.rs`, phrase gate) | xtask `brain_comments_say_glass_holds_an_attack_at_any_distance`, `docs_state_what_a_see_through_brush_does` |
+| 14 | Build Summary lists each see-through texture | unit | level-compiler `summary_lines_name_class_source_rules_and_wearers_in_name_order` |
+| 15 | Refused build bakes no texture; missing and undecodable diffuse | compile | level-compiler `a_build_an_sh_gate_refuses_has_baked_no_texture`, `a_missing_diffuse_builds_opaque_with_no_word_about_it`, `a_diffuse_that_does_not_decode_fails_in_the_material_stage` |
+| 16 | Floor face under a flush brush | unit | level-compiler `a_brush_on_the_floor_buries_the_floor_under_it_only_when_opaque` |
+| 17 | Water against a glass tank wall | compile + frame | level-compiler `water_against_a_pane_keeps_the_face_an_opaque_brush_hides`; engine `water_against_a_glass_tank_wall_shows_through_it` (ignored: map capture) |
+| 18 | Pane in a doorway leaves a portal | compile | level-compiler `a_pane_filling_a_doorway_leaves_the_rooms_joined_by_a_portal` |
+| 19 | Leak names the brush; `map leaks` writes nothing | compile + tool test | level-compiler `a_build_names_the_see_through_brush_a_leak_goes_through_and_the_gate_fails_on_it`; CLI `a_leak_through_a_see_through_brush_names_the_brush_and_its_texture` |
+| 20 | Embedded part emits nothing; one face per cell | unit | level-compiler `the_part_of_a_fence_embedded_in_a_wall_shows_no_face`, `a_fence_through_a_doorway_shows_a_face_in_each_rooms_cell` |
+| 21 | On or 0.5 mm off a split plane: one face, front cell | unit, after the routing fix | level-compiler `a_side_on_or_beside_a_split_plane_shows_once_in_the_cell_in_front_of_it` |
+| 22 | Floor texel, probe, distance field match brush deleted | compile, per-texel and per-probe compare | level-compiler `a_grate_and_a_pane_bake_the_light_of_the_room_without_them`, `a_see_through_face_leaves_the_field_the_scene_without_it_bakes` |
+| 23 | Grate texel under a static light is lit | compile | level-compiler `a_grate_and_a_pane_bake_the_light_of_the_room_without_them` |
+| 24 | Light inside a grate; buried when opaque | unit | level-compiler `a_light_inside_a_grate_lights_the_room_and_inside_an_opaque_brush_none`, `a_light_inside_a_see_through_brush_is_not_buried` |
+| 25 | Navmesh covers a catwalk; a path resolves | compile + sim | level-compiler `a_grate_catwalk_is_walkable_and_a_path_crosses_it` |
+| 26 | Clipped pane: no coverage hole, reach cull on | compile | level-compiler `a_pane_clipped_by_a_wall_leaves_no_hole_and_the_reach_cull_on` |
+| 27 | Probe captures past pane and fence; probe derivation | compile | level-compiler `a_grate_and_a_pane_bake_the_light_of_the_room_without_them`, `a_cutout_plate_derives_the_probe_an_opaque_one_does_and_a_translucent_none` |
+| 28 | Oversize pane and catwalk through the atlas cut | compile + unit bucket sweep | level-compiler `an_oversize_pane_and_catwalk_are_cut_and_still_pass_light`; renderer `headless_cutout_buckets_move_to_a_second_material_bound_depth_sweep`, `level_panes_hold_each_translucent_face_alone` |
+| 29 | Switch reach clamps at a pane or fence | unit | level-compiler `a_switch_reaches_a_pane_or_a_fence_and_no_further_as_it_does_an_opaque_brush` |
+| 30 | Coverage share at every mip | unit | level-compiler `cutout_mips_hold_the_base_share_of_passing_texels_within_one` |
+| 31 | Red bar stays red at every mip | unit | level-compiler `a_red_bar_on_clear_green_stays_red_at_every_mip` |
+| 32 | Opaque sidecar key and bytes unchanged | unit + baseline digest | level-compiler `no_see_through_byte_identity`, `one_diffuse_baked_as_each_class_leaves_a_sidecar_per_class` |
+| 33 | Mid-gray height map: full sink under clear texels | unit | level-compiler `a_cutouts_height_map_sinks_under_its_holes_alone` |
+| 34 | Class matrix over hitscan, projectile, splash, movement, sight | sim | sim `hitscan_passes_a_fence_and_stops_at_glass_and_an_opaque_wall`, its projectile twin, `splash_reaches_past_the_surfaces_shots_pass_and_no_others`; physics `each_query_stops_only_at_the_surfaces_its_rule_names` |
+| 35 | Three fences in line; glass on the line | sim | sim `hitscan_crosses_three_fences_and_stops_at_glass_anywhere_on_the_line`, its projectile twin |
+| 36 | Flush grate; fence 2 cm before glass; three shot shapes | sim | sim `hitscan_stops_at_a_surface_flush_behind_a_passed_one`, its projectile twin |
+| 37 | Muzzle convergence through fence and glass | sim | sim `muzzle_offset_projectile_lands_on_the_crosshair_behind_a_fence`, `projectile_whose_muzzle_is_through_glass_stops_at_the_glass` |
+| 38 | Eight fence layers | sim | sim `hitscan_crosses_eight_fence_layers`, its projectile twin; physics `casts_cross_eight_fence_layers_and_reach_the_wall_behind` |
+| 39 | Foot, item, grounding, vault | sim | sim `foot_over_a_grate_plants_on_the_grate_not_the_floor_beneath`, `drop_over_a_grate_rests_on_the_grate_not_the_floor_beneath`; physics `player_pressed_against_a_wall_on_a_grate_catwalk_stays_grounded`, `vault_finds_the_top_of_a_fence_as_it_does_an_opaque_block` |
+| 40 | `shots = "stop"` cutout; `sight = "stop"` glass | sim | in parts: sim `hitscan_reads_an_authored_shot_rule_over_its_class`, its projectile twin, `splash_reaches_past_the_surfaces_shots_pass_and_no_others`; ai `npc_sees_a_player_past_the_surfaces_that_pass_sight`. No one test runs all four against one surface in one tick |
+| 41 | NPC fires through a fence, not through glass | sim (AI) | ai `a_gunner_fires_through_a_surface_that_passes_shots_wherever_it_crosses_the_line`, `glass_on_the_eye_line_holds_the_attack_counting_once_at_any_distance` |
+| 42 | One count per hold; graph row leaves | sim (AI) | ai `glass_on_the_eye_line_holds_the_attack_counting_once_at_any_distance`, `a_row_on_the_held_count_leaves_the_activity_while_the_target_is_visible` |
+| 43 | No count before the attack is due; clip-timed counts | sim (AI) | ai `a_hold_counts_on_the_tick_the_attack_would_have_started`, `a_clip_timed_attack_counts_one_hold_for_each_moment_it_whiffs` |
+| 44 | Opaque eye line counts nothing | sim (AI) | ai `an_opaque_wall_or_a_fence_blocking_sight_holds_fire_and_counts_nothing` |
+| 45 | Mid-burst pane equals opaque wall | sim (AI) | ai `a_pane_stepping_in_mid_burst_flies_and_holds_what_an_opaque_wall_does` |
+| 46 | Contact strike across pane and fence | sim (AI) | ai `a_contact_strike_is_held_at_glass_and_lands_past_a_fence` |
+| 47 | Held, landed, held counts two | sim (AI) | ai `a_landed_contact_strike_ends_its_hold_so_the_next_hold_counts` |
+| 48 | No spot while glass covers all; then takes one | sim (AI) | ai `an_npc_with_glass_on_every_line_takes_a_spot_and_fires_once_the_player_leaves_it` |
+| 49 | `shots = "pass"` on translucent | sim + frame | sim tests of 40; ai `a_gunner_fires_through_a_surface_that_passes_shots_wherever_it_crosses_the_line`; renderer `the_wall_behind_a_pane_shows_through_by_each_texels_alpha` |
+| 50 | Cutout with `sight = "stop"` | sim (AI) | ai `an_npc_behind_a_fence_that_blocks_sight_neither_sees_nor_takes_a_spot` |
+| 51 | NPC still fires into a far column | sim (AI) | ai `a_gunner_seeing_over_a_barrier_past_the_near_distance_fires_into_it` |
+| 52 | Host accepts through cutout, rejects through glass | sim (netcode) | netcode `client_hits_are_accepted_through_a_fence_and_refused_through_glass` |
+| 53 | Host splash march through fence and glass | sim (netcode), plus the orphaned march | netcode `march_passes_a_fence_and_lands_the_blast_at_the_declared_wall`, `march_lands_the_blast_at_glass_whatever_point_the_client_declared`, `leaving_clients_march_passes_a_fence_and_lands_at_glass` |
+| 54 | Parity on the shot rule | unit | engine `level_content_digest_follows_each_triangles_shot_rule_and_nothing_else_it_wears` |
+| 55 | Forward budget pins unchanged | existing pins | renderer `forward_pipeline_sampled_texture_request_matches_bgl_definitions`, the pins file unedited |
+| 56 | Pins for the new sweeps | unit | renderer `cutout_depth_pipeline_bindings_stay_within_device_limits`, `glass_pipeline_bindings_stay_within_device_limits` |
+| 57 | Fence hole, bar and soft shadow | frame | engine `a_cutout_fence_shows_its_bars_and_the_room_behind_its_holes` and the capture named at 10 (both ignored: map captures) |
+| 58 | Glossy cutout plate; glass joins no overlay | frame + unit | renderer `glossy_cutout_plate_reflects_on_its_bars_and_glass_joins_no_overlay` |
+| 59 | Glossy grate over glossy floor | frame | renderer `glossy_floor_under_a_glossy_grate_keeps_its_reflection_through_the_hole` |
+| 60 | Billboard in front of a pane | frame, in-crate renderer test: scene JSON carries no particles | renderer `a_billboard_before_a_pane_draws_untinted_by_it` |
+| 61 | Inner walls at hole and crack edges; depth Off | frame, in-crate `PreparedCapture`: scene JSON has no Surface Depth switch | renderer `cutout_fence_cuts_the_texels_its_opaque_twin_shades_as_holes`, `cracked_glass_shows_its_cracks_inner_walls_with_surface_depth_on_alone`; engine `dev_map_grate_shows_inner_walls_in_its_holes_with_surface_depth_on_alone` (ignored: map capture) |
+| 62 | Opaque `glass` flat at On and Off | frame, as 61 | renderer `opaque_glass_with_a_height_map_draws_flat`; engine `dev_map_opaque_glass_with_a_height_map_captures_alike_at_surface_depth_on_and_off` (ignored: map capture) |
+| 63 | No see-through face in shadow draw ranges | unit | level-compiler `every_face_of_a_see_through_brush_leaves_the_dynamic_shadow_draws`; render-cpu `a_leaf_without_shadow_is_in_no_range_and_no_merge_spans_it` |
+| 64 | Two panes, pane and water, long and short | unit order + frame | renderer `panes_in_line_blend_far_then_near_from_either_side`, `a_pane_and_water_blend_far_then_near_from_either_side`; render-cpu `long_pane_near_the_eye_draws_over_the_short_one_behind_it` |
+| 65 | Railing over a pool | unit order + frame | renderer `a_railing_over_a_pool_draws_over_its_water`; render-cpu `railing_over_a_pool_draws_over_the_water_from_both_banks` |
+| 66 | S37 scenes; 200 units with rings | unit order + frame | renderer `a_railing_across_a_pool_draws_over_water_with_a_nearer_pane_in_view`; render-cpu `an_order_of_two_hundred_units_with_rings_settles_and_keeps_its_buffers` |
+| 67 | S38 at both angles; crossing planes | unit order + frame | renderer `a_short_pane_before_a_long_ones_end_draws_over_it_at_any_angle`; render-cpu `panes_crossing_each_others_planes_apart_settle_by_depth` |
+| 68 | Tank wall and water in one plane, moving eye | unit order | renderer `a_tank_wall_and_the_water_against_it_keep_one_order_as_the_eye_moves` |
+| 69 | Cutting panes and rings, still eye | unit order | renderer `panes_that_cut_through_each_other_keep_one_order_under_a_still_eye`, `a_ring_of_panes_keeps_one_order_under_a_still_eye` |
+| 70 | One fluid volume captures byte-equal | frame + baseline | engine `one_fluid_volume_and_no_glass_captures_byte_equal_to_its_earlier_frame` (ignored: baselines required) |
+| 71 | Pane without fluid draws; empty stage records no pass | frame + unit | renderer `a_pane_alone_opens_the_sorted_pass_and_a_frame_with_no_unit_in_view_opens_none` |
+| 72 | Level change queues only the new level | unit | renderer `a_new_level_queues_only_its_own_units_on_its_first_frame` |
+| 73 | Reflection passes' draws unchanged by a pane | unit draw-list compare | renderer `a_pane_over_a_pool_changes_no_reflection` |
+| 74 | Wall shows by alpha; highlight and glow full strength | frame | renderer `the_wall_behind_a_pane_shows_through_by_each_texels_alpha`, `a_clear_texels_highlight_and_glow_keep_their_full_strength` |
+| 75 | Final alpha opaque | frame | renderer `cutout_bars_of_partial_alpha_leave_the_frame_opaque`, `resolved_frame_is_opaque_whatever_alpha_the_scene_holds` |
+| 76 | Planar fence with holes; no pane in any reflection | frame | renderer `waterside_fence_reflects_with_its_holes`, `a_pane_over_a_pool_changes_no_reflection`, `a_pane_over_a_glossy_floor_is_absent_from_its_reflection` |
+| 77 | First stride: mover warns, draws opaque, stops all | compile + sim + frame | level-compiler `a_mover_wearing_a_see_through_texture_builds_with_one_warning_naming_it`; renderer `mover_wearing_a_see_through_texture_draws_opaque`; sim `a_mover_between_two_fences_stops_shots_and_sight` (a mover's collider carries no texture); xtask `docs_state_what_a_see_through_brush_does` |
 | 78 | See-through door seals no portal | compile + frame | second stride |
 | 79 | Probe behind a see-through door | compile | second stride |
 | 80 | Door class flip: warm equals cold | compile | second stride |
@@ -188,12 +188,11 @@ No row needs restatement.
 
 ## Resume here
 
-Every first-stride draft is in. Left before the first stride merges: the playtests, `main`, `/preflight` and `/review-panel`.
+The first stride is built, merged with `main`, reviewed to no new finding, and through preflight: the AC table names each row's proof. Left before it merges: the playtests (AC 99, 100), the Mac numbers and register screens (AC 101 to 104), and the owner's word to land.
 
 - Register screens need a Mac: `fs_pixel_cut` and `fs_smooth_cut` (task 6), `fs_glass` (task 7), which starts from forward's 128 VGPRs. The scripts name all three.
 - Offer the co-op playtest once the playtest map runs.
-- Merge `main` before preflight. The files both sides change are mostly docs and generated typedefs.
-- `POSTRETRO_SEE_THROUGH_BASELINE_DIR` is `target/see-through-baseline`. Never delete it: it holds the pre-change baselines.
+- `telemetry_run`'s two tests launch a window and time out on a sleeping display. Rerun them with the display awake.- `POSTRETRO_SEE_THROUGH_BASELINE_DIR` is `target/see-through-baseline`. Never delete it: it holds the pre-change baselines.
 
 ## Tasks
 The integrating executor owns every commit, shared contract, Cargo run and this file. Workers get the whole brief, `research.md`, this plan and the routed docs; they self-review once and neither commit nor edit `plan.md`. One Cargo or bake job at a time; edit-only workers may overlap, in their own worktree when their crates sit under the active worker's. Task 8 is written that way beside task 3, then merged and tested here.

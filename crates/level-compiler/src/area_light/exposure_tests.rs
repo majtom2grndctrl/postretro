@@ -202,14 +202,15 @@ fn only_the_glass_faces_of_a_framed_panel_emit_and_its_brushes_are_solid_world()
 fn a_see_through_panel_emits_the_polygons_an_opaque_one_does() {
     let frame = brush([80, 80, 124], [176, 176, 128], WALL);
     let glass = brush([96, 96, 120], [160, 160, 124], GLASS);
-    let map = room_map("", &area_entity("", &(frame + &glass)));
+    let framed = room_map("", &area_entity("", &(frame + &glass)));
+    let free_standing = room_map("", &area_entity("", &glass));
     let inside = engine(128.0, 128.0, 122.0);
     let solid = |fixture: &FixturePipeline| {
         fixture.full_tree.leaves[find_leaf_for_point(&fixture.full_tree, inside)].is_solid
     };
     // `surface` as `materials.toml` gives it, or none: the holes decide.
-    let resolved = |holes: bool, surface: Option<&str>| {
-        let content = content(&map);
+    let resolved = |map: &str, holes: bool, surface: Option<&str>| {
+        let content = content(map);
         let root = content._dir.path();
         let mut image = image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 220, 255, 255]));
         if holes {
@@ -227,17 +228,22 @@ fn a_see_through_panel_emits_the_polygons_an_opaque_one_does() {
         }
         load_map(&content.map)
     };
-    for (panel, holes, surface) in [
-        ("translucent", false, Some("translucent")),
-        ("cutout", true, None),
+    for (panel, map, sides, holes, surface) in [
+        ("translucent", &framed, 5, false, Some("translucent")),
+        ("cutout", &framed, 5, true, None),
+        ("free-standing cutout", &free_standing, 6, true, None),
     ] {
-        let see_through = resolved(holes, surface);
-        let opaque = resolved(holes, Some("opaque"));
+        let see_through = resolved(map, holes, surface);
+        let opaque = resolved(map, holes, Some("opaque"));
         assert!(!solid(&see_through) && solid(&opaque), "{panel}");
 
         let (light, emitter) = only_area(&see_through.lights);
         let (opaque_light, opaque_emitter) = only_area(&opaque.lights);
-        assert_eq!(emitter.polygons.len(), 5, "{panel}: each exposed side once");
+        assert_eq!(
+            emitter.polygons.len(),
+            sides,
+            "{panel}: each exposed side once"
+        );
         assert_eq!(emitter.polygons.len(), opaque_emitter.polygons.len());
         for (polygon, opaque) in emitter.polygons.iter().zip(&opaque_emitter.polygons) {
             assert!((polygon.normal - opaque.normal).length() < 1.0e-9);

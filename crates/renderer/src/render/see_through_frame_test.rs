@@ -3,7 +3,7 @@
 // See: context/lib/testing_guide.md · context/lib/rendering_pipeline.md §7.3a
 
 use glam::{Vec2, Vec3, Vec4};
-use postretro_level_format::surface_class::TextureSurface;
+use postretro_level_format::surface_class::{SeeThroughRules, TextureSurface};
 use postretro_level_loader::{FalloffModel, LightType, MapLight, ShDrainBatch, ShadowType};
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
 use postretro_render_cpu::fluid_surface::reflection_style::FluidReflectionStyle;
@@ -73,7 +73,7 @@ fn a_pane_alone_opens_the_sorted_pass_and_a_frame_with_no_unit_in_view_opens_non
 // A unit's id is an index into its level, so one kept over a level change
 // would draw another level's face or none.
 #[test]
-fn a_new_level_queues_only_its_own_panes_on_its_first_frame() {
+fn a_new_level_queues_only_its_own_units_on_its_first_frame() {
     let Some(mut renderer) = glass_renderer() else {
         return;
     };
@@ -81,19 +81,29 @@ fn a_new_level_queues_only_its_own_panes_on_its_first_frame() {
     let left = Unit::Pane(upright([-1.6, -0.4], [-1.0, 1.0], 4.0, RED));
     let behind = Unit::Pane(upright([-1.6, -0.4], [-1.0, 1.0], 5.0, RED));
     let right = Unit::Pane(upright([0.4, 1.6], [-1.0, 1.0], 4.0, GREEN));
+    let water = Unit::water_top([-2.0, 2.0], [2.0, 6.0], -1.0);
     let [on_left, on_right] = [-1.0, 1.0].map(|x| pixel_at(view, Vec3::new(x, 0.1, 4.0), FRAME));
+    // Below both panes' reach and between them.
+    let on_water = pixel_at(view, Vec3::new(0.0, -1.0, 4.0), FRAME);
 
     let empty = show(&mut renderer, &[], view);
-    let first = show(&mut renderer, &[left, behind], view);
-    assert_eq!(units(&renderer), 2);
+    let first = show(&mut renderer, &[left, behind, water], view);
+    assert_eq!(units(&renderer), 3);
     assert!(colour_gap(first.at(on_left), empty.at(on_left)) > 0.05);
+    assert!(colour_gap(first.at(on_water), empty.at(on_water)) > 0.05);
 
     install_scene(&mut renderer, &[right]);
     assert_eq!(units(&renderer), 0, "nothing carries over an install");
     let second = scene_texels(&mut renderer, view);
     assert_eq!(units(&renderer), 1);
     assert_eq!(second.at(on_left), empty.at(on_left));
+    assert_eq!(second.at(on_water), empty.at(on_water));
     assert!(colour_gap(second.at(on_right), empty.at(on_right)) > 0.05);
+
+    let third = show(&mut renderer, &[water], view);
+    assert_eq!(units(&renderer), 1);
+    assert_eq!(third.at(on_right), empty.at(on_right));
+    assert!(colour_gap(third.at(on_water), empty.at(on_water)) > 0.05);
 
     let before = passes(&renderer);
     show(&mut renderer, &[], view);
@@ -151,6 +161,9 @@ fn the_wall_behind_a_pane_shows_through_by_each_texels_alpha() {
     let (wall, _) = frame(None, TextureSurface::Opaque);
     let (solid, _) = frame(Some(pane), TextureSurface::Opaque);
     let (clear, pixels) = frame(Some(pane), TRANSLUCENT);
+    // The shot rule is no concern of the draw.
+    let passes_shots = TextureSurface::Translucent(SeeThroughRules::CUTOUT_DEFAULT);
+    assert!(frame(Some(pane), passes_shots).1 == pixels);
     for strip in 0..STRIPS {
         let point = texel_point(pane, STRIPS, Vec2::new(strip as f32 + 0.5, 2.5));
         let pixel = pixel_at(view, point, FRAME);

@@ -720,7 +720,8 @@ fn a_full_height_pane_parts_the_navmesh_except_at_a_gap_beside_it() {
 #[test]
 fn a_see_through_area_light_lights_the_wall_it_faces() {
     const GLOW: &str = "bounce/glow";
-    let panel = box_brush([-128, -32, 32], [-124, 32, 96], GLOW);
+    // Free-standing: clear of the wall behind it.
+    let panel = box_brush([-112, -32, 32], [-108, 32, 96], GLOW);
     let map = entity("worldspawn", "", &shell([-128, -128, 0], [128, 128, 128]))
         + &entity("player_spawn", "\"origin\" \"0 0 32\"\n", &[])
         + &entity(

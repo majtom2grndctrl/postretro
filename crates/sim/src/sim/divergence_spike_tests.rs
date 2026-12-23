@@ -291,6 +291,7 @@ fn spawn_weapon(registry: &mut EntityRegistry) -> EntityId {
                 credit_source: None,
                 viewmodel: None,
                 placement: None,
+                viewmodel_motion: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,
@@ -314,6 +315,7 @@ fn player_descriptor() -> PlayerMovementDescriptor {
             radius: 0.4,
             half_height: 0.8,
             eye_height: 0.5,
+            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {

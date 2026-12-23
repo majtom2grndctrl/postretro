@@ -2,6 +2,7 @@
 // See: context/lib/scripting.md
 
 use super::super::*;
+use crate::ui::descriptor::{default_draw_center, validate_border_scale, validate_border_slice};
 
 pub fn read_f32_pair_js<'js>(
     obj: &Object<'js>,
@@ -212,8 +213,12 @@ pub fn border_from_js<'js>(
     })?;
     Ok(Some(Border {
         texture: get_required_string_js(&o, "texture")?,
-        slice: read_f32_array_n_js::<4>(&slice_val, "border.slice")?,
+        slice: validate_border_slice(read_f32_array_n_js::<4>(&slice_val, "border.slice")?)
+            .map_err(|reason| DescriptorError::InvalidShape { reason })?,
         tint: color_value_from_js(&o, "tint")?,
+        scale: validate_border_scale(get_optional_f32_js(&o, "scale")?)
+            .map_err(|reason| DescriptorError::InvalidShape { reason })?,
+        draw_center: get_optional_bool_js(&o, "drawCenter")?.unwrap_or_else(default_draw_center),
     }))
 }
 

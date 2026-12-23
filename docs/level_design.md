@@ -1238,7 +1238,7 @@ A texture with `_p` or `_t` compiles a specular texture four bytes per texel ins
 
 Both the compiler and TrenchBroom recognize sibling maps by the end of the file name, ignoring case. So don't give a diffuse texture a name ending in `_p` or `_t` (or `_s`, `_n`, `_e`, `_h`): TrenchBroom hides it from the browser, and the compiler treats it as a sibling map (a colour-tagged `_p` or `_t` file fails the compile).
 
-They apply to world brushes and `kinematic_mover` brushes. `prop_mesh` models load only their diffuse, and sprites and fluids ignore both.
+They apply to world brushes, `kinematic_mover` brushes and [models](#model-materials). Sprites and fluids ignore both.
 
 No tool generates either map: sharpness and tint are artistic choices that no prefix rule can guess.
 
@@ -1360,7 +1360,7 @@ Players get a **SURFACE DEPTH** setting in the graphics options: **Off** or **On
 A `{diffuse}_e.png` beside a texture makes it glow: the forward pass adds the map's colour, times the texture's glow strength, on top of the lit surface. It must be the same resolution as the diffuse.
 
 - **Format:** RGB colour PNG, authored as ordinary sRGB colour. Black means no glow. Keep alpha opaque; it is reserved.
-- **Where:** world brushes, movers and fluids glow. Models do not; they load only their diffuse.
+- **Where:** world brushes, movers, fluids and [models](#model-materials) can glow.
 - **Per placement:** an [`emissive_volume`](#emissive-volumes) scales and tints the glow of the world faces inside it, and lets scripts animate it.
 - **Effect:** self-illumination only. Glow lights nothing around it — place a light entity for that, or tie the glowing brushes to a [`light_area`](#light_area--area-light), which lights the room from them — but bright glow blooms. A glowing pixel blooms once its linear luminance (`_e` colour × strength) passes `1.0`.
 
@@ -1460,6 +1460,10 @@ In Blender, add a custom property named `emissive` to the material and export wi
 
 - **Defaults:** a material with an `_e` map and no value glows at `1.0`. A material with no `_e` map glows at `0`, whatever its value says.
 - **Values:** a negative value reads `0`; a value above `64` reads `64`; a value that is not a number reads the default. Each logs a warning naming the model and the material.
+
+#### Flickering glow
+
+For a rocket exhaust or a flickering lamp, set `"extras": { "emissive": 9.0, "emissiveFlicker": true }` on its glTF material. Paint the hot areas orange or yellow in the `_e.png` map. The surface pulses as bright patches move across it. For a projectile, set its travelling light's `flicker` to `true` to make nearby surfaces brighten and dim with the exhaust. The glow stays steady if you omit `emissiveFlicker` or set it to `false`.
 
 #### Baking model textures
 

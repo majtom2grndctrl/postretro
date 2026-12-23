@@ -21,10 +21,14 @@ pub fn movement_descriptor_from_lua(
         half_height + radius,
         "movement.capsule.eyeHeight",
     )?;
+    let spacing_radius = get_optional_f32_lua(&capsule_table, "spacingRadius")?
+        .map(|reach| validate_positive_finite(reach, "movement.capsule.spacingRadius"))
+        .transpose()?;
     let capsule = CapsuleParams {
         radius,
         half_height,
         eye_height,
+        spacing_radius,
     };
 
     let ground_table = get_required_table_lua(table, "ground")?;

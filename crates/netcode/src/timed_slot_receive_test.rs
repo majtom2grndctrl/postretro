@@ -237,6 +237,7 @@ fn descriptor_record() -> RawEntityRecord {
         projectile_presentation: None,
         presentation_binding: None,
         rays_pass: false,
+        takes_up_space: None,
         components: vec![RawComponentPayload {
             component_kind: wire::COMPONENT_KIND_TRANSFORM,
             transform: Some(WireTransform {

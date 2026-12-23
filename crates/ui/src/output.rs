@@ -24,6 +24,13 @@ pub struct UiInstance {
     /// 9-slice margin in device pixels: `[left, top, right, bottom]`. All zero
     /// renders a plain stretched quad (the degenerate case).
     pub margin: [f32; 4],
+    /// Where the 9-slice cuts the texture: `[left, top, right, bottom]` as
+    /// fractions of `uv_rect`, independent of `margin` so corners keep their
+    /// size as the rect grows.
+    pub uv_margin: [f32; 4],
+    /// Nonzero draws the 9-slice middle region, which is a plain quad's whole
+    /// area.
+    pub draw_center: u32,
 }
 
 impl UiInstance {
@@ -36,6 +43,8 @@ impl UiInstance {
             uv_rect: [0.0, 0.0, 1.0, 1.0],
             color,
             margin,
+            uv_margin: [0.0; 4],
+            draw_center: 1,
         }
     }
 
@@ -46,6 +55,8 @@ impl UiInstance {
             uv_rect: [0.0, 0.0, 1.0, 1.0],
             color: [1.0, 1.0, 1.0, 1.0],
             margin: [0.0; 4],
+            uv_margin: [0.0; 4],
+            draw_center: 1,
         }
     }
 
@@ -63,16 +74,8 @@ impl UiInstance {
             self.margin[2],
             self.margin[3],
         );
-        // Clamp margins so opposing corners never overrun the rect - matches
-        // `axis` in ui_quad.wgsl.
-        let clamp_axis = |full: f32, lo: f32, hi: f32| -> (f32, f32) {
-            let avail = full.max(0.0);
-            let lo_c = lo.clamp(0.0, avail);
-            let hi_c = hi.clamp(0.0, (avail - lo_c).max(0.0));
-            (lo_c, hi_c)
-        };
-        let (cl, cr) = clamp_axis(w, ml, mr);
-        let (ct, cb) = clamp_axis(h, mt, mb);
+        let (cl, cr) = super::border::clamp_insets(w, ml, mr);
+        let (ct, cb) = super::border::clamp_insets(h, mt, mb);
         [
             [x, y, cl, ct],                   // top-left
             [x + w - cr, y, cr, ct],          // top-right
@@ -85,7 +88,7 @@ impl UiInstance {
 /// Per-instance CPU draw-list record for one anti-aliased UI ring or arc.
 ///
 /// The ring path deliberately has a separate ABI from [`UiInstance`]: quads
-/// retain their locked 64-byte 9-slice layout while this record carries only the
+/// retain their locked 9-slice layout while this record carries only the
 /// device-pixel radial inputs its SDF shader needs. The 48-byte stride is guarded
 /// below so the renderer-local upload mirror cannot drift accidentally.
 #[repr(C)]
@@ -336,9 +339,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ui_instance_byte_layout_is_64_bytes_no_padding() {
+    fn ui_instance_byte_layout_is_84_bytes_no_padding() {
         // Keep the CPU draw-list ABI stable for app->renderer handoff.
-        assert_eq!(std::mem::size_of::<UiInstance>(), 64);
+        assert_eq!(std::mem::size_of::<UiInstance>(), 84);
         assert_eq!(std::mem::align_of::<UiInstance>(), 4);
         // Field offsets used by the CPU ABI.
         let probe = UiInstance {
@@ -346,12 +349,15 @@ mod tests {
             uv_rect: [5.0, 6.0, 7.0, 8.0],
             color: [9.0, 10.0, 11.0, 12.0],
             margin: [13.0, 14.0, 15.0, 16.0],
+            uv_margin: [17.0, 18.0, 19.0, 20.0],
+            draw_center: 21,
         };
         let bytes: &[u8] = bytemuck::bytes_of(&probe);
-        assert_eq!(bytes.len(), 64);
-        // First field starts at offset 0, last vec4 at offset 48.
+        assert_eq!(bytes.len(), 84);
         assert_eq!(&bytes[0..4], &1.0f32.to_le_bytes());
         assert_eq!(&bytes[48..52], &13.0f32.to_le_bytes());
+        assert_eq!(&bytes[64..68], &17.0f32.to_le_bytes());
+        assert_eq!(&bytes[80..84], &21u32.to_le_bytes());
     }
 
     #[test]

@@ -42,7 +42,9 @@ mod save_verb_args;
 mod saves_manifest;
 mod sounds;
 mod stance_handles;
+mod ui_border;
 mod ui_bridge;
 mod ui_bridge_drains;
+mod viewmodel_motion;
 
 mod activation;

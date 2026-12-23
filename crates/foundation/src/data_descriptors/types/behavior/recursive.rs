@@ -223,9 +223,9 @@ impl BehaviorGraphDescriptor {
     }
 }
 
-/// Behavior-root fields the AI tick scheduler reads, on the wire beside the
-/// other root fields. Each serializes only when authored off its default, so
-/// a graph that sets none keeps its bytes.
+/// Optional behavior-root tuning, on the wire beside the other root fields.
+/// Each serializes only when authored off its default, so a graph that sets
+/// none keeps its bytes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BehaviorAiTuning {
@@ -243,6 +243,11 @@ pub struct BehaviorAiTuning {
     /// [`AwarenessDescriptor::default`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub awareness: Option<AwarenessDescriptor>,
+    /// Metres: how far this body's head and chest reach from its centre, for
+    /// the distance it and players keep. `None`, or less than the navigation
+    /// capsule's radius, is that radius.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spacing_radius: Option<f32>,
 }
 
 /// The `awareness` block: an NPC without a target fills one meter per
@@ -374,6 +379,8 @@ struct RawBehaviorGraphDescriptor {
     tactical_range: Option<f32>,
     #[serde(default)]
     awareness: Option<AwarenessDescriptor>,
+    #[serde(default)]
+    spacing_radius: Option<f32>,
 }
 
 impl<'de> Deserialize<'de> for BehaviorGraphDescriptor {
@@ -400,6 +407,7 @@ impl<'de> Deserialize<'de> for BehaviorGraphDescriptor {
                 always_active: raw.always_active,
                 tactical_range: raw.tactical_range,
                 awareness: raw.awareness,
+                spacing_radius: raw.spacing_radius,
             },
         })
     }
@@ -537,6 +545,9 @@ impl BehaviorGraphDescriptor {
         }
         if let Some(range) = self.ai.tactical_range {
             validate_positive("tacticalRange", range)?;
+        }
+        if let Some(radius) = self.ai.spacing_radius {
+            validate_positive("spacingRadius", radius)?;
         }
         if let Some(awareness) = self.ai.awareness {
             validate_non_negative("awareness.fillMs", awareness.fill_ms)?;
@@ -1655,6 +1666,27 @@ mod tests {
         ranged_graph(Some(60.0), &[4.0])
             .validate()
             .expect("a positive tacticalRange is valid");
+    }
+
+    #[test]
+    fn spacing_radius_is_an_optional_positive_root_number_that_keeps_default_bytes() {
+        let absent = ranged_graph(None, &[4.0]);
+        assert_eq!(absent.ai.spacing_radius, None);
+        let mut json = serde_json::to_value(&absent).unwrap();
+        assert!(json.get("spacingRadius").is_none());
+        json["spacingRadius"] = serde_json::json!(0.75);
+        let authored: BehaviorGraphDescriptor = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(authored.ai.spacing_radius, Some(0.75));
+        assert_eq!(serde_json::to_value(&authored).unwrap(), json);
+        authored.validate().expect("a positive radius is valid");
+        for bad in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+            let mut graph = absent.clone();
+            graph.ai.spacing_radius = Some(bad);
+            let error = graph
+                .validate()
+                .expect_err("a bad spacingRadius is rejected");
+            assert!(error.to_string().contains("spacingRadius"), "{error}");
+        }
     }
 
     #[test]

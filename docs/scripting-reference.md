@@ -678,8 +678,8 @@ it is forbidden in any selector row or beside a position-goal motion.
 A row to a `wield` that would start nothing is skipped. An active wield activity
 leaves on the next decide if its weapon is neither in hand nor the switch target.
 
-Switching uses the outgoing weapon's `lowerMs`, swaps the hand, then uses the
-incoming weapon's `raiseMs`. The swap follows `swap` (or `at`) in the clip of
+Switching uses the outgoing weapon's `lowerMs` (150 when omitted), swaps the hand,
+then uses the incoming weapon's `raiseMs` (200 when omitted). The swap follows `swap` (or `at`) in the clip of
 the activity whose entry started or retargeted that switch, while still in that
 activity, not thrown into the air by a knockback since the switch began, and
 neither down nor held. Otherwise the lower's timer ends it. Leaving
@@ -1424,6 +1424,9 @@ defineEntity({
 | `creditSource` | `string` (optional) | Combat attribution source id for damage caused by this weapon. Must be non-empty ASCII, at most 64 bytes, and use only `A-Z`, `a-z`, `0-9`, `_`, `.`, `:`, or `-`. If omitted, the engine uses the resolved canonical weapon name; if no canonical name is available, it uses a stable engine fallback. |
 | `resource` | `{ kind: "ammo", … }`, `{ kind: "heat", … }`, or `{ kind: "cell", … }` (optional) | What each shot spends. Omit the block for unlimited fire. The three kinds are described below the table. |
 | `modes`, `defaultMode`, `modeSwitchMs` | attack modes (optional) | The configurations the player switches this weapon between. See [Attack modes](#attack-modes). |
+| `lowerMs` | `number` (optional) | Whole milliseconds this weapon takes to leave the hand in a switch. Default `150`; `0` swaps at once. See [Switching time](#switching-time). |
+| `raiseMs` | `number` (optional) | Whole milliseconds this weapon takes to come up before it can fire. Default `200`; `0` is ready on the next tick. |
+| `viewmodelMotion` | `ViewmodelMotionDescriptor` (optional) | How the first-person weapon moves. See [First-person weapon motion](#first-person-weapon-motion). |
 
 ### Weapon activations
 
@@ -2038,6 +2041,131 @@ Each of these fails load with a message that names the field path, such as:
 `attackMode.is` given anything but a mode handle throws at the call:
 "attackMode.is takes an attack-mode handle from defineAttackMode".
 
+### Switching time
+
+A switch lowers the weapon in hand for its `lowerMs`, swaps, then raises the
+new weapon for its `raiseMs`. Neither weapon fires until the raise ends. A
+weapon that sets neither takes 150 ms to lower and 200 ms to raise. The same
+defaults apply to every wielder, NPCs included; an NPC activity whose clip has a
+`swap` event [swaps on that event](#availability-and-explicit-switching)
+instead. For an instant switch, set both to `0` on both weapons.
+
+Picking a third weapon while one is lowering changes where the switch ends, not
+how long the lower takes. In co-op the host's durations apply to everyone.
+
+### First-person weapon motion
+
+The first-person weapon moves with what it is doing and with how the player
+moves, with no animation to author. Out of the box it lowers and raises on a
+switch, and lowers while a climb blocks fire. Everything else is off until you
+turn it on.
+
+Build a profile with `defineViewmodelMotion`. Set it on a weapon as
+`viewmodelMotion`, or for every weapon as `defaultViewmodelMotion` in
+`defineMod`:
+
+```typescript
+import { activation, defineEntity, defineMod, defineViewmodelMotion } from "postretro";
+
+const rifleMotion = defineViewmodelMotion({
+  lowered: { positionFromCenter: { up: -0.45 }, rotation: { pitch: -20 } },
+  fireKick: { positionFromCenter: { forward: -0.03 }, rotation: { pitch: 1.5 }, tension: 18 },
+  reloadDip: { positionFromCenter: { up: -0.12 }, rotation: { roll: 12 } },
+  idleDrift: false,
+});
+
+const rifle = defineEntity({
+  canonicalName: "rifle",
+  components: {
+    weapon: {
+      damage: 12,
+      range: 64,
+      resolution: "hitscan",
+      primary: { trigger: "hold", recoveryMs: 110, steps: [activation.shot()] },
+      lowerMs: 120,
+      raiseMs: 160,
+      viewmodelMotion: rifleMotion,
+    },
+  },
+});
+
+export default defineMod({
+  name: "My Mod",
+  id: "my-mod",
+  version: "1",
+  entities: [rifle],
+  defaultViewmodelMotion: defineViewmodelMotion({
+    lookLag: { yaw: 1.5, pitch: 1, settleRate: 14 },
+    idleDrift: { positionFromCenter: { right: 0.004, up: 0.006 }, frequency: 0.25 },
+  }),
+});
+```
+
+```luau
+local rifleMotion = defineViewmodelMotion({
+  lowered = { positionFromCenter = { up = -0.45 }, rotation = { pitch = -20 } },
+  fireKick = { positionFromCenter = { forward = -0.03 }, rotation = { pitch = 1.5 }, tension = 18 },
+  reloadDip = { positionFromCenter = { up = -0.12 }, rotation = { roll = 12 } },
+  idleDrift = false,
+})
+```
+
+This rifle trails the player's look, because it leaves out `lookLag` and takes
+the mod's. It does not drift, because `false` turns that group off.
+
+**Each group resolves on its own.** The weapon's group replaces the mod's whole:
+its fields do not merge. A group the weapon leaves out comes from
+`defaultViewmodelMotion`, and one left out there too comes from the engine.
+`false` turns a group off at that level. In Luau a `nil` field is one you left
+out, so write `false` to turn a group off.
+
+| Group | What it does | Fields | Engine default |
+|---|---|---|---|
+| `lowered` | The pose the weapon goes down to in a switch, and in a climb that blocks fire. | pose | `up` -0.5, `pitch` -15 |
+| `vault` | When the weapon goes down and comes back during a climb. `false` keeps it up. | `easeIn`, `easeOut` | on; see below |
+| `lookLag` | The weapon trails the player's turn, then catches up. | `yaw`, `pitch`, `settleRate` | off |
+| `fireKick` | A push on every shot, which springs back. | pose, `tension` | off |
+| `landingKick` | A push when the player lands, which springs back. | pose, `tension` | off |
+| `reloadDip` | A pose held through a reload, once per shell for a per-shell reload. | pose, `easeIn`, `easeOut` | off |
+| `idleDrift` | A slow sway while the weapon is idle. | pose, `frequency` | off |
+
+A pose is how far the weapon moves from its placement at full strength. Its axes
+are the screen's: `up` is up on screen however the weapon is tilted. The
+rotation turns the weapon about its own origin.
+
+| Field | Units | Accepted values |
+|---|---|---|
+| `positionFromCenter.right`, `.up`, `.forward` | metres | finite; default 0 |
+| `rotation.yaw`, `.pitch`, `.roll` | degrees | finite in [-180, 180]; default 0 |
+| `vault.easeIn`, `.easeOut` | share of the climb | finite in [0, 0.5] |
+| `reloadDip.easeIn`, `.easeOut` | share of the reload | finite in [0, 1], together at most 1; default 0.2 |
+| `lookLag.yaw`, `.pitch` | degrees, the furthest the weapon trails | finite in [0, 90]; default 0 |
+| `settleRate`, `tension` | per second; larger settles sooner | finite in [0.1, 240]; required in its group |
+| `frequency` | cycles per second | finite in (0, 10]; required in its group |
+
+- **Make `lowered` reach off screen.** The model swaps while the weapon is all
+  the way down. If a `lowered` pose leaves the weapon in view, the player sees
+  the swap.
+- **`lowered: false` removes only the motion.** Fire is still blocked for
+  `lowerMs` and `raiseMs`. For an instant switch, set the durations to 0.
+- **Automatic fire does not stack without limit.** Kicks from repeated shots
+  add up to at most one and a half times a single one on each axis.
+- **Climbs.** The weapon lowers only when `movement.vault.allowFire` is false. A
+  share `vault` leaves out is half the player's
+  [`viewFeel.pose.vault`](#vault-timed-by-the-climb) share, or half of that
+  row's default where the player has none. The weapon takes at least 0.1 s to go
+  down and to come back, or half the climb if that is shorter.
+
+**What the player's settings change.** Look lag, both kicks and idle drift
+follow the view-feel scale, and reduce motion removes them. The lower and raise
+and the reload dip always play in full, because they show when the weapon cannot
+fire.
+
+**Co-op.** Motion is presentation: it never moves the aim, the shot or the
+third-person weapon. Each machine uses its own content's profiles. A client's
+reload dip follows the host's reload, so it starts a moment after the key, as
+the reload sound does.
+
 ### Weapon resources
 
 A weapon carries at most one resource. Its `kind` picks one of three:
@@ -2447,7 +2575,8 @@ view, so a row that already looks down far enough adds no focus.
 ### What the pose touches
 
 The pose moves only the rendered camera. Aim, the shot line, collision and the
-first-person weapon's placement are unchanged; `eyeDrop` lowers the eye, the
+first-person weapon's placement are unchanged (the weapon has a
+[motion of its own](#first-person-weapon-motion)); `eyeDrop` lowers the eye, the
 weapon and the listener together. With `movement.vault.allowFire: true`, the
 crosshair sits off the shot line by the presented pose during the climb, ledge
 focus included, so keep the vault pose small if you allow fire.
@@ -2655,7 +2784,7 @@ Attach a `behavior` block to an entity descriptor to give it an enemy brain. The
 block is a **hierarchical behavior statechart**. Every graph uses one envelope:
 `{ initial, activities, transitions }`. The root adds graph-wide policy listed
 in [The block](#the-block): `moveSpeed`, `attacks`, `candidateFilter`,
-`retaliation`, `patrol`, and `engagementRadius`. A nested graph layer uses the
+`retaliation`, `patrol`, `engagementRadius`, and `spacingRadius`. A nested graph layer uses the
 envelope alone. The engine owns target selection, steering, combat spacing,
 damage, animation switching, and determinism. The graph owns its activities and
 guarded routes.
@@ -2783,10 +2912,57 @@ defineEntity({
 | `patrol` | `{ points, mode }` (optional) | Anchor-relative XZ route for `motion: "patrol"`. Required when an activity uses `"patrol"`. |
 | `attacks` | `Attack[]` (optional) | Attack handles from `defineAttack`. Omitted, the behavior has the attacks its actions, marks and rows reference; present, the list is exhaustive: a row to an unlisted attack is dropped with a log, and an action or mark naming one fails load. Each attack's declaration is either inline contact stats or a weapon reference. |
 | `engagementRadius` | `number` (optional) | Graph-wide combat-slot radius for non-attack activities. |
+| `spacingRadius` | `number` (optional) | How far the enemy's head and chest reach from its centre, in metres. Finite and `> 0`. Omitted, the navigation agent's radius applies. See [Keeping players out of a model](#keeping-players-out-of-a-model). |
 | `moveSpeed` | `number` | Locomotion speed in metres/sec for behavior graph movement, seeding the navigation agent. Finite and `> 0`. |
 | `tacticalRange` | `number` (optional) | Metres, default `100`; finite and `> 0`. An engaged enemy whose target is farther than this (horizontal distance) routes toward it under `chaseTarget`, `strafe` and `reposition` instead of claiming a combat slot, and claims slots again once the target is 10 m inside. A value below the archetype's largest attack standoff plus 10 m is raised to that, with a warning at load and on each reload. |
 | `awareness` | `{ fillMs?, drainMs? }` (optional) | How fast the enemy notices each candidate when it has no target. Awareness fills over `fillMs` (default `1000`) while it sees a candidate that passes its candidacy, drains over `drainMs` (default `2000`) otherwise, and full awareness targets that candidate. Each finite and `≥ 0`; `0` acts as one check. Checked at the enemy's decide rate, about every 67 ms in view, so shorter differences are not distinguishable. See [Noticing and tick rates](#noticing-and-tick-rates). |
 | `alwaysActive` | `boolean` (optional) | Default `false`. `true` keeps this archetype's enemies at full-rate AI whether or not a player can perceive them, so an unseen escort, race or scripted walker reaches its triggers on time. It costs full rate for those enemies only. A placed enemy's `always_active` map key (`0` or `1`) overrides it; enemies a spawner releases take this value. |
+
+### Keeping players out of a model
+
+Players and living enemies keep a short distance from each other, and so do
+teammates, so a player's camera never ends up inside a model. How much room a
+character needs depends on its own size, so each one can say so with
+`spacingRadius`: how far its head and chest reach from its centre, in metres.
+
+The distance runs centre to centre on the ground: `0.3` m past that reach, and
+never so close that the two capsules overlap. Without `spacingRadius` the reach
+is the capsule's own radius: `movement.capsule.radius` for a player, the level's
+navigation agent (`0.4` m) for an enemy. That fits a character that stands
+upright inside its capsule. One that hunches, runs leaning forward or is simply
+bigger reaches past it, and its face breaks up when a player presses into it,
+because the camera is almost touching it.
+
+```ts
+// An enemy whose face runs 0.8 m ahead of its centre.
+behavior: { spacingRadius: 0.8, /* ... */ }
+
+// A player model that leans into its run.
+movement: {
+  capsule: { radius: 0.2, halfHeight: 0.8, eyeHeight: 0.5, spacingRadius: 0.45 },
+  // ...
+}
+```
+
+Measure while the character stands, runs and crouch-walks, and take the
+farthest. Use the animated clips, not the rest pose, which is often upright. A
+little too much is better than too little.
+
+- **Characters may differ in size.** Between two players, the longer reach of the
+  two decides. Between a player and an enemy, the enemy's does: a large player
+  model never puts itself out of an enemy's reach.
+- **It is a circle.** Players also stop that far from the character's back and
+  sides, so a large value makes it harder to pass in a corridor.
+- **Leave out arms, legs, weapons and lunges.** Those may reach the camera for a
+  moment, and break up there instead of showing their inside.
+- **Contact attacks must reach past it.** An enemy's attack lands only when its
+  `maxRange` is more than the whole distance. The engine warns of one that falls
+  short of `spacingRadius` + `0.3` when the enemy spawns, and again when a script
+  reload changes it.
+- **It changes nothing else.** Hitboxes, wall collision, navigation and the
+  space between enemies stay as they are. A value below the capsule's radius has
+  no effect. A live enemy keeps the value it spawned
+  with; a live player takes a new one when the script reloads.
 
 ### `candidate.*` inputs
 
@@ -6139,7 +6315,7 @@ Every omitted capability permits its action. Omitted movement values mean
 | `switchWeapon`, `reload` | Allow weapon switching and reload input respectively. `switchWeapon: false` also refuses weapon drop. |
 | `use` | Allows Use interactions. |
 | `touch` | Allows new Touch entries, pickups and teleporter entry. Refusal keeps existing physical volume membership and emits no artificial Exit. |
-| `occupancy` | Includes the pawn in trigger occupant counts. |
+| `occupancy` | Includes the pawn in trigger occupant counts and makes it take up space: players and NPCs keep a short distance from it instead of walking through it. `occupancy: false` lets everyone walk through it, and it through them. A downed or dead state normally sets it false, so a body on the floor never blocks a doorway. |
 | `damageable` | Includes the pawn in spatial damage eligibility, including projectile/splash targets, AI attack checks and hitscan knockback. It does not filter AI target selection. It does not gate hitscan or pellet damage, explicit script damage or mover crush, which keep their existing behavior. |
 
 In co-op, a client learns its life state from the host, a moment after the
@@ -6148,14 +6324,16 @@ change. `look`, `fire`, `switchWeapon`, `reload`, the `movement` keys, `touch`
 player's own machine, so each one that differs between two states can briefly
 misjudge input around a change: a weapon switch pressed just as a player goes
 down plays and then snaps back, and one pressed just after a revive is ignored.
-Only `occupancy` and `damageable` are judged by the host alone. Make a state
-differ in the others only where the difference is the point, such as a downed
-crawl.
+The host alone judges `occupancy` and `damageable`. For `occupancy` it sends
+each player the result, so a player going down can stay solid on a teammate's
+screen for a moment. Make a state differ in the others only where the difference
+is the point, such as a downed crawl.
 
 A descriptor with no life states keeps the original zero-HP behavior: fire
 stops and activations cancel, vault and teleporter entry are barred, and the
-pawn leaves occupant counts and spatial damage eligibility. Movement, look,
-switching, reload, Use, Touch and pickups keep their ordinary behavior.
+pawn leaves occupant counts and spatial damage eligibility, and others walk
+through it. Movement, look, switching, reload, Use, Touch and pickups keep
+their ordinary behavior.
 
 ### Changing state and respawning
 
@@ -6239,11 +6417,11 @@ states: {
 rejoin: { down: "spectating" },
 ```
 
-This profile does not add a spectator camera or remove collision. Hot reload
-keeps a materialized pawn's state by name and elapsed time, using its new
-profile. A removed name falls back to the new `initial` with one warning;
-removing the block restores undeclared behavior. A remote slot demoted by a
-digest change follows the rejoin rule when it returns.
+This profile does not add a spectator camera or remove collision with the
+level. Hot reload keeps a materialized pawn's state by name and elapsed time,
+using its new profile. A removed name falls back to the new `initial` with one
+warning; removing the block restores undeclared behavior. A remote slot
+demoted by a digest change follows the rejoin rule when it returns.
 
 ### Assisting a teammate
 
@@ -7604,7 +7782,7 @@ resolved value, live during play whether or not a menu is open:
 | `accessibility.reduceMotion` | boolean | Reduce motion. Follows the OS setting until the player chooses. |
 | `accessibility.reduceMotionFollowsSystem` | boolean | True while reduce motion follows the OS. |
 | `accessibility.screenShakeScale` | number, 0–1 | Screen-shake scale. |
-| `accessibility.viewFeelScale` | number, 0–1 | View-feel (bob, tilt, sway, impulses, camera pose and ledge focus) scale. |
+| `accessibility.viewFeelScale` | number, 0–1 | View-feel (bob, tilt, sway, impulses, camera pose, ledge focus, and the first-person weapon's look lag, kicks and idle drift) scale. |
 | `accessibility.flashLimiter` | boolean | Photosensitivity flash limiter. Limits `screen.flash` and `screen.vignette`. |
 | `accessibility.masterVolume`, `sfxVolume`, `musicVolume`, `uiVolume` | number, 0–1 | Volumes. |
 | `accessibility.monoAudio` | boolean | Mono audio. |
@@ -7967,8 +8145,9 @@ loaded: a new or changed file draws after a restart.
 
 `uiImages` maps an image name to a PNG inside your mod. Each entry loads into
 the engine's UI image registry under its name, so any tree — HUD, menu, or
-loading screen — draws it with `Image({ asset: name })`, or across the whole
-window with `Tree({ background: { image: name } })`:
+loading screen — draws it with `Image({ asset: name })`, around a panel with
+`border: { texture: name, ... }`, or across the whole window with
+`Tree({ background: { image: name } })`:
 
 ```typescript
 export default defineMod({
@@ -8016,6 +8195,51 @@ Image({ asset: "hud/portrait", width: 64, height: 64, label: "Portrait" }); // e
 
 Give `width` alone or `height` alone and the other follows the image's aspect
 ratio; give both for an exact box. Sizes must be positive numbers.
+
+### Framed panels (`border`)
+
+`Panel`, `VStack` and `HStack` take a `border`: one image cut into nine regions,
+so a single piece of art frames a panel of any size. The four corners keep their
+size, the edges stretch along their length, and the middle stretches both ways.
+
+```typescript
+VStack(
+  {
+    padding: 20,
+    fill: [0.02, 0.03, 0.05, 0.9],
+    border: {
+      texture: "ui/frame",     // a uiImages name
+      slice: [24, 24, 24, 24], // left, top, right, bottom, in the PNG's pixels
+      tint: [0.1, 0.8, 0.9, 1],
+      scale: 0.5,              // optional; these corners draw 12 layout pixels wide
+      drawCenter: false,       // optional; the middle shows `fill`
+    },
+  },
+  [Text({ content: "LOADOUT", fontSize: 24 })],
+);
+```
+
+- **`slice`** says how far in from each side to cut the art, in the PNG's own
+  pixels. A negative value is refused.
+- **`scale`** says how many layout pixels one PNG pixel draws as. Leave it out
+  and it is 1, so a 24-pixel corner draws 24 layout pixels wide, as an `Image`
+  would. For art that stays sharp on a 4K screen, draw it larger and give a
+  smaller `scale`: at `scale: 0.5`, 48-pixel corners take the same room as
+  24-pixel ones and hold twice the detail. `scale` must be greater than zero.
+- **`tint`** multiplies the art, so white art takes any color, a theme token
+  included. `[1, 1, 1, 1]` draws the art as it is.
+- **`drawCenter`** decides the middle. Leave it out, or `true`, and the art's
+  middle draws over `fill`; `false` leaves the middle out, so `fill` shows, and
+  a `bind` or `styleRanges` that recolors a `Panel` stays visible.
+- `fill` covers the panel's whole rectangle beneath the art. If your corners are
+  cut or rounded, `fill` shows through the gap: leave it off a stack, or give a
+  `Panel` a `fill` with zero alpha, and paint the middle in the art.
+- A border takes no room of its own. Give a stack enough `padding` to keep its
+  children off the frame.
+- On a panel too small for its corners, all four sides shrink together.
+- If the image is missing, the panel gets a magenta rim and the log names the
+  image. A loading screen's own image may arrive a moment after the screen; its
+  frame appears with it.
 
 ### Loading screens
 

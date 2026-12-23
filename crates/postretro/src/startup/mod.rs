@@ -19,6 +19,8 @@ pub(crate) mod camera_route_flags;
 mod camera_route_gate_tests;
 #[cfg(test)]
 mod character_file_slice_tests;
+#[cfg(test)]
+mod character_spacing_surface_tests;
 pub(crate) mod cli_flags;
 #[cfg(test)]
 mod cli_flags_tests;
@@ -85,6 +87,8 @@ pub(crate) mod teleporters_surface_tests;
 pub(crate) mod timing_events;
 #[cfg(test)]
 mod traps_surface_tests;
+#[cfg(test)]
+mod viewmodel_motion_surface_tests;
 pub(crate) mod worker;
 
 pub(crate) use lifecycle::FRONTEND_CLEAR_COLOR;

@@ -13,6 +13,7 @@ pub mod light;
 pub(crate) mod manifest;
 mod mesh_types;
 pub mod store;
+mod viewmodel_motion;
 pub(crate) mod world;
 
 use postretro_entities::ctx::ScriptCtx;
@@ -338,6 +339,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("intensity", "f32", "Linear multiplier on `color` that sets how bright the cast light is. Use a finite number of 0 or greater. Under the default `Linear` falloff, the near-field radiance on a surface is roughly `colorChannel * intensity` (bounded), and a surface blooms once that result exceeds the bloom threshold of 1.0 — so keep `intensity` at about 1.0 or below for a bright glow that does not bloom.")
         .field("falloffRange", "f32", "The distance in metres over which the light attenuates to zero. Use a finite number greater than 0.")
         .field("falloffModel?", "FalloffKind", "How the light attenuates with distance. Optional; defaults to `Linear`. `Linear` — bounded attenuation in `[0, 1]`, the default and least likely to bloom. `InverseDistance` — `1/d` falloff. `InverseSquared` — physically-accurate `1/d²` falloff; unbounded near the source so it blooms easily, use with care on fast or close projectiles.")
+        .field("flicker?", "bool", "When true, pulse the light in step with a model material using emissiveFlicker. The light is steady by default.")
         .finish();
     registry
         .register_type("ProjectileImpactLight")
@@ -466,6 +468,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("positionFromCenter?", "PlacementOffset", "Optional camera-relative position in metres: right/up/forward map to +X/+Y/-Z. Omit fields for 0.")
         .field("rotation?", "PlacementRotation", "Optional camera-relative rotation in degrees. Omit fields for zero rotation.")
         .finish();
+    viewmodel_motion::register_types(registry);
     registry
         .register_type("ActivationCharge")
         .doc("Optional charge timing, valid only with trigger `press`. Release before minMs cancels without firing or spending; full charge does not auto-fire.")
@@ -552,10 +555,11 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("viewmodel?", "String", "Optional content-relative model rendered as this weapon's first-person viewmodel. Must be non-empty, use forward slashes, and contain neither an absolute path nor parent traversal.")
         .field("sounds?", "WeaponSounds", "Optional sound keys for this weapon's events, played whoever wields it. Each key names a sound under the mod's `sounds/` directory without its extension (`sfx/pistol_fire`). Presentation only; resolved fire/impact keys accompany observer cues, while weapon tuning excludes sound keys.")
         .field("placement?", "WeaponPlacementDescriptor", "Optional per-weapon first-person placement. Position uses metres from screen center (right/up/forward map to +X/+Y/-Z) and rotation uses degrees. Whole-value resolution is per-instance (future) > this field > character (future) > mod `defaultWeaponPlacement` > legacy BASE_OFFSET with zero rotation. v1 supplies no character or per-instance placement. It never changes a third-person weapon mount (`mesh.mounts`).")
+        .field("viewmodelMotion?", "ViewmodelMotionDescriptor", "Optional first-person motion for this weapon, built with `defineViewmodelMotion`. Unlike `placement` each group resolves on its own: a group set here replaces the mod `defaultViewmodelMotion` group whole, an omitted one inherits it, and `false` turns it off. Presentation only; it never changes when the weapon may fire.")
         .field("muzzleOffset?", "[f32; 3]", "Optional model-local [x, y, z] offset in metres in the viewmodel's own frame. Omit it to spawn projectiles at the camera eye; when set, it moves the projectile spawn to the barrel while still converging on the crosshair. Author values come from the viewmodel rigid `muzzle` socket read.")
         .field("resource?", "WeaponResource", "Optional weapon resource tuning. Omit to preserve unlimited-fire behavior.")
-        .field("lowerMs?", "u32", "Lowering duration in milliseconds. Optional; defaults to 0, which repoints within the same tick.")
-        .field("raiseMs?", "u32", "Raising duration in milliseconds. Optional; defaults to 0.")
+        .field("lowerMs?", "u32", "Lowering duration in milliseconds, for every wielder. Optional; defaults to 150. 0 repoints within the same tick.")
+        .field("raiseMs?", "u32", "Raising duration in milliseconds, for every wielder. Optional; defaults to 200. 0 is ready on the next tick.")
         .field("blockDuringReload?", "bool", "Optional override of the mod-global switching rule. When present, it determines whether this weapon must finish reload activity before a switch can begin.")
         .field("modes?", "Vec<AttackMode>", "Optional attack modes this weapon offers, handles from `defineAttackMode`, in index order: `select_attack_mode_1` reaches the first. At most 10, each listed once. A mode overrides the weapon's lanes, reach, damage type and projectile; every other field stays weapon-wide. Empty or omitted, the weapon has no modes.")
         .field("defaultMode?", "AttackMode", "Optional mode a fresh instance starts in, a handle `modes` lists. Defaults to the first listed mode.")
@@ -780,6 +784,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("knockback?", "KnockbackResponse", "Optional enemy impulse response. Omit for default scale 1, groundDrag 8, airDrag 0, control 1.")
         .field("moveSpeed", "f32", "Graph navigation movement speed in metres/sec, seeding the navigation agent for `chaseTarget`, `moveToAnchor`, `moveToLastKnown`, and `patrol`. Must be finite and > 0.")
         .field("engagementRadius?", "f32", "Default radius of the ring of combat slots the engine spreads engaged agents around their target, in metres. Must be finite and > 0 when present. Attack-firing states use the named attack's `standoffDistance` when present, otherwise that action's resolved engagement radius; non-attack states use this value or the engine default.")
+        .field("spacingRadius?", "f32", "Optional metres; finite and > 0. How far this enemy's head and chest reach from its centre while it stands and runs. Players and this enemy stop at least 0.3 m past it, and never closer than their capsules touch. Set it for a hunched or bulky enemy, or a player can press into its face. Omitted, or smaller than the level's navigation agent, the navigation agent's radius applies. It changes no hitbox, collision or path. A contact attack needs a `maxRange` greater than that whole distance to land.")
         .field("alwaysActive?", "boolean", "Optional; default false. True keeps this archetype's NPCs out of the dormant tier: they keep full-rate AI whether or not a player can perceive them, so an unseen escort, race or scripted walker reaches its triggers on time. Costs full rate for those NPCs only. A placed NPC's `always_active` map key (0 or 1) overrides it; NPCs a spawner releases take this value. A reload moves live NPCs placed without the key.")
         .field("tacticalRange?", "f32", "Optional metres, default 100; finite and > 0. An engaged NPC whose target is farther than this (horizontal distance) heads straight for it under `chaseTarget`, `strafe` and `reposition` instead of claiming a combat slot, and claims slots again once the target is 10 m inside. A value below the archetype's largest attack standoff plus 10 m is raised to that, with a warning at load and on each reload.")
         .field("awareness?", "AwarenessDescriptor", "Optional. How fast an NPC notices each candidate: awareness fills over `fillMs` (default 1000) while it sees them and they pass its candidacy, drains over `drainMs` (default 2000) otherwise, and full awareness targets them. Each ≥ 0. Checked at the NPC's decide rate, about every 67 ms in view; shorter differences are not distinguishable.")
@@ -855,6 +860,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("radius", "f32", "Capsule radius in metres. Must be finite and > 0.")
         .field("halfHeight", "f32", "Cylinder half-height in metres, excluding the rounded caps. Must be finite and > 0.")
         .field("eyeHeight", "f32", "Camera attachment point measured upward from the capsule center in metres. Must be finite and lie in (0, halfHeight + radius].")
+        .field("spacingRadius?", "f32", "Optional metres; finite and > 0. How far this player model's head and chest reach from its centre while it stands, runs and crouch-walks. Teammates stop at least 0.3 m past the longer reach of the two, so neither camera ends up in the other's face. Omitted, or smaller than `radius`, `radius` applies. It changes no collision, nor how near enemies come.")
         .finish();
     registry
         .register_type("GroundParams")

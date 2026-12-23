@@ -314,3 +314,42 @@ fn the_viewmodel_uniform_is_the_main_frame_with_its_own_view_projection() {
     assert_eq!(&bytes[..64], bytemuck::bytes_of(&vp.to_cols_array()));
     assert_eq!(&bytes[64..], &main[64..]);
 }
+
+// The near-camera dissolve is one snippet with one CPU twin: same band, same
+// keep share, same comparison. The viewmodel's skip lane feeds a depth past
+// the band, and nothing else in the pass reads the lane.
+#[test]
+fn near_dissolve_matches_its_cpu_twin_and_the_viewmodel_skips_it() {
+    use postretro_render_cpu::near_dissolve::{
+        NEAR_DISSOLVE_GONE, NEAR_DISSOLVE_WHOLE, near_dissolve_keep_share,
+    };
+    const DISSOLVE_WGSL: &str = include_str!("../../shaders/near_dissolve.wgsl");
+    let constant = |source: &str, name: &str| -> f32 {
+        source
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("const {name}: f32 = ")))
+            .and_then(|value| value.trim_end_matches(';').parse().ok())
+            .unwrap_or_else(|| panic!("declares {name}"))
+    };
+    assert_eq!(
+        constant(DISSOLVE_WGSL, "NEAR_DISSOLVE_GONE"),
+        NEAR_DISSOLVE_GONE
+    );
+    assert_eq!(
+        constant(DISSOLVE_WGSL, "NEAR_DISSOLVE_WHOLE"),
+        NEAR_DISSOLVE_WHOLE
+    );
+    assert_eq!(
+        squashed(wgsl_fn(DISSOLVE_WGSL, "near_dissolve_cuts")),
+        "fnnear_dissolve_cuts(pixel:vec2<u32>,view_depth:f32)->bool{\
+         returnnear_dissolve_keep_share(view_depth)<=screen_door_threshold(pixel);}"
+    );
+
+    let skipped = constant(MESH_WGSL, "DISSOLVE_DEPTH_SKIPPED");
+    assert_eq!(near_dissolve_keep_share(skipped), 1.0);
+    assert!(squashed(wgsl_fn(MESH_WGSL, "vs_main")).contains(
+        "out.dissolve_depth=select(out.clip_position.w,DISSOLVE_DEPTH_SKIPPED,\
+         instance.base_and_pad.z!=0u,);"
+    ));
+    assert_eq!(MESH_WGSL.matches("base_and_pad.z").count(), 1);
+}

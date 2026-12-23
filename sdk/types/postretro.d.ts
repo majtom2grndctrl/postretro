@@ -270,7 +270,7 @@ declare module "postretro" {
     use?: boolean;
     /** Allow new trigger Touch entries, pickups and teleporter entry. Defaults to true; disabling it preserves volume membership and paired Exit behavior. */
     touch?: boolean;
-    /** Include this pawn in trigger occupant counts. Defaults to true. */
+    /** Count this pawn in trigger occupants, and give it a body others cannot walk into. Defaults to true. False lets players and NPCs walk through it, and it through them; a downed or dead state normally wants that. */
     occupancy?: boolean;
     /** Permit spatial damage targeting at any HP. Defaults to true. False excludes the pawn from projectile impacts, splash, AI attack checks and hitscan knockback. It does not gate hitscan or pellet damage, explicit script damage or mover crush, which keep their existing behavior. */
     damageable?: boolean;
@@ -433,6 +433,8 @@ declare module "postretro" {
     falloffRange: number;
     /** How the light attenuates with distance. Optional; defaults to `Linear`. `Linear` — bounded attenuation in `[0, 1]`, the default and least likely to bloom. `InverseDistance` — `1/d` falloff. `InverseSquared` — physically-accurate `1/d²` falloff; unbounded near the source so it blooms easily, use with care on fast or close projectiles. */
     falloffModel?: FalloffKind;
+    /** When true, pulse the light in step with a model material using emissiveFlicker. The light is steady by default. */
+    flicker?: boolean;
   };
 
   /** A transient point light spawned at a projectile impact. It always fades over `fadeMs`, casts no entity shadows, and never changes damage or hit detection. */
@@ -609,6 +611,120 @@ declare module "postretro" {
     rotation?: PlacementRotation;
   };
 
+  /** A viewmodel offset in metres from the weapon's placement, along the camera's axes. Omitted fields default to 0. */
+  export type ViewmodelMotionOffset = {
+    /** Metres right. Finite; defaults to 0. */
+    right?: number;
+    /** Metres up. Finite; defaults to 0. */
+    up?: number;
+    /** Metres toward the aim. Finite; defaults to 0. */
+    forward?: number;
+  };
+
+  /** A viewmodel turn in degrees about the weapon's own origin, in the same axes as `placement.rotation`. Omitted fields default to 0. */
+  export type ViewmodelMotionRotation = {
+    /** Yaw in degrees around camera up. Range: [-180, 180]; defaults to 0. */
+    yaw?: number;
+    /** Pitch in degrees around camera right; positive lifts the muzzle. Range: [-180, 180]; defaults to 0. */
+    pitch?: number;
+    /** Roll in degrees around camera forward. Range: [-180, 180]; defaults to 0. */
+    roll?: number;
+  };
+
+  /** A viewmodel pose as a delta from the weapon's placement. */
+  export type ViewmodelMotionPose = {
+    /** Optional offset from the weapon's placement, in metres along the camera's axes. Omit fields for 0. */
+    positionFromCenter?: ViewmodelMotionOffset;
+    /** Optional turn about the weapon's own origin, in degrees. Omit fields for 0. */
+    rotation?: ViewmodelMotionRotation;
+  };
+
+  /** The shares of a climb the weapon lowers and raises over. Each share a weapon omits comes from half the pawn's own `movement.viewFeel.pose.vault` share, never from the mod default's group. Each ramp lasts at least 0.1 s, up to half the climb. */
+  export type ViewmodelVaultShares = {
+    /** Share of the climb the weapon lowers over. Range: [0, 0.5]. */
+    easeIn?: number;
+    /** Share of the climb the weapon raises over, ending as fire returns. Range: [0, 0.5]. */
+    easeOut?: number;
+  };
+
+  /** How far the weapon trails the player's look, swinging about the camera. */
+  export type ViewmodelLookLag = {
+    /** Largest sideways trail in degrees. Range: [0, 90]; defaults to 0. */
+    yaw?: number;
+    /** Largest vertical trail in degrees. Range: [0, 90]; defaults to 0. */
+    pitch?: number;
+    /** How fast the weapon catches up, per second. Range: [0.1, 240]. Required. */
+    settleRate: number;
+  };
+
+  /** A kick that pushes the weapon toward a pose and springs back. */
+  export type ViewmodelKick = {
+    /** Optional offset from the weapon's placement, in metres along the camera's axes. Omit fields for 0. */
+    positionFromCenter?: ViewmodelMotionOffset;
+    /** Optional turn about the weapon's own origin, in degrees. Omit fields for 0. */
+    rotation?: ViewmodelMotionRotation;
+    /** How fast the weapon springs back, per second. Range: [0.1, 240]. Required. */
+    tension: number;
+  };
+
+  /** A pose held through a reload, eased in and out by shares of the reload's length. */
+  export type ViewmodelReloadDip = {
+    /** Optional offset from the weapon's placement, in metres along the camera's axes. Omit fields for 0. */
+    positionFromCenter?: ViewmodelMotionOffset;
+    /** Optional turn about the weapon's own origin, in degrees. Omit fields for 0. */
+    rotation?: ViewmodelMotionRotation;
+    /** Share of the reload the dip eases in over. Range: [0, 1]; defaults to 0.2. `easeIn` plus `easeOut` must be at most 1. */
+    easeIn?: number;
+    /** Share of the reload the dip eases out over. Range: [0, 1]; defaults to 0.2. `easeIn` plus `easeOut` must be at most 1. */
+    easeOut?: number;
+  };
+
+  /** A slow sway to either side of the weapon's placement, as far as the pose each way, while the weapon is idle. */
+  export type ViewmodelIdleDrift = {
+    /** Optional offset from the weapon's placement, in metres along the camera's axes. Omit fields for 0. */
+    positionFromCenter?: ViewmodelMotionOffset;
+    /** Optional turn about the weapon's own origin, in degrees. Omit fields for 0. */
+    rotation?: ViewmodelMotionRotation;
+    /** Swings per second. Range: (0, 10]. Required. */
+    frequency: number;
+  };
+
+  /** The lowered pose, or `false` to keep the weapon up. The fire lockout of a switch or a vault stays either way. */
+  export type ViewmodelLoweredGroup = ViewmodelMotionPose | false;
+
+  /** The vault shares, or `false` to keep the weapon up through a vault. */
+  export type ViewmodelVaultGroup = ViewmodelVaultShares | false;
+
+  /** Look lag, or `false` for none. */
+  export type ViewmodelLookLagGroup = ViewmodelLookLag | false;
+
+  /** A fire or landing kick, or `false` for none. */
+  export type ViewmodelKickGroup = ViewmodelKick | false;
+
+  /** A reload dip, or `false` for none. */
+  export type ViewmodelReloadDipGroup = ViewmodelReloadDip | false;
+
+  /** Idle drift, or `false` for none. */
+  export type ViewmodelIdleDriftGroup = ViewmodelIdleDrift | false;
+
+  /** How the first-person weapon moves, built with `defineViewmodelMotion`. Every group is optional and resolves on its own, replacing the next tier's group whole: per-instance (future) > weapon `viewmodelMotion` > character (future) > mod `defaultViewmodelMotion` > engine. Omit a group to inherit it; set it to `false` to turn its motion off. The engine lowers the weapon on a switch, and on a vault that blocks fire, and leaves every other group off. Presentation only: no group changes when a weapon may fire. Unknown keys reject content at every level. */
+  export type ViewmodelMotionDescriptor = {
+    /** The fully lowered pose, reached over the weapon's own `lowerMs` and `raiseMs` on a switch and over the `vault` shares on a vault that blocks fire. The engine default drops the weapon 0.5 m and pitches it -15 degrees. The model swaps while fully lowered, so the pose must take the weapon out of view. */
+    lowered?: ViewmodelLoweredGroup;
+    /** How a vault that blocks fire times the lower. A vault with `allowFire` true never lowers the weapon. `false` keeps the weapon up through a vault; fire stays blocked. */
+    vault?: ViewmodelVaultGroup;
+    /** How far the weapon trails the player's look. Off unless a tier sets it. */
+    lookLag?: ViewmodelLookLagGroup;
+    /** A kick per accepted shot. Off unless a tier sets it. */
+    fireKick?: ViewmodelKickGroup;
+    /** A kick per landing, the same however hard it is. Off unless a tier sets it. */
+    landingKick?: ViewmodelKickGroup;
+    /** A dip held through a reload. Off unless a tier sets it. */
+    reloadDip?: ViewmodelReloadDipGroup;
+    /** A slow drift while the weapon is idle. Off unless a tier sets it. */
+    idleDrift?: ViewmodelIdleDriftGroup;
+  };
+
   /** Optional charge timing, valid only with trigger `press`. Release before minMs cancels without firing or spending; full charge does not auto-fire. */
   export type ActivationCharge = {
     /** Minimum held duration in milliseconds. Finite and >= 0; must be <= fullMs. */
@@ -738,13 +854,15 @@ declare module "postretro" {
     sounds?: WeaponSounds;
     /** Optional per-weapon first-person placement. Position uses metres from screen center (right/up/forward map to +X/+Y/-Z) and rotation uses degrees. Whole-value resolution is per-instance (future) > this field > character (future) > mod `defaultWeaponPlacement` > legacy BASE_OFFSET with zero rotation. v1 supplies no character or per-instance placement. It never changes a third-person weapon mount (`mesh.mounts`). */
     placement?: WeaponPlacementDescriptor;
+    /** Optional first-person motion for this weapon, built with `defineViewmodelMotion`. Unlike `placement` each group resolves on its own: a group set here replaces the mod `defaultViewmodelMotion` group whole, an omitted one inherits it, and `false` turns it off. Presentation only; it never changes when the weapon may fire. */
+    viewmodelMotion?: ViewmodelMotionDescriptor;
     /** Optional model-local [x, y, z] offset in metres in the viewmodel's own frame. Omit it to spawn projectiles at the camera eye; when set, it moves the projectile spawn to the barrel while still converging on the crosshair. Author values come from the viewmodel rigid `muzzle` socket read. */
     muzzleOffset?: readonly [number, number, number];
     /** Optional weapon resource tuning. Omit to preserve unlimited-fire behavior. */
     resource?: WeaponResource;
-    /** Lowering duration in milliseconds. Optional; defaults to 0, which repoints within the same tick. */
+    /** Lowering duration in milliseconds, for every wielder. Optional; defaults to 150. 0 repoints within the same tick. */
     lowerMs?: number;
-    /** Raising duration in milliseconds. Optional; defaults to 0. */
+    /** Raising duration in milliseconds, for every wielder. Optional; defaults to 200. 0 is ready on the next tick. */
     raiseMs?: number;
     /** Optional override of the mod-global switching rule. When present, it determines whether this weapon must finish reload activity before a switch can begin. */
     blockDuringReload?: boolean;
@@ -984,6 +1102,8 @@ declare module "postretro" {
     moveSpeed: number;
     /** Default radius of the ring of combat slots the engine spreads engaged agents around their target, in metres. Must be finite and > 0 when present. Attack-firing states use the named attack's `standoffDistance` when present, otherwise that action's resolved engagement radius; non-attack states use this value or the engine default. */
     engagementRadius?: number;
+    /** Optional metres; finite and > 0. How far this enemy's head and chest reach from its centre while it stands and runs. Players and this enemy stop at least 0.3 m past it, and never closer than their capsules touch. Set it for a hunched or bulky enemy, or a player can press into its face. Omitted, or smaller than the level's navigation agent, the navigation agent's radius applies. It changes no hitbox, collision or path. A contact attack needs a `maxRange` greater than that whole distance to land. */
+    spacingRadius?: number;
     /** Optional; default false. True keeps this archetype's NPCs out of the dormant tier: they keep full-rate AI whether or not a player can perceive them, so an unseen escort, race or scripted walker reaches its triggers on time. Costs full rate for those NPCs only. A placed NPC's `always_active` map key (0 or 1) overrides it; NPCs a spawner releases take this value. A reload moves live NPCs placed without the key. */
     alwaysActive?: boolean;
     /** Optional metres, default 100; finite and > 0. An engaged NPC whose target is farther than this (horizontal distance) heads straight for it under `chaseTarget`, `strafe` and `reposition` instead of claiming a combat slot, and claims slots again once the target is 10 m inside. A value below the archetype's largest attack standoff plus 10 m is raised to that, with a warning at load and on each reload. */
@@ -1042,6 +1162,8 @@ declare module "postretro" {
     halfHeight: number;
     /** Camera attachment point measured upward from the capsule center in metres. Must be finite and lie in (0, halfHeight + radius]. */
     eyeHeight: number;
+    /** Optional metres; finite and > 0. How far this player model's head and chest reach from its centre while it stands, runs and crouch-walks. Teammates stop at least 0.3 m past the longer reach of the two, so neither camera ends up in the other's face. Omitted, or smaller than `radius`, `radius` applies. It changes no collision, nor how near enemies come. */
+    spacingRadius?: number;
   };
 
   /** On-ground locomotion parameters. `maxSlope` is in degrees on the wire and converted to a cosine at materialization. */
@@ -1847,6 +1969,8 @@ declare module "postretro" {
     switching?: SwitchingDescriptor;
     /** Optional mod-global first-person weapon placement. It is the lowest authored tier in whole-value resolution: per-instance (future) > per-weapon > character (future) > this default > legacy BASE_OFFSET with zero rotation. v1 supplies no character or per-instance placement. It never changes a third-person weapon mount (`mesh.mounts`). */
     defaultWeaponPlacement?: WeaponPlacementDescriptor;
+    /** Optional mod-global first-person motion, built with `defineViewmodelMotion`. A weapon's `viewmodelMotion` overrides it group by group; a group neither sets falls back to the engine: the weapon lowers on a switch and on a vault that blocks fire, and nothing else moves. */
+    defaultViewmodelMotion?: ViewmodelMotionDescriptor;
     /** Life states for brain-bearing NPCs whose descriptors omit lifeStates. A descriptor's own table replaces this default whole. */
     defaultNpcLifeStates?: NpcLifeStatesDescriptor;
     /** Mod-wide corpse budget. Omission takes the engine default. */
@@ -3389,6 +3513,8 @@ declare module "postretro" {
   export function defineMapCatalog(entries: ModMapEntry[]): ModMapEntry[];
   /** Pure identity builder for reusable first-person weapon placement data. The returned descriptor may be shared by weapon `placement` fields and `defineMod({ defaultWeaponPlacement })`; it performs no FFI or registration. */
   export function defineWeaponPlacement(desc: WeaponPlacementDescriptor): WeaponPlacementDescriptor;
+  /** Pure identity builder for a reusable first-person motion profile. The returned descriptor may be shared by weapon `viewmodelMotion` fields and `defineMod({ defaultViewmodelMotion })`; it performs no FFI or registration. */
+  export function defineViewmodelMotion(desc: ViewmodelMotionDescriptor): ViewmodelMotionDescriptor;
   /** Pure identity builder for a trigger-pool declaration returned from a level or mod manifest. Engine parsing owns arming validation. */
   export function defineTriggerPool(pool: TriggerPoolDescriptor): TriggerPoolDescriptor;
 
@@ -3812,7 +3938,8 @@ declare module "postretro/ui" {
   export type BarMaxProp = number | ComputedRef<number>;
   export type StyleRangeEntry = { upTo?: number; color?: WidgetColor; pulse?: { periodMs: number }; flash?: { durationMs: number } };
   export type StyleRangesProp = { max: number; entries: StyleRangeEntry[] };
-  export type BorderProp = { texture: string; slice: [number, number, number, number]; tint: WidgetColor };
+  /** 9-slice border descriptor. `texture` names a UI image; `slice` is `[left, top, right, bottom]` in texture pixels; `tint` multiplies every texel. `scale` is layout pixels per texture pixel, default 1. `drawCenter: false` skips the texture's middle region so `fill` shows. */
+  export type BorderProp = { texture: string; slice: [number, number, number, number]; tint: WidgetColor; scale?: number; drawCenter?: boolean };
   export type FocusNeighborsProp = { up?: string; down?: string; left?: string; right?: string };
   export type RepeatPolicyProp = { initialDelayMs: number; intervalMs: number };
   export type ReactionHandleRef = { name: string };

@@ -12,6 +12,12 @@ independent self-knockback: nearby blasts push the player without removing healt
 Aim at the floor to test rocket jumping. The dummies are health-only targets;
 use a map with navigation enemies to compare enemy knockback.
 
+Bake the projectile texture bundle once, and again after its maps change. The launcher spawns the rocket from script, so compiling the map alone skips that model.
+
+```bash
+cargo run -p postretro-cli -- bake-model-textures content/dev/models/projectiles/rocket/model.gltf
+```
+
 Build and run it manually:
 
 ```bash

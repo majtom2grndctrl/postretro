@@ -1211,6 +1211,7 @@ pub(crate) fn trigger_movement_descriptor() -> postretro_foundation::PlayerMovem
             radius: 0.4,
             half_height: 0.8,
             eye_height: 0.5,
+            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {

@@ -38,11 +38,14 @@ pub(crate) use postretro_ui::{
     UiDrawList, UiInstance, UiReadSnapshot, UiRingInstance, UiText, UiUniform, descriptor, layout,
     theme, tree,
 };
+
+#[cfg(test)]
+mod border_gpu_test;
+#[cfg(test)]
+mod font_weight_fixture_test;
 /// Headless regression for the multi-batch instance-buffer clobber: encodes two
 /// non-empty batches into disjoint screen regions and asserts each region keeps
 /// its own batch's color. Self-skips when no GPU adapter is present.
-#[cfg(test)]
-mod font_weight_fixture_test;
 #[cfg(test)]
 mod multi_batch_test;
 
@@ -93,7 +96,9 @@ struct GpuUiInstance {
     uv_rect: [f32; 4],
     color: [f32; 4],
     margin: [f32; 4],
+    uv_margin: [f32; 4],
     depth: f32,
+    draw_center: u32,
 }
 
 impl GpuUiInstance {
@@ -103,7 +108,9 @@ impl GpuUiInstance {
             uv_rect: instance.uv_rect,
             color: instance.color,
             margin: instance.margin,
+            uv_margin: instance.uv_margin,
             depth,
+            draw_center: instance.draw_center,
         }
     }
 }

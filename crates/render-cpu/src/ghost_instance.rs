@@ -132,7 +132,7 @@ pub fn ghost_shade(base: [f32; 3], look: &GhostInstanceLook) -> [f32; 3] {
 /// Pixels in one 4×4 screen-door tile: the steps of coverage it presents.
 pub const SCREEN_DOOR_PIXELS: u32 = 16;
 
-/// CPU twin of the screen-door threshold (`ghost_look.wgsl`
+/// CPU twin of the screen-door threshold (`screen_door.wgsl`
 /// `screen_door_threshold`): the 4×4 ordered (Bayer) index of the pixel at
 /// `(x, y)`, centered in its sixteenth. A pixel draws when the presented
 /// opacity exceeds it, so a tile keeps [`screen_door_coverage`] of its pixels.

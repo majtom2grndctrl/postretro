@@ -2179,11 +2179,13 @@ fn separation_is_added_after_smoothing_then_combined_velocity_is_clamped() {
             id: current_id,
             position: Vec3::ZERO,
             radius: agent.radius,
+            half_extent: params.height / 2.0,
         },
         AgentSnapshot {
             id: other_id,
             position: Vec3::new(0.0, 0.0, -0.2),
             radius: agent.radius,
+            half_extent: params.height / 2.0,
         },
     ];
 
@@ -2282,6 +2284,28 @@ fn overlapping_agents_gain_separation_before_accel_ramp_completes() {
         end_gap > start_gap + 0.01,
         "separation should act promptly outside the accel ramp, start {start_gap}, end {end_gap}"
     );
+}
+
+#[test]
+fn agents_one_floor_apart_do_not_crowd_each_other() {
+    let params = agent_params();
+    let pushed = |rise: f32| {
+        let current = AgentSnapshot {
+            id: EntityId::from_raw(1),
+            position: Vec3::ZERO,
+            radius: params.radius,
+            half_extent: params.height / 2.0,
+        };
+        let neighbor = AgentSnapshot {
+            id: EntityId::from_raw(2),
+            position: Vec3::new(0.3, rise, 0.0),
+            ..current
+        };
+        let agent = AgentComponent::from_nav_params(&params, 4.0);
+        separation(&current, &agent, &[current, neighbor]) != Vec3::ZERO
+    };
+    assert!(pushed(0.0) && pushed(1.0), "heights that overlap crowd");
+    assert!(!pushed(3.0), "a neighbor one floor up crowds nobody");
 }
 
 #[test]

@@ -144,7 +144,7 @@ fn instance_entry_packs_model_base_index_and_shadow_bias_scale() {
     );
 
     let m = glam::Mat4::from_translation(Vec3::new(4.0, 5.0, 6.0));
-    let bytes = build_instance_entry(m, 7, 2.5, None);
+    let bytes = build_instance_entry(m, 7, 2.5, None, false);
     assert_eq!(bytes.len(), 80);
 
     // Model matrix occupies bytes 0..64 (column-major f32x16).
@@ -169,12 +169,14 @@ fn instance_entry_packs_model_base_index_and_shadow_bias_scale() {
         "bias scale must be packed at byte offset 68"
     );
 
-    // The two remaining padding lanes stay zero.
-    assert_eq!(
-        &bytes[72..80],
-        &[0u8; 8],
-        "padding bytes 72..80 must be zero"
-    );
+    // A world instance leaves the last two lanes zero, so it dissolves.
+    assert_eq!(&bytes[72..80], &[0u8; 8]);
+
+    // The viewmodel's instance differs by the skip lane alone.
+    let viewmodel = build_instance_entry(m, 7, 2.5, None, true);
+    assert_eq!(viewmodel[..72], bytes[..72]);
+    assert_eq!(viewmodel[72..76], 1u32.to_ne_bytes());
+    assert_eq!(viewmodel[76..80], [0u8; 4]);
 }
 
 #[test]
@@ -185,8 +187,8 @@ fn ghost_instance_entry_packs_look_into_zw_and_keeps_the_stride() {
         tint: [0.6, 0.8, 1.0],
     };
     let m = glam::Mat4::from_translation(Vec3::new(1.0, 2.0, 3.0));
-    let ghost = build_instance_entry(m, 9, 1.0, Some(look));
-    let real = build_instance_entry(m, 9, 1.0, None);
+    let ghost = build_instance_entry(m, 9, 1.0, Some(look), false);
+    let real = build_instance_entry(m, 9, 1.0, None, false);
     assert_eq!(ghost.len(), INSTANCE_ENTRY_SIZE);
     assert_eq!(
         ghost[..72],

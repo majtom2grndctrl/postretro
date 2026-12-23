@@ -140,13 +140,15 @@ where
 
     let combined_collision =
         CombinedCollisionWorld::new(collision_world, mover_colliders, mover_tick_states);
+    let bodies = crate::body_spacing::BodySnapshot::take(&registry.borrow());
     let remote_movement = {
         let mut registry = registry.borrow_mut();
-        host_movement::run_host_movement_tick(
+        host_movement::step_pawns(
             &mut registry,
             &combined_collision,
             environment,
             &remote_pawn_inputs,
+            &bodies,
             tick_dt,
         )
     };
@@ -157,6 +159,7 @@ where
         &combined_collision,
         environment,
         &command.movement,
+        &bodies,
         tick_dt,
     );
     crate::life_state_commands::advance_unstepped_life_state_time(

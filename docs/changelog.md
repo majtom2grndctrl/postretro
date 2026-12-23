@@ -47,9 +47,29 @@ someone holding the previous version's bundle takes.
    shot passes the body, where before it landed. Declare the row, e.g.
    `friendlyFire(raiders, raiders, { damage: 1 })`. Players are in the player
    faction, so co-op teammate damage is off by default.
+7. **Set `lowerMs` and `raiseMs` to 0 where a switch must be instant.** A
+   weapon that sets neither now takes 150 ms to lower and 200 ms to raise,
+   where it swapped at once before, and it cannot fire meanwhile. This holds for
+   NPCs' weapons too. See "Switching time" in `docs/scripting-reference.md`.
+8. **Check any `border` your UI already sets.** It was ignored before and now
+   draws. List its `texture` in `uiImages`, or the panel gets a magenta rim, and
+   replace any negative `slice` value, which is now refused. Remove a `border`
+   you do not want drawn. See "Framed panels" in `docs/scripting-reference.md`.
 
 ### Added
 
+- The first-person weapon moves. It lowers and raises on a switch, and lowers
+  while a climb blocks fire, with nothing to author. `viewmodelMotion` on a
+  weapon and `defaultViewmodelMotion` in `defineMod`, built with
+  `defineViewmodelMotion`, tune that and add look lag, fire and landing kicks,
+  a reload dip and an idle drift. See "First-person weapon motion" in
+  `docs/scripting-reference.md`.
+- Framed UI panels. The `border` on `Panel`, `VStack` and `HStack` now draws its
+  texture, where before it was accepted and ignored. `slice` cuts the image in
+  its own pixels, corners keep their size as the panel grows, and `tint` colors
+  the art. Two new fields are optional: `scale` sets the size the corners draw
+  at, and `drawCenter: false` leaves the middle to `fill`. See "Framed panels"
+  in `docs/scripting-reference.md`.
 - Font weight and italics for UI text. `Text` takes `fontWeight`, a theme
   token or a number, and `fontStyle: "italic"`. Themes gain a `fontWeight`
   group with `regular` and `strong`, and Inter and JetBrains Mono now draw at
@@ -180,6 +200,15 @@ someone holding the previous version's bundle takes.
 
 ### Changed
 
+- Players and living NPCs keep a short distance from each other instead of
+  walking through one another. A player pressing into an NPC or a teammate
+  pushes them slowly aside, never over a ledge; an NPC stops at a player and
+  never pushes them. A character that hunches, leans or is simply bigger sets
+  `spacingRadius`, on an enemy's `behavior` or a player's `movement.capsule`, to
+  keep cameras out of its face; see "Keeping players out of a model" in
+  `docs/scripting-reference.md`. A player life state with `occupancy: false`
+  takes up no space, so others walk through it. A downed or dead state normally
+  wants that. See "Player life states" in `docs/scripting-reference.md`.
 - An NPC's attack that cannot fire is skipped: the behavior takes its next
   row on the same decide, and an NPC already in that attack leaves it on its
   next decide. Before, the NPC entered the attack and fired nothing.

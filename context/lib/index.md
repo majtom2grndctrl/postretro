@@ -10,6 +10,7 @@
 - **Engineering conventions / code style** → `development_guide.md`
 - **Crate layering / where new code goes / dependency direction** → `development_guide.md` §Workspace
 - **Build and run commands / standard build configuration / which cargo profile and features to use** → `development_guide.md` §Build and run
+- **Headless runs from a checkout / `xtask observe` / headless in a release engine / stale `start-script.js`** → `development_guide.md` §Build and run · runspec and document: `docs/agent-runs.md`
 - **Adding an engine command-line flag / `--help` text / unknown-flag rejection / flag registry `cli_flags`** → `development_guide.md` §Build and run (Command-line flags)
 - **Worktree builds / where a worktree's `target/` goes / disk budget for parallel builds / A/B binaries from another commit** → `development_guide.md` §Worktree builds
 - **Crate dependency graph / blast radius / what depends on X** → `crate-graph.md` (generated); live queries via `cargo run -p xtask -- crate-graph --rdeps <crate>`
@@ -117,6 +118,7 @@
 - **Allegiance / friendly fire / per-pair hit rows / unaligned entities / shots passing allies / healing allies / `postretro/combat`** → `entity_model.md` §Components (Allegiance) · `scripting.md` §2 (Allegiance in policies), §7 · `networking.md` §Admission and content parity · client shot pass-through, faction derived from class: `networking.md` §Combat authority
 - **Status effects / damage over time / burn, shock, corrode / damaging fluids, lava, slime / script damage running impact policies** → `scripting.md` §2 (Impact-policy evaluation, Status declarations) · `entity_model.md` §Components (Status effects) · co-op: `networking.md` §What gates, and what replicates instead
 - **Knockback / hit impulses / rocket jumping** → `entity_model.md` §Components (Knockback) · `movement.md` §6 · `networking.md` §Game-logic-owned apply invariant
+- **Body spacing / minimum distance between players and NPCs / shoving a teammate or enemy / shoves at ledges / who takes up space / `spacingRadius` for characters of different sizes** → `movement.md` §6 (Body spacing) · NPC side: `entity_model.md` §7, §7c · joined clients: `networking.md` §Current contract
 - **Game / mod author docs (human-facing, not agent context)** → `docs/` — every command there must be runnable from an SDK bundle alone; `cargo run -p xtask -- …` never appears in it, and no command names `content/dev`, which the bundle does not ship
 - **Agent-facing engine modes for modders (human-facing reference) / runspec and capture scene fields / live channel framing and verbs** → `docs/agent-runs.md`; the contracts behind it are `networking.md` §Not netcode: the live introspection channel, `rendering_pipeline.md` §7.8 (Frame capture, Capture measurement) and `build_pipeline.md` §SDK bundle
 - **Game content in an author's own repository, outside an engine install (human-facing walkthrough)** → `docs/external-projects.md`; the contract behind it is `build_pipeline.md` §Baked texture mips and §Distribution packaging
@@ -150,6 +152,7 @@
 - **Staged level load / staged parse hand-outs / engine load pool / prep checks / upload thread / commit frame and counted fallbacks / load state machine, generations, cancellation and retirement / load failure route / uncaptured wgpu errors during a load / loading beside a running level** → `boot_sequence.md` §2, §3, §4 · per-load renderer sets, install pipelines, off-main set build: `rendering_pipeline.md` §3 · shared model cache: `resource_management.md` §8.2
 - **Loading screen / loading tree pools / `loading.progress` / phase-weighted level-load progress / supersede keeps the tree / mod `uiImages` / lazy loading-only images (decode on tree choice, release at load end, level-tree promotion)** → `boot_sequence.md` §1 (Loading screen), §2 · `ui.md` §5
 - **Full-window tree background / `Tree.background` / cover-fit image beneath a UI tree** → `ui.md` §1
+- **Framed panels / 9-slice `border` / `slice`, `scale`, `drawCenter` / missing-texture magenta rim** → `ui.md` §1
 - **Experimental spikes / build-to-learn specs** → `experimental_spikes.md`
 - **3rd party library docs** → use `context7` tool (wgpu, winit, kira, glam).
 

@@ -201,7 +201,7 @@ A trigger pool picks some of its members each time a level loads. A headless run
 
 The run fails before any tick when the runspec can't be read or parsed (the message names the bad key, or the line and column), `ticks` is over 72000, a `wish_dir` part is outside −1 to 1, an `aim.origin` is not a finite number, the command ticks are out of order, `component` names no component kind, the map file doesn't exist or won't load, or the mod's start script is missing or fails.
 
-When the start script or `scripts-build` is missing, the message also suggests a launch command that only works from the engine's source code, not from a bundle. Instead, check that the map sits in a mod folder that has a start script, and that `bin/scripts-build` is beside the engine.
+When the start script or `scripts-build` is missing, the message says where it belongs: the map must sit in a mod folder that has a start script, and `bin/scripts-build` must be beside the engine.
 
 The engine's log goes to stderr, never stdout. It shows only errors unless you set `RUST_LOG`, for example `RUST_LOG=warn`.
 

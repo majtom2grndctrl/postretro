@@ -55,6 +55,40 @@ pub(crate) fn record(
     }
 }
 
+#[test]
+fn dev_rocket_uses_a_separate_model_with_emission_only_at_the_rear() {
+    let descriptors = dev_descriptors();
+    let launcher = descriptors
+        .iter()
+        .find(|d| d.canonical_name.as_deref() == Some("reference_rocket"))
+        .unwrap();
+    let weapon = launcher.weapon.as_ref().unwrap();
+    let visual = &weapon.projectile.as_ref().unwrap().visual;
+    assert!(visual.light.as_ref().unwrap().flicker);
+    let postretro_foundation::ProjectileBodyVisual::Model { model } = &visual.body else {
+        panic!("the rocket should fly as a 3D model");
+    };
+    assert_ne!(weapon.viewmodel.as_ref(), Some(model));
+    assert_ne!(&launcher.mesh.as_ref().unwrap().model, model);
+
+    let rocket = postretro_model::gltf_loader::load_model(&dev_content_root().join(model)).unwrap();
+    let mut exhaust = false;
+    for part in &rocket.submeshes {
+        assert_ne!(part.material_key, "0".repeat(64), "missing rocket texture");
+        if part.emissive_strength > 0.0 {
+            assert!(part.emissive_flicker);
+            for &index in
+                &rocket.mesh.indices[part.indices.start as usize..part.indices.end as usize]
+            {
+                // The projectile's local +Z axis points along travel.
+                assert!(rocket.mesh.vertices[index as usize].position[2] < 0.0);
+                exhaust = true;
+            }
+        }
+    }
+    assert!(exhaust, "rocket has no glowing exhaust");
+}
+
 /// A prop model no dev descriptor names.
 const PROP_MODEL: &str = "models/decraniated_low_poly_retro_pixel/scene.gltf";
 

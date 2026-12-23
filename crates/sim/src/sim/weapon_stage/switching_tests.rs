@@ -23,6 +23,11 @@ fn begin_authored_lower(weapon: &mut WeaponComponent) {
     begin_wieldable_lower(weapon, lower_ms);
 }
 
+fn begin_authored_raise(weapon: &mut WeaponComponent) {
+    let raise_ms = weapon.raise_ms;
+    begin_wieldable_raise(weapon, raise_ms);
+}
+
 // This holder has no Inventory, registry, or per-weapon entity. Names alone
 // select its retained components through the same request policy and machine.
 struct ComponentHolder {
@@ -44,7 +49,7 @@ impl ComponentHolder {
             finish_wieldable_lower(&mut self.weapons[hand]);
             self.hand = self.target.take().expect("an expired lower has a target");
             let incoming = NAMES.iter().position(|name| *name == self.hand).unwrap();
-            begin_wieldable_raise(&mut self.weapons[incoming]);
+            begin_authored_raise(&mut self.weapons[incoming]);
         }
     }
 }
@@ -164,7 +169,7 @@ fn component_switch_cancel_keeps_resources_and_recovery_then_starts_a_full_lower
         weapon.magazine = 2;
         weapon.cooldown_remaining_ms = 300.0;
         if raising {
-            begin_wieldable_raise(&mut weapon);
+            begin_authored_raise(&mut weapon);
         } else {
             begin_authored_lower(&mut weapon);
         }
@@ -194,9 +199,9 @@ fn component_switch_raise_keeps_the_larger_of_owed_recovery_and_the_raise_durati
             .unwrap()
             .clone();
         weapon.cooldown_remaining_ms = owed;
-        begin_wieldable_raise(&mut weapon);
+        begin_authored_raise(&mut weapon);
         assert_eq!(weapon.state, WieldableState::Raising);
-        assert_eq!(weapon.cooldown_remaining_ms, expected, "owed {owed}");
+        assert_eq!(weapon.shown_cooldown_ms(), expected, "owed {owed}");
     }
 }
 

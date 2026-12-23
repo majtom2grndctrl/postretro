@@ -195,7 +195,7 @@ fn repoint(
         crate::sim::finish_wieldable_lower(weapon);
     }
     inventory.active_slot = usize::from(lower.declaration.slot);
-    inventory.switch_target = None;
+    inventory.end_switch();
     inventory.switch_origin = None;
     let _ = registry.set_component(pawn, inventory);
     timing.raise = Some(RaiseGate {
@@ -321,7 +321,7 @@ fn apply(
             weapon.cancel_activation();
         }
         inventory.active_slot = slot;
-        inventory.switch_target = None;
+        inventory.end_switch();
         inventory.switch_origin = None;
         let _ = registry.set_component(pawn, inventory);
         timing.raise = None;
@@ -345,8 +345,7 @@ fn apply(
     );
     let defer =
         !frontier.ready(repoint_tick) && crate::sim::wieldable_reload_due(component, tick_dt);
-    inventory.switch_origin = Some(inventory.active_slot);
-    inventory.switch_target = Some(slot);
+    inventory.begin_switch(slot, declaration.raise_ms);
     let lower = PendingLower {
         declaration,
         origin_slot: inventory.active_slot,

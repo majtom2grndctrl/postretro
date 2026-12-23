@@ -1,31 +1,58 @@
-// What a client's switch declaration says about its own lower and raise.
+// What a client's switch declaration tells the host, from the switch itself.
 // See: context/lib/networking.md §Combat authority (Remote equip follows client ticks)
 
-use crate::sim::EquipDurations;
-use postretro_entities::components::inventory::Inventory;
-use postretro_entities::components::weapon::WeaponComponent;
-use postretro_entities::{EntityId, EntityRegistry};
+use crate::netcode;
+use crate::sim::{AcceptedSwitch, EquipDurations};
+use postretro_net::wire::SwitchDeclarationKind;
 
-/// The durations an accepted switch to `slot` declares. The switch origin names
-/// the outgoing weapon even when a zero lower has already repointed the hand.
-pub(crate) fn declared_equip_durations(
-    registry: &EntityRegistry,
-    pawn: EntityId,
-    slot: usize,
-) -> EquipDurations {
-    let weapon_in = |slot: usize| {
-        let inventory = registry.get_component::<Inventory>(pawn).ok()?;
-        let weapon = inventory.wieldables.get(slot).copied().flatten()?;
-        registry.get_component::<WeaponComponent>(weapon).ok()
-    };
-    let origin = registry
-        .get_component::<Inventory>(pawn)
-        .ok()
-        .and_then(|inventory| inventory.switch_origin);
-    EquipDurations {
-        lower_ms: origin
-            .and_then(weapon_in)
-            .map_or(0, |weapon| weapon.lower_ms),
-        raise_ms: weapon_in(slot).map_or(0, |weapon| weapon.raise_ms),
+/// One declaration as this client makes it, before the endpoint numbers it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SwitchDeclaration {
+    pub(crate) slot: u8,
+    /// Slot a refusal restores.
+    pub(crate) rollback_slot: usize,
+    pub(crate) kind: SwitchDeclarationKind,
+    pub(crate) durations: EquipDurations,
+}
+
+impl SwitchDeclaration {
+    /// Declares a switch the equip pass accepted, for the durations that pass
+    /// latched. The weapons cannot answer for them: a lower that ended on its
+    /// press tick has already cleared its timer, and tuning can change.
+    /// `None` for a slot no wire slot names.
+    pub(crate) fn accepted(switch: AcceptedSwitch) -> Option<Self> {
+        Some(Self {
+            slot: u8::try_from(switch.target).ok()?,
+            rollback_slot: switch.origin,
+            kind: SwitchDeclarationKind::Switch,
+            durations: switch.durations,
+        })
+    }
+
+    /// Re-declares the slot already in hand. It rolls back to itself and starts
+    /// no lower or raise, so it has no durations to declare.
+    pub(crate) fn resync(slot: usize) -> Option<Self> {
+        Some(Self {
+            slot: u8::try_from(slot).ok()?,
+            rollback_slot: slot,
+            kind: SwitchDeclarationKind::Resync,
+            durations: EquipDurations::default(),
+        })
+    }
+
+    pub(crate) fn send(
+        self,
+        endpoint: &mut netcode::NetEndpoint,
+        client_tick: u32,
+        rollback_last_weapon_slot: Option<usize>,
+    ) {
+        endpoint.send_client_switch_declaration(
+            self.slot,
+            client_tick,
+            self.rollback_slot,
+            rollback_last_weapon_slot,
+            self.kind,
+            self.durations,
+        );
     }
 }

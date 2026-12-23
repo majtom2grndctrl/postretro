@@ -154,9 +154,10 @@ pub use projectile_stage::{
 };
 pub use reload::{wieldable_equip_ticks, wieldable_reload_due};
 pub use weapon_stage::{
-    EquipDurations, ProjectileSource, WieldableSwitchRequest, advance_wieldable_switch,
-    begin_wieldable_lower, begin_wieldable_raise, cancel_wieldable_switch, finish_wieldable_lower,
-    projectile_model_body_rotation, spawn_projectile, wieldable_switch_request,
+    AcceptedSwitch, EquipDurations, ProjectileSource, WieldableSwitchRequest,
+    advance_wieldable_switch, begin_wieldable_lower, begin_wieldable_raise,
+    cancel_wieldable_switch, finish_wieldable_lower, projectile_model_body_rotation,
+    spawn_projectile, wieldable_switch_request,
 };
 
 #[derive(Debug, Clone)]
@@ -257,6 +258,8 @@ pub fn run_local_weapon_fire_for_test(
 /// Advance only the connected client's local wieldable machine. Movement stays on
 /// the prediction path and authoritative combat stays on the host; this pass owns
 /// the immediate local lower/raise/repoint and suppresses fire while doing so.
+/// Returns the switch a press began or re-targeted this tick, which the caller
+/// declares to the host, and the pawn a completed lower repointed.
 #[allow(clippy::too_many_arguments)]
 pub fn simulate_client_wieldable_tick(
     registry: Rc<RefCell<EntityRegistry>>,
@@ -269,26 +272,7 @@ pub fn simulate_client_wieldable_tick(
     reload_held: bool,
     anim_time: f64,
     tick_dt: f32,
-) -> (bool, Option<EntityId>) {
-    let requested_new_slot = pawn.is_some_and(|pawn| {
-        player_life::permits(
-            &registry.borrow(),
-            pawn,
-            postretro_foundation::Capability::SwitchWeapon,
-        ) && registry
-            .borrow()
-            .get_component::<postretro_entities::components::inventory::Inventory>(pawn)
-            .is_ok_and(|inventory| {
-                wieldable_switch_request(
-                    inventory.active_slot,
-                    inventory.switch_target,
-                    select_slot.filter(|&slot| {
-                        inventory.wieldables.get(slot).copied().flatten().is_some()
-                    }),
-                )
-                .is_some()
-            })
-    });
+) -> (Option<AcceptedSwitch>, Option<EntityId>) {
     let command = crate::weapon::WeaponFireCommand {
         button: fire_button,
         aim_origin: Vec3::ZERO,
@@ -307,17 +291,7 @@ pub fn simulate_client_wieldable_tick(
         anim_time,
         tick_dt,
     );
-    let accepted = requested_new_slot
-        && match (pawn, select_slot) {
-            (Some(pawn), Some(slot)) => registry
-                .borrow()
-                .get_component::<postretro_entities::components::inventory::Inventory>(pawn)
-                .is_ok_and(|inventory| {
-                    inventory.switch_target == Some(slot) || inventory.active_slot == slot
-                }),
-            _ => false,
-        };
-    (accepted, result.repointed_pawn)
+    (result.accepted_switch, result.repointed_pawn)
 }
 
 #[cfg(test)]

@@ -745,7 +745,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                     registry.local_player_movement_pawn()
                 };
                 let predict_scope = prediction_cpu.scope(cpu_timing::PredictionStage::Wieldable);
-                let (switch_accepted, repointed) = {
+                let (accepted_switch, repointed) = {
                     let hit_zone_store = &app
                         .session
                         .as_ref()
@@ -768,8 +768,8 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 if let Some(pawn) = repointed {
                     repointed_pawns.push(pawn);
                 }
-                if switch_accepted && let Some(slot) = command.select_slot {
-                    app.client_declare_switch(slot, input_tick);
+                if let Some(switch) = accepted_switch {
+                    app.client_declare_switch(switch, input_tick);
                 }
                 app.client_observe_active_slot_resync(input_tick, tick_dt);
                 {

@@ -5,7 +5,7 @@
 //! It also hosts the client combat-feel parity reproductions and the cadence-bound tests.
 
 use super::*;
-use crate::client_weapon::ClientWeaponFrame;
+use crate::client_weapon::{ClientWeaponFrame, SwitchDeclaration};
 use crate::weapon;
 use glam::{Vec2, Vec3};
 use postretro_ai::AiRuntime;
@@ -778,24 +778,20 @@ impl Fixture {
         self.sent_at.push(self.tick);
     }
 
-    /// Declare a switch to `slot` made on `tick`'s command; `send_input` sends
-    /// it just before that command.
-    fn declare_switch(&mut self, slot: usize, tick: u32) {
-        self.register_switch_pending(slot);
-        let durations = crate::client_weapon::declared_equip_durations(
-            &self.local.borrow(),
-            self.local_actors.pawn,
-            slot,
-        );
+    /// Declare a switch made on `tick`'s command; `send_input` sends it just
+    /// before that command. The content is what production declares.
+    fn declare_switch(&mut self, declaration: Option<SwitchDeclaration>, tick: u32) {
+        let declaration = declaration.expect("inventory slots fit a u8");
+        self.register_switch_pending(declaration.slot, declaration.rollback_slot);
         self.unsent_switches.insert(
             tick,
             wire::ClientSwitchDeclaration {
                 declaration_id: self.next_switch_id,
-                slot: u8::try_from(slot).expect("inventory slots fit a u8"),
+                slot: declaration.slot,
                 client_tick: tick,
-                kind: postretro_net::wire::SwitchDeclarationKind::Switch,
-                lower_ms: durations.lower_ms,
-                raise_ms: durations.raise_ms,
+                kind: declaration.kind,
+                lower_ms: declaration.durations.lower_ms,
+                raise_ms: declaration.durations.raise_ms,
             },
         );
         self.next_switch_id += 1;
@@ -840,13 +836,7 @@ impl Fixture {
         command.input_tick = tick;
         // Match the real main loop: equip/switch first, fixed activation second,
         // spatial resolution last. This catches accidental double advancement.
-        let origin = self
-            .local
-            .borrow()
-            .get_component::<Inventory>(self.local_actors.pawn)
-            .ok()
-            .map(|inventory| inventory.active_slot);
-        let (switch_accepted, _) = sim::simulate_client_wieldable_tick(
+        let (accepted_switch, _) = sim::simulate_client_wieldable_tick(
             self.local.clone(),
             &self.world,
             &self.zones,
@@ -860,9 +850,8 @@ impl Fixture {
         );
         // Production declares an accepted switch on Input just before the
         // command it was made on, stamped with that command's tick.
-        if switch_accepted && let Some(slot) = command.select_slot {
-            self.declare_switch(slot, tick);
-            self.correct_switch_origin(origin.expect("accepted switch has an inventory"));
+        if let Some(switch) = accepted_switch {
+            self.declare_switch(SwitchDeclaration::accepted(switch), tick);
         }
         let pawn_network = self.pawn_network();
         self.frame.predict(

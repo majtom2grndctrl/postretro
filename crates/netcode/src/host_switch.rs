@@ -101,7 +101,7 @@ pub(crate) fn apply_settlement_only_switch_fixture(
         component.cancel_activation();
     }
     inventory.active_slot = target_slot;
-    inventory.switch_target = None;
+    inventory.end_switch();
     inventory.switch_origin = None;
     let _ = registry.set_component(pawn, inventory);
     weapon_owners.mark_attachment_dirty(pawn);

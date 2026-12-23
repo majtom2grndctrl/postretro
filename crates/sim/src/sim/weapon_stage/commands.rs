@@ -59,6 +59,8 @@ pub(in crate::sim) struct LocalWeaponCommandResult {
     /// emission for presentation to attach to.
     pub(in crate::sim) fluid_splashes: Vec<crate::weapon::FluidSplashFact>,
     pub(in crate::sim) repointed_pawn: Option<EntityId>,
+    /// The switch this tick's press began or re-targeted.
+    pub(in crate::sim) accepted_switch: Option<super::AcceptedSwitch>,
     pub(in crate::sim) projectile_spawns: Vec<EntityId>,
     /// Player pawns the shot's hitscan contacts damaged.
     pub(in crate::sim) shot_damaged_pawns: Vec<super::super::ShotDamagedPawn>,
@@ -332,7 +334,7 @@ pub(crate) fn normalize_inventory_liveness(
                 .position(Option::is_some)
                 .unwrap_or_default();
         }
-        inventory.switch_target = None;
+        inventory.end_switch();
         inventory.switch_origin = None;
         for weapon in inventory.wieldables.iter().flatten().copied() {
             let Ok(mut component) = registry.get_component::<WeaponComponent>(weapon).cloned()
@@ -405,7 +407,7 @@ pub(crate) fn refuse_local_switch(
         return false;
     }
     inventory.active_slot = rollback_slot;
-    inventory.switch_target = None;
+    inventory.end_switch();
     inventory.switch_origin = None;
 
     for weapon in inventory.wieldables.iter().flatten().copied() {
@@ -416,10 +418,7 @@ pub(crate) fn refuse_local_switch(
             component.state,
             WieldableState::Lowering | WieldableState::Raising
         ) {
-            component.state = WieldableState::Idle;
-            component.state_total_ms = 0;
-            component.state_remaining_ms = 0;
-            component.state_elapsed_sub_ms = 0.0;
+            super::cancel_wieldable_switch(&mut component);
             let _ = registry.set_component(weapon, component);
         }
     }

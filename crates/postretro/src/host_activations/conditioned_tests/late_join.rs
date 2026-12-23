@@ -165,7 +165,7 @@ impl Fixture {
         command.input_tick = tick;
 
         let pawn = self.local.borrow().local_player_movement_pawn();
-        let (switch_accepted, _) = sim::simulate_client_wieldable_tick(
+        let (accepted_switch, _) = sim::simulate_client_wieldable_tick(
             self.local.clone(),
             &self.world,
             &self.zones,
@@ -177,9 +177,8 @@ impl Fixture {
             0.0,
             DT,
         );
-        let switched = command.select_slot.filter(|_| switch_accepted);
-        if let Some(slot) = switched {
-            self.declare_switch(slot, tick);
+        if let Some(switch) = accepted_switch {
+            self.declare_switch(SwitchDeclaration::accepted(switch), tick);
         }
         // Observed after this frame's declaration, as production's re-sync
         // runs after `client_declare_switch`.
@@ -200,11 +199,11 @@ impl Fixture {
         };
         if let Some(slot) = resynced {
             input.resync_declarations.push(slot);
-            self.declare_switch(slot, tick);
+            self.declare_switch(SwitchDeclaration::resync(slot), tick);
         }
         self.send_input(tick, &command);
         self.host_tick();
-        switched.is_some() || resynced.is_some()
+        accepted_switch.is_some() || resynced.is_some()
     }
 
     fn join_tick(&mut self, input: &mut JoinInput, tick: u32, press: Option<Action>) -> bool {

@@ -8,8 +8,8 @@ pub(crate) mod resource;
 mod state;
 mod switching;
 pub use switching::{
-    EquipDurations, WieldableSwitchRequest, advance_wieldable_switch, begin_wieldable_raise,
-    cancel_wieldable_switch, wieldable_switch_request,
+    AcceptedSwitch, EquipDurations, WieldableSwitchRequest, advance_wieldable_switch,
+    begin_wieldable_raise, cancel_wieldable_switch, wieldable_switch_request,
 };
 
 #[cfg(any(test, feature = "test-support"))]
@@ -77,6 +77,8 @@ pub(crate) fn cancel_predicted_shell_reload(
 
 #[cfg(test)]
 mod mode_selection_tests;
+#[cfg(test)]
+mod switch_latch_tests;
 #[cfg(test)]
 mod switching_tests;
 #[cfg(test)]

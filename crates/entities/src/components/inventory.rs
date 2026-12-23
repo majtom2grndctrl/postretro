@@ -22,6 +22,11 @@ pub struct Inventory {
     /// refusal restore the prior holder even after the local lower has repointed.
     /// The cursor and dwell remain input-only; this is switch lifecycle state.
     pub switch_origin: Option<usize>,
+    /// The raise the switch in flight owes its target, latched at the press;
+    /// `Some` exactly while `switch_target` is. The repoint raises by this and
+    /// never by the target's own tuning, which can change under the lower.
+    #[serde(default)]
+    pub switch_raise_ms: Option<u32>,
     /// Slot this inventory was composed active with (0 for an inventory never
     /// composed). No switch, acquire or release moves it. The host's tuning
     /// payload carries it so a connected client composes its own copy with the
@@ -37,12 +42,29 @@ impl Default for Inventory {
             active_slot: 0,
             switch_target: None,
             switch_origin: None,
+            switch_raise_ms: None,
             spawn_active_slot: 0,
         }
     }
 }
 
 impl Inventory {
+    /// Record an accepted switch from the slot in hand. A re-target supersedes
+    /// the origin, target and raise together.
+    pub fn begin_switch(&mut self, target: usize, raise_ms: u32) {
+        self.switch_origin = Some(self.active_slot);
+        self.switch_target = Some(target);
+        self.switch_raise_ms = Some(raise_ms);
+    }
+
+    /// End the switch in flight, however it ends, and hand over the raise it
+    /// latched. `switch_origin` stays: a repoint keeps it for a late refusal,
+    /// and an ending with nothing left to roll back clears it itself.
+    pub fn end_switch(&mut self) -> Option<u32> {
+        self.switch_target = None;
+        self.switch_raise_ms.take()
+    }
+
     pub const fn active_wieldable(&self) -> Option<EntityId> {
         if self.active_slot < WIELDABLE_SLOT_CAPACITY {
             self.wieldables[self.active_slot]
@@ -71,6 +93,23 @@ mod tests {
         assert_eq!(inventory.active_slot, 0);
         assert_eq!(inventory.switch_target, None);
         assert_eq!(inventory.switch_origin, None);
+    }
+
+    #[test]
+    fn a_switch_latches_and_releases_its_raise_with_its_target() {
+        let mut inventory = Inventory {
+            active_slot: 2,
+            ..Inventory::default()
+        };
+        inventory.begin_switch(1, 300);
+        inventory.begin_switch(3, 40);
+        assert_eq!(inventory.switch_origin, Some(2));
+        assert_eq!(inventory.switch_target, Some(3));
+        assert_eq!(inventory.end_switch(), Some(40));
+        assert_eq!(inventory.switch_target, None);
+        assert_eq!(inventory.switch_raise_ms, None);
+        assert_eq!(inventory.switch_origin, Some(2), "kept for a late refusal");
+        assert_eq!(inventory.end_switch(), None);
     }
 
     #[test]

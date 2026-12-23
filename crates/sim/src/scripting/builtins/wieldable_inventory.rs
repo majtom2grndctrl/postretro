@@ -360,7 +360,7 @@ pub(crate) fn release_wieldable(
                 .position(Option::is_some)
                 .unwrap_or(0)
         });
-        inventory.switch_target = None;
+        inventory.end_switch();
         inventory.switch_origin = None;
         registry.set_component(pawn, inventory).ok()?;
         return Some(item);

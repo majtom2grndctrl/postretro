@@ -360,10 +360,10 @@ pub(crate) fn finish_lowering(component: &mut WeaponComponent) {
     transition_to_idle(component);
 }
 
-pub(super) fn begin_raising(component: &mut WeaponComponent) {
+pub(super) fn begin_raising(component: &mut WeaponComponent, duration_ms: u32) {
     component.state = WieldableState::Raising;
-    component.state_remaining_ms = component.raise_ms;
-    component.state_total_ms = component.raise_ms;
+    component.state_remaining_ms = duration_ms;
+    component.state_total_ms = duration_ms;
     component.state_elapsed_sub_ms = 0.0;
     component.reload_credited = 0;
 }

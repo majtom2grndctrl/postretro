@@ -7,12 +7,37 @@ use std::collections::HashMap;
 
 const OBSERVER: u64 = 8;
 
+/// Each slot's authored lower and raise, in loadout order.
+pub(in crate::host_activations::conditioned_tests) type SlotTimings = [sim::EquipDurations; 4];
+
+const SLOT_NAMES: [&str; 4] = [
+    "switch-origin",
+    "switch-target",
+    "switch-third",
+    "switch-fourth",
+];
+
+fn time_descriptors(
+    descriptors: &mut [postretro_entities::EntityTypeDescriptor],
+    timings: SlotTimings,
+) {
+    for (name, timing) in SLOT_NAMES.into_iter().zip(timings) {
+        let weapon = descriptors
+            .iter_mut()
+            .find(|descriptor| descriptor.canonical_name.as_deref() == Some(name))
+            .and_then(|descriptor| descriptor.weapon.as_mut())
+            .expect("the fixture registers every slot's weapon");
+        weapon.lower_ms = timing.lower_ms;
+        weapon.raise_ms = timing.raise_ms;
+    }
+}
+
 pub(in crate::host_activations::conditioned_tests) struct SwitchReceive {
     pub(in crate::host_activations::conditioned_tests) latch: crate::input::GameplayInputLatch,
     pub(in crate::host_activations::conditioned_tests) hold_declarations: bool,
-    /// The lower and raise every resend names once the host's own rows were
-    /// forced apart from them.
-    pub(in crate::host_activations::conditioned_tests) client_equip: Option<sim::EquipDurations>,
+    /// The lower and raise every resend names for each slot, once the host's
+    /// own rows were forced apart from them.
+    pub(in crate::host_activations::conditioned_tests) client_equip: Option<SlotTimings>,
     pub(in crate::host_activations::conditioned_tests) last_tuning:
         HashMap<u64, postretro_combat_model::TuningPayload>,
     pub(in crate::host_activations::conditioned_tests) raw_outcomes: Vec<(u32, u32, bool)>,
@@ -43,6 +68,14 @@ impl Fixture {
         raise_ms: u32,
         link: LinkConfig,
     ) -> Self {
+        Self::with_slot_timings([sim::EquipDurations { lower_ms, raise_ms }; 4], link)
+    }
+
+    /// [`Self::with_switch_timing`] with each slot's weapon timed on its own.
+    pub(in crate::host_activations::conditioned_tests) fn with_slot_timings(
+        timings: SlotTimings,
+        link: LinkConfig,
+    ) -> Self {
         let (ctx, entities) = dev_mod_descriptors();
         let mut first = descriptor_named(&entities, "reference_rifle");
         let mut second = first.clone();
@@ -53,29 +86,23 @@ impl Fixture {
                 mode: postretro_foundation::TouchMode::Press,
                 radius: 0.3,
             });
-            let weapon = descriptor.weapon.as_mut().unwrap();
-            weapon.lower_ms = lower_ms;
-            weapon.raise_ms = raise_ms;
         }
         let mut third = second.clone();
         third.canonical_name = Some("switch-third".into());
         let mut fourth = second.clone();
         fourth.canonical_name = Some("switch-fourth".into());
         let mut player = descriptor_named(&entities, "player");
-        player.inventory.as_mut().unwrap().loadout = vec![
-            "switch-origin".into(),
-            "switch-target".into(),
-            "switch-third".into(),
-            "switch-fourth".into(),
-        ];
-        let descriptors = vec![player, first.clone(), second, third, fourth];
+        player.inventory.as_mut().unwrap().loadout = SLOT_NAMES.map(String::from).to_vec();
+        let mut descriptors = vec![player, first, second, third, fourth];
+        time_descriptors(&mut descriptors, timings);
+        let weapon = descriptors[1].weapon.clone().unwrap();
         let mut fixture = Self::with_snapshot_receive(
             ctx,
             ReceiveSetup {
                 host_descriptors: descriptors.clone(),
                 client_descriptors: descriptors,
                 carried: None,
-                weapon: first.weapon.unwrap(),
+                weapon,
                 hold_tuning: false,
             },
         );
@@ -117,19 +144,46 @@ impl Fixture {
         host: sim::EquipDurations,
         link: LinkConfig,
     ) -> Self {
-        let mut fixture = Self::with_switch_timing(client.lower_ms, client.raise_ms, link);
+        Self::with_host_slots_timed_apart([client; 4], [host; 4], link)
+    }
+
+    /// [`Self::with_host_timed_apart`] with each slot's weapon timed on its own.
+    pub(in crate::host_activations::conditioned_tests) fn with_host_slots_timed_apart(
+        client: SlotTimings,
+        host: SlotTimings,
+        link: LinkConfig,
+    ) -> Self {
+        let mut fixture = Self::with_slot_timings(client, link);
         fixture.time_host_apart(client, host);
         fixture
     }
 
-    fn time_host_apart(&mut self, client: sim::EquipDurations, host: sim::EquipDurations) {
+    /// Hot-reload the host's own weapon descriptors: its live weapons refresh
+    /// through the staged-reload plan, and the next host tick's tuning resend
+    /// tells the client.
+    pub(in crate::host_activations::conditioned_tests) fn hot_reload_host_timings(
+        &mut self,
+        timings: SlotTimings,
+    ) {
+        use postretro_scripting_core::refresh_plan::{
+            apply_descriptor_refresh_plan, plan_descriptor_refresh,
+        };
+        let mut reloaded = self.descriptors.clone();
+        time_descriptors(&mut reloaded, timings);
+        let mut registry = self.host.borrow_mut();
+        let plan = plan_descriptor_refresh(&self.descriptors, &reloaded, &registry);
+        apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+        self.descriptors = reloaded;
+    }
+
+    fn time_host_apart(&mut self, client: SlotTimings, host: SlotTimings) {
         self.switch_receive.as_mut().unwrap().client_equip = Some(client);
         let mut registry = self.host.borrow_mut();
         let held = registry
             .get_component::<Inventory>(self.host_actors.pawn)
             .unwrap()
             .wieldables;
-        for weapon in held.into_iter().flatten() {
+        for (weapon, host) in held.into_iter().flatten().zip(host) {
             let Ok(ComponentValue::Weapon(weapon)) =
                 registry.get_component_value_mut(weapon, ComponentKind::Weapon)
             else {
@@ -186,7 +240,8 @@ impl Fixture {
 
     pub(in crate::host_activations::conditioned_tests) fn register_switch_pending(
         &mut self,
-        slot: usize,
+        slot: u8,
+        rollback_slot: usize,
     ) {
         let Some(switch) = self.switch_receive.as_mut() else {
             return;
@@ -201,30 +256,11 @@ impl Fixture {
         };
         pending_switch_declarations.push_back(netcode::PendingSwitchDeclaration {
             declaration_id: self.next_switch_id,
-            target_slot: slot as u8,
-            held_origin_slot: 0,
-            rollback_slot: 0,
+            target_slot: slot,
+            held_origin_slot: rollback_slot,
+            rollback_slot,
             rollback_last_weapon_slot: last_weapon,
         });
-    }
-
-    pub(in crate::host_activations::conditioned_tests) fn correct_switch_origin(
-        &mut self,
-        origin: usize,
-    ) {
-        if self.switch_receive.is_none() {
-            return;
-        }
-        let netcode::NetEndpoint::Client {
-            pending_switch_declarations,
-            ..
-        } = &mut self.receive.as_mut().unwrap().endpoint
-        else {
-            unreachable!()
-        };
-        let pending = pending_switch_declarations.back_mut().unwrap();
-        pending.held_origin_slot = origin;
-        pending.rollback_slot = origin;
     }
 
     /// Adversarial declaration latency, independent of the ordinary Input stream.
@@ -328,9 +364,11 @@ impl Fixture {
             life_state_revision,
         );
         if let Some(equip) = switch.client_equip {
-            for row in payload.wieldables.iter_mut().flatten() {
-                row.lower_ms = equip.lower_ms;
-                row.raise_ms = equip.raise_ms;
+            for (row, equip) in payload.wieldables.iter_mut().zip(equip) {
+                if let Some(row) = row {
+                    row.lower_ms = equip.lower_ms;
+                    row.raise_ms = equip.raise_ms;
+                }
             }
         }
         netcode::host_send_tuning_if_changed(

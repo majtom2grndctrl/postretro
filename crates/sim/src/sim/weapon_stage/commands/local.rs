@@ -129,6 +129,14 @@ pub(in crate::sim) fn run_client_weapon_equip(
     )
 }
 
+/// What a local pawn's switch latches at its press.
+fn local_switch_durations(
+    outgoing: &WeaponComponent,
+    incoming: Option<&WeaponComponent>,
+) -> crate::sim::EquipDurations {
+    crate::sim::EquipDurations::baseline(Some(outgoing), incoming)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_local_weapon_command_inner(
     registry: &Rc<RefCell<EntityRegistry>>,
@@ -263,21 +271,38 @@ fn run_local_weapon_command_inner(
                     .filter(|&slot| inventory.wieldables.get(slot).copied().flatten().is_some()),
             )
         });
-    let begin_lower = switch_request.is_some();
+    // Every duration of this switch latches here. The lower, the declaration
+    // and the repoint all take it from the latch, never from a weapon again.
+    let accepted_switch = switch_request
+        .zip(inventory.as_mut())
+        .map(|(request, inventory)| {
+            let incoming = inventory.wieldables[request.target]
+                .and_then(|incoming| registry.get_component::<WeaponComponent>(incoming).ok());
+            let mut durations = local_switch_durations(&weapon_component, incoming);
+            if weapon_component.state == WieldableState::Lowering {
+                // A re-target keeps the running lower. Its total is read before
+                // the machine runs: an expiry this tick zeroes it.
+                durations.lower_ms = weapon_component.state_total_ms;
+            }
+            // Each accepted declaration supersedes the rollback origin retained
+            // for the prior one. Correlated refusals ignore the older declaration.
+            inventory.begin_switch(request.target, durations.raise_ms);
+            crate::sim::AcceptedSwitch {
+                origin: request.origin,
+                target: request.target,
+                durations,
+            }
+        });
+    let begin_lower = accepted_switch.is_some();
     // An atomic reload already due this tick resolves before the accepted switch
     // owns the state machine. This preserves its credit and terminal delivery;
     // non-expired reloads still take the normal preempt-to-lower path below.
     let complete_reload_before_lower =
         begin_lower && crate::sim::wieldable_reload_due(&weapon_component, tick_dt);
-    if let (Some(request), Some(inventory)) = (switch_request, inventory.as_mut()) {
-        // Each accepted declaration supersedes the rollback origin retained for
-        // the prior one. Correlated refusals ignore the older declaration.
-        inventory.switch_origin = Some(request.origin);
-        inventory.switch_target = Some(request.target);
-    }
-    if begin_lower && !complete_reload_before_lower {
-        let lower_ms = weapon_component.lower_ms;
-        crate::sim::begin_wieldable_lower(&mut weapon_component, lower_ms);
+    if let Some(switch) = accepted_switch
+        && !complete_reload_before_lower
+    {
+        crate::sim::begin_wieldable_lower(&mut weapon_component, switch.durations.lower_ms);
     }
     let mut machine = if equip_only {
         super::super::machine::tick_weapon_equip_only(
@@ -319,8 +344,10 @@ fn run_local_weapon_command_inner(
         weapon_id,
         weapon_component.effective().credit_source.to_string(),
     );
-    if complete_reload_before_lower {
-        let lower_ms = weapon_component.lower_ms;
+    if let Some(switch) = accepted_switch
+        && complete_reload_before_lower
+    {
+        let lower_ms = switch.durations.lower_ms;
         crate::sim::begin_wieldable_lower(&mut weapon_component, lower_ms);
         // The outgoing instance has not been ticked as Lowering yet. A zero
         // lower therefore resolves exactly once here, without a second machine
@@ -383,9 +410,9 @@ fn run_local_weapon_command_inner(
                 std::mem::take(&mut weapon_component.primary_held_past_selection);
             incoming.secondary_held_past_selection =
                 std::mem::take(&mut weapon_component.secondary_held_past_selection);
-            crate::sim::begin_wieldable_raise(&mut incoming);
+            let raise_ms = inventory.end_switch().unwrap_or_default();
+            crate::sim::begin_wieldable_raise(&mut incoming, raise_ms);
             inventory.active_slot = target_slot;
-            inventory.switch_target = None;
             let _ = registry.set_component(incoming_id, incoming);
             let _ = registry.set_component(pawn, inventory.clone());
             repointed_pawn = Some(pawn);
@@ -474,6 +501,7 @@ fn run_local_weapon_command_inner(
         },
         fluid_splashes: events.fluid_splashes,
         repointed_pawn,
+        accepted_switch,
         projectile_spawns,
         shot_damaged_pawns,
         #[cfg(test)]

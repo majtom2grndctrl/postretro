@@ -188,7 +188,7 @@ fn retargets_under_a_host_timed_apart_keep_the_owners_ticks() {
 }
 
 fn send(fixture: &mut Fixture, tick: u32, kind: wire::SwitchDeclarationKind, pair: EquipDurations) {
-    fixture.register_switch_pending(1);
+    fixture.register_switch_pending(1, 0);
     let declaration_id = fixture.next_switch_id;
     fixture.next_switch_id += 1;
     fixture.send_switch_declaration(wire::ClientSwitchDeclaration {

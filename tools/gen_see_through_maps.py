@@ -85,19 +85,22 @@ def wall(color):
 
 
 def box(name, bounds, texture, scale=1, top=None, sides=None):
-    """One brush. `top` and `sides` (keyed w e s n) override faces."""
+    """One brush. `top` and `sides` (keyed w e s n) override faces, which then
+    draw at scale 1: `scale` is for `texture` alone."""
     x0, x1, y0, y1, z0, z1 = bounds
     assert x0 < x1 and y0 < y1 and z0 < z1, (name, bounds)
+    faces = [(sides or {}).get(side, texture) for side in "wesn"] + [texture, top or texture]
     return {
         "name": name,
         "bounds": bounds,
-        "faces": [(sides or {}).get(side, texture) for side in "wesn"] + [texture, top or texture],
-        "scale": scale,
+        "faces": faces,
+        "scales": [scale if face == texture else 1 for face in faces],
     }
 
 
-def see_through(name, bounds, texture):
-    return box(name, bounds, texture, SEE_THROUGH_SCALE)
+def see_through(name, bounds, texture, trim=None):
+    """`trim`, an opaque texture, covers the top and the west and east ends."""
+    return box(name, bounds, texture, SEE_THROUGH_SCALE, top=trim, sides=trim and {"w": trim, "e": trim})
 
 
 def room(name, air, color, west=None, east=None, ends=None):
@@ -191,8 +194,11 @@ def playtest():
         box("catwalk east ledge", (704, 832, 0, 512, -224, 0), STONE, top=FLOOR),
         see_through("catwalk, flat half", (128, 416, 192, 320, -8, 0), FENCE),
         see_through("catwalk, height-mapped half", (416, 704, 192, 320, -8, 0), DEEP_GRATE),
-        see_through("catwalk south rail", (128, 704, 192, 196, 0, 32), FENCE),
-        see_through("catwalk north rail", (128, 704, 316, 320, 0, 32), FENCE),
+        # Four units thick, a rail's top and ends show a sliver of the lattice.
+        # The north rail trims them and runs on to x 716 to end on a bar. The
+        # south rail does neither, to show why: its top falls on the holes.
+        see_through("catwalk south rail, left untrimmed to compare", (128, 704, 192, 196, 0, 32), FENCE),
+        see_through("catwalk north rail, trimmed", (128, 716, 316, 320, 0, 32), FENCE, trim=METAL),
         box("block under the flat half", (240, 304, 224, 288, -224, -160), wall("red")),
         box("block under the height-mapped half", (528, 592, 224, 288, -224, -160), wall("blue")),
     ]
@@ -381,11 +387,10 @@ def brush_text(brush, swap):
         f"( 0 0 {z0} ) ( 1 0 {z0} ) ( 0 1 {z0} )",
         f"( 0 0 {z1} ) ( 0 1 {z1} ) ( 1 0 {z1} )",
     ]
-    scale = brush["scale"]
     lines = [f"// {brush['name']}", "{"]
     lines += [
         f"{plane} {swap.get(texture, texture)} 0 0 0 {scale} {scale}"
-        for plane, texture in zip(planes, brush["faces"])
+        for plane, texture, scale in zip(planes, brush["faces"], brush["scales"])
     ]
     return lines + ["}"]
 

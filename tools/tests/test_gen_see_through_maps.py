@@ -297,6 +297,19 @@ class SeeThroughMaps(unittest.TestCase):
             for brush in level.brushes_of("kinematic_mover"):
                 self.assertFalse(brush.see_through(), name)
 
+    def test_the_trimmed_catwalk_rail_ends_on_bars_and_the_untrimmed_one_does_not(self):
+        level = self.levels[PLAYTEST]
+        fence = "test/metal_fence_cutout"
+        rails = {b.bounds[2]: b for b in level.clear if b.bounds[0] == 128 and b.bounds[4:] == [0, 32]}
+        south, north = rails[192], rails[316]
+        # At scale 4 a cell is 32 units: a bar over the first 12, then a hole.
+        self.assertTrue(0 < north.bounds[1] % 32 <= 12)
+        self.assertEqual([t in SEE_THROUGH for t in north.textures], [False, False, True, True, True, False])
+        self.assertEqual(south.bounds[1] % 32, 0)
+        self.assertEqual(set(south.textures), {fence})
+        # Its top draws at v = -y / 4, which lies in a hole's rows.
+        self.assertTrue(all(-y % 32 >= 12 for y in range(south.bounds[2] + 1, south.bounds[3])))
+
     def test_carried_lamps_travel_in_the_open_from_their_first_waypoint(self):
         level = self.levels[PLAYTEST]
         points = {keys["name"]: keys for keys in level.of("kinematic_waypoint")}

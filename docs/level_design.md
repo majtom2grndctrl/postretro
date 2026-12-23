@@ -1452,6 +1452,12 @@ surface = "opaque"
 - A see-through face level with an opaque face, facing the same way, yields to it: the opaque one draws, and the build warns, naming both textures. Move the see-through brush so the two do not share a plane.
 - Two touching brushes that each wear one same texture all over show no face between them. Brushes of different textures show both faces.
 
+**Trim a thin fence.** A thin brush's top and ends each show only a sliver of the texture, and where the brush stands decides whether that sliver is bar or hole. Left alone, a railing's top can break into floating patches and its ends can vanish.
+
+- Put an opaque texture on the top and on both ends. The brush stays see-through, as above.
+- Size the brush, or shift the texture, so that each end falls on a bar.
+- For bars that look thick, add a height map. Without one the holes show no inner walls, and the far side's inner face never draws.
+
 **Depth in holes and cracks.** Add a [height map](#surface-depth-height-maps) and the holes of a fence show inner walls. The compiler sinks every cut texel to full depth, so you need not paint the holes black. How deep follows the name's prefix, so name cracked glass `glass_…`: a translucent `glass_` texture with a height map takes a shallow depth, and any other `glass_` texture stays flat. A player who turns Surface Depth off sees the same holes, without the inner walls.
 
 **What is not supported:**

@@ -125,7 +125,7 @@
 ( 0 0 -8 ) ( 1 0 -8 ) ( 0 1 -8 ) test/grate_deep_cutout 0 0 0 4 4
 ( 0 0 0 ) ( 0 1 0 ) ( 1 0 0 ) test/grate_deep_cutout 0 0 0 4 4
 }
-// catwalk south rail
+// catwalk south rail, left untrimmed to compare
 {
 ( 128 0 0 ) ( 128 1 0 ) ( 128 0 1 ) test/metal_fence_cutout 0 0 0 4 4
 ( 704 0 0 ) ( 704 0 1 ) ( 704 1 0 ) test/metal_fence_cutout 0 0 0 4 4
@@ -134,14 +134,14 @@
 ( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/metal_fence_cutout 0 0 0 4 4
 ( 0 0 32 ) ( 0 1 32 ) ( 1 0 32 ) test/metal_fence_cutout 0 0 0 4 4
 }
-// catwalk north rail
+// catwalk north rail, trimmed
 {
-( 128 0 0 ) ( 128 1 0 ) ( 128 0 1 ) test/metal_fence_cutout 0 0 0 4 4
-( 704 0 0 ) ( 704 0 1 ) ( 704 1 0 ) test/metal_fence_cutout 0 0 0 4 4
+( 128 0 0 ) ( 128 1 0 ) ( 128 0 1 ) metal/metal_rough_046a 0 0 0 1 1
+( 716 0 0 ) ( 716 0 1 ) ( 716 1 0 ) metal/metal_rough_046a 0 0 0 1 1
 ( 0 316 0 ) ( 0 316 1 ) ( 1 316 0 ) test/metal_fence_cutout 0 0 0 4 4
 ( 0 320 0 ) ( 1 320 0 ) ( 0 320 1 ) test/metal_fence_cutout 0 0 0 4 4
 ( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) test/metal_fence_cutout 0 0 0 4 4
-( 0 0 32 ) ( 0 1 32 ) ( 1 0 32 ) test/metal_fence_cutout 0 0 0 4 4
+( 0 0 32 ) ( 0 1 32 ) ( 1 0 32 ) metal/metal_rough_046a 0 0 0 1 1
 }
 // block under the flat half
 {

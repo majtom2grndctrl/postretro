@@ -23,7 +23,7 @@ Positions are map units.
 
 | # | Room (x) | What is there | What to look for |
 |---|---|---|---|
-| 1 | 0 to 832 | A grate catwalk 224 units over a lit room: flat grate to x 416, height-mapped after it. Stairs at the south wall lead back up from below | You stand on it. The red and blue blocks below show through the holes. The floor below is lit with no grate shadow. Looking along the catwalk, the bars hold together with distance; past x 416 the holes have inner walls |
+| 1 | 0 to 832 | A grate catwalk 224 units over a lit room: flat grate to x 416, height-mapped after it. Stairs at the south wall lead back up from below | You stand on it. The red and blue blocks below show through the holes. The floor below is lit with no grate shadow. Looking along the catwalk, the bars hold together with distance; past x 416 the holes have inner walls. The two rails differ on purpose: see below |
 | 2 | 864 to 1376 | A lane between two grate walls: flat on the south side before a blue wall, height-mapped on the north before a green one | Walk close to either and look along it. Height-mapped holes show side walls and close sooner at a shallow angle; flat ones never show a wall |
 | 3 | 1408 to 1920 | A cracked pane at y 352, and a lamp that slides along it and back | Crack walls catch the light and lose it again as it passes. You can walk round behind |
 | 4 | 1952 to 2464 | A fence and an opaque wall of one size side by side at y 336, before a sliding lamp at the north end | On the south wall and the floor before it, the opaque wall's shadow slides. The fence has none |
@@ -33,3 +33,14 @@ Positions are map units.
 | 8 | 4608 to 5888 | An arena with three rifle troopers beyond a divider at x 5248: fence to y 440, glass from 456 to 736, open past 752 | Both sides fight through the fence, splash included. Stand behind the glass part: nobody fires through it, and they move until they have a line through the fence or the gap |
 
 The two lamps are the only movers, and both wear an opaque texture.
+
+## The catwalk's two rails
+
+Both are fences 4 units thick, in a texture that repeats every 32 units: a
+12-unit bar, then a 20-unit hole.
+
+- **North rail: how to build one.** Its top and ends wear solid metal, and it
+  runs 12 units onto the east ledge so that it ends on a bar.
+- **South rail: what goes wrong.** It wears the fence texture all over and ends
+  on a hole. Its top falls on the holes, so only the bars that cross it draw: from
+  above they float like loose tiles. Its east end stands clear of the last bar.

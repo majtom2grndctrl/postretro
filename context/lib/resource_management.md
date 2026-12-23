@@ -408,6 +408,7 @@ Decided, not yet built. A texture's class decides whether the brush wearing it i
 Decided, not yet built. A texture's `sky` key in `materials.toml` makes every static brush face wearing it a window onto a named sky. The rule is per face: a brush can wear sky on one side and brick on the rest. A mover wearing one draws the texture's own PNG and warns.
 
 - **Still a wall.** The brush stays in the tree and stops movement, shots and sight as opaque does. A shot that ends on it leaves no impact. `sky` wins over `surface`, `shots` and `sight` (§4.8), with a warning.
+- **Unless the brush is see-through.** A brush that also wears a fence or glass texture follows §4.8: it seals nothing, and no sunlight enters through its sky side. That side still draws the sky and stops movement, shots and sight. The build warns.
 - **Content is script and PNGs.** A sky is an ordered list of layers, farthest first, defined in script (`scripting.md` §2) and baked into the level. A shipped game draws the baked sky only. Layer kinds are engine-owned and closed: overhead (a flat sheet at a height) and horizon (an image round the horizon).
 - **Failure never stops a build.** A missing or broken sky draws the texture's PNG as a wall. A bad layer is dropped alone. Both warn.
 - **Order maps.** A grayscale image holds when each texel switches, black first, white last, transparent never. On and off are decided per texel, then blended, so no filter invents a time nobody painted. Sky images therefore stay lossless and uncompressed on the GPU, outside `.prm`.

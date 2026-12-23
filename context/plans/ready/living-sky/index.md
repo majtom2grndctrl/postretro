@@ -2,7 +2,9 @@
 
 Brief · resumable · reads: `context/lib/rendering_pipeline.md` §7.2, §7.3, §7.3a, §7.3b, §7.8, §10, §13 · `context/lib/build_pipeline.md` §Compiler pipeline, §Ray traversal, §Build Cache, §PRL section IDs · `context/lib/resource_management.md` §3, §4.5, §4.8, §4.9, §5, §9 · `context/lib/networking.md` §Current contract, §Level identity · `context/lib/scripting.md` §1, §2, §10.4, §12 · `context/lib/player_options.md` §4 · `context/lib/testing_guide.md` §Resource bounds · `context/lib/boot_sequence.md` §2, §3, §4 · `context/lib/entity_model.md` §7e · the plans `see-through-surfaces` and `E25--seamless-seam` · `context/plans/done/reflection-probes/` · `research.md` · `ip-check.md` · `mockup.html` · read at b95ea158
 
-**Sequence** (owner): after `E25--seamless-seam`, and after the first stride of `see-through-surfaces` (class table, `materials.toml` keys, draw sweeps by class). Both must be on `main`; re-read the source this brief cites once they are.
+**Depends on** (owner). Both must be on `main` before this is built; then re-read the source this brief cites.
+- `E25--seamless-seam`, all of it: the swap and its commit stepper, the next level loading beside the running one, and each seam's compiled cells. The carry and every seam row here build on them.
+- `see-through-surfaces`, first stride only: the class table, the `materials.toml` keys and the draw sweeps by class.
 
 **Before the second stride starts:** screen the reflection read by direction (`ip-check.md`, For counsel), and the owner decides whether a screen-space reflection that hits a sky face shows the baked reflection instead.
 
@@ -16,7 +18,8 @@ Placement: layer kinds, texel rules and flash limits are engine mechanism. What 
 
 **Which faces are sky**
 - **The texture decides** (owner). A texture's `materials.toml` table names its sky, so one level can show different skies in different rooms. Follows `see-through-surfaces`, but per face: a brush can wear sky on one side and brick on the rest.
-- **A sky face stays a wall.** Its brush stays in the tree, seals, buries, and stops movement, shots and sight as opaque does. A shot that ends on it draws no impact. `sky` beside `surface`, `shots` or `sight` wins, and warns.
+- **A sky face stays a wall.** Its brush stays in the tree, seals and buries, and the face stops movement, shots and sight, as opaque does. A shot that ends on it draws no impact. `sky` beside `surface`, `shots` or `sight` wins, and warns.
+- **On a see-through brush, see-through wins** (owner). A brush with a sky side and a fence or glass side seals nothing, as `see-through-surfaces` rules. The sky side still draws as sky and still stops movement, shots and sight, but no sunlight enters through it. The build warns, naming both textures, and says to split the brush. Rejected: letting sky win, which would turn a window solid for a texture on another side.
 - **Static world brushes only.** A mover wearing a sky texture draws the texture's own PNG and warns.
 - **A broken sky never stops the build.** A missing or unreadable sky draws the texture's own PNG as an opaque wall. A layer with an unknown kind, a missing image or a bad value is dropped. Each warns, naming the sky, the layer and the field: `materials_toml` sets this policy.
 
@@ -266,6 +269,7 @@ end)
 **Faces and build**
 - [ ] A room sealed on one side only by a sky face builds without a leak; its walls keep their faces.
 - [ ] A sky texture whose own PNG has clear texels still seals, stops shots and sight, and builds as a wall. With its sky missing, the PNG draws with no holes.
+- [ ] A brush with a sky side and a glass side seals nothing and warns once, naming both textures. Its sky side draws the sky and stops a shot and a sightline; its glass side draws as glass; the sun lights nothing through the sky side. Split into two brushes, the warning goes and the sun enters.
 - [ ] A brush with one sky side and five brick sides lights, charts and draws its brick sides as before.
 - [ ] Movement, a hitscan shot, a projectile, splash and an NPC's sightline all stop at a sky face. The shot and the projectile leave no impact on any peer.
 - [ ] A missing sky, a sky script that throws outside a layer function, an unknown layer kind, a missing image and each sky value the Bounds table refuses finish the build of a level whose script imports no sky, warn with the names Decisions asks for, and leave the result Decisions names.

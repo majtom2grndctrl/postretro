@@ -265,7 +265,7 @@ end)
 ### Automated
 **Faces and build**
 - [ ] A room sealed on one side only by a sky face builds without a leak; its walls keep their faces.
-- [ ] A sky texture whose own PNG has clear texels still seals, stops shots and sight, and builds as a wall. With its sky missing it draws opaque, holes and all.
+- [ ] A sky texture whose own PNG has clear texels still seals, stops shots and sight, and builds as a wall. With its sky missing, the PNG draws with no holes.
 - [ ] A brush with one sky side and five brick sides lights, charts and draws its brick sides as before.
 - [ ] Movement, a hitscan shot, a projectile, splash and an NPC's sightline all stop at a sky face. The shot and the projectile leave no impact on any peer.
 - [ ] A missing sky, a sky script that throws outside a layer function, an unknown layer kind, a missing image and each sky value the Bounds table refuses finish the build of a level whose script imports no sky, warn with the names Decisions asks for, and leave the result Decisions names.

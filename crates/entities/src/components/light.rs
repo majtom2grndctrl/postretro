@@ -118,6 +118,48 @@ pub struct LightComponent {
     pub animation: Option<LightAnimation>,
 }
 
+impl LightComponent {
+    /// Materialize the same travelling light for local shots and observers.
+    pub fn for_projectile(origin: [f32; 3], light: &postretro_foundation::ProjectileLight) -> Self {
+        Self {
+            origin,
+            light_type: LightKind::Point,
+            intensity: light.intensity,
+            color: light.color,
+            falloff_model: light.falloff_model,
+            falloff_range: light.falloff_range,
+            cone_angle_inner: None,
+            cone_angle_outer: None,
+            cone_direction: None,
+            is_dynamic: true,
+            animated_slot: None,
+            follow_transform: true,
+            carrier: None,
+            animation: light.flicker.then(|| LightAnimation {
+                period_ms: 1000.0,
+                phase: None,
+                play_count: None,
+                start_active: None,
+                brightness: Some(
+                    (0..96)
+                        .map(|sample| exhaust_pulse(sample as f32 / 96.0))
+                        .collect(),
+                ),
+                color: None,
+                direction: None,
+                radius: None,
+            }),
+        }
+    }
+}
+
+/// Sample one second of the pulse used by the emissive model shader.
+/// The light bridge loops these samples on the same level clock as the mesh.
+fn exhaust_pulse(time: f32) -> f32 {
+    use std::f32::consts::TAU;
+    0.55 + 0.33 * (3.0 * TAU * time).sin() + 0.12 * (7.0 * TAU * time + 0.8).sin()
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct LightCarrier {
     pub mover_entity: EntityId,

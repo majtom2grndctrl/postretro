@@ -419,6 +419,7 @@ mod tests {
             .map(|(index, key)| postretro_model::gltf_loader::Submesh {
                 material_key: key.clone(),
                 emissive_strength: 0.0,
+                emissive_flicker: false,
                 indices: (index as u32 * 3)..(index as u32 * 3 + 3),
             })
             .collect();
@@ -528,6 +529,7 @@ mod tests {
         let submesh = |material_key: &str, start: u32| Submesh {
             material_key: material_key.to_string(),
             emissive_strength: 0.0,
+            emissive_flicker: false,
             indices: start..start + 3,
         };
         let submeshes = [submesh(&hex, 0), submesh("not-a-key", 3), submesh(&hex, 6)];

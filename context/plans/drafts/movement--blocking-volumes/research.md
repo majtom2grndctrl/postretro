@@ -13,15 +13,16 @@ Source read at f802b3cd.
 | Query | Meets a volume that stops |
 |---|---|
 | Player slide, step, ground probe, ledge probe, resize, teleport, seam and spawn arrival | players |
-| Enemy slide, leap, knockback, combat-slot placement, downed and dead enemies settling | NPCs |
-| Mover pin, push and escape | the kind of body pushed |
+| Enemy slide, leap, knockback, combat-slot placement, a downed enemy settling | NPCs |
+| Mover pin, push and escape | the kind of body pushed; a dead one, none |
 | Item drop | players, as drawn walls and movers do |
-| Hitscan, projectile, splash, contact strike, host hit check, NPC sight, foot probe | none |
+| Hitscan, projectile, splash, contact strike, host hit check, NPC sight, foot probe, dead body, gib | none |
 
 ## Body state
 
 - To movement, a corpse is any quiescent agent (`is_quiescent`), a `down` one included. `combat-lifecycle.ts` returns a downed zombie to `alive` after 3 s.
 - Nothing frees an agent embedded in static collision, and the overlap check skips a tick that starts overlapping. So a body that sank into a volume and got up would stay stuck, unreported.
+- `entity_model.md` §7c already splits them: a death settles at the death sweep, a down state landing earlier in the tick cancels it, and a body with states is dead only in a corpse state.
 - Dead player pawns are not corpses in this sense (`movement.md` §6).
 
 ## File position in the digest
@@ -38,7 +39,7 @@ Source read at f802b3cd.
 
 - **A reserved `clip` texture on world brushes.** Familiar to Quake mappers, and it works inside a mover's brushes. It reserves texture names, needs one per audience, needs a rule for a brush with mixed sides, and every static-world stage must learn to skip it. "Clip" also already means animation clips and a `postretro map` verb.
 - **Players only.** An enemy knocked through a boundary would then stand where no player can follow.
-- **Final corpses pass, downed bodies do not.** It would settle a dead enemy onto the drawn floor, but it splits one body's rule by life state, and a mod can raise a corpse too. It earned its place only while stair ramps were in scope.
+- **Every body obeys, dead ones too.** One rule and no split by life state, but a corpse would lie on an invisible top. The owner chose the split (2026-12-23).
 
 ## Stair ramps, dropped
 

@@ -141,6 +141,19 @@ export function lowerDefenseLayerReferences(descriptor: import("postretro").Enti
 }
 
 /**
+ * Replaces each fluent ref in a `weaponSpeed` entry with its IR, as
+ * `assistable` does.
+ */
+export function lowerWeaponSpeedReferences(descriptor: import("postretro").EntityTypeDescriptor): void {
+  const speed: unknown = descriptor.components?.weaponSpeed;
+  if (speed === null || typeof speed !== "object") return;
+  const fields = speed as Record<string, unknown>;
+  for (const field of ["switch", "reload"]) {
+    if (fields[field] !== undefined) fields[field] = loweredValue(fields[field]);
+  }
+}
+
+/**
  * Validates each wield action before the bridge: closed keys, a weapon
  * `defineEntity` value and a string `at`. The handle stays for native
  * lowering, as in the Luau twin. A checked action is copied with its own

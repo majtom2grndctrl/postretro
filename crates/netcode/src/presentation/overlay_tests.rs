@@ -86,6 +86,7 @@ fn descriptor() -> EntityTypeDescriptor {
         emitter: None,
         movement: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         behavior: None,

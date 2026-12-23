@@ -21,6 +21,16 @@ use std::{cell::RefCell, rc::Rc};
 const DT: f32 = 1.0 / 60.0;
 const NAMES: [&str; 3] = ["rifle", "plasma", "pistol"];
 
+fn begin_authored_lower(weapon: &mut WeaponComponent) {
+    let lower_ms = weapon.lower_ms;
+    begin_wieldable_lower(weapon, lower_ms);
+}
+
+fn begin_authored_raise(weapon: &mut WeaponComponent) {
+    let raise_ms = weapon.raise_ms;
+    begin_wieldable_raise(weapon, raise_ms);
+}
+
 // This holder has no Inventory, registry, or per-weapon entity. Names alone
 // select its retained components through the same request policy and machine.
 struct ComponentHolder {
@@ -36,13 +46,13 @@ impl ComponentHolder {
             wieldable_switch_request(self.hand, self.target, request.map(|index| NAMES[index]))
         {
             self.target = Some(request.target);
-            begin_wieldable_lower(&mut self.weapons[hand]);
+            begin_authored_lower(&mut self.weapons[hand]);
         }
         if advance_wieldable_switch(&mut self.weapons[hand], DT) {
             finish_wieldable_lower(&mut self.weapons[hand]);
             self.hand = self.target.take().expect("an expired lower has a target");
             let incoming = NAMES.iter().position(|name| *name == self.hand).unwrap();
-            begin_wieldable_raise(&mut self.weapons[incoming]);
+            begin_authored_raise(&mut self.weapons[incoming]);
         }
     }
 }
@@ -96,6 +106,7 @@ fn compare_switch(lower_ms: u32, raise_ms: u32, requests: &[(usize, usize)]) {
             &HitZoneStore::new(),
             0.0,
             DT,
+            postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED,
         );
         let registry = registry.borrow();
         let inventory = registry.get_component::<Inventory>(pawn).unwrap();
@@ -162,9 +173,9 @@ fn component_switch_cancel_keeps_resources_and_recovery_then_starts_a_full_lower
         weapon.magazine = 2;
         weapon.cooldown_remaining_ms = 300.0;
         if raising {
-            begin_wieldable_raise(&mut weapon);
+            begin_authored_raise(&mut weapon);
         } else {
-            begin_wieldable_lower(&mut weapon);
+            begin_authored_lower(&mut weapon);
         }
         assert!(!advance_wieldable_switch(&mut weapon, DT));
         cancel_wieldable_switch(&mut weapon);
@@ -174,7 +185,7 @@ fn component_switch_cancel_keeps_resources_and_recovery_then_starts_a_full_lower
         assert_eq!(weapon.state_elapsed_sub_ms, 0.0);
         assert_eq!(weapon.magazine, 2);
         assert_eq!(weapon.cooldown_remaining_ms, 300.0);
-        begin_wieldable_lower(&mut weapon);
+        begin_authored_lower(&mut weapon);
         assert_eq!(weapon.state_remaining_ms, 200);
         assert_eq!(weapon.state_total_ms, 200);
         cancel_wieldable_switch(&mut weapon);
@@ -192,9 +203,9 @@ fn component_switch_raise_keeps_the_larger_of_owed_recovery_and_the_raise_durati
             .unwrap()
             .clone();
         weapon.cooldown_remaining_ms = owed;
-        begin_wieldable_raise(&mut weapon);
+        begin_authored_raise(&mut weapon);
         assert_eq!(weapon.state, WieldableState::Raising);
-        assert_eq!(weapon.cooldown_remaining_ms, expected, "owed {owed}");
+        assert_eq!(weapon.shown_cooldown_ms(), expected, "owed {owed}");
     }
 }
 
@@ -206,7 +217,7 @@ fn component_switch_expired_lower_stays_parked_and_keeps_reporting_expiry() {
         .get_component::<WeaponComponent>(outgoing)
         .unwrap()
         .clone();
-    begin_wieldable_lower(&mut weapon);
+    begin_authored_lower(&mut weapon);
     let mut ticks = 0;
     while !advance_wieldable_switch(&mut weapon, DT) {
         ticks += 1;

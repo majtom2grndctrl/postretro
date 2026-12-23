@@ -345,6 +345,7 @@ fn descriptor(radius: NumberOrIr, hold_ms: NumberOrIr) -> EntityTypeDescriptor {
         emitter: None,
         movement: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,

@@ -177,14 +177,14 @@ impl ScriptRuntime {
         // reload must judge its post-deferral union at commit instead, so each
         // path runs this pass itself. Judge what startup installs: its upsert
         // keeps the last descriptor of a name.
-        super::attack_availability::check_attack_availability(
-            &crate::data_registry::DataRegistry::dedup_entity_type_snapshot(
-                manifest.entities.clone(),
-            ),
-        )
-        .map_err(|reason| ScriptError::InvalidArgument {
-            reason: format!("mod-init: {reason}"),
-        })?;
+        let installed_entities = crate::data_registry::DataRegistry::dedup_entity_type_snapshot(
+            manifest.entities.clone(),
+        );
+        super::attack_availability::check_attack_availability(&installed_entities).map_err(
+            |reason| ScriptError::InvalidArgument {
+                reason: format!("mod-init: {reason}"),
+            },
+        )?;
 
         let store_plan = self
             .script_ctx
@@ -205,9 +205,9 @@ impl ScriptRuntime {
         .map_err(|reason| ScriptError::InvalidArgument {
             reason: format!("mod-init: {reason}"),
         })?;
-        // Layer parameters read per-owner values on the player entity only;
-        // that check also needs the incoming store schemas.
-        crate::ir_layer_validation::validate_layer_expressions(
+        // Layer parameters and weapon speeds read per-owner values on the
+        // player entity only; that check also needs the incoming store schemas.
+        crate::ir_layer_validation::validate_entity_scoped_expressions(
             &manifest.entities,
             &manifest.store_declarations,
             &self.script_ctx.slot_table.borrow(),
@@ -252,6 +252,7 @@ impl ScriptRuntime {
         self.committed_run_scoped_slots =
             crate::store_identity::run_scoped_slot_names(&manifest.store_declarations);
 
+        super::npc_reload_speed::warn_unused_reload_speeds(&installed_entities);
         log::info!("[Mod-init] mod `{}` initialized", manifest.name);
         self.mod_manifest = Some(manifest);
         let committed_identity = self

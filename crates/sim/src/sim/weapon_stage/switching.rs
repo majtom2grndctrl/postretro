@@ -1,4 +1,4 @@
-// Identity-based switch admission and the shared incoming-weapon deploy clamp.
+// Identity-based switch admission and the durations a switch latches at its press.
 // See: context/lib/entity_model.md §2 (Weapon state, Equipment sets)
 
 use postretro_entities::components::weapon::WeaponComponent;
@@ -9,6 +9,40 @@ use postretro_entities::components::weapon::WeaponComponent;
 pub struct WieldableSwitchRequest<T> {
     pub origin: T,
     pub target: T,
+}
+
+/// The whole milliseconds a switch latches at its press: the lower of the
+/// weapon in hand and the raise it owes the incoming one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EquipDurations {
+    pub lower_ms: u32,
+    pub raise_ms: u32,
+}
+
+impl EquipDurations {
+    /// The weapons' own durations at the wielder's `switch_speed`, both read at
+    /// the press. A weapon that is gone contributes 0.
+    pub fn at_speed(
+        outgoing: Option<&WeaponComponent>,
+        incoming: Option<&WeaponComponent>,
+        switch_speed: f32,
+    ) -> Self {
+        crate::sim::composed_durations::composed_equip(
+            outgoing.map_or(0, |weapon| weapon.effective().lower_ms),
+            incoming.map_or(0, |weapon| weapon.effective().raise_ms),
+            switch_speed,
+        )
+    }
+}
+
+/// A switch the local equip pass began or re-targeted this tick, with what it
+/// latched. `durations.lower_ms` is the whole running lower: a re-target
+/// reports the one it kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AcceptedSwitch {
+    pub origin: usize,
+    pub target: usize,
+    pub durations: EquipDurations,
 }
 
 /// Admit a request by identity, independent of Inventory or actor kind. The
@@ -26,13 +60,11 @@ pub fn wieldable_switch_request<T: Copy + Eq>(
     })
 }
 
-/// Begin the incoming weapon's full raise, preserving any longer recovery it
-/// already owes. The swap never advances the incoming timer on the same tick.
-pub fn begin_wieldable_raise(component: &mut WeaponComponent) {
-    component.cooldown_remaining_ms = component
-        .cooldown_remaining_ms
-        .max(component.raise_ms as f32);
-    super::state::begin_raising(component);
+/// Begin the incoming weapon's full raise, for the milliseconds its press
+/// latched. Recovery it already owes keeps counting beside the raise, and the
+/// swap never advances the incoming timer on the same tick.
+pub fn begin_wieldable_raise(component: &mut WeaponComponent, raise_ms: u32) {
+    super::state::begin_raising(component, raise_ms);
 }
 
 /// Advance the shared equip countdown and dispatch its expiry through the

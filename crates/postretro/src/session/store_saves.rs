@@ -23,7 +23,7 @@ pub(crate) fn apply_host_join_seed(
     seat: Seat,
     slots: BTreeMap<String, postretro_net::wire::JoinSeedValue>,
 ) {
-    // Bound so the slot-table borrow ends before the layers evaluate.
+    // Bound so the slot-table borrow ends before the layers and speeds evaluate.
     let outcome = apply_join_seed(
         &mut script_ctx.slot_table.borrow_mut(),
         identity,
@@ -45,6 +45,8 @@ pub(crate) fn apply_host_join_seed(
         settle_layers_now(registry, pawn, |component| {
             component.mark_unmarked(LayerRefill::IfFull);
         });
+        // Its weapon speeds may read the same seeded values.
+        postretro_entities::components::weapon_speed::evaluate_weapon_speeds_now(registry, pawn);
     }
 }
 

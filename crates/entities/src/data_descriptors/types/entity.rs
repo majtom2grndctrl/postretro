@@ -10,7 +10,7 @@ use crate::components::brain::TravelVariant;
 use crate::components::mesh::{AnimationState, InterruptPolicy, RATE_MAX};
 use crate::data_descriptors::{
     BehaviorGraphDescriptor, DescriptorError, HealthDescriptor, PlayerMovementDescriptor,
-    TouchableDescriptor, WeaponDescriptor,
+    TouchableDescriptor, WeaponDescriptor, WeaponSpeedDescriptor,
 };
 use crate::provenance::DescriptorComponentKind;
 
@@ -430,6 +430,9 @@ pub struct EntityTypeDescriptor {
     pub movement: Option<PlayerMovementDescriptor>,
     pub life_states: Option<crate::data_descriptors::LifeStatesDescriptor>,
     pub weapon: Option<WeaponDescriptor>,
+    /// How fast this player or NPC switches and reloads whatever weapon it
+    /// wields. `None` runs both at the weapon's authored durations.
+    pub weapon_speed: Option<WeaponSpeedDescriptor>,
     pub touchable: Option<TouchableDescriptor>,
     pub mesh: Option<MeshDescriptor>,
     pub health: Option<HealthDescriptor>,
@@ -439,9 +442,19 @@ pub struct EntityTypeDescriptor {
     pub equipment: Option<Vec<super::equipment::EquipmentEntryDescriptor>>,
 }
 
+/// How load errors locate a descriptor: its canonical name, or a stand-in for
+/// one that has none.
+pub fn descriptor_label(canonical_name: Option<&str>) -> String {
+    match canonical_name {
+        Some(name) => format!("descriptor `{name}`"),
+        None => "an unnamed descriptor".to_string(),
+    }
+}
+
 impl EntityTypeDescriptor {
     /// The cross-component checks both entity readers run once each has
-    /// parsed its own block: [`Self::validate_wieldable_weapons`], then a
+    /// parsed its own block: [`Self::validate_wieldable_weapons`], then
+    /// `weaponSpeed` sits only on a player or an NPC, which can wield, then a
     /// stance release that repeats (`passes`) plays a looping state, in its
     /// own state and every travel variant the mesh declares. A client replays
     /// each pass from the replicated state name alone, which a one-shot cannot
@@ -450,6 +463,14 @@ impl EntityTypeDescriptor {
     /// mod-wide pass, which needs every descriptor.
     pub fn validate_across_components(&self) -> Result<(), DescriptorError> {
         self.validate_wieldable_weapons()?;
+        if self.weapon_speed.is_some() && self.movement.is_none() && self.behavior.is_none() {
+            return Err(DescriptorError::InvalidShape {
+                reason: format!(
+                    "{}: `components.weaponSpeed` belongs on the wielder, a descriptor with `movement` or `behavior`",
+                    descriptor_label(self.canonical_name.as_deref())
+                ),
+            });
+        }
         let (Some(mesh), Some(behavior)) = (self.mesh.as_ref(), self.behavior.as_ref()) else {
             return Ok(());
         };

@@ -20,6 +20,7 @@ pub(crate) fn descriptor(name: &str, ghost: bool) -> EntityTypeDescriptor {
         emitter: None,
         movement: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,

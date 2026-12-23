@@ -471,6 +471,7 @@ mod tests {
             emitter: None,
             movement: None,
             weapon: Some(weapon),
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,

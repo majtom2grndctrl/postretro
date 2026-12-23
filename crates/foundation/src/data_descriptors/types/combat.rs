@@ -5,6 +5,7 @@ mod attack_mode;
 mod health;
 mod projectile_attack;
 mod projectile_validation;
+mod weapon_speed;
 mod weapon_validation;
 
 pub use attack_mode::{
@@ -12,6 +13,7 @@ pub use attack_mode::{
 };
 pub use health::{AuthoredHandle, DefenseLayerEntry, HealthDescriptor, HitboxDescriptor};
 pub use projectile_attack::ResolvedProjectileMode;
+pub use weapon_speed::{WEAPON_SPEED_RANGE, WeaponSpeedDescriptor};
 
 use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
@@ -22,6 +24,9 @@ use crate::data_descriptors::{
     DescriptorError, KnockbackDescriptor, SplashKnockbackDescriptor, ViewmodelMotionDescriptor,
     is_portable_content_relative_asset_path, validate_ascii_identifier, validate_sound_key,
 };
+
+/// The longest a weapon's lower or raise may take, authored or declared.
+pub const MAX_EQUIP_MS: u32 = 60_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -495,12 +500,13 @@ pub struct WeaponDescriptor {
     pub muzzle_offset: Option<[f32; 3]>,
     #[serde(default)]
     pub resource: Option<WeaponResource>,
-    /// Lowering duration when this weapon leaves the hand. Zero repoints within
-    /// the select tick.
+    /// Lowering duration when this weapon leaves the hand, at most
+    /// [`MAX_EQUIP_MS`]. A baseline: the wielder's weapon speed divides it. Zero
+    /// repoints within the select tick.
     #[serde(default = "default_lower_ms", rename = "lowerMs")]
     pub lower_ms: u32,
-    /// Raising duration when this weapon enters the hand. Zero is ready on the
-    /// next tick.
+    /// Raising duration when this weapon enters the hand, a baseline like
+    /// `lower_ms` with the same bound. Zero is ready on the next tick.
     #[serde(default = "default_raise_ms", rename = "raiseMs")]
     pub raise_ms: u32,
     /// Optional override of the mod-global reload-interrupt policy. Resolution

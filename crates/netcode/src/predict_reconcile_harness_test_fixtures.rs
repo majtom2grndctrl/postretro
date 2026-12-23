@@ -309,6 +309,7 @@ pub(crate) fn entity_descriptors() -> Vec<EntityTypeDescriptor> {
         emitter: None,
         movement: Some(player_descriptor()),
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,

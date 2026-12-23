@@ -90,9 +90,9 @@ impl Fixture {
         &mut self,
         events: &[SlotEvent],
     ) {
-        let Some(receive) = self.receive.as_mut() else {
+        if self.receive.is_none() {
             return;
-        };
+        }
         for event in events {
             match event {
                 SlotEvent::Demoted { client_id, .. } | SlotEvent::Closed { client_id, .. }
@@ -101,7 +101,7 @@ impl Fixture {
                     netcode::host_handle_lifecycle(
                         &mut self.host.borrow_mut(),
                         &mut self.allocator,
-                        &mut receive.set,
+                        &mut self.receive.as_mut().unwrap().set,
                         &mut self.replication,
                         &mut self.slots,
                         &mut self.slot_pawns,
@@ -121,32 +121,11 @@ impl Fixture {
                     if *client_id == self.shooter_client_id
                         && self.server.is_current_participation_entry(event) =>
                 {
-                    let pawn = netcode::host_handle_accept_descriptor_at_placement(
-                        &mut self.host.borrow_mut(),
-                        &mut self.allocator,
-                        &mut receive.set,
-                        &mut self.slot_pawns,
-                        &mut self.queues,
-                        &mut self.owners,
-                        &mut self.weapon_owners,
-                        &mut self.open,
-                        &mut self.pending,
-                        &mut self.weaponless,
-                        self.shooter_client_id,
-                        &[crate::scripting::map_entity::MapEntity {
-                            map_ordinal: None,
-                            classname: "player_spawn".into(),
-                            origin: Vec3::ZERO,
-                            angles: Vec3::ZERO,
-                            key_values: Default::default(),
-                            tags: Vec::new(),
-                        }],
-                        0,
-                        &self.descriptors,
-                        None,
-                        None,
-                    )
-                    .expect("re-entry composes a fresh authoritative inventory");
+                    let mut set = std::mem::take(&mut self.receive.as_mut().unwrap().set);
+                    let seat = self.shooter_seat;
+                    let pawn =
+                        self.enter_participation(&mut set, self.shooter_client_id, seat, None);
+                    self.receive.as_mut().unwrap().set = set;
                     self.host_actors.pawn = pawn;
                     self.host_actors.weapon = self
                         .host
@@ -163,7 +142,7 @@ impl Fixture {
         }
     }
 
-    fn reset_host_level_through_endpoint(&mut self) {
+    pub(super) fn reset_host_level_through_endpoint(&mut self) {
         let mut endpoint =
             netcode::NetEndpoint::from_role(&netcode::NetRole::Host { port: 0 }, None)
                 .unwrap()

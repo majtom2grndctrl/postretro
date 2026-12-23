@@ -182,7 +182,7 @@ impl HealthDescriptor {
 
 /// A literal must sit inside its range; an expression must fit the
 /// depth-32 / 256-node cap. Expression results clamp at evaluation instead.
-fn check_parameter(
+pub(super) fn check_parameter(
     path: &str,
     value: &NumberOrIr,
     range: (f32, f32),

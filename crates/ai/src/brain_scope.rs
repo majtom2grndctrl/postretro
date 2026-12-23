@@ -1026,6 +1026,7 @@ mod tests {
         for visible in [true, false] {
             let shared_verdict = fire_gate(Some(EnemyTargetPerception {
                 visible,
+                shot_line_clear: visible,
                 enemy_eye: glam::Vec3::ZERO,
                 target_aim: glam::Vec3::ZERO,
             }));

@@ -38,7 +38,7 @@ pub(super) fn evaluate(
     snapshots: Vec<super::EnemySnapshot>,
     programs: &mut super::brain_programs::BrainPrograms,
     reseat_warned: &mut std::collections::HashSet<EntityId>,
-    los_grace: &mut std::collections::HashMap<EntityId, super::perception::LosGraceState>,
+    los_grace: &mut super::perception::LosGrace,
     tick_dt: f32,
     dt_ms: f32,
     nav_graph: Option<&crate::nav::NavGraph>,
@@ -361,7 +361,7 @@ pub(super) fn evaluate(
         drop(perception_stage);
         let _graph_stage = ai_stage(cpu, SimStage::AiGraph);
         if target.is_none() {
-            los_grace.remove(&snap.id);
+            los_grace.remove(snap.id);
         }
         // The graph fact and the engine-floor fire gate consume this one
         // already-debounced perception result. Keep the fire gate independent
@@ -582,6 +582,8 @@ pub(super) fn evaluate(
         // A clip-timed attack proposes only on its moment's tick, its one
         // chance per entry: a gate failing there is a whiff. A flinch over a
         // release or recover fires nothing further that entry.
+        // A shot line blocked where sight is clear fails no gate: the attack
+        // is proposed as due, and apply holds it where it would have started.
         let entry_depth = brain.take_entry_pending();
         let moment = clip_clock::settle(
             &mut brain,
@@ -601,6 +603,9 @@ pub(super) fn evaluate(
             .checked_sub(1)
             .and_then(|depth| brain.activity_attack_count(depth));
         let later_pass = strike_limit > 1 && leaf_strikes.is_some_and(|strikes| strikes > 0);
+        let clip_moment = moment == clip_clock::Moment::Reached;
+        let shot_line_clear =
+            target_perception.is_some_and(|perception| perception.shot_line_clear);
         let mut attack_outcome = None;
         if let Some(firing_leaf_depth) = brain.active_depth().checked_sub(1)
             && moment.allows_proposal()
@@ -646,7 +651,8 @@ pub(super) fn evaluate(
                                     canonical_weapon: resolved.canonical_weapon_name().to_string(),
                                     attack_name: name.clone(),
                                     mode: resolved.mode(),
-                                    clip_moment: moment == clip_clock::Moment::Reached,
+                                    clip_moment,
+                                    shot_line_clear,
                                 },
                             },
                         ))
@@ -670,6 +676,8 @@ pub(super) fn evaluate(
                             AttackOutcome::Contact {
                                 damage,
                                 damage_type,
+                                clip_moment,
+                                shot_line_clear,
                             },
                         ))
                     }

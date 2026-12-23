@@ -207,6 +207,34 @@ fn a_level_nothing_passes_keeps_the_plain_mesh_query() {
     }
 }
 
+#[test]
+fn a_level_reports_when_a_surface_stops_only_one_of_shots_and_sight() {
+    use SurfaceRule::{Pass, Stop};
+    let cutout = |shots, sight| with_rules(TextureSurface::Cutout, shots, sight);
+    let translucent = |shots, sight| with_rules(TextureSurface::Translucent, shots, sight);
+    let level = |surfaces: &[TextureSurface]| {
+        surfaces
+            .iter()
+            .enumerate()
+            .fold(SurfacedLevel::default(), |level, (index, &surface)| {
+                level.with_pane(Vec3::X, 3.0 + index as f32, 0.1, surface)
+            })
+            .build()
+    };
+    for (surfaces, differ) in [
+        (vec![TextureSurface::Opaque], false),
+        (vec![TextureSurface::Opaque, fence()], false),
+        (vec![translucent(Pass, Pass), cutout(Stop, Stop)], false),
+        (vec![TextureSurface::Opaque, glass()], true),
+        (vec![fence(), cutout(Pass, Stop)], true),
+        (vec![cutout(Stop, Pass), TextureSurface::Opaque], true),
+    ] {
+        let world = level(&surfaces);
+        assert_eq!(world.shots_and_sight_differ(), differ, "{surfaces:?}");
+    }
+    assert!(!CollisionWorld::new().shots_and_sight_differ());
+}
+
 // The filtered path must agree with the plain one on every triangle it keeps.
 #[test]
 fn a_filtered_cast_matches_a_level_without_the_passed_surfaces() {

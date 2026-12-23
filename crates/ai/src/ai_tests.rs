@@ -13998,6 +13998,8 @@ mod awareness;
 mod mover_sight;
 #[path = "see_through_sight_tests.rs"]
 mod see_through_sight;
+#[path = "see_through_slot_tests.rs"]
+mod see_through_slot;
 
 #[path = "tier_tests.rs"]
 mod tier;

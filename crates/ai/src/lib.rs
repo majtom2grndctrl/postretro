@@ -87,7 +87,7 @@ use crate::{collision::CollisionWorld, nav::NavGraph};
 use brain_programs::BrainPrograms;
 use combat_slots::resolve_combat_slots;
 use engine_floor::SteeringIntent;
-use perception::LosGraceState;
+use perception::LosGrace;
 use postretro_entities::components::brain::BrainComponent;
 use postretro_entities::{
     ComponentKind, ComponentValue, EntityId, EntityRegistry, LiveFactionSentiment, Transform,
@@ -285,6 +285,10 @@ pub(crate) enum AttackOutcome {
         damage: f32,
         /// The attack's damage type by name; `None` deals the mod default.
         damage_type: Option<String>,
+        /// Proposed on its clip moment: a held strike whiffs that moment.
+        clip_moment: bool,
+        /// Shots pass along the eye's line. Otherwise the strike is held.
+        shot_line_clear: bool,
     },
     Projectile {
         request: weapon_controller::WeaponAttackRequest,
@@ -351,10 +355,10 @@ pub struct AiRuntime {
     /// Per-entity bound transition guards. Derived data, rebuilt from each
     /// brain's retained graph whenever the entity is (re)seen.
     programs: BrainPrograms,
-    /// Host-only LOS loss grace, keyed by enemy and pruned with live brains.
-    /// It stays out of components and replication because clients never run AI
-    /// perception or guard evaluation.
-    los_grace: HashMap<EntityId, LosGraceState>,
+    /// Host-only LOS and shot-line loss grace, keyed by enemy and pruned with
+    /// live brains. It stays out of components and replication because clients
+    /// never run AI perception or guard evaluation.
+    los_grace: LosGrace,
     /// Canonical weapon components retained across attacks and descriptor sync.
     weapons: weapon_controller::AiWeaponControllers,
     /// The attack-turn tick clock, budgets and arbitration scratch. Turns
@@ -385,7 +389,7 @@ impl AiRuntime {
             blocked_warned: HashSet::new(),
             reseat_warned: HashSet::new(),
             programs: BrainPrograms::new(),
-            los_grace: HashMap::new(),
+            los_grace: LosGrace::default(),
             weapons: weapon_controller::AiWeaponControllers::default(),
             turns: attack_turns::AttackTurnRuntime::default(),
             presence: attack_turns::Presence::default(),
@@ -681,7 +685,7 @@ where
     // different enemy.
     blocked_warned.retain(|id| programs.get(*id).is_some());
     reseat_warned.retain(|id| programs.get(*id).is_some());
-    los_grace.retain(|id, _| programs.get(*id).is_some());
+    los_grace.retain(|id| programs.get(id).is_some());
     selector_memo.retain(|id, _| programs.get(*id).is_some());
 
     // Pass 1: snapshot every brain-bearing enemy the schedule runs under the

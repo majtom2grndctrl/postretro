@@ -67,6 +67,8 @@ pub(super) struct SurfaceTable {
     triangle_passes: Vec<u8>,
     /// Every bit some triangle holds.
     passes_somewhere: u8,
+    /// Some triangle stops only one of shots and sight.
+    shots_and_sight_differ: bool,
 }
 
 const NO_TEXTURE: u16 = u16::MAX;
@@ -131,6 +133,9 @@ impl SurfaceTable {
 
     fn with_passes(self, triangle_passes: Vec<u8>) -> Self {
         let passes_somewhere = triangle_passes.iter().fold(0u8, |all, bits| all | bits);
+        let shots_and_sight_differ = triangle_passes
+            .iter()
+            .any(|bits| (bits & PASSES_SHOTS != 0) != (bits & PASSES_SIGHT != 0));
         Self {
             triangle_passes: if passes_somewhere == 0 {
                 Vec::new()
@@ -138,6 +143,7 @@ impl SurfaceTable {
                 triangle_passes
             },
             passes_somewhere,
+            shots_and_sight_differ,
             ..self
         }
     }
@@ -161,6 +167,10 @@ impl SurfaceTable {
             .get(triangle as usize)
             .copied()
             .filter(|&texture| texture != NO_TEXTURE)
+    }
+
+    pub(super) fn shots_and_sight_differ(&self) -> bool {
+        self.shots_and_sight_differ
     }
 
     fn bits_of(&self, triangle: usize) -> u8 {

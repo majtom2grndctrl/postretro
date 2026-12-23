@@ -41,6 +41,8 @@ No false Decision premise. Claims that moved, or that Path leaves out, each with
 - `mover_shot_gates` on Windows → its path helper gave `\` paths, compared with `/` constants, so gates failed there before this build. → `surface_gates::relative` now gives `/`.
 - `ShotAllegiance` → the entity-side pass predicate. The surface rule is separate, per triangle, inside the cast.
 - Research §6, `level_content_digest_ignores_environment_surface_texture_and_uv` → that test covers fluid surfaces only. The digest still hashes no static texture. Task 8 bumps `FINGERPRINT_EPOCH` 4 → 5.
+- AC 45, "the same shots are held as when it steps behind an opaque wall" → true of the burst in flight. An attack that comes due later counts a hold behind a pane and none behind a wall, as AC 42 and 44 ask. Meaning unchanged.
+- The second, shot-line cast → skipped on a level where no static surface stops only one of shots and sight (`CollisionWorld::shots_and_sight_differ`). Sound while every mover stops both. **Task 16 must fold mover surfaces in**, or NPCs fire at a glass door on a level with no static glass.
 - **Known limit:** `SolidCells` answers "wholly inside a solid" from the tree, which see-through brushes leave. Every surface still stops movement, but a body placed wholly inside a glass block thicker than itself (a teleport or spawn point) reads as open. The wire format gives the runtime no brush for a static face, so this stays a limit and a line in the docs.
 
 **Movers (second stride)**
@@ -197,7 +199,7 @@ The integrating executor owns every commit, shared contract, Cargo run and this 
 | 6 | Cutouts in full: the march in the pre-pass, scene alpha, planar mirror, glossy floor, pins (AC 10, 55–59, 61, 62, 75, 76) | one worker | 3, 5 | |
 | 7 | Sorted stage: ordering as a pure `render-cpu` module, fluid units per plane, then the glass pipelines and stage gate (AC 17, 60, 64–74) | ordering, then pipelines | 6 | |
 | 8 | Shot and sight rules: per-triangle bits, filtered casts, every call site by rule, host validation, march, digest, `mover_shot_gates` (AC 34–40, 49, 52–54) | one worker | 2 | done: lib suites physics 570, sim 2500, ai 716, netcode 1480, xtask 112, engine digest and movers 83 passed; three mutations of the rule, the filter and the digest each turn their own tests red. Opaque levels cast at the same speed; a filtered ray costs about 40 ns more, a ball nothing measurable; no cast allocates. `FINGERPRINT_EPOCH` is 5. The NPC half of AC 49 is task 9's |
-| 9 | NPC holds: debounced shot line, counting, contact strikes ending holds, slot scoring (AC 41–48, 50, 51, and an NPC firing through `shots = "pass"` glass for 49) | one worker | 8 | |
+| 9 | NPC holds: debounced shot line, counting, contact strikes ending holds, slot scoring (AC 41–48, 50, 51, and an NPC firing through `shots = "pass"` glass for 49) | one worker | 8 | done: ai 735, physics 571, sim 2502, sim integration 20, xtask 112, `map_leaks` 10, `no_see_through_byte_identity` 9 passed; seven mutations (debounce, per-tick counting, landed strike, refused start, scoring by sight alone, by the shot line alone, skip always on) each turned their tests red |
 | 10 | First-stride mover warning, author docs, SDK comments and typedefs (AC 12, 13, 77). The warning for an unreadable `materials.toml` names glow strengths only; it must name classes and rules too | one worker | 7, 9 | |
 | 11 | Playtest fixture map, AC audit, co-op build for two machines, measurements (AC 99–104). The co-op playtest is offered as soon as task 9 lands, not held for the end | integrating executor | 10 | |
 
@@ -211,7 +213,7 @@ Then `/preflight`, `/review-panel`, fixes, report. The first stride merges on it
 | 13 | Mover light: probe channel, light gate, dynamic shadow ranges (AC 79–81, 91) | one worker | 12 | |
 | 14 | Mover draw: cutout sweep, glass in the sorted stage, mirror, ghosts, pins (AC 78, 82–85, 96, 97) | one worker | 13 | |
 | 15 | Enclosure per brush, splash exit walk, host march, movement unchanged (AC 86–90, 94) | one worker | 12 | |
-| 16 | NPC, mover digest, refusals, docs (AC 92, 93, 95, 98) | one worker | 14, 15 | |
+| 16 | NPC (`shots_and_sight_differ` takes mover surfaces), mover digest, refusals, docs (AC 92, 93, 95, 98) | one worker | 14, 15 | |
 | 17 | AC audit, playtest build, measurements, Mac screens (AC 105–107) | integrating executor | 16 | |
 
 ## Numbers claimed

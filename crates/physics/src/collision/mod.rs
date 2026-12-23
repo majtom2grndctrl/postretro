@@ -231,6 +231,14 @@ impl CollisionWorld {
         })
     }
 
+    /// Whether some static surface stops only one of shots and sight. Movers
+    /// stop both, so where none does, a line's [`StopRule::Sight`] verdict is
+    /// its [`StopRule::Shots`] verdict too, and a caller holding one need not
+    /// cast for the other. Settled when the world is built.
+    pub fn shots_and_sight_differ(&self) -> bool {
+        self.surfaces.shots_and_sight_differ()
+    }
+
     /// Reset to the empty placeholder state.
     pub fn clear(&mut self) {
         *self = Self::new();

@@ -1,5 +1,5 @@
-//! Shared enemy-to-pawn perception endpoints and debounced LOS through static
-//! geometry and movers at the tick's pose.
+//! Shared enemy-to-pawn perception endpoints, and debounced sight and shot-line
+//! verdicts along them through static geometry and movers at the tick's pose.
 //! See: context/lib/entity_model.md §7c.
 
 use std::collections::HashMap;
@@ -25,21 +25,45 @@ pub(super) const EYE_FACTOR: f32 = 0.9;
 /// first lost. This is host-only feel state; fresh acquisition never uses it.
 pub(super) const LOS_GRACE_TICKS: u32 = 3;
 
-/// Persistent visibility state for one enemy. The selected target is retained
-/// beside the countdown so a grace window cannot leak from an old target to a
-/// newly selected pawn.
+/// Persistent state of one verdict for one enemy. The selected target is
+/// retained beside the countdown so a grace window cannot leak from an old
+/// target to a newly selected pawn.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct LosGraceState {
+struct LosGraceState {
     target: EntityId,
     remaining_ticks: u32,
 }
 
-/// The debounced verdict for one enemy's selected target in one AI compute
+/// Every enemy's loss grace, one table per verdict. Both run one rule on one
+/// clock, so a surface that stops shots alone closes the shot line on the tick
+/// an opaque one there would have closed sight.
+#[derive(Debug, Default)]
+pub(super) struct LosGrace {
+    sight: HashMap<EntityId, LosGraceState>,
+    shot_line: HashMap<EntityId, LosGraceState>,
+}
+
+impl LosGrace {
+    pub(super) fn remove(&mut self, enemy: EntityId) {
+        self.sight.remove(&enemy);
+        self.shot_line.remove(&enemy);
+    }
+
+    pub(super) fn retain(&mut self, keeps: impl Fn(EntityId) -> bool) {
+        self.sight.retain(|enemy, _| keeps(*enemy));
+        self.shot_line.retain(|enemy, _| keeps(*enemy));
+    }
+}
+
+/// The debounced verdicts for one enemy's selected target in one AI compute
 /// pass. Every LOS caller derives its endpoints through this module's shared
 /// helpers rather than casting a second ray with slightly different points.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct EnemyTargetPerception {
     pub(super) visible: bool,
+    /// The same eye line passes shots, so an attack along it can land. Read
+    /// only while `visible`: an unseen target is not attacked at all.
+    pub(super) shot_line_clear: bool,
     /// Canonical shared enemy-eye and target-aim endpoints for this pair.
     /// Combat positioning receives them rather than deriving a second ray.
     pub(super) enemy_eye: Vec3,
@@ -121,6 +145,20 @@ pub(super) fn target_aim(registry: &EntityRegistry, target: TargetPawn) -> Optio
         .then(|| target.position + Vec3::Y * (EYE_FACTOR * agent.height))
 }
 
+/// Whether the eye sees the aim point. A missing collision world is clear.
+fn eye_sees_aim(eye: Vec3, aim: Vec3, world: Option<&CombinedCollisionWorld<'_>>) -> bool {
+    world.is_none_or(|world| line_of_sight_combined(eye, aim, world, StopRule::Sight))
+}
+
+/// Whether shots pass along an eye line that sees. No cast where the level's
+/// surfaces cannot tell the two apart. A missing collision world is clear.
+fn eye_line_passes_shots(eye: Vec3, aim: Vec3, world: Option<&CombinedCollisionWorld<'_>>) -> bool {
+    world.is_none_or(|world| {
+        !world.static_world.shots_and_sight_differ()
+            || line_of_sight_combined(eye, aim, world, StopRule::Shots)
+    })
+}
+
 /// Raw (undebounced) LOS for a fresh candidate, through static geometry and
 /// movers at this tick's pose. This uses the same
 /// canonical pawn-eye helper as selected-target perception; a missing aim point
@@ -133,12 +171,9 @@ pub(super) fn raw_target_perception(
     collision_world: Option<&CombinedCollisionWorld<'_>>,
 ) -> Option<RawTargetPerception> {
     let target_aim = target_aim(registry, target)?;
-    let visible = collision_world
-        .map(|world| line_of_sight_combined(enemy_eye, target_aim, world, StopRule::Sight))
-        .unwrap_or(true);
     Some(RawTargetPerception {
         target: target.entity,
-        visible,
+        visible: eye_sees_aim(enemy_eye, target_aim, collision_world),
         enemy_eye,
         target_aim,
     })
@@ -147,9 +182,12 @@ pub(super) fn raw_target_perception(
 /// Compute this tick's one enemy-to-selected-target perception result. A
 /// missing collision world intentionally means clear sight, preserving
 /// headless and no-world ticks from before LOS existed.
+///
+/// The shot line costs one more cast, and only on a tick the eye sees the
+/// target, on a level where some surface stops shots or sight alone.
 pub(super) fn perceive_target(
     registry: &EntityRegistry,
-    grace: &mut HashMap<EntityId, LosGraceState>,
+    grace: &mut LosGrace,
     query: TargetPerceptionQuery<'_>,
 ) -> Option<EnemyTargetPerception> {
     let TargetPerceptionQuery {
@@ -167,26 +205,31 @@ pub(super) fn perceive_target(
             let target_aim = match target_aim(registry, target) {
                 Some(aim) => aim,
                 None => {
-                    grace.remove(&enemy);
+                    grace.remove(enemy);
                     return None;
                 }
             };
             let enemy_eye = enemy_eye(registry, enemy, enemy_position, nav_graph);
-            let visible = collision_world
-                .map(|world| line_of_sight_combined(enemy_eye, target_aim, world, StopRule::Sight))
-                .unwrap_or(true);
             RawTargetPerception {
                 target: target.entity,
-                visible,
+                visible: eye_sees_aim(enemy_eye, target_aim, collision_world),
                 enemy_eye,
                 target_aim,
             }
         }
     };
-    let visible = debounce_los(grace, enemy, target.entity, raw.visible, span);
+    let raw_shot_line =
+        raw.visible && eye_line_passes_shots(raw.enemy_eye, raw.target_aim, collision_world);
 
     Some(EnemyTargetPerception {
-        visible,
+        visible: debounce_los(&mut grace.sight, enemy, target.entity, raw.visible, span),
+        shot_line_clear: debounce_los(
+            &mut grace.shot_line,
+            enemy,
+            target.entity,
+            raw_shot_line,
+            span,
+        ),
         enemy_eye: raw.enemy_eye,
         target_aim: raw.target_aim,
     })
@@ -194,8 +237,9 @@ pub(super) fn perceive_target(
 
 /// The engine-floor fire gate's eye half. It intentionally has no graph or
 /// cooldown dependency: the caller layers those gates around this one shared
-/// verdict. The gun's near-path half runs at the launch
-/// (`npc_launch::NpcShooter::decide`), which perception never reads.
+/// verdict. A blocked shot line does not fail it: that attack is due and is
+/// held where it would have started. The gun's near-path half runs at the
+/// launch (`npc_launch::NpcShooter::decide`), which perception never reads.
 pub(super) fn fire_gate(perception: Option<EnemyTargetPerception>) -> bool {
     perception.is_some_and(|perception| perception.visible)
 }
@@ -349,11 +393,13 @@ mod tests {
         // that the brain-fact refresh receives from the AI compute pass.
         assert!(fire_gate(Some(EnemyTargetPerception {
             visible: true,
+            shot_line_clear: true,
             enemy_eye: Vec3::ZERO,
             target_aim: Vec3::ZERO,
         })));
         assert!(!fire_gate(Some(EnemyTargetPerception {
             visible: false,
+            shot_line_clear: false,
             enemy_eye: Vec3::ZERO,
             target_aim: Vec3::ZERO,
         })));
@@ -365,7 +411,7 @@ mod tests {
 
     #[test]
     fn fresh_perception_consumes_the_acquisition_verdict_without_recasting() {
-        let mut grace = HashMap::new();
+        let mut grace = LosGrace::default();
         let mut registry = EntityRegistry::new();
         let enemy = registry.spawn(Default::default());
         let target = registry.spawn(Default::default());
@@ -404,5 +450,51 @@ mod tests {
         assert!(perception.visible);
         assert_eq!(perception.enemy_eye, raw.enemy_eye);
         assert_eq!(perception.target_aim, raw.target_aim);
+    }
+
+    // The handed-over sight verdict is clear through a wall no cast would
+    // pass, so the shot line reads clear exactly when it was not cast.
+    #[test]
+    fn shot_line_is_cast_only_where_shots_and_sight_differ() {
+        use crate::collision::test_surfaces::{SurfacedLevel, fence, glass};
+        use postretro_level_format::surface_class::TextureSurface;
+
+        let mut registry = EntityRegistry::new();
+        let enemy = registry.spawn(Default::default());
+        let target = registry.spawn(Default::default());
+        for (aside, shot_line_clear) in [
+            (TextureSurface::Opaque, true),
+            (fence(), true),
+            (glass(), false),
+        ] {
+            let world = SurfacedLevel::default()
+                .with_pane(Vec3::X, 3.0, 0.1, TextureSurface::Opaque)
+                .with_pane(Vec3::NEG_X, 3.0, 0.1, aside)
+                .build();
+            let perception = perceive_target(
+                &registry,
+                &mut LosGrace::default(),
+                TargetPerceptionQuery {
+                    enemy,
+                    enemy_position: Vec3::ZERO,
+                    target: TargetPawn {
+                        entity: target,
+                        position: Vec3::X * 6.0,
+                        life: 0,
+                    },
+                    nav_graph: None,
+                    collision_world: Some(&CombinedCollisionWorld::static_only(&world)),
+                    fresh: Some(RawTargetPerception {
+                        target,
+                        visible: true,
+                        enemy_eye: Vec3::ZERO,
+                        target_aim: Vec3::X * 6.0,
+                    }),
+                    span: 1,
+                },
+            )
+            .expect("the handed-over verdict describes the target");
+            assert_eq!(perception.shot_line_clear, shot_line_clear, "{aside:?}");
+        }
     }
 }

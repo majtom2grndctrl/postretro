@@ -324,7 +324,7 @@ fn a_leak_through_a_see_through_brush_names_the_brush_and_its_texture() {
     let world = "\"classname\" \"worldspawn\"\n";
     assert_eq!(opened.matches(world).count(), 1);
     let plugged = opened.replacen(world, &format!("{world}{grate}"), 1);
-    std::fs::write(project.map("plugged"), plugged).expect("the map writes");
+    std::fs::write(project.map("plugged"), &plugged).expect("the map writes");
     let holed = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../content/dev/textures/test/metal_fence_cutout.png");
     let textures = project.root.path().join("textures/fences");
@@ -351,9 +351,9 @@ fn a_leak_through_a_see_through_brush_names_the_brush_and_its_texture() {
     );
 
     // The same brush opaque seals the window, and an open window names none.
-    let toml = "[\"fences/grate\"]\nsurface = \"opaque\"\n";
-    std::fs::write(project.root.path().join("materials.toml"), toml).expect("toml writes");
-    let (code, report) = project.leaks("plugged", &[]);
+    let solid = plugged.replace("fences/grate", "fences/plate");
+    std::fs::write(project.map("solid"), solid).expect("the map writes");
+    let (code, report) = project.leaks("solid", &[]);
     assert_eq!(code, 0, "{report}");
     let (_, report) = project.leaks("opened", &[]);
     assert!(

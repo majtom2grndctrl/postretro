@@ -3,9 +3,9 @@
 // line of sight stays in host hit validation, no consumer branches on a hit's
 // source, client shots read the predicted mover table, and the human docs no
 // longer say movers pass shots, splash or sight. Every one of those calls also
-// names the static surfaces that stop it: damage by the shot rule, perception
-// by the sight rule. Run by preflight's `cargo test`, beside the other surface
-// gates.
+// names the static surfaces that stop it: the shot rule everywhere, but for the
+// named perception functions that ask for sight. Run by preflight's `cargo
+// test`, beside the other surface gates.
 // See: context/lib/networking.md §Combat authority, §World-LOS-only validation ·
 //      context/lib/entity_model.md §Components (Splash), §7c
 
@@ -91,11 +91,21 @@ const RULED_QUERIES: &[&str] = &[
 const SHOT_RULE: &str = "StopRule::Shots";
 const SIGHT_RULE: &str = "StopRule::Sight";
 
-/// Shot and sight sources that ask for sight; every other one, host hit
-/// validation included, resolves damage.
-const SIGHT_SOURCES: &[&str] = &[
-    "crates/ai/src/perception.rs",
-    "crates/sim/src/combat_positioning.rs",
+/// The only functions that may ask what sight passes, as (file, enclosing
+/// function). Every other ruled call, host hit validation included, asks what
+/// shots pass.
+const SIGHT_QUERIES: &[(&str, &str)] = &[
+    ("crates/ai/src/perception.rs", "eye_sees_aim"),
+    ("crates/sim/src/combat_positioning.rs", "slot_sees_target"),
+];
+/// The shot line perception and slot scoring ask for beside sight, as (file,
+/// enclosing function): without it an NPC fires at glass it sees through.
+const SHOT_LINE_QUERIES: &[(&str, &str)] = &[
+    ("crates/ai/src/perception.rs", "eye_line_passes_shots"),
+    (
+        "crates/sim/src/combat_positioning.rs",
+        "slot_shot_line_is_clear",
+    ),
 ];
 
 /// Reads of a hit's source that no shot, splash or sight consumer may branch on.
@@ -321,33 +331,34 @@ fn static_line_of_sight_remains_only_in_host_hit_validation() {
 }
 
 #[test]
-fn damage_queries_name_the_shot_rule_and_perception_queries_the_sight_rule() {
+fn every_ruled_query_names_the_shot_rule_but_the_named_sight_queries() {
     let root = workspace_root();
     let mut entries = SHOT_AND_SIGHT_SOURCES.to_vec();
     entries.push(VALIDATION_SOURCE);
     let mut wrong = Vec::new();
-    let mut ruled_sources = Vec::new();
+    let mut ruled_sites = Vec::new();
     for path in sources(&root, &entries) {
         let Some(text) = production_text(&path) else {
             continue;
         };
         let file = relative(&root, &path);
-        let expected = if SIGHT_SOURCES.contains(&file.as_str()) {
-            SIGHT_RULE
-        } else {
-            SHOT_RULE
-        };
         for query in RULED_QUERIES {
             for at in calls(&text, query) {
+                let function = enclosing_fn(&text, at).unwrap_or("");
+                let expected = if SIGHT_QUERIES.contains(&(file.as_str(), function)) {
+                    SIGHT_RULE
+                } else {
+                    SHOT_RULE
+                };
                 let arguments = call_arguments(&text, at + query.len());
                 let rule = arguments.trim_end().trim_end_matches(',').trim_end();
                 if !rule.ends_with(expected) {
                     wrong.push(format!(
-                        "{file}:{}: {query} without {expected}",
+                        "{file}:{}: {query} in {function} without {expected}",
                         line_of(&text, at)
                     ));
                 }
-                ruled_sources.push(file.clone());
+                ruled_sites.push((file.clone(), function.to_string()));
             }
         }
     }
@@ -356,12 +367,20 @@ fn damage_queries_name_the_shot_rule_and_perception_queries_the_sight_rule() {
         "shot or sight queries name another rule:\n{}",
         wrong.join("\n")
     );
-    for file in SIGHT_SOURCES.iter().chain([&VALIDATION_SOURCE]) {
+    for (file, function) in SIGHT_QUERIES.iter().chain(SHOT_LINE_QUERIES) {
         assert!(
-            ruled_sources.iter().any(|source| source == file),
-            "{file} no longer casts under a rule"
+            ruled_sites
+                .iter()
+                .any(|(site, name)| site == file && name == function),
+            "{file}: {function} no longer casts under a rule"
         );
     }
+    assert!(
+        ruled_sites
+            .iter()
+            .any(|(site, _)| site == VALIDATION_SOURCE),
+        "{VALIDATION_SOURCE} no longer casts under a rule"
+    );
 }
 
 #[test]

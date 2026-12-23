@@ -16,6 +16,10 @@ pub(crate) fn clamp_insets(extent: f32, near: f32, far: f32) -> (f32, f32) {
 /// is missing: a zero `slice` must still show the mistake.
 const MISSING_BORDER_RIM: f32 = 2.0;
 
+/// Longest side, in device pixels, a corner can ask for before it is fitted to
+/// its rect. `slice` and `scale` are each finite, but their product may not be.
+const MAX_BORDER_SIDE: f32 = 1.0e9;
+
 /// One authored 9-slice border, laid out but not yet bound to its texture. The
 /// texture's size is known only to the image registry, so the renderer turns
 /// this into a [`UiInstance`] when it resolves the key.
@@ -42,9 +46,11 @@ impl UiBorder {
         tint: [f32; 4],
         draw_center: bool,
     ) -> Self {
+        let px_per_texel = px_per_texel.min(f32::MAX);
+        let margin = slice.map(|texels| (texels * px_per_texel).min(MAX_BORDER_SIDE));
         Self {
             rect,
-            margin: fit_margin(rect, slice.map(|texels| texels * px_per_texel)),
+            margin: fit_margin(rect, margin),
             slice,
             tint,
             draw_center,
@@ -132,6 +138,21 @@ mod tests {
         assert_eq!(odd.margin[0] + odd.margin[2], 15.0);
         let empty = UiBorder::new([0.0; 4], FRAME, 2.0, [1.0; 4], true);
         assert_eq!(empty.margin, [0.0; 4]);
+    }
+
+    /// Each input passes the descriptor checks alone; only the product overflows.
+    /// A NaN margin panicked in `clamp_insets`.
+    #[test]
+    fn border_size_past_f32_range_still_lays_out_inside_its_rect() {
+        for (slice, px_per_texel) in [
+            ([1e30; 4], 1e30),
+            ([f32::MAX; 4], 1.0),
+            ([0.0; 4], f32::MAX * 3.0),
+        ] {
+            let border = UiBorder::new([0.0, 0.0, 40.0, 40.0], slice, px_per_texel, [1.0; 4], true);
+            let side = if slice[0] > 0.0 { 20.0 } else { 0.0 };
+            assert_eq!(border.margin, [side; 4], "{slice:?} at {px_per_texel}");
+        }
     }
 
     #[test]

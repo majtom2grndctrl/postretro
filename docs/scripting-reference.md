@@ -8042,12 +8042,12 @@ VStack(
 ```
 
 - **`slice`** says how far in from each side to cut the art, in the PNG's own
-  pixels. Values may not be negative.
+  pixels. A negative value is refused.
 - **`scale`** says how many layout pixels one PNG pixel draws as. Leave it out
   and it is 1, so a 24-pixel corner draws 24 layout pixels wide, as an `Image`
   would. For art that stays sharp on a 4K screen, draw it larger and give a
   smaller `scale`: at `scale: 0.5`, 48-pixel corners take the same room as
-  24-pixel ones and hold twice the detail.
+  24-pixel ones and hold twice the detail. `scale` must be greater than zero.
 - **`tint`** multiplies the art, so white art takes any color, a theme token
   included. `[1, 1, 1, 1]` draws the art as it is.
 - **`drawCenter`** decides the middle. Leave it out, or `true`, and the art's
@@ -8058,9 +8058,10 @@ VStack(
   `Panel` a `fill` with zero alpha, and paint the middle in the art.
 - A border takes no room of its own. Give a stack enough `padding` to keep its
   children off the frame.
-- A panel too small for its corners shrinks all four sides together.
+- On a panel too small for its corners, all four sides shrink together.
 - If the image is missing, the panel gets a magenta rim and the log names the
-  image once.
+  image. A loading screen's own image may arrive a moment after the screen; its
+  frame appears with it.
 
 ### Loading screens
 

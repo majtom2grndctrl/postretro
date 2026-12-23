@@ -344,7 +344,7 @@ fn border_whose_texture_is_decoding_waits_and_a_failed_decode_draws_the_rim() {
     fixture.registry.expect(KEY);
     let frame = fixture.render(&entry);
     assert_eq!(at(&frame, 0, 0), FILL_RGBA, "no rim while decoding");
-    fixture.registry.stop_expecting(KEY);
+    fixture.registry.decode_failed(KEY);
     let frame = fixture.render(&entry);
     assert_eq!(at(&frame, 0, 0), MAGENTA_RGBA);
     capture.assert_not_logged(log::Level::Warn, KEY);

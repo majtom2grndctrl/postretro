@@ -228,9 +228,10 @@ impl From<&super::super::descriptor::FocusNeighbors> for FocusNeighbors {
 }
 
 /// One draw item in a tree's painter-order stream. Payload data stays in the
-/// grouped lists (`quads`, `images`, `borders`, `texts`); this stream records which payload
-/// was emitted at each point in the layout walk, so the renderer can batch
-/// without collapsing A/B/A image order or moving focus rings below content.
+/// grouped lists (`quads`, `images`, `borders`, `rings`, `texts`); this stream
+/// records which payload was emitted at each point in the layout walk, so the
+/// renderer can batch without collapsing A/B/A image order or moving focus rings
+/// below content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiPaintOp {
     Quad { index: usize },
@@ -383,8 +384,9 @@ impl UiDrawData {
         });
     }
 
-    /// `true` when this tree produced no drawable output. The renderer early-outs at the composed
-    /// `UiComposition` level; this per-layer predicate is test-only.
+    /// `true` when this tree produced no drawable output. The renderer
+    /// early-outs at the composed `UiComposition` level; this per-layer
+    /// predicate is test-only.
     #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.quads.is_empty()

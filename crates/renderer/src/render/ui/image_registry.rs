@@ -69,17 +69,23 @@ impl UiImageRegistry {
 
     /// A decode for `key` is on its way: a draw that misses it before the
     /// upload lands is expected, so it neither warns nor draws a border's
-    /// missing-texture rim. Holds until the key registers or `stop_expecting`.
+    /// missing-texture rim. Holds until the key registers, `stop_expecting` or
+    /// `decode_failed`.
     pub fn expect(&self, key: &str) {
         self.expected.borrow_mut().insert(key.to_string());
     }
 
-    /// The decode for `key` ended. If it registers nothing, the decode's own
-    /// failure report stands in for the missing-key warning.
+    /// The decode for `key` ended, was cancelled, or was discarded. A draw that
+    /// misses the key from here on warns: nothing else reported it.
     pub fn stop_expecting(&self, key: &str) {
-        if self.expected.borrow_mut().remove(key) {
-            self.warned_missing.borrow_mut().insert(key.to_string());
-        }
+        self.expected.borrow_mut().remove(key);
+    }
+
+    /// The decode for `key` ended in a failure its caller logged. That report
+    /// stands in for the missing-key warning.
+    pub fn decode_failed(&self, key: &str) {
+        self.stop_expecting(key);
+        self.warned_missing.borrow_mut().insert(key.to_string());
     }
 
     /// Whether a decode for `key` is in flight.
@@ -210,11 +216,24 @@ mod tests {
         let registry = UiImageRegistry::default();
         registry.expect(KEY);
         assert!(registry.is_expected(KEY));
-        registry.stop_expecting(KEY);
+        registry.decode_failed(KEY);
         assert!(!registry.is_expected(KEY));
         let capture = postretro_test_log_capture::LogCapture::start();
         assert!(registry.resolve(KEY).is_none());
         capture.assert_not_logged(log::Level::Warn, KEY);
+    }
+
+    /// A cancelled or discarded decode reports nothing itself, so a later miss
+    /// must.
+    #[test]
+    fn image_registry_abandoned_decode_leaves_a_later_miss_to_warn_once() {
+        let registry = UiImageRegistry::default();
+        registry.expect(KEY);
+        registry.stop_expecting(KEY);
+        let capture = postretro_test_log_capture::LogCapture::start();
+        assert!(registry.resolve(KEY).is_none());
+        assert!(registry.resolve(KEY).is_none());
+        capture.assert_logged_once(log::Level::Warn, "'dev/loading/e1m1' is not registered");
     }
 
     /// Releasing a loading-only image must stop a retained tree drawing it,

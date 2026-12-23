@@ -127,20 +127,28 @@ impl Renderer {
             .is_some_and(|full| full.ui_images.contains(key))
     }
 
-    /// A decode for `key` is in flight: an `image` widget that draws it before
-    /// the upload lands does not warn that the key is unregistered. No-op
-    /// before full init.
+    /// A decode for `key` is in flight: a widget that draws it before the
+    /// upload lands does not warn that the key is unregistered, and a border
+    /// draws no missing-texture rim. No-op before full init.
     pub fn expect_ui_image(&self, key: &str) {
         if let Some(full) = self.full.as_ref() {
             full.ui_images.expect(key);
         }
     }
 
-    /// The decode `expect_ui_image` announced for `key` ended. No-op before
-    /// full init.
+    /// The decode `expect_ui_image` announced for `key` ended, was cancelled,
+    /// or was discarded. No-op before full init.
     pub fn stop_expecting_ui_image(&self, key: &str) {
         if let Some(full) = self.full.as_ref() {
             full.ui_images.stop_expecting(key);
+        }
+    }
+
+    /// The image for `key` did not load and the caller logged why, so a draw
+    /// that misses it does not warn again. No-op before full init.
+    pub fn ui_image_decode_failed(&self, key: &str) {
+        if let Some(full) = self.full.as_ref() {
+            full.ui_images.decode_failed(key);
         }
     }
 

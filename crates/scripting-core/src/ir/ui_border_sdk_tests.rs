@@ -53,6 +53,79 @@ fn border_props_match_in_both_sdk_runtimes_on_every_widget_that_takes_one() {
 }
 
 #[test]
+fn presentation_templates_refuse_bad_border_numbers_in_both_sdk_runtimes() {
+    // Raw stacks: the template validator is the only SDK check they meet.
+    let ts = quickjs_fixture_value(
+        r#"
+        import { definePresentationTemplate } from "postretro/ui";
+        const error = (extra: object): string => {
+            const border = { texture: "ui/frame", slice: [8, 8, 8, 8], tint: [1, 1, 1, 1], ...extra };
+            const root: any = { kind: "vstack", gap: 0, padding: 0, align: "start", border, children: [] };
+            try {
+                const template = definePresentationTemplate("template", {
+                    root,
+                    lifetimeMs: 100,
+                    motion: { rise: 0, easing: "linear" },
+                    fade: { startMs: 0 },
+                    spawnScatter: { radius: 0 },
+                });
+                return `accepted ${(template.root as any).border.scale}`;
+            } catch (e) { return (e as Error).message; }
+        };
+        JSON.stringify([
+            error({ scale: 0.5 }),
+            error({ slice: [8, -1, 8, 8] }),
+            error({ scale: 0 }),
+            error({ scale: Infinity }),
+        ]);
+    "#,
+    );
+    let luau = luau_fixture_value(
+        r#"
+        local Ui = require("postretro/ui")
+        local function message(extra)
+            local border: any = { texture = "ui/frame", slice = { 8, 8, 8, 8 }, tint = { 1, 1, 1, 1 } }
+            for key, value in extra do border[key] = value end
+            local root: any = { kind = "vstack", gap = 0, padding = 0, align = "start", border = border, children = {} }
+            local ok, result = pcall(function()
+                return Ui.definePresentationTemplate("template", {
+                    root = root,
+                    lifetimeMs = 100,
+                    motion = { rise = 0, easing = "linear" },
+                    fade = { startMs = 0 },
+                    spawnScatter = { radius = 0 },
+                })
+            end)
+            return if ok then `accepted {result.root.border.scale}` else tostring(result)
+        end
+        return {
+            message({ scale = 0.5 }),
+            message({ slice = { 8, -1, 8, 8 } }),
+            message({ scale = 0 }),
+            message({ scale = math.huge }),
+        }
+    "#,
+    );
+    let expected = [
+        "accepted 0.5",
+        "border.slice[",
+        "border.scale",
+        "border.scale",
+    ];
+    for messages in [&ts, &luau] {
+        let messages = messages.as_array().unwrap();
+        assert_eq!(messages.len(), expected.len());
+        for (message, expected) in messages.iter().zip(expected) {
+            let message = message.as_str().unwrap();
+            assert!(
+                message.contains(expected),
+                "{message} should say {expected}"
+            );
+        }
+    }
+}
+
+#[test]
 fn bad_border_props_throw_naming_the_field_in_both_sdk_runtimes() {
     let ts = quickjs_fixture_value(
         r#"

@@ -154,9 +154,9 @@ impl<'a> UiComposition<'a> {
             }
 
             // Invariant: once `paint_order` is non-empty, it is the complete
-            // record of every item in `quads`/`images`/`texts` — production
-            // collection routes exclusively through `push_quad`/`push_image`/
-            // `push_text`, which append to both in lockstep. A partially
+            // record of every item in the grouped lists — production collection
+            // routes exclusively through the `push_*` helpers, which append to
+            // both in lockstep. A partially
             // populated `paint_order` (some items pushed, some added directly
             // to the grouped lists) would silently drop the directly-added
             // items below, since only ops in the stream get drawn.
@@ -180,8 +180,8 @@ impl<'a> UiComposition<'a> {
                     grouped_len,
                     "UiDrawData.paint_order is non-empty but incomplete: {} ops vs {} grouped items \
                      (quads + images + borders + rings + texts). A non-empty-but-incomplete paint_order silently drops \
-                     whichever grouped items were added directly instead of through push_quad/push_image/push_text. \
-                     All production collection must route through those push_* helpers to keep the stream complete.",
+                     whichever grouped items were added directly instead of through a push_* helper. \
+                     All production collection must route through those helpers to keep the stream complete.",
                     draw.paint_order.len(),
                     grouped_len,
                 );

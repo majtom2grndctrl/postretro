@@ -47,6 +47,10 @@ someone holding the previous version's bundle takes.
    shot passes the body, where before it landed. Declare the row, e.g.
    `friendlyFire(raiders, raiders, { damage: 1 })`. Players are in the player
    faction, so co-op teammate damage is off by default.
+7. **Check any `border` your UI already sets.** It was ignored before and now
+   draws. List its `texture` in `uiImages`, or the panel gets a magenta rim, and
+   replace any negative `slice` value, which is now refused. Remove a `border`
+   you do not want drawn. See "Framed panels" in `docs/scripting-reference.md`.
 
 ### Added
 
@@ -54,9 +58,8 @@ someone holding the previous version's bundle takes.
   texture, where before it was accepted and ignored. `slice` cuts the image in
   its own pixels, corners keep their size as the panel grows, and `tint` colors
   the art. Two new fields are optional: `scale` sets the size the corners draw
-  at, and `drawCenter: false` leaves the middle to `fill`. A negative `slice` is
-  now refused, as presentation templates already did. See "Framed panels" in
-  `docs/scripting-reference.md`.
+  at, and `drawCenter: false` leaves the middle to `fill`. See "Framed panels"
+  in `docs/scripting-reference.md`.
 - Font weight and italics for UI text. `Text` takes `fontWeight`, a theme
   token or a number, and `fontStyle: "italic"`. Themes gain a `fontWeight`
   group with `regular` and `strong`, and Inter and JetBrains Mono now draw at

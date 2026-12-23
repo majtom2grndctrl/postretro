@@ -1,6 +1,6 @@
-// UI quad / 9-slice shader: one instance per panel/image, vertex-expanded into
-// nine regions. Corners stay fixed-size, edges/center stretch; a zero-margin
-// instance degenerates to a plain quad. Panels and images only — text is
+// UI quad / 9-slice shader: one instance per panel, image or border,
+// vertex-expanded into nine regions. Corners stay fixed-size, edges/center
+// stretch; a zero-margin instance degenerates to a plain quad. Text is
 // glyphon's own pipeline. Writes linear color into the sRGB surface (the surface
 // format encodes); a 1x1 white texel makes untextured panels and textured
 // images share one batch.
@@ -17,7 +17,7 @@ struct UiUbo {
 @group(0) @binding(1) var ui_tex: texture_2d<f32>;
 @group(0) @binding(2) var ui_sampler: sampler;
 
-// One instance = one panel/image. All rects in device pixels except color/uv/depth.
+// One instance = one panel, image or border. All rects in device pixels except color/uv/depth.
 struct Instance {
     // rect.xy = top-left device px, rect.zw = size device px.
     @location(0) rect: vec4<f32>,

@@ -21,8 +21,10 @@ pub(crate) trait LoadingImageRegistry {
     fn contains(&self, key: &str) -> bool;
     fn register(&mut self, image: DecodedUiImage) -> Result<(), String>;
     fn unregister(&mut self, key: &str);
-    /// The decode for `key` ended, whether or not it registers.
+    /// The decode for `key` ended, was cancelled, or was discarded.
     fn stop_expecting(&mut self, key: &str);
+    /// The image for `key` did not load, and the caller logged why.
+    fn decode_failed(&mut self, key: &str);
 }
 
 impl LoadingImageRegistry for crate::render::Renderer {
@@ -43,6 +45,10 @@ impl LoadingImageRegistry for crate::render::Renderer {
 
     fn stop_expecting(&mut self, key: &str) {
         self.stop_expecting_ui_image(key);
+    }
+
+    fn decode_failed(&mut self, key: &str) {
+        self.ui_image_decode_failed(key);
     }
 }
 
@@ -154,6 +160,7 @@ impl LoadingImages {
                     log::warn!(
                         "[UI] uiImages.{key} did not load: its decode task stopped; skipping it"
                     );
+                    registry.decode_failed(&key);
                     continue;
                 }
             };
@@ -166,6 +173,7 @@ impl LoadingImages {
                 Ok(image) => image,
                 Err(err) => {
                     log::warn!("[UI] uiImages.{key} did not load: {err}; skipping it");
+                    registry.decode_failed(&key);
                     continue;
                 }
             };
@@ -181,7 +189,10 @@ impl LoadingImages {
                     );
                     self.uploaded.insert(key);
                 }
-                Err(err) => log::warn!("[UI] uiImages.{key} did not load ({err}); skipping it"),
+                Err(err) => {
+                    log::warn!("[UI] uiImages.{key} did not load ({err}); skipping it");
+                    registry.decode_failed(&key);
+                }
             }
         }
         if self.pending.is_empty() {
@@ -256,6 +267,7 @@ pub(crate) fn promote_level_images<'a>(
             Ok(image) => image,
             Err(err) => {
                 log::warn!("[UI] uiImages.{key} did not load: {err}; skipping it");
+                registry.decode_failed(&key);
                 continue;
             }
         };
@@ -268,7 +280,10 @@ pub(crate) fn promote_level_images<'a>(
                 );
                 registered.insert(key);
             }
-            Err(err) => log::warn!("[UI] uiImages.{key} did not load ({err}); skipping it"),
+            Err(err) => {
+                log::warn!("[UI] uiImages.{key} did not load ({err}); skipping it");
+                registry.decode_failed(&key);
+            }
         }
     }
     loading.disown_images(&registered);
@@ -337,22 +352,46 @@ mod tests {
     const SHOT: &str = "shots/e1m1";
     const TREE: &str = "load.e1m1";
 
-    /// The registry side as a map of key → size.
+    /// The registry side: registered sizes by key, the keys still expected, and
+    /// the keys whose failure was reported.
     #[derive(Default)]
-    struct FakeRegistry(HashMap<String, [u32; 2]>);
+    struct FakeRegistry {
+        sizes: HashMap<String, [u32; 2]>,
+        expected: HashSet<String>,
+        failed: HashSet<String>,
+    }
 
     impl LoadingImageRegistry for FakeRegistry {
         fn contains(&self, key: &str) -> bool {
-            self.0.contains_key(key)
+            self.sizes.contains_key(key)
         }
         fn register(&mut self, image: DecodedUiImage) -> Result<(), String> {
-            self.0.insert(image.key, [image.width, image.height]);
+            self.sizes.insert(image.key, [image.width, image.height]);
             Ok(())
         }
         fn unregister(&mut self, key: &str) {
-            self.0.remove(key);
+            self.sizes.remove(key);
         }
-        fn stop_expecting(&mut self, _key: &str) {}
+        fn stop_expecting(&mut self, key: &str) {
+            self.expected.remove(key);
+        }
+        fn decode_failed(&mut self, key: &str) {
+            self.failed.insert(key.to_string());
+        }
+    }
+
+    /// A registry told to expect what `app`'s load is decoding, as the renderer
+    /// is when a load begins.
+    fn expecting(app: &mut App) -> FakeRegistry {
+        let expected: HashSet<String> = active_images(app)
+            .pending_keys()
+            .map(String::from)
+            .collect();
+        assert!(expected.contains(SHOT), "the load's decode is pending");
+        FakeRegistry {
+            expected,
+            ..Default::default()
+        }
     }
 
     /// A mod root holding a 4×2 screenshot at `ui/e1m1.png` and at
@@ -451,7 +490,7 @@ mod tests {
         let mut registry = FakeRegistry::default();
         poll_until_decoded(&mut app, &mut registry);
 
-        assert_eq!(registry.0.get(SHOT), Some(&[4, 2]));
+        assert_eq!(registry.sizes.get(SHOT), Some(&[4, 2]));
         capture.assert_logged_once(
             log::Level::Info,
             "loading-screen image `shots/e1m1` uploaded: 4x2 px",
@@ -464,7 +503,7 @@ mod tests {
         let mut app = app_with_loading_tree(root.path(), "ui/e1m1.png");
         app.begin_loading_screen(&entry());
         let mut registry = FakeRegistry::default();
-        registry.0.insert("art/logo".to_string(), [1, 1]);
+        registry.sizes.insert("art/logo".to_string(), [1, 1]);
         poll_until_decoded(&mut app, &mut registry);
 
         let images = std::mem::take(active_images(&mut app));
@@ -496,7 +535,7 @@ mod tests {
         app.begin_loading_screen(&plain);
         let mut registry = FakeRegistry::default();
         poll_until_decoded(&mut app, &mut registry);
-        assert!(registry.0.is_empty());
+        assert!(registry.sizes.is_empty());
     }
 
     #[test]
@@ -519,9 +558,54 @@ mod tests {
             let mut registry = FakeRegistry::default();
             poll_until_decoded(&mut app, &mut registry);
             assert!(
-                registry.0.is_empty(),
+                registry.sizes.is_empty(),
                 "{label}: the stale decode is discarded"
             );
+        }
+    }
+
+    #[test]
+    fn loading_images_stop_being_expected_however_the_decode_ends() {
+        let root = mod_root();
+        let begin = |path: &str| {
+            let mut app = app_with_loading_tree(root.path(), path);
+            app.begin_loading_screen(&entry());
+            let registry = expecting(&mut app);
+            (app, registry)
+        };
+
+        let (mut app, mut registry) = begin("ui/e1m1.png");
+        poll_until_decoded(&mut app, &mut registry);
+        assert!(registry.expected.is_empty() && registry.failed.is_empty());
+
+        let (mut app, mut registry) = begin("ui/absent.png");
+        poll_until_decoded(&mut app, &mut registry);
+        assert!(registry.expected.is_empty(), "a failed decode");
+        assert!(registry.failed.contains(SHOT), "its warning is the report");
+
+        // Neither of these logged a failure, so a later miss is left to warn.
+        let (mut app, mut registry) = begin("ui/e1m1.png");
+        std::mem::take(active_images(&mut app)).release(&mut registry);
+        assert!(registry.expected.is_empty(), "a cancelled decode");
+        assert!(registry.failed.is_empty());
+
+        let (mut app, mut registry) = begin("ui/e1m1.png");
+        let tree = crate::app::ui_images::tests::tree(TREE, Some(SHOT), &[]);
+        app.commit_loading_manifest(
+            ui_images("ui/moved.png"),
+            ModLoading::default(),
+            refs(&[tree]),
+        );
+        poll_until_decoded(&mut app, &mut registry);
+        assert!(registry.expected.is_empty(), "a stale decode");
+        assert!(registry.failed.is_empty());
+
+        // Promotion decodes at once, whatever the pool task is doing.
+        for (path, failed) in [("ui/e1m1.png", false), ("ui/absent.png", true)] {
+            let (mut app, mut registry) = begin(path);
+            install_level_tree(&mut app, &mut registry);
+            assert!(registry.expected.is_empty(), "a promoted {path}");
+            assert_eq!(registry.failed.contains(SHOT), failed, "{path}");
         }
     }
 
@@ -607,7 +691,7 @@ mod tests {
         install_level_tree(&mut app, &mut registry);
 
         assert_eq!(
-            registry.0.get(SHOT),
+            registry.sizes.get(SHOT),
             Some(&[4, 2]),
             "install registers it at once"
         );
@@ -726,7 +810,7 @@ mod tests {
             app.begin_loading_screen(&entry());
             let mut registry = FakeRegistry::default();
             poll_until_decoded(&mut app, &mut registry);
-            assert_eq!(registry.0.get(SHOT), Some(&[4, 2]), "load {load}");
+            assert_eq!(registry.sizes.get(SHOT), Some(&[4, 2]), "load {load}");
             let pool = app
                 .load_pool
                 .built()

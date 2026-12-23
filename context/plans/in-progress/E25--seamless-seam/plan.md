@@ -1,15 +1,22 @@
 # E25--seamless-seam — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: caf2a1aa1
 
 **This plan covers checkpoint 1 only**, in one pull request into `main`. Branch `e25-seam-settle-before-commit`. Checkpoints 2 to 4 each extend this file and get their own approval and pull request.
 
 Every source symbol the Decisions and Path of checkpoint 1 cite was re-read at caf2a1aa1. No Decision premise is false. No Acceptance row needs restatement. Between the brief's read (983985bd3) and here, the headless-run work changed the install files only in comments, one widened visibility and one re-export; the brief's Path claims about them hold.
 
+## Owner rulings
+- **Approval (2026-12-22).** Plan approved, with one change: players see no loading bar. A bar in developer and SDK builds helps design and development, so the two separate.
+  - The engine's fallback loading screen loses its bar and keeps the logo.
+  - Developer and SDK engines draw an engine-owned bar over whichever loading tree shows, so a game's own tree needs none. The gate is `any(debug_assertions, feature = "dev-tools")`; a player payload's release engine has neither.
+  - `loading.progress` stays, and stays bindable: a game that wants a player-facing bar can still author one. The dev content's trees drop theirs.
+  - The progress counter, the settle share and the frame that decides the commit do not change. No Decision or Acceptance row changes.
+
 ## What a player sees change
-- **The loading bar fills, then the level commits.** Today the commit comes first and stalls the bar part-way. After this it comes last, on a bar already full, and that frame draws the level. Its length is measured before and after (Task 14).
+- **The commit's pause moves to the end of the load.** Today it falls part-way through. After this it comes last and that frame draws the level. Over a still loading screen the pause does not show; an animated one stops for it. Its length is measured before and after (Task 14). In a developer build the bar is already full when it comes.
 - **A mover closed at spawn now blocks an arrival.** Today no arrival check at install sees a mover, because mover poses are published only by a tick, so a classic seam crossing can land a player inside a closed door. The brief's Decision resolves with movers at spawn state, so that player now falls back to a player start, with today's warning.
 
 ## Scope and landing
@@ -97,8 +104,9 @@ Tasks run in order on the feature branch, one commit or more each, with this fil
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | Baseline from the saved starting-commit engine: capture pictures over the baked dev maps, compared byte for byte later, and load, settle and first-frame times on five maps. Pilot first. Timings need the screen unlocked | measurement agent | — | engine built and saved |
-| 2 | Behaviour-preserving splits (Delegated answers), each its own commit, source-text pins re-pointed | builder | 1 | |
+| 1 | Baseline pictures from the saved starting-commit engine over the baked dev maps, for byte comparison later. Pilot first | measurement agent | — | in progress |
+| 1a | Loading bar in developer and SDK builds only (Owner rulings): tests for both sides of the gate, dev trees, `docs/` and `boot_sequence.md` §1 | builder | — | in progress |
+| 2 | Behaviour-preserving splits (Delegated answers), each its own commit, source-text pins re-pointed | builder | 1a | |
 | 3 | Renderer drains take a set id. SH's drain leaves the frame call. An unpublished set opens its own stream and growth lanes; the growth nets run on it. Test: its growth's bytes land on its own ledger rows | builder | 2 | |
 | 4 | One engine-owned issuer and decode pool that outlive a level: routes keyed by load, retired without a join, a failed delivery ending only its own route, load rank ahead of class and offset, read live | builder | 2 | |
 | 5 | Streaming state per load: sessions, demand, hints, settle and retirement under one owner per `LevelSetId`; one shared drain and install cap with load rank; each release path drops only its own | builder | 3, 4 | |
@@ -110,7 +118,7 @@ Tasks run in order on the feature branch, one commit or more each, with this fil
 | 11 | Pre-commit hold for every entry: checks at bundle-ready, settle, then the commit edge on a frame that ticks nothing and draws. `BootState::Settling` retires. Cancel routes, bar, timeout, entry log, Line C, telemetry, playback | builder; the executor owns the frame-loop seam | 5–10 | |
 | 12 | Net half of identity at the host's bundle-ready: relevel, parity and hints once each; admission between bundle-ready and commit; hints that move a client's held pose; cancel clears seats | builder | 9, 11 | |
 | 13 | Row sweep: every row above has its named test, and each pin its own case | builder that wrote none of 11 or 12 | 12 | |
-| 14 | Same pictures and timings against the baseline; the commit frame's CPU time and compose cost; frame time while B streams beside A, offscreen | measurement agent | 13 | |
+| 14 | Same pictures against the baseline. Load, settle and first-frame times on five maps, the starting engine and the new one interleaved in one sitting; needs the screen unlocked and the Mac idle, so ask first. The commit frame's CPU time and compose cost; frame time while B streams beside A, offscreen | measurement agent | 13 | |
 | 15 | `/preflight`, then the review panel and fix loop | executor | 14 | |
 
 **Highest risks.** Task 11 edits the top of `redraw`, where tick count, frame time and the client's lead scale are fixed before a commit can run; the commit frame must reset each. Task 4 rewrites a shared thread whose failure stops all streaming. Task 8 is the one place where a mistake draws wrong light instead of late light.

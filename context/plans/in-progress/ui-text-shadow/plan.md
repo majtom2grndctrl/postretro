@@ -12,7 +12,7 @@ Branch: `claude/kind-curie-ts7nei`. The UI, scripting, SDK, core and docs source
 - A full atlas clears and rebuilds its live masks → it frees masks no live text uses first, and repacks only when that is not enough and the live set fits. Live masks then rarely move. O1, O2 and O9 hold as written.
 - "GPU timing added" → `FrameTiming` averages 120 readbacks, so it cannot isolate a first frame. The checkpoint runs in an ignored test with its own timestamps. It falls back to submit-and-wait time, an upper bound, where the adapter has no timestamps (`sh_eviction_clear_cost` is the precedent). The engine also gains `ui` and `ui_shadow_masks` timing pairs.
 - `fontWeight` is the precedent for "warns once per tree build" → `resolve_font_weight` warns once per widget. The shadow resolver dedupes by token name within a build.
-- The fade row's "darkness" → the shadow's alpha in the UI layer, which is linear and is what the layer stores. In sRGB steps no smooth fade could meet both fade rows. This is a clarification; the bounds stand.
+- The fade row's "darkness" → the shadow's alpha in the UI layer, which is linear and is what the layer stores. The brief does not name a measure. This is a clarification; the bounds stand.
 - "The largest dev title size" → 32 logical px today, so 96 device px at 4K.
 - `ui.md` §5 as promoted broke `ui_md_states_the_change_gated_text_contract` → reworded so §2 alone carries the "not yet built" status. Fixed in this commit, and still broken on `main` until it lands there.
 
@@ -26,7 +26,7 @@ Branch: `claude/kind-curie-ts7nei`. The UI, scripting, SDK, core and docs source
 - **Mask key**: the letter's `CacheKey` with zeroed subpixel bins, font generation, blur in device px, and outline reach in whole device px.
 - **Placement**: positions come from the same shaped glyphs glyphon reads, through the same `physical` call, with the quarter-pixel snap kept as the quad's offset.
 - **Overflow**: a letter that does not fit is marked denied, by key. Denied letters retry only when the whole live set fits a trial packing on the CPU. The trial runs only when the live set changes.
-- **Fade**: shadow opacity is the text's opacity cubed. Halfway through a fade that tints a white letter by about 3/100 of linear light, and the largest of sixteen steps removes about 18%.
+- **Fade**: shadow opacity is the text's opacity cubed. Halfway through a fade, the engine's default shadow darkens a white letter by about 6% of linear light, against 22% at the text's own opacity. The largest of sixteen steps removes about 18%.
 - **Drawing**: one quad per letter samples both channels, in the same blend state as UI quads. A span whose letters failed to prepare skips its shadows too.
 
 ## AC-to-proof

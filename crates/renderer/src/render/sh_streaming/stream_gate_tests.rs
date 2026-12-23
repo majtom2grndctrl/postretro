@@ -357,10 +357,8 @@ fn is_uploads_receiver(before: &str) -> bool {
 /// P1: nothing in lightmap or probe streaming records a copy, finishes an
 /// encoder, acquires staging or submits, with no exception: a raw encoder put
 /// back on the frame thread counts in no work counter, so only its source
-/// shows it. Bytes are staged in four files alone:
+/// shows it. Bytes are staged in three files alone:
 /// - each stream's `install_job.rs`, whose jobs build on the stream thread;
-/// - the lightmap's `textures.rs`, which zeroes a growing generation's layers
-///   on the upload thread;
 /// - the probes' `pool.rs`, which holds an all-resident load's tiles and the
 ///   entries and freed rows a landing writes on the frame thread.
 #[test]
@@ -409,7 +407,6 @@ fn lightmap_and_probe_streaming_record_nothing_and_stage_only_in_their_jobs() {
         staging,
         [
             "../lighting/lightmap/stream/install_job.rs",
-            "../lighting/lightmap/stream/textures.rs",
             "reflection_probe_resources/pool.rs",
             "reflection_probe_streaming/install_job.rs",
         ]

@@ -155,7 +155,7 @@ impl DenseTextures {
     }
 
     /// Every texture of the generation, each array layer of which a new
-    /// generation's zeroing writes.
+    /// generation's zeroing covers.
     pub(super) fn textures(&self) -> impl Iterator<Item = (&GpuTexture, wgpu::TextureFormat)> {
         let composed = [
             &self.direct_atlas,

@@ -250,7 +250,6 @@ impl ShResidencyState {
                 self.compose_words[range.clone()].fill(0);
                 self.sampled_words[range].fill(0);
                 push_zero_span(&mut request.compose, start, end);
-                push_zero_span(&mut request.sampled, start, end);
                 updates.clear();
                 updates.extend((start..end).map(|dense| (dense, 0u16, 0u16)));
                 match super::gpu::capture_moment_texels(

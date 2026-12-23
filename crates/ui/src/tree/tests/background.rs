@@ -37,7 +37,7 @@ fn fresh(tree: &AnchoredTree, device: [u32; 2], images: &ImageSizes) -> UiDrawDa
 
 fn retained(
     ui: &mut UiTree,
-    fs: &mut cosmic_text::FontSystem,
+    fs: &mut crate::text::FontSystem,
     device: [u32; 2],
     images: &ImageSizes,
     generation: u64,

@@ -15,7 +15,7 @@ mod push_tests;
 
 use crate::map::document::{Brush, Face, NodeId, Surface};
 use crate::map::edit::lock::shape_of_faces;
-use crate::map::exact::{Plane, Point, Q, Solid, faces_with, on_grid};
+use crate::map::exact::{ExactMotion, Plane, Q, Solid, faces_with, on_grid};
 use crate::map::view::ObjectId;
 
 use super::Session;
@@ -71,9 +71,12 @@ pub(super) fn sound(session: &mut Session<'_>, held: Held) -> Option<Solid> {
 }
 
 /// `held`'s copy in every other instance of a link it sits inside, each with
-/// the exact translation from `held`'s instance into that one's. `Err`
-/// names the link.
-pub(super) fn copies(session: &Session<'_>, held: Held) -> Result<Vec<(Held, Point)>, String> {
+/// the exact motion from `held`'s instance into that one's. `Err` names the
+/// link.
+pub(super) fn copies(
+    session: &Session<'_>,
+    held: Held,
+) -> Result<Vec<(Held, ExactMotion)>, String> {
     let Some(place) = session.links.place(held.entity) else {
         return Ok(Vec::new());
     };
@@ -81,7 +84,7 @@ pub(super) fn copies(session: &Session<'_>, held: Held) -> Result<Vec<(Held, Poi
     let found = session.links.exact_counterparts(document, place)?;
     Ok(found
         .into_iter()
-        .map(|copy| (Held::of(session, copy.entity, held.held), copy.by))
+        .map(|copy| (Held::of(session, copy.entity, held.held), copy.motion))
         .collect())
 }
 

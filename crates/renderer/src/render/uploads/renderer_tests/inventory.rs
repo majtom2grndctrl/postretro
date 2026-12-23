@@ -222,6 +222,8 @@ fn real_map_steady_state_stages_binary_prewrites_and_window_only_writers() {
             font_size: 48.0,
             color: ColorValue::Literal([1.0; 4]),
             font: None,
+            font_weight: None,
+            font_style: None,
             bind: None,
             style_ranges: None,
             id: None,

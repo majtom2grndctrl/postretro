@@ -39,7 +39,7 @@ impl Transaction<'_> {
         faces: Vec<Face>,
         solid: Solid,
     ) -> Result<(), Refused> {
-        let (entity, held) = self.doc.brush_position(id).ok_or("the brush is gone")?;
+        let (entity, held) = self.brush_position(id).ok_or("the brush is gone")?;
         self.doc.entities[entity].brushes[held].set_faces(faces);
         self.require(Post::Present(id));
         self.require(Post::Shape {
@@ -56,7 +56,7 @@ impl Transaction<'_> {
         id: NodeId,
         pieces: Vec<(Vec<Face>, Solid)>,
     ) -> Result<Vec<NodeId>, Refused> {
-        let (entity, held) = self.doc.brush_position(id).ok_or("the brush is gone")?;
+        let (entity, held) = self.brush_position(id).ok_or("the brush is gone")?;
         let mut brushes = Vec::with_capacity(pieces.len());
         let mut ids = Vec::with_capacity(pieces.len());
         let mut posts = Vec::with_capacity(pieces.len());

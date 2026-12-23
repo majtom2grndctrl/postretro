@@ -34,6 +34,10 @@ fn npc_equipment_queue_noop_script_wield_skips_graph_row_on_the_apply_tick() {
             graph["transitions"]["idle"][0]["to"] = json!("compound");
         }
         descriptors[0].behavior = Some(serde_json::from_value(graph).unwrap());
+        for weapon in descriptors.iter_mut().filter_map(|d| d.weapon.as_mut()) {
+            weapon.lower_ms = 0;
+            weapon.raise_ms = 0;
+        }
         descriptors[0]
             .equipment
             .as_mut()

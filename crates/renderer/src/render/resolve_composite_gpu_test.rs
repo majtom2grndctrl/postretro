@@ -560,7 +560,7 @@ fn ui_text_through_the_layer_matches_text_drawn_into_scene_colour() {
             [4.0, 0.0],
             24.0,
             ink,
-            postretro_ui::text::UI_FONT_FAMILY,
+            postretro_ui::text::FaceRequest::regular(postretro_ui::text::UI_FONT_FAMILY),
         ));
         draw.push_quad(UiInstance::panel(
             [32.0, 0.0, 32.0, 32.0],

@@ -416,6 +416,7 @@ fn a_decline_and_an_unload_drop_the_batches_out() {
     let layers = mask_holds_every_plane(&stream.fixture, 1);
     let mut next = LightmapStreamState::new(
         &stream.ctx.device,
+        &stream.ctx.queue,
         &plan(&stream.ctx, &stream.fixture, layers, u32::MAX),
         stream.state.generation_high_water(),
     );

@@ -168,6 +168,7 @@ bullets below are leanings, not decisions.
   measured lead, so the cell-block findings under Pre-planning measurements, taken before
   that default moved, no longer hold there.
 - **Reflection probes.** Shipped (`done/reflection-probe-streaming/`): probes stream per load in two per-class pools, each sized from a compiled bound plus a shared margin, and the Build Summary reports their bytes. Both pools register with the tier planner when it builds; per-device sizing is the planner's.
+- **Two levels at a seam.** Decided, not built: a seamless seam checks its two-level peak against a fixed 2 GiB target (`context/lib/rendering_pipeline.md` §4, Seam windows). These per-device tiers replace that figure.
 - **Shape.** Lean: Low, Medium, High, and an auto default. One planner splits the tier into
   per-resource GPU caps and per-drain budgets, replacing both constants. Resource-neutral
   settings key. Options slot, menu control ("Applies after reload") and SDK type follow

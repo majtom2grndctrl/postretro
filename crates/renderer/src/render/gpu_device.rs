@@ -1,10 +1,12 @@
-// The renderer's device: a wgpu device carrying its memory ledger, and the per-frame epoch close.
+// The renderer's device: a wgpu device carrying its memory ledger and surplus staging, and the per-frame epoch close.
 // See: context/lib/rendering_pipeline.md §12 (Memory Accounting)
 
 use std::ops::Deref;
 use std::sync::Arc;
 
 use postretro_memory::Ledger;
+
+use super::uploads::surplus_staging::SurplusStaging;
 
 /// A `wgpu::Device` and the memory ledger every creation on it records into.
 /// It derefs to the device, so `&GpuDevice` passes where `&wgpu::Device` is
@@ -14,13 +16,16 @@ use postretro_memory::Ledger;
 /// The ledger rides the device handle because `wgpu::Device` gives no
 /// identity to key on: it compares by its wgpu-core id, which each instance
 /// numbers from zero, so devices from two instances (every GPU test makes
-/// its own) compare equal. Clones share one ledger: the upload thread's
+/// its own) compare equal. The staging its pools gave up rides it for the
+/// same reason. Clones share both: the upload thread's
 /// clone records into the main thread's ledger, and a device made apart
 /// (another test, another renderer) never shares rows.
 #[derive(Clone, Debug)]
 pub(crate) struct GpuDevice {
     device: wgpu::Device,
     ledger: Arc<Ledger>,
+    /// The staging buffers its pools gave up, for its stream thread to free.
+    surplus_staging: Arc<SurplusStaging>,
 }
 
 impl GpuDevice {
@@ -29,11 +34,16 @@ impl GpuDevice {
         Self {
             device,
             ledger: Arc::new(Ledger::new()),
+            surplus_staging: Arc::default(),
         }
     }
 
     pub(crate) fn ledger(&self) -> &Arc<Ledger> {
         &self.ledger
+    }
+
+    pub(crate) fn surplus_staging(&self) -> &Arc<SurplusStaging> {
+        &self.surplus_staging
     }
 }
 

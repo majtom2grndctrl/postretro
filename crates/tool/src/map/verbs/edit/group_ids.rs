@@ -1,0 +1,91 @@
+//! The ids a copied group takes, as TrenchBroom's Duplicate gives them.
+//!
+//! See: context/lib/build_pipeline.md §Edit verbs
+
+use std::collections::{HashMap, HashSet};
+
+use super::copies::{Kind, Member};
+use crate::map::document::{Document, NodeId};
+use crate::map::view::containers::{GROUP_KEY, ID_KEY, LAYER_KEY, LINK_KEY, parse_id};
+
+/// The ids TrenchBroom gives the groups it duplicates (`WorldNode.cpp`
+/// `doDescendantWasAdded`, `LinkedGroupUtils.cpp`
+/// `copyAndSetLinkIdsBeforeAddingNodes`).
+pub(super) struct GroupIds {
+    /// The highest id in the map: one a group or layer holds, or one a
+    /// member names though nothing holds it, which a new group would adopt.
+    highest: u64,
+    /// Every link id in the map.
+    links: HashSet<String>,
+    /// What minted link ids derive from: the map's text.
+    seed: blake3::Hash,
+    minted: u64,
+}
+
+impl GroupIds {
+    pub(super) fn of(document: &Document, text: &str) -> Self {
+        let values = |key: &'static str| {
+            document
+                .entities
+                .iter()
+                .filter_map(move |entity| entity.property(key))
+        };
+        Self {
+            highest: [ID_KEY, GROUP_KEY, LAYER_KEY]
+                .into_iter()
+                .flat_map(values)
+                .filter_map(parse_id)
+                .max()
+                .unwrap_or(0),
+            links: values(LINK_KEY).map(str::to_string).collect(),
+            seed: blake3::hash(text.as_bytes()),
+            minted: 0,
+        }
+    }
+
+    /// Give group `group` of `members`, and each group in it first, the next
+    /// `_tb_id`.
+    pub(super) fn number(
+        &mut self,
+        members: &[Member],
+        group: NodeId,
+        numbers: &mut HashMap<NodeId, u64>,
+    ) -> Result<(), String> {
+        for member in members {
+            if member.kind == Kind::Group && member.id != group && member.parent == Some(group) {
+                self.number(members, member.id, numbers)?;
+            }
+        }
+        self.highest = self.highest.checked_add(1).ok_or(
+            "the map holds or names the highest _tb_id there is; no copied group can take the next",
+        )?;
+        numbers.insert(group, self.highest);
+        Ok(())
+    }
+
+    /// A link id no group holds, in TrenchBroom's form: a version 4 UUID.
+    /// It derives from the map, so a dry run gives the ids the run writes.
+    pub(super) fn link(&mut self) -> String {
+        loop {
+            let mut hasher = blake3::Hasher::new_keyed(self.seed.as_bytes());
+            hasher.update(&self.minted.to_le_bytes());
+            self.minted += 1;
+            let mut id = [0; 16];
+            id.copy_from_slice(&hasher.finalize().as_bytes()[..16]);
+            id[6] = id[6] & 0x0f | 0x40;
+            id[8] = id[8] & 0x3f | 0x80;
+            let hex: String = id.iter().map(|byte| format!("{byte:02x}")).collect();
+            let text = [
+                &hex[..8],
+                &hex[8..12],
+                &hex[12..16],
+                &hex[16..20],
+                &hex[20..],
+            ]
+            .join("-");
+            if self.links.insert(text.clone()) {
+                return text;
+            }
+        }
+    }
+}

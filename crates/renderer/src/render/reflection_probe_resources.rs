@@ -92,7 +92,7 @@ impl ReflectionProbeLevelLayout {
     /// (`LevelWorld::reflection_probe_streaming`): all-resident installs every
     /// probe of each class within its ceiling here; stream sizes each pool
     /// from its compiled bound and installs nothing, the probe drain filling
-    /// it. An install-time upload takes the raw queue, as the SH atlases do.
+    /// it. An install-time upload goes through the caller's writer.
     pub(crate) fn build(
         &self,
         device: &GpuDevice,

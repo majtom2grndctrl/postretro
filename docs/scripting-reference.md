@@ -678,8 +678,8 @@ it is forbidden in any selector row or beside a position-goal motion.
 A row to a `wield` that would start nothing is skipped. An active wield activity
 leaves on the next decide if its weapon is neither in hand nor the switch target.
 
-Switching uses the outgoing weapon's `lowerMs`, swaps the hand, then uses the
-incoming weapon's `raiseMs`. The swap follows `swap` (or `at`) in the clip of
+Switching uses the outgoing weapon's `lowerMs` (150 when omitted), swaps the hand,
+then uses the incoming weapon's `raiseMs` (200 when omitted). The swap follows `swap` (or `at`) in the clip of
 the activity whose entry started or retargeted that switch, while still in that
 activity, not thrown into the air by a knockback since the switch began, and
 neither down nor held. Otherwise the lower's timer ends it. Leaving
@@ -1424,6 +1424,9 @@ defineEntity({
 | `creditSource` | `string` (optional) | Combat attribution source id for damage caused by this weapon. Must be non-empty ASCII, at most 64 bytes, and use only `A-Z`, `a-z`, `0-9`, `_`, `.`, `:`, or `-`. If omitted, the engine uses the resolved canonical weapon name; if no canonical name is available, it uses a stable engine fallback. |
 | `resource` | `{ kind: "ammo", … }`, `{ kind: "heat", … }`, or `{ kind: "cell", … }` (optional) | What each shot spends. Omit the block for unlimited fire. The three kinds are described below the table. |
 | `modes`, `defaultMode`, `modeSwitchMs` | attack modes (optional) | The configurations the player switches this weapon between. See [Attack modes](#attack-modes). |
+| `lowerMs` | `number` (optional) | Whole milliseconds this weapon takes to leave the hand in a switch. Default `150`; `0` swaps at once. See [Switching time](#switching-time). |
+| `raiseMs` | `number` (optional) | Whole milliseconds this weapon takes to come up before it can fire. Default `200`; `0` is ready on the next tick. |
+| `viewmodelMotion` | `ViewmodelMotionDescriptor` (optional) | How the first-person weapon moves. See [First-person weapon motion](#first-person-weapon-motion). |
 
 ### Weapon activations
 
@@ -2038,6 +2041,131 @@ Each of these fails load with a message that names the field path, such as:
 `attackMode.is` given anything but a mode handle throws at the call:
 "attackMode.is takes an attack-mode handle from defineAttackMode".
 
+### Switching time
+
+A switch lowers the weapon in hand for its `lowerMs`, swaps, then raises the
+new weapon for its `raiseMs`. Neither weapon fires until the raise ends. A
+weapon that sets neither takes 150 ms to lower and 200 ms to raise. The same
+defaults apply to every wielder, NPCs included; an NPC activity whose clip has a
+`swap` event [swaps on that event](#availability-and-explicit-switching)
+instead. For an instant switch, set both to `0` on both weapons.
+
+Picking a third weapon while one is lowering changes where the switch ends, not
+how long the lower takes. In co-op the host's durations apply to everyone.
+
+### First-person weapon motion
+
+The first-person weapon moves with what it is doing and with how the player
+moves, with no animation to author. Out of the box it lowers and raises on a
+switch, and lowers while a climb blocks fire. Everything else is off until you
+turn it on.
+
+Build a profile with `defineViewmodelMotion`. Set it on a weapon as
+`viewmodelMotion`, or for every weapon as `defaultViewmodelMotion` in
+`defineMod`:
+
+```typescript
+import { activation, defineEntity, defineMod, defineViewmodelMotion } from "postretro";
+
+const rifleMotion = defineViewmodelMotion({
+  lowered: { positionFromCenter: { up: -0.45 }, rotation: { pitch: -20 } },
+  fireKick: { positionFromCenter: { forward: -0.03 }, rotation: { pitch: 1.5 }, tension: 18 },
+  reloadDip: { positionFromCenter: { up: -0.12 }, rotation: { roll: 12 } },
+  idleDrift: false,
+});
+
+const rifle = defineEntity({
+  canonicalName: "rifle",
+  components: {
+    weapon: {
+      damage: 12,
+      range: 64,
+      resolution: "hitscan",
+      primary: { trigger: "hold", recoveryMs: 110, steps: [activation.shot()] },
+      lowerMs: 120,
+      raiseMs: 160,
+      viewmodelMotion: rifleMotion,
+    },
+  },
+});
+
+export default defineMod({
+  name: "My Mod",
+  id: "my-mod",
+  version: "1",
+  entities: [rifle],
+  defaultViewmodelMotion: defineViewmodelMotion({
+    lookLag: { yaw: 1.5, pitch: 1, settleRate: 14 },
+    idleDrift: { positionFromCenter: { right: 0.004, up: 0.006 }, frequency: 0.25 },
+  }),
+});
+```
+
+```luau
+local rifleMotion = defineViewmodelMotion({
+  lowered = { positionFromCenter = { up = -0.45 }, rotation = { pitch = -20 } },
+  fireKick = { positionFromCenter = { forward = -0.03 }, rotation = { pitch = 1.5 }, tension = 18 },
+  reloadDip = { positionFromCenter = { up = -0.12 }, rotation = { roll = 12 } },
+  idleDrift = false,
+})
+```
+
+This rifle trails the player's look, because it leaves out `lookLag` and takes
+the mod's. It does not drift, because `false` turns that group off.
+
+**Each group resolves on its own.** The weapon's group replaces the mod's whole:
+its fields do not merge. A group the weapon leaves out comes from
+`defaultViewmodelMotion`, and one left out there too comes from the engine.
+`false` turns a group off at that level. In Luau a `nil` field is one you left
+out, so write `false` to turn a group off.
+
+| Group | What it does | Fields | Engine default |
+|---|---|---|---|
+| `lowered` | The pose the weapon goes down to in a switch, and in a climb that blocks fire. | pose | `up` -0.5, `pitch` -15 |
+| `vault` | When the weapon goes down and comes back during a climb. `false` keeps it up. | `easeIn`, `easeOut` | on; see below |
+| `lookLag` | The weapon trails the player's turn, then catches up. | `yaw`, `pitch`, `settleRate` | off |
+| `fireKick` | A push on every shot, which springs back. | pose, `tension` | off |
+| `landingKick` | A push when the player lands, which springs back. | pose, `tension` | off |
+| `reloadDip` | A pose held through a reload, once per shell for a per-shell reload. | pose, `easeIn`, `easeOut` | off |
+| `idleDrift` | A slow sway while the weapon is idle. | pose, `frequency` | off |
+
+A pose is how far the weapon moves from its placement at full strength. Its axes
+are the screen's: `up` is up on screen however the weapon is tilted. The
+rotation turns the weapon about its own origin.
+
+| Field | Units | Accepted values |
+|---|---|---|
+| `positionFromCenter.right`, `.up`, `.forward` | metres | finite; default 0 |
+| `rotation.yaw`, `.pitch`, `.roll` | degrees | finite in [-180, 180]; default 0 |
+| `vault.easeIn`, `.easeOut` | share of the climb | finite in [0, 0.5] |
+| `reloadDip.easeIn`, `.easeOut` | share of the reload | finite in [0, 1], together at most 1; default 0.2 |
+| `lookLag.yaw`, `.pitch` | degrees, the furthest the weapon trails | finite in [0, 90]; default 0 |
+| `settleRate`, `tension` | per second; larger settles sooner | finite in [0.1, 240]; required in its group |
+| `frequency` | cycles per second | finite in (0, 10]; required in its group |
+
+- **Make `lowered` reach off screen.** The model swaps while the weapon is all
+  the way down. If a `lowered` pose leaves the weapon in view, the player sees
+  the swap.
+- **`lowered: false` removes only the motion.** Fire is still blocked for
+  `lowerMs` and `raiseMs`. For an instant switch, set the durations to 0.
+- **Automatic fire does not stack without limit.** Kicks from repeated shots
+  add up to at most one and a half times a single one on each axis.
+- **Climbs.** The weapon lowers only when `movement.vault.allowFire` is false. A
+  share `vault` leaves out is half the player's
+  [`viewFeel.pose.vault`](#vault-timed-by-the-climb) share, or half of that
+  row's default where the player has none. The weapon takes at least 0.1 s to go
+  down and to come back, or half the climb if that is shorter.
+
+**What the player's settings change.** Look lag, both kicks and idle drift
+follow the view-feel scale, and reduce motion removes them. The lower and raise
+and the reload dip always play in full, because they show when the weapon cannot
+fire.
+
+**Co-op.** Motion is presentation: it never moves the aim, the shot or the
+third-person weapon. Each machine uses its own content's profiles. A client's
+reload dip follows the host's reload, so it starts a moment after the key, as
+the reload sound does.
+
 ### Weapon resources
 
 A weapon carries at most one resource. Its `kind` picks one of three:
@@ -2449,7 +2577,8 @@ view, so a row that already looks down far enough adds no focus.
 ### What the pose touches
 
 The pose moves only the rendered camera. Aim, the shot line, collision and the
-first-person weapon's placement are unchanged; `eyeDrop` lowers the eye, the
+first-person weapon's placement are unchanged (the weapon has a
+[motion of its own](#first-person-weapon-motion)); `eyeDrop` lowers the eye, the
 weapon and the listener together. With `movement.vault.allowFire: true`, the
 crosshair sits off the shot line by the presented pose during the climb, ledge
 focus included, so keep the vault pose small if you allow fire.
@@ -7294,6 +7423,10 @@ container also declares `focus`. On an `HStack` it is reported and ignored.
 VStack({ scroll: { maxHeight: 320 }, focus: { policy: "linear" } }, levelButtons);
 ```
 
+The clip follows the container's edge on all four sides. Italic letters lean past
+the width their text is laid out at, so give a scroll container that holds italic
+text some `padding`, or its last letter can be cut off.
+
 ### Interactive widgets
 
 - **`button`** — `{ kind: "button", id, label, onPress, focusNeighbors? }`.
@@ -7604,7 +7737,7 @@ resolved value, live during play whether or not a menu is open:
 | `accessibility.reduceMotion` | boolean | Reduce motion. Follows the OS setting until the player chooses. |
 | `accessibility.reduceMotionFollowsSystem` | boolean | True while reduce motion follows the OS. |
 | `accessibility.screenShakeScale` | number, 0–1 | Screen-shake scale. |
-| `accessibility.viewFeelScale` | number, 0–1 | View-feel (bob, tilt, sway, impulses, camera pose and ledge focus) scale. |
+| `accessibility.viewFeelScale` | number, 0–1 | View-feel (bob, tilt, sway, impulses, camera pose, ledge focus, and the first-person weapon's look lag, kicks and idle drift) scale. |
 | `accessibility.flashLimiter` | boolean | Photosensitivity flash limiter. Limits `screen.flash` and `screen.vignette`. |
 | `accessibility.masterVolume`, `sfxVolume`, `musicVolume`, `uiVolume` | number, 0–1 | Volumes. |
 | `accessibility.monoAudio` | boolean | Mono audio. |
@@ -7760,6 +7893,34 @@ Color props accept a color token from `getDesignTokens(theme)` or an inline
 literal `[r, g, b, a]`. Spacing props accept a spacing token or a number. Font
 props accept font tokens only.
 
+`Text` picks its face with three separate props:
+
+```typescript
+const theme = defineTheme({
+  font: { primary: "Inter", mono: "JetBrains Mono", story: "Chronicle" },
+  fontWeight: { regular: 400, strong: 700, hud: { value: 600 } },
+});
+const { font, fontWeight } = getDesignTokens(theme);
+
+Text({ content: "PAUSED", fontWeight: fontWeight.strong });
+Text({ content: "87", font: font.mono, fontWeight: fontWeight.hud.value });
+Text({ content: "The gate is shut.", font: font.story, fontStyle: "italic" });
+Text({ content: "NEW", fontWeight: 650 });
+```
+
+- **`font`** — a font token. Absent means the theme's `primary`.
+- **`fontWeight`** — a weight token, or a whole number from 1 to 1000. Absent
+  means the theme's `regular`, which button and slider labels also use; it is
+  400 unless your theme sets it. `getDesignTokens` returns only the tokens your
+  theme declares, so declare each one you use. Call your heavier weight
+  `strong`, the name the engine's own theme uses (700). Prefer tokens: a theme
+  cannot restyle a number written into a widget.
+- **`fontStyle`** — `"normal"` or `"italic"`. Absent means normal.
+
+If the family has no file for the weight and style asked for, the engine draws
+the nearest one it has and logs a warning. *Registering trees, theme, and fonts*
+below says which.
+
 For numeric `Text` bindings, `decimalPlaces` rounds only the displayed text to
 that many fixed decimal places (`0` through `6`); it never alters the bound
 state or a paired `Bar`. For example,
@@ -7857,7 +8018,7 @@ export default defineMod({
     defineUiTree({ name: "hud", alwaysOn: true, tree: hud }), // alwaysOn = base layer
   ],
   theme: hudTheme,
-  fonts: { DisplaySans: "fonts/display.ttf" },       // family → TTF asset path (runtime-loaded)
+  fonts: { DisplaySans: "fonts/display.ttf" },       // family → font files (loaded at boot)
 });
 ```
 
@@ -7875,16 +8036,65 @@ export default defineMod({
 - **`theme`** — per-token overrides merged over the engine default: only the
   tokens you name change; everything else keeps its default. Unknown tokens
   referenced by a widget degrade visibly (unknown color → magenta, unknown font →
-  `primary`, unknown spacing → 0) with a one-time warning, never a crash.
-- **`fonts`** — family name → TTF/OTF asset path (resolved under the mod content
-  root). Loaded at runtime so a `text` widget's `font` token (via the `theme`
-  `fonts` table) can name the family. A font that fails to load is logged and
-  skipped; boot does not abort.
+  `primary`, unknown font weight → `regular`, unknown spacing → 0) with a
+  warning each time the tree is built, never a crash.
+- **`fonts`** — family name → its TTF/OTF files, with paths relative to the mod
+  root. A theme `font` token then names the family. See *Font files* below.
 
 A malformed registration is contained: a single malformed `uiTrees` entry is
 logged and skipped (the rest register), and a structurally broken `theme` /
 `fonts` field surfaces a named load-time diagnostic the engine logs before
 continuing — a bad UI registration never aborts boot or level load.
+
+### Font files
+
+A family is one file, a file for each weight, or either of those split into
+upright and italic:
+
+```typescript
+fonts: {
+  Grotesk: "fonts/grotesk-variable.ttf",                          // one file
+  Pixel: { 400: "fonts/pixel.ttf", 700: "fonts/pixel-bold.ttf" }, // one per weight
+  Chronicle: {                                                    // with italics
+    normal: { 400: "fonts/chronicle.ttf", 700: "fonts/chronicle-bold.ttf" },
+    italic: { 400: "fonts/chronicle-italic.ttf" },
+  },
+},
+```
+
+In Luau the weight keys are numbers:
+`Pixel = { [400] = "fonts/pixel.ttf", [700] = "fonts/pixel-bold.ttf" }`. Write
+them out: a plain list counts from 1, so its first file would be weight 1.
+
+- A plain path to a variable font supplies every weight in the file. A plain path
+  to a static font supplies the one weight the file declares.
+- A file under a weight key draws only at that weight, a variable font included.
+- `normal` is required when you give `italic`, and `normal` / `italic` cannot sit
+  beside weight keys. A family that breaks either rule is skipped with a warning,
+  and TypeScript reports it as a type error.
+- Your names win over the file's own: the family, weight, and style you write are
+  the ones that draw, whatever the file says about itself. Nothing warns if a path
+  points at the wrong font, so check the result on screen.
+
+Text stays in a family you register. When the family has no exact match, the engine
+picks a file by these rules. It warns once for each weight and style it had to
+replace, and again after a hot reload, naming what was asked for and what drew:
+
+- Style comes first. Italic text uses an italic file at any weight before an
+  upright one. With no italic file, the upright one is drawn slanted.
+- Then the nearest weight. Halfway between two files, the heavier one draws. A
+  weight past the end of a variable font's range draws at that end.
+- A character the chosen file lacks comes from another font, alone.
+
+The engine supplies `Inter` and `JetBrains Mono`, upright, at every weight from
+100 to 900 and 100 to 800. A mod family with either name replaces the engine's.
+A `font` token that names a family neither your mod nor the engine supplies draws
+from the player's installed fonts, if they have it.
+
+A font file that is missing or damaged is skipped with a warning, and the rest of
+the family still loads. If no upright file loads, the family is not registered.
+Font files load when the game starts, so a hot reload keeps the ones already
+loaded: a new or changed file draws after a restart.
 
 ### UI images (`uiImages`)
 

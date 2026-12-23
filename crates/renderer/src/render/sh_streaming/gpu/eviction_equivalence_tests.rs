@@ -132,7 +132,8 @@ fn eviction_per_run_requests_what_the_per_word_reference_requests() {
 }
 
 /// Every buffer and texel an eviction writes, as the GPU holds them: compose
-/// and sampled words, moment texels, and each sparse family's row pairs.
+/// words, sampled words (the texels' B/A), moment texels, and each sparse
+/// family's row pairs.
 fn eviction_targets(f: &UploadOrderSh, device: &GpuDevice, queue: &UploadQueue) -> Vec<Vec<u32>> {
     use super::depth_tile_texel_tests::texels;
     use super::shared_storage_tests::{gpu_compose_words, gpu_sampled_words, read_words};
@@ -151,7 +152,7 @@ fn eviction_targets(f: &UploadOrderSh, device: &GpuDevice, queue: &UploadQueue) 
             .collect(),
     ];
     assert_eq!(landed[0], f.state.compose_words, "compose buffer = mirror");
-    assert_eq!(landed[1], f.state.sampled_words, "sampled buffer = mirror");
+    assert_eq!(landed[1], f.state.sampled_words, "sampled texels = mirror");
     for section in [27, DIRECT_DELTA_SECTION, ANIMATED_DIRECT_DELTA_SECTION] {
         if let Ok(buffer) = pools.row_pair_target(section, 0) {
             landed.push(read_words(
@@ -187,6 +188,9 @@ fn span_fill_zeroing_lands_what_zero_copies_land_across_a_growth() {
     });
     let queue = UploadQueue::new(&device, raw, true);
     let install = |f: &mut UploadOrderSh, clusters: &[u32]| {
+        // A family still retiring a generation defers whatever needs it to grow
+        // again, and only a controller offers a deferred cluster twice.
+        super::limit_tests::finish_retirement(f, &device);
         f.drain_many(&device, &queue, clusters).unwrap();
         for _ in 0..4 {
             if clusters

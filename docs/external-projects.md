@@ -259,8 +259,8 @@ The payload lands at `dist/<name>/`, carrying your content published at
 `content/base` and the install's release engine.
 
 A distribution ships the levels your mod's `maps` catalog names, so it needs
-at least one. The starter declares none, and `dist` refuses a mod whose entry
-script names no `maps/<name>.prl` path. Add a catalog entry to
+at least one. The starter declares none, and `dist` refuses a mod whose start
+script, and the files it loads, name no `maps/<name>.prl` path. Add a catalog entry to
 `start-script.ts`, inside `defineMod({ ... })`, and put its source map at
 `content/base/maps/arena.map`:
 

@@ -1,11 +1,13 @@
 // Shared batch/live output-document vocabulary and entity filter.
 // See: context/plans/done/agentic-observability
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
 use postretro_entities::components::health::HealthComponent;
+#[cfg(feature = "observability")]
+use postretro_entities::slot_table::{SlotOwnership, SlotTable, SlotValue};
 use postretro_entities::{ComponentValue, EntityId, EntityRegistry, Transform};
 use postretro_level_loader::{CoupledCellPair, LevelWorld};
 
@@ -36,6 +38,10 @@ pub(crate) struct OutputDocument {
     /// Baked cell-to-cell visibility relation, when requested by the dump.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cell_visibility: Option<CellVisibilityDump>,
+    /// Batch-only state slots by full name, `null` for a slot holding no value.
+    /// Live queries never set it and declare the omission in `out_of_frame`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slots: Option<BTreeMap<String, serde_json::Value>>,
     /// Live-only CPU stage timing, when an observe-live dump requests it.
     /// Never set by batch runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -114,35 +120,106 @@ pub(crate) struct CoupledCellPairRecord {
 }
 
 /// Two categories of omitted state, so consumers never mistake absence for
-/// "there is none." `headless()` supplies the batch-specific base declaration;
-/// other channels extend it with their own omissions.
+/// "there is none." Each channel has its own declaration: [`Self::headless`]
+/// for batch runs, `live` for a running windowed session.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct OutOfFrame {
     /// State that does not exist as entities in headless mode at all.
     pub absent_headless: Vec<String>,
-    /// State deliberately omitted from this document, including channel-specific
-    /// omissions.
+    /// State this document omits, and stages of play the channel does not run.
     pub present_not_dumped: Vec<String>,
 }
 
 impl OutOfFrame {
-    /// Batch headless base declaration. Constant across runs.
+    /// Batch headless declaration. Constant across runs.
     pub(crate) fn headless() -> Self {
         Self {
-            // Baked map lights live in level data, not the entity registry, so
-            // they are simply absent from a headless entity dump.
-            absent_headless: vec!["map_lights".to_string()],
-            // These exist at runtime but are not entity components, so the dump
-            // does not carry them. `trigger_evaluation` is the odd one out: the
-            // trigger-volume entities ARE dumped, but headless drives no trigger
-            // context into `simulate_tick`, so the trigger system never fires.
-            present_not_dumped: vec![
-                "collision_geometry".to_string(),
-                "mover_geometry".to_string(),
-                "hit_zones".to_string(),
-                "trigger_evaluation".to_string(),
-            ],
+            // UI trees register, but nothing composes, lays out or drives them.
+            absent_headless: names(&["ui"]),
+            present_not_dumped: names(&[
+                // Not entity components, so the dump does not carry them.
+                "collision_geometry",
+                "mover_geometry",
+                "hit_zones",
+                // Installed, but the batch tick loop never runs them: trigger
+                // volumes are never evaluated, gameplay events are listed but
+                // fire no reaction, player events are never checked, state
+                // crossings are never detected, and a reaction's `wait` is
+                // refused.
+                "trigger_evaluation",
+                "event_reactions",
+                "player_events",
+                "state_crossings",
+                "reaction_waits",
+                // Script commands no batch stage drains. The last two also
+                // stand for the feature's own per-frame work.
+                "system_commands",
+                "player_respawns",
+                "teleporter_commands",
+                "level_seams",
+                "ghost_links",
+                // Armed and counted only with a trigger context.
+                "mover_auto_close",
+                // Lights, fog volumes, emissive volumes and emitters: the
+                // bridges that advance and settle them run in the frame loop.
+                "effect_animation",
+                // Engine slots `slot_dump` leaves out.
+                "engine_slots",
+            ]),
         }
+    }
+
+    /// Live declaration. Windowed play runs every stage and holds its map
+    /// lights as entities, so this lists only what the document leaves out.
+    #[cfg(feature = "observe-live")]
+    pub(crate) fn live() -> Self {
+        Self {
+            absent_headless: Vec::new(),
+            present_not_dumped: names(&[
+                "collision_geometry",
+                "mover_geometry",
+                "hit_zones",
+                "events",
+                // Withheld: the live table holds the session passwords.
+                "slots",
+                "ui",
+            ]),
+        }
+    }
+}
+
+fn names(names: &[&str]) -> Vec<String> {
+    names.iter().map(|name| name.to_string()).collect()
+}
+
+/// The state slots a batch run can answer for: every mod store slot, and the
+/// engine's `player.*` slots, which the driver publishes before it dumps. No
+/// other engine slot has a writer in a batch run, so its declared default would
+/// read as a real value; `out_of_frame` declares those as `engine_slots`.
+#[cfg(feature = "observability")]
+pub(crate) fn slot_dump(slots: &SlotTable) -> BTreeMap<String, serde_json::Value> {
+    slots
+        .iter()
+        .filter(|(name, record)| {
+            record.schema.ownership == SlotOwnership::Mod || name.starts_with("player.")
+        })
+        .map(|(name, record)| {
+            let value = record
+                .value
+                .as_ref()
+                .map_or(serde_json::Value::Null, slot_value_json);
+            (name.to_string(), value)
+        })
+        .collect()
+}
+
+#[cfg(feature = "observability")]
+fn slot_value_json(value: &SlotValue) -> serde_json::Value {
+    match value {
+        SlotValue::Number(number) => (*number).into(),
+        SlotValue::Boolean(flag) => (*flag).into(),
+        SlotValue::String(text) | SlotValue::Enum(text) => text.as_str().into(),
+        SlotValue::Array(numbers) => numbers.clone().into(),
     }
 }
 
@@ -214,8 +291,9 @@ pub(crate) fn apply_dump(
 
 /// Assemble a shared output document from caller-supplied map, tick, event, and
 /// player data. Applies the entity filter and requested cell visibility, and
-/// starts with the batch headless out-of-frame declaration. Live callers pass
-/// empty events, then add the `events` omission to the returned declaration.
+/// starts with the batch headless out-of-frame declaration. The batch driver
+/// adds its slots; live callers pass empty events, then replace the declaration
+/// with their own.
 pub(crate) fn build_output_document(
     map: impl Into<String>,
     ticks_run: u32,
@@ -236,6 +314,7 @@ pub(crate) fn build_output_document(
         cell_visibility: dump
             .cell_visibility
             .then(|| build_cell_visibility_dump(world)),
+        slots: None,
         cpu_timing: None,
         memory: None,
         out_of_frame: OutOfFrame::headless(),
@@ -488,10 +567,7 @@ mod tests {
         assert_eq!(doc.map, "content/dev/maps/x.prl");
         assert_eq!(doc.ticks_run, 42);
         assert!(doc.cell_visibility.is_none());
-        assert_eq!(
-            doc.out_of_frame.absent_headless,
-            vec!["map_lights".to_string()]
-        );
+        assert_eq!(doc.out_of_frame.absent_headless, vec!["ui".to_string()]);
         assert_eq!(
             doc.out_of_frame.present_not_dumped,
             vec![
@@ -499,8 +575,74 @@ mod tests {
                 "mover_geometry".to_string(),
                 "hit_zones".to_string(),
                 "trigger_evaluation".to_string(),
+                "event_reactions".to_string(),
+                "player_events".to_string(),
+                "state_crossings".to_string(),
+                "reaction_waits".to_string(),
+                "system_commands".to_string(),
+                "player_respawns".to_string(),
+                "teleporter_commands".to_string(),
+                "level_seams".to_string(),
+                "ghost_links".to_string(),
+                "mover_auto_close".to_string(),
+                "effect_animation".to_string(),
+                "engine_slots".to_string(),
             ]
         );
+    }
+
+    #[cfg(feature = "observability")]
+    #[test]
+    fn slot_dump_keeps_mod_and_player_slots_and_withholds_undriven_engine_slots() {
+        use postretro_entities::slot_table::{ReplicationScope, SlotRecord, SlotSchema, SlotType};
+
+        let mut slots = SlotTable::new();
+        for (name, slot_type, default) in [
+            ("run.xp", SlotType::Number, Some(SlotValue::Number(25.0))),
+            (
+                "run.alarm",
+                SlotType::Boolean,
+                Some(SlotValue::Boolean(true)),
+            ),
+            ("run.unset", SlotType::Number, None),
+            (
+                "run.marks",
+                SlotType::Array,
+                Some(SlotValue::Array(vec![1.0, 2.5])),
+            ),
+        ] {
+            let record = SlotRecord::new(SlotSchema {
+                slot_type,
+                default,
+                range: None,
+                persist: false,
+                readonly: false,
+                ownership: SlotOwnership::Mod,
+                network: ReplicationScope::None,
+                per_owner: false,
+                accumulate: None,
+            });
+            slots
+                .insert(name.to_string(), record)
+                .expect("fixture slot inserts");
+        }
+        slots
+            .get_mut("player.health")
+            .expect("the engine catalog declares player.health")
+            .write_value(Some(SlotValue::Number(75.0)));
+
+        let dump = slot_dump(&slots);
+
+        assert_eq!(dump["run.xp"], serde_json::json!(25.0));
+        assert_eq!(dump["run.alarm"], serde_json::json!(true));
+        assert_eq!(dump["run.unset"], serde_json::Value::Null);
+        assert_eq!(dump["run.marks"], serde_json::json!([1.0, 2.5]));
+        assert_eq!(dump["player.health"], serde_json::json!(75.0));
+        // Declared by the catalog, so the filter is what hides them.
+        for withheld in ["options.invertY", "session.hostPassword", "screen.flash"] {
+            assert!(slots.get(withheld).is_some(), "{withheld} is declared");
+            assert!(!dump.contains_key(withheld), "{withheld} was dumped");
+        }
     }
 
     #[test]

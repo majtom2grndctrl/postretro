@@ -1,39 +1,39 @@
 //! Linked instances for the geometry verbs: an edit lands only in instances
-//! that are exact translations of the selected one. The translation is
-//! solved from the members' planes and point entities' origins and must
-//! carry every member exactly. A turned or mirrored instance refuses: the
-//! geometry carry moves each plane and point by an exact translation, and
-//! this tool solves no exact planes and points under another motion.
+//! an exact motion carries the selected one onto. Its linear part permutes
+//! and signs the axes, as quarter turns and mirrors do; its shift is solved
+//! from the members' planes and point entities' origins. Together they must
+//! carry every member exactly, or the edit refuses.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use glam::{DMat3, DVec3};
+use glam::DVec3;
 use num_bigint::BigInt;
 use num_integer::Integer;
 use num_traits::Zero;
 
 use super::linked::{Links, Place};
 use crate::map::document::{Document, Entity, Face, Surface};
-use crate::map::edit::translate::locked_surface;
+use crate::map::edit::transform::centres;
 use crate::map::edit::uv;
-use crate::map::exact::{Plane, Point, Q, decimal, face_points};
+use crate::map::exact::{ExactMotion, Plane, Point, Q, decimal, face_points};
+use crate::map::fgd;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::view::containers::GROUP_CLASS;
 
-/// The same child in another instance, and the exact translation from the
+/// The same child in another instance, and the exact motion from the
 /// selected instance's frame into that one's.
 #[derive(Debug, Clone)]
 pub(super) struct Copy {
     pub(super) instance: usize,
     /// Document entity index.
     pub(super) entity: usize,
-    pub(super) by: Point,
+    pub(super) motion: ExactMotion,
 }
 
 impl Links {
     /// The other instances' copies of the child at `place`, each with its
-    /// exact translation. `Err` names the link when it does not prove, when
-    /// an instance is turned or mirrored, or when no translation carries the
+    /// exact motion. `Err` names the link when it does not prove, when an
+    /// instance is turned off the axes, or when no shift carries the turned
     /// members exactly.
     pub(super) fn exact_counterparts(
         &self,
@@ -46,37 +46,42 @@ impl Links {
         copies
             .into_iter()
             .map(|copy| {
-                if copy.motion.linear != DMat3::IDENTITY {
-                    return Err(format!(
-                        "an instance of `link:{}` is turned or mirrored against the selected one; \
-                         the geometry verbs carry an edit only by translation, so make this edit \
-                         in TrenchBroom",
-                        link.id
-                    ));
-                }
-                let to = &link.instances[copy.instance].members;
-                let by = translation(document, from, to).ok_or_else(|| {
+                let turning = ExactMotion::turning(&copy.motion.rotation).ok_or_else(|| {
                     format!(
-                        "no exact translation carries the selected instance of `link:{}` onto \
-                         every other; its copies differ by more than a shift, so make this edit \
-                         in TrenchBroom",
+                        "an instance of `link:{}` is turned against the selected one by no \
+                         quarter turn or mirror along the axes, and no exact geometry carries \
+                         there; make this edit in TrenchBroom",
+                        link.id
+                    )
+                })?;
+                let to = &link.instances[copy.instance].members;
+                let motion = solved(document, from, to, turning).ok_or_else(|| {
+                    format!(
+                        "no exact motion carries the selected instance of `link:{}` onto every \
+                         other; its copies are not exact, so make this edit in TrenchBroom",
                         link.id
                     )
                 })?;
                 Ok(Copy {
                     instance: copy.instance,
                     entity: copy.entity,
-                    by,
+                    motion,
                 })
             })
             .collect()
     }
 }
 
-/// The one translation `t` with every member of `from` plus `t` exactly its
-/// counterpart in `to`: each brush plane onto the plane of its copy facing
-/// the same way, each point entity's origin onto the copy's.
-fn translation(document: &Document, from: &[usize], to: &[usize]) -> Option<Point> {
+/// `turning` with the one shift `t` that puts every member of `from`,
+/// turned, exactly on its counterpart in `to`: each brush plane onto the
+/// plane of its copy facing the turned way, each point entity's origin onto
+/// the copy's.
+fn solved(
+    document: &Document,
+    from: &[usize],
+    to: &[usize],
+    turning: ExactMotion,
+) -> Option<ExactMotion> {
     // Each equation reads `direction · t = shift`.
     let mut equations: Vec<(Point, Q)> = Vec::new();
     for (&a, &b) in from.iter().zip(to) {
@@ -90,8 +95,10 @@ fn translation(document: &Document, from: &[usize], to: &[usize]) -> Option<Poin
                 return None;
             }
             for (direction, at) in &ours {
-                let (_, there) = theirs.iter().find(|(held, _)| held == direction)?;
-                equations.push((direction.clone(), there - at));
+                let direction = turning.vector(direction);
+                let (_, there) = theirs.iter().find(|(held, _)| held == &direction)?;
+                let shift = there - at;
+                equations.push((direction, shift));
             }
         }
         // The link proof reads no origin on a brush entity or a group, and
@@ -102,7 +109,14 @@ fn translation(document: &Document, from: &[usize], to: &[usize]) -> Option<Poin
         }
         match (origin(original), origin(copy)) {
             (Some(ours), Some(theirs)) => {
-                let shift = theirs.sub(&ours);
+                // The definition box turns about its centre, so the origin
+                // lands where the turned box's own origin does.
+                let centre = if turning.is_translation() {
+                    Point([Q::zero(), Q::zero(), Q::zero()])
+                } else {
+                    box_centre(original.classname())?
+                };
+                let shift = theirs.add(&centre).sub(&turning.vector(&ours.add(&centre)));
                 for axis in 0..3 {
                     let mut unit = [Q::zero(), Q::zero(), Q::zero()];
                     unit[axis] = Q::from_integer(1.into());
@@ -117,7 +131,19 @@ fn translation(document: &Document, from: &[usize], to: &[usize]) -> Option<Poin
     equations
         .iter()
         .all(|(direction, shift)| &direction.dot(&solved) == shift)
-        .then_some(solved)
+        .then(|| turning.shifted_by(solved))
+}
+
+/// The centre of the definition box of `classname`, from its origin. `None`
+/// for a class no definition gives.
+fn box_centre(classname: &str) -> Option<Point> {
+    let (min, max) = fgd::engine().class(classname)?.size.unwrap_or_default();
+    let two = Q::from_integer(2.into());
+    let mut centre = [Q::zero(), Q::zero(), Q::zero()];
+    for axis in 0..3 {
+        centre[axis] = (Q::from_float(min[axis])? + Q::from_float(max[axis])?) / &two;
+    }
+    Some(Point(centre))
 }
 
 /// Each face's plane as its direction, the normal with the common factor of
@@ -146,7 +172,7 @@ fn planes(brush: &crate::map::document::Brush) -> Option<Vec<(Point, Q)>> {
 }
 
 /// A point entity's `origin` as the decimals written.
-fn origin(entity: &Entity) -> Option<Point> {
+pub(super) fn origin(entity: &Entity) -> Option<Point> {
     let words: Vec<Q> = entity
         .property("origin")?
         .split_whitespace()
@@ -182,38 +208,45 @@ fn solve(equations: &[(Point, Q)]) -> Option<Point> {
 }
 
 /// The selected instance's new face lines, carried into a linked copy: each
-/// of the copy's new faces takes the selected face's surface moved by the
-/// translation with texture lock, as `move` writes it, so the copy reads as
-/// TrenchBroom's linked-group sync leaves it.
+/// of the copy's new or pushed faces takes the selected face's surface under
+/// the motion with texture lock, so the copy reads as TrenchBroom's
+/// linked-group sync leaves it.
 pub(super) struct Carried {
     faces: Vec<Face>,
-    back: Point,
-    delta: DVec3,
+    motion: ExactMotion,
 }
 
 impl Carried {
     /// `faces`, one brush of the selected instance as written, carried by
-    /// `by`.
-    pub(super) fn new(faces: Vec<Face>, by: &Point) -> Self {
+    /// `motion`.
+    pub(super) fn new(faces: Vec<Face>, motion: &ExactMotion) -> Self {
         Self {
             faces,
-            back: by.negated(),
-            delta: by.approx(),
+            motion: motion.clone(),
         }
     }
 
-    /// The surface of the copy's face on `plane`: the selected face on that
-    /// plane moved back, with texture lock about its centre in the selected
-    /// brush. `None` when the selected brush has no face there.
-    pub(super) fn surface(&self, plane: &Plane, sizes: &TextureSizes) -> Option<Surface> {
-        let back = plane.translated(&self.back);
+    /// The surface of the copy's face on `plane`, its line stating it by
+    /// `points`: the selected face on that plane carried back, with texture
+    /// lock about its centre in the selected brush. `None` when the selected
+    /// brush has no face there.
+    pub(super) fn surface(
+        &self,
+        plane: &Plane,
+        points: &[DVec3; 3],
+        sizes: &TextureSizes,
+    ) -> Option<Surface> {
+        let back = plane.moved(&self.motion.inverse());
         let line = self.faces.iter().position(|face| {
             face_points(face)
                 .and_then(|points| Plane::from_points(&points))
                 .is_some_and(|held| held == back)
         })?;
-        let size = sizes.size(&self.faces[line].surface.texture);
-        Some(locked_surface(&self.faces, line, self.delta, size))
+        let face = &self.faces[line];
+        let size = sizes.size(&face.surface.texture);
+        let centre = centres(&self.faces)[line];
+        let motion = self.motion.approx();
+        Some(uv::transform_onto(face, centre, &motion, points, size))
     }
 
     /// The warning for each texture a carry wraps offsets by one texel for

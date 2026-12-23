@@ -339,6 +339,49 @@ fn edit_selection_multiplicity_and_exit_statuses() {
 }
 
 #[test]
+fn wildcard_label_refuses_in_an_edit_and_names_the_glob_form() {
+    let before = lights(&[
+        ("0 0 64", &[("label", "hall_1")]),
+        ("64 0 64", &[("label", "hall_2")]),
+        ("128 0 64", &[("label", "attic")]),
+    ]);
+    let bench = Bench::new(&before);
+    for (typed, glob) in [
+        ("label:hall_*", "'key:label=hall_*'"),
+        ("label:hall_?", "'key:label=hall_?'"),
+    ] {
+        for (verb, rest) in [
+            ("set", vec![typed, "--all", "light=200"]),
+            ("move", vec![typed, "--all", "32,0,0"]),
+            ("remove", vec![typed, "--all"]),
+            ("set", vec!["label:attic", "light=200", "--resolve", typed]),
+        ] {
+            let output = bench.run(verb, &rest);
+            assert_refused_unchanged(&bench, &before, &output, &["nothing matches", glob]);
+        }
+    }
+
+    let output = bench.run("set", &["key:label=hall_*", "--all", "light=200"]);
+    assert_eq!(output.code, 0, "{output:?}");
+    assert_eq!(bench.text().matches("\"light\" \"200\"").count(), 2);
+}
+
+#[test]
+fn a_literal_wildcard_label_selects_alone() {
+    let bench = Bench::new(&lights(&[
+        ("0 0 64", &[("label", "lamp*"), ("light", "100")]),
+        ("64 0 64", &[("label", "lamp_red"), ("light", "150")]),
+    ]));
+    let before = bench.text();
+    let output = bench.run("set", &["label:lamp*", "light=200"]);
+    assert_eq!(output.code, 0, "{output:?}");
+    assert_eq!(
+        changed_lines(&before, &bench.text()),
+        [pair("\"light\" \"100\"", "\"light\" \"200\"")]
+    );
+}
+
+#[test]
 fn set_leaves_untouched_nodes_byte_identical() {
     // Odd spacing and comments a reprint would lose.
     let before = "// Game: Generic\r\n// Format: Valve\r\n// entity 0\r\n{\r\n\"classname\" \"worldspawn\"\r\n}\r\n\

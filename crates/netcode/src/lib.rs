@@ -227,6 +227,9 @@ mod predict_reconcile_harness_fluid_tables;
 // E24 co-op swim parity: swim entry, exit, fluid jump and its latch through reconcile.
 #[cfg(test)]
 mod predict_reconcile_harness_swim;
+// A predicted landing emits once, however often a reconcile replays it.
+#[cfg(test)]
+mod predict_reconcile_harness_landing;
 // Co-op vault parity: a predicted mantle replayed from acked baselines.
 #[cfg(test)]
 mod predict_reconcile_harness_riders;
@@ -3645,6 +3648,7 @@ mod tests {
                 credit_source: None,
                 viewmodel: None,
                 placement: Some(authored.clone()),
+                viewmodel_motion: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,
@@ -3737,6 +3741,7 @@ mod tests {
             credit_source: Some("weapon.test.retuned".to_string()),
             viewmodel: None,
             placement: None,
+            viewmodel_motion: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 45,
@@ -4178,6 +4183,7 @@ mod tests {
             credit_source: Some("weapon.test.net".to_string()),
             viewmodel: None,
             placement: None,
+            viewmodel_motion: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,

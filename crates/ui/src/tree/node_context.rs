@@ -7,8 +7,8 @@ use std::cell::RefCell;
 use taffy::prelude::Display;
 
 use super::super::descriptor::{
-    BarExitFade, BarMax, Border, BoundScalar, PanelBind, Predicate, RingRadiusRange, SliderBind,
-    TextBind, ValueTextCase,
+    BarExitFade, BarMax, Border, BoundScalar, FontStyle, FontWeight, PanelBind, Predicate,
+    RingRadiusRange, SliderBind, TextBind, ValueTextCase,
 };
 use super::super::style_ranges::{StyleEffectState, StyleRanges};
 use super::style::TweenState;
@@ -95,6 +95,9 @@ pub enum NodeContext {
         /// widget names none) at tree-build time, so the measure seam and the
         /// draw step both select the same registered face. See `resolve_font`.
         family: String,
+        /// Resolved from the `fontWeight` token or literal beside `family`.
+        weight: FontWeight,
+        style: FontStyle,
         bind: Option<TextBind>,
         /// Draw one `*` per grapheme of the resolved string in its place.
         /// `content` and `last_resolved` already hold the masked form.

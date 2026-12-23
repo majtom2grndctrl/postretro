@@ -35,6 +35,7 @@ use super::super::{
 use super::{LightmapResidencyDrainError, LightmapStreamState};
 use crate::render::gpu_test_harness::{GpuCtx, bc_gpu_or_skip};
 
+mod creation_zeroing;
 mod frame_budget;
 mod growth_give_up;
 mod growth_spread;
@@ -299,8 +300,12 @@ impl Stream {
         max_layers: u32,
     ) -> Option<Self> {
         let ctx = bc_gpu_or_skip(test)?;
-        let mut state =
-            LightmapStreamState::new(&ctx.device, &plan(&ctx, &fixture, layers, max_layers), 0);
+        let mut state = LightmapStreamState::new(
+            &ctx.device,
+            &ctx.queue,
+            &plan(&ctx, &fixture, layers, max_layers),
+            0,
+        );
         // These proofs execute a chain in the drain that plans it; the
         // worker's own proofs (`worker_plan`) switch it back on. They place
         // whole batches: the frame budget's proofs set their own limits.

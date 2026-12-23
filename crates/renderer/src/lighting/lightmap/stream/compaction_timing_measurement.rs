@@ -84,7 +84,11 @@ fn run_once(
             pools[kind].stage_block_copy(&mut uploads, format, copy);
         }
     }
-    let staging = uploads.record_reusing(&mut StagingPool::default(), &ctx.device, &mut encoder);
+    let staging = uploads.record_reusing(
+        &mut StagingPool::new(&ctx.device),
+        &ctx.device,
+        &mut encoder,
+    );
     assert!(staging.is_none(), "a move stages no byte");
     let commands = encoder.finish();
     let recorded = started.elapsed();

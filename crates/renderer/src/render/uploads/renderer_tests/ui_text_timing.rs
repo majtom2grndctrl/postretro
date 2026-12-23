@@ -19,6 +19,8 @@ fn text_layer(content: &str, offset: [f32; 2]) -> postretro_ui::UiTreeEntry {
             font_size: 24.0,
             color: ColorValue::Literal([1.0, 1.0, 1.0, 1.0]),
             font: None,
+            font_weight: None,
+            font_style: None,
             bind: None,
             style_ranges: None,
             id: None,

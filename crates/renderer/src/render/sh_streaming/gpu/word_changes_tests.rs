@@ -1,5 +1,5 @@
 //! GPU proofs that a batch's one pack of changed words and moment texels
-//! leaves the compose and sampled word buffers and the moment texture exactly
+//! leaves the compose word buffer and the moment texture exactly
 //! as the per-cluster path leaves them, read back from real drains.
 //! See: context/lib/rendering_pipeline.md §4 (Cluster SH residency)
 
@@ -20,7 +20,8 @@ fn shared_map() -> SyntheticMap {
         .with_halo_brick(5, 4)
 }
 
-/// What the GPU holds: compose words, sampled words, moment texels.
+/// What the GPU holds: compose words, sampled words (the texels' B/A), moment
+/// texels.
 type Landed = (Vec<u32>, Vec<u32>, Vec<[u16; 4]>);
 
 fn landed(f: &UploadOrderSh, device: &GpuDevice, queue: &UploadQueue) -> Landed {
@@ -30,7 +31,7 @@ fn landed(f: &UploadOrderSh, device: &GpuDevice, queue: &UploadQueue) -> Landed 
         texels(f, device, queue),
     );
     assert_eq!(landed.0, f.state.compose_words, "compose buffer = mirror");
-    assert_eq!(landed.1, f.state.sampled_words, "sampled buffer = mirror");
+    assert_eq!(landed.1, f.state.sampled_words, "sampled texels = mirror");
     landed
 }
 

@@ -2,6 +2,7 @@
 // See: context/lib/scripting.md
 
 use super::super::*;
+use super::strict_block::own_field_from_js;
 
 impl LevelManifest {
     /// Deserialize a top-level `{ reactions, events, crossings, triggerEvents, triggerPools, uiTrees }`
@@ -168,6 +169,21 @@ pub fn drain_default_weapon_placement_js<'js>(
             reason: format!("{scope}: `defaultWeaponPlacement` invalid: {error}"),
         })?;
     Ok(Some(placement))
+}
+
+/// Drain the optional mod-global first-person motion profile. Descriptor
+/// content like the placement default: a malformed profile rejects the
+/// complete mod-init attempt, naming its full path.
+pub fn drain_default_viewmodel_motion_js(
+    obj: &Object<'_>,
+) -> Result<Option<ViewmodelMotionDescriptor>, DescriptorError> {
+    let value = own_field_from_js(
+        obj,
+        DEFAULT_MOTION_KEY,
+        MOTION_BLOCK_DEPTH,
+        inherited_default_motion,
+    )?;
+    viewmodel_motion_from_value(value, DEFAULT_MOTION_KEY)
 }
 
 /// Drain the optional static renderer profile from a QuickJS mod manifest.
@@ -1004,6 +1020,7 @@ pub fn drain_theme_js<'js>(
     Ok(ModThemeTokens {
         colors,
         fonts,
+        font_weights: font_weight_tokens_from_js(&theme_obj)?,
         spacing,
     })
 }
@@ -1068,28 +1085,6 @@ pub fn menu_camera_from_js<'js>(obj: &Object<'js>) -> Result<MenuCamera, Descrip
             get_required_f32_js(&camera_obj, "pitch")?,
             "frontend.camera.pitch",
         )?,
-    })
-}
-
-/// Drain the optional `fonts` (family → TTF path) map from a QuickJS manifest
-/// object. A malformed `fonts` field is logged and degraded to empty.
-pub fn drain_fonts_js<'js>(
-    obj: &Object<'js>,
-    scope: &str,
-) -> Result<ModFontAssets, DescriptorError> {
-    if !obj.contains_key("fonts").map_err(js_err)? {
-        return Ok(ModFontAssets::default());
-    }
-    let raw: JsValue = obj.get("fonts").map_err(js_err)?;
-    if raw.is_null() || raw.is_undefined() {
-        return Ok(ModFontAssets::default());
-    }
-    if raw.as_object().is_none() {
-        log::warn!("[Scripting] {scope}: `fonts` must be a family→path object; ignoring the field");
-        return Ok(ModFontAssets::default());
-    }
-    Ok(ModFontAssets {
-        families: string_map_from_js(obj, "fonts")?,
     })
 }
 

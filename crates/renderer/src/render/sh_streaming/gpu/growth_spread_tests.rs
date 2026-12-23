@@ -11,6 +11,9 @@ use super::limit_tests::finish_retirement;
 use super::pool_admission_tests::{admit, fixture};
 use super::*;
 use crate::render::gpu_test_harness::{GpuCtx, bc_gpu_or_skip};
+use crate::render::level_pool_zeroing_tests::{
+    assert_buffer_zeroed, assert_layers_zeroed, take_zeroed,
+};
 use crate::render::sh_streaming::growth::ledger::{CreationHold, GenerationEvent};
 use crate::render::sh_streaming::install_tests::SyntheticMap;
 use crate::render::uploads::stream_landing::LandingPolicy;
@@ -712,9 +715,42 @@ fn grow_to_swap(
     panic!("the growth never swapped");
 }
 
+/// The slices copy live slots and rows alone, so the upload thread zeroes the
+/// generation whole before it arrives, or wgpu clears it in a frame's submit.
+#[test]
+fn a_grown_generation_is_zeroed_whole_on_the_upload_thread() {
+    let Some(GpuCtx { device, queue: raw }) = bc_gpu_or_skip("SH growth zeroing") else {
+        return;
+    };
+    let queue = UploadQueue::new(&device, raw.clone(), true);
+    let mut f = spread_fixture(&device, &raw, &queue);
+    let uploads = attached_uploads(&mut f, &device, &raw);
+    let sparse = |f: &UploadOrderSh| {
+        let pools = f.state.gpu.as_ref().unwrap();
+        [27, DIRECT_DELTA_SECTION, ANIMATED_DIRECT_DELTA_SECTION]
+            .into_iter()
+            .filter_map(|section| pools.live_sparse_family(section))
+            .flat_map(|family| [family.row_pairs, family.lights, family.tiles])
+            .collect::<Vec<_>>()
+    };
+    let before = sparse(&f);
+    let _ = take_zeroed(&uploads);
+    grow_to_swap(&mut f, &device, &queue, &ALL, &[2, 3, 4]);
+    let zeroed = take_zeroed(&uploads);
+    for texture in f.state.gpu.as_ref().unwrap().dense_textures() {
+        assert_layers_zeroed(&zeroed, texture);
+    }
+    let mut grown = 0;
+    for buffer in sparse(&f).iter().filter(|buffer| !before.contains(buffer)) {
+        assert_buffer_zeroed(&zeroed, buffer);
+        grown += 1;
+    }
+    assert!(grown > 0, "a sparse family grew");
+}
+
 /// AC 48 and AC 56: at pool sizes N and 4N, each drain's slice walks and
 /// copies under its bound, a record larger than it alone and none split,
-/// and each zeroing job writes under its own, a layer larger alone. AC 57's
+/// and each zeroing job covers under its own, a layer larger alone. AC 57's
 /// growth facts: the drain meter counts every slot and row the slices
 /// copied, every byte the upload thread zeroed, and the one ask and swap.
 #[test]

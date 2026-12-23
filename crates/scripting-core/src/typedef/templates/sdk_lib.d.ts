@@ -1136,7 +1136,7 @@
 
   // -------------------------------------------------------------------------
   // UI theme helpers. `defineTheme` accepts nested singular token groups and
-  // returns the runtime wire shape (flat colors/fonts/spacing maps).
+  // returns the runtime wire shape (flat colors/fonts/fontWeights/spacing maps).
   // `getDesignTokens` exposes a nested token-name tree for authoring sites
   // without changing descriptor wire data.
 
@@ -1144,23 +1144,27 @@
   export type ThemeColorValue = readonly [number, number, number, number];
   const themeTokenBrand: unique symbol;
   /** Runtime-authenticated SDK token record. Widget factories unwrap only records produced by `getDesignTokens(theme)`, not hand-built lookalikes. */
-  export type ThemeToken<Category extends "color" | "font" | "spacing"> = Readonly<{
+  export type ThemeToken<Category extends "color" | "font" | "fontWeight" | "spacing"> = Readonly<{
     __postretroToken: Category;
     token: string;
     readonly [themeTokenBrand]: Category;
   }>;
   export type ColorToken = ThemeToken<"color">;
   export type FontToken = ThemeToken<"font">;
+  export type FontWeightToken = ThemeToken<"fontWeight">;
   export type SpacingToken = ThemeToken<"spacing">;
   /** Nested authored token tree for one theme category. Leaf values are category-specific token definitions; object keys become dot-joined token names. */
   export type ThemeTokenTree<Leaf> = { readonly [key: string]: Leaf | ThemeTokenTree<Leaf> };
-  /** Nested theme authoring input. Use singular `color`, `font`, and `spacing`; plural `colors` / `fonts` input is unsupported. */
+  /** Nested theme authoring input. Use singular `color`, `font`, `fontWeight`, and `spacing`; plural `colors` / `fonts` / `fontWeights` input is unsupported. */
   export type ThemeDefinition = {
     readonly color?: ThemeTokenTree<ThemeColorValue>;
     readonly font?: ThemeTokenTree<string>;
+    /** Font weight tokens: whole numbers from 1 to 1000. `regular` (engine default 400) draws all text that names no weight; `strong` (700) is the shared name for emphasis. */
+    readonly fontWeight?: ThemeTokenTree<number>;
     readonly spacing?: ThemeTokenTree<number>;
     readonly colors?: never;
     readonly fonts?: never;
+    readonly fontWeights?: never;
     readonly tokens?: never;
   };
   type ThemeJoinPath<Prefix extends string, Key extends string> = Prefix extends "" ? Key : `${Prefix}.${Key}`;
@@ -1180,6 +1184,7 @@
   export type DesignTokens<T extends ThemeDefinition> = {
     readonly color: ThemeDesignTokenGroup<T["color"], ThemeColorValue, ColorToken>;
     readonly font: ThemeDesignTokenGroup<T["font"], string, FontToken>;
+    readonly fontWeight: ThemeDesignTokenGroup<T["fontWeight"], number, FontWeightToken>;
     readonly spacing: ThemeDesignTokenGroup<T["spacing"], number, SpacingToken>;
   };
   const definedThemeBrand: unique symbol;
@@ -1187,6 +1192,8 @@
   export type DefinedTheme<T extends ThemeDefinition> = {
     readonly colors: ThemeFlatTokenMap<T["color"], ThemeColorValue, ThemeColorValue>;
     readonly fonts: ThemeFlatTokenMap<T["font"], string, string>;
+    /** Present only when the theme declares a `fontWeight` group. */
+    readonly fontWeights?: ThemeFlatTokenMap<T["fontWeight"], number, number>;
     readonly spacing: ThemeFlatTokenMap<T["spacing"], number, number>;
     readonly [definedThemeBrand]: T;
   };
@@ -1275,7 +1282,23 @@
   export type WidgetDescriptor = { kind: string; [field: string]: unknown };
 
   /** Props for `Text`. `content` is `LocalizedText`. `fontSize` defaults to 12; `color` to opaque white. */
-  export type TextProps = { content: LocalizedText; fontSize?: number; color?: WidgetColor; font?: FontToken; bind?: TextBindProp; styleRanges?: StyleRangesProp; id?: string; focusNeighbors?: FocusNeighborsProp; visibleWhen?: Predicate; role?: WidgetRole; mask?: boolean };
+  export type TextProps = {
+    content: LocalizedText;
+    fontSize?: number;
+    color?: WidgetColor;
+    font?: FontToken;
+    /** How heavy the text draws: a `fontWeight` token from `getDesignTokens(theme)`, or a whole number from 1 to 1000. Prefer a token: a theme cannot restyle a number. Omitted, the text draws at the theme's `regular` weight. */
+    fontWeight?: FontWeightToken | number;
+    /** Upright (`"normal"`, the default) or italic. A family with no italic file draws its upright file slanted. */
+    fontStyle?: "normal" | "italic";
+    bind?: TextBindProp;
+    styleRanges?: StyleRangesProp;
+    id?: string;
+    focusNeighbors?: FocusNeighborsProp;
+    visibleWhen?: Predicate;
+    role?: WidgetRole;
+    mask?: boolean;
+  };
   /** A `text` leaf. An optional `bind` resolves the rendered string from a store slot; `styleRanges` recolors by value. */
   export function Text(props: TextProps): WidgetDescriptor;
 
@@ -1405,6 +1428,8 @@
   export function defineMapCatalog(entries: ModMapEntry[]): ModMapEntry[];
   /** Pure identity builder for reusable first-person weapon placement data. The returned descriptor may be shared by weapon `placement` fields and `defineMod({ defaultWeaponPlacement })`; it performs no FFI or registration. */
   export function defineWeaponPlacement(desc: WeaponPlacementDescriptor): WeaponPlacementDescriptor;
+  /** Pure identity builder for a reusable first-person motion profile. The returned descriptor may be shared by weapon `viewmodelMotion` fields and `defineMod({ defaultViewmodelMotion })`; it performs no FFI or registration. */
+  export function defineViewmodelMotion(desc: ViewmodelMotionDescriptor): ViewmodelMotionDescriptor;
   /** Pure identity builder for a trigger-pool declaration returned from a level or mod manifest. Engine parsing owns arming validation. */
   export function defineTriggerPool(pool: TriggerPoolDescriptor): TriggerPoolDescriptor;
 

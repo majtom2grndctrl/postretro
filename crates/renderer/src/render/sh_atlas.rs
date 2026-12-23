@@ -88,12 +88,15 @@ pub(super) fn upload_depth_moment_texture(
     texture
 }
 
-/// Create the stored-tile total octahedral atlas texture. No data is uploaded
-/// — wgpu zero-initializes; the compose pass overwrites every stored texel.
+/// Create the stored-tile total octahedral atlas texture, zeroed whole: the
+/// compose pass writes only the stored texels.
 pub(super) fn create_total_atlas_texture(
     device: &GpuDevice,
+    queue: &dyn crate::render::queue_writes::QueueWrites,
     allocation: TextureAllocation,
     label: &str,
 ) -> GpuTexture {
-    device.new_texture(&allocation.descriptor(Some(label)))
+    let texture = device.new_texture(&allocation.descriptor(Some(label)));
+    queue.zero_new_layers(&texture, 0..texture.depth_or_array_layers());
+    texture
 }

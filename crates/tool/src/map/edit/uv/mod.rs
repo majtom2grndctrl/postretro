@@ -116,6 +116,20 @@ pub(crate) fn unturnable(rotation: f32) -> Option<String> {
     })
 }
 
+/// [`unturnable`], as a refusal says it of a face, with what clears it. A
+/// held rotation that is not finite faults whatever field an edit reaches:
+/// `face set` turns Valve 220 axes by the rotation's change, which from it
+/// is not a number, so only `face align reset`, which writes fresh axes,
+/// clears it.
+pub(crate) fn unturnable_advice(rotation: f32) -> Option<String> {
+    let reason = unturnable(rotation)?;
+    Some(if rotation.is_finite() {
+        format!("its {reason}; set one with face set rotation=<angle> first")
+    } else {
+        format!("its {reason}; give it one with face align reset first")
+    })
+}
+
 /// Why TrenchBroom cannot turn rotation field `rotation`, held in `f32`:
 /// one so far below 0, `-inf` among them, that its `normalize_degrees`
 /// never brings it into `[0, 360)` ([`vm::normalize_degrees`]), so the

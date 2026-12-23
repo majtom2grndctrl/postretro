@@ -60,7 +60,9 @@ fn device_or_skip(test: &str) -> Option<GpuDevice> {
 }
 
 /// `pages` 8×8 blocks on as many 64² pages, each with one lit 1×1 chunk.
-fn one_block_per_page(pages: u32) -> (AnimatedLightWeightMapsSection, AnimatedLightChunksSection) {
+pub(super) fn one_block_per_page(
+    pages: u32,
+) -> (AnimatedLightWeightMapsSection, AnimatedLightChunksSection) {
     let section = AnimatedLightWeightMapsSection {
         page_size: 64,
         compact_layers: pages,

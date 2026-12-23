@@ -435,9 +435,9 @@ fn sh_eviction_clear_cost() {
         timestamps: has_timestamps.then(|| Timestamps::new(&ctx)),
         fill: SpanFill::new(&ctx.device, &SpanFillKernel::new(&ctx.device)),
         target,
+        pool: StagingPool::new(&ctx.device),
         ctx,
         spans,
-        pool: StagingPool::default(),
         scratch: Vec::new(),
     };
     println!(

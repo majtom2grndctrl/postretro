@@ -608,6 +608,120 @@ export type WeaponPlacementDescriptor = {
   rotation: PlacementRotation?,
 }
 
+--- A viewmodel offset in metres from the weapon's placement, along the camera's axes. Omitted fields default to 0.
+export type ViewmodelMotionOffset = {
+  --- Metres right. Finite; defaults to 0.
+  right: number?,
+  --- Metres up. Finite; defaults to 0.
+  up: number?,
+  --- Metres toward the aim. Finite; defaults to 0.
+  forward: number?,
+}
+
+--- A viewmodel turn in degrees about the weapon's own origin, in the same axes as `placement.rotation`. Omitted fields default to 0.
+export type ViewmodelMotionRotation = {
+  --- Yaw in degrees around camera up. Range: [-180, 180]; defaults to 0.
+  yaw: number?,
+  --- Pitch in degrees around camera right; positive lifts the muzzle. Range: [-180, 180]; defaults to 0.
+  pitch: number?,
+  --- Roll in degrees around camera forward. Range: [-180, 180]; defaults to 0.
+  roll: number?,
+}
+
+--- A viewmodel pose as a delta from the weapon's placement.
+export type ViewmodelMotionPose = {
+  --- Optional offset from the weapon's placement, in metres along the camera's axes. Omit fields for 0.
+  positionFromCenter: ViewmodelMotionOffset?,
+  --- Optional turn about the weapon's own origin, in degrees. Omit fields for 0.
+  rotation: ViewmodelMotionRotation?,
+}
+
+--- The shares of a climb the weapon lowers and raises over. Each share a weapon omits comes from half the pawn's own `movement.viewFeel.pose.vault` share, never from the mod default's group. Each ramp lasts at least 0.1 s, up to half the climb.
+export type ViewmodelVaultShares = {
+  --- Share of the climb the weapon lowers over. Range: [0, 0.5].
+  easeIn: number?,
+  --- Share of the climb the weapon raises over, ending as fire returns. Range: [0, 0.5].
+  easeOut: number?,
+}
+
+--- How far the weapon trails the player's look, swinging about the camera.
+export type ViewmodelLookLag = {
+  --- Largest sideways trail in degrees. Range: [0, 90]; defaults to 0.
+  yaw: number?,
+  --- Largest vertical trail in degrees. Range: [0, 90]; defaults to 0.
+  pitch: number?,
+  --- How fast the weapon catches up, per second. Range: [0.1, 240]. Required.
+  settleRate: number,
+}
+
+--- A kick that pushes the weapon toward a pose and springs back.
+export type ViewmodelKick = {
+  --- Optional offset from the weapon's placement, in metres along the camera's axes. Omit fields for 0.
+  positionFromCenter: ViewmodelMotionOffset?,
+  --- Optional turn about the weapon's own origin, in degrees. Omit fields for 0.
+  rotation: ViewmodelMotionRotation?,
+  --- How fast the weapon springs back, per second. Range: [0.1, 240]. Required.
+  tension: number,
+}
+
+--- A pose held through a reload, eased in and out by shares of the reload's length.
+export type ViewmodelReloadDip = {
+  --- Optional offset from the weapon's placement, in metres along the camera's axes. Omit fields for 0.
+  positionFromCenter: ViewmodelMotionOffset?,
+  --- Optional turn about the weapon's own origin, in degrees. Omit fields for 0.
+  rotation: ViewmodelMotionRotation?,
+  --- Share of the reload the dip eases in over. Range: [0, 1]; defaults to 0.2. `easeIn` plus `easeOut` must be at most 1.
+  easeIn: number?,
+  --- Share of the reload the dip eases out over. Range: [0, 1]; defaults to 0.2. `easeIn` plus `easeOut` must be at most 1.
+  easeOut: number?,
+}
+
+--- A slow sway to either side of the weapon's placement, as far as the pose each way, while the weapon is idle.
+export type ViewmodelIdleDrift = {
+  --- Optional offset from the weapon's placement, in metres along the camera's axes. Omit fields for 0.
+  positionFromCenter: ViewmodelMotionOffset?,
+  --- Optional turn about the weapon's own origin, in degrees. Omit fields for 0.
+  rotation: ViewmodelMotionRotation?,
+  --- Swings per second. Range: (0, 10]. Required.
+  frequency: number,
+}
+
+--- The lowered pose, or `false` to keep the weapon up. The fire lockout of a switch or a vault stays either way.
+export type ViewmodelLoweredGroup = ViewmodelMotionPose | false
+
+--- The vault shares, or `false` to keep the weapon up through a vault.
+export type ViewmodelVaultGroup = ViewmodelVaultShares | false
+
+--- Look lag, or `false` for none.
+export type ViewmodelLookLagGroup = ViewmodelLookLag | false
+
+--- A fire or landing kick, or `false` for none.
+export type ViewmodelKickGroup = ViewmodelKick | false
+
+--- A reload dip, or `false` for none.
+export type ViewmodelReloadDipGroup = ViewmodelReloadDip | false
+
+--- Idle drift, or `false` for none.
+export type ViewmodelIdleDriftGroup = ViewmodelIdleDrift | false
+
+--- How the first-person weapon moves, built with `defineViewmodelMotion`. Every group is optional and resolves on its own, replacing the next tier's group whole: per-instance (future) > weapon `viewmodelMotion` > character (future) > mod `defaultViewmodelMotion` > engine. Omit a group to inherit it; set it to `false` to turn its motion off. The engine lowers the weapon on a switch, and on a vault that blocks fire, and leaves every other group off. Presentation only: no group changes when a weapon may fire. Unknown keys reject content at every level.
+export type ViewmodelMotionDescriptor = {
+  --- The fully lowered pose, reached over the weapon's own `lowerMs` and `raiseMs` on a switch and over the `vault` shares on a vault that blocks fire. The engine default drops the weapon 0.5 m and pitches it -15 degrees. The model swaps while fully lowered, so the pose must take the weapon out of view.
+  lowered: ViewmodelLoweredGroup?,
+  --- How a vault that blocks fire times the lower. A vault with `allowFire` true never lowers the weapon. `false` keeps the weapon up through a vault; fire stays blocked.
+  vault: ViewmodelVaultGroup?,
+  --- How far the weapon trails the player's look. Off unless a tier sets it.
+  lookLag: ViewmodelLookLagGroup?,
+  --- A kick per accepted shot. Off unless a tier sets it.
+  fireKick: ViewmodelKickGroup?,
+  --- A kick per landing, the same however hard it is. Off unless a tier sets it.
+  landingKick: ViewmodelKickGroup?,
+  --- A dip held through a reload. Off unless a tier sets it.
+  reloadDip: ViewmodelReloadDipGroup?,
+  --- A slow drift while the weapon is idle. Off unless a tier sets it.
+  idleDrift: ViewmodelIdleDriftGroup?,
+}
+
 --- Optional charge timing, valid only with trigger `press`. Release before minMs cancels without firing or spending; full charge does not auto-fire.
 export type ActivationCharge = {
   --- Minimum held duration in milliseconds. Finite and >= 0; must be <= fullMs.
@@ -737,13 +851,15 @@ export type WeaponDescriptor = {
   sounds: WeaponSounds?,
   --- Optional per-weapon first-person placement. Position uses metres from screen center (right/up/forward map to +X/+Y/-Z) and rotation uses degrees. Whole-value resolution is per-instance (future) > this field > character (future) > mod `defaultWeaponPlacement` > legacy BASE_OFFSET with zero rotation. v1 supplies no character or per-instance placement. It never changes a third-person weapon mount (`mesh.mounts`).
   placement: WeaponPlacementDescriptor?,
+  --- Optional first-person motion for this weapon, built with `defineViewmodelMotion`. Unlike `placement` each group resolves on its own: a group set here replaces the mod `defaultViewmodelMotion` group whole, an omitted one inherits it, and `false` turns it off. Presentation only; it never changes when the weapon may fire.
+  viewmodelMotion: ViewmodelMotionDescriptor?,
   --- Optional model-local [x, y, z] offset in metres in the viewmodel's own frame. Omit it to spawn projectiles at the camera eye; when set, it moves the projectile spawn to the barrel while still converging on the crosshair. Author values come from the viewmodel rigid `muzzle` socket read.
   muzzleOffset: {number}?,
   --- Optional weapon resource tuning. Omit to preserve unlimited-fire behavior.
   resource: WeaponResource?,
-  --- Lowering duration in milliseconds. Optional; defaults to 0, which repoints within the same tick.
+  --- Lowering duration in milliseconds, for every wielder. Optional; defaults to 150. 0 repoints within the same tick.
   lowerMs: number?,
-  --- Raising duration in milliseconds. Optional; defaults to 0.
+  --- Raising duration in milliseconds, for every wielder. Optional; defaults to 200. 0 is ready on the next tick.
   raiseMs: number?,
   --- Optional override of the mod-global switching rule. When present, it determines whether this weapon must finish reload activity before a switch can begin.
   blockDuringReload: boolean?,
@@ -1400,12 +1516,14 @@ export type SavesManifest = {
   runSlots: number,
 }
 
---- Theme token maps supplied via `ModManifest.theme`. Three category-scoped maps: colors (linear-RGBA), fonts (registered family name), spacing (logical px). Each is optional; overrides merge per-token into the engine default.
+--- Theme token maps supplied via `ModManifest.theme`. Four category-scoped maps: colors (linear-RGBA), fonts (registered family name), font weights (whole numbers from 1 to 1000), spacing (logical px). Each is optional; overrides merge per-token into the engine default.
 export type ThemeTokens = {
   --- Color tokens: token name → linear-RGBA `[r, g, b, a]`. Optional.
   colors: { [string]: {number} }?,
   --- Font tokens: token name → registered family name. Optional.
   fonts: { [string]: string }?,
+  --- Font weight tokens: token name → whole number from 1 to 1000. Optional. Text that names no weight draws at `regular` (engine default 400); `strong` (700) is the shared name for emphasis. A bad token warns and is skipped.
+  fontWeights: { [string]: number }?,
   --- Spacing tokens: token name → logical px. Optional.
   spacing: { [string]: number }?,
 }
@@ -1844,6 +1962,8 @@ export type ModManifest = {
   switching: SwitchingDescriptor?,
   --- Optional mod-global first-person weapon placement. It is the lowest authored tier in whole-value resolution: per-instance (future) > per-weapon > character (future) > this default > legacy BASE_OFFSET with zero rotation. v1 supplies no character or per-instance placement. It never changes a third-person weapon mount (`mesh.mounts`).
   defaultWeaponPlacement: WeaponPlacementDescriptor?,
+  --- Optional mod-global first-person motion, built with `defineViewmodelMotion`. A weapon's `viewmodelMotion` overrides it group by group; a group neither sets falls back to the engine: the weapon lowers on a switch and on a vault that blocks fire, and nothing else moves.
+  defaultViewmodelMotion: ViewmodelMotionDescriptor?,
   --- Life states for brain-bearing NPCs whose descriptors omit lifeStates. A descriptor's own table replaces this default whole.
   defaultNpcLifeStates: NpcLifeStatesDescriptor?,
   --- Mod-wide corpse budget. Omission takes the engine default.
@@ -1870,10 +1990,10 @@ export type ModManifest = {
   presentationTemplates: {PresentationTemplate}?,
   --- Fact-driven passive overlays: one descriptor, or an array with at most one per source kind (`damagedEnemies`, `assistableTeammates`). A repeated kind keeps the first and warns; a malformed descriptor is skipped with a warning. The declaration is host-local: in single player it is local, and in co-op the host selects damaged enemies for every machine while assistable-teammate markers are derived on each machine.
   presentationOverlays: PresentationOverlays?,
-  --- Theme token overrides (colors/fonts/spacing). Optional; merged per-token into the engine default.
+  --- Theme token overrides (colors/fonts/fontWeights/spacing). Optional; merged per-token into the engine default.
   theme: ThemeTokens?,
-  --- Font assets: family name → TTF asset path. Optional; changing custom font assets requires an engine restart.
-  fonts: { [string]: string }?,
+  --- Font files: family name → its files. Optional; changing them requires an engine restart. A family is one path, a map from weight to path, or `{ normal, italic }` with either form on each side; `normal` is required, and style keys never mix with weight keys. These keys name the font, whatever the file says about itself. A bad key inside a family warns and is skipped; a family with no usable upright file warns and is skipped alone.
+  fonts: { [string]: FontFamily }?,
   --- UI images: image name → PNG path relative to the mod root. Optional. Each loads into the UI image registry under its name, so any tree can show it with `Image({ asset: name })` or a `Tree` `background`. Most load at mod init and after a hot reload; an image only loading trees draw (a map's `loadingTree`, `loading.tree`, or your `loadingScreen`) loads in the background while its loading screen shows and is released when the load ends, unless a level's own trees draw it too. Names beginning `engine/` are reserved. A reserved name, a non-string value, a path that leaves the mod, a missing file, or an undecodable PNG warns and skips that entry.
   uiImages: { [string]: string }?,
   --- Mod-wide loading screen. Optional; omission shows the engine fallback loading screen.
@@ -3194,6 +3314,18 @@ export type PresentationOverlay = {
 --- one per source kind.
 export type PresentationOverlays = PresentationOverlay | {PresentationOverlay}
 
+--- Files for one style of a font family: one path, or a map from weight (a whole
+--- number from 1 to 1000) to path. A plain path to a variable file supplies its
+--- whole weight range; a plain path to a static file supplies the one weight that
+--- file declares. A file under a weight key draws only at that weight. Paths are
+--- relative to the mod root.
+export type FontFiles = string | { [number]: string }
+
+--- One font family: the files for its upright style alone, or
+--- `{ normal, italic }`. `normal` is required, and style keys never mix with
+--- weight keys.
+export type FontFamily = FontFiles | { normal: FontFiles, italic: FontFiles? }
+
 --- Crossing condition: fires when the watched slot crosses the threshold in
 --- one direction. Exactly one of `below`/`above` is given. `max` is the
 --- denominator the threshold is a fraction of; omit it for a raw-value
@@ -3505,6 +3637,10 @@ declare function defineMapCatalog(entries: {ModMapEntry}): {ModMapEntry}
 --- returned descriptor may be shared by weapon `placement` fields and
 --- `defineMod({ defaultWeaponPlacement = ... })`; no engine registration occurs.
 declare function defineWeaponPlacement(desc: WeaponPlacementDescriptor): WeaponPlacementDescriptor
+--- Pure identity builder for a reusable first-person motion profile. The
+--- returned descriptor may be shared by weapon `viewmodelMotion` fields and
+--- `defineMod({ defaultViewmodelMotion = ... })`; no engine registration occurs.
+declare function defineViewmodelMotion(desc: ViewmodelMotionDescriptor): ViewmodelMotionDescriptor
 --- Pure identity builder for a trigger-pool declaration returned from a level
 --- or mod manifest. Engine parsing owns arming validation.
 declare function defineTriggerPool(pool: TriggerPoolDescriptor): TriggerPoolDescriptor
@@ -3587,6 +3723,7 @@ export type ModManifestInput = {
   input: ModInput?,
   switching: SwitchingDescriptor?,
   defaultWeaponPlacement: WeaponPlacementDescriptor?,
+  defaultViewmodelMotion: ViewmodelMotionDescriptor?,
   defaultNpcLifeStates: NpcLifeStatesDescriptor?,
   corpses: CorpseBudget?,
   entities: {EntityTypeDescriptor}?,
@@ -3601,7 +3738,7 @@ export type ModManifestInput = {
   presentationTemplates: {PresentationTemplate}?,
   presentationOverlays: PresentationOverlays?,
   theme: ThemeTokens?,
-  fonts: { [string]: string }?,
+  fonts: { [string]: FontFamily }?,
   uiImages: { [string]: string }?,
   loading: ModLoading?,
   maps: {ModMapEntry}?,
@@ -3869,6 +4006,10 @@ export type ThemeTokenTree<Leaf> = { [string]: Leaf | ThemeTokenTree<Leaf> }
 export type ThemeDefinition = {
   color: ThemeTokenTree<ThemeColorValue>?,
   font: ThemeTokenTree<string>?,
+  --- Font weight tokens: whole numbers from 1 to 1000. `regular` (engine default
+  --- 400) draws all text that names no weight; `strong` (700) is the shared name
+  --- for emphasis.
+  fontWeight: ThemeTokenTree<number>?,
   spacing: ThemeTokenTree<number>?,
 }
 --- Runtime-authenticated SDK token records. These Luau aliases are structural
@@ -3876,6 +4017,7 @@ export type ThemeDefinition = {
 --- by `getDesignTokens(theme)`.
 export type ColorToken = { __postretroToken: "color", token: string }
 export type FontToken = { __postretroToken: "font", token: string }
+export type FontWeightToken = { __postretroToken: "fontWeight", token: string }
 export type SpacingToken = { __postretroToken: "spacing", token: string }
 --- Luau cannot express the exact nested token shape derived from a concrete
 --- `defineTheme` argument. This open tree preserves token category safety while
@@ -3884,12 +4026,15 @@ export type DesignTokenTree<Token> = Token & { [string]: DesignTokenTree<Token> 
 export type DesignTokens = {
   color: DesignTokenTree<ColorToken>,
   font: DesignTokenTree<FontToken>,
+  fontWeight: DesignTokenTree<FontWeightToken>,
   spacing: DesignTokenTree<SpacingToken>,
 }
 --- Manifest-compatible flat theme maps returned from `defineTheme`.
 export type DefinedTheme = {
   colors: { [string]: ThemeColorValue },
   fonts: { [string]: string },
+  --- Present only when the theme declares a `fontWeight` group.
+  fontWeights: { [string]: number }?,
   spacing: { [string]: number },
 }
 
@@ -4013,7 +4158,10 @@ export type ReactionHandleRef = { name: string }
 export type WidgetDescriptor = { [string]: any }
 
 --- Props for `Text`. `content` is `LocalizedText`. `fontSize` defaults to 12; `color` to opaque white.
-export type TextProps = { content: LocalizedText, fontSize: number?, color: WidgetColor?, font: FontToken?, bind: TextBindProp?, styleRanges: StyleRangesProp?, id: string?, focusNeighbors: FocusNeighborsProp?, visibleWhen: Predicate?, role: WidgetRole?, mask: boolean? }
+--- `fontWeight` is a token from `getDesignTokens(theme)` or a whole number from 1 to 1000. Prefer a token: a
+--- theme cannot restyle a number. Omitted, the text draws at the theme's `regular` weight. `fontStyle` defaults
+--- to `"normal"`; a family with no italic file draws `"italic"` as its upright file slanted.
+export type TextProps = { content: LocalizedText, fontSize: number?, color: WidgetColor?, font: FontToken?, fontWeight: (FontWeightToken | number)?, fontStyle: ("normal" | "italic")?, bind: TextBindProp?, styleRanges: StyleRangesProp?, id: string?, focusNeighbors: FocusNeighborsProp?, visibleWhen: Predicate?, role: WidgetRole?, mask: boolean? }
 
 --- Props for `Panel`. `bind` is a `PanelBindProp` (color slot).
 export type PanelProps = { fill: WidgetColor, border: BorderProp?, bind: PanelBindProp?, styleRanges: StyleRangesProp?, id: string?, focusNeighbors: FocusNeighborsProp?, visibleWhen: Predicate?, role: WidgetRole? }
@@ -4634,6 +4782,8 @@ export type PostretroModule = {
   defineMapCatalog: typeof(defineMapCatalog),
   --- Pure identity builder for reusable first-person weapon placement data.
   defineWeaponPlacement: typeof(defineWeaponPlacement),
+  --- Pure identity builder for a reusable first-person motion profile.
+  defineViewmodelMotion: typeof(defineViewmodelMotion),
   --- Pure identity builder for trigger-pool declarations returned from level or mod manifests.
   defineTriggerPool: typeof(defineTriggerPool),
   --- Pure state-store builder returning a flattened, frozen schema-keyed handle.

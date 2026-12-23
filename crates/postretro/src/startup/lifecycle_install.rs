@@ -196,6 +196,7 @@ impl App {
         self.life_state_eye = Default::default();
         self.view_feel_followed_pawn = None;
         self.view_feel_descriptor = None;
+        self.viewmodel_motion = Default::default();
         self.retain_active_level_tags_for_install();
         // The host's level, never a backdrop: every frontend menu layer goes
         // before anything reads the presented pose, so the stand-in is what

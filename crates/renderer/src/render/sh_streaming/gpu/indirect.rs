@@ -263,6 +263,24 @@ impl IndirectSparsePlan {
 }
 
 impl StreamingIndirectCompose {
+    #[cfg(test)]
+    pub(super) fn grid_buffer(&self) -> &GpuBuffer {
+        &self.grid_buffer
+    }
+
+    /// Zero every backing its creation left unwritten, before anything
+    /// writes one.
+    pub(super) fn zero_new(&self, writes: &dyn crate::render::queue_writes::QueueWrites) {
+        for buffer in [
+            &self.affinity_offsets,
+            &self.affinity_lights,
+            &self.delta_subblocks,
+            &self.grid_buffer,
+        ] {
+            writes.zero_new_buffer(buffer, 0..buffer.size());
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         device: &GpuDevice,

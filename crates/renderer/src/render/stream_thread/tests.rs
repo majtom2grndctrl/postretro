@@ -153,7 +153,7 @@ fn record(offset: u64, value: u8, len: usize) -> Write {
 fn rig(ctx: &GpuCtx, bound: SliceBound) -> (StreamThread, StreamLanding<u32>, UploadQueue) {
     let thread = StreamThread::spawn(ctx.device.clone()).expect("spawn the stream thread");
     let lane = thread.open_lane(
-        StagingPool::default(),
+        StagingPool::new(&ctx.device),
         bound,
         "stream thread proof",
         postretro_memory::HostRow::new("stream thread proof", "lane scratch"),
@@ -490,7 +490,7 @@ fn handed_off_work_that_panics_fails_its_lane_and_the_thread_lives_on() {
         assert!(landing.request(None, 0).is_err(), "the lane stays failed");
         // The thread still builds for a lane opened after.
         let lane = thread.open_lane(
-            StagingPool::default(),
+            StagingPool::new(&ctx.device),
             bound,
             "stream thread proof",
             postretro_memory::HostRow::new("stream thread proof", "lane scratch"),
@@ -518,7 +518,7 @@ fn a_gone_thread_never_runs_handed_off_work_here() {
     };
     let (thread, mut landing, queue) = rig(&ctx, bound);
     let lane = thread.open_lane(
-        StagingPool::default(),
+        StagingPool::new(&ctx.device),
         bound,
         "stream thread proof",
         postretro_memory::HostRow::new("stream thread proof", "lane scratch"),
@@ -621,7 +621,7 @@ fn discarded_work_drops_on_the_stream_thread() {
     }
     let thread = StreamThread::spawn(ctx.device.clone()).unwrap();
     let lane = thread.open_lane(
-        StagingPool::default(),
+        StagingPool::new(&ctx.device),
         SliceBound {
             bytes: 1,
             copies: 1,

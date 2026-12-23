@@ -12,7 +12,8 @@ use rquickjs::{
 
 use super::data_descriptors::{
     PlayerEventSite, drain_attack_budgets_js, drain_attack_budgets_lua, drain_audio_profile_js,
-    drain_audio_profile_lua, drain_default_weapon_placement_js, drain_default_weapon_placement_lua,
+    drain_audio_profile_lua, drain_default_viewmodel_motion_js, drain_default_viewmodel_motion_lua,
+    drain_default_weapon_placement_js, drain_default_weapon_placement_lua,
     drain_defense_vocabulary_js, drain_defense_vocabulary_lua, drain_faction_sentiment_decay_js,
     drain_faction_sentiment_decay_lua, drain_faction_sentiments_js, drain_faction_sentiments_lua,
     drain_factions_js, drain_factions_lua, drain_fluids_js, drain_fluids_lua, drain_fonts_js,
@@ -342,6 +343,7 @@ fn run_staged_manifest_build(
         input: manifest.input,
         switching: manifest.switching,
         default_weapon_placement: manifest.default_weapon_placement,
+        default_viewmodel_motion: manifest.default_viewmodel_motion,
         default_npc_life_states: manifest.default_npc_life_states,
         corpse_budget: manifest.corpse_budget,
         npc_events: manifest.npc_events,
@@ -675,6 +677,10 @@ fn manifest_from_js_value<'js>(
                 ),
             },
         )?;
+    let default_viewmodel_motion =
+        drain_default_viewmodel_motion_js(&obj).map_err(|e| ScriptError::InvalidArgument {
+            reason: format!("mod-init: `{source_path}` default mod manifest export invalid: {e}"),
+        })?;
     let frontend = drain_frontend_js(&obj, "default mod manifest export").map_err(|e| {
         ScriptError::InvalidArgument {
             reason: format!(
@@ -830,6 +836,7 @@ fn manifest_from_js_value<'js>(
         input,
         switching,
         default_weapon_placement,
+        default_viewmodel_motion,
         default_npc_life_states,
         corpse_budget,
         npc_events,
@@ -1122,6 +1129,10 @@ fn run_staged_mod_init_luau(
             "mod-init: `{source_path}` returned mod manifest `defaultWeaponPlacement` invalid: {e}"
         ),
     })?;
+    let default_viewmodel_motion =
+        drain_default_viewmodel_motion_lua(&table).map_err(|e| ScriptError::InvalidArgument {
+            reason: format!("mod-init: `{source_path}` returned mod manifest invalid: {e}"),
+        })?;
     let frontend = drain_frontend_lua(&table, "returned mod manifest").map_err(|e| {
         ScriptError::InvalidArgument {
             reason: format!(
@@ -1256,6 +1267,7 @@ fn run_staged_mod_init_luau(
         input,
         switching,
         default_weapon_placement,
+        default_viewmodel_motion,
         default_npc_life_states,
         corpse_budget,
         npc_events,
@@ -1326,7 +1338,7 @@ mod weapon_mount_manifest_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data_descriptors::ModThemeTokens;
+    use crate::data_descriptors::{FontFamilyFiles, ModThemeTokens};
     use crate::runtime::{ModBloomProfile, ModBloomResolution, ModLoading, ModRenderProfile};
     use std::collections::BTreeMap;
     use std::time::{Duration, Instant};
@@ -2885,7 +2897,10 @@ mod tests {
             assert_eq!(manifest.ui_trees[0].name, "hud");
             assert!(manifest.ui_trees[0].always_on);
             assert_eq!(manifest.theme.colors["critical"], [1.0, 0.0, 0.0, 1.0]);
-            assert_eq!(manifest.fonts.families["primary"], "fonts/inter.ttf");
+            assert_eq!(
+                manifest.fonts.families["primary"],
+                FontFamilyFiles::single("fonts/inter.ttf")
+            );
         });
     }
 
@@ -3047,7 +3062,10 @@ mod tests {
         assert_eq!(manifest.ui_trees[0].name, "hud");
         assert!(manifest.ui_trees[0].always_on);
         assert_eq!(manifest.theme.colors["critical"], [1.0, 0.0, 0.0, 1.0]);
-        assert_eq!(manifest.fonts.families["primary"], "fonts/inter.ttf");
+        assert_eq!(
+            manifest.fonts.families["primary"],
+            FontFamilyFiles::single("fonts/inter.ttf")
+        );
     }
 
     /// Hot-reload Luau parser skips a malformed `uiTrees` entry.

@@ -1,23 +1,40 @@
 //! How TrenchBroom 2026.2 turns an entity's facing key when it transforms
 //! the entity: `EntityRotation.cpp` (`entityRotationInfo`,
-//! `entityRotation`, `applyEntityRotation`) and `Entity::transform`. A
-//! linked copy carried into a rotated or mirrored instance takes its facing
-//! this way.
+//! `entityRotation`, `applyEntityRotation`) and `Entity::transform`; and
+//! where that puts its `origin`. An entity a motion turns, and a linked copy
+//! carried into a rotated or mirrored instance, take both this way.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 use glam::{DMat3, DVec3};
 
 use crate::map::fgd::{self, ClassKind};
+use crate::map::merge::linked::Motion;
 use crate::map::vm;
 
 const ANGLE: &str = "angle";
 const ANGLES: &str = "angles";
 const MANGLE: &str = "mangle";
 
+/// Where `motion` puts a point entity of `classname` at `origin`: as its
+/// definition box's centre, as `Entity::transform` does. `None` when the
+/// motion turns it and the class's box is unknown.
+pub(crate) fn carried_origin(motion: &Motion, classname: &str, origin: DVec3) -> Option<DVec3> {
+    if motion.is_shift() {
+        return Some(origin + motion.translation);
+    }
+    let class = fgd::engine().class(classname)?;
+    let centre = class.size.map_or(DVec3::ZERO, |(min, max)| {
+        (DVec3::from_array(min) + DVec3::from_array(max)) / 2.0
+    });
+    Some(motion.point(origin + centre) - centre)
+}
+
 /// The facing keys TrenchBroom may rewrite on a transform.
+pub(crate) const FACING_KEYS: [&str; 3] = [ANGLE, ANGLES, MANGLE];
+
 pub(crate) fn is_facing_key(key: &str) -> bool {
-    matches!(key, ANGLE | ANGLES | MANGLE)
+    FACING_KEYS.contains(&key)
 }
 
 /// The value an absent facing key `key` reads as: no turn.
@@ -51,7 +68,8 @@ enum Kind {
 /// `None` when the transform leaves every facing key alone. `Err` when the
 /// rule cannot be pinned for the class: one the engine FGD does not
 /// declare, or one whose model is a Quake `.mdl`; or when a light's
-/// `angle`, which holds a yaw only, would point straight up or down.
+/// `angle`, which holds a yaw only, would point straight up or down; or when
+/// the value it would turn is not finite.
 pub(crate) fn turned(
     classname: &str,
     properties: &[(String, String)],
@@ -116,6 +134,12 @@ pub(crate) fn turned(
         .find(|(name, _)| name == key)
         .map(|(_, value)| value.as_str());
     let rotation = rotation(kind, value);
+    if !rotation.is_finite() {
+        return Err(format!(
+            "its `{key}` holds `{}`, which is not finite, so no turn can carry it; set it first",
+            value.unwrap_or_default()
+        ));
+    }
     let x = (linear * rotation * DVec3::X).normalize();
     let written = match kind {
         Kind::AngleUpDown if x.z > 0.9 => "-1".to_string(),
@@ -350,6 +374,25 @@ mod tests {
         .expect("pinned")
         .expect("turned");
         assert_eq!(value.split(' ').nth(1), Some("270"), "{value}");
+    }
+
+    // Regression: `inf` parsed as a number and was written back as `NaN`.
+    #[test]
+    fn a_facing_that_is_not_finite_refuses_a_turn_and_names_its_key() {
+        for (class, key, value) in [
+            ("light", "angle", "inf"),
+            ("light", "mangle", "nan 0 0"),
+            ("projectile_trap", "angles", "0 1e999 0"),
+            ("player_spawn", "angle", "-inf"),
+        ] {
+            let held = props(&[(key, value)]);
+            for linear in [QUARTER, MIRROR_X] {
+                let refused = turned(class, &held, linear).expect_err(value);
+                assert!(refused.contains(&format!("`{key}`")), "{refused}");
+                assert!(refused.contains(&format!("`{value}`")), "{refused}");
+            }
+            assert_eq!(turned(class, &held, DMat3::IDENTITY), Ok(None));
+        }
     }
 
     #[test]

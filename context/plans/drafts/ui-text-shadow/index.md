@@ -36,7 +36,7 @@ The owner requests a capability: UI text that stays legible with no panel behind
 
 **Non-goals**
 - A second color for the blur: no content asks yet, and one optional field adds it later.
-- Shadows on images, `Glyph` art included, and on bars, rings and panels: art can carry its own outline. Binding or tweening a shadow. A general UI blur. SDF fonts: glyphon keeps drawing every letter.
+- Shadows on images, `Glyph` art included, and on bars, rings and panels: art can carry its own outline. Binding or tweening a shadow: no content asks yet. A general UI blur. SDF fonts: glyphon keeps drawing every letter.
 - `border.texture`, which the renderer ignores today: a separate defect.
 - The high-contrast shadow and player text scale: `E23--accessibility` U2. Its high-contrast set does not list shadows today, so promotion adds the token there. Whichever lands second makes shadows scale with text scale.
 
@@ -89,7 +89,7 @@ An object with a `color` key is a shadow; one without is a group. So `color` is 
 - [ ] Two tightly stacked text rows with shadows keep the first row's letter color where the second row's shadow overlaps them. A panel painted over text still covers its shadow.
 - [ ] `offset` moves the blur and leaves the outline symmetric. A scroll viewport cuts a shadow at its edge.
 - [ ] Halfway through a fade, letter color over a white background matches the same fade without a shadow to within a stated tolerance, one that a shadow at the text's own opacity fails.
-- [ ] Through a fade in sixteen even steps the shadow lightens at every step, and no step removes more than a quarter of its full darkness (O8).
+- [ ] Through a fade in sixteen even steps the shadow lightens at every step until it is too faint for the UI layer to store, never darkens, and no step removes more than a quarter of its full darkness (O8).
 - [ ] A 1 px outline keeps its width and darkness, within a stated tolerance, and meets the drift row's evenness bound at blur 32 as at blur 4.
 - [ ] A text run whose letters fail to prepare draws no shadow either, and both return on the same frame (O4).
 
@@ -105,9 +105,9 @@ An object with a `color` key is a shadow; one without is a group. So `color` is 
 
 **Bounds**
 - [ ] Text that cycles through more masks than the atlas holds never grows it. On every frame, the frame it fills included, the pixels match a fresh pass's render of the same screen to within rounding, an unchanged label beside the cycling text included (O2).
-- [ ] With more live masks than the atlas holds, every letter still draws, the excess draws without shadows, and one warning is logged. While that live set holds, no frame builds a mask, even as other text moves, and the same letters stay shadowed. Shadows return on the frame the live set fits (O1).
+- [ ] With more live masks than the atlas holds, every letter still draws, the excess draws without shadows, and one warning is logged. While that live set holds, no frame builds a mask, even as other text moves, and the same letters stay shadowed. When one text changes and the set still does not fit, only its new letters may build, and no other letter gains or loses a shadow (O9). Shadows return on the frame the live set fits (O1).
 - [ ] On a device whose texture limit is below the atlas size, the atlas takes the limit. The existing text-gate tests pass unchanged, and the overflow rows run on such a device.
-- [ ] Across every allowed blur and outline, at 720p, 1440p and 4K scale, samples per texel stay at or under one named cap, and the shader's loops cannot exceed it.
+- [ ] Across every allowed blur and outline, at 720p, 1440p and 4K scale, samples per texel stay at or under one named cap, and the shader's loops cannot exceed it. At blur 0, outline 1 takes fewer samples than outline 8 at every scale.
 - [ ] A shadow at every limit at once, on the largest dev title size at 4K, draws or falls back as above and never fails device validation.
 - [ ] Shadow textures and buffers appear in the memory ledger under UI, a buffer that grew during play included.
 - [ ] The authoring docs for `textShadow` tell authors to put long passages on a filled container (grep gate).
@@ -116,7 +116,7 @@ An object with a `color` key is a shadow; one without is a group. So `color` is 
 - [ ] Visual, owner: the dev HUD and damage numbers over bright, dark and busy scenes, still, moving and fading; the on-screen keyboard and both fallback menus. The default values are tuned here.
 - [ ] Visual: a 1 px outline looks even at 1280×720 on moving text, and wide outlines have clean corners.
 - [ ] Measure and report: steady combat with damage numbers, before and after: UI stage time and text spans prepared per frame. Record the machine.
-- [ ] Runtime, both the Mac and the Windows box, on the first slice: 40 new glyphs at 4K, first-frame CPU and GPU time with the shadow on and off. Over the checkpoint's limit, the build stops for the owner.
+- [ ] Runtime, both the Mac and the Windows box, on the first slice: 40 new glyphs at 4K, first-frame CPU and GPU time with the shadow on and off. GPU time covers the mask passes and the UI pass alone. Take the median of repeated first frames, each with glyphs not seen before, and record the GPU clock. Over the checkpoint's limit, the build stops for the owner.
 - [ ] Measure and report, on both the Mac and the Windows box, against the same screen with `"none"`: first-frame CPU and GPU time at 4K of the finished 40-glyph screen, of a 1,000-letter mission tracker, and of 300 distinct new glyphs at the widest blur and outline. Report settled UI cost and atlas memory.
 
 ## Path
@@ -127,13 +127,13 @@ Non-binding.
 - Mask key: face and size, blur radius, and the margin the outline needs. The first part is a shaped glyph's cosmic-text `CacheKey` with its subpixel bins zeroed. `FontSystem::generation` moves on font reload.
 - One rule can pick a mask's resolution from its size, blur and outline to hold the sample cap.
 - Sample one mask with a linear filter at the position the letter drew, not where its text is: letters snap to quarter pixels across and whole pixels down (O6).
-- A full atlas can clear and rebuild its live masks. That avoids per-mask eviction, but moves masks under spans the gate skips (O2).
+- A full atlas can clear and rebuild its live masks when they fit. That avoids per-mask eviction, but moves masks under spans the gate skips (O2). When they do not fit, clearing again gains nothing and reshuffles shadows (O9).
 - Scaling shadow opacity by a power of the text's opacity is one way to meet the fade rows.
 - Draw one shadow batch ahead of each `UiDrawCommand::Text` span. That puts every shadow in a run beneath every letter without new pass splits. One quad per glyph samples both channels; two quads would double-darken their overlap. Per-text clips cut the quads, as `text_bounds` does for letters.
 - Existing quad and ring batches re-upload every frame. Shadow instances need the span gate instead: retain them beside `TextSlot` under `SpanKey`. `same_text` and `push_translated_text` destructure `UiText`, so a new field fails to compile until both handle it.
 - Bare-text resolution belongs in the tree build walk (`build_node`), which passes scope down but not fill. `fontWeight` is the precedent from descriptor to theme to `resolve_font_weight`; it differs in that a shadow leaf is an object, so its `readLeaf` must claim it before `flattenThemeGroup` walks it as a group.
 - glyphon already pulls in `etagere` for packing; a direct dependency adds no crate.
-- First slice: the checkpoint above. It tests the cost estimate and the look on moving text, on the real mask path and gate.
+- First slice: the checkpoint above. It tests the cost estimate and the look on moving text, on the real mask path and gate. It needs GPU timing added: the UI pass takes no timestamps today, and offscreen capture returns before the UI records. Where Metal reports timing unsupported, use an Instruments trace (`rendering_pipeline.md` §12).
 - If the CPU limit is what misses, suspect letter rasterization: it is the largest mask work left there.
 - `text.rs`, `draw.rs`, `ui_tree.rs`, `descriptor/widgets.rs` and `sdk/lib/ui/widgets.*` are near or past 800 lines. Put the mask atlas in its own module; split what the change grows.
 

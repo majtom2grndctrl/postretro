@@ -75,7 +75,8 @@ Reclaim means whatever frees room in the shadow atlas.
 | O5 | Two texts share face, size and blur, one with outline 1 and one with outline 8 | same frame; narrow first; wide first; the wide one appears frames later | both outlines draw whole in every order; the pair settles, never rebuilding in turn |
 | O6 | Text drifts slowly on either axis | the letter snaps to a quarter pixel across and a whole pixel down; its shadow is placed on the same frame | the shadow follows where the letter drew, not where the text is; the outline keeps its shape between snaps and moves with each one |
 | O7 | Spaces, empty text, a color-bitmap glyph; blur 0, outline 0, strength 0, each alone and together | one frame, mixed with ordinary letters | a glyph with no pixels builds no mask; blur 0 with an offset draws a hard-edged copy; outline 0 draws no rim; strength 0 leaves only the outline; a color glyph draws with no validation error and neighbors keep their shadows |
-| O8 | Text fades from full to zero | opacity steps down each frame | the shadow darkens nothing at zero, falls at every step, and no single step drops it out |
+| O8 | Text fades from full to zero | opacity steps down each frame | the shadow darkens nothing at zero, falls at every step until it is too faint to store, and no single step drops it out |
+| O9 | Live masks exceed the atlas and stay above it while a counter changes a digit on every frame | full → live set changes → still too large, on consecutive frames | no change reclaims the whole atlas; a letter that stays on screen keeps the shadow it had, or its lack of one; only the new digit may build a mask, and it draws without a shadow if it does not fit |
 
 ## Existing behavior
 - `Text` has no shadow field; every run enters through `UiDrawData::push_text`.

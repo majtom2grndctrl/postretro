@@ -876,7 +876,7 @@ Walkable navigation is baked offline into a `NavMesh` PRL section (SectionId 36)
 
 **Navmesh ↔ collision.** The bake reads the same surface the collision trimesh uses, so it never marks walkable what collision rejects. The navmesh bakes from pre-cut triangles; collision reads the oversize-face cut's coplanar sub-faces. The navmesh **routes** (which regions connect); `CollisionWorld` owns ground height and final movement (agents sweep real static and mover collision along a region path).
 
-**Scope.** One graph per map, one canonical agent. The section records the agent parameters it was baked with (radius, height, step, slope), so multi-agent support is an explicit migration, not a silent reinterpretation.
+**Scope.** One graph per map, one canonical agent. The section records the agent parameters it was baked with (radius, height, step, slope), so multi-agent support is an explicit migration, not a silent reinterpretation. Slope is the first to migrate (decided, not yet built): each region records its steepest walkable face, each NPC applies its own limit at query time, and a new NPC needs no rebake. Radius, height and step stay one per map. `nav_max_slope` becomes the map's ceiling and defaults to 70°, where default footing ends. Neighbouring cells join along a face's rise, so cell size never cuts a ramp. A section without steepness still loads, routes as before and warns to rebake.
 
 **Agent defaults (worldspawn KVPs).**
 

@@ -339,6 +339,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("intensity", "f32", "Linear multiplier on `color` that sets how bright the cast light is. Use a finite number of 0 or greater. Under the default `Linear` falloff, the near-field radiance on a surface is roughly `colorChannel * intensity` (bounded), and a surface blooms once that result exceeds the bloom threshold of 1.0 — so keep `intensity` at about 1.0 or below for a bright glow that does not bloom.")
         .field("falloffRange", "f32", "The distance in metres over which the light attenuates to zero. Use a finite number greater than 0.")
         .field("falloffModel?", "FalloffKind", "How the light attenuates with distance. Optional; defaults to `Linear`. `Linear` — bounded attenuation in `[0, 1]`, the default and least likely to bloom. `InverseDistance` — `1/d` falloff. `InverseSquared` — physically-accurate `1/d²` falloff; unbounded near the source so it blooms easily, use with care on fast or close projectiles.")
+        .field("flicker?", "bool", "When true, pulse the light in step with a model material using emissiveFlicker. The light is steady by default.")
         .finish();
     registry
         .register_type("ProjectileImpactLight")

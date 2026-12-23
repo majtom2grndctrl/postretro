@@ -34,6 +34,7 @@ more cache churn.
    release (`development_guide.md` §3.6). Every other check here builds debug,
    so without this the whole class is invisible until someone builds a release
    binary.
+   Then `cargo check --release -p postretro-engine --features dev-tools,observability,observe-live,capture` — default features hide the code those four gate.
 5. **Crate graph:** `cargo run -p xtask -- crate-graph --check` — fails if the
    committed `context/lib/crate-graph.md` snapshot is stale after an internal
    dependency change.

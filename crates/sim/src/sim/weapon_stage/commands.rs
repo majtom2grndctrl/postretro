@@ -28,7 +28,9 @@ use postretro_combat_model::{
 };
 use postretro_entities::components::billboard_emitter::{BillboardEmitterComponent, LifetimeCurve};
 use postretro_entities::components::inventory::Inventory;
-use postretro_entities::components::light::{LightComponent, LightKind};
+use postretro_entities::components::light::LightComponent;
+#[cfg(test)]
+use postretro_entities::components::light::LightKind;
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::components::player_movement::PlayerMovementComponent;
 use postretro_entities::components::projectile::ProjectileComponent;
@@ -197,25 +199,10 @@ pub fn spawn_projectile(
     };
     let _ = registry.set_component(projectile_id, component);
 
-    if let Some(light) = launch.descriptor.visual.light.clone() {
+    if let Some(light) = launch.descriptor.visual.light.as_ref() {
         let _ = registry.set_component(
             projectile_id,
-            LightComponent {
-                origin: launch.origin.to_array(),
-                light_type: LightKind::Point,
-                intensity: light.intensity,
-                color: light.color,
-                falloff_model: light.falloff_model,
-                falloff_range: light.falloff_range,
-                cone_angle_inner: None,
-                cone_angle_outer: None,
-                cone_direction: None,
-                is_dynamic: true,
-                animated_slot: None,
-                follow_transform: true,
-                carrier: None,
-                animation: None,
-            },
+            LightComponent::for_projectile(launch.origin.to_array(), light),
         );
     }
 
@@ -594,6 +581,7 @@ mod projectile_spawn_tests {
                 intensity: 2.5,
                 falloff_range: 6.0,
                 falloff_model: postretro_foundation::FalloffKind::InverseDistance,
+                flicker: true,
             }),
             impact_light: None,
         };
@@ -613,6 +601,20 @@ mod projectile_spawn_tests {
         assert_eq!(light.light_type, LightKind::Point);
         assert!(light.is_dynamic);
         assert!(light.follow_transform);
+        let pulse = light
+            .animation
+            .as_ref()
+            .expect("the projectile light flickers");
+        assert_eq!(pulse.period_ms, 1000.0);
+        assert_eq!(pulse.play_count, None);
+        assert!(
+            pulse
+                .brightness
+                .as_ref()
+                .unwrap()
+                .iter()
+                .any(|&sample| sample < 0.25)
+        );
         assert!(Vec3::from_array(light.origin).distance(Vec3::new(1.0, 2.0, 3.0)) <= 1.0e-6);
         assert!(Vec3::from_array(light.color).distance(Vec3::new(0.2, 0.7, 1.0)) <= 1.0e-6);
         assert!((light.intensity - 2.5).abs() <= f32::EPSILON);

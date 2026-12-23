@@ -115,7 +115,7 @@ impl Rig {
         let queue = UploadQueue::new(&ctx.device, ctx.queue.clone(), true);
         let thread = StreamThread::spawn(ctx.device.clone()).expect("spawn the stream thread");
         let mut pools = build_pools(&ctx, &section);
-        pools.attach_stream(&thread);
+        pools.attach_stream(&ctx.device, &thread);
         Some(Self {
             ctx,
             queue,

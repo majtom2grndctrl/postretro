@@ -562,8 +562,12 @@ impl ShVolumeResources {
                 cfg!(any(test, feature = "dev-tools")),
             );
             ledger.record_texture(total_allocation, &indirect_sources, false, indirect_state);
-            total_atlas_texture =
-                create_total_atlas_texture(device, total_allocation, "SH Total Octahedral Atlas");
+            total_atlas_texture = create_total_atlas_texture(
+                device,
+                queue,
+                total_allocation,
+                "SH Total Octahedral Atlas",
+            );
             let moments = pack_probe_depth_moments(
                 &sec.probes,
                 sec.grid_dimensions,
@@ -604,6 +608,7 @@ impl ShVolumeResources {
             ledger.record_texture(total_allocation, &indirect_sources, false, indirect_state);
             total_atlas_texture = create_total_atlas_texture(
                 device,
+                queue,
                 total_allocation,
                 "SH Total Octahedral Atlas Dummy",
             );

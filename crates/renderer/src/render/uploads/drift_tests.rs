@@ -39,7 +39,7 @@ fn renderer_direct_uploads_and_submissions_have_lifecycle_owners() {
 }
 
 #[test]
-fn renderer_uses_only_the_shared_staging_pool() {
+fn renderer_maps_staging_only_in_the_frames_pool_and_the_upload_threads_blocks() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let (_, errors) = scan(&load_sources(&root));
     assert!(
@@ -47,6 +47,173 @@ fn renderer_uses_only_the_shared_staging_pool() {
         "upload mechanism drift:\n{}",
         errors.join("\n")
     );
+}
+
+/// Every function of the renderer's that writes on the raw queue itself (not
+/// through glyphon or egui, both the frame's), and the method: the raw
+/// queue's own router, the frame writer's direct paths, and those that take
+/// the queue the main thread alone holds.
+const MAIN_THREAD_RAW_WRITES: [(&str, &str, &str, &str); 8] = [
+    (
+        "render/mesh_pass/frame_upload.rs",
+        "MeshPass",
+        "upload_identity_palette",
+        "write_buffer",
+    ),
+    (
+        "render/queue_writes.rs",
+        "Queue",
+        "write_buffer",
+        "write_buffer",
+    ),
+    (
+        "render/queue_writes.rs",
+        "Queue",
+        "write_texture",
+        "write_texture",
+    ),
+    (
+        "render/splash_pass.rs",
+        "BootSplashPass",
+        "encode",
+        "write_buffer",
+    ),
+    (
+        "render/splash_pass.rs",
+        "BootSplashPass",
+        "install_logo",
+        "write_texture",
+    ),
+    ("render/ui/mod.rs", "", "upload_ui_texture", "write_texture"),
+    (
+        "render/uploads/mod.rs",
+        "UploadQueue",
+        "direct_write_buffer",
+        "write_buffer",
+    ),
+    (
+        "render/uploads/mod.rs",
+        "UploadQueue",
+        "write_texture_mip",
+        "write_texture",
+    ),
+];
+
+// A raw write on the upload thread stalls frames: a texture's holds wgpu's
+// pending-writes lock, which every submit takes, while it allocates and
+// copies, and a buffer's leaves staging for a frame's submit to free. So the
+// raw-queue sites are the main thread's own, by name.
+#[test]
+fn raw_queue_writes_stay_on_the_main_thread() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let (sites, _) = scan(&load_sources(&root));
+    let mut raw: Vec<_> = sites
+        .iter()
+        .filter(|site| site.receiver == Receiver::RawQueue && site.method != "submit")
+        .map(|site| {
+            (
+                site.path.as_str(),
+                site.owner.as_str(),
+                site.function.as_str(),
+                site.method.as_str(),
+            )
+        })
+        .collect();
+    raw.sort_unstable();
+    raw.dedup();
+    assert_eq!(raw, MAIN_THREAD_RAW_WRITES);
+}
+
+// Regression: a write method passed as a value, not called, went unseen.
+#[test]
+fn drift_scanner_reports_write_methods_taken_as_values() {
+    let (sites, mechanisms) = scan(&fixture(
+        r#"
+        fn copy(queue: &wgpu::Queue) {
+            let write = wgpu::Queue::write_texture;
+            each(queue, wgpu::Queue::write_buffer);
+        }
+        fn staged() { each(UploadQueue::write_buffer); }
+        fn bare() { each(write_texture); }
+        impl Writer { fn own(&self) { each(Self::write_buffer); } }
+        fn qualified(queue: &wgpu::Queue) {
+            each(<wgpu::Queue>::write_texture);
+            <wgpu::Queue>::write_texture(queue, target, bytes, layout, size);
+        }
+    "#,
+    ));
+    assert_eq!(
+        sites
+            .iter()
+            .map(|site| (site.method.as_str(), &site.receiver))
+            .collect::<Vec<_>>(),
+        vec![
+            ("write_texture", &Receiver::RawQueue),
+            ("write_buffer", &Receiver::RawQueue),
+            ("write_buffer", &Receiver::UploadQueue),
+            ("write_buffer", &Receiver::Named("Writer".into())),
+            ("write_texture", &Receiver::RawQueue),
+            ("write_texture", &Receiver::RawQueue),
+        ]
+    );
+    assert_eq!(violations(&sites).len(), 5, "all but the frame writer's");
+    assert!(mechanisms.is_empty());
+}
+
+#[test]
+fn drift_scanner_admits_mapped_staging_only_in_its_owners() {
+    let scan_at = |path: &str, usage: &str, mapped: &str| {
+        let source = format!(
+            "fn make(device: &GpuDevice) {{
+                device.new_buffer(&wgpu::BufferDescriptor {{
+                    usage: {usage},
+                    mapped_at_creation: {mapped},
+                    ..descriptor
+                }});
+            }}"
+        );
+        let sources = vec![Source {
+            path: path.into(),
+            syntax: syn::parse_file(&source).unwrap(),
+        }];
+        scan(&sources).1
+    };
+    let staging = "wgpu::BufferUsages::COPY_SRC | extra";
+    for owner in STAGING_OWNERS {
+        assert!(scan_at(owner, staging, "true").is_empty(), "{owner}");
+    }
+    let sibling = "render/upload_writes/zeroing.rs";
+    for mapped in ["true", "should_map"] {
+        assert_eq!(scan_at(sibling, staging, mapped).len(), 1, "{mapped}");
+    }
+    assert!(scan_at(sibling, staging, "false").is_empty());
+    // wgpu stages what a buffer with no mappable usage was given mapped.
+    let uniform = "wgpu::BufferUsages::UNIFORM";
+    assert_eq!(scan_at(sibling, uniform, "true").len(), 1);
+    let inherited = "fn make(device: &GpuDevice) {
+        device.new_buffer(&wgpu::BufferDescriptor { usage, ..descriptor });
+    }";
+    assert_eq!(scan(&fixture(inherited)).1.len(), 1);
+}
+
+// Regression: staging filled at its creation named no mapping and went unseen.
+#[test]
+fn drift_scanner_reports_a_buffer_created_with_contents_only_to_copy_out() {
+    let mechanisms = |usage: &str| {
+        let source = format!(
+            "fn make(device: &GpuDevice) {{
+                device.new_buffer_init(&wgpu::util::BufferInitDescriptor {{
+                    label: None,
+                    contents,
+                    usage: {usage},
+                }});
+            }}"
+        );
+        scan(&fixture(&source)).1.len()
+    };
+    assert_eq!(mechanisms("wgpu::BufferUsages::COPY_SRC"), 1);
+    let read_back = "wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC";
+    assert_eq!(mechanisms(read_back), 0);
 }
 
 fn fixture(source: &str) -> Vec<Source> {
@@ -320,7 +487,7 @@ fn drift_scanner_restores_staged_receivers_between_match_arms_and_if_branches() 
 #[test]
 fn drift_scanner_admits_only_the_upload_thread_flush_and_its_job_queue() {
     let sources = vec![Source {
-        path: "render/upload_thread.rs".into(),
+        path: "render/upload_writes.rs".into(),
         syntax: syn::parse_file(
             r#"
             fn flush_staged_writes(queue: &wgpu::Queue) { queue.submit(std::iter::empty()); }
@@ -340,17 +507,20 @@ fn drift_scanner_admits_only_the_upload_thread_flush_and_its_job_queue() {
 }
 
 #[test]
-fn drift_scanner_classifies_routed_writes_and_admits_only_the_metered_writer() {
+fn drift_scanner_admits_no_raw_write_in_the_upload_threads_writer() {
     let parse = |source: &str| syn::parse_file(source).unwrap();
     let sources = vec![
         Source {
-            path: "render/upload_thread.rs".into(),
+            path: "render/upload_writes.rs".into(),
             syntax: parse(
                 r#"
                 struct ChunkedWrites { queue: wgpu::Queue }
                 impl QueueWrites for ChunkedWrites {
                     fn write_buffer(&self, b: &wgpu::Buffer, o: u64, d: &[u8]) {
                         self.queue.write_buffer(b, o, d);
+                    }
+                    fn write_texture(&self, t: Info, d: &[u8]) {
+                        self.queue.write_texture(t, d, l, s);
                     }
                 }
                 struct Other { queue: wgpu::Queue }
@@ -376,18 +546,15 @@ fn drift_scanner_classifies_routed_writes_and_admits_only_the_metered_writer() {
         vec![
             &Receiver::RawQueue,
             &Receiver::RawQueue,
+            &Receiver::RawQueue,
             &Receiver::Named(QUEUE_WRITES.into()),
             &Receiver::Named(QUEUE_WRITES.into()),
         ]
     );
-    assert_eq!(
-        direct_class(&sites[0]),
-        Some("off-main build write (metered, chunked submits)")
-    );
     let errors = violations(&sites);
     assert_eq!(
         errors.len(),
-        3,
-        "only the metered writer is classified; a routed write still needs its own lifecycle class: {errors:?}"
+        5,
+        "the writer stages everything, and a routed write still needs its own lifecycle class: {errors:?}"
     );
 }

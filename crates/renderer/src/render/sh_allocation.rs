@@ -254,7 +254,7 @@ pub(super) fn indirect_total_atlas_allocation(
     layer_count: u32,
     include_copy_src: bool,
 ) -> TextureAllocation {
-    let mut usage = wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING;
+    let mut usage = composed_texture_usage();
     if include_copy_src {
         usage |= wgpu::TextureUsages::COPY_SRC;
     }
@@ -375,10 +375,18 @@ pub(super) fn direct_composed_atlas_allocation(
     )
 }
 
-/// Compose writes, consumers sample. Test and dev-tools builds may also read
-/// a direct atlas back, as the indirect total atlas allows.
+/// A texture a compose pass writes and consumers sample: a copy target too,
+/// since the upload thread zeroes it ahead of both.
+fn composed_texture_usage() -> wgpu::TextureUsages {
+    wgpu::TextureUsages::STORAGE_BINDING
+        | wgpu::TextureUsages::TEXTURE_BINDING
+        | wgpu::TextureUsages::COPY_DST
+}
+
+/// Test and dev-tools builds may also read a direct atlas back, as the
+/// indirect total atlas allows.
 fn direct_composed_atlas_usage() -> wgpu::TextureUsages {
-    let usage = wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING;
+    let usage = composed_texture_usage();
     if cfg!(any(test, feature = "dev-tools")) {
         usage | wgpu::TextureUsages::COPY_SRC
     } else {
@@ -404,7 +412,7 @@ pub(super) fn billboard_scatter_composed_allocation(
     billboard_scatter_volume_allocation(
         ShAllocationKind::BillboardDirectScatterComposedVolume,
         grid_dimensions,
-        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+        composed_texture_usage(),
     )
 }
 

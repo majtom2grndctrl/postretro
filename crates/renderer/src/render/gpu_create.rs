@@ -1,6 +1,6 @@
 // GPU creation chokepoint: every renderer buffer, texture, query set, bind group and pipeline;
 // counted per thread, buffers, textures and query sets recorded in the device's memory ledger,
-// initial data metered on the upload thread.
+// initial data staged by the upload thread's own writer there.
 // See: context/plans/done/level-load-pipeline/index.md (Acceptance, Off the main thread)
 //      context/lib/rendering_pipeline.md §12 (Memory Accounting)
 
@@ -13,7 +13,7 @@ use super::gpu_device::GpuDevice;
 use super::gpu_tracked::{GpuBuffer, GpuQuerySet, GpuTexture, Tracked};
 use super::queue_writes::QueueWrites;
 use super::texture_bytes::texture_bytes;
-use super::upload_thread::meter_initial_buffer_data;
+use super::upload_writes::thread_writer;
 
 /// Bytes one query occupies in a query set: a 64-bit timestamp or occlusion
 /// count.
@@ -75,9 +75,9 @@ fn count(bump: impl FnOnce(&mut GpuCreationCounts)) {
 }
 
 /// The renderer's only way to create the counted kinds. Each method counts on
-/// the calling thread, meters any initial data it stages on the queue (see
-/// [`super::upload_thread::UPLOAD_SUBMIT_CHUNK_BYTES`] for what the upload
-/// thread meters), then calls the matching `wgpu` method unchanged.
+/// the calling thread, then calls the matching `wgpu` method. Only initial
+/// data differs: a buffer's contents go through the upload thread's writer
+/// there, and a texture's data through the caller's writer.
 ///
 /// Buffers, textures and query sets come back tracked: each enters its
 /// device's memory ledger with no action by its owner, under the family scope
@@ -86,13 +86,16 @@ fn count(bump: impl FnOnce(&mut GpuCreationCounts)) {
 /// the level-load pipeline's commit-frame gates read.
 pub(crate) trait GpuCreate {
     fn new_buffer(&self, desc: &wgpu::BufferDescriptor) -> GpuBuffer;
-    /// Its contents are staged on the queue's pending writes, so they ride
-    /// the next submit like a queued write. On the upload thread they are
-    /// metered into its submit chunk first (`meter_initial_buffer_data`);
-    /// elsewhere they are not metered.
+    /// On the upload thread its contents are staged like any of the thread's
+    /// writes, which adds `COPY_DST`, and go out with the job's own flush: a
+    /// buffer made after it, as the result is delivered, reads zero.
+    /// Elsewhere wgpu stages them, they ride the next submit like a queued
+    /// write, and a later submit frees that staging.
     fn new_buffer_init(&self, desc: &wgpu::util::BufferInitDescriptor) -> GpuBuffer;
     fn new_texture(&self, desc: &wgpu::TextureDescriptor) -> GpuTexture;
-    /// Its initial data is a queued write, metered through `queue`.
+    /// Its initial data is written through `queue`, a mip of a layer at a
+    /// time, so the upload thread stages it like any texture write. Adds
+    /// `COPY_DST`, as `wgpu`'s `create_texture_with_data` does.
     fn new_texture_with_data(
         &self,
         queue: &dyn QueueWrites,
@@ -144,6 +147,61 @@ fn track_texture(
     Tracked::new(texture, entry)
 }
 
+/// Write `data`, every mip of every layer tightly packed in `order`, to a new
+/// texture. A mip smaller than a texel block holds one whole block.
+fn write_initial_data(
+    writes: &dyn QueueWrites,
+    texture: &wgpu::Texture,
+    order: wgpu::util::TextureDataOrder,
+    data: &[u8],
+) {
+    let format = texture.format();
+    let (block_width, block_height) = format.block_dimensions();
+    let block_bytes = format
+        .block_copy_size(None)
+        .expect("a texture created with data has one aspect");
+    let layers = match texture.dimension() {
+        wgpu::TextureDimension::D3 => 1,
+        _ => texture.depth_or_array_layers(),
+    };
+    let mips = texture.mip_level_count();
+    let mut start = 0;
+    for index in 0..layers * mips {
+        let (layer, mip) = match order {
+            wgpu::util::TextureDataOrder::LayerMajor => (index / mips, index % mips),
+            wgpu::util::TextureDataOrder::MipMajor => (index % layers, index / layers),
+        };
+        let mut size = texture.size().mip_level_size(mip, texture.dimension());
+        if texture.dimension() != wgpu::TextureDimension::D3 {
+            size.depth_or_array_layers = 1;
+        }
+        let size = size.physical_size(format);
+        let bytes_per_row = size.width / block_width * block_bytes;
+        let rows = size.height / block_height;
+        let bytes = bytes_per_row as usize * rows as usize * size.depth_or_array_layers as usize;
+        writes.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: mip,
+                origin: wgpu::Origin3d {
+                    x: 0,
+                    y: 0,
+                    z: layer,
+                },
+                aspect: wgpu::TextureAspect::All,
+            },
+            &data[start..start + bytes],
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(bytes_per_row),
+                rows_per_image: Some(rows),
+            },
+            size,
+        );
+        start += bytes;
+    }
+}
+
 impl GpuCreate for GpuDevice {
     fn new_buffer(&self, desc: &wgpu::BufferDescriptor) -> GpuBuffer {
         count(|counts| counts.buffers += 1);
@@ -152,11 +210,17 @@ impl GpuCreate for GpuDevice {
 
     fn new_buffer_init(&self, desc: &wgpu::util::BufferInitDescriptor) -> GpuBuffer {
         count(|counts| counts.buffers += 1);
-        // wgpu maps the buffer at creation, copies the contents and, for a
-        // usage that cannot map, stages them on the queue's pending writes at
-        // unmap: queue-write bytes the upload thread's chunk must count.
-        meter_initial_buffer_data(desc.contents.len() as u64);
-        track_buffer(self, self.create_buffer_init(desc), desc.label)
+        let Some(writes) = thread_writer() else {
+            return track_buffer(self, self.create_buffer_init(desc), desc.label);
+        };
+        let buffer = self.create_buffer(&wgpu::BufferDescriptor {
+            label: desc.label,
+            size: (desc.contents.len() as u64).next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT),
+            usage: desc.usage | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        writes.write_contents(&buffer, desc.contents);
+        track_buffer(self, buffer, desc.label)
     }
 
     fn new_texture(&self, desc: &wgpu::TextureDescriptor) -> GpuTexture {
@@ -171,13 +235,12 @@ impl GpuCreate for GpuDevice {
         order: wgpu::util::TextureDataOrder,
         data: &[u8],
     ) -> GpuTexture {
-        count(|counts| counts.textures += 1);
-        let queue = queue.queue_for_initial_data(data.len() as u64);
-        track_texture(
-            self,
-            self.create_texture_with_data(queue, desc, order, data),
-            desc,
-        )
+        let texture = self.new_texture(&wgpu::TextureDescriptor {
+            usage: desc.usage | wgpu::TextureUsages::COPY_DST,
+            ..desc.clone()
+        });
+        write_initial_data(queue.initial_data_writes(), &texture, order, data);
+        texture
     }
 
     fn new_query_set(&self, desc: &wgpu::QuerySetDescriptor) -> GpuQuerySet {

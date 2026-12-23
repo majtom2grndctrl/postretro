@@ -24,6 +24,7 @@ pub(crate) mod span_fill;
 pub(crate) mod staged_uploads;
 pub(crate) mod staging_pool;
 pub(crate) mod stream_landing;
+pub(crate) mod surplus_staging;
 #[cfg(test)]
 pub(crate) mod work_counters;
 #[cfg(feature = "dev-tools")]
@@ -130,6 +131,7 @@ impl UploadQueue {
             enabled: Cell::new(enabled),
             batch: RefCell::new(StagedUploads::default()),
             pool: RefCell::new(StagingPool::bounded(
+                device,
                 FRAME_STAGING_MIN_BYTES,
                 FRAME_STAGING_MAX_BYTES,
                 FRAME_STAGING_MAX_BUFFERS,

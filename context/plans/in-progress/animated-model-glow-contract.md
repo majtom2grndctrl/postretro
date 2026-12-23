@@ -1,0 +1,140 @@
+# Animated Model Glow — Design Contract
+
+Branch `animated-model-glow`, from `main` at `f802b3cde`. Every agent reads this first, then its brief.
+
+## Goal
+
+A model's glow tells a player what a weapon or NPC is doing. Scripts declare it: a steady level, a pulse, a flicker, a curve, or a level that follows a weapon's heat, charge or cell. An animation state can carry its own glow. Every animated glow passes the photosensitivity limiter. The rocket's one-off flicker retires into this system.
+
+## Decisions
+
+Owner, 2026-12-23, unless marked *session*.
+
+1. **Glow is declared in script, not in the glTF.** `glow` sits on `mesh`, on each `mesh.animations` state, on `weapon`, and on a projectile's `model` body. The glTF keeps `extras.emissive`: the authored strength that glow multiplies.
+2. **One glow per drawn model, per instance.** It scales every material of that instance alike. Two instances of one model animate independently.
+3. **The rocket's implementation retires in full.** No alias, no fallback. See Retired, below.
+4. **The rocket's UV ripple goes too** (*session*; reverses what the owner was told on 2026-12-23). It moves the glow ±6% at 11 Hz per texel. Keeping it keeps the material flag, uniform word and shader clock that decision 3 retires, and the limiter cannot see variation inside a texture.
+5. **A projectile's light can follow its body's glow.** `light.followGlow: true` multiplies the light's authored intensity by the presented glow strength, after the limiter. Colour stays the light's own. Only a `model` body with a `glow` can be followed.
+6. **An animation state's glow replaces the mesh's glow while that state is current.** The state is already on every peer, so this adds nothing to the wire.
+7. **Other characters' weapon state does not cross the wire here.** The owner made it conditional on scope. It needs a field beside the record the weapon-clips brief reserves, and NPC weapon state lives only on the host. It becomes its own brief.
+   - One function answers "what are this holder's heat, charge and cell for this weapon?". That brief supplies its missing answers and changes nothing else in this system.
+   - A machine that runs the simulation answers for every holder, NPCs included. A connected client answers for its own pawn only.
+   - An unanswered value shows the glow at rest: `cold`, `idle`, `full`.
+8. **`charge` is a held shot; `cell` is the battery** (*session*). Both drive glow, under separate names.
+
+## Scripting surface
+
+```ts
+// Proposed design
+import { glow } from "postretro";
+
+glow.steady({ strength, color? })
+glow.pulse({ min, max, periodMs, color? })
+glow.flicker({ min, max, rate, color? })
+glow.curve({ periodMs, strength: [..], playCount?, color? })
+
+// `weapon.glow` only. Each level is { strength, color? }.
+glow.byHeat({ cold, hot, overheated? })  // overheated: any glow from the first group
+glow.byCharge({ idle, full })
+glow.byCell({ empty, full })
+```
+
+The Luau mirror has the same names, fields and defaults. Samples come from the shared pulse and flicker shapes that emissive volumes use; do not write a third copy.
+
+| Rule | Value |
+|---|---|
+| `strength`, `min`, `max`, samples | Finite, ≥ 0, a multiplier on `extras.emissive`. The product clamps at `EMISSIVE_VALUE_CEILING` |
+| `color` | Linear, three channels in `[0, 1]`; default white |
+| `periodMs`, `rate` | Finite, > 0 |
+| `playCount` | Absent loops. A finite count settles on the last sample |
+| Weapon-state glow outside `weapon.glow` | Rejected at parse |
+| `byHeat` without a heat resource, `byCell` without a cell | Rejected at parse |
+| `byCharge` where no lane of the weapon or its modes charges | Rejected at parse |
+| `followGlow` on a sprite body, or a body without `glow` | Rejected at parse |
+| Unknown keys | Rejected |
+| `glow` on a model whose materials have no glow | Warns once per model per level; draws nothing |
+
+## Invariants
+
+- **No declared glow, no change.** Such an instance draws byte for byte as before. "Declared at strength 0" and "not declared" are different states on the GPU.
+- **The instance record stays 80 bytes.** Glow fits the spare bits of its trailing vector. The skinned mesh, depth and ghost shaders share the record; the ghost look keeps its own packing. No new binding.
+- **Linear interpolation.** Heat fraction is heat ÷ `overheatAt`, cell is charge ÷ capacity, charge is the HUD's held fraction. Strength and colour each interpolate linearly between the two levels.
+- **`overheated` plays while the overheat latch holds**, not while the fraction is 1. Without it, the `cold`–`hot` blend continues as the weapon cools.
+- **Clock.** Curves run on the animation clock that poses use. Looping curves take a per-instance phase. A finite curve starts at spawn. A state's glow starts when the state is entered, looping or not, and takes no phase.
+- **Order.** Glow resolves once a frame, after animation stamps resolve and before the light bridge packs, so a following light and its body show one value.
+- **Who glows with what.**
+  - Body: current state's glow, else `mesh.glow`, else none.
+  - A mounted, holstered or first-person weapon: its `weapon.glow`, else none.
+  - A weapon entity lying in the world: its `mesh.glow`, else its `weapon.glow` at rest.
+  - Base attachments and worn gear: none.
+- **A mount knows its weapon.** An attachment that came from a weapon mount records which weapon. Two weapons that share a socket and model still count as a change. Each peer derives it; it never persists or replicates.
+- **Limiter** (`rendering_pipeline.md` §7.8).
+  - One clamp per glowing instance, keyed by that instance. The first-person and third-person copies of a weapon hold separate clamps.
+  - Every declared glow is limited each frame, drawn or not.
+  - The judged input follows emissive volumes: strength × the luminance of the mean glow colour, capped at 1, on the model's brightest material, with the tint applied to the colour. The mean is taken over non-black texels at full resolution. One function computes it for the bake and the model loader.
+  - It uses the ghosts' presented-frame time, enable flag and unpresented-frame merge. Capture bypasses it.
+  - Scripts and gameplay never read a limited value.
+- **Presentation only.** `glow` and `followGlow` follow `viewmodelMotion`: absent from the wire, the tuning payload and the mod digest. No replicated light intensity changes. Neither version constant moves.
+- **Hot reload.** `weapon.glow` applies live. `mesh.glow` and a state's glow wait for the next level load, as the rest of `mesh` does.
+- **Layering.** `layering_invariants_hold`. Evaluation and clamping live in `render-cpu`, which stays free of wgpu.
+- **No steady-state allocation** on the frame path. No `unsafe`.
+
+## Retired
+
+Removed with their tests, docs and library text:
+
+- `extras.emissiveFlicker` and its parser. A glTF that still carries the key gets a warning that names `glow`.
+- The flicker flag on submeshes, material identity and the model uniform; its shader branch.
+- `ProjectileLight.flicker` and the hand-written exhaust pulse sampler.
+
+Kept, because nothing here replaces them: the rocket's model, textures and smoke, and the shared constructor that builds a projectile's light for local shots and observers. The rocket declares its old pulse as a `glow.curve` in dev content, and its light follows.
+
+## Tracks
+
+Sequential on this branch, one build at a time.
+
+| Track | Owns | Model |
+|---|---|---|
+| 1. Surface | `foundation`, `entities` descriptors, `scripting-core`, typedefs, `sdk/`, mod digest and tuning strip | opus |
+| 2. Glow and limiter | `render-cpu` evaluation, packing and clamp; the shared mean-colour function; `renderer` instance record and mesh shader; retiring the flicker in `model`, `render-cpu`, `renderer` | opus |
+| 3. Wiring | `postretro` frame order, weapon-state lookup, mount identity, first person, projectile light; rocket and dev content | opus |
+| 4. Prose and proof | `docs/`, `context/lib/`, proof capture, roadmap, the follow-up brief's seed | orchestrator |
+
+Compile-forced edits outside a row are allowed and reported. New work lands in new modules, never appended to a file past the size threshold (`development_guide.md` §2).
+
+## Acceptance
+
+Record test counts. A filter matching nothing prints `0 passed` and exits `ok`.
+
+| Track | Check | Expected |
+|---|---|---|
+| 1 | Descriptor tests, both runtimes | Every form parses alike from TypeScript and Luau. Each rejection rule refuses its case and permits the nearest legal one |
+| 1 | Typedef snapshots; `sdk` type tests | Pass. `byHeat` on `mesh.glow` is a type error |
+| 1 | Digest and tuning tests | Peers that differ only in `glow` or `followGlow` agree |
+| 2 | `cargo test -p postretro-render-cpu --lib glow` | Interpolation at 0, ½ and 1; latch on and off; finite curve settles; phase separates two instances; strength 0 differs from undeclared |
+| 2 | Limiter tests, with the independent transition counter | A full-swing flicker presents at most 3 flashes in any second at 30, 60 and 240 Hz. A slow pulse passes unchanged. Limiter off passes all. A failed frame restores every clamp. A despawned key is dropped |
+| 2 | GPU frame test | Undeclared is byte-identical to before. Declared scales and tints the glow alone, and the highlight-free target matches |
+| 2 | `cargo test -p postretro-renderer dx12_fxc -- --ignored`; `pipeline_budget` | Pass, limits unedited |
+| 2 | `git grep -n -i -E 'emissive_?flicker\|exhaust_pulse' -- crates sdk docs content` | Only the retired-key warning and its test, once track 3 lands |
+| 3 | Weapon-state lookup | Host answers for local, remote and NPC holders. A client answers for its own pawn, and gives rest for others |
+| 3 | Mounts | A switch between two weapons that share a model changes the glow on that frame |
+| 3 | State glow | Starts on entry, ends on exit, restarts on re-entry; falls back to `mesh.glow` |
+| 3 | Projectile | Light intensity equals authored × presented strength on the same frame, on the host and an observer |
+| 3 | Rocket, limiter on and off | Both glow series reported. Any softening is stated, not tuned away |
+| 1–3 | `cargo test -p xtask layering_invariants_hold` | Pass |
+| 4 | Capture: two NPCs out of phase, and a prop at two times | Opened and looked at |
+
+**Manual, owner or a windowed run:** a hot, overheated and charging weapon in first person, bloom included, since capture excludes the viewmodel; the rocket in flight with its light; reduced flashing on and off.
+
+## Non-goals
+
+- Replicating heat, charge or cell to observers: the follow-up brief.
+- Changing glow from a running script or reaction.
+- Separate glow for parts of one model. Every shipped weapon has one material.
+- Glow that lights the world, apart from `followGlow`.
+- Glow on ghosts, which draw unlit.
+- The limiter gaps `E23--photosensitivity-source-floor` owns: colour-only strobes, budgets shared across sources, and a strobe made by swapping weapons.
+
+## Open questions
+
+None.

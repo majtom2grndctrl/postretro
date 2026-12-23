@@ -729,9 +729,7 @@ fn conditioned_resync_repoints_immediately_without_lower_or_raise() {
             .unwrap();
     }
     fixture.idle(90, 10);
-    fixture.declare_switch(1, 100);
-    fixture.correct_switch_origin(1);
-    fixture.unsent_switches.get_mut(&100).unwrap().kind = wire::SwitchDeclarationKind::Resync;
+    fixture.declare_switch(SwitchDeclaration::resync(1), 100);
     fixture.step(100, neutral());
     fixture.idle(101, 100);
     fixture.assert_settled_selection(1, &["switch-origin", "switch-target"]);
@@ -910,11 +908,32 @@ fn conditioned_outgoing_start_during_lower_is_refused_and_death_keeps_repoint() 
 
 #[path = "switch_timing_boundaries.rs"]
 mod boundaries;
+#[path = "switch_timing_declared.rs"]
+mod declared;
+#[path = "switch_timing_latched.rs"]
+mod latched;
 #[path = "switch_timing_lifecycle.rs"]
 mod lifecycle;
 #[path = "switch_timing_ordering.rs"]
 mod ordering;
-
+#[path = "switch_timing_refused.rs"]
+mod refused;
+#[path = "switch_timing_shipped.rs"]
+mod shipped;
+#[path = "switch_timing_speed.rs"]
+mod speed;
+#[path = "switch_timing_speed_agreement.rs"]
+mod speed_agreement;
+#[path = "switch_timing_speed_bandwidth.rs"]
+mod speed_bandwidth;
+#[path = "switch_timing_speed_delivery.rs"]
+mod speed_delivery;
+#[path = "switch_timing_speed_fixture.rs"]
+mod speed_fixture;
+#[path = "switch_timing_speed_latched.rs"]
+mod speed_latched;
+#[path = "switch_timing_speed_lifecycle.rs"]
+mod speed_lifecycle;
 #[path = "switch_timing_teardown.rs"]
 mod teardown;
 

@@ -366,6 +366,7 @@ fn enemy_descriptor(class: &str) -> EntityTypeDescriptor {
         emitter: None,
         movement: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: Some(MeshDescriptor {
             model: "decraniated".to_string(),
@@ -520,6 +521,7 @@ fn prop_descriptor(class: &str) -> EntityTypeDescriptor {
         emitter: None,
         movement: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: Some(MeshDescriptor {
             model: "crate_mesh".to_string(),

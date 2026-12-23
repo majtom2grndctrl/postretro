@@ -306,23 +306,44 @@ fn npc_equipment_reload_captured_raise_and_recovery_survive_new_future_durations
     );
 }
 
+fn set_timing(scene: &mut Scene, name: &str, lower_ms: u32, raise_ms: u32) {
+    let weapon = scene
+        .descriptors
+        .iter_mut()
+        .find(|descriptor| descriptor.canonical_name.as_deref() == Some(name))
+        .and_then(|descriptor| descriptor.weapon.as_mut())
+        .expect("the scene carries that weapon");
+    weapon.lower_ms = lower_ms;
+    weapon.raise_ms = raise_ms;
+}
+
+fn assert_raising(scene: &Scene, enemy: EntityId, name: &str, raise_ms: u32) {
+    assert_eq!(hand(scene, enemy), name);
+    assert_eq!(phase(scene, enemy), Some(NpcEquipmentSwitchPhase::Raising));
+    let weapon = scene.runtime.weapons.weapon(enemy, name).unwrap();
+    assert_eq!(weapon.state, WieldableState::Raising);
+    assert_eq!(weapon.state_total_ms, raise_ms);
+}
+
+fn latched_raise(scene: &Scene, enemy: EntityId) -> Option<u32> {
+    scene
+        .reg
+        .npc_equipment(enemy)
+        .unwrap()
+        .switch()
+        .expect("a switch is running")
+        .raise_ms
+}
+
 #[test]
-fn npc_equipment_reload_captured_lower_survives_but_next_raise_uses_new_duration() {
+fn baseline_reload_mid_lower_keeps_the_latched_pair() {
     let graph = switch_graph(None, false);
     let (mut scene, enemy) = switch_scene(&graph, &[], 50, 50, false);
     tick_reload(&mut scene, 0);
     assert!(scene.reg.begin_npc_equipment_switch(enemy, NEXT, None));
     tick_reload(&mut scene, 0);
-    assert_eq!(
-        phase(&scene, enemy),
-        Some(NpcEquipmentSwitchPhase::Lowering)
-    );
-    for descriptor in &mut scene.descriptors {
-        if let Some(weapon) = descriptor.weapon.as_mut() {
-            weapon.lower_ms = 1000;
-            weapon.raise_ms = 1000;
-        }
-    }
+    set_timing(&mut scene, FIRST, 1000, 200);
+    set_timing(&mut scene, NEXT, 100, 1000);
     tick_reload(&mut scene, 1);
     assert_eq!(hand(&scene, enemy), FIRST);
     assert_eq!(
@@ -330,30 +351,80 @@ fn npc_equipment_reload_captured_lower_survives_but_next_raise_uses_new_duration
         Some(NpcEquipmentSwitchPhase::Lowering)
     );
     tick_reload(&mut scene, 1);
-    assert_eq!(
-        hand(&scene, enemy),
-        NEXT,
-        "captured 50ms lower still ends on its third tick"
-    );
-    assert_eq!(phase(&scene, enemy), Some(NpcEquipmentSwitchPhase::Raising));
-    assert_eq!(
-        scene
-            .runtime
-            .weapons
-            .weapon(enemy, NEXT)
-            .unwrap()
-            .state_remaining_ms,
-        1000,
-        "the raise starts after reload and captures the new duration"
-    );
+    assert_raising(&scene, enemy, NEXT, 50);
     for _ in 0..3 {
         tick_reload(&mut scene, 1);
     }
     assert_eq!(
         phase(&scene, enemy),
-        Some(NpcEquipmentSwitchPhase::Raising),
-        "the new raise cannot finish in the old 50ms span"
+        None,
+        "the latched 50 ms raise ended on its third tick"
     );
+    assert!(scene.reg.begin_npc_equipment_switch(enemy, FIRST, None));
+    for _ in 0..5 {
+        tick_reload(&mut scene, 1);
+        assert_eq!(hand(&scene, enemy), NEXT);
+    }
+    tick_reload(&mut scene, 1);
+    assert_raising(&scene, enemy, FIRST, 200);
+}
+
+#[test]
+fn clip_swap_keeps_the_latched_raise() {
+    // `drawn` at 0.1 s swaps on tick 6, long after the 50 ms lower expired.
+    let graph = switch_graph(Some("drawn"), true);
+    let (mut scene, enemy) = switch_scene(&graph, &[("drawn", 0.1)], 50, 50, false);
+    tick_reload(&mut scene, 0);
+    assert_eq!(latched_raise(&scene, enemy), Some(50));
+    set_timing(&mut scene, NEXT, 1000, 1000);
+    for _ in 1..6 {
+        tick_reload(&mut scene, 1);
+        assert_eq!(hand(&scene, enemy), FIRST);
+    }
+    tick_reload(&mut scene, 1);
+    assert_raising(&scene, enemy, NEXT, 50);
+    assert_eq!(latched_raise(&scene, enemy), None, "taken at the swap");
+    for _ in 0..3 {
+        tick_reload(&mut scene, 1);
+    }
+    assert_eq!(phase(&scene, enemy), None);
+}
+
+#[test]
+fn npc_equipment_reload_retarget_relatches_the_raise_under_the_running_lower() {
+    let graph = switch_graph(None, false);
+    let (mut scene, enemy) = switch_scene(&graph, &[], 100, 50, true);
+    // The third weapon is carried in hand here, not built in.
+    scene
+        .descriptors
+        .last_mut()
+        .unwrap()
+        .mesh
+        .as_mut()
+        .unwrap()
+        .mounts = None;
+    set_timing(&mut scene, BUILTIN, 900, 300);
+    tick_reload(&mut scene, 0);
+    assert!(scene.reg.begin_npc_equipment_switch(enemy, NEXT, None));
+    tick_reload(&mut scene, 0);
+    assert_eq!(latched_raise(&scene, enemy), Some(50));
+    tick_reload(&mut scene, 0);
+    assert!(scene.reg.begin_npc_equipment_switch(enemy, BUILTIN, None));
+    for _ in 2..5 {
+        tick_reload(&mut scene, 0);
+        assert_eq!(latched_raise(&scene, enemy), Some(300));
+        assert_eq!(hand(&scene, enemy), FIRST);
+    }
+    tick_reload(&mut scene, 0);
+    assert_raising(&scene, enemy, BUILTIN, 300);
+    // Cancelled mid-raise: the record and the raise's share go together.
+    tick_reload(&mut scene, 0);
+    scene.reg.cancel_npc_equipment_switch(enemy);
+    tick_reload(&mut scene, 0);
+    assert_eq!(phase(&scene, enemy), None);
+    let weapon = scene.runtime.weapons.weapon(enemy, BUILTIN).unwrap();
+    assert_eq!(weapon.state, WieldableState::Idle);
+    assert_eq!(weapon.shown_cooldown_ms(), 0.0);
 }
 
 #[test]

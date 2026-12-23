@@ -156,7 +156,7 @@ struct NewEntityRun {
 /// client's ack of the entity's FullBaseline is lost once.
 fn new_entity_run(to_server: LinkConfig, to_client: LinkConfig, drop_ack: bool) -> NewEntityRun {
     const FRAMES_MAX: u64 = 240;
-    let mut h = RelayHarness::new(to_server, to_client);
+    let mut h = RelayHarness::new(to_server, to_client).without_player_slide();
     h.log_datagrams = true;
     h.join();
     for _ in 0..30 {
@@ -898,7 +898,7 @@ fn inventory_composed_frame(
     fluids: Option<FluidMovementTable>,
     drop: Option<fn(&LoggedDatagram) -> bool>,
 ) -> (u64, RelayHarness) {
-    let mut h = RelayHarness::new(to_server, to_client);
+    let mut h = RelayHarness::new(to_server, to_client).without_player_slide();
     if let Some(fluids) = fluids {
         h = h.with_host_fluids(fluids);
     }

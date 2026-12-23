@@ -14,6 +14,9 @@ use postretro_entities::components::mesh::{
 use postretro_entities::components::player_movement::PlayerMovementComponent;
 use postretro_entities::components::touchable::TouchableComponent;
 use postretro_entities::components::weapon::WeaponComponent;
+use postretro_entities::components::weapon_speed::{
+    WeaponSpeedComponent, evaluate_weapon_speeds_now,
+};
 use postretro_entities::provenance::{
     DescriptorComponentKind, DescriptorProvenance, DescriptorSpawnPath, parse_bool,
 };
@@ -243,6 +246,16 @@ pub(crate) fn attach_descriptor_components(
         // graph's rest animation with the mesh's `defaultState`, which is why it
         // runs AFTER the mesh block above has attached the mesh.
         let _ = validate_brain_animation_states(registry, id);
+    }
+
+    // After the tolerance seed above, which an expression may read. A switch
+    // or reload begun on the spawn tick already runs at these speeds.
+    if let Some(speeds) = descriptor.weapon_speed.as_ref() {
+        let _ = registry.set_component(
+            id,
+            WeaponSpeedComponent::from_descriptor(speeds, descriptor.canonical_name.as_deref()),
+        );
+        evaluate_weapon_speeds_now(registry, id);
     }
 
     if attach_weapon && let Some(weapon_desc) = descriptor.weapon.as_ref() {

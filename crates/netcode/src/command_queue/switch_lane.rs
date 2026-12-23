@@ -293,6 +293,8 @@ mod tests {
             slot,
             client_tick,
             kind: postretro_net::wire::SwitchDeclarationKind::Switch,
+            lower_ms: 0,
+            raise_ms: 0,
         }
     }
 

@@ -216,7 +216,7 @@ Membership changes only through its own verbs (`scripting.md` §10.4). Navigatio
 
 **Hash only what cannot be replicated.** A digest is a fallback, not a first instrument: replication makes two peers *agree*, where a digest only lets them refuse each other. Every value a client simulates against that the host can send is sent — the host resolves that slot's pawn tuning at the participation transition and resends it whenever it changes, and the client installs it instead of reading its own registry.
 
-The client predicts with the host's numbers, never its own, and the sites that resolve tuning keep **no fallback to the local registry** for a replicated value. A fallback fires only on the peers whose content differs, which is precisely the case replication exists to fix. This is a behavior semantic, not just a mechanism: a modder testing a movement change in co-op sees the host's values, not their own. First-person weapon placement also rides this payload because later fire authority consumes it. So does the slot the host composed the pawn's inventory active with (a carried selection after a level change or rejoin). The client composes its pawn's inventory only from the payload, starting on that slot, or on the first populated slot when it names none. That slot is fixed at spawn and never tracks a switch, so the whole-struct dedupe never resends tuning for one, and a later payload merges into the live inventory without moving the selection. The client drops its installed payload at demotion and at level unload. A pawn baseline that arms before the payload lands (the Control resend still in flight on a lossy link) holds no inventory until it installs, as its movement already waits; it never composes from the client's own descriptor or a previous level's payload. View feel and movement/weapon sound keys are stripped from tuning, so player view-feel settings survive a join and owners retain local sounds. Viewmodel motion follows the same rule (`movement.md` §1). Decided, not yet built: the pawn's evaluated weapon switch speed also rides this payload, outside the weapon rows, so a stat change rebuilds and cancels nothing. Activation programs, scaling bases, and action aliases come from the host. Observer cues separately carry frozen host fire/impact keys, resolved against local sound assets.
+The client predicts with the host's numbers, never its own, and the sites that resolve tuning keep **no fallback to the local registry** for a replicated value. A fallback fires only on the peers whose content differs, which is precisely the case replication exists to fix. This is a behavior semantic, not just a mechanism: a modder testing a movement change in co-op sees the host's values, not their own. First-person weapon placement also rides this payload because later fire authority consumes it. So does the slot the host composed the pawn's inventory active with (a carried selection after a level change or rejoin). The client composes its pawn's inventory only from the payload, starting on that slot, or on the first populated slot when it names none. That slot is fixed at spawn and never tracks a switch, so the whole-struct dedupe never resends tuning for one, and a later payload merges into the live inventory without moving the selection. The client drops its installed payload at demotion and at level unload. A pawn baseline that arms before the payload lands (the Control resend still in flight on a lossy link) holds no inventory until it installs, as its movement already waits; it never composes from the client's own descriptor or a previous level's payload. View feel and movement/weapon sound keys are stripped from tuning, so player view-feel settings survive a join and owners retain local sounds. Viewmodel motion follows the same rule (`movement.md` §1). The pawn's evaluated weapon switch speed also rides this payload, outside the weapon rows, so a change to it rebuilds and cancels nothing. A speed can move every tick, and each resend costs a whole payload. So the first change after a quiet spell goes at once, a run of speed-only changes goes four times a second and ends on the last value, and any other change goes at once. A late speed is safe: the host times a switch from the durations its press declares (§Combat authority, Remote equip follows client ticks). Activation programs, scaling bases, and action aliases come from the host. Observer cues separately carry frozen host fire/impact keys, resolved against local sound assets.
 
 **Life-state profiles are host tuning.** Each pawn payload carries the mod-wide names declared by player archetypes, their explicit host IDs, that pawn archetype's profiles and the table revision. Player IDs can be sparse when the shared table also contains NPC-only names. Movement records carry state id, elapsed host ticks and revision; runtime capability stamps are derived locally from the matching profile before prediction/replay, never from client descriptors. Name changes rebuild the revision; profile-only edits replace its entry and restamp during tuning rebuild. Installed table history retains four recent revisions plus the live pawn's pinned revision. If a record's revision or profile is unavailable, preserve the pre-merge state, revision and stamps and rebase elapsed for the pending replay so no command counts twice; adopt a later incoming record only when its matching table and profile are available. An unresolved tuning rebuild likewise preserves live stamps. Never interpret an id under another revision's table. Demotion and level unload retire these client tables with tuning; local mod reload cannot remap host-owned state (`scripting.md` §12).
 
@@ -886,35 +886,36 @@ by catch-up remains host-timed.
 
 **Remote equip follows client ticks.** The client owns equip; the host mirrors its
 begin and repoint instead of letting independent equip timers choose different weapons.
-The outgoing weapon's lower duration fixes the repoint tick using the same countdown
-stepping as the client, including fractional carry and zero duration.
+The peer that starts a switch fixes its durations. A declaration carries the lower and
+raise the client latched at the press. The host times the repoint and raise gate from
+those, clamped into range, never from its own copy, so a stat change or hot reload near
+the press cannot split the peers. It never refuses a duration for differing from its own:
+a client learns a new speed about one trip late, or later while the speed keeps moving.
+The host counts both down with the client's own stepping, including fractional carry and
+zero duration.
 
 - Begin refuses fire and reload, abandons a non-blocking reload, and keeps the outgoing
   slot active. An atomic reload already due completes first only when begin and repoint
   occupy different resolutions. A blocked reload refuses the switch at begin.
-- Repoint runs before touch once older work is settled. Declarations stamped through
-  the repoint tick retarget first, preserving that tick and refusing superseded choices;
-  later declarations start a fresh lower from their own stamp. Overdue repoints catch up
-  in the application resolution. Observer and owner-private selection follows the active
-  slot, so a drop on repoint releases the incoming weapon.
+- Repoint runs before touch once older work is settled. Declarations stamped through the
+  repoint tick retarget first, preserving that tick, taking the raise they declare and
+  refusing superseded choices; later declarations start a fresh lower from their own
+  stamp. Overdue repoints catch up in the application resolution. Observer and
+  owner-private selection follows the active slot, so a drop on repoint releases the
+  incoming weapon.
 - Outgoing release settles accepted when the shared release rule lands on the live target.
   Target loss or replacement by another instance refuses and restores the origin. Death
   does not end a lower. Expired host Lowering stays Lowering until a named ending; teardown
   discards it. Replies settle exactly once in declaration order.
-- Raise admission uses the incoming weapon's duration in client ticks. Reload is refused
-  through its expiry tick; fire is admitted on that tick, including zero raise. Release,
-  removal or a new switch retires the old gate. Only a delivered reload press starts
-  reload: an unstamped held level maintains its latch across rebinding without creating
-  another press.
-- Declarations distinguish Switch from Resync. Resync repoints immediately without equip;
-  accepting the already-held slot preserves active charge, burst and existing timing.
-
-Decided, not yet built: the peer that starts a switch fixes its durations. A declaration
-carries the lower and raise the client latched at the press. The host times the repoint
-and raise gate from those, clamped into range, never from its own copy, so a stat change
-or hot reload near the press cannot split the peers. It never refuses a duration for
-differing from its own: a client learns a new speed about one trip late. A re-sync carries
-no duration.
+- Raise admission uses the declared raise in client ticks. Reload is refused through its
+  expiry tick; fire is admitted on that tick, including zero raise. Release, removal or a
+  new switch retires the old gate. So does a switch the host refuses when it was pressed
+  during that raise, because the client ended the raise at the press. Only a delivered
+  reload press starts reload: an unstamped held level maintains its latch across rebinding
+  without creating another press.
+- Declarations distinguish Switch from Resync. Resync repoints immediately without equip
+  and carries no duration; accepting the already-held slot preserves active charge, burst
+  and existing timing.
 
 **A diverged active slot re-converges on the client's.** Nothing else replicates the
 host's active slot to its owner. The tuning payload's spawn active slot keeps
@@ -1494,6 +1495,8 @@ The NPC carried-equipment record field advances `WIRE_VERSION` to 48 and `SNAPSH
 The friendly-fire live-row snapshot record and `AckMessage.friendly_fire_baseline` advance `WIRE_VERSION` to 49 and `SNAPSHOT_VERSION` to 31; wire 48 is refused at handshake.
 
 The space-taken-up record field advances `WIRE_VERSION` to 50 and `SNAPSHOT_VERSION` to 32; wire 49 is refused at handshake. The player's own reach, `capsule.spacing_radius`, advances the tuning epoch to 21: an epoch-20 client would drop it and predict its pawn nearer to a teammate than the host lets it.
+
+The switch declaration's lower and raise durations advance `WIRE_VERSION` to 51; wire 50 is refused at handshake. `SNAPSHOT_VERSION` holds at 32, since declarations ride Input. The pawn's evaluated switch speed advances the tuning epoch to 22: an epoch-21 client would switch at the authored timing whatever its stats.
 
 ## Current contract
 

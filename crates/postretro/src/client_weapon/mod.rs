@@ -1,13 +1,17 @@
 // Fixed-command client weapon prediction, rendered-pose presentation, switch
 // settlement and the active-slot re-sync.
 // See: context/lib/networking.md §Combat authority · context/lib/input.md
+mod equip;
 mod frame;
 mod reconcile;
 mod slot_resync;
+mod switch_declaration;
+pub(crate) use equip::client_equip_tick;
 pub(crate) use frame::{ClientWeaponFrame, TickAim};
 #[cfg(test)]
 pub(crate) use slot_resync::ACTIVE_SLOT_RESYNC_WINDOW_SECS;
 pub(crate) use slot_resync::{ActiveSlotResync, ActiveSlotResyncObservation};
+pub(crate) use switch_declaration::SwitchDeclaration;
 
 use crate::{App, PresentedAimPose, input, netcode, sim, weapon};
 use postretro_entities::EntityRegistry;
@@ -117,7 +121,7 @@ impl App {
         // Inventory slots index a `WIELDABLE_SLOT_CAPACITY`-entry array, so
         // this always fits a `u8`; a corrupt slot skips the declaration rather
         // than naming a wrong one.
-        let Ok(declared) = u8::try_from(slot) else {
+        let Some(declaration) = SwitchDeclaration::resync(slot) else {
             return;
         };
         log::info!(
@@ -128,13 +132,7 @@ impl App {
             .gameplay_input_latch
             .wieldable_selection()
             .last_weapon_slot();
-        endpoint.send_client_switch_declaration(
-            declared,
-            client_tick,
-            slot,
-            last_weapon_slot,
-            postretro_net::wire::SwitchDeclarationKind::Resync,
-        );
+        declaration.send(endpoint, client_tick, last_weapon_slot);
     }
 
     pub(crate) fn predict_client_weapon_command(

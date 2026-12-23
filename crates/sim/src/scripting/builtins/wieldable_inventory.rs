@@ -360,7 +360,7 @@ pub(crate) fn release_wieldable(
                 .position(Option::is_some)
                 .unwrap_or(0)
         });
-        inventory.switch_target = None;
+        inventory.end_switch();
         inventory.switch_origin = None;
         registry.set_component(pawn, inventory).ok()?;
         return Some(item);
@@ -404,6 +404,7 @@ mod tests {
             emitter: None,
             movement: None,
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,
@@ -471,6 +472,7 @@ mod tests {
                 default_mode: None,
                 mode_switch_ms: 0,
             }),
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,

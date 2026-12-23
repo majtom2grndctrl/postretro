@@ -11,9 +11,9 @@ without a rewrite. Owner decisions are listed once, in §9.
 > **Key invariant:** the `.map` is the only source of a level. No generator
 > owns a map after hand-off. Every change, by a person or an agent, is a small
 > verified edit to the author's file.
-> **Related:** `context/plans/drafts/map-cli--prefab-map/index.md` (in-place
-> edit requirements, `.prefab.map` prefabs, compiler rules; this doc widens its
-> scope and keeps its rules) · `context/lib/build_pipeline.md` §Map editing
+> **Related:** `context/plans/drafts/E26--map-cli-authoring/index.md` (the
+> next strides: new maps and groups, recipes, `check`, prefabs; where it and
+> this doc differ, it is newer) · `context/lib/build_pipeline.md` §Map editing
 > (what is built) · `docs/level_design.md` §Merging Brushes.
 
 ---

@@ -1,5 +1,7 @@
 # Map editing CLI and `.prefab.map` prefabs
 
+> **Superseded by `context/plans/drafts/E26--map-cli-authoring/`** (2026-12-23), whose `research.md` lists what changed. Removed when that brief is promoted.
+
 > **Status:** unreviewed draft, ported 2026-11-23 from a requirements doc written in a private game project for the engine owner to review. Not a spec. Items for the owner to confirm are listed once, at the end. Hand-off prompt: `handoff-prompt.md` in this folder.
 > **Read when:** scoping the SDK's in-place `.map` editor (`postretro map`), the `.prefab.map` convention it builds its prefab registry from, and the compiler rules that check prefab instances.
 > **Key invariant:** the map belongs to its human author. A tool edit survives the author's next TrenchBroom save, provided the author reopens the map; the author's edits survive the next tool run.

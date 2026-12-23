@@ -11,15 +11,16 @@
 //! empty submit's, which is an upper bound. Each frame waits for the GPU, so
 //! it idles between frames and may run at a low clock.
 //!
-//! Run: cargo test --release -p postretro-renderer --lib text_shadow_checkpoint \
-//!        -- --ignored --nocapture --test-threads=1
 //! `text_shadow_scenarios` adds the brief's finished-cost screens, settled frames
 //! and moving damage numbers. `text_shadow_stages` splits what a shadow adds to
 //! the frame thread by stage, with the raster worker and without it, on an idle
-//! machine and beside busy threads. It keeps one upload queue, as the engine
-//! does; the other two make one per frame, and creating its staging buffer adds
-//! about 1 ms to their 300-letter figure. Filter on
-//! `text_shadow_checkpoint::text_shadow_checkpoint` to run the checkpoint alone.
+//! machine and beside busy threads. It also times text without shadows, with the
+//! letter atlas starting large and starting as glyphon makes it.
+//!
+//! Run all three: cargo test --release -p postretro-renderer --lib text_shadow_ \
+//!        -- --ignored --nocapture --test-threads=1
+//! Filter on `text_shadow_checkpoint::text_shadow_checkpoint` to run the
+//! checkpoint alone.
 //!
 //! See: context/lib/rendering_pipeline.md §12
 
@@ -42,7 +43,9 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const LETTERS: [&str; 4] = ["ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZabde", "0123456789"];
 const LETTER_COUNT: u32 = 40;
 /// 18 logical px at 4K's UI scale of 3, as is the shadow.
-const HUD_SIZE: f32 = 54.0;
+pub(super) const HUD_SIZE: f32 = 54.0;
+/// The checkpoint's limit on each of CPU and GPU time.
+const LIMIT_MS: f64 = 1.0;
 const SIZE_NUDGE: f32 = 0.005;
 const SHADOW: UiTextShadow = UiTextShadow {
     color: [0.0, 0.0, 0.0, 0.9],
@@ -68,6 +71,10 @@ struct Sample {
 impl Sample {
     fn frame_thread(&self) -> Duration {
         self.encode + self.finish + self.submit
+    }
+
+    fn gpu(&self) -> Duration {
+        self.masks + self.ui
     }
 }
 
@@ -169,6 +176,8 @@ fn wait_idle(ctx: &GpuCtx) {
 
 struct Bench {
     ctx: GpuCtx,
+    /// Kept across frames, as the engine's is, so its staging buffers recycle.
+    uploads: UploadQueue,
     timestamps: Option<Timestamps>,
     view: wgpu::TextureView,
     font_system: FontSystem,
@@ -197,13 +206,37 @@ impl Bench {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
-        Some(Self {
+        let bench = Self {
+            uploads: UploadQueue::new(&ctx.device, ctx.queue.clone(), true),
             timestamps: has_timestamps.then(|| Timestamps::new(&ctx)),
             view: target.create_view(&Default::default()),
             ctx,
             font_system: postretro_ui::text::build_font_system(),
             font_size: HUD_SIZE,
-        })
+        };
+        bench.print_machine(test);
+        Some(bench)
+    }
+
+    fn print_machine(&self, test: &str) {
+        let adapter = self.ctx.device.adapter_info();
+        println!("\n######## {test}");
+        println!(
+            "  adapter: {} ({:?}, {:?}), driver: {} {}",
+            adapter.name, adapter.backend, adapter.device_type, adapter.driver, adapter.driver_info
+        );
+        println!(
+            "  machine: {} {}, {} cores",
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+            cores()
+        );
+        let source = if self.timestamps.is_some() {
+            "pass timestamps"
+        } else {
+            "submit until idle. NOT a timestamp: an UPPER BOUND with driver and queue time"
+        };
+        println!("  GPU time: {source}");
     }
 
     /// The 40 letters, at a size nothing has drawn before.
@@ -230,16 +263,6 @@ impl Bench {
     /// One frame through the real encode: its cost, masks built, and text
     /// spans prepared.
     fn draw(&mut self, pass: &mut UiPass, texts: Vec<UiText>) -> (Sample, u32, u32) {
-        let uploads = UploadQueue::new(&self.ctx.device, self.ctx.queue.clone(), true);
-        self.draw_through(&uploads, pass, texts)
-    }
-
-    fn draw_through(
-        &mut self,
-        uploads: &UploadQueue,
-        pass: &mut UiPass,
-        texts: Vec<UiText>,
-    ) -> (Sample, u32, u32) {
         let layers = [layer(texts.into_iter().map(Item::Text).collect())];
         let white = pass.white_bind_group().clone();
         let images = super::UiImageRegistry::default();
@@ -255,7 +278,7 @@ impl Bench {
         let stats = pass.encode(
             &mut self.font_system,
             &self.ctx.device,
-            uploads,
+            &self.uploads,
             &mut encoder,
             &self.view,
             VIEWPORT,
@@ -272,7 +295,7 @@ impl Bench {
         let start = Instant::now();
         let commands = encoder.finish();
         let finish = start.elapsed();
-        uploads.submit([commands]);
+        self.uploads.submit([commands]);
         let submit = start.elapsed() - finish;
         wait_idle(&self.ctx);
         let submit_to_idle = start.elapsed();
@@ -315,13 +338,61 @@ impl Bench {
         start.elapsed()
     }
 
-    fn empty_submit(&self) -> Duration {
-        let encoder = self.ctx.device.create_command_encoder(&Default::default());
-        let start = Instant::now();
-        self.ctx.queue.submit([encoder.finish()]);
-        wait_idle(&self.ctx);
-        start.elapsed()
+    /// The median cost of submitting nothing and waiting for it.
+    fn empty_submit(&self) -> f64 {
+        let submits = (0..30).map(|_| {
+            let encoder = self.ctx.device.create_command_encoder(&Default::default());
+            let start = Instant::now();
+            self.ctx.queue.submit([encoder.finish()]);
+            wait_idle(&self.ctx);
+            ms(start.elapsed())
+        });
+        spread(submits.collect())[1]
     }
+
+    fn report_gpu(&self, on: &[Sample], off: &[Sample]) {
+        if self.timestamps.is_some() {
+            report("GPU mask passes", on, off, |s| ms(s.masks));
+            report("GPU UI pass", on, off, |s| ms(s.ui));
+            report("GPU mask passes + UI pass", on, off, |s| ms(s.gpu()));
+        } else {
+            let empty = self.empty_submit();
+            report("GPU submit until idle, less empty", on, off, |s| {
+                ms(s.gpu()) - empty
+            });
+        }
+    }
+
+    /// The 40-letter answer: the median times a first frame gains, in ms.
+    fn verdict(&self, cpu: f64, gpu: f64) {
+        let against = |added: f64| {
+            let word = if added <= LIMIT_MS { "WITHIN" } else { "OVER" };
+            format!("+{added:.3} ms, {word} {LIMIT_MS} ms")
+        };
+        let software = self.ctx.device.adapter_info().device_type == wgpu::DeviceType::Cpu;
+        let bound = if software {
+            " (software GPU: says nothing about a real one)"
+        } else if self.timestamps.is_some() {
+            ""
+        } else {
+            " (upper bound)"
+        };
+        println!(
+            "VERDICT, 40 letters: frame-thread CPU {}; GPU {}{bound}",
+            against(cpu),
+            against(gpu)
+        );
+    }
+}
+
+fn cores() -> usize {
+    std::thread::available_parallelism().map_or(1, |cores| cores.get())
+}
+
+/// Median of what `cost` gains from `off` to `on`.
+fn median_added(on: &[Sample], off: &[Sample], cost: impl Fn(&Sample) -> Duration) -> f64 {
+    let costs = |samples: &[Sample]| samples.iter().map(|s| ms(cost(s))).collect::<Vec<_>>();
+    added(&costs(on), &costs(off))[1]
 }
 
 fn ms(duration: Duration) -> f64 {
@@ -358,12 +429,8 @@ fn text_shadow_checkpoint() {
     let Some(mut bench) = Bench::new("text_shadow_checkpoint") else {
         return;
     };
-    let has_timestamps = bench.timestamps.is_some();
-    let adapter = bench.ctx.device.adapter_info();
-
     let (mut on, mut off) = (Vec::new(), Vec::new());
     let mut raster = Vec::new();
-    let mut empty = Vec::new();
     let mut raster_cache = SwashCache::new();
     bench.letter_raster(&mut raster_cache);
     for _ in 0..PASSES {
@@ -382,42 +449,28 @@ fn text_shadow_checkpoint() {
                 on.push(shadowed);
                 off.push(plain);
                 raster.push(ms(bench.letter_raster(&mut raster_cache)));
-                empty.push(ms(bench.empty_submit()));
             }
         }
     }
 
-    println!("text_shadow_checkpoint: 40 letters never drawn before, 3840x2160, 54 px");
-    println!(
-        "  adapter: {} ({:?}, {:?}), driver: {} {}",
-        adapter.name, adapter.backend, adapter.device_type, adapter.driver, adapter.driver_info
-    );
+    println!("  40 letters never drawn before, 3840x2160, 54 px");
     println!(
         "  samples: {} per arm, interleaved; masks built per frame: {LETTER_COUNT} on, 0 off",
         on.len()
     );
-    println!("CPU");
-    report("encode", &on, &off, |s| ms(s.encode));
+    report("CPU encode", &on, &off, |s| ms(s.encode));
     let [low, letters, high] = spread(raster);
     println!(
         "    rasterizing the letters on one thread {letters:7.3} ms (p10 {low:.3}, p90 {high:.3}), timed apart"
     );
-    report("encode + finish + submit", &on, &off, |s| {
+    report("CPU encode + finish + submit", &on, &off, |s| {
         ms(s.frame_thread())
     });
-    if has_timestamps {
-        println!("GPU, source: pass timestamps, read back per frame");
-        report("mask passes", &on, &off, |s| ms(s.masks));
-        report("UI pass", &on, &off, |s| ms(s.ui));
-        report("mask passes + UI pass", &on, &off, |s| ms(s.masks + s.ui));
-    } else {
-        let [_, idle, _] = spread(empty);
-        println!(
-            "GPU, source: submit-and-wait wall time less an empty submit's ({idle:.3} ms). \
-             NOT a timestamp: an UPPER BOUND that includes driver and queue time"
-        );
-        report("submit until idle", &on, &off, |s| ms(s.ui) - idle);
-    }
+    bench.report_gpu(&on, &off);
+    bench.verdict(
+        median_added(&on, &off, Sample::frame_thread),
+        median_added(&on, &off, Sample::gpu),
+    );
 }
 
 // ---- Scenarios beyond the checkpoint (the brief's finished-cost screens) ----
@@ -431,8 +484,8 @@ const WIDEST: UiTextShadow = UiTextShadow {
     strength: 4.0,
 };
 
-#[derive(Clone, Copy)]
-enum Screen {
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Screen {
     /// The 40-letter HUD screen.
     Hud40,
     /// 1,000 letters in 20 rows of 50, a long mission tracker.
@@ -444,7 +497,12 @@ enum Screen {
 }
 
 impl Screen {
-    fn texts(self, size_base: f32, step: u32, shadow: Option<UiTextShadow>) -> Vec<UiText> {
+    pub(super) fn texts(
+        self,
+        size_base: f32,
+        step: u32,
+        shadow: Option<UiTextShadow>,
+    ) -> Vec<UiText> {
         let line = |content: String, x: f32, y: f32, size: f32| UiText {
             shadow,
             ..text(&content, [x, y], size)
@@ -491,7 +549,7 @@ impl Screen {
     }
 }
 
-fn line_out(name: &str, on: &[Sample], off: &[Sample], built: &[u32]) {
+fn line_out(bench: &Bench, name: &str, on: &[Sample], off: &[Sample], built: &[u32]) {
     let mut built = built.to_vec();
     built.sort_unstable();
     println!(
@@ -506,8 +564,7 @@ fn line_out(name: &str, on: &[Sample], off: &[Sample], built: &[u32]) {
         off,
         |s| ms(s.frame_thread()),
     );
-    report("GPU mask passes", on, off, |s| ms(s.masks));
-    report("GPU mask passes + UI pass", on, off, |s| ms(s.masks + s.ui));
+    bench.report_gpu(on, off);
 }
 
 #[test]
@@ -516,11 +573,7 @@ fn text_shadow_scenarios() {
     let Some(mut bench) = Bench::new("text_shadow_scenarios") else {
         return;
     };
-    if bench.timestamps.is_none() {
-        eprintln!("[text_shadow_scenarios] skipping: the adapter has no timestamps");
-        return;
-    }
-
+    let mut verdict = (0.0, 0.0);
     // First frame: every letter new.
     let first = [
         ("first frame, 40 letters, default", Screen::Hud40, SHADOW),
@@ -577,7 +630,13 @@ fn text_shadow_scenarios() {
                 }
             }
         }
-        line_out(name, &on, &off, &built);
+        line_out(&bench, name, &on, &off, &built);
+        if screen == Screen::Hud40 {
+            verdict = (
+                median_added(&on, &off, Sample::frame_thread),
+                median_added(&on, &off, Sample::gpu),
+            );
+        }
     }
 
     // Settled and moving screens: one pass per arm, so each keeps its cache.
@@ -601,12 +660,13 @@ fn text_shadow_scenarios() {
                 spans += a.2;
             }
         }
-        line_out(name, &on, &off, &built);
+        line_out(&bench, name, &on, &off, &built);
         println!(
             "  text spans prepared per frame          {:.2}",
             f64::from(spans) / on.len() as f64
         );
     }
+    bench.verdict(verdict.0, verdict.1);
 }
 
 // ---- Where the frame thread's time goes, with and without the worker ----
@@ -614,6 +674,7 @@ fn text_shadow_scenarios() {
 /// One frame by stage, in ms of the frame thread's wall time.
 struct StagedFrame {
     total: f64,
+    gpu: f64,
     stages: Vec<f64>,
     worker_busy: f64,
     by_worker: usize,
@@ -642,12 +703,7 @@ enum Arm {
 impl Bench {
     /// `screen` on its first frame, every letter new, once the raster worker
     /// has parked as it does between frames.
-    fn staged_first_frame(
-        &mut self,
-        uploads: &UploadQueue,
-        screen: Screen,
-        arm: Arm,
-    ) -> StagedFrame {
+    fn staged_first_frame(&mut self, screen: Screen, arm: Arm) -> StagedFrame {
         let shadow = (arm != Arm::NoShadow).then_some(SHADOW);
         let mut pass = UiPass::new(&self.ctx.device, &self.ctx.queue, FORMAT);
         pass.text_for_test()
@@ -656,8 +712,7 @@ impl Bench {
         // Warm the pipelines, the retained buffers and the worker's fonts.
         for _ in 0..2 {
             self.font_size += SIZE_NUDGE;
-            self.draw_through(
-                uploads,
+            self.draw(
                 &mut pass,
                 Screen::Hud40.texts(self.font_size + 40.0, 0, shadow),
             );
@@ -670,7 +725,7 @@ impl Bench {
 
         self.font_size += SIZE_NUDGE;
         let texts = screen.texts(self.font_size, 0, shadow);
-        let (sample, _, _) = self.draw_through(uploads, &mut pass, texts);
+        let (sample, _, _) = self.draw(&mut pass, texts);
         let shadows = pass.text_for_test().shadows_for_test();
         if arm == Arm::Worker {
             shadows.wait_until_worker_idle_for_test();
@@ -683,6 +738,7 @@ impl Bench {
         let tally = shadows.tally_for_test();
         StagedFrame {
             total: ms(sample.frame_thread()),
+            gpu: ms(sample.gpu()),
             stages,
             worker_busy: ms(tally.worker_busy()),
             by_worker: tally.by_worker,
@@ -690,15 +746,16 @@ impl Bench {
         }
     }
 
-    fn report_stages(&mut self, name: &str, screen: Screen, rounds: usize) {
+    /// Prints the table and returns the median CPU and GPU time a shadow adds
+    /// with the worker.
+    fn report_stages(&mut self, name: &str, screen: Screen, rounds: usize) -> (f64, f64) {
         const ARMS: [Arm; 3] = [Arm::NoShadow, Arm::Worker, Arm::NoWorker];
-        let uploads = UploadQueue::new(&self.ctx.device, self.ctx.queue.clone(), true);
         let mut frames: [Vec<StagedFrame>; 3] = Default::default();
         for round in 0..rounds {
             // Rotate which arm goes first.
             for turn in 0..ARMS.len() {
                 let arm = (round + turn) % ARMS.len();
-                frames[arm].push(self.staged_first_frame(&uploads, screen, ARMS[arm]));
+                frames[arm].push(self.staged_first_frame(screen, ARMS[arm]));
             }
         }
         let [plain, worker, inline] = &frames;
@@ -721,6 +778,7 @@ impl Bench {
         for (index, label) in labels.enumerate() {
             row(&format!("  {label}"), &|f| f.stages[index]);
         }
+        row("GPU TIME ADDED (limit 1 ms)", &|f| f.gpu);
         let median = |cost: &dyn Fn(&StagedFrame) -> f64| spread(worker.iter().map(cost).collect());
         let [low, busy, high] = median(&|f| f.worker_busy);
         println!("  worker thread, busy: {busy:.3} ms ({low:.3} to {high:.3})");
@@ -730,6 +788,59 @@ impl Bench {
             median(&|f| f.by_frame as f64)[1],
             inline[0].by_frame,
         );
+        let median_added = |cost: &dyn Fn(&StagedFrame) -> f64| column(worker, cost)[1];
+        (median_added(&|f| f.total), median_added(&|f| f.gpu))
+    }
+
+    /// `screen` without shadows on its first frame, in a pass whose letter
+    /// atlas holds next to nothing. Returns the frame thread's time, and
+    /// glyphon's share of it.
+    fn first_text_frame(&mut self, screen: Screen, small_atlas: bool) -> [f64; 2] {
+        let mut pass = UiPass::new(&self.ctx.device, &self.ctx.queue, FORMAT);
+        if small_atlas {
+            pass.text_for_test().start_letter_atlas_small_for_test(
+                &self.ctx.device,
+                &self.ctx.queue,
+                FORMAT,
+            );
+        }
+        // Warm the pipelines and buffers on one letter.
+        for _ in 0..2 {
+            self.font_size += SIZE_NUDGE;
+            self.draw(&mut pass, vec![text("A", [120.0, 120.0], self.font_size)]);
+        }
+        std::thread::sleep(Duration::from_millis(5));
+        self.font_size += SIZE_NUDGE;
+        let texts = screen.texts(self.font_size, 0, None);
+        let (sample, _, _) = self.draw(&mut pass, texts);
+        let shadows = pass.text_for_test().shadows_for_test();
+        [
+            ms(sample.frame_thread()),
+            ms(shadows.probe.spent(Stage::Prepare)),
+        ]
+    }
+
+    fn report_first_text(&mut self, name: &str, screen: Screen, rounds: usize) {
+        let (mut small, mut large) = (Vec::new(), Vec::new());
+        for round in 0..rounds {
+            let small_first = round % 2 == 0;
+            for small_atlas in [small_first, !small_first] {
+                let frame = self.first_text_frame(screen, small_atlas);
+                if small_atlas { &mut small } else { &mut large }.push(frame);
+            }
+        }
+        println!("== {name}, no shadow, idle machine: {rounds} samples per arm");
+        println!("  {:<44}{:<28}ATLAS STARTS LARGE", "", "ATLAS STARTS SMALL");
+        for (index, label) in ["frame thread, whole text frame", "  glyphon prepare"]
+            .into_iter()
+            .enumerate()
+        {
+            let cell = |frames: &[[f64; 2]]| {
+                let [low, mid, high] = spread(frames.iter().map(|f| f[index]).collect());
+                format!("{mid:7.3} ({low:.3} to {high:.3})")
+            };
+            println!("  {label:<44}{:<28}{}", cell(&small), cell(&large));
+        }
     }
 }
 
@@ -755,8 +866,7 @@ fn text_shadow_stages() {
     let Some(mut bench) = Bench::new("text_shadow_stages") else {
         return;
     };
-    let cores = std::thread::available_parallelism().map_or(1, |cores| cores.get());
-    println!("text_shadow_stages: ms added over the same screen without shadows, on {cores} cores");
+    println!("  ms added over the same screen without shadows, unless a table says otherwise");
     println!(
         "  median (p10 to p90); a first frame of letters never drawn before; the worker parks"
     );
@@ -765,11 +875,17 @@ fn text_shadow_stages() {
         ("40 letters", Screen::Hud40, 40),
         ("300 distinct letters", Screen::Distinct300, 30),
     ];
+    let mut verdict = (0.0, 0.0);
     for (name, screen, rounds) in screens {
-        bench.report_stages(&format!("{name}, idle machine"), screen, rounds);
-        beside_busy_threads(cores - 1, || {
-            let name = format!("{name}, {} busy threads", cores - 1);
-            bench.report_stages(&name, screen, rounds);
+        let idle = bench.report_stages(&format!("{name}, idle machine"), screen, rounds);
+        if screen == Screen::Hud40 {
+            verdict = idle;
+        }
+        let busy = cores() - 1;
+        beside_busy_threads(busy, || {
+            bench.report_stages(&format!("{name}, {busy} busy threads"), screen, rounds);
         });
+        bench.report_first_text(name, screen, rounds);
     }
+    bench.verdict(verdict.0, verdict.1);
 }

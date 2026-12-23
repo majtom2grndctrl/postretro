@@ -116,6 +116,22 @@ impl Rig {
         self.pass.text_for_test()
     }
 
+    /// Draw from a letter atlas that starts as glyphon makes it.
+    pub(super) fn start_letter_atlas_small(&mut self) {
+        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        self.pass.text_for_test().start_letter_atlas_small_for_test(
+            &self.ctx.device,
+            &self.ctx.queue,
+            format,
+        );
+    }
+
+    /// Put a letter-atlas placeholder of `size` in use until the next trim.
+    pub(super) fn hold_atlas_placeholder(&mut self, size: u32) {
+        let text = self.pass.text_for_test();
+        text.hold_atlas_placeholder_for_test(&self.ctx.device, &self.ctx.queue, size);
+    }
+
     /// The same composition through a fresh pass: no retained span, no
     /// retained atlas. Equal pixels mean nothing the gate skipped went stale.
     fn reference(&self, layers: &[UiDrawData]) -> Readback {

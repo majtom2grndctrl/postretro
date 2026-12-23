@@ -4,6 +4,7 @@
 // See: context/lib/ui.md §5
 
 mod key;
+mod letter_atlas;
 mod shape;
 
 use self::key::SpanKey;
@@ -48,8 +49,7 @@ pub(crate) struct UiTextRenderer {
     /// Device-resolution uniform glyphon maps glyph positions against. glyphon
     /// writes it only when the resolution changes.
     viewport: Viewport,
-    /// Built by `TextAtlas::new`, which uses glyphon's default Accurate colour
-    /// mode: glyph colours convert to
+    /// Uses glyphon's default Accurate colour mode: glyph colours convert to
     /// linear in the shader, and the sRGB UI layer blends in linear space.
     text_atlas: TextAtlas,
     /// Retained span slots, indexed `[layer][span within layer]`. Each owns a
@@ -165,7 +165,14 @@ impl UiTextRenderer {
         let glyph_cache = GlyphCache::new(device);
         let viewport = Viewport::new(device, &glyph_cache);
         // Text draws into the UI target alongside its matching quad pipelines.
-        let text_atlas = TextAtlas::new(device, queue, &glyph_cache, color_format);
+        let text_atlas = letter_atlas::new(
+            device,
+            queue,
+            &glyph_cache,
+            &viewport,
+            color_format,
+            depth_stencil.clone(),
+        );
         let shadows = TextShadows::new(
             device,
             color_format,
@@ -394,7 +401,7 @@ impl UiTextRenderer {
                         custom_glyphs: &[],
                     });
             let depths = span.depths;
-            match slot.renderer.prepare_with_depth(
+            match slot.renderer.prepare_with_depth_and_custom(
                 device,
                 queue,
                 font_system.cosmic_mut(),
@@ -403,6 +410,7 @@ impl UiTextRenderer {
                 areas,
                 &mut self.swash_cache,
                 |metadata| depths.get(metadata).copied().unwrap_or(0.0),
+                letter_atlas::rasterize_placeholder,
             ) {
                 Ok(()) => {
                     slot.key.store(span, pass.viewport, font_generation);
@@ -540,6 +548,31 @@ impl UiTextRenderer {
     /// Times the last encode shaped slot `(layer, span)`.
     pub(crate) fn shapes_for_test(&self, layer: usize, span: usize) -> u8 {
         self.slots[layer][span].shapes
+    }
+
+    /// Start over with the letter atlas as glyphon makes it. For a pass that
+    /// has drawn nothing.
+    pub(super) fn start_letter_atlas_small_for_test(
+        &mut self,
+        device: &GpuDevice,
+        queue: &wgpu::Queue,
+        color_format: wgpu::TextureFormat,
+    ) {
+        assert!(self.slots.is_empty(), "spans hold glyphs of the old atlas");
+        self.text_atlas = TextAtlas::new(device, queue, &self.glyph_cache, color_format);
+    }
+
+    /// Put a placeholder in use. The atlas must have room for it.
+    pub(super) fn hold_atlas_placeholder_for_test(
+        &mut self,
+        device: &GpuDevice,
+        queue: &wgpu::Queue,
+        size: u32,
+    ) {
+        let (atlas, depth) = (&mut self.text_atlas, Some(self.depth_stencil.clone()));
+        let mut renderer = TextRenderer::new(atlas, device, Default::default(), depth);
+        letter_atlas::fill(device, queue, atlas, &mut renderer, &self.viewport, size)
+            .expect("the placeholder fits");
     }
 
     pub(super) fn shadows_for_test(&mut self) -> &mut TextShadows {

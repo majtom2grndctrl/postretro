@@ -82,7 +82,7 @@ Every task after the first waits for the checkpoint. If it fails, the way masks 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
 | 1 | The brief's first slice: a hard-coded shadow on bare HUD text, on the real mask path and span gate, with GPU timing and the checkpoint test. A mask that does not fit is skipped. AC 34 | one worker; integrating executor owns the `UiText` seam | — | built, mask letters on a worker, 92 renderer UI tests pass; first Windows run, before the worker, sat on the 1 ms CPU limit; waiting for one more run on the Mac and Windows, after 1b |
-| 1b | Letter atlas starts at 2048², or the device limit if smaller: grow it once while empty with a throwaway custom glyph, then trim. Every prepare passes a rasterizer that returns blank coverage for that glyph, since glyphon panics if a later growth asks for it and gets nothing. Before the machine runs, so they measure the finished text path. AC 36 | same worker as 1 | 1 | |
+| 1b | Letter atlas starts at 2048², or the device limit if smaller: grow it once while empty with a throwaway custom glyph, then trim. Every prepare passes a rasterizer that returns blank coverage for that glyph, since glyphon panics if a later growth asks for it and gets nothing. The glyph fills the whole atlas: a smaller one leaves a shelf that halves the room for letters. Before the machine runs, so they measure the finished text path. AC 36 | same worker as 1 | 1 | done, 5 tests, 97 renderer UI tests pass |
 | 2 | Shadow types and limits, theme category, widget prop on four widgets, both runtimes, SDK factories, generated types, fixture mod. AC 1–4 | one worker | 1 passing | |
 | 3 | `resolve_text_shadow`: the bare-text rule, tokens, literals, `"none"`, labels, glyph labels, presentation, scale. AC 5–8 | one worker | 2 | |
 | 4 | Atlas under pressure: eviction, repack, denied letters, returning menus, failed prepares, small devices, ledger, letters refused by a full atlas rasterizing again on each change. Letters look their masks up before glyphon's prepare and use them after it, so eviction must spare every mask the encode gathered. AC 15–22, 24–26, 29 | one worker | 1 passing | |
@@ -93,13 +93,21 @@ Tasks 2 and 4 share no files and run at the same time in separate worktrees.
 
 ## Running the checkpoint
 
-On an idle machine, with no build, bake or engine running:
+On an idle machine, with no build, bake or engine running. The same command works in PowerShell and zsh, and takes about three minutes after the build:
 
-`cargo test --release -p postretro-renderer --lib text_shadow_checkpoint -- --ignored --nocapture --test-threads=1`
+`cargo test --release -p postretro-renderer --lib text_shadow_ -- --ignored --nocapture --test-threads=1`
 
-It draws 40 letters at 4K HUD size with the shadow on and off. Each repeat nudges the font size, so no letter was seen before, and pipelines are warm. It prints median added CPU time and median added GPU time for the mask passes and the UI pass. It names its timing source, so an upper bound is never read as a timestamp. Record the GPU clock beside the result. On the Mac, confirm a submit-and-wait figure near the limit with an Instruments trace (`rendering_pipeline.md` §12).
+It runs three measurements and prints a verdict line for 40 letters in each:
+
+- `text_shadow_checkpoint`: 40 letters at 4K HUD size, shadow on and off. Each repeat nudges the font size, so no letter was seen before, and pipelines are warm.
+- `text_shadow_scenarios`: the finished-cost screens of AC 35.
+- `text_shadow_stages`: added frame-thread time by step, with the raster worker and without, idle and with every other core busy, plus the first text frame with a small and a large letter atlas.
+
+Each names its GPU timing source, so an upper bound is never read as a timestamp. Record the GPU clock, the power plan and the full output. On the Mac, confirm a submit-and-wait figure near the limit with an Instruments trace (`rendering_pipeline.md` §12).
 
 ## Windows measurements, 2026-12-23
+
+Taken before mask letters moved to a worker and before the letter atlas started large.
 
 Intel(R) Core(TM) i5-9400F CPU @ 2.90GHz, GeForce GTX 1660 SUPER (Vulkan, driver 621.47), Balanced power plan, `--release`, idle machine. Times are what the shadow adds, as medians of on minus off.
 

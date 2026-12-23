@@ -6720,14 +6720,16 @@ mod tests {
         // presenter.
         let frame_loop = include_str!("frame_loop/mod.rs");
         let world_less = include_str!("app/world_less_frame.rs");
-        for source in [production, frame_loop, world_less] {
+        let prologue = include_str!("frame_loop/prologue.rs");
+        let streaming_step = include_str!("frame_loop/streaming_step.rs");
+        for source in [production, frame_loop, prologue, streaming_step, world_less] {
             assert!(
                 !source.contains("compose_submitted"),
                 "SH residency follows the drain outcome, not a frame's compose signal"
             );
         }
         assert_eq!(
-            [frame_loop, world_less]
+            [frame_loop, prologue, streaming_step, world_less]
                 .iter()
                 .map(|source| source.matches("apply_sh_streaming_outcome(").count())
                 .sum::<usize>(),

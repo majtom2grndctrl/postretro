@@ -64,7 +64,16 @@ fn the_reveal_frame_is_the_first_frame_that_drains_in_play() {
     assert!(reveal < held, "a revealing redraw prepares no held frame");
     let held_frame = include_str!("../app/world_less_frame.rs");
     assert!(held_frame.contains("settling: true,"));
-    let play = include_str!("../frame_loop/mod.rs");
+    let play = include_str!("../frame_loop/streaming_step.rs");
     assert!(play.contains("settling: false,"));
-    assert!(!play.contains("settling: true"));
+    let redraw = include_str!("../frame_loop/mod.rs");
+    assert_eq!(
+        redraw
+            .matches("streaming_step::run_streaming_step(")
+            .count(),
+        1
+    );
+    for source in [play, redraw, include_str!("../frame_loop/prologue.rs")] {
+        assert!(!source.contains("settling: true"));
+    }
 }

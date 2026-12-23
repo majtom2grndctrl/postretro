@@ -153,7 +153,10 @@ fn timeout_release_is_a_reveal_edge_and_unload_retracts_it() {
 #[test]
 fn host_reveal_lands_before_the_reveal_frames_world_poll() {
     let frame = include_str!("../frame_loop/mod.rs");
-    let dispatch = frame.find("app.drive_boot_state_for_redraw(").unwrap();
+    let prologue = include_str!("../frame_loop/prologue.rs");
+    let boot_dispatch = prologue.split("fn run_boot_dispatch(").nth(1).unwrap();
+    assert!(boot_dispatch.contains("app.drive_boot_state_for_redraw("));
+    let dispatch = frame.find("prologue::run_boot_dispatch(").unwrap();
     let world_poll = frame
         .find("frame_order::run_snapshot_apply_stage(")
         .unwrap();
@@ -216,7 +219,17 @@ fn reveal_frame_input_is_neutral() {
 
     // A held stick is persistent, not suspended: the frame loop applies
     // no look on the reveal frame instead.
+    let prologue = include_str!("../frame_loop/prologue.rs");
+    let boot_dispatch = prologue.split("fn run_boot_dispatch(").nth(1).unwrap();
+    let read = boot_dispatch
+        .find("let reveal_frame = app.boot_state == BootState::Settling;")
+        .unwrap();
+    let driven = boot_dispatch
+        .find("app.drive_boot_state_for_redraw(")
+        .unwrap();
+    assert!(read < driven, "read before the reveal leaves Settling");
+    assert!(boot_dispatch.contains("BootDispatch::Continue { reveal_frame }"));
     let frame = include_str!("../frame_loop/mod.rs");
-    assert!(frame.contains("let reveal_frame = app.boot_state == BootState::Settling;"));
+    assert!(frame.contains("let BootDispatch::Continue { reveal_frame } ="));
     assert!(frame.contains("let look = if ui_captures_gameplay || reveal_frame {"));
 }

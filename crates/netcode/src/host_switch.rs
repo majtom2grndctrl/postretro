@@ -177,6 +177,8 @@ mod tests {
                 slot: 3,
                 client_tick: 100,
                 kind: postretro_net::wire::SwitchDeclarationKind::Switch,
+                lower_ms: 0,
+                raise_ms: 0,
             },
         );
 

@@ -49,7 +49,8 @@ impl AiWeaponControllers {
                 match operation {
                     NpcWeaponOperation::BeginLower { origin } => {
                         if let Some(weapon) = actor.weapons.get_mut(&origin) {
-                            crate::sim::begin_wieldable_lower(&mut weapon.component);
+                            let lower_ms = weapon.component.lower_ms;
+                            crate::sim::begin_wieldable_lower(&mut weapon.component, lower_ms);
                             weapon.attack_name = None;
                         }
                         if actor.active.as_ref() == Some(&origin) {

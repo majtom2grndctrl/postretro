@@ -4,10 +4,12 @@
 mod frame;
 mod reconcile;
 mod slot_resync;
+mod switch_declaration;
 pub(crate) use frame::{ClientWeaponFrame, TickAim};
 #[cfg(test)]
 pub(crate) use slot_resync::ACTIVE_SLOT_RESYNC_WINDOW_SECS;
 pub(crate) use slot_resync::{ActiveSlotResync, ActiveSlotResyncObservation};
+pub(crate) use switch_declaration::declared_equip_durations;
 
 use crate::{App, PresentedAimPose, input, netcode, sim, weapon};
 use postretro_entities::EntityRegistry;
@@ -118,6 +120,7 @@ impl App {
             slot,
             last_weapon_slot,
             postretro_net::wire::SwitchDeclarationKind::Resync,
+            sim::EquipDurations::default(),
         );
     }
 

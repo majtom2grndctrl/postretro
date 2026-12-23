@@ -18,6 +18,11 @@ use std::{cell::RefCell, rc::Rc};
 const DT: f32 = 1.0 / 60.0;
 const NAMES: [&str; 3] = ["rifle", "plasma", "pistol"];
 
+fn begin_authored_lower(weapon: &mut WeaponComponent) {
+    let lower_ms = weapon.lower_ms;
+    begin_wieldable_lower(weapon, lower_ms);
+}
+
 // This holder has no Inventory, registry, or per-weapon entity. Names alone
 // select its retained components through the same request policy and machine.
 struct ComponentHolder {
@@ -33,7 +38,7 @@ impl ComponentHolder {
             wieldable_switch_request(self.hand, self.target, request.map(|index| NAMES[index]))
         {
             self.target = Some(request.target);
-            begin_wieldable_lower(&mut self.weapons[hand]);
+            begin_authored_lower(&mut self.weapons[hand]);
         }
         if advance_wieldable_switch(&mut self.weapons[hand], DT) {
             finish_wieldable_lower(&mut self.weapons[hand]);
@@ -161,7 +166,7 @@ fn component_switch_cancel_keeps_resources_and_recovery_then_starts_a_full_lower
         if raising {
             begin_wieldable_raise(&mut weapon);
         } else {
-            begin_wieldable_lower(&mut weapon);
+            begin_authored_lower(&mut weapon);
         }
         assert!(!advance_wieldable_switch(&mut weapon, DT));
         cancel_wieldable_switch(&mut weapon);
@@ -171,7 +176,7 @@ fn component_switch_cancel_keeps_resources_and_recovery_then_starts_a_full_lower
         assert_eq!(weapon.state_elapsed_sub_ms, 0.0);
         assert_eq!(weapon.magazine, 2);
         assert_eq!(weapon.cooldown_remaining_ms, 300.0);
-        begin_wieldable_lower(&mut weapon);
+        begin_authored_lower(&mut weapon);
         assert_eq!(weapon.state_remaining_ms, 200);
         assert_eq!(weapon.state_total_ms, 200);
         cancel_wieldable_switch(&mut weapon);
@@ -203,7 +208,7 @@ fn component_switch_expired_lower_stays_parked_and_keeps_reporting_expiry() {
         .get_component::<WeaponComponent>(outgoing)
         .unwrap()
         .clone();
-    begin_wieldable_lower(&mut weapon);
+    begin_authored_lower(&mut weapon);
     let mut ticks = 0;
     while !advance_wieldable_switch(&mut weapon, DT) {
         ticks += 1;

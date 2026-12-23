@@ -8,7 +8,7 @@ pub(crate) mod resource;
 mod state;
 mod switching;
 pub use switching::{
-    WieldableSwitchRequest, advance_wieldable_switch, begin_wieldable_raise,
+    EquipDurations, WieldableSwitchRequest, advance_wieldable_switch, begin_wieldable_raise,
     cancel_wieldable_switch, wieldable_switch_request,
 };
 
@@ -33,8 +33,8 @@ pub(crate) use state::{finish_lowering, transition_to_idle};
 /// activation cancellation. Re-targeting an existing lower retains its timer.
 pub fn begin_wieldable_lower(
     component: &mut postretro_entities::components::weapon::WeaponComponent,
+    duration_ms: u32,
 ) {
-    let duration_ms = component.lower_ms;
     state::transition_wieldable_state(
         component,
         state::WieldableStateEvent::BeginLower { duration_ms },
@@ -176,7 +176,7 @@ mod tests {
             registry.set_component(weapon, component).unwrap();
         }
         let mut begin = remote_command(pawn, Some(weapon), 42, 1, true, true);
-        begin.equip.begin_lower_after_machine = true;
+        begin.equip.begin_lower_after_machine = Some(250);
         let events = run_remote_only_tick(registry.clone(), &[begin]);
         assert!(events.authorized_shots.is_empty());
         assert_eq!(events.reload_deliveries.len(), 1);
@@ -187,7 +187,7 @@ mod tests {
         let registry = registry.borrow();
         let component = registry.get_component::<WeaponComponent>(weapon).unwrap();
         assert_eq!(component.state, WieldableState::Lowering);
-        assert_eq!(component.state_remaining_ms, 100);
+        assert_eq!(component.state_remaining_ms, 250);
         assert_eq!(component.magazine, 10);
         assert!(component.reload_press_consumed);
     }
@@ -201,7 +201,7 @@ mod tests {
             .unwrap()
             .clone();
         component.lower_ms = 1;
-        super::begin_wieldable_lower(&mut component);
+        super::begin_wieldable_lower(&mut component, 1);
         for _ in 0..120 {
             let result = tick_weapon_machine(
                 &mut registry,

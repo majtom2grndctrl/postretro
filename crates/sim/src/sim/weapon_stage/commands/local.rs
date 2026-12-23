@@ -276,7 +276,8 @@ fn run_local_weapon_command_inner(
         inventory.switch_target = Some(request.target);
     }
     if begin_lower && !complete_reload_before_lower {
-        crate::sim::begin_wieldable_lower(&mut weapon_component);
+        let lower_ms = weapon_component.lower_ms;
+        crate::sim::begin_wieldable_lower(&mut weapon_component, lower_ms);
     }
     let mut machine = if equip_only {
         super::super::machine::tick_weapon_equip_only(
@@ -320,7 +321,7 @@ fn run_local_weapon_command_inner(
     );
     if complete_reload_before_lower {
         let lower_ms = weapon_component.lower_ms;
-        crate::sim::begin_wieldable_lower(&mut weapon_component);
+        crate::sim::begin_wieldable_lower(&mut weapon_component, lower_ms);
         // The outgoing instance has not been ticked as Lowering yet. A zero
         // lower therefore resolves exactly once here, without a second machine
         // pass that would advance cooldown or fire input a second time.

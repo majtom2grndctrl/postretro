@@ -154,8 +154,8 @@ pub use projectile_stage::{
 };
 pub use reload::{wieldable_equip_ticks, wieldable_reload_due};
 pub use weapon_stage::{
-    ProjectileSource, WieldableSwitchRequest, advance_wieldable_switch, begin_wieldable_lower,
-    begin_wieldable_raise, cancel_wieldable_switch, finish_wieldable_lower,
+    EquipDurations, ProjectileSource, WieldableSwitchRequest, advance_wieldable_switch,
+    begin_wieldable_lower, begin_wieldable_raise, cancel_wieldable_switch, finish_wieldable_lower,
     projectile_model_body_rotation, spawn_projectile, wieldable_switch_request,
 };
 
@@ -337,7 +337,8 @@ fn player_is_alive_for_trigger_occupancy(
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RemoteEquipGate {
     pub reload_refused: bool,
-    pub begin_lower_after_machine: bool,
+    /// The declared lower to begin once the machine has run this tick.
+    pub begin_lower_after_machine: Option<u32>,
 }
 
 #[derive(Debug, Clone)]

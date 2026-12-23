@@ -782,6 +782,11 @@ impl Fixture {
     /// it just before that command.
     fn declare_switch(&mut self, slot: usize, tick: u32) {
         self.register_switch_pending(slot);
+        let durations = crate::client_weapon::declared_equip_durations(
+            &self.local.borrow(),
+            self.local_actors.pawn,
+            slot,
+        );
         self.unsent_switches.insert(
             tick,
             wire::ClientSwitchDeclaration {
@@ -789,6 +794,8 @@ impl Fixture {
                 slot: u8::try_from(slot).expect("inventory slots fit a u8"),
                 client_tick: tick,
                 kind: postretro_net::wire::SwitchDeclarationKind::Switch,
+                lower_ms: durations.lower_ms,
+                raise_ms: durations.raise_ms,
             },
         );
         self.next_switch_id += 1;

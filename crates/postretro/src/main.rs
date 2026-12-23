@@ -6225,7 +6225,7 @@ impl App {
         let Some(session) = self.session.as_mut() else {
             return;
         };
-        let rollback_slot = {
+        let (rollback_slot, durations) = {
             let registry = session.scripting.script_ctx.registry.borrow();
             let Some(pawn) = registry.local_player_movement_pawn() else {
                 return;
@@ -6236,7 +6236,10 @@ impl App {
             let Some(rollback_slot) = inventory.switch_origin else {
                 return;
             };
-            rollback_slot
+            (
+                rollback_slot,
+                client_weapon::declared_equip_durations(&registry, pawn, usize::from(slot)),
+            )
         };
         let rollback_last_weapon_slot = session
             .gameplay_input_latch
@@ -6249,6 +6252,7 @@ impl App {
                 rollback_slot,
                 rollback_last_weapon_slot,
                 postretro_net::wire::SwitchDeclarationKind::Switch,
+                durations,
             );
         }
     }

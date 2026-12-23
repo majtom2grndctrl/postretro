@@ -423,6 +423,7 @@ impl SwitchRelay {
                 0,
                 None,
                 wire::SwitchDeclarationKind::Switch,
+                Default::default(),
             );
         }
         if self.send_commands {

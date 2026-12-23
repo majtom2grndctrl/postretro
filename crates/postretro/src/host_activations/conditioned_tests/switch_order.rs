@@ -485,6 +485,8 @@ fn conditioned_switch_with_a_malformed_tick_is_refused_without_switching() {
             slot,
             client_tick,
             kind: postretro_net::wire::SwitchDeclarationKind::Switch,
+            lower_ms: 0,
+            raise_ms: 0,
         });
     }
     fixture.idle(START + 10, 30);

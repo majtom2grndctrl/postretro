@@ -9,6 +9,8 @@ fn declaration(id: u32, tick: u32) -> ClientSwitchDeclaration {
         slot: id as u8,
         client_tick: tick,
         kind: SwitchDeclarationKind::Switch,
+        lower_ms: 0,
+        raise_ms: 0,
     }
 }
 

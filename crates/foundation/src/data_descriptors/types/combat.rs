@@ -23,6 +23,9 @@ use crate::data_descriptors::{
     is_portable_content_relative_asset_path, validate_ascii_identifier, validate_sound_key,
 };
 
+/// The longest a weapon's lower or raise may take, authored or declared.
+pub const MAX_EQUIP_MS: u32 = 60_000;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ResolutionMode {

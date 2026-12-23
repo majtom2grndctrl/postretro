@@ -910,6 +910,8 @@ fn conditioned_outgoing_start_during_lower_is_refused_and_death_keeps_repoint() 
 
 #[path = "switch_timing_boundaries.rs"]
 mod boundaries;
+#[path = "switch_timing_declared.rs"]
+mod declared;
 #[path = "switch_timing_lifecycle.rs"]
 mod lifecycle;
 #[path = "switch_timing_ordering.rs"]

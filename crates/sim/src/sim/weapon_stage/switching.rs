@@ -11,6 +11,14 @@ pub struct WieldableSwitchRequest<T> {
     pub target: T,
 }
 
+/// The whole milliseconds a switch latches at its press: the lower of the
+/// weapon in hand and the raise it owes the incoming one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EquipDurations {
+    pub lower_ms: u32,
+    pub raise_ms: u32,
+}
+
 /// Admit a request by identity, independent of Inventory or actor kind. The
 /// caller first filters out unavailable items and applies its life/reload gates.
 /// Requests for the weapon in hand or the running target leave that switch alone.

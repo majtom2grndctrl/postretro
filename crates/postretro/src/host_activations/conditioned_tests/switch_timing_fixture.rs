@@ -10,6 +10,9 @@ const OBSERVER: u64 = 8;
 pub(in crate::host_activations::conditioned_tests) struct SwitchReceive {
     pub(in crate::host_activations::conditioned_tests) latch: crate::input::GameplayInputLatch,
     pub(in crate::host_activations::conditioned_tests) hold_declarations: bool,
+    /// The lower and raise every resend names once the host's own rows were
+    /// forced apart from them.
+    pub(in crate::host_activations::conditioned_tests) client_equip: Option<sim::EquipDurations>,
     pub(in crate::host_activations::conditioned_tests) last_tuning:
         HashMap<u64, postretro_combat_model::TuningPayload>,
     pub(in crate::host_activations::conditioned_tests) raw_outcomes: Vec<(u32, u32, bool)>,
@@ -107,6 +110,36 @@ impl Fixture {
         fixture
     }
 
+    /// [`Self::with_switch_timing`] for the client alone: every weapon the host
+    /// holds is timed by `host`, and no resend tells the client so.
+    pub(in crate::host_activations::conditioned_tests) fn with_host_timed_apart(
+        client: sim::EquipDurations,
+        host: sim::EquipDurations,
+        link: LinkConfig,
+    ) -> Self {
+        let mut fixture = Self::with_switch_timing(client.lower_ms, client.raise_ms, link);
+        fixture.time_host_apart(client, host);
+        fixture
+    }
+
+    fn time_host_apart(&mut self, client: sim::EquipDurations, host: sim::EquipDurations) {
+        self.switch_receive.as_mut().unwrap().client_equip = Some(client);
+        let mut registry = self.host.borrow_mut();
+        let held = registry
+            .get_component::<Inventory>(self.host_actors.pawn)
+            .unwrap()
+            .wieldables;
+        for weapon in held.into_iter().flatten() {
+            let Ok(ComponentValue::Weapon(weapon)) =
+                registry.get_component_value_mut(weapon, ComponentKind::Weapon)
+            else {
+                panic!("the host pawn carries weapons")
+            };
+            weapon.lower_ms = host.lower_ms;
+            weapon.raise_ms = host.raise_ms;
+        }
+    }
+
     pub(in crate::host_activations::conditioned_tests) fn attach_conditioned_observer(
         &mut self,
         link: LinkConfig,
@@ -132,6 +165,7 @@ impl Fixture {
         self.switch_receive = Some(SwitchReceive {
             latch: Default::default(),
             hold_declarations: false,
+            client_equip: None,
             last_tuning: Default::default(),
             resolutions: Vec::new(),
             raw_outcomes: Vec::new(),
@@ -280,7 +314,7 @@ impl Fixture {
             }
             None => admission_life_state_table(&self.descriptors),
         };
-        let payload = netcode::tuning_payload_for_pawn(
+        let mut payload = netcode::tuning_payload_for_pawn(
             &self.host.borrow(),
             self.host_actors.pawn,
             &self.descriptors,
@@ -293,6 +327,12 @@ impl Fixture {
             &life_state_names,
             life_state_revision,
         );
+        if let Some(equip) = switch.client_equip {
+            for row in payload.wieldables.iter_mut().flatten() {
+                row.lower_ms = equip.lower_ms;
+                row.raise_ms = equip.raise_ms;
+            }
+        }
         netcode::host_send_tuning_if_changed(
             &mut self.server,
             &mut switch.last_tuning,

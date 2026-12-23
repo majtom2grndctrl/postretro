@@ -78,7 +78,9 @@ pub const PROTOCOL_ID: u32 = 0x_5052_4C48; // "PRLH"
 /// NPC carried identities advance it to 48 (`SNAPSHOT_VERSION` 30).
 /// The snapshot envelope's friendly-fire overlay record and its ack advance
 /// it to 49 (`SNAPSHOT_VERSION` 31).
-pub const WIRE_VERSION: u32 = 49;
+/// The switch declaration's lower and raise durations advance it to 50;
+/// `SNAPSHOT_VERSION` holds, since declarations ride Input.
+pub const WIRE_VERSION: u32 = 50;
 
 #[must_use]
 pub const fn transport_protocol_id() -> u64 {
@@ -1652,6 +1654,8 @@ mod switch_tick_epoch_tests {
             slot: 2,
             client_tick: 0x0102_0304,
             kind: crate::wire::SwitchDeclarationKind::Switch,
+            lower_ms: 0,
+            raise_ms: 0,
         });
         assert_ne!(before, after, "the added tick changes the layout");
         assert!(
@@ -1811,7 +1815,7 @@ mod server_vocabulary_tests {
         );
 
         assert_eq!(PROTOCOL_ID, 0x_5052_4C48, "PROTOCOL_ID is \"PRLH\"");
-        assert_eq!(WIRE_VERSION, 49);
+        assert_eq!(WIRE_VERSION, 50);
         assert_eq!(crate::wire::SNAPSHOT_VERSION, 31);
     }
 }

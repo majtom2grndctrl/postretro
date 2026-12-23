@@ -107,13 +107,13 @@ pub(super) fn tick_remote_weapon_machine(
         component,
         reload,
         command,
-        equip.begin_lower_after_machine,
+        equip.begin_lower_after_machine.is_some(),
         tick_dt,
         Some((activation_command, false)),
-        equip.reload_refused || equip.begin_lower_after_machine,
+        equip.reload_refused || equip.begin_lower_after_machine.is_some(),
     );
-    if equip.begin_lower_after_machine {
-        super::begin_wieldable_lower(component);
+    if let Some(lower_ms) = equip.begin_lower_after_machine {
+        super::begin_wieldable_lower(component, lower_ms);
     }
     machine
 }

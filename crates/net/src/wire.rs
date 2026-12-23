@@ -1228,6 +1228,12 @@ pub struct ClientSwitchDeclaration {
     /// it; the transport passes it through unvalidated, like `slot`.
     pub client_tick: u32,
     pub kind: SwitchDeclarationKind,
+    /// Whole milliseconds of the client's lower, whether this switch began it
+    /// or found it running. Zero on a resync, which the host does not read.
+    pub lower_ms: u32,
+    /// Whole milliseconds of the raise this switch owes its target. Zero on a
+    /// resync, which the host does not read.
+    pub raise_ms: u32,
 }
 
 /// Host -> client acknowledgement for one accepted inventory slot.
@@ -1821,6 +1827,8 @@ mod tests {
                 slot: 3,
                 client_tick: u32::MAX - 1,
                 kind,
+                lower_ms: 1_200,
+                raise_ms: 60_000,
             };
             assert!(round_trips(&declaration));
             assert!(round_trips(&ClientMessage::SwitchDeclaration(declaration)));

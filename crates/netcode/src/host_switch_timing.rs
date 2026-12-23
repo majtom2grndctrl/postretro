@@ -7,6 +7,7 @@ use crate::host_switch::{send_switch_accepted, send_switch_refusal};
 use crate::prediction::client_tick_le;
 use postretro_entities::components::{inventory::Inventory, weapon::WeaponComponent};
 use postretro_entities::{EntityId, EntityRegistry};
+use postretro_foundation::MAX_EQUIP_MS;
 use postretro_net::transport::NetServer;
 use postretro_net::wire::{ClientSwitchDeclaration, SwitchDeclarationKind};
 
@@ -197,15 +198,15 @@ fn repoint(
     inventory.switch_target = None;
     inventory.switch_origin = None;
     let _ = registry.set_component(pawn, inventory);
-    let raise_ms = registry
-        .get_component::<WeaponComponent>(lower.target)
-        .map_or(0, |weapon| weapon.raise_ms);
     timing.raise = Some(RaiseGate {
         weapon: lower.target,
         repoint_tick: lower.repoint_tick,
         fire_tick: lower
             .repoint_tick
-            .wrapping_add(crate::sim::wieldable_equip_ticks(raise_ms, tick_dt)),
+            .wrapping_add(crate::sim::wieldable_equip_ticks(
+                lower.declaration.raise_ms,
+                tick_dt,
+            )),
     });
     weapon_owners.mark_attachment_dirty(pawn);
     reply(server, client, lower.declaration, true);
@@ -235,10 +236,14 @@ fn apply(
         );
         return;
     };
-    let (declaration, malformed) = match delivery {
+    let (mut declaration, malformed) = match delivery {
         SwitchDelivery::Apply(declaration) => (declaration, false),
         SwitchDelivery::Refuse(declaration) => (declaration, true),
     };
+    // The client owns both durations; the host's own weapon rows never time or
+    // refuse its switch. The clamp keeps a repoint inside the tick range.
+    declaration.lower_ms = declaration.lower_ms.min(MAX_EQUIP_MS);
+    declaration.raise_ms = declaration.raise_ms.min(MAX_EQUIP_MS);
     let mut original_repoint = None;
     if let Some(parked) = timing.lower {
         if client_tick_le(declaration.client_tick, parked.repoint_tick) {
@@ -333,7 +338,7 @@ fn apply(
         reply(server, client, declaration, false);
         return;
     };
-    let steps = crate::sim::wieldable_equip_ticks(component.lower_ms, tick_dt);
+    let steps = crate::sim::wieldable_equip_ticks(declaration.lower_ms, tick_dt);
     let repoint_tick = original_repoint.map_or_else(
         || declaration.client_tick.wrapping_add(steps - 1),
         |lower| lower.repoint_tick,
@@ -357,7 +362,7 @@ fn apply(
         && let Ok(postretro_entities::ComponentValue::Weapon(weapon)) =
             registry.get_component_value_mut(outgoing, postretro_entities::ComponentKind::Weapon)
     {
-        crate::sim::begin_wieldable_lower(weapon);
+        crate::sim::begin_wieldable_lower(weapon, declaration.lower_ms);
     }
 }
 /// Equip callbacks run inside command resolution before starts and presses drain.
@@ -447,7 +452,10 @@ impl HostCommandQueues {
         };
         crate::sim::RemoteEquipGate {
             reload_refused: timing.reload_refused(weapon, reload_tick),
-            begin_lower_after_machine: timing.deferred_begin == Some(weapon),
+            begin_lower_after_machine: timing
+                .lower
+                .filter(|_| timing.deferred_begin == Some(weapon))
+                .map(|lower| lower.declaration.lower_ms),
         }
     }
 }

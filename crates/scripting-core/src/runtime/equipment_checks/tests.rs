@@ -15,6 +15,7 @@ fn descriptor(name: &str) -> EntityTypeDescriptor {
         movement: None,
         life_states: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,

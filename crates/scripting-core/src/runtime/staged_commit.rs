@@ -251,7 +251,7 @@ impl ScriptRuntime {
                 &ctx.slot_table.borrow(),
             )
             .and_then(|()| {
-                crate::ir_layer_validation::validate_layer_expressions(
+                crate::ir_layer_validation::validate_entity_scoped_expressions(
                     &next_descriptors,
                     &next_store_declarations,
                     &ctx.slot_table.borrow(),
@@ -400,6 +400,7 @@ impl ScriptRuntime {
                     );
                 }
             }
+            super::npc_reload_speed::warn_unused_reload_speeds(&incoming_descriptors);
             self.deferred_mesh_descriptors = deferred.then_some(incoming_descriptors);
             ctx.slot_table.borrow_mut().apply_reconcile_plan(store_plan);
             if self.cfg.skip_identity_enforcement {

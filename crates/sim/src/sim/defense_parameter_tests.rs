@@ -165,6 +165,7 @@ pub(crate) fn session(descriptors: Vec<(&str, bool, HealthDescriptor)>) -> Scrip
                 emitter: None,
                 movement: player.then(crate::sim::teleport_tick_tests::trigger_movement_descriptor),
                 weapon: None,
+                weapon_speed: None,
                 touchable: None,
                 mesh: None,
                 health: Some(health),

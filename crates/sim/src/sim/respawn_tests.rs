@@ -71,6 +71,7 @@ fn player_descriptor() -> EntityTypeDescriptor {
         light: None,
         emitter: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: Some(HealthDescriptor {

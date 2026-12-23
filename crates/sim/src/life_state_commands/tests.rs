@@ -20,6 +20,7 @@ pub(crate) fn install_states(world: &World, pawns: &[EntityId]) {
         light: None,
         emitter: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,

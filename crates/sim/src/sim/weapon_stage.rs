@@ -384,6 +384,7 @@ mod tests {
                 default_mode: None,
                 mode_switch_ms: 0,
             }),
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,

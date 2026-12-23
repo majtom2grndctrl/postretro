@@ -37,6 +37,7 @@ fn entity(canonical: &str) -> EntityTypeDescriptor {
         light: None,
         emitter: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,

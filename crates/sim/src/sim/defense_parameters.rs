@@ -24,7 +24,7 @@ use postretro_foundation::ir::{
 };
 use postretro_foundation::{HealthDescriptor, NumberOrIr, Seat};
 use postretro_scripting_core::ir_layer_validation::{
-    LayerRead, LayerScopeEntity, classify_layer_read,
+    LAYER_PARAMETER, LayerRead, LayerScopeEntity, classify_layer_read,
 };
 use postretro_scripting_core::ir_scopes::StoreScope;
 
@@ -147,15 +147,16 @@ impl BindingScope for LayerScope {
 
     fn resolve_input(&self, name: &str) -> Option<ResolvedInput<LayerInput>> {
         let table = self.slot_table.borrow();
-        let (read, ir_type) = classify_layer_read(self.entity.get(), name, |slot| {
-            table.get(slot).map(|record| {
-                (
-                    StoreScope::project(&record.schema.slot_type),
-                    record.schema.per_owner,
-                )
+        let (read, ir_type) =
+            classify_layer_read(LAYER_PARAMETER, self.entity.get(), name, |slot| {
+                table.get(slot).map(|record| {
+                    (
+                        StoreScope::project(&record.schema.slot_type),
+                        record.schema.per_owner,
+                    )
+                })
             })
-        })
-        .ok()?;
+            .ok()?;
         if !matches!(read, LayerRead::Global) {
             self.binding_per_entity.set(true);
         }

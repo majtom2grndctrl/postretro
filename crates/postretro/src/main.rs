@@ -7857,6 +7857,7 @@ mod tests {
                 default_mode: None,
                 mode_switch_ms: 0,
             }),
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,
@@ -9388,6 +9389,7 @@ mod tests {
                 emitter: None,
                 movement: None,
                 weapon: Some(weapon),
+                weapon_speed: None,
                 touchable: None,
                 mesh: None,
                 health: None,
@@ -12692,6 +12694,7 @@ mod tests {
             emitter: None,
             movement: None,
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: Some(MeshDescriptor {
                 model: "models/remote_enemy/scene.gltf".to_string(),

@@ -5,7 +5,7 @@
 import type { ComputedRef, Ref } from "./ui/widgets";
 import type { PresentationTemplate } from "./ui/presentation";
 import type { RuntimeValue } from "postretro";
-import { lowerLoadoutReferences, lowerMountReferences, lowerAssistableReferences, lowerDefenseLayerReferences, validateWieldReferences } from "./data_script/entity_references";
+import { lowerLoadoutReferences, lowerMountReferences, lowerAssistableReferences, lowerDefenseLayerReferences, lowerWeaponSpeedReferences, validateWieldReferences } from "./data_script/entity_references";
 import { numberNode, boolNode, numberRef, boolRef, loweredValue } from "./util/expression_refs";
 import type { NumberValue, BoolValue, NumberRef, BoolRef, RuntimeExpressionRefs } from "./util/expression_refs";
 export type { NumberValue, BoolValue, NumberRef, BoolRef, RuntimeExpressionRefs } from "./util/expression_refs";
@@ -386,7 +386,7 @@ const storeDeclarations = new WeakMap<object, StoreDeclaration>();
  * Identity builder for an entity type. Validates each behavior `action.wield`
  * and leaves its handle for the engine to lower; lowers loadout weapons and
  * mount `item` weapons or gear to canonical names; lowers fluent refs in life
- * states and health to IR.
+ * states, health and `weaponSpeed` to IR.
  */
 export function defineEntity<T>(
   descriptor: T & import("postretro").EntityTypeDescriptor,
@@ -396,6 +396,7 @@ export function defineEntity<T>(
   lowerMountReferences(descriptor);
   lowerAssistableReferences(descriptor);
   lowerDefenseLayerReferences(descriptor);
+  lowerWeaponSpeedReferences(descriptor);
   return descriptor;
 }
 

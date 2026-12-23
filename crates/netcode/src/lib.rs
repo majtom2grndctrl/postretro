@@ -3648,6 +3648,7 @@ mod tests {
                 default_mode: None,
                 mode_switch_ms: 0,
             }),
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,
@@ -8303,6 +8304,7 @@ mod tests {
                 view_feel: None,
             }),
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: Some(MeshDescriptor {
                 model: "models/exo_red/model.gltf".to_string(),

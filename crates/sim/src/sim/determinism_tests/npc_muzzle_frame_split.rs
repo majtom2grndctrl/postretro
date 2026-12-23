@@ -52,6 +52,7 @@ fn burst_rifle() -> EntityTypeDescriptor {
         emitter: None,
         movement: None,
         weapon: Some(weapon),
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,
@@ -74,6 +75,7 @@ fn gunner() -> EntityTypeDescriptor {
         emitter: None,
         movement: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: Some(MeshDescriptor {
             model: BODY.to_string(),

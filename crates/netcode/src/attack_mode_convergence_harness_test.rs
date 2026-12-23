@@ -114,6 +114,7 @@ fn entity_type(name: &str, weapon: Option<WeaponDescriptor>) -> EntityTypeDescri
         emitter: None,
         movement: None,
         weapon,
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,

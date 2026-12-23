@@ -962,6 +962,7 @@ mod tests {
                 default_mode: None,
                 mode_switch_ms: 0,
             }),
+            weapon_speed: None,
             touchable: Some(TouchableDescriptor { mode, radius }),
             mesh: Some(MeshDescriptor {
                 model: "dropped-item.glb".to_string(),

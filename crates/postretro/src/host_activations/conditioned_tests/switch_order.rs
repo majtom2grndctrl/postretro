@@ -236,6 +236,7 @@ fn touchable(canonical_name: &str) -> postretro_entities::EntityTypeDescriptor {
         emitter: None,
         movement: None,
         weapon: None,
+        weapon_speed: None,
         touchable: Some(postretro_foundation::TouchableDescriptor {
             mode: postretro_foundation::TouchMode::Press,
             radius: 0.3,

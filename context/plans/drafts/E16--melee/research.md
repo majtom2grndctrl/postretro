@@ -108,19 +108,18 @@ Users of contact attacks
 ## Derivation
 
 ### A strike on the existing machine
-The start lane holds a start while any execution is live (`deliver_due_start`). A combo press that cut into a live swing would be delayed on the host and not on the client. So a strike needs no such cut: it is live until its chain opens, and the next strike is an ordinary start after that. The chain's end is only a deadline that decides whether that start is the next strike or the first. Both peers derive the strike from the client ticks of admitted starts, so no strike index crosses the wire. A refused start ends the chain on both, which keeps the two from counting differently.
+The start lane holds a start while any execution is live (`deliver_due_start`). A combo press that cut into a live swing would be delayed on the host and not on the client. So a strike needs no such cut: it is live until its chain opens, and the next strike is an ordinary start after that. The chain's end is only a deadline that decides whether that start is the next strike or the first. Both peers derive the strike from the client ticks of admitted starts, and a refused start ends the chain on both. The client hears of a refusal a round trip late, so at 250 ms of delay the next strike is already on its way. The host would read it as the first strike and run a different window from the one the client shows. So a start carries its strike's index, and the host refuses a mismatch.
 
 A swing's hands-busy time is one number, `chain.startMs`, or the whole swing where no chain follows. The chain memory is weapon state: `entity_model.md` asks for a variant, and a lower already overwrites state, which resets the combo on a switch.
 
 The early-press buffer is the one place this departs from the machine's rule that a blocked press is consumed. It stays on the client: the buffered press becomes a start stamped with the tick it begins, so the host sees an ordinary start.
 
 ### Strike handles and their names
-A strike is shared: by two steps of a combo, by a blade and a second weapon, by a player's weapon and an NPC's attack. `scripting.md` §1 makes such a name a handle. Three scopes for the name:
+A strike is shared: by two steps of a combo, by a blade and a second weapon, by a player's weapon and an NPC's attack. `scripting.md` §1 makes such a name a handle. Two scopes were weighed for the name:
 - Game-wide, as a mode's. Two files that each bind `slash` would collide, and nothing needs the lookup: a step holds the handle, the wire carries lane and index, and the payload row is positional.
-- Per weapon. A weapon's diagnostics and its `strikes` rows read unambiguously.
-- None. A repeated handle in a combo is then indistinguishable from two strikes that share a name.
+- Per weapon, refused on a clash. Two files that each export a `slash` could not serve one weapon, for a name nothing looks up.
 
-Chosen: no registry, and uniqueness only among different strikes inside one weapon or one archetype's attacks. A repeated handle is the same strike twice and is told apart by its step position.
+Chosen: no registry and no uniqueness. Diagnostics and `strikes` rows carry the action and the step's position beside the name.
 
 A last strike's `chain` is unread and not refused, so one handle can end one combo and continue another.
 
@@ -151,11 +150,11 @@ Three shapes for the declaration:
 - One shot id per window tick, the tick as ordinal. It keeps the retire rule and the wire, and breaks on a long window: the ordinal is a byte.
 - One shot per strike that stays open, each declaration stamped with its contact tick. Chosen. A victim's damage leaves on the tick the client struck it, so melee waits no longer than a gunshot.
 
-The swing sweeps as the view turns, so the attacker's yaw must be the one at the contact. On receipt the host's pawn is a few ticks behind that command, and a fast turn would refuse the leading edge of an honest sweep. The declaration therefore waits for the host to resolve its tick, as a HIT for a future ordinal already waits for its decision.
+The swing sweeps as the view turns, so the attacker's yaw must be the one at the contact. The host's own pawn cannot always supply it: a stall trims commands or resolves ticks as Neutral with a frozen yaw, and then a live pawn would refuse a 45 degree hit as 87. A pose kept per resolved tick has the same holes. The yaw the client's command carried is at the host before the declaration, since input is reliable and ordered, and `observe_activation` already keeps a start's aim that way. Reach and sight still read the host's pawn.
 
 The victim gets no check. The client drew it in the past and the host has only the present, which is the case §World-LOS-only validation rules on. The exposure is a gun's: the declared point is the client's, so a client can name any live body with a point inside its own reach and arc.
 
-A declaration stamped in the window may reach the host after the host resolved the window's last tick. The shot stays open for `MAX_OPEN_SHOT_AGE_TICKS` past that tick, the budget an open shot already has, and the stamp decides. Each declaration draws its own verdict, since one verdict at retire would arrive seconds late.
+A declaration stamped in the window may reach the host after the host resolved the window's last tick. The shot stays open for `MAX_OPEN_SHOT_AGE_TICKS` past that tick, the budget an open shot already has, and the stamp decides. One verdict answers the swing, on its first declaration: the client closes its record on the first and reads no other.
 
 ### The sweep's shape
 Reach is a distance in three dimensions from the eye to the nearest point of the victim's body volume, so height counts with no extra rule. The arc is a wedge about the wielder's yaw, not a cone about its aim: a level view still hits a low target inside reach, and an NPC needs no pitch. The hit zone comes from one ray along the full aim.
@@ -170,7 +169,7 @@ Bodies move twice in a tick, and queries run after each. `simulate_started_tick_
 ### NPC conversion
 One weapon with a mode per strike fails on the cooldown: a weapon has one recovery clock, so the brute's 5 s charge would block its jab. The attack therefore names a strike and its own `cooldownMs`, and lowering builds one weapon per attack, so each has its own clock and the runtime still has only the weapon path. `whiffed_release` and `cooldown_ms()` then read that weapon's recovery, which is the attack's `cooldownMs`.
 
-A strike under an attack has no weapon to default from, so `reach` and `damage` are required there. `release` already owns the swing's animation and a graph already chains attacks, so `view`, `body`, `swingMs` and `chain` have nothing to do. A handle shared with a player's weapon may carry them; one that only attacks name cannot use them, which is why that case fails load.
+A strike under an attack has no weapon to default from, so `reach` and `damage` are required there. `release` already owns the swing's animation and a graph already chains attacks, so `view`, `body`, `swingMs` and `chain` have nothing to do. A handle shared with a player's weapon may carry them; one that only attacks name cannot use them, which is why that case warns. It does not fail load, or dropping a strike from a blade would stop an unrelated NPC from loading.
 
 The attack's `sound` stays the attack's on both forms. Moving it onto the strike would change `drafts/E10--coop-enemy-telegraph-sounds` for no gain here.
 
@@ -183,6 +182,11 @@ The dev mod binds `right_shoulder`, which the engine table gives `cycle_attack_m
 
 ### Reach and body spacing
 Reach is measured to the body volume, so a strike lands across the spacing distance only when its reach plus the victim's radius covers it. A contact attack that falls short warns today and does not fail load, and a strike keeps that: `spacingRadius` is tuned per archetype, and raising it should not stop a mod from loading.
+
+### The target an attack keeps
+On every decide an engaged NPC re-ranks its target (`select_target_with_attacker_ledger`, called from `compute.rs`), attack or no attack. A nearer hostile past the switch margin, or an attacker past its tolerance, takes over. `arbitrate_attack_turns` then ends the turn and cancels the execution; a tell instead asks for a turn on the new target and carries on. So a wind-up aimed at one player can land on another, and a burst stops for no reason a player can see. Both were deliberate and pinned when built. The owner's rule replaces them: a tell is a promise about who is about to be hit. The leap already works this way, since it fixes its landing spot on entry.
+
+The lock is the engine's and has no author switch. It ends with the attack, so a hurt NPC turns on its attacker at the next decide after it.
 
 ### An NPC's swing beside its gun
 A contact attack lands in the brain and never touches the weapon controller, so an NPC claws while its rifle fires. Once strikes run as weapons, the controller's two rules would end that: a second weapon cancels the first, and a lost aim cancels both. The second also cuts a wide slam short when its first victim is the target it was aimed at, against the owner's ruling that a swing hits everyone in reach. A gun burst keeps both rules, since each of its shots needs a target to aim at.
@@ -274,7 +278,7 @@ Chosen: `<archetype>:<attack name>`. Attack names are unique inside one archetyp
 
 Rival: `attack:<attack name>`. The two `claw`s would be one name for two weapons.
 
-`canonicalName` is any string (`data_descriptors/js/entity.rs`), so nothing reserves the `:`. A mod entity that takes a built-in weapon's exact name fails load instead.
+`canonicalName` is any string (`data_descriptors/js/entity.rs`), so nothing reserves the `:`. A mod entity that takes a built-in weapon's exact name meets the existing duplicate rule: a warning, and the later one wins.
 
 ## Scripting surface in Luau
 
@@ -321,6 +325,9 @@ local player = defineEntity({
 local jab = defineStrike("jab", { arc = 90, reach = 2, damage = 8 })
 local slam = defineStrike("slam", { arc = 140, reach = 3, damage = 14 })
 
+local cock = defineStance("cock", { animation = "punch_windup", holdMs = { 400, 800 } })
+local crouch = defineStance("crouch", { animation = "leap_windup", holdMs = 666 })
+
 local jabAttack = defineAttack("jabAttack", {
   strike = jab, cooldownMs = 800,
   beginningStance = cock, release = { animation = "punch_strike" },
@@ -330,10 +337,30 @@ local leap = defineAttack("leap", {
   beginningStance = crouch, release = { animation = "leap_strike", motion = "leap", speed = 14 },
 })
 
+local brute = defineEntity({
+  canonicalName = "brute",
+  components = {
+    --[[ health, mesh, … ]]
+    behavior = {
+      initial = "chase",
+      moveSpeed = 3,
+      activities = { chase = { animation = "walk", motion = "chaseTarget" } },
+      transitions = {
+        chase = {
+          { to = cock, when = brain.targetDistance:le(2) },
+          { to = crouch, when = brain.targetDistance:le(50) },
+        },
+        cock = { { to = jabAttack }, { to = "chase", when = brain.targetDistance:gt(2) } },
+        crouch = { { to = leap }, { to = "chase", when = brain.targetDistance:le(2) } },
+      },
+    },
+  },
+})
+
 return defineMod({
   --[[ … ]]
   stores = { skills },
-  entities = { blade, player --[[ , brute ]] },
+  entities = { blade, player, brute },
   input = {
     commands = {
       configureCommand("quick_melee", {
@@ -357,13 +384,13 @@ Acceptance rows cite these by id. "Start" is the tick a strike begins; ms are af
 | P3 | A victim crosses the window | enters reach on the window's second tick; leaves before its first; stands in it throughout | Hit on the second tick; never hit; hit once, on the first |
 | P4 | Two victims on one tick | near and far, both in reach and arc | Both hit, nearest first; the near one's impact policies settle before the far one's damage |
 | P5 | One victim, many ticks | in reach on every tick of a five-tick window | One hit, on the first; the next strike of the combo may hit it again |
-| P6 | Chain boundaries | press at `chain.startMs` less the buffer and one tick; inside the buffer; on the opening tick; on the last tick of `chain.endMs`; one tick later | Consumed; kept and started on the opening tick; started as the next strike; started as the next strike; started as the first strike once recovery allows, else consumed |
+| P6 | Chain boundaries | press at `chain.startMs` less the buffer and one tick; inside the buffer; on the opening tick; on the last tick of `chain.endMs`; one tick later | Consumed; kept and started on the opening tick; started as the next strike; started as the next strike; started as the first strike if recovery ends within the buffer, else consumed |
 | P7 | A combo's last strike | third strike of three ends; press | The first strike starts once `recoveryMs` from the third's start has passed |
 | P8 | A stat change mid-combo | strike 1 starts at speed 1; speed becomes 2; strike 1's window and chain; strike 2 starts | Strike 1 keeps every tick it latched; strike 2 runs at 2 |
 | P9 | A client's speed lags the host's | host speed 1 then 2, client starts at 1; host speed 2 then 1, client starts at 2, at once and two seconds later | Every swing is timed at the speed its start declared and admitted by cadence at that speed |
 | P10 | A declared speed outside the range | client declares 30; declares 0.01 | Timed at 10; timed at 0.1 |
-| P11 | A declaration ahead of its tick | client strikes on tick t; the declaration reaches the host before it resolves t; the host resolves t | Judged when t resolves, from the pawn resolved for t: a victim in the arc at t is hit though the attacker has since turned away |
-| P12 | A declaration behind its tick | the host resolved past t during a catch-up; the declaration arrives | Judged at once from the live pawn |
+| P11 | A declaration ahead of its tick | client strikes on tick t; the declaration reaches the host before it resolves t; the host resolves t | Judged when t resolves: the arc by the yaw the client's command for t carried, reach and sight from the pawn resolved for t. A victim in the arc at t is hit though the attacker has since turned away |
+| P12 | A declaration behind its tick | the client turns 54 degrees while nine commands wait; the host trims past t; the declaration stamped t arrives | Judged at once: the arc by the yaw the client's command for t carried, reach and sight from the live pawn. The victim is hit |
 | P13 | The victim has moved | client struck a victim that has since run 6 m on the host; the declared point is in the attacker's reach and arc | Lands: the victim's pose is never compared |
 | P14 | Repeated victim | two declarations for one swing name one victim; two records in one declaration do | One hit; the second is refused |
 | P15 | A swing cut short | window open; switch, drop, death, a fire-blocking vault, or a hot reload of the weapon; later window ticks | Victims already struck stay struck; no later tick sweeps; a declaration stamped after the cut is refused, and one stamped before it that arrives after still lands; the combo resets |
@@ -371,7 +398,7 @@ Acceptance rows cite these by id. "Start" is the tick a strike begins; ms are af
 | P17 | Quick melee over a reload | magazine reload half done; quick press; the swing ends | The reload is abandoned on the press tick with no progress kept; no reload resumes |
 | P18 | Quick melee over a blocking reload | weapon with `blockDuringReload`; reload running; quick press | Consumed; the reload completes |
 | P19 | Quick melee over a charge | charging; quick press; with `interruptedBy.quickMelee` false | The charge cancels with no shot and no debit, and the swing starts; with the key false the press is consumed |
-| P20 | Quick melee and a switch | quick press while lowering; while raising; on the raise's last tick | Consumed; consumed; started |
+| P20 | Quick melee and a switch | quick press while lowering; while raising, earlier than the buffer; while raising, inside it; on the raise's last tick | Consumed; consumed; kept, and started on the raise's last tick; started |
 | P21 | Quick melee and the gun | quick swing live; fire pressed; the swing's live time ends; fire held | Fire is consumed while live; a held trigger fires on the first tick after it |
 | P22 | Quick and primary on one tick | both pressed on a free tick | The quick swing starts; the primary press is consumed |
 | P23 | An NPC swing's victims | chosen target in reach; an ally of the target also in reach; a same-faction NPC in reach under default rows | Target and ally hit once each; the same-faction NPC takes nothing and no event |
@@ -379,7 +406,7 @@ Acceptance rows cite these by id. "Start" is the tick a strike begins; ms are af
 | P25 | An NPC flinch mid-window | span open; one victim struck; impact flinch; a second victim enters | The second is never struck; the first stays struck; the attack's cooldown runs |
 | P26 | A repeating release | three passes, each with a span; one victim in reach throughout | Three hits, one per pass; the cooldown runs from the last |
 | P27 | Speed on an NPC swing | release entered at speed 2; speed becomes 1 mid-clip | The span opens at its clip time over 2 and closes at its end over 2; the next entry runs at 1 |
-| P28 | A clip changes under a weapon | host reloads a strike's view clip with a longer span; a client mid-swing | The running swing keeps its latched ticks on both peers; the payload resends; the next swing uses the new numbers on both |
+| P28 | A clip changes under a weapon | host reloads a strike's view clip with a longer span; host and client are each mid-swing | Both swings are cut and both chains reset; the payload resends; the next swing uses the new numbers on both |
 | P29 | Host and client hold different clips | client's `slash` clip is twice as long as the host's | Both end the swing and open the window on the host's ticks; the client's clip plays stretched |
 | P30 | Reach across a pane, then a fence (S34) | NPC in reach of a player across a pane that passes sight and stops shots, no clip moment; then across a fence that passes shots | Pane: no swing, no damage, one hold counted. Fence: the swing starts and lands |
 | P31 | Held, swung, held (S40) | one parent activity; held at the pane; the player steps into the open and a swing starts; held at the pane again | The parent counts two |
@@ -389,6 +416,11 @@ Acceptance rows cite these by id. "Start" is the tick a strike begins; ms are af
 | P35 | The target is gone mid-window | a five-tick window kills its chosen target on the first tick; a second player enters reach on the third; then the same with the target disconnecting | The second player is hit on the third tick, once; the cooldown runs from the start |
 | P36 | Several declarations pending at once | one swing strikes A on tick t and B on tick t+1; both declarations reach the host before it resolves t; then the same with A's record refused | Each is judged at its own tick, and A and B are both hit. A's refusal leaves the shot open, and B is still hit |
 | P37 | A kept press meets a cut | press inside the buffer; before the opening tick a fire-blocking vault, a death or a switch to a gun cuts the swing; the pawn is free again later than the buffer | No swing starts, and the gun does not fire |
+| P38 | A pass that overlaps the last | three passes 150 ms apart, a point `hit`, window 0 to 200 ms; one victim in reach throughout | Each pass closes the last window and starts its own: three hits |
+| P39 | A start already sent when its predecessor is refused | strike 2 is refused; strike 3's start left the client before the refusal arrived; then the same with no start in flight | Strike 3 is refused and retracted, and none of its declarations land; the next press runs the first strike on both. With none in flight, the next press runs the first strike on both |
+| P40 | A better target mid-attack | an NPC engages A; during the tell, then during the release, then during the recovery, B steps nearer and hurts it past its tolerance; once each for a swing, a gun burst and a telegraphed projectile | The attack stays on A to its end, and no burst or tell is cut; the first decide after it switches to B |
+| P41 | The target is lost mid-attack | A disconnects during the tell; during a burst; B stands in reach | B is not taken up before the attack ends. The tell returns to its rest, and the burst ends, as today without a target |
+| P42 | Two attacks overlap | a claw ends while the rifle burst runs on; B is the better target throughout | A is kept until the burst ends |
 
 ## Not verified
 - That a declaration always reaches the host before the host resolves its tick in steady state. The own-tick rule holds either way.

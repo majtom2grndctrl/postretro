@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use bvh::bvh::Bvh;
 
 use crate::bvh_build::{BvhPrimitive, build_bvh};
-use crate::geometry::{GeometryResult, extract_geometry};
+use crate::geometry::{GeometryResult, extract_geometry_with_brushes};
 use crate::map_data::{Face, MapKinematicMover, MapKinematicWaypoint, MapLight};
 use crate::map_format::MapFormat;
 use crate::materials_toml::MaterialsToml;
@@ -171,7 +171,9 @@ pub fn load_map(path: &Path) -> FixturePipeline {
     }
     let RuntimeCells { cells, portals } = runtime;
 
-    let geometry = extract_geometry(&result.faces, &cells.tree, &cells.exterior_cells);
+    let (mut geometry, face_brushes) =
+        extract_geometry_with_brushes(&result.faces, &cells.tree, &cells.exterior_cells);
+    geometry.flag_see_through_faces(&face_brushes, &see_through);
     let (bvh, primitives, _section) =
         build_bvh(&geometry).unwrap_or_else(|e| panic!("BVH build {name}: {e}"));
 

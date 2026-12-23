@@ -276,6 +276,7 @@ fn run_after_parsing(
         trigger_volumes_section,
     } = world_stages::run_geometry(
         &result.faces,
+        &see_through_brushes,
         &runtime,
         &map_data,
         &alpha_lights_ns,
@@ -845,6 +846,7 @@ fn run_after_parsing(
             reflection_volumes: &map_data.reflection_volumes,
             brush_volumes: &map_data.brush_volumes,
             face_brushes: &face_brushes,
+            see_through_brushes: &see_through_brushes,
             capture_override: &map_data.brush_capture_override,
             tree: &result.tree,
             exterior_leaves: &full_exterior_leaves,
@@ -857,6 +859,7 @@ fn run_after_parsing(
             alpha_lights: &alpha_lights_section,
             chunk_light_list: &chunk_light_list_section,
             texture_keys: &name_to_key,
+            surface_classes: &surface_class_section,
             emissive_textures: &emissive_section.textures,
             emissive_volumes: &emissive_section.volumes,
             area_glow: area_glow_section.as_ref(),

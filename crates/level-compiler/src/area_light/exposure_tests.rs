@@ -195,6 +195,58 @@ fn only_the_glass_faces_of_a_framed_panel_emit_and_its_brushes_are_solid_world()
     );
 }
 
+// A see-through brush joins no tree, so its faces reach the resolver by
+// another road; the light they emit is the opaque brush's, for glass and for
+// a texture with holes alike.
+#[test]
+fn a_see_through_panel_emits_the_polygons_an_opaque_one_does() {
+    let frame = brush([80, 80, 124], [176, 176, 128], WALL);
+    let glass = brush([96, 96, 120], [160, 160, 124], GLASS);
+    let map = room_map("", &area_entity("", &(frame + &glass)));
+    let inside = engine(128.0, 128.0, 122.0);
+    let solid = |fixture: &FixturePipeline| {
+        fixture.full_tree.leaves[find_leaf_for_point(&fixture.full_tree, inside)].is_solid
+    };
+    // `surface` as `materials.toml` gives it, or none: the holes decide.
+    let resolved = |holes: bool, surface: Option<&str>| {
+        let content = content(&map);
+        let root = content._dir.path();
+        let mut image = image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 220, 255, 255]));
+        if holes {
+            image.get_pixel_mut(3, 3).0[3] = 0;
+        }
+        image
+            .save(root.join("textures").join("glass").join("pane.png"))
+            .unwrap();
+        if let Some(surface) = surface {
+            std::fs::write(
+                root.join("materials.toml"),
+                format!("[\"{GLASS}\"]\nsurface = \"{surface}\"\n"),
+            )
+            .unwrap();
+        }
+        load_map(&content.map)
+    };
+    for (panel, holes, surface) in [
+        ("translucent", false, Some("translucent")),
+        ("cutout", true, None),
+    ] {
+        let see_through = resolved(holes, surface);
+        let opaque = resolved(holes, Some("opaque"));
+        assert!(!solid(&see_through) && solid(&opaque), "{panel}");
+
+        let (light, emitter) = only_area(&see_through.lights);
+        let (opaque_light, opaque_emitter) = only_area(&opaque.lights);
+        assert_eq!(emitter.polygons.len(), 5, "{panel}: each exposed side once");
+        assert_eq!(emitter.polygons.len(), opaque_emitter.polygons.len());
+        for (polygon, opaque) in emitter.polygons.iter().zip(&opaque_emitter.polygons) {
+            assert!((polygon.normal - opaque.normal).length() < 1.0e-9);
+            assert!((polygon.centroid() - opaque.centroid()).length() < 1.0e-6);
+            assert_close(polygon.area, opaque.area, 1.0e-6, panel);
+        }
+        assert!((light.origin - opaque_light.origin).length() < 1.0e-6);
+    }
+}
 // Acceptance row 23 (research.md O6): four 2 × 2 brushes tiling one panel
 // light every receiver as the one brush does, and resolve the same reach.
 #[test]

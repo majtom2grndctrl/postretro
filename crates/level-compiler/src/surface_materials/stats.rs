@@ -559,6 +559,7 @@ mod tests {
             },
             face_index_ranges: Vec::new(),
             face_ids: Vec::new(),
+            see_through: Vec::new(),
         }
     }
 

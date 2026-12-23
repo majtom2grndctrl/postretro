@@ -1507,7 +1507,8 @@ mod tests {
         AlphaShadowType,
     };
     use postretro_level_format::bvh::{
-        BVH_NODE_FLAG_LEAF, BvhLeaf as FormatBvhLeaf, BvhNode as FormatBvhNode, BvhSection,
+        BVH_NODE_FLAG_LEAF, BVH_NODE_FLAG_NO_SHADOW, BvhLeaf as FormatBvhLeaf,
+        BvhNode as FormatBvhNode, BvhSection,
     };
     use postretro_level_format::cell_locator::{
         CellLocatorChild as FormatCellLocatorChild, CellLocatorNodeRecord, CellLocatorSection,
@@ -5051,10 +5052,14 @@ mod tests {
         std::fs::remove_file(&tmp).ok();
     }
 
-    #[test]
-    fn load_prl_rejects_bvh_node_unknown_flags() {
+    /// Load the sample level with `flags` on BVH node `node`.
+    fn load_with_bvh_node_flags(
+        node: usize,
+        flags: u32,
+        name: &str,
+    ) -> Result<LevelWorld, PrlLoadError> {
         let mut bvh = sample_bvh_section();
-        bvh.nodes[0].flags = 0x2;
+        bvh.nodes[node].flags = flags;
         let sections = vec![
             prl_format::SectionBlob {
                 section_id: SectionId::Geometry as u32,
@@ -5069,13 +5074,61 @@ mod tests {
             default_texture_cache_keys_blob(),
             default_fog_volumes_blob(),
         ];
-        let tmp = write_prl_fixture(sections, "postretro_test_bvh_node_flags.prl");
-        let err = load_prl(tmp.to_str().unwrap()).unwrap_err();
+        let tmp = write_prl_fixture(sections, name);
+        let loaded = load_prl(tmp.to_str().unwrap());
+        std::fs::remove_file(&tmp).ok();
+        loaded
+    }
+
+    #[test]
+    fn load_prl_rejects_bvh_node_unknown_flags() {
+        for (node, flags) in [
+            (0, 1 << 2),
+            (1, BVH_NODE_FLAG_LEAF | 1 << 2),
+            (1, BVH_NODE_FLAG_LEAF | BVH_NODE_FLAG_NO_SHADOW | 1 << 31),
+        ] {
+            let err = load_with_bvh_node_flags(node, flags, "postretro_test_bvh_node_flags.prl")
+                .unwrap_err();
+            assert!(
+                matches!(err, PrlLoadError::SectionValidation { section: "Bvh", .. }),
+                "node {node} flags {flags:#x}: got {err:?}"
+            );
+            assert!(err.to_string().contains("unsupported flags"), "{err}");
+        }
+    }
+
+    #[test]
+    fn load_prl_rejects_the_no_shadow_flag_on_an_internal_bvh_node() {
+        let err = load_with_bvh_node_flags(
+            0,
+            BVH_NODE_FLAG_NO_SHADOW,
+            "postretro_test_bvh_internal_no_shadow.prl",
+        )
+        .unwrap_err();
         assert!(
             matches!(err, PrlLoadError::SectionValidation { section: "Bvh", .. }),
             "got {err:?}"
         );
-        std::fs::remove_file(&tmp).ok();
+        assert!(err.to_string().contains("BVH internal node 0"), "{err}");
+    }
+
+    #[test]
+    fn load_prl_carries_the_no_shadow_flag_of_a_bvh_leaf() {
+        let world = load_with_bvh_node_flags(
+            2,
+            BVH_NODE_FLAG_LEAF | BVH_NODE_FLAG_NO_SHADOW,
+            "postretro_test_bvh_leaf_no_shadow.prl",
+        )
+        .expect("a leaf may cast no shadow");
+        let flags: Vec<u32> = world.bvh.nodes.iter().map(|node| node.flags).collect();
+        assert_eq!(
+            flags,
+            [
+                0,
+                BVH_NODE_FLAG_LEAF,
+                BVH_NODE_FLAG_LEAF | BVH_NODE_FLAG_NO_SHADOW
+            ]
+        );
     }
 
     #[test]

@@ -114,9 +114,12 @@ pub(super) struct GeometryStage {
 }
 
 /// The Geometry stage: world faces over the runtime cells, the kinematic
-/// geometry and the trigger volumes.
+/// geometry and the trigger volumes. `see_through_brushes` indexes the map's
+/// whole brush list, and its brushes' faces come back flagged.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn run_geometry(
     faces: &[map_data::Face],
+    see_through_brushes: &[bool],
     runtime: &RuntimeCells,
     map_data: &map_data::MapData,
     alpha_lights_ns: &AlphaLightsNs<'_>,
@@ -130,6 +133,7 @@ pub(super) fn run_geometry(
         &runtime.cells.tree,
         &runtime.cells.exterior_cells,
     );
+    geo_result.flag_see_through_faces(&face_brushes, see_through_brushes);
     #[cfg(test)]
     super::face_removal_seam::remove_faces(&mut geo_result);
     let carried_lights_by_mover = kinematic_geometry::member_lights_by_mover(

@@ -51,9 +51,10 @@ pub(crate) fn map_geometries(map: &str) -> MapGeometries {
         &MaterialsToml::load(&crate::content_root_for_map(&args.input)),
         None,
     );
+    let see_through = surface_classes.see_through_brushes(&map_data.brush_volumes);
     let partition = runtime_cells::partition_with_occluders(
         &map_data.brush_volumes,
-        &surface_classes.see_through_brushes(&map_data.brush_volumes),
+        &see_through,
         &map_data.kinematic_movers,
         pitch_m,
     )
@@ -90,6 +91,7 @@ pub(crate) fn map_geometries(map: &str) -> MapGeometries {
         &runtime.cells.tree,
         &runtime.cells.exterior_cells,
     );
+    post_cut.flag_see_through_faces(&pre_cut_brushes, &see_through);
     let pre_cut = post_cut.clone();
     let config = crate::lightmap_config(&args, map_data.lightmap_density);
     let cut = crate::lightmap_bake::plan_cut_charts(

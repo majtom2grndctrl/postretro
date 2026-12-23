@@ -590,6 +590,9 @@ impl Fixture {
 
     fn transport(&mut self) {
         let dt = Duration::from_millis(17);
+        if let Some(receive) = self.receive.as_ref() {
+            receive.advance_clock(dt);
+        }
         self.client.update_connections(dt);
         self.server.update_connections(dt);
         for packet in self.client.packets_to_send() {

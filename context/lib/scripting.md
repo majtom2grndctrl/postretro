@@ -460,6 +460,8 @@ External scripting APIs stay close to internal data shapes by default. When inte
 
 Light entity handles expose `isDynamic` at the top level of the handle object and inside the nested `component` sub-object. The top-level copy is intentional — scripts gate animation on it without unpacking the component.
 
+**One setting, one home.** A field that means the same thing for players and NPCs lives in one component block that both author, never as a copy in each kind's own block. `movement` says how a body moves; `behavior` says what an NPC decides. `knockback` and `spacingRadius` predate this rule and still sit in both; do not take them as precedent.
+
 ---
 
 ## 10. Reaction Primitives

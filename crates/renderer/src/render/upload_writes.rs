@@ -37,8 +37,8 @@ pub const UPLOAD_SUBMIT_CHUNK_BYTES: u64 = 32 * 1024 * 1024;
 /// The most copies one upload-thread submit carries, a new layer's zeroing
 /// included. wgpu encodes them all as the encoder finishes, under a lock that
 /// presenting a frame waits for: about 4 us each on the Mac, so half a
-/// millisecond at the bound. The byte bound alone would let a level's
-/// thousands of single-row spans through in one go.
+/// millisecond at the bound, and 1.4 ms at worst. The byte bound alone would
+/// let a level's thousands of single-row spans through in one go.
 const UPLOAD_SUBMIT_COPIES: u32 = 128;
 
 /// The upload thread's byte-counting writer: submits the pending batch

@@ -184,6 +184,44 @@ fn a_mover_only_texture_is_classed_with_the_rest() {
     assert_eq!(classes.see_through_brushes(&map.brush_volumes), [false]);
 }
 
+#[test]
+fn a_mover_wearing_a_see_through_texture_warns_once_naming_it() {
+    let root = tempfile::tempdir().unwrap();
+    paint(root.path(), "test/wall", 255);
+    paint(root.path(), "fences/chain", 0);
+    paint(root.path(), "windows/pane", 140);
+    paint(root.path(), "trim/filled", 0);
+    let named = |name: &str, textures: &[&str]| MapKinematicMover {
+        name: name.to_string(),
+        ..mover(map_of(textures).brush_volumes)
+    };
+    let mut map = map_of(&["fences/chain"]);
+    map.kinematic_movers = vec![
+        named(
+            "gate",
+            &["windows/pane", "fences/chain", "textures/Fences/Chain"],
+        ),
+        named("", &["fences/chain"]),
+        named("lift", &["test/wall"]),
+        named("crate", &["trim/filled"]),
+    ];
+    let toml = "[\"windows/pane\"]\nsurface = \"translucent\"\n\
+                [\"trim/filled\"]\nsurface = \"opaque\"\n";
+    let classes = classes_of(&map, root.path(), toml);
+
+    let logs = LogCapture::start();
+    classes.warn_opaque_movers(&map.kinematic_movers);
+    logs.assert_logged_once(
+        Level::Warn,
+        "kinematic_mover 'gate' wears see-through texture(s) 'fences/chain', 'windows/pane'",
+    );
+    // An unnamed mover is found by where it stands.
+    logs.assert_logged_once(Level::Warn, "kinematic_mover at (");
+    logs.assert_not_logged(Level::Warn, "'lift'");
+    logs.assert_not_logged(Level::Warn, "'crate'");
+    assert_eq!(warnings(&logs), 2, "one per mover, none for a static fence");
+}
+
 /// The authoring example modders are shown, comments and all.
 const EXAMPLE: &str = r#"
 # Glass. Class must be declared: alpha alone never makes a texture translucent.

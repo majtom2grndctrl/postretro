@@ -61,6 +61,11 @@ pub(crate) struct MaterialEntry {
     pub sight: Option<AuthoredRule>,
 }
 
+/// What an unreadable file leaves every texture with, as its warning says.
+const EVERY_DEFAULT: &str = "every texture takes its default emissive strength, takes its class \
+                             from its alpha alone, so none is translucent, and takes its class's \
+                             shots and sight rules";
+
 /// A parsed `materials.toml`. Absent or unreadable, it holds no entry and
 /// every texture takes its default.
 #[derive(Debug, Clone)]
@@ -85,8 +90,8 @@ impl MaterialsToml {
                     .count()
                     + 1;
                 log::warn!(
-                    "[prl-build] {}:{line}: cannot read: not valid UTF-8 (byte {bad}); every \
-                     texture takes its default emissive strength",
+                    "[prl-build] {}:{line}: cannot read: not valid UTF-8 (byte {bad}); \
+                     {EVERY_DEFAULT}",
                     path.display()
                 );
                 Self::empty(path)
@@ -94,8 +99,7 @@ impl MaterialsToml {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Self::empty(path),
             Err(error) => {
                 log::warn!(
-                    "[prl-build] {}: cannot read: {error}; every texture takes its default \
-                     emissive strength",
+                    "[prl-build] {}: cannot read: {error}; {EVERY_DEFAULT}",
                     path.display()
                 );
                 Self::empty(path)
@@ -122,8 +126,7 @@ impl MaterialsToml {
                     |span| line_of(text, span.start).to_string(),
                 );
                 log::warn!(
-                    "[prl-build] {}:{line}: syntax error: {}; every texture takes its default \
-                     emissive strength",
+                    "[prl-build] {}:{line}: syntax error: {}; {EVERY_DEFAULT}",
                     parsed.path.display(),
                     error.message().trim_end()
                 );

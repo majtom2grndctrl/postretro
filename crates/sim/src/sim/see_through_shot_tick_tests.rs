@@ -214,6 +214,29 @@ fn a_shot_rule_leaves_sight_alone_and_a_sight_rule_leaves_shots_alone() {
     }
 }
 
+#[test]
+fn a_mover_between_two_fences_stops_shots_and_sight() {
+    for (door, reaches) in [(None, true), (Some(-4.0), false)] {
+        let fences = SurfacedLevel::default()
+            .with_pane(Vec3::NEG_Z, 2.0, 0.1, fence())
+            .with_pane(Vec3::NEG_Z, 6.0, 0.1, fence());
+        let mut rig = walled(&fences);
+        if let Some(z) = door {
+            rig.close_door_at(z);
+        }
+        let target = rig.target(Vec3::new(0.0, 0.0, -8.0));
+        for rule in [StopRule::Shots, StopRule::Sight] {
+            assert_eq!(
+                line_of_sight_combined(Vec3::ZERO, Vec3::NEG_Z * 8.0, &rig.world(), rule),
+                reaches,
+                "{rule:?}, door at {door:?}"
+            );
+        }
+        fly(&rig, 0.1);
+        assert_eq!(rig.health(target) < 20.0, reaches, "door at {door:?}");
+    }
+}
+
 /// Launch from a muzzle 0.5 m right of the eye and fly to the first contact.
 fn fly_from_the_muzzle(level: &SurfacedLevel, radius: f32) -> Vec3 {
     let rig = walled(level);

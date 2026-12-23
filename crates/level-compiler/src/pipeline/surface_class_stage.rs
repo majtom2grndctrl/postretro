@@ -38,6 +38,7 @@ pub(super) fn run_class_pass(
     let texture_index = TextureIndex::of_root(&resolve_texture_root(&args.input));
     let surface_classes =
         SurfaceClasses::of_map(map_data, &texture_index, &materials_toml, stage_cache);
+    surface_classes.warn_opaque_movers(&map_data.kinematic_movers);
     let see_through_brushes = surface_classes.see_through_brushes(&map_data.brush_volumes);
     timings.row(SURFACE_CLASSES_ROW, WallSpan::since(started));
     // Read and parsed on every build, warm or cold.

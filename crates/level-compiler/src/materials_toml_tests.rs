@@ -74,6 +74,39 @@ fn a_syntax_error_warns_naming_file_and_line_and_drops_every_entry() {
     );
 }
 
+#[test]
+fn an_unreadable_file_warns_that_classes_and_rules_fall_back_too() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join(MATERIALS_TOML);
+    let fallbacks = |capture: &LogCapture| {
+        for lost in [
+            "emissive strength",
+            "class from its alpha",
+            "shots and sight",
+        ] {
+            capture.assert_logged_once(Level::Warn, lost);
+        }
+    };
+
+    let capture = LogCapture::start();
+    parse("[\"broken\"\n");
+    fallbacks(&capture);
+    drop(capture);
+
+    std::fs::write(&path, [0xFF]).unwrap();
+    let capture = LogCapture::start();
+    MaterialsToml::load(root.path());
+    fallbacks(&capture);
+    drop(capture);
+
+    // A folder of that name exists and cannot be read as a file.
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    let capture = LogCapture::start();
+    MaterialsToml::load(root.path());
+    fallbacks(&capture);
+}
+
 // Pin P54: byte-identical headers are a TOML syntax error.
 #[test]
 fn a_repeated_identical_header_is_a_syntax_error() {

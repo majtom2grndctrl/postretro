@@ -121,7 +121,7 @@ impl Rig {
     }
 
     /// The door across the -Z flight, near face at `z + 0.05`.
-    fn close_door_at(&mut self, z: f32) {
+    pub(super) fn close_door_at(&mut self, z: f32) {
         self.poses = door_across_z(z);
     }
 

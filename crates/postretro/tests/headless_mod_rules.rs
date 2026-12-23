@@ -50,6 +50,8 @@ fn document_after(
         .to_string(),
     )
     .expect("write runspec");
+    #[cfg(not(debug_assertions))]
+    support::compile_dev_start_script(&workspace_root());
     let run = Command::new(env!("CARGO_BIN_EXE_postretro-engine"))
         .arg("--headless")
         .arg(&runspec)

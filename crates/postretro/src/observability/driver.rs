@@ -115,16 +115,17 @@ fn run_headless_inner(
     );
 
     // 3. Build the reduced headless session (scripting core + classname dispatch;
-    //    no audio/input/UI/net/window). This checks the `scripts-build` sidecar
-    //    and derives the content root from the map path.
+    //    no audio/input/UI/net/window). This derives the content root from the
+    //    map path. A debug build first requires the `scripts-build` sidecar; a
+    //    release build has no TypeScript compiler and needs none.
     let mut session = HeadlessSession::build(&map_path)?;
     let content_root = session.content_root.clone();
 
     // 4. Mod-init, then the manifest-to-DataRegistry drain. `run_mod_init` alone
     //    only parses/stores the manifest — without the drain the archetype sweep
-    //    sees an empty entity-type registry and no player pawn spawns. A `None`
-    //    manifest (missing start-script) is rejected here rather than silently
-    //    producing a pawn-less world.
+    //    sees an empty entity-type registry and no player pawn spawns. A missing
+    //    start-script fails mod-init in release; in debug it leaves a `None`
+    //    manifest, rejected here rather than silently producing a pawn-less world.
     session
         .scripting
         .script_runtime

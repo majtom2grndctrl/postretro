@@ -1,8 +1,8 @@
 # E16--melee: research
 
-Read at 99c4208b8. Unmerged, read by ref only: `origin/claude/confident-lovelace-7xhq5e` @ 06ad1829f (stat-driven timings). That branch is now at 15b17cc41: it resends a moving switch speed at most four times a second, and ends the host's raise gate when it refuses the press that ended the raise. `ready/E21--weapon-clips-and-hands` is a design with no code, and `in-progress/see-through-surfaces` was read as a plan only. Facts are named by symbol or doc section. Nothing here was run: no build, test or engine session.
+Read at 99c4208b8, and again at 7a1b43d7b for the facts marked **[timings]**, once `done/E16--stat-driven-weapon-timings` was merged. `ready/E21--weapon-clips-and-hands` is a design with no code, and `in-progress/see-through-surfaces` was read as a plan only. Facts are named by symbol or doc section. Nothing here was run: no build, test or engine session.
 
-Labels used below: **[timings]** rests on the unmerged timings branch, **[clips]** on the unbuilt clips brief, **[surfaces]** on the see-through plan.
+Labels used below: **[timings]** rests on the stat-driven timings work, **[clips]** on the unbuilt clips brief, **[surfaces]** on the see-through plan.
 
 ## Verified facts
 
@@ -30,7 +30,7 @@ Starts and cadence
 - `ActivationCadence` keeps one record per firing slot with its `recovery_ticks`; `window_bound` is the admission bound `networking.md` states.
 - `ActivationLane` is `Primary` or `Secondary`; `from_tag` refuses any other tag. `ShotId` is pawn, start tick, lane and ordinal.
 - `InputCommand` (net `wire.rs`) holds `fire_button`, `secondary_button`, `reload` and `WireActivationInput { initiation, release, cancel, attack_mode_press }`. A third button has no field.
-- `WIRE_VERSION` is 50 and `SNAPSHOT_VERSION` 32 at read; `TUNING_PAYLOAD_EPOCH` is 21.
+- `WIRE_VERSION` is 51 and `SNAPSHOT_VERSION` 32 at 7a1b43d7b; `TUNING_PAYLOAD_EPOCH` is 22.
 
 Weapon machine
 - `WieldableState` is `Idle`, `Charging`, `Executing`, `Reloading`, `ShellLoading`, `Lowering`, `Raising`. `entity_model.md` §Components (Weapon state): a new timed state is a variant, never a field.
@@ -78,6 +78,10 @@ Timing content
 Speed
 - **[timings]** `WeaponSpeedDescriptor` has `switch` and `reload`; `WEAPON_SPEED_RANGE` is (0.1, 10.0); `WeaponSpeedComponent` holds the evaluated values on the wielder.
 - **[timings]** A switch declaration carries the latched lower and raise, and the host times from them without comparing.
+- **[timings]** `composed_ms` divides a baseline by the speed to the nearest millisecond; an authored 0 stays 0 and any other duration is at least 1 ms.
+- **[timings]** `SentTuning::take_due` (netcode `tuning_resend.rs`) spaces resends that change only `weapon_switch_speed` to one per `SWITCH_SPEED_RESEND_TICKS`; any other change to the payload goes at once.
+- **[timings]** `HostSwitchTiming::start_refused` compares the start's weapon with the weapon being lowered or raised, so a start of any other weapon passes it.
+- **[timings]** A hot reload re-evaluates speeds at its commit. A client's registry holds no speed; its own arrives in the payload.
 
 Spacing
 - `min_body_distance(a, b)` (physics `movement/body_spacing.rs`) owns the distance, centre to centre on the ground plane: the two capsule radii added, or the NPC's reach plus `BODY_CLEARANCE` (0.3 m), whichever is more. `spacingRadius` on a `behavior` raises that reach, so no one distance fits every NPC (`movement.md` §6, Body spacing). An NPC stops there and never pushes a player.
@@ -103,7 +107,7 @@ Users of contact attacks
 - **One declaration.** A gun's shot takes one declaration and then retires. Several declarations for one swing change that rule.
 - **Which fields a weapon attack reads.** It queues at any distance, takes its engagement radius from the graph and its cooldown from the weapon's recovery. The `strike` form restores the contact form's reads; a melee `weapon` gains reach defaults.
 - **Modes share a recovery.** One weapon with a mode per strike cannot give each attack its own cooldown.
-- **Versions.** `WIRE_VERSION` and `SNAPSHOT_VERSION` have each advanced by one since the clips brief was read.
+- **Versions.** `WIRE_VERSION` and `SNAPSHOT_VERSION` have both advanced since the clips brief was read.
 
 ## Derivation
 
@@ -418,13 +422,14 @@ Acceptance rows cite these by id. "Start" is the tick a strike begins; ms are af
 | P37 | A kept press meets a cut | press inside the buffer; before the opening tick a fire-blocking vault, a death or a switch to a gun cuts the swing; the pawn is free again later than the buffer | No swing starts, and the gun does not fire |
 | P38 | A pass that overlaps the last | three passes 150 ms apart, a point `hit`, window 0 to 200 ms; one victim in reach throughout | Each pass closes the last window and starts its own: three hits |
 | P39 | A start already sent when its predecessor is refused | strike 2 is refused; strike 3's start left the client before the refusal arrived; then the same with no start in flight | Strike 3 is refused and retracted, and none of its declarations land; the next press runs the first strike on both. With none in flight, the next press runs the first strike on both |
-| P40 | A better target mid-attack | an NPC engages A; during the tell, then during the release, then during the recovery, B steps nearer and hurts it past its tolerance; once each for a swing, a gun burst and a telegraphed projectile | The attack stays on A to its end, and no burst or tell is cut; the first decide after it switches to B |
+| P40 | A better target mid-attack | an NPC engages A; during the tell, then during the release, then during the `recover` animation, B steps nearer and hurts it past its tolerance; once each for a swing, a gun burst and a telegraphed projectile | The attack stays on A to its end, and no burst or tell is cut; the first decide after it switches to B |
 | P41 | The target is lost mid-attack | A disconnects during the tell; during a burst; B stands in reach | B is not taken up before the attack ends. The tell returns to its rest, and the burst ends, as today without a target |
 | P42 | Two attacks overlap | a claw ends while the rifle burst runs on; B is the better target throughout | A is kept until the burst ends |
 | P43 | One attack straight into the next | an NPC engages A; its recovery's exit row enters a second attack's tell, with no rest between; B is the better target from the first attack's release on; then the same row re-enters the first attack's tell | The NPC ranks targets between the two: the second attack's tell starts on B. A chain of attacks never carries one target past the attack that began on it |
 | P44 | A teleport mid-window | a client's window is open as it crosses a teleporter that turns it 90 degrees; it strikes a victim ahead on the arrival tick, and another on the next tick of the same frame; each declaration arrives before its tick resolves, then after | All land: the kept yaw is turned into the pawn's teleport frame by its command's stamp, as a retained start's aim is. A knockback `direction` follows the turned yaw |
 | P45 | A speed between thousandths | attack speed 1.1828; chain end 650 ms, 60 Hz; the client presses on its chain's last open tick | Both peers time the swing from the declared thousandths: the chain's last tick and every window tick are the same on both, and the start is admitted as the next strike |
 | P46 | A stat change during a charge | press at speed 1; speed becomes 2 while charging; release | The strike runs at 1, the speed its start declared at the press, on both peers; the next strike runs at 2 |
+| P47 | The target leaves before the moment | A disconnects after the release starts and before its clip moment; B stands in reach and arc; the same for a projectile attack | The swing starts at its moment and hits B once; the cooldown runs. The projectile attack fires nothing and whiffs into its cooldown |
 
 ## Not verified
 - That a declaration always reaches the host before the host resolves its tick in steady state. The own-tick rule holds either way.

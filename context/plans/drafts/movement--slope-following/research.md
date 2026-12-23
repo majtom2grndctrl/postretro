@@ -1,0 +1,115 @@
+# Research — movement--slope-following
+
+Source read at 176f3583. Figures come from a throwaway prototype in `crates/physics`, never committed. Speeds are horizontal m/s with the dev player's tuning: walk 7, run 11, accel 15, friction 8, radius 0.2, step 0.5, jump 6.86.
+
+## The defect
+
+`integrate_collision` zeroes `velocity.y` on each walkable contact. What is left is one floor push per tick, `SKIN_DISTANCE + NORMAL_NUDGE` (0.0201 m), or 1.21 m/s at 60 Hz.
+
+| Uphill, today | 0° | 10° | 20° | 30° | 40° | 44° |
+|---|---|---|---|---|---|---|
+| Walk | 7 | 6.8 | 3.3 | 2.1 | 1.4 | 1.2 |
+| Run | 11 | 6.8 | 3.3 | 2.1 | 1.4 | 1.3 |
+| Enemy at 5 m/s | 5 | 4.8 | 4.3 | 3.6 | — | 2.4 |
+
+`maxSlope` 45 and 70 give the same figures. Following the surface gives 7 and 11 on every walkable angle from 5° to 69°, with no airborne tick and no overlap.
+
+## Default list, prototyped
+
+| Uphill | 50° | 55° | 60° | 65° | 69° | 69.5° | 69.9° | 71° |
+|---|---|---|---|---|---|---|---|---|
+| Run | 11 | 8.1 | 5.2 | 2.3 | 0 | -0.35 | -0.63 | slides |
+| Idle | 0 | 0 | 0 | 0 | 0 | -0.35 | -0.63 | slides |
+
+- Downhill and across hold 11 throughout. A diagonal run loses only its uphill part.
+- Measured speed sits a little under `run × scale`, since friction and acceleration settle there.
+- `[0→1, 50→1]` holds 11 at 49° and slides at 51°. `[0→1, 45→0.6, 69→0, 70→-0.1]` gives 10.0, 9.0, 8.1 and 6.6 at 10°, 20°, 30° and 45°.
+
+**Small features.** Scaling from the contact normal dropped an 11 m/s run to 0.1 at 15 cm and 40 cm curbs. The face-under-centre rule keeps 11 over 5–49 cm curbs and over 60–65° bevels up to step height. A 0.8 m, 60° bevel slows the run to 7.2.
+
+## Bursts
+
+Rise during a 200 ms dash straight up a ramp, dev boost:
+
+| | 30° | 45° | 50° | 60° | 69° | 75° |
+|---|---|---|---|---|---|---|
+| Today (`maxSlope` 45) | 0.1 | 0.5 | 3.9 | 3.4 | 0.2 | 0.2 |
+| Follow, unscaled | 4.9 | 8.5 | 10.2 | 14.7 | 21.9 | 0.2 |
+
+Speed carried out of the dash adds more. Over one second: 23.5 m at 50°, 35.2 m at 69°. Halving the uphill excess over `run × scale` each tick gives 10.1 m at 60° and 1.8 m at 69°, and leaves 50° and below alone. That rule also erases most of a run-up, and nothing marks dash speed as such once the dash exits. Holding only uphill speed above the unscaled run speed would spare run-ups without new state; not prototyped.
+
+Conserving distance along the surface instead would tame climbs but slow every downhill slide, so it lost.
+
+A run-up from flat, half a second onto the face: 6.9 m at 50°, 5.3 m at 60°, 3.6 m at 69°.
+
+## Jumps
+
+Following the surface without added climb, a running jump at 30° gets 4 air ticks, and at 40° or more none: the ramp rises as fast as the pawn. With climb capped at `jumpVelocity`, peaks are 4.4 m at 30° and 4.2 m at 40°, against 1.2 m on flat. The bound is `(jumpVelocity + cap)² / 2g`, or 4.63 m. Uncapped, 40° peaks at 6.4 m and 50° near 10 m. At 50° and a full run the capped jump still gets only a few air ticks.
+
+Jump-spam at 69° climbs about 15 m in 3 s, with or without added climb. Past 70° it gains 1.0 m. Weakening the launch on steep faces did not close this: another jump cadence got it back.
+
+## Stairs
+
+Rise/tread in map units. Speeds are walk / run / enemy. Today's column uses the shipped `step_up` with follow on; "sampled" is the candidate.
+
+| Flight | Pitch | Shipped `step_up` | Sampled |
+|---|---|---|---|
+| 8/8 | 45° | 0.9 / 1.4 / 4.7 | 3.4 / 4.4 / 3.8 |
+| 8/12 | 34° | 6.7 / 7.5 / 3.6 | 6.7 / 7.7 / 4.0 |
+| 8/16 | 27° | 7 / 11 / 4.0 | 7 / 11 / 4.3 |
+| 12/12 | 45° | stuck / stuck / 4.5 | 6.4 / 7.8 / 3.9 |
+| 12/16 | 37° | stuck / stuck / 3.8 | 7 / 11 / 4.3 |
+| 16/16 | 45° | stuck / stuck / stuck | 7 / 11 / 4.5 |
+| 16/24 | 34° | stuck / stuck / stuck | 7 / 11 / 4.6 |
+| 16/32 | 27° | 7 / 11 / stuck | 7 / 11 / 4.6 |
+| 18/16 | 48° | stuck / stuck / stuck | 7 / 11 / 4.4 |
+| 24/24 | 45° | stuck, rise over the step | stuck |
+
+- **Cause.** The lifted capsule must be clear for `step_height + radius` ahead, so the riser after next blocks it.
+- **Candidate.** Look ahead only to `riser + radius + skin`, sample a few spots, and accept the first whose contact height is at most `step_height`. Contact height is `rise − toi + radius × (1 − n.y)`.
+- **Why contact height.** A walkable-normal test alone let a 0.61 m ledge through at a 70° limit, where the capsule rests on the ledge's edge. The shipped code climbs 0.55 m ledges the same way; the candidate refuses 0.52 m.
+- **One sample is not enough** for enemies: 16/12, 16/16 and 18/16 stayed stuck until it took several.
+- **Narrow treads.** On a tread narrower than the capsule, a riser contact clips speed every few steps and the pawn re-accelerates.
+- `reflection-probes-test.map` has a 16/24 flight.
+
+## Recorded traces that move
+
+With follow and the stair candidate, 576 physics tests pass and four fail: `overlap_baseline_tests::{a_ramp_walk, a_stair_climb, a_step_up}_keeps_its_recorded_displacement` and `mover_golden_trace_tests::a_recorded_player_mover_run_keeps_its_positions_and_ground_refs`. The scaled wish was off in that run.
+
+## Alternatives weighed
+
+**A single limit at 50°, no slowdown.** The strongest rival. No fast FPS surveyed slows by an angle curve: Quake, Quake III and Half-Life use one binary limit near 45°. The owner chose the slowdown (2026-12-23), and a two-point list still authors the single limit.
+
+**Two numbers**, `fullSpeedSlope` and `maxSlope`. They can contradict each other, and cannot say "stands but cannot climb" or "slips".
+
+**Pairs**, as `timeline` keyframes:
+
+```typescript
+slopeSpeed: [[0, 1], [50, 1], [69, 0], [70, -0.1]],
+```
+
+Shorter, but a reader must know what each number is. `timeline` holds many keyframes; this holds about four, written once.
+
+**A map keyed by angle:**
+
+```typescript
+slopeSpeed: { 0: 1, 50: 1, 69: 0, 70: -0.1 },
+```
+
+JavaScript keys are strings, integer keys iterate before decimals, and a repeated angle overwrites silently. In Luau, `lua_to_json` rejects a table whose integer keys are not exactly 1 to n.
+
+## Replay
+
+The wire carries the floor normal only while `Sliding` (`movement_state.rs`). Any other state that reads `last_floor_normal` at tick start can diverge on the first replayed tick. A down-cast from the tick-start pose needs no wire field. The jump launch is set in the intent, before the substrate runs, so its climb needs that same cast.
+
+`GroundParams` and `AirParams` serialize into the tuning payload (`TUNING_PAYLOAD_EPOCH`, 21).
+
+## Three walkable limits today
+
+- Player: the authored `maxSlope`.
+- Enemies and foot planting: `WALKABLE_SURFACE_MIN_UP_DOT`, 0.643. cos 50° is 0.6428, so exactly 50° fails.
+- Navmesh bake: 45°. Changing the default misses the bake cache by itself.
+
+## Test content
+
+No dev map has a reachable steep ramp. `movement-feel`'s 50–66° faces belong to its ceiling dome, and `stress-env-volumes`' 48° face belongs to a gravity volume.

@@ -329,13 +329,13 @@ pub(crate) struct EngineClock {
     origin: std::time::Instant,
     /// A test-driven clock in place of `origin`, so a relay harness runs the
     /// production probe/echo path on its virtual time.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     virtual_now_us: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
 }
 
 impl MonotonicClock for EngineClock {
     fn now_micros(&self) -> u64 {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(now) = &self.virtual_now_us {
             return now.load(std::sync::atomic::Ordering::Relaxed);
         }
@@ -369,8 +369,8 @@ impl Default for ClientTimeSync {
 
 impl ClientTimeSync {
     /// Client time sync reading `now_us` as its monotonic clock.
-    #[cfg(test)]
-    pub(crate) fn with_virtual_clock(now_us: std::sync::Arc<std::sync::atomic::AtomicU64>) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_virtual_clock(now_us: std::sync::Arc<std::sync::atomic::AtomicU64>) -> Self {
         let mut time_sync = Self::new();
         time_sync.clock.virtual_now_us = Some(now_us);
         time_sync
@@ -380,7 +380,7 @@ impl ClientTimeSync {
         Self {
             clock: EngineClock {
                 origin: std::time::Instant::now(),
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 virtual_now_us: None,
             },
             activation_outcomes: std::collections::VecDeque::new(),

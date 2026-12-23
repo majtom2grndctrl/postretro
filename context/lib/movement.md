@@ -40,14 +40,16 @@ A real constraint solver may eventually earn a *scoped, opt-in* place (e.g. a de
 - **Render only.** Tick input, host aim and shots read the aim camera, so under `allowFire` the reticle sits off the shot line by the presented pose. Nothing rides the wire: `view_feel` is stripped from the tuning payload.
 - **Accessibility and lifecycle.** The pose follows the resolved view-feel scale and reduced motion (`player_options.md` §5) while its weights keep advancing, so a restored scale resumes from the live blend. A zero-length frame holds every row's weight and values, while still marking a join and taking its reference. A descriptor refresh, hot reload included, clears the pose to neutral with no release; a pawn change, no view-feel driver and level install reset all view-feel state. Only the local pawn drives view feel.
 
-**Viewmodel motion (decided, not yet built).** A render-rate layer beside view feel moves the first-person weapon with weapon state, look, shots and landings, and writes nothing back. Its state lives engine-side. Only the local pawn drives it, with or without a `viewFeel` block.
+**Viewmodel motion.** A render-rate layer beside view feel moves the first-person weapon with weapon state, look, shots and landings, and writes nothing back. Its state lives engine-side. Only the local pawn drives it, with or without a `viewFeel` block.
 
 - **Two kinds.** Weapon actions (lower, raise, reload dip) show what the weapon is doing and always play in full. View-feel channels (look lag, fire kick, landing kick, idle drift) follow the view-feel scale and reduce motion (`player_options.md` §5).
-- **Lockouts show.** The weapon lowers and raises on a switch, and lowers while a vault blocks fire (§4, Firing). The engine supplies a fallback lowered pose; view-feel channels have none, because view feel is opt-in.
+- **Lockouts show.** The weapon lowers and raises on a switch, and lowers while a vault blocks fire (§4, Firing). Both durations default non-zero, so an unauthored switch shows; an authored 0 is instant. The engine supplies a fallback lowered pose; view-feel channels have none, because view feel is opt-in.
+- **Profile.** `viewmodelMotion` on a weapon over `defaultViewmodelMotion` on the mod over the engine, resolved per group; `false` turns a group off.
 - **Timing.** Motion runs over the duration the transition began with, never the authored one, so a change mid-switch moves nothing.
 - **Continuity.** The lowered weight never steps while one weapon stays in hand. At a swap each weapon plays its own half with no blend: the model changes on that frame.
 - **Composition.** Offsets apply on top of placement, in camera axes. They never feed the fire origin, muzzle, aim, the camera or the third-person mount. The whole offset is one value, so an arms model can move with the weapon.
 - **Local.** Each peer resolves the profile from its own content; it never enters the tuning payload. Lower and raise durations gate fire, so they stay host values.
+- **Look lag follows player look only.** Mover carry, teleports, respawns and host corrections cause none.
 - **Weapon signals.** The weapon state machine is the one source of truth for every wielder, and tick-side work reads it directly. The layer's per-frame signals cover the local pawn's weapon, for drawing only.
 
 ## 2. Author surface: declarative

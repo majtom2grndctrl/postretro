@@ -11,6 +11,8 @@ use postretro_entities::presentation_binding::{
 use postretro_entities::{EntityTypeDescriptor, ScriptCtx, SlotValue};
 use postretro_foundation::{ActivationCursor, ActivationPhase, Seat};
 use postretro_sim::scripting_systems::ui_proxy::PlayerHudStatePublisher;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(super) struct NoBindings;
 impl PresentationBindingResolver for NoBindings {
@@ -31,6 +33,10 @@ pub(super) struct SnapshotReceive {
     /// prediction and tuning install. Its own transport is never polled; the
     /// fixture's conditioned `NetClient` carries every packet.
     pub(super) endpoint: netcode::NetEndpoint,
+    /// The endpoint's time-sync clock, on the fixture's link time. On the real
+    /// clock a slow run sends extra probes, which shifts the seeded link's
+    /// drops and jitter.
+    clock_us: Arc<AtomicU64>,
     /// The client's own descriptor table. Admission gates on mod id, never on
     /// content version, so it may differ from the host's.
     pub(super) client_descriptors: Vec<EntityTypeDescriptor>,
@@ -57,6 +63,11 @@ pub(super) struct SnapshotReceive {
 }
 
 impl SnapshotReceive {
+    pub(super) fn advance_clock(&self, dt: Duration) {
+        self.clock_us
+            .fetch_add(dt.as_micros() as u64, Ordering::Relaxed);
+    }
+
     pub(super) fn control(
         &mut self,
         message: &wire::ServerControlMessage,
@@ -231,7 +242,7 @@ impl Fixture {
             .unwrap()
             .active_wieldable()
             .unwrap();
-        let endpoint = netcode::NetEndpoint::from_role(
+        let mut endpoint = netcode::NetEndpoint::from_role(
             &netcode::NetRole::Connect {
                 addr: std::net::SocketAddr::from((Ipv4Addr::LOCALHOST, 1)),
             },
@@ -239,8 +250,14 @@ impl Fixture {
         )
         .expect("client endpoint constructs")
         .expect("connect role yields an endpoint");
+        let clock_us = Arc::new(AtomicU64::new(0));
+        let netcode::NetEndpoint::Client { time_sync, .. } = &mut endpoint else {
+            unreachable!("the receive endpoint is a client")
+        };
+        **time_sync = netcode::ClientTimeSync::with_virtual_clock(Arc::clone(&clock_us));
         fixture.receive = Some(SnapshotReceive {
             endpoint,
+            clock_us,
             client_descriptors: setup.client_descriptors,
             hold_tuning: setup.hold_tuning,
             held_tuning: Vec::new(),

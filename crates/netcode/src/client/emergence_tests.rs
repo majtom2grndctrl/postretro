@@ -89,6 +89,7 @@ fn record(
             projectile_presentation: projectile,
             presentation_binding: None,
             rays_pass: false,
+            takes_up_space: None,
             components,
         }
     } else {
@@ -105,6 +106,7 @@ fn record(
             projectile_presentation: projectile,
             presentation_binding: None,
             rays_pass: false,
+            takes_up_space: None,
             components,
         }
     }

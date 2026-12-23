@@ -173,6 +173,7 @@ fn baseline(network_id: u32, baseline_id: u32, presence: Option<u64>) -> EntityR
         projectile_presentation: None,
         presentation_binding: None,
         rays_pass: false,
+        takes_up_space: None,
         components: enemy_components(presence),
     }
 }
@@ -191,6 +192,7 @@ fn delta(network_id: u32, baseline_ref: u32, presence: Option<u64>) -> EntityRec
         projectile_presentation: None,
         presentation_binding: None,
         rays_pass: false,
+        takes_up_space: None,
         components: enemy_components(presence),
     }
 }

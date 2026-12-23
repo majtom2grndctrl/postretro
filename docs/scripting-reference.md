@@ -2784,7 +2784,7 @@ Attach a `behavior` block to an entity descriptor to give it an enemy brain. The
 block is a **hierarchical behavior statechart**. Every graph uses one envelope:
 `{ initial, activities, transitions }`. The root adds graph-wide policy listed
 in [The block](#the-block): `moveSpeed`, `attacks`, `candidateFilter`,
-`retaliation`, `patrol`, and `engagementRadius`. A nested graph layer uses the
+`retaliation`, `patrol`, `engagementRadius`, and `spacingRadius`. A nested graph layer uses the
 envelope alone. The engine owns target selection, steering, combat spacing,
 damage, animation switching, and determinism. The graph owns its activities and
 guarded routes.
@@ -2912,10 +2912,57 @@ defineEntity({
 | `patrol` | `{ points, mode }` (optional) | Anchor-relative XZ route for `motion: "patrol"`. Required when an activity uses `"patrol"`. |
 | `attacks` | `Attack[]` (optional) | Attack handles from `defineAttack`. Omitted, the behavior has the attacks its actions, marks and rows reference; present, the list is exhaustive: a row to an unlisted attack is dropped with a log, and an action or mark naming one fails load. Each attack's declaration is either inline contact stats or a weapon reference. |
 | `engagementRadius` | `number` (optional) | Graph-wide combat-slot radius for non-attack activities. |
+| `spacingRadius` | `number` (optional) | How far the enemy's head and chest reach from its centre, in metres. Finite and `> 0`. Omitted, the navigation agent's radius applies. See [Keeping players out of a model](#keeping-players-out-of-a-model). |
 | `moveSpeed` | `number` | Locomotion speed in metres/sec for behavior graph movement, seeding the navigation agent. Finite and `> 0`. |
 | `tacticalRange` | `number` (optional) | Metres, default `100`; finite and `> 0`. An engaged enemy whose target is farther than this (horizontal distance) routes toward it under `chaseTarget`, `strafe` and `reposition` instead of claiming a combat slot, and claims slots again once the target is 10 m inside. A value below the archetype's largest attack standoff plus 10 m is raised to that, with a warning at load and on each reload. |
 | `awareness` | `{ fillMs?, drainMs? }` (optional) | How fast the enemy notices each candidate when it has no target. Awareness fills over `fillMs` (default `1000`) while it sees a candidate that passes its candidacy, drains over `drainMs` (default `2000`) otherwise, and full awareness targets that candidate. Each finite and `≥ 0`; `0` acts as one check. Checked at the enemy's decide rate, about every 67 ms in view, so shorter differences are not distinguishable. See [Noticing and tick rates](#noticing-and-tick-rates). |
 | `alwaysActive` | `boolean` (optional) | Default `false`. `true` keeps this archetype's enemies at full-rate AI whether or not a player can perceive them, so an unseen escort, race or scripted walker reaches its triggers on time. It costs full rate for those enemies only. A placed enemy's `always_active` map key (`0` or `1`) overrides it; enemies a spawner releases take this value. |
+
+### Keeping players out of a model
+
+Players and living enemies keep a short distance from each other, and so do
+teammates, so a player's camera never ends up inside a model. How much room a
+character needs depends on its own size, so each one can say so with
+`spacingRadius`: how far its head and chest reach from its centre, in metres.
+
+The distance runs centre to centre on the ground: `0.3` m past that reach, and
+never so close that the two capsules overlap. Without `spacingRadius` the reach
+is the capsule's own radius: `movement.capsule.radius` for a player, the level's
+navigation agent (`0.4` m) for an enemy. That fits a character that stands
+upright inside its capsule. One that hunches, runs leaning forward or is simply
+bigger reaches past it, and its face breaks up when a player presses into it,
+because the camera is almost touching it.
+
+```ts
+// An enemy whose face runs 0.8 m ahead of its centre.
+behavior: { spacingRadius: 0.8, /* ... */ }
+
+// A player model that leans into its run.
+movement: {
+  capsule: { radius: 0.2, halfHeight: 0.8, eyeHeight: 0.5, spacingRadius: 0.45 },
+  // ...
+}
+```
+
+Measure while the character stands, runs and crouch-walks, and take the
+farthest. Use the animated clips, not the rest pose, which is often upright. A
+little too much is better than too little.
+
+- **Characters may differ in size.** Between two players, the longer reach of the
+  two decides. Between a player and an enemy, the enemy's does: a large player
+  model never puts itself out of an enemy's reach.
+- **It is a circle.** Players also stop that far from the character's back and
+  sides, so a large value makes it harder to pass in a corridor.
+- **Leave out arms, legs, weapons and lunges.** Those may reach the camera for a
+  moment, and break up there instead of showing their inside.
+- **Contact attacks must reach past it.** An enemy's attack lands only when its
+  `maxRange` is more than the whole distance. The engine warns of one that falls
+  short of `spacingRadius` + `0.3` when the enemy spawns, and again when a script
+  reload changes it.
+- **It changes nothing else.** Hitboxes, wall collision, navigation and the
+  space between enemies stay as they are. A value below the capsule's radius has
+  no effect. A live enemy keeps the value it spawned
+  with; a live player takes a new one when the script reloads.
 
 ### `candidate.*` inputs
 
@@ -6268,7 +6315,7 @@ Every omitted capability permits its action. Omitted movement values mean
 | `switchWeapon`, `reload` | Allow weapon switching and reload input respectively. `switchWeapon: false` also refuses weapon drop. |
 | `use` | Allows Use interactions. |
 | `touch` | Allows new Touch entries, pickups and teleporter entry. Refusal keeps existing physical volume membership and emits no artificial Exit. |
-| `occupancy` | Includes the pawn in trigger occupant counts. |
+| `occupancy` | Includes the pawn in trigger occupant counts and makes it take up space: players and NPCs keep a short distance from it instead of walking through it. `occupancy: false` lets everyone walk through it, and it through them. A downed or dead state normally sets it false, so a body on the floor never blocks a doorway. |
 | `damageable` | Includes the pawn in spatial damage eligibility, including projectile/splash targets, AI attack checks and hitscan knockback. It does not filter AI target selection. It does not gate hitscan or pellet damage, explicit script damage or mover crush, which keep their existing behavior. |
 
 In co-op, a client learns its life state from the host, a moment after the
@@ -6277,14 +6324,16 @@ change. `look`, `fire`, `switchWeapon`, `reload`, the `movement` keys, `touch`
 player's own machine, so each one that differs between two states can briefly
 misjudge input around a change: a weapon switch pressed just as a player goes
 down plays and then snaps back, and one pressed just after a revive is ignored.
-Only `occupancy` and `damageable` are judged by the host alone. Make a state
-differ in the others only where the difference is the point, such as a downed
-crawl.
+The host alone judges `occupancy` and `damageable`. For `occupancy` it sends
+each player the result, so a player going down can stay solid on a teammate's
+screen for a moment. Make a state differ in the others only where the difference
+is the point, such as a downed crawl.
 
 A descriptor with no life states keeps the original zero-HP behavior: fire
 stops and activations cancel, vault and teleporter entry are barred, and the
-pawn leaves occupant counts and spatial damage eligibility. Movement, look,
-switching, reload, Use, Touch and pickups keep their ordinary behavior.
+pawn leaves occupant counts and spatial damage eligibility, and others walk
+through it. Movement, look, switching, reload, Use, Touch and pickups keep
+their ordinary behavior.
 
 ### Changing state and respawning
 
@@ -6368,11 +6417,11 @@ states: {
 rejoin: { down: "spectating" },
 ```
 
-This profile does not add a spectator camera or remove collision. Hot reload
-keeps a materialized pawn's state by name and elapsed time, using its new
-profile. A removed name falls back to the new `initial` with one warning;
-removing the block restores undeclared behavior. A remote slot demoted by a
-digest change follows the rejoin rule when it returns.
+This profile does not add a spectator camera or remove collision with the
+level. Hot reload keeps a materialized pawn's state by name and elapsed time,
+using its new profile. A removed name falls back to the new `initial` with one
+warning; removing the block restores undeclared behavior. A remote slot
+demoted by a digest change follows the rejoin rule when it returns.
 
 ### Assisting a teammate
 

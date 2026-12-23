@@ -2194,6 +2194,7 @@ mod tests {
                 radius: 0.35,
                 half_height: 0.9,
                 eye_height: 1.1,
+                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -3308,6 +3309,29 @@ mod tests {
 
         assert_eq!(stored_factions.get("cabal_grunt"), Some(&2.0));
         assert_eq!(stored_factions.get("resistance_guard"), Some(&3.0));
+    }
+
+    #[test]
+    fn behavior_enemy_spacing_radius_reaches_its_agent_beside_the_nav_capsule() {
+        use postretro_entities::components::agent::AgentComponent;
+
+        let mut descriptor = behavior_enemy_descriptor("hunched");
+        descriptor.behavior.as_mut().unwrap().ai.spacing_radius = Some(0.75);
+        let mut reg = EntityRegistry::new();
+        apply_data_archetype_dispatch(
+            &[placement("hunched", &[])],
+            &[descriptor],
+            &HashSet::new(),
+            &mut reg,
+            None,
+        );
+        let (id, _) = reg
+            .iter_with_kind(ComponentKind::Agent)
+            .next()
+            .expect("an AI enemy carries an agent");
+        let agent = reg.get_component::<AgentComponent>(id).unwrap();
+        assert_eq!(agent.authored_spacing_radius, Some(0.75));
+        assert_eq!(agent.radius, DEFAULT_AGENT_PARAMS.radius);
     }
 
     #[test]

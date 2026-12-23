@@ -287,6 +287,8 @@ export const limitatorEntity = defineEntity({
       // The strafe ring and reposition slots sit at this radius, the shoot
       // standoff, so the squad circles at its firing distance.
       engagementRadius: STANDOFF_DISTANCE,
+      // Its shoulders lead as it strafes.
+      spacingRadius: 0.45,
       // The engine leaves a dead target to the graph: this and the
       // `targetDied` row turn it from a corpse to the next living target.
       candidateFilter: candidate.died.not(),

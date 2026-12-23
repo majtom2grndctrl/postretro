@@ -353,6 +353,7 @@ mod tests {
                 radius: 0.5,
                 half_height: 0.9,
                 eye_height: 0.7,
+                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {

@@ -369,6 +369,7 @@ fn step(
         postretro_collision::EnvironmentView::level_only(0.0),
         1.0 / 60.0,
         position,
+        &[],
         |_| true,
     );
     (next, events)
@@ -579,6 +580,7 @@ fn step_with(
         postretro_collision::EnvironmentView::level_only(GRAVITY),
         DT,
         position,
+        &[],
         |_| armed,
     );
     (next, events)
@@ -861,6 +863,7 @@ fn teleport_classic_arrival_onto_a_floor_grounds_in_place_and_can_jump() {
                 postretro_collision::EnvironmentView::level_only(GRAVITY),
                 DT,
                 position,
+                &[],
                 |_| true,
             )
         };

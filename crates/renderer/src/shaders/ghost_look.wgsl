@@ -1,5 +1,5 @@
-// Ghost look helpers shared by every ghost shader: unlit shade, presented opacity and
-// the screen-door threshold, all read from the packed look lanes.
+// Ghost look helpers shared by every ghost shader: unlit shade and presented
+// opacity, both read from the packed look lanes.
 // See: context/lib/rendering_pipeline.md §7.9, §8
 //
 // Binding-agnostic: appended after a ghost shader's own source. The look is
@@ -21,13 +21,4 @@ fn ghost_shade(base: vec3<f32>, look: vec2<u32>) -> vec3<f32> {
 
 fn ghost_opacity(look: vec2<u32>) -> f32 {
     return unpack2x16unorm(look.x).x;
-}
-
-// 4×4 ordered (Bayer) threshold of the scene-color pixel, centered in its
-// sixteenth. CPU twin: `ghost_instance::screen_door_threshold`.
-fn screen_door_threshold(pixel: vec2<u32>) -> f32 {
-    let a = (pixel.x ^ pixel.y) & 3u;
-    let b = pixel.y & 3u;
-    let index = ((a & 1u) << 3u) | ((b & 1u) << 2u) | ((a >> 1u) << 1u) | (b >> 1u);
-    return (f32(index) + 0.5) / 16.0;
 }

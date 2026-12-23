@@ -22,10 +22,14 @@ pub fn movement_descriptor_from_js<'js>(
         half_height + radius,
         "movement.capsule.eyeHeight",
     )?;
+    let spacing_radius = get_optional_f32_js(&capsule_obj, "spacingRadius")?
+        .map(|reach| validate_positive_finite(reach, "movement.capsule.spacingRadius"))
+        .transpose()?;
     let capsule = CapsuleParams {
         radius,
         half_height,
         eye_height,
+        spacing_radius,
     };
 
     let ground_obj: Object = get_required_object_js(obj, "ground")?;

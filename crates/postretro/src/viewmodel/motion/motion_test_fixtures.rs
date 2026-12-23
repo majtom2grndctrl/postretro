@@ -428,6 +428,7 @@ impl Rig {
                 postretro_collision::EnvironmentView::level_only(-20.32),
                 self.tick_dt,
                 transform.position,
+                &[],
                 |_| false,
             )
             .0;

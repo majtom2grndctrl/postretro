@@ -18,6 +18,8 @@ pub(super) const SKINNED_GHOST_SHADER_SOURCE: &str = concat!(
     include_str!("../shaders/skinned_ghost.wgsl"),
     "\n",
     include_str!("../shaders/ghost_look.wgsl"),
+    "\n",
+    include_str!("../shaders/screen_door.wgsl"),
 );
 
 /// The skinned vertex stream at the skinned pass's offsets; unlit, so normal

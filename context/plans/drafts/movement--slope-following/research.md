@@ -55,7 +55,7 @@ Conserving distance along the surface instead would tame climbs but slow every d
 
 ## Jumps
 
-Following the surface without added climb, a running jump at 30° gets 4 air ticks, and at 40° or more none: the ramp rises as fast as the pawn. With climb capped at `jumpVelocity`, peaks are 4.4 m at 30° and 4.2 m at 40°, against 1.2 m on flat. The bound is `(jumpVelocity + cap)² / 2g`, or 4.63 m. Uncapped, 40° peaks at 6.4 m and 50° near 10 m. At 50° and a full run the capped jump still gets only a few air ticks.
+Following the surface without added climb, a running jump at 30° gets 4 air ticks, and at 40° or more none: the ramp rises as fast as the pawn. With climb capped at `jumpVelocity`, peaks are 4.4 m at 30° and 4.2 m at 40°, against 1.2 m on flat. The default cap's bound is 4.75 m at 60 Hz; `v² / 2g` gives 4.63 m, since the launch tick applies no gravity. Uncapped, 40° peaks at 6.4 m and 50° near 10 m. At 50° and a full run the capped jump still gets only a few air ticks.
 
 Jump-spam at 69° climbs about 15 m in 3 s, with or without added climb. Past 70° it gains 1.0 m. Weakening the launch on steep faces did not close this: another jump cadence got it back.
 
@@ -86,7 +86,7 @@ Rise/tread in map units. Speeds are walk / run / enemy. Today's column uses the 
 | 24/24 | 45° | stuck, rise over the step | stuck |
 
 - **Cause.** The lifted capsule must be clear for `step_height + radius` ahead, so the riser after next blocks it.
-- **Candidate.** Look ahead only to `riser + radius + skin`, sample a few spots, and accept the first whose contact height is at most `step_height`. Contact height is `rise − toi + radius × (1 − n.y)`.
+- **Candidate.** Look ahead only to `riser + radius + skin`, sample a few spots, and accept the first whose contact height is within the shipped limit, `step_height` + 0.01 m above the feet, which the vault's band starts from. Contact height above the feet is `rise − toi + radius × (1 − n.y)`.
 - **Why contact height.** A walkable-normal test alone let a 0.61 m ledge through at a 70° limit, where the capsule rests on the ledge's edge. The shipped code climbs 0.55 m ledges the same way; the candidate refuses 0.52 m.
 - **One sample is not enough** for enemies: 16/12, 16/16 and 18/16 stayed stuck until it took several.
 - **Narrow treads.** On a tread narrower than the capsule, a riser contact clips speed every few steps and the pawn re-accelerates.
@@ -130,6 +130,15 @@ The wire carries the floor normal only while `Sliding` (`movement_state.rs`). An
 - Enemies and foot planting: `WALKABLE_SURFACE_MIN_UP_DOT`, 0.643. cos 50° is 0.6428, so exactly 50° fails.
 - Navmesh bake: 45°. Changing the default misses the bake cache by itself.
 
+## Players above melee
+
+Read from source, not run in the game.
+
+- **Contact range ignores height.** `compute.rs` tests `distance_xz` against `maxRange`, so an enemy at a slope's foot still hits a player partway up. The reference jab (2 m) and slam (3.5 m) reach about 1.4 m and 2.9 m past the foot, since erosion holds the enemy's centre back. That is 2.3 m and 4.9 m up a 60° face.
+- **Routing gives up sooner than reach does.** `resolve_region_at` snaps a target to the mesh within agent radius + 1.5 cells, 0.775 m across. Past that a chaser has no route: it finishes the one it holds, then stands. A distant enemy never sets out.
+- **Not new to slopes.** A target on a disconnected region, such as a crate top taller than a step, has no route either.
+- `brain.targetReachable` already tells a behavior graph.
+
 ## Test content
 
 No dev map has a reachable steep ramp. `movement-feel`'s 50–66° faces belong to its ceiling dome, and `stress-env-volumes`' 48° face belongs to a gravity volume.
@@ -143,3 +152,5 @@ No dev map has a reachable steep ramp. `movement-feel`'s 50–66° faces belong 
 | O3 | Run over a crest, player and enemy, single and multi-tick steps | The ramp ends within the tick; the floor snap follows the sweep | Grounded at tick end, no upward velocity carried to the next tick or sub-step |
 | O4 | Reconcile whose replay window spans a foot, a crest or a 50°-to-60° change, not sliding | The snapshot restores an older pose without its floor normal; the client still holds a newer one | The first replayed tick reads the face under the restored pose |
 | O5 | Ramps built at exactly 50° and exactly 70°, facing several headings | Measured angle rounds to either side of the edge | 50° is full speed and open to enemies on every heading. 70° slips and stays grounded on every heading |
+| O6 | Running jump lands on a rising ramp with a jump buffered | The landing tick starts airborne and ends grounded; the buffered jump fires on the next tick | Landing keeps horizontal speed, so the jump adds the climb a grounded run would |
+| O7 | Five dashes on a 69° face, each as the cooldown ends | The pawn stands between dashes, since the scale is 0 | Each gains no more than the first |

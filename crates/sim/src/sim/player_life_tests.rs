@@ -124,6 +124,7 @@ fn life_state_switch_capability_gates_host_local_and_client_equip_at_zero_hp() {
                     false,
                     0.0,
                     1.0 / 60.0,
+                    postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED,
                 );
                 assert_eq!(accepted.is_some(), allowed);
             } else {

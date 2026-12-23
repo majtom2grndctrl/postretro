@@ -762,6 +762,9 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                         command.reload,
                         frame_anim_time,
                         tick_dt,
+                        // No host speed reaches this client yet, and its own
+                        // registry's is never evaluated.
+                        postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED,
                     )
                 };
                 drop(predict_scope);

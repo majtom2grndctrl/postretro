@@ -468,7 +468,7 @@ impl Fixture {
         let Some(receive) = self.receive.as_mut() else {
             return;
         };
-        netcode::host_replicate(
+        let sampled = netcode::host_replicate(
             &self.host.borrow(),
             &receive.ctx.slot_table.borrow(),
             &Default::default(),
@@ -493,6 +493,9 @@ impl Fixture {
             &Default::default(),
             &Default::default(),
         );
+        // As the app does once a snapshot carried them: the next sample shows the
+        // running reload instead of repeating its endpoint.
+        sim::clear_owner_reload_feedback_for_weapons(&mut self.host.borrow_mut(), &sampled);
     }
 
     fn alternate_command(

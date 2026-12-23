@@ -919,6 +919,8 @@ mod ordering;
 
 #[path = "switch_timing_shipped.rs"]
 mod shipped;
+#[path = "switch_timing_speed.rs"]
+mod speed;
 #[path = "switch_timing_teardown.rs"]
 mod teardown;
 

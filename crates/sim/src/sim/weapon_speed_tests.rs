@@ -3,8 +3,6 @@
 // real refresh planner.
 // See: context/lib/scripting.md §11 (Adopters) · context/lib/entity_model.md §Components
 
-use std::collections::BTreeSet;
-
 use glam::Vec3;
 use log::Level;
 use postretro_entities::components::inventory::Inventory;
@@ -36,6 +34,11 @@ use crate::scripting::builtins::data_archetype_test_fixtures::{
     behavior_enemy_descriptor, materialize_equipment_fixture, placement,
 };
 use crate::scripting::builtins::net_descriptor::spawn_net_slot_pawn;
+use crate::scripting::builtins::npc_equipment::resolved_weapon_names;
+
+mod action_timing_tests;
+mod client_pass_tests;
+mod npc_timing_tests;
 
 const DT: f32 = 1.0 / 60.0;
 
@@ -121,7 +124,7 @@ fn spawn_npc(ctx: &ScriptCtx, name: &str) -> EntityId {
         &mut ctx.registry.borrow_mut(),
         descriptor,
         &placement(name, &[]),
-        &BTreeSet::new(),
+        &resolved_weapon_names(&descriptors),
     )
 }
 

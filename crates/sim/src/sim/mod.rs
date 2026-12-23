@@ -263,7 +263,9 @@ pub fn run_local_weapon_fire_for_test(
 /// Advance only the connected client's local wieldable machine. Movement stays on
 /// the prediction path and authoritative combat stays on the host; this pass owns
 /// the immediate local lower/raise/repoint and suppresses fire while doing so.
-/// Returns the switch a press began or re-targeted this tick, which the caller
+/// `switch_speed` times a switch begun here: a client evaluates no speed, so it
+/// never reads its own registry's. Returns the switch a press began or
+/// re-targeted this tick, which the caller
 /// declares to the host, and the pawn a completed lower repointed.
 #[allow(clippy::too_many_arguments)]
 pub fn simulate_client_wieldable_tick(
@@ -277,6 +279,7 @@ pub fn simulate_client_wieldable_tick(
     reload_held: bool,
     anim_time: f64,
     tick_dt: f32,
+    switch_speed: f32,
 ) -> (Option<AcceptedSwitch>, Option<EntityId>) {
     let command = crate::weapon::WeaponFireCommand {
         button: fire_button,
@@ -295,6 +298,7 @@ pub fn simulate_client_wieldable_tick(
         hit_zone_store,
         anim_time,
         tick_dt,
+        switch_speed,
     );
     (result.accepted_switch, result.repointed_pawn)
 }

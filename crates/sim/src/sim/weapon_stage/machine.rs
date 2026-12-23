@@ -1,8 +1,10 @@
 use postretro_entities::components::weapon::WeaponComponent;
+use postretro_entities::components::weapon_speed::{NEUTRAL_WEAPON_SPEED, reload_speed};
 use postretro_entities::{AmmoReserve, EntityId, EntityRegistry};
 
 use crate::weapon::{WeaponFireAuthorization, WeaponFireCommand};
 
+use super::super::composed_durations::composed_reload_ms;
 use super::super::{ReloadDelivery, ReloadOutcome};
 use super::state::{
     StateTransition, WieldableStateEvent, resolve_expired_state, transition_wieldable_state,
@@ -168,6 +170,12 @@ fn tick_weapon_machine_phases(
     let mut reload_started_this_tick = false;
     let mut cancelled = None;
     let mut fresh_reload = false;
+    // Reloads begin on the host. A connected client's equip pass only advances
+    // one between host samples, and its registry evaluates no speed.
+    let reload_speed = match pawn {
+        Some(pawn) if activation_command.is_some() => reload_speed(registry, pawn),
+        _ => NEUTRAL_WEAPON_SPEED,
+    };
 
     // 1. Reload intent. Pawnless ticks intentionally leave the edge untouched:
     // a held level becomes a real rising edge once its pawn returns.
@@ -218,7 +226,7 @@ fn tick_weapon_machine_phases(
             } else if transition_wieldable_state(
                 component,
                 WieldableStateEvent::BeginReload {
-                    duration_ms: reload_ms,
+                    duration_ms: composed_reload_ms(reload_ms, reload_speed),
                     reload_style,
                     feedback_tick,
                 },
@@ -248,6 +256,7 @@ fn tick_weapon_machine_phases(
             weapon,
             component,
             overshoot_ms,
+            reload_speed,
             feedback_tick,
             &mut deliveries,
         );

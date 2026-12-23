@@ -519,6 +519,7 @@ impl Rig {
             false,
             0.0,
             DT,
+            postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED,
         );
         self.client = Rc::try_unwrap(shared)
             .unwrap_or_else(|_| panic!("the equip tick released the registry"))

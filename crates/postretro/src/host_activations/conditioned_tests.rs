@@ -847,6 +847,7 @@ impl Fixture {
             command.reload,
             0.0,
             DT,
+            postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED,
         );
         // Production declares an accepted switch on Input just before the
         // command it was made on, stamped with that command's tick.
@@ -994,6 +995,17 @@ impl Fixture {
         }
     }
 
+    /// The production tick start: the prelude, then the speeds every switch and
+    /// reload of the tick is timed by.
+    fn begin_host_tick(
+        &self,
+        ctx: Option<&postretro_entities::ScriptCtx>,
+    ) -> sim::PendingTickStart {
+        let pending = sim::begin_tick(&self.host, ctx);
+        sim::weapon_speeds::evaluate_weapon_speeds(&mut self.host.borrow_mut());
+        pending
+    }
+
     fn host_tick(&mut self) {
         self.transport();
         netcode::host_handle_client_messages(
@@ -1014,7 +1026,7 @@ impl Fixture {
         let pending_start = self
             .respawn_ctx
             .as_ref()
-            .map(|ctx| sim::begin_tick(&self.host, Some(ctx)));
+            .map(|ctx| self.begin_host_tick(Some(ctx)));
         let retained_before = self
             .queues
             .queue_state_for_test(self.shooter_client_id)
@@ -1124,7 +1136,7 @@ impl Fixture {
         let factions = postretro_entities::FactionRegistry::default();
         let sentiment = RefCell::new(postretro_entities::FactionSentimentState::default());
         let started = started.unwrap_or_else(|| {
-            let pending = sim::begin_tick(&self.host, None);
+            let pending = self.begin_host_tick(None);
             sim::finish_tick_start(pending, &mut self.host.borrow_mut(), &self.world, |_| None).0
         });
         let events = sim::simulate_started_tick_with_presentation_aim(

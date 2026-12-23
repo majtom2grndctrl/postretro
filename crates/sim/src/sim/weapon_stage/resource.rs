@@ -427,6 +427,7 @@ mod tests {
                 false,
                 0.0,
                 DT,
+                postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED,
             );
         }
 

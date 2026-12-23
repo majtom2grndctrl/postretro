@@ -518,6 +518,7 @@ mod tests {
                         &HitZoneStore::new(),
                         0.0,
                         DT,
+                        postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED,
                     );
                     let registry = registry.borrow();
                     if registry

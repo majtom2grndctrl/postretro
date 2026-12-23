@@ -55,6 +55,7 @@ impl Shipped {
             false,
             0.0,
             DT,
+            postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED,
         );
         if let Some(switch) = accepted {
             self.app.client_declare_switch(switch, tick);

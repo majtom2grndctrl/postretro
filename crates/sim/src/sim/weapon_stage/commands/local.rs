@@ -1,6 +1,7 @@
 // Weapon activation consumer and resolution seam.
 // See: context/lib/entity_model.md §4, §5 · context/lib/networking.md
 use super::*;
+use postretro_entities::components::weapon_speed::{NEUTRAL_WEAPON_SPEED, switch_speed};
 
 #[cfg(any(test, feature = "test-support"))]
 #[allow(clippy::too_many_arguments)]
@@ -86,9 +87,31 @@ pub(in crate::sim) fn run_local_weapon_command_with_content(
         on_impact,
         attack_mode_selector,
         activation,
-        false,
+        CommandPass::Authoritative,
         fire_blocked,
     )
+}
+
+/// Who runs the local command, and where a switch it begins finds its speed.
+#[derive(Clone, Copy)]
+enum CommandPass {
+    /// The host or single player: the pawn's own speed.
+    Authoritative,
+    /// A connected client's equip pass. The speed is handed in because the
+    /// client evaluates none: its registry can hold a literal, or an
+    /// expression's untouched neutral value.
+    ClientEquip { switch_speed: f32 },
+}
+
+impl CommandPass {
+    fn switch_speed(self, registry: &EntityRegistry, pawn: Option<EntityId>) -> f32 {
+        match self {
+            Self::Authoritative => {
+                pawn.map_or(NEUTRAL_WEAPON_SPEED, |pawn| switch_speed(registry, pawn))
+            }
+            Self::ClientEquip { switch_speed } => switch_speed,
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -102,6 +125,7 @@ pub(in crate::sim) fn run_client_weapon_equip(
     hit_zone_store: &HitZoneStore,
     anim_time: f64,
     tick_dt: f32,
+    switch_speed: f32,
 ) -> LocalWeaponCommandResult {
     run_local_weapon_command_inner(
         registry,
@@ -124,17 +148,9 @@ pub(in crate::sim) fn run_client_weapon_equip(
         &mut |_| {},
         None,
         None,
-        true,
+        CommandPass::ClientEquip { switch_speed },
         false,
     )
-}
-
-/// What a local pawn's switch latches at its press.
-fn local_switch_durations(
-    outgoing: &WeaponComponent,
-    incoming: Option<&WeaponComponent>,
-) -> crate::sim::EquipDurations {
-    crate::sim::EquipDurations::baseline(Some(outgoing), incoming)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -156,11 +172,12 @@ fn run_local_weapon_command_inner(
     on_impact: &mut impl FnMut(&mut EntityRegistry),
     attack_mode_selector: Option<weapon::mode_selection::AttackModeSelectorInput>,
     mut activation: Option<weapon::execution::ActivationCommand>,
-    equip_only: bool,
+    pass: CommandPass,
     // The shooter's pawn-state fire gate, captured at tick start, before this
     // tick's movement ran (`pawn_gate::pawn_fire_blocked`).
     fire_blocked: bool,
 ) -> LocalWeaponCommandResult {
+    let equip_only = matches!(pass, CommandPass::ClientEquip { .. });
     let mut registry = registry.borrow_mut();
     let mut inventory = pawn.and_then(|pawn| {
         normalize_inventory_liveness(&mut registry, pawn).map(|(inventory, _)| inventory)
@@ -278,7 +295,11 @@ fn run_local_weapon_command_inner(
         .map(|(request, inventory)| {
             let incoming = inventory.wieldables[request.target]
                 .and_then(|incoming| registry.get_component::<WeaponComponent>(incoming).ok());
-            let mut durations = local_switch_durations(&weapon_component, incoming);
+            let mut durations = crate::sim::EquipDurations::at_speed(
+                Some(&weapon_component),
+                incoming,
+                pass.switch_speed(&registry, pawn),
+            );
             if weapon_component.state == WieldableState::Lowering {
                 // A re-target keeps the running lower. Its total is read before
                 // the machine runs: an expiry this tick zeroes it.

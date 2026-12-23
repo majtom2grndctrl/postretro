@@ -103,6 +103,7 @@ fn compare_switch(lower_ms: u32, raise_ms: u32, requests: &[(usize, usize)]) {
             &HitZoneStore::new(),
             0.0,
             DT,
+            postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED,
         );
         let registry = registry.borrow();
         let inventory = registry.get_component::<Inventory>(pawn).unwrap();

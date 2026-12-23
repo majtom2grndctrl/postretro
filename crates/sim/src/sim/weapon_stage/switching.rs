@@ -20,16 +20,18 @@ pub struct EquipDurations {
 }
 
 impl EquipDurations {
-    /// The weapons' own durations, read at the press. A weapon that is gone
-    /// contributes 0.
-    pub fn baseline(
+    /// The weapons' own durations at the wielder's `switch_speed`, both read at
+    /// the press. A weapon that is gone contributes 0.
+    pub fn at_speed(
         outgoing: Option<&WeaponComponent>,
         incoming: Option<&WeaponComponent>,
+        switch_speed: f32,
     ) -> Self {
-        Self {
-            lower_ms: outgoing.map_or(0, |weapon| weapon.effective().lower_ms),
-            raise_ms: incoming.map_or(0, |weapon| weapon.effective().raise_ms),
-        }
+        crate::sim::composed_durations::composed_equip(
+            outgoing.map_or(0, |weapon| weapon.effective().lower_ms),
+            incoming.map_or(0, |weapon| weapon.effective().raise_ms),
+            switch_speed,
+        )
     }
 }
 

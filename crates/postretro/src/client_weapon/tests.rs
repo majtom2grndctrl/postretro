@@ -90,6 +90,7 @@ fn predict(
         command.reload,
         0.0,
         1.0 / 60.0,
+        postretro_entities::components::weapon_speed::NEUTRAL_WEAPON_SPEED,
     );
     *registry = std::rc::Rc::try_unwrap(shared)
         .unwrap_or_else(|_| panic!("equip released registry handle"))

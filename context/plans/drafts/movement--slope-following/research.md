@@ -108,19 +108,19 @@ With follow and the stair candidate, the physics suite passes but for four tests
 
 **Abstract units**, a climb stat against a difficulty for each slope. The difference still has to be turned into a speed, so it needs a second curve. In degrees the slope is its own difficulty.
 
-**Where the block sits.** Proposed, one block for both kinds, which a constant can share:
+**Where the block sits.** Proposed, inside each kind's own block, where `knockback` already sits in both. A constant still serves both, and a player's slopes travel with the rest of `movement`:
 
 ```typescript
 const heavy = { climbAngle: 35 };
-defineEntity({ components: { movement, slopes: heavy } });
-defineEntity({ components: { behavior, slopes: heavy } });
+defineEntity({ components: { movement: { ...pawn, slopes: heavy } } });
+defineEntity({ components: { behavior: { ...graph, slopes: heavy } } });
 ```
 
-Rival, inside each kind's own block, nearer `stepHeight` and `moveSpeed`:
+Rival, beside them, as `weaponSpeed`, decided but not yet built, does. It needs a rule for a descriptor with neither block:
 
 ```typescript
-movement: { ground: { climbAngle: 35, slopeFalloff: [/* … */] } }
-behavior: { moveSpeed: 5, climbAngle: 35, slopeFalloff: [/* … */] }
+defineEntity({ components: { movement: pawn, slopes: heavy } });
+defineEntity({ components: { behavior: graph, slopes: heavy } });
 ```
 
 **Two numbers**, `fullSpeedSlope` and `maxSlope`. They can contradict each other, and cannot say "stands but cannot climb" or "slips".

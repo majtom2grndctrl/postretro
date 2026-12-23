@@ -350,6 +350,8 @@ pub(crate) struct ShResidencyController {
     ready_row: postretro_memory::HostRow,
     /// Each drawn cluster's open miss episode, by the bucket it counts in.
     open_misses: BTreeMap<u32, misses::MissCause>,
+    /// Clusters this frame's drain made sampleable, after its misses counted.
+    sampleable_this_frame: Vec<u32>,
     /// Clusters this frame draws that its targets do not name: a mirror's, on
     /// a path whose `visible` leaves them out. No capacity victim comes from
     /// here, for the frame still draws them.
@@ -457,6 +459,7 @@ impl ShResidencyController {
             cpu: CpuPhaseLedger::default(),
             ready_row: postretro_memory::HostRow::new("sh streaming", "ready payloads"),
             open_misses: BTreeMap::new(),
+            sampleable_this_frame: Vec::new(),
             drawn_outside_targets: BTreeSet::new(),
             demand_updated: false,
             full_demand: false,
@@ -679,6 +682,10 @@ mod in_hand_mix_tests;
 #[cfg(test)]
 #[path = "controller_beside_tests.rs"]
 mod beside_tests;
+
+#[cfg(test)]
+#[path = "controller_first_compose_tests.rs"]
+mod first_compose_tests;
 
 #[cfg(test)]
 #[path = "controller_limit_tests.rs"]

@@ -319,7 +319,8 @@ impl App {
             clear_color,
             scene,
         );
-        let present_handle = match rendered.frame {
+        let withdrawn = session.withdraw_sampled_sh(&rendered.sh_withdrawn);
+        let present_handle = match rendered.frame.and_then(|frame| withdrawn.map(|()| frame)) {
             Ok(present_handle) => present_handle,
             Err(err) => {
                 self.exit_result = Err(err);

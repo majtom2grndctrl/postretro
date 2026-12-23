@@ -142,6 +142,7 @@ impl ShResidencyController {
             ..ShDrainBatch::default()
         };
         self.take_target_changes(&mut batch)?;
+        batch.settle = self.settling_installs();
 
         // Eviction is what fragments first-fit. A pool that holds the whole map
         // and has never released a range has no need of it: residents stay, and

@@ -115,6 +115,7 @@ impl Renderer {
         }
         FrameResult {
             compose_submitted,
+            sh_withdrawn: std::mem::take(&mut self.sh_withdrawn),
             frame,
             acquire_nanos: None,
         }
@@ -252,6 +253,7 @@ impl Renderer {
         }
         FrameResult {
             compose_submitted,
+            sh_withdrawn: std::mem::take(&mut self.sh_withdrawn),
             frame,
             acquire_nanos: None,
         }

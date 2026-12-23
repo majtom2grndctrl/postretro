@@ -252,10 +252,26 @@ in-hand totals keep production. It is not a player setting. `POSTRETRO_PLAY_DRAI
 seeds the slider at launch, in MiB. A value off the slider's range or step warns once and keeps
 production (`development_guide.md` §6.4). The seed holds across levels until the slider or the
 production button changes the cap.
-A newly installed cluster remains unavailable to sampling until the next drain,
-after all applicable indirect and direct compose work has completed. The all-zero word
-remains the miss representation: valid neighbors are renormalized and an all-miss sample
+On the published set, a newly installed cluster remains unavailable to sampling until the
+next drain after all applicable indirect and direct compose work has completed. The all-zero
+word remains the miss representation: valid neighbors are renormalized and an all-miss sample
 reaches the ambient floor.
+
+No frame composes an unpublished set, and none samples it. So there a cluster of the settle
+set promotes in the first drain after its install, with no compose, and the settle answers
+from that promotion's landing as it does in play. The drain names these clusters
+(`ShDrainBatch::settle`); the renderer promotes no other cluster early, and none early on the
+published set. Every affinity row under a word promoted early is owed a compose, a cluster
+that has since left the settle set included. The first frame that draws the set after its
+publish composes the owed rows before any pass samples them, in every pass that has them,
+whatever its gates: an installed row stays dirty until a recorded compose covers it. It reads
+that frame's light terms, animated weights and mover state. A frame that records no compose,
+for want of a surface, leaves the rows owed to the next.
+If a pass fails to compose on that frame, no probe under an owed row is sampled: the frame
+writes the invalid word over them ahead of its own passes, and hands the clusters back to the
+controller (`FrameResult::sh_withdrawn`), which counts each drawn one as that frame's
+awaiting-compose miss. They then promote as in play. An owed row an eviction frees is hidden
+the same way until the eviction's zeros land.
 
 **Lightmap cell-block residency.** The static lightmap and shadowmask (ids 22/42) are
 stored as per-cell blocks: each cell's charts pack into one or more contiguous BC-aligned

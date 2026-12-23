@@ -4,6 +4,8 @@
 
 #[cfg(test)]
 mod drain_tests;
+#[cfg(test)]
+mod first_draw_tests;
 mod lookup;
 
 use super::dynamic_depth_cache::DynamicCacheTextures;

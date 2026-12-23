@@ -52,6 +52,7 @@ mod eviction_runs;
 mod eviction_split;
 #[cfg(test)]
 mod eviction_tests;
+mod first_compose;
 mod frame;
 mod free_ranges;
 mod gpu;
@@ -373,6 +374,8 @@ pub(super) struct ShResidencyState {
     open_undos: std::collections::VecDeque<install_journal::InstallJournal>,
     /// The promotion a limit stopped part-way (`rows.rs`).
     promotion_cursor: Option<rows::PromotionCursor>,
+    /// Rows sampled ahead of their first compose (`first_compose.rs`).
+    first_compose: first_compose::FirstCompose,
     /// `place`'s undo list, kept so a placement check allocates nothing.
     place_undo: Vec<pool_demand::PlaceUndo>,
     /// Nodes and rows every placement check has placed (tests).

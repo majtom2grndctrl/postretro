@@ -2986,7 +2986,8 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 acquire,
             );
         }
-        let present_handle = match rendered.frame {
+        let withdrawn = session.withdraw_sampled_sh(&rendered.sh_withdrawn);
+        let present_handle = match rendered.frame.and_then(|frame| withdrawn.map(|()| frame)) {
             Ok(present_handle) => present_handle,
             Err(err) => {
                 app.exit_result = Err(err);

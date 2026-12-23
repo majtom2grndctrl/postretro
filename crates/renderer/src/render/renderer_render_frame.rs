@@ -13,6 +13,11 @@ pub struct FrameResult<T> {
     /// command buffer was submitted. Promotion does not read it: the drain
     /// that lands a promotion names the cluster sampleable in its outcome.
     pub compose_submitted: bool,
+    /// Clusters of the published set that a drain named sampleable ahead of
+    /// their first compose, and this frame's compose failed: this frame
+    /// already samples none of them. The controller takes each back until a
+    /// later drain names it again.
+    pub sh_withdrawn: Vec<u32>,
     pub frame: std::result::Result<T, anyhow::Error>,
     /// Time spent in the surface texture request, when CPU timing is on and a
     /// request was made. The binary moves it out of render work into wait.
@@ -156,6 +161,7 @@ impl Renderer {
         }
         FrameResult {
             compose_submitted,
+            sh_withdrawn: std::mem::take(&mut self.sh_withdrawn),
             frame,
             acquire_nanos: self.last_acquire_nanos.take(),
         }
@@ -365,6 +371,12 @@ impl Renderer {
                 let _direct_scope = cpu.scope(RenderStage::DirectShCompose);
                 compose_succeeded &= self.record_direct_sh_pre_scene_compute(encoder);
             }
+        }
+        // The passes above committed their bookkeeping as they encoded, so
+        // nothing past here may leave the encoder unsubmitted but an error,
+        // which ends the app.
+        if scene.composes_sh() {
+            self.finish_streamed_sh_compose(compose_succeeded)?;
         }
 
         // --- Skinned-mesh pose/upload HOIST ----------------------------------

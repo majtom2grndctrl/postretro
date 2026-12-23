@@ -307,6 +307,20 @@ impl crate::session::Session {
             Err(error) => Err(anyhow::Error::new(error).context("[SH streaming] renderer drain")),
         }
     }
+
+    /// Hands the running level's controller the clusters its frame took back
+    /// from sampling (`FrameResult::sh_withdrawn`). Call right after the frame
+    /// records: they are that frame's misses.
+    pub(crate) fn withdraw_sampled_sh(&mut self, withdrawn: &[u32]) -> Result<()> {
+        if withdrawn.is_empty() {
+            return Ok(());
+        }
+        self.streaming
+            .running_mut()
+            .and_then(super::LevelStreaming::sh_mut)
+            .context("[SH streaming] a frame withdrew clusters no running session holds")?
+            .withdraw_sampleable(withdrawn)
+    }
 }
 
 /// A level's streaming sessions, built for a level an install is about to

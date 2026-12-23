@@ -65,8 +65,12 @@ impl Renderer {
     pub fn drain_sh_residency(
         &mut self,
         set: LevelSetId,
-        batch: ShDrainBatch,
+        mut batch: ShDrainBatch,
     ) -> Result<ShDrainOutcome, ShSetDrainError> {
+        // Frames compose the published set: its clusters wait for that.
+        if self.active_level_set() == Some(set) {
+            batch.settle.clear();
+        }
         let cpu = std::rc::Rc::clone(&self.drain_cpu);
         let _scope = cpu.scope(RenderStage::ShDrain);
         let Self {
@@ -144,6 +148,26 @@ impl Renderer {
         Ok(())
     }
 
+    /// Settle the streamed SH a frame is about to sample, after its compose
+    /// passes recorded and before it submits: `composed` says each one
+    /// encoded. Rows that never composed are then sampled by no draw of the
+    /// frame. An error fails the frame.
+    pub(in crate::render) fn finish_streamed_sh_compose(
+        &mut self,
+        composed: bool,
+    ) -> Result<(), ShResidencyDrainError> {
+        let Self { queue, full, .. } = self;
+        let Some(level) = full.as_mut().and_then(|full| full.level.as_mut()) else {
+            return Ok(());
+        };
+        let Some(state) = level.sh_streaming.as_mut() else {
+            return Ok(());
+        };
+        let references = level.sh_volume_resources.depth_tiles.references();
+        self.sh_withdrawn = state.finish_first_compose(queue, references, composed)?;
+        Ok(())
+    }
+
     /// What `set`'s streamed SH holds.
     pub fn sh_residency_snapshot(
         &self,
@@ -154,6 +178,21 @@ impl Renderer {
             .as_ref()
             .map(ShResidencyState::snapshot)
             .ok_or(LevelSetMiss::NotStreaming(set))
+    }
+
+    /// Fail the published set's streamed indirect compose from here on, or
+    /// let it encode again, as a device that refused it would.
+    #[cfg(any(test, feature = "test-seams"))]
+    pub fn fail_streamed_sh_compose(&mut self, failing: bool) {
+        let state = self.level_mut().sh_streaming.as_mut();
+        let passes: &[_] = if failing {
+            &[super::compose_plan::ComposePass::Indirect]
+        } else {
+            &[]
+        };
+        state
+            .expect("the published set streams SH")
+            .fail_compose_passes(passes);
     }
 
     /// The content checks `set`'s streamed SH chunks need, for whatever

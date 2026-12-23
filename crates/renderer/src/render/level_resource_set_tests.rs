@@ -14,7 +14,7 @@ use glam::{Mat4, Vec3};
 use postretro_level_format::prm::PrmFormat;
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 
-const CLEAR: ClearColor = ClearColor {
+pub(in crate::render) const CLEAR: ClearColor = ClearColor {
     r: 0.05,
     g: 0.1,
     b: 0.2,

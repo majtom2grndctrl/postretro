@@ -19,6 +19,8 @@ use crate::startup::lifecycle::lifecycle_beside::BesideLoadStep;
 
 #[path = "lifecycle_beside_frame_fixture.rs"]
 mod frame_fixture;
+#[path = "lifecycle_beside_sh_tests.rs"]
+mod sh;
 #[path = "lifecycle_beside_streaming_tests.rs"]
 mod streaming;
 
@@ -128,7 +130,8 @@ fn settled_hash(app: &mut App, exit: &TestExit) -> u64 {
 }
 
 /// Start a load of `case` beside the running level, with `case`'s prep edits
-/// and `extra`'s from here on.
+/// and `extra`'s from here on. The load opens the map on a pool thread, so
+/// `case`, which may own the map's temp directory, must outlive it.
 fn begin_beside(
     app: &mut App,
     case: &CommitCase,

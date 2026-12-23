@@ -27,11 +27,11 @@ use postretro_level_loader::ShDrainOutcome;
 
 /// Bricks 0–7 are clusters 0–7, one brick each, their probes interleaved in
 /// dense order.
-fn eight_clusters() -> SyntheticMap {
+pub(super) fn eight_clusters() -> SyntheticMap {
     SyntheticMap::new([16, 8, 4], [1, 1, 1]).direct_base_only()
 }
 
-const WIDE: SliceBound = SliceBound {
+pub(super) const WIDE: SliceBound = SliceBound {
     bytes: 64 << 20,
     copies: 1 << 20,
 };
@@ -39,17 +39,17 @@ const WIDE: SliceBound = SliceBound {
 /// A fixture whose SH stream runs on a thread the test holds. Its pools are
 /// grown to the whole map first: the fixture undersizes them, and a growth
 /// sizes on the stream thread, which a parked thread would never answer.
-struct Rig {
-    f: UploadOrderSh,
+pub(super) struct Rig {
+    pub(super) f: UploadOrderSh,
     thread: StreamThread,
-    queue: UploadQueue,
+    pub(super) queue: UploadQueue,
     device: GpuDevice,
     /// Log entries from warming the pools, before the test's own.
     warm_log: usize,
 }
 
 impl Rig {
-    fn new(
+    pub(super) fn new(
         device: &GpuDevice,
         raw: wgpu::Queue,
         map: SyntheticMap,
@@ -100,7 +100,7 @@ impl Rig {
         self.f.drain_many(&self.device, &self.queue, ready)
     }
 
-    fn drain_batch(
+    pub(super) fn drain_batch(
         &mut self,
         batch: ShDrainBatch,
         ready: &[u32],
@@ -109,7 +109,7 @@ impl Rig {
     }
 
     /// Departures: the clusters leave the targets and evict.
-    fn evict(&mut self, clusters: &[u32]) -> ShDrainOutcome {
+    pub(super) fn evict(&mut self, clusters: &[u32]) -> ShDrainOutcome {
         for cluster in clusters {
             self.f.state.targets.remove(cluster);
         }
@@ -127,12 +127,12 @@ impl Rig {
     }
 
     /// Every job sent so far is built and its slices are on the lane.
-    fn wait_idle(&self) {
+    pub(super) fn wait_idle(&self) {
         self.thread.wait_idle();
     }
 
     /// Hold the thread until the sender is sent to or dropped.
-    fn park(&self) -> mpsc::Sender<()> {
+    pub(super) fn park(&self) -> mpsc::Sender<()> {
         self.thread.park()
     }
 
@@ -142,7 +142,7 @@ impl Rig {
     }
 
     /// Drain until nothing is out, the thread idle before each.
-    fn land_everything(&mut self) {
+    pub(super) fn land_everything(&mut self) {
         for _ in 0..512 {
             if self.f.state.stream_out() == 0 {
                 return;
@@ -180,7 +180,7 @@ impl Rig {
         }
     }
 
-    fn sampled_words(&self) -> Vec<u32> {
+    pub(super) fn sampled_words(&self) -> Vec<u32> {
         gpu_sampled_words(&self.f, &self.device, &self.queue)
     }
 

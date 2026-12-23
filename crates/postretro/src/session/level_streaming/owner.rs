@@ -138,7 +138,6 @@ impl SessionStreaming {
         self.at(LoadRank::Running)
     }
 
-    #[cfg(any(test, feature = "dev-tools"))]
     pub(crate) fn running_mut(&mut self) -> Option<&mut LevelStreaming> {
         self.loads[LoadRank::Running as usize].as_mut()
     }

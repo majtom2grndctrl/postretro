@@ -144,6 +144,9 @@ pub(super) fn running_frame_in(
         },
         true,
     );
+    session
+        .withdraw_sampled_sh(&result.sh_withdrawn)
+        .expect("the controller takes back what the frame withdrew");
     let composed = result.compose_submitted;
     let pixels = result.frame.expect("the frame records");
     let hash = pixels.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {

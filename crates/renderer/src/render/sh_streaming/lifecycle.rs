@@ -17,7 +17,7 @@ impl ShResidencyState {
         queue: &crate::render::uploads::UploadQueue,
         sh: &mut crate::render::sh_volume::ShVolumeResources,
         selection_weights: &wgpu::Buffer,
-        batch: ShDrainBatch,
+        mut batch: ShDrainBatch,
     ) -> Result<ShDrainOutcome, ShResidencyDrainError> {
         // Every byte of SH streaming work this drain does on the frame thread
         // counts here (tests); the stream thread counts its own.
@@ -28,6 +28,7 @@ impl ShResidencyState {
         // retirement, promotion, eviction, or installation can mutate state.
         self.validate_batch_contract(&batch)?;
         self.apply_targets(&batch, Some(&mut sh.mover_channel))?;
+        self.settle_before_compose(std::mem::take(&mut batch.settle));
         self.meter.enter(ShDrainPhase::Other);
         // A growth's retired generation, dropped once its work is done: the
         // growth's work.
@@ -523,6 +524,7 @@ impl ShResidencyState {
             self.open_placement = None;
             self.open_undos.clear();
             self.promotion_cursor = None;
+            self.hold_uncomposed_over_clear();
             let resume = self.meter.pin(ShDrainPhase::Targets);
             let begun = self.begin_session_clear(mover_channel);
             self.meter.unpin(resume);

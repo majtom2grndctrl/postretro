@@ -266,6 +266,8 @@ pub struct Renderer {
     /// Duration of the last surface texture request, when timing is on. Taken
     /// into the frame result so the binary can count the vsync block as wait.
     pub(super) last_acquire_nanos: Option<u64>,
+    /// `FrameResult::sh_withdrawn` of the frame being recorded.
+    pub(super) sh_withdrawn: Vec<u32>,
     /// The frame-thread time this frame's other streaming drains took, timed
     /// always: the SH drain, which runs after them, takes it to bound a
     /// raised SH budget by what they left of the one ceiling

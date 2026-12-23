@@ -85,7 +85,8 @@ fn a_held_level_streams_on_what_the_running_one_leaves_and_its_commit_keeps_it()
     };
     // The running level's own work goes on under the script.
     settled_hash(&mut app, &exit);
-    begin_beside(&mut app, &probes_case("beside"), |_| {});
+    let beside = probes_case("beside");
+    begin_beside(&mut app, &beside, |_| {});
     run_running_until(&mut app, &exit, "the held bundle", held, |_, _| {});
     let running = active_set(&app).unwrap();
     let set = held_set(&app);
@@ -168,7 +169,8 @@ fn cancelling_a_level_that_streams_beside_ends_its_streaming_alone() {
     let Some((mut app, exit)) = running_level(test, &probes_case("running")) else {
         return;
     };
-    begin_beside(&mut app, &probes_case("beside"), |_| {});
+    let beside = probes_case("beside");
+    begin_beside(&mut app, &beside, |_| {});
     run_running_until(&mut app, &exit, "the held bundle", held, |_, _| {});
     let set = held_set(&app);
     assert!(app.stream_held_beside_level().unwrap());

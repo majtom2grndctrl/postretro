@@ -406,6 +406,7 @@ fn shoved_npc(
         let shove = space_from_players(
             collision,
             &capsule,
+            capsule.radius,
             at.position,
             at.ground,
             &mut desired,

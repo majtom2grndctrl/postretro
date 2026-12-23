@@ -58,7 +58,7 @@ pub fn player_body(movement: &PlayerMovementComponent, centre: Vec3) -> SpacedBo
 pub(crate) fn agent_body(agent: &AgentComponent, centre: Vec3) -> SpacedBody {
     SpacedBody {
         centre,
-        radius: agent.radius,
+        radius: agent.spacing_radius(),
         half_extent: agent.half_height() + agent.radius,
         kind: BodyKind::Npc,
     }

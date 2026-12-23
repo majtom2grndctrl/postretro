@@ -3311,6 +3311,29 @@ mod tests {
     }
 
     #[test]
+    fn behavior_enemy_spacing_radius_reaches_its_agent_beside_the_nav_capsule() {
+        use postretro_entities::components::agent::AgentComponent;
+
+        let mut descriptor = behavior_enemy_descriptor("hunched");
+        descriptor.behavior.as_mut().unwrap().ai.spacing_radius = Some(0.75);
+        let mut reg = EntityRegistry::new();
+        apply_data_archetype_dispatch(
+            &[placement("hunched", &[])],
+            &[descriptor],
+            &HashSet::new(),
+            &mut reg,
+            None,
+        );
+        let (id, _) = reg
+            .iter_with_kind(ComponentKind::Agent)
+            .next()
+            .expect("an AI enemy carries an agent");
+        let agent = reg.get_component::<AgentComponent>(id).unwrap();
+        assert_eq!(agent.spacing_radius(), 0.75);
+        assert_eq!(agent.radius, DEFAULT_AGENT_PARAMS.radius);
+    }
+
+    #[test]
     fn behavior_enemy_enabled_on_spawn_false_seeds_closed_aggro_gate() {
         use postretro_entities::components::brain::BrainComponent;
 

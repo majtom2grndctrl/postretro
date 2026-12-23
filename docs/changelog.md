@@ -193,9 +193,12 @@ someone holding the previous version's bundle takes.
 - Players and living NPCs keep a short distance from each other instead of
   walking through one another. A player pressing into an NPC or a teammate
   pushes them slowly aside, never over a ledge; an NPC stops at a player and
-  never pushes them. A player life state with `occupancy: false` takes up no
-  space, so others walk through it. A downed or dead state normally wants
-  that. See "Player life states" in `docs/scripting-reference.md`.
+  never pushes them. A hunched or bulky enemy sets `spacingRadius` on its
+  `behavior` to keep players out of its face; see "Keeping players out of a
+  model" in `docs/scripting-reference.md`. A player life state with
+  `occupancy: false` takes up no space, so others walk through it. A downed or
+  dead state normally wants that. See "Player life states" in
+  `docs/scripting-reference.md`.
 - An NPC's attack that cannot fire is skipped: the behavior takes its next
   row on the same decide, and an NPC already in that attack leaves it on its
   next decide. Before, the NPC entered the attack and fired nothing.

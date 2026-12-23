@@ -13,18 +13,18 @@ use super::tree::UiDrawData;
 use super::{TextPrepareStats, UiText};
 use crate::render::gpu_test_harness::{Readback, gpu_or_skip};
 
-const SHADOW: UiTextShadow = UiTextShadow {
+pub(super) const SHADOW: UiTextShadow = UiTextShadow {
     color: [0.0, 0.0, 0.0, 0.9],
     outline: 1.0,
     blur: 4.0,
     offset: [0.0, 0.0],
     strength: 1.6,
 };
-const WHITE: [f32; 4] = [1.0; 4];
+pub(super) const WHITE: [f32; 4] = [1.0; 4];
 const BLACK: [u8; 4] = [0, 0, 0, 255];
 const SIZE: f32 = 24.0;
 
-fn shadowed(content: &str, x: f32, y: f32) -> UiText {
+pub(super) fn shadowed(content: &str, x: f32, y: f32) -> UiText {
     UiText {
         shadow: Some(SHADOW),
         ..text(content, [x, y], SIZE)
@@ -32,7 +32,7 @@ fn shadowed(content: &str, x: f32, y: f32) -> UiText {
 }
 
 /// `texts` in one run over a panel that covers the target.
-fn over(color: [f32; 4], texts: impl IntoIterator<Item = UiText>) -> UiDrawData {
+pub(super) fn over(color: [f32; 4], texts: impl IntoIterator<Item = UiText>) -> UiDrawData {
     let mut items = vec![Item::Panel([0.0, 0.0, 256.0, 256.0], color)];
     items.extend(texts.into_iter().map(Item::Text));
     layer(items)
@@ -42,7 +42,7 @@ fn pixels(rb: &Readback) -> impl Iterator<Item = (u32, u32, [u8; 4])> + '_ {
     (0..rb.height).flat_map(move |y| (0..rb.width).map(move |x| (x, y, rb.at(x, y))))
 }
 
-fn darkest(rb: &Readback) -> u8 {
+pub(super) fn darkest(rb: &Readback) -> u8 {
     pixels(rb)
         .map(|(_, _, p)| p[0])
         .min()
@@ -96,7 +96,7 @@ fn new_text_matches_a_fresh_pass_on_its_first_frame() {
     assert_close(&frame.pixels, &reference.pixels, 1, "text that changed");
 }
 
-fn assert_close(a: &Readback, b: &Readback, tolerance: u8, what: &str) {
+pub(super) fn assert_close(a: &Readback, b: &Readback, tolerance: u8, what: &str) {
     let apart = count_where(a, |x, y, p| {
         let other = b.at(x, y);
         (0..4).any(|c| p[c].abs_diff(other[c]) > tolerance)

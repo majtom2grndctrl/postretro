@@ -81,11 +81,11 @@ Every task after the first waits for the checkpoint. If it fails, the way masks 
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | The brief's first slice: a hard-coded shadow on bare HUD text, on the real mask path and span gate, with GPU timing and the checkpoint test. A mask that does not fit is skipped. AC 34 | one worker; integrating executor owns the `UiText` seam | — | built; first Windows run on the 1 ms CPU limit; moving mask letters to a worker, then one more run on the Mac and Windows |
+| 1 | The brief's first slice: a hard-coded shadow on bare HUD text, on the real mask path and span gate, with GPU timing and the checkpoint test. A mask that does not fit is skipped. AC 34 | one worker; integrating executor owns the `UiText` seam | — | built, mask letters on a worker, 92 renderer UI tests pass; first Windows run, before the worker, sat on the 1 ms CPU limit; waiting for one more run on the Mac and Windows, after 1b |
 | 1b | Letter atlas starts at 2048², or the device limit if smaller: grow it once while empty with a throwaway custom glyph, then trim. Every prepare passes a rasterizer that returns blank coverage for that glyph, since glyphon panics if a later growth asks for it and gets nothing. Before the machine runs, so they measure the finished text path. AC 36 | same worker as 1 | 1 | |
 | 2 | Shadow types and limits, theme category, widget prop on four widgets, both runtimes, SDK factories, generated types, fixture mod. AC 1–4 | one worker | 1 passing | |
 | 3 | `resolve_text_shadow`: the bare-text rule, tokens, literals, `"none"`, labels, glyph labels, presentation, scale. AC 5–8 | one worker | 2 | |
-| 4 | Atlas under pressure: eviction, repack, denied letters, returning menus, failed prepares, small devices, ledger, letters refused by a full atlas rasterizing again on each change. AC 15–22, 24–26, 29 | one worker | 1 passing | |
+| 4 | Atlas under pressure: eviction, repack, denied letters, returning menus, failed prepares, small devices, ledger, letters refused by a full atlas rasterizing again on each change. Letters look their masks up before glyphon's prepare and use them after it, so eviction must spare every mask the encode gathered. AC 15–22, 24–26, 29 | one worker | 1 passing | |
 | 5 | Every allowed style: outline and blur ranges, offset, clip, fade, zero and color-glyph cases, sample cap, and the blocky banding the slice shows at blur 32, `strength` 4 on 4K. AC 9–14, 23, 27, 28 | same worker as 4 | 4 | |
 | 6 | Finished-screen measurements, `docs/scripting-reference.md`, changelog, and splitting any file the change pushed past its size guidance. AC 30, 33, 35; hand AC 31 and 32 to the owner | integrating executor | 3, 5 | |
 

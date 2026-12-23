@@ -1,12 +1,13 @@
-// Builds new letters' shadow masks: coverage into one upload buffer, then a
-// scratch copy and two axis passes per scratch page.
+// Builds new letters' shadow masks on the GPU: their coverage into one upload
+// buffer, then a scratch copy and two axis passes per scratch page.
 // See: context/lib/ui.md §5
 
 use bytemuck::{Pod, Zeroable};
-use glyphon::{SwashContent, SwashImage};
 
 use super::atlas::{Mask, new_packing, place};
-use super::mask_plan::{Channel, MAX_BLUR_RADIUS, MAX_OUTLINE_RADIUS};
+use super::mask_plan::{MAX_BLUR_RADIUS, MAX_OUTLINE_RADIUS};
+use super::probe::{Probe, Stage};
+use super::raster::BYTES_PER_TEXEL;
 use crate::render::gpu_create::GpuCreate;
 use crate::render::ui::text::TextPrepareStats;
 use crate::render::uploads::UploadQueue;
@@ -16,7 +17,6 @@ pub(super) const MASK_WGSL: &str = include_str!("../../../shaders/ui_text_shadow
 
 /// Outline distance in r, blur in g.
 pub(super) const MASK_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg8Unorm;
-const BYTES_PER_TEXEL: usize = 2;
 /// The horizontal pass also carries the letter's own coverage.
 const HORIZONTAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
@@ -25,9 +25,11 @@ const HORIZONTAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// gets a larger page while it builds.
 const SCRATCH_SIZE: u32 = 512;
 
-struct NewMask {
-    image: SwashImage,
-    mask: Mask,
+/// A placed mask and the coverage to build it from.
+pub(super) struct NewMask<'a> {
+    pub(super) mask: Mask,
+    /// The tile's rows, as `Coverage` holds them.
+    pub(super) texels: &'a [u8],
 }
 
 /// One letter's quad in both passes. Mirrors `Tile` in the mask shader.
@@ -72,7 +74,6 @@ pub(super) struct MaskBuilder {
     scratch: Option<Scratch>,
     coverage_buffer: Option<GpuBuffer>,
     tile_buffer: Option<GpuBuffer>,
-    pending: Vec<NewMask>,
     /// Reused CPU staging.
     coverage: Vec<u8>,
     tiles: Vec<GpuTile>,
@@ -157,33 +158,31 @@ impl MaskBuilder {
             scratch: None,
             coverage_buffer: None,
             tile_buffer: None,
-            pending: Vec::new(),
             coverage: Vec::new(),
             tiles: Vec::new(),
             pages: Vec::new(),
         }
     }
 
-    pub(super) fn push(&mut self, image: SwashImage, mask: Mask) {
-        self.pending.push(NewMask { image, mask });
-    }
-
-    /// Record every pending mask into `atlas`.
+    /// Record `new` masks into `atlas`.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn record(
         &mut self,
+        new: &[NewMask<'_>],
         device: &GpuDevice,
         uploads: &UploadQueue,
         encoder: &mut wgpu::CommandEncoder,
         atlas: &wgpu::TextureView,
         timestamps: Option<wgpu::RenderPassTimestampWrites<'_>>,
         stats: &mut TextPrepareStats,
+        probe: &mut Probe,
     ) {
-        if self.pending.is_empty() {
+        if new.is_empty() {
             return;
         }
-        let size = self.scratch_size();
-        self.fill_pages(size);
-        self.pending.clear();
+        let size = self.scratch_size(new);
+        self.fill_pages(new, size);
+        probe.mark(Stage::Pages);
 
         if self.scratch.as_ref().is_none_or(|s| s.size != size) {
             self.scratch = Some(Scratch::new(device, &self.bind_group_layout, size));
@@ -275,19 +274,18 @@ impl MaskBuilder {
         stats.shadow_uploads += 2;
     }
 
-    /// A page, or room for the largest pending tile, each of which already fits
-    /// the atlas.
-    fn scratch_size(&self) -> u32 {
-        self.pending
-            .iter()
+    /// A page, or room for the largest new tile, each of which already fits the
+    /// atlas.
+    fn scratch_size(&self, new: &[NewMask<'_>]) -> u32 {
+        new.iter()
             .flat_map(|new| new.mask.plan.tile_size(new.mask.letter.size))
             .fold(SCRATCH_SIZE, u32::max)
             .next_power_of_two()
             .min(self.atlas_size)
     }
 
-    /// Lay the pending letters out over scratch pages and write their coverage.
-    fn fill_pages(&mut self, size: u32) {
+    /// Lay the new letters out over scratch pages and copy their coverage in.
+    fn fill_pages(&mut self, new: &[NewMask<'_>], size: u32) {
         self.coverage.clear();
         self.tiles.clear();
         self.pages.clear();
@@ -298,7 +296,7 @@ impl MaskBuilder {
             rows: 0,
             tiles: 0..0,
         };
-        for NewMask { image, mask } in &self.pending {
+        for NewMask { mask, texels } in new {
             let plan = &mask.plan;
             let tile_size = plan.tile_size(mask.letter.size);
             let origin = match place(&mut packing, tile_size) {
@@ -311,7 +309,7 @@ impl MaskBuilder {
                     };
                     self.pages.push(std::mem::replace(&mut page, next));
                     packing.clear();
-                    place(&mut packing, tile_size).expect("an empty page holds any pending tile")
+                    place(&mut packing, tile_size).expect("an empty page holds any new tile")
                 }
             };
             page.rows = page.rows.max(origin[1] + tile_size[1]);
@@ -319,15 +317,15 @@ impl MaskBuilder {
             let page_start = page.offset as usize;
             self.coverage
                 .resize(page_start + page.rows as usize * row_bytes, 0);
-            let texels = &mut self.coverage[page_start..];
-            let channels = [plan.outline, Some(plan.blur)];
-            for (byte, channel) in channels.into_iter().enumerate() {
-                let Some(channel) = channel else { continue };
-                let margin = channel.margin();
-                let first = (origin[1] + margin) as usize * row_bytes
-                    + (origin[0] + margin) as usize * BYTES_PER_TEXEL
-                    + byte;
-                write_coverage(image, channel, &mut texels[first..], row_bytes);
+            let page_texels = &mut self.coverage[page_start..];
+            let first = origin[0] as usize * BYTES_PER_TEXEL;
+            let tile_row = tile_size[0] as usize * BYTES_PER_TEXEL;
+            for (row, texels) in page_texels
+                .chunks_mut(row_bytes)
+                .skip(origin[1] as usize)
+                .zip(texels.chunks_exact(tile_row))
+            {
+                row[first..first + tile_row].copy_from_slice(texels);
             }
             self.tiles.push(GpuTile {
                 scratch_origin: origin,
@@ -342,39 +340,18 @@ impl MaskBuilder {
     }
 }
 
-fn row_bytes(scratch_size: u32) -> u32 {
-    (scratch_size * BYTES_PER_TEXEL as u32).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+#[cfg(test)]
+impl MaskBuilder {
+    /// What the last build handed the GPU: every page's coverage, and every
+    /// tile's scratch and atlas origins, sizes and radii. The masks depend on
+    /// nothing else.
+    pub(super) fn last_build(&self) -> (&[u8], &[u8]) {
+        (&self.coverage, bytemuck::cast_slice(&self.tiles))
+    }
 }
 
-/// Box-average a letter's coverage down to `channel`'s resolution, into every
-/// `BYTES_PER_TEXEL`th byte of `out` from its first.
-fn write_coverage(image: &SwashImage, channel: Channel, out: &mut [u8], row_bytes: usize) {
-    // A color bitmap casts its alpha.
-    let (stride, alpha) = match image.content {
-        SwashContent::Mask => (1, 0),
-        SwashContent::Color | SwashContent::SubpixelMask => (4, 3),
-    };
-    let width = image.placement.width as usize;
-    let height = image.placement.height as usize;
-    let factor = channel.px_per_texel as usize;
-    let ink = |x: usize, y: usize| image.data[(y * width + x) * stride + alpha];
-    let area = (factor * factor) as u32;
-    for (y, row) in (0..height).step_by(factor).zip(out.chunks_mut(row_bytes)) {
-        for (x, texel) in (0..width)
-            .step_by(factor)
-            .zip(row.iter_mut().step_by(BYTES_PER_TEXEL))
-        {
-            *texel = if factor == 1 {
-                ink(x, y)
-            } else {
-                let sum: u32 = (y..(y + factor).min(height))
-                    .flat_map(|y| (x..(x + factor).min(width)).map(move |x| (x, y)))
-                    .map(|(x, y)| u32::from(ink(x, y)))
-                    .sum();
-                ((sum + area / 2) / area) as u8
-            };
-        }
-    }
+fn row_bytes(scratch_size: u32) -> u32 {
+    (scratch_size * BYTES_PER_TEXEL as u32).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
 }
 
 /// Write `bytes` to a retained buffer, growing it by doubling when they do not
@@ -448,44 +425,5 @@ impl Scratch {
             horizontal,
             horizontal_bind_group,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn image(content: SwashContent, size: [u32; 2], data: Vec<u8>) -> SwashImage {
-        let mut image = SwashImage::new();
-        image.content = content;
-        image.placement.width = size[0];
-        image.placement.height = size[1];
-        image.data = data;
-        image
-    }
-
-    fn averaged(image: &SwashImage, px_per_texel: u32) -> Vec<u8> {
-        let channel = Channel {
-            px_per_texel,
-            radius: 0,
-        };
-        // Two rows of four texels, only the second byte of each written.
-        let mut out = vec![0; 16];
-        write_coverage(image, channel, &mut out[1..], 8);
-        assert!(out.iter().step_by(2).all(|&byte| byte == 0));
-        out.into_iter().skip(1).step_by(2).collect()
-    }
-
-    #[test]
-    fn coverage_averages_down_and_counts_past_the_edge_as_empty() {
-        let mask = image(SwashContent::Mask, [3, 2], vec![255, 255, 255, 255, 0, 255]);
-        assert_eq!(averaged(&mask, 1), [255, 255, 255, 0, 255, 0, 255, 0]);
-        assert_eq!(averaged(&mask, 2), [191, 128, 0, 0, 0, 0, 0, 0]);
-    }
-
-    #[test]
-    fn a_color_bitmap_casts_its_alpha() {
-        let color = image(SwashContent::Color, [2, 1], vec![9, 9, 9, 200, 7, 7, 7, 0]);
-        assert_eq!(averaged(&color, 1), [200, 0, 0, 0, 0, 0, 0, 0]);
     }
 }

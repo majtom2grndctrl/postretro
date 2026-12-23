@@ -11,7 +11,7 @@
 use postretro_ui::descriptor::{FontStyle, FontWeight};
 use postretro_ui::text::{FaceRequest, UI_FONT_FAMILY};
 
-use super::text::TEXT_RECLAIM_CADENCE;
+use super::text::{TEXT_RECLAIM_CADENCE, UiTextRenderer};
 use super::tree::UiDrawData;
 use super::{TextPrepareStats, UiComposition, UiInstance, UiPass, UiText};
 use crate::render::gpu_test_harness::{
@@ -110,6 +110,10 @@ impl Rig {
             prepare_counts: self.pass.text_prepare_counts_for_test(),
             pixels,
         }
+    }
+
+    pub(super) fn text(&mut self) -> &mut UiTextRenderer {
+        self.pass.text_for_test()
     }
 
     /// The same composition through a fresh pass: no retained span, no

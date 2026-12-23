@@ -14,11 +14,16 @@
 //! Run: cargo test --release -p postretro-renderer --lib text_shadow_checkpoint \
 //!        -- --ignored --nocapture --test-threads=1
 //! `text_shadow_scenarios` adds the brief's finished-cost screens, settled frames
-//! and moving damage numbers. Filter on `text_shadow_checkpoint::text_shadow_checkpoint`
-//! to run the checkpoint alone.
+//! and moving damage numbers. `text_shadow_stages` splits what a shadow adds to
+//! the frame thread by stage, with the raster worker and without it, on an idle
+//! machine and beside busy threads. It keeps one upload queue, as the engine
+//! does; the other two make one per frame, and creating its staging buffer adds
+//! about 1 ms to their 300-letter figure. Filter on
+//! `text_shadow_checkpoint::text_shadow_checkpoint` to run the checkpoint alone.
 //!
 //! See: context/lib/rendering_pipeline.md §12
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use glyphon::{CacheKey, SubpixelBin, SwashCache};
@@ -27,11 +32,13 @@ use postretro_ui::text::FontSystem;
 
 use super::text::shape_span;
 use super::text_prepare_gate_test::{Item, layer, text};
+use super::text_shadow::Stage;
 use super::{UiComposition, UiPass, UiPassTimestamps, UiText};
 use crate::render::gpu_test_harness::{GpuCtx, gpu_or_skip, try_init_gpu_with_features};
 use crate::render::uploads::UploadQueue;
 
 const VIEWPORT: [u32; 2] = [3840, 2160];
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const LETTERS: [&str; 4] = ["ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZabde", "0123456789"];
 const LETTER_COUNT: u32 = 40;
 /// 18 logical px at 4K's UI scale of 3, as is the shadow.
@@ -51,10 +58,17 @@ const ROUNDS_PER_PASS: usize = 10;
 #[derive(Clone, Copy, Default)]
 struct Sample {
     encode: Duration,
-    finish_and_submit: Duration,
+    finish: Duration,
+    submit: Duration,
     /// Mask passes and the UI pass, or submit until idle without timestamps.
     masks: Duration,
     ui: Duration,
+}
+
+impl Sample {
+    fn frame_thread(&self) -> Duration {
+        self.encode + self.finish + self.submit
+    }
 }
 
 struct Timestamps {
@@ -162,6 +176,36 @@ struct Bench {
 }
 
 impl Bench {
+    /// `None` when no adapter opens. GPU times need one with timestamps.
+    fn new(test: &str) -> Option<Self> {
+        let (ctx, has_timestamps) =
+            match try_init_gpu_with_features(wgpu::Features::TIMESTAMP_QUERY) {
+                Some(ctx) => (ctx, true),
+                None => (gpu_or_skip(test)?, false),
+            };
+        let target = ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Shadow checkpoint target"),
+            size: wgpu::Extent3d {
+                width: VIEWPORT[0],
+                height: VIEWPORT[1],
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        Some(Self {
+            timestamps: has_timestamps.then(|| Timestamps::new(&ctx)),
+            view: target.create_view(&Default::default()),
+            ctx,
+            font_system: postretro_ui::text::build_font_system(),
+            font_size: HUD_SIZE,
+        })
+    }
+
     /// The 40 letters, at a size nothing has drawn before.
     fn unseen_letters(&mut self, shadow: Option<UiTextShadow>) -> Vec<UiText> {
         self.font_size += SIZE_NUDGE;
@@ -177,11 +221,29 @@ impl Bench {
 
     fn frame(&mut self, pass: &mut UiPass, shadow: Option<UiTextShadow>) -> Sample {
         let texts = self.unseen_letters(shadow);
+        let (sample, built, _) = self.draw(pass, texts);
+        let expected = if shadow.is_some() { LETTER_COUNT } else { 0 };
+        assert_eq!(built, expected, "masks this frame");
+        sample
+    }
+
+    /// One frame through the real encode: its cost, masks built, and text
+    /// spans prepared.
+    fn draw(&mut self, pass: &mut UiPass, texts: Vec<UiText>) -> (Sample, u32, u32) {
+        let uploads = UploadQueue::new(&self.ctx.device, self.ctx.queue.clone(), true);
+        self.draw_through(&uploads, pass, texts)
+    }
+
+    fn draw_through(
+        &mut self,
+        uploads: &UploadQueue,
+        pass: &mut UiPass,
+        texts: Vec<UiText>,
+    ) -> (Sample, u32, u32) {
         let layers = [layer(texts.into_iter().map(Item::Text).collect())];
         let white = pass.white_bind_group().clone();
         let images = super::UiImageRegistry::default();
         let composition = UiComposition::from_layer_draws(&layers, &white, &images);
-        let uploads = UploadQueue::new(&self.ctx.device, self.ctx.queue.clone(), true);
         let mut encoder = self.ctx.device.create_command_encoder(&Default::default());
         let timestamps = self.timestamps.as_ref();
         let writes = UiPassTimestamps {
@@ -193,7 +255,7 @@ impl Bench {
         let stats = pass.encode(
             &mut self.font_system,
             &self.ctx.device,
-            &uploads,
+            uploads,
             &mut encoder,
             &self.view,
             VIEWPORT,
@@ -202,16 +264,16 @@ impl Bench {
             writes,
         );
         let encode = start.elapsed();
-        let expected = if shadow.is_some() { LETTER_COUNT } else { 0 };
-        assert_eq!(stats.shadow_masks_built, expected, "masks this frame");
 
         let masks_built = stats.shadow_masks_built > 0;
         if let Some(timestamps) = timestamps {
             timestamps.resolve(&mut encoder, masks_built);
         }
         let start = Instant::now();
-        uploads.submit([encoder.finish()]);
-        let finish_and_submit = start.elapsed();
+        let commands = encoder.finish();
+        let finish = start.elapsed();
+        uploads.submit([commands]);
+        let submit = start.elapsed() - finish;
         wait_idle(&self.ctx);
         let submit_to_idle = start.elapsed();
         pass.mark_submitted();
@@ -219,12 +281,14 @@ impl Bench {
             Some(timestamps) => timestamps.read(&self.ctx, masks_built),
             None => (Duration::ZERO, submit_to_idle),
         };
-        Sample {
+        let sample = Sample {
             encode,
-            finish_and_submit,
+            finish,
+            submit,
             masks,
             ui,
-        }
+        };
+        (sample, stats.shadow_masks_built, stats.spans_prepared)
     }
 
     /// Rasterizing the masks' letters alone, as the shadow path does.
@@ -270,16 +334,17 @@ fn spread(mut values: Vec<f64>) -> [f64; 3] {
     [1, 5, 9].map(|tenth| values[values.len() * tenth / 10])
 }
 
+/// Median and spread of `on` less `off`, taken round by round.
+fn added(on: &[f64], off: &[f64]) -> [f64; 3] {
+    spread(on.iter().zip(off).map(|(on, off)| on - off).collect())
+}
+
 /// One line: each arm's median, then the median and spread of on minus off,
 /// taken round by round.
 fn report(what: &str, on: &[Sample], off: &[Sample], cost: impl Fn(&Sample) -> f64) {
-    let median = |samples: &[Sample]| spread(samples.iter().map(&cost).collect())[1];
-    let [low, added, high] = spread(
-        on.iter()
-            .zip(off)
-            .map(|(on, off)| cost(on) - cost(off))
-            .collect(),
-    );
+    let costs = |samples: &[Sample]| samples.iter().map(&cost).collect::<Vec<_>>();
+    let median = |samples: &[Sample]| spread(costs(samples))[1];
+    let [low, added, high] = added(&costs(on), &costs(off));
     println!(
         "  {what:<38} on {:7.3} ms | off {:7.3} ms | ADDED {added:7.3} ms (p10 {low:.3}, p90 {high:.3})",
         median(on),
@@ -290,36 +355,11 @@ fn report(what: &str, on: &[Sample], off: &[Sample], cost: impl Fn(&Sample) -> f
 #[test]
 #[ignore = "measurement: prints the first-frame cost of 40 new shadowed letters at 4K"]
 fn text_shadow_checkpoint() {
-    let (ctx, has_timestamps) = match try_init_gpu_with_features(wgpu::Features::TIMESTAMP_QUERY) {
-        Some(ctx) => (ctx, true),
-        None => match gpu_or_skip("text_shadow_checkpoint") {
-            Some(ctx) => (ctx, false),
-            None => return,
-        },
+    let Some(mut bench) = Bench::new("text_shadow_checkpoint") else {
+        return;
     };
-    let adapter = ctx.device.adapter_info();
-    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-    let target = ctx.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("Shadow checkpoint target"),
-        size: wgpu::Extent3d {
-            width: VIEWPORT[0],
-            height: VIEWPORT[1],
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
-    let mut bench = Bench {
-        timestamps: has_timestamps.then(|| Timestamps::new(&ctx)),
-        view: target.create_view(&Default::default()),
-        ctx,
-        font_system: postretro_ui::text::build_font_system(),
-        font_size: HUD_SIZE,
-    };
+    let has_timestamps = bench.timestamps.is_some();
+    let adapter = bench.ctx.device.adapter_info();
 
     let (mut on, mut off) = (Vec::new(), Vec::new());
     let mut raster = Vec::new();
@@ -327,7 +367,7 @@ fn text_shadow_checkpoint() {
     let mut raster_cache = SwashCache::new();
     bench.letter_raster(&mut raster_cache);
     for _ in 0..PASSES {
-        let mut pass = UiPass::new(&bench.ctx.device, &bench.ctx.queue, format);
+        let mut pass = UiPass::new(&bench.ctx.device, &bench.ctx.queue, FORMAT);
         for round in 0..WARMUP_ROUNDS + ROUNDS_PER_PASS {
             // Alternate which arm goes first, so neither always follows an idle
             // GPU.
@@ -360,10 +400,10 @@ fn text_shadow_checkpoint() {
     report("encode", &on, &off, |s| ms(s.encode));
     let [low, letters, high] = spread(raster);
     println!(
-        "    of which rasterizing the letters     {letters:7.3} ms (p10 {low:.3}, p90 {high:.3}), timed apart"
+        "    rasterizing the letters on one thread {letters:7.3} ms (p10 {low:.3}, p90 {high:.3}), timed apart"
     );
     report("encode + finish + submit", &on, &off, |s| {
-        ms(s.encode + s.finish_and_submit)
+        ms(s.frame_thread())
     });
     if has_timestamps {
         println!("GPU, source: pass timestamps, read back per frame");
@@ -451,50 +491,6 @@ impl Screen {
     }
 }
 
-impl Bench {
-    fn draw(&mut self, pass: &mut UiPass, texts: Vec<UiText>) -> (Sample, u32, u32) {
-        let layers = [layer(texts.into_iter().map(Item::Text).collect())];
-        let white = pass.white_bind_group().clone();
-        let images = super::UiImageRegistry::default();
-        let composition = UiComposition::from_layer_draws(&layers, &white, &images);
-        let uploads = UploadQueue::new(&self.ctx.device, self.ctx.queue.clone(), true);
-        let mut encoder = self.ctx.device.create_command_encoder(&Default::default());
-        let timestamps = self.timestamps.as_ref().expect("timestamps");
-        let writes = UiPassTimestamps {
-            shadow_masks: Some(timestamps.writes(0)),
-            ui: Some(timestamps.writes(2)),
-        };
-        let start = Instant::now();
-        let stats = pass.encode(
-            &mut self.font_system,
-            &self.ctx.device,
-            &uploads,
-            &mut encoder,
-            &self.view,
-            VIEWPORT,
-            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-            &composition,
-            writes,
-        );
-        let encode = start.elapsed();
-        let built = stats.shadow_masks_built;
-        timestamps.resolve(&mut encoder, built > 0);
-        let start = Instant::now();
-        uploads.submit([encoder.finish()]);
-        let finish_and_submit = start.elapsed();
-        wait_idle(&self.ctx);
-        pass.mark_submitted();
-        let (masks, ui) = timestamps.read(&self.ctx, built > 0);
-        let sample = Sample {
-            encode,
-            finish_and_submit,
-            masks,
-            ui,
-        };
-        (sample, built, stats.spans_prepared as u32)
-    }
-}
-
 fn line_out(name: &str, on: &[Sample], off: &[Sample], built: &[u32]) {
     let mut built = built.to_vec();
     built.sort_unstable();
@@ -504,9 +500,12 @@ fn line_out(name: &str, on: &[Sample], off: &[Sample], built: &[u32]) {
         built[0],
         built[built.len() - 1]
     );
-    report("CPU encode+finish+submit", on, off, |s| {
-        ms(s.encode + s.finish_and_submit)
-    });
+    report(
+        "CPU encode+finish+submit",
+        on,
+        off,
+        |s| ms(s.frame_thread()),
+    );
     report("GPU mask passes", on, off, |s| ms(s.masks));
     report("GPU mask passes + UI pass", on, off, |s| ms(s.masks + s.ui));
 }
@@ -514,31 +513,13 @@ fn line_out(name: &str, on: &[Sample], off: &[Sample], built: &[u32]) {
 #[test]
 #[ignore = "measurement: finished-screen shadow costs, on against off"]
 fn text_shadow_scenarios() {
-    let Some(ctx) = try_init_gpu_with_features(wgpu::Features::TIMESTAMP_QUERY) else {
+    let Some(mut bench) = Bench::new("text_shadow_scenarios") else {
         return;
     };
-    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-    let target = ctx.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("Shadow scenario target"),
-        size: wgpu::Extent3d {
-            width: VIEWPORT[0],
-            height: VIEWPORT[1],
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
-    let mut bench = Bench {
-        timestamps: Some(Timestamps::new(&ctx)),
-        view: target.create_view(&Default::default()),
-        ctx,
-        font_system: postretro_ui::text::build_font_system(),
-        font_size: HUD_SIZE,
-    };
+    if bench.timestamps.is_none() {
+        eprintln!("[text_shadow_scenarios] skipping: the adapter has no timestamps");
+        return;
+    }
 
     // First frame: every letter new.
     let first = [
@@ -571,12 +552,12 @@ fn text_shadow_scenarios() {
             (PASSES, WARMUP_ROUNDS + 5, WARMUP_ROUNDS)
         };
         for index in 0..passes {
-            let mut pass = UiPass::new(&bench.ctx.device, &bench.ctx.queue, format);
+            let mut pass = UiPass::new(&bench.ctx.device, &bench.ctx.queue, FORMAT);
             for round in 0..rounds {
                 let mut arm = |bench: &mut Bench, shadow: Option<UiTextShadow>| {
                     size += SIZE_NUDGE;
                     if fresh {
-                        pass = UiPass::new(&bench.ctx.device, &bench.ctx.queue, format);
+                        pass = UiPass::new(&bench.ctx.device, &bench.ctx.queue, FORMAT);
                         size += SIZE_NUDGE;
                         bench.draw(&mut pass, Screen::Hud40.texts(size + 40.0, 0, shadow));
                     }
@@ -606,8 +587,8 @@ fn text_shadow_scenarios() {
         ("damage numbers moving", Screen::Damage, true),
     ];
     for (name, screen, moves) in running {
-        let mut with = UiPass::new(&bench.ctx.device, &bench.ctx.queue, format);
-        let mut without = UiPass::new(&bench.ctx.device, &bench.ctx.queue, format);
+        let mut with = UiPass::new(&bench.ctx.device, &bench.ctx.queue, FORMAT);
+        let mut without = UiPass::new(&bench.ctx.device, &bench.ctx.queue, FORMAT);
         let (mut on, mut off, mut built, mut spans) = (Vec::new(), Vec::new(), Vec::new(), 0u32);
         for frame in 0..320u32 {
             let step = if moves { frame } else { 0 };
@@ -625,5 +606,170 @@ fn text_shadow_scenarios() {
             "  text spans prepared per frame          {:.2}",
             f64::from(spans) / on.len() as f64
         );
+    }
+}
+
+// ---- Where the frame thread's time goes, with and without the worker ----
+
+/// One frame by stage, in ms of the frame thread's wall time.
+struct StagedFrame {
+    total: f64,
+    stages: Vec<f64>,
+    worker_busy: f64,
+    by_worker: usize,
+    by_frame: usize,
+}
+
+const STAGES: [(&str, Stage); 7] = [
+    ("shape", Stage::Shape),
+    ("gather and hand over", Stage::Gather),
+    ("glyphon prepare", Stage::Prepare),
+    ("join: letters drawn here", Stage::Join),
+    ("place: atlas and instances", Stage::Place),
+    ("pages: copy coverage", Stage::Pages),
+    ("record passes and uploads", Stage::Record),
+];
+/// The parts of a frame outside the probe's reach.
+const REST: [&str; 3] = ["rest of encode", "finish", "submit"];
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Arm {
+    NoShadow,
+    Worker,
+    NoWorker,
+}
+
+impl Bench {
+    /// `screen` on its first frame, every letter new, once the raster worker
+    /// has parked as it does between frames.
+    fn staged_first_frame(
+        &mut self,
+        uploads: &UploadQueue,
+        screen: Screen,
+        arm: Arm,
+    ) -> StagedFrame {
+        let shadow = (arm != Arm::NoShadow).then_some(SHADOW);
+        let mut pass = UiPass::new(&self.ctx.device, &self.ctx.queue, FORMAT);
+        pass.text_for_test()
+            .shadows_for_test()
+            .use_worker_for_test(arm == Arm::Worker);
+        // Warm the pipelines, the retained buffers and the worker's fonts.
+        for _ in 0..2 {
+            self.font_size += SIZE_NUDGE;
+            self.draw_through(
+                uploads,
+                &mut pass,
+                Screen::Hud40.texts(self.font_size + 40.0, 0, shadow),
+            );
+        }
+        if arm == Arm::Worker {
+            let shadows = pass.text_for_test().shadows_for_test();
+            shadows.wait_until_worker_idle_for_test();
+        }
+        std::thread::sleep(Duration::from_millis(5));
+
+        self.font_size += SIZE_NUDGE;
+        let texts = screen.texts(self.font_size, 0, shadow);
+        let (sample, _, _) = self.draw_through(uploads, &mut pass, texts);
+        let shadows = pass.text_for_test().shadows_for_test();
+        if arm == Arm::Worker {
+            shadows.wait_until_worker_idle_for_test();
+        }
+        let mut stages = STAGES
+            .map(|(_, stage)| ms(shadows.probe.spent(stage)))
+            .to_vec();
+        let rest = ms(sample.encode) - stages.iter().sum::<f64>();
+        stages.extend([rest, ms(sample.finish), ms(sample.submit)]);
+        let tally = shadows.tally_for_test();
+        StagedFrame {
+            total: ms(sample.frame_thread()),
+            stages,
+            worker_busy: ms(tally.worker_busy()),
+            by_worker: tally.by_worker,
+            by_frame: tally.by_frame,
+        }
+    }
+
+    fn report_stages(&mut self, name: &str, screen: Screen, rounds: usize) {
+        const ARMS: [Arm; 3] = [Arm::NoShadow, Arm::Worker, Arm::NoWorker];
+        let uploads = UploadQueue::new(&self.ctx.device, self.ctx.queue.clone(), true);
+        let mut frames: [Vec<StagedFrame>; 3] = Default::default();
+        for round in 0..rounds {
+            // Rotate which arm goes first.
+            for turn in 0..ARMS.len() {
+                let arm = (round + turn) % ARMS.len();
+                frames[arm].push(self.staged_first_frame(&uploads, screen, ARMS[arm]));
+            }
+        }
+        let [plain, worker, inline] = &frames;
+        let column = |frames: &[StagedFrame], cost: &dyn Fn(&StagedFrame) -> f64| {
+            let costs = |frames: &[StagedFrame]| frames.iter().map(cost).collect::<Vec<_>>();
+            added(&costs(frames), &costs(plain))
+        };
+        println!("== {name}: {rounds} samples per arm");
+        println!("  {:<44}{:<28}WITHOUT IT", "", "WITH THE WORKER");
+        let row = |what: &str, cost: &dyn Fn(&StagedFrame) -> f64| {
+            let cell = |[low, mid, high]: [f64; 3]| format!("{mid:7.3} ({low:.3} to {high:.3})");
+            println!(
+                "  {what:<44}{:<28}{}",
+                cell(column(worker, cost)),
+                cell(column(inline, cost))
+            );
+        };
+        row("FRAME THREAD, TIME ADDED (limit 1 ms)", &|f| f.total);
+        let labels = STAGES.iter().map(|(label, _)| label).chain(&REST);
+        for (index, label) in labels.enumerate() {
+            row(&format!("  {label}"), &|f| f.stages[index]);
+        }
+        let median = |cost: &dyn Fn(&StagedFrame) -> f64| spread(worker.iter().map(cost).collect());
+        let [low, busy, high] = median(&|f| f.worker_busy);
+        println!("  worker thread, busy: {busy:.3} ms ({low:.3} to {high:.3})");
+        println!(
+            "  letters drawn by the worker {}, by the frame thread {}; without it {}",
+            median(&|f| f.by_worker as f64)[1],
+            median(&|f| f.by_frame as f64)[1],
+            inline[0].by_frame,
+        );
+    }
+}
+
+/// Run `body` beside `count` threads that never yield.
+fn beside_busy_threads(count: usize, body: impl FnOnce()) {
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        for _ in 0..count {
+            scope.spawn(|| {
+                while !stop.load(Ordering::Relaxed) {
+                    std::hint::spin_loop();
+                }
+            });
+        }
+        body();
+        stop.store(true, Ordering::Relaxed);
+    });
+}
+
+#[test]
+#[ignore = "measurement: the frame thread's shadow cost by stage, with and without the raster worker"]
+fn text_shadow_stages() {
+    let Some(mut bench) = Bench::new("text_shadow_stages") else {
+        return;
+    };
+    let cores = std::thread::available_parallelism().map_or(1, |cores| cores.get());
+    println!("text_shadow_stages: ms added over the same screen without shadows, on {cores} cores");
+    println!(
+        "  median (p10 to p90); a first frame of letters never drawn before; the worker parks"
+    );
+    println!("  between frames; time is wall time, so beside busy threads it includes preemption");
+    let screens = [
+        ("40 letters", Screen::Hud40, 40),
+        ("300 distinct letters", Screen::Distinct300, 30),
+    ];
+    for (name, screen, rounds) in screens {
+        bench.report_stages(&format!("{name}, idle machine"), screen, rounds);
+        beside_busy_threads(cores - 1, || {
+            let name = format!("{name}, {} busy threads", cores - 1);
+            bench.report_stages(&name, screen, rounds);
+        });
     }
 }

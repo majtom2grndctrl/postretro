@@ -6,37 +6,54 @@
 mod atlas;
 mod build;
 mod draw;
+mod letters;
 mod mask_plan;
+mod new_letters;
+mod probe;
+mod raster;
+mod worker;
+#[cfg(test)]
+mod worker_test;
 
-use glyphon::cosmic_text::LayoutRun;
-use glyphon::{Buffer as TextBuffer, SwashCache, TextBounds};
+use std::ops::Range;
+
+use glyphon::SwashCache;
 
 use postretro_ui::text::FontSystem;
-use postretro_ui::{UiText, UiTextShadow};
 
-use self::atlas::{LetterBox, Mask, MaskKey, ShadowAtlas};
-use self::build::MaskBuilder;
+use self::atlas::{Mask, ShadowAtlas};
+use self::build::{MaskBuilder, NewMask};
 pub(super) use self::draw::SpanShadows;
 use self::draw::{ShadowDraw, ShadowInstance};
-use super::text::{TextPrepareStats, TextSpan, text_bounds};
+use self::letters::ShadowLetter;
+use self::new_letters::NewLetters;
+#[cfg(test)]
+use self::new_letters::Tally;
+pub(super) use self::probe::{Probe, Stage};
+use self::raster::LetterRaster;
+#[cfg(test)]
+use self::worker::RasterWorker;
+use super::text::TextPrepareStats;
 use crate::render::uploads::UploadQueue;
 use crate::render::{GpuBuffer, GpuDevice};
 
-/// What placing a span's shadows borrows from the text renderer and the frame.
-pub(super) struct ShadowFrame<'a> {
-    pub(super) font_system: &'a mut FontSystem,
-    pub(super) swash_cache: &'a mut SwashCache,
-    pub(super) device: &'a GpuDevice,
-    pub(super) uploads: &'a UploadQueue,
-    pub(super) viewport: [u32; 2],
-}
-
+/// One encode runs, in order: `gather_span` for each changed span,
+/// `start_letters`, glyphon's prepare, `finish_letters`, `place_span` for each
+/// span that prepared, and `build_masks`.
 pub(super) struct TextShadows {
     atlas: ShadowAtlas,
+    new_letters: NewLetters,
     builder: MaskBuilder,
     draw: ShadowDraw,
+    /// This encode's letters, and each span's share of them by its index in
+    /// the encode.
+    letters: Vec<ShadowLetter>,
+    gathered: Vec<Option<Range<usize>>>,
+    /// Masks placed this encode, with their `NewLetters` indices.
+    placed: Vec<(usize, Mask)>,
     /// Reused while placing one span.
     instances: Vec<ShadowInstance>,
+    pub(super) probe: Probe,
 }
 
 impl TextShadows {
@@ -52,105 +69,81 @@ impl TextShadows {
             builder: MaskBuilder::new(device, atlas.size()),
             draw: ShadowDraw::new(device, color_format, depth_stencil, viewport, atlas.size()),
             atlas,
+            new_letters: NewLetters::new(),
+            letters: Vec::new(),
+            gathered: Vec::new(),
+            placed: Vec::new(),
             instances: Vec::new(),
+            probe: Probe::default(),
         }
     }
 
-    /// Place the shadows of one span whose letters just prepared, queueing the
-    /// masks it lacks for `build_masks`. `buffers` are the span's shaped texts.
+    /// Let the raster worker begin on the gathered spans' new letters.
+    pub(super) fn start_letters(&mut self, font_system: &mut FontSystem) {
+        self.new_letters.send(font_system);
+    }
+
+    /// Draw whatever new letters the raster worker has not. Never waits for it.
+    pub(super) fn finish_letters(
+        &mut self,
+        font_system: &mut FontSystem,
+        swash_cache: &mut SwashCache,
+    ) {
+        self.new_letters.finish(font_system, swash_cache);
+    }
+
+    /// Place the shadows of gathered span `index`, whose letters just prepared.
     pub(super) fn place_span(
         &mut self,
-        frame: &mut ShadowFrame<'_>,
-        span: &TextSpan<'_>,
-        buffers: &[TextBuffer],
+        index: usize,
+        device: &GpuDevice,
+        uploads: &UploadQueue,
         shadows: &mut SpanShadows,
         stats: &mut TextPrepareStats,
     ) {
         self.instances.clear();
-        for (((text, buffer), clip), depth) in span
-            .texts
-            .iter()
-            .zip(buffers)
-            .zip(span.clips)
-            .zip(span.depths)
-        {
-            if let Some(shadow) = faded_shadow(text) {
-                let bounds = text_bounds(*clip, frame.viewport);
-                self.place_text(frame, text, &shadow, buffer, bounds, *depth);
-            }
+        let letters = self.gathered[index].clone().unwrap_or_default();
+        for at in letters {
+            let Some(mask) = self.mask(at) else {
+                continue;
+            };
+            let letter = &self.letters[at];
+            self.instances.extend(ShadowInstance::new(
+                &mask,
+                letter.pen,
+                &letter.shadow,
+                letter.depth,
+                letter.bounds,
+            ));
         }
-        if shadows.store(frame.device, frame.uploads, &self.instances) {
+        if shadows.store(device, uploads, &self.instances) {
             stats.shadow_uploads += 1;
         }
     }
 
-    /// Letters land where glyphon draws them: the same layout runs through the
-    /// same `physical` call.
-    fn place_text(
-        &mut self,
-        frame: &mut ShadowFrame<'_>,
-        text: &UiText,
-        shadow: &UiTextShadow,
-        buffer: &TextBuffer,
-        bounds: TextBounds,
-        depth: f32,
-    ) {
-        let font_generation = frame.font_system.generation();
-        // A line scrolled just out of view still casts into it.
-        let reach = shadow
-            .outline
-            .max(shadow.blur * 1.5 + shadow.offset[1].abs());
-        let line_shows = |run: &LayoutRun<'_>| {
-            let top = text.position[1] + run.line_top;
-            top - reach <= bounds.bottom as f32
-                && top + run.line_height + reach >= bounds.top as f32
-        };
-        for run in buffer.layout_runs().filter(line_shows) {
-            for glyph in run.glyphs {
-                let letter = glyph.physical((text.position[0], text.position[1]), 1.0);
-                let key = MaskKey::new(
-                    letter.cache_key,
-                    font_generation,
-                    shadow.blur,
-                    shadow.outline,
-                );
-                let Some(mask) = self.mask(frame, key) else {
-                    continue;
-                };
-                let pen = [
-                    letter.x as f32 + letter.cache_key.x_bin.as_float(),
-                    run.line_y.round() + letter.y as f32,
-                ];
-                self.instances
-                    .extend(ShadowInstance::new(&mask, pen, shadow, depth, bounds));
+    /// The mask of the encode's letter `at`, placed in the atlas if it is new.
+    /// `None` for a letter with no ink, or one the atlas has no room for.
+    fn mask(&mut self, at: usize) -> Option<Mask> {
+        let ShadowLetter { key, new, .. } = self.letters[at];
+        if let Some(known) = self.atlas.get(&key) {
+            return known;
+        }
+        let new = new?;
+        match self.new_letters.get(new) {
+            LetterRaster::Inkless => {
+                self.atlas.insert_inkless(key);
+                None
+            }
+            LetterRaster::Inked(coverage) => {
+                let mask = self.atlas.insert(key, coverage.letter)?;
+                self.placed.push((new, mask));
+                Some(mask)
             }
         }
     }
 
-    /// The letter's mask, queued to build if it is new. `None` for a letter
-    /// with no ink, or one the atlas has no room for.
-    fn mask(&mut self, frame: &mut ShadowFrame<'_>, key: MaskKey) -> Option<Mask> {
-        if let Some(known) = self.atlas.get(&key) {
-            return known;
-        }
-        let image = frame
-            .swash_cache
-            .get_image_uncached(frame.font_system.cosmic_mut(), key.letter())
-            .filter(|image| image.placement.width > 0 && image.placement.height > 0);
-        let Some(image) = image else {
-            self.atlas.insert_inkless(key);
-            return None;
-        };
-        let letter = LetterBox {
-            offset: [image.placement.left, -image.placement.top],
-            size: [image.placement.width, image.placement.height],
-        };
-        let mask = self.atlas.insert(key, letter)?;
-        self.builder.push(image, mask);
-        Some(mask)
-    }
-
-    /// Record the passes that build every queued mask.
+    /// Record the passes that build every mask placed this encode, and forget
+    /// its letters.
     pub(super) fn build_masks(
         &mut self,
         device: &GpuDevice,
@@ -159,14 +152,32 @@ impl TextShadows {
         timestamps: Option<wgpu::RenderPassTimestampWrites<'_>>,
         stats: &mut TextPrepareStats,
     ) {
+        let new: Vec<NewMask<'_>> = self
+            .placed
+            .iter()
+            .filter_map(|&(index, mask)| match self.new_letters.get(index) {
+                LetterRaster::Inked(coverage) => Some(NewMask {
+                    mask,
+                    texels: &coverage.texels,
+                }),
+                LetterRaster::Inkless => None,
+            })
+            .collect();
         self.builder.record(
+            &new,
             device,
             uploads,
             encoder,
             &self.draw.atlas_view,
             timestamps,
             stats,
+            &mut self.probe,
         );
+        self.placed.clear();
+        self.letters.clear();
+        self.gathered.clear();
+        self.new_letters.clear();
+        self.probe.mark(Stage::Record);
     }
 
     pub(super) fn draw(&self, shadows: &SpanShadows, pass: &mut wgpu::RenderPass<'_>) {
@@ -174,19 +185,27 @@ impl TextShadows {
     }
 }
 
-/// The text's shadow at its current opacity, or `None` when it draws none.
-/// Cubing the opacity keeps the shadow from showing through its own fading
-/// letters.
-fn faded_shadow(text: &UiText) -> Option<UiTextShadow> {
-    let mut shadow = text.shadow?;
-    shadow.color[3] *= (f32::from(text.color[3]) / 255.0).powi(3);
-    (shadow.color[3] > 0.0).then_some(shadow)
+#[cfg(test)]
+impl TextShadows {
+    /// Draw letters on a worker thread or on the frame thread alone, whatever
+    /// the machine's core count chose.
+    pub(super) fn use_worker_for_test(&mut self, on: bool) {
+        let worker = on.then(|| RasterWorker::spawn().expect("a raster worker starts"));
+        self.new_letters.set_worker(worker);
+    }
+
+    pub(super) fn wait_until_worker_idle_for_test(&mut self) {
+        self.new_letters.worker_mut().wait_until_idle();
+    }
+
+    pub(super) fn tally_for_test(&self) -> &Tally {
+        self.new_letters.tally()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use postretro_ui::text::{FaceRequest, UI_FONT_FAMILY};
 
     fn assert_valid(name: &str, source: &str, entry_points: &[&str]) {
         let module = naga::front::wgsl::parse_str(source)
@@ -222,26 +241,5 @@ mod tests {
                 "fs_vertical",
             ],
         );
-    }
-
-    #[test]
-    fn shadow_opacity_is_the_texts_opacity_cubed() {
-        let shadow = UiTextShadow {
-            color: [0.0, 0.0, 0.0, 0.9],
-            outline: 1.0,
-            blur: 4.0,
-            offset: [0.0, 0.0],
-            strength: 1.6,
-        };
-        let faded = |alpha| {
-            let face = FaceRequest::regular(UI_FONT_FAMILY);
-            let mut text = UiText::new("A", [0.0, 0.0], 24.0, [255, 255, 255, alpha], face);
-            text.shadow = Some(shadow);
-            faded_shadow(&text).map(|s| s.color[3])
-        };
-        assert_eq!(faded(255), Some(0.9));
-        assert_eq!(faded(0), None);
-        let third = faded(85).expect("a third of full opacity still shades");
-        assert!((third - 0.9 / 27.0).abs() < 1e-6, "{third}");
     }
 }

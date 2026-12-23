@@ -406,6 +406,11 @@ impl UiPass {
     }
 
     #[cfg(test)]
+    pub(crate) fn text_for_test(&mut self) -> &mut UiTextRenderer {
+        &mut self.text
+    }
+
+    #[cfg(test)]
     pub(crate) fn text_prepare_counts_for_test(&self) -> Vec<((usize, usize), u8)> {
         self.text.prepare_counts_for_test()
     }

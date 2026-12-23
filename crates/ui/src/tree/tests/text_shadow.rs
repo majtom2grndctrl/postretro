@@ -121,6 +121,8 @@ fn a_transparent_fill_a_border_or_a_background_image_leaves_text_bare() {
         texture: "ui/frame".into(),
         slice: [4.0; 4],
         tint: ColorValue::Literal([1.0; 4]),
+        scale: None,
+        draw_center: true,
     };
     for root in [
         stack(Some([1.0, 1.0, 1.0, 0.0]), None, vec![text("A", 20.0)]),

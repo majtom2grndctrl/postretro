@@ -1,6 +1,6 @@
 # E16--melee: research
 
-Read at 99c4208b8. Unmerged, read by ref only: `origin/claude/confident-lovelace-7xhq5e` @ 06ad1829f (stat-driven timings). `ready/E21--weapon-clips-and-hands` is a design with no code, and `in-progress/see-through-surfaces` was read as a plan only. Facts are named by symbol or doc section. Nothing here was run: no build, test or engine session.
+Read at 99c4208b8. Unmerged, read by ref only: `origin/claude/confident-lovelace-7xhq5e` @ 06ad1829f (stat-driven timings). That branch is now at 15b17cc41: it resends a moving switch speed at most four times a second, and ends the host's raise gate when it refuses the press that ended the raise. `ready/E21--weapon-clips-and-hands` is a design with no code, and `in-progress/see-through-surfaces` was read as a plan only. Facts are named by symbol or doc section. Nothing here was run: no build, test or engine session.
 
 Labels used below: **[timings]** rests on the unmerged timings branch, **[clips]** on the unbuilt clips brief, **[surfaces]** on the see-through plan.
 
@@ -11,6 +11,15 @@ Hits and validation
 - `networking.md` §World-LOS-only validation states that as a rule: the host validates a declared point against static world geometry only, never the target's live pose, because the client aims at a past pose and a live check would refuse honest shots.
 - `ingest_hit_declaration` calls `open_shots.retire` as soon as the declaration binds, then reads `records.iter().take(pellet_count)`. Nothing refuses two records that name one target.
 - `ShotVerdict` carries a shot id, `accept` and `hit_accepted`, the last true when at least one record applied.
+- The client treats a verdict as terminal: `ClientPredictedShots::apply_verdict` (sim `weapon/mod.rs`) removes the shot's record on the first, and a later one finds nothing. Its hitmarker flag is one per shot, and nothing draws a hitmarker on any role.
+- `PendingHitDeclarations::push_at` (netcode `shot_records.rs`) discards a declaration whose shot id already pends and reports it as taken, so no refusal is sent. `drain_ready` holds or releases by shot, not by tick.
+- `prune_stale` ages an open shot from its `fire_tick` against a per-shot `timeout_budget_ticks`, 180 for hitscan. A strike may last 60 s, so a melee shot's age must count from its window's last tick, and a cut must be able to shorten it.
+- Ready declarations are taken before a tick simulates and ingested in its projectile stage, after movement and ahead of the weapon commands that open a shot. So today a declaration for a strike's start tick is ingested one tick late, with the pawn already moved.
+- A tick whose command is late resolves up to three times as Held, reporting the last client tick, then as Neutral with the last yaw frozen. The late command is then dropped. When more than eight commands pend, the trim keeps the newest two and the skipped ticks never resolve (`command_queue.rs`). A declaration must wait for its tick's real command, not a Held copy.
+- `observe_activation` (`activation_admission.rs`) keeps a start's aim at intake, before a stale drop or trim can lose it.
+- A client learns of a refused start from `InitiationRejected`, about a round trip later, and never of one dropped at intake (`networking.md`). A later start it already predicted is not cancelled.
+- A player's eye is position plus live `eye_height`. The client sweeps from its presented pose, one pose for every tick a frame resolves. An NPC's eye is `enemy_eye` in the ai crate: the top centre of its health hitbox, else 0.9 of the nav agent's height, else its feet. An NPC weapon reads it only through its target's perception, so it is absent exactly when the target is gone.
+- In a frame, `net_sample_remote_interpolation` runs before the client's fire path, so a client's sweep reads the bodies it draws.
 - `HitRecord` is `target`, `point`, `zone`, `normal`. `HitDeclaration` is a `WireShotId` and the records. Neither carries a tick.
 - Hitscan knockback direction is `point - shot.fire_origin` unless the shot holds a `projectile_direction`; `knockback_impulse(speed, upward_bias, direction)` (foundation `foundation_pods.rs`) blends toward world up and scales.
 - `AuthorizedShot` (combat-model `shot_authority.rs`) freezes damage, range, pellet count, knockback, damage type, faction and life at FIRE. `MAX_OPEN_SHOT_AGE_TICKS` is 180.
@@ -27,7 +36,8 @@ Weapon machine
 - `WieldableState` is `Idle`, `Charging`, `Executing`, `Reloading`, `ShellLoading`, `Lowering`, `Raising`. `entity_model.md` §Components (Weapon state): a new timed state is a variant, never a field.
 - `ActivationStep` is `Shot` or `Wait { ticks }`; `MAX_ACTIVATION_STEPS` is 64 and `MAX_ACTIVATION_SHOTS` 16. `entity_model.md` §Components (Weapon activations): a start never interrupts an execution, and a blocked press is consumed.
 - A weapon has one recovery clock: a start writes `weapon.cooldown_remaining_ms = program.recovery_ms` (sim `weapon/execution.rs`), whichever mode ran. `entity_model.md` §Components (Attack modes): selection belongs to the weapon instance, and one mode name is one mode game-wide.
-- `run_local_weapon_command_inner` (sim `weapon_stage/commands/local.rs`) returns the default result when `Inventory::active_wieldable` is `None`.
+- `run_local_weapon_command_inner` (sim `weapon_stage/commands/local.rs`) returns the default result when `Inventory::active_wieldable` is `None`. The client's `predict_with_liveness` and `predict_client_weapon_command` return early on the same condition, and `networking.md` §Ownership and identity maps states it as a rule: a pawn with no active inventory entry cannot fire host-side. A quick swing with empty hands diverges from that rule at all three sites.
+- `holster_others` (netcode `activation_cadence.rs`) freezes the owed recovery of every slot but the one a command names. A command that names the gun would freeze the quick slot's.
 - `Inventory` holds ten `wieldables`, `active_slot`, `switch_target`, `switch_origin` and `spawn_active_slot`. No slot lies outside the ten.
 - `ResolutionMode` is `Hitscan` or `Projectile`. Most readers compare with `==` or `!=` (`weapon/mod.rs`, `weapon_stage/commands/remote.rs`, `traps/install.rs`, `weapon_validation.rs`); only a few `match`.
 - `charge.interruptedBy` is a closed map whose one key is `vault` (`ChargeInterrupts`). The doc says later sources join that map.
@@ -47,6 +57,9 @@ NPC attacks
 - `whiffed_release` starts the cooldown of a release that struck nothing: `params.cooldown_ms` for a contact attack, the resolved weapon's for a weapon attack.
 - `AiWeaponControllers::advance_actor` runs every NPC weapon. A weapon is ready when the NPC has no equipment, or carries it and it is built in, or it is wielded with no switch running. It `expect`s a projectile on every shot.
 - `advance_actor` keeps one `active` weapon per NPC. A request for another cancels the running one, and an aim of `None` cancels all of them. `apply.rs` clears `weapon_aim` once the selected target is dead, quiescent or removed. A contact attack uses none of this, which is why `entity_model.md` §7c (Turns) can say melee and ranged attacks overlap.
+- Turn arbitration cancels too: a turn that ends while its attack is executing cancels the execution (`attack_turns/lifecycle.rs`), and a turn ends on a target switch, an unavailable attack or changed draws. `advance_actor` drops a start while that weapon is still executing.
+- `target_distance` is horizontal (`targeting.rs`).
+- An NPC archetype with no `canonicalName` loads, but no map or spawner can place it, so its built-in weapons never run. Lowering still meets it and has no name to use.
 - `MeshDescriptor::is_builtin_weapon` (entities `types/mounts.rs`) is true only for an entry with `muzzle_socket` and no `attachments`. `entity_model.md` §Components: an entry with neither rejects load.
 - `entity_model.md` §7c: an impact flinch over a release cancels its hit and any burst in flight; a repeating release strikes once per pass and a later pass skips the cooldown; a dormant run resolves each moment inside its step once.
 - `entity_model.md` §7c, What behavior sees: `attacksHeldInActivity` counts each attack's hold once, ending on that attack's own launched shot. Decided, not yet built there: a surface that passes sight and stops shots holds every attack across it, contact strikes included, and a landed contact strike ends its own attack's hold.
@@ -79,12 +92,13 @@ Input
 
 Agent surfaces
 - `docs/agent-runs.md`: `postretro run --headless spec.json` prints one JSON document; its `dump` keys choose sections (`slots`, `events`, `cell_visibility`), and the live channel's `dump` verb takes the same spec. The engine log goes to stderr and shows only errors unless `RUST_LOG` is set. `run_headless_inner` (`observability/driver.rs`) fills `MeshClipTables` at install through `model_clip_entry`, so a headless run holds placed models' clips. A weapon's viewmodel is not placed, so the `strikes` rows need the host's own clip resolution.
+- A windowed level install preloads every declared weapon's first- and third-person model, held or not (`lifecycle_world_cpu.rs`).
 
 Users of contact attacks
-- TypeScript: `content/dev/scripts/reference-enemy.ts` (seven), `stance-surface.ts` (four), `shadow-hunter.ts`, `positional-sound.ts`, `equipment-surface.ts` (one of four), `sdk/behaviors/reference/entities.ts` (three), and the type tests `e10-typed-attacks.ts`, `e10-equipment.ts`, `e16-attack-modes.ts`. Luau mirrors exist for the dev scripts and the SDK reference. `docs/scripting-reference.md` names `maxRange` or `cooldownMs` on about 45 lines.
-- The dev brute alone has seven attacks with their own damage, range and cooldown: one with `repeat: 3`, one with `at: false` and `motion: "chaseTarget"` and a 5000 ms cooldown, one `leap` with `queueRange` 50 m and 6000 ms.
+- TypeScript: `content/dev/scripts/reference-enemy.ts`, `stance-surface.ts`, `shadow-hunter.ts`, `positional-sound.ts`, `equipment-surface.ts`, `sdk/behaviors/reference/entities.ts`, and the type tests `e10-typed-attacks.ts`, `e10-equipment.ts`, `e16-attack-modes.ts`. Luau mirrors exist for the dev scripts and the SDK reference. `docs/scripting-reference.md` names `maxRange` and `cooldownMs` throughout.
+- The dev brute's attacks each have their own damage, range and cooldown: one with `repeat: 3`, one with `at: false` and `motion: "chaseTarget"` and a 5000 ms cooldown, one `leap` with `queueRange` 50 m and 6000 ms.
 
-## Where source differs from the handoff
+## Source facts that shape the design
 - **Built in.** A `mesh.mounts` entry is built in only with `muzzleSocket` and no `attachments`, and an entry with neither fails load. A body strike has no muzzle, so the `strike` form's weapon needs no entry at all.
 - **One declaration.** A gun's shot takes one declaration and then retires. Several declarations for one swing change that rule.
 - **Which fields a weapon attack reads.** It queues at any distance, takes its engagement radius from the graph and its cooldown from the weapon's recovery. The `strike` form restores the contact form's reads; a melee `weapon` gains reach defaults.
@@ -154,7 +168,7 @@ Authors can place any number of NPCs, and each swinging NPC queries once per win
 Bodies move twice in a tick, and queries run after each. `simulate_started_tick_with_presentation_aim` (`tick.rs`) runs player movement, then projectiles with their splash, then NPC actions, then steering, then weapons. One build before the projectile stage holds every NPC where it stood before its steering step, so a player's swing at the edge of its reach would miss or hit wrongly. The contract is therefore the answer, not the build: a query returns what a walk would. Refreshing after each stage that moves bodies is one way to keep it.
 
 ### NPC conversion
-The dev brute has seven attacks, each with its own damage, range and cooldown. One weapon with a mode per strike fails on the cooldown: a weapon has one recovery clock, so the brute's 5 s charge would block its jab. The attack therefore names a strike and its own `cooldownMs`, and lowering builds one weapon per attack, so each has its own clock and the runtime still has only the weapon path. `whiffed_release` and `cooldown_ms()` then read that weapon's recovery, which is the attack's `cooldownMs`.
+One weapon with a mode per strike fails on the cooldown: a weapon has one recovery clock, so the brute's 5 s charge would block its jab. The attack therefore names a strike and its own `cooldownMs`, and lowering builds one weapon per attack, so each has its own clock and the runtime still has only the weapon path. `whiffed_release` and `cooldown_ms()` then read that weapon's recovery, which is the attack's `cooldownMs`.
 
 A strike under an attack has no weapon to default from, so `reach` and `damage` are required there. `release` already owns the swing's animation and a graph already chains attacks, so `view`, `body`, `swingMs` and `chain` have nothing to do. A handle shared with a player's weapon may carry them; one that only attacks name cannot use them, which is why that case fails load.
 
@@ -373,15 +387,13 @@ Acceptance rows cite these by id. "Start" is the tick a strike begins; ms are af
 | P33 | Each attack's cooldown is its own | the brute's charge (5000 ms) swings, then its jab (800 ms) is offered; its leap (6000 ms) swings, then its slam is offered | The jab swings on its first clear tick, and the slam on its own; neither waits on the other attack's cooldown, and a second charge waits its 5000 ms |
 | P34 | A strike beside a burst | an NPC's rifle burst is mid-way and its claw starts; then a multi-tick claw is mid-window and its burst starts | Both run to their ends: every shot of the burst leaves on its tick, and the claw sweeps every window tick |
 | P35 | The target is gone mid-window | a five-tick window kills its chosen target on the first tick; a second player enters reach on the third; then the same with the target disconnecting | The second player is hit on the third tick, once; the cooldown runs from the start |
+| P36 | Several declarations pending at once | one swing strikes A on tick t and B on tick t+1; both declarations reach the host before it resolves t; then the same with A's record refused | Each is judged at its own tick, and A and B are both hit. A's refusal leaves the shot open, and B is still hit |
+| P37 | A kept press meets a cut | press inside the buffer; before the opening tick a fire-blocking vault, a death or a switch to a gun cuts the swing; the pawn is free again later than the buffer | No swing starts, and the gun does not fire |
 
 ## Not verified
-- That `sample_into_registry` runs before a client resolves its own shots in a frame, so that a client's sweep reads the bodies it draws.
 - That a declaration always reaches the host before the host resolves its tick in steady state. The own-tick rule holds either way.
-- That every melee weapon's viewmodel is in the host's preload when only a client or a pickup uses it.
-- Whether an NPC archetype can load and spawn with no `canonicalName`, which would leave its built-in weapons without an archetype to name.
+- Whether a headless run preloads viewmodels. The `strikes` rows and a host-timed strike need their clips there.
 - That a relevant command with no input is listed in the controls panel today. The comment on `MIN_SLOTS` (`controls_panel.rs`) says an unbound command still offers binding slots; no test was read.
-- That a client handles several `ShotVerdict`s for one shot id.
 - Whether a weapon attack's later `repeat` pass is gated by the weapon's own recovery today.
-- Payload growth from strike rows and the quick slot; the handoff estimates 1 to 2 KB.
+- Payload growth from strike rows and the quick slot; the working estimate is 1 to 2 KB.
 - NPC window ticks on the idle tier, between decide ticks.
-- That `selected_distance` is horizontal. This session read only its use.

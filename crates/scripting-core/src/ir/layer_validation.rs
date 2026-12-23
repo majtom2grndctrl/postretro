@@ -1,7 +1,7 @@
 // Value-free scope for the expressions that set one entity's own values, its
 // defense-layer parameters and weapon speeds, and the load gate that binds
 // every one against it before a mod commits.
-// See: context/lib/scripting.md §11 (Defense layers)
+// See: context/lib/scripting.md §11 (Defense layers, Adopters)
 
 // Such an expression reads global store values, the entity's own `@state.*`,
 // and, on the player entity only, its seat's per-owner store values, all as

@@ -2058,7 +2058,9 @@ Those numbers are baselines. A wielder's
 up or slow down every switch that player or NPC makes.
 
 Picking a third weapon while one is lowering changes where the switch ends, not
-how long the lower takes. In co-op the host's durations apply to everyone.
+how long the lower takes. In co-op every client uses the host's `lowerMs` and
+`raiseMs`, divided by the [switch speed](#componentsweaponspeed) the host last
+sent it.
 
 ### First-person weapon motion
 
@@ -2154,7 +2156,7 @@ rotation turns the weapon about its own origin.
   the way down. If a `lowered` pose leaves the weapon in view, the player sees
   the swap.
 - **`lowered: false` removes only the motion.** Fire is still blocked for
-  `lowerMs` and `raiseMs`. For an instant switch, set the durations to 0.
+  the switch's lower and raise times. For an instant switch, set the durations to 0.
 - **Automatic fire does not stack without limit.** Kicks from repeated shots
   add up to at most one and a half times a single one on each axis.
 - **Climbs.** The weapon lowers only when `movement.vault.allowFire` is false. A

@@ -1,6 +1,6 @@
 // Composed action durations: a weapon's authored baseline divided by the speed
 // of the entity wielding it, as whole milliseconds. Pure and total.
-// See: context/lib/entity_model.md §5
+// See: context/lib/entity_model.md §Components (Weapon speed)
 
 use postretro_foundation::MAX_EQUIP_MS;
 

@@ -2,11 +2,12 @@
 // See: context/lib/networking.md §Slot lifecycle · context/lib/entity_model.md §5
 use super::fixture::SlotTimings;
 use super::latched::{assert_host_raise_ends, press_until_ready};
-use super::speed_fixture::{SpeedJoin, equip, hands_seed};
+use super::speed_fixture::{LOADER, SEAT, SpeedJoin, equip, hands_seed, set_seat_skill};
 use super::*;
 use postretro_entities::components::weapon_speed::WeaponSpeedComponent;
-use postretro_entities::{RespawnPlacement, RespawnPlacements};
-use postretro_foundation::{NumberOrIr, WeaponSpeedDescriptor};
+use postretro_entities::components::wieldable_state::WieldableState;
+use postretro_entities::{AmmoReserve, EntityTypeDescriptor, RespawnPlacement, RespawnPlacements};
+use postretro_foundation::{NumberOrIr, WeaponResource, WeaponSpeedDescriptor};
 use postretro_scripting_core::reaction_registry::ReactionPrimitiveRegistry;
 
 /// 600 ms down and 200 ms up: 18 and 6 ticks at the stat's speed 2.
@@ -80,7 +81,7 @@ impl Fixture {
             .capsule;
         let feet = center - Vec3::Y * (capsule.radius + capsule.half_height);
         *ctx.respawn_placements.borrow_mut() = RespawnPlacements {
-            seats: BTreeMap::from([(super::speed_fixture::SEAT, 0)]),
+            seats: BTreeMap::from([(SEAT, 0)]),
             map_order: vec![RespawnPlacement {
                 map_index: 0,
                 foot_anchor: feet + Vec3::X * 10.0,
@@ -251,24 +252,97 @@ fn speed_drops_at_demotion_and_unload() {
     }
 }
 
+/// Every weapon's authored reload.
+const RELOAD_MS: u32 = 900;
+
+fn slow_reloads(descriptors: &mut [EntityTypeDescriptor]) {
+    for weapon in descriptors.iter_mut().filter_map(|d| d.weapon.as_mut()) {
+        let Some(WeaponResource::Ammo(ammo)) = weapon.resource.as_mut() else {
+            panic!("the fixture's weapons hold ammo")
+        };
+        ammo.reload_ms = RELOAD_MS;
+    }
+}
+
+impl Fixture {
+    /// Give the listen host's own player `command` for one tick, then step
+    /// until `done`. Returns the ticks it took, the command's own included.
+    fn host_player_acts(
+        &mut self,
+        next: &mut u32,
+        command: sim::SimCommand,
+        done: impl Fn(&EntityRegistry) -> bool,
+    ) -> u32 {
+        self.host_player_command = Some(command);
+        for ticks in 1..200 {
+            self.step(*next, neutral());
+            *next += 1;
+            if done(&self.host.borrow()) {
+                return ticks;
+            }
+        }
+        panic!("the host player never finished");
+    }
+
+    /// Host ticks from each reload of `weapon` starting to its completion.
+    fn reload_ticks(&self, weapon: EntityId) -> Vec<(u32, u32)> {
+        let mut reloads = Vec::new();
+        for &(tick, reloaded, outcome) in &self.reloads {
+            match outcome {
+                sim::ReloadOutcome::Started if reloaded == weapon => reloads.push((tick, 0)),
+                sim::ReloadOutcome::Completed { .. } if reloaded == weapon => {
+                    let (started, took) = reloads.last_mut().unwrap();
+                    *took = tick - *started;
+                }
+                _ => {}
+            }
+        }
+        reloads
+    }
+}
+
+fn reloading() -> sim::SimCommand {
+    let mut command = neutral();
+    command.reload = true;
+    command
+}
+
+fn empty_magazine(fixture: &Fixture, weapon: EntityId) {
+    let mut registry = fixture.host.borrow_mut();
+    let Ok(ComponentValue::Weapon(weapon)) =
+        registry.get_component_value_mut(weapon, ComponentKind::Weapon)
+    else {
+        panic!("a weapon entity")
+    };
+    weapon.magazine = 0;
+}
+
 #[test]
 fn picked_up_weapon_uses_the_new_wielders_speed() {
-    let mut fixture = Fixture::with_switch_stat(TIMINGS, mandated_link());
-    let next = fixture.settle_switch_stat(1.0, 90);
+    let join = SpeedJoin {
+        edit: Some(slow_reloads),
+        ..Default::default()
+    };
+    let mut fixture = Fixture::with_switch_stat_join(TIMINGS, mandated_link(), join);
+    // The remote player switches at speed 2 and reloads at 1.5.
+    set_seat_skill(fixture.host_ctx.as_ref().unwrap(), SEAT, LOADER, 0.5);
+    let mut next = fixture.settle_switch_stat(1.0, 90);
     let weapon = fixture.host_actors.weapon;
     let mut drop = neutral();
     drop.drop_pressed = true;
     drop.movement.drop_pressed = true;
     fixture.step(next, drop);
     fixture.idle(next + 1, 40);
+    next += 41;
 
-    // The listen host's own player takes it, at another speed, and drops it.
+    // The listen host's own player, who does both at speed 5, takes it beside
+    // a weapon of its own.
     let host_player = fixture.host.borrow().local_player_movement_pawn().unwrap();
     {
         let mut registry = fixture.host.borrow_mut();
         let speed = WeaponSpeedDescriptor {
             switch: Some(NumberOrIr::Literal(5.0)),
-            reload: None,
+            reload: Some(NumberOrIr::Literal(5.0)),
         };
         registry
             .set_component(
@@ -276,19 +350,54 @@ fn picked_up_weapon_uses_the_new_wielders_speed() {
                 WeaponSpeedComponent::from_descriptor(&speed, None),
             )
             .unwrap();
+        let picked_up = registry
+            .get_component::<WeaponComponent>(weapon)
+            .unwrap()
+            .clone();
+        let mut reserve = AmmoReserve::default();
+        reserve.credit(&picked_up.ammo.as_ref().unwrap().ammo_type, 500);
+        registry.set_component(host_player, reserve).unwrap();
+        let own = registry.spawn(Transform::default());
+        registry.set_component(own, picked_up).unwrap();
         registry
             .set_component(host_player, Inventory::default())
             .unwrap();
-        assert!(sim::acquire_wieldable_at_for_test(
-            &mut registry,
-            host_player,
-            0,
-            weapon
-        ));
+        // Its own first, so that is the one in hand.
+        for (slot, weapon) in [(1, own), (0, weapon)] {
+            assert!(sim::acquire_wieldable_at_for_test(
+                &mut registry,
+                host_player,
+                slot,
+                weapon
+            ));
+        }
     }
-    fixture.idle(next + 41, 5);
+    fixture.idle(next, 5);
+    next += 5;
+    let state = |registry: &EntityRegistry| {
+        let weapon = registry.get_component::<WeaponComponent>(weapon).unwrap();
+        weapon.state
+    };
+
+    // It switches to the weapon and reloads it: 120 ms down, 40 ms up and
+    // 180 ms, in 8, 3 and 11 ticks.
+    let lowered = fixture.host_player_acts(&mut next, selecting(0), |registry| {
+        state(registry) == WieldableState::Raising
+    });
+    let raised = fixture.host_player_acts(&mut next, neutral(), |registry| {
+        state(registry) == WieldableState::Idle
+    });
+    assert_eq!((lowered, raised), (8, 3));
+    empty_magazine(&fixture, weapon);
+    fixture.host_player_acts(&mut next, reloading(), |registry| {
+        state(registry) == WieldableState::Idle
+    });
+    // The start tick counts.
+    let reloads = fixture.reload_ticks(weapon);
+    assert!(matches!(reloads[..], [(_, 10)]), "{reloads:?}");
     fixture.host_player_drops = true;
-    fixture.idle(next + 46, 5);
+    fixture.idle(next, 5);
+    next += 5;
     assert!(
         fixture
             .host
@@ -299,21 +408,52 @@ fn picked_up_weapon_uses_the_new_wielders_speed() {
             .is_none()
     );
 
-    // The remote player picks it up again and switches to it, then away.
+    // The remote player picks it up again and switches to it.
     assert!(sim::acquire_wieldable_at_for_test(
         &mut fixture.host.borrow_mut(),
         fixture.host_actors.pawn,
         0,
         weapon
     ));
-    fixture.idle(next + 51, 40);
+    empty_magazine(&fixture, weapon);
+    fixture.idle(next, 40);
     let earlier = fixture.host_selection_changes().len();
-    let press = next + 91;
+    let press = next + 40;
     let to = press_until_ready(&mut fixture, 0, press);
     assert_eq!((to.repoint, to.raised), (press + 17, press + 23));
     fixture.idle(to.raised + 1, 40);
     assert_host_raise_ends(&fixture, 0, to.raised);
+
+    // It reloads it: 600 ms, 36 ticks, the start tick the first of them.
     let press = to.raised + 41;
+    let mut meter = Vec::new();
+    let mut command = reloading();
+    for tick in press..press + 80 {
+        fixture.step(tick, std::mem::replace(&mut command, neutral()));
+        let shown = &fixture.projection;
+        if shown.reload_active.is_some_and(|sample| sample.value) {
+            meter.push((tick, shown.reload_progress.unwrap().value));
+        }
+    }
+    let reloads = fixture.reload_ticks(weapon);
+    let [_, (started, took)] = reloads[..] else {
+        panic!("the remote player reloads once: {reloads:?}")
+    };
+    let (_, resolved) = fixture
+        .resolved_commands
+        .iter()
+        .find(|(tick, _)| *tick == started)
+        .unwrap();
+    assert_eq!(resolved.reload_press_tick, Some(press));
+    assert_eq!(took, 35);
+    // The client's meter runs to its end over that time, give or take what the
+    // link's 60 ms of jitter and the two ticks between snapshots move.
+    let ((first, _), (last, full)) = (meter[0], *meter.last().unwrap());
+    assert!(full > 0.9, "{meter:?}");
+    assert!((30..=42).contains(&(last + 1 - first)), "{meter:?}");
+
+    // Then it switches away.
+    let press = press + 80;
     let away = press_until_ready(&mut fixture, 2, press);
     assert_eq!((away.repoint, away.raised), (press + 17, press + 23));
     fixture.idle(away.raised + 1, 40);

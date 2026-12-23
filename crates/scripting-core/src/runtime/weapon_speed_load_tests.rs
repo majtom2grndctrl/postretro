@@ -62,6 +62,7 @@ fn manifest(entities: Vec<Value>) -> Value {
             "schema": {
                 "hands": { "type": "number", "default": 0, "perOwner": true, "network": "ownerPrivate" },
                 "tempo": { "type": "number", "default": 1 },
+                "mood": { "type": "string", "default": "calm" },
             },
         }],
         "entities": entities,
@@ -84,6 +85,18 @@ fn refused_rows() -> Vec<(Value, &'static str, &'static str, &'static str)> {
     let deep = (0..40).fold(json!({ "op": "const", "value": 1 }), |node, _| {
         plus_one(node)
     });
+    // A balanced sum of 129 constants: 257 nodes, 9 deep.
+    let mut wide = vec![json!({ "op": "const", "value": 1 }); 129];
+    while wide.len() > 1 {
+        wide = wide
+            .chunks(2)
+            .map(|pair| match pair {
+                [a, b] => json!({ "op": "add", "a": a, "b": b }),
+                last => last[0].clone(),
+            })
+            .collect();
+    }
+    let wide = wide.remove(0);
     let on_switch = |value: Value| player(json!({ "switch": value }));
     let on_reload = |value: Value| player(json!({ "reload": value }));
     let switch = "components.weaponSpeed.switch";
@@ -111,6 +124,18 @@ fn refused_rows() -> Vec<(Value, &'static str, &'static str, &'static str)> {
             "`@defense.shield` is not readable",
         ),
         (
+            on_switch(input("player.inLifeState:down")),
+            "player",
+            switch,
+            "engine per-player slot",
+        ),
+        (
+            on_reload(input("stats.mood")),
+            "player",
+            reload,
+            "neither a number nor a boolean slot",
+        ),
+        (
             on_reload(input("@pair.distance")),
             "player",
             reload,
@@ -136,6 +161,7 @@ fn refused_rows() -> Vec<(Value, &'static str, &'static str, &'static str)> {
         ),
         (on_reload(plus_one(less)), "player", reload, "type mismatch"),
         (on_switch(deep), "player", switch, "depth 32"),
+        (on_reload(wide), "player", reload, "256 nodes"),
         (
             on_reload(json!({ "op": "warp" })),
             "player",
@@ -349,9 +375,9 @@ return defineMod({
 })
 "#;
 
-// The brief's example, and the bare per-entity reads, through the shipped SDK:
-// a fluent ref keeps its node outside the object, so only `defineEntity`'s
-// lowering carries it into the manifest.
+// The `weaponSpeed` scripting example, and the bare per-entity reads, through
+// the shipped SDK: a fluent ref keeps its node outside the object, so only
+// `defineEntity`'s lowering carries it into the manifest.
 #[test]
 fn weapon_speed_scripting_example_loads_to_the_same_descriptors_in_ts_and_luau() {
     let source = ModRoot::with_script(

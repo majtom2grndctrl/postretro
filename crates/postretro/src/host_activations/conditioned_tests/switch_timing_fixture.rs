@@ -572,6 +572,41 @@ impl Fixture {
         );
     }
 
+    /// The weapon the host's copy of the pawn holds in `slot`.
+    pub(in crate::host_activations::conditioned_tests) fn host_weapon(
+        &self,
+        slot: usize,
+    ) -> EntityId {
+        self.host
+            .borrow()
+            .get_component::<Inventory>(self.host_actors.pawn)
+            .unwrap()
+            .wieldables[slot]
+            .unwrap()
+    }
+
+    /// Whether the host's equip gates refuse a start of the weapon in `slot`
+    /// stamped `tick`.
+    pub(in crate::host_activations::conditioned_tests) fn host_refuses_start(
+        &self,
+        slot: usize,
+        tick: u32,
+    ) -> bool {
+        self.queues
+            .switch_start_refused(CLIENT, self.host_weapon(slot), tick)
+    }
+
+    /// Whether they refuse a reload of it stamped `tick`.
+    pub(in crate::host_activations::conditioned_tests) fn host_refuses_reload(
+        &self,
+        slot: usize,
+        tick: u32,
+    ) -> bool {
+        self.queues
+            .remote_equip_gate(CLIENT, self.host_weapon(slot), tick)
+            .reload_refused
+    }
+
     pub(in crate::host_activations::conditioned_tests) fn host_selection_changes(
         &self,
     ) -> Vec<(u32, usize)> {

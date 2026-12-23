@@ -1,6 +1,6 @@
-// Switches of an NPC whose speed is a literal or its own state, through whole
-// ticks with the real AI: script and graph starts, a re-target, and a speed an
-// impact policy rewrites.
+// Switches of an NPC whose speed is a literal, its own state or a global slot,
+// through whole ticks with the real AI: script and graph starts, a re-target, a
+// re-select, and a speed an impact policy rewrites.
 // See: context/lib/scripting.md §11 (Adopters) · context/lib/entity_model.md §7c
 
 use postretro_entities::components::health::{
@@ -205,4 +205,29 @@ fn an_npc_retarget_keeps_the_lower_and_raises_at_the_new_speed() {
     wield(&host, id, "pistol");
     let [lower, raise] = npc_switch(&mut host, id, "pistol");
     assert_eq!([lower + 3, raise], [passes(300), passes(200)]);
+}
+
+// Regression guard: asking for the running target or, once it is up, the weapon
+// in hand again is no new press, so it reads no speed.
+#[test]
+fn an_npc_reselecting_its_weapon_changes_no_latch() {
+    let (mut host, id) = post(guard(speeds(Some(expr(input("tune.speed"))), None)));
+    wield(&host, id, "shotgun");
+    host.idle(3);
+    set_global(&host.ctx, "tune.speed", 4.0);
+    wield(&host, id, "shotgun");
+    let [lower, raise] = npc_switch(&mut host, id, "shotgun");
+    assert_eq!([lower + 3, raise], [passes(300), passes(260)]);
+
+    // Its next switch does: 200 and 400 ms at speed 4. The raise it owes is
+    // latched, so the weapon it is raising changes nothing either.
+    wield(&host, id, "rifle");
+    while hand(&host, id) != "rifle" {
+        host.idle(1);
+    }
+    host.idle(1);
+    set_global(&host.ctx, "tune.speed", 0.5);
+    wield(&host, id, "rifle");
+    let [lower, raise] = npc_switch(&mut host, id, "rifle");
+    assert_eq!([lower, raise + 1], [0, passes(100)]);
 }

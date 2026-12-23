@@ -816,6 +816,12 @@ fn an_action_in_flight_across_a_hot_reload_keeps_its_end_tick() {
     assert_eq!(host.switch(0), [passes(50); 2]);
 
     let mut host = Host::new(skilled(), &weapons);
+    host.ticks_until(select(1), |host| host.inventory().active_slot == 1);
+    host.idle(2);
+    edit(&host);
+    assert_eq!(host.finish_raise(1), passes(200) - 2);
+
+    let mut host = Host::new(skilled(), &weapons);
     host.empty_magazine(0);
     host.tick(RELOAD);
     host.idle(2);

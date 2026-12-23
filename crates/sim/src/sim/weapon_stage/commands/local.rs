@@ -97,9 +97,8 @@ pub(in crate::sim) fn run_local_weapon_command_with_content(
 enum CommandPass {
     /// The host or single player: the pawn's own speed.
     Authoritative,
-    /// A connected client's equip pass. The speed is handed in because the
-    /// client evaluates none: its registry can hold a literal, or an
-    /// expression's untouched neutral value.
+    /// A connected client's equip pass. A client's pawn carries no speed
+    /// component, so the speed is handed in.
     ClientEquip { switch_speed: f32 },
 }
 

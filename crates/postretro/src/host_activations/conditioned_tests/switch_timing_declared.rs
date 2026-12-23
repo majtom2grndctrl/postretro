@@ -1,14 +1,11 @@
 // The host times a remote switch from what the client declared, never from its own rows.
 // See: context/lib/networking.md §Combat authority (Remote equip follows client ticks)
+use super::speed_fixture::equip;
 use super::*;
 use postretro_entities::components::wieldable_state::WieldableState;
 use sim::EquipDurations;
 
 const PRESS: u32 = 90;
-
-fn equip(lower_ms: u32, raise_ms: u32) -> EquipDurations {
-    EquipDurations { lower_ms, raise_ms }
-}
 
 /// The client ticks on which its own machine ends the lower and the raise.
 fn owner_equip_ticks(fixture: &mut Fixture, slot: usize, until: u32) -> (u32, u32) {
@@ -41,29 +38,6 @@ fn owner_equip_ticks(fixture: &mut Fixture, slot: usize, until: u32) -> (u32, u3
     (repoint.unwrap(), raised.unwrap())
 }
 
-fn host_weapon(fixture: &Fixture, slot: usize) -> EntityId {
-    fixture
-        .host
-        .borrow()
-        .get_component::<Inventory>(fixture.host_actors.pawn)
-        .unwrap()
-        .wieldables[slot]
-        .unwrap()
-}
-
-fn start_refused(fixture: &Fixture, slot: usize, tick: u32) -> bool {
-    fixture
-        .queues
-        .switch_start_refused(CLIENT, host_weapon(fixture, slot), tick)
-}
-
-fn reload_refused(fixture: &Fixture, slot: usize, tick: u32) -> bool {
-    fixture
-        .queues
-        .remote_equip_gate(CLIENT, host_weapon(fixture, slot), tick)
-        .reload_refused
-}
-
 #[test]
 fn host_times_a_switch_from_the_declared_pair() {
     for client in [
@@ -80,11 +54,11 @@ fn host_times_a_switch_from_the_declared_pair() {
             let case = format!("client {client:?}, host {host:?}");
             assert_eq!(fixture.host_selection_changes(), [(repoint, 1)], "{case}");
             if raised > repoint {
-                assert!(start_refused(&fixture, 1, raised - 1), "{case}");
+                assert!(fixture.host_refuses_start(1, raised - 1), "{case}");
             }
-            assert!(!start_refused(&fixture, 1, raised), "{case}");
-            assert!(reload_refused(&fixture, 1, raised), "{case}");
-            assert!(!reload_refused(&fixture, 1, raised + 1), "{case}");
+            assert!(!fixture.host_refuses_start(1, raised), "{case}");
+            assert!(fixture.host_refuses_reload(1, raised), "{case}");
+            assert!(!fixture.host_refuses_reload(1, raised + 1), "{case}");
             fixture.assert_settled_selection(1, &["switch-origin", "switch-target"]);
             assert!(matches!(
                 fixture
@@ -105,7 +79,7 @@ fn first_shot_and_reload_after_the_declared_raise_are_the_owners() {
     for host in [equip(1500, 900), equip(0, 0)] {
         let mut fixture =
             Fixture::with_host_timed_apart(equip(600, 200), host, LinkConfig::perfect());
-        let target = host_weapon(&fixture, 1);
+        let target = fixture.host_weapon(1);
         if let Ok(ComponentValue::Weapon(weapon)) = fixture
             .host
             .borrow_mut()
@@ -181,8 +155,8 @@ fn retargets_under_a_host_timed_apart_keep_the_owners_ticks() {
         }
         fixture.idle(160, 100);
         assert_eq!(fixture.host_selection_changes(), [(125, 2)], "{host:?}");
-        assert!(start_refused(&fixture, 2, 130), "{host:?}");
-        assert!(!start_refused(&fixture, 2, 131), "{host:?}");
+        assert!(fixture.host_refuses_start(2, 130), "{host:?}");
+        assert!(!fixture.host_refuses_start(2, 131), "{host:?}");
         fixture.assert_settled_selection(2, &["switch-origin", "switch-third"]);
     }
 }
@@ -234,8 +208,8 @@ fn declared_durations_past_the_range_clamp_and_still_switch() {
     );
     fixture.idle(PRESS, 20);
     assert_eq!(fixture.host_selection_changes(), [(PRESS, 1)]);
-    assert!(start_refused(&fixture, 1, PRESS + bound - 1));
-    assert!(!start_refused(&fixture, 1, PRESS + bound));
+    assert!(fixture.host_refuses_start(1, PRESS + bound - 1));
+    assert!(!fixture.host_refuses_start(1, PRESS + bound));
 }
 
 #[test]
@@ -250,7 +224,7 @@ fn resync_reads_no_durations() {
         );
         fixture.idle(PRESS, 20);
         assert_eq!(fixture.host_selection_changes(), [(PRESS, 1)], "{pair:?}");
-        assert!(!start_refused(&fixture, 1, PRESS), "{pair:?}");
-        assert!(!reload_refused(&fixture, 1, PRESS), "{pair:?}");
+        assert!(!fixture.host_refuses_start(1, PRESS), "{pair:?}");
+        assert!(!fixture.host_refuses_reload(1, PRESS), "{pair:?}");
     }
 }

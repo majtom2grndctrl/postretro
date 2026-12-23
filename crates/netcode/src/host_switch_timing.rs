@@ -94,6 +94,31 @@ fn reply(
         send_switch_refusal(server, client, declaration.declaration_id, declaration.slot);
     }
 }
+/// Refuse `declaration`. Its owner ended the raise of the weapon in hand at
+/// that press, and the refusal leaves that weapon ready, so the host's gate on
+/// it ends too. A press before the repoint re-targeted the lower ahead of the
+/// raise, and a re-sync begins nothing: neither ended it.
+fn refuse(
+    timing: &mut HostSwitchTiming,
+    registry: &EntityRegistry,
+    server: &mut NetServer,
+    pawn: EntityId,
+    client: u64,
+    declaration: ClientSwitchDeclaration,
+) {
+    let held = registry
+        .get_component::<Inventory>(pawn)
+        .ok()
+        .and_then(Inventory::active_wieldable);
+    if declaration.kind == SwitchDeclarationKind::Switch
+        && timing.raise.is_some_and(|gate| {
+            held == Some(gate.weapon) && client_tick_le(gate.repoint_tick, declaration.client_tick)
+        })
+    {
+        timing.raise = None;
+    }
+    reply(server, client, declaration, false);
+}
 fn abandon(registry: &mut EntityRegistry, pawn: EntityId, lower: PendingLower) {
     crate::sim::refuse_local_wieldable_switch(
         registry,
@@ -267,13 +292,13 @@ fn apply(
             abandon(registry, pawn, parked);
         }
         timing.deferred_begin = None;
-        reply(server, client, declaration, false);
+        refuse(timing, registry, server, pawn, client, declaration);
         return;
     }
     let Some((mut inventory, active_changed)) =
         crate::sim::normalize_wieldable_inventory(registry, pawn)
     else {
-        reply(server, client, declaration, false);
+        refuse(timing, registry, server, pawn, client, declaration);
         return;
     };
     if active_changed {
@@ -297,7 +322,7 @@ fn apply(
             abandon(registry, pawn, parked);
         }
         timing.deferred_begin = None;
-        reply(server, client, declaration, false);
+        refuse(timing, registry, server, pawn, client, declaration);
         return;
     }
     if slot == inventory.active_slot {
@@ -331,11 +356,11 @@ fn apply(
         return;
     }
     let (Some(outgoing), Some(target)) = (outgoing, target) else {
-        reply(server, client, declaration, false);
+        refuse(timing, registry, server, pawn, client, declaration);
         return;
     };
     let Ok(component) = registry.get_component::<WeaponComponent>(outgoing) else {
-        reply(server, client, declaration, false);
+        refuse(timing, registry, server, pawn, client, declaration);
         return;
     };
     let steps = crate::sim::wieldable_equip_ticks(declaration.lower_ms, tick_dt);

@@ -2,15 +2,11 @@
 // to the weapons or to an earlier declaration before the repoint.
 // See: context/lib/networking.md §Combat authority (Remote equip follows client ticks)
 use super::fixture::SlotTimings;
+use super::speed_fixture::equip;
 use super::*;
 use postretro_entities::components::wieldable_state::WieldableState;
-use sim::EquipDurations;
 
 const PRESS: u32 = 90;
-
-fn equip(lower_ms: u32, raise_ms: u32) -> EquipDurations {
-    EquipDurations { lower_ms, raise_ms }
-}
 
 /// The client's hand and the state and total of the weapon in it.
 pub(super) fn owner(fixture: &Fixture) -> (Inventory, WieldableState, u32) {
@@ -71,19 +67,8 @@ pub(super) fn wait_until_ready(
 /// The host admits the first start and reload exactly where the owner's raise
 /// of `slot` ended.
 pub(super) fn assert_host_raise_ends(fixture: &Fixture, slot: usize, raised: u32) {
-    let weapon = fixture
-        .host
-        .borrow()
-        .get_component::<Inventory>(fixture.host_actors.pawn)
-        .unwrap()
-        .wieldables[slot]
-        .unwrap();
-    assert!(
-        fixture
-            .queues
-            .switch_start_refused(CLIENT, weapon, raised - 1)
-    );
-    assert!(!fixture.queues.switch_start_refused(CLIENT, weapon, raised));
+    assert!(fixture.host_refuses_start(slot, raised - 1));
+    assert!(!fixture.host_refuses_start(slot, raised));
 }
 
 #[test]
@@ -197,13 +182,7 @@ fn superseded_refusal_keeps_the_retarget_latch() {
     let (client, host) = apart();
     let mut fixture = Fixture::with_host_slots_timed_apart(client, host, mandated_link());
     // The host no longer has the first choice; the client has not heard yet.
-    let gone = fixture
-        .host
-        .borrow()
-        .get_component::<Inventory>(fixture.host_actors.pawn)
-        .unwrap()
-        .wieldables[1]
-        .unwrap();
+    let gone = fixture.host_weapon(1);
     fixture.host.borrow_mut().despawn(gone).unwrap();
     fixture.step(PRESS, selecting(1));
     fixture.step(91, neutral());

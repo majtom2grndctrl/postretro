@@ -55,13 +55,14 @@ pub(crate) fn weapon_speed_not_an_object() -> DescriptorError {
 }
 
 /// Locate a component parser's refusal by the descriptor it came from: the
-/// weapon and weapon-speed parsers know only their own key paths.
+/// weapon and weapon-speed parsers know only their own key paths. A descriptor
+/// with no name locates nothing, so its refusal passes unchanged.
 pub(crate) fn in_descriptor(
     canonical_name: Option<&str>,
     error: DescriptorError,
 ) -> DescriptorError {
     match error {
-        DescriptorError::InvalidShape { reason } => {
+        DescriptorError::InvalidShape { reason } if canonical_name.is_some() => {
             invalid(format!("{}: {reason}", descriptor_label(canonical_name)))
         }
         other => other,

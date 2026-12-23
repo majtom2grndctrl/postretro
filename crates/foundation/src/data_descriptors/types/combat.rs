@@ -497,12 +497,13 @@ pub struct WeaponDescriptor {
     pub muzzle_offset: Option<[f32; 3]>,
     #[serde(default)]
     pub resource: Option<WeaponResource>,
-    /// Lowering duration when this weapon leaves the hand. Zero repoints within
-    /// the select tick.
+    /// Lowering duration when this weapon leaves the hand, at most
+    /// [`MAX_EQUIP_MS`]. A baseline: the wielder's weapon speed divides it. Zero
+    /// repoints within the select tick.
     #[serde(default = "default_lower_ms", rename = "lowerMs")]
     pub lower_ms: u32,
-    /// Raising duration when this weapon enters the hand. Zero is ready on the
-    /// next tick.
+    /// Raising duration when this weapon enters the hand, a baseline like
+    /// `lower_ms` with the same bound. Zero is ready on the next tick.
     #[serde(default = "default_raise_ms", rename = "raiseMs")]
     pub raise_ms: u32,
     /// Optional override of the mod-global reload-interrupt policy. Resolution

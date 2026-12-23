@@ -314,6 +314,9 @@ struct Fixture {
     join_seed: Option<receive_alternate::HostJoinSeed>,
     /// The listen host's own player presses drop on the next host tick.
     host_player_drops: bool,
+    /// The command the listen host's own player gives on the next host tick;
+    /// it stands idle without one.
+    host_player_command: Option<sim::SimCommand>,
     /// Every datagram put on a downlink, by client, once a scenario taps it.
     downlink_tap: Option<Vec<(u64, Vec<u8>)>>,
     life_owner_adoptions: Vec<(u32, netcode::LocalTeleportAdoption)>,
@@ -461,6 +464,7 @@ impl Fixture {
             shooter_seat: None,
             join_seed: None,
             host_player_drops: false,
+            host_player_command: None,
             downlink_tap: None,
             life_owner_adoptions: Vec::new(),
             life_observed: Vec::new(),
@@ -1165,6 +1169,7 @@ impl Fixture {
             let pawn = self.host.borrow().local_player_movement_pawn().unwrap();
             drops.insert(crate::trigger_system::PlayerId::Local(pawn), true);
         }
+        let host_player_command = self.host_player_command.take().unwrap_or_else(neutral);
         let factions = postretro_entities::FactionRegistry::default();
         let sentiment = RefCell::new(postretro_entities::FactionSentimentState::default());
         let started = started.unwrap_or_else(|| {
@@ -1188,7 +1193,7 @@ impl Fixture {
             &mut self.movers,
             &commands,
             &self.owners.present_remote_pawns(),
-            &neutral(),
+            &host_player_command,
             |_| sim::PostMovementCommand {
                 aim_origin: Vec3::ZERO,
                 aim_direction: Vec3::NEG_Z,

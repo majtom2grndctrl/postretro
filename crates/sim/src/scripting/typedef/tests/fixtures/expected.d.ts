@@ -537,7 +537,7 @@ declare module "postretro" {
     costPerShot?: number;
     /** Starting reserve balance credited at spawn. Range: 0..=4,294,967,295. */
     reserve: number;
-    /** Duration of one reload step in milliseconds: the whole reload for `magazine`, one shell for `perShell`. Range: 1..=4,294,967,295; defaults to 1000. */
+    /** Duration of one reload step in milliseconds, at a reload speed of 1: the whole reload for `magazine`, one shell for `perShell`. Range: 1..=4,294,967,295; defaults to 1000. */
     reloadMs?: number;
     /** Reload behavior. `magazine` reloads the whole magazine in one step; `perShell` reloads one shell per step. Defaults to `magazine`. */
     reloadStyle?: ReloadStyle;
@@ -709,7 +709,7 @@ declare module "postretro" {
 
   /** How the first-person weapon moves, built with `defineViewmodelMotion`. Every group is optional and resolves on its own, replacing the next tier's group whole: per-instance (future) > weapon `viewmodelMotion` > character (future) > mod `defaultViewmodelMotion` > engine. Omit a group to inherit it; set it to `false` to turn its motion off. The engine lowers the weapon on a switch, and on a vault that blocks fire, and leaves every other group off. Presentation only: no group changes when a weapon may fire. Unknown keys reject content at every level. */
   export type ViewmodelMotionDescriptor = {
-    /** The fully lowered pose, reached over the weapon's own `lowerMs` and `raiseMs` on a switch and over the `vault` shares on a vault that blocks fire. The engine default drops the weapon 0.5 m and pitches it -15 degrees. The model swaps while fully lowered, so the pose must take the weapon out of view. */
+    /** The fully lowered pose, reached over the switch's own lower and raise times (`lowerMs` and `raiseMs` divided by the wielder's switch speed) and over the `vault` shares on a vault that blocks fire. The engine default drops the weapon 0.5 m and pitches it -15 degrees. The model swaps while fully lowered, so the pose must take the weapon out of view. */
     lowered?: ViewmodelLoweredGroup;
     /** How a vault that blocks fire times the lower. A vault with `allowFire` true never lowers the weapon. `false` keeps the weapon up through a vault; fire stays blocked. */
     vault?: ViewmodelVaultGroup;

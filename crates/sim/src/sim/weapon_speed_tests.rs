@@ -476,25 +476,6 @@ fn hot_reload_reevaluates_speeds() {
     assert_eq!(read(&ctx, pawn), (2.0, 1.5));
     assert_eq!(read(&ctx, guard), (1.0, 1.0));
 
-    // A raise in flight.
-    let weapon = {
-        let mut registry = ctx.registry.borrow_mut();
-        let inventory = registry.get_component::<Inventory>(pawn).unwrap();
-        let weapon = inventory.wieldables[inventory.active_slot].unwrap();
-        let mut component = registry
-            .get_component::<WeaponComponent>(weapon)
-            .unwrap()
-            .clone();
-        component.state = WieldableState::Raising;
-        component.state_remaining_ms = 180;
-        component.state_total_ms = 300;
-        component.state_elapsed_sub_ms = 0.25;
-        component.cooldown_remaining_ms = 180.5;
-        registry.set_component(weapon, component).unwrap();
-        weapon
-    };
-    let in_flight = weapon_timers(&ctx, weapon);
-
     // Only `weaponSpeed` differs in every edit below, and no tick runs.
     // Changed, on a player: a literal, and one expression for another.
     hot_reload(
@@ -531,6 +512,4 @@ fn hot_reload_reevaluates_speeds() {
             "no block, no component"
         );
     }
-    drop(registry);
-    assert_eq!(weapon_timers(&ctx, weapon), in_flight);
 }

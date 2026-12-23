@@ -11,6 +11,8 @@ use postretro_entities::components::weapon_speed::WeaponSpeedComponent;
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_entities::{EntityTypeDescriptor, SlotTable, SlotValue};
 use postretro_foundation::ActivationPhase;
+use postretro_net::harness::{RenetDatagram, parse_renet_datagram, participation_frame_payload};
+use postretro_net::transport::Channel;
 
 /// Stats no other field of any message could hold by chance, so finding one
 /// means it was sent.
@@ -34,16 +36,33 @@ fn numbers(value: &Value, out: &mut Vec<f32>) {
     }
 }
 
-/// The tuning bytes a client received, each checked to name no slot, no
-/// authored block and no reload speed, and to hold none of `secrets`.
+/// Every key a tuning payload has. One added for a speed's source, or for a
+/// reload speed, is a change to what a client learns.
+const TUNING_KEYS: [&str; 9] = [
+    "environment",
+    "epoch",
+    "life_state_names",
+    "life_state_profiles",
+    "life_state_table_revision",
+    "movement",
+    "spawn_active_slot",
+    "weapon_switch_speed",
+    "wieldables",
+];
+
+/// The tuning bytes a client received, each checked to hold [`TUNING_KEYS`]
+/// alone, to name no slot and no authored block, and to hold none of `secrets`.
 fn assert_tuning_names_no_source(tunings: &[Vec<u8>], secrets: &[f32]) {
     assert!(!tunings.is_empty());
     for bytes in tunings {
-        for name in ["skills", "quickHands", "weaponSpeed", "weapon_reload_speed"] {
+        for name in ["skills", "quickHands", "weaponSpeed"] {
             assert!(!contains(bytes, name.as_bytes()), "{name} was sent");
         }
+        let payload: Value = serde_json::from_slice(bytes).unwrap();
+        let keys: BTreeSet<_> = payload.as_object().unwrap().keys().collect();
+        assert!(keys.into_iter().eq(&TUNING_KEYS), "{payload}");
         let mut sent = Vec::new();
-        numbers(&serde_json::from_slice(bytes).unwrap(), &mut sent);
+        numbers(&payload, &mut sent);
         for secret in secrets {
             assert!(!sent.contains(secret), "{secret} was sent");
         }
@@ -52,7 +71,7 @@ fn assert_tuning_names_no_source(tunings: &[Vec<u8>], secrets: &[f32]) {
 
 /// The datagrams a client was sent, searched for text: a slot name, or a
 /// number in a JSON payload. Snapshots pack their numbers across bytes, so
-/// [`a_stat_changes_no_byte_sent_to_a_client_it_does_not_reach`] covers those.
+/// [`a_stat_changes_nothing_sent_to_a_client_it_does_not_reach`] covers those.
 struct Tap<'a>(&'a [(u64, Vec<u8>)], u64);
 
 impl Tap<'_> {
@@ -183,9 +202,49 @@ fn speed_goes_to_its_owner_alone() {
     );
 }
 
-/// Every datagram each client is sent over 60 ticks that begin by writing the
-/// owner's two stats, in order.
-fn downlinks(hands: f32, loader: f32) -> [Vec<Vec<u8>>; 2] {
+/// One downlink message, comparable between runs. The host numbers the
+/// baselines of one tick in hash order, so which entity or slot takes which
+/// number differs. A snapshot is therefore decoded: its entity records'
+/// baseline numbers are taken off them and sorted, and its state records',
+/// which come from one counter over every client's slots, are dropped.
+/// Everything else is compared as sent.
+#[derive(Debug, PartialEq)]
+enum Sent {
+    Snapshot(Box<wire::RawSnapshotMessage>, Vec<u32>),
+    Bytes(Vec<u8>),
+}
+
+impl Sent {
+    fn read(packet: &[u8]) -> Vec<Self> {
+        let Some(RenetDatagram::Unreliable { channel, messages }) = parse_renet_datagram(packet)
+        else {
+            return vec![Self::Bytes(packet.to_vec())];
+        };
+        assert_eq!(channel, u8::from(Channel::Snapshot));
+        messages
+            .iter()
+            .map(|message| {
+                let payload = participation_frame_payload(message).unwrap();
+                let mut snapshot: wire::RawSnapshotMessage = wire::decode(&payload).unwrap();
+                let mut baselines = Vec::new();
+                for record in &mut snapshot.records {
+                    baselines.push(std::mem::take(&mut record.baseline_id_or_ref));
+                    baselines.push(std::mem::take(&mut record.new_baseline_id_or_tombstone_id));
+                }
+                baselines.sort_unstable();
+                for record in &mut snapshot.state_records {
+                    record.baseline_ref = 0;
+                    record.baseline_id = 0;
+                }
+                Self::Snapshot(Box::new(snapshot), baselines)
+            })
+            .collect()
+    }
+}
+
+/// Everything each client is sent over 60 ticks that begin by writing the
+/// owner's two stats, in order, beside how many bytes it took.
+fn downlinks(hands: f32, loader: f32) -> [(Vec<Sent>, usize); 2] {
     let mut fixture = Fixture::with_switch_stat([equip(600, 200); 4], LinkConfig::perfect());
     fixture.seat_teammate();
     fixture.idle(90, 30);
@@ -201,34 +260,33 @@ fn downlinks(hands: f32, loader: f32) -> [Vec<Vec<u8>>; 2] {
     assert_eq!(reload, loader + 1.0);
     let tap = fixture.downlink_tap.take().unwrap();
     [CLIENT, OBSERVER].map(|client| {
-        tap.iter()
-            .filter(|(to, _)| *to == client)
-            .map(|(_, packet)| packet.clone())
-            .collect()
+        let packets = tap.iter().filter(|(to, _)| *to == client);
+        let bytes = packets.clone().map(|(_, packet)| packet.len()).sum();
+        (
+            packets.flat_map(|(_, packet)| Sent::read(packet)).collect(),
+            bytes,
+        )
     })
 }
 
-/// Whether some run that writes no stat sends client `to` exactly `sent`.
-/// Hash order moves two small values in each snapshot, so equal runs come in a
-/// few variants. One that carried a speed would match none of them.
-fn matches_a_quiet_run(sent: &[Vec<u8>], to: usize) -> bool {
-    (0..64).any(|_| downlinks(0.0, 0.0)[to] == sent)
-}
-
 #[test]
-fn a_stat_changes_no_byte_sent_to_a_client_it_does_not_reach() {
-    let (owner, teammate) = (0, 1);
+fn a_stat_changes_nothing_sent_to_a_client_it_does_not_reach() {
+    let [(quiet_owner, quiet_bytes), (quiet_teammate, _)] = downlinks(0.0, 0.0);
+    for sent in [&quiet_owner, &quiet_teammate] {
+        let snapshots = sent
+            .iter()
+            .filter(|sent| matches!(sent, Sent::Snapshot(..)));
+        assert!(snapshots.count() >= 30);
+    }
     // A reload speed reaches neither client.
-    let reloads = downlinks(0.0, OWNER_LOADER);
-    assert!(reloads.iter().all(|sent| !sent.is_empty()));
-    assert!(matches_a_quiet_run(&reloads[owner], owner));
-    assert!(matches_a_quiet_run(&reloads[teammate], teammate));
+    let [(owner, _), (teammate, _)] = downlinks(0.0, OWNER_LOADER);
+    assert!(owner == quiet_owner);
+    assert!(teammate == quiet_teammate);
     // A switch speed reaches its owner, in one more message, and not the
     // teammate.
-    let switches = downlinks(OWNER_HANDS, 0.0);
-    let bytes = |sent: &[Vec<u8>]| sent.iter().map(Vec::len).sum::<usize>();
-    assert!(bytes(&switches[owner]) > bytes(&reloads[owner]));
-    assert!(matches_a_quiet_run(&switches[teammate], teammate));
+    let [(_, bytes), (teammate, _)] = downlinks(OWNER_HANDS, 0.0);
+    assert!(bytes > quiet_bytes);
+    assert!(teammate == quiet_teammate);
 }
 
 // The client's own descriptors author a literal speed. Its host-replicated
@@ -244,6 +302,9 @@ fn a_clients_own_authored_speed_never_times_its_switch() {
         })
     );
     assert_no_speed_component(&fixture.local.borrow());
+    // At the payload's speed, 1, 600 ms lowers for 36 ticks, the press's own
+    // the first, and 200 ms raises for the 12 after the repoint: 90 + 35, then
+    // 125 + 12. Speed 7 would take 6 and 2.
     let switch = super::latched::press_until_ready(&mut fixture, 1, 90);
     assert_eq!((switch.repoint, switch.raised), (125, 137));
 
@@ -258,6 +319,7 @@ fn a_clients_own_authored_speed_never_times_its_switch() {
     let pawn = fixture.local_actors.pawn;
     fixture.local.borrow_mut().set_component(pawn, own).unwrap();
     fixture.idle(138, 62);
+    // The same 35 and 12 ticks, from 200.
     let switch = super::latched::press_until_ready(&mut fixture, 0, 200);
     assert_eq!((switch.repoint, switch.raised), (235, 247));
 }
@@ -375,14 +437,6 @@ struct Trace {
     authorized: Vec<(u32, ShotId)>,
 }
 
-/// Whether the host still gates a start stamped `tick` of the weapon in slot 1.
-/// It holds a remote player's raise as this gate, not on the weapon.
-fn host_refuses(fixture: &Fixture, tick: u32) -> bool {
-    let inventory = hands(&fixture.host, fixture.host_actors.pawn).0;
-    let weapon = inventory.wieldables[1].unwrap();
-    fixture.queues.switch_start_refused(CLIENT, weapon, tick)
-}
-
 /// Run `doing` with the owner's speed tripled before `change`. Also returns
 /// whether each peer was still at it when its speed changed.
 fn trace(doing: Doing, change: Option<u32>) -> (Trace, bool, bool) {
@@ -409,10 +463,11 @@ fn trace(doing: Doing, change: Option<u32>) -> (Trace, bool, bool) {
         let client = hands(&fixture.local, fixture.local_actors.pawn);
         let at_it = |hands: &Hands| hands.1.iter().any(|(_, weapon)| doing.is(weapon.state));
         let host_at_it = match doing {
+            // The host holds a remote player's raise as a gate, not on the weapon.
             Doing::Raising => fixture
                 .resolved_commands
                 .last()
-                .is_some_and(|(_, resolved)| host_refuses(&fixture, resolved.client_tick)),
+                .is_some_and(|(_, resolved)| fixture.host_refuses_start(1, resolved.client_tick)),
             _ => at_it(&host),
         };
         host_mid |= fixture.host_switch_speed() != speeds.0 && host_at_it;
@@ -428,7 +483,7 @@ fn trace(doing: Doing, change: Option<u32>) -> (Trace, bool, bool) {
     let landed = if change.is_some() { 3.0 } else { 1.0 };
     assert_eq!(fixture.client_switch_speed(), landed);
     let trace = Trace {
-        host_ready: (START..START + 100).find(|tick| !host_refuses(&fixture, *tick)),
+        host_ready: (START..START + 100).find(|tick| !fixture.host_refuses_start(1, *tick)),
         ticks,
         predicted: fixture
             .snapshots

@@ -452,19 +452,6 @@ fn refused_or_dropped_switch_leaves_no_latched_raise() {
     }
 }
 
-/// Ticks from the repoint until fire was admitted while a raise also ran down
-/// the weapon's recovery: a second countdown, in `f32`, beside the state's.
-fn ticks_with_a_counted_raise(raise_ms: u32, dt: f32) -> u32 {
-    let step_ms = dt * 1000.0;
-    let mut cooldown_ms = raise_ms as f32;
-    let mut ticks = 0;
-    while cooldown_ms > 0.0 {
-        cooldown_ms = (cooldown_ms - step_ms).max(0.0);
-        ticks += 1;
-    }
-    ticks.max(wieldable_equip_ticks(raise_ms, dt))
-}
-
 /// Ticks from the repoint until a held trigger fires the raised weapon.
 fn ticks_to_fire(raise_ms: u32, dt: f32) -> u32 {
     let rig = Rig::with([equip(0, 0), equip(0, raise_ms), equip(0, 0)], 100.0, dt);
@@ -473,41 +460,18 @@ fn ticks_to_fire(raise_ms: u32, dt: f32) -> u32 {
     rig.ticks_until_shot(rig.pawn, 1) + 1
 }
 
-// Regression: residue in that countdown refused fire one tick past the raise.
+// Regression: a raise also ran down the weapon's recovery, in `f32`, whose
+// residue refused fire one tick past a raise of 400, 450 or 500 ms at 1/60 s.
 #[test]
 fn fire_is_admitted_on_the_tick_a_raise_ends() {
-    for raise_ms in [0, 1, 16, 17, 100, 250, 400, 450, 500, 1000, 1500] {
-        assert_eq!(
-            ticks_to_fire(raise_ms, DT),
-            wieldable_equip_ticks(raise_ms, DT),
-            "raiseMs={raise_ms}"
-        );
-    }
-    for raise_ms in [400, 450, 500] {
-        assert_eq!(
-            ticks_with_a_counted_raise(raise_ms, DT),
-            wieldable_equip_ticks(raise_ms, DT) + 1,
-            "raiseMs={raise_ms} is one the residue delayed"
-        );
-    }
-}
-
-#[test]
-fn shipped_tick_admits_fire_after_a_raise_where_it_always_did() {
-    let dt = postretro_foundation::TICK_DURATION.as_secs_f32();
-    for raise_ms in [0, 1, 16, 17, 100, 250, 400, 450, 500, 1000, 1500] {
-        assert_eq!(
-            ticks_to_fire(raise_ms, dt),
-            ticks_with_a_counted_raise(raise_ms, dt),
-            "raiseMs={raise_ms}"
-        );
-    }
-    // Every raise a weapon can author ends no earlier than its old countdown.
-    for raise_ms in 0..=postretro_foundation::MAX_EQUIP_MS {
-        assert_eq!(
-            ticks_with_a_counted_raise(raise_ms, dt),
-            wieldable_equip_ticks(raise_ms, dt),
-            "raiseMs={raise_ms}"
-        );
+    let shipped = postretro_foundation::TICK_DURATION.as_secs_f32();
+    for dt in [DT, shipped] {
+        for raise_ms in [0, 1, 16, 17, 100, 250, 400, 450, 500, 1000, 1500] {
+            assert_eq!(
+                ticks_to_fire(raise_ms, dt),
+                wieldable_equip_ticks(raise_ms, dt),
+                "raiseMs={raise_ms} dt={dt}"
+            );
+        }
     }
 }

@@ -1,14 +1,11 @@
 // The declarations an `App` puts on the wire, read back on the host's transport.
 // See: context/lib/networking.md §Combat authority (Remote equip follows client ticks)
+use super::speed_fixture::equip;
 use super::*;
 use crate::startup::lifecycle::tests::test_app;
 use sim::EquipDurations;
 
 const TIMINGS: [EquipDurations; 4] = [equip(100, 40), equip(9, 50), equip(0, 300), equip(80, 700)];
-
-const fn equip(lower_ms: u32, raise_ms: u32) -> EquipDurations {
-    EquipDurations { lower_ms, raise_ms }
-}
 
 /// A connected client `App` holding the fixture's admitted pawn, sending over
 /// the fixture's participating transport.

@@ -125,9 +125,11 @@ impl LoopbackHarness {
     }
 
     /// Drop the player's slide block, on the descriptor and the host pawn,
-    /// before the client joins. A pawn that only idles never slides, and the
-    /// smaller tuning payload shares one Control datagram with the join's other
-    /// messages, so the scripted link's losses fall where such a test expects.
+    /// before the client joins. The full tuning payload exceeds one 1200-byte
+    /// slice, so a join carries it in several Control datagrams. These tests
+    /// time deliveries, or script losses, of single datagrams; without the
+    /// block, which a pawn that never slides does not read, the payload shares
+    /// one with the join's other messages.
     pub(crate) fn without_player_slide(mut self) -> Self {
         for descriptor in &mut self.descriptors {
             if let Some(movement) = descriptor.movement.as_mut() {

@@ -415,7 +415,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("magazine", "u32", "Magazine capacity. Range: 1..=4,294,967,295.")
         .field("costPerShot?", "u32", "Units consumed per shot. Range: 1..=4,294,967,295; defaults to 1.")
         .field("reserve", "u32", "Starting reserve balance credited at spawn. Range: 0..=4,294,967,295.")
-        .field("reloadMs?", "u32", "Duration of one reload step in milliseconds: the whole reload for `magazine`, one shell for `perShell`. Range: 1..=4,294,967,295; defaults to 1000.")
+        .field("reloadMs?", "u32", "Duration of one reload step in milliseconds, at a reload speed of 1: the whole reload for `magazine`, one shell for `perShell`. Range: 1..=4,294,967,295; defaults to 1000.")
         .field("reloadStyle?", "ReloadStyle", "Reload behavior. `magazine` reloads the whole magazine in one step; `perShell` reloads one shell per step. Defaults to `magazine`.")
         .finish();
     registry

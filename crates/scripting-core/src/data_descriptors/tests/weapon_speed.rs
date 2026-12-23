@@ -24,7 +24,7 @@ fn parse_js(speed: &str) -> Result<EntityTypeDescriptor, DescriptorError> {
             weaponSpeed: {speed},
         }} }})"#
     );
-    eval_js(&source, |ctx, value| entity_descriptor_from_js(ctx, value))
+    eval_js(&source, entity_descriptor_from_js)
 }
 
 fn parse_lua(speed: &str) -> Result<EntityTypeDescriptor, DescriptorError> {
@@ -207,7 +207,7 @@ fn weapon_speed_parsers_accept_and_refuse_alike() {
 fn weapon_speed_is_refused_on_a_descriptor_that_wields_nothing() {
     let from_js = eval_js(
         "({canonicalName:'rifle',components:{weaponSpeed:{switch:1.25}}})",
-        |ctx, value| entity_descriptor_from_js(ctx, value),
+        entity_descriptor_from_js,
     )
     .unwrap_err()
     .to_string();

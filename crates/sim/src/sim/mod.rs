@@ -265,8 +265,8 @@ pub fn run_local_weapon_fire_for_test(
 /// the immediate local lower/raise/repoint and suppresses fire while doing so.
 /// `switch_speed` times a switch begun here: a client evaluates no speed, so it
 /// never reads its own registry's. Returns the switch a press began or
-/// re-targeted this tick, which the caller
-/// declares to the host, and the pawn a completed lower repointed.
+/// re-targeted this tick, which the caller declares to the host, and the pawn a
+/// completed lower repointed.
 #[allow(clippy::too_many_arguments)]
 pub fn simulate_client_wieldable_tick(
     registry: Rc<RefCell<EntityRegistry>>,

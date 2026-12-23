@@ -67,15 +67,6 @@ struct Seen {
 }
 
 impl Fixture {
-    fn held_in(&self, slot: usize) -> EntityId {
-        self.host
-            .borrow()
-            .get_component::<Inventory>(self.host_actors.pawn)
-            .unwrap()
-            .wieldables[slot]
-            .unwrap()
-    }
-
     fn client_active(&self) -> (usize, WieldableState) {
         let registry = self.local.borrow();
         let inventory = registry
@@ -89,7 +80,7 @@ impl Fixture {
 
     /// Step the case from `next` to its end and check both peers on it.
     fn run_speed_case(&mut self, next: u32, end: u32, case: &Case) -> Seen {
-        let weapon = self.held_in(case.slot);
+        let weapon = self.host_weapon(case.slot);
         if let Ok(ComponentValue::Weapon(weapon)) = self
             .host
             .borrow_mut()
@@ -161,7 +152,7 @@ impl Fixture {
             [(repoint, case.slot)],
             "the host's repoint, {named}"
         );
-        let refused = |tick| self.queues.switch_start_refused(CLIENT, weapon, tick);
+        let refused = |tick| self.host_refuses_start(case.slot, tick);
         assert!(refused(raised - 1), "{named}");
         assert!(!refused(raised), "{named}");
         match case.after {

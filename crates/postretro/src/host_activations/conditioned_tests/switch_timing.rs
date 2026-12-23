@@ -916,7 +916,8 @@ mod latched;
 mod lifecycle;
 #[path = "switch_timing_ordering.rs"]
 mod ordering;
-
+#[path = "switch_timing_refused.rs"]
+mod refused;
 #[path = "switch_timing_shipped.rs"]
 mod shipped;
 #[path = "switch_timing_speed.rs"]

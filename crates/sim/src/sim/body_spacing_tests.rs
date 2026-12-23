@@ -279,10 +279,12 @@ impl Rig {
             let Some(body) = crate::body_spacing::spaced_body(&registry, id) else {
                 continue;
             };
-            let capsule = crate::collision::CollisionCapsule::new(
-                body.radius,
-                body.half_extent - body.radius,
-            );
+            // An NPC may keep players off by more than its capsule.
+            let radius = registry
+                .get_component::<AgentComponent>(id)
+                .map_or(body.radius, |agent| agent.radius);
+            let capsule =
+                crate::collision::CollisionCapsule::new(radius, body.half_extent - radius);
             assert!(
                 !self.world.overlaps_static(body.centre, capsule),
                 "{id:?} is embedded at {:?}",
@@ -317,6 +319,62 @@ fn npc_distance() -> f32 {
 
 fn teammate_distance() -> f32 {
     min_body_distance(PLAYER_RADIUS, PLAYER_RADIUS)
+}
+
+/// An enemy that leans past its capsule keeps players off by its authored reach,
+/// both when a player walks into it and when it walks up to one. Its collision
+/// capsule stays the navigation agent's.
+#[test]
+fn an_authored_spacing_radius_sets_the_distance_and_no_collision_size() {
+    const REACH: f32 = 0.75;
+    let author = |rig: &Rig, npc: EntityId, reach: f32| {
+        let mut registry = rig.registry.borrow_mut();
+        let mut agent = registry
+            .get_component::<AgentComponent>(npc)
+            .unwrap()
+            .clone();
+        agent.authored_spacing_radius = Some(reach);
+        assert_eq!(agent.radius, NPC_RADIUS);
+        registry.set_component(npc, agent).unwrap();
+    };
+    let distance = min_body_distance(PLAYER_RADIUS, REACH);
+    assert!((distance - 1.05).abs() < 1.0e-6);
+
+    let mut rig = Rig::new(open_floor());
+    let player = rig.player(-3.0, 0.0);
+    let npc = rig.npc(0.0, 0.0);
+    author(&rig, npc, REACH);
+    rig.run(120, &[(player, walk(1.0, 0.0))]);
+    let pressed = rig.distance(player, npc);
+    assert!(
+        (distance - NPC_PRESS_DEPTH..=distance).contains(&pressed),
+        "pressed to {pressed} m"
+    );
+    // It gives way to the press at its own distance.
+    let before = rig.at(npc).x;
+    rig.run(60, &[(player, walk(1.0, 0.0))]);
+    let speed = (rig.at(npc).x - before) / (60.0 * DT);
+    assert!((0.8..=1.2).contains(&speed), "NPC at {speed} m/s");
+
+    let mut rig = Rig::new(open_floor());
+    let player = rig.player(0.0, 0.0);
+    let npc = rig.npc(-3.0, 0.0);
+    author(&rig, npc, REACH);
+    rig.chase = Some(player);
+    let stood = rig.at(player);
+    rig.run(240, &[]);
+    let chased = rig.distance(player, npc);
+    assert!(
+        (distance - 1.0e-3..distance + 0.1).contains(&chased),
+        "chased to {chased} m"
+    );
+    assert!(flat(rig.at(player) - stood).length() < 1.0e-3);
+
+    // Never less than the capsule.
+    author(&rig, npc, 0.1);
+    let registry = rig.registry.borrow();
+    let body = crate::body_spacing::spaced_body(&registry, npc).unwrap();
+    assert_eq!(body.radius, NPC_RADIUS);
 }
 
 // B1. The press itself reaches a little way in, which is what moves the NPC.

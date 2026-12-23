@@ -888,6 +888,7 @@ fn tick_impl(
             let shove = space_from_players(
                 collision,
                 &capsule,
+                agent.spacing_radius(),
                 position,
                 agent.ground,
                 &mut desired,
@@ -1111,6 +1112,7 @@ fn tick_impl(
         let spaced = space_from_players(
             collision,
             &capsule,
+            agent.spacing_radius(),
             position,
             agent.ground,
             &mut desired,
@@ -1159,7 +1161,7 @@ fn tick_impl(
         // attacks. A player merely in the way stays an obstacle to go round.
         let waiting_on_player = spaced.is_some()
             && as_near_as_players_allow(
-                agent.radius,
+                agent.spacing_radius(),
                 result.position,
                 destination,
                 arrival_radius,
@@ -1253,6 +1255,7 @@ fn move_without_path(
             let shove = space_from_players(
                 collision,
                 &capsule,
+                agent.spacing_radius(),
                 position,
                 agent.ground,
                 &mut desired,

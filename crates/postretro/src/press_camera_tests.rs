@@ -10,16 +10,17 @@ use postretro_physics::movement::body_spacing::{BodyKind, NearBodies, SpacedBody
 use postretro_physics::movement::{MovementInput, tick_with_immersion_and_armed};
 use postretro_render_cpu::near_dissolve::NEAR_DISSOLVE_WHOLE;
 
-const PLAYER_RADIUS: f32 = 0.2;
+pub(crate) const PLAYER_RADIUS: f32 = 0.2;
 const NPC_RADIUS: f32 = 0.35;
 /// How far a mesh reaches ahead of its capsule centre at rest, metres, measured
-/// on the dev models: the player rigs, and the deepest NPC.
+/// upright: the player rigs, and an NPC as deep as its capsule. Enemies that
+/// lean are measured in their own clips (`enemy_spacing_surface_tests`).
 const PLAYER_TORSO_DEPTH: f32 = 0.19;
 const NPC_TORSO_DEPTH: f32 = 0.36;
 
 /// The nearest a player gets to `other` by walking into it while it holds, as with
 /// its back to a wall: ground distance from the camera to its centre.
-fn nearest_press(other: SpacedBody) -> f32 {
+pub(crate) fn nearest_press(other: SpacedBody) -> f32 {
     let world = CollisionWorld::from_triangles_for_test(
         vec![
             Vec3::new(-50.0, 0.0, -50.0),

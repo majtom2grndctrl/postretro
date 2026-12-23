@@ -60,7 +60,7 @@ use postretro_foundation::{
     BRAIN_TARGET_DIED_INPUT, BRAIN_TARGET_DISTANCE_INPUT, BRAIN_TARGET_HOSTILE_INPUT,
     BRAIN_TARGET_REACHABLE_INPUT, BRAIN_TARGET_VISIBLE_INPUT, BRAIN_TIME_IN_ACTIVITY_MS_INPUT,
     BRAIN_TIME_SINCE_DAMAGE_MS_INPUT, BRAIN_TIME_SINCE_TARGET_VISIBLE_INPUT, BakedIr,
-    BehaviorActivityDescriptor, BehaviorGraphDescriptor, BehaviorGraphEnvelope,
+    BehaviorActivityDescriptor, BehaviorAiTuning, BehaviorGraphDescriptor, BehaviorGraphEnvelope,
     BehaviorLayerDescriptor, BehaviorSelectorEntry, BehaviorSelectorRow, BindingScope,
     BoundProgram, CANDIDATE_DAMAGE_DEALT_TO_ME_INPUT, CANDIDATE_DIED_INPUT,
     CANDIDATE_DISTANCE_INPUT, CANDIDATE_TIME_SINCE_DAMAGE_FROM_CANDIDATE_INPUT, CURRENT_IR_VERSION,
@@ -9539,7 +9539,10 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
     };
 
     BehaviorGraphDescriptor {
-        ai: Default::default(),
+        ai: BehaviorAiTuning {
+            spacing_radius: Some(0.75),
+            ..Default::default()
+        },
         knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
             rest_exits: Default::default(),

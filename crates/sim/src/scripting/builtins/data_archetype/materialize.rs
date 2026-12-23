@@ -230,11 +230,9 @@ pub(crate) fn attach_descriptor_components(
             .get_component::<postretro_entities::components::agent::AgentComponent>(id)
             .cloned()
         {
-            agent.knockback = descriptor
-                .behavior
-                .as_ref()
-                .expect("behavior seeded agent")
-                .knockback;
+            let behavior = descriptor.behavior.as_ref().expect("behavior seeded agent");
+            agent.knockback = behavior.knockback;
+            agent.authored_spacing_radius = behavior.ai.spacing_radius;
             let _ = registry.set_component(id, agent);
         }
 

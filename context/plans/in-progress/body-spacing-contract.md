@@ -16,7 +16,7 @@ Read at `a0228ea2`.
 8. **Who takes part.** Living NPCs and players in play. Not corpses, not `down` bodies, not bodies held in an inventory.
 9. **Bodies that start too close separate at a bounded speed**, through the sweep. Shared spawns and teleport arrivals resolve this way; telefrag stays a non-goal.
 10. **Height counts.** Bodies interact only while their vertical spans overlap. A catwalk player does not move the NPCs below. This also corrects today's NPC separation, which ignores height. No standing on heads: a body landing on another slides off.
-11. **Engine floor, not authored.** No descriptor field or map key. One function owns the distance, in `postretro-physics`; melee reach, standoffs and lunge stops read it.
+11. **Engine floor; an enemy may author its reach.** `behavior.spacingRadius` raises an NPC's radius for this distance alone, for a body that leans past its navigation capsule (owner, 2026-12-23, after a playtest: the mutant's face dissolved at the default). The 0.3 m stays unauthored. One function owns the distance, in `postretro-physics`; melee reach, standoffs and lunge stops read it.
 
 ## Invariants
 
@@ -71,6 +71,8 @@ Automated:
 - [x] C1. With still bodies, prediction and host agree: no correction in the relay harness.
 - [x] C2. Walking against a moving NPC under the dev lag profile: every correction smooths, none snaps.
 - [x] C3. Replay of an unchanged history reproduces the prediction exactly.
+- [x] B8. An authored `spacingRadius` sets the distance from both sides and changes no collision size. A contact attack it puts out of reach warns.
+- [x] B9. Every humanoid dev enemy, in each looping clip, keeps its head and torso outside the dissolve band against a camera pressed into it and facing it.
 
 Manual, owner:
 

@@ -2655,7 +2655,7 @@ Attach a `behavior` block to an entity descriptor to give it an enemy brain. The
 block is a **hierarchical behavior statechart**. Every graph uses one envelope:
 `{ initial, activities, transitions }`. The root adds graph-wide policy listed
 in [The block](#the-block): `moveSpeed`, `attacks`, `candidateFilter`,
-`retaliation`, `patrol`, and `engagementRadius`. A nested graph layer uses the
+`retaliation`, `patrol`, `engagementRadius`, and `spacingRadius`. A nested graph layer uses the
 envelope alone. The engine owns target selection, steering, combat spacing,
 damage, animation switching, and determinism. The graph owns its activities and
 guarded routes.
@@ -2783,10 +2783,45 @@ defineEntity({
 | `patrol` | `{ points, mode }` (optional) | Anchor-relative XZ route for `motion: "patrol"`. Required when an activity uses `"patrol"`. |
 | `attacks` | `Attack[]` (optional) | Attack handles from `defineAttack`. Omitted, the behavior has the attacks its actions, marks and rows reference; present, the list is exhaustive: a row to an unlisted attack is dropped with a log, and an action or mark naming one fails load. Each attack's declaration is either inline contact stats or a weapon reference. |
 | `engagementRadius` | `number` (optional) | Graph-wide combat-slot radius for non-attack activities. |
+| `spacingRadius` | `number` (optional) | How far the enemy's head and chest reach from its centre, in metres. Finite and `> 0`. Omitted, the navigation agent's radius applies. See [Keeping players out of a model](#keeping-players-out-of-a-model). |
 | `moveSpeed` | `number` | Locomotion speed in metres/sec for behavior graph movement, seeding the navigation agent. Finite and `> 0`. |
 | `tacticalRange` | `number` (optional) | Metres, default `100`; finite and `> 0`. An engaged enemy whose target is farther than this (horizontal distance) routes toward it under `chaseTarget`, `strafe` and `reposition` instead of claiming a combat slot, and claims slots again once the target is 10 m inside. A value below the archetype's largest attack standoff plus 10 m is raised to that, with a warning at load and on each reload. |
 | `awareness` | `{ fillMs?, drainMs? }` (optional) | How fast the enemy notices each candidate when it has no target. Awareness fills over `fillMs` (default `1000`) while it sees a candidate that passes its candidacy, drains over `drainMs` (default `2000`) otherwise, and full awareness targets that candidate. Each finite and `≥ 0`; `0` acts as one check. Checked at the enemy's decide rate, about every 67 ms in view, so shorter differences are not distinguishable. See [Noticing and tick rates](#noticing-and-tick-rates). |
 | `alwaysActive` | `boolean` (optional) | Default `false`. `true` keeps this archetype's enemies at full-rate AI whether or not a player can perceive them, so an unseen escort, race or scripted walker reaches its triggers on time. It costs full rate for those enemies only. A placed enemy's `always_active` map key (`0` or `1`) overrides it; enemies a spawner releases take this value. |
+
+### Keeping players out of a model
+
+Players and living enemies stop a short distance from each other: `0.3` m past
+the enemy's body radius, measured centre to centre on the ground. A player
+capsule wider than `0.3` m adds its own radius instead. By default the enemy's
+radius is the level's navigation agent (`0.4` m), which fits a character that
+stands upright. A hunched or bulky enemy reaches past it. A player pressing into
+one then sees its face break up, because the camera is almost touching it.
+
+Give such an enemy a `spacingRadius`: how far its head and chest reach from its
+centre while it stands and while it runs. Take the farther of the two, from the
+animated clips and not the rest pose, which is often upright. A little too much
+is better than too little.
+
+```ts
+behavior: {
+  // Its face runs 0.8 m ahead of its centre.
+  spacingRadius: 0.8,
+  // ...
+}
+```
+
+- **It is a circle.** Players also stop that far from the enemy's back and
+  sides, so a large value makes it harder to pass in a corridor.
+- **Leave out arms, weapons and lunges.** Those may reach the camera for a
+  moment, and break up there instead of showing their inside.
+- **Contact attacks must reach past it.** An attack lands only when its
+  `maxRange` is more than that whole distance. The engine warns of one that
+  falls short of `spacingRadius` + `0.3` when the enemy spawns, and again when
+  a script reload changes it.
+- **It changes nothing else.** Hitboxes, wall collision, navigation and the
+  space between enemies stay as they are. A value below the navigation agent's
+  radius has no effect. A live enemy keeps the value it spawned with.
 
 ### `candidate.*` inputs
 

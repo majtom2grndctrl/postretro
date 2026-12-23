@@ -13,6 +13,10 @@
 //!
 //! Run: cargo test --release -p postretro-renderer --lib text_shadow_checkpoint \
 //!        -- --ignored --nocapture --test-threads=1
+//! `text_shadow_scenarios` adds the brief's finished-cost screens, settled frames
+//! and moving damage numbers. Filter on `text_shadow_checkpoint::text_shadow_checkpoint`
+//! to run the checkpoint alone.
+//!
 //! See: context/lib/rendering_pipeline.md §12
 
 use std::time::{Duration, Instant};
@@ -373,5 +377,253 @@ fn text_shadow_checkpoint() {
              NOT a timestamp: an UPPER BOUND that includes driver and queue time"
         );
         report("submit until idle", &on, &off, |s| ms(s.ui) - idle);
+    }
+}
+
+// ---- Scenarios beyond the checkpoint (the brief's finished-cost screens) ----
+
+/// The widest style the limits allow, at 4K's UI scale of 3.
+const WIDEST: UiTextShadow = UiTextShadow {
+    color: [0.0, 0.0, 0.0, 0.9],
+    outline: 24.0,
+    blur: 96.0,
+    offset: [0.0, 0.0],
+    strength: 4.0,
+};
+
+#[derive(Clone, Copy)]
+enum Screen {
+    /// The 40-letter HUD screen.
+    Hud40,
+    /// 1,000 letters in 20 rows of 50, a long mission tracker.
+    Tracker1000,
+    /// 300 different letter-and-size pairs, so none shares a mask.
+    Distinct300,
+    /// 30 damage numbers drifting upward, five changing value each frame.
+    Damage,
+}
+
+impl Screen {
+    fn texts(self, size_base: f32, step: u32, shadow: Option<UiTextShadow>) -> Vec<UiText> {
+        let line = |content: String, x: f32, y: f32, size: f32| UiText {
+            shadow,
+            ..text(&content, [x, y], size)
+        };
+        let printable: Vec<char> = ('!'..='~').collect();
+        match self {
+            Screen::Hud40 => LETTERS
+                .iter()
+                .enumerate()
+                .map(|(row, s)| line((*s).into(), 120.0, 120.0 + 90.0 * row as f32, size_base))
+                .collect(),
+            Screen::Tracker1000 => (0..20)
+                .map(|row| {
+                    let s: String = (0..50)
+                        .map(|c| printable[(row * 50 + c) % printable.len()])
+                        .collect();
+                    line(s, 120.0, 60.0 + 100.0 * row as f32, size_base)
+                })
+                .collect(),
+            Screen::Distinct300 => (0..6)
+                .map(|row| {
+                    let s: String = printable.iter().skip(row % 2 * 40).take(50).collect();
+                    line(
+                        s,
+                        60.0,
+                        100.0 + 300.0 * row as f32,
+                        size_base + 4.0 * row as f32,
+                    )
+                })
+                .collect(),
+            Screen::Damage => (0..30u32)
+                .map(|i| {
+                    let value = if i < 5 {
+                        100 + (step * 7 + i * 13) % 900
+                    } else {
+                        100 + i * 29
+                    };
+                    let x = 200.0 + 340.0 * (i % 10) as f32;
+                    let y = 1500.0 - 400.0 * (i / 10) as f32 - (step % 60) as f32 * 3.25;
+                    line(value.to_string(), x, y, size_base)
+                })
+                .collect(),
+        }
+    }
+}
+
+impl Bench {
+    fn draw(&mut self, pass: &mut UiPass, texts: Vec<UiText>) -> (Sample, u32, u32) {
+        let layers = [layer(texts.into_iter().map(Item::Text).collect())];
+        let white = pass.white_bind_group().clone();
+        let images = super::UiImageRegistry::default();
+        let composition = UiComposition::from_layer_draws(&layers, &white, &images);
+        let uploads = UploadQueue::new(&self.ctx.device, self.ctx.queue.clone(), true);
+        let mut encoder = self.ctx.device.create_command_encoder(&Default::default());
+        let timestamps = self.timestamps.as_ref().expect("timestamps");
+        let writes = UiPassTimestamps {
+            shadow_masks: Some(timestamps.writes(0)),
+            ui: Some(timestamps.writes(2)),
+        };
+        let start = Instant::now();
+        let stats = pass.encode(
+            &mut self.font_system,
+            &self.ctx.device,
+            &uploads,
+            &mut encoder,
+            &self.view,
+            VIEWPORT,
+            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            &composition,
+            writes,
+        );
+        let encode = start.elapsed();
+        let built = stats.shadow_masks_built;
+        timestamps.resolve(&mut encoder, built > 0);
+        let start = Instant::now();
+        uploads.submit([encoder.finish()]);
+        let finish_and_submit = start.elapsed();
+        wait_idle(&self.ctx);
+        pass.mark_submitted();
+        let (masks, ui) = timestamps.read(&self.ctx, built > 0);
+        let sample = Sample {
+            encode,
+            finish_and_submit,
+            masks,
+            ui,
+        };
+        (sample, built, stats.spans_prepared as u32)
+    }
+}
+
+fn line_out(name: &str, on: &[Sample], off: &[Sample], built: &[u32]) {
+    let mut built = built.to_vec();
+    built.sort_unstable();
+    println!(
+        "== {name}: {} samples per arm, masks built per frame {}..{}",
+        on.len(),
+        built[0],
+        built[built.len() - 1]
+    );
+    report("CPU encode+finish+submit", on, off, |s| {
+        ms(s.encode + s.finish_and_submit)
+    });
+    report("GPU mask passes", on, off, |s| ms(s.masks));
+    report("GPU mask passes + UI pass", on, off, |s| ms(s.masks + s.ui));
+}
+
+#[test]
+#[ignore = "measurement: finished-screen shadow costs, on against off"]
+fn text_shadow_scenarios() {
+    let Some(ctx) = try_init_gpu_with_features(wgpu::Features::TIMESTAMP_QUERY) else {
+        return;
+    };
+    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+    let target = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("Shadow scenario target"),
+        size: wgpu::Extent3d {
+            width: VIEWPORT[0],
+            height: VIEWPORT[1],
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let mut bench = Bench {
+        timestamps: Some(Timestamps::new(&ctx)),
+        view: target.create_view(&Default::default()),
+        ctx,
+        font_system: postretro_ui::text::build_font_system(),
+        font_size: HUD_SIZE,
+    };
+
+    // First frame: every letter new.
+    let first = [
+        ("first frame, 40 letters, default", Screen::Hud40, SHADOW),
+        (
+            "first frame, 1000 letters, default",
+            Screen::Tracker1000,
+            SHADOW,
+        ),
+        (
+            "first frame, 300 distinct, default",
+            Screen::Distinct300,
+            SHADOW,
+        ),
+        (
+            "first frame, 300 distinct, widest",
+            Screen::Distinct300,
+            WIDEST,
+        ),
+    ];
+    for (name, screen, style) in first {
+        let (mut on, mut off, mut built) = (Vec::new(), Vec::new(), Vec::new());
+        let mut size = HUD_SIZE;
+        // A screen of 300 distinct letters fills the atlas in a few frames, so
+        // each of its samples takes a fresh pass, warmed by the 40-letter screen.
+        let fresh = matches!(screen, Screen::Distinct300);
+        let (passes, rounds, warmup) = if fresh {
+            (30, 1, 0)
+        } else {
+            (PASSES, WARMUP_ROUNDS + 5, WARMUP_ROUNDS)
+        };
+        for index in 0..passes {
+            let mut pass = UiPass::new(&bench.ctx.device, &bench.ctx.queue, format);
+            for round in 0..rounds {
+                let mut arm = |bench: &mut Bench, shadow: Option<UiTextShadow>| {
+                    size += SIZE_NUDGE;
+                    if fresh {
+                        pass = UiPass::new(&bench.ctx.device, &bench.ctx.queue, format);
+                        size += SIZE_NUDGE;
+                        bench.draw(&mut pass, Screen::Hud40.texts(size + 40.0, 0, shadow));
+                    }
+                    bench.draw(&mut pass, screen.texts(size, 0, shadow))
+                };
+                let (a, b) = if (round + index) % 2 == 0 {
+                    let a = arm(&mut bench, Some(style));
+                    (a, arm(&mut bench, None))
+                } else {
+                    let b = arm(&mut bench, None);
+                    (arm(&mut bench, Some(style)), b)
+                };
+                if round >= warmup {
+                    on.push(a.0);
+                    built.push(a.1);
+                    off.push(b.0);
+                }
+            }
+        }
+        line_out(name, &on, &off, &built);
+    }
+
+    // Settled and moving screens: one pass per arm, so each keeps its cache.
+    let running = [
+        ("settled, 40 letters", Screen::Hud40, false),
+        ("settled, 1000 letters", Screen::Tracker1000, false),
+        ("damage numbers moving", Screen::Damage, true),
+    ];
+    for (name, screen, moves) in running {
+        let mut with = UiPass::new(&bench.ctx.device, &bench.ctx.queue, format);
+        let mut without = UiPass::new(&bench.ctx.device, &bench.ctx.queue, format);
+        let (mut on, mut off, mut built, mut spans) = (Vec::new(), Vec::new(), Vec::new(), 0u32);
+        for frame in 0..320u32 {
+            let step = if moves { frame } else { 0 };
+            let a = bench.draw(&mut with, screen.texts(HUD_SIZE, step, Some(SHADOW)));
+            let b = bench.draw(&mut without, screen.texts(HUD_SIZE, step, None));
+            if frame >= 20 {
+                on.push(a.0);
+                off.push(b.0);
+                built.push(a.1);
+                spans += a.2;
+            }
+        }
+        line_out(name, &on, &off, &built);
+        println!(
+            "  text spans prepared per frame          {:.2}",
+            f64::from(spans) / on.len() as f64
+        );
     }
 }

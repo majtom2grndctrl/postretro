@@ -93,3 +93,38 @@ On an idle machine, with no build, bake or engine running:
 `cargo test --release -p postretro-renderer --lib text_shadow_checkpoint -- --ignored --nocapture --test-threads=1`
 
 It draws 40 letters at 4K HUD size with the shadow on and off. Each repeat nudges the font size, so no letter was seen before, and pipelines are warm. It prints median added CPU time and median added GPU time for the mask passes and the UI pass. It names its timing source, so an upper bound is never read as a timestamp. Record the GPU clock beside the result. On the Mac, confirm a submit-and-wait figure near the limit with an Instruments trace (`rendering_pipeline.md` §12).
+
+## Windows measurements, 2026-12-23
+
+Intel(R) Core(TM) i5-9400F CPU @ 2.90GHz, GeForce GTX 1660 SUPER (Vulkan, driver 621.47), Balanced power plan, `--release`, idle machine. Times are what the shadow adds, as medians of on minus off.
+
+**AC 34, the checkpoint: on the 1 ms CPU limit, not clearly under it.** GPU is far under (about 0.08 ms).
+
+| 40 new letters, CPU encode + finish + submit | Added |
+|---|---|
+| Checkpoint test, six runs on this branch merged with `main` and `claude/confident-lovelace-7xhq5e` | 0.92 to 1.00 ms |
+| Scenario test's 40-letter screen, three runs on the same merge | 1.00 to 1.05 ms |
+| Both, one run each on this branch alone | 0.97 and 0.99 ms |
+
+The p90 runs about 1.08 to 1.28 ms. About 0.6 ms of the encode is rasterizing the letters. Whether this passes is the owner's call.
+
+**AC 35, finished costs** (`text_shadow_scenarios`, this branch alone, one run; three runs on the merge agree). The surfaces of tasks 2 to 5 are not built, so the widest style is passed to the renderer directly.
+
+| First frame, every letter new | Masks built | CPU | GPU, mask and UI passes |
+|---|---|---|---|
+| 40 letters, default | 40 | 0.99 ms | 0.08 ms |
+| 1,000 letters, default | 94 | 2.36 ms | 0.31 ms |
+| 300 distinct, default | 294 | 8.13 ms | 0.58 ms |
+| 300 distinct, outline 24 and blur 96 device px | 294 | 7.93 ms | 7.89 ms |
+
+| Later frames, no masks built | CPU | GPU |
+|---|---|---|
+| 40 letters, unchanged | under 0.01 ms | 0.04 ms |
+| 1,000 letters, unchanged | under 0.01 ms | 0.19 ms (0.16 to 0.42 on the merge) |
+| 30 damage numbers moving | 0.02 ms | 0.02 ms |
+
+GPU clock while busy had a median of 570 MHz in the last run (300 to 1530), and 435 to 1200 MHz on the merge, because each frame waits for the GPU. Read the small GPU figures as rough. It was not recorded for the six checkpoint runs.
+
+In engine, on the merge's dev build, standing in `movement-feel` with its few bare labels, shadows on and off gave the same UI CPU time (0.12 ms) and UI pass time (0.02 ms).
+
+Not measured: atlas memory, AC 33's steady combat, and the Mac.

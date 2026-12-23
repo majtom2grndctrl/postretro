@@ -9,11 +9,22 @@ Read from source, not run.
 - `record_ui_layer` hands `UiPass::encode` the frame's encoder before the UI pass opens, so mask passes can precede it in the same submit.
 - UI shapes and text already record as one ordered command stream, so a shadow batch before each text span needs no pass split.
 - UI text tests depth `LessEqual` and does not write it, so order within a layer follows submission.
-- `SubpixelBin` has four steps per axis: up to 16 masks per glyph for text that drifts, unless shadows snap.
+- glyphon samples its atlas with nearest filtering, so it keeps up to 16 bitmaps per drifting glyph. An engine-owned atlas can keep one and sample it linearly.
 - Letters rasterize on the CPU once more, for the mask. glyphon's copy cannot be read back.
 
 ## GPU cost estimate
 Arithmetic, not measurement. Forty 72×80 masks are 0.23 M texels. At about 150 samples each for both blur axes and the outline, that is 35 M fetches, well under 1 ms on the target cards. The widest blur at 4K grows a tile past 300 px a side and its kernel past 250 taps, over a billion fetches for the same forty: a hitch unless wide blurs drop resolution.
+
+## Outline: distance, and subpixel position
+From the direction review's offline mock-up, not the engine: an 18 px "8" with a 1 px outline, left against right outline darkness across subpixel positions.
+
+| Method | Range of left/right ratio |
+|---|---|
+| Snapped to whole pixels | 0.15 to 4.7 |
+| One mask, linear sampling | 0.81 to 1.25 |
+| Exact outline at each position | 0.76 to 1.38 |
+
+A finished outline built by sampling a disk costs about 1,900 samples per texel at outline 8 and 4K. A distance build in two axis passes costs about 100 and can share the blur's passes. Distance should also survive reduced resolution better than a finished edge; not tested.
 
 ## Per glyph against per string
 An offline mock-up drew JetBrains Mono at 36 px over repo textures: outline 1, Gaussian sigma 2 logical px, scale 2, linear blending. Overlapping per-glyph shadows with source-over, against blurring the whole string, differed by 1.5 of 255 on average where they differed at all, and 21 at most. They looked the same by eye. The outline did most of the work. This is not an engine frame.
@@ -35,6 +46,9 @@ Forty new HUD glyphs at 4K take about 8.5 ms with the row kernel: half a 60 Hz f
 - **CPU masks through glyphon's `CustomGlyph`.** No engine atlas or draw path. But builds must stream or take a per-frame budget, so shadows arrive late: about nine frames for forty 4K glyphs at 1 ms a frame. glyphon keys custom glyphs by a 16-bit id, panics when atlas growth cannot re-request one, and fails a whole span, letters included, when its atlas fills. A later area's custom glyphs also draw over an earlier area's letters.
 - **Offset copies of the text.** No masks, gives an outline or hard shadow only. Overlaps show under translucent colors.
 - **SDF font.** Cheap shadows at any size, but replaces glyphon's shaping-to-atlas path.
+- **Distance for the blur too.** One channel, but the falloff is not a CSS-style blur.
+- **A per-frame build limit.** Bounds the worst frame, but shadows land after their text. The owner rejected visible text changes.
+- **A worker thread.** The same late arrival, unless new text waits for its shadow.
 
 ## Surface
 ```typescript

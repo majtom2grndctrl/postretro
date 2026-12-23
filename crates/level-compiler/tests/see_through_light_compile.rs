@@ -648,10 +648,45 @@ fn a_grate_catwalk_is_walkable_and_a_path_crosses_it() {
     assert!(path(&[]).is_none(), "nothing else joins the platforms");
 }
 
-// 4 units is thinner than a nav cell and straddles no column centre here.
+/// Whether the navmesh joins the regions holding two points, in engine metres.
+fn joined(section: &NavMeshSection, from: Vec3, to: Vec3) -> bool {
+    let region_at = |point: Vec3| {
+        let column = |at: f32, origin: f32| ((at - origin) / section.cell_size) as u32;
+        let (x, z) = (
+            column(point.x, section.origin[0]),
+            column(point.z, section.origin[2]),
+        );
+        section
+            .regions
+            .iter()
+            .position(|r| (r.x0..r.x1).contains(&x) && (r.z0..r.z1).contains(&z))
+            .expect("the point stands on the navmesh") as u32
+    };
+    let (from, to) = (region_at(from), region_at(to));
+    let mut reached = vec![from];
+    let mut next = 0;
+    while let Some(&region) = reached.get(next) {
+        next += 1;
+        for portal in &section.portals {
+            for (a, b) in [
+                (portal.region_a, portal.region_b),
+                (portal.region_b, portal.region_a),
+            ] {
+                if a == region && !reached.contains(&b) {
+                    reached.push(b);
+                }
+            }
+        }
+    }
+    reached.contains(&to)
+}
+
+// 4 units is thinner than a nav cell and straddles no column centre here. The
+// joined regions are the claim, not `find_path`, whose corner clearance fails
+// at the free end of an opaque wall in this room too.
 #[test]
-fn a_full_height_pane_blocks_a_route_except_through_a_gap_beside_it() {
-    let path = |thickness: i32, north: i32| {
+fn a_full_height_pane_parts_the_navmesh_except_at_a_gap_beside_it() {
+    let bake = |thickness: i32, north: i32| {
         let half = thickness / 2;
         let mut world = shell([-128, -128, 0], [128, 128, 128]);
         world.push(box_brush([-half, -128, 0], [half, north, 128], PANE));
@@ -659,29 +694,29 @@ fn a_full_height_pane_blocks_a_route_except_through_a_gap_beside_it() {
             + &entity("player_spawn", "\"origin\" \"-96 0 32\"\n", &[])
             + &light("64 0 112", "");
         let level = compile(&map, &materials(Panels::SeeThrough), &[]);
-        let section = NavMeshSection::from_bytes(level.bake.section(SectionId::NavMesh)).unwrap();
-        find_path(
-            &NavGraph::from_section(&section),
-            engine([-88.0, -64.0, 1.0]),
-            engine([88.0, -64.0, 1.0]),
-        )
+        NavMeshSection::from_bytes(level.bake.section(SectionId::NavMesh)).unwrap()
     };
+    let ends = [engine([-88.0, -64.0, 1.0]), engine([88.0, -64.0, 1.0])];
     for thickness in [4, 16] {
         // The gap runs from y = 32 to the north wall.
-        let round = path(thickness, 32).expect("the gap is open");
-        let north = round.iter().map(|point| -point.x / UNIT);
+        let section = bake(thickness, 32);
+        assert!(joined(&section, ends[0], ends[1]), "the gap is open");
+        // Map north is engine -x, and the pane stands at engine z = 0.
+        let edge = |cell: u32, axis: usize| section.origin[axis] + cell as f32 * section.cell_size;
+        for region in &section.regions {
+            let over_the_line = edge(region.z0, 2) < 0.0 && edge(region.z1, 2) > 0.0;
+            assert!(
+                !over_the_line || edge(region.x1, 0) <= -32.0 * UNIT,
+                "{thickness} units thick: a region runs through the pane: {region:?}"
+            );
+        }
+
         assert!(
-            north.fold(f32::MIN, f32::max) > 32.0,
-            "{thickness} units thick: the path runs through the pane: {:?}",
-            round.to_vec()
-        );
-        assert!(
-            path(thickness, 128).is_none(),
+            !joined(&bake(thickness, 128), ends[0], ends[1]),
             "{thickness} units thick: the pane parts the room"
         );
     }
 }
-
 #[test]
 fn a_see_through_area_light_lights_the_wall_it_faces() {
     const GLOW: &str = "bounce/glow";

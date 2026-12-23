@@ -113,6 +113,9 @@ pub struct ProjectileLight {
     /// Distance-attenuation model. Defaults to [`FalloffKind::Linear`].
     #[serde(default = "default_projectile_light_falloff_model")]
     pub falloff_model: FalloffKind,
+    /// Opt into the same brightness pulse as flickering model emission.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flicker: bool,
 }
 
 /// Descriptor-owned transient point light spawned at a projectile contact.

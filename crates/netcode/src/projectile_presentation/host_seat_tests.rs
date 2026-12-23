@@ -249,6 +249,7 @@ impl HostSeatRig {
             intensity: 2.5,
             falloff_range: 6.0,
             falloff_model: postretro_foundation::FalloffKind::InverseSquared,
+            flicker: false,
         });
         projectile.visual.impact_light = Some(impact_light());
         Self::new(

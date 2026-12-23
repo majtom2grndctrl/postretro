@@ -71,11 +71,12 @@ struct CameraUniforms {
 // The layout `build_material_bind_group` produces. Every slot reads through
 // the model's sampler at the mesh UV; `skinned_mesh_material.wgsl` reads them.
 // The uniform is the world `MaterialUniform`'s 32 bytes; a model reads its
-// shininess (the exponent without `_p`) and glow strength, never Surface Depth.
+// shininess and glow settings. Models never read Surface Depth.
 struct SkinnedMaterialUniform {
     shininess: f32,
     emissive_strength: f32,
-    _surface_depth_band: vec2<f32>,
+    emissive_flicker: u32,
+    _pad: u32,
     _surface_depth: vec4<f32>,
 };
 @group(1) @binding(0) var base_texture: texture_2d<f32>;

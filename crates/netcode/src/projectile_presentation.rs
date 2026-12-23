@@ -7,7 +7,7 @@ use std::collections::{BTreeSet, HashMap};
 use glam::Vec3;
 use postretro_combat_model::ShotId;
 use postretro_entities::components::billboard_emitter::{BillboardEmitterComponent, LifetimeCurve};
-use postretro_entities::components::light::{LightComponent, LightKind};
+use postretro_entities::components::light::LightComponent;
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::components::projectile::ProjectileComponent;
 use postretro_entities::components::sprite_visual::SpriteVisual;
@@ -893,25 +893,7 @@ pub(super) fn attach_projectile_visual_components(
             .get_component::<Transform>(id)
             .map(|transform| transform.position.to_array())
             .unwrap_or([0.0; 3]);
-        let _ = registry.set_component(
-            id,
-            LightComponent {
-                origin,
-                light_type: LightKind::Point,
-                intensity: light.intensity,
-                color: light.color,
-                falloff_model: light.falloff_model,
-                falloff_range: light.falloff_range,
-                cone_angle_inner: None,
-                cone_angle_outer: None,
-                cone_direction: None,
-                is_dynamic: true,
-                animated_slot: None,
-                follow_transform: true,
-                carrier: None,
-                animation: None,
-            },
-        );
+        let _ = registry.set_component(id, LightComponent::for_projectile(origin, light));
     }
 
     // This state is presentation-local: the body cadence comes from shared
@@ -2335,6 +2317,7 @@ mod tests {
             intensity: 2.5,
             falloff_range: 6.0,
             falloff_model: postretro_foundation::FalloffKind::InverseSquared,
+            flicker: false,
         });
         projectile.visual.impact_light = Some(ProjectileImpactLight {
             color: [0.55, 0.85, 1.0],

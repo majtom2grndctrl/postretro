@@ -6,7 +6,6 @@ use super::material_plan::build_material_bind_group_with_plan;
 use super::mesh_pass::{MeshPass, ModelAnimationData};
 use super::*;
 use crate::render::GpuDevice;
-use postretro_render_cpu::material_plan::model_material_uniform_plan;
 use postretro_render_cpu::texture_prep::{PreparedModelMaterials, prepare_model_materials};
 
 impl Renderer {
@@ -376,7 +375,7 @@ pub(in crate::render) fn build_model_entry(
         .iter()
         .map(|prepared| upload_prepared_texture(device, queue, prepared))
         .collect();
-    // One bind group per distinct (key, glow strength) material, parallel to
+    // One bind group per distinct bundle and glow setting, parallel to
     // `plan.materials`, so each submesh draw indexes into it.
     let mut material_uniforms = Vec::with_capacity(plan.materials.len());
     let material_bind_groups: Vec<wgpu::BindGroup> = plan
@@ -397,7 +396,7 @@ pub(in crate::render) fn build_model_entry(
                 bind.texture_bgl,
                 tex,
                 &character_model_sampler,
-                model_material_uniform_plan(material.emissive_strength),
+                material.uniform_plan(),
                 bind.surface_depth_quality,
                 &format!(
                     "Skinned Model Material {key_hex} glow {}",

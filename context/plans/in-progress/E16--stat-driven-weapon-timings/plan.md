@@ -85,7 +85,7 @@ The integrating executor owns shared contracts, seams, tests run and commits. Wo
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | First slice, as the brief names it: declared durations alone, with no `weaponSpeed` anywhere. Add the declaration fields, make the host mirror time from them, and run the `coop--host-switch-timing` harness with the host's `lowerMs` and `raiseMs` forced to differ from the client's. | integrating executor | — | |
+| 1 | First slice, as the brief names it: declared durations alone, with no `weaponSpeed` anywhere. Add the declaration fields, make the host mirror time from them, and run the `coop--host-switch-timing` harness with the host's `lowerMs` and `raiseMs` forced to differ from the client's. | integrating executor | — | done: `switch_timing_declared` (5 tests) and the existing switch harness green; the premise holds, see *First slice result* |
 | 2 | The latch, still without speeds: baselines through `effective()`; durations passed into each lower and raise begin; the latched raise on `Inventory` and the NPC switch record, with its discards; the raise's share of the cooldown (P15); the equip pass returning its pair; the one function the shipped send and the harness share. Rows 6, 9, 10, 16–20 in their speed-free form. | sim worker | 1 | |
 | 3 | Authoring surface: the descriptor block, both parsers, bounds on `lowerMs` and `raiseMs`, SDK lowering and generated types, expression checks and messages, the NPC `reload` warning. Row 2. | authoring worker | 1 | |
 | 4 | Speeds and composition, each in its own module: the evaluator, a host-only component on the wielder, the tick-start step, the on-demand sites (spawn, seat bind, respawn, seed write), the hot-reload pass, the composition function. Rows 3 and 5 (table). | evaluator worker | 3 | |
@@ -93,5 +93,9 @@ The integrating executor owns shared contracts, seams, tests run and commits. Wo
 | 6 | Delivery and agreement: `weapon_switch_speed` in the payload, epoch 21, the client composing at the press, and every co-op and lifecycle row on the harness. Rows 12–24. | co-op worker | 5 | |
 | 7 | Measure control bytes per second and the tick-start step, and report both. Row 25. | measurement worker | 6 | |
 | 8 | `docs/scripting-reference.md`: `components.weaponSpeed` and the weapon timing baselines. Row 27. | docs worker | 5 | |
+
+## First slice result
+
+The host drops its own numbers at every site without disturbing a pinned ordering. Beyond the new tests, the whole `switch_timing` suite ran three times with the host's lower and raise forced to 0, 1 and 1500 ms through a throwaway switch, not committed: 38 of 39 tests held each time. The other, `conditioned_switch_during_raise_starts_a_fresh_lower_and_replaces_the_raise_gate`, copies the host's rows onto the client itself, so its client was retimed too and its hardcoded ticks moved; the host followed the client there as well.
 
 `context/lib` changes at landing: `entity_model.md` §Components, `scripting.md` §11, `networking.md` (§What gates, §Remote equip follows client ticks, §Version gates).

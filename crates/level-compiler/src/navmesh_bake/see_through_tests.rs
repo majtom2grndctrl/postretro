@@ -2,6 +2,8 @@
 // what one can walk on, under or over stays walkable.
 // See: context/lib/build_pipeline.md §Navigation bake
 
+use std::collections::BTreeSet;
+
 use glam::{DVec3, Vec3};
 use postretro_level_format::navmesh::NavMeshSection;
 use postretro_sim::nav::{NavGraph, find_path};
@@ -11,9 +13,13 @@ use super::stage::stage_key;
 use super::tests::{ceiling_quad, floor_quad, geo_from_triangles, no_erode_params};
 use super::{bake_navmesh_with_movers, see_through_hulls};
 use crate::cache::CacheKey;
+use crate::geometry_utils::split_polygon;
 use crate::map_data::{BrushPlane, BrushVolume, NavParams};
 
 type Triangle = [[f32; 3]; 3];
+
+/// Map units to metres.
+const UNIT: f64 = 0.0254;
 
 /// The room's floor and ceiling: 4 m square, 3 m tall. Sixteen columns each
 /// way, their centres at 0.125 m and every 0.25 m on.
@@ -44,15 +50,98 @@ fn route(section: &NavMeshSection, from: [f32; 3], to: [f32; 3]) -> Option<Vec<V
     find_path(&graph, Vec3::from_array(from), Vec3::from_array(to)).map(|path| path.to_vec())
 }
 
-/// Whether a region on floor level `floor` covers world `(x, z)`.
-fn covers(section: &NavMeshSection, x: f32, z: f32, floor: f32) -> bool {
+/// The region on floor level `floor` covering world `(x, z)`.
+fn region_over(section: &NavMeshSection, x: f32, z: f32, floor: f32) -> Option<usize> {
     let cell_x = (x - section.origin[0]) / section.cell_size;
     let cell_z = (z - section.origin[2]) / section.cell_size;
-    section.regions.iter().any(|region| {
+    section.regions.iter().position(|region| {
         (region.x0 as f32..region.x1 as f32).contains(&cell_x)
             && (region.z0 as f32..region.z1 as f32).contains(&cell_z)
             && (region.floor_y_min - floor).abs() < 0.01
     })
+}
+
+fn covers(section: &NavMeshSection, x: f32, z: f32, floor: f32) -> bool {
+    region_over(section, x, z, floor).is_some()
+}
+
+/// Whether portals lead from the region at `from` to the one at `to`. Unlike a
+/// path search, it asks nothing of the corners between them.
+fn joined(section: &NavMeshSection, from: DVec3, to: DVec3) -> bool {
+    let [from, to] = [from, to].map(|at| {
+        let at = at.as_vec3();
+        region_over(section, at.x, at.z, at.y).expect("a region covers the point")
+    });
+    let mut reached = BTreeSet::from([from]);
+    loop {
+        let before = reached.len();
+        for portal in &section.portals {
+            let ends = [portal.region_a as usize, portal.region_b as usize];
+            if ends.iter().any(|end| reached.contains(end)) {
+                reached.extend(ends);
+            }
+        }
+        if reached.len() == before {
+            return reached.contains(&to);
+        }
+    }
+}
+
+/// An upright wall in a room `side` metres square and 3 m tall, running from
+/// `start` along the level direction `along` between two distances from it, and
+/// reaching `half` to each side.
+fn turned_wall(
+    side: f64,
+    start: DVec3,
+    along: DVec3,
+    [from, to]: [f64; 2],
+    half: f64,
+) -> BrushVolume {
+    let across = along.cross(DVec3::Y);
+    let mut wall = hull([0.0; 3], [side, 3.0, side]);
+    for (normal, reach) in [
+        (along, to),
+        (-along, -from),
+        (across, half),
+        (-across, half),
+    ] {
+        wall.planes.push(BrushPlane {
+            normal,
+            distance: normal.dot(start) + reach,
+        });
+    }
+    wall
+}
+
+/// The floor opaque `walls` leave of a room `side` metres square.
+fn floor_beside(side: f64, walls: &[BrushVolume]) -> Vec<Triangle> {
+    let mut pieces = vec![vec![
+        DVec3::ZERO,
+        DVec3::new(0.0, 0.0, side),
+        DVec3::new(side, 0.0, side),
+        DVec3::new(side, 0.0, 0.0),
+    ]];
+    for wall in walls {
+        let mut outside = Vec::new();
+        for piece in pieces {
+            let mut rest = Some(piece);
+            for plane in wall.planes.iter().filter(|plane| plane.normal.y == 0.0) {
+                let Some(piece) = rest else { break };
+                let (front, back) = split_polygon(&piece, plane.normal, plane.distance, 1.0e-9);
+                outside.extend(front);
+                rest = back;
+            }
+        }
+        pieces = outside;
+    }
+    pieces
+        .iter()
+        .flat_map(|piece| {
+            piece[1..]
+                .windows(2)
+                .map(move |pair| [piece[0], pair[0], pair[1]].map(|at| at.as_vec3().to_array()))
+        })
+        .collect()
 }
 
 /// A pane across x = 2, by its extents along x. No column centre lies in the
@@ -130,9 +219,6 @@ fn a_diagonal_pane_drops_one_column_a_row_and_leaves_no_route() {
         assert_eq!(route(&section, [3.5, 0.0, 0.5], [0.5, 0.0, 3.5]), None);
     }
 }
-
-/// Map units to metres.
-const UNIT: f64 = 0.0254;
 
 // A wall 16 units thick with a doorway, against its opaque twin, whose floor
 // stops at its faces. 64 units is 6.5 columns, so where the grid falls decides
@@ -224,6 +310,129 @@ fn a_thin_raised_grate_keeps_its_top_up_a_step() {
     assert!(!covers(&section, 2.6, 2.1, 0.0), "not the floor under it");
     assert!(route(&section, [0.5, 0.0, 2.0], [2.6, top as f32, 2.0]).is_some());
 }
+
+// The slabs meet over a line of column centres, inside neither. The floor under
+// that line stayed, and sank its columns out of the walkway.
+#[test]
+fn two_raised_slabs_meeting_on_a_line_of_column_centres_carry_one_walkway() {
+    let [under, top, wide] = [16.0, 24.0, 96.0].map(|units| units * UNIT);
+    let [start, joint, end] = [32.0, 72.0, 112.0].map(|units| units * UNIT);
+    let triangles = [
+        floor_quad(0.0, 0.0, (160.0 * UNIT) as f32, wide as f32, 0.0),
+        ceiling_quad(start as f32, 0.0, end as f32, wide as f32, under as f32),
+        floor_quad(start as f32, 0.0, end as f32, wide as f32, top as f32),
+    ]
+    .concat();
+    let params = NavParams {
+        step_height: 0.5,
+        cell_size: (16.0 * UNIT) as f32,
+        ..no_erode_params()
+    };
+    let slab = |x0: f64, x1: f64| hull([x0, under, 0.0], [x1, top, wide]);
+    let split = bake_with(&triangles, &[slab(start, joint), slab(joint, end)], &params);
+    let at = |x: f64| DVec3::new(x * UNIT, top, 40.0 * UNIT);
+    assert!(joined(&split, at(40.0), at(104.0)));
+    assert_eq!(split, bake_with(&triangles, &[slab(start, end)], &params));
+}
+
+// Both doorway edges lie on lines of column centres. Rounded to f32, a centre
+// falls a few nanometres inside the wall.
+#[test]
+fn a_doorway_with_its_edges_on_lines_of_column_centres_keeps_its_width() {
+    let params = NavParams {
+        agent_radius: 0.4,
+        step_height: 0.5,
+        cell_size: (16.0 * UNIT) as f32,
+        ..no_erode_params()
+    };
+    let [x0, x1, z0, z1, side] = [100.0, 116.0, 88.0, 168.0, 256.0].map(|units| units * UNIT);
+    let walls = [
+        hull([x0, 0.0, 0.0], [x1, 3.0, z0]),
+        hull([x0, 0.0, z1], [x1, 3.0, side]),
+    ];
+    let glass = bake_with(&floor_beside(side, &[]), &walls, &params);
+    let at = |x: f64| DVec3::new(x * UNIT, 0.0, 120.0 * UNIT);
+    assert!(joined(&glass, at(40.0), at(168.0)));
+    assert_eq!(glass, bake_with(&floor_beside(side, &walls), &[], &params));
+}
+
+// A turned jamb's corner can stand between two column centres and cover
+// neither. An opaque one costs those columns nothing.
+#[test]
+fn a_turned_glass_doorway_bakes_what_an_opaque_one_does() {
+    let params = NavParams {
+        agent_radius: 0.4,
+        step_height: 0.5,
+        ..no_erode_params()
+    };
+    let side = 8.0;
+    let half_door = 36.0 * UNIT;
+    let placements = [
+        (30.0_f64, [4.17, 4.08]),
+        (30.0, [4.17, 4.05]),
+        (30.0, [4.13, 4.14]),
+        (30.0, [4.05, 4.22]),
+        (45.0, [4.0873, 4.0702]),
+        (45.0, [4.02, 4.11]),
+        (45.0, [4.06, 4.0]),
+    ];
+    for (degrees, [x, z]) in placements {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let (middle, along) = (DVec3::new(x, 0.0, z), DVec3::new(cos, 0.0, -sin));
+        let walls = [[-20.0, -half_door], [half_door, 20.0]]
+            .map(|reach| turned_wall(side, middle, along, reach, 8.0 * UNIT));
+        let glass = bake_with(&floor_beside(side, &[]), &walls, &params);
+        let opaque = bake_with(&floor_beside(side, &walls), &[], &params);
+        let past = along.cross(DVec3::Y) * 2.0;
+        for (name, section) in [("opaque", &opaque), ("glass", &glass)] {
+            assert!(
+                joined(section, middle - past, middle + past),
+                "{degrees} degrees at {x}, {z}: the {name} doorway is closed"
+            );
+        }
+        assert_eq!(glass, opaque, "{degrees} degrees at {x}, {z}");
+    }
+}
+
+/// xorshift64: deterministic, no dependency.
+struct Random(u64);
+
+impl Random {
+    fn between(&mut self, low: f64, high: f64) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        low + (high - low) * ((self.0 >> 11) as f64 / (1_u64 << 53) as f64)
+    }
+}
+
+// Each pane runs from one side of the room to the other through a bend, on a
+// column's centre one time in three. Its first brush alone leaves a way round.
+#[test]
+fn no_pane_of_two_brushes_at_random_angles_leaves_a_route() {
+    let mut random = Random(0x9E37_79B9_7F4A_7C15);
+    let corners = [DVec3::new(0.125, 0.0, 0.125), DVec3::new(3.875, 0.0, 3.875)];
+    for round in 0..100 {
+        let from = DVec3::new(-1.0, 0.0, random.between(0.6, 3.4));
+        let to = DVec3::new(5.0, 0.0, random.between(0.6, 3.4));
+        let mut bend = DVec3::new(random.between(0.5, 3.5), 0.0, random.between(0.6, 3.4));
+        let half = random.between(0.0127, 0.06);
+        if round % 3 == 0 {
+            bend = ((bend * 4.0).floor() + DVec3::new(0.5, 0.0, 0.5)) * 0.25;
+        }
+        let pane = |start: DVec3, end: DVec3, over: [f64; 2]| {
+            let reach = [-over[0], start.distance(end) + over[1]];
+            turned_wall(4.0, start, (end - start).normalize(), reach, half)
+        };
+        let panes = [pane(from, bend, [0.0, half]), pane(bend, to, [half, 0.0])];
+        let what = format!("round {round}: {from} to {bend} to {to}, half thickness {half}");
+        let whole = bake_with(&room(), &panes, &no_erode_params());
+        assert!(!joined(&whole, corners[0], corners[1]), "{what}");
+        let part = bake_with(&room(), &panes[..1], &no_erode_params());
+        assert!(joined(&part, corners[0], corners[1]), "one brush, {what}");
+    }
+}
+
 #[test]
 fn a_catwalk_and_the_floor_under_it_stay_walkable() {
     let mut triangles = floor_quad(0.0, 0.0, 4.0, 4.0, 0.0).to_vec();

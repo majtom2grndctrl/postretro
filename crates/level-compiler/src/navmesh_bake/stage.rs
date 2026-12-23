@@ -114,7 +114,7 @@ fn fold_mover_inputs(
 
 /// Bump when what see-through brushes do to the bake changes. Only maps that have
 /// one fold it, so every other map keeps its entry.
-const SEE_THROUGH_VERSION: u32 = 1;
+const SEE_THROUGH_VERSION: u32 = 2;
 
 /// The see-through brushes' hulls, in map order. A map with none folds nothing,
 /// so its key is the one it had before the bake read them. Their textures and

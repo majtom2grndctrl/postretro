@@ -36,11 +36,21 @@ Rise during a 200 ms dash straight up a ramp, dev boost:
 | Today (`maxSlope` 45) | 0.1 | 0.5 | 3.9 | 3.4 | 0.2 | 0.2 |
 | Follow, unscaled | 4.9 | 8.5 | 10.2 | 14.7 | 21.9 | 0.2 |
 
-Speed carried out of the dash adds more. Over one second: 23.5 m at 50°, 35.2 m at 69°. Halving the uphill excess over `run × scale` each tick gives 10.1 m at 60° and 1.8 m at 69°, and leaves 50° and below alone. That rule also erases most of a run-up, and nothing marks dash speed as such once the dash exits. Holding only uphill speed above the unscaled run speed would spare run-ups without new state; not prototyped.
+Speed carried out of the dash adds more. The chosen rule holds uphill speed to the run speed where the scale is below 1, then bleeds a dash's excess over `run × scale` at ground friction. Peak rise within half a second:
+
+| | 30° | 50° | 52° | 55° | 60° | 65° | 69° |
+|---|---|---|---|---|---|---|---|
+| Run in from flat | 3.3 | 6.8 | 6.6 | 6.1 | 5.2 | 4.1 | 3.4 |
+| Dash on the face, unlimited | 8.3 | 17.1 | 18.1 | 19.8 | 23.5 | 28.7 | 34.7 |
+| Dash on the face, chosen rule | 8.3 | 17.1 | 6.6 | 6.2 | 5.3 | 4.3 | 3.7 |
+| Dash in from flat, chosen rule | 8.4 | 17.4 | 7.2 | 7.0 | 6.4 | 5.9 | 5.9 |
+
+- The dash in from flat gains about one tick of travel before the face is under its centre: 0.77 m across at 46 m/s.
+- Dash climb drops sharply just past the last full-speed point, 17.1 m to 6.6 m. A cap that eased in from the burst's own speed would soften it; not prototyped.
+- Slides were not prototyped.
+- Halving the excess each tick instead held the dash lower, but erased most of a run-up.
 
 Conserving distance along the surface instead would tame climbs but slow every downhill slide, so it lost.
-
-A run-up from flat, half a second onto the face: 6.9 m at 50°, 5.3 m at 60°, 3.6 m at 69°.
 
 ## Jumps
 

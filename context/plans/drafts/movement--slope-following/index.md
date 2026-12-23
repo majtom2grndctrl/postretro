@@ -16,6 +16,7 @@ The owner reported that walk and run speed "crater to a crawl" on any slope. Thi
 - **Default: full speed to 50°**, standing still at 69°, slipping by 70° (owner, 2026-12-23). The dev players drop `maxSlope: 45` and take it.
 - **Only a face taller than `stepHeight` scales speed.** Curbs, bevels and stairs never do. Without this rule a runner stops dead at a 15 cm curb.
 - **Slowing goes through the locomotion target.** Speed above the scaled target bleeds at ground friction, so a run-up carries a little way. Stored velocity stays true to the motion, which animation and view feel read.
+- **Dashes and slides get no higher than a running start** on a face where `speedScale` is below 1, counting the speed carried out of them (owner, 2026-12-23). Otherwise a dash climbs 35 m of a face the pawn cannot walk. Up to the last full-speed point they keep all their speed.
 - **Knockback and push stay unscaled**, as `movement.md` §2 leaves them for a life state's `speedScale`. A shove or a wind can carry a pawn up a face it cannot walk.
 - **`air.climbJumpCap`: a grounded jump adds the pawn's climb rate, up to this cap** (owner, 2026-12-23). It defaults to `jumpVelocity`, which holds any plain jump's rise under 4.7 m at the dev player's tuning; `0` turns it off. Climb never lowers a jump. Coyote and air jumps add none: the ground that gave the climb is gone.
 - **Stairs climb without a stall when each rise fits the step height and the pitch is at most 50°**, for players and enemies. Full speed needs treads as deep as the capsule is wide; narrower treads may cost speed, never progress. A top above the step height is refused by its contact height, not by the capsule's rounded edge.
@@ -73,6 +74,7 @@ Luau ships the same shape: `{ slope = 50, speedScale = 1 }`.
 #### Enemies
 - [ ] An enemy holds its speed up 30°, 45° and 50° ramps, and refuses 51°. A default bake connects a 50° ramp and not a 51° one. An authored `nav_max_slope` still wins.
 #### Other motion
+- [ ] On 55°, 60° and 69° faces, a dash started on the face, a dash into it from flat ground, and a slide into it each peak no higher than a run into it does, plus at most one tick's travel. A dash up 50° covers the same horizontal distance as on flat ground. Dashing across or down a 60° face is unlimited.
 - [ ] A knockback shove into a 30° ramp carries a player up it instead of stopping at its foot.
 - [ ] Downhill slides keep their shipped speeds and exits. Swim and vault are unchanged. (regression guard)
 #### Co-op
@@ -83,7 +85,7 @@ Luau ships the same shape: `{ slope = 50, speedScale = 1 }`.
 
 ### Manual
 - [ ] On a new dev course of labelled ramps (20° to 75°), stairs, curbs, a crest and a barrier wall: ramps to 50° feel like flat ground, the slowdown reads as effort, and slipping reads as losing grip. Footsteps, bob and run animation match the motion.
-- [ ] The owner judges uphill jumps at the default cap, and dashing up and off ramps.
+- [ ] The owner judges uphill jumps at the default cap, and dashing up and off ramps, including the drop in dash climb just past 50°.
 - [ ] Enemies chase a player up a 45–50° ramp and up steep stairs on the rebaked course.
 - [ ] Two-machine co-op on the course shows no rubber-banding on slopes.
 
@@ -91,6 +93,7 @@ Luau ships the same shape: `{ slope = 50, speedScale = 1 }`.
 
 - **Follow.** After step-up in `integrate_collision`, set vertical velocity from the floor normal so motion is tangent, for each layer. Enemies need the same in `agent_motion`'s own loop. Rival: raise the per-tick floor push. It keeps a hidden speed cap and lifts flat-wall contacts, which is the jitter the cap was added to stop.
 - **Scale.** Turn the wish in `normal_intent` and `crouching_intent` before `ground_locomotion`: scale the uphill part, or hold it at the slip speed. The prototype clamped velocity in the substrate first, and lost the run-up.
+- **Bursts.** Where the scale is below 1, hold uphill speed to the run speed, then bleed a dash's or slide's excess at ground friction. That needs no new state (`research.md`).
 - **Which face.** Read the angle under the capsule centre with a down ray, never the contact normal: a capsule touching a curb's edge reports a steep one. Then confirm that the face spans more than a step.
 - **Stairs.** `swept::step_up` samples a few spots just past the riser and takes the first whose contact height fits the step. Players and enemies share it.
 - **First slice:** follow plus the co-op rows, since a floor normal read from the prior tick is what would break replay. The rest is prototyped (`research.md`).
@@ -109,5 +112,4 @@ Luau ships the same shape: `{ slope = 50, speedScale = 1 }`.
 
 ## Open questions
 
-- Should the slowdown also limit dashes and slides going uphill? Following the surface, a dev-player dash climbs about 22 m up a 69° face in 0.2 s, where walking gains nothing. Recommended: yes. On a face where `speedScale` is below 1, a dash or slide, with the speed carried out of it, gets no higher than a running start does (3.6 m at 69° in the prototype). Ramps up to 50° keep the full dash. — owner: project owner — **blocks build**
 - Whether narrow treads can reach full speed at a small cost. — **delegated**: the executor decides from the measured speeds and reports it in the plan of record

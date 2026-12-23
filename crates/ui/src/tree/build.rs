@@ -534,9 +534,7 @@ fn build_ring_scalar(value: &ScalarValue, scope: Option<&str>) -> RingScalar {
 fn container_backdrop(fill: Option<[f32; 4]>, border: Option<&Border>) -> Option<NodeContext> {
     match (fill, border) {
         (None, None) => None,
-        // A border with no fill still needs a fill color for the quad path; use
-        // a transparent fill so only the 9-slice rim shows. (The splash always
-        // pairs a fill with its border, so this is the defensive branch.)
+        // A border with no fill draws over a transparent one.
         (fill, border) => Some(NodeContext::Panel {
             fill: fill.unwrap_or([0.0; 4]),
             border: border.cloned(),

@@ -212,6 +212,7 @@ function validateBorder(value: unknown, field: string): void {
   border.slice.forEach((dimension, index) =>
     validateWidgetF32(dimension, `${field}.slice[${index}]`));
   validateColor(border.tint, `${field}.tint`);
+  if (border.scale !== undefined) validateWidgetF32(border.scale, `${field}.scale`, true);
 }
 
 function validateTween(value: unknown, field: string): void {

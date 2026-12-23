@@ -168,6 +168,7 @@ local function validateBorder(value: any, field: string)
   end
   for index = 1, 4 do validateWidgetF32(value.slice[index], `{field}.slice[{index}]`) end
   validateColor(value.tint, `{field}.tint`)
+  if value.scale ~= nil then validateWidgetF32(value.scale, `{field}.scale`, true) end
 end
 
 local function validateTween(value: any, field: string)

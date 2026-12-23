@@ -51,6 +51,10 @@ someone holding the previous version's bundle takes.
    weapon that sets neither now takes 150 ms to lower and 200 ms to raise,
    where it swapped at once before, and it cannot fire meanwhile. This holds for
    NPCs' weapons too. See "Switching time" in `docs/scripting-reference.md`.
+8. **Check any `border` your UI already sets.** It was ignored before and now
+   draws. List its `texture` in `uiImages`, or the panel gets a magenta rim, and
+   replace any negative `slice` value, which is now refused. Remove a `border`
+   you do not want drawn. See "Framed panels" in `docs/scripting-reference.md`.
 
 ### Added
 
@@ -60,6 +64,12 @@ someone holding the previous version's bundle takes.
   `defineViewmodelMotion`, tune that and add look lag, fire and landing kicks,
   a reload dip and an idle drift. See "First-person weapon motion" in
   `docs/scripting-reference.md`.
+- Framed UI panels. The `border` on `Panel`, `VStack` and `HStack` now draws its
+  texture, where before it was accepted and ignored. `slice` cuts the image in
+  its own pixels, corners keep their size as the panel grows, and `tint` colors
+  the art. Two new fields are optional: `scale` sets the size the corners draw
+  at, and `drawCenter: false` leaves the middle to `fill`. See "Framed panels"
+  in `docs/scripting-reference.md`.
 - Font weight and italics for UI text. `Text` takes `fontWeight`, a theme
   token or a number, and `fontStyle: "italic"`. Themes gain a `fontWeight`
   group with `regular` and `strong`, and Inter and JetBrains Mono now draw at

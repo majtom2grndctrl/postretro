@@ -391,8 +391,8 @@ impl Sets {
         self.renderer.memory_snapshot()
     }
 
-    /// Drain a growth of `set`'s pool to its end: its generation live, its
-    /// waiting item installed, the replaced generation released.
+    /// Drain a growth of `set`'s pool until its generation is live and its
+    /// waiting item installed.
     fn grow(&mut self, resource: Resource, set: LevelSetId) {
         match resource {
             Resource::Sh => self.grow_sh_in_play(set),
@@ -410,10 +410,6 @@ impl Sets {
                 assert_eq!(counters.growths.lightmap, 1);
             }
             Resource::Probes => unreachable!("the probe pools take their bound at install"),
-        }
-        for _ in 0..4 {
-            self.settled_ledger();
-            self.drain(resource, set, false, &[]);
         }
     }
 }
@@ -587,8 +583,18 @@ fn growth_rows(test: &str, resource: Resource, family: Family) {
     sets.grow(resource, unpublished);
     let grown_by = capacity(&sets) - capacity_before;
     assert!(grown_by > 0, "{resource:?}: the pool grew");
-    let grown = sets.settled_ledger();
     let rows = |ledger: &MemorySnapshot, set| set_bytes(ledger, Some(family), set);
+    // The replaced generation leaves some frames on, once no thread and no
+    // submitted work holds it.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let grown = loop {
+        let ledger = sets.settled_ledger();
+        let left = rows(&ledger, unpublished) == rows(&before, unpublished) + grown_by;
+        if left || Instant::now() >= deadline {
+            break ledger;
+        }
+        sets.drain(resource, unpublished, false, &[]);
+    };
     assert_eq!(
         rows(&grown, unpublished) - rows(&before, unpublished),
         grown_by,

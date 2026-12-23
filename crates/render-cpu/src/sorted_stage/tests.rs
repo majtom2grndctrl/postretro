@@ -398,11 +398,12 @@ fn an_outline_keeps_a_fans_corners_and_splits_a_dented_face() {
 }
 
 // Projected from world positions, the pools' shared edge rounds to an overlap
-// on some frames, which closes a ring with the pane and swaps two draws.
+// in these views, which closes a ring with the pane and draws it over the near
+// pool.
 #[test]
 fn touching_pools_and_the_pane_on_their_joint_hold_one_order_far_from_the_origin() {
     let level = 1.6256;
-    for joint in [59.9948, 119.9896] {
+    for (joint, yaw) in [(119.9896_f32, -36.0_f32), (239.9792, 36.0)] {
         let units = [
             water([joint - 4.064, joint], level, [-66.0908, -57.9628]),
             water([joint, joint + 4.064], level, [-68.1228, -56.9468]),
@@ -412,11 +413,12 @@ fn touching_pools_and_the_pane_on_their_joint_hold_one_order_far_from_the_origin
                 Vec3::Y * 2.2,
             ),
         ];
+        let (side, ahead) = yaw.to_radians().sin_cos();
         let mut order = SortedStageOrder::default();
-        for frame in 0..4000 {
-            let along = frame as f32 * 5.0e-4;
-            let eye = Vec3::new(joint - 0.282, level + 0.4, -60.6 - along);
-            let target = eye + Vec3::new(0.771, -0.305, -0.559);
+        for frame in 0..2000 {
+            let along = frame as f32 * 1.0e-3;
+            let eye = Vec3::new(joint - 0.1, level + 0.2, -60.6 - along);
+            let target = eye + Vec3::new(ahead, -0.32, side);
             assert_eq!(
                 draw_order(&mut order, &units, eye, target),
                 [1, 2, 0],

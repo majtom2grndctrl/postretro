@@ -24,9 +24,8 @@ struct Scenario {
     world: CollisionWorld,
     start: Vec3,
     input: MovementInput,
-    /// Rows of `[x, y, z, embedded]`; `embedded` is 1 on a tick whose
-    /// pose overlapped static geometry when it was recorded.
-    recorded: &'static [[f32; 4]],
+    /// Capsule centres, one row a tick.
+    recorded: &'static [[f32; 3]],
 }
 
 /// A plane rising along +X at `deg`.
@@ -173,12 +172,7 @@ fn capped_horizontally(displacement: Vec3, limit: f32) -> Vec3 {
     Vec3::new(scaled.x, displacement.y, scaled.y)
 }
 
-/// Every tick matches the recorded displacement within 1 mm. A tick that was
-/// embedded at b0a5c0f ends clear instead: its horizontal displacement still
-/// matches, and its height lies between the recorded heights either side, so
-/// the climb neither dips nor overshoots. The embedded pose is no reference for
-/// the tick after it, so a clear tick measures its displacement from the last
-/// tick that was clear at b0a5c0f.
+/// Every tick matches the recorded displacement within 1 mm and ends clear.
 fn keeps_recorded_displacement(name: &str) {
     let desc = descriptor();
     let scenario = scenarios(&desc)
@@ -190,48 +184,24 @@ fn keeps_recorded_displacement(name: &str) {
     } else {
         desc.ground.speed.walk
     };
-    {
-        let mut last_clear = 0;
-        let track = record(&desc, &scenario);
-        let recorded = scenario.recorded;
-        assert_eq!(track.len(), recorded.len(), "{name}: track length");
-        let pose = |row: &[f32; 4]| Vec3::new(row[0], row[1], row[2]);
-        for i in 1..track.len() {
-            let (position, depth) = track[i];
-            assert!(
-                depth <= OVERLAP_TOLERANCE,
-                "{name} tick {i}: ended {depth} m inside static geometry at {position:?}"
-            );
-            let embedded_then = recorded[i][3] > 0.5;
-            if !embedded_then {
-                let moved = position - track[last_clear].0;
-                let was = capped_horizontally(
-                    pose(&recorded[i]) - pose(&recorded[last_clear]),
-                    cap * DT * (i - last_clear) as f32,
-                );
-                assert!(
-                    (moved - was).length() <= TOLERANCE,
-                    "{name} tick {i}: moved {moved:?} since tick {last_clear}, recorded {was:?}"
-                );
-                last_clear = i;
-                continue;
-            }
-            let moved = position - track[i - 1].0;
-            let was = pose(&recorded[i]) - pose(&recorded[i - 1]);
-            let horizontal = Vec2::new(moved.x - was.x, moved.z - was.z).length();
-            assert!(
-                horizontal <= TOLERANCE,
-                "{name} tick {i}: horizontal {moved:?} against recorded {was:?}"
-            );
-            let before = recorded[i - 1][1];
-            let after = recorded.get(i + 1).map_or(recorded[i][1], |row| row[1]);
-            let (low, high) = (before.min(after), before.max(after));
-            assert!(
-                position.y >= low - TOLERANCE && position.y <= high + TOLERANCE,
-                "{name} tick {i}: height {} outside the recorded {low}..{high} either side",
-                position.y
-            );
-        }
+    let track = record(&desc, &scenario);
+    let recorded = scenario.recorded;
+    assert_eq!(track.len(), recorded.len(), "{name}: track length");
+    for i in 1..track.len() {
+        let (position, depth) = track[i];
+        assert!(
+            depth <= OVERLAP_TOLERANCE,
+            "{name} tick {i}: ended {depth} m inside static geometry at {position:?}"
+        );
+        let moved = position - track[i - 1].0;
+        let was = capped_horizontally(
+            Vec3::from(recorded[i]) - Vec3::from(recorded[i - 1]),
+            cap * DT,
+        );
+        assert!(
+            (moved - was).length() <= TOLERANCE,
+            "{name} tick {i}: moved {moved:?}, recorded {was:?}"
+        );
     }
 }
 
@@ -269,12 +239,11 @@ fn print_displacement_baseline() {
     let desc = descriptor();
     for scenario in scenarios(&desc) {
         println!(
-            "pub(super) const {}: &[[f32; 4]] = &[",
+            "pub(super) const {}: &[[f32; 3]] = &[",
             scenario.name.to_uppercase()
         );
-        for (p, depth) in record(&desc, &scenario) {
-            let embedded = u8::from(depth > OVERLAP_TOLERANCE);
-            println!("    [{:.6}, {:.6}, {:.6}, {embedded}.0],", p.x, p.y, p.z);
+        for (p, _) in record(&desc, &scenario) {
+            println!("    [{:.6}, {:.6}, {:.6}],", p.x, p.y, p.z);
         }
         println!("];");
     }

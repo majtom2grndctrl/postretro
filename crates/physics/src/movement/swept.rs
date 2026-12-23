@@ -26,6 +26,19 @@ pub struct StepParams {
     pub cos_walkable: f32,
 }
 
+impl StepParams {
+    /// Tallest top, metres above the feet, that [`step_up`] climbs: the lift
+    /// leaves at least one skin width over such a top beyond the skin the feet
+    /// already rest at. The vault probe refuses tops at or below it, so no
+    /// height falls between the two. Foundation's `STEP_UP_LIMIT_MARGIN`
+    /// restates the player's `lift_margin - 2 · SKIN_DISTANCE` for descriptor
+    /// validation, which cannot depend on physics; a vault test pins the two
+    /// together.
+    pub fn step_up_limit(&self) -> f32 {
+        self.step_height + self.lift_margin - 2.0 * SKIN_DISTANCE
+    }
+}
+
 /// Move the capsule by `delta`, stopping [`OVERLAP_TOLERANCE`] short of the
 /// first surface on the way, so a body that starts clear ends clear. Own
 /// movement that no slide sweep or skin cast already proves (the floor push,
@@ -59,10 +72,23 @@ pub fn swept_move(
     }
 }
 
-/// Returns the lifted position when a step-up is warranted: horizontal motion is
-/// blocked by a wall-like surface AND a walkable surface sits within the step
-/// below the lifted capsule. Returns `None` for pure walls, so the slide loop
-/// handles them by plane projection without a step-height intra-tick excursion.
+/// Spots past a riser where [`step_up`] looks for its top. A top narrower than
+/// the capsule may hold it at only some of them.
+const STEP_UP_SPOTS: u32 = 4;
+
+/// Least room past the riser for a step-up: less gains no ground.
+const STEP_UP_MIN_ADVANCE: f32 = 0.02;
+
+/// How far past a touched edge its top is looked for.
+const EDGE_TOP_INSET: f32 = 0.01;
+
+/// Returns the lifted position when a step-up is warranted: a wall-like surface
+/// blocks the horizontal motion, and past it the lifted capsule comes down on a
+/// walkable top no higher than [`StepParams::step_up_limit`] above the feet.
+/// Contact height decides, so the capsule's rounded edge neither lets a taller
+/// ledge in nor keeps a stair out whose next riser stands close. Returns `None`
+/// for pure walls, so the slide loop handles them by plane projection without a
+/// step-height intra-tick excursion.
 pub fn step_up(
     collision: &CombinedCollisionWorld<'_>,
     capsule: CollisionCapsule,
@@ -109,26 +135,59 @@ pub fn step_up(
     let lift = step_height + params.lift_margin;
     let rise = cast(position, Vec3::Y, lift).map_or(lift, |h| h.time_of_impact.clamp(0.0, lift));
     let lifted = position + Vec3::Y * rise;
-    let lifted_clear = match cast(lifted, dir, probe_dist) {
-        None => true,
-        Some(h) => h.time_of_impact >= probe_dist - SKIN_DISTANCE,
-    };
-    if !lifted_clear {
+
+    // 3. How far past the riser may the lifted capsule go? Its centre need not
+    // pass the riser by more than its own radius, and a next riser may stop it
+    // sooner.
+    let reach = probe.time_of_impact + radius + SKIN_DISTANCE;
+    let clear = cast(lifted, dir, reach).map_or(reach, |h| h.time_of_impact.min(reach));
+    if clear < probe.time_of_impact + STEP_UP_MIN_ADVANCE {
         return None;
     }
 
-    // 3. Does a walkable surface sit beneath a point advanced past the riser?
+    // 4. Does it come down on a walkable top within the step somewhere there?
     // At decision time the capsule centre is still over the lower floor, so
     // probing straight down from `lifted` would miss a top that only exists
-    // past the riser. Cap the forward offset at `radius + step_height` so a
-    // narrow top is not overshot when `probe.time_of_impact` is large (a probe
-    // distance inflated by high speed).
-    let forward_offset = (probe.time_of_impact + radius + SKIN_DISTANCE).min(radius + step_height);
-    let sample = lifted + dir * forward_offset;
-    match cast(sample, Vec3::NEG_Y, step_height + 0.1) {
-        Some(h) if h.normal.y >= params.cos_walkable => Some(lifted),
-        _ => None,
-    }
+    // past the riser.
+    let feet = position.y - capsule.half_height - radius;
+    let highest = feet + params.step_up_limit();
+    let fits = |spot: Vec3| {
+        let Some(hit) = cast(spot, Vec3::NEG_Y, step_height + 0.1) else {
+            return false;
+        };
+        let foot = spot - Vec3::Y * (hit.time_of_impact + capsule.half_height);
+        let contact = foot - hit.normal * (radius + SKIN_DISTANCE);
+        contact.y <= highest
+            && (hit.normal.y >= params.cos_walkable
+                || edge_has_top(collision, contact, hit.normal, params.cos_walkable))
+    };
+    (1..=STEP_UP_SPOTS)
+        .map(|spot| {
+            let past = (clear - probe.time_of_impact) * spot as f32 / STEP_UP_SPOTS as f32;
+            lifted + dir * (probe.time_of_impact + past)
+        })
+        .any(fits)
+        .then_some(lifted)
+}
+
+/// Whether `contact`, touched at the steep `normal`, is the edge of a walkable
+/// top rather than a point on a steep face, which goes on rising behind it.
+fn edge_has_top(
+    collision: &CombinedCollisionWorld<'_>,
+    contact: Vec3,
+    normal: Vec3,
+    cos_walkable: f32,
+) -> bool {
+    let inward = Vec3::new(-normal.x, 0.0, -normal.z).normalize_or_zero();
+    cast_ray_combined_parry(
+        collision.static_world,
+        collision.movers,
+        collision.poses,
+        contact + inward * EDGE_TOP_INSET + Vec3::Y * EDGE_TOP_INSET,
+        Vec3::NEG_Y,
+        2.0 * EDGE_TOP_INSET,
+    )
+    .is_some_and(|hit| hit.normal.y >= cos_walkable)
 }
 
 /// How far below a pose [`snap_to_floor`] looks: the step-up lift plus a skin

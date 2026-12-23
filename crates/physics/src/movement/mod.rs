@@ -597,6 +597,8 @@ mod slope_launch_tests;
 #[cfg(test)]
 mod slope_tests;
 #[cfg(test)]
+mod stair_tests;
+#[cfg(test)]
 mod swim_tests;
 #[cfg(test)]
 mod vault_tests;

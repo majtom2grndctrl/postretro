@@ -10,7 +10,7 @@ use postretro_foundation::{
 };
 
 use super::environment_tests::{descriptor, idle_input};
-use super::substrate::step_up_limit;
+use super::substrate::player_step_params;
 use super::vault_path::{VaultPath, vault_clock, vault_path_ticks};
 use super::{MovementEvents, MovementInput, tick_with_immersion};
 use crate::collision::{CollisionWorld, SKIN_DISTANCE};
@@ -178,6 +178,11 @@ fn is_vaulting(component: &PlayerMovementComponent) -> bool {
     component.movement_state.kind() == MovementStateKind::Vault
 }
 
+/// The shared step-up and vault boundary, for a pawn stepping `STEP_HEIGHT`.
+fn step_up_limit() -> f32 {
+    player_step_params(&PlayerMovementComponent::from_descriptor(&descriptor())).step_up_limit()
+}
+
 /// Feet height of a capsule centred at `position`.
 fn feet(position: Vec3) -> f32 {
     position.y - REACH
@@ -186,7 +191,7 @@ fn feet(position: Vec3) -> f32 {
 #[test]
 fn step_up_limit_is_the_boundary_between_stepping_up_and_vaulting() {
     let desc = vault_descriptor(ground_auto());
-    let limit = step_up_limit(STEP_HEIGHT);
+    let limit = step_up_limit();
 
     // Just under the limit: step-up climbs it and the pawn never vaults.
     let rest_feet = grounded_at_riser(&desc, &ledge_world(1.0, None), 0.05).1.y - REACH;
@@ -218,6 +223,24 @@ fn step_up_limit_is_the_boundary_between_stepping_up_and_vaulting() {
         is_vaulting(&component),
         "a ledge over the step-up limit vaults"
     );
+}
+
+#[test]
+fn no_ledge_height_falls_between_step_up_and_the_vault() {
+    let desc = vault_descriptor(ground_auto());
+    let first = STEP_HEIGHT - 0.05;
+    for millimetres in 0..150 {
+        let top_y = first + millimetres as f32 * 0.001;
+        let world = ledge_world(top_y, None);
+        let (mut component, mut position) = grounded_at_riser(&desc, &world, 0.05);
+        for _ in 0..60 {
+            position = step(&mut component, &world, &forward(), position).0;
+        }
+        assert!(
+            position.x > RISER_X && (feet(position) - top_y).abs() < 0.05,
+            "a ledge of {top_y} m: the pawn ends at {position}"
+        );
+    }
 }
 
 #[test]
@@ -1881,7 +1904,7 @@ fn max_height_validation_refuses_tops_the_step_up_limit_already_covers() {
         "a maxHeight at validation's step-up floor is refused"
     );
     let past_limit = VaultParams {
-        max_height: step_up_limit(STEP_HEIGHT) + 0.001,
+        max_height: step_up_limit() + 0.001,
         ..vault_params(VaultEntry::default())
     };
     assert!(past_limit.validated(STEP_HEIGHT).is_ok());

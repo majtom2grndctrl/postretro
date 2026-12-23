@@ -33,17 +33,6 @@ const NORMAL_NUDGE: f32 = 1.0e-4;
 // edge without parry reporting an immediate skin-contact hit.
 const _: () = assert!(STEP_UP_LIFT_MARGIN > SKIN_DISTANCE);
 
-/// Tallest ledge, metres above the feet, that step-up climbs with room to
-/// spare: the lift, `step_height + STEP_UP_LIFT_MARGIN`, leaves at least one
-/// skin width over such a top beyond the skin the feet already rest at. The
-/// vault probe refuses tops at or below it, so no height falls between the two.
-/// Foundation's `STEP_UP_LIMIT_MARGIN` restates `STEP_UP_LIFT_MARGIN - 2 ·
-/// SKIN_DISTANCE` for descriptor validation, which cannot depend on physics; a
-/// vault test pins the two together.
-pub(super) fn step_up_limit(step_height: f32) -> f32 {
-    step_height + STEP_UP_LIFT_MARGIN - 2.0 * SKIN_DISTANCE
-}
-
 /// The player's step tuning for the shared step-up and snap-to-floor
 /// primitives: the descriptor's step height and walkable slope, and the
 /// player's lift margin.

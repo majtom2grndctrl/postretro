@@ -229,3 +229,58 @@ fn an_idle_enemy_rests_on_a_ramp_without_creeping() {
         assert!(drift < 0.01, "every {stride} ticks: crept {drift} m");
     }
 }
+
+/// Metres to a map unit.
+const UNIT: f32 = 0.0254;
+
+#[test]
+fn an_enemy_climbs_stairs_up_to_fifty_degrees_without_a_stall() {
+    const STEPS: u32 = 16;
+    for (rise, tread) in [
+        (8.0, 16.0),
+        (12.0, 16.0),
+        (16.0, 16.0),
+        (16.0, 24.0),
+        (16.0, 32.0),
+        (18.0, 16.0),
+    ] {
+        let (rise, tread) = (rise * UNIT, tread * UNIT);
+        let mut profile = vec![(-20.0, 0.0), (0.0, 0.0)];
+        for step in 0..STEPS {
+            let x = step as f32 * tread;
+            let y = (step + 1) as f32 * rise;
+            profile.extend([(x, y), (x + tread, y)]);
+        }
+        let (end, top) = (STEPS as f32 * tread, STEPS as f32 * rise);
+        profile.push((end + 40.0, top));
+        for yaw in HEADINGS_DEG {
+            let world = strip(&profile, yaw);
+            for stride in STRIDES {
+                let label = format!("{rise}/{tread}, heading {yaw}, every {stride} ticks");
+                let mut registry = EntityRegistry::new();
+                let id = chase(&mut registry, &profile, yaw, -3.0, end + 20.0);
+                let mut climber = agent(&registry, id).clone();
+                climber.step_height = 0.5;
+                registry.set_component(id, climber).unwrap();
+                // A stall is half a second without ground gained.
+                let turn = Quat::from_rotation_y(-yaw.to_radians());
+                let (mut furthest, mut gained_at) = (f32::MIN, 0);
+                drive(&mut registry, &world, id, stride, 360, |tick, _, to, _| {
+                    let along = (turn * to).x;
+                    if along > furthest + 0.05 {
+                        (furthest, gained_at) = (along, tick);
+                    }
+                    assert!(
+                        tick - gained_at <= 30,
+                        "{label}: stalled at {to} since tick {gained_at}"
+                    );
+                });
+                let feet = position(&registry, id).y - HEIGHT / 2.0;
+                assert!(
+                    (feet - top).abs() < 0.05,
+                    "{label}: ends at {feet}, not {top}"
+                );
+            }
+        }
+    }
+}

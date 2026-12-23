@@ -32,6 +32,7 @@ Path and source:
 - "`Fragment` already sees each triangle's normal" → `rasterize` drops it before `Fragment`. The gradient travels through `Fragment`, `Span` and `WalkGrid`.
 - "`0` for ground no taller than a step" → the bake sees loose triangles, so a tall face split in two reads short. A pass groups edge-touching coplanar triangles first.
 - `NavParams` default from foundation → `level-compiler` has `foundation` as a test dependency only. It becomes a normal one, which points down the graph; `crate-graph.md` is regenerated. `NAVMESH_STAGE_VERSION` goes to 8.
+- "accepts the first whose contact height is within the limit" → a contact low on a steep face passes that test too, so step-up would carry a pawn up a 75° wall. A steep contact now counts only as the edge of a walkable top behind it.
 - The bigger tuning payload moved every seeded packet draw in the netcode harness, and no longer fits one datagram there. Three tests leaned on that by luck: one now looks for a seed that shows its case, one joins with a pared-down player, and one keeps its deck reversals under the 3 m that snap by design. Task 5 grows the payload again and should not disturb them.
 - An enemy at rest on a ramp crept downhill about 6 mm/s, since the separation nudge runs along the contact normal. A followed floor now nudges straight up.
 - Exact 50° and 70° → one angle comparison with a small fixed tolerance lives beside the slopes type, and motion, routes and bake all use it.
@@ -51,7 +52,7 @@ Acceptance, clarified with the same meaning:
 
 ## Delegated answers
 
-- Whether narrow treads can reach full speed at a small cost — answered in task 3 from measured speeds.
+- Whether narrow treads can reach full speed at a small cost — no. A riser met within the tick takes all the pawn's horizontal speed, and it re-accelerates. Keeping the speed would take a second step-up in the same tick, measured from a fresh floor, or the climb could pass the step height. Measured averages, walk of 7 and run of 11 m/s: 8/8 3.1 and 4.1, 8/12 6.1 and 7.8, 12/12 6.1 and 7.8. No flight stops a pawn.
 
 ## AC-to-proof
 
@@ -120,7 +121,7 @@ Phase one is 1–4, phase two 5–7, phase three 8–15. "Delegated" means one w
 |---|---|---|---|---|
 | 1 | Follow, for players and enemies, plus the co-op rows follow can meet | integrating executor | — | done: P, A, N; seven of ten P tests fail on b8770db0's substrate; slide and swim guards hold its figures; ramp, stair and step-up tracks re-recorded, the mover trace holds |
 | 2 | Landing keeps speed; the pre-intent face stage; `air.climbJumpCap` through both languages, types, tuning payload and epoch 22 | integrating executor | 1 | done: `slope_launch_tests.rs`, `movement_climb_jump.rs` in both languages, the re-blessed payload fixture; the ramp track is re-recorded, since its first tick is a landing |
-| 3 | Stairs: sampled step-up and its contact-height limit; answer the narrow-tread question; re-record traces | delegated | 1 | |
+| 3 | Stairs: sampled step-up and its contact-height limit; answer the narrow-tread question; re-record traces | integrating executor | 1 | done: `stair_tests.rs`, the enemy flights in `agent_steering/slope_tests.rs`, `vault_tests` sweeping every ledge height across the limit; the stair and step-up tracks held as task 1 left them |
 | 4 | Dev course map: ramps, stairs, curbs, crest, barrier wall, README and menu entry; floor above world height 0 | delegated, beside 2 or 3 | — | |
 | 5 | Descriptors: `slopes`, the shared entries, the NPC block, leftovers rejected, both parsers, generated types, dev content | delegated | 2 | |
 | 6 | Player slopes: footing, scale, slip, only faces taller than a step | integrating executor | 3, 5 | |

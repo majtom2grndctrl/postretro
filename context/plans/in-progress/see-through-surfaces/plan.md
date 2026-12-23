@@ -183,6 +183,22 @@ No row needs restatement.
 | 106 | Second stride: playtest and co-op | owner | manual |
 | 107 | Second stride: GPU time, gates and doors | measure, both machines | manual, report only |
 
+## Resume here
+
+Untested drafts wait on local branch `see-through-surfaces-projection` (worktree `target/see-through-shots`). Bring one in at a time: `git cherry-pick --no-commit <sha>`, then `git reset -q`; compile, test, verify, commit with its row.
+
+| Task | Draft | Before committing |
+|---|---|---|
+| 6 | `86717ee7a` | In test on the feature branch. View the frames. Add the frame half of AC 77 |
+| 7 | `fe0feb315` | Reviewed, no findings. View the frames. Give the sort its own CPU stage, or AC 102 has no exact figure |
+| 10 | `da0809d6e` | Check each doc claim about glass against what it draws. Its docs also need the leak record's `see_through` list |
+| 11 | `6a9aa1a30` | Compile the playtest map first, then check the light at stations 1, 3 and 4 |
+
+- Tasks 7 and 10 need a Mac for their register screens. `fs_glass` starts from forward's 128 VGPRs.
+- Offer the co-op playtest once the playtest map runs.
+- Merge `main` before preflight. The files both sides change are mostly docs and generated typedefs.
+- `POSTRETRO_SEE_THROUGH_BASELINE_DIR` is `target/see-through-baseline`. Never delete it: it holds the pre-change baselines.
+
 ## Tasks
 The integrating executor owns every commit, shared contract, Cargo run and this file. Workers get the whole brief, `research.md`, this plan and the routed docs; they self-review once and neither commit nor edit `plan.md`. One Cargo or bake job at a time; edit-only workers may overlap, in their own worktree when their crates sit under the active worker's. Task 8 is written that way beside task 3, then merged and tested here.
 

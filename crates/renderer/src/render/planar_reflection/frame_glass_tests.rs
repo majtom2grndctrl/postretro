@@ -20,8 +20,8 @@ use postretro_render_cpu::fluid_surface::reflection_style::FluidReflectionStyle;
 
 // At the screen-space tier and the planar one alike, water shows the wall
 // behind a pane standing in it, and its reflection targets hold the texels
-// they hold with the pane gone, from as many passes. The pane classed opaque
-// is the control.
+// they hold with the pane gone, from the same passes and draws. The pane
+// classed opaque is the control.
 #[test]
 fn a_pane_over_a_pool_changes_no_reflection() {
     for quality in [
@@ -66,7 +66,9 @@ fn a_pane_over_a_pool_changes_no_reflection() {
                 ]
             };
             let before = records(&renderer);
+            renderer.full().fluid_surface.take_reflection_draws();
             let pixels = capture_checked(&mut renderer, view);
+            let draws = renderer.full().fluid_surface.take_reflection_draws();
             let after = records(&renderer);
             let texels = if planar {
                 read_planar_layer(&renderer).texels
@@ -75,7 +77,7 @@ fn a_pane_over_a_pool_changes_no_reflection() {
             };
             dump(&mut renderer, view, &format!("{label}-{quality:?}"));
             let recorded = [after[0] - before[0], after[1] - before[1]];
-            (pixels, recorded, texels)
+            (pixels, recorded, texels, draws)
         };
         let open = frame(&[wall], TRANSLUCENT, "pool-open");
         let glass = frame(&[wall, pane], TRANSLUCENT, "pool-pane");
@@ -84,6 +86,19 @@ fn a_pane_over_a_pool_changes_no_reflection() {
         assert_eq!(glass.1, open.1, "{quality:?}: passes recorded");
         assert_eq!(open.1[1], u32::from(planar), "{quality:?}: planar passes");
         assert!(open.1 != [0, 0], "{quality:?} reflects");
+        assert_eq!(glass.3, open.3, "{quality:?}: draws recorded");
+        let drawing: &[&str] = if planar {
+            &["planar mask", "planar resolve"]
+        } else {
+            &["screen-space"]
+        };
+        for pass in drawing {
+            assert!(
+                open.3.iter().any(|(name, _)| name == pass),
+                "{quality:?}: the {pass} pass draws: {:?}",
+                open.3
+            );
+        }
         assert!(glass.2 == open.2, "{quality:?}: the reflection's texels");
         assert!(solid.2 != open.2, "{quality:?}: the opaque pane reflects");
 

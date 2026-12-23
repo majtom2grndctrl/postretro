@@ -107,6 +107,17 @@ fn a_pane_and_water_blend_far_then_near_from_either_side() {
         &[0, 1],
     );
 
+    // From under water, up through its surface, the same pane is the far one.
+    let below = view_from(Vec3::new(0.0, -2.0, 0.0), Vec3::new(0.0, 0.5, 3.0));
+    assert_stack(
+        &mut renderer,
+        "pane-over-water-from-below",
+        &[water, over],
+        below,
+        point,
+        &[1, 0],
+    );
+
     let under = pane([-1.0, 1.0], [-1.5, -0.2], 4.0, RED);
     let point = Vec3::new(0.1, -0.5, 4.0);
     assert_stack(

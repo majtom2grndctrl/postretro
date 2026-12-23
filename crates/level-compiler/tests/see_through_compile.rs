@@ -18,6 +18,7 @@ use postretro_level_format::surface_class::{
     SurfaceClass, SurfaceClassSection, SurfaceRule, TextureSurface,
 };
 use postretro_level_format::texture_names::TextureNamesSection;
+use postretro_level_format::trigger_volumes::{TriggerVolumeRecord, TriggerVolumesSection};
 use postretro_level_format::{SectionId, read_container, read_section_data};
 
 use prl_build_support::{BuildDir, link_dev_textures, prl_build};
@@ -35,6 +36,8 @@ struct Level {
     cells: CellsSection,
     portals: PortalsSection,
     environment: EnvironmentVolumesSection,
+    /// Empty where the map has none.
+    triggers: Vec<TriggerVolumeRecord>,
 }
 
 fn workspace() -> PathBuf {
@@ -58,6 +61,27 @@ const TANK: &str = "{
 }
 }
 ";
+
+/// A console in the near room, 16 units before the fence and wearing
+/// `texture`. A switch in the open reaches 24.
+fn switch(texture: &str) -> String {
+    format!(
+        "{{
+\"classname\" \"switch\"
+\"name\" \"gate_switch\"
+\"on_fire\" \"open_gate\"
+{{
+( 112 0 0 ) ( 112 1 0 ) ( 112 0 1 ) {texture} 0 0 0 1 1
+( 144 0 0 ) ( 144 0 1 ) ( 144 1 0 ) {texture} 0 0 0 1 1
+( 0 236 0 ) ( 0 236 1 ) ( 1 236 0 ) {texture} 0 0 0 1 1
+( 0 244 0 ) ( 1 244 0 ) ( 0 244 1 ) {texture} 0 0 0 1 1
+( 0 0 32 ) ( 1 0 32 ) ( 0 1 32 ) {texture} 0 0 0 1 1
+( 0 0 64 ) ( 0 1 64 ) ( 1 0 64 ) {texture} 0 0 0 1 1
+}}
+}}
+"
+    )
+}
 
 /// Compile the fixture with the fence brush wearing `texture`.
 fn compile_wearing(texture: &str) -> Level {
@@ -98,6 +122,11 @@ fn compile(texture: &str, materials: &str, entities: &str) -> Level {
 
     let mut cursor = Cursor::new(std::fs::read(&output).expect("read PRL"));
     let meta = read_container(&mut cursor).expect("container");
+    let triggers = read_section_data(&mut cursor, &meta, SectionId::TriggerVolumes as u32)
+        .expect("read section")
+        .map_or_else(Vec::new, |bytes| {
+            TriggerVolumesSection::from_bytes(&bytes).unwrap().triggers
+        });
     let mut section = |id: SectionId| {
         read_section_data(&mut cursor, &meta, id as u32)
             .expect("read section")
@@ -114,6 +143,7 @@ fn compile(texture: &str, materials: &str, entities: &str) -> Level {
         portals: PortalsSection::from_bytes(&section(SectionId::Portals)).unwrap(),
         environment: EnvironmentVolumesSection::from_bytes(&section(SectionId::EnvironmentVolumes))
             .unwrap(),
+        triggers,
     }
 }
 
@@ -320,4 +350,46 @@ fn an_opaque_texture_in_the_fences_place_seals_the_doorway() {
         "the same two sides face open space"
     );
     assert!(!level.rooms_join(), "a solid brush seals the doorway");
+}
+
+#[test]
+fn a_switch_reaches_a_pane_or_a_fence_and_no_further_as_it_does_an_opaque_brush() {
+    let plain = switch("test/concrete_grimey");
+    let opaque = compile(OPAQUE, "", &plain).triggers;
+    assert_eq!(opaque.len(), 1);
+    // Map y runs along engine -x, and the brush's near side is at y 260.
+    let reached = -opaque[0].aabb_min[0] / UNIT;
+    assert!((reached - 260.0).abs() < 0.01, "reaches y {reached}");
+
+    let pane = compile(OPAQUE, POLISHED_GLASS, &plain);
+    let brush = pane.classes.texture(pane.texture(OPAQUE));
+    assert_eq!(brush.class(), SurfaceClass::Translucent);
+    assert_eq!(pane.triggers, opaque, "a pane across the doorway");
+
+    let fence = compile(FENCE, "", &plain);
+    let brush = fence.classes.texture(fence.texture(FENCE));
+    assert_eq!(brush.class(), SurfaceClass::Cutout);
+    assert_eq!(fence.triggers, opaque, "a fence across the doorway");
+}
+
+#[test]
+fn a_switch_wearing_a_cutout_keeps_its_trigger_and_passes_shots_on_every_side() {
+    let opaque = compile(OPAQUE, "", &switch("test/concrete_grimey"));
+    let cutout = compile(OPAQUE, "", &switch(FENCE));
+    assert_eq!(cutout.triggers.len(), 1);
+    assert_eq!(cutout.triggers, opaque.triggers);
+
+    let texture = cutout.texture(FENCE);
+    let surface = cutout.classes.texture(texture);
+    assert_eq!(
+        (surface.class(), surface.shots()),
+        (SurfaceClass::Cutout, SurfaceRule::Pass)
+    );
+    // Collision takes each triangle's rule from the leaf that draws it.
+    let leaves = cutout.bvh.leaves.iter();
+    let triangles: u32 = leaves
+        .filter(|leaf| leaf.material_bucket_id as usize == texture)
+        .map(|leaf| leaf.index_count / 3)
+        .sum();
+    assert_eq!(triangles, 12, "two triangles on each of the switch's sides");
 }

@@ -18,6 +18,7 @@ use super::fluid_reflection_sums_frame_test_fixtures::frame_at;
 use super::fluid_surface_frame_test::look_draw;
 use super::glossy_overlay_frame_test_fixtures::FixtureFace;
 use super::glossy_overlay_room_frame_test_fixtures::TexelFn;
+use super::sorted_stage::StageRun;
 
 const RED_TEXEL: [u8; 4] = [230, 30, 30, 128];
 const GREEN_TEXEL: [u8; 4] = [20, 200, 40, 160];
@@ -224,6 +225,18 @@ pub(super) fn assert_stack(
             "{label}: the other order would read alike: {wrong}"
         );
     }
+}
+
+/// Sorted-stage units the last frame drew.
+pub(super) fn units(renderer: &Renderer) -> usize {
+    renderer
+        .full()
+        .sorted_stage
+        .runs()
+        .map(|run| match run {
+            StageRun::Fluid(ids) | StageRun::Panes { ids, .. } => ids.len(),
+        })
+        .sum()
 }
 
 /// With `SEE_THROUGH_FRAME_DUMP` set to a directory, write the frame through

@@ -122,6 +122,10 @@ pub(super) struct PlanarRouting {
     app_candidate: Option<bool>,
     #[cfg(test)]
     layer_builds: u32,
+    /// The reflection passes' draws since tests last took them, by pass and
+    /// index range.
+    #[cfg(test)]
+    reflection_draws: std::cell::RefCell<Vec<(&'static str, std::ops::Range<u32>)>>,
 }
 
 /// A level set's planar layer and the group 5 over it, held by the set
@@ -372,6 +376,11 @@ impl FluidSurfacePass {
         element: u32,
         route: Option<f32>,
     ) {
+        #[cfg(test)]
+        self.planar.reflection_draws.borrow_mut().push((
+            "screen-space",
+            range.index_start..range.index_start + range.index_count,
+        ));
         let Some(height) = route else {
             pass.draw_indexed(
                 range.index_start..range.index_start + range.index_count,
@@ -487,6 +496,15 @@ impl FluidSurfacePass {
                 for part in parts_of(installed, range) {
                     if same_plane(part.height, Some(height)) {
                         pass.draw_indexed(part.start..part.start + part.count, 0, 0..1);
+                        #[cfg(test)]
+                        self.planar.reflection_draws.borrow_mut().push((
+                            if materials.is_some() {
+                                "planar resolve"
+                            } else {
+                                "planar mask"
+                            },
+                            part.start..part.start + part.count,
+                        ));
                     }
                 }
             }
@@ -509,6 +527,13 @@ impl FluidSurfacePass {
     #[cfg(test)]
     pub(crate) fn planar_layer_builds(&self) -> u32 {
         self.planar.layer_builds
+    }
+
+    /// The reflection passes' draws since the last call, in record order. A
+    /// screen-space entry is the whole range offered, before any routing.
+    #[cfg(test)]
+    pub(crate) fn take_reflection_draws(&self) -> Vec<(&'static str, std::ops::Range<u32>)> {
+        self.planar.reflection_draws.take()
     }
 }
 

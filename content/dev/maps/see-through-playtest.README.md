@@ -10,7 +10,7 @@ From the workspace root:
 
 ```bash
 cargo run -p postretro-level-compiler -- content/dev/maps/see-through-playtest.map -o content/dev/maps/see-through-playtest.prl --fail-on-leak
-cargo run -p postretro-cli -- run --install-root . maps/see-through-playtest.prl
+cargo run -p postretro-cli -- run --install-root . content/dev/maps/see-through-playtest.prl
 ```
 
 The `.prl` is a local build artifact; do not commit it. The map is written by

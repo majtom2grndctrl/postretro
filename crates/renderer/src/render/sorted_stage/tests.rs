@@ -270,9 +270,13 @@ fn glass_pipeline_bindings_stay_within_device_limits() {
     for cube in [true, false] {
         let groups = forward_bind_group_layout_entries(cube);
         let entries: Vec<_> = groups.iter().flatten().copied().collect();
-        let [textures, ..] = stage_counts(&entries, wgpu::ShaderStages::FRAGMENT);
-        assert_eq!(textures, if cube { 16 } else { 15 });
-        stage_counts(&entries, wgpu::ShaderStages::VERTEX);
+        let fragment = stage_counts(&entries, wgpu::ShaderStages::FRAGMENT);
+        let vertex = stage_counts(&entries, wgpu::ShaderStages::VERTEX);
+        // Material 4 textures, SH 3, lightmap 5, spot shadow 4, or 3 without
+        // the cube array. Storage: lighting 5, SH 3.
+        assert_eq!(fragment, [if cube { 16 } else { 15 }, 5, 7, 8]);
+        // SH 5 textures. Storage: lighting 5, the lightmap block table.
+        assert_eq!(vertex, [5, 1, 3, 6]);
 
         // Every binding the shader declares is in the layout it is built with.
         let module = validate(&glass_shader_source(cube));

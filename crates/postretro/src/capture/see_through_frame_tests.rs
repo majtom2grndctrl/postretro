@@ -67,6 +67,19 @@ fn on_and_off(map: String, eye: [f32; 3], yaw_deg: f32) -> ([Vec<u8>; 2], Mat4) 
     (frames, view_proj)
 }
 
+/// The index of the pixel that shows map-space `point`, which must be in view.
+fn pixel_of(view_proj: Mat4, point: [f32; 3]) -> usize {
+    let clip = view_proj * (engine(point).extend(1.0));
+    let ndc = clip.truncate() / clip.w;
+    assert!(
+        clip.w > 0.0 && ndc.x.abs() < 1.0 && ndc.y.abs() < 1.0,
+        "{point:?} is in view: {ndc}"
+    );
+    let column = ((ndc.x + 1.0) * 0.5 * WIDTH as f32) as usize;
+    let row = ((1.0 - ndc.y) * 0.5 * HEIGHT as f32) as usize;
+    row * WIDTH as usize + column
+}
+
 /// Whether a pixel shows the grate, the one orange thing in view.
 fn orange(pixel: &[u8; 4]) -> bool {
     let [r, g, b, _] = *pixel;
@@ -109,11 +122,7 @@ fn dev_map_grate_shows_inner_walls_in_its_holes_with_surface_depth_on_alone() {
         "relief adds inner walls: {walls} over {bars}"
     );
 
-    let clip = view_proj * (engine(OPEN).extend(1.0));
-    let ndc = clip.truncate() / clip.w;
-    let column = ((ndc.x + 1.0) * 0.5 * WIDTH as f32) as usize;
-    let row = ((1.0 - ndc.y) * 0.5 * HEIGHT as f32) as usize;
-    let open = row * WIDTH as usize + column;
+    let open = pixel_of(view_proj, OPEN);
     assert!(
         !orange(&on[open]) && !orange(&off[open]),
         "the hole is open at both settings: {:?} on, {:?} off",
@@ -126,15 +135,29 @@ fn dev_map_grate_shows_inner_walls_in_its_holes_with_surface_depth_on_alone() {
 /// the view, and so does the carved concrete of its south wall.
 const PANEL_EYE: [f32; 3] = [64.0, 444.0, 64.0];
 const CARVED_EYE: [f32; 3] = [200.0, 60.0, 64.0];
+/// Points on two of the panel's tiles, one in each column. Both tiles are sharp
+/// ones, whose highlights are too small to whiten them here.
+const PANEL_TILES: [[f32; 3]; 2] = [[52.0, 504.0, 76.0], [84.0, 504.0, 50.0]];
+
+/// Whether a pixel shows a glass tile, sRGB (140, 180, 190): greener than its
+/// red by a sixth, as neither the room's greys nor the clear colour is.
+fn pale_cyan(pixel: &[u8; 4]) -> bool {
+    let [r, g, b, _] = pixel.map(u32::from);
+    g * 6 > r * 7 && b > r
+}
 
 // Flat by intent: `test/glass_gloss_tiles` has a height map and no `surface`
 // key, so it is opaque and never marches. The carved wall is the control.
 #[test]
 #[ignore = "requires a GPU adapter and SPECULAR_TEXEL_PRL (specular-texel-sharpness compiled under content/dev/maps); run under POSTRETRO_SH_STREAMING=sync-proof"]
 fn dev_map_opaque_glass_with_a_height_map_captures_alike_at_surface_depth_on_and_off() {
-    let ([on, off], _) = on_and_off(map("SPECULAR_TEXEL_PRL"), PANEL_EYE, 90.0);
+    let ([on, off], view_proj) = on_and_off(map("SPECULAR_TEXEL_PRL"), PANEL_EYE, 90.0);
     dump("glass-tiles-on", &on);
     dump("glass-tiles-off", &off);
+    for tile in PANEL_TILES {
+        let shown = on.as_chunks::<4>().0[pixel_of(view_proj, tile)];
+        assert!(pale_cyan(&shown), "the panel's tile at {tile:?}: {shown:?}");
+    }
     assert!(on == off, "opaque glass marches");
 
     let ([on, off], _) = on_and_off(map("SPECULAR_TEXEL_PRL"), CARVED_EYE, 270.0);

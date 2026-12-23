@@ -16,6 +16,7 @@ const DOC_FACTS: &[(&str, &[&str])] = &[
         &[
             // The classes, each key and its default, and the naming rule.
             "### Fences, Grates and Glass",
+            "| Opaque | The default | Solid | Stop | Stops |",
             "| Cutout: fences, grates | Its diffuse has holes: at least one texel with alpha 127 or less, of 255 |",
             "| Translucent: glass | `surface = \"translucent\"` in `materials.toml` |",
             "absent: opaque, or cutout if the alpha has holes",

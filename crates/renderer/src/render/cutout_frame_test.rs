@@ -25,6 +25,7 @@ use super::glossy_overlay_frame_test_fixtures::{
 use super::glossy_overlay_gate_frame_fixtures::{install_mover, mover_of, set_mover};
 use super::glossy_overlay_room_frame_test_fixtures::RoomMaterial;
 use super::gpu_test_harness::offscreen_renderer_or_skip;
+use super::see_through_frame_test_fixtures::units;
 
 /// The fence's texels a side: 0.25 m each on [`fence`].
 const TEXELS: u32 = 16;
@@ -118,8 +119,8 @@ fn misses(cut: &SceneTexels, solid: &SceneTexels, open: &SceneTexels) -> usize {
 // The depth sweep and forward run the same march, so what the sweep cuts is
 // what forward would shade as a hole, texel for texel, at every angle and at
 // both settings. With relief on, a hole's inner walls draw where the flat
-// lattice is open; at Off they are gone and the holes stay. A sweep that cuts
-// at the unmarched texel is the control.
+// lattice is open; at Off they are gone, the frame that of a fence with no
+// height. A sweep that cuts at the unmarched texel is the control.
 #[test]
 fn cutout_fence_cuts_the_texels_its_opaque_twin_shades_as_holes() {
     let Some(mut renderer) = renderer() else {
@@ -134,13 +135,11 @@ fn cutout_fence_cuts_the_texels_its_opaque_twin_shades_as_holes() {
     ];
     install(&mut renderer, &[backdrop(0)], &fenced(RELIEF), None, &[]);
     let open = views.map(|view| scene_texels(&mut renderer, view));
-    install(
-        &mut renderer,
-        &[backdrop(0), fence(1)],
-        &fenced(RELIEF),
-        None,
-        &[],
-    );
+    let faces = [backdrop(0), fence(1)];
+    install(&mut renderer, &faces, &fenced(FLAT), None, &[]);
+    renderer.set_surface_depth_quality(SurfaceDepthQuality::Off);
+    let unsunk = views.map(|view| scene_texels(&mut renderer, view));
+    install(&mut renderer, &faces, &fenced(RELIEF), None, &[]);
     let mut twins = Vec::new();
     for quality in [SurfaceDepthQuality::On, SurfaceDepthQuality::Off] {
         renderer.set_surface_depth_quality(quality);
@@ -158,6 +157,21 @@ fn cutout_fence_cuts_the_texels_its_opaque_twin_shades_as_holes() {
             dump_scene(&format!("fence-{index}-{quality:?}-opaque-twin"), &solid);
             let holes = solid.texels.iter().filter(|texel| texel.w < 0.5).count();
             assert!(holes >= 100, "view {index} looks through {holes} pixels");
+            let carved = cut
+                .texels
+                .iter()
+                .zip(&unsunk[index].texels)
+                .filter(|(cut, unsunk)| colour_gap(**cut, **unsunk) > 1.0e-3)
+                .count();
+            match quality {
+                SurfaceDepthQuality::Off => {
+                    assert_eq!(carved, 0, "view {index}: Off is the fence with no height");
+                }
+                SurfaceDepthQuality::On => assert!(
+                    index == 0 || carved >= 40,
+                    "view {index}: On carves {carved} pixels"
+                ),
+            }
             twins.push(solid);
         }
     }
@@ -256,11 +270,12 @@ const WINDOW: RoomMaterial = RoomMaterial {
     ..FLAT
 };
 
-// Only the static world cuts today: a mover wearing a cutout texture draws
-// opaque, its hole showing the texel's own colour. A world brush wearing the
-// same texture beside it, open to the wall behind, is the control.
+// Only the static world is see-through today: a mover wearing a cutout or a
+// translucent texture draws opaque, its hole showing the texel's own colour,
+// and queues no pane. A world brush wearing the same texture beside it, open to
+// the wall behind, is the control.
 #[test]
-fn mover_wearing_a_cutout_texture_draws_opaque() {
+fn mover_wearing_a_see_through_texture_draws_opaque() {
     let Some(mut renderer) = renderer() else {
         return;
     };
@@ -268,46 +283,55 @@ fn mover_wearing_a_cutout_texture_draws_opaque() {
     let view = head_on();
     let panel = |x| upright(x, [-1.0, 1.0], 4.0, 0);
     let (brush, door) = (panel([-2.1, -0.1]), panel([0.1, 2.1]));
-    let worn = [
-        Worn {
-            material: WINDOW,
-            surface: CUTOUT,
-            ..BACKDROP
-        },
-        BACKDROP,
-    ];
-    install(&mut renderer, &[backdrop(1)], &worn, None, &[]);
-    let open = scene_texels(&mut renderer, view);
-
-    install(&mut renderer, &[brush, backdrop(1)], &worn, None, &[]);
     let mut geometry = mover_of(&door.corners, [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]);
     let quad = geometry.movers[0].vertices.iter_mut();
     for (vertex, uv) in quad.zip([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]) {
         vertex.uv = uv;
     }
-    install_mover(&mut renderer, &geometry);
-    set_mover(&mut renderer, Some(Mat4::IDENTITY));
-    let frame = scene_texels(&mut renderer, view);
-    dump_scene("mover-draws-opaque", &frame);
-
     let at = |face, texel| pixel_at(view, texel_point(face, WINDOW.size, texel), FRAME);
     let (hole, bar) = (Vec2::splat(2.0), Vec2::new(2.0, 0.5));
     let (brush_hole, door_hole) = (at(brush, hole), at(door, hole));
-    eprintln!(
-        "[CutoutFrame] world hole {}, mover hole {}, mover bar {}, wall {}",
-        frame.at(brush_hole),
-        frame.at(door_hole),
-        frame.at(at(door, bar)),
-        open.at(door_hole)
-    );
-    assert!(colour_gap(frame.at(brush_hole), open.at(brush_hole)) < 1.0e-3);
-    let shown = frame.at(door_hole);
-    assert!(
-        shown.x > 0.5 && shown.y < 0.1 && shown.z < 0.1,
-        "the mover shows its clear texel's red: {shown}"
-    );
-    let shown = frame.at(at(door, bar));
-    assert!(shown.y > 0.5 && shown.x < 0.1, "and its bar: {shown}");
+
+    for (surface, name, brush_panes) in [(CUTOUT, "cutout", 0), (TRANSLUCENT, "translucent", 1)] {
+        let worn = [
+            Worn {
+                material: WINDOW,
+                surface,
+                ..BACKDROP
+            },
+            BACKDROP,
+        ];
+        install(&mut renderer, &[backdrop(1)], &worn, None, &[]);
+        let open = scene_texels(&mut renderer, view);
+
+        install(&mut renderer, &[brush, backdrop(1)], &worn, None, &[]);
+        install_mover(&mut renderer, &geometry);
+        set_mover(&mut renderer, Some(Mat4::IDENTITY));
+        let frame = scene_texels(&mut renderer, view);
+        dump_scene(&format!("{name}-mover-draws-opaque"), &frame);
+        assert_eq!(units(&renderer), brush_panes, "{name}: the brush's alone");
+
+        eprintln!(
+            "[CutoutFrame] {name}: world hole {}, mover hole {}, mover bar {}, wall {}",
+            frame.at(brush_hole),
+            frame.at(door_hole),
+            frame.at(at(door, bar)),
+            open.at(door_hole)
+        );
+        assert!(
+            colour_gap(frame.at(brush_hole), open.at(brush_hole)) < 1.0e-3,
+            "{name}: the brush shows the wall through its hole"
+        );
+        let shown = frame.at(door_hole);
+        assert!(
+            shown.x > 0.5 && shown.y < 0.1 && shown.z < 0.1,
+            "the {name} mover shows its clear texel's red: {shown}"
+        );
+        let shown = frame.at(at(door, bar));
+        assert!(shown.y > 0.5 && shown.x < 0.1, "and its bar: {shown}");
+        // Mover draws outlive an install, and the next `open` holds none.
+        set_mover(&mut renderer, None);
+    }
     renderer.release_level_resources();
 }
 

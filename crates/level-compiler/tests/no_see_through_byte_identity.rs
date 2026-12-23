@@ -229,7 +229,7 @@ fn one_texel_at_half_alpha_compiles_as_before_and_one_under_it_is_a_hole() {
     assert!(new.sidecars == old.sidecars, "sidecar keys and bytes");
 
     paint(127);
-    let holed = bake(&current_compiler(), "holed");
+    let mut holed = bake(&current_compiler(), "holed");
     let plate = holed.names().iter().position(|name| name == PLATE).unwrap();
     for (index, surface) in classes(&holed).iter().enumerate() {
         let wanted = match index == plate {
@@ -240,6 +240,7 @@ fn one_texel_at_half_alpha_compiles_as_before_and_one_under_it_is_a_hole() {
     }
     let line = format!("{PLATE}: cutout, from alpha holes");
     assert!(holed.log.contains(&line), "{}", holed.log);
+    holed.sections.remove(&SURFACE_CLASS);
     assert!(
         holed.sections != new.sections,
         "the see-through brush leaves the solid bake"

@@ -21,7 +21,7 @@ use super::glossy_overlay_frame_test_fixtures::{FixtureFace, floor_probe, render
 use super::glossy_overlay_room_frame_test_fixtures::RoomMaterial;
 use super::gpu_test_harness::offscreen_renderer_or_skip;
 use super::see_through_frame_test_fixtures::{
-    GREEN, RED, Unit, dump, glass, install_scene, room, show,
+    GREEN, RED, Unit, dump, glass, install_scene, room, show, units,
 };
 use super::{ClearColor, Renderer, ShSampleRegionSets, SpriteCollectionRegistration};
 
@@ -38,19 +38,6 @@ fn head_on() -> View {
 /// Sorted-stage passes opened so far.
 fn passes(renderer: &Renderer) -> u32 {
     renderer.full().sorted_stage.passes
-}
-
-/// Units the last frame drew.
-fn units(renderer: &Renderer) -> usize {
-    use super::sorted_stage::StageRun;
-    renderer
-        .full()
-        .sorted_stage
-        .runs()
-        .map(|run| match run {
-            StageRun::Fluid(ids) | StageRun::Panes { ids, .. } => ids.len(),
-        })
-        .sum()
 }
 
 #[test]
@@ -446,13 +433,15 @@ fn a_billboard_before_a_pane_draws_untinted_by_it() {
         faces.extend(pane);
         install(&mut renderer, &faces, &worn, None, &[]);
         register_puffs(&mut renderer, view);
-        frame_with_puffs(&mut renderer, view, puffs)
+        let shown = frame_with_puffs(&mut renderer, view, puffs);
+        (shown, units(&renderer))
     };
     let pane = upright([-2.0, 2.0], [-2.0, 2.0], 4.0, 1);
     let puffs = puff(Vec3::new(0.0, 0.0, 3.0), 1.2);
-    let dark = frame(None, &[]);
-    let alone = frame(None, &puffs);
-    let before_glass = frame(Some(pane), &puffs);
+    let (dark, _) = frame(None, &[]);
+    let (alone, none) = frame(None, &puffs);
+    let (before_glass, panes) = frame(Some(pane), &puffs);
+    assert_eq!((none, panes), (0, 1), "the pane draws");
     assert!(
         colour_gap(alone.at(middle), dark.at(middle)) > 0.1,
         "the billboard shows: {}",

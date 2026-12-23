@@ -321,6 +321,28 @@ fn partial_alpha_without_a_hole_or_a_surface_key_warns_once_and_stays_opaque() {
     assert_eq!(warnings(&logs), 2, "one per texture, not per spelling");
 }
 
+#[test]
+fn a_pane_that_passes_shots_is_still_glass() {
+    let root = tempfile::tempdir().unwrap();
+    paint(root.path(), "windows/pane", 128);
+    let map = map_of(&["windows/pane"]);
+    let logs = LogCapture::start();
+    let classes = classes_of(
+        &map,
+        root.path(),
+        "[\"windows/pane\"]\nsurface = \"translucent\"\nshots = \"pass\"\n",
+    );
+    assert_eq!(
+        read(&classes, "windows/pane"),
+        (
+            SurfaceClass::Translucent,
+            SurfaceRule::Pass,
+            SurfaceRule::Pass
+        )
+    );
+    assert_eq!(warnings(&logs), 0);
+}
+
 fn warnings(logs: &LogCapture) -> usize {
     logs.records()
         .iter()

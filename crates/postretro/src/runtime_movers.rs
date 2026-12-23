@@ -1211,6 +1211,42 @@ pub(crate) mod tests {
         );
     }
 
+    #[test]
+    fn a_loaded_levels_collision_stops_each_line_by_the_surface_its_triangle_wears() {
+        use postretro_level_format::surface_class::{SeeThroughRules, TextureSurface};
+        use postretro_physics::collision::{CollisionWorld, StopRule, line_of_sight};
+
+        let fence = TextureSurface::Cutout(SeeThroughRules::CUTOUT_DEFAULT);
+        let glass = TextureSurface::Translucent(SeeThroughRules::TRANSLUCENT_DEFAULT);
+        // Whether a line through each brush gets past it.
+        let passes = |worn, surfaces, rule| {
+            let collision = CollisionWorld::from_level(&see_through_world(worn, surfaces)).unwrap();
+            [0.2, 5.2].map(|x| {
+                let through = |z| Vec3::new(x, 0.2, z);
+                line_of_sight(through(1.0), through(-1.0), &collision, rule)
+            })
+        };
+        for (rule, fence_passes, glass_passes) in [
+            (StopRule::Shots, true, false),
+            (StopRule::Sight, true, true),
+            (StopRule::EveryClass, false, false),
+        ] {
+            assert_eq!(
+                passes([0, 1], [fence, glass], rule),
+                [fence_passes, glass_passes]
+            );
+            assert_eq!(
+                passes([1, 0], [fence, glass], rule),
+                [glass_passes, fence_passes],
+                "the brushes swap textures"
+            );
+        }
+        assert_eq!(
+            passes([0, 1], [TextureSurface::Opaque; 2], StopRule::Sight),
+            [false; 2]
+        );
+    }
+
     // A13: two levels differing only in an `ai_attack_pool`'s
     // `budget_profile` produce the same level content digest. The pool is a
     // host-only budget, never a prediction input.

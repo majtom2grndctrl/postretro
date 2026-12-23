@@ -15,6 +15,8 @@ Branch: `claude/kind-curie-ts7nei`. The UI, scripting, SDK, core and docs source
 - The fade row's "darkness" → the shadow's alpha in the UI layer, which is linear and is what the layer stores. The brief does not name a measure. This is a clarification; the bounds stand.
 - "The largest dev title size" → 32 logical px today, so 96 device px at 4K.
 - `ui.md` §5 as promoted broke `ui_md_states_the_change_gated_text_contract` → reworded so §2 alone carries the "not yet built" status. Fixed in this commit, and still broken on `main` until it lands there.
+- `research.md` rejects a worker thread because its shadows arrive late → they do not when the frame draws whatever the worker has not finished. Mask letters now rasterize on a worker during glyphon's prepare, and same-frame arrival holds. The owner leaned to a worker after the Windows run; no Decision changes.
+- The checkpoint's "1 ms of CPU" → frame-thread time, the time a frame can lose. The checkpoint prints the worker's time beside it.
 
 ## Delegated answers
 - Atlas size — 2048², two 8-bit channels (8 MiB), or the device's texture limit if smaller. The default shadow on a 4K HUD letter takes about 48×53 texels, which leaves room for over 1,000 letters.
@@ -24,6 +26,7 @@ Branch: `claude/kind-curie-ts7nei`. The UI, scripting, SDK, core and docs source
 - **Modules**, all in `crates/renderer/src/render/ui/text_shadow/`: `mask_plan.rs` (tile size, resolution, samples; CPU only), `atlas.rs` (keys, packing, eviction; CPU only), `build.rs` (raster, copies, passes), `draw.rs` (instances, pipeline), `mod.rs` (the per-encode sequence). `text.rs` calls in at two points: after prepare, and before each span draws.
 - **Seam**: `UiText` gains an optional shadow in device px and linear color. `UiText::new` keeps its arguments and sets none, so the existing gate tests stay unchanged. `resolve_text_shadow` in `crates/ui` is the one place that decides which text gets which shadow. Task 1 returns the engine constant there; task 3 resolves the real rule.
 - **Mask key**: the letter's `CacheKey` with zeroed subpixel bins, font generation, blur in device px, and outline reach in whole device px.
+- **Mask letters on a worker**: glyphon rasterizes a new letter inside its prepare and exposes neither the image nor its atlas, so a mask needs its own raster. `TextShadows` owns one named thread with its own `FontSystem`, built from a clone of the font database and resent when the font generation moves. Changed spans shape first, their unknown letters go to the worker, then glyphon prepares. One function turns a mask key into an averaged coverage tile on either thread. Afterwards the frame thread draws every letter the worker has not finished, and never waits. Atlas insertion, packing and all wgpu calls stay on the frame thread in painter order, so placement does not depend on the worker. Small batches, one-core machines and a dead worker draw inline.
 - **Placement**: positions come from the same shaped glyphs glyphon reads, through the same `physical` call, with the quarter-pixel snap kept as the quad's offset.
 - **Overflow**: a letter that does not fit is marked denied, by key. Denied letters retry only when the whole live set fits a trial packing on the CPU. The trial runs only when the live set changes.
 - **Fade**: shadow opacity is the text's opacity cubed. Halfway through a fade, the engine's default shadow darkens a white letter by about 6% of linear light, against 22% at the text's own opacity. The largest of sixteen steps removes about 18%.
@@ -70,6 +73,7 @@ Rows are numbered in the brief's order. GPU rows run here on a software Vulkan a
 | 33 | Combat, before and after | engine run, CPU stage window | manual, measure and report |
 | 34 | Checkpoint | the task 1 test, Mac and Windows | manual, stops the build if over |
 | 35 | Finished costs | the same test with the brief's three screens, Mac and Windows | manual, measure and report |
+| 36 | Letter atlas starts large | pixel and atlas-size tests, one past the starting size, one on the pinned-atlas rig | achievable as stated |
 
 ## Tasks
 
@@ -77,7 +81,8 @@ Every task after the first waits for the checkpoint. If it fails, the way masks 
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | The brief's first slice: a hard-coded shadow on bare HUD text, on the real mask path and span gate, with GPU timing and the checkpoint test. A mask that does not fit is skipped. AC 34 | one worker; integrating executor owns the `UiText` seam | — | built, 28 new renderer UI tests pass; waiting for the checkpoint runs on the Mac and Windows |
+| 1 | The brief's first slice: a hard-coded shadow on bare HUD text, on the real mask path and span gate, with GPU timing and the checkpoint test. A mask that does not fit is skipped. AC 34 | one worker; integrating executor owns the `UiText` seam | — | built; first Windows run on the 1 ms CPU limit; moving mask letters to a worker, then one more run on the Mac and Windows |
+| 1b | Letter atlas starts at 2048², or the device limit if smaller: grow it once while empty with a throwaway custom glyph, then trim. Every prepare passes a rasterizer that returns blank coverage for that glyph, since glyphon panics if a later growth asks for it and gets nothing. Before the machine runs, so they measure the finished text path. AC 36 | same worker as 1 | 1 | |
 | 2 | Shadow types and limits, theme category, widget prop on four widgets, both runtimes, SDK factories, generated types, fixture mod. AC 1–4 | one worker | 1 passing | |
 | 3 | `resolve_text_shadow`: the bare-text rule, tokens, literals, `"none"`, labels, glyph labels, presentation, scale. AC 5–8 | one worker | 2 | |
 | 4 | Atlas under pressure: eviction, repack, denied letters, returning menus, failed prepares, small devices, ledger, letters refused by a full atlas rasterizing again on each change. AC 15–22, 24–26, 29 | one worker | 1 passing | |

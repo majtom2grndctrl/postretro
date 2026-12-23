@@ -1,6 +1,6 @@
 # Research — movement--slope-following
 
-Source read at 176f3583. Figures come from a throwaway prototype in `crates/physics`, never committed. Speeds are horizontal m/s with the dev player's tuning: walk 7, run 11, accel 15, friction 8, radius 0.2, step 0.5, jump 6.86.
+Source read at 176f3583. Figures come from throwaway prototypes in `crates/physics` and `crates/level-compiler`, never committed. Speeds are horizontal m/s with the dev player's tuning: walk 7, run 11, accel 15, friction 8, radius 0.2, step 0.5, jump 6.86.
 
 ## The defect
 
@@ -14,7 +14,9 @@ Source read at 176f3583. Figures come from a throwaway prototype in `crates/phys
 
 `maxSlope` 45 and 70 give the same figures. Following the surface gives 7 and 11 on every walkable angle from 5° to 69°, with no airborne tick and no overlap.
 
-## Default list, prototyped
+## Default slopes, prototyped
+
+Prototyped for players as absolute slope points, which the default `climbAngle` and `falloff` add up to. NPC slowing was not prototyped.
 
 | Uphill | 50° | 55° | 60° | 65° | 69° | 69.5° | 69.9° | 71° |
 |---|---|---|---|---|---|---|---|---|
@@ -98,22 +100,43 @@ With follow and the stair candidate, the physics suite passes but for four tests
 
 ## Alternatives weighed
 
-**A single limit at 50°, no slowdown.** The strongest rival. No fast FPS surveyed slows by an angle curve: Quake, Quake III and Half-Life use one binary limit near 45°. The owner chose the slowdown (2026-12-23), and a two-point list still authors the single limit.
+**A single limit at 50°, no slowdown.** The strongest rival. No fast FPS surveyed slows by an angle curve: Quake, Quake III and Half-Life use one binary limit near 45°. The owner chose the slowdown (2026-12-23), and a one-point `falloff` still authors the single limit.
+
+**One absolute list per character**, `slopeSpeed: [{ slope, speedScale }, …]`. The earlier draft. A character's ability is then spread over every point, so a better climber means rewriting the list.
+
+**One shared curve per mod**, with only the angle per character. Less to author, but a brute and a scout could differ only in where slowing starts. The owner chose per character (2026-12-23).
+
+**Abstract units**, a climb stat against a difficulty for each slope. The difference still has to be turned into a speed, so it needs a second curve. In degrees the slope is its own difficulty.
+
+**Where the block sits.** Proposed, one block for both kinds, which a constant can share:
+
+```typescript
+const heavy = { climbAngle: 35 };
+defineEntity({ components: { movement, slopes: heavy } });
+defineEntity({ components: { behavior, slopes: heavy } });
+```
+
+Rival, inside each kind's own block, nearer `stepHeight` and `moveSpeed`:
+
+```typescript
+movement: { ground: { climbAngle: 35, slopeFalloff: [/* … */] } }
+behavior: { moveSpeed: 5, climbAngle: 35, slopeFalloff: [/* … */] }
+```
 
 **Two numbers**, `fullSpeedSlope` and `maxSlope`. They can contradict each other, and cannot say "stands but cannot climb" or "slips".
 
 **Pairs**, as `timeline` keyframes:
 
 ```typescript
-slopeSpeed: [[0, 1], [50, 1], [69, 0], [70, -0.1]],
+falloff: [[0, 1], [19, 0], [20, -0.1]],
 ```
 
-Shorter, but a reader must know what each number is. `timeline` holds many keyframes; this holds about four, written once.
+Shorter, but a reader must know what each number is. `timeline` holds many keyframes; this holds about three, written once.
 
 **A map keyed by angle:**
 
 ```typescript
-slopeSpeed: { 0: 1, 50: 1, 69: 0, 70: -0.1 },
+falloff: { 0: 1, 19: 0, 20: -0.1 },
 ```
 
 JavaScript keys are strings, integer keys iterate before decimals, and a repeated angle overwrites silently. In Luau, `lua_to_json` rejects a table whose integer keys are not exactly 1 to n.
@@ -130,13 +153,33 @@ The wire carries the floor normal only while `Sliding` (`movement_state.rs`). An
 - Enemies and foot planting: `WALKABLE_SURFACE_MIN_UP_DOT`, 0.643. cos 50° is 0.6428, so exactly 50° fails.
 - Navmesh bake: 45°. Changing the default misses the bake cache by itself.
 
+## Routing by steepness
+
+- `NavRegion` holds a cell rectangle and a floor band, no steepness. The bake drops the normal once it has passed the slope filter.
+- A* prices a crossing by horizontal distance alone.
+- Combat slots share each slot's route to the target across a batch (`placement_cache`), which holds only while every enemy routes alike.
+
+**Joining cells.** Neighbours join only within a step height, so the steepest straight ramp that connects is `atan(step / cell)`. Foot-to-top joins, 6 m rise, step 0.5, bake ceiling 70°:
+
+| Cell | Heading | Today | Joined along the face's rise |
+|---|---|---|---|
+| 0.25 m | straight | to 63°; 65° cut | to 69.9° |
+| 1 m | straight | 26°; 30° cut | to 69.9° |
+| 1 m | diagonal | 30°; 45° cut | to 69.9° |
+
+With the new rule on, a 0.55 m ledge stays cut and the shipped bake tests pass.
+
+**Ceiling 70° against 45°.** Region and portal counts are identical on `campaign-test`, `movement-feel`, `mover-setpiece`, `stress-street` and `stress-warren-mini`: none has walkable ground between the two.
+
+**Region count.** An 8 m wide, 6 m tall, 30° ramp bakes 44 regions straight and 1,152 diagonal, because a region is one level and each diagonal cell differs. Steeper ramps have fewer cells and so fewer regions. This is shipped behaviour.
+
 ## Players above melee
 
-Read from source, not run in the game.
+For the follow-up brief. Read from source, not run in the game.
 
-- **Contact range ignores height.** `compute.rs` tests `distance_xz` against `maxRange`, so an enemy at a slope's foot still hits a player partway up. The reference jab (2 m) and slam (3.5 m) reach about 1.4 m and 2.9 m past the foot, since erosion holds the enemy's centre back. That is 2.3 m and 4.9 m up a 60° face.
+- **Contact range ignores height.** `compute.rs` tests `distance_xz` against `maxRange`, so an enemy at a slope's foot still hits a player partway up. The reference jab (2 m) and slam (3.5 m) reach about 1.4 m and 2.9 m past the foot, since erosion holds the enemy's centre back.
 - **Routing gives up sooner than reach does.** `resolve_region_at` snaps a target to the mesh within agent radius + 1.5 cells, 0.775 m across. Past that a chaser has no route: it finishes the one it holds, then stands. A distant enemy never sets out.
-- **Not new to slopes.** A target on a disconnected region, such as a crate top taller than a step, has no route either.
+- **Not only slopes.** A target on a disconnected region, such as a crate top taller than a step, has no route either. With equal slopes, a default enemy now follows a player up any face that player can climb.
 - `brain.targetReachable` already tells a behavior graph.
 
 ## Test content
@@ -151,6 +194,8 @@ No dev map has a reachable steep ramp. `movement-feel`'s 50–66° faces belong 
 | O2 | Run from flat ground onto a ramp | At tick start the floor is flat; the sweep meets the ramp within the tick | Full horizontal speed on that tick and the next |
 | O3 | Run over a crest, player and enemy, single and multi-tick steps | The ramp ends within the tick; the floor snap follows the sweep | Grounded at tick end, no upward velocity carried to the next tick or sub-step |
 | O4 | Reconcile whose replay window spans a foot, a crest or a 50°-to-60° change, not sliding | The snapshot restores an older pose without its floor normal; the client still holds a newer one | The first replayed tick reads the face under the restored pose |
-| O5 | Ramps built at exactly 50° and exactly 70°, facing several headings | Measured angle rounds to either side of the edge | 50° is full speed and open to enemies on every heading. 70° slips and stays grounded on every heading |
+| O5 | Ramps built at exactly 50° and exactly 70°, facing several headings | Measured angle rounds to either side of the edge | 50° is full speed on every heading, for players and enemies. 70° slips and stays grounded on every heading |
 | O6 | Running jump lands on a rising ramp with a jump buffered | The landing tick starts airborne and ends grounded; the buffered jump fires on the next tick | Landing keeps horizontal speed, so the jump adds the climb a grounded run would |
 | O7 | Five dashes on a 69° face, each as the cooldown ends | The pawn stands between dashes, since the scale is 0 | Each gains no more than the first |
+| O8 | Enemies with different slopes pick slots around one target on one tick | The batch shares target-side work; whichever is scored first fills the cache | Each verdict matches the enemy scored alone, in any order |
+| O9 | An enemy is knocked onto ground past its climb while it holds a route up it, or onto ground past its footing | Knockback ends after the route was planned | It never climbs the stale route; it slips or slides down, then replans from where it stops |

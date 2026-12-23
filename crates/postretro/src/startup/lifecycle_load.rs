@@ -212,11 +212,7 @@ impl App {
                     .as_ref()
                     .and_then(|renderer| renderer.take_load_error(generation))
                 {
-                    if let (BundleSet::Resident(id), Some(renderer)) =
-                        (&bundle.set, self.renderer.as_mut())
-                    {
-                        renderer.release_level_set(*id);
-                    }
+                    self.release_bundle_set(&bundle.set);
                     return LoadingStep::Fail(LevelLoadFailure::uncaptured(error));
                 }
                 // Taken and checked for errors, the load can no longer be
@@ -347,11 +343,7 @@ impl App {
             ActivePhase::Ready(bundle) => {
                 // Nothing commits: the bundle's set goes with it, and the
                 // model entries it would have offered drop uncommitted.
-                if let (BundleSet::Resident(id), Some(renderer)) =
-                    (&bundle.set, self.renderer.as_mut())
-                {
-                    renderer.release_level_set(*id);
-                }
+                self.release_bundle_set(&bundle.set);
             }
         }
         self.level_loads.pending_dispatch_failure = None;

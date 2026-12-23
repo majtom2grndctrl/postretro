@@ -9,7 +9,11 @@ use super::super::sh_async_workers::ShWorkerResult;
 use super::ShStreamingSession;
 use crate::sh_streaming::controller::{SyncReadResult, WorkerTargets};
 use crate::streaming::cell_demand::DemandFrame;
+#[cfg(test)]
+use crate::streaming::load::LoadRank;
+#[cfg(test)]
 use crate::streaming::shared_drain::SharedDrain;
+use crate::streaming::shared_drain::{LoadOffers, LoadShare};
 
 /// SH's half-built batch between the two halves of a level-scope drain.
 #[derive(Debug)]
@@ -24,7 +28,7 @@ impl ShStreamingSession {
     /// The frame thread only drains completed ownership transfers and queues
     /// work. Positional I/O, hash verification and decode stay on workers.
     /// A test shim: SH as the drain's only resource, over its own issuer.
-    /// Production runs the same halves through `LevelStreaming::prepare_drains`,
+    /// Production runs the same halves through `SessionStreaming::prepare_drains`,
     /// which its own SH-only test covers.
     #[cfg(test)]
     pub(super) fn prepare_async_batch(
@@ -34,10 +38,14 @@ impl ShStreamingSession {
         monotonic_seconds: f64,
     ) -> Result<ShDrainBatch> {
         let mut drain = SharedDrain::default();
-        let pending =
-            self.begin_async_drain(visible_cells, reach, monotonic_seconds, &mut drain)?;
+        let pending = self.begin_async_drain(
+            visible_cells,
+            reach,
+            monotonic_seconds,
+            &mut drain.offers(LoadRank::Running),
+        )?;
         drain.admit()?;
-        self.finish_drain(pending, &drain)
+        self.finish_drain(pending, drain.share(LoadRank::Running))
     }
 
     /// First half of this frame's drain in the loaded mode: target update,
@@ -55,7 +63,7 @@ impl ShStreamingSession {
         reach: Option<DemandFrame<'_>>,
         settling: bool,
         monotonic_seconds: f64,
-        drain: &mut SharedDrain,
+        drain: &mut LoadOffers<'_>,
     ) -> Result<PendingShDrain> {
         self.set_full_demand(settling);
         match self.mode {
@@ -79,7 +87,7 @@ impl ShStreamingSession {
         visible_cells: &VisibleCells,
         reach: Option<DemandFrame<'_>>,
         monotonic_seconds: f64,
-        drain: &mut SharedDrain,
+        drain: &mut LoadOffers<'_>,
     ) -> Result<PendingShDrain> {
         self.update_targets(visible_cells, reach, monotonic_seconds)?;
         let Some(workers) = self.workers.as_ref() else {
@@ -154,7 +162,7 @@ impl ShStreamingSession {
     pub(in crate::session) fn finish_drain(
         &mut self,
         pending: PendingShDrain,
-        drain: &SharedDrain,
+        drain: LoadShare<'_>,
     ) -> Result<ShDrainBatch> {
         let PendingShDrain {
             mut batch,

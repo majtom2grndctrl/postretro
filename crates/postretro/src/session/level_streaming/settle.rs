@@ -4,6 +4,9 @@
 
 use postretro_visibility::VisibleCells;
 
+use super::LevelStreaming;
+use crate::session::sh_residency::ShStreamingSession;
+use crate::sh_streaming::controller::ShStreamFacts;
 use crate::streaming::request::{PerResource, StreamResource};
 
 /// One streamed resource's answer for the settle pose.
@@ -96,36 +99,32 @@ pub(crate) fn mirror_only_cells<'a>(
     })
 }
 
-impl crate::session::Session {
+impl LevelStreaming {
     /// The settle set's size per resource, from the same demand
     /// [`Self::settle_report`] reads.
     pub(crate) fn settle_set_size(&self) -> SettleSetSize {
         PerResource::from_fn(|resource| match resource {
-            StreamResource::Sh => self
-                .sh_streaming
-                .as_ref()
-                .and_then(|streaming| streaming.settle_set_targets()),
+            StreamResource::Sh => self.sh().and_then(ShStreamingSession::settle_set_targets),
             StreamResource::LightmapBlock => self
-                .level_streaming
                 .lightmap()
                 .and_then(|lightmap| lightmap.settle_set_blocks()),
-            StreamResource::ReflectionProbe => self.level_streaming.probe_settle_set_size(),
+            StreamResource::ReflectionProbe => self.probe_settle_set_size(),
         })
     }
 
     /// The held pose's lightmap blocks that only the planar mirror draws and
     /// the camera cell's baked set does not hold: blocks of the cells in
     /// `mirror_cells`, the mirror's drawable visible cells, that `main` does
-    /// not draw, outside the baked set and the pins. `None` when the level's lightmap does not stream or has not
-    /// derived demand yet. Read after a Settling frame's streaming step, so
-    /// the baked set is the held pose's. Allocates nothing.
+    /// not draw, outside the baked set and the pins. `None` when the level's
+    /// lightmap does not stream or has not derived demand yet. Read after a
+    /// Settling frame's streaming step, so the baked set is the held pose's.
+    /// Allocates nothing.
     pub(crate) fn mirror_only_lightmap_blocks(
         &self,
         main: &VisibleCells,
         mirror_cells: &[u32],
     ) -> Option<usize> {
-        self.level_streaming
-            .lightmap()?
+        self.lightmap()?
             .blocks_outside_camera_set(mirror_only_cells(main, mirror_cells))
     }
 
@@ -133,8 +132,7 @@ impl crate::session::Session {
     /// when the level's lightmap does not stream. Read after the reveal
     /// frame's drain, it is that frame's misses.
     pub(crate) fn last_frame_lightmap_misses(&self) -> Option<u32> {
-        self.level_streaming
-            .lightmap()
+        self.lightmap()
             .map(|lightmap| lightmap.last_frame_drawn_not_resident())
     }
 
@@ -142,41 +140,43 @@ impl crate::session::Session {
     /// the level's SH does not stream.
     #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
     pub(crate) fn last_frame_sh_misses(&self) -> Option<u32> {
-        self.sh_streaming
-            .as_ref()
-            .map(crate::session::sh_residency::ShStreamingSession::last_frame_drawn_not_resident)
+        self.sh()
+            .map(ShStreamingSession::last_frame_drawn_not_resident)
     }
 
     /// The SH write stream after the latest frame's drain; `None` when the
     /// level's SH does not stream.
     #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
-    pub(crate) fn last_frame_sh_stream_facts(
-        &self,
-    ) -> Option<crate::sh_streaming::controller::ShStreamFacts> {
-        self.sh_streaming
-            .as_ref()
-            .map(crate::session::sh_residency::ShStreamingSession::stream_facts)
+    pub(crate) fn last_frame_sh_stream_facts(&self) -> Option<ShStreamFacts> {
+        self.sh().map(ShStreamingSession::stream_facts)
     }
 
-    /// The one settle chokepoint. Asks each streamed resource whether the
-    /// settle pose's set is usable: SH clusters Sampleable, lightmap blocks
-    /// and reflection probes installed. Call only after the level's sessions
-    /// exist (install creates them), so a missing session means the resource
-    /// does not stream.
+    /// The one settle chokepoint. Asks each streamed resource of this load
+    /// whether the settle pose's set is usable: SH clusters Sampleable,
+    /// lightmap blocks and reflection probes installed. The load's sessions
+    /// exist from its install, so a missing one means the resource does not
+    /// stream.
     pub(crate) fn settle_report(&self) -> SettleReport {
         PerResource::from_fn(|resource| match resource {
-            StreamResource::Sh => ResourceSettle::of(
-                self.sh_streaming
-                    .as_ref()
-                    .map(|streaming| streaming.unsettled_targets()),
-            ),
-            StreamResource::LightmapBlock => ResourceSettle::of(
-                self.level_streaming
-                    .lightmap()
-                    .map(|lightmap| lightmap.unsettled_blocks()),
-            ),
-            StreamResource::ReflectionProbe => self.level_streaming.probe_settle(),
+            StreamResource::Sh => {
+                ResourceSettle::of(self.sh().map(ShStreamingSession::unsettled_targets))
+            }
+            StreamResource::LightmapBlock => {
+                ResourceSettle::of(self.lightmap().map(|lightmap| lightmap.unsettled_blocks()))
+            }
+            StreamResource::ReflectionProbe => self.probe_settle(),
         })
+    }
+}
+
+impl SettleReport {
+    /// `load`'s answer. A level installed without a renderer has no load and
+    /// waits on nothing.
+    pub(crate) fn of(load: Option<&LevelStreaming>) -> Self {
+        load.map_or(
+            PerResource([ResourceSettle::NotStreamed; 3]),
+            LevelStreaming::settle_report,
+        )
     }
 }
 

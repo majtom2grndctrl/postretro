@@ -21,6 +21,8 @@ use self::prologue::{BootDispatch, FrameClock};
 use self::streaming_step::StreamingStepInputs;
 use crate::input::{Action, ButtonState};
 use crate::netcode::frame_order;
+#[cfg(feature = "dev-tools")]
+use crate::session::level_streaming::LevelStreaming;
 use crate::startup::BootState;
 use crate::{
     App, GamepadPollVotes, append_tick_weapon_script_events, apply_mover_yaw_carry,
@@ -2058,16 +2060,6 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     // `Option` so the renderer block can hand over to `Render`.
     let mut stage_scope = Some(cpu_stages.scope(cpu_timing::FrameStage::RenderPrep));
 
-    // A streamed map retains only its validated manifest. Keep the
-    // application-side controller keyed to this exact load before
-    // the renderer records the frame; legacy storage is `None` and
-    // bypasses the developer mode gate entirely.
-    let sh_stream_manifest = app
-        .level
-        .as_ref()
-        .and_then(|world| world.sh_stream_manifest())
-        .cloned();
-
     #[cfg(feature = "dev-tools")]
     if let Some(renderer) = app.renderer.as_mut() {
         let locator = match app.level.as_ref() {
@@ -2406,12 +2398,11 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
         );
         // One level-scope streaming step for SH, lightmap blocks and
         // reflection probes (one read issuer, one shared install budget), run
-        // while no borrowed draw collection is live: it prepares SH's batch
+        // while no borrowed draw collection is live: it prepares SH's batches
         // and drains the lightmap and probes, so the frame samples what they
         // made resident. Its CPU folds under `render_prep`.
-        let sh_drain_batch = match streaming_step::run_streaming_step(StreamingStepInputs {
+        let sh_batches = match streaming_step::run_streaming_step(StreamingStepInputs {
             session,
-            sh_manifest: sh_stream_manifest.as_ref(),
             level: app.level.as_ref(),
             renderer,
             planar: &app.planar_render,
@@ -2422,7 +2413,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             #[cfg(feature = "dev-tools")]
             playback: &mut app.playback,
         }) {
-            Ok(batch) => batch,
+            Ok(batches) => batches,
             Err(err) => {
                 app.exit_result = Err(err);
                 event_loop.exit();
@@ -2433,7 +2424,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
         drop(stage_scope.take());
         let sh_drained = {
             let _render_scope = cpu_stages.scope(cpu_timing::FrameStage::Render);
-            session.drain_sh_streaming(renderer, sh_drain_batch)
+            session.drain_sh_streaming(renderer, sh_batches)
         };
         stage_scope = Some(cpu_stages.scope(cpu_timing::FrameStage::RenderPrep));
         if let Err(err) = sh_drained {
@@ -2742,17 +2733,17 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                     let cpu_timing_panel = app.cpu_timer.debug_panel();
                     let panel_state = &mut debug_ui.panel_state;
                     let sh_state = &mut debug_ui.sh_diagnostics_state;
-                    let sh_streaming_live = session
-                        .sh_streaming
-                        .as_ref()
+                    // The tab shows the level the player is in.
+                    let running = session.streaming.running();
+                    let sh_streaming_live = running
+                        .and_then(LevelStreaming::sh)
                         .map(|streaming| streaming.live_diagnostics());
-                    let lightmap_streaming = session
-                        .level_streaming
-                        .lightmap()
+                    let lightmap_streaming = running
+                        .and_then(LevelStreaming::lightmap)
                         .map(|streaming| *streaming.live_diagnostics());
                     // The tab edits a copy of the lead; a change is written
                     // back after the UI runs.
-                    let reach_before = session.level_streaming.cell_demand().map(|stage| {
+                    let reach_before = running.and_then(LevelStreaming::cell_demand).map(|stage| {
                         render::StreamingReachLever {
                             lead_metres: stage.lead_metres(),
                             max_lead_metres: stage.max_lead_metres(),
@@ -2760,7 +2751,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                     });
                     let mut reach = reach_before;
                     // The play drain cap travels the same way.
-                    let drain_cap_before = session.level_streaming.drain_cap_lever();
+                    let drain_cap_before = session.streaming.drain_cap_lever();
                     let mut drain_cap = drain_cap_before;
                     let network_lag_before = session
                         .net_endpoint
@@ -2794,9 +2785,8 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                                 &door_occluder_diagnostics.blocked_portal_ids,
                                 sh_streaming_live,
                                 &|| {
-                                    session
-                                        .sh_streaming
-                                        .as_ref()
+                                    running
+                                        .and_then(LevelStreaming::sh)
                                         .map(|sh| sh.mandatory_targets())
                                 },
                                 lightmap_streaming.as_ref().map(|diagnostics| {
@@ -2810,12 +2800,15 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                     });
                     if let Some(after) = reach
                         && reach_before != Some(after)
-                        && let Some(stage) = session.level_streaming.cell_demand_mut()
+                        && let Some(stage) = session
+                            .streaming
+                            .running_mut()
+                            .and_then(LevelStreaming::cell_demand_mut)
                     {
                         stage.set_lead_metres(after.lead_metres);
                     }
                     if drain_cap != drain_cap_before {
-                        session.level_streaming.apply_drain_cap_lever(&drain_cap);
+                        session.streaming.apply_drain_cap_lever(&drain_cap);
                         app.playback
                             .note_change(crate::playback::ChangeKind::DrainCap);
                     }

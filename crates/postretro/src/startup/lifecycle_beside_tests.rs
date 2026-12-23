@@ -14,6 +14,7 @@ use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 use super::*;
 use crate::level_load::{BundleSet, LevelCommitReport, ModelCacheUse};
 use crate::render::{ClearColor, LevelSetId, ModelContentKey, ShSampleRegionSets};
+use crate::session::level_streaming::{LevelFrame, StreamingFrame, StreamingView};
 use crate::startup::lifecycle::lifecycle_beside::BesideLoadStep;
 
 /// A small skinned model with hit zones, all buffers in `data:` URIs.
@@ -68,24 +69,29 @@ pub(in super::super) fn running_frame(app: &mut App, exit: &TestExit) -> Option<
     ) else {
         panic!("a Running frame has a level, a session and a renderer");
     };
-    let batch = session
+    let set = renderer.active_level_set().expect("a published set");
+    let batches = session
         .run_level_streaming_step(
-            world.sh_stream_manifest(),
-            Some(world),
             renderer,
-            crate::session::level_streaming::StreamingFrame {
-                visible_cells: &cells,
-                main_visible_cells: &cells,
-                sh_visible_cells: &cells,
-                camera_cell: Some(0),
-                path: VisibilityPath::PrlPortal { walk_reach: 1 },
+            StreamingFrame {
                 monotonic_seconds,
-                settling: false,
                 cpu: &cpu,
             },
+            &[LevelFrame {
+                set,
+                level: world,
+                view: StreamingView {
+                    visible_cells: &cells,
+                    main_visible_cells: &cells,
+                    sh_visible_cells: &cells,
+                    camera_cell: Some(0),
+                    path: VisibilityPath::PrlPortal { walk_reach: 1 },
+                },
+                settling: false,
+            }],
         )
         .expect("the in-play streaming step runs")
-        .sh_batch;
+        .sh_batches;
     let installed = |renderer: &Renderer| {
         let set = renderer.active_level_set().expect("a published set");
         let sh = renderer.sh_residency_snapshot(set);
@@ -93,7 +99,7 @@ pub(in super::super) fn running_frame(app: &mut App, exit: &TestExit) -> Option<
     };
     let before = installed(renderer);
     session
-        .drain_sh_streaming(renderer, batch)
+        .drain_sh_streaming(renderer, batches)
         .expect("SH drains");
     let sh_installed = installed(renderer).saturating_sub(before);
     let result = renderer.capture_frame_indirect(
@@ -211,7 +217,7 @@ fn settled_hash(app: &mut App, exit: &TestExit) -> u64 {
     loop {
         assert!(Instant::now() < deadline, "the running frame never settled");
         let frame = running_frame(app, exit).expect("Running");
-        let settled = app.session.as_ref().unwrap().settle_report();
+        let settled = app.settle_answer().0;
         let answered = |answer: ResourceSettle| {
             matches!(
                 answer,
@@ -1670,3 +1676,6 @@ fn telemetry_beside_commit_orders_install_then_running_release_then_phases() {
         "{commit_frame}"
     );
 }
+
+#[path = "lifecycle_streaming_release_tests.rs"]
+mod streaming_release;

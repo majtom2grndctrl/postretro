@@ -177,11 +177,23 @@ impl App {
             }),
             Err(failure) => {
                 // Nothing commits: the bundle's own set goes with it.
-                if let (BundleSet::Resident(id), Some(renderer)) = (&set, self.renderer.as_mut()) {
-                    renderer.release_level_set(*id);
-                }
+                self.release_bundle_set(&set);
                 Err(failure)
             }
+        }
+    }
+
+    /// A bundle that commits nothing gives back its unpublished set, and any
+    /// streaming load that fills it.
+    pub(super) fn release_bundle_set(&mut self, set: &BundleSet) {
+        let BundleSet::Resident(id) = *set else {
+            return;
+        };
+        if let Some(renderer) = self.renderer.as_mut() {
+            renderer.release_level_set(id);
+        }
+        if let Some(session) = self.session.as_mut() {
+            session.streaming.release(id);
         }
     }
 
@@ -221,7 +233,7 @@ impl App {
                 "the level's set {id:?} is no longer resident"
             )));
         }
-        let streaming = prepare_level_streaming(world, streaming, renderer, Some(id))
+        let streaming = prepare_level_streaming(world, streaming, renderer, id)
             .map_err(|error| LevelLoadFailure::commit(format!("{error:#}")))?;
         Ok(LevelCommitChecks {
             set: Some(id),

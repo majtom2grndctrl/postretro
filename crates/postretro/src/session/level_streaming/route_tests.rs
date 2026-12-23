@@ -1,4 +1,4 @@
-//! The level's routes on the session's threads: when they start, that they
+//! A level's routes on the session's threads: when they start, that they
 //! outlive a level, and one session replaced beside another.
 //! See: context/lib/testing_guide.md
 
@@ -9,15 +9,19 @@ use std::thread::ThreadId;
 use postretro_level_loader::ShStreamingMode;
 use postretro_visibility::VisibleCells;
 
+use super::test_fixture::{OneLoadFrame, RunningLoad};
 use super::tests::renderer_installs_lightmap_batch;
 use super::*;
 use crate::lightmap_streaming::source::LightmapBlockSource;
 use crate::lightmap_streaming::test_fixtures::*;
-use crate::session::sh_residency::sync_manifest_test_fixture;
+use crate::session::lightmap_residency::LightmapStreamingSession;
+use crate::session::sh_residency::{ShStreamingSession, sync_manifest_test_fixture};
+use crate::streaming::cell_demand::CellDemand;
+use crate::streaming::cluster_hints::ClusterHints;
 use crate::streaming::read_gate_test_fixture::ReleaseOnDrop;
 
-fn frame<'a>(cells: &'a VisibleCells, cpu: &'a StageFrame<StreamingStage>) -> StreamingFrame<'a> {
-    StreamingFrame {
+fn frame<'a>(cells: &'a VisibleCells, cpu: &'a StageFrame<StreamingStage>) -> OneLoadFrame<'a> {
+    OneLoadFrame {
         visible_cells: cells,
         main_visible_cells: cells,
         sh_visible_cells: cells,
@@ -59,13 +63,14 @@ fn a_level_that_streams_nothing_async_starts_no_thread() {
     let manifest = world.sh_stream_manifest().expect("id 50 streams");
     let cells = VisibleCells::Culled(vec![0]);
     let cpu = StageFrame::default();
-    let mut level = LevelStreaming::default();
-    for mut sh in [None, Some(sh_session(manifest, ShStreamingMode::SyncProof))] {
-        level
-            .prepare_drains(&mut sh, None, frame(&cells, &cpu))
-            .unwrap();
-        level.clear(&mut sh);
-        assert!(!level.io.is_started());
+    let mut level = RunningLoad::default();
+    for sh in [None, Some(sh_session(manifest, ShStreamingMode::SyncProof))] {
+        if let Some(sh) = sh {
+            level.install_sh(sh);
+        }
+        level.prepare_drains(None, frame(&cells, &cpu)).unwrap();
+        level.next_level(LevelSetId::for_test(1));
+        assert!(!level.streaming.io.is_started());
     }
 }
 
@@ -77,15 +82,15 @@ fn consecutive_levels_read_on_the_same_threads() {
     let set = corridor_set();
     let cells = VisibleCells::Culled(Vec::new());
     let cpu = StageFrame::default();
-    let mut level = LevelStreaming::default();
+    let mut level = RunningLoad::default();
     for loads in 1..=6 {
         install_corridor(&mut level, &log);
         level
-            .prepare_drains(&mut None, Some(&set), frame(&cells, &cpu))
+            .prepare_drains(Some(&set), frame(&cells, &cpu))
             .unwrap();
         // Camera 0's three mandatory pairs, two halves each.
         log.wait_for_reads(6 * loads);
-        level.clear(&mut None);
+        level.next_level(LevelSetId::for_test(loads as u64 + 1));
     }
     let reads = log.reads.lock().unwrap();
     let threads: HashSet<ThreadId> = reads.iter().map(|(_, _, thread)| *thread).collect();
@@ -103,25 +108,26 @@ fn an_sh_mode_change_leaves_the_lightmaps_reads_in_flight() {
     let set = corridor_set();
     let cells = VisibleCells::Culled(vec![0]);
     let cpu = StageFrame::default();
-    let mut level = LevelStreaming::default();
+    let mut level = RunningLoad::default();
     install_corridor(&mut level, &log);
     let held = corridor_blocks(64, true)[0].lightmap.start;
     let _open = ReleaseOnDrop(&log.gate);
     log.gate.hold(held);
-    let mut sh = Some(sh_session(manifest, ShStreamingMode::Async));
-    let step = |level: &mut LevelStreaming, sh: &mut Option<ShStreamingSession>| {
+    level.install_sh(sh_session(manifest, ShStreamingMode::Async));
+    let step = |level: &mut RunningLoad| {
         let batch = level
-            .prepare_drains(sh, Some(&set), frame(&cells, &cpu))
+            .prepare_drains(Some(&set), frame(&cells, &cpu))
             .unwrap();
-        sh.as_mut().unwrap().accept_drain_for_test(&batch).unwrap();
+        let sh = level.sh_mut().unwrap();
+        sh.accept_drain_for_test(&batch).unwrap();
     };
-    step(&mut level, &mut sh);
+    step(&mut level);
     log.wait_for_reads(1);
     let permits = level.lightmap().unwrap().controller().permits_in_use();
     assert_eq!(permits, 3, "camera 0's mandatory pairs");
 
-    sh = Some(sh_session(manifest, ShStreamingMode::Async));
-    level.open_reads(&mut sh).unwrap();
+    level.install_sh(sh_session(manifest, ShStreamingMode::Async));
+    step(&mut level);
     assert_eq!(
         level.lightmap().unwrap().controller().permits_in_use(),
         permits
@@ -130,7 +136,7 @@ fn an_sh_mode_change_leaves_the_lightmaps_reads_in_flight() {
     let mut installed = Vec::new();
     wait_until("the three pairs installed", || {
         installed.extend(renderer_installs_lightmap_batch(&mut level));
-        step(&mut level, &mut sh);
+        step(&mut level);
         installed.len() >= 3
     });
     for block in &corridor_blocks(64, true)[..3] {

@@ -26,6 +26,7 @@ use crate::level_load::{
 };
 use crate::load_pool::LoadPool;
 use crate::render::{ClearColor, ShSampleRegionSets};
+use crate::session::level_streaming::LevelStreaming;
 use crate::startup::render_profile::{
     renderer_reflection_quality, renderer_spot_shadow_map_resolution,
     renderer_surface_depth_quality,
@@ -352,13 +353,14 @@ fn app_summary(app: &App, models: &[&str]) -> Vec<(String, String)> {
             app.collision_world.vertex_count()
         ),
     ));
+    let streaming = session.streaming.running();
     rows.push((
         "streaming".to_string(),
         format!(
             "sh={} lightmap={} cell_demand={}",
-            session.sh_streaming.is_some(),
-            session.level_streaming.lightmap().is_some(),
-            session.level_streaming.cell_demand().is_some()
+            streaming.and_then(LevelStreaming::sh).is_some(),
+            streaming.and_then(LevelStreaming::lightmap).is_some(),
+            streaming.and_then(LevelStreaming::cell_demand).is_some()
         ),
     ));
     let level = app.level.as_ref().expect("the level is installed");
@@ -816,7 +818,10 @@ fn streaming_session_checks_fail_before_commit() {
         .expect("the unbroken level commits");
     retire_app_load(stages, &mut app);
     assert!(app.published_level_identity.is_some());
-    assert!(app.session.as_ref().unwrap().sh_streaming.is_some());
+    assert!(
+        app.running_level_streaming()
+            .is_some_and(|load| load.sh().is_some())
+    );
 }
 
 // Co-op, P14: on a host level change, parity, the relevel id and the join

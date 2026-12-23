@@ -22,6 +22,7 @@ use crate::level_load::test_support::{APP_LOAD_TIMEOUT, HOLD_TIMEOUT, UploadFaul
 use crate::level_load::{LevelPrepInputs, PrepKind};
 use crate::render::{LevelBuildPart, Renderer};
 use crate::session::level_streaming::settle::{ResourceSettle, SettleReport};
+use crate::session::level_streaming::{LevelFrame, LevelStreaming, StreamingFrame, StreamingView};
 use crate::startup::{BootDestination, LevelRequest};
 use crate::streaming::request::StreamResource;
 
@@ -525,7 +526,7 @@ fn settling_frame(app: &mut App) -> Option<SettleReport> {
         .prepare_held_level_frame(view)
         .expect("the held level streams")
         .expect("a held level frame: a level, a session and a full renderer");
-    let report = app.session.as_ref().unwrap().settle_report();
+    let report = app.settle_answer().0;
     app.advance_settle(report, frame_start);
     paint_cpu(app);
     capture_held_level_frame(app, held);
@@ -641,7 +642,7 @@ fn no_texture_map_reaches_reveal() {
         let level = app.level.as_ref().expect("committed");
         assert!(level.texture_names.is_empty(), "the level has no texture");
         assert!(level.sh_stream_manifest().is_some(), "its SH streams");
-        let sh = app.session.as_ref().unwrap().settle_report()[StreamResource::Sh];
+        let sh = app.settle_answer().0[StreamResource::Sh];
         assert_ne!(sh, ResourceSettle::NotStreamed, "SH is a settle resource");
     });
 }
@@ -649,8 +650,8 @@ fn no_texture_map_reaches_reveal() {
 fn sh_controller_state(
     app: &App,
 ) -> crate::sh_streaming::controller::ShResidencyControllerSnapshot {
-    let session = app.session.as_ref().expect("a session");
-    let streaming = session.sh_streaming.as_ref().expect("SH streams");
+    let load = app.running_level_streaming().expect("a streaming load");
+    let streaming = load.sh().expect("SH streams");
     streaming.controller().report_snapshot()
 }
 
@@ -717,37 +718,46 @@ fn an_sh_drain_on_a_gone_set_gives_its_clusters_back() {
         session.as_mut().unwrap(),
         renderer.as_mut().unwrap(),
     );
-    let batch = loop {
+    let set = renderer.active_level_set().unwrap();
+    let batches = loop {
         assert!(Instant::now() < deadline, "no cluster came ready");
-        let batch = session
+        let batches = session
             .run_level_streaming_step(
-                world.sh_stream_manifest(),
-                Some(world),
                 renderer,
-                crate::session::level_streaming::StreamingFrame {
-                    visible_cells: &cells,
-                    main_visible_cells: &cells,
-                    sh_visible_cells: &cells,
-                    camera_cell: Some(0),
-                    path: postretro_visibility::VisibilityPath::PrlPortal { walk_reach: 1 },
+                StreamingFrame {
                     monotonic_seconds: 0.0,
-                    settling: true,
                     cpu: &cpu,
                 },
+                &[LevelFrame {
+                    set,
+                    level: world,
+                    view: StreamingView {
+                        visible_cells: &cells,
+                        main_visible_cells: &cells,
+                        sh_visible_cells: &cells,
+                        camera_cell: Some(0),
+                        path: postretro_visibility::VisibilityPath::PrlPortal { walk_reach: 1 },
+                    },
+                    settling: true,
+                }],
             )
             .expect("the streaming step runs")
-            .sh_batch;
-        if !batch.ready.is_empty() {
-            break batch;
+            .sh_batches;
+        let [running, _] = &batches;
+        if running
+            .as_ref()
+            .is_some_and(|running| !running.batch.ready.is_empty())
+        {
+            break batches;
         }
         session
-            .drain_sh_streaming(renderer, batch)
+            .drain_sh_streaming(renderer, batches)
             .expect("SH drains");
         std::thread::sleep(Duration::from_millis(1));
     };
     renderer.release_level_resources();
     session
-        .drain_sh_streaming(renderer, batch)
+        .drain_sh_streaming(renderer, batches)
         .expect("a gone set is no error");
     let state = sh_controller_state(&app);
     assert_eq!((state.absent_clusters, state.permits_in_use), (1, 0));
@@ -768,7 +778,7 @@ fn no_sh_manifest_map_reaches_reveal() {
         assert!(level.sh_stream_manifest().is_none(), "no SH manifest");
         assert!(!level.texture_names.is_empty(), "a baked texture");
         assert_eq!(
-            app.session.as_ref().unwrap().settle_report()[StreamResource::Sh],
+            app.settle_answer().0[StreamResource::Sh],
             ResourceSettle::NotStreamed,
             "no SH session"
         );
@@ -795,26 +805,31 @@ fn skipped_level_frame(app: &mut App) {
     ) else {
         panic!("a level frame has a level, a session and a renderer");
     };
-    let batch = session
+    let set = renderer.active_level_set().expect("a published set");
+    let batches = session
         .run_level_streaming_step(
-            world.sh_stream_manifest(),
-            Some(world),
             renderer,
-            crate::session::level_streaming::StreamingFrame {
-                visible_cells: &cells,
-                main_visible_cells: &cells,
-                sh_visible_cells: &cells,
-                camera_cell: Some(0),
-                path: VisibilityPath::PrlPortal { walk_reach: 1 },
+            StreamingFrame {
                 monotonic_seconds: now,
-                settling: false,
                 cpu: &cpu,
             },
+            &[LevelFrame {
+                set,
+                level: world,
+                view: StreamingView {
+                    visible_cells: &cells,
+                    main_visible_cells: &cells,
+                    sh_visible_cells: &cells,
+                    camera_cell: Some(0),
+                    path: VisibilityPath::PrlPortal { walk_reach: 1 },
+                },
+                settling: false,
+            }],
         )
         .expect("the in-play streaming step runs")
-        .sh_batch;
+        .sh_batches;
     session
-        .drain_sh_streaming(renderer, batch)
+        .drain_sh_streaming(renderer, batches)
         .expect("SH drains");
     renderer.skip_next_surface_acquire();
     let result = renderer.render_frame_indirect(
@@ -2067,8 +2082,8 @@ fn streamed_sh_level_data_failures_end_load_before_commit() {
         assert!(app.level.is_none(), "{label}: nothing committed");
         assert!(app.published_level_identity.is_none(), "{label}: no parity");
         assert!(
-            app.session.as_ref().unwrap().sh_streaming.is_none(),
-            "{label}: no streaming session"
+            app.running_level_streaming().is_none(),
+            "{label}: no streaming load"
         );
         assert_eq!(
             registry_fingerprint(&app),
@@ -3483,7 +3498,7 @@ fn telemetry_level_change_orders_old_unload_before_new_install_and_phases() {
     // empty. An in-play frame that sees cell 0 targets its cluster and counts
     // the visible miss, so the window has counted something to close.
     skipped_level_frame(&mut app);
-    let sh = app.session.as_ref().unwrap().sh_streaming.as_ref();
+    let sh = app.running_level_streaming().and_then(LevelStreaming::sh);
     assert!(
         sh.expect("the first level streams SH").settle_set_targets() > Some(0),
         "the in-play frame targets the cluster"

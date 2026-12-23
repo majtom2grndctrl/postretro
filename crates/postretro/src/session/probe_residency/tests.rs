@@ -23,9 +23,8 @@ use crate::lightmap_streaming::test_fixtures::PORTAL;
 use crate::probe_streaming::MAX_PROBE_STREAM_PERMITS;
 use crate::probe_streaming::route::ProbeRouteLedger;
 use crate::probe_streaming::tables::PerClass;
-use crate::session::level_streaming::{
-    DrainAdmission, LevelStreaming, MAX_CONSECUTIVE_ROLLED_BACK_DRAINS, StreamingFrame,
-};
+use crate::session::level_streaming::test_fixture::{OneLoadFrame, RunningLoad};
+use crate::session::level_streaming::{DrainAdmission, MAX_CONSECUTIVE_ROLLED_BACK_DRAINS};
 use crate::streaming::cell_demand::CellDemand;
 use crate::streaming::drain_budget::MAX_INSTALL_DECODED_BYTES_PER_DRAIN;
 use crate::streaming::request::StreamResource;
@@ -35,7 +34,7 @@ use crate::streaming::request::StreamResource;
 pub(super) struct Harness {
     _prl: StreamedProbePrl,
     pub(super) world: LevelWorld,
-    pub(super) level: LevelStreaming,
+    pub(super) level: RunningLoad,
     pub(super) pools: PoolStandIn,
     pub(super) slots: usize,
     pub(super) time: f64,
@@ -57,7 +56,7 @@ impl Harness {
     /// `set`'s pools.
     pub(super) fn over(prl: StreamedProbePrl, world: LevelWorld, set: u64) -> Self {
         let probes = world.reflection_probes.as_ref().unwrap().probes.len() as u32;
-        let mut level = LevelStreaming::default();
+        let mut level = RunningLoad::on(LevelSetId::for_test(set));
         let session = session(&world, set);
         let slots = session.controller().tables().slots(Water);
         level.install_cell_demand(CellDemand::new(
@@ -91,7 +90,7 @@ impl Harness {
         visible: VisibleCells,
         settling: bool,
     ) -> DrainAdmission {
-        let frame = StreamingFrame {
+        let frame = OneLoadFrame {
             visible_cells: &visible,
             main_visible_cells: &visible,
             sh_visible_cells: &visible,
@@ -102,9 +101,9 @@ impl Harness {
             cpu: &self.cpu,
         };
         self.level
-            .prepare_drains(&mut None, self.world.cell_residency_set.as_ref(), frame)
+            .prepare_drains(self.world.cell_residency_set.as_ref(), frame)
             .unwrap();
-        let admission = self.level.admission();
+        let admission = self.level.streaming.admission();
         let records = match self.hide_records {
             false => self
                 .world
@@ -173,7 +172,7 @@ impl Harness {
 pub(super) fn session(world: &LevelWorld, set: u64) -> ProbeStreamingSession {
     let view = ProbeLevelView::of(world).expect("a streamed probe level");
     let data = ProbeLevelData::build(view, None).unwrap();
-    ProbeStreamingSession::new(data, view.section, Some(LevelSetId::for_test(set))).unwrap()
+    ProbeStreamingSession::new(data, view.section, LevelSetId::for_test(set)).unwrap()
 }
 
 /// Every resident probe's slot holds its own stored tiles, byte for byte.
@@ -678,7 +677,7 @@ fn a_level_change_drops_in_flight_reads_and_nothing_of_a_reaches_b() {
         a.probe().reads().permits_in_use() > 0,
         "reads in flight at unload"
     );
-    a.level.clear(&mut None);
+    a.level.next_level(LevelSetId::for_test(8));
     let deadline = Instant::now() + Duration::from_secs(10);
     // The route's own handle on the ledger goes last, once its bytes are back.
     while Arc::strong_count(&a_ledger) > 1 {

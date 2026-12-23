@@ -5,6 +5,7 @@ use std::cmp::Reverse;
 
 use thiserror::Error;
 
+use super::load::LoadRank;
 use super::request::{ReadTier, StreamResource};
 
 /// Bytes handed to the renderer per drain, across every resource: SH
@@ -162,6 +163,23 @@ impl DrainItem {
     }
 }
 
+/// One load's ready item in the frame's merged list. A rank's key is unique
+/// only within one load's resource, so the load is part of the item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LoadItem {
+    pub(crate) load: LoadRank,
+    pub(crate) item: DrainItem,
+}
+
+impl LoadItem {
+    /// The running load's mandatory tier, the beside load's (its settle set),
+    /// then the optional tier, the running load's first. Within one load this
+    /// is [`DrainRank`]'s order: a class never crosses its tier.
+    fn order(&self) -> (ReadTier, LoadRank, DrainRank) {
+        (self.item.rank.class.tier(), self.load, self.item.rank)
+    }
+}
+
 /// The leading `admitted` items of the ordered list install this drain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DrainAdmission {
@@ -180,16 +198,18 @@ pub(crate) struct DrainBytesOverflow;
 /// skipping ahead to smaller, lower-ranked work, so frame cost tracks bytes,
 /// not item count.
 ///
-/// Every rank is unique (resource plus key), so the unstable sort orders
+/// Every item is unique (load, resource and key), so the unstable sort orders
 /// exactly as a stable one would, without the stable sort's buffer.
 pub(crate) fn admit_drain(
-    items: &mut [DrainItem],
+    items: &mut [LoadItem],
     budget: u64,
 ) -> Result<DrainAdmission, DrainBytesOverflow> {
-    items.sort_unstable_by_key(|item| item.rank);
+    items.sort_unstable_by_key(LoadItem::order);
     let mut total = 0u64;
     for (admitted, item) in items.iter().enumerate() {
-        let next = total.checked_add(item.bytes).ok_or(DrainBytesOverflow)?;
+        let next = total
+            .checked_add(item.item.bytes)
+            .ok_or(DrainBytesOverflow)?;
         if admitted > 0 && next > budget {
             return Ok(DrainAdmission {
                 admitted,
@@ -210,26 +230,29 @@ mod tests {
 
     const MIB: u64 = 1024 * 1024;
 
-    fn sh(class: DrainClass, cluster_id: u32, bytes: u64) -> DrainItem {
-        DrainItem {
-            rank: DrainRank::sh(class, 0, cluster_id),
-            bytes,
+    fn running(rank: DrainRank, bytes: u64) -> LoadItem {
+        LoadItem {
+            load: LoadRank::Running,
+            item: DrainItem { rank, bytes },
         }
     }
 
-    fn pair(class: DrainClass, lead: u32, block_id: u32, half: u64) -> DrainItem {
-        DrainItem::pair(
-            DrainRank::lightmap_block(class, 0, lead, block_id),
-            half,
-            half,
-        )
-        .unwrap()
+    fn sh(class: DrainClass, cluster_id: u32, bytes: u64) -> LoadItem {
+        running(DrainRank::sh(class, 0, cluster_id), bytes)
     }
 
-    fn keys(items: &[DrainItem]) -> Vec<(StreamResource, u32)> {
+    fn pair(class: DrainClass, lead: u32, block_id: u32, half: u64) -> LoadItem {
+        let rank = DrainRank::lightmap_block(class, 0, lead, block_id);
+        LoadItem {
+            load: LoadRank::Running,
+            item: DrainItem::pair(rank, half, half).unwrap(),
+        }
+    }
+
+    fn keys(items: &[LoadItem]) -> Vec<(StreamResource, u32)> {
         items
             .iter()
-            .map(|item| (item.rank.resource(), item.rank.key()))
+            .map(|item| (item.item.rank.resource(), item.item.rank.key()))
             .collect()
     }
 
@@ -263,16 +286,16 @@ mod tests {
             "SH leads blocks at equal class; blocks order by lead"
         );
         assert!(
-            items.iter().map(|item| item.rank.class.tier()).is_sorted(),
+            items
+                .iter()
+                .map(|item| item.item.rank.class.tier())
+                .is_sorted(),
             "every mandatory item precedes every optional item"
         );
     }
 
-    fn probe(class: DrainClass, lead: u32, key: u32, bytes: u64) -> DrainItem {
-        DrainItem {
-            rank: DrainRank::reflection_probe(class, 0, lead, key),
-            bytes,
-        }
+    fn probe(class: DrainClass, lead: u32, key: u32, bytes: u64) -> LoadItem {
+        running(DrainRank::reflection_probe(class, 0, lead, key), bytes)
     }
 
     // AC 30: probe items rank with SH and lightmap items by class; at equal
@@ -329,14 +352,14 @@ mod tests {
 
     #[test]
     fn prefetch_priority_outranks_lead_within_the_band() {
-        let near = DrainItem {
-            rank: DrainRank::lightmap_block(DrainClass::Prefetch, 0, 1024, 1),
-            bytes: 1,
-        };
-        let ranked = DrainItem {
-            rank: DrainRank::lightmap_block(DrainClass::Prefetch, 3, 4096, 2),
-            bytes: 1,
-        };
+        let near = running(
+            DrainRank::lightmap_block(DrainClass::Prefetch, 0, 1024, 1),
+            1,
+        );
+        let ranked = running(
+            DrainRank::lightmap_block(DrainClass::Prefetch, 3, 4096, 2),
+            1,
+        );
         let mut items = [near, ranked];
         admit_drain(&mut items, MAX_INSTALL_DECODED_BYTES_PER_DRAIN).unwrap();
         assert_eq!(items[0], ranked);
@@ -361,7 +384,7 @@ mod tests {
             }
         );
         assert_eq!(
-            items[1].rank.resource(),
+            items[1].item.rank.resource(),
             StreamResource::LightmapBlock,
             "the pair is next in line, not skipped past"
         );
@@ -387,7 +410,7 @@ mod tests {
             },
             "the whole oversized pair installs; nothing joins it"
         );
-        assert_eq!(items[0].rank.resource(), StreamResource::LightmapBlock);
+        assert_eq!(items[0].item.rank.resource(), StreamResource::LightmapBlock);
     }
 
     #[test]

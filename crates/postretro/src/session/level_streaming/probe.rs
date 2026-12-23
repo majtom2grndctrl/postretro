@@ -7,15 +7,17 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use postretro_level_loader::ReflectionProbeStreamSource;
 use postretro_renderer::ReflectionProbeStreamFailed;
+use postretro_stage_timing::StageFrame;
 
+use super::LevelStreaming;
 use super::sessions::MAX_CONSECUTIVE_ROLLED_BACK_DRAINS;
 use super::settle::ResourceSettle;
-use super::{LevelStreaming, StreamingFrame};
 use crate::cpu_timing::StreamingStage;
 use crate::probe_streaming::controller::ProbeDemandFrame;
 use crate::session::probe_residency::{
     ProbeDrainAnswer, ProbeRendererFailure, ProbeStreamingSession,
 };
+use crate::streaming::shared_drain::{LoadOffers, LoadShare};
 
 impl LevelStreaming {
     /// The level's probe session; `None` once the level declined it, so a
@@ -55,39 +57,36 @@ impl LevelStreaming {
         self.probe.as_mut()
     }
 
-    /// Installs a fresh probe session, retiring any the level had.
-    pub(crate) fn install_probe(&mut self, session: ProbeStreamingSession) {
-        self.probe = Some(session);
-    }
-
     /// The probe half of a drain's first step. Returns whether it offered.
     pub(super) fn begin_probe_drain(
         &mut self,
         demand: Option<ProbeDemandFrame<'_>>,
-        frame: &StreamingFrame<'_>,
+        settling: bool,
+        monotonic_seconds: f64,
+        offers: &mut LoadOffers<'_>,
     ) -> Result<bool> {
         let Some(probe) = self.probe.as_mut() else {
             return Ok(false);
         };
-        probe.begin_drain(
-            demand,
-            frame.settling,
-            frame.monotonic_seconds,
-            &mut self.drain,
-        )?;
+        probe.begin_drain(demand, settling, monotonic_seconds, offers)?;
         Ok(true)
     }
 
     /// The probe half of a drain's second step: its plan, parked for the
     /// frame's renderer drain, on the plan's time budget unless settling,
     /// then the reads the permits allow.
-    pub(super) fn finish_probe_drain(&mut self, frame: &StreamingFrame<'_>) -> Result<()> {
+    pub(super) fn finish_probe_drain(
+        &mut self,
+        settling: bool,
+        cpu: &StageFrame<StreamingStage>,
+        share: LoadShare<'_>,
+    ) -> Result<()> {
         let Some(probe) = self.probe.as_mut() else {
             return Ok(());
         };
         {
-            let _scope = frame.cpu.scope(StreamingStage::ProbeDrain);
-            probe.plan_drain(&self.drain, frame.settling);
+            let _scope = cpu.scope(StreamingStage::ProbeDrain);
+            probe.plan_drain(share, settling);
         }
         probe.request_reads()
     }

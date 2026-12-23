@@ -26,7 +26,7 @@ use crate::lightmap_streaming::source::LightmapBlockSource;
 use crate::lightmap_streaming::test_fixtures::{
     BlockSpec, PORTAL, TestBlockSource, corridor_blocks, corridor_set,
 };
-use crate::session::level_streaming::LevelStreaming;
+use crate::session::level_streaming::test_fixture::RunningLoad;
 use crate::streaming::cell_demand::CellDemand;
 
 const MIB: u64 = 1024 * 1024;
@@ -274,7 +274,7 @@ impl MaskedCorridor {
             RetireClock::Frames,
             off_thread,
         );
-        let mut level = LevelStreaming::default();
+        let mut level = RunningLoad::default();
         level.install_cell_demand(CellDemand::new(set.max_lead));
         level.install_lightmap(session);
         let cell_blocks = super::baked_set::cell_block_ranges(0..7, 8);

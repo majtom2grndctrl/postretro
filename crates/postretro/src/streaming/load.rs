@@ -13,14 +13,11 @@ pub(crate) enum LoadRank {
     /// The level the player is in.
     Running,
     /// A level that settles beside the running one.
-    #[cfg_attr(
-        not(test),
-        allow(
-            dead_code,
-            reason = "production streams one load at a time, always running"
-        )
-    )]
     Beside,
+}
+
+impl LoadRank {
+    pub(crate) const ALL: [Self; 2] = [Self::Running, Self::Beside];
 }
 
 /// Where a load stands among loads at equal tier: rank first; between loads
@@ -56,10 +53,6 @@ impl StreamLoad {
 
     /// Moves the load to `rank`: the next read plan and the next decode
     /// pickup already follow it. Called on the frame thread.
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "production streams one load at a time")
-    )]
     pub(crate) fn set_rank(&self, rank: LoadRank) {
         self.rank.store(rank as u8, Ordering::Release);
     }

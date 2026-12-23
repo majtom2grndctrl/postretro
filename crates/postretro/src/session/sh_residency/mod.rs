@@ -32,6 +32,7 @@ mod corrupt_chunk_tests;
 #[cfg(test)]
 mod device_limit_tests;
 mod frame_drain;
+pub(in crate::session) use frame_drain::PendingShDrain;
 #[cfg(test)]
 mod tests;
 

@@ -31,7 +31,7 @@ use crate::streaming::cluster_hints::ClusterHints;
 use crate::streaming::issuer::ReadRouteHandle;
 use crate::streaming::load::StreamLoad;
 use crate::streaming::request::StreamResource;
-use crate::streaming::shared_drain::SharedDrain;
+use crate::streaming::shared_drain::{LoadOffers, LoadShare};
 use crate::streaming::stream_io::StreamIo;
 
 #[cfg(test)]
@@ -378,7 +378,7 @@ impl LightmapStreamingSession {
         &mut self,
         frame: DemandFrame<'_>,
         settling: bool,
-        drain: &mut SharedDrain,
+        drain: &mut LoadOffers<'_>,
     ) -> Result<()> {
         if settling {
             self.controller.update_capture_view(frame);
@@ -406,7 +406,7 @@ impl LightmapStreamingSession {
     /// `settling` drain sends the target reset whole.
     pub(in crate::session) fn finish_drain(
         &mut self,
-        drain: &SharedDrain,
+        drain: LoadShare<'_>,
         settling: bool,
     ) -> Result<()> {
         if let Some(batch) = self.controller.finish_drain(drain, settling)? {

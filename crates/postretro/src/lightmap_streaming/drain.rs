@@ -7,7 +7,7 @@ use postretro_level_loader::{
 
 use super::*;
 use crate::streaming::drain_budget::DrainItem;
-use crate::streaming::shared_drain::SharedDrain;
+use crate::streaming::shared_drain::{LoadOffers, LoadShare};
 
 impl LightmapResidencyController {
     /// Target units a drain's slice carries: one play drain's count, or every
@@ -36,7 +36,7 @@ impl LightmapResidencyController {
     /// batch sends exactly this slice.
     pub(crate) fn offer_ready(
         &mut self,
-        drain: &mut SharedDrain,
+        drain: &mut LoadOffers<'_>,
         settling: bool,
     ) -> Result<(), LightmapResidencyError> {
         self.offered_slice = None;
@@ -91,7 +91,7 @@ impl LightmapResidencyController {
     /// worse and repacks early. A play drain sends one slice.
     pub(crate) fn finish_drain(
         &mut self,
-        drain: &SharedDrain,
+        drain: LoadShare<'_>,
         settling: bool,
     ) -> Result<Option<LightmapDrainBatch>, LightmapResidencyError> {
         if self.drain_outstanding {

@@ -83,10 +83,6 @@ impl ProbeStreamingSession {
         ) -> Result<ReflectionProbeDrainReport, ReflectionProbeStreamFailed>,
     ) -> Result<ProbeDrainAnswer, ReflectionProbeStreamFailed> {
         let pending = self.awaiting_renderer.take();
-        let Some(set) = self.set else {
-            return Ok(pending
-                .map(|pending| self.take_back(pending, ReflectionProbeDrainError::NotStreaming)));
-        };
         let (plans, classes) = match pending {
             Some(PendingProbeDrain { plans, installs }) => {
                 let classes = self.batch_classes(&plans, installs, records);
@@ -95,8 +91,11 @@ impl ProbeStreamingSession {
             None => (None, Vec::new()),
         };
         let sent: usize = classes.iter().map(|class| class.installs.len()).sum();
-        let ReflectionProbeDrainReport { outcome, landed } =
-            drain(ReflectionProbeDrainBatch { set, mode, classes })?;
+        let ReflectionProbeDrainReport { outcome, landed } = drain(ReflectionProbeDrainBatch {
+            set: self.set,
+            mode,
+            classes,
+        })?;
         let answer = plans.map(|plans| match outcome {
             Ok(outcome) => {
                 self.apply_outcome(&outcome);
@@ -181,17 +180,6 @@ impl ProbeStreamingSession {
                 self.controller.roll_back_installs(class, &refused);
             }
         }
-    }
-
-    /// Takes a drain back before it reached a renderer.
-    fn take_back(
-        &mut self,
-        pending: PendingProbeDrain,
-        error: ReflectionProbeDrainError,
-    ) -> Result<ReflectionProbeDrainOutcome, (ProbeRendererFailure, ReflectionProbeDrainError)>
-    {
-        self.reads.release_placed(pending.installs.len());
-        Err(self.roll_back(&pending.plans, error))
     }
 
     /// Takes a refused drain's plans back, its permits already freed.

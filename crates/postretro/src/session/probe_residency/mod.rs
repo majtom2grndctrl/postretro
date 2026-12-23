@@ -54,7 +54,7 @@ use crate::sh_streaming::generation::{GenerationClock, ProcessGenerationClock};
 use crate::streaming::issuer::ReadRouteHandle;
 use crate::streaming::load::StreamLoad;
 use crate::streaming::request::{ReadIdentity, StreamResource};
-use crate::streaming::shared_drain::SharedDrain;
+use crate::streaming::shared_drain::{LoadOffers, LoadShare};
 use crate::streaming::stream_io::StreamIo;
 use crate::streaming::target_set::TargetSet;
 
@@ -74,7 +74,7 @@ pub(crate) struct PendingProbeDrain {
 pub(crate) struct ProbeStreamingSession {
     /// The loaded source this session streams; the route holds its own.
     source: Arc<ReflectionProbeStreamSource>,
-    set: Option<LevelSetId>,
+    set: LevelSetId,
     controller: ProbeResidencyController,
     targets: Arc<TargetSet>,
     #[cfg(test)]
@@ -120,7 +120,7 @@ impl ProbeStreamingSession {
     pub(crate) fn new(
         data: ProbeLevelData,
         section: &postretro_level_format::reflection_probes::ReflectionProbesSection,
-        set: Option<LevelSetId>,
+        set: LevelSetId,
     ) -> Result<Self> {
         let generation = ProcessGenerationClock
             .take_generation()
@@ -211,7 +211,7 @@ impl ProbeStreamingSession {
         frame: Option<ProbeDemandFrame<'_>>,
         settling: bool,
         monotonic_seconds: f64,
-        drain: &mut SharedDrain,
+        drain: &mut LoadOffers<'_>,
     ) -> Result<()> {
         if let Some(frame) = frame {
             self.controller.set_full_demand(settling);
@@ -240,7 +240,7 @@ impl ProbeStreamingSession {
     /// lifted. Each record a plan did not reach stays with its permit,
     /// uncharged, for a later drain; one it did not install otherwise frees
     /// its permit. Its time waits for [`Self::take_plan_time`].
-    pub(crate) fn plan_drain(&mut self, drain: &SharedDrain, settling: bool) {
+    pub(crate) fn plan_drain(&mut self, drain: LoadShare<'_>, settling: bool) {
         let started = Instant::now();
         if self.awaiting_renderer.is_none() {
             let mut admitted = self.reads.take_cut();

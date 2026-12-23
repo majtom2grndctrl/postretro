@@ -5,6 +5,7 @@ use glam::Vec3;
 use crate::App;
 use crate::camera::Camera;
 use crate::frame_timing::InterpolableState;
+use crate::session::level_streaming::LevelStreaming;
 use crate::startup::{BootState, LevelSource};
 use crate::trigger_bindings::TriggerBindingTable;
 use crate::trigger_pools::TriggerPoolInstallReport;
@@ -163,7 +164,7 @@ impl App {
     /// | level-scope UI trees (`modal_stack` `ScopeTier::Level`) | |
     /// | session player counts and rows (read 0 / absent), the host's recorded seat statuses, the level's `occupancy` references (every remaining family reads 0) | the mod's `occupancy` references |
     /// | progress tracker, death-event carryover, world presentation intake/pool/fact tracking, active wieldable, client weapon prediction state, camera pose | |
-    /// | streaming sessions (SH and lightmap), the level's read issuer and workers | |
+    /// | the level's streaming load: its SH, lightmap and probe sessions, routes and manifests | the streaming threads (read issuer, decode pool) and the play drain cap override; a load beside the level |
     /// | level parity, published level identity, this peer's reveal | |
     /// | settle state and its timer, the active loading screen, undispatched system commands | |
     /// | respawn requests and placements, carried life-state names (held seats too) | the bound assist pair table (built from the descriptor set, not level state; rebound at install) |
@@ -205,10 +206,13 @@ impl App {
         if let Some(renderer) = self.renderer.as_mut() {
             renderer.release_level_resources();
         }
-        // Streaming state is level-scoped: the manifests, the retained file,
-        // the issuer and SH's workers go now, not at the next install.
+        // The level's streaming load ends with it: its sessions, manifests and
+        // retained file go now, not at the next install. A load beside it, and
+        // the threads both read through, stay.
         if let Some(session) = self.session.as_mut() {
-            session.clear_level_streaming();
+            if let Some(set) = session.streaming.running().map(LevelStreaming::set) {
+                session.streaming.release(set);
+            }
             crate::respawn_placements::clear_for_level_unload(&session.scripting.script_ctx);
             // Assist progress is level-scoped; the bound pair table survives
             // until the next install rebinds it.

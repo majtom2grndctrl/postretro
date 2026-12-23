@@ -13,8 +13,8 @@ use postretro_visibility::VisibleCells;
 
 use super::test_fixture::PROBES;
 use super::tests::{Harness, set_entries};
-use crate::session::level_streaming::LevelStreaming;
 use crate::session::level_streaming::settle::ResourceSettle;
+use crate::session::level_streaming::test_fixture::RunningLoad;
 
 // Before its first demand update the probe session answers not yet
 // asked; the settle pose's set then holds the reveal until every probe of it
@@ -107,7 +107,7 @@ fn a_drawn_probe_past_its_pool_counts_as_settled_and_only_probes_outside_the_fit
 // holds the reveal.
 #[test]
 fn all_resident_and_declined_levels_answer_not_streamed() {
-    let all_resident = LevelStreaming::default();
+    let all_resident = RunningLoad::default();
     assert_eq!(all_resident.probe_settle(), ResourceSettle::NotStreamed);
     assert_eq!(all_resident.probe_settle_set_size(), None);
 

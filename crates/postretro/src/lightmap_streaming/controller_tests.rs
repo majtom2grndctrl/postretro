@@ -10,6 +10,7 @@ use super::*;
 use crate::alloc_probe::AllocSnapshot;
 use crate::lightmap_streaming::test_fixtures::*;
 use crate::streaming::drain_budget::{DrainClass, DrainItem, DrainRank};
+use crate::streaming::load::LoadRank;
 use crate::streaming::request::{ReadRequest, ReadTier};
 use crate::streaming::shared_drain::SharedDrain;
 
@@ -559,13 +560,22 @@ fn shared_drain_admits_sh_and_lightmap_mandatory_work_without_starving_either() 
     for _ in 0..8 {
         drain.begin();
         for &item in &sh {
-            drain.offer(item);
+            drain.offers(LoadRank::Running).offer(item);
         }
-        rig.controller.offer_ready(&mut drain, false).unwrap();
+        rig.controller
+            .offer_ready(&mut drain.offers(LoadRank::Running), false)
+            .unwrap();
         drain.admit().unwrap();
-        let sh_admitted: Vec<u32> = drain.admitted_keys(StreamResource::Sh).collect();
+        let sh_admitted: Vec<u32> = drain
+            .share(LoadRank::Running)
+            .admitted_keys(StreamResource::Sh)
+            .collect();
         sh.retain(|item| !sh_admitted.contains(&item.rank.key()));
-        let batch = rig.controller.finish_drain(&drain, false).unwrap().unwrap();
+        let batch = rig
+            .controller
+            .finish_drain(drain.share(LoadRank::Running), false)
+            .unwrap()
+            .unwrap();
         for prepared in &batch.ready {
             let payload = &prepared.payload;
             assert_eq!(

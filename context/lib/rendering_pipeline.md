@@ -347,8 +347,11 @@ permits until the frame admits its completion, and a route's entries in the issu
 and the decode queue never exceed its permits. Opening a route reserves issuer-queue room
 for every live route's permits, and a retiring route takes its own entries out, so a
 submission never blocks, is never refused for room and never allocates. Lightmap reads merge
-only byte-contiguous ranges, so bytes read from ids 22/42 equal the requested ranges plus the index. The drain
-admits ready work in tier order up to the shared budget, always at least one item. Blocks
+only byte-contiguous ranges, so bytes read from ids 22/42 equal the requested ranges plus the index.
+One admission a frame covers every streaming load: the running load's mandatory work, then the other
+load's, then optional work, the running load's first. It admits up to the one shared budget,
+always at least one item a frame, not one a load. The larger settling budget is for a load
+settling alone behind a loading screen; one settling beside a running load keeps play's. Blocks
 upload as BC data after a lossless decode off the frame thread (below), and a pair is
 admitted or deferred whole.
 
@@ -356,8 +359,12 @@ admitted or deferred whole.
 first route any level opens starts them, no level load or unload does, and session teardown
 joins them; a level that streams nothing async starts neither. A failed thread start is an
 error to the load that needed it, and the next load tries again. Each streamed resource of a
-loaded level reads through its own route, registered under that load's key. No request
-absorbs or coalesces with one from another route, so two loads of one map stay apart. Within
+loaded level reads through its own route, registered under that load's key. The rest of a
+load's streaming state (its sessions, demand and manifests) is its own too, keyed by its level
+set, so installing, releasing or promoting one load touches nothing of another's, and a
+promotion changes only a rank. Whatever ends a load releases that state: its level's unload,
+its failure or cancel, suspend, or session exit. A frame that draws no world releases none.
+No request absorbs or coalesces with one from another route, so two loads of one map stay apart. Within
 a tier, all of the running load's work goes before the other load's, whatever its class; the
 frame thread writes each load's rank, and every read plan and decode pickup reads it live.
 Dropping a streaming session (unload, suspend, an SH mode change, a decline) retires its

@@ -11,6 +11,7 @@ use serde_json::Value;
 use super::lifecycle_commit_tests::CommitCase;
 use super::lifecycle_load_tests::beside::{running_frame, running_level};
 use super::lifecycle_test_fixtures::{lifecycle_events, telemetry_hub};
+use crate::session::level_streaming::LevelStreaming;
 
 /// Longer than a log window, so a frame after this step closes one when
 /// anything was counted since the last.
@@ -91,9 +92,8 @@ fn windows(hub: &postretro_telemetry::Hub, kind: Kind) -> Vec<Value> {
 fn snapshot_pools(app: &crate::App, family: Family) -> Vec<Value> {
     let renderer = app.renderer.as_ref().expect("a renderer");
     let mandatory = app
-        .session
-        .as_ref()
-        .and_then(|session| session.sh_streaming.as_ref())
+        .running_level_streaming()
+        .and_then(LevelStreaming::sh)
         .map(|sh| sh.mandatory_targets());
     let snapshot = renderer.memory_snapshot_with(MemoryReads {
         sh_mandatory_clusters: mandatory.as_deref(),

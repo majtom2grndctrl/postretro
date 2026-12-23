@@ -8,6 +8,8 @@ use postretro_visibility::VisibleCells;
 
 use super::*;
 use crate::lightmap_streaming::test_fixtures::*;
+use crate::streaming::load::LoadRank;
+use crate::streaming::shared_drain::SharedDrain;
 
 fn drain_once(session: &mut LightmapStreamingSession, set: &CellResidencySetSection) {
     let visible = VisibleCells::Culled(Vec::new());
@@ -23,11 +25,13 @@ fn drain_once(session: &mut LightmapStreamingSession, set: &CellResidencySetSect
                 visible_cells: &visible,
             },
             false,
-            &mut drain,
+            &mut drain.offers(LoadRank::Running),
         )
         .unwrap();
     drain.admit().unwrap();
-    session.finish_drain(&drain, false).unwrap();
+    session
+        .finish_drain(drain.share(LoadRank::Running), false)
+        .unwrap();
 }
 
 // The frame's batch waits in the session for the renderer;
@@ -155,11 +159,13 @@ fn settling_frames_count_no_lightmap_visible_miss() {
                     visible_cells: &visible,
                 },
                 settling,
-                &mut drain,
+                &mut drain.offers(LoadRank::Running),
             )
             .unwrap();
         drain.admit().unwrap();
-        session.finish_drain(&drain, settling).unwrap();
+        session
+            .finish_drain(drain.share(LoadRank::Running), settling)
+            .unwrap();
         session.refresh_diagnostics(None);
     };
     frame(true, &mut session);
@@ -216,11 +222,13 @@ fn entry_reset_of_an_oversized_level(settling: bool) -> (usize, usize) {
                 visible_cells: &visible,
             },
             settling,
-            &mut drain,
+            &mut drain.offers(LoadRank::Running),
         )
         .unwrap();
     drain.admit().unwrap();
-    session.finish_drain(&drain, settling).unwrap();
+    session
+        .finish_drain(drain.share(LoadRank::Running), settling)
+        .unwrap();
     let reset = session
         .take_drain_batch_for_renderer()
         .expect("the drain parks the generation's first batch")

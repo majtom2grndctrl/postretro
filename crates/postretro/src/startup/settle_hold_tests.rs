@@ -66,9 +66,12 @@ fn settle_progress_is_monotone_and_reaches_one_before_reveal() {
 
 #[test]
 fn device_limited_mandatory_sh_reveals_into_running_only_at_timeout() {
-    use crate::session::level_streaming::{StreamingFrame, WantedStreaming};
+    use crate::render::LevelSetId;
+    use crate::session::level_streaming::WantedStreaming;
+    use crate::session::level_streaming::test_fixture::OneLoadFrame;
     use crate::session::sh_residency::ShStreamingSession;
     use crate::sh_streaming::sync_manifest_test_fixture;
+    use crate::streaming::load::LoadRank;
     use postretro_level_loader::{ShDrainOutcome, ShStreamingMode};
     use postretro_stage_timing::StageFrame;
     use postretro_visibility::{VisibilityPath, VisibleCells};
@@ -80,52 +83,46 @@ fn device_limited_mandatory_sh_reveals_into_running_only_at_timeout() {
     let started = Instant::now();
     let mut app = settling_app(started);
     let capture = LogCapture::start();
-    let session = app.session.as_mut().unwrap();
-    session
-        .level_streaming
+    let streaming = &mut app.session.as_mut().unwrap().streaming;
+    let set = LevelSetId::for_test(1);
+    streaming
+        .install_empty(LoadRank::Running, set)
         .ensure_sessions(
-            &mut session.sh_streaming,
             WantedStreaming {
                 sh: Some((&manifest, ShStreamingMode::SyncProof)),
                 lightmap: None,
                 cluster_directory: world.cluster_directory(),
                 residency_set: None,
                 probe: None,
-                set: None,
             },
             |manifest, _, hints, _| ShStreamingSession::from_manifest(manifest, hints.unwrap()),
         )
         .unwrap();
     let cpu = StageFrame::default();
     let visible = VisibleCells::Culled(vec![0]);
-    let batch = session
-        .level_streaming
-        .prepare_drains(
-            &mut session.sh_streaming,
-            None,
-            StreamingFrame {
-                visible_cells: &visible,
-                main_visible_cells: &visible,
-                sh_visible_cells: &visible,
-                camera_cell: Some(0),
-                path: VisibilityPath::PrlPortal { walk_reach: 0 },
-                monotonic_seconds: 0.0,
-                settling: true,
-                cpu: &cpu,
-            },
-        )
+    let frame = OneLoadFrame {
+        visible_cells: &visible,
+        main_visible_cells: &visible,
+        sh_visible_cells: &visible,
+        camera_cell: Some(0),
+        path: VisibilityPath::PrlPortal { walk_reach: 0 },
+        monotonic_seconds: 0.0,
+        settling: true,
+        cpu: &cpu,
+    };
+    let [running, _] = streaming
+        .prepare_drains(frame.clock(), std::iter::once(frame.load(set, None)))
         .unwrap();
-    assert_eq!(batch.ready.len(), 1);
-    session
-        .sh_streaming
-        .as_mut()
+    assert_eq!(running.unwrap().batch.ready.len(), 1);
+    let load = streaming.running_mut().unwrap();
+    load.sh_mut()
         .unwrap()
         .apply_controller_outcome(ShDrainOutcome {
             refused: vec![0],
             ..Default::default()
         })
         .unwrap();
-    let report = session.settle_report();
+    let report = load.settle_report();
     assert_eq!(
         report[crate::streaming::request::StreamResource::Sh],
         ResourceSettle::Unsettled(1)

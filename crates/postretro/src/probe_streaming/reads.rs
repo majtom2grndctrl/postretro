@@ -17,7 +17,7 @@ use crate::streaming::request::{
     ReadIdentity, ReadRanges, ReadRequest, ReadTier, StreamResource, probe_of_read_key,
     probe_read_key,
 };
-use crate::streaming::shared_drain::SharedDrain;
+use crate::streaming::shared_drain::{LoadOffers, LoadShare};
 
 /// Failed reads of one record before it is never requested again this
 /// session: a record that fails three times is corrupt, not unlucky. Its
@@ -199,7 +199,11 @@ impl ProbeReads {
     /// one no longer targeted, or already planned, is dropped now. A cut
     /// record is never offered: it was charged once, in the drain that took
     /// it. One whose probe left the targets is dropped now too.
-    pub(crate) fn offer(&mut self, controller: &ProbeResidencyController, drain: &mut SharedDrain) {
+    pub(crate) fn offer(
+        &mut self,
+        controller: &ProbeResidencyController,
+        drain: &mut LoadOffers<'_>,
+    ) {
         let mut index = 0;
         while index < self.cut.len() {
             let record = &self.cut[index];
@@ -242,7 +246,7 @@ impl ProbeReads {
     /// The ready records `drain` admitted, per class, in admission order.
     /// Each keeps its permit until the caller says what became of it: exactly
     /// one [`Self::release_placed`] each.
-    pub(crate) fn take_admitted(&mut self, drain: &SharedDrain) -> Vec<ReadyRecord> {
+    pub(crate) fn take_admitted(&mut self, drain: LoadShare<'_>) -> Vec<ReadyRecord> {
         let mut taken = Vec::new();
         for key in drain.admitted_keys(StreamResource::ReflectionProbe) {
             if let Some(at) = (0..self.ready.len()).find(|&at| self.ready[at].key == key) {

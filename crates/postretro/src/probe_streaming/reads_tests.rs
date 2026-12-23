@@ -15,6 +15,7 @@ use super::route::{ProbeCompletion, ProbeReadResult};
 use super::test_fixtures::*;
 use super::{MAX_OPTIONAL_PROBE_STREAM_PERMITS, MAX_PROBE_STREAM_PERMITS};
 use crate::streaming::drain_budget::MAX_INSTALL_DECODED_BYTES_PER_DRAIN;
+use crate::streaming::load::LoadRank;
 use crate::streaming::request::{ReadIdentity, ReadRequest, ReadTier, StreamResource};
 use crate::streaming::shared_drain::SharedDrain;
 
@@ -173,11 +174,15 @@ fn a_read_whose_probe_left_demand_is_dropped_and_frees_its_permit() {
     assert_eq!(reads.permits_in_use(), 0);
     let mut drain = SharedDrain::default();
     drain.begin();
-    reads.offer(&controller, &mut drain);
+    reads.offer(&controller, &mut drain.offers(LoadRank::Running));
     drain
         .admit_within(MAX_INSTALL_DECODED_BYTES_PER_DRAIN)
         .unwrap();
-    assert!(reads.take_admitted(&drain).is_empty());
+    assert!(
+        reads
+            .take_admitted(drain.share(LoadRank::Running))
+            .is_empty()
+    );
     let plan = controller.plan_drain(WATER, &[]);
     assert!(plan.install.is_empty() && plan.evict.is_empty());
 }
@@ -208,11 +213,11 @@ fn an_admitted_record_is_taken_whole_and_a_foreign_completion_is_ignored() {
 
     let mut drain = SharedDrain::default();
     drain.begin();
-    reads.offer(&controller, &mut drain);
+    reads.offer(&controller, &mut drain.offers(LoadRank::Running));
     drain
         .admit_within(MAX_INSTALL_DECODED_BYTES_PER_DRAIN)
         .unwrap();
-    let taken = reads.take_admitted(&drain);
+    let taken = reads.take_admitted(drain.share(LoadRank::Running));
     assert_eq!(taken.len(), 1);
     assert_eq!((taken[0].probe(), taken[0].class()), (0, WATER));
     assert_eq!(taken[0].colour, vec![7; 10]);

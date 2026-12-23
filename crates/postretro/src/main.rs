@@ -1919,7 +1919,7 @@ impl App {
         // the running level, then later events name no level until the
         // resumed load commits.
         if let Some(session) = self.session.as_mut() {
-            session.clear_level_streaming();
+            session.streaming.release_all();
         }
         postretro_telemetry::set_level(None);
         self.reset_boot_state_after_suspend();
@@ -2384,7 +2384,7 @@ impl App {
         // The level's streaming sessions close their partial windows here,
         // before any `run_end`.
         if let Some(session) = self.session.as_mut() {
-            session.clear_level_streaming();
+            session.streaming.release_all();
         }
         // On Apple platforms the app menu's Quit ends the process inside this
         // callback, so the run ends here too. Elsewhere the loop returns and

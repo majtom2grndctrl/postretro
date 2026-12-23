@@ -83,11 +83,13 @@ impl ThreadedRig {
             self.controller.admit_completion(completion).unwrap();
         }
         self.drain.begin();
-        self.controller.offer_ready(&mut self.drain, false).unwrap();
+        self.controller
+            .offer_ready(&mut self.drain.offers(LoadRank::Running), false)
+            .unwrap();
         self.drain.admit().unwrap();
         let batch = self
             .controller
-            .finish_drain(&self.drain, false)
+            .finish_drain(self.drain.share(LoadRank::Running), false)
             .unwrap()
             .unwrap();
         let installed: Vec<u32> = batch.ready.iter().map(|prepared| prepared.block).collect();

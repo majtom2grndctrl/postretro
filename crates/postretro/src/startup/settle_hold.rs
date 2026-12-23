@@ -8,9 +8,9 @@ use postretro_visibility::VisibleCells;
 
 use crate::App;
 use crate::app::world_less_frame::HeldLevelFrame;
+use crate::session::level_streaming::LevelStreaming;
 use crate::session::level_streaming::settle::{ResourceSettle, SettleReport, SettleSetSize};
 use crate::startup::settle_log::SettleLog;
-use crate::streaming::request::PerResource;
 
 /// How long a level entry waits for its settle set before revealing with
 /// each resource's miss fallback.
@@ -76,16 +76,19 @@ fn unsettled_units(report: SettleReport) -> Option<usize> {
 }
 
 impl App {
+    /// The streaming state of the level the player is in or entering.
+    pub(crate) fn running_level_streaming(&self) -> Option<&LevelStreaming> {
+        self.session.as_ref()?.streaming.running()
+    }
+
     /// The held level's settle check and settle-set size, as its streaming
     /// sessions answer them now.
     pub(super) fn settle_answer(&self) -> (SettleReport, SettleSetSize) {
-        // No session means nothing streams.
-        self.session.as_ref().map_or(
-            (
-                PerResource::from_fn(|_| ResourceSettle::NotStreamed),
-                SettleSetSize::default(),
-            ),
-            |session| (session.settle_report(), session.settle_set_size()),
+        let load = self.running_level_streaming();
+        (
+            SettleReport::of(load),
+            load.map(LevelStreaming::settle_set_size)
+                .unwrap_or_default(),
         )
     }
 
@@ -110,8 +113,8 @@ impl App {
                 VisibleCells::Culled(cells) if self.planar_render.camera().is_some() => cells,
                 _ => &[],
             };
-            let mirror_only_blocks = self.session.as_ref().and_then(|session| {
-                session.mirror_only_lightmap_blocks(held.visible_cells(), mirror_cells)
+            let mirror_only_blocks = self.running_level_streaming().and_then(|load| {
+                load.mirror_only_lightmap_blocks(held.visible_cells(), mirror_cells)
             });
             (plane, mirror_only_blocks)
         });

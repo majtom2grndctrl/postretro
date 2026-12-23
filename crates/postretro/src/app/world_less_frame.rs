@@ -5,13 +5,15 @@
 
 use std::time::Instant;
 
+use anyhow::Context;
 use glam::Mat4;
 use postretro_render_cpu::planar_reflection::PlanarPreset;
 use postretro_visibility::VisibleCells;
-use winit::event_loop::ActiveEventLoop;
 
 use crate::camera::RenderCamera;
 use crate::render_preparation::VisibleRenderPreparation;
+use crate::session::level_streaming::{LevelFrame, StreamingFrame, StreamingView};
+use crate::startup::LoopExit;
 use crate::{App, cpu_timing, render};
 
 #[cfg(test)]
@@ -53,17 +55,17 @@ impl HeldLevelFrame {
 
 impl App {
     /// Render and present one world-less frame showing `ui_snapshot` over
-    /// `clear_color`. Releases any level streaming: nothing is installed to
-    /// stream for. Returns false without drawing when the session or a
-    /// full-ready renderer is missing, so a caller can fall back. A render
-    /// error stores the exit result and stops the event loop.
+    /// `clear_color`. Steps no level's streaming and releases none of it:
+    /// whatever ends a level does. Returns false without drawing when the
+    /// session or a full-ready renderer is missing, so a caller can fall back.
+    /// A render error stores the exit result and stops the event loop.
     ///
     /// `export_focus_rects` publishes the frame's focus and hit-test rects for
     /// the next frame's input. Display-only frames (Loading) pass false, so
     /// their trees never become reachable.
     pub(crate) fn present_world_less_frame(
         &mut self,
-        event_loop: &ActiveEventLoop,
+        event_loop: &impl LoopExit,
         frame_start: Instant,
         ui_snapshot: postretro_ui::UiReadSnapshot,
         clear_color: render::ClearColor,
@@ -83,8 +85,7 @@ impl App {
     /// level's visibility, streaming step and SH drain from `view`. Returns
     /// `None`, having done nothing, without a level, session or full-ready
     /// renderer.
-    /// The level's streaming sessions survive; the frame that presents the
-    /// result composes the SH it made resident.
+    /// The frame that presents the result composes the SH it made resident.
     ///
     /// Visibility runs the play frame's order from the held pose at the tier
     /// the renderer draws with, the planar mirror included, and its drawn
@@ -116,11 +117,12 @@ impl App {
         let streaming_cpu = postretro_stage_timing::StageFrame::<cpu_timing::StreamingStage>::new(
             self.cpu_timer.gate(),
         );
-        let streaming_step = session.run_level_streaming_step(
-            world.sh_stream_manifest(),
-            Some(world),
-            renderer,
-            crate::session::level_streaming::StreamingFrame {
+        let held = LevelFrame {
+            set: renderer
+                .active_level_set()
+                .context("[Streaming] no level set holds the held level")?,
+            level: world,
+            view: StreamingView {
                 visible_cells: self
                     .planar_render
                     .drawn_cells(&visible_render.visible_cells),
@@ -130,12 +132,18 @@ impl App {
                     .sh_visible_cells(&visible_render.visible_cells),
                 camera_cell: Some(visible_render.stats.camera_cell as usize),
                 path: visible_render.stats.path,
+            },
+            settling: true,
+        };
+        let streaming_step = session.run_level_streaming_step(
+            renderer,
+            StreamingFrame {
                 monotonic_seconds: self.script_time,
-                settling: true,
                 cpu: &streaming_cpu,
             },
+            &[held],
         )?;
-        session.drain_sh_streaming(renderer, streaming_step.sh_batch)?;
+        session.drain_sh_streaming(renderer, streaming_step.sh_batches)?;
         Ok(Some(HeldLevelFrame {
             view,
             visible_render,
@@ -186,7 +194,7 @@ impl App {
     /// Same return and error contract as [`Self::present_world_less_frame`].
     pub(crate) fn present_held_level_frame(
         &mut self,
-        event_loop: &ActiveEventLoop,
+        event_loop: &impl LoopExit,
         frame_start: Instant,
         ui_snapshot: postretro_ui::UiReadSnapshot,
         clear_color: render::ClearColor,
@@ -204,7 +212,7 @@ impl App {
 
     fn present_world_less_scene(
         &mut self,
-        event_loop: &ActiveEventLoop,
+        event_loop: &impl LoopExit,
         frame_start: Instant,
         ui_snapshot: postretro_ui::UiReadSnapshot,
         clear_color: render::ClearColor,
@@ -259,7 +267,9 @@ impl App {
                 )
             }
             None => {
-                session.clear_level_streaming();
+                // Nothing streamed this frame. A load's state ends with its
+                // load, never with a frame that draws no world.
+                session.streaming.clear_admission();
                 // No world is drawn, but the hand-over still runs: a Loading
                 // or Frontend frame leaves the renderer this frame's states
                 // (none without a level), never a stale frame's.

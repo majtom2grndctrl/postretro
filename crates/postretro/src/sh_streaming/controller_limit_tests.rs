@@ -7,6 +7,7 @@
 
 use super::tests::{controller, topology};
 use super::*;
+use crate::streaming::load::LoadRank;
 use crate::streaming::shared_drain::SharedDrain;
 use postretro_visibility::VisibleCells;
 
@@ -34,10 +35,14 @@ fn ids(batch: &ShDrainBatch) -> Vec<u32> {
 /// bytes it charged.
 fn hand_off(c: &mut ShResidencyController) -> (ShDrainBatch, u64) {
     let mut drain = SharedDrain::default();
-    let mut batch = c.begin_drain(true, &mut drain).unwrap();
+    let mut batch = c
+        .begin_drain(true, &mut drain.offers(LoadRank::Running))
+        .unwrap();
     drain.admit().unwrap();
-    c.finish_drain(&mut batch, &drain).unwrap();
+    c.finish_drain(&mut batch, drain.share(LoadRank::Running))
+        .unwrap();
     let charged = drain
+        .share(LoadRank::Running)
         .admission(crate::streaming::request::StreamResource::Sh)
         .bytes;
     (batch, charged)

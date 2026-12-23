@@ -60,12 +60,18 @@ fn pairs_are_charged_at_decoded_size_in_hand_and_in_the_drain() {
     for rig in [&mut coded, &mut raw] {
         rig.complete_all();
         rig.drain.begin();
-        rig.controller.offer_ready(&mut rig.drain, false).unwrap();
+        rig.controller
+            .offer_ready(&mut rig.drain.offers(LoadRank::Running), false)
+            .unwrap();
         // Room for two decoded pairs: a stored-size charge would admit all
         // three.
         rig.drain.admit_within(2 * decoded_pair).unwrap();
     }
-    let admitted = |rig: &Rig| rig.drain.admission(StreamResource::LightmapBlock);
+    let admitted = |rig: &Rig| {
+        rig.drain
+            .share(LoadRank::Running)
+            .admission(StreamResource::LightmapBlock)
+    };
     assert_eq!(admitted(&coded).admitted, 2);
     assert_eq!(admitted(&coded).bytes, 2 * decoded_pair);
     assert_eq!(admitted(&coded), admitted(&raw));

@@ -9,6 +9,7 @@ use postretro_test_log_capture::LogCapture;
 
 use super::*;
 use crate::lightmap_streaming::test_fixtures::*;
+use crate::streaming::load::LoadRank;
 use crate::streaming::request::StreamResource;
 
 fn blocks_of(batch: &LightmapDrainBatch) -> Vec<u32> {
@@ -101,7 +102,10 @@ fn a_cut_pair_is_not_offered_or_charged_again_and_rides_uncharged() {
         "oldest cut first, in the cut's order"
     );
     assert_eq!(blocks_of(&batch), vec![1, 2]);
-    let admission = rig.drain.admission(StreamResource::LightmapBlock);
+    let admission = rig
+        .drain
+        .share(LoadRank::Running)
+        .admission(StreamResource::LightmapBlock);
     assert_eq!(
         (admission.admitted, admission.bytes),
         (0, 0),
@@ -223,7 +227,10 @@ fn a_cut_pair_deferred_for_another_cause_is_offered_and_charged_again() {
     assert_eq!(rig.controller.counters().deferrals, 1);
     let batch = rig.portal(0, &[]).unwrap();
     assert!(batch.cut.is_empty());
-    let admission = rig.drain.admission(StreamResource::LightmapBlock);
+    let admission = rig
+        .drain
+        .share(LoadRank::Running)
+        .admission(StreamResource::LightmapBlock);
     assert_eq!(admission.admitted, 1, "offered and admitted: {admission:?}");
     assert_eq!(blocks_of(&batch), vec![1]);
 }
@@ -523,7 +530,10 @@ fn a_pair_cut_after_its_block_dropped_to_the_band_is_offered_and_charged_again()
 
     let batch = rig.portal(0, &[]).unwrap();
     assert!(batch.cut.is_empty(), "{batch:?}");
-    let admission = rig.drain.admission(StreamResource::LightmapBlock);
+    let admission = rig
+        .drain
+        .share(LoadRank::Running)
+        .admission(StreamResource::LightmapBlock);
     assert_eq!(admission.admitted, 1, "offered and admitted: {admission:?}");
     assert_eq!(blocks_of(&batch), vec![3]);
 }

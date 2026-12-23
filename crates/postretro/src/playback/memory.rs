@@ -88,7 +88,7 @@ impl PlaybackMemory {
         }
         let renderer = renderer?;
         let mandatory = session
-            .and_then(|session| session.sh_streaming.as_ref())
+            .and_then(|session| session.streaming.running()?.sh())
             .map(ShStreamingSession::mandatory_targets);
         Some(renderer.memory_snapshot_with(MemoryReads {
             sh_mandatory_clusters: mandatory.as_deref(),

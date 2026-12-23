@@ -9,6 +9,7 @@ use std::time::Duration;
 use postretro_visibility::VisibilityPath;
 
 use crate::App;
+use crate::session::level_streaming::LevelStreaming;
 use crate::session::level_streaming::settle::{ResourceSettle, SettleReport, SettleSetSize};
 use crate::streaming::request::StreamResource::{LightmapBlock, ReflectionProbe, Sh};
 
@@ -188,9 +189,8 @@ impl App {
             return;
         };
         let reveal_misses = self
-            .session
-            .as_ref()
-            .and_then(|session| session.last_frame_lightmap_misses());
+            .running_level_streaming()
+            .and_then(LevelStreaming::last_frame_lightmap_misses);
         let planar_reveal = self.planar_render.camera().map(|mirror| mirror.h);
         summary.log(reveal_misses, planar_reveal);
     }

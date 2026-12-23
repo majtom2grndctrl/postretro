@@ -67,8 +67,7 @@ pub(crate) mod sh_residency;
 mod sh_streaming_diagnostics;
 pub(crate) mod store_saves;
 mod streaming_window_events;
-use level_streaming::LevelStreaming;
-use sh_residency::ShStreamingSession;
+use level_streaming::SessionStreaming;
 
 /// Live session-lifetime container, held on `App` as `Option<Session>` and built
 /// once after first pixels by [`Session::build`]. Owns EVERY session-lifetime
@@ -245,16 +244,11 @@ pub(crate) struct Session {
     /// CPU-only — no wgpu. See: context/lib/entity_model.md §7.
     pub(crate) hit_zone_store: scripting_systems::hit_zones::HitZoneStore,
 
-    /// Session-owned streamed-SH controller. `None` for a legacy level; a
-    /// streamed level creates it at install, after the renderer's pool
-    /// allocation snapshot exists.
-    pub(crate) sh_streaming: Option<ShStreamingSession>,
-
-    /// The level's lightmap and probe sessions, and the read issuer and
-    /// decode pool every level streams through. Its threads start on first
-    /// need and stop only as this session drops, which joins them; no frame
-    /// waits on them.
-    pub(crate) level_streaming: LevelStreaming,
+    /// Each loaded level's streaming state, and the read issuer and decode
+    /// pool every level streams through. Its threads start on first need and
+    /// stop only as this session drops, which joins them; no frame waits on
+    /// them.
+    pub(crate) streaming: SessionStreaming,
 
     // --- Remaining session state: player options, settings path, frontend
     // declaration, net endpoint, audio subsystem, and (dev-tools) debug-UI. ---
@@ -800,8 +794,7 @@ impl Session {
             mesh_render: scripting_systems::mesh_render::MeshRenderCollector::new(),
             mesh_clip_tables: scripting_systems::mesh_anim::MeshClipTables::new(),
             hit_zone_store: scripting_systems::hit_zones::HitZoneStore::new(),
-            sh_streaming: None,
-            level_streaming: LevelStreaming::at_launch(),
+            streaming: SessionStreaming::at_launch(),
             player_options,
             options_bridge,
             os_preferences,

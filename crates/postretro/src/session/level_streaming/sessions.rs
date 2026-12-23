@@ -1,5 +1,5 @@
-//! Which streaming sessions a level needs, their replacement, and the
-//! renderer's lightmap drain result.
+//! Which streaming sessions a load needs, their replacement within its level,
+//! and the renderer's lightmap drain result.
 //! See: context/lib/rendering_pipeline.md §4
 
 use crate::streaming::cell_demand::CellDemand;
@@ -21,7 +21,7 @@ use crate::session::probe_residency::{ProbeLevelData, ProbeLevelView, ProbeStrea
 use crate::session::sh_residency::ShStreamingSession;
 use crate::streaming::cluster_hints::{ClusterHints, decode_level_hints};
 
-/// What the loaded level streams, compared against the live sessions.
+/// What a loaded level streams, compared against its load's live sessions.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct WantedStreaming<'a> {
     /// SH's manifest and the mode it streams in.
@@ -34,73 +34,54 @@ pub(crate) struct WantedStreaming<'a> {
     pub(crate) residency_set: Option<&'a CellResidencySetSection>,
     /// The level's streamed probes, when its load chose to stream them.
     pub(crate) probe: Option<ProbeLevelView<'a>>,
-    /// The renderer set that holds the level, whose pools its sessions fill;
-    /// read when the level's first session is made.
-    pub(crate) set: Option<LevelSetId>,
 }
 
 impl LevelStreaming {
-    /// Replace every session with the ones a level install built for its
-    /// level ([`super::PreparedLevelStreaming`]): the previous level's
-    /// sessions retire, and the level's hints
-    /// and cell-demand stage (over `residency_set`, its id 51) restart. A
-    /// level that streams nothing releases everything, as
-    /// [`Self::ensure_sessions`] does. Fails on nothing: every fallible step
-    /// ran when the sessions were built.
-    pub(crate) fn install_prepared(
+    /// Takes the sessions a level install built for this load
+    /// ([`super::PreparedLevelStreaming`]) over `residency_set`, its id 51. A
+    /// level that streams nothing keeps no hints and no cell-demand stage.
+    pub(super) fn install_prepared(
         &mut self,
-        sh: &mut Option<ShStreamingSession>,
         residency_set: Option<&CellResidencySetSection>,
         prepared: super::PreparedLevelStreaming,
     ) {
         let super::PreparedLevelStreaming {
-            set,
+            set: _,
             hints,
-            sh: sh_session,
+            sh,
             lightmap,
             probe,
         } = prepared;
-        if sh_session.is_none() && lightmap.is_none() && probe.is_none() {
-            self.clear(sh);
+        if sh.is_none() && lightmap.is_none() && probe.is_none() {
             return;
         }
-        self.retire(sh);
-        // Hints, the cell-demand stage and the device-limit warning belong
-        // to the level, and this is a new one.
-        self.set = set;
         self.hints = hints;
         self.cell_demand = residency_set.map(|set| CellDemand::new(set.max_lead));
-        self.sh_device_limit_warned = Arc::default();
-        if let Some(mut streaming) = sh_session {
-            streaming.share_device_limit_warning(Arc::clone(&self.sh_device_limit_warned));
-            *sh = Some(streaming);
+        self.sh = sh;
+        if let Some(sh) = &mut self.sh {
+            sh.share_device_limit_warning(Arc::clone(&self.sh_device_limit_warned));
         }
-        if let Some(session) = lightmap {
-            self.install_lightmap(session);
-        }
-        if let Some(session) = probe {
-            self.install_probe(session);
-        }
+        self.lightmap = lightmap;
+        self.probe = probe;
     }
 
-    /// Makes the sessions match the loaded level. Returns whether anything
+    /// Makes the load's sessions match its level. Returns whether anything
     /// streams; when nothing does, every session is released. `make_sh`
-    /// builds a fresh SH session from its manifest, its mode, and the
-    /// level's shared hints.
+    /// builds a fresh SH session from its manifest, its mode, the level's
+    /// shared hints and the load's set.
     ///
-    /// Within a level only a session whose identity changed is replaced (SH
-    /// when its mode changes): the others keep their controllers, resident
-    /// sets and reads in flight. A fresh controller would know none of the
-    /// blocks the renderer's pool still holds. A new level replaces all.
+    /// Only a session whose identity changed is replaced (SH when its mode
+    /// changes): the others keep their controllers, resident sets and reads
+    /// in flight. A fresh controller would know none of the blocks the
+    /// renderer's pool still holds.
     pub(crate) fn ensure_sessions(
         &mut self,
-        sh: &mut Option<ShStreamingSession>,
         wanted: WantedStreaming<'_>,
         make_sh: impl FnOnce(
             Arc<ShStreamManifest>,
             ShStreamingMode,
             Option<Arc<ClusterHints>>,
-            Option<LevelSetId>,
+            LevelSetId,
         ) -> Result<ShStreamingSession>,
     ) -> Result<bool> {
         let lightmap = wanted.lightmap.filter(|view| !self.declined(view.manifest));
@@ -108,53 +89,24 @@ impl LevelStreaming {
             .probe
             .filter(|view| !self.probe_declined(view.source));
         if wanted.sh.is_none() && lightmap.is_none() && probe.is_none() {
-            self.clear(sh);
+            self.stop();
             return Ok(false);
         }
-        let sh_current = match (wanted.sh, sh.as_ref()) {
-            (Some((manifest, mode)), Some(streaming)) => streaming.is_for(manifest, mode),
-            (None, None) => true,
-            _ => false,
-        };
-        let lightmap_current = match (&lightmap, &self.lightmap) {
-            (Some(view), Some(streaming)) => streaming.is_for(view.manifest),
-            (None, None) => true,
-            _ => false,
-        };
-        let probe_current = match (&probe, &self.probe) {
-            (Some(view), Some(streaming)) => streaming.is_for(view.source),
-            (None, None) => true,
-            _ => false,
-        };
-        if sh_current && lightmap_current && probe_current {
+        self.sh.take_if(|streaming| {
+            !wanted
+                .sh
+                .is_some_and(|(manifest, mode)| streaming.is_for(manifest, mode))
+        });
+        self.lightmap
+            .take_if(|streaming| !lightmap.is_some_and(|view| streaming.is_for(view.manifest)));
+        self.probe
+            .take_if(|streaming| !probe.is_some_and(|view| streaming.is_for(view.source)));
+        let new_sh = wanted.sh.filter(|_| self.sh.is_none());
+        let new_lightmap = lightmap.filter(|_| self.lightmap.is_none());
+        let new_probe = probe.filter(|_| self.probe.is_none());
+        if new_sh.is_none() && new_lightmap.is_none() && new_probe.is_none() {
             return Ok(true);
         }
-        // SH in another mode is still the same level, so its manifest alone
-        // is compared. Without a session nothing shows the level is the one
-        // before.
-        let same_level = (sh.is_some() || self.lightmap.is_some() || self.probe.is_some())
-            && sh.as_ref().is_none_or(|streaming| {
-                wanted
-                    .sh
-                    .is_some_and(|(manifest, _)| streaming.is_for_manifest(manifest))
-            })
-            && (self.lightmap.is_none() || lightmap_current)
-            && (self.probe.is_none() || probe_current);
-        // Hints, the cell-demand stage and the renderer set belong to the
-        // level: a session replaced within it keeps them, and a new manifest
-        // invalidates them.
-        if same_level {
-            if !sh_current {
-                *sh = None;
-            }
-        } else {
-            self.retire(sh);
-            self.set = None;
-            self.hints = None;
-            self.cell_demand = None;
-            self.sh_device_limit_warned = Arc::default();
-        }
-        self.set = self.set.or(wanted.set);
         if self.cell_demand.is_none() {
             self.cell_demand = wanted
                 .residency_set
@@ -165,35 +117,27 @@ impl LevelStreaming {
             self.hints = decode_level_hints(wanted.cluster_directory)
                 .context("[Streaming] id-49 cluster hints")?;
         }
-        if let Some((manifest, mode)) = wanted.sh
-            && sh.is_none()
-        {
-            let mut streaming = make_sh(Arc::clone(manifest), mode, self.hints.clone(), self.set)?;
-            streaming.share_device_limit_warning(Arc::clone(&self.sh_device_limit_warned));
-            *sh = Some(streaming);
+        if let Some((manifest, mode)) = new_sh {
+            let mut sh = make_sh(Arc::clone(manifest), mode, self.hints.clone(), self.set())?;
+            sh.share_device_limit_warning(Arc::clone(&self.sh_device_limit_warned));
+            self.sh = Some(sh);
         }
-        if let Some(view) = lightmap
-            && self.lightmap.is_none()
-        {
-            let session = LightmapStreamingSession::new(view, self.hints.as_deref())?;
-            self.install_lightmap(session);
+        if let Some(view) = new_lightmap {
+            self.lightmap = Some(LightmapStreamingSession::new(view, self.hints.as_deref())?);
         }
-        if let Some(view) = probe
-            && self.probe.is_none()
-        {
+        if let Some(view) = new_probe {
             let data = ProbeLevelData::build(view, self.hints.as_deref())?;
-            let session = ProbeStreamingSession::new(data, view.section, self.set)?;
-            self.install_probe(session);
+            self.probe = Some(ProbeStreamingSession::new(data, view.section, self.set())?);
         }
         Ok(true)
     }
 
-    /// Releases every session, the level's hints, and its cell-demand stage:
-    /// level unload, or a frame with nothing to stream. The shared threads
-    /// stay, for the next level.
-    pub(crate) fn clear(&mut self, sh: &mut Option<ShStreamingSession>) {
-        self.retire(sh);
-        self.set = None;
+    /// The level streams nothing any more: every session goes, with the hints
+    /// and cell-demand stage they shared.
+    fn stop(&mut self) {
+        self.sh = None;
+        self.lightmap = None;
+        self.probe = None;
         self.hints = None;
         self.cell_demand = None;
         self.sh_device_limit_warned = Arc::default();

@@ -14,20 +14,24 @@ use postretro_level_loader::{
 use postretro_renderer::LightmapResidencyDrainError;
 use postretro_visibility::{VisibilityPath, VisibleCells};
 
+use super::test_fixture::{OneLoadFrame, RunningLoad};
 use super::*;
 use crate::lightmap_streaming::controller::BlockPhase;
 use crate::lightmap_streaming::prl_test_fixture::{StreamedLightmapPrl, manifest_pool_model};
 use crate::lightmap_streaming::source::LightmapBlockSource;
 use crate::lightmap_streaming::test_fixtures::*;
-use crate::session::lightmap_residency::LightmapLevelView;
+use crate::session::lightmap_residency::{LightmapLevelView, LightmapStreamingSession};
 use crate::session::sh_async_workers::{ShAsyncWorkers, ShWorkerSource};
-use crate::session::sh_residency::sync_manifest_test_fixture;
+use crate::session::sh_residency::{ShStreamingSession, sync_manifest_test_fixture};
 use crate::sh_streaming::controller::ShClusterRequest;
 use crate::streaming::cell_demand::{CellDemand, DemandFrame};
+use crate::streaming::cluster_hints::ClusterHints;
 use crate::streaming::drain_budget::DrainClass;
-use crate::streaming::load::LoadRank;
+use crate::streaming::load::{LoadRank, StreamLoad};
 use crate::streaming::read_gate_test_fixture::ReleaseOnDrop;
 use crate::streaming::request::StreamResource;
+use crate::streaming::shared_drain::SharedDrain;
+use crate::streaming::stream_io::StreamIo;
 
 /// SH's id 49, decoded as level scope does.
 fn sh_hints(manifest: &ShStreamManifest) -> Arc<ClusterHints> {
@@ -45,7 +49,7 @@ fn sh_session(manifest: Arc<ShStreamManifest>, mode: ShStreamingMode) -> ShStrea
 /// The renderer's lightmap drain, standing in with the pool model: plans
 /// the parked batch and applies its outcome through the level owner.
 fn model_drains_lightmap(
-    level: &mut LevelStreaming,
+    level: &mut RunningLoad,
     model: &mut postretro_render_cpu::lightmap_pool::LightmapPoolModel,
 ) {
     let Some(batch) = level
@@ -62,8 +66,8 @@ fn frame<'a>(
     visible_cells: &'a VisibleCells,
     camera_cell: usize,
     cpu: &'a StageFrame<StreamingStage>,
-) -> StreamingFrame<'a> {
-    StreamingFrame {
+) -> OneLoadFrame<'a> {
+    OneLoadFrame {
         visible_cells,
         main_visible_cells: visible_cells,
         sh_visible_cells: visible_cells,
@@ -79,8 +83,8 @@ fn settling_frame<'a>(
     visible_cells: &'a VisibleCells,
     camera_cell: usize,
     cpu: &'a StageFrame<StreamingStage>,
-) -> StreamingFrame<'a> {
-    StreamingFrame {
+) -> OneLoadFrame<'a> {
+    OneLoadFrame {
         settling: true,
         ..frame(visible_cells, camera_cell, cpu)
     }
@@ -212,11 +216,13 @@ fn level_issuer_reads_sh_and_lightmap_mandatory_first_in_ascending_offset_on_one
                     visible_cells: &visible,
                 },
                 false,
-                &mut drain,
+                &mut drain.offers(LoadRank::Running),
             )
             .unwrap();
         drain.admit().unwrap();
-        lightmap.finish_drain(&drain, false).unwrap();
+        lightmap
+            .finish_drain(drain.share(LoadRank::Running), false)
+            .unwrap();
         lightmap.take_drain_batch_for_renderer().unwrap();
         lightmap
             .apply_outcome(LightmapDrainOutcome {
@@ -274,14 +280,14 @@ fn a_lightmap_only_level_decodes_its_pairs_on_the_pool_not_the_issuer() {
     let set = corridor_set();
     let visible = VisibleCells::Culled(Vec::new());
     let cpu = StageFrame::default();
-    let mut level = LevelStreaming::default();
+    let mut level = RunningLoad::default();
     level.install_cell_demand(CellDemand::new(corridor_set().max_lead));
     level.install_lightmap(lightmap_session(&source));
     let mut installed = Vec::new();
     wait_until("camera 0's pairs", || {
         installed.extend(renderer_installs_lightmap_batch(&mut level));
         level
-            .prepare_drains(&mut None, Some(&set), frame(&visible, 0, &cpu))
+            .prepare_drains(Some(&set), frame(&visible, 0, &cpu))
             .unwrap();
         installed.len() >= 3
     });
@@ -308,7 +314,6 @@ fn a_lightmap_only_level_decodes_its_pairs_on_the_pool_not_the_issuer() {
             "block {block} decoded on {name:?}"
         );
     }
-    level.retire(&mut None);
 }
 
 // Camera-route playback's rows read each frame's admission from the step:
@@ -320,17 +325,24 @@ fn the_streaming_step_reports_each_resources_admission_from_the_shared_drain() {
     let set = corridor_set();
     let visible = VisibleCells::Culled(Vec::new());
     let cpu = StageFrame::default();
-    let mut level = LevelStreaming::default();
+    let mut level = RunningLoad::default();
     level.install_cell_demand(CellDemand::new(corridor_set().max_lead));
     level.install_lightmap(lightmap_session(&source));
     let mut admitted_items = 0;
     wait_until("camera 0's pairs admitted", || {
         level
-            .prepare_drains(&mut None, Some(&set), frame(&visible, 0, &cpu))
+            .prepare_drains(Some(&set), frame(&visible, 0, &cpu))
             .unwrap();
-        let admission = level.admission();
+        let admission = level.streaming.admission();
         for resource in StreamResource::ALL {
-            assert_eq!(admission[resource], level.drain.admission(resource));
+            assert_eq!(
+                admission[resource],
+                level
+                    .streaming
+                    .drain
+                    .share(LoadRank::Running)
+                    .admission(resource)
+            );
         }
         let lightmap = admission[StreamResource::LightmapBlock];
         assert_eq!(
@@ -349,28 +361,26 @@ fn the_streaming_step_reports_each_resources_admission_from_the_shared_drain() {
         admitted_items += lightmap.admitted;
         admitted_items >= 3
     });
-    level.clear_admission();
-    assert_eq!(level.admission(), DrainAdmission::default());
-    level.retire(&mut None);
+    level.streaming.clear_admission();
+    assert_eq!(level.streaming.admission(), DrainAdmission::default());
 
-    // The step reads the admission between its two halves, and a frame that
-    // streams nothing clears it first.
+    // The step reads the admission between its two halves.
     let hooks = include_str!("hooks.rs");
     let prepare = hooks
-        .find("let sh_batch = self.prepare_streaming_drains(")
+        .find("let sh_batches = self.prepare_streaming_drains(")
         .expect("the step prepares");
     let read = hooks
-        .find("let admission = self.level_streaming.admission();")
+        .find("let admission = self.streaming.admission();")
         .expect("the step reads the admission");
     let drain = hooks
-        .find("self.drain_lightmap_streaming(renderer, cpu, now_seconds)?;")
+        .find("self.drain_lightmap_streaming(renderer, set, cpu, now_seconds)?;")
         .expect("the step drains");
     assert!(prepare < read && read < drain);
     // The probe drain runs every frame, batch or none, on the frame's own
     // clock; its stream's failure ends the step, and a decline takes the
     // renderer's batches out with it.
     let probes = hooks
-        .find("self.drain_probe_streaming(renderer, level, cpu, probe_mode)?;")
+        .find("self.drain_probe_streaming(renderer, set, frame.level, cpu, probe_mode)?;")
         .expect("the step drains the probes");
     assert!(drain < probes);
     assert!(hooks.contains("landing_mode(frame.settling, now_seconds)"));
@@ -384,13 +394,12 @@ fn the_streaming_step_reports_each_resources_admission_from_the_shared_drain() {
     assert!(hooks.contains("renderer.add_streaming_drain_time(planned + started.elapsed());"));
     assert!(hooks.contains("renderer.drop_lightmap_batches(set);"));
     let applied = hooks
-        .find("self.level_streaming.apply_probe_drain(result)?;")
+        .find("streaming.apply_probe_drain(result)?;")
         .expect("the probe drain's answer is applied");
     let dropped = hooks
         .find("renderer.drop_reflection_probe_batches(set);")
         .expect("a declined level's batches drop");
     assert!(probes < applied && applied < dropped);
-    assert!(hooks.contains("self.level_streaming.clear_admission();"));
 }
 
 // AC 13 / P3, P24: a reload while a pair's second half is being read
@@ -404,7 +413,7 @@ fn a_reload_reads_beside_the_old_generations_blocked_read_and_discards_its_pair(
     let set = corridor_set();
     let visible = VisibleCells::Culled(Vec::new());
     let cpu = StageFrame::default();
-    let mut level = LevelStreaming::default();
+    let mut level = RunningLoad::default();
     level.install_cell_demand(CellDemand::new(corridor_set().max_lead));
     level.install_lightmap(lightmap_session(&source));
     let old_ledger = Arc::downgrade(level.lightmap().unwrap().ledger());
@@ -415,11 +424,11 @@ fn a_reload_reads_beside_the_old_generations_blocked_read_and_discards_its_pair(
     let _open = ReleaseOnDrop(&log.gate);
     log.gate.hold(held);
     level
-        .prepare_drains(&mut None, Some(&set), frame(&visible, 6, &cpu))
+        .prepare_drains(Some(&set), frame(&visible, 6, &cpu))
         .unwrap();
     log.wait_for_reads(4);
 
-    level.retire(&mut None);
+    level.next_level(LevelSetId::for_test(2));
     level.install_cell_demand(CellDemand::new(corridor_set().max_lead));
     let new_source = TestBlockSource::new(corridor_blocks(64, true));
     level.install_lightmap(lightmap_session(&new_source));
@@ -431,7 +440,7 @@ fn a_reload_reads_beside_the_old_generations_blocked_read_and_discards_its_pair(
     wait_until("the reloaded level's pairs", || {
         installed.extend(renderer_installs_lightmap_batch(&mut level));
         level
-            .prepare_drains(&mut None, Some(&set), frame(&visible, 6, &cpu))
+            .prepare_drains(Some(&set), frame(&visible, 6, &cpu))
             .unwrap();
         installed.len() == 2
     });
@@ -460,16 +469,12 @@ fn sh_and_lightmap_stream_through_one_issuer_and_unload_releases_everything() {
     let world = postretro_level_loader::load_prl(path.to_str().unwrap()).unwrap();
     let manifest = Arc::clone(world.sh_stream_manifest().expect("id 50 selects streaming"));
     let sh_baseline = Arc::strong_count(&manifest);
-    let mut sh =
-        ShStreamingSession::from_manifest(Arc::clone(&manifest), sh_hints(&manifest)).unwrap();
-    sh.set_mode_for_test(ShStreamingMode::Async);
-    let mut sh = Some(sh);
-
     let source = TestBlockSource::new(corridor_blocks(64, true));
     let set = corridor_set();
-    let mut level = LevelStreaming::default();
+    let mut level = RunningLoad::default();
     level.install_cell_demand(CellDemand::new(corridor_set().max_lead));
     level.install_lightmap(lightmap_session(&source));
+    level.install_sh(sh_session(Arc::clone(&manifest), ShStreamingMode::Async));
     let ledger = Arc::downgrade(level.lightmap().unwrap().ledger());
 
     // Cell 0 is SH's one cell and the corridor's camera 0.
@@ -478,11 +483,15 @@ fn sh_and_lightmap_stream_through_one_issuer_and_unload_releases_everything() {
     let mut installed = BTreeSet::new();
     wait_until("SH and lightmap installs", || {
         let batch = level
-            .prepare_drains(&mut sh, Some(&set), frame(&visible, 0, &cpu))
+            .prepare_drains(Some(&set), frame(&visible, 0, &cpu))
             .unwrap();
-        sh.as_mut().unwrap().accept_drain_for_test(&batch).unwrap();
+        level
+            .sh_mut()
+            .unwrap()
+            .accept_drain_for_test(&batch)
+            .unwrap();
         installed.extend(renderer_installs_lightmap_batch(&mut level));
-        sh.as_ref().unwrap().all_targets_sampleable()
+        level.sh().unwrap().all_targets_sampleable()
             && [0, 1, 2].iter().all(|block| installed.contains(block))
     });
     let controller = level.lightmap().unwrap().controller();
@@ -490,8 +499,9 @@ fn sh_and_lightmap_stream_through_one_issuer_and_unload_releases_everything() {
     assert!(Arc::strong_count(&manifest) > sh_baseline);
     assert!(Arc::strong_count(&source) > 1);
 
-    level.retire(&mut sh);
-    assert!(sh.is_none() && level.lightmap().is_none());
+    let set = level.set();
+    level.streaming.release(set);
+    assert!(level.streaming.running().is_none());
     wait_until("the SH manifest's clones released", || {
         Arc::strong_count(&manifest) == sh_baseline
     });
@@ -499,9 +509,12 @@ fn sh_and_lightmap_stream_through_one_issuer_and_unload_releases_everything() {
         Arc::strong_count(&source) == 1
     });
     wait_until("the lightmap route released", || ledger.upgrade().is_none());
-    assert!(level.io.is_started(), "the threads outlive the level");
     assert!(
-        level.drain_capacity() > 0,
+        level.streaming.io.is_started(),
+        "the threads outlive the level"
+    );
+    assert!(
+        level.streaming.drain_capacity() > 0,
         "the drain buffer is kept for reuse"
     );
 }
@@ -511,7 +524,7 @@ fn no_sh(
     _: Arc<ShStreamManifest>,
     _: ShStreamingMode,
     _: Option<Arc<ClusterHints>>,
-    _: Option<LevelSetId>,
+    _: LevelSetId,
 ) -> anyhow::Result<ShStreamingSession> {
     unreachable!("the level streams no SH")
 }
@@ -524,23 +537,27 @@ fn sh_only_level_streams_through_the_level_drain_step_and_retires_cleanly() {
     let world = postretro_level_loader::load_prl(path.to_str().unwrap()).unwrap();
     let manifest = Arc::clone(world.sh_stream_manifest().expect("id 50 selects streaming"));
     let baseline = Arc::strong_count(&manifest);
-    let mut sh = Some(sh_session(Arc::clone(&manifest), ShStreamingMode::Async));
-    let mut level = LevelStreaming::default();
+    let mut level = RunningLoad::default();
+    level.install_sh(sh_session(Arc::clone(&manifest), ShStreamingMode::Async));
     let visible = VisibleCells::Culled(vec![0]);
     let cpu = StageFrame::default();
 
     wait_until("the SH install", || {
         let batch = level
-            .prepare_drains(&mut sh, None, frame(&visible, 0, &cpu))
+            .prepare_drains(None, frame(&visible, 0, &cpu))
             .unwrap();
-        sh.as_mut().unwrap().accept_drain_for_test(&batch).unwrap();
-        sh.as_ref().unwrap().all_targets_sampleable()
+        level
+            .sh_mut()
+            .unwrap()
+            .accept_drain_for_test(&batch)
+            .unwrap();
+        level.sh().unwrap().all_targets_sampleable()
     });
     assert!(level.lightmap().is_none());
     assert!(Arc::strong_count(&manifest) > baseline);
 
-    level.retire(&mut sh);
-    assert!(sh.is_none());
+    let set = level.set();
+    level.streaming.release(set);
     wait_until("the route and session released", || {
         Arc::strong_count(&manifest) == baseline
     });
@@ -554,28 +571,32 @@ fn settling_flag_lifts_the_sh_hold_through_the_level_drain_step() {
     let (_temp, path) = sync_manifest_test_fixture::write_one_cluster_prl();
     let world = postretro_level_loader::load_prl(path.to_str().unwrap()).unwrap();
     let manifest = Arc::clone(world.sh_stream_manifest().expect("id 50 selects streaming"));
-    let mut sh = Some(sh_session(manifest, ShStreamingMode::SyncProof));
-    let mut level = LevelStreaming::default();
+    let mut level = RunningLoad::default();
+    level.install_sh(sh_session(manifest, ShStreamingMode::SyncProof));
     // Past the default lead, so its one cell is in the reach yet not mandatory.
     let set = residency_set(1, &[(0, 0, 24)], 32);
     level.install_cell_demand(CellDemand::new(set.max_lead));
     let visible = VisibleCells::Culled(vec![0]);
     let cpu = StageFrame::default();
-    let solid = StreamingFrame {
+    let solid = OneLoadFrame {
         path: VisibilityPath::SolidCellFallback,
         ..frame(&visible, 0, &cpu)
     };
 
-    let held = level.prepare_drains(&mut sh, Some(&set), solid).unwrap();
-    assert_eq!(sh.as_ref().unwrap().settle_set_targets(), Some(0));
-    sh.as_mut().unwrap().accept_drain_for_test(&held).unwrap();
+    let held = level.prepare_drains(Some(&set), solid).unwrap();
+    assert_eq!(level.sh().unwrap().settle_set_targets(), Some(0));
+    level
+        .sh_mut()
+        .unwrap()
+        .accept_drain_for_test(&held)
+        .unwrap();
 
-    let settling = StreamingFrame {
+    let settling = OneLoadFrame {
         settling: true,
         ..solid
     };
-    level.prepare_drains(&mut sh, Some(&set), settling).unwrap();
-    assert_eq!(sh.as_ref().unwrap().settle_set_targets(), Some(1));
+    level.prepare_drains(Some(&set), settling).unwrap();
+    assert_eq!(level.sh().unwrap().settle_set_targets(), Some(1));
 }
 
 // No id 51, one with no camera cell, or a frame with no camera cell: nothing
@@ -588,7 +609,7 @@ fn a_frame_without_id51_demand_reads_its_drawn_cluster_on_a_fallback() {
     let set = residency_set(1, &[], 32);
     let visible = VisibleCells::Culled(vec![0]);
     let cpu = StageFrame::default();
-    let solid = StreamingFrame {
+    let solid = OneLoadFrame {
         path: VisibilityPath::SolidCellFallback,
         ..frame(&visible, 0, &cpu)
     };
@@ -597,19 +618,19 @@ fn a_frame_without_id51_demand_reads_its_drawn_cluster_on_a_fallback() {
         (Some(&set), solid),
         (
             Some(&set),
-            StreamingFrame {
+            OneLoadFrame {
                 camera_cell: None,
                 ..solid
             },
         ),
     ] {
-        let mut sh = Some(sh_session(
+        let mut level = RunningLoad::default();
+        level.install_sh(sh_session(
             Arc::clone(&manifest),
             ShStreamingMode::SyncProof,
         ));
-        let mut level = LevelStreaming::default();
         level.install_cell_demand(CellDemand::new(set.max_lead));
-        let batch = level.prepare_drains(&mut sh, residency_set, frame).unwrap();
+        let batch = level.prepare_drains(residency_set, frame).unwrap();
         assert_eq!(batch.ready.len(), 1);
     }
 }
@@ -630,11 +651,9 @@ fn settling_frames_install_the_settle_set_and_keep_the_install_session() {
         cluster_directory: world.cluster_directory(),
         residency_set: world.cell_residency_set.as_ref(),
         probe: None,
-        set: None,
     };
-    let mut level = LevelStreaming::default();
-    let mut sh = None;
-    assert!(level.ensure_sessions(&mut sh, wanted, no_sh).unwrap());
+    let mut level = RunningLoad::default();
+    assert!(level.ensure_sessions(wanted, no_sh).unwrap());
     let generation = level.lightmap().unwrap().controller().generation();
     assert_eq!(
         level.lightmap().unwrap().unsettled_blocks(),
@@ -647,13 +666,9 @@ fn settling_frames_install_the_settle_set_and_keep_the_install_session() {
     let cpu = StageFrame::default();
     let visible = VisibleCells::Culled(vec![0, 1]);
     wait_until("the settle set installs", || {
-        assert!(level.ensure_sessions(&mut sh, wanted, no_sh).unwrap());
+        assert!(level.ensure_sessions(wanted, no_sh).unwrap());
         level
-            .prepare_drains(
-                &mut sh,
-                Some(view.residency_set),
-                settling_frame(&visible, 0, &cpu),
-            )
+            .prepare_drains(Some(view.residency_set), settling_frame(&visible, 0, &cpu))
             .unwrap();
         model_drains_lightmap(&mut level, &mut model);
         level.lightmap().unwrap().unsettled_blocks() == Some(0)
@@ -688,7 +703,7 @@ fn sh_mode_change_mid_level_keeps_the_lightmap_session_and_its_resident_blocks()
     );
     // The SH fixture is a level of its own, so its session decodes its own
     // hints rather than the lightmap level's.
-    let make_sh = |manifest, mode, _: Option<Arc<ClusterHints>>, _: Option<LevelSetId>| {
+    let make_sh = |manifest, mode, _: Option<Arc<ClusterHints>>, _: LevelSetId| {
         anyhow::Ok(sh_session(manifest, mode))
     };
     let wanted = |mode| WantedStreaming {
@@ -697,13 +712,11 @@ fn sh_mode_change_mid_level_keeps_the_lightmap_session_and_its_resident_blocks()
         cluster_directory: world.cluster_directory(),
         residency_set: world.cell_residency_set.as_ref(),
         probe: None,
-        set: None,
     };
-    let mut level = LevelStreaming::default();
-    let mut sh = None;
+    let mut level = RunningLoad::default();
     assert!(
         level
-            .ensure_sessions(&mut sh, wanted(ShStreamingMode::SyncProof), make_sh)
+            .ensure_sessions(wanted(ShStreamingMode::SyncProof), make_sh)
             .unwrap()
     );
     let generation = level.lightmap().unwrap().controller().generation();
@@ -711,15 +724,19 @@ fn sh_mode_change_mid_level_keeps_the_lightmap_session_and_its_resident_blocks()
     // One frame as the app runs it: both drains, the renderer accepting all.
     let cpu = StageFrame::default();
     let visible = VisibleCells::Culled(vec![0]);
-    let mut run_frame = |level: &mut LevelStreaming, sh: &mut Option<ShStreamingSession>| {
+    let mut run_frame = |level: &mut RunningLoad| {
         let batch = level
-            .prepare_drains(sh, Some(view.residency_set), frame(&visible, 0, &cpu))
+            .prepare_drains(Some(view.residency_set), frame(&visible, 0, &cpu))
             .unwrap();
-        sh.as_mut().unwrap().accept_drain_for_test(&batch).unwrap();
+        level
+            .sh_mut()
+            .unwrap()
+            .accept_drain_for_test(&batch)
+            .unwrap();
         model_drains_lightmap(level, &mut model);
     };
     wait_until("the mandatory blocks install", || {
-        run_frame(&mut level, &mut sh);
+        run_frame(&mut level);
         let lightmap = level.lightmap().unwrap().controller();
         [0, 1]
             .iter()
@@ -728,11 +745,12 @@ fn sh_mode_change_mid_level_keeps_the_lightmap_session_and_its_resident_blocks()
 
     assert!(
         level
-            .ensure_sessions(&mut sh, wanted(ShStreamingMode::Async), make_sh)
+            .ensure_sessions(wanted(ShStreamingMode::Async), make_sh)
             .unwrap()
     );
     assert!(
-        sh.as_ref()
+        level
+            .sh()
             .unwrap()
             .is_for(&sh_manifest, ShStreamingMode::Async)
     );
@@ -745,8 +763,8 @@ fn sh_mode_change_mid_level_keeps_the_lightmap_session_and_its_resident_blocks()
     // SH now streams through its new route, and every lightmap outcome still
     // applies against the same pool.
     wait_until("the async SH install and the band block", || {
-        run_frame(&mut level, &mut sh);
-        sh.as_ref().unwrap().all_targets_sampleable()
+        run_frame(&mut level);
+        level.sh().unwrap().all_targets_sampleable()
             && level.lightmap().unwrap().controller().phase(2) == BlockPhase::Installed
     });
     assert_eq!(
@@ -755,39 +773,32 @@ fn sh_mode_change_mid_level_keeps_the_lightmap_session_and_its_resident_blocks()
     );
 }
 
-// A level's sessions all fill the set its first one was made for: an SH mode
-// change while another set is published moves none of them.
+// Every session a load makes after its install fills the load's own set,
+// whichever set the renderer has published by then.
 #[test]
-fn sh_mode_change_mid_level_keeps_the_levels_renderer_set() {
+fn sh_mode_change_mid_level_fills_the_loads_own_set() {
     let (_temp, path) = sync_manifest_test_fixture::write_one_cluster_prl();
     let world = postretro_level_loader::load_prl(path.to_str().unwrap()).unwrap();
     let manifest = world.sh_stream_manifest().expect("id 50 streams");
-    let own = Some(LevelSetId::for_test(1));
-    let published = Some(LevelSetId::for_test(2));
-    let mut level = LevelStreaming::default();
-    let mut sh = None;
+    let own = LevelSetId::for_test(7);
+    let mut level = RunningLoad::on(own);
     let mut made_for = Vec::new();
-    for (mode, set) in [
-        (ShStreamingMode::SyncProof, own),
-        (ShStreamingMode::Async, published),
-    ] {
+    for mode in [ShStreamingMode::SyncProof, ShStreamingMode::Async] {
         let wanted = WantedStreaming {
             sh: Some((manifest, mode)),
             lightmap: None,
             cluster_directory: world.cluster_directory(),
             residency_set: None,
             probe: None,
-            set,
         };
         level
-            .ensure_sessions(&mut sh, wanted, |manifest, mode, _, set| {
+            .ensure_sessions(wanted, |manifest, mode, _, set| {
                 made_for.push(set);
                 anyhow::Ok(sh_session(manifest, mode))
             })
             .unwrap();
     }
     assert_eq!(made_for, [own, own]);
-    assert_eq!(level.set(), own);
 }
 
 // A renderer that fell back to the placeholder (device limits) does not
@@ -804,17 +815,15 @@ fn a_renderer_that_does_not_stream_the_lightmap_declines_it_for_the_level() {
         cluster_directory: world.cluster_directory(),
         residency_set: world.cell_residency_set.as_ref(),
         probe: None,
-        set: None,
     };
-    let mut level = LevelStreaming::default();
-    let mut sh = None;
-    assert!(level.ensure_sessions(&mut sh, wanted, no_sh).unwrap());
+    let mut level = RunningLoad::default();
+    assert!(level.ensure_sessions(wanted, no_sh).unwrap());
 
     let cpu = StageFrame::default();
     let visible = VisibleCells::Culled(vec![0]);
     let residency_set = LightmapLevelView::of(&world).unwrap().residency_set;
     level
-        .prepare_drains(&mut sh, Some(residency_set), frame(&visible, 0, &cpu))
+        .prepare_drains(Some(residency_set), frame(&visible, 0, &cpu))
         .unwrap();
     level
         .lightmap_mut()
@@ -827,7 +836,7 @@ fn a_renderer_that_does_not_stream_the_lightmap_declines_it_for_the_level() {
     assert!(level.lightmap().is_none());
     for _ in 0..3 {
         assert!(
-            !level.ensure_sessions(&mut sh, wanted, no_sh).unwrap(),
+            !level.ensure_sessions(wanted, no_sh).unwrap(),
             "nothing streams"
         );
         assert!(level.lightmap().is_none());
@@ -851,7 +860,7 @@ fn a_mid_level_lightmap_decline_keeps_sh_for_its_pending_outcome() {
             .sh_stream_manifest()
             .expect("id 50 selects streaming"),
     );
-    let make_sh = |manifest, mode, _: Option<Arc<ClusterHints>>, _: Option<LevelSetId>| {
+    let make_sh = |manifest, mode, _: Option<Arc<ClusterHints>>, _: LevelSetId| {
         anyhow::Ok(sh_session(manifest, mode))
     };
     let wanted = WantedStreaming {
@@ -860,11 +869,9 @@ fn a_mid_level_lightmap_decline_keeps_sh_for_its_pending_outcome() {
         cluster_directory: world.cluster_directory(),
         residency_set: world.cell_residency_set.as_ref(),
         probe: None,
-        set: None,
     };
-    let mut level = LevelStreaming::default();
-    let mut sh = None;
-    assert!(level.ensure_sessions(&mut sh, wanted, make_sh).unwrap());
+    let mut level = RunningLoad::default();
+    assert!(level.ensure_sessions(wanted, make_sh).unwrap());
 
     let ledger = Arc::downgrade(level.lightmap().unwrap().ledger());
 
@@ -872,7 +879,7 @@ fn a_mid_level_lightmap_decline_keeps_sh_for_its_pending_outcome() {
     let cpu = StageFrame::default();
     let visible = VisibleCells::Culled(vec![0]);
     let sh_batch = level
-        .prepare_drains(&mut sh, Some(view.residency_set), frame(&visible, 0, &cpu))
+        .prepare_drains(Some(view.residency_set), frame(&visible, 0, &cpu))
         .unwrap();
     level
         .lightmap_mut()
@@ -894,26 +901,28 @@ fn a_mid_level_lightmap_decline_keeps_sh_for_its_pending_outcome() {
         "the cell-demand stage outlives the decline"
     );
     wait_until("the declined route retired", || ledger.upgrade().is_none());
-    sh.as_mut()
+    level
+        .sh_mut()
         .expect("SH outlives the decline")
         .accept_drain_for_test(&sh_batch)
         .unwrap();
 
     // Later frames keep SH's session (and its residency), and the lightmap
     // never returns.
-    let sh_generation = sh.as_ref().unwrap().generation();
+    let sh_generation = level.sh().unwrap().generation();
     for _ in 0..3 {
-        assert!(level.ensure_sessions(&mut sh, wanted, make_sh).unwrap());
+        assert!(level.ensure_sessions(wanted, make_sh).unwrap());
         assert!(level.lightmap().is_none());
         assert_eq!(
-            sh.as_ref().unwrap().generation(),
+            level.sh().unwrap().generation(),
             sh_generation,
             "SH is kept, not recreated"
         );
         let sh_batch = level
-            .prepare_drains(&mut sh, Some(view.residency_set), frame(&visible, 0, &cpu))
+            .prepare_drains(Some(view.residency_set), frame(&visible, 0, &cpu))
             .unwrap();
-        sh.as_mut()
+        level
+            .sh_mut()
             .unwrap()
             .accept_drain_for_test(&sh_batch)
             .unwrap();
@@ -924,18 +933,17 @@ fn a_mid_level_lightmap_decline_keeps_sh_for_its_pending_outcome() {
 /// One frame of a lightmap-only level: its renderer drain answers `failure`,
 /// or the pool model installs the batch.
 fn lightmap_drain_frame(
-    level: &mut LevelStreaming,
+    level: &mut RunningLoad,
     wanted: WantedStreaming<'_>,
     model: &mut postretro_render_cpu::lightmap_pool::LightmapPoolModel,
     failure: Option<LightmapResidencyDrainError>,
 ) {
-    let mut sh = None;
-    assert!(level.ensure_sessions(&mut sh, wanted, no_sh).unwrap());
+    assert!(level.ensure_sessions(wanted, no_sh).unwrap());
     let cpu = StageFrame::default();
     let visible = VisibleCells::Culled(vec![0]);
     let residency_set = wanted.lightmap.unwrap().residency_set;
     level
-        .prepare_drains(&mut sh, Some(residency_set), frame(&visible, 0, &cpu))
+        .prepare_drains(Some(residency_set), frame(&visible, 0, &cpu))
         .unwrap();
     let batch = level
         .lightmap_mut()
@@ -972,9 +980,8 @@ fn a_drain_on_a_gone_set_never_declines_the_lightmap() {
         cluster_directory: world.cluster_directory(),
         residency_set: world.cell_residency_set.as_ref(),
         probe: None,
-        set: None,
     };
-    let mut level = LevelStreaming::default();
+    let mut level = RunningLoad::default();
     let gone = LightmapResidencyDrainError::UnknownSet(LevelSetId::for_test(9));
     for _ in 0..2 * MAX_CONSECUTIVE_ROLLED_BACK_DRAINS {
         lightmap_drain_frame(&mut level, wanted, &mut model, Some(gone.clone()));
@@ -1007,9 +1014,8 @@ fn a_rollback_recurring_on_every_drain_declines_the_lightmap_with_one_error() {
         cluster_directory: world.cluster_directory(),
         residency_set: world.cell_residency_set.as_ref(),
         probe: None,
-        set: None,
     };
-    let mut level = LevelStreaming::default();
+    let mut level = RunningLoad::default();
     let short_run = MAX_CONSECUTIVE_ROLLED_BACK_DRAINS - 1;
 
     for _ in 0..short_run {
@@ -1024,10 +1030,9 @@ fn a_rollback_recurring_on_every_drain_declines_the_lightmap_with_one_error() {
 
     lightmap_drain_frame(&mut level, wanted, &mut model, rolled_back());
     assert!(level.lightmap().is_none(), "declined for the level");
-    let mut sh = None;
     for _ in 0..3 {
         assert!(
-            !level.ensure_sessions(&mut sh, wanted, no_sh).unwrap(),
+            !level.ensure_sessions(wanted, no_sh).unwrap(),
             "nothing streams"
         );
     }
@@ -1042,16 +1047,15 @@ fn a_rolled_back_renderer_drain_returns_its_pairs_and_a_contract_violation_is_fa
     let set = corridor_set();
     let visible = VisibleCells::Culled(Vec::new());
     let cpu = StageFrame::default();
-    let mut level = LevelStreaming::default();
+    let mut level = RunningLoad::default();
     level.install_cell_demand(CellDemand::new(corridor_set().max_lead));
     level.install_lightmap(lightmap_session(&source));
-    let mut sh = None;
 
     // Camera 6 demands blocks 5 and 6; frames run until a batch carries them.
     let mut drained = Vec::new();
     wait_until("a batch with ready pairs", || {
         level
-            .prepare_drains(&mut sh, Some(&set), frame(&visible, 6, &cpu))
+            .prepare_drains(Some(&set), frame(&visible, 6, &cpu))
             .unwrap();
         let batch = level
             .lightmap_mut()
@@ -1085,7 +1089,7 @@ fn a_rolled_back_renderer_drain_returns_its_pairs_and_a_contract_violation_is_fa
     assert_eq!(controller.counters().aborted_drains, 1);
 
     level
-        .prepare_drains(&mut sh, Some(&set), frame(&visible, 6, &cpu))
+        .prepare_drains(Some(&set), frame(&visible, 6, &cpu))
         .unwrap();
     let next = level
         .lightmap()
@@ -1100,7 +1104,7 @@ fn a_rolled_back_renderer_drain_returns_its_pairs_and_a_contract_violation_is_fa
     wait_until("the pairs read again", || {
         installed.extend(renderer_installs_lightmap_batch(&mut level));
         level
-            .prepare_drains(&mut sh, Some(&set), frame(&visible, 6, &cpu))
+            .prepare_drains(Some(&set), frame(&visible, 6, &cpu))
             .unwrap();
         drained.iter().all(|block| installed.contains(block))
     });
@@ -1241,21 +1245,20 @@ fn sh_device_limit_refusal_holds_until_timeout_and_warns_once_across_mode_replac
         cluster_directory: world.cluster_directory(),
         residency_set: None,
         probe: None,
-        set: None,
     };
     let make_sh = |manifest, mode, _, _| anyhow::Ok(sh_session(manifest, mode));
-    let mut level = LevelStreaming::default();
-    let mut sh = None;
+    let mut level = RunningLoad::default();
     let cpu = StageFrame::default();
     let visible = VisibleCells::Culled(vec![0]);
     let capture = LogCapture::start();
 
-    let refuse = |level: &mut LevelStreaming, sh: &mut Option<ShStreamingSession>| {
+    let refuse = |level: &mut RunningLoad| {
         let batch = level
-            .prepare_drains(sh, None, settling_frame(&visible, 0, &cpu))
+            .prepare_drains(None, settling_frame(&visible, 0, &cpu))
             .unwrap();
         assert_eq!(batch.ready.len(), 1);
-        sh.as_mut()
+        level
+            .sh_mut()
             .unwrap()
             .apply_controller_outcome(ShDrainOutcome {
                 refused: vec![0],
@@ -1264,12 +1267,12 @@ fn sh_device_limit_refusal_holds_until_timeout_and_warns_once_across_mode_replac
             .unwrap();
     };
     level
-        .ensure_sessions(&mut sh, wanted(ShStreamingMode::SyncProof), make_sh)
+        .ensure_sessions(wanted(ShStreamingMode::SyncProof), make_sh)
         .unwrap();
-    let first_generation = sh.as_ref().unwrap().generation();
-    refuse(&mut level, &mut sh);
+    let first_generation = level.sh().unwrap().generation();
+    refuse(&mut level);
     let report = crate::streaming::request::PerResource([
-        ResourceSettle::of(Some(sh.as_ref().unwrap().unsettled_targets())),
+        ResourceSettle::of(Some(level.sh().unwrap().unsettled_targets())),
         ResourceSettle::NotStreamed,
         ResourceSettle::NotStreamed,
     ]);
@@ -1288,41 +1291,41 @@ fn sh_device_limit_refusal_holds_until_timeout_and_warns_once_across_mode_replac
     // Reveal uses the same failure state; an episode beginning here counts
     // device-limited. Replacing just SH starts a fresh controller, not a level.
     let batch = level
-        .prepare_drains(&mut sh, None, frame(&visible, 0, &cpu))
+        .prepare_drains(None, frame(&visible, 0, &cpu))
         .unwrap();
     assert!(batch.ready.is_empty());
-    sh.as_mut()
+    level
+        .sh_mut()
         .unwrap()
         .apply_controller_outcome(ShDrainOutcome::default())
         .unwrap();
     level
-        .ensure_sessions(&mut sh, wanted(ShStreamingMode::Async), make_sh)
+        .ensure_sessions(wanted(ShStreamingMode::Async), make_sh)
         .unwrap();
-    assert_ne!(sh.as_ref().unwrap().generation(), first_generation);
+    assert_ne!(level.sh().unwrap().generation(), first_generation);
     level
-        .ensure_sessions(&mut sh, wanted(ShStreamingMode::SyncProof), make_sh)
+        .ensure_sessions(wanted(ShStreamingMode::SyncProof), make_sh)
         .unwrap();
-    refuse(&mut level, &mut sh);
+    refuse(&mut level);
     capture.assert_logged_once(log::Level::Warn, "device limit refused cluster 0");
 
     // Even the same bytes loaded anew form another level lifetime.
+    level.next_level(LevelSetId::for_test(2));
     let reloaded = postretro_level_loader::load_prl(path.to_str().unwrap()).unwrap();
     let reloaded_manifest = Arc::clone(reloaded.sh_stream_manifest().unwrap());
     capture.clear();
     level
         .ensure_sessions(
-            &mut sh,
             WantedStreaming {
                 sh: Some((&reloaded_manifest, ShStreamingMode::SyncProof)),
                 lightmap: None,
                 cluster_directory: reloaded.cluster_directory(),
                 residency_set: None,
                 probe: None,
-                set: None,
             },
             make_sh,
         )
         .unwrap();
-    refuse(&mut level, &mut sh);
+    refuse(&mut level);
     capture.assert_logged_once(log::Level::Warn, "device limit refused cluster 0");
 }

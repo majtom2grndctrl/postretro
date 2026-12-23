@@ -2,8 +2,12 @@
 //! See: context/lib/rendering_pipeline.md §4
 
 use super::*;
+#[cfg(any(test, feature = "capture"))]
+use crate::streaming::load::LoadRank;
 use crate::streaming::request::StreamResource;
+#[cfg(any(test, feature = "capture"))]
 use crate::streaming::shared_drain::SharedDrain;
+use crate::streaming::shared_drain::{LoadOffers, LoadShare};
 
 impl ShResidencyController {
     /// Emits a decoded-byte-bounded set of renderer-ready chunks plus an
@@ -58,11 +62,11 @@ impl ShResidencyController {
         eviction_enabled: bool,
     ) -> Result<ShDrainBatch, ShResidencyControllerError> {
         let mut drain = SharedDrain::default();
-        let mut batch = self.begin_drain(eviction_enabled, &mut drain)?;
+        let mut batch = self.begin_drain(eviction_enabled, &mut drain.offers(LoadRank::Running))?;
         drain
             .admit()
             .map_err(|_| ShResidencyControllerError::AccountingOverflow("drain decoded bytes"))?;
-        self.finish_drain(&mut batch, &drain)?;
+        self.finish_drain(&mut batch, drain.share(LoadRank::Running))?;
         Ok(batch)
     }
 
@@ -73,7 +77,7 @@ impl ShResidencyController {
     pub(crate) fn begin_drain(
         &mut self,
         eviction_enabled: bool,
-        drain: &mut SharedDrain,
+        drain: &mut LoadOffers<'_>,
     ) -> Result<ShDrainBatch, ShResidencyControllerError> {
         if !self.in_drain.is_empty()
             || self.departures_requested.is_some()
@@ -170,7 +174,7 @@ impl ShResidencyController {
     pub(crate) fn finish_drain(
         &mut self,
         batch: &mut ShDrainBatch,
-        drain: &SharedDrain,
+        drain: LoadShare<'_>,
     ) -> Result<(), ShResidencyControllerError> {
         let share = drain.admission(StreamResource::Sh);
         let mut counters = self.counters;

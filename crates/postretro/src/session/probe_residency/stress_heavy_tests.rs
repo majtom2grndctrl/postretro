@@ -28,7 +28,7 @@ use super::{ProbeLevelData, ProbeLevelView, ProbeStreamingSession, landing_mode}
 use crate::lightmap_streaming::test_fixtures::PORTAL;
 use crate::probe_streaming::tables::{PerClass, ProbeLevelTables};
 use crate::session::level_streaming::settle::ResourceSettle;
-use crate::session::level_streaming::{LevelStreaming, StreamingFrame};
+use crate::session::level_streaming::test_fixture::{OneLoadFrame, RunningLoad};
 use crate::streaming::cell_demand::CellDemand;
 use crate::streaming::cluster_hints::decode_level_hints;
 
@@ -70,7 +70,7 @@ pub(crate) fn world_fit_sets(
 
 struct Walk {
     world: LevelWorld,
-    level: LevelStreaming,
+    level: RunningLoad,
     pools: PoolStandIn,
     time: f64,
     cpu: StageFrame<crate::cpu_timing::StreamingStage>,
@@ -79,7 +79,7 @@ struct Walk {
 impl Walk {
     fn frame(&mut self, camera: u32, settling: bool) {
         let drawn = VisibleCells::Culled(drawn_cells(&self.world, camera));
-        let frame = StreamingFrame {
+        let frame = OneLoadFrame {
             visible_cells: &drawn,
             main_visible_cells: &drawn,
             sh_visible_cells: &drawn,
@@ -90,7 +90,7 @@ impl Walk {
             cpu: &self.cpu,
         };
         self.level
-            .prepare_drains(&mut None, self.world.cell_residency_set.as_ref(), frame)
+            .prepare_drains(self.world.cell_residency_set.as_ref(), frame)
             .unwrap();
         let records = &self.world.reflection_probes.as_ref().unwrap().probes;
         let pools = &mut self.pools;
@@ -166,8 +166,8 @@ fn the_uncapped_glossy_stress_map_streams_settles_and_installs_ids_past_the_old_
         .unwrap();
 
     let set = LevelSetId::for_test(1515);
-    let session = ProbeStreamingSession::new(data, view.section, Some(set)).unwrap();
-    let mut level = LevelStreaming::default();
+    let session = ProbeStreamingSession::new(data, view.section, set).unwrap();
+    let mut level = RunningLoad::on(set);
     level.install_cell_demand(CellDemand::new(
         world.cell_residency_set.as_ref().unwrap().max_lead,
     ));

@@ -15,7 +15,7 @@ use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQual
 use postretro_render_cpu::lightmap_family::LightmapFamilyPlan;
 use postretro_render_cpu::render_extent::Extent;
 use postretro_render_cpu::sh_residency::ShResidencyPlan;
-use postretro_render_cpu::surface_depth::SurfaceDepthQuality;
+use postretro_render_cpu::surface_depth::SurfaceDepthTier;
 use postretro_render_cpu::texture_prep::{PreparedModelMaterials, PreparedWorldTextures};
 use postretro_render_data::material::TextureMaterial;
 
@@ -53,7 +53,7 @@ pub struct LevelBuildSnapshotInputs {
     /// The spot shadow pool's resolution (the shadow tier).
     pub spot_shadow_map_resolution: u32,
     /// The Surface Depth tier world materials pack their uniforms at.
-    pub surface_depth_quality: SurfaceDepthQuality,
+    pub surface_depth: SurfaceDepthTier,
     /// The reflection tier the set's fluid reflection targets are keyed by.
     pub reflection_quality: FluidReflectionQuality,
 }
@@ -64,7 +64,7 @@ impl Renderer {
     pub fn level_build_tiers(&self) -> LevelBuildSnapshotInputs {
         LevelBuildSnapshotInputs {
             spot_shadow_map_resolution: self.spot_shadow_map_resolution,
-            surface_depth_quality: self.surface_depth_quality,
+            surface_depth: self.surface_depth,
             reflection_quality: self.reflection_quality,
         }
     }
@@ -152,7 +152,7 @@ impl LevelBuildContext {
         MaterialBindContext {
             texture_bgl: &self.texture_bgl,
             renderer_samplers: &self.samplers,
-            surface_depth_quality: self.tiers.surface_depth_quality,
+            surface_depth: self.tiers.surface_depth,
         }
     }
 

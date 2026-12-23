@@ -108,6 +108,9 @@ impl PlayerOptions {
             surface_depth_quality: reader
                 .read(keys::SURFACE_DEPTH_QUALITY)
                 .unwrap_or(defaults.surface_depth_quality),
+            surface_depth_range: reader
+                .read(keys::SURFACE_DEPTH_RANGE)
+                .unwrap_or(defaults.surface_depth_range),
             reflection_quality: reader
                 .read(keys::REFLECTION_QUALITY)
                 .unwrap_or(defaults.reflection_quality),
@@ -157,6 +160,7 @@ impl PlayerOptions {
             keys::SURFACE_DEPTH_QUALITY,
             Some(&self.surface_depth_quality),
         );
+        writer.put_f32(keys::SURFACE_DEPTH_RANGE, Some(&self.surface_depth_range));
         writer.put(keys::REFLECTION_QUALITY, Some(&self.reflection_quality));
         writer.put(keys::RENDER_RESOLUTION, Some(&self.render_resolution));
         writer.put(keys::WINDOW_MODE, Some(&self.window_mode));

@@ -775,7 +775,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 &loaded,
                 &sampler,
                 material,
-                SurfaceDepthQuality::On,
+                SurfaceDepthQuality::On.into(),
                 case,
             );
             assert_eq!(

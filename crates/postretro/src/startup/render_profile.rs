@@ -11,7 +11,9 @@ use postretro_render_cpu::fluid_surface::reflection_style::FluidReflectionStyle;
 use postretro_render_cpu::frame_uniforms::SpecularStyle;
 use postretro_render_cpu::ghost_transparency::GhostTransparency;
 use postretro_render_cpu::render_extent::RenderResolutionPolicy;
-use postretro_render_cpu::surface_depth::SurfaceDepthQuality as RendererSurfaceDepthQuality;
+use postretro_render_cpu::surface_depth::{
+    SurfaceDepthQuality as RendererSurfaceDepthQuality, SurfaceDepthTier,
+};
 
 use crate::App;
 use crate::options::{
@@ -53,6 +55,18 @@ pub(crate) const fn renderer_surface_depth_quality(
     match quality {
         SurfaceDepthQuality::Off => RendererSurfaceDepthQuality::Off,
         SurfaceDepthQuality::On => RendererSurfaceDepthQuality::On,
+    }
+}
+
+/// The renderer's Surface Depth tier for the player's switch and range: what a
+/// level load snapshots at dispatch and builds its materials at.
+pub(crate) const fn renderer_surface_depth_tier(
+    quality: SurfaceDepthQuality,
+    range: f32,
+) -> SurfaceDepthTier {
+    SurfaceDepthTier {
+        quality: renderer_surface_depth_quality(quality),
+        range,
     }
 }
 
@@ -177,6 +191,14 @@ impl App {
     pub(crate) fn apply_player_surface_depth_quality(&mut self, quality: SurfaceDepthQuality) {
         if let Some(renderer) = self.renderer.as_mut() {
             renderer.set_surface_depth_quality(renderer_surface_depth_quality(quality));
+        }
+    }
+
+    /// Apply the player's Surface Depth range: live and retained exactly as
+    /// [`Self::apply_player_surface_depth_quality`] is, by the same rewrite.
+    pub(crate) fn apply_player_surface_depth_range(&mut self, range: f32) {
+        if let Some(renderer) = self.renderer.as_mut() {
+            renderer.set_surface_depth_range(range);
         }
     }
 
@@ -488,6 +510,36 @@ mod tests {
         assert_eq!(setters, 1, "capture sets the specular style in one place");
     }
 
+    // The switch and the range reach the renderer before full init builds its
+    // placeholder material, before each install packs its textures, and live
+    // from the options bridge.
+    #[test]
+    fn the_surface_depth_tier_is_applied_before_full_init_and_each_texture_install() {
+        let full_init = include_str!("splash_lifecycle.rs")
+            .split("fn finish_renderer_full_init(")
+            .nth(1)
+            .expect("finish_renderer_full_init exists");
+        let install =
+            crate::startup::lifecycle::lifecycle_test_fixtures::install_level_payload_source();
+        let options_menu = include_str!("../app/options_menu.rs");
+        for (setter, live) in [
+            ("apply_player_surface_depth_quality", "quality"),
+            ("apply_player_surface_depth_range", "range"),
+        ] {
+            let applied = |source: &str, before: &str| {
+                let apply = source.find(&format!("self.{setter}("));
+                let build = source.find(before).expect("the build step exists");
+                apply.is_some_and(|apply| apply < build)
+            };
+            assert!(applied(full_init, ".ensure_full_ready()"), "{setter}");
+            assert!(applied(&install, "renderer.install_textures("), "{setter}");
+            assert!(
+                options_menu.contains(&format!("self.{setter}({live});")),
+                "an accepted menu change applies live through {setter}"
+            );
+        }
+    }
+
     // The kept tier reaches the renderer before anything sizes a reflection
     // target from it: before full init builds, before each level's fluid
     // install, and live from the options bridge. Frame capture reads no
@@ -538,6 +590,7 @@ mod tests {
         for tier in [
             "apply_player_reflection_quality",
             "apply_player_surface_depth_quality",
+            "apply_player_surface_depth_range",
             "configure_player_shadow_quality",
         ] {
             assert!(!commit.contains(tier), "the commit applies no {tier}");

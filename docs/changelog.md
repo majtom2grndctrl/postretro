@@ -205,6 +205,12 @@ someone holding the previous version's bundle takes.
   stores and the `player.*` values a HUD binds to, after the last tick. Set
   `"slots": false` in the runspec's `dump` to leave it out. See
   `docs/agent-runs.md`.
+- A Surface Depth range player option: how far off height maps keep their
+  depth, 25% to 400% of each material's own fade distance. It starts at 200%,
+  so height maps now show depth twice as far off as before. An options menu of
+  your own can bind `options.surfaceDepthRange`, a number from 0.25 to 4. A
+  capture scene takes `surface_depth_range`, and without it renders at 1, as
+  before. See "The player's settings" in `docs/level_design.md`.
 
 ### Changed
 

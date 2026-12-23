@@ -361,7 +361,7 @@ impl App {
             &world.surface_classes,
         );
 
-        let (shadow_quality, surface_depth_quality, reflection_quality) = {
+        let (shadow_quality, surface_depth_quality, surface_depth_range, reflection_quality) = {
             let options = &self
                 .session
                 .as_ref()
@@ -370,6 +370,7 @@ impl App {
             (
                 options.shadow_quality,
                 options.surface_depth_quality,
+                options.surface_depth_range,
                 options.reflection_quality,
             )
         };
@@ -378,6 +379,7 @@ impl App {
         // packed at the player's tier rather than built at the default and
         // rewritten.
         self.apply_player_surface_depth_quality(surface_depth_quality);
+        self.apply_player_surface_depth_range(surface_depth_range);
         // Before the fluid install, which sizes the reflection target from
         // the kept tier. The tier the renderer already holds is a no-op.
         self.apply_player_reflection_quality(reflection_quality);

@@ -16,7 +16,9 @@ use std::time::{Duration, Instant};
 
 use postretro_model::gltf_loader::{load_model, read_model_sources};
 use postretro_model::skeleton::AnimationClip;
-use postretro_render_cpu::surface_depth::SurfaceDepthQuality as RendererSurfaceDepthQuality;
+use postretro_render_cpu::surface_depth::{
+    SurfaceDepthQuality as RendererSurfaceDepthQuality, SurfaceDepthTier,
+};
 use postretro_render_cpu::texture_prep::{ModelSidecars, model_material_sidecar_paths};
 use postretro_renderer::PreviousLevelSet;
 use postretro_test_log_capture::LogCapture;
@@ -354,15 +356,23 @@ fn model_cache_key_tracks_file_content() {
             ModelInstallParams::with_surface_depth(surface_depth),
         )
     };
-    let on = with(Some(RendererSurfaceDepthQuality::On));
-    let off = with(Some(RendererSurfaceDepthQuality::Off));
-    assert_ne!(on, base, "an install parameter change misses");
-    assert_ne!(on, off, "each parameter value is its own key");
+    let on = SurfaceDepthTier::from(RendererSurfaceDepthQuality::On);
+    let far = SurfaceDepthTier { range: 2.0, ..on };
+    let keys = [
+        with(None),
+        with(Some(RendererSurfaceDepthQuality::Off.into())),
+        with(Some(on)),
+        with(Some(far)),
+    ];
+    assert_eq!(keys[0], base);
+    for (index, key) in keys.iter().enumerate() {
+        assert!(
+            !keys[..index].contains(key),
+            "each parameter value is its own key"
+        );
+    }
     // Models consume no surface map, so the tier is not a model parameter.
-    for tier in [
-        RendererSurfaceDepthQuality::Off,
-        RendererSurfaceDepthQuality::On,
-    ] {
+    for tier in [RendererSurfaceDepthQuality::Off.into(), on, far] {
         assert_eq!(ModelInstallParams::at_tier(tier), params);
         assert_eq!(
             key_of(&gltf, &prm_root, ModelInstallParams::at_tier(tier)),
@@ -589,6 +599,7 @@ fn same_content_change_hits_every_model() {
         crate::options::SurfaceDepthQuality::Off => crate::options::SurfaceDepthQuality::On,
         _ => crate::options::SurfaceDepthQuality::Off,
     };
+    tiers.surface_depth_range *= 2.0;
     let (third_stages, third) = load(
         &mut renderer,
         &pool,

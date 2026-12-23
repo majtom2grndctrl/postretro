@@ -190,7 +190,7 @@ pub const RUNTIME_DYNAMIC_LIGHT_RESERVE: usize = 256;
 /// One installed world/mover material: its group-1 bind group plus the uniform
 /// buffer behind binding 3 and the GPU-free plan that fills it.
 ///
-/// The buffer handle is retained so the player's Surface Depth switch can be
+/// The buffer handle is retained so the player's Surface Depth tier can be
 /// applied live by rewriting buffer contents rather than rebuilding bind
 /// groups. Ownership follows the level: this vector is replaced wholesale by
 /// `install_textures` and dropped with the level, so there is still no
@@ -208,7 +208,7 @@ pub(crate) struct GpuMaterial {
     /// The Surface Depth tier the material was built at (tests); a live
     /// rewrite does not update it.
     #[cfg(test)]
-    pub(super) built_at: postretro_render_cpu::surface_depth::SurfaceDepthQuality,
+    pub(super) built_at: postretro_render_cpu::surface_depth::SurfaceDepthTier,
 }
 
 impl From<super::material_plan::MaterialBinding> for GpuMaterial {
@@ -330,7 +330,7 @@ pub struct Renderer {
     /// rebuild live GPU resources from the setter.
     pub(super) spot_shadow_map_resolution: u32,
 
-    /// Player-facing Surface Depth switch. Boot state, like the
+    /// The player's Surface Depth switch and range. Boot state, like the
     /// bloom profile, so a full-renderer rebuild after surface recovery keeps
     /// the player's choice instead of silently returning to the default.
     ///
@@ -338,7 +338,7 @@ pub struct Renderer {
     /// installed material's uniform buffer. Holding it here is also what makes
     /// a change with no level loaded correct — `install_textures` reads it when
     /// the next level's materials are built.
-    pub(super) surface_depth_quality: postretro_render_cpu::surface_depth::SurfaceDepthQuality,
+    pub(super) surface_depth: postretro_render_cpu::surface_depth::SurfaceDepthTier,
 
     /// Renderer-owned boot splash pass: clears the swapchain and draws the
     /// decoded logo as a single textured quad. Independent of the UI pass — the

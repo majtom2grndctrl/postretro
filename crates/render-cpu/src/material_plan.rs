@@ -46,11 +46,11 @@ pub fn build_material_uniform(
     bytes
 }
 
-/// Everything needed to rebuild ONE material's uniform bytes in either Surface
-/// Depth state, with no GPU access.
+/// Everything needed to rebuild ONE material's uniform bytes at any Surface
+/// Depth setting, with no GPU access.
 ///
 /// The renderer retains this beside each material's uniform buffer so the
-/// player-facing Surface Depth switch can be applied live by rewriting the
+/// player's Surface Depth switch and range can be applied live by rewriting the
 /// buffer — `queue.write_buffer`, not a bind-group rebuild
 /// (`resource_management.md` §8.2: handles are stable, nothing allocates during
 /// gameplay) and not a new group-0 uniform field (that struct is exactly 128
@@ -66,9 +66,9 @@ pub struct MaterialUniformPlan {
     /// Model-only flag in the first unused Surface Depth word. Always false
     /// on world materials, where the relief band owns this word.
     pub model_emissive_flicker: bool,
-    /// The material prefix's own tuning, BEFORE the player's switch is applied.
-    /// Storing the unswitched value is what lets a rewrite turn the effect back
-    /// on as well as off: `Off` is not a one-way door.
+    /// The material prefix's own tuning, BEFORE the player's switch and range
+    /// are applied. Storing the authored value is what lets a rewrite turn the
+    /// effect back on as well as off, and keeps range changes from compounding.
     pub surface_depth: postretro_render_data::material::SurfaceDepth,
     /// The bound specular slot is a surface map: two-channel `Rg8Unorm` or
     /// four-channel `Rgba8Unorm`, either carrying stored height in G.
@@ -108,15 +108,15 @@ impl MaterialUniformPlan {
         }
     }
 
-    /// The Surface Depth fields this material uploads at `quality`: what
+    /// The Surface Depth fields this material uploads at `tier`: what
     /// [`Self::uniform_bytes`] packs, for a caller that reports them.
     pub fn surface_depth_uniform(
         self,
-        quality: crate::surface_depth::SurfaceDepthQuality,
+        tier: impl Into<crate::surface_depth::SurfaceDepthTier>,
     ) -> crate::surface_depth::SurfaceDepthUniform {
         crate::surface_depth::SurfaceDepthUniform::resolve(
             self.surface_depth,
-            quality,
+            tier,
             self.specular_is_surface_map,
             self.specular_mip_count,
             self.requested_base_mip,
@@ -135,18 +135,18 @@ impl MaterialUniformPlan {
         crate::surface_depth::surface_depth_has_map(on.march_word(), on.depth.depth_meters)
     }
 
-    /// The exact 32 bytes this material uploads at `quality`.
+    /// The exact 32 bytes this material uploads at `tier`.
     ///
-    /// Deterministic and total: the same plan and state always produce the same
+    /// Deterministic and total: the same plan and tier always produce the same
     /// bytes, so a live rewrite and a fresh level install agree byte for byte.
     pub fn uniform_bytes(
         self,
-        quality: crate::surface_depth::SurfaceDepthQuality,
+        tier: impl Into<crate::surface_depth::SurfaceDepthTier>,
     ) -> [u8; MATERIAL_UNIFORM_SIZE] {
         let mut bytes = build_material_uniform(
             self.shininess,
             self.emissive_strength,
-            self.surface_depth_uniform(quality),
+            self.surface_depth_uniform(tier),
         );
         if self.model_emissive_flicker {
             debug_assert!(!self.specular_is_surface_map);
@@ -160,8 +160,8 @@ impl MaterialUniformPlan {
 mod material_uniform_tests {
     use super::*;
     use crate::surface_depth::{
-        SURFACE_DEPTH_HAS_DEPTH_BIT, SurfaceDepthQuality, SurfaceDepthUniform, SurfaceRelief,
-        SurfaceReliefLevels, surface_height_quantize,
+        SURFACE_DEPTH_HAS_DEPTH_BIT, SurfaceDepthQuality, SurfaceDepthTier, SurfaceDepthUniform,
+        SurfaceRelief, SurfaceReliefLevels, surface_height_quantize,
     };
     use postretro_render_data::material::{Material, SurfaceDepth};
 
@@ -425,6 +425,46 @@ mod material_uniform_tests {
         assert_eq!(plan.uniform_bytes(SurfaceDepthQuality::On), on);
     }
 
+    // -- Player range: the bytes a live rewrite uploads --
+
+    fn at_range(quality: SurfaceDepthQuality, range: f32) -> SurfaceDepthTier {
+        SurfaceDepthTier { quality, range }
+    }
+
+    #[test]
+    fn a_range_of_one_uploads_the_authored_bytes() {
+        let bytes = carving_plan().uniform_bytes(at_range(SurfaceDepthQuality::On, 1.0));
+        assert_eq!(bytes, carving_plan().uniform_bytes(SurfaceDepthQuality::On));
+        let authored = Material::Concrete.surface_depth();
+        assert_eq!(bytes[20..24], authored.fade_distance_meters.to_le_bytes());
+    }
+
+    #[test]
+    fn range_moves_only_the_fade_distance() {
+        let plan = carving_plan();
+        let authored = plan.uniform_bytes(SurfaceDepthQuality::On);
+        let fade = Material::Concrete.surface_depth().fade_distance_meters;
+        for range in [0.25, 2.0, 4.0] {
+            let bytes = plan.uniform_bytes(at_range(SurfaceDepthQuality::On, range));
+            assert_eq!(f32_at(&bytes, 20), fade * range, "range {range}");
+            assert_eq!(bytes[..20], authored[..20], "range {range}");
+            assert_eq!(bytes[24..], authored[24..], "range {range}");
+        }
+    }
+
+    #[test]
+    fn off_ignores_the_range() {
+        let plan = carving_plan();
+        let off = plan.uniform_bytes(SurfaceDepthQuality::Off);
+        for range in [0.25, 4.0] {
+            assert_eq!(
+                plan.uniform_bytes(at_range(SurfaceDepthQuality::Off, range)),
+                off,
+                "range {range}"
+            );
+        }
+    }
+
     /// The renderer's load log reports `surface_depth_uniform`, so it must be
     /// exactly what the bytes pack — including FLAT for a flat prefix whose
     /// slot still carries a surface map.
@@ -479,7 +519,7 @@ mod material_uniform_tests {
 /// Every skinned model material's uniform plan: `Material::Default`'s
 /// shininess (the fallback exponent where a texel has no `_p` smoothness),
 /// the submesh's baked glow strength, and no surface map. Models never march,
-/// so the bytes pack flat at every Surface Depth tier.
+/// so the bytes pack flat at every Surface Depth switch state and range.
 pub fn model_material_uniform_plan(emissive_strength: f32) -> MaterialUniformPlan {
     MaterialUniformPlan::new(
         postretro_render_data::material::Material::Default,
@@ -493,6 +533,8 @@ pub fn model_material_uniform_plan(emissive_strength: f32) -> MaterialUniformPla
 /// Whether the Surface Depth tier changes any byte a model material uploads.
 /// Derived from the model uniform plan itself, so a plan that starts reading
 /// a surface map flips it, and the model cache key starts carrying the tier.
+/// Off against on answers for the range too: only a plan that marches at On
+/// uploads a fade distance.
 pub fn model_materials_shape_surface_depth() -> bool {
     let plan = model_material_uniform_plan(1.0);
     let off = plan.uniform_bytes(crate::surface_depth::SurfaceDepthQuality::Off);

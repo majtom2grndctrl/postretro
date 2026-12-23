@@ -5,7 +5,7 @@ use super::*;
 use crate::render::gpu_create::GpuCreate;
 use crate::render::{GpuBuffer, GpuDevice};
 use postretro_render_cpu::material_plan::{MaterialUniformPlan, mip_lod_max_clamp};
-use postretro_render_cpu::surface_depth::SurfaceDepthQuality;
+use postretro_render_cpu::surface_depth::SurfaceDepthTier;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct MipSamplerFiltering {
@@ -133,11 +133,11 @@ pub(crate) fn material_uniform_plan(
 /// One material's group-1 bind group together with the uniform buffer behind
 /// its binding 3, and the GPU-free plan that produced that buffer's contents.
 ///
-/// The handle is retained because the player-facing Surface Depth switch is
-/// applied by REWRITING these buffers (`Renderer::set_surface_depth_quality`),
-/// never by rebuilding bind groups — gameplay must not allocate
-/// (`resource_management.md` §8.2) — and never by growing the 128-byte group-0
-/// `Uniforms` ABI.
+/// The handle is retained because the player's Surface Depth switch and range
+/// are applied by REWRITING these buffers (`Renderer::set_surface_depth_quality`,
+/// `Renderer::set_surface_depth_range`), never by rebuilding bind groups —
+/// gameplay must not allocate (`resource_management.md` §8.2) — and never by
+/// growing the 128-byte group-0 `Uniforms` ABI.
 ///
 /// Ownership is unchanged: the renderer owns the buffer, it lives in the
 /// level's `gpu_textures` vector, and it dies with the level. No reference
@@ -148,7 +148,7 @@ pub(crate) struct MaterialBinding {
     pub(crate) uniform_plan: MaterialUniformPlan,
     /// The Surface Depth tier the uniform was packed at (tests).
     #[cfg(test)]
-    pub(crate) built_at: SurfaceDepthQuality,
+    pub(crate) built_at: SurfaceDepthTier,
 }
 
 pub(crate) fn build_material_bind_group(
@@ -157,7 +157,7 @@ pub(crate) fn build_material_bind_group(
     loaded: &LoadedTexture,
     material_sampler: &wgpu::Sampler,
     material: TextureMaterial,
-    surface_depth_quality: SurfaceDepthQuality,
+    surface_depth: SurfaceDepthTier,
     label_prefix: &str,
 ) -> MaterialBinding {
     // Surface Depth's has-depth flag is decided HERE, from what actually
@@ -183,7 +183,7 @@ pub(crate) fn build_material_bind_group(
     if uniform_plan.specular_is_surface_map {
         // Report what the uniform packs, not a re-derivation of it: a flat
         // prefix, an empty band or the switch at `Off` packs no band at all.
-        let packed = uniform_plan.surface_depth_uniform(surface_depth_quality);
+        let packed = uniform_plan.surface_depth_uniform(surface_depth);
         if packed.has_depth {
             let raw = uniform_plan.surface_relief.at(packed.base_mip);
             log::debug!(
@@ -206,7 +206,7 @@ pub(crate) fn build_material_bind_group(
         loaded,
         material_sampler,
         uniform_plan,
-        surface_depth_quality,
+        surface_depth,
         label_prefix,
     )
 }
@@ -220,10 +220,10 @@ pub(crate) fn build_material_bind_group_with_plan(
     loaded: &LoadedTexture,
     material_sampler: &wgpu::Sampler,
     uniform_plan: MaterialUniformPlan,
-    surface_depth_quality: SurfaceDepthQuality,
+    surface_depth: SurfaceDepthTier,
     label_prefix: &str,
 ) -> MaterialBinding {
-    let uniform_bytes = uniform_plan.uniform_bytes(surface_depth_quality);
+    let uniform_bytes = uniform_plan.uniform_bytes(surface_depth);
     let uniform_buffer = device.new_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some(&format!("{label_prefix} Uniform")),
         contents: &uniform_bytes,
@@ -267,7 +267,7 @@ pub(crate) fn build_material_bind_group_with_plan(
         uniform_buffer,
         uniform_plan,
         #[cfg(test)]
-        built_at: surface_depth_quality,
+        built_at: surface_depth,
     }
 }
 
@@ -280,9 +280,9 @@ pub(crate) fn rewrite_material_surface_depth(
     queue: &crate::render::uploads::UploadQueue,
     uniform_buffer: &wgpu::Buffer,
     uniform_plan: MaterialUniformPlan,
-    quality: SurfaceDepthQuality,
+    tier: SurfaceDepthTier,
 ) {
-    queue.write_buffer(uniform_buffer, 0, &uniform_plan.uniform_bytes(quality));
+    queue.write_buffer(uniform_buffer, 0, &uniform_plan.uniform_bytes(tier));
 }
 
 #[cfg(test)]
@@ -323,7 +323,9 @@ mod tests {
     // translucent; Surface Depth `Off` flattens it again.
     #[test]
     fn glass_height_map_marches_only_on_a_translucent_texture() {
-        use postretro_render_cpu::surface_depth::{SurfaceRelief, SurfaceReliefLevels};
+        use postretro_render_cpu::surface_depth::{
+            SurfaceDepthQuality, SurfaceRelief, SurfaceReliefLevels,
+        };
         use postretro_render_data::material::Material;
         let plan = |translucent, format| {
             material_uniform_plan(

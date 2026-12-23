@@ -1379,6 +1379,19 @@ const BUILTIN_ENGINE_STATE: &[EngineStateCatalogEntry<'static>] = &[
         network: ReplicationScope::None,
     },
     EngineStateCatalogEntry {
+        wire_name: "options.surfaceDepthRange",
+        sdk_path: &["options", "surfaceDepthRange"],
+        value_type: EngineStateValueType::Number,
+        default: EngineStateDefault::Number(2.0),
+        range: Some(NumericRange {
+            min: 0.25,
+            max: 4.0,
+        }),
+        persist: false,
+        capability: EngineStateCapability::Writable,
+        network: ReplicationScope::None,
+    },
+    EngineStateCatalogEntry {
         wire_name: "options.reflectionQuality",
         sdk_path: &["options", "reflectionQuality"],
         value_type: EngineStateValueType::Enum {
@@ -1829,6 +1842,7 @@ mod tests {
                 "options.shadowQuality",
                 "options.sprintMode",
                 "options.surfaceDepthQuality",
+                "options.surfaceDepthRange",
                 "options.swapConfirmCancel",
                 "options.uiVolume",
                 "options.viewFeelScale",
@@ -1908,6 +1922,7 @@ mod tests {
             "options.shadowQuality",
             "options.fogQuality",
             "options.surfaceDepthQuality",
+            "options.surfaceDepthRange",
             "options.reflectionQuality",
             "options.renderResolution",
             "options.reduceMotion",

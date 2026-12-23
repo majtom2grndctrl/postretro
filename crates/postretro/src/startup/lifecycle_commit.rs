@@ -17,7 +17,7 @@ use crate::render::{LevelSetId, ModelCacheCommit};
 use crate::session::level_streaming::{
     PreparedLevelStreaming, StreamingLevelData, prepare_level_streaming,
 };
-use crate::startup::render_profile::renderer_surface_depth_quality;
+use crate::startup::render_profile::renderer_surface_depth_tier;
 use postretro_renderer::{PreviousLevelSet, gpu_creation_counts};
 
 /// What the commit's checks hand on: the set to publish (`None` for a
@@ -107,8 +107,9 @@ impl App {
                 let light_seed = self.commit_level_set(id, &world, &mut report);
                 let mut fallback = ModelMissFallback::default();
                 let mut over_predictions = ModelOverPredictions::default();
-                let params = ModelInstallParams::at_tier(renderer_surface_depth_quality(
+                let params = ModelInstallParams::at_tier(renderer_surface_depth_tier(
                     tiers.surface_depth_quality,
+                    tiers.surface_depth_range,
                 ));
                 report.sprite_created = self.install_level_world_stages(
                     world,

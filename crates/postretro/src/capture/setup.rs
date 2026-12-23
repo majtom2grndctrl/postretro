@@ -566,6 +566,20 @@ pub(super) fn apply_scene_specular(renderer: &mut Renderer, scene: &CaptureScene
     log::info!("[Capture] Specular style: {:?}", renderer.specular_style());
 }
 
+/// The scene file's own Surface Depth range, never a player's setting. Absent
+/// keeps the offscreen renderer's 1.0, the materials' authored distances, so a
+/// scene that names no range renders the frame it did before the key existed.
+/// Applied before the textures install, so every material packs at it.
+pub(super) fn apply_scene_surface_depth(renderer: &mut Renderer, scene: &CaptureScene) {
+    if let Some(range) = scene.surface_depth_range {
+        renderer.set_surface_depth_range(range);
+    }
+    log::info!(
+        "[Capture] Surface Depth range: {}",
+        renderer.surface_depth().range
+    );
+}
+
 /// The scene file's own reflection settings, never player options or a mod
 /// manifest: the style, then the tier, then the march overrides over the
 /// tier's preset (steps, divisor, thickness, then the target fraction).

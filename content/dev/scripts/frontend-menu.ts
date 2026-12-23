@@ -1454,6 +1454,19 @@ const graphicsPanel = optionsPanel("optionsPanelGraphics", [
         "frontend.options.surfaceDepthQuality.on",
       ),
     ]),
+    optionLabel("optionsSurfaceDepthRangeLabel", "SURFACE DEPTH RANGE"),
+    optionValue(
+      Slider({
+        id: "optionsSurfaceDepthRange",
+        labelledBy: "optionsSurfaceDepthRangeLabel",
+        bind: options.surfaceDepthRange,
+        min: 0.25,
+        max: 4,
+        step: 0.25,
+        valueDisplay: { min: 25, max: 400, suffix: "%", decimalPlaces: 0 },
+        capturesNav: ["nav.left", "nav.right"],
+      }),
+    ),
     optionLabel("optionsReflectionQualityLabel", "REFLECTIONS"),
     optionChoices(
       REFLECTION_QUALITY_CHOICES.map(({ value, id, label }) =>

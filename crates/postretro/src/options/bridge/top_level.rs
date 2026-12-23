@@ -18,6 +18,7 @@ pub(crate) const CROUCH_MODE_SLOT: &str = "options.crouchMode";
 pub(crate) const SHADOW_QUALITY_SLOT: &str = "options.shadowQuality";
 pub(crate) const FOG_QUALITY_SLOT: &str = "options.fogQuality";
 pub(crate) const SURFACE_DEPTH_QUALITY_SLOT: &str = "options.surfaceDepthQuality";
+pub(crate) const SURFACE_DEPTH_RANGE_SLOT: &str = "options.surfaceDepthRange";
 pub(crate) const REFLECTION_QUALITY_SLOT: &str = "options.reflectionQuality";
 pub(crate) const RENDER_RESOLUTION_SLOT: &str = "options.renderResolution";
 pub(crate) const SPRINT_MODE_SLOT: &str = "options.sprintMode";
@@ -34,6 +35,7 @@ struct ObservedGenerations {
     shadow_quality: u64,
     fog_quality: u64,
     surface_depth_quality: u64,
+    surface_depth_range: u64,
     reflection_quality: u64,
     render_resolution: u64,
     window_mode: u64,
@@ -91,6 +93,11 @@ impl TopLevelSync {
             table,
             SURFACE_DEPTH_QUALITY_SLOT,
             SlotValue::Enum(options.surface_depth_quality.slot_value().to_string()),
+        );
+        self.observed.surface_depth_range = seed_slot(
+            table,
+            SURFACE_DEPTH_RANGE_SLOT,
+            SlotValue::Number(options.surface_depth_range),
         );
         self.observed.reflection_quality = seed_slot(
             table,
@@ -229,6 +236,24 @@ impl TopLevelSync {
                 }
             }
             self.observed.surface_depth_quality = generation;
+        }
+
+        if let Some((generation, SlotValue::Number(value))) = changed_value(
+            table,
+            SURFACE_DEPTH_RANGE_SLOT,
+            &mut self.observed.surface_depth_range,
+        ) {
+            let (min, max) = super::super::SURFACE_DEPTH_RANGE_LIMITS;
+            if value.is_finite() {
+                let value = value.clamp(min, max);
+                options.mark_written(keys::SURFACE_DEPTH_RANGE);
+                if options.surface_depth_range != value {
+                    options.surface_depth_range = value;
+                    effects.surface_depth_range = Some(value);
+                    changed = true;
+                }
+            }
+            self.observed.surface_depth_range = generation;
         }
 
         if let Some((generation, SlotValue::Enum(value))) = changed_value(

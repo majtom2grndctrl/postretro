@@ -379,7 +379,7 @@ impl Renderer {
     /// active set (its new samplers join the renderer's maps, as a publish
     /// merges them) and, with an `offer`, enter it in the cache at once:
     /// this runs on the main thread at the commit, where a set's entries
-    /// join. Its materials bind at `surface_depth_quality`, the tier the
+    /// join. Its materials bind at `surface_depth`, the tier the
     /// offer's key was derived at (the load's dispatch tier, which the set
     /// it joins was built at), never the live one, so the entry's content
     /// matches its key. Returns the cached model it entered, `None` with no
@@ -390,7 +390,7 @@ impl Renderer {
         handle: &str,
         model: &LoadedModel,
         materials: PreparedModelMaterials,
-        surface_depth_quality: postretro_render_cpu::surface_depth::SurfaceDepthQuality,
+        surface_depth: postretro_render_cpu::surface_depth::SurfaceDepthTier,
         offer: Option<ModelCacheOffer>,
     ) -> Option<CachedModel> {
         let Self {
@@ -405,7 +405,7 @@ impl Renderer {
         let entry = Arc::new(build_model_entry(
             device,
             queue.raw(),
-            &full.material_bind(surface_depth_quality),
+            &full.material_bind(surface_depth),
             &mut samplers,
             model,
             materials,

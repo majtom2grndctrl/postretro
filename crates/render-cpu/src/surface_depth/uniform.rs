@@ -1,5 +1,5 @@
 //! The per-material uniform: the packed `march` word, the player's on/off
-//! switch, and the resolve that decides what one material uploads.
+//! switch and range, and the resolve that decides what one material uploads.
 
 use super::height::{SurfaceRelief, SurfaceReliefLevels};
 use postretro_render_data::material::{SurfaceDepth, surface_depth_max_authored};
@@ -100,7 +100,9 @@ pub fn surface_depth_has_map(march_word: u32, depth_meters: f32) -> bool {
 /// weak GPU either can or cannot afford, and a middle setting that kept the
 /// march but capped its budget never changed the carve DEPTH — it only made the
 /// march resolve short at grazing angles. That is a cost lever priced in
-/// artifacts, so the ladder collapsed to on/off.
+/// artifacts, so the ladder collapsed to on/off. The graded cost lever is the
+/// RANGE beside it ([`SurfaceDepthTier::range`]): a march it skips is a surface
+/// that has already faded flat, so it costs reach and never carve quality.
 ///
 /// The state is applied by rewriting the per-material uniform BUFFER
 /// (`queue.write_buffer`) — never by rebuilding bind groups (which would
@@ -157,6 +159,43 @@ impl SurfaceDepthQuality {
     }
 }
 
+/// The player's whole Surface Depth setting: the switch, and how far off the
+/// carving stays visible.
+///
+/// The two travel as one value so no path that builds a material can apply the
+/// switch and drop the range. A bare [`SurfaceDepthQuality`] converts to that
+/// state at the authored range, `1.0`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SurfaceDepthTier {
+    pub quality: SurfaceDepthQuality,
+    /// Multiplier on every material's `fade_distance_meters`; finite and
+    /// positive, which each caller's own option boundary checks. `1.0` uploads
+    /// the authored bytes.
+    ///
+    /// It scales the fade distance alone. The screen-space LOD fade still
+    /// flattens a surface once its texels go sub-pixel, so a long range spends
+    /// nothing on relief too small to see. The step cap does not follow it: a
+    /// far floor is seen at a steeper slant, but the LOD fade shrinks its relief
+    /// first, and the rays that starve past the authored range stay as rare as
+    /// those inside it.
+    pub range: f32,
+}
+
+impl Default for SurfaceDepthTier {
+    fn default() -> Self {
+        SurfaceDepthQuality::default().into()
+    }
+}
+
+impl From<SurfaceDepthQuality> for SurfaceDepthTier {
+    fn from(quality: SurfaceDepthQuality) -> Self {
+        Self {
+            quality,
+            range: 1.0,
+        }
+    }
+}
+
 /// Everything the bind-group builder must decide about one material's march.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SurfaceDepthUniform {
@@ -185,11 +224,12 @@ impl SurfaceDepthUniform {
         relief: SurfaceRelief::FLAT,
     };
 
-    /// Resolve a material's prefix-driven tuning against the player's on/off
-    /// switch and against what actually loaded.
+    /// Resolve a material's prefix-driven tuning against the player's setting
+    /// and against what actually loaded.
     ///
-    /// `quality` is the persisted player setting; it is applied FIRST, so `Off`
-    /// collapses to [`Self::FLAT`] before any other decision is made.
+    /// `tier`'s switch is applied FIRST, so `Off` collapses to [`Self::FLAT`]
+    /// before any other decision is made, whatever the range. Its range scales
+    /// the fade distance and nothing else.
     /// `specular_is_surface_map` comes from the bound texture's format.
     /// `requested_base_mip` is the residency decision — today always
     /// [`SURFACE_DEPTH_RESIDENT_BASE_MIP`], later whatever streaming has kept
@@ -211,12 +251,13 @@ impl SurfaceDepthUniform {
     /// reaching the GPU.
     pub fn resolve(
         depth: SurfaceDepth,
-        quality: SurfaceDepthQuality,
+        tier: impl Into<SurfaceDepthTier>,
         specular_is_surface_map: bool,
         specular_mip_count: u32,
         requested_base_mip: u32,
         relief: SurfaceReliefLevels,
     ) -> Self {
+        let SurfaceDepthTier { quality, range } = tier.into();
         let mut tuned = quality.apply(depth);
         if !specular_is_surface_map || !tuned.is_enabled() {
             return Self::FLAT;
@@ -235,6 +276,7 @@ impl SurfaceDepthUniform {
         }
         // Cap against whichever unit the field is carrying.
         tuned.depth_meters = tuned.depth_meters.min(surface_depth_max_authored());
+        tuned.fade_distance_meters *= range;
         Self {
             depth: tuned,
             has_depth: true,

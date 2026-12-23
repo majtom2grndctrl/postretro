@@ -39,6 +39,7 @@ fn assert_options_eq(a: &PlayerOptions, b: &PlayerOptions) {
     assert_eq!(a.shadow_quality, b.shadow_quality);
     assert_eq!(a.fog_quality, b.fog_quality);
     assert_eq!(a.surface_depth_quality, b.surface_depth_quality);
+    assert_eq!(a.surface_depth_range, b.surface_depth_range);
     assert_eq!(a.reflection_quality, b.reflection_quality);
     assert_eq!(a.render_resolution, b.render_resolution);
     assert_eq!(a.switch_cycle_dwell_ms, b.switch_cycle_dwell_ms);
@@ -61,6 +62,7 @@ fn player_options_roundtrips_through_toml() {
         shadow_quality: ShadowQuality::Low,
         fog_quality: FogQuality::High,
         surface_depth_quality: SurfaceDepthQuality::Off,
+        surface_depth_range: 3.25,
         reflection_quality: ReflectionQuality::Medium,
         render_resolution: RenderResolution::Third,
         switch_cycle_dwell_ms: Some(250),
@@ -99,6 +101,7 @@ fn save_then_load_yields_equal_options() {
         shadow_quality: ShadowQuality::Medium,
         fog_quality: FogQuality::Low,
         surface_depth_quality: SurfaceDepthQuality::On,
+        surface_depth_range: 0.25,
         reflection_quality: ReflectionQuality::Low,
         switch_cycle_dwell_ms: Some(400),
         scroll_notch_pixels: 100.0,
@@ -209,6 +212,41 @@ fn an_out_of_vocabulary_surface_depth_state_falls_back_for_that_field_alone() {
     assert_eq!(loaded.surface_depth_quality, SurfaceDepthQuality::On);
     assert!(loaded.invert_y);
     assert_eq!(loaded.fog_quality, FogQuality::Low);
+}
+
+#[test]
+fn settings_without_a_surface_depth_range_load_the_default() {
+    let loaded = from_toml("surface_depth_quality = \"off\"\n");
+    assert_eq!(loaded.surface_depth_range, 2.0);
+    assert_eq!(loaded.surface_depth_quality, SurfaceDepthQuality::Off);
+}
+
+#[test]
+fn an_out_of_range_surface_depth_range_clamps() {
+    for (stored, expected) in [("0.0", 0.25), ("-3.0", 0.25), ("9.0", 4.0), ("0.25", 0.25)] {
+        let loaded = from_toml(&format!("surface_depth_range = {stored}\n"));
+        assert_eq!(loaded.surface_depth_range, expected, "{stored}");
+    }
+}
+
+#[test]
+fn an_unusable_surface_depth_range_falls_back_for_that_field_alone() {
+    for (stored, warning) in [
+        ("nan", "`surface_depth_range` is not a finite number"),
+        ("inf", "`surface_depth_range` is not a finite number"),
+        ("\"far\"", "unrecognized value for `surface_depth_range`"),
+    ] {
+        let capture = LogCapture::start();
+        let loaded = from_toml(&format!(
+            "invert_y = true\nsurface_depth_quality = \"off\"\nsurface_depth_range = {stored}\n\
+             gamepad_look_sensitivity = 3.5\n"
+        ));
+        assert_eq!(loaded.surface_depth_range, 2.0, "{stored}");
+        assert!(loaded.invert_y);
+        assert_eq!(loaded.surface_depth_quality, SurfaceDepthQuality::Off);
+        assert_eq!(loaded.gamepad_look_sensitivity, 3.5);
+        capture.assert_logged_once(Level::Warn, warning);
+    }
 }
 
 #[test]

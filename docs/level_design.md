@@ -1354,9 +1354,13 @@ cargo run --release --manifest-path tools/texture-tool/Cargo.toml -- \
 
 `--height-strength` scales the relief (above `1.0` exaggerates it, below flattens it; each spec profile has its own default). `--height-quantize-levels` sets how many terraces, split evenly above and below mid-gray — **lower means fewer, flatter, chunkier plateaus**, which is the retro read the effect is tuned for. Left out, it follows the stem's prefix: `concrete` 12, `metal` and `wood` 4, `grate` and anything else 6. That is twice the engine's own terraces per direction, so every terrace lands exactly on one of the engine's plateaus. A lower count still lands on plateaus when half of it divides the prefix's count: `concrete` (6 each way) also suits 4 or 6. Other counts can put a terrace on a half step, where raised sides render one terrace taller than sunk sides. The tool writes untagged linear PNGs at the diffuse's exact dimensions, so its output satisfies the rules above by construction. See `tools/texture-tool/README.md` for the full flag list and the per-profile defaults.
 
-#### The player's on/off setting
+#### The player's settings
 
-Players get a **SURFACE DEPTH** setting in the graphics options: **Off** or **On**, defaulting to **On**. `On` is the full effect. `Off` renders exactly as the engine did before the feature existed and skips the per-pixel march — it is there for machines that can't afford it. There is no middle setting. Author for `On`, but don't build a room whose readability depends on it — someone will be playing with it off.
+Players get a **SURFACE DEPTH** setting in the graphics options: **Off** or **On**, defaulting to **On**. `On` is the full effect. `Off` renders exactly as the engine did before the feature existed and skips the per-pixel march — it is there for machines that can't afford it. There is no setting between them: a height map is never drawn shallower to save time.
+
+A second setting, **SURFACE DEPTH RANGE**, says how far off the depth stays visible: 25% to 400% of each material's own fade distance, defaulting to **200%**. A texture's fade distance follows its name's prefix: 14 m for `concrete`, 10 m for the rest. Full depth holds for three quarters of the distance, then flattens over the last quarter. Small texels start to flatten sooner, once two of them share a pixel, so a long range shows most on large texels and on walls faced head-on. A longer range costs GPU time and a shorter one saves it.
+
+Author for `On`, but don't build a room whose readability depends on it, or on seeing its depth from across the room — someone will be playing with it off, or with the range pulled in.
 
 ### Emissive Maps
 

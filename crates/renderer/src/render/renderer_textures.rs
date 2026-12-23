@@ -25,7 +25,7 @@ impl Renderer {
         texture_materials: &[TextureMaterial],
     ) {
         let install_started = std::time::Instant::now();
-        let surface_depth_quality = self.surface_depth_quality;
+        let surface_depth = self.surface_depth;
         let Self {
             device,
             queue,
@@ -54,7 +54,7 @@ impl Renderer {
             device,
             queue,
             full,
-            surface_depth_quality,
+            surface_depth,
             loaded,
             &load_timing,
             texture_materials,
@@ -70,19 +70,18 @@ impl Renderer {
 pub(in crate::render) struct MaterialBindContext<'a> {
     pub(in crate::render) texture_bgl: &'a wgpu::BindGroupLayout,
     pub(in crate::render) renderer_samplers: &'a SamplerMaps,
-    pub(in crate::render) surface_depth_quality:
-        postretro_render_cpu::surface_depth::SurfaceDepthQuality,
+    pub(in crate::render) surface_depth: postretro_render_cpu::surface_depth::SurfaceDepthTier,
 }
 
 impl FullRenderer {
     pub(in crate::render) fn material_bind(
         &self,
-        surface_depth_quality: postretro_render_cpu::surface_depth::SurfaceDepthQuality,
+        surface_depth: postretro_render_cpu::surface_depth::SurfaceDepthTier,
     ) -> MaterialBindContext<'_> {
         MaterialBindContext {
             texture_bgl: &self.texture_bind_group_layout,
             renderer_samplers: &self.samplers,
-            surface_depth_quality,
+            surface_depth,
         }
     }
 }
@@ -94,7 +93,7 @@ fn bind_loaded_textures(
     device: &GpuDevice,
     queue: &wgpu::Queue,
     full: &mut FullRenderer,
-    surface_depth_quality: postretro_render_cpu::surface_depth::SurfaceDepthQuality,
+    surface_depth: postretro_render_cpu::surface_depth::SurfaceDepthTier,
     loaded: Vec<LoadedTexture>,
     load_timing: &TextureLoadTiming,
     texture_materials: &[TextureMaterial],
@@ -105,7 +104,7 @@ fn bind_loaded_textures(
     let textures = build_level_textures(
         device,
         queue,
-        &full.material_bind(surface_depth_quality),
+        &full.material_bind(surface_depth),
         loaded,
         texture_materials,
     );
@@ -142,7 +141,7 @@ pub(in crate::render) fn build_level_textures(
             tex,
             &aniso_sampler,
             material,
-            bind.surface_depth_quality,
+            bind.surface_depth,
             &format!("Material {idx}"),
         );
         gpu_textures.push(binding.into());
@@ -185,7 +184,7 @@ pub(in crate::render) fn placeholder_level_textures(
         &placeholder,
         aniso_sampler,
         TextureMaterial::DEFAULT,
-        bind.surface_depth_quality,
+        bind.surface_depth,
         "Placeholder Material",
     );
     LevelTextures {

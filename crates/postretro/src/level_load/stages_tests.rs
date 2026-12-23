@@ -99,8 +99,30 @@ pub(super) fn resident(bundle: &LevelBundle) -> crate::render::LevelSetId {
 fn apply_tiers(renderer: &mut Renderer, tiers: LevelTiers) {
     let snapshot = level_build_snapshot(tiers);
     renderer.set_spot_shadow_map_resolution(snapshot.spot_shadow_map_resolution);
-    renderer.set_surface_depth_quality(snapshot.surface_depth_quality);
+    renderer.set_surface_depth_quality(snapshot.surface_depth.quality);
+    renderer.set_surface_depth_range(snapshot.surface_depth.range);
     renderer.set_reflection_quality(snapshot.reflection_quality);
+}
+
+// A load prepared beside a running level packs its materials at the player's
+// own switch and range, never at the renderer's defaults.
+#[test]
+fn a_set_build_snapshots_the_players_surface_depth_switch_and_range() {
+    use crate::options::{ReflectionQuality, ShadowQuality, SurfaceDepthQuality};
+    use postretro_render_cpu::surface_depth::SurfaceDepthQuality as RendererSurfaceDepthQuality;
+    for (quality, expected) in [
+        (SurfaceDepthQuality::Off, RendererSurfaceDepthQuality::Off),
+        (SurfaceDepthQuality::On, RendererSurfaceDepthQuality::On),
+    ] {
+        let snapshot = level_build_snapshot(LevelTiers {
+            shadow_quality: ShadowQuality::default(),
+            surface_depth_quality: quality,
+            surface_depth_range: 3.0,
+            reflection_quality: ReflectionQuality::default(),
+        });
+        assert_eq!(snapshot.surface_depth.quality, expected);
+        assert_eq!(snapshot.surface_depth.range, 3.0);
+    }
 }
 
 /// The world's quad at clip-space depth 0.5, drawn through cell 0.

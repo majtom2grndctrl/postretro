@@ -26,6 +26,7 @@ fn opening_options_seeds_every_slot_from_player_options() {
         shadow_quality: ShadowQuality::Low,
         fog_quality: FogQuality::High,
         surface_depth_quality: SurfaceDepthQuality::Off,
+        surface_depth_range: 3.5,
         reflection_quality: ReflectionQuality::Low,
         render_resolution: RenderResolution::Quarter,
         ..PlayerOptions::default()
@@ -61,6 +62,10 @@ fn opening_options_seeds_every_slot_from_player_options() {
     assert_eq!(
         table.get(SURFACE_DEPTH_QUALITY_SLOT).unwrap().value,
         Some(SlotValue::Enum("off".into()))
+    );
+    assert_eq!(
+        table.get(SURFACE_DEPTH_RANGE_SLOT).unwrap().value,
+        Some(SlotValue::Number(3.5))
     );
     assert_eq!(
         table.get(REFLECTION_QUALITY_SLOT).unwrap().value,
@@ -109,6 +114,10 @@ fn engine_option_slot_defaults_match_player_options() {
         "the slot default must agree with PlayerOptions' default (High)",
     );
     assert_eq!(
+        table.get(SURFACE_DEPTH_RANGE_SLOT).unwrap().value,
+        Some(SlotValue::Number(options.surface_depth_range)),
+    );
+    assert_eq!(
         table.get(REFLECTION_QUALITY_SLOT).unwrap().value,
         Some(SlotValue::Enum(
             options.reflection_quality.slot_value().into()
@@ -135,6 +144,7 @@ fn write_state_slot_json_validates_every_option_slot() {
     write(&ctx, SHADOW_QUALITY_SLOT, json!("low"));
     write(&ctx, FOG_QUALITY_SLOT, json!("high"));
     write(&ctx, SURFACE_DEPTH_QUALITY_SLOT, json!("off"));
+    write(&ctx, SURFACE_DEPTH_RANGE_SLOT, json!(9.0));
     write(&ctx, REFLECTION_QUALITY_SLOT, json!("medium"));
     write(&ctx, RENDER_RESOLUTION_SLOT, json!("third"));
 
@@ -167,6 +177,11 @@ fn write_state_slot_json_validates_every_option_slot() {
         Some(SlotValue::Enum("off".into()))
     );
     assert_eq!(
+        table.get(SURFACE_DEPTH_RANGE_SLOT).unwrap().value,
+        Some(SlotValue::Number(4.0)),
+        "the slot clamps to the option's own bounds"
+    );
+    assert_eq!(
         table.get(REFLECTION_QUALITY_SLOT).unwrap().value,
         Some(SlotValue::Enum("medium".into()))
     );
@@ -187,6 +202,7 @@ fn write_state_slot_json_validates_every_option_slot() {
     assert!(write_state_slot_json(&ctx, SURFACE_DEPTH_QUALITY_SLOT, &json!("high")).is_err());
     assert!(write_state_slot_json(&ctx, SURFACE_DEPTH_QUALITY_SLOT, &json!("low")).is_err());
     assert!(write_state_slot_json(&ctx, SURFACE_DEPTH_QUALITY_SLOT, &json!("medium")).is_err());
+    assert!(write_state_slot_json(&ctx, SURFACE_DEPTH_RANGE_SLOT, &json!("far")).is_err());
     // The dropped probes tier is no tier.
     assert!(write_state_slot_json(&ctx, REFLECTION_QUALITY_SLOT, &json!("probes")).is_err());
     // The player owns cost, never style: a style name is no tier.
@@ -407,6 +423,39 @@ fn every_remaining_option_slot_updates_its_matching_field() {
         None,
     );
     assert_eq!(effects.reflection_quality, None);
+}
+
+// The slot's own schema clamps and rejects first; a raw engine-side write
+// reaches the bridge unchecked, so it holds the bounds itself.
+#[test]
+fn a_surface_depth_range_write_applies_live_clamped_and_never_non_finite() {
+    let mut table = SlotTable::new();
+    let mut options = PlayerOptions::default();
+    let mut input = input();
+    let mut bridge = OptionsBridge::new();
+    bridge.seed_on_open(&mut table, &options);
+    let before = options.clone();
+
+    for (written, expected, effect) in [
+        (3.0, 3.0, Some(3.0)),
+        (3.0, 3.0, None),
+        (99.0, 4.0, Some(4.0)),
+        (0.0, 0.25, Some(0.25)),
+        (f32::NAN, 0.25, None),
+        (f32::INFINITY, 0.25, None),
+    ] {
+        seed_slot(
+            &mut table,
+            SURFACE_DEPTH_RANGE_SLOT,
+            SlotValue::Number(written),
+        );
+        let effects = bridge.update(0.0, &mut table, &mut options, &mut input, None);
+        assert_eq!(options.surface_depth_range, expected, "wrote {written}");
+        assert_eq!(effects.surface_depth_range, effect, "wrote {written}");
+        assert_eq!(effects.surface_depth_quality, None);
+    }
+    options.surface_depth_range = before.surface_depth_range;
+    assert_eq!(options, before, "no other option moved");
 }
 
 #[test]

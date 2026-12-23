@@ -193,7 +193,8 @@ fn world_less_frames_match_a_fresh_renderer_before_install_and_after_release() {
 }
 
 /// A Surface Depth change with no set and no staged materials stages
-/// nothing: there is no material to rewrite.
+/// nothing: there is no material to rewrite. The renderer keeps it for the
+/// next level's materials.
 #[test]
 fn surface_depth_change_with_no_level_set_stages_no_material_write() {
     use postretro_render_cpu::surface_depth::SurfaceDepthQuality;
@@ -201,14 +202,17 @@ fn surface_depth_change_with_no_level_set_stages_no_material_write() {
     let Some(mut renderer) = offscreen_renderer_or_skip(test, 16, 16) else {
         return;
     };
-    let quality = |renderer: &Renderer| match renderer.surface_depth_quality() {
+    let quality = |renderer: &Renderer| match renderer.surface_depth().quality {
         SurfaceDepthQuality::Off => SurfaceDepthQuality::On,
         _ => SurfaceDepthQuality::Off,
     };
     let before = renderer.queue.counts();
     let next = quality(&renderer);
     renderer.set_surface_depth_quality(next);
+    renderer.set_surface_depth_range(3.0);
     assert_eq!(renderer.queue.counts().writes, before.writes);
+    assert_eq!(renderer.level_build_tiers().surface_depth.quality, next);
+    assert_eq!(renderer.level_build_tiers().surface_depth.range, 3.0);
 }
 
 // --- Keyed resident sets (task 5b) ---

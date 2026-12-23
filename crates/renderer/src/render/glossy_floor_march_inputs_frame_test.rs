@@ -123,7 +123,7 @@ fn install_mip_coded_material(renderer: &mut Renderer) {
             emissive_strength: 0.0,
             translucent: false,
         },
-        renderer.surface_depth_quality,
+        renderer.surface_depth,
         "Glossy March Inputs Material",
     );
     let level = renderer.level_mut();

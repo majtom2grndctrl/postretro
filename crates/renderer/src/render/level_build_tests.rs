@@ -1149,7 +1149,7 @@ fn tier_change_after_begin_skips_the_pending_build() {
     renderer.set_reflection_quality(FluidReflectionQuality::Off);
     let fixture = legacy_fixture(0x5A);
     let tiers = renderer.level_build_tiers();
-    let other_depth = match tiers.surface_depth_quality {
+    let other_depth = match tiers.surface_depth.quality {
         SurfaceDepthQuality::Off => SurfaceDepthQuality::On,
         _ => SurfaceDepthQuality::Off,
     };
@@ -1159,6 +1159,7 @@ fn tier_change_after_begin_skips_the_pending_build() {
     // Running-frame tier changes after dispatch.
     renderer.set_spot_shadow_map_resolution(tiers.spot_shadow_map_resolution / 2);
     renderer.set_surface_depth_quality(other_depth);
+    renderer.set_surface_depth_range(tiers.surface_depth.range * 2.0);
     renderer.set_reflection_quality(FluidReflectionQuality::High);
     fixture.queue(&builder, false);
     builder.finish();
@@ -1171,7 +1172,7 @@ fn tier_change_after_begin_skips_the_pending_build() {
         level.shadow.tier.resolution(),
         tiers.spot_shadow_map_resolution
     );
-    assert_eq!(level.gpu_textures[0].built_at, tiers.surface_depth_quality);
+    assert_eq!(level.gpu_textures[0].built_at, tiers.surface_depth);
 
     let fluid = take(&mut renderer, &mut fluid_pending).unwrap();
     assert!(
@@ -1330,11 +1331,11 @@ fn specular_style_committed_mid_build_reaches_the_published_level() {
 fn the_level_build_snapshot_carries_no_specular_style() {
     let LevelBuildSnapshotInputs {
         spot_shadow_map_resolution: _,
-        surface_depth_quality: _,
+        surface_depth: _,
         reflection_quality: _,
     } = LevelBuildSnapshotInputs {
         spot_shadow_map_resolution: 512,
-        surface_depth_quality: SurfaceDepthQuality::On,
+        surface_depth: SurfaceDepthQuality::On.into(),
         reflection_quality: FluidReflectionQuality::High,
     };
     let source = include_str!("level_build.rs");

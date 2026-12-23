@@ -124,6 +124,9 @@ impl App {
         if let Some(quality) = effects.surface_depth_quality {
             self.apply_player_surface_depth_quality(quality);
         }
+        if let Some(range) = effects.surface_depth_range {
+            self.apply_player_surface_depth_range(range);
+        }
 
         // Live: the renderer creates, resizes or releases the reflection
         // target at once on a level that reflects, and keeps the tier for the

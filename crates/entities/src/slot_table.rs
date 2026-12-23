@@ -914,6 +914,7 @@ mod tests {
             "options.shadowQuality",
             "options.fogQuality",
             "options.surfaceDepthQuality",
+            "options.surfaceDepthRange",
             "options.reflectionQuality",
             "options.renderResolution",
         ] {

@@ -151,6 +151,8 @@ mod specular_slot_fixtures;
 #[cfg(test)]
 mod specular_style_frame_tests;
 #[cfg(test)]
+mod surface_depth_range_tests;
+#[cfg(test)]
 mod world_specular_harness;
 #[cfg(test)]
 mod world_specular_test;

@@ -343,6 +343,28 @@ fn cracked_glass_shows_its_cracks_inner_walls_with_surface_depth_on_alone() {
     renderer.release_level_resources();
 }
 
+// The pane stands under 5 m off, inside its material's 10 m fade distance. A
+// quarter of that distance ends short of it, so it draws flat, and back at the
+// authored range it draws the relief it had.
+#[test]
+fn a_short_surface_depth_range_draws_a_far_pane_flat() {
+    let Some(mut renderer) = glass_renderer() else {
+        return;
+    };
+    let [on, off] = off_axis(&mut renderer, CRACKED, TRANSLUCENT, "range");
+    renderer.set_surface_depth_quality(SurfaceDepthQuality::On);
+    renderer.set_surface_depth_range(0.25);
+    let short = scene_texels(&mut renderer, off_axis_view());
+    renderer.set_surface_depth_range(1.0);
+    let authored = scene_texels(&mut renderer, off_axis_view());
+
+    let differ = |a: &SceneTexels, b: &SceneTexels| count(a, b, |a, b| a != b);
+    assert!(differ(&on, &off) > 0, "the pane has relief at On");
+    assert_eq!(differ(&short, &off), 0, "past its range the pane is flat");
+    assert_eq!(differ(&authored, &on), 0);
+    renderer.release_level_resources();
+}
+
 // Flat by intent: a height map alone never carves a `glass` texture. The same
 // pane classed translucent is the control.
 #[test]

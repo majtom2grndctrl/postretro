@@ -17,10 +17,11 @@ use crate::options::{ReflectionQuality, ShadowQuality, SurfaceDepthQuality};
 /// installs textures, geometry and fluids. Prep's CPU products do not depend
 /// on them; the bundle carries the dispatch snapshot to the upload stage and
 /// the commit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct LevelTiers {
     pub(crate) shadow_quality: ShadowQuality,
     pub(crate) surface_depth_quality: SurfaceDepthQuality,
+    pub(crate) surface_depth_range: f32,
     pub(crate) reflection_quality: ReflectionQuality,
 }
 
@@ -91,6 +92,7 @@ impl App {
             tiers: LevelTiers {
                 shadow_quality: options.shadow_quality,
                 surface_depth_quality: options.surface_depth_quality,
+                surface_depth_range: options.surface_depth_range,
                 reflection_quality: options.reflection_quality,
             },
             audio_enabled: session.audio.is_some(),

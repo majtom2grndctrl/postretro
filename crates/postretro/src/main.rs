@@ -10594,7 +10594,7 @@ mod tests {
                 "optionsTabGraphics",
                 "graphics",
                 "optionsPanelGraphics",
-                14,
+                16,
                 &[
                     "optionsWindowed",
                     "optionsBorderless",
@@ -10609,6 +10609,7 @@ mod tests {
                     "optionsFogHigh",
                     "optionsSurfaceDepthOff",
                     "optionsSurfaceDepthOn",
+                    "optionsSurfaceDepthRange",
                     "optionsReflectionOff",
                     "optionsReflectionLow",
                     "optionsReflectionMedium",

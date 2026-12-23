@@ -325,30 +325,32 @@ impl App {
     /// the surface was recreated — the renderer's `ensure_full_ready` no-ops when
     /// already full-ready, so the steady boot path pays nothing on re-entry.
     fn finish_renderer_full_init(&mut self, event_loop: &ActiveEventLoop) -> bool {
+        let defaults = crate::options::PlayerOptions::default();
+        let options = self
+            .session
+            .as_ref()
+            .map_or(&defaults, |session| &session.player_options);
         let (
             shadow_quality,
             fog_quality,
             surface_depth_quality,
+            surface_depth_range,
             reflection_quality,
             render_resolution,
-        ) = self
-            .session
-            .as_ref()
-            .map(|session| {
-                (
-                    session.player_options.shadow_quality,
-                    session.player_options.fog_quality,
-                    session.player_options.surface_depth_quality,
-                    session.player_options.reflection_quality,
-                    session.player_options.render_resolution,
-                )
-            })
-            .unwrap_or_default();
+        ) = (
+            options.shadow_quality,
+            options.fog_quality,
+            options.surface_depth_quality,
+            options.surface_depth_range,
+            options.reflection_quality,
+            options.render_resolution,
+        );
         self.configure_player_shadow_quality(shadow_quality);
         // Retained in renderer boot state BEFORE `ensure_full_ready`, so the
         // placeholder material this build creates already carries the player's
         // tier and no rewrite is needed to catch it up.
         self.apply_player_surface_depth_quality(surface_depth_quality);
+        self.apply_player_surface_depth_range(surface_depth_range);
         // Kept in renderer boot state BEFORE `ensure_full_ready` for the same
         // reason: full init and the first fluid install read the stored tier,
         // so Off allocates no reflection target at all.

@@ -26,19 +26,19 @@ The owner requests a capability: UI text that stays legible with no panel behind
 - **A change of color, `strength`, `offset` or opacity rebuilds nothing.** A fade costs no builds.
 - **Only text with a wide outline pays for one.** The default stays cheap, and outline widths that need different masks may each build their own.
 - **The GPU builds masks into an atlas the engine owns.** Forty new glyphs on the CPU take half a 60 Hz frame at 4K (`research.md` §CPU build cost), and sharing glyphon's atlas would let shadows crowd out letters. Building needs no optional device feature.
-- **Every mask a frame needs builds on that frame, before the UI pass, with no per-frame limit.** This diverges from "a late surface beats a hitch" (`rendering_pipeline.md` §4): players accept pop-in from a world, but text whose look changes after it appears reads as a bug. Promotion records the exception in `ui.md` §5.
+- **Every mask a frame needs builds on that frame, before the UI pass, with no per-frame limit.** This diverges from "a late surface beats a hitch" (`rendering_pipeline.md` §4): players accept pop-in from a world, but text whose look changes after it appears reads as a bug. `ui.md` §5 records the exception.
 - **Samples per texel are capped, however wide the blur or outline.** The outline stays crisp beside a wide blur.
 - **A settled UI does no shadow work beyond drawing.** No mask passes and no shadow uploads, matching the gate on text (`ui.md` §5).
 - **An outline stays even while text drifts, and drifting builds nothing.** Damage numbers move for their whole life.
 - **The shadow atlas has a fixed size and never competes with letters.** When it fills, every live text keeps its shadow on that frame. If live masks alone exceed it, the letters that do not fit draw without shadows, with one warning.
-- **The first slice is a checkpoint.** It puts a hard-coded shadow on bare HUD text before any surface exists. The build stops for the owner if, on either the Mac or the Windows box, 40 new glyphs at 4K add more than 1 ms of CPU or 1 ms of GPU time to their first frame. Holding new text back until its shadow is ready is one way out, and only the owner may take it.
+- **The first slice is a checkpoint.** It puts a hard-coded shadow on bare HUD text before any surface exists. The build stops for the owner if, on either the Mac or the Windows box, 40 new glyphs at 4K add more than 1 ms of CPU or 1 ms of GPU time to their first frame. The limit comes before any measured run, unlike a ceiling (`testing_guide.md` §Resource bounds), because it decides whether same-frame building is affordable at all. Holding new text back until its shadow is ready is one way out, and only the owner may take it.
 - **Placement.** Style is descriptor and theme data resolved at tree build. Masks and caching are renderer policy that no mod sees. Undo cost: the prop and theme category are authored formats.
 
 **Non-goals**
 - A second color for the blur: no content asks yet, and one optional field adds it later.
 - Shadows on images, `Glyph` art included, and on bars, rings and panels: art can carry its own outline. Binding or tweening a shadow: no content asks yet. A general UI blur. SDF fonts: glyphon keeps drawing every letter.
 - `border.texture`, which the renderer ignores today: a separate defect.
-- The high-contrast shadow and player text scale: `E23--accessibility` U2. Its high-contrast set does not list shadows today, so promotion adds the token there. Whichever lands second makes shadows scale with text scale.
+- The high-contrast shadow and player text scale: `E23--accessibility` U2. Whichever lands second adds the default shadow to the high-contrast set and makes shadows scale with text scale.
 
 ### Scripting surface
 ```typescript

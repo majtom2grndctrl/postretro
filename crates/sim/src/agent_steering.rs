@@ -30,7 +30,7 @@ use crate::movement::agent_motion::{
     AgentCapsule, carried_by_mover, carry_without_step, collide_and_slide_in_parts, escape_slide,
     space_from_players,
 };
-use crate::movement::body_spacing::{NearBodies, min_body_distance};
+use crate::movement::body_spacing::{BodySize, NearBodies, min_body_distance};
 use crate::nav::{NavGate, NavGraph, NavScratch, NavStart, distance_xz, find_path_from_in};
 use postretro_collision::EnvironmentView;
 use postretro_entities::components::agent::{AgentComponent, ArrivalLeash};
@@ -888,7 +888,7 @@ fn tick_impl(
             let shove = space_from_players(
                 collision,
                 &capsule,
-                agent.spacing_radius(),
+                crate::body_spacing::agent_size(&agent),
                 position,
                 agent.ground,
                 &mut desired,
@@ -1112,7 +1112,7 @@ fn tick_impl(
         let spaced = space_from_players(
             collision,
             &capsule,
-            agent.spacing_radius(),
+            crate::body_spacing::agent_size(&agent),
             position,
             agent.ground,
             &mut desired,
@@ -1161,7 +1161,7 @@ fn tick_impl(
         // attacks. A player merely in the way stays an obstacle to go round.
         let waiting_on_player = spaced.is_some()
             && as_near_as_players_allow(
-                agent.spacing_radius(),
+                crate::body_spacing::agent_size(&agent),
                 result.position,
                 destination,
                 arrival_radius,
@@ -1255,7 +1255,7 @@ fn move_without_path(
             let shove = space_from_players(
                 collision,
                 &capsule,
-                agent.spacing_radius(),
+                crate::body_spacing::agent_size(&agent),
                 position,
                 agent.ground,
                 &mut desired,
@@ -1979,7 +1979,7 @@ fn update_stuck_ticks(
 /// spacing lets it: a player's distance covers the spot, and the agent has
 /// reached that distance on the spot's own side of the player.
 fn as_near_as_players_allow(
-    radius: f32,
+    size: BodySize,
     position: Vec3,
     destination: Vec3,
     arrival_radius: f32,
@@ -1987,7 +1987,7 @@ fn as_near_as_players_allow(
 ) -> bool {
     near_players.as_slice().iter().any(|near| {
         let player = near.body.centre;
-        let distance = min_body_distance(radius, near.body.radius);
+        let distance = min_body_distance(size, near.body.size);
         let flat = |v: Vec3| Vec3::new(v.x, 0.0, v.z);
         let out = flat(destination - player);
         let nearest = player

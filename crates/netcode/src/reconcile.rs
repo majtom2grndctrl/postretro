@@ -429,6 +429,7 @@ mod tests {
                 radius: 0.4,
                 half_height: 0.8,
                 eye_height: 0.5,
+                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -665,7 +666,7 @@ mod tests {
     fn predict_past_bodies_and_reconcile(
         forget_bodies: bool,
     ) -> [(Transform, PlayerMovementComponent); 2] {
-        use crate::movement::body_spacing::{BodyKind, NearBodies, SpacedBody};
+        use crate::movement::body_spacing::{BodyKind, BodySize, NearBodies, SpacedBody};
         let world = floor_world();
         let environment = postretro_collision::EnvironmentView::level_only(GRAVITY);
         let mut registry = EntityRegistry::new();
@@ -688,9 +689,12 @@ mod tests {
         for tick in 1..=10u32 {
             let body = |kind, x: f32, z: f32| SpacedBody {
                 centre: START + Vec3::new(x, 0.0, z + 0.03 * tick as f32),
-                radius: 0.35,
+                size: BodySize {
+                    radius: 0.35,
+                    reach: 0.35,
+                    kind,
+                },
                 half_extent: 0.9,
-                kind,
             };
             // The second body appears half way, nearer than the first.
             let candidates = [

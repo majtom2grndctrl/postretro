@@ -17,7 +17,7 @@ use postretro_foundation::{
     BehaviorLayerDescriptor, BehaviorSelectorEntry, BoundProgram, CURRENT_IR_VERSION, GuardedRow,
     IrType, bind,
 };
-use postretro_physics::movement::body_spacing::min_body_distance;
+use postretro_physics::movement::body_spacing::{BodySize, min_body_distance};
 
 use super::attack_turns::{ATTACK_DRAW_WARNING, live_behavior, resolve_graph_draws};
 use super::brain_scope::BrainScope;
@@ -425,11 +425,12 @@ fn warn_unreachable_contact_attacks(
     let Some(authored) = behavior.ai.spacing_radius else {
         return;
     };
-    let radius = registry
+    let size = registry
         .get_component::<postretro_entities::components::agent::AgentComponent>(entity)
-        .map_or(authored, |agent| authored.max(agent.radius));
+        .map_or(BodySize::npc(0.0), |agent| BodySize::npc(agent.radius))
+        .reaching(Some(authored));
     // The least distance to a player of any size.
-    let distance = min_body_distance(0.0, radius);
+    let distance = min_body_distance(BodySize::player(0.0), size);
     for (name, attack) in &behavior.attacks {
         let Some(reach) = attack.max_range.filter(|reach| *reach <= distance) else {
             continue;

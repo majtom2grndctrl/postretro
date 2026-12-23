@@ -11,7 +11,7 @@ use postretro_net::wire::{NetworkId, WireSpacedBody};
 
 use super::ClientReplication;
 use crate::collision::moving::MoverPoseSource;
-use crate::movement::body_spacing::{BodyKind, NearBodies, SpacedBody};
+use crate::movement::body_spacing::{BodyKind, BodySize, NearBodies, SpacedBody};
 use crate::rider_rebase::{PresentedMover, rebase_rider};
 use postretro_sim::body_spacing::player_body;
 
@@ -109,13 +109,16 @@ impl ClientReplication {
                         space.order.into(),
                         SpacedBody {
                             centre: self.drawn_position(movers, *network_id)?,
-                            radius: space.radius,
-                            half_extent: space.half_extent,
-                            kind: if space.player {
-                                BodyKind::Player
-                            } else {
-                                BodyKind::Npc
+                            size: BodySize {
+                                radius: space.radius,
+                                reach: space.reach,
+                                kind: if space.player {
+                                    BodyKind::Player
+                                } else {
+                                    BodyKind::Npc
+                                },
                             },
+                            half_extent: space.half_extent,
                         },
                     ))
                 }),

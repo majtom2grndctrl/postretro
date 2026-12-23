@@ -13,7 +13,7 @@ use crate::movement::body_capsule;
 use crate::movement::shove_ledge::{Swept, sweep_held_at_ledge};
 use crate::movement::substrate::{integrate_collision, player_step_params};
 
-/// Clearance past the wider body's own radius, in metres: how far a camera at a
+/// Clearance past the longer reach, in metres: how far a camera at a
 /// player's centre stays from the skin of whoever it is pressed against. With it
 /// a torso stays outside the band where a mesh dissolves near the camera.
 pub const BODY_CLEARANCE: f32 = 0.3;
@@ -53,15 +53,25 @@ const PARALLEL_SPREAD: f32 = 1.0e-3;
 /// near: a crouched player may stand up into its height within the tick.
 const NEAR_VERTICAL_MARGIN: f32 = 1.0;
 
-/// Bodies one body reads per tick, nearest first. A full ring around a player at
-/// the minimum distance is five or six.
+/// Bodies one body reads per tick, nearest first. A full ring of stock enemies
+/// around a player at the minimum distance is five or six; of larger ones, about
+/// this many.
 pub const MAX_NEAR_BODIES: usize = 8;
 
-/// The least centre-to-centre distance on the ground plane between two bodies of
-/// these collision radii, in metres; the same from either side. The one owner of
-/// the distance: melee reach, standoffs and lunge stops read it here.
-pub fn min_body_distance(radius_a: f32, radius_b: f32) -> f32 {
-    (radius_a + radius_b).max(radius_a.max(radius_b) + BODY_CLEARANCE)
+/// The least centre-to-centre distance on the ground plane between two bodies,
+/// in metres; the same from either side. The capsules never overlap, and a
+/// player's camera stays clear of the other body's reach. An NPC has no camera
+/// to clear, so a player's own reach counts between players only, and never
+/// moves an NPC out of its attack range. The one owner of the distance: melee reach,
+/// standoffs and lunge stops read it here.
+pub fn min_body_distance(a: BodySize, b: BodySize) -> f32 {
+    let clear_of_camera = |body: BodySize, viewer: BodySize| match viewer.kind {
+        BodyKind::Player => body.reach + BODY_CLEARANCE,
+        BodyKind::Npc => 0.0,
+    };
+    (a.radius + b.radius)
+        .max(clear_of_camera(a, b))
+        .max(clear_of_camera(b, a))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,15 +80,54 @@ pub enum BodyKind {
     Npc,
 }
 
+/// How much room a body needs, in metres.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BodySize {
+    /// The collision capsule's radius.
+    pub radius: f32,
+    /// How far the head and chest reach from the centre; never less than
+    /// `radius`.
+    pub reach: f32,
+    pub kind: BodyKind,
+}
+
+impl BodySize {
+    /// A player no wider than its capsule.
+    pub const fn player(radius: f32) -> Self {
+        Self {
+            radius,
+            reach: radius,
+            kind: BodyKind::Player,
+        }
+    }
+
+    /// An NPC no wider than its capsule.
+    pub const fn npc(radius: f32) -> Self {
+        Self {
+            radius,
+            reach: radius,
+            kind: BodyKind::Npc,
+        }
+    }
+
+    /// This size with an authored reach. `None`, or one inside the capsule,
+    /// changes nothing.
+    pub fn reaching(self, reach: Option<f32>) -> Self {
+        Self {
+            reach: reach.map_or(self.reach, |reach| reach.max(self.radius)),
+            ..self
+        }
+    }
+}
+
 /// One body that takes up space, as another body reads it for a tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SpacedBody {
     /// Capsule centre, world space.
     pub centre: Vec3,
-    pub radius: f32,
+    pub size: BodySize,
     /// Centre to head, end cap included.
     pub half_extent: f32,
-    pub kind: BodyKind,
 }
 
 /// The nearest bodies to one body: a fixed-size value, so a prediction history
@@ -101,9 +150,8 @@ impl NearBodies {
     const VACANT: NearBody = NearBody {
         body: SpacedBody {
             centre: Vec3::ZERO,
-            radius: 0.0,
+            size: BodySize::npc(0.0),
             half_extent: 0.0,
-            kind: BodyKind::Npc,
         },
         leaves_toward_positive_x: false,
     };
@@ -128,7 +176,7 @@ impl NearBodies {
     ) -> Self {
         let clearance = |body: &SpacedBody| {
             horizontal(body.centre - reader.centre).length()
-                - min_body_distance(reader.radius, body.radius)
+                - min_body_distance(reader.size, body.size)
         };
         // Not touching heights: only a reader that stands up within the tick, or
         // a body it rises to, can meet these.
@@ -244,7 +292,7 @@ pub(super) fn space_motion(
     // A push out of one body must not carry this one into another, nor an NPC
     // deeper into a player it already touches.
     let shove_limits = speeds(contacts, |c| {
-        if c.release > 0.0 && reader.kind == BodyKind::Player {
+        if c.release > 0.0 && reader.size.kind == BodyKind::Player {
             f32::INFINITY
         } else {
             (c.closing_limit - walk.dot(c.toward)).max(0.0)
@@ -259,6 +307,11 @@ pub(super) fn space_motion(
         resistance: level(walk - own),
         shove: level(shove),
     })
+}
+
+/// The room a player needs.
+pub fn player_size(movement: &PlayerMovementComponent) -> BodySize {
+    BodySize::player(movement.capsule.radius).reaching(movement.capsule.spacing_radius)
 }
 
 /// What moves a player for this tick only, m/s.
@@ -279,9 +332,8 @@ pub(super) fn space_player(
     let capsule = body_capsule(component);
     let reader = SpacedBody {
         centre: position,
-        radius: capsule.radius,
+        size: player_size(component),
         half_extent: capsule.half_height + capsule.radius,
-        kind: BodyKind::Player,
     };
     let Some(motion) = space_motion(&reader, component.velocity, bodies, dt) else {
         return Spacing::default();
@@ -415,15 +467,15 @@ impl Contact {
         } else {
             Vec2::X
         };
-        let min_distance = min_body_distance(reader.radius, other.radius);
+        let min_distance = min_body_distance(reader.size, other.size);
         let inside = min_distance - distance;
-        let press = match (reader.kind, other.kind) {
+        let press = match (reader.size.kind, other.size.kind) {
             (BodyKind::Player, BodyKind::Npc) => PRESS_NPC_SPEED,
             (BodyKind::Player, BodyKind::Player) => PRESS_TEAMMATE_SPEED,
             // An NPC never pushes a player. NPCs keep apart by steering.
             (BodyKind::Npc, _) => 0.0,
         };
-        let gap_share = match (reader.kind, other.kind) {
+        let gap_share = match (reader.size.kind, other.size.kind) {
             (BodyKind::Player, BodyKind::Player) => 0.5,
             _ => 1.0,
         };

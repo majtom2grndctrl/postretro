@@ -8,7 +8,7 @@ use postretro_entities::components::agent::AgentComponent;
 use postretro_entities::{ComponentKind, EntityId, EntityRegistry, Transform};
 use postretro_foundation::{Capability, PlayerMovementComponent};
 
-use crate::movement::body_spacing::{BodyKind, NearBodies, SpacedBody};
+use crate::movement::body_spacing::{BodyKind, BodySize, NearBodies, SpacedBody, player_size};
 use crate::scripting_systems::health::is_quiescent;
 use crate::sim::player_life::{is_player_pawn, pawn_capability};
 
@@ -48,9 +48,8 @@ pub fn spaced_body(registry: &EntityRegistry, entity: EntityId) -> Option<Spaced
 pub fn player_body(movement: &PlayerMovementComponent, centre: Vec3) -> SpacedBody {
     SpacedBody {
         centre,
-        radius: movement.capsule.radius,
+        size: player_size(movement),
         half_extent: movement.capsule.half_height + movement.capsule.radius,
-        kind: BodyKind::Player,
     }
 }
 
@@ -58,10 +57,14 @@ pub fn player_body(movement: &PlayerMovementComponent, centre: Vec3) -> SpacedBo
 pub(crate) fn agent_body(agent: &AgentComponent, centre: Vec3) -> SpacedBody {
     SpacedBody {
         centre,
-        radius: agent.spacing_radius(),
+        size: agent_size(agent),
         half_extent: agent.half_height() + agent.radius,
-        kind: BodyKind::Npc,
     }
+}
+
+/// The room an agent needs.
+pub fn agent_size(agent: &AgentComponent) -> BodySize {
+    BodySize::npc(agent.radius).reaching(agent.authored_spacing_radius)
 }
 
 /// Every body that took up space at one moment. Host movement reads one taken
@@ -91,7 +94,7 @@ impl BodySnapshot {
             registry
                 .iter_with_kind(component)
                 .filter_map(|(id, _)| Some((id, spaced_body(registry, id)?)))
-                .filter(|(_, body)| body.kind == kind),
+                .filter(|(_, body)| body.size.kind == kind),
         );
     }
 

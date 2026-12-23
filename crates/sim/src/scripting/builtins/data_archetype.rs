@@ -2193,6 +2193,7 @@ mod tests {
                 radius: 0.35,
                 half_height: 0.9,
                 eye_height: 1.1,
+                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -3328,7 +3329,7 @@ mod tests {
             .next()
             .expect("an AI enemy carries an agent");
         let agent = reg.get_component::<AgentComponent>(id).unwrap();
-        assert_eq!(agent.spacing_radius(), 0.75);
+        assert_eq!(agent.authored_spacing_radius, Some(0.75));
         assert_eq!(agent.radius, DEFAULT_AGENT_PARAMS.radius);
     }
 

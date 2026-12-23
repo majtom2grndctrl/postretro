@@ -3042,6 +3042,7 @@ mod tests {
             .collect();
         assert_eq!(space, [Some(body), None]);
 
+        let reaching = |reach| WireSpacedBody { reach, ..body };
         let sized = |radius, half_extent| WireSpacedBody {
             radius,
             half_extent,
@@ -3052,6 +3053,10 @@ mod tests {
             (sized(0.0, 0.9), vec![raw_transform_payload()]),
             (sized(0.35, f32::INFINITY), vec![raw_transform_payload()]),
             (sized(0.35, -0.9), vec![raw_transform_payload()]),
+            // A reach that is no length, or inside the capsule.
+            (reaching(f32::NAN), vec![raw_transform_payload()]),
+            (reaching(f32::INFINITY), vec![raw_transform_payload()]),
+            (reaching(0.3), vec![raw_transform_payload()]),
             // Nowhere to stand.
             (body, Vec::new()),
         ] {

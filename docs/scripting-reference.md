@@ -2791,37 +2791,49 @@ defineEntity({
 
 ### Keeping players out of a model
 
-Players and living enemies stop a short distance from each other: `0.3` m past
-the enemy's body radius, measured centre to centre on the ground. A player
-capsule wider than `0.3` m adds its own radius instead. By default the enemy's
-radius is the level's navigation agent (`0.4` m), which fits a character that
-stands upright. A hunched or bulky enemy reaches past it. A player pressing into
-one then sees its face break up, because the camera is almost touching it.
+Players and living enemies keep a short distance from each other, and so do
+teammates, so a player's camera never ends up inside a model. How much room a
+character needs depends on its own size, so each one can say so with
+`spacingRadius`: how far its head and chest reach from its centre, in metres.
 
-Give such an enemy a `spacingRadius`: how far its head and chest reach from its
-centre while it stands and while it runs. Take the farther of the two, from the
-animated clips and not the rest pose, which is often upright. A little too much
-is better than too little.
+The distance runs centre to centre on the ground: `0.3` m past that reach, and
+never so close that the two capsules overlap. Without `spacingRadius` the reach
+is the capsule's own radius: `movement.capsule.radius` for a player, the level's
+navigation agent (`0.4` m) for an enemy. That fits a character that stands
+upright inside its capsule. One that hunches, runs leaning forward or is simply
+bigger reaches past it, and its face breaks up when a player presses into it,
+because the camera is almost touching it.
 
 ```ts
-behavior: {
-  // Its face runs 0.8 m ahead of its centre.
-  spacingRadius: 0.8,
+// An enemy whose face runs 0.8 m ahead of its centre.
+behavior: { spacingRadius: 0.8, /* ... */ }
+
+// A player model that leans into its run.
+movement: {
+  capsule: { radius: 0.2, halfHeight: 0.8, eyeHeight: 0.5, spacingRadius: 0.45 },
   // ...
 }
 ```
 
-- **It is a circle.** Players also stop that far from the enemy's back and
+Measure while the character stands, runs and crouch-walks, and take the
+farthest. Use the animated clips, not the rest pose, which is often upright. A
+little too much is better than too little.
+
+- **Characters may differ in size.** Between two players, the longer reach of the
+  two decides. Between a player and an enemy, the enemy's does: a large player
+  model never puts itself out of an enemy's reach.
+- **It is a circle.** Players also stop that far from the character's back and
   sides, so a large value makes it harder to pass in a corridor.
-- **Leave out arms, weapons and lunges.** Those may reach the camera for a
+- **Leave out arms, legs, weapons and lunges.** Those may reach the camera for a
   moment, and break up there instead of showing their inside.
-- **Contact attacks must reach past it.** An attack lands only when its
-  `maxRange` is more than that whole distance. The engine warns of one that
-  falls short of `spacingRadius` + `0.3` when the enemy spawns, and again when
-  a script reload changes it.
+- **Contact attacks must reach past it.** An enemy's attack lands only when its
+  `maxRange` is more than the whole distance. The engine warns of one that falls
+  short of `spacingRadius` + `0.3` when the enemy spawns, and again when a script
+  reload changes it.
 - **It changes nothing else.** Hitboxes, wall collision, navigation and the
-  space between enemies stay as they are. A value below the navigation agent's
-  radius has no effect. A live enemy keeps the value it spawned with.
+  space between enemies stay as they are. A value below the capsule's radius has
+  no effect. A live enemy keeps the value it spawned
+  with; a live player takes a new one when the script reloads.
 
 ### `candidate.*` inputs
 

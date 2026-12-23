@@ -289,6 +289,7 @@ fn player_movement_descriptor() -> PlayerMovementDescriptor {
             radius: 0.4,
             half_height: 0.8,
             eye_height: 0.5,
+            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {
@@ -5779,7 +5780,8 @@ fn separation_excludes_the_chase_target_so_enemies_close_to_the_body_distance() 
             break;
         }
     }
-    let closest = postretro_physics::movement::body_spacing::min_body_distance(0.4, 0.35);
+    use postretro_physics::movement::body_spacing::{BodySize, min_body_distance};
+    let closest = min_body_distance(BodySize::player(0.4), BodySize::npc(0.35));
     assert!(closest < 0.8, "fixture: the distance is inside the band");
     assert!(
         (last - closest).abs() <= 0.01,
@@ -9540,7 +9542,7 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
 
     BehaviorGraphDescriptor {
         ai: BehaviorAiTuning {
-            spacing_radius: Some(0.75),
+            spacing_radius: Some(0.8),
             ..Default::default()
         },
         knockback: Default::default(),

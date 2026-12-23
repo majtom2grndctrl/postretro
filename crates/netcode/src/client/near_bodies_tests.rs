@@ -13,7 +13,7 @@ use postretro_sim::body_spacing::BodySnapshot;
 
 use super::ClientReplication;
 use crate::kinematic_mover::MoverTickStateTable;
-use crate::movement::body_spacing::{BodyKind, NearBodies, min_body_distance};
+use crate::movement::body_spacing::{BodyKind, BodySize, NearBodies, min_body_distance};
 use crate::predict_reconcile_harness_test_fixtures::{component, net_slot_provenance};
 use crate::replication::{ReplicableSet, produce_owned_snapshots};
 use crate::{HostCommandQueues, MovementOwners, NetworkIdAllocator};
@@ -236,7 +236,7 @@ fn a_body_goes_when_the_host_says_so() {
             .read(pawn)
             .as_slice()
             .iter()
-            .map(|near| near.body.kind)
+            .map(|near| near.body.size.kind)
             .collect();
         kinds.sort_by_key(|kind| *kind == BodyKind::Npc);
         kinds
@@ -342,7 +342,8 @@ fn a_body_that_starts_to_take_up_space_waits_to_be_drawn_there() {
 }
 
 /// The size on the wire is the live one: a teammate who crouches frees the height
-/// they no longer fill, and an NPC of another build keeps its own distance.
+/// they no longer fill, one whose reach grows takes more room, and an NPC of
+/// another build keeps its own distance.
 #[test]
 fn a_size_change_reaches_the_client() {
     let mut session = Session::new();
@@ -352,15 +353,20 @@ fn a_size_change_reaches_the_client() {
     let standing = session.read(pawn).as_slice()[0].body;
     let mut crouched = component();
     crouched.capsule.half_height *= 0.5;
+    crouched.capsule.spacing_radius = Some(0.75);
     session.host.set_component(mate, crouched).unwrap();
     session.send(12);
     let low = session.read(pawn).as_slice()[0].body;
     assert!(low.half_extent < standing.half_extent);
+    assert_eq!(low.size, standing.size.reaching(Some(0.75)));
 
     session.npc(SPOT - Vec3::X * 0.5, 0.9, 3.0);
     session.send(14);
     let wide = session.read(pawn).as_slice()[0].body;
     let offset = wide.centre - SPOT;
-    assert!(Vec2::new(offset.x, offset.z).length() < min_body_distance(0.4, wide.radius));
-    assert_eq!(wide.radius, 0.9);
+    assert!(
+        Vec2::new(offset.x, offset.z).length()
+            < min_body_distance(BodySize::player(0.4), wide.size)
+    );
+    assert_eq!(wide.size, BodySize::npc(0.9));
 }

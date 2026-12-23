@@ -260,6 +260,7 @@ fn descriptor_hit_credits_owner_and_despawns(meshless: bool) {
             radius: 0.35,
             half_height: 0.9,
             eye_height: 1.1,
+            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {

@@ -997,6 +997,7 @@ mod tests {
         let space = Some(crate::wire::WireSpacedBody {
             order: 3,
             radius: 0.35,
+            reach: 0.35,
             half_extent: 0.9,
             player: false,
         });

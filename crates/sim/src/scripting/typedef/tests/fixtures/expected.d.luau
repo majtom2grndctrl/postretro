@@ -983,7 +983,7 @@ export type BehaviorGraphDescriptor = {
   moveSpeed: number,
   --- Default radius of the ring of combat slots the engine spreads engaged agents around their target, in metres. Must be finite and > 0 when present. Attack-firing states use the named attack's `standoffDistance` when present, otherwise that action's resolved engagement radius; non-attack states use this value or the engine default.
   engagementRadius: number?,
-  --- Optional metres; finite and > 0. How far this enemy's head and chest reach from its centre while it stands and runs. Players and this enemy stop at least 0.3 m past it, or a player's capsule radius if that is larger. Set it for a hunched or bulky enemy, or a player can press into its face. Omitted, or smaller than the level's navigation agent, the navigation agent's radius applies. It changes no hitbox, collision or path. A contact attack needs a `maxRange` greater than that whole distance to land.
+  --- Optional metres; finite and > 0. How far this enemy's head and chest reach from its centre while it stands and runs. Players and this enemy stop at least 0.3 m past it, and never closer than their capsules touch. Set it for a hunched or bulky enemy, or a player can press into its face. Omitted, or smaller than the level's navigation agent, the navigation agent's radius applies. It changes no hitbox, collision or path. A contact attack needs a `maxRange` greater than that whole distance to land.
   spacingRadius: number?,
   --- Optional; default false. True keeps this archetype's NPCs out of the dormant tier: they keep full-rate AI whether or not a player can perceive them, so an unseen escort, race or scripted walker reaches its triggers on time. Costs full rate for those NPCs only. A placed NPC's `always_active` map key (0 or 1) overrides it; NPCs a spawner releases take this value. A reload moves live NPCs placed without the key.
   alwaysActive: boolean?,
@@ -1043,6 +1043,8 @@ export type CapsuleParams = {
   halfHeight: number,
   --- Camera attachment point measured upward from the capsule center in metres. Must be finite and lie in (0, halfHeight + radius].
   eyeHeight: number,
+  --- Optional metres; finite and > 0. How far this player model's head and chest reach from its centre while it stands, runs and crouch-walks. Teammates stop at least 0.3 m past the longer reach of the two, so neither camera ends up in the other's face. Omitted, or smaller than `radius`, `radius` applies. It changes no collision, nor how near enemies come.
+  spacingRadius: number?,
 }
 
 --- On-ground locomotion parameters. `maxSlope` is in degrees on the wire and converted to a cosine at materialization.

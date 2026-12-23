@@ -6,7 +6,7 @@
 use postretro_collision::EnvironmentView;
 use postretro_entities::components::agent::AgentComponent;
 use postretro_entities::components::health::HealthComponent;
-use postretro_entities::{EntityId, HealthDescriptor, Transform};
+use postretro_entities::{EntityId, EntityRegistry, HealthDescriptor, Transform};
 use postretro_foundation::PlayerMovementComponent;
 use postretro_level_format::navmesh::{NAVMESH_VERSION, NavMeshSection, NavRegion};
 use postretro_sim::agent_steering;
@@ -23,20 +23,20 @@ use super::super::replication::host_register_loaded_movers;
 use super::super::{ClientReplication, NetworkId};
 use super::*;
 use crate::collision::SKIN_DISTANCE;
-use crate::movement::body_spacing::min_body_distance;
+use crate::movement::body_spacing::{BodyKind, BodySize, min_body_distance};
 
 const PLAYER_RADIUS: f32 = 0.4;
 const NPC_RADIUS: f32 = 0.35;
+const LARGE_REACH: f32 = 0.9;
 const NPC_HEIGHT: f32 = 1.8;
 const NPC_SPEED: f32 = 3.5;
 /// Deepest a sustained press stands inside the distance, metres: where the push
 /// out balances the speed a player may press an NPC (1.5 m/s) or a teammate
 /// (3 m/s) at, and a centimetre for a body pressed at a slant.
-fn press_depth(body_radius: f32) -> f32 {
-    if body_radius == NPC_RADIUS {
-        0.05 + 0.01
-    } else {
-        0.1 + 0.01
+fn press_depth(body: BodyKind) -> f32 {
+    match body {
+        BodyKind::Npc => 0.05 + 0.01,
+        BodyKind::Player => 0.1 + 0.01,
     }
 }
 
@@ -112,7 +112,7 @@ fn open_nav() -> NavGraph {
 }
 
 /// Where the host sends its NPCs each tick.
-type Steer = Box<dyn FnMut(&mut postretro_entities::EntityRegistry, EntityId, u32)>;
+type Steer = Box<dyn FnMut(&mut EntityRegistry, EntityId, u32)>;
 
 /// A relay session whose host also steps NPCs, after the pawns as the fixed tick
 /// does, and whose client draws remotes in the engine's frame order.
@@ -159,6 +159,22 @@ fn npc(h: &mut RelayHarness, x: f32, z: f32) -> (EntityId, NetworkId) {
     h.host_registry.set_component(id, agent).unwrap();
     h.host_registry.set_component(id, health(100.0)).unwrap();
     (id, network_id)
+}
+
+/// Give a body a reach past its capsule.
+fn author_reach(registry: &mut EntityRegistry, body: EntityId, reach: f32) {
+    if let Ok(agent) = registry.get_component::<AgentComponent>(body) {
+        let mut agent = agent.clone();
+        agent.authored_spacing_radius = Some(reach);
+        registry.set_component(body, agent).unwrap();
+    } else {
+        let mut movement = registry
+            .get_component::<PlayerMovementComponent>(body)
+            .unwrap()
+            .clone();
+        movement.capsule.spacing_radius = Some(reach);
+        registry.set_component(body, movement).unwrap();
+    }
 }
 
 /// Another player's pawn: the host's own or another client's, which spacing and
@@ -327,10 +343,10 @@ fn join_and_settle(h: &mut RelayHarness) {
     }
 }
 
-fn assert_held(h: &RelayHarness, body: EntityId, body_radius: f32, what: &str) {
+fn assert_held(h: &RelayHarness, body: EntityId, size: BodySize, what: &str) {
     let distance = ground_distance(client_position(h), host_position(h, body));
-    let least = min_body_distance(PLAYER_RADIUS, body_radius);
-    let depth = press_depth(body_radius);
+    let least = min_body_distance(BodySize::player(PLAYER_RADIUS), size);
+    let depth = press_depth(size.kind);
     assert!(
         (least - depth..least + 0.01).contains(&distance),
         "{what}: stands {distance} m away, the distance is {least} m"
@@ -341,27 +357,68 @@ fn assert_held(h: &RelayHarness, body: EntityId, body_radius: f32, what: &str) {
 /// exactly what the host does, on the approach, in contact and leaving.
 #[test]
 fn walking_into_a_body_that_holds_needs_no_correction() {
-    for (what, radius) in [("npc", NPC_RADIUS), ("teammate", PLAYER_RADIUS)] {
+    // The large ones reach well past their capsules. Only the host authors it.
+    for (what, size) in [
+        ("npc", BodySize::npc(NPC_RADIUS)),
+        ("teammate", BodySize::player(PLAYER_RADIUS)),
+        (
+            "large npc",
+            BodySize::npc(NPC_RADIUS).reaching(Some(LARGE_REACH)),
+        ),
+        (
+            "large teammate",
+            BodySize::player(PLAYER_RADIUS).reaching(Some(LARGE_REACH)),
+        ),
+    ] {
+        let radius = size.radius;
         let mut h = session(steady_links(), dead_end);
         // In the corner: pressed straight at, a body against a flat wall
         // slides out along it.
         let x = CORRIDOR_HALF - radius - SKIN_DISTANCE;
         let z = WALL_Z + radius + SKIN_DISTANCE;
-        let (body, _) = if what == "npc" {
-            npc(&mut h, x, z)
-        } else {
-            teammate(&mut h, x, z)
+        let (body, _) = match size.kind {
+            BodyKind::Npc => npc(&mut h, x, z),
+            BodyKind::Player => teammate(&mut h, x, z),
         };
+        if size.reach > radius {
+            author_reach(&mut h.host_registry, body, size.reach);
+        }
         join_and_settle(&mut h);
 
         Felt::run(&mut h, 240, |_| press()).assert_none(what);
-        assert_held(&h, body, radius, what);
+        assert_held(&h, body, size, what);
         assert_eq!(client_bodies(&h).len(), 1, "{what}: pressing on the body");
 
         let mut away = press();
         away.movement.wish_dir = Vec2::new(0.0, -1.0);
         Felt::run(&mut h, 60, |_| away.clone()).assert_none(what);
     }
+}
+
+/// The client's own size counts as much: a large player predicts the distance
+/// the host holds it to from a smaller teammate.
+#[test]
+fn a_large_client_walking_into_a_smaller_teammate_needs_no_correction() {
+    let mut h = session(steady_links(), dead_end);
+    let x = CORRIDOR_HALF - PLAYER_RADIUS - SKIN_DISTANCE;
+    let z = WALL_Z + PLAYER_RADIUS + SKIN_DISTANCE;
+    let (mate, _) = teammate(&mut h, x, z);
+    join_and_settle(&mut h);
+    // Its tuning reaches the client in the payload, as the rest of the capsule.
+    author_reach(&mut h.host_registry, h.host_pawn, LARGE_REACH);
+    let own = h.client_pawn.expect("the client has armed");
+    author_reach(&mut h.client_registry, own, LARGE_REACH);
+
+    Felt::run(&mut h, 240, |_| press()).assert_none("large client");
+    let distance = ground_distance(client_position(&h), host_position(&h, mate));
+    let least = min_body_distance(
+        BodySize::player(PLAYER_RADIUS).reaching(Some(LARGE_REACH)),
+        BodySize::player(PLAYER_RADIUS),
+    );
+    assert!(
+        (least - press_depth(BodyKind::Player)..least + 0.01).contains(&distance),
+        "stands {distance} m away, the distance is {least} m"
+    );
 }
 
 /// C1 on a moving deck: a teammate carried by the lift under the client is as
@@ -403,7 +460,7 @@ fn walking_into_a_teammate_on_a_moving_deck_needs_no_correction() {
         "the deck carried them along"
     );
     felt.assert_none("pressing a teammate on a moving deck");
-    assert_held(&h, mate, PLAYER_RADIUS, "moving deck");
+    assert_held(&h, mate, BodySize::player(PLAYER_RADIUS), "moving deck");
 }
 
 /// C2: pressing an NPC that gives way, and one that walks back into the client,
@@ -530,12 +587,14 @@ fn shoving_and_being_shoved_by_a_teammate_under_lag_smooths_every_correction() {
 /// lets it, and is stopped again once the teammate is back up.
 #[test]
 fn a_body_that_stops_taking_up_space_is_walked_through() {
-    for (what, radius) in [("npc", NPC_RADIUS), ("teammate", PLAYER_RADIUS)] {
+    for (what, size) in [
+        ("npc", BodySize::npc(NPC_RADIUS)),
+        ("teammate", BodySize::player(PLAYER_RADIUS)),
+    ] {
         let mut h = session(steady_links(), floor_world);
-        let (body, _) = if what == "npc" {
-            npc(&mut h, 0.0, -3.0)
-        } else {
-            teammate(&mut h, 0.0, -3.0)
+        let (body, _) = match size.kind {
+            BodyKind::Npc => npc(&mut h, 0.0, -3.0),
+            BodyKind::Player => teammate(&mut h, 0.0, -3.0),
         };
         join_and_settle(&mut h);
         assert_eq!(client_bodies(&h).len(), 1, "{what}: in play");
@@ -558,9 +617,9 @@ fn a_body_that_stops_taking_up_space_is_walked_through() {
         for _ in 0..30 {
             h.frame(&back);
         }
-        let least = min_body_distance(PLAYER_RADIUS, radius);
+        let least = min_body_distance(BodySize::player(PLAYER_RADIUS), size);
         assert!(
-            host_position(&h, body).z - client_position(&h).z > least - press_depth(radius),
+            host_position(&h, body).z - client_position(&h).z > least - press_depth(size.kind),
             "{what}: solid again"
         );
     }
@@ -599,6 +658,6 @@ fn a_teammate_spawned_on_the_client_parts_from_it_the_same_way_on_both_peers() {
             "the client set out the other way, to {eye:?}"
         );
     }
-    assert_held(&h, mate, PLAYER_RADIUS, "parted");
+    assert_held(&h, mate, BodySize::player(PLAYER_RADIUS), "parted");
     assert!(h.position_error().unwrap() < SETTLED_PAWN_TOLERANCE_M);
 }

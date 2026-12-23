@@ -13,7 +13,10 @@ pub struct WireSpacedBody {
     /// leaves. Opaque; only comparing two of them means anything. Network ids are
     /// allotted at replication, so their order differs from the host's.
     pub order: u32,
+    /// The collision capsule's radius.
     pub radius: f32,
+    /// How far the head and chest reach from the centre; at least `radius`.
+    pub reach: f32,
     /// Centre to end cap tip.
     pub half_extent: f32,
     /// A player; otherwise an NPC.
@@ -32,7 +35,12 @@ impl RawEntityRecord {
         let placed = components
             .iter()
             .any(|payload| matches!(payload, ComponentPayload::Transform(_)));
-        if placed && sized(body.radius) && sized(body.half_extent) {
+        if placed
+            && sized(body.radius)
+            && sized(body.reach)
+            && body.reach >= body.radius
+            && sized(body.half_extent)
+        {
             Ok(Some(body))
         } else {
             Err(ValidationError::InvalidSpacedBody)
@@ -47,6 +55,7 @@ pub(super) mod tests {
     pub(in crate::wire) const BODY: WireSpacedBody = WireSpacedBody {
         order: 7,
         radius: 0.35,
+        reach: 0.75,
         half_extent: 0.9,
         player: false,
     };

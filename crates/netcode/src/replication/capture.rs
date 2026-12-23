@@ -140,9 +140,10 @@ fn taken_up_space(registry: &EntityRegistry, id: EntityId) -> Option<WireSpacedB
     Some(WireSpacedBody {
         // The id host movement orders bodies by.
         order: id.to_raw(),
-        radius: body.radius,
+        radius: body.size.radius,
+        reach: body.size.reach,
         half_extent: body.half_extent,
-        player: body.kind == BodyKind::Player,
+        player: body.size.kind == BodyKind::Player,
     })
 }
 

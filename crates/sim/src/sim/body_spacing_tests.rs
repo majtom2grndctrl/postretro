@@ -13,7 +13,7 @@ use super::tests::{remote_command, sim_command, trigger_movement, zero_movement}
 use super::*;
 use crate::ai_host::AiTickResult;
 use crate::collision::SKIN_DISTANCE;
-use crate::movement::body_spacing::min_body_distance;
+use crate::movement::body_spacing::{BodySize, min_body_distance};
 use crate::scripting_systems::hit_zones::HitZoneStore;
 
 const DT: f32 = 1.0 / 60.0;
@@ -279,10 +279,7 @@ impl Rig {
             let Some(body) = crate::body_spacing::spaced_body(&registry, id) else {
                 continue;
             };
-            // An NPC may keep players off by more than its capsule.
-            let radius = registry
-                .get_component::<AgentComponent>(id)
-                .map_or(body.radius, |agent| agent.radius);
+            let radius = body.size.radius;
             let capsule =
                 crate::collision::CollisionCapsule::new(radius, body.half_extent - radius);
             assert!(
@@ -314,11 +311,14 @@ fn flat(v: Vec3) -> Vec2 {
 }
 
 fn npc_distance() -> f32 {
-    min_body_distance(PLAYER_RADIUS, NPC_RADIUS)
+    min_body_distance(BodySize::player(PLAYER_RADIUS), BodySize::npc(NPC_RADIUS))
 }
 
 fn teammate_distance() -> f32 {
-    min_body_distance(PLAYER_RADIUS, PLAYER_RADIUS)
+    min_body_distance(
+        BodySize::player(PLAYER_RADIUS),
+        BodySize::player(PLAYER_RADIUS),
+    )
 }
 
 /// An enemy that leans past its capsule keeps players off by its authored reach,
@@ -337,7 +337,10 @@ fn an_authored_spacing_radius_sets_the_distance_and_no_collision_size() {
         assert_eq!(agent.radius, NPC_RADIUS);
         registry.set_component(npc, agent).unwrap();
     };
-    let distance = min_body_distance(PLAYER_RADIUS, REACH);
+    let distance = min_body_distance(
+        BodySize::player(PLAYER_RADIUS),
+        BodySize::npc(NPC_RADIUS).reaching(Some(REACH)),
+    );
     assert!((distance - 1.05).abs() < 1.0e-6);
 
     let mut rig = Rig::new(open_floor());
@@ -374,7 +377,50 @@ fn an_authored_spacing_radius_sets_the_distance_and_no_collision_size() {
     author(&rig, npc, 0.1);
     let registry = rig.registry.borrow();
     let body = crate::body_spacing::spaced_body(&registry, npc).unwrap();
-    assert_eq!(body.radius, NPC_RADIUS);
+    assert_eq!(body.size, BodySize::npc(NPC_RADIUS));
+}
+
+/// Teammates may come in different sizes: whoever walks, the longer reach of the
+/// two sets the distance, and neither reach changes how near an NPC comes.
+#[test]
+fn teammates_of_different_sizes_keep_the_longer_reach_apart() {
+    let author = |rig: &Rig, player: EntityId, reach: f32| {
+        let mut registry = rig.registry.borrow_mut();
+        let mut movement = registry
+            .get_component::<PlayerMovementComponent>(player)
+            .unwrap()
+            .clone();
+        movement.capsule.spacing_radius = Some(reach);
+        registry.set_component(player, movement).unwrap();
+    };
+    // Equal, then a large walker, then a large teammate.
+    for (walker_reach, still_reach, expected) in
+        [(0.45, 0.45, 0.75), (0.9, 0.45, 1.2), (0.45, 0.9, 1.2)]
+    {
+        let mut rig = Rig::new(open_floor());
+        let walker = rig.player(-3.0, 0.0);
+        let still = rig.player(0.0, 0.0);
+        author(&rig, walker, walker_reach);
+        author(&rig, still, still_reach);
+        rig.run(120, &[(walker, walk(1.0, 0.0))]);
+        let pressed = rig.distance(walker, still);
+        assert!(
+            (expected - TEAMMATE_PRESS_DEPTH..=expected).contains(&pressed),
+            "{walker_reach} m against {still_reach} m: {pressed} m"
+        );
+    }
+
+    let mut rig = Rig::new(open_floor());
+    let player = rig.player(0.0, 0.0);
+    let npc = rig.npc(-3.0, 0.0);
+    author(&rig, player, 0.9);
+    rig.chase = Some(player);
+    rig.run(240, &[]);
+    let chased = rig.distance(player, npc);
+    assert!(
+        (npc_distance() - 1.0e-3..npc_distance() + 0.1).contains(&chased),
+        "chased to {chased} m"
+    );
 }
 
 // B1. The press itself reaches a little way in, which is what moves the NPC.

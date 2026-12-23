@@ -5,7 +5,7 @@
 use glam::Vec3;
 
 use super::{AgentCapsule, CombinedCollisionWorld};
-use crate::movement::body_spacing::{BodyKind, NearBodies, SpacedBody, drop_blocked, space_motion};
+use crate::movement::body_spacing::{BodySize, NearBodies, SpacedBody, drop_blocked, space_motion};
 use crate::movement::mover_carry::apply_mover_carry;
 use postretro_foundation::GroundRef;
 
@@ -14,13 +14,13 @@ use postretro_foundation::GroundRef;
 /// and `knockback` that closes inside the distance, and returns the shove that
 /// moves the agent out from a player pressing into it: motion for this step
 /// only, for [`collide_and_slide_in_parts`](super::collide_and_slide_in_parts).
-/// `None` when no player is near enough to matter. `spacing_radius` is the body
-/// radius the distance uses, which may exceed the capsule's.
+/// `None` when no player is near enough to matter. `size` is the room the
+/// agent needs, which may exceed its capsule.
 #[allow(clippy::too_many_arguments)]
 pub fn space_from_players(
     collision: &CombinedCollisionWorld<'_>,
     capsule: &AgentCapsule,
-    spacing_radius: f32,
+    size: BodySize,
     position: Vec3,
     ground: GroundRef,
     desired: &mut Vec3,
@@ -35,9 +35,8 @@ pub fn space_from_players(
     let agent = SpacedBody {
         // A player sharing the agent's mover has already ridden it this tick.
         centre: apply_mover_carry(position, ground, collision),
-        radius: spacing_radius,
+        size,
         half_extent: shape.half_height + shape.radius,
-        kind: BodyKind::Npc,
     };
     let motion = space_motion(&agent, *desired, players.as_slice(), dt)?;
     drop_blocked(knockback, *desired - motion.own);

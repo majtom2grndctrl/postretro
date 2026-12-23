@@ -7,7 +7,7 @@ Read at `a0228ea2`.
 ## Decisions
 
 1. **Two mechanisms, one guarantee.** Spacing keeps torsos out of the camera. The dissolve covers what spacing cannot: swinging arms, held weapons, lagged remote poses, shared spawns. Neither replaces the other.
-2. **Spacing is a centre-to-centre distance on the ground plane.** `max(a + b, max(a, b) + 0.3 m)` for collision capsule radii `a` and `b`, the same from either side. At default sizes: player to NPC 0.7 m, player to player 0.5 m. NPC to NPC keeps today's separation pass.
+2. **Spacing is a centre-to-centre distance on the ground plane.** The two capsule radii added, or the longer reach plus 0.3 m, whichever is more; the same from either side. Reach defaults to the capsule's radius. At default sizes: player to NPC 0.7 m, player to player 0.5 m. NPC to NPC keeps today's separation pass.
 3. **Spacing is a velocity limit applied before the collision sweep, never a position write.** The part of a body's velocity that would take it inside the distance is removed, so it slides around. The tick overlap invariant (`movement.md` §1) then holds unchanged.
 4. **NPCs never push players.** An NPC stops at the distance. A horde can surround a player but not shove one off a ledge.
 5. **NPCs give way slowly.** A player pressing into an NPC pushes it back well below walking speed and follows at the same pace. A horde cannot lock a player in, and the target stays at the minimum distance, inside a melee swing. An NPC with its back to a wall holds.
@@ -16,7 +16,7 @@ Read at `a0228ea2`.
 8. **Who takes part.** Living NPCs and players in play. Not corpses, not `down` bodies, not bodies held in an inventory.
 9. **Bodies that start too close separate at a bounded speed**, through the sweep. Shared spawns and teleport arrivals resolve this way; telefrag stays a non-goal.
 10. **Height counts.** Bodies interact only while their vertical spans overlap. A catwalk player does not move the NPCs below. This also corrects today's NPC separation, which ignores height. No standing on heads: a body landing on another slides off.
-11. **Engine floor; an enemy may author its reach.** `behavior.spacingRadius` raises an NPC's radius for this distance alone, for a body that leans past its navigation capsule (owner, 2026-12-23, after a playtest: the mutant's face dissolved at the default). The 0.3 m stays unauthored. One function owns the distance, in `postretro-physics`; melee reach, standoffs and lunge stops read it.
+11. **Engine floor; each character authors its reach.** Teammates and monsters come in different sizes (owner, 2026-12-23), so no pair has a fixed distance. `spacingRadius`, on an NPC's `behavior` and a player's `movement.capsule`, sets the reach, for a body that leans past its capsule (after a playtest: the mutant's face dissolved at the default). It feeds this distance alone. Between a player and an NPC only the NPC's reach counts: an NPC has no camera. The 0.3 m stays unauthored. One function owns the distance, in `postretro-physics`; melee reach, standoffs and lunge stops read it.
 
 ## Invariants
 
@@ -72,7 +72,8 @@ Automated:
 - [x] C2. Walking against a moving NPC under the dev lag profile: every correction smooths, none snaps.
 - [x] C3. Replay of an unchanged history reproduces the prediction exactly.
 - [x] B8. An authored `spacingRadius` sets the distance from both sides and changes no collision size. A contact attack it puts out of reach warns.
-- [x] B9. Every humanoid dev enemy, in each looping clip, keeps its head and torso outside the dissolve band against a camera pressed into it and facing it.
+- [x] B9. Every humanoid dev character, teammate included, in each looping clip, keeps its head and torso outside the dissolve band against a camera pressed into it and facing it, from a small, a stock and a tall player's eye.
+- [x] B10. Teammates of different reaches keep the longer one apart, host and client agreeing. A player's reach changes no NPC's distance.
 
 Manual, owner:
 

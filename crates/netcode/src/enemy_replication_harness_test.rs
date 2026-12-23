@@ -1333,6 +1333,7 @@ fn host_armed_trap_pool_spawn_reaches_client() {
                     radius: 0.4,
                     half_height: 0.8,
                     eye_height: 0.5,
+                    spacing_radius: None,
                 },
                 ground: GroundParams {
                     speed: SpeedParams {

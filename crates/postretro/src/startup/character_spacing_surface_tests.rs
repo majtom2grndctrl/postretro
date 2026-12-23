@@ -1,12 +1,13 @@
-// Every dev enemy, in its own looping clips, against a player pressed into it:
-// its head and torso must draw whole. An enemy that leans past its navigation
-// capsule needs a `spacingRadius`, and this is what says so.
+// Every dev character, enemy or teammate, in its own looping clips, against a
+// player pressed into it: its head and torso must draw whole, whatever height
+// the player's eye is at. A model that leans past its capsule needs a
+// `spacingRadius`, and this is what says so.
 // See: context/lib/movement.md §6 (Body spacing)
 
 use glam::{Mat4, Vec3};
 use postretro_model::anim::{Loop, sample_clip_looped};
 use postretro_model::gltf_loader::{LoadedModel, SocketBinding, load_model};
-use postretro_physics::movement::body_spacing::{BodyKind, SpacedBody, min_body_distance};
+use postretro_physics::movement::body_spacing::{BodySize, SpacedBody, min_body_distance};
 use postretro_render_cpu::near_dissolve::NEAR_DISSOLVE_WHOLE;
 
 use super::fluids_swim_surface_tests::{dev_content, dev_manifest};
@@ -14,18 +15,20 @@ use crate::press_camera_tests::{PLAYER_RADIUS, nearest_press};
 
 /// The agent radius `prl-build` bakes for a map that sets none.
 const NAV_AGENT_RADIUS: f32 = 0.4;
-/// The dev player's eye above its feet, metres: the capsule's 1.0 m and 0.5 m.
-const EYE_HEIGHT: f32 = 1.5;
+/// Eyes above the feet, metres: a small player's, the dev player's (its
+/// capsule's 1.0 m and 0.5 m) and a tall one's.
+const EYE_HEIGHTS: [f32; 3] = [1.1, 1.5, 1.9];
 const ASPECT: f32 = 16.0 / 9.0;
 /// Clip time between sampled poses, seconds.
 const POSE_STEP: f32 = 0.1;
 
-/// Which joints belong to an arm: everything under the upper arm, two joints
-/// above each hand socket. A swinging arm may reach the camera; that is what
-/// the dissolve is for.
-fn arm_joints(model: &LoadedModel) -> Vec<bool> {
+/// Which joints belong to a limb: everything under an upper arm, two joints
+/// above each hand socket, and everything under the hips but the spine. A
+/// swinging arm or knee may reach the camera; that is what the dissolve is for.
+fn limb_joints(model: &LoadedModel) -> Vec<bool> {
     let joints = &model.skeleton.joints;
-    let mut arm = vec![false; joints.len()];
+    let mut limb = vec![false; joints.len()];
+    let mut spine = vec![false; joints.len()];
     for socket in ["hand_l", "hand_r"] {
         let Some(&SocketBinding::SkinnedJoint(hand)) = model.sockets.get(socket) else {
             panic!("`{socket}` binds to no joint");
@@ -34,18 +37,34 @@ fn arm_joints(model: &LoadedModel) -> Vec<bool> {
             .parent
             .and_then(|forearm| joints[forearm].parent)
             .expect("an upper arm above the hand");
-        arm[upper] = true;
+        limb[upper] = true;
+        let mut above = Some(upper);
+        while let Some(joint) = above {
+            spine[joint] = true;
+            above = joints[joint].parent;
+        }
+    }
+    // The hips are the first joint down the spine that branches.
+    let children = |of: usize| (0..joints.len()).filter(move |&j| joints[j].parent == Some(of));
+    let hips = (0..joints.len())
+        .find(|&joint| spine[joint] && children(joint).count() > 1)
+        .expect("legs and a spine");
+    let legs: Vec<usize> = children(hips).filter(|&child| !spine[child]).collect();
+    assert_eq!(legs.len(), 2, "two legs under the hips");
+    for leg in legs {
+        limb[leg] = true;
     }
     // Joints are stored parent first.
     for index in 0..joints.len() {
-        arm[index] |= joints[index].parent.is_some_and(|parent| arm[parent]);
+        limb[index] |= joints[index].parent.is_some_and(|parent| limb[parent]);
     }
-    arm
+    limb
 }
 
 /// The view depth of the nearest head or torso vertex on screen for a camera
 /// `distance` from the model's centre, facing it from any side, level or 30° up
-/// or down. A camera turned aside brings it nearer the view plane. `None` when no such vertex is on screen.
+/// or down. A camera turned aside brings it nearer the view plane. `None` when no
+/// such vertex is on screen.
 fn nearest_drawn_depth(body: &[Vec3], distance: f32) -> Option<f32> {
     let half_width = (crate::camera::HFOV / 2.0).tan();
     let half_height = half_width / ASPECT;
@@ -53,8 +72,11 @@ fn nearest_drawn_depth(body: &[Vec3], distance: f32) -> Option<f32> {
     for side in 0..24 {
         let (sin, cos) = (side as f32 * std::f32::consts::TAU / 24.0).sin_cos();
         let outward = Vec3::new(sin, 0.0, cos);
-        let eye = outward * distance + Vec3::Y * EYE_HEIGHT;
-        for pitch in [-30.0_f32, 0.0, 30.0] {
+        let views = EYE_HEIGHTS
+            .into_iter()
+            .flat_map(|height| [-30.0_f32, 0.0, 30.0].map(|pitch| (height, pitch)));
+        for (height, pitch) in views {
+            let eye = outward * distance + Vec3::Y * height;
             let (rise, level) = pitch.to_radians().sin_cos();
             let forward = Vec3::Y * rise - outward * level;
             let right = forward.cross(Vec3::Y).normalize();
@@ -76,12 +98,19 @@ fn nearest_drawn_depth(body: &[Vec3], distance: f32) -> Option<f32> {
 }
 
 #[test]
-fn a_player_pressed_into_any_dev_enemy_sees_its_head_and_torso_whole() {
+fn a_player_pressed_into_any_dev_character_sees_its_head_and_torso_whole() {
     let manifest = dev_manifest();
     let mut measured = Vec::new();
     let mut failures = Vec::new();
     for entity in &manifest.entities {
-        let (Some(behavior), Some(mesh)) = (&entity.behavior, &entity.mesh) else {
+        let Some(mesh) = &entity.mesh else {
+            continue;
+        };
+        let size = if let Some(behavior) = &entity.behavior {
+            BodySize::npc(NAV_AGENT_RADIUS).reaching(behavior.ai.spacing_radius)
+        } else if let Some(movement) = &entity.movement {
+            BodySize::player(movement.capsule.radius).reaching(movement.capsule.spacing_radius)
+        } else {
             continue;
         };
         let name = entity.canonical_name.as_deref().unwrap_or("<unnamed>");
@@ -90,20 +119,17 @@ fn a_player_pressed_into_any_dev_enemy_sees_its_head_and_torso_whole() {
         if !model.sockets.contains_key("hand_l") || !model.sockets.contains_key("hand_r") {
             continue;
         }
-        let spacing = behavior.ai.spacing_radius.unwrap_or(0.0);
-        let radius = spacing.max(NAV_AGENT_RADIUS);
         let distance = nearest_press(SpacedBody {
             centre: Vec3::new(3.0, 1.0, 0.0),
-            radius,
+            size,
             half_extent: 0.9,
-            kind: BodyKind::Npc,
         });
         assert!(
-            distance <= min_body_distance(PLAYER_RADIUS, radius),
+            distance <= min_body_distance(BodySize::player(PLAYER_RADIUS), size),
             "{name}: the player never pressed in, {distance} m"
         );
 
-        let arm = arm_joints(&model);
+        let limb = limb_joints(&model);
         let mut clips: Vec<&str> = mesh
             .animations
             .values()
@@ -133,7 +159,7 @@ fn a_player_pressed_into_any_dev_enemy_sees_its_head_and_torso_whole() {
                     .iter()
                     .filter(|vertex| {
                         let heaviest = (0..4).max_by_key(|&slot| vertex.weights[slot]).unwrap();
-                        !arm[usize::from(vertex.joints[heaviest])]
+                        !limb[usize::from(vertex.joints[heaviest])]
                     })
                     .map(|vertex| {
                         let rest = Vec3::from(vertex.position);
@@ -150,7 +176,7 @@ fn a_player_pressed_into_any_dev_enemy_sees_its_head_and_torso_whole() {
                     nearest.min(nearest_drawn_depth(&body, distance).unwrap_or(f32::INFINITY));
             }
             assert!(nearest.is_finite(), "{name} `{clip_name}`: never on screen");
-            println!("[EnemySpacing] {name} `{clip_name}`: {nearest:.3} m at {distance:.3} m");
+            println!("[CharacterSpacing] {name} `{clip_name}`: {nearest:.3} m at {distance:.3} m");
             if nearest < NEAR_DISSOLVE_WHOLE {
                 failures.push(format!(
                     "`{name}` in `{clip_name}`: head or torso {nearest:.3} m from a camera \
@@ -161,6 +187,7 @@ fn a_player_pressed_into_any_dev_enemy_sees_its_head_and_torso_whole() {
         measured.push(name.to_string());
     }
     for name in [
+        "player",
         "reference_enemy",
         "cannon_brute",
         "shadow_hunter",

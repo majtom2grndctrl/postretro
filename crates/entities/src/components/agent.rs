@@ -126,8 +126,8 @@ pub struct AgentComponent {
     /// the navmesh was eroded for.
     pub step_height: f32,
     /// Authored reach of the head and chest from the centre, in world units, for
-    /// the distance the agent and players keep. Never a collision size; read it
-    /// through [`Self::spacing_radius`].
+    /// the distance the agent and players keep. Never a collision size. `None`,
+    /// or less than `radius`, is `radius`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub authored_spacing_radius: Option<f32>,
     /// The archetype's base top horizontal speed, in world-units/sec. Passed
@@ -386,13 +386,6 @@ impl AgentComponent {
     /// fits the walkable surface.
     pub fn from_nav_params(params: &NavAgentParams, move_speed: f32) -> Self {
         Self::new(params.radius, params.height, params.step_height, move_speed)
-    }
-
-    /// The radius body spacing keeps players away by: the authored reach, never
-    /// less than the collision capsule.
-    pub fn spacing_radius(&self) -> f32 {
-        self.authored_spacing_radius
-            .map_or(self.radius, |radius| radius.max(self.radius))
     }
 
     /// Collision-capsule center-to-cylinder-endpoint span, excluding the

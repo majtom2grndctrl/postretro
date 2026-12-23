@@ -6,15 +6,15 @@
 use glam::Vec3;
 use postretro_foundation::PlayerMovementComponent;
 use postretro_physics::collision::{CollisionWorld, SKIN_DISTANCE};
-use postretro_physics::movement::body_spacing::{BodyKind, NearBodies, SpacedBody};
+use postretro_physics::movement::body_spacing::{BodySize, NearBodies, SpacedBody};
 use postretro_physics::movement::{MovementInput, tick_with_immersion_and_armed};
 use postretro_render_cpu::near_dissolve::NEAR_DISSOLVE_WHOLE;
 
 pub(crate) const PLAYER_RADIUS: f32 = 0.2;
 const NPC_RADIUS: f32 = 0.35;
 /// How far a mesh reaches ahead of its capsule centre at rest, metres, measured
-/// upright: the player rigs, and an NPC as deep as its capsule. Enemies that
-/// lean are measured in their own clips (`enemy_spacing_surface_tests`).
+/// upright: the player rigs, and an NPC as deep as its capsule. Models that
+/// lean are measured in their own clips (`character_spacing_surface_tests`).
 const PLAYER_TORSO_DEPTH: f32 = 0.19;
 const NPC_TORSO_DEPTH: f32 = 0.36;
 
@@ -51,9 +51,8 @@ pub(crate) fn nearest_press(other: SpacedBody) -> f32 {
     for _ in 0..120 {
         let reader = SpacedBody {
             centre: position,
-            radius: PLAYER_RADIUS,
+            size: BodySize::player(PLAYER_RADIUS),
             half_extent,
-            kind: BodyKind::Player,
         };
         let bodies = NearBodies::nearest(0, &reader, [(1, other)]);
         (position, _, _) = tick_with_immersion_and_armed(
@@ -73,21 +72,20 @@ pub(crate) fn nearest_press(other: SpacedBody) -> f32 {
 
 #[test]
 fn a_camera_pressed_into_a_body_stays_outside_its_dissolve_band() {
-    for (kind, radius, torso) in [
-        (BodyKind::Npc, NPC_RADIUS, NPC_TORSO_DEPTH),
-        (BodyKind::Player, PLAYER_RADIUS, PLAYER_TORSO_DEPTH),
+    for (size, torso) in [
+        (BodySize::npc(NPC_RADIUS), NPC_TORSO_DEPTH),
+        (BodySize::player(PLAYER_RADIUS), PLAYER_TORSO_DEPTH),
     ] {
         let nearest = nearest_press(SpacedBody {
             centre: Vec3::new(2.0, 1.0, 0.0),
-            radius,
+            size,
             half_extent: 0.9,
-            kind,
         });
-        assert!(nearest < 1.0, "{kind:?}: never reached, at {nearest} m");
+        assert!(nearest < 1.0, "{size:?}: never reached, at {nearest} m");
         let depth = nearest - torso;
         assert!(
             depth >= NEAR_DISSOLVE_WHOLE,
-            "{kind:?}: a torso {depth} m from the camera dissolves"
+            "{size:?}: a torso {depth} m from the camera dissolves"
         );
     }
 }

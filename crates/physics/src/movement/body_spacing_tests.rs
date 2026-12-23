@@ -12,7 +12,7 @@ use super::agent_motion::{
     AgentCapsule, SlideResult, collide_and_slide_in_parts, space_from_players,
 };
 use super::body_spacing::{
-    BodyKind, MAX_NEAR_BODIES, NearBodies, NearBody, SpacedBody, min_body_distance, space_motion,
+    BodySize, MAX_NEAR_BODIES, NearBodies, NearBody, SpacedBody, min_body_distance, space_motion,
 };
 use super::environment_tests::{descriptor, idle_input};
 use super::overlap_tests::{Geometry, rest_y, toward_x, walk};
@@ -34,18 +34,16 @@ fn slim() -> PlayerMovementDescriptor {
 fn player_at(centre: Vec3) -> SpacedBody {
     SpacedBody {
         centre,
-        radius: 0.2,
+        size: BodySize::player(0.2),
         half_extent: 1.0,
-        kind: BodyKind::Player,
     }
 }
 
 fn npc_at(centre: Vec3) -> SpacedBody {
     SpacedBody {
         centre,
-        radius: 0.35,
+        size: BodySize::npc(0.35),
         half_extent: 0.9,
-        kind: BodyKind::Npc,
     }
 }
 
@@ -109,8 +107,38 @@ fn min_distance_is_symmetric_and_keeps_a_camera_clear_of_the_wider_body() {
         // overlap.
         (0.5, 0.6, 1.1),
     ] {
+        let (a, b) = (BodySize::player(a), BodySize::npc(b));
         assert!((min_body_distance(a, b) - expected).abs() < 1.0e-6);
         assert_eq!(min_body_distance(a, b), min_body_distance(b, a));
+    }
+}
+
+#[test]
+fn a_reach_clears_the_camera_that_sees_it_and_never_adds_to_another() {
+    let player = |reach| BodySize::player(0.2).reaching(Some(reach));
+    let npc = |reach| BodySize::npc(0.4).reaching(Some(reach));
+    for (a, b, expected) in [
+        // Teammates of one size, then of two: the longer reach decides alone.
+        (player(0.45), player(0.45), 0.75),
+        (player(0.45), player(0.9), 1.2),
+        (BodySize::player(0.2), player(0.9), 1.2),
+        // The NPC's reach decides, however large the player's model is.
+        (player(0.45), npc(0.75), 1.05),
+        (player(0.9), npc(0.75), 1.05),
+        (player(0.9), BodySize::npc(0.4), 0.7),
+        // A small NPC comes as near as the capsules and its own reach allow.
+        (BodySize::player(0.4), BodySize::npc(0.2), 0.6),
+        // Inside the capsule, a reach changes nothing.
+        (player(0.1), npc(0.1), 0.7),
+        // Wide capsules still never overlap.
+        (BodySize::player(0.8).reaching(Some(0.9)), npc(0.75), 1.2),
+    ] {
+        let distance = min_body_distance(a, b);
+        assert!(
+            (distance - expected).abs() < 1.0e-6,
+            "{a:?}, {b:?}: {distance}"
+        );
+        assert_eq!(distance, min_body_distance(b, a));
     }
 }
 
@@ -169,7 +197,7 @@ fn nearest_breaks_a_full_tie_by_id_whatever_order_bodies_arrive_in() {
 #[test]
 fn a_body_walks_past_just_outside_the_distance_unhindered() {
     let reader = player_at(Vec3::ZERO);
-    let clear = min_body_distance(0.2, 0.35) + 0.01;
+    let clear = min_body_distance(BodySize::player(0.2), BodySize::npc(0.35)) + 0.01;
     for ahead in [-0.3, 0.0, 0.05, 0.3, 1.0] {
         let bodies = near(&reader, &[npc_at(Vec3::new(ahead, 0.0, clear))]);
         assert_eq!(
@@ -210,7 +238,7 @@ fn several_bodies_on_one_side_shove_no_faster_than_the_nearest_alone() {
 #[test]
 fn an_npc_between_two_players_is_never_shoved_into_the_second() {
     let npc = npc_at(Vec3::ZERO);
-    let reach = min_body_distance(0.2, 0.35);
+    let reach = min_body_distance(BodySize::player(0.2), BodySize::npc(0.35));
     let pressing = player_at(Vec3::new(-reach + 0.05, 0.0, 0.0));
     let still = player_at(Vec3::new(reach, 0.0, 0.0));
     let motion = space_motion(
@@ -285,7 +313,7 @@ fn a_knockback_and_a_current_into_a_body_stop_there_without_a_rebound() {
         assert!(component.velocity.x > -1.0e-3, "{:?}", component.velocity);
     }
     let gap = npc.centre.x - furthest;
-    let distance = min_body_distance(0.2, 0.35);
+    let distance = min_body_distance(BodySize::player(0.2), BodySize::npc(0.35));
     assert!((distance - 0.05..distance + 0.05).contains(&gap), "{gap} m");
 }
 
@@ -406,7 +434,7 @@ fn shoved_npc(
         let shove = space_from_players(
             collision,
             &capsule,
-            capsule.radius,
+            BodySize::npc(capsule.radius),
             at.position,
             at.ground,
             &mut desired,

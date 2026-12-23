@@ -11,15 +11,29 @@ use crate::render::gpu_create::GpuCreate;
 use crate::render::{GpuBuffer, GpuDevice};
 
 /// One block's bytes: the most one staged copy carries.
-pub(in crate::render) const STAGING_BLOCK_BYTES: u64 = 4 * 1024 * 1024;
+pub(super) const STAGING_BLOCK_BYTES: u64 = 4 * 1024 * 1024;
 /// Blocks in the set: the whole of it is 32 MiB, never more.
-pub(in crate::render) const STAGING_BLOCKS: usize = 8;
+pub(super) const STAGING_BLOCKS: usize = 8;
 
 /// How long a wait for a block sleeps between polls.
 const RETURN_POLL: Duration = Duration::from_micros(200);
 /// How long a wait for a block lasts before the job fails: past any copy's
 /// time, so only a GPU that stopped answering reaches it.
 const RETURN_LIMIT: Duration = Duration::from_secs(10);
+/// The most one poll and its sleep count against the limit. A machine asleep
+/// mid-wait wakes to one long step, which says nothing of the GPU.
+const RETURN_STEP_LIMIT: Duration = Duration::from_millis(100);
+
+/// What is left of one wait.
+struct Patience(Duration);
+
+impl Patience {
+    /// Count `step` of waiting, and say whether the wait may go on.
+    fn outlasts(&mut self, step: Duration) -> bool {
+        self.0 = self.0.saturating_sub(step.min(RETURN_STEP_LIMIT));
+        !self.0.is_zero()
+    }
+}
 
 struct Block {
     buffer: GpuBuffer,
@@ -204,7 +218,8 @@ impl StagingBlocks {
     /// an error, never a hang; a lost device's poll panics into the job's
     /// `catch_unwind`.
     pub(super) fn wait_for_return(&mut self, device: &GpuDevice) -> Result<(), String> {
-        let started = Instant::now();
+        let mut patience = Patience(self.return_limit);
+        let mut last = Instant::now();
         loop {
             device
                 .poll(wgpu::PollType::Poll)
@@ -213,7 +228,8 @@ impl StagingBlocks {
             if !self.free.is_empty() || self.held() < STAGING_BLOCKS {
                 return Ok(());
             }
-            if started.elapsed() >= self.return_limit {
+            let now = Instant::now();
+            if !patience.outlasts(now - std::mem::replace(&mut last, now)) {
                 return Err(format!(
                     "no staging block came back within {:?}",
                     self.return_limit
@@ -274,5 +290,21 @@ impl StagingBlocks {
                 block.state = Arc::new(AtomicU8::new(MAPPING));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Regression: a machine asleep mid-wait failed a healthy load on waking.
+    #[test]
+    fn a_wait_survives_one_long_step_and_ends_after_enough_short_ones() {
+        let mut patience = Patience(RETURN_LIMIT);
+        assert!(patience.outlasts(Duration::from_secs(3600)));
+        let steps = (1..)
+            .find(|_| !patience.outlasts(RETURN_STEP_LIMIT))
+            .unwrap();
+        assert_eq!(steps, 99, "the long step counted as one");
     }
 }

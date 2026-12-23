@@ -16,7 +16,7 @@ pub struct UploadWriteLedger {
 /// A reading of an [`UploadWriteLedger`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct UploadWrites {
-    /// Bytes the writer staged on the queue.
+    /// Bytes the writer staged, and bytes of new pools it zeroed.
     pub staged_bytes: u64,
     /// Bytes an upload-thread submit carried.
     pub submitted_bytes: u64,
@@ -25,7 +25,7 @@ pub struct UploadWrites {
 }
 
 impl UploadWrites {
-    /// Bytes staged on the queue and not yet submitted by the upload thread.
+    /// Bytes staged or zeroed and not yet submitted by the upload thread.
     pub fn unsubmitted_bytes(&self) -> u64 {
         self.staged_bytes - self.submitted_bytes
     }

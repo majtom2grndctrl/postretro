@@ -19,6 +19,44 @@ fn upload_method(name: &str) -> bool {
     )
 }
 
+/// The upload method `path` names through its type. A bare name is a local
+/// function, whose own body the scan covers.
+fn upload_path(path: &syn::Path) -> Option<String> {
+    let method = path.segments.last()?.ident.to_string();
+    (path.segments.len() >= 2 && upload_method(&method)).then_some(method)
+}
+
+/// The mechanism [`maps_staging_at_creation`] finds.
+const MAPPED_STAGING: &str = "staging mapped at creation";
+
+/// Whether `expr` describes a buffer a copy may read, mapped from its start:
+/// staging that asks for no `MAP_WRITE`.
+fn maps_staging_at_creation(expr: &syn::ExprStruct) -> bool {
+    /// Whether a usage expression names `COPY_SRC` anywhere in it.
+    #[derive(Default)]
+    struct CopySource(bool);
+    impl Visit<'_> for CopySource {
+        fn visit_ident(&mut self, ident: &proc_macro2::Ident) {
+            self.0 |= ident == "COPY_SRC";
+        }
+    }
+    let field = |name: &str| {
+        expr.fields
+            .iter()
+            .find(|field| matches!(&field.member, syn::Member::Named(member) if member == name))
+            .map(|field| &field.expr)
+    };
+    let mapped = field("mapped_at_creation").is_some_and(|value| {
+        !matches!(value, Expr::Lit(syn::ExprLit { lit: syn::Lit::Bool(mapped), .. }) if !mapped.value)
+    });
+    mapped
+        && field("usage").is_some_and(|usage| {
+            let mut source = CopySource::default();
+            source.visit_expr(usage);
+            source.0
+        })
+}
+
 pub(super) fn expression_attrs(expr: &Expr) -> &[Attribute] {
     match expr {
         Expr::Array(e) => &e.attrs,
@@ -585,27 +623,36 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
         visit::visit_expr_method_call(self, expr);
     }
     fn visit_expr_call(&mut self, expr: &'ast syn::ExprCall) {
-        if let Expr::Path(path) = expr.func.as_ref() {
-            let segments: Vec<_> = path.path.segments.iter().collect();
-            if segments.len() >= 2 {
-                let method = segments.last().unwrap().ident.to_string();
-                if upload_method(&method) {
-                    self.sites.push(Site {
-                        path: self.path.into(),
-                        line: expr.span().start().line,
-                        owner: self.owner.clone(),
-                        function: self.function.clone(),
-                        method,
-                        receiver: expr
-                            .args
-                            .first()
-                            .map(|arg| self.expression_receiver(arg))
-                            .unwrap_or(Receiver::Unknown),
-                    });
-                }
+        // The first argument names the receiver a call's path may leave out;
+        // `visit_path` reports the path of any other expression.
+        if let Expr::Path(path) = expr.func.as_ref()
+            && let Some(method) = upload_path(&path.path)
+        {
+            self.sites.push(Site {
+                path: self.path.into(),
+                line: expr.span().start().line,
+                owner: self.owner.clone(),
+                function: self.function.clone(),
+                method,
+                receiver: expr
+                    .args
+                    .first()
+                    .map(|arg| self.expression_receiver(arg))
+                    .unwrap_or(Receiver::Unknown),
+            });
+            for argument in &expr.args {
+                self.visit_expr(argument);
             }
+            return;
         }
         visit::visit_expr_call(self, expr);
+    }
+    fn visit_expr_struct(&mut self, expr: &'ast syn::ExprStruct) {
+        if maps_staging_at_creation(expr) {
+            self.mechanisms
+                .push((MAPPED_STAGING.into(), expr.span().start().line));
+        }
+        visit::visit_expr_struct(self, expr);
     }
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
         // Macros cannot hide untyped GPU operations from the gate. Token trees
@@ -653,13 +700,31 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
                     .push((segment.ident.to_string(), segment.span().start().line));
             }
         }
+        // A method taken as a value: the type it is taken from is the receiver
+        // of whatever later calls it.
+        if let Some(method) = upload_path(path) {
+            let from = &path.segments[path.segments.len() - 2].ident;
+            let receiver = if from == "Self" {
+                named(&self.owner)
+            } else {
+                named(&from.to_string())
+            };
+            self.sites.push(Site {
+                path: self.path.into(),
+                line: path.span().start().line,
+                owner: self.owner.clone(),
+                function: self.function.clone(),
+                method,
+                receiver,
+            });
+        }
         visit::visit_path(self, path);
     }
 }
 
 /// The only files that map staging: the frame's pool, and the upload thread's
 /// fixed set of blocks.
-const STAGING_OWNERS: [&str; 2] = [
+pub(super) const STAGING_OWNERS: [&str; 2] = [
     "render/uploads/staging_pool.rs",
     "render/upload_writes/staging_blocks.rs",
 ];

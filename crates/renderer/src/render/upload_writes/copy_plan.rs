@@ -36,21 +36,25 @@ pub(super) struct Piece {
 }
 
 impl WriteShape {
-    /// `size` texels of `format`; `None` for a write of nothing, or a format
-    /// no copy takes.
+    /// `size` texels of `format`; `None` for a write of nothing. A format and
+    /// aspect no copy takes is refused.
     pub(super) fn of(
         format: wgpu::TextureFormat,
         aspect: wgpu::TextureAspect,
         size: wgpu::Extent3d,
-    ) -> Option<Self> {
+    ) -> Result<Option<Self>, String> {
+        if size.width == 0 || size.height == 0 || size.depth_or_array_layers == 0 {
+            return Ok(None);
+        }
         let (block_width, block_height) = format.block_dimensions();
-        let block_bytes = format.block_copy_size(Some(aspect))?;
-        let shape = Self {
+        let block_bytes = format
+            .block_copy_size(Some(aspect))
+            .ok_or_else(|| format!("no texture write reaches {aspect:?} of {format:?}"))?;
+        Ok(Some(Self {
             row_bytes: u64::from(size.width.div_ceil(block_width)) * u64::from(block_bytes),
             rows: size.height.div_ceil(block_height),
             images: size.depth_or_array_layers,
-        };
-        (shape.row_bytes > 0 && shape.rows > 0 && shape.images > 0).then_some(shape)
+        }))
     }
 
     /// Bytes from one staged row to the next.
@@ -90,7 +94,9 @@ impl WriteShape {
 
     /// Bytes the caller must hold for the write to read, from the start.
     pub(super) fn source_bytes(&self, source: SourceLayout) -> u64 {
-        source.row_start(self.images - 1, self.rows - 1) + self.row_bytes
+        source
+            .row_start(self.images - 1, self.rows - 1)
+            .saturating_add(self.row_bytes)
     }
 
     /// `piece`'s runs: each one's offset in its staged bytes, and the
@@ -119,20 +125,51 @@ impl WriteShape {
 }
 
 impl SourceLayout {
-    /// `layout`, its row and image strides tight where it names none, as
-    /// `Queue::write_texture` reads it.
-    pub(super) fn of(layout: &wgpu::TexelCopyBufferLayout, shape: WriteShape) -> Self {
-        Self {
+    /// `layout`, held to `Queue::write_texture`'s rules, which staging would
+    /// otherwise pass over: a stride is never under what it steps past, and
+    /// only a write of one row, or of one image, may leave its stride out.
+    pub(super) fn of(
+        layout: &wgpu::TexelCopyBufferLayout,
+        shape: WriteShape,
+    ) -> Result<Self, String> {
+        let bytes_per_row = match layout.bytes_per_row.map(u64::from) {
+            Some(stride) if stride < shape.row_bytes => {
+                return Err(format!(
+                    "a texture write's {stride} bytes per row are under its {}-byte rows",
+                    shape.row_bytes
+                ));
+            }
+            Some(stride) => stride,
+            None if shape.rows > 1 || shape.images > 1 => {
+                return Err("a texture write of several rows names no bytes per row".into());
+            }
+            None => shape.row_bytes,
+        };
+        let rows_per_image = match layout.rows_per_image {
+            Some(stride) if stride < shape.rows => {
+                return Err(format!(
+                    "a texture write's {stride} rows per image are under its {} rows",
+                    shape.rows
+                ));
+            }
+            Some(stride) => stride,
+            None if shape.images > 1 => {
+                return Err("a texture write of several images names no rows per image".into());
+            }
+            None => shape.rows,
+        };
+        Ok(Self {
             offset: layout.offset,
-            bytes_per_row: layout.bytes_per_row.map_or(shape.row_bytes, u64::from),
-            rows_per_image: layout.rows_per_image.unwrap_or(shape.rows),
-        }
+            bytes_per_row,
+            rows_per_image,
+        })
     }
 
     fn row_start(&self, image: u32, row: u32) -> u64 {
-        self.offset
-            + (u64::from(image) * u64::from(self.rows_per_image) + u64::from(row))
-                * self.bytes_per_row
+        // Saturating: strides past any source then fail the size check.
+        (u64::from(image) * u64::from(self.rows_per_image) + u64::from(row))
+            .saturating_mul(self.bytes_per_row)
+            .saturating_add(self.offset)
     }
 }
 
@@ -216,14 +253,100 @@ mod tests {
         let bc6h = wgpu::TextureFormat::Bc6hRgbUfloat;
         assert_eq!(
             WriteShape::of(bc6h, all, extent(64, 12, 2)),
-            Some(shape(256, 3, 2))
+            Ok(Some(shape(256, 3, 2)))
         );
         // A mip below a block is written at its physical size: one block.
         assert_eq!(
             WriteShape::of(bc6h, all, extent(4, 4, 1)),
-            Some(shape(16, 1, 1))
+            Ok(Some(shape(16, 1, 1)))
         );
-        assert_eq!(WriteShape::of(bc6h, all, extent(4, 0, 1)), None);
+    }
+
+    fn layout(
+        bytes_per_row: impl Into<Option<u32>>,
+        rows_per_image: impl Into<Option<u32>>,
+    ) -> wgpu::TexelCopyBufferLayout {
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: bytes_per_row.into(),
+            rows_per_image: rows_per_image.into(),
+        }
+    }
+
+    fn assert_refused<T: std::fmt::Debug>(result: Result<T, String>, reason: &str) {
+        let error = result.expect_err(reason);
+        assert!(error.contains(reason), "{error}");
+    }
+
+    #[test]
+    fn a_row_stride_under_the_dense_row_is_refused() {
+        let shape = shape(16, 1, 1);
+        assert_refused(SourceLayout::of(&layout(15, 1), shape), "bytes per row");
+        assert!(SourceLayout::of(&layout(16, 1), shape).is_ok());
+    }
+
+    #[test]
+    fn an_image_stride_under_the_dense_image_is_refused() {
+        let shape = shape(16, 4, 1);
+        assert_refused(SourceLayout::of(&layout(16, 3), shape), "rows per image");
+        assert!(SourceLayout::of(&layout(16, 4), shape).is_ok());
+    }
+
+    #[test]
+    fn a_missing_row_stride_is_refused_past_one_row() {
+        let missing = layout(None, 1);
+        for several in [shape(16, 2, 1), shape(16, 1, 2)] {
+            let named = wgpu::TexelCopyBufferLayout {
+                rows_per_image: Some(several.rows),
+                ..missing
+            };
+            assert_refused(SourceLayout::of(&named, several), "names no bytes per row");
+        }
+        let one = SourceLayout::of(&missing, shape(16, 1, 1)).unwrap();
+        assert_eq!(one.bytes_per_row, 16, "one row needs none");
+    }
+
+    #[test]
+    fn a_missing_image_stride_is_refused_past_one_image() {
+        let missing = layout(16, None);
+        assert_refused(
+            SourceLayout::of(&missing, shape(16, 4, 2)),
+            "names no rows per image",
+        );
+        let one = SourceLayout::of(&missing, shape(16, 4, 1)).unwrap();
+        assert_eq!(one.rows_per_image, 4, "one image needs none");
+    }
+
+    #[test]
+    fn an_aspect_no_copy_takes_is_refused_and_an_empty_write_is_not() {
+        let depth = wgpu::TextureFormat::Depth24Plus;
+        let of = |format, aspect, width| {
+            let size = wgpu::Extent3d {
+                width,
+                height: 1,
+                depth_or_array_layers: 1,
+            };
+            WriteShape::of(format, aspect, size)
+        };
+        assert_refused(
+            of(depth, wgpu::TextureAspect::DepthOnly, 4),
+            "no texture write reaches",
+        );
+        let colour = wgpu::TextureFormat::R8Unorm;
+        assert_eq!(
+            of(colour, wgpu::TextureAspect::All, 4),
+            Ok(Some(shape(4, 1, 1)))
+        );
+        for format in [depth, colour] {
+            assert_eq!(of(format, wgpu::TextureAspect::DepthOnly, 0), Ok(None));
+        }
+    }
+
+    #[test]
+    fn strides_past_every_source_ask_for_more_bytes_than_any_holds() {
+        let shape = shape(16, 2, u32::MAX);
+        let source = SourceLayout::of(&layout(u32::MAX, u32::MAX), shape).unwrap();
+        assert_eq!(shape.source_bytes(source), u64::MAX);
     }
 
     #[test]

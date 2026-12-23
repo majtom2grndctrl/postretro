@@ -42,8 +42,20 @@ pub(crate) trait QueueWrites {
     fn zero_new_buffer(&self, _buffer: &wgpu::Buffer, _range: Range<u64>) {}
 }
 
+/// The raw queue holds a lock every submit takes, and an upload job's writes
+/// through it would skip the metering: the upload thread has its own writer.
+#[cfg(debug_assertions)]
+fn assert_off_the_upload_thread() {
+    assert!(
+        !super::upload_writes::installed_on_this_thread(),
+        "the upload thread writes through its own writer, never the raw queue"
+    );
+}
+
 impl QueueWrites for wgpu::Queue {
     fn write_buffer(&self, buffer: &wgpu::Buffer, offset: wgpu::BufferAddress, data: &[u8]) {
+        #[cfg(debug_assertions)]
+        assert_off_the_upload_thread();
         wgpu::Queue::write_buffer(self, buffer, offset, data);
     }
 
@@ -54,6 +66,8 @@ impl QueueWrites for wgpu::Queue {
         data_layout: wgpu::TexelCopyBufferLayout,
         size: wgpu::Extent3d,
     ) {
+        #[cfg(debug_assertions)]
+        assert_off_the_upload_thread();
         wgpu::Queue::write_texture(self, texture, data, data_layout, size);
     }
 

@@ -94,7 +94,7 @@ pub(in crate::render) fn no_extras() -> GeometryExtras<'static> {
     }
 }
 
-fn rest() -> GeometryRest {
+pub(in crate::render) fn rest() -> GeometryRest {
     GeometryRest {
         gpu_lighting_payloads: Default::default(),
         sh_plan: None,

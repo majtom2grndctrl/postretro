@@ -306,7 +306,7 @@ impl StreamingGpuPools {
 #[cfg(test)]
 impl StreamingGpuPools {
     /// Every texture and buffer creation leaves unwritten that the first
-    /// drain or compose binds, the few-KB grid records and span list aside.
+    /// drain or compose binds.
     fn unwritten_at_creation(&self) -> (Vec<wgpu::Texture>, Vec<wgpu::Buffer>) {
         let textures = self
             .dense_textures()
@@ -317,8 +317,14 @@ impl StreamingGpuPools {
             .into_iter()
             .filter_map(|section_id| self.live_sparse_family(section_id))
             .flat_map(|family| [family.row_pairs, family.lights, family.tiles]);
+        let direct = self.direct_compose.iter();
+        let grids = direct
+            .flat_map(StreamingDirectCompose::grid_buffers)
+            .chain([self.indirect_compose.grid_buffer()]);
+        let span_list = self.span_fill.iter().map(|fill| fill.list());
         let buffers = sparse
             .chain([self.compose_indirection.clone()])
+            .chain(grids.chain(span_list).cloned())
             .map(|buffer| (*buffer).clone())
             .collect();
         (textures, buffers)

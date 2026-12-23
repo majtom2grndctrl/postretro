@@ -233,9 +233,10 @@ pub(super) fn compose_origin_bytes(origin: [f32; 3], cell_size: [f32; 3]) -> [u8
     bytes
 }
 
-/// A zero-filled storage buffer. wgpu zero-initializes an unmapped buffer on
-/// the GPU before its first use, so pool creation and growth never build,
-/// zero, or copy a CPU payload the size of the pool.
+/// A storage buffer that starts as zeros the GPU writes, so pool creation and
+/// growth never build, zero, or copy a CPU payload the size of the pool. Its
+/// owner has the upload thread zero it; one it leaves out, wgpu clears inside
+/// the first frame to bind it.
 pub(super) fn buffer_with_zeroes(
     device: &GpuDevice,
     label: &'static str,

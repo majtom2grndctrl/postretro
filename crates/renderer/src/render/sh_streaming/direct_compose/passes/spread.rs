@@ -101,6 +101,13 @@ impl StreamingAnimatedPass {
 }
 
 impl StreamingDirectCompose {
+    /// Both passes' grid records.
+    #[cfg(test)]
+    pub(in crate::render::sh_streaming) fn grid_buffers(&self) -> impl Iterator<Item = &GpuBuffer> {
+        let animated = self.animated.iter().map(|pass| &pass.grid_buffer);
+        std::iter::once(&self.promotion.grid_buffer).chain(animated)
+    }
+
     /// Zero every backing both passes' creation left unwritten, before
     /// anything writes one.
     pub(in crate::render::sh_streaming) fn zero_new(

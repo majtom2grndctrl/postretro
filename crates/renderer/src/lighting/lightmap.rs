@@ -88,6 +88,14 @@ pub struct LightmapResources {
     generation_high_water: u64,
 }
 
+#[cfg(test)]
+impl LightmapResources {
+    /// The textures an all-resident level binds.
+    pub(crate) fn held_textures(&self) -> &[GpuTexture] {
+        self._held.as_ref().map_or(&[], |held| &held._textures)
+    }
+}
+
 /// The textures and block table groups 4 and 6 bind for an all-resident pool
 /// or the neutral placeholders, held beside the groups so their ledger rows
 /// live as long as the groups do. A streamed pool's state holds its own, and

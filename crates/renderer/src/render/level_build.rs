@@ -106,12 +106,12 @@ impl SceneTargetTextures {
 }
 
 /// Everything a level build reads from the renderer, captured on the main
-/// thread when the build starts: device and queue clones, the install
-/// pipelines' slot, clones of every layout and pass-owned buffer the set's
-/// groups bind, the scene targets at the current extent, the renderer's
-/// sampler maps, its feature flags, the build's tiers, the live shadow tier
-/// at the build's resolution (if any), and the minted key and reserved
-/// lightmap generation floor. The main-thread oracle builds from one too, so
+/// thread when the build starts: a device clone, the install pipelines' slot,
+/// clones of every layout and pass-owned buffer the set's groups bind, the
+/// scene targets at the current extent, the renderer's sampler maps, its
+/// feature flags, the build's tiers, the live shadow tier at the build's
+/// resolution (if any), and the minted key and reserved lightmap generation
+/// floor. The main-thread oracle builds from one too, so
 /// both paths run the same build functions.
 pub(in crate::render) struct LevelBuildContext {
     pub(in crate::render) device: GpuDevice,

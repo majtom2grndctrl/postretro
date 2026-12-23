@@ -30,8 +30,9 @@ pub enum UploadError {
     /// A wgpu validation or out-of-memory error raised inside the job,
     /// captured by the job's error scope instead of wgpu's panicking default.
     Wgpu(String),
-    /// A texture write could not be staged: a staging block failed to map
-    /// again, or the GPU stopped giving them back.
+    /// A texture write could not be staged: it broke a rule of
+    /// `Queue::write_texture`, a staging block failed to map again, or the GPU
+    /// stopped giving them back.
     Staging(String),
     /// The job panicked; the thread caught it and keeps serving.
     Panicked(String),

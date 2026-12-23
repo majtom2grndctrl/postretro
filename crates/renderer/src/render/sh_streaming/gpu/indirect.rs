@@ -263,6 +263,11 @@ impl IndirectSparsePlan {
 }
 
 impl StreamingIndirectCompose {
+    #[cfg(test)]
+    pub(super) fn grid_buffer(&self) -> &GpuBuffer {
+        &self.grid_buffer
+    }
+
     /// Zero every backing its creation left unwritten, before anything
     /// writes one.
     pub(super) fn zero_new(&self, writes: &dyn crate::render::queue_writes::QueueWrites) {

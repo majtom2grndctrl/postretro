@@ -101,6 +101,25 @@ fn wait_freed(surplus: &SurplusStaging, count: usize) {
     }
 }
 
+/// Wait until no thread serves the surplus.
+fn wait_unserved(surplus: &SurplusStaging) {
+    let started = Instant::now();
+    while surplus.lock().server.is_some() {
+        assert!(started.elapsed() < Duration::from_secs(20), "it ends");
+        std::thread::yield_now();
+    }
+}
+
+fn serving(surplus: &SurplusStaging) -> Option<std::thread::ThreadId> {
+    surplus.lock().server.as_ref().map(std::thread::Thread::id)
+}
+
+fn id_of(thread: &StreamThread) -> std::thread::ThreadId {
+    let (send, receive) = mpsc::channel();
+    thread.run_on_thread(move || send.send(std::thread::current().id()).unwrap());
+    receive.recv().expect("the stream thread answers")
+}
+
 fn staging_bytes(device: &GpuDevice) -> u64 {
     device.ledger().summary().family_bytes(Family::Staging)
 }
@@ -298,11 +317,7 @@ fn an_ending_stream_thread_leaves_no_buffer_waiting() {
     assert_eq!(surplus.waiting(), (1, 2 * MIB));
     release.send(()).unwrap();
     wait_freed(&surplus, 1);
-    let started = Instant::now();
-    while surplus.lock().server.is_some() {
-        assert!(started.elapsed() < Duration::from_secs(20), "it ends");
-        std::thread::yield_now();
-    }
+    wait_unserved(&surplus);
     fire_callbacks(&ctx);
     assert_eq!(surplus.waiting(), (0, 0));
     assert_eq!(freed(&surplus), on_stream_thread(&[2 * MIB]));
@@ -379,5 +394,62 @@ fn a_lost_device_s_staging_drops_on_the_stream_thread() {
     let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
     wait_freed(&surplus, 2);
     assert_eq!(freed(&surplus), on_stream_thread(&[MIB, 2 * MIB]));
+    assert_eq!(freed_unserved(&surplus), 0);
+}
+
+/// Nothing is sent to a parked thread when its last sender goes, so only the
+/// drop's own wake lets it end.
+#[test]
+fn a_parked_stream_thread_ends_when_its_last_sender_drops() {
+    let Some(ctx) = gpu_or_skip("a_parked_stream_thread_ends_when_its_last_sender_drops") else {
+        return;
+    };
+    let surplus = Arc::clone(ctx.device.surplus_staging());
+    let thread = StreamThread::spawn(ctx.device.clone()).unwrap();
+    let other = thread.clone();
+    thread.wait_parked();
+    drop(thread);
+    other.wait_parked();
+    assert_eq!(serving(&surplus), Some(id_of(&other)), "a sender is left");
+    other.wait_parked();
+    drop(other);
+    wait_unserved(&surplus);
+}
+
+thread_local! {
+    /// Drops as its thread exits, after the thread's own work is over.
+    static AT_EXIT: std::cell::RefCell<Option<mpsc::Sender<()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// A renderer rebuild's order: the newer thread is spawned, then the older
+/// ends.
+#[test]
+fn an_older_stream_thread_s_end_leaves_the_newer_one_serving() {
+    let Some(ctx) = gpu_or_skip("an_older_stream_thread_s_end_leaves_the_newer_one_serving") else {
+        return;
+    };
+    let surplus = Arc::clone(ctx.device.surplus_staging());
+    let older = StreamThread::spawn(ctx.device.clone()).unwrap();
+    let registered = serving(&surplus);
+    assert_eq!(registered, Some(id_of(&older)), "registered at its spawn");
+    let newer = StreamThread::spawn(ctx.device.clone()).unwrap();
+    let registered = serving(&surplus);
+    let (alive, ended) = mpsc::channel::<()>();
+    older.run_on_thread(move || AT_EXIT.with(|exit| *exit.borrow_mut() = Some(alive)));
+    drop(older);
+    assert_eq!(
+        ended.recv_timeout(Duration::from_secs(20)),
+        Err(mpsc::RecvTimeoutError::Disconnected),
+        "the older thread ends"
+    );
+    assert_eq!(serving(&surplus), registered);
+    assert_eq!(registered, Some(id_of(&newer)));
+
+    let mut pool = StagingPool::bounded(&ctx.device, MIB, MIB, 1);
+    round(&ctx, &mut pool, &[2 * MIB]);
+    fire_callbacks(&ctx);
+    wait_freed(&surplus, 1);
+    assert_eq!(freed(&surplus), on_stream_thread(&[2 * MIB]));
     assert_eq!(freed_unserved(&surplus), 0);
 }

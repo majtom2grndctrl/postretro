@@ -75,9 +75,10 @@ fn count(bump: impl FnOnce(&mut GpuCreationCounts)) {
 }
 
 /// The renderer's only way to create the counted kinds. Each method counts on
-/// the calling thread, meters any initial data it stages on the queue (see
+/// the calling thread, meters a buffer's initial contents (see
 /// [`super::upload_writes::UPLOAD_SUBMIT_CHUNK_BYTES`] for what the upload
-/// thread meters), then calls the matching `wgpu` method unchanged.
+/// thread meters), then calls the matching `wgpu` method unchanged. A
+/// texture's initial data goes through the caller's writer.
 ///
 /// Buffers, textures and query sets come back tracked: each enters its
 /// device's memory ledger with no action by its owner, under the family scope

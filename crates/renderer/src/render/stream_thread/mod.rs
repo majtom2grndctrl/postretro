@@ -10,6 +10,7 @@
 // every pool gives up (`uploads::surplus_staging`).
 
 mod build_clock;
+mod commands;
 mod thread;
 
 #[cfg(test)]

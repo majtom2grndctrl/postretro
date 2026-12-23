@@ -1,8 +1,8 @@
 // Animated-lightmap compose compute pass.
 // See: context/lib/rendering_pipeline.md §4, §7.1
 //
-// The atlas is zero-initialized by wgpu at creation; the compose pass writes
-// every texel the forward pass samples, so no per-frame clear is needed.
+// The upload thread zeroes a level's atlases at install; the compose pass
+// writes every texel the forward pass samples, so no per-frame clear is needed.
 //
 // Visibility: only tiles whose owning chunk belongs to a visible cell are
 // dispatched. Any future pass that samples this atlas (reflection probes,
@@ -221,6 +221,14 @@ impl AnimatedLightmapResources {
             &super::install_prep::device_limits(&device.limits()),
         )?;
         Self::from_plan(device, plan, animation, Some(pipelines), debug_config)
+    }
+
+    /// Both atlases, of a level that composes.
+    #[cfg(test)]
+    pub(super) fn atlases(&self) -> impl Iterator<Item = &GpuTexture> {
+        self.atlas_texture
+            .iter()
+            .chain(&self.direction_atlas_texture)
     }
 
     /// Zero both atlases, before anything writes one, so on the upload thread

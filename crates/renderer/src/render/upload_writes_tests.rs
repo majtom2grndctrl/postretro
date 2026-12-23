@@ -8,6 +8,7 @@ use super::staging_blocks::{BlockFault, STAGING_BLOCKS};
 use super::*;
 use crate::render::gpu_create::GpuCreate;
 use crate::render::gpu_test_harness::{GpuCtx, bc_gpu_or_skip, gpu_or_skip};
+use crate::render::texture_bytes::texture_bytes;
 use crate::render::upload_thread::tests::wait_for;
 use crate::render::{UploadContext, UploadError, UploadThread};
 
@@ -553,6 +554,32 @@ fn staging_is_freed_on_the_upload_thread_once_idle_and_a_later_load_recreates_it
     }
 }
 
+#[cfg(debug_assertions)]
+#[test]
+fn the_raw_queue_as_a_level_writer_is_refused_on_the_upload_thread() {
+    let test = "the_raw_queue_as_a_level_writer_is_refused_on_the_upload_thread";
+    let Some(ctx) = gpu_or_skip(test) else {
+        return;
+    };
+    let thread = UploadThread::spawn(ctx.device.clone(), ctx.queue.clone()).unwrap();
+    let write = |writes: &dyn QueueWrites, device: &GpuDevice| {
+        let case = Case::whole("", descriptor(RGBA8, extent(4, 4, 1)), 0, 0);
+        case.write(writes, &device.new_texture(&case.descriptor), &[1; 64]);
+    };
+    let raw = ctx.queue.clone();
+    let refused = wait_for(thread.submit(move |context: &UploadContext| {
+        write(&raw, &context.device);
+        Ok(())
+    }));
+    match refused {
+        Err(UploadError::Panicked(message)) => {
+            assert!(message.contains("never the raw queue"), "{message}");
+        }
+        other => panic!("the raw queue must be refused, got {other:?}"),
+    }
+    write(&ctx.queue, &ctx.device);
+}
+
 #[test]
 fn of_two_staged_writes_to_a_texel_the_later_wins() {
     let test = "of_two_staged_writes_to_a_texel_the_later_wins";
@@ -567,100 +594,6 @@ fn of_two_staged_writes_to_a_texel_the_later_wins() {
     writes.flush();
     assert_eq!(writes.take_batches().len(), 1, "one batch carried both");
     assert_eq!(texels(&ctx, &texture, 0), [0x22; 64]);
-}
-
-// The queue's own writes run ahead of an encoder's commands in the submit
-// that carries both, so a clear and a later write may not share one.
-#[test]
-fn a_buffer_zeroed_then_written_keeps_the_write() {
-    let test = "a_buffer_zeroed_then_written_keeps_the_write";
-    let Some(ctx) = gpu_or_skip(test) else {
-        return;
-    };
-    let writes = writer(&ctx.device, &ctx.queue);
-    let buffer = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("zeroed then written"),
-        size: 16,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
-        mapped_at_creation: false,
-    });
-    // Prefilled, so the zeroing itself shows.
-    ctx.queue.write_buffer(&buffer, 0, &[0xFF; 16]);
-    ctx.queue.submit([]);
-    writes.zero_new_buffer(&buffer, 0..8);
-    writes.zero_new_buffer(&buffer, 8..16);
-    writes.write_buffer(&buffer, 4, &[7; 8]);
-    writes.flush();
-    let readback = ctx.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("zeroed then written readback"),
-        size: 16,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let mut encoder = ctx.device.create_command_encoder(&Default::default());
-    encoder.copy_buffer_to_buffer(&buffer, 0, &readback, 0, 16);
-    assert_eq!(
-        read_buffer(&ctx, encoder, &readback),
-        [0, 0, 0, 0, 7, 7, 7, 7, 7, 7, 7, 7, 0, 0, 0, 0]
-    );
-}
-
-#[test]
-fn new_layers_read_zero_beside_what_a_later_write_put_there() {
-    let test = "new_layers_read_zero_beside_what_a_later_write_put_there";
-    let Some(ctx) = gpu_or_skip(test) else {
-        return;
-    };
-    let writes = writer(&ctx.device, &ctx.queue);
-    let mut case = Case::whole("", descriptor(RGBA8, extent(8, 8, 3)), 0, 0);
-    let texture = ctx.device.create_texture(&case.descriptor);
-    writes.zero_new_layers(&texture, 0..3);
-    case.origin = wgpu::Origin3d { x: 0, y: 0, z: 1 };
-    case.size = extent(8, 1, 1);
-    case.write(&writes, &texture, &[9; 32]);
-    writes.flush();
-    let mut expected = vec![0; 8 * 8 * 4 * 3];
-    expected[256..288].fill(9);
-    assert_eq!(texels(&ctx, &texture, 0), expected);
-    assert_eq!(writes.take_zeroed().len(), 3);
-}
-
-// wgpu runs a new layer's clear inside the submit, which holds off the
-// frame's own: each carries a bounded share, or one layer larger than it.
-#[test]
-fn zeroing_spreads_over_submits_of_a_bounded_share() {
-    let test = "zeroing_spreads_over_submits_of_a_bounded_share";
-    let Some(ctx) = gpu_or_skip(test) else {
-        return;
-    };
-    let writes = writer(&ctx.device, &ctx.queue);
-    let buffer = |mib: u64| {
-        ctx.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("zeroing share"),
-            size: mib * MIB,
-            usage: wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        })
-    };
-    // 8 MiB a layer: two a submit.
-    let pool = ctx
-        .device
-        .create_texture(&descriptor(RGBA8, extent(2048, KIB, 5)));
-    writes.zero_new_layers(&pool, 0..5);
-    writes.flush();
-    let one_block = 256;
-    assert_eq!(
-        writes.take_batches(),
-        [2 * one_block, 2 * one_block, one_block]
-    );
-    // A buffer past the share is a submit of its own.
-    let large = buffer(24);
-    writes.zero_new_buffer(&large, 0..large.size());
-    assert_eq!(writes.batch.borrow().zeroed_bytes, 24 * MIB);
-    let small = buffer(1);
-    writes.zero_new_buffer(&small, 0..small.size());
-    assert_eq!(writes.batch.borrow().zeroed_bytes, MIB);
-    writes.flush();
 }
 
 /// The writer's failures are the job's, so a job's end always takes one.
@@ -687,3 +620,6 @@ fn a_write_past_its_source_fails_the_job() {
         "got {result:?}"
     );
 }
+
+#[path = "upload_writes/zeroing_tests.rs"]
+mod zeroing_tests;

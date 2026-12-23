@@ -1,10 +1,11 @@
-// The upload thread's writer: buffer writes on its queue, texture writes copied through reused staging blocks, a new pool's zeroing, all submitted in bounded batches.
+// The upload thread's writer: buffer writes on its queue, texture writes copied through reused staging blocks, all submitted in bounded batches.
 // See: context/lib/boot_sequence.md §2 (Upload thread) · context/lib/rendering_pipeline.md §1 (Per-frame uploads)
 
 mod copy_plan;
 #[cfg(feature = "test-seams")]
 mod ledger;
 mod staging_blocks;
+mod zeroing;
 
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
@@ -17,10 +18,12 @@ pub use ledger::UploadWrites;
 
 use copy_plan::{Piece, SourceLayout, WriteShape};
 use staging_blocks::{STAGING_BLOCK_BYTES, StagingBlocks};
+#[cfg(test)]
+pub(crate) use zeroing::Zeroed;
+use zeroing::Zeroing;
 
 use super::GpuDevice;
 use super::queue_writes::QueueWrites;
-use super::texture_bytes::texture_bytes;
 
 /// The most staged bytes one upload-thread submit carries. Every byte a job
 /// stages is metered as it is staged: its [`QueueWrites`] buffer writes, its
@@ -33,14 +36,6 @@ use super::texture_bytes::texture_bytes;
 /// is its own batch. Bounds the flush any one submit (and the frame after it)
 /// pays.
 pub const UPLOAD_SUBMIT_CHUNK_BYTES: u64 = 32 * 1024 * 1024;
-
-/// The most bytes of new pools' zeroing one upload-thread submit carries,
-/// except a single layer or buffer larger than it. wgpu records the clears
-/// inside the submit, which holds off the frame thread's submit throughout.
-const ZERO_SUBMIT_BYTES: u64 = 16 * 1024 * 1024;
-
-/// Bytes of the largest texel block a copyable format has.
-const MAX_BLOCK_BYTES: usize = 16;
 
 /// The upload thread's byte-counting writer: submits the pending batch
 /// before a write would carry it past [`UPLOAD_SUBMIT_CHUNK_BYTES`]. Every
@@ -69,9 +64,6 @@ pub(crate) struct ChunkedWrites {
     /// Each submitted batch's bytes, oldest first; tests read and clear it.
     #[cfg(test)]
     batches: Rc<RefCell<Vec<u64>>>,
-    /// Every subresource and buffer range zeroed; tests read and clear it.
-    #[cfg(test)]
-    zeroed: Rc<RefCell<Vec<Zeroed>>>,
     /// Each idle release: its thread, and the blocks still held after it.
     #[cfg(test)]
     releases: Releases,
@@ -84,30 +76,9 @@ type Releases = std::sync::Arc<std::sync::Mutex<Vec<(std::thread::ThreadId, usiz
 struct Batch {
     encoder: Option<wgpu::CommandEncoder>,
     blocks: StagingBlocks,
-    /// Buffers the encoder clears. The queue's writes run ahead of the
-    /// encoder in the submit that carries both, so a write to one of these
-    /// submits the clear first, or the clear would erase it.
-    cleared_buffers: Vec<wgpu::Buffer>,
-    /// Bytes this batch zeroes, against [`ZERO_SUBMIT_BYTES`].
-    zeroed_bytes: u64,
+    zeroing: Zeroing,
     /// The job's first staging failure; its later texture writes do nothing.
     failure: Option<String>,
-}
-
-/// One [`QueueWrites::zero_new_layers`] mip layer or
-/// [`QueueWrites::zero_new_buffer`] range, as the writer recorded it.
-#[cfg(test)]
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Zeroed {
-    Layer {
-        texture: wgpu::Texture,
-        mip: u32,
-        layer: u32,
-    },
-    Buffer {
-        buffer: wgpu::Buffer,
-        range: Range<u64>,
-    },
 }
 
 // The upload thread's writer, installed when the thread starts: what the
@@ -151,6 +122,12 @@ pub(super) fn meter_initial_buffer_data(bytes: u64) {
     });
 }
 
+/// Whether the calling thread is an upload thread, its writer installed.
+#[cfg(debug_assertions)]
+pub(super) fn installed_on_this_thread() -> bool {
+    THREAD_WRITES.with(|writes| writes.borrow().is_some())
+}
+
 impl ChunkedWrites {
     pub(super) fn new(
         device: GpuDevice,
@@ -165,16 +142,13 @@ impl ChunkedWrites {
             batch: Rc::new(RefCell::new(Batch {
                 encoder: None,
                 blocks: StagingBlocks::new(),
-                cleared_buffers: Vec::new(),
-                zeroed_bytes: 0,
+                zeroing: Zeroing::default(),
                 failure: None,
             })),
             #[cfg(feature = "test-seams")]
             ledger,
             #[cfg(test)]
             batches: Default::default(),
-            #[cfg(test)]
-            zeroed: Default::default(),
             #[cfg(test)]
             releases: Default::default(),
         }
@@ -203,21 +177,29 @@ impl ChunkedWrites {
 
     fn count(&self, bytes: u64) {
         self.pending.set(self.pending.get().saturating_add(bytes));
+        self.note_unsubmitted(bytes);
+    }
+
+    /// Tell the tests' P13 checks of `bytes` staged or zeroed, which only a
+    /// submit clears.
+    fn note_unsubmitted(&self, bytes: u64) {
         #[cfg(feature = "test-seams")]
         self.ledger.staged(bytes);
         #[cfg(test)]
-        UNSUBMITTED.with(|unsubmitted| unsubmitted.set(self.pending.get()));
+        UNSUBMITTED.with(|unsubmitted| unsubmitted.set(unsubmitted.get() + bytes));
+        #[cfg(not(any(test, feature = "test-seams")))]
+        let _ = bytes;
     }
 
     /// Submit every staged write and recorded copy. A batch with no bytes
     /// still submits, so a job's writes staged outside this writer flush too.
     pub(crate) fn flush(&self) {
-        let commands = {
+        let (commands, zeroed) = {
             let mut batch = self.batch.borrow_mut();
             batch.blocks.close();
-            batch.cleared_buffers.clear();
-            batch.zeroed_bytes = 0;
-            batch.encoder.take().map(wgpu::CommandEncoder::finish)
+            let zeroed = batch.zeroing.submitted();
+            let commands = batch.encoder.take().map(wgpu::CommandEncoder::finish);
+            (commands, zeroed)
         };
         flush_staged_writes(&self.queue, commands);
         {
@@ -230,7 +212,7 @@ impl ChunkedWrites {
         }
         let bytes = self.pending.replace(0);
         #[cfg(feature = "test-seams")]
-        self.ledger.submitted(bytes);
+        self.ledger.submitted(bytes + zeroed);
         #[cfg(test)]
         UNSUBMITTED.with(|unsubmitted| unsubmitted.set(0));
         #[cfg(test)]
@@ -239,6 +221,8 @@ impl ChunkedWrites {
         }
         #[cfg(not(any(test, feature = "test-seams")))]
         let _ = bytes;
+        #[cfg(not(feature = "test-seams"))]
+        let _ = zeroed;
     }
 
     /// Why the job's staging failed, if it did: the job's failure, taken once
@@ -247,13 +231,16 @@ impl ChunkedWrites {
         self.batch.borrow_mut().failure.take()
     }
 
-    /// Whether any staging block exists, to release once the thread idles.
+    /// Whether any staging block or the zero source exists, to release once
+    /// the thread idles.
     pub(super) fn holds_staging(&self) -> bool {
-        self.batch.borrow().blocks.held() > 0
+        let batch = self.batch.borrow();
+        batch.blocks.held() > 0 || batch.zeroing.holds_source()
     }
 
     /// Between jobs, the thread idle: drop every staging block the GPU is
-    /// done with. Any it still reads stay, for the next idle spell.
+    /// done with, and the zero source. Any block it still reads stays, for
+    /// the next idle spell.
     pub(super) fn release_staging(&self) {
         let released = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.batch
@@ -266,6 +253,7 @@ impl ChunkedWrites {
             log::warn!("[Renderer] the upload thread's staging was dropped with its device");
             self.batch.borrow_mut().blocks.abandon();
         }
+        self.batch.borrow_mut().zeroing.release_source();
         #[cfg(test)]
         self.releases.lock().unwrap().push((
             std::thread::current().id(),
@@ -281,14 +269,20 @@ impl ChunkedWrites {
         layout: &wgpu::TexelCopyBufferLayout,
         size: wgpu::Extent3d,
     ) {
-        let Some(shape) = WriteShape::of(texture.texture.format(), texture.aspect, size) else {
-            return;
-        };
         if self.batch.borrow().failure.is_some() {
             return;
         }
-        let source = SourceLayout::of(layout, shape);
-        if let Err(error) = self.stage_pieces(texture, data, source, shape, size) {
+        let staged =
+            WriteShape::of(texture.texture.format(), texture.aspect, size).and_then(|shape| {
+                match shape {
+                    Some(shape) => {
+                        let source = SourceLayout::of(layout, shape)?;
+                        self.stage_pieces(texture, data, source, shape, size)
+                    }
+                    None => Ok(()),
+                }
+            });
+        if let Err(error) = staged {
             self.batch.borrow_mut().fail(error);
         }
     }
@@ -357,25 +351,10 @@ impl ChunkedWrites {
         Ok(())
     }
 
-    /// Submit the pending batch first when it zeroes `bytes` more than one
-    /// submit may.
-    fn submit_before_zeroing(&self, bytes: u64) {
-        let zeroed = self.batch.borrow().zeroed_bytes;
-        if zeroed > 0 && zeroed + bytes > ZERO_SUBMIT_BYTES {
-            self.flush();
-        }
-    }
-
     /// The batches submitted so far, emptied.
     #[cfg(test)]
     pub(crate) fn take_batches(&self) -> Vec<u64> {
         std::mem::take(&mut *self.batches.borrow_mut())
-    }
-
-    /// Everything zeroed so far, emptied.
-    #[cfg(test)]
-    pub(crate) fn take_zeroed(&self) -> Vec<Zeroed> {
-        std::mem::take(&mut *self.zeroed.borrow_mut())
     }
 }
 
@@ -436,7 +415,7 @@ pub(crate) fn unsubmitted_bytes_on_this_thread() -> u64 {
 
 impl QueueWrites for ChunkedWrites {
     fn write_buffer(&self, buffer: &wgpu::Buffer, offset: wgpu::BufferAddress, data: &[u8]) {
-        let clear_pending = self.batch.borrow().cleared_buffers.contains(buffer);
+        let clear_pending = self.batch.borrow().zeroing.clears(buffer);
         if clear_pending {
             self.flush();
         }
@@ -458,94 +437,13 @@ impl QueueWrites for ChunkedWrites {
         self
     }
 
-    /// One zero block into each mip layer: wgpu tracks whole mip layers, so
-    /// a copy that covers part of one nothing wrote makes it clear all of it
-    /// first, in the submit that carries the copy. The clear reads wgpu's own
-    /// zero buffer: no zeros the size of the pool cross the bus.
     fn zero_new_layers(&self, texture: &wgpu::Texture, layers: Range<u32>) {
-        let format = texture.format();
-        let (block_width, block_height) = format.block_dimensions();
-        let block_bytes = format
-            .block_copy_size(None)
-            .expect("a zeroed pool's format has one aspect");
-        for layer in layers {
-            for mip in 0..texture.mip_level_count() {
-                let bytes = mip_layer_bytes(texture, mip);
-                self.submit_before_zeroing(bytes);
-                self.stage_texture(
-                    &wgpu::TexelCopyTextureInfo {
-                        texture,
-                        mip_level: mip,
-                        origin: wgpu::Origin3d {
-                            x: 0,
-                            y: 0,
-                            z: layer,
-                        },
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    &[0u8; MAX_BLOCK_BYTES][..block_bytes as usize],
-                    &wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(block_bytes),
-                        rows_per_image: Some(1),
-                    },
-                    wgpu::Extent3d {
-                        width: block_width,
-                        height: block_height,
-                        depth_or_array_layers: 1,
-                    },
-                );
-                self.batch.borrow_mut().zeroed_bytes += bytes;
-                #[cfg(test)]
-                self.zeroed.borrow_mut().push(Zeroed::Layer {
-                    texture: texture.clone(),
-                    mip,
-                    layer,
-                });
-            }
-        }
+        self.zero_layers(texture, layers);
     }
 
     fn zero_new_buffer(&self, buffer: &wgpu::Buffer, range: Range<u64>) {
-        let bytes = range.end - range.start;
-        self.submit_before_zeroing(bytes);
-        let mut batch = self.batch.borrow_mut();
-        batch
-            .encoder
-            .get_or_insert_with(|| new_encoder(&self.device))
-            .clear_buffer(buffer, range.start, Some(bytes));
-        batch.zeroed_bytes += bytes;
-        if !batch.cleared_buffers.contains(buffer) {
-            batch.cleared_buffers.push(buffer.clone());
-        }
-        #[cfg(test)]
-        self.zeroed.borrow_mut().push(Zeroed::Buffer {
-            buffer: buffer.clone(),
-            range,
-        });
+        self.zero_buffer(buffer, range);
     }
-}
-
-/// Bytes of one array layer of `mip`, or of a 3D texture's whole mip.
-fn mip_layer_bytes(texture: &wgpu::Texture, mip: u32) -> u64 {
-    let size = texture.size().mip_level_size(mip, texture.dimension());
-    texture_bytes(&wgpu::TextureDescriptor {
-        label: None,
-        size: match texture.dimension() {
-            wgpu::TextureDimension::D3 => size,
-            _ => wgpu::Extent3d {
-                depth_or_array_layers: 1,
-                ..size
-            },
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: texture.dimension(),
-        format: texture.format(),
-        usage: texture.usage(),
-        view_formats: &[],
-    })
-    .bytes
 }
 
 #[cfg(test)]

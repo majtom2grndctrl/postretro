@@ -13,13 +13,15 @@ use crate::render::GpuBuffer;
 /// hands the buffer over here, and the stream thread frees it: before its
 /// next command, or at once when idle.
 ///
-/// What waits is what the pools gave up during one stream-thread command: the
-/// streams' pools create buffers on that thread alone, and the frame's pool
-/// at most one a submit. Each buffer keeps its memory-ledger row until freed.
+/// What waits is what the pools give up during one pass of the thread's loop:
+/// the run-ahead work pending and one command. No fixed cap bounds it. The
+/// streams' pools create buffers on that thread and at their level's install,
+/// the frame's pool at most one a submit. Each buffer keeps its memory-ledger
+/// row until freed.
 ///
-/// With no thread serving (boot, before the stream thread starts, and after
-/// it ends with its renderer) a buffer is freed where it is handed over: no
-/// frame of play runs then.
+/// With no thread serving (boot, before the stream thread is spawned, and
+/// after it ends with its renderer) a buffer is freed where it is handed
+/// over: no frame of play runs then.
 #[derive(Debug, Default)]
 pub(crate) struct SurplusStaging {
     waiting: Mutex<Waiting>,
@@ -83,10 +85,15 @@ impl SurplusStaging {
         gpu_call(|| drop(buffer));
     }
 
-    /// Make the calling thread the one that frees what is handed over, until
-    /// the server drops. A hand-over unparks it.
-    pub(crate) fn serve(self: &Arc<Self>) -> SurplusServer {
-        self.lock().server = Some(std::thread::current());
+    /// Hand what is given up from now on to `thread`, which holds a
+    /// [`Self::server`], and unpark it each time. The last thread named
+    /// serves, until its own server drops.
+    pub(crate) fn served_by(&self, thread: Thread) {
+        self.lock().server = Some(thread);
+    }
+
+    /// The side that frees, for the thread [`Self::served_by`] names.
+    pub(crate) fn server(self: &Arc<Self>) -> SurplusServer {
         SurplusServer(Arc::clone(self))
     }
 
@@ -128,8 +135,8 @@ impl Drop for SurplusServer {
     fn drop(&mut self) {
         {
             let mut waiting = self.0.lock();
-            // A full-renderer rebuild starts its stream thread before this
-            // one ends, and that one serves then.
+            // A renderer rebuild spawns its own stream thread before this one
+            // ends: that one serves by then, and goes on.
             if waiting
                 .server
                 .as_ref()

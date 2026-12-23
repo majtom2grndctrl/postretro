@@ -82,6 +82,67 @@ fn raw_queue_texture_writes_stay_on_the_main_thread() {
     assert_eq!(raw, MAIN_THREAD_TEXTURE_WRITES);
 }
 
+// Regression: a write method passed as a value, not called, went unseen.
+#[test]
+fn drift_scanner_reports_write_methods_taken_as_values() {
+    let (sites, mechanisms) = scan(&fixture(
+        r#"
+        fn copy(queue: &wgpu::Queue) {
+            let write = wgpu::Queue::write_texture;
+            each(queue, wgpu::Queue::write_buffer);
+        }
+        fn staged() { each(UploadQueue::write_buffer); }
+        fn bare() { each(write_texture); }
+        impl Writer { fn own(&self) { each(Self::write_buffer); } }
+    "#,
+    ));
+    assert_eq!(
+        sites
+            .iter()
+            .map(|site| (site.method.as_str(), &site.receiver))
+            .collect::<Vec<_>>(),
+        vec![
+            ("write_texture", &Receiver::RawQueue),
+            ("write_buffer", &Receiver::RawQueue),
+            ("write_buffer", &Receiver::UploadQueue),
+            ("write_buffer", &Receiver::Named("Writer".into())),
+        ]
+    );
+    assert_eq!(violations(&sites).len(), 3, "all but the frame writer's");
+    assert!(mechanisms.is_empty());
+}
+
+#[test]
+fn drift_scanner_admits_mapped_staging_only_in_its_owners() {
+    let scan_at = |path: &str, usage: &str, mapped: &str| {
+        let source = format!(
+            "fn make(device: &GpuDevice) {{
+                device.new_buffer(&wgpu::BufferDescriptor {{
+                    usage: {usage},
+                    mapped_at_creation: {mapped},
+                    ..descriptor
+                }});
+            }}"
+        );
+        let sources = vec![Source {
+            path: path.into(),
+            syntax: syn::parse_file(&source).unwrap(),
+        }];
+        scan(&sources).1
+    };
+    let staging = "wgpu::BufferUsages::COPY_SRC | extra";
+    for owner in STAGING_OWNERS {
+        assert!(scan_at(owner, staging, "true").is_empty(), "{owner}");
+    }
+    let sibling = "render/upload_writes/zeroing.rs";
+    for mapped in ["true", "should_map"] {
+        assert_eq!(scan_at(sibling, staging, mapped).len(), 1, "{mapped}");
+    }
+    assert!(scan_at(sibling, staging, "false").is_empty());
+    let uniform = "wgpu::BufferUsages::UNIFORM";
+    assert!(scan_at(sibling, uniform, "true").is_empty());
+}
+
 fn fixture(source: &str) -> Vec<Source> {
     vec![Source {
         path: "fixture.rs".into(),

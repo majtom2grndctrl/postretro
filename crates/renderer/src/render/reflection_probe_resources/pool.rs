@@ -490,7 +490,7 @@ pub(crate) fn buffer_row(
     }
 }
 
-/// Tests also read buffers back and prefill them.
+/// Tests also read the buffers back.
 fn test_readable(usage: wgpu::BufferUsages) -> wgpu::BufferUsages {
     #[cfg(test)]
     let usage = usage | wgpu::BufferUsages::COPY_SRC;

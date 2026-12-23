@@ -52,11 +52,12 @@ pub(super) fn admit(c: &mut ShResidencyController, id: u32, bytes: u64) {
 /// bytes it charged.
 pub(super) fn hand_off(c: &mut ShResidencyController) -> (ShDrainBatch, u64) {
     let mut drain = SharedDrain::default();
-    let mut batch = c
+    let offered = c
         .begin_drain(true, &mut drain.offers(LoadRank::Running))
         .unwrap();
     drain.admit().unwrap();
-    c.finish_drain(&mut batch, drain.share(LoadRank::Running))
+    let batch = c
+        .finish_drain(offered, drain.share(LoadRank::Running))
         .unwrap();
     (
         batch,
@@ -117,11 +118,12 @@ fn a_placed_cluster_holds_its_permit_and_charge_until_it_lands() {
 
     // Not offered again while its writes are out.
     let mut drain = SharedDrain::default();
-    let mut batch = c
+    let offered = c
         .begin_drain(true, &mut drain.offers(LoadRank::Running))
         .unwrap();
     drain.admit().unwrap();
-    c.finish_drain(&mut batch, drain.share(LoadRank::Running))
+    let batch = c
+        .finish_drain(offered, drain.share(LoadRank::Running))
         .unwrap();
     assert!(batch.ready.is_empty());
     assert_eq!(
@@ -203,11 +205,12 @@ fn at_the_in_hand_cap_ready_work_waits_uncharged_and_returns_in_order() {
     view(&mut c, &[0, 1, 2, 3], 1.0);
     ready_all(&mut c, &[cap, MIB, 2 * MIB, 3 * MIB]);
     let mut drain = SharedDrain::default();
-    let mut batch = c
+    let offered = c
         .begin_drain(true, &mut drain.offers(LoadRank::Running))
         .unwrap();
     drain.admit().unwrap();
-    c.finish_drain(&mut batch, drain.share(LoadRank::Running))
+    let batch = c
+        .finish_drain(offered, drain.share(LoadRank::Running))
         .unwrap();
     assert!(batch.ready.is_empty(), "at the cap nothing is offered");
     assert_eq!(
@@ -272,14 +275,15 @@ fn work_the_cap_holds_back_leaves_every_other_admission_as_if_absent() {
     };
     let admitted_lightmap = |sh: &mut Option<&mut ShResidencyController>| {
         let mut drain = SharedDrain::default();
-        let batch = sh.as_deref_mut().map(|c| {
+        let offered = sh.as_deref_mut().map(|c| {
             c.begin_drain(true, &mut drain.offers(LoadRank::Running))
                 .unwrap()
         });
         drain.offers(LoadRank::Running).offer(lightmap);
         drain.admit().unwrap();
-        if let (Some(c), Some(mut batch)) = (sh.as_deref_mut(), batch) {
-            c.finish_drain(&mut batch, drain.share(LoadRank::Running))
+        if let (Some(c), Some(offered)) = (sh.as_deref_mut(), offered) {
+            let batch = c
+                .finish_drain(offered, drain.share(LoadRank::Running))
                 .unwrap();
             c.apply_drain_outcome(ShDrainOutcome {
                 placed: ids(&batch),
@@ -405,11 +409,12 @@ fn riders_and_offers_together_stay_within_the_in_hand_cap() {
     view(&mut c, &[0, 1, 2], 1.0);
     ready_all(&mut c, &[0, MIB, 2 * MIB]);
     let mut drain = SharedDrain::default();
-    let mut batch = c
+    let offered = c
         .begin_drain(true, &mut drain.offers(LoadRank::Running))
         .unwrap();
     drain.admit().unwrap();
-    c.finish_drain(&mut batch, drain.share(LoadRank::Running))
+    let batch = c
+        .finish_drain(offered, drain.share(LoadRank::Running))
         .unwrap();
     assert_eq!(ids(&batch), [0, 1], "the rider, then what fits beside it");
     assert_eq!(

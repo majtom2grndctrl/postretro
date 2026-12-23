@@ -117,10 +117,12 @@ impl LightmapResidencyController {
         let wait = self.counters.drains.saturating_sub(since);
         self.note_cut_wait(block, wait);
         self.slots[block as usize].cut_since = None;
-        let counters = &mut self.counters;
-        counters.longest_cut_wait_frames = counters
-            .longest_cut_wait_frames
-            .max(u32::try_from(wait).unwrap_or(u32::MAX));
+        if !self.beside {
+            let counters = &mut self.counters;
+            counters.longest_cut_wait_frames = counters
+                .longest_cut_wait_frames
+                .max(u32::try_from(wait).unwrap_or(u32::MAX));
+        }
         if let Some(at) = self.cut_queue.iter().position(|&queued| queued == block) {
             self.cut_queue.remove(at);
         }
@@ -141,10 +143,11 @@ impl LightmapResidencyController {
     }
 
     /// Logs and counts `block`'s wait of `wait` drains once, the first time
-    /// it passes the ceiling.
+    /// it passes the ceiling, unless the level streams beside the running
+    /// one.
     fn note_cut_wait(&mut self, block: u32, wait: u64) {
         let slot = &mut self.slots[block as usize];
-        if wait <= u64::from(HOLD_CEILING_FRAMES) || slot.cut_wait_logged {
+        if self.beside || wait <= u64::from(HOLD_CEILING_FRAMES) || slot.cut_wait_logged {
             return;
         }
         slot.cut_wait_logged = true;

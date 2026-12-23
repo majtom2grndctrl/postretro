@@ -2398,10 +2398,9 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
         );
         // One level-scope streaming step for SH, lightmap blocks and
         // reflection probes (one read issuer, one shared install budget), run
-        // while no borrowed draw collection is live: it prepares SH's batches
-        // and drains the lightmap and probes, so the frame samples what they
-        // made resident. Its CPU folds under `render_prep`.
-        let sh_batches = match streaming_step::run_streaming_step(StreamingStepInputs {
+        // while no borrowed draw collection is live, so the frame samples what
+        // it made resident.
+        let streamed = streaming_step::run_streaming_step(StreamingStepInputs {
             session,
             level: app.level.as_ref(),
             renderer,
@@ -2410,24 +2409,12 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             stats: &stats,
             scene_time: app.script_time,
             cpu_timer: &mut app.cpu_timer,
+            cpu_stages: &cpu_stages,
+            stage_scope: &mut stage_scope,
             #[cfg(feature = "dev-tools")]
             playback: &mut app.playback,
-        }) {
-            Ok(batches) => batches,
-            Err(err) => {
-                app.exit_result = Err(err);
-                event_loop.exit();
-                return;
-            }
-        };
-        // SH drains right after them, and its CPU is the frame's render work.
-        drop(stage_scope.take());
-        let sh_drained = {
-            let _render_scope = cpu_stages.scope(cpu_timing::FrameStage::Render);
-            session.drain_sh_streaming(renderer, sh_batches)
-        };
-        stage_scope = Some(cpu_stages.scope(cpu_timing::FrameStage::RenderPrep));
-        if let Err(err) = sh_drained {
+        });
+        if let Err(err) = streamed {
             app.exit_result = Err(err);
             event_loop.exit();
             return;

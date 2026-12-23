@@ -4,6 +4,7 @@
 //! See: context/lib/rendering_pipeline.md §4 (Reflection-probe residency)
 
 use postretro_level_format::reflection_probes::{ReflectionProbeClass, ReflectionProbeRecord};
+use postretro_level_loader::{DrainBounds, ProbeLeft};
 use postretro_render_cpu::reflection_probe_pool::ProbeInstallMode;
 use postretro_renderer::{
     ReflectionProbeClassDrain, ReflectionProbeDrainBatch, ReflectionProbeDrainError,
@@ -70,7 +71,7 @@ impl ProbeStreamingSession {
     /// parked drain as one batch for this session's load (an empty one when
     /// none is parked), its installs' records read from `records` (the
     /// level's section 54 records), and applies the result. `mode` is this
-    /// frame's ([`landing_mode`]).
+    /// frame's ([`landing_mode`]) and `bounds` the ones its plan ran on.
     ///
     /// A refused install returns to unplanned. A refused batch is taken back
     /// whole: installs unplanned, evictions as they were, so the controller
@@ -81,6 +82,7 @@ impl ProbeStreamingSession {
         &mut self,
         records: &[ReflectionProbeRecord],
         mode: ProbeInstallMode,
+        bounds: DrainBounds<ProbeLeft>,
         drain: impl FnOnce(
             ReflectionProbeDrainBatch,
         ) -> Result<ReflectionProbeDrainReport, ReflectionProbeStreamFailed>,
@@ -97,6 +99,7 @@ impl ProbeStreamingSession {
         let ReflectionProbeDrainReport { outcome, landed } = drain(ReflectionProbeDrainBatch {
             set: self.set,
             mode,
+            bounds,
             classes,
         })?;
         let answer = plans.map(|plans| match outcome {

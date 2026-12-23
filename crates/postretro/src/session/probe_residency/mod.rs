@@ -2,6 +2,8 @@
 //! shared issuer, its share of the shared drain, and the renderer handoff.
 //! See: context/lib/rendering_pipeline.md §4 (Reflection-probe residency)
 
+#[cfg(test)]
+mod beside_tests;
 mod level;
 #[cfg(test)]
 mod mode_tests;
@@ -18,7 +20,7 @@ mod settle_tests;
 #[cfg(test)]
 pub(crate) mod stress_heavy_tests;
 #[cfg(test)]
-mod test_fixture;
+pub(crate) mod test_fixture;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -30,8 +32,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use postretro_level_format::reflection_probes::ReflectionProbeClass;
-use postretro_level_loader::ReflectionProbeStreamSource;
+use postretro_level_loader::{DrainBounds, ProbeLeft, ReflectionProbeStreamSource};
 use postretro_render_cpu::reflection_probe_pool::class_ceiling;
+use postretro_render_cpu::streaming_ledger::DrainSpend;
 use postretro_renderer::LevelSetId;
 
 pub(crate) use level::{ProbeLevelData, ProbeLevelView};
@@ -42,7 +45,7 @@ pub(crate) use renderer_drain::{ProbeDrainAnswer, ProbeRendererFailure, landing_
 use crate::probe_streaming::controller::{ProbeDemandFrame, ProbeResidencyController};
 use crate::probe_streaming::drain::ProbeDrainPlan;
 use crate::probe_streaming::plan_budget::{
-    ProbePlanBudget, ProbePlanCounters, ProbePlanLimits, probe_plan_limits,
+    ProbePlanBudget, ProbePlanCounters, ProbePlanLimits, probe_plan_budget, probe_plan_limits,
 };
 use crate::probe_streaming::reads::{ProbeReads, ReadyRecord};
 use crate::probe_streaming::route::{
@@ -67,6 +70,14 @@ pub(crate) struct PendingProbeDrain {
     pub(crate) installs: Vec<ReadyRecord>,
 }
 
+/// One drain's plan as the frame's ledger counts it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ProbePlanRun {
+    /// What it ran on, and the renderer's drain after it runs on.
+    pub(crate) bounds: DrainBounds<ProbeLeft>,
+    pub(crate) spend: DrainSpend,
+}
+
 /// Reflection-probe residency for one loaded level. Its pools belong to the
 /// load `set`: every batch it sends names it, and the renderer refuses a
 /// batch for another load's pools. Its reads go through the shared issuer,
@@ -83,11 +94,14 @@ pub(crate) struct ProbeStreamingSession {
     /// Registered with the shared issuer on the first drain.
     route: Option<ProbeReadRoute>,
     reads: ProbeReads,
-    /// The latest drain's plans, waiting for the renderer. While it waits no
-    /// further drain is planned.
+    /// The latest drain's plans, held for the frame's renderer drain. While it
+    /// waits no further drain is planned.
     awaiting_renderer: Option<PendingProbeDrain>,
-    /// How long the latest drain's planning took, until it is reported.
-    plan_time: Option<Duration>,
+    /// Admitted records wait for a plan that did not run: nothing is offered
+    /// until one does.
+    parked: bool,
+    /// The latest plan, until the frame's renderer drain takes it.
+    plan_run: Option<ProbePlanRun>,
     /// Every plan's budgeted steps so far, for the playback row.
     plan_counters: ProbePlanCounters,
     /// What a play drain's plan runs under: the wall clock and the probes'
@@ -163,7 +177,8 @@ impl ProbeStreamingSession {
             route: Some(route),
             reads,
             awaiting_renderer: None,
-            plan_time: None,
+            parked: false,
+            plan_run: None,
             plan_counters: ProbePlanCounters::default(),
             plan_limits: probe_plan_limits(),
             rolled_back_drains: 0,
@@ -230,35 +245,34 @@ impl ProbeStreamingSession {
             completion.held.release();
             self.reads.admit(completion, &self.controller);
         }
+        let drain = (!self.parked).then_some(drain);
         self.reads.offer(&self.controller, drain);
         Ok(())
     }
 
     /// The records earlier plans cut, the admitted records and every pool's
-    /// departures become this drain's plans, parked for the renderer. A play
-    /// drain's plans stop at the plan's time budget; a settling one's are
-    /// lifted. Each record a plan did not reach stays with its permit,
+    /// departures become this drain's plans, held for the renderer, within
+    /// `bounds`. Each record a plan did not reach stays with its permit,
     /// uncharged, for a later drain; one it did not install otherwise frees
-    /// its permit. Its time waits for [`Self::take_plan_time`].
-    pub(crate) fn plan_drain(&mut self, drain: LoadShare<'_>, settling: bool) {
+    /// its permit. Its bounds and time wait for [`Self::take_plan_run`].
+    pub(crate) fn plan_drain(&mut self, drain: LoadShare<'_>, bounds: DrainBounds<ProbeLeft>) {
         let started = Instant::now();
+        let mut budgeted = Duration::ZERO;
+        self.parked = false;
         if self.awaiting_renderer.is_none() {
             let mut admitted = self.reads.take_cut();
             admitted.extend(self.reads.take_admitted(drain));
-            let mut budget = if settling {
-                ProbePlanBudget::lifted()
-            } else {
-                ProbePlanBudget::open(&self.plan_limits)
-            };
+            let mut budget = probe_plan_budget(&self.plan_limits, &bounds);
             let steps = Instant::now();
             let plans = PerClass {
                 water: self.plan_class(ReflectionProbeClass::Water, &admitted, &mut budget),
                 world: self.plan_class(ReflectionProbeClass::World, &admitted, &mut budget),
             };
+            budgeted = steps.elapsed();
             let counters = &mut self.plan_counters;
             counters.steps_ns = counters
                 .steps_ns
-                .saturating_add(u64::try_from(steps.elapsed().as_nanos()).unwrap_or(u64::MAX));
+                .saturating_add(u64::try_from(budgeted.as_nanos()).unwrap_or(u64::MAX));
             for (stops, stopped) in counters.ceiling_stops.iter_mut().zip(budget.at_ceiling()) {
                 *stops += u64::from(stopped);
             }
@@ -283,7 +297,22 @@ impl ProbeStreamingSession {
                 });
             }
         }
-        self.plan_time = Some(started.elapsed());
+        self.plan_run = Some(ProbePlanRun {
+            bounds,
+            spend: DrainSpend {
+                total: started.elapsed(),
+                budgeted,
+            },
+        });
+    }
+
+    /// In place of [`Self::plan_drain`] on a frame whose probe drain does not
+    /// run: the admitted records keep their permits, charged once, and the
+    /// next plan takes them with those earlier plans cut.
+    pub(crate) fn park_drain(&mut self, drain: LoadShare<'_>) {
+        let admitted = self.reads.take_admitted(drain);
+        self.parked |= !admitted.is_empty();
+        self.reads.keep_cut(admitted);
     }
 
     /// Every plan's budgeted steps so far: their time, the probes they cut
@@ -292,11 +321,11 @@ impl ProbeStreamingSession {
         self.plan_counters
     }
 
-    /// The frame-thread time this frame's [`Self::plan_drain`] took, once:
-    /// zero until the next one. The renderer's drain runs later in the frame,
-    /// and the streaming ceiling counts both.
-    pub(crate) fn take_plan_time(&mut self) -> Duration {
-        self.plan_time.take().unwrap_or_default()
+    /// This frame's [`Self::plan_drain`], once: nothing until the next one.
+    /// The renderer's drain runs later in the frame, on the same bounds, and
+    /// the streaming ceiling counts both.
+    pub(crate) fn take_plan_run(&mut self) -> ProbePlanRun {
+        self.plan_run.take().unwrap_or_default()
     }
 
     /// Submits the reads the permits allow to the issuer.

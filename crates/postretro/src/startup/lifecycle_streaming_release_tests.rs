@@ -113,8 +113,7 @@ fn held_streaming_bundle(app: &mut App, exit: &TestExit, case: &CommitCase) -> L
     begin_beside(app, case, |_| {});
     run_running_until(app, exit, "the held bundle", held, |_, _| {});
     let set = held_set(app);
-    let streaming = &mut app.session.as_mut().unwrap().streaming;
-    streaming.install_empty(LoadRank::Beside, set);
+    assert!(app.stream_held_beside_level().unwrap());
     set
 }
 
@@ -132,12 +131,8 @@ fn a_held_bundle_that_never_commits_releases_only_its_own_streaming() {
             app.cancel_active_level_load();
         }),
         ("refused by the commit's checks", |app, exit, _| {
-            let active = app.level_loads.active_mut().expect("the held load");
-            let crate::startup::level_loads::ActivePhase::Ready(bundle) = &mut active.phase else {
-                panic!("a held load's bundle is ready");
-            };
-            let sh = bundle.streaming.sh.as_mut().expect("the fixture streams");
-            sh.topology.break_for_tests();
+            let set = held_set(app);
+            assert!(app.renderer.as_mut().unwrap().release_level_set(set));
             assert!(app.commit_ready_beside_bundle(exit).is_none());
         }),
     ];

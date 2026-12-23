@@ -7,6 +7,7 @@ use postretro_level_format::cluster_sh_payloads::DecodedClusterShPayload;
 
 use super::manifest::ShStreamManifest;
 use super::{PrlLoadError, stream_error};
+use crate::drain_bounds::{DrainBounds, ShLeft};
 /// Developer/test selection resolved after a valid id-49/id-50 pair is found.
 ///
 /// The app consults this only for a world that is already in
@@ -101,9 +102,8 @@ pub struct ShDrainBatch {
     /// the order they should go. Only the renderer knows what each one frees,
     /// so it walks as far as its real shortfall takes it.
     pub victims: Vec<u32>,
-    /// The drain is a Settling drain: it draws no world frame, so the
-    /// renderer lands its streamed writes with no per-drain bound.
-    pub settling: bool,
+    /// What the drain may spend and land.
+    pub bounds: DrainBounds<ShLeft>,
     /// A mandatory cluster has waited on the write stream past the
     /// controller's trigger count of drains: the renderer steps its drain
     /// budget up while this holds, and back down once it does not.

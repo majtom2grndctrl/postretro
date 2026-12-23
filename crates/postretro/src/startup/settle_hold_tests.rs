@@ -110,10 +110,10 @@ fn device_limited_mandatory_sh_reveals_into_running_only_at_timeout() {
         settling: true,
         cpu: &cpu,
     };
-    let [running, _] = streaming
+    let prepared = streaming
         .prepare_drains(&cpu, std::iter::once(frame.load(set, None)))
         .unwrap();
-    assert_eq!(running.unwrap().batch.ready.len(), 1);
+    assert_eq!(prepared.sh.unwrap().batch.ready.len(), 1);
     let load = streaming.running_mut().unwrap();
     load.sh_mut()
         .unwrap()

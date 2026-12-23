@@ -1,0 +1,158 @@
+//! One Running frame, offscreen: what the windowed redraw does of a load beside
+//! the running level, of streaming and of drawing.
+//! See: context/lib/testing_guide.md
+
+use super::*;
+
+/// What one Running frame did.
+pub(in crate::startup::lifecycle) struct RunningFrame {
+    pub(super) step: BesideLoadStep,
+    /// The running level's frame, drawn through cell 0 as the fixture
+    /// frames are hashed.
+    pub(super) hash: u64,
+    /// SH clusters the frame's in-play drain installed.
+    pub(super) sh_installed: usize,
+    /// Its streamed SH compose submitted.
+    pub(super) composed: bool,
+}
+
+/// One Running frame's load-relevant part, in `redraw`'s order: the
+/// retirement poll (every boot state), the request drain, the beside poll
+/// the Running path runs before its input, then the frame itself: its
+/// clocks advance (the simulation's time), its extent commits, its level
+/// streaming step and SH drain run in play (not settling), and it draws
+/// through the offscreen capture. `None` once the frame is not
+/// a Running frame. (The windowed `redraw` itself needs an event loop and a
+/// surface; this is its offscreen stand-in.)
+pub(in crate::startup::lifecycle) fn running_frame(
+    app: &mut App,
+    exit: &TestExit,
+) -> Option<RunningFrame> {
+    running_frame_beside(app, exit, None)
+}
+
+/// [`running_frame_in`] cell 0.
+pub(super) fn running_frame_beside(
+    app: &mut App,
+    exit: &TestExit,
+    beside: Option<&VisibleCells>,
+) -> Option<RunningFrame> {
+    running_frame_in(app, exit, &VisibleCells::Culled(vec![0]), beside)
+}
+
+/// [`running_frame`] with the running level drawing `cells` from the first of
+/// them, and the held bundle's level, when it streams, settling beside it on
+/// `beside`'s in the same way.
+pub(super) fn running_frame_in(
+    app: &mut App,
+    exit: &TestExit,
+    cells: &VisibleCells,
+    beside: Option<&VisibleCells>,
+) -> Option<RunningFrame> {
+    app.poll_stage_retirements();
+    if super::super::lifecycle_boot_state::boot_state_drains_level_requests(&app.boot_state) {
+        app.drain_level_requests();
+    }
+    if app.boot_state != BootState::Running {
+        return None;
+    }
+    let step = app.poll_beside_level_load(exit);
+    assert_eq!(app.boot_state, BootState::Running, "the poll keeps Running");
+    app.script_time += f64::from(DT);
+    if let Some(session) = app.session.as_mut() {
+        session.streaming.advance_clock(DT);
+        session.scripting.scheduler.begin_frame();
+    }
+    app.commit_render_extents();
+    let cpu = postretro_stage_timing::StageFrame::default();
+    let scene_time = app.script_time;
+    let (Some(world), Some(session), Some(renderer)) = (
+        app.level.as_ref(),
+        app.session.as_mut(),
+        app.renderer.as_mut(),
+    ) else {
+        panic!("a Running frame has a level, a session and a renderer");
+    };
+    let set = renderer.active_level_set().expect("a published set");
+    let frame = StreamingFrame {
+        scene_time,
+        cpu: &cpu,
+    };
+    let level_frame = |set, level, cells, settling| LevelFrame {
+        set,
+        level,
+        view: StreamingView {
+            visible_cells: cells,
+            main_visible_cells: cells,
+            sh_visible_cells: cells,
+            camera_cell: match cells {
+                VisibleCells::Culled(cells) => cells.first().map(|&cell| cell as usize),
+                VisibleCells::DrawAll => None,
+            },
+            path: VisibilityPath::PrlPortal { walk_reach: 1 },
+        },
+        settling,
+    };
+    let mut levels = vec![level_frame(set, world, cells, false)];
+    if let Some(cells) = beside {
+        let bundle = app.level_loads.held_bundle().expect("a held bundle");
+        let BundleSet::Resident(set) = bundle.set else {
+            panic!("the held bundle's set is resident");
+        };
+        levels.push(level_frame(set, &bundle.world, cells, true));
+    }
+    let streaming = session
+        .run_level_streaming_step(renderer, frame, &levels)
+        .expect("the in-play streaming step runs");
+    let installed = |renderer: &Renderer| {
+        let set = renderer.active_level_set().expect("a published set");
+        let sh = renderer.sh_residency_snapshot(set);
+        sh.map_or(0, |sh| sh.installed_clusters)
+    };
+    let before = installed(renderer);
+    session
+        .drain_sh_streaming(renderer, streaming.sh)
+        .expect("SH drains");
+    let sh_installed = installed(renderer).saturating_sub(before);
+    session
+        .run_beside_streaming_step(renderer, frame, streaming.beside)
+        .expect("the load beside drains");
+    let result = renderer.capture_frame_indirect(
+        CameraCullVisibility {
+            cells,
+            path: VisibilityPath::PrlPortal { walk_reach: 1 },
+        },
+        &[],
+        &[],
+        &[],
+        ShSampleRegionSets {
+            visible_cells: cells,
+            fog_cells: &[],
+            movers: &[],
+        },
+        Some(0),
+        glam::Mat4::IDENTITY,
+        glam::Vec3::new(0.0, 0.0, 1.0),
+        &[],
+        &[],
+        1.0,
+        ClearColor {
+            r: 0.05,
+            g: 0.1,
+            b: 0.2,
+            a: 1.0,
+        },
+        true,
+    );
+    let composed = result.compose_submitted;
+    let pixels = result.frame.expect("the frame records");
+    let hash = pixels.iter().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    Some(RunningFrame {
+        step,
+        hash,
+        sh_installed,
+        composed,
+    })
+}

@@ -71,6 +71,8 @@ pub(crate) struct ShStreamingSession {
     monotonic_seconds: f64,
     live: ShStreamingLiveDiagnostics,
     log_window: ShStreamingLogWindow,
+    /// The level streams beside the running one, so no log window is open.
+    beside: bool,
     /// Read counters for the sync-proof path, which reads on the frame thread
     /// without workers. Capture runs in that mode, so its report needs them.
     sync_stats: ShWorkerStats,
@@ -158,9 +160,26 @@ impl ShStreamingSession {
             monotonic_seconds: 0.0,
             live: ShStreamingLiveDiagnostics::default(),
             log_window: ShStreamingLogWindow::default(),
+            beside: false,
             sync_stats: ShWorkerStats::default(),
             device_limit_warned: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    /// The session's level streams beside the running one from here on: it
+    /// closes no log window, and its controller's waits and misses count
+    /// nothing.
+    pub(in crate::session) fn stream_beside(&mut self) {
+        self.beside = true;
+        self.controller.stream_beside();
+    }
+
+    /// The level is the running one from `now_seconds` on streaming's clock:
+    /// its log window opens, and its waits count from zero.
+    pub(in crate::session) fn promote(&mut self, now_seconds: f64) {
+        self.beside = false;
+        self.controller.promote();
+        self.log_window.open(now_seconds, &self.live);
     }
 
     pub(in crate::session) fn is_for(
@@ -310,7 +329,7 @@ impl ShStreamingSession {
     /// closes reads its pool figures from `pools`, the renderer whose drain
     /// just ran: the SH pools' ledger rows, high-water peeked, mandatory
     /// priced at the controller's mandatory targets.
-    fn refresh_diagnostics(
+    pub(in crate::session) fn refresh_diagnostics(
         &mut self,
         snapshot: Option<&ShResidencySnapshot>,
         pools: Option<&Renderer>,
@@ -322,6 +341,9 @@ impl ShStreamingSession {
             worker.as_ref(),
             snapshot,
         );
+        if self.beside {
+            return Ok(());
+        }
         let controller = &self.controller;
         self.log_window
             .observe(self.monotonic_seconds, &self.live, || {

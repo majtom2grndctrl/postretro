@@ -7,7 +7,7 @@ use postretro_visibility::VisibleCells;
 
 use super::super::sh_async_workers::ShWorkerResult;
 use super::ShStreamingSession;
-use crate::sh_streaming::controller::{SyncReadResult, WorkerTargets};
+use crate::sh_streaming::controller::{OfferedShDrain, SyncReadResult, WorkerTargets};
 use crate::streaming::cell_demand::DemandFrame;
 #[cfg(test)]
 use crate::streaming::load::LoadRank;
@@ -15,10 +15,10 @@ use crate::streaming::load::LoadRank;
 use crate::streaming::shared_drain::SharedDrain;
 use crate::streaming::shared_drain::{LoadOffers, LoadShare};
 
-/// SH's half-built batch between the two halves of a level-scope drain.
+/// SH's offers between the two halves of a level-scope drain.
 #[derive(Debug)]
 pub(in crate::session) struct PendingShDrain {
-    batch: ShDrainBatch,
+    offered: OfferedShDrain,
     /// Take and submit new read requests after admission (async mode with
     /// workers running).
     submit_requests: bool,
@@ -71,7 +71,7 @@ impl ShStreamingSession {
                 self.update_targets(visible_cells, reach, monotonic_seconds)?;
                 while matches!(self.read_one_sync()?, SyncReadResult::Prepared(_)) {}
                 Ok(PendingShDrain {
-                    batch: self.controller.begin_drain(false, drain)?,
+                    offered: self.controller.begin_drain(false, drain)?,
                     submit_requests: false,
                 })
             }
@@ -94,7 +94,7 @@ impl ShStreamingSession {
             // Before its owner opens its reads: targets and the miss fallback
             // still publish.
             return Ok(PendingShDrain {
-                batch: self.controller.begin_drain(true, drain)?,
+                offered: self.controller.begin_drain(true, drain)?,
                 submit_requests: false,
             });
         };
@@ -152,24 +152,37 @@ impl ShStreamingSession {
         }
         // Requests are taken only after the drain, in `finish_drain`.
         Ok(PendingShDrain {
-            batch: self.controller.begin_drain(true, drain)?,
+            offered: self.controller.begin_drain(true, drain)?,
             submit_requests: true,
         })
     }
 
-    /// Second half: SH's admitted clusters join the batch; then, with workers
+    /// Second half: the batch, with SH's admitted clusters; then, with workers
     /// running, new requests are taken and submitted.
     pub(in crate::session) fn finish_drain(
         &mut self,
         pending: PendingShDrain,
         drain: LoadShare<'_>,
     ) -> Result<ShDrainBatch> {
-        let PendingShDrain {
-            mut batch,
-            submit_requests,
-        } = pending;
-        self.controller.finish_drain(&mut batch, drain)?;
-        if submit_requests {
+        let batch = self.controller.finish_drain(pending.offered, drain)?;
+        self.submit_requests(pending.submit_requests)?;
+        Ok(batch)
+    }
+
+    /// In place of [`Self::finish_drain`] on a frame whose SH drain does not
+    /// run: no batch, and the admitted clusters wait for the next drain that
+    /// does. Reads go on.
+    pub(in crate::session) fn park_drain(
+        &mut self,
+        pending: PendingShDrain,
+        drain: LoadShare<'_>,
+    ) -> Result<()> {
+        self.controller.park_drain(drain)?;
+        self.submit_requests(pending.submit_requests)
+    }
+
+    fn submit_requests(&mut self, submit: bool) -> Result<()> {
+        if submit {
             let requests = self.controller.take_requests()?;
             let workers = self
                 .workers
@@ -181,6 +194,6 @@ impl ShStreamingSession {
                     .map_err(|error| anyhow::anyhow!("[SH streaming] {error}"))?;
             }
         }
-        Ok(batch)
+        Ok(())
     }
 }

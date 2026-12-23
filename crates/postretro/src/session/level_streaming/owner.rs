@@ -12,13 +12,13 @@ use postretro_stage_timing::StageFrame;
 #[cfg(any(test, feature = "dev-tools"))]
 use super::PlayDrainCapSource;
 use super::{
-    DrainAdmission, LevelStreaming, LoadFrame, PreparedLevelStreaming, ShLoadBatch, ShLoadBatches,
+    DrainAdmission, LevelStreaming, LoadFrame, PreparedDrains, PreparedLevelStreaming, ShLoadBatch,
 };
 use crate::cpu_timing::StreamingStage;
 use crate::streaming::issuer_busy::IssuerBusyLog;
 use crate::streaming::load::{LoadRank, StreamLoad};
 use crate::streaming::request::PerResource;
-use crate::streaming::shared_drain::SharedDrain;
+use crate::streaming::shared_drain::{LoadShare, SharedDrain};
 use crate::streaming::stream_io::StreamIo;
 
 /// What every streamed load shares, and the loads: at most one running, at
@@ -81,18 +81,11 @@ impl SessionStreaming {
         LevelStreaming::new(set, StreamLoad::new(rank, self.issuer_busy.clone()))
     }
 
-    /// The load beside becomes the running one. Only its rank changes, from
-    /// its next read and decode on: its sessions, permits, reads and demand
-    /// carry on.
+    /// The load beside becomes the running one. Its rank changes, from its next
+    /// read and decode on, and its waits and log windows start now: its
+    /// sessions, permits, reads and demand carry on.
     ///
     /// Panics if `set` is not the load beside, or another load still runs.
-    #[cfg_attr(
-        not(test),
-        allow(
-            dead_code,
-            reason = "production starts no load beside the running level yet"
-        )
-    )]
     pub(crate) fn promote(&mut self, set: LevelSetId) {
         if let Some(running) = self.running() {
             panic!(
@@ -100,11 +93,12 @@ impl SessionStreaming {
                 running.set()
             );
         }
-        let Some(level) = self.loads[LoadRank::Beside as usize].take_if(|level| level.set() == set)
+        let Some(mut level) =
+            self.loads[LoadRank::Beside as usize].take_if(|level| level.set() == set)
         else {
             panic!("[Streaming] {set:?} promoted without streaming beside the running level");
         };
-        level.set_rank(LoadRank::Running);
+        level.promote(self.clock_seconds);
         self.loads[LoadRank::Running as usize] = Some(level);
     }
 
@@ -192,7 +186,12 @@ impl SessionStreaming {
     ///    and each resource updates its load's demand and offers its ready
     ///    items to one merged list;
     /// 2. the list is admitted once against the frame's one budget;
-    /// 3. each load takes its own admitted prefix and submits its own reads.
+    /// 3. the first load takes its own admitted prefix and submits its own
+    ///    reads.
+    ///
+    /// A load beside the running level takes its share only after every drain
+    /// of that level's has run: its half-step comes back begun
+    /// ([`Self::beside`]).
     ///
     /// A load no frame names keeps its state and its reads in flight.
     /// A frame naming a set no load streams into is an error.
@@ -200,7 +199,7 @@ impl SessionStreaming {
         &mut self,
         cpu: &StageFrame<StreamingStage>,
         loads: impl Iterator<Item = LoadFrame<'f>> + Clone,
-    ) -> Result<ShLoadBatches> {
+    ) -> Result<PreparedDrains> {
         self.drain.begin();
         for load in loads.clone() {
             anyhow::ensure!(
@@ -209,6 +208,9 @@ impl SessionStreaming {
                 load.set
             );
         }
+        // A settle beside another load shares the running level's frame, so
+        // only one behind a loading screen lifts the frame's bounds.
+        let alone = self.loads.iter().flatten().count() == 1;
         let mut begun = [None, None];
         for ((rank, level), begun) in LoadRank::ALL
             .into_iter()
@@ -220,33 +222,44 @@ impl SessionStreaming {
                 continue;
             };
             level.open_reads(&mut self.io)?;
-            let drains =
-                level.begin_drains(&load, self.clock_seconds, cpu, &mut self.drain.offers(rank))?;
-            *begun = Some((drains, load.settling));
+            *begun = Some(level.begin_drains(
+                &load,
+                alone && load.settling,
+                self.clock_seconds,
+                cpu,
+                &mut self.drain.offers(rank),
+            )?);
         }
-        // A settle beside another load shares the running level's frame, so
-        // only one behind a loading screen may take the larger budget.
-        let alone = self.loads.iter().flatten().count() == 1;
-        let settles_alone = alone && begun.iter().flatten().any(|&(_, settling)| settling);
+        let settles_alone = alone && loads.clone().any(|load| load.settling);
         self.admit_offered(settles_alone)?;
-        let mut batches = ShLoadBatches::default();
-        for (((rank, level), begun), batch) in LoadRank::ALL
-            .into_iter()
-            .zip(&mut self.loads)
-            .zip(begun)
-            .zip(&mut batches)
-        {
-            let (Some(level), Some((begun, settling))) = (level, begun) else {
+        let mut prepared = PreparedDrains::default();
+        for ((rank, level), begun) in LoadRank::ALL.into_iter().zip(&mut self.loads).zip(begun) {
+            let (Some(level), Some(begun)) = (level, begun) else {
                 continue;
             };
-            *batch = level
-                .finish_drains(begun, settling, cpu, self.drain.share(rank))?
-                .map(|batch| ShLoadBatch {
-                    set: level.set(),
-                    batch,
-                });
+            let set = level.set();
+            if rank == LoadRank::Beside && !alone {
+                prepared.beside = Some((set, begun));
+                continue;
+            }
+            prepared.sh = level
+                .finish_drains(begun, cpu, self.drain.share(rank))?
+                .map(|batch| ShLoadBatch { set, batch });
         }
-        Ok(batches)
+        Ok(prepared)
+    }
+
+    /// The load beside the running level, if it fills `set`, and its share of
+    /// the latest admission.
+    pub(super) fn beside(
+        &mut self,
+        set: LevelSetId,
+    ) -> Option<(&mut LevelStreaming, LoadShare<'_>)> {
+        let share = self.drain.share(LoadRank::Beside);
+        self.loads[LoadRank::Beside as usize]
+            .as_mut()
+            .filter(|level| level.set() == set)
+            .map(|level| (level, share))
     }
 
     /// The latest drain's merged list after admission: the walk

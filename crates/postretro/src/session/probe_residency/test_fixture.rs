@@ -33,7 +33,7 @@ use crate::lightmap_streaming::prl_test_fixture::{FIXTURE_CELLS, StreamedLightma
 use crate::probe_streaming::tables::PerClass;
 
 /// One water probe per cell; probe c binds fluid face c in cell c.
-pub(super) const PROBES: u32 = FIXTURE_CELLS;
+pub(crate) const PROBES: u32 = FIXTURE_CELLS;
 pub(super) const EDGE: u32 = 8;
 
 /// Probe `p`'s stored colour tile and distance tile, distinct per probe so a
@@ -142,11 +142,15 @@ fn environment(faces: u32) -> EnvironmentVolumesSection {
 
 /// The streamed-lightmap fixture's five cells and id 51, with one water probe
 /// per cell whose pool bound is `bound`. Loads with probes streamed.
-pub(super) struct StreamedProbePrl(StreamedLightmapPrl);
+pub(crate) struct StreamedProbePrl(StreamedLightmapPrl);
 
 impl StreamedProbePrl {
-    pub(super) fn write(bound: u32) -> Self {
+    pub(crate) fn write(bound: u32) -> Self {
         Self::write_of(PROBES, bound)
+    }
+
+    pub(crate) fn path(&self) -> &std::path::Path {
+        self.0.path()
     }
 
     /// The fixture with [`section_of`]'s `count` probes.
@@ -183,7 +187,7 @@ impl StreamedProbePrl {
         &self,
         mode: postretro_level_loader::ReflectionProbeStreamingMode,
     ) -> LevelWorld {
-        let path = self.0.path().to_str().expect("a utf-8 path");
+        let path = self.path().to_str().expect("a utf-8 path");
         postretro_level_loader::load_prl_with_reflection_probe_streaming(path, mode)
             .expect("the fixture loads")
     }
@@ -273,7 +277,9 @@ impl PoolStandIn {
     /// placed, then what is due landed.
     pub(super) fn drain(&mut self, batch: ReflectionProbeDrainBatch) -> ReflectionProbeDrainReport {
         self.drains += 1;
-        let ReflectionProbeDrainBatch { set, mode, classes } = batch;
+        let ReflectionProbeDrainBatch {
+            set, mode, classes, ..
+        } = batch;
         let carries = !classes.is_empty();
         self.batches += u32::from(carries);
         if set != self.set {

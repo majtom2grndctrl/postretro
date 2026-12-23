@@ -4,10 +4,12 @@
 
 mod diagnostics;
 
-use postretro_level_loader::{LightmapDrainBatch, LightmapDrainOutcome};
+use postretro_level_loader::{DrainBounds, LightmapDrainBatch, LightmapDrainOutcome};
+use postretro_render_cpu::streaming_ledger::{DrainSpend, StreamedDrain};
 
 use super::Renderer;
 use super::level_resource_set::{LevelResourceSet, LevelSetId, LevelSetMiss, StreamingLevelSet};
+use super::streaming_spend::record_drain;
 use super::uploads::stream_landing::LandingPolicy;
 use crate::lighting::lightmap::{
     LightmapResidencyDrainError, LightmapResources, LightmapStreamCounters,
@@ -35,21 +37,36 @@ impl Renderer {
     /// that holds nothing resident: its first drain frees every block the
     /// earlier one held, without reporting them evicted, and keeps the pool
     /// textures. Each drain lands at most one batch the stream thread built,
-    /// every ready one while settling, then places its own pairs and asks for
+    /// every ready one while lifted, then places its own pairs and asks for
     /// theirs: a pair becomes sampleable in the drain that lands all of its
     /// planes with its table entry, never with half of them.
     ///
-    /// Its frame-thread time is kept for the frame's SH drain, which runs
-    /// after it: a raised SH budget gets only what this drain and the probe
-    /// drain left of the streaming drains' one ceiling.
+    /// Its frame-thread time and GPU work count in the frame's streaming
+    /// ledger: a raised SH budget gets only what this drain and the probe
+    /// drain left of the streaming drains' one ceiling, and a load beside the
+    /// running level only what that level's drains left of the frame.
     pub fn drain_lightmap_residency(
         &mut self,
         set: LevelSetId,
         batch: LightmapDrainBatch,
     ) -> Result<LightmapDrainOutcome, LightmapResidencyDrainError> {
         let started = std::time::Instant::now();
+        let bounds = batch.bounds;
         let drained = self.drain_lightmap_residency_untimed(set, batch);
-        self.streaming_spend.add(started.elapsed());
+        let work = self
+            .level_set(set)
+            .ok()
+            .and_then(|level| level.lightmap_resources.last_drain_work())
+            .unwrap_or_default();
+        let ledger = &mut self.streaming_spend;
+        if !matches!(bounds, DrainBounds::Left(_)) {
+            ledger.record_lightmap_gpu(work.landed, work.repack_copies, work.growth_layers);
+        }
+        let spend = DrainSpend {
+            total: started.elapsed(),
+            budgeted: work.budgeted,
+        };
+        record_drain(ledger, set, StreamedDrain::Lightmap, &bounds, spend);
         drained
     }
 
@@ -75,6 +92,7 @@ impl Renderer {
         // What the drain makes lives as long as the set, published or not.
         let _lifetime = postretro_memory::lifetime(set.lifetime());
         let LevelResourceSet {
+            lane_rank,
             lightmap_resources,
             lightmap_residency_report,
             ..
@@ -86,7 +104,7 @@ impl Renderer {
         {
             lightmap_resources.attach_stream_uploads(uploads);
         }
-        lightmap_resources.attach_stream(stream_thread);
+        lightmap_resources.attach_stream(stream_thread, lane_rank);
         let drained = lightmap_resources.drain_streaming(device, queue, batch);
         let meter_changed = match &drained {
             Ok((_, meter_changed)) => *meter_changed,

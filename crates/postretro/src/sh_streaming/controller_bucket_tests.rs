@@ -345,11 +345,12 @@ fn a_cluster_readied_mid_clear_rides_uncharged_in_the_wait_bucket() {
     assert_eq!(episodes(&c), only(|b| &mut b.waiting_on_stream, 2));
     for clearing in [true, false] {
         let mut shared = SharedDrain::default();
-        let mut batch = c
+        let offered = c
             .begin_drain(true, &mut shared.offers(LoadRank::Running))
             .unwrap();
         shared.admit().unwrap();
-        c.finish_drain(&mut batch, shared.share(LoadRank::Running))
+        let mut batch = c
+            .finish_drain(offered, shared.share(LoadRank::Running))
             .unwrap();
         assert_eq!(handed(&batch), [0, 1], "both ride");
         assert_eq!(

@@ -22,6 +22,8 @@ use crate::streaming::drain_budget::MAX_INSTALL_DECODED_BYTES_PER_DRAIN;
 use crate::streaming::request::{ReadTier, StreamResource};
 use crate::streaming::target_set::TargetSet;
 
+#[path = "beside.rs"]
+mod beside;
 #[path = "counters.rs"]
 mod counters;
 #[path = "cut_pairs.rs"]
@@ -63,6 +65,9 @@ pub(crate) use slot::BlockPhase;
 use slot::{BlockSlot, HeldRoom};
 pub(crate) use target_slice::TARGET_UNITS_PER_DRAIN;
 use target_slice::{TargetSlice, UnitKey};
+#[cfg(test)]
+#[path = "beside_tests.rs"]
+mod beside_tests;
 #[cfg(test)]
 #[path = "bounded_walk_tests.rs"]
 mod bounded_walk_tests;
@@ -221,6 +226,8 @@ pub(crate) struct LightmapResidencyController {
     held: bool,
     /// Outcomes of the current hold, its request drain's included.
     hold_frames: u32,
+    /// The level streams beside the running one (`beside.rs`).
+    beside: bool,
     permits_in_use: usize,
     /// Pairs yet to land of each batch of placed pairs out, oldest first:
     /// batches land whole and in order.
@@ -385,6 +392,7 @@ impl LightmapResidencyController {
             drain_outstanding: false,
             held: false,
             hold_frames: 0,
+            beside: false,
             permits_in_use: 0,
             placed_out: VecDeque::new(),
             in_hand_bytes: 0,

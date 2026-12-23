@@ -7,10 +7,11 @@ mod landing;
 use std::fmt;
 
 use postretro_level_format::reflection_probes::{ReflectionProbeClass, ReflectionProbeRecord};
+use postretro_level_loader::{DrainBounds, ProbeLeft};
 use postretro_render_cpu::reflection_probe_pool::ProbeInstallMode;
 
 use super::Renderer;
-use super::level_resource_set::{LevelSetId, LevelSetMiss, StreamingLevelSet};
+use super::level_resource_set::{LevelResourceSet, LevelSetId, LevelSetMiss, StreamingLevelSet};
 use super::reflection_probe_resources::ReflectionProbeResources;
 use super::uploads::stream_landing::LandingPolicy;
 pub(crate) use landing::ProbeStream;
@@ -25,6 +26,9 @@ pub struct ReflectionProbeDrainBatch {
     /// never of those it only asks for. `Settled` while settling or
     /// before the load commits, `Play` at the frame's scene clock in play.
     pub mode: ProbeInstallMode,
+    /// How many ready batches the drain lands: one in play, every one
+    /// lifted, and beside the running level's drain the one it left.
+    pub bounds: DrainBounds<ProbeLeft>,
     pub classes: Vec<ReflectionProbeClassDrain>,
 }
 
@@ -208,6 +212,7 @@ impl Renderer {
             device,
             queue,
             full,
+            streaming_spend,
             ..
         } = self;
         let set = batch.set;
@@ -221,15 +226,26 @@ impl Renderer {
                 ReflectionProbeDrainError::UnknownSet(set),
             ));
         };
-        let Some(probes) = level.reflection_probes.as_mut() else {
+        let LevelResourceSet {
+            lane_rank,
+            reflection_probes,
+            ..
+        } = level;
+        let Some(probes) = reflection_probes.as_mut() else {
             return Ok(ReflectionProbeDrainReport::refused(
                 ReflectionProbeDrainError::NotStreaming,
             ));
         };
         // What the drain makes lives as long as the set, published or not.
         let _lifetime = postretro_memory::lifetime(set.lifetime());
-        probes.attach_stream(device, stream_thread);
-        probes.drain(device, queue, batch)
+        probes.attach_stream(device, stream_thread, lane_rank);
+        let running = !matches!(batch.bounds, DrainBounds::Left(_));
+        let installs = batch.classes.iter().map(|class| class.installs.len()).sum();
+        let drained = probes.drain(device, queue, batch);
+        if running {
+            streaming_spend.record_probe_gpu(probes.landed_batch(), installs);
+        }
+        drained
     }
 
     /// Land every probe batch of `set` before the drain that asks for it

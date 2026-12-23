@@ -11,16 +11,16 @@ use crate::streaming::load::LoadRank;
 use crate::streaming::shared_drain::SharedDrain;
 use postretro_visibility::VisibleCells;
 
-fn independent(count: usize) -> ShResidencyController {
+pub(super) fn independent(count: usize) -> ShResidencyController {
     controller(topology((0..count as u32).collect(), vec![vec![]; count]))
 }
 
-fn view(c: &mut ShResidencyController, visible: &[u32], now: f64) {
+pub(super) fn view(c: &mut ShResidencyController, visible: &[u32], now: f64) {
     c.update_targets(&VisibleCells::Culled(visible.to_vec()), None, now)
         .unwrap();
 }
 
-fn ready_all(c: &mut ShResidencyController) {
+pub(super) fn ready_all(c: &mut ShResidencyController) {
     for request in c.take_requests().unwrap() {
         let prepared = super::tests::prepared(c, request.cluster_id);
         assert_eq!(c.admit_prepared(prepared).unwrap(), ShDrainAdmission::Ready);
@@ -33,13 +33,14 @@ fn ids(batch: &ShDrainBatch) -> Vec<u32> {
 
 /// One drain through the shared admission, returning the hand-off and the
 /// bytes it charged.
-fn hand_off(c: &mut ShResidencyController) -> (ShDrainBatch, u64) {
+pub(super) fn hand_off(c: &mut ShResidencyController) -> (ShDrainBatch, u64) {
     let mut drain = SharedDrain::default();
-    let mut batch = c
+    let offered = c
         .begin_drain(true, &mut drain.offers(LoadRank::Running))
         .unwrap();
     drain.admit().unwrap();
-    c.finish_drain(&mut batch, drain.share(LoadRank::Running))
+    let batch = c
+        .finish_drain(offered, drain.share(LoadRank::Running))
         .unwrap();
     let charged = drain
         .share(LoadRank::Running)
@@ -49,7 +50,7 @@ fn hand_off(c: &mut ShResidencyController) -> (ShDrainBatch, u64) {
 }
 
 /// The renderer's reply: `waiting` handed back, the rest placed and landed.
-fn reply(c: &mut ShResidencyController, mut batch: ShDrainBatch, waiting: &[u32]) {
+pub(super) fn reply(c: &mut ShResidencyController, mut batch: ShDrainBatch, waiting: &[u32]) {
     let (back, placed): (Vec<_>, Vec<_>) = batch
         .ready
         .drain(..)

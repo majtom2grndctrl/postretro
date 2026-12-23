@@ -17,8 +17,8 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use postretro_level_format::reflection_probes::ReflectionProbeClass::{self, Water, World};
-use postretro_level_loader::LevelWorld;
 use postretro_level_loader::ReflectionProbeStreamingMode::Stream;
+use postretro_level_loader::{DrainBounds, LevelWorld};
 use postretro_renderer::LevelSetId;
 use postretro_stage_timing::StageFrame;
 use postretro_visibility::VisibleCells;
@@ -97,7 +97,9 @@ impl Walk {
         let pools = &mut self.pools;
         let mode = landing_mode(LoadRank::Running, settling, self.time);
         let probe = self.level.probe_mut().expect("probes stream");
-        let result = probe.drain_to_renderer(records, mode, |batch| Ok(pools.drain(batch)));
+        let result = probe.drain_to_renderer(records, mode, DrainBounds::Play, |batch| {
+            Ok(pools.drain(batch))
+        });
         self.level.apply_probe_drain(result).unwrap();
     }
 

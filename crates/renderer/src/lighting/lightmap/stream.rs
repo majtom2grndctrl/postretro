@@ -35,7 +35,9 @@ use postretro_render_cpu::lightmap_pool::{
     BLOCK_TABLE_ENTRY_BYTES, LightmapBudgetLimits, LightmapBudgetStep, LightmapPoolModel, PerPool,
     PoolKind, RESET_CLEARS_PER_DRAIN, payload_mismatch,
 };
+use postretro_render_cpu::streaming_ledger::LIGHTMAP_DRAIN_SHARE;
 
+pub(crate) use counters::LightmapDrainWork;
 pub use counters::LightmapStreamCounters;
 pub use drain_phases::LightmapDrainPhase;
 use growth::GrowthLane;
@@ -59,12 +61,13 @@ const WARM_STAGING_BUFFERS: usize = 4;
 
 /// A play drain's frame-thread time for its budgeted steps: the lightmap's
 /// 1.7 ms CPU share of the frame's streaming budget, less the 1.14 ms worst
-/// frame-thread work outside those steps (Mac, the slower machine). The
+/// frame-thread work outside those steps (Mac, the slower machine), which the
+/// frame's ledger allows a drain's fixed work. The
 /// figures are in the brief's plan.md (Measurements, "Figures for part 2",
 /// under "Checkpoint 2, permit returned at placement"):
 /// `context/plans/done/streaming-frame-bounds--lightmap-and-probes/plan.md`.
-/// A settling drain, preload's or capture's, is lifted.
-pub const LIGHTMAP_DRAIN_TIME_BUDGET: std::time::Duration = std::time::Duration::from_micros(560);
+/// A lifted drain, preload's or capture's, has none.
+pub const LIGHTMAP_DRAIN_TIME_BUDGET: std::time::Duration = LIGHTMAP_DRAIN_SHARE.budget;
 
 // The clearing ceiling is one warmed staging buffer of entries.
 const _: () =
@@ -206,6 +209,8 @@ pub(crate) struct LightmapStreamState {
     /// What landings changed outside the state since the last drain that
     /// succeeded.
     landed_effects: DrainEffects,
+    /// What the last drain landed and asked of the GPU.
+    drain_work: LightmapDrainWork,
     failed_scratch: Vec<u32>,
     counters: LightmapStreamCounters,
     /// Where the drain's phase clock last stopped (`drain_phases.rs`).
@@ -328,6 +333,7 @@ impl LightmapStreamState {
             stream: LightmapStream::default(),
             staging: Some(StagingPool::new(device)),
             landed_effects: DrainEffects::default(),
+            drain_work: LightmapDrainWork::default(),
             failed_scratch: Vec::new(),
             counters,
             phase_mark: None,
@@ -429,6 +435,7 @@ impl LightmapStreamState {
         // thread counts here (tests); the stream thread counts its own.
         #[cfg(test)]
         let _streaming = crate::render::uploads::work_counters::scope();
+        self.drain_work = LightmapDrainWork::default();
         self.open_phases();
         batch
             .validate_contract(self.model.block_count(), self.content_tag)
@@ -451,7 +458,7 @@ impl LightmapStreamState {
         }
         let was_held = self.model.level_held();
         self.end_phase(LightmapDrainPhase::Other);
-        self.land_stream(queue, batch.settling)?;
+        self.land_stream(queue, batch.bounds)?;
         if was_held && !from_empty {
             self.model.hold_through_next_drain();
         }
@@ -475,7 +482,8 @@ impl LightmapStreamState {
         // policy allows, and a generation the upload thread finished is
         // offered. Nothing here waits on either.
         self.offer_plan_results();
-        self.growth.poll(&mut self.model, &mut self.counters);
+        self.growth
+            .poll(&mut self.model, &mut self.counters, batch.bounds);
         self.end_phase(LightmapDrainPhase::PoolGrowth);
         let plans_before = self.model.plan_counts();
         let started = std::time::Instant::now();
@@ -506,6 +514,7 @@ impl LightmapStreamState {
         self.hand_out_plan(plans_before);
         self.observe_pool_high_water();
         self.hand_out_growth(device, queue);
+        self.note_drain_work();
         self.end_phase(LightmapDrainPhase::PoolGrowth);
         self.record_hold(&batch, waiters, was_held && !from_empty);
         self.warn_device_limit_once();

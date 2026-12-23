@@ -6,12 +6,15 @@ use std::ops::{Deref, DerefMut};
 
 use anyhow::Result;
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
-use postretro_level_loader::ShDrainBatch;
+use postretro_level_loader::{DrainBounds, LightmapLeft, ProbeLeft, ShDrainBatch, ShLeft};
+use postretro_render_cpu::streaming_ledger::StreamingLedger;
 use postretro_renderer::LevelSetId;
 use postretro_stage_timing::StageFrame;
 use postretro_visibility::{VisibilityPath, VisibleCells};
 
-use super::{LevelStreaming, LoadFrame, SessionStreaming, StreamingView};
+use super::{
+    LevelStreaming, LoadFrame, PreparedDrains, SessionStreaming, ShLoadBatch, StreamingView,
+};
 use crate::cpu_timing::StreamingStage;
 use crate::session::lightmap_residency::LightmapStreamingSession;
 use crate::session::probe_residency::ProbeStreamingSession;
@@ -93,11 +96,11 @@ impl RunningLoad {
     ) -> Result<ShDrainBatch> {
         let load = frame.load(self.set(), residency_set);
         self.streaming.set_clock(frame.monotonic_seconds);
-        let [running, beside] = self
+        let prepared = self
             .streaming
             .prepare_drains(frame.cpu, std::iter::once(load))?;
-        assert!(beside.is_none(), "one load");
-        Ok(running.map(|running| running.batch).unwrap_or_default())
+        assert!(prepared.beside.is_none(), "one load");
+        Ok(prepared.sh.map(|load| load.batch).unwrap_or_default())
     }
 }
 
@@ -115,7 +118,68 @@ impl DerefMut for RunningLoad {
     }
 }
 
+/// What the running level's drains left each drain of a load beside it, in a
+/// test with no renderer to ask; `None` skips the drain.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RoomBeside {
+    pub(crate) lightmap: Option<LightmapLeft>,
+    pub(crate) probes: Option<ProbeLeft>,
+    pub(crate) sh: Option<ShLeft>,
+}
+
+impl RoomBeside {
+    pub(crate) const NONE: Self = Self {
+        lightmap: None,
+        probes: None,
+        sh: None,
+    };
+
+    /// An idle running level's: the whole of each budget and count.
+    pub(crate) fn whole() -> Self {
+        let mut ledger = StreamingLedger::<LevelSetId>::default();
+        ledger.begin_frame();
+        let load = LevelSetId::for_test(u64::MAX);
+        Self {
+            lightmap: ledger.lightmap_left(load),
+            probes: ledger.probes_left(load),
+            sh: ledger.sh_left(load),
+        }
+    }
+}
+
 impl SessionStreaming {
+    /// One frame's step for every load, up to the renderer's drains: the first
+    /// load's SH batch, then that of a load beside it, on `room`. A lightmap or
+    /// probe batch that runs waits in its session.
+    pub(crate) fn step_without_renderer<'f>(
+        &mut self,
+        cpu: &StageFrame<StreamingStage>,
+        loads: impl Iterator<Item = LoadFrame<'f>> + Clone,
+        room: RoomBeside,
+    ) -> Result<[Option<ShLoadBatch>; 2]> {
+        let PreparedDrains { sh, beside } = self.prepare_drains(cpu, loads)?;
+        let Some((set, begun)) = beside else {
+            return Ok([sh, None]);
+        };
+        let (level, share) = self.beside(set).expect("the load beside streams");
+        if begun.lightmap {
+            level.finish_lightmap_drain(begun.lifted, cpu, share)?;
+            if let Some(left) = room.lightmap {
+                assert!(level.lightmap_mut().unwrap().bound_parked_batch(left));
+            }
+        }
+        if begun.probe {
+            level.finish_probe_drain(room.probes.map(DrainBounds::Left), cpu, share)?;
+        }
+        let beside = match begun.sh {
+            Some(pending) => {
+                level.finish_sh_drain(pending, room.sh.map(DrainBounds::Left), share)?
+            }
+            None => None,
+        };
+        Ok([sh, beside.map(|batch| ShLoadBatch { set, batch })])
+    }
+
     /// Installs a load with no session yet, for the caller to fill.
     pub(crate) fn install_empty(&mut self, rank: LoadRank, set: LevelSetId) -> &mut LevelStreaming {
         let level = self.new_load(set, rank);

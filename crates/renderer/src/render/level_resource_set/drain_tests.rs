@@ -281,6 +281,7 @@ impl Sets {
             .drain_reflection_probe_residency(ReflectionProbeDrainBatch {
                 set,
                 mode: ProbeInstallMode::Settled,
+                bounds: postretro_level_loader::DrainBounds::Lifted,
                 classes,
             })
             .expect("the probe stream runs");
@@ -658,6 +659,7 @@ fn misses(renderer: &mut Renderer, set: LevelSetId) -> Vec<Option<LevelSetMiss>>
         .drain_reflection_probe_residency(ReflectionProbeDrainBatch {
             set,
             mode: ProbeInstallMode::Settled,
+            bounds: postretro_level_loader::DrainBounds::Lifted,
             classes: Vec::new(),
         })
         .expect("no stream failed");

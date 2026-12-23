@@ -9,7 +9,7 @@ use std::sync::Arc;
 use postretro_level_loader::{LevelWorld, ShStreamingMode};
 use postretro_renderer::LightmapResidencyDrainError;
 
-use super::test_fixture::OneLoadFrame;
+use super::test_fixture::{OneLoadFrame, RoomBeside};
 use super::tests::renderer_installs_lightmap_batch;
 use super::*;
 use crate::lightmap_streaming::controller::BlockPhase;
@@ -27,13 +27,13 @@ use crate::streaming::read_gate_test_fixture::ReleaseOnDrop;
 use crate::streaming::request::StreamResource;
 
 /// The set the load installed running fills, and the one installed beside it.
-fn sets() -> (LevelSetId, LevelSetId) {
+pub(super) fn sets() -> (LevelSetId, LevelSetId) {
     (LevelSetId::for_test(1), LevelSetId::for_test(2))
 }
 
 /// A load over the corridor, every block a pair of `half` bytes per half, its
 /// reads logged and gated by the returned log.
-fn install_corridor(
+pub(super) fn install_corridor(
     streaming: &mut SessionStreaming,
     rank: LoadRank,
     set: LevelSetId,
@@ -52,13 +52,13 @@ fn install_corridor(
     log
 }
 
-fn sh_world() -> (tempfile::TempDir, LevelWorld) {
+pub(super) fn sh_world() -> (tempfile::TempDir, LevelWorld) {
     let (temp, path) = sync_manifest_test_fixture::write_one_cluster_prl();
     let world = postretro_level_loader::load_prl(path.to_str().unwrap()).unwrap();
     (temp, world)
 }
 
-fn sh_session(world: &LevelWorld, mode: ShStreamingMode) -> ShStreamingSession {
+pub(super) fn sh_session(world: &LevelWorld, mode: ShStreamingMode) -> ShStreamingSession {
     let manifest = world.sh_stream_manifest().expect("id 50 streams");
     let hints = Arc::new(ClusterHints::decode(manifest.cluster_directory()).unwrap());
     let mut session = ShStreamingSession::from_manifest(Arc::clone(manifest), hints).unwrap();
@@ -71,6 +71,32 @@ fn sh_session(world: &LevelWorld, mode: ShStreamingMode) -> ShStreamingSession {
 /// every SH cluster it is handed answers at once; the lightmap batches wait.
 /// The sets that had an SH batch, in the step's order.
 fn step(streaming: &mut SessionStreaming, loads: &[(LevelSetId, bool)]) -> Vec<LevelSetId> {
+    step_in(streaming, loads, RoomBeside::whole())
+}
+
+/// [`step`], a load beside the running one on `room`.
+pub(super) fn step_in(
+    streaming: &mut SessionStreaming,
+    loads: &[(LevelSetId, bool)],
+    room: RoomBeside,
+) -> Vec<LevelSetId> {
+    step_batches(streaming, loads, room)
+        .into_iter()
+        .flatten()
+        .map(|ShLoadBatch { set, batch }| {
+            let sh = streaming.load_mut(set).unwrap().sh_mut().unwrap();
+            sh.accept_drain_for_test(&batch).unwrap();
+            set
+        })
+        .collect()
+}
+
+/// [`step_in`], the SH batches as the step returned them, unanswered.
+pub(super) fn step_batches(
+    streaming: &mut SessionStreaming,
+    loads: &[(LevelSetId, bool)],
+    room: RoomBeside,
+) -> [Option<ShLoadBatch>; 2] {
     let residency_set = corridor_set();
     let cells = VisibleCells::Culled(vec![0]);
     let cpu = StageFrame::default();
@@ -87,20 +113,11 @@ fn step(streaming: &mut SessionStreaming, loads: &[(LevelSetId, bool)]) -> Vec<L
     let frames = loads
         .iter()
         .map(|&(set, settling)| OneLoadFrame { settling, ..frame }.load(set, Some(&residency_set)));
-    let batches = streaming.prepare_drains(&cpu, frames).unwrap();
-    batches
-        .into_iter()
-        .flatten()
-        .map(|ShLoadBatch { set, batch }| {
-            let sh = streaming.load_mut(set).unwrap().sh_mut().unwrap();
-            sh.accept_drain_for_test(&batch).unwrap();
-            set
-        })
-        .collect()
+    streaming.step_without_renderer(&cpu, frames, room).unwrap()
 }
 
 /// [`step`], then a renderer that installs both lightmap batches.
-fn step_and_install(streaming: &mut SessionStreaming, loads: &[(LevelSetId, bool)]) {
+pub(super) fn step_and_install(streaming: &mut SessionStreaming, loads: &[(LevelSetId, bool)]) {
     step(streaming, loads);
     for &(set, _) in loads {
         if let Some(level) = streaming.load_mut(set)
@@ -111,7 +128,7 @@ fn step_and_install(streaming: &mut SessionStreaming, loads: &[(LevelSetId, bool
     }
 }
 
-fn phases(level: &LevelStreaming) -> Vec<BlockPhase> {
+pub(super) fn phases(level: &LevelStreaming) -> Vec<BlockPhase> {
     let controller = level.lightmap().unwrap().controller();
     (0..7).map(|block| controller.phase(block)).collect()
 }
@@ -148,7 +165,7 @@ fn held_read() -> u64 {
 }
 
 /// No half of any block was read twice.
-fn assert_no_read_repeated(log: &ReadLog) {
+pub(super) fn assert_no_read_repeated(log: &ReadLog) {
     for spec in corridor_blocks(64, true) {
         let shadowmask = spec.shadowmask.clone().unwrap().start;
         for offset in [spec.lightmap.start, shadowmask] {

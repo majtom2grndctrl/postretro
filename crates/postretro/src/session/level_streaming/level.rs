@@ -6,7 +6,9 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Weak};
 
 use anyhow::Result;
-use postretro_level_loader::{LightmapStreamManifest, ReflectionProbeStreamSource, ShDrainBatch};
+use postretro_level_loader::{
+    DrainBounds, LightmapStreamManifest, ReflectionProbeStreamSource, ShDrainBatch, ShLeft,
+};
 use postretro_renderer::LevelSetId;
 use postretro_stage_timing::StageFrame;
 
@@ -54,12 +56,15 @@ pub(crate) struct LevelStreaming {
     pub(super) declined_probe: Option<Weak<ReflectionProbeStreamSource>>,
 }
 
-/// What a load began this frame, for [`LevelStreaming::finish_drains`].
+/// What a load began this frame, for its drains' second halves.
 #[derive(Debug)]
 pub(super) struct BegunDrains {
-    sh: Option<PendingShDrain>,
-    lightmap: bool,
-    probe: bool,
+    pub(super) sh: Option<PendingShDrain>,
+    pub(super) lightmap: bool,
+    pub(super) probe: bool,
+    /// The load settles alone behind a loading screen: no budget, landing
+    /// limit or target slice bounds its drains.
+    pub(super) lifted: bool,
 }
 
 impl LevelStreaming {
@@ -83,9 +88,35 @@ impl LevelStreaming {
         self.set
     }
 
-    /// Moves the load's reads and decodes in flight and to come to `rank`.
-    pub(super) fn set_rank(&self, rank: LoadRank) {
-        self.load.set_rank(rank);
+    pub(crate) fn rank(&self) -> LoadRank {
+        self.load.rank()
+    }
+
+    /// The load beside becomes the running one at `now_seconds` on
+    /// streaming's clock: its reads and decodes, in flight and to come, move
+    /// to that rank, and its waits and log windows start here.
+    pub(super) fn promote(&mut self, now_seconds: f64) {
+        self.load.set_rank(LoadRank::Running);
+        if let Some(sh) = &mut self.sh {
+            sh.promote(now_seconds);
+        }
+        if let Some(lightmap) = &mut self.lightmap {
+            lightmap.promote(now_seconds);
+        }
+    }
+
+    /// A load beside the running level reports no wait, miss or window of its
+    /// own. Told every frame, as a session may be made within the load.
+    fn note_rank(&mut self) {
+        if self.rank() == LoadRank::Running {
+            return;
+        }
+        if let Some(sh) = &mut self.sh {
+            sh.stream_beside();
+        }
+        if let Some(lightmap) = &mut self.lightmap {
+            lightmap.stream_beside();
+        }
     }
 
     /// The SH session; `None` for a level that streams none.
@@ -134,14 +165,17 @@ impl LevelStreaming {
     }
 
     /// Each resource, in [`StreamResource::ALL`] order, updates its demand at
-    /// `now_seconds` on streaming's clock, admits completions, and offers its ready items.
+    /// `now_seconds` on streaming's clock, admits completions, and offers its
+    /// ready items. `lifted` as [`BegunDrains::lifted`].
     pub(super) fn begin_drains(
         &mut self,
         load: &LoadFrame<'_>,
+        lifted: bool,
         now_seconds: f64,
         cpu: &StageFrame<StreamingStage>,
         offers: &mut LoadOffers<'_>,
     ) -> Result<BegunDrains> {
+        self.note_rank();
         let view = &load.view;
         // One cell-demand frame for every resource: one L, one reach.
         let demand_frame = load
@@ -160,6 +194,7 @@ impl LevelStreaming {
             sh: None,
             lightmap: false,
             probe: false,
+            lifted,
         };
         for resource in StreamResource::ALL {
             match resource {
@@ -179,7 +214,7 @@ impl LevelStreaming {
                         (self.lightmap.as_mut(), demand_frame)
                     {
                         let _scope = cpu.scope(StreamingStage::LightmapResidency);
-                        lightmap.begin_drain(lightmap_frame, load.settling, offers)?;
+                        lightmap.begin_drain(lightmap_frame, load.settling, lifted, offers)?;
                         begun.lightmap = true;
                     }
                 }
@@ -197,12 +232,12 @@ impl LevelStreaming {
     }
 
     /// Each resource takes its admitted prefix into its batch and submits
-    /// reads. Returns SH's batch; the lightmap and probe batches wait in their
-    /// sessions for the renderer's drains.
+    /// reads, for a load whose drains owe no other load room. Returns SH's
+    /// batch; the lightmap and probe batches wait in their sessions for the
+    /// renderer's drains.
     pub(super) fn finish_drains(
         &mut self,
         mut begun: BegunDrains,
-        settling: bool,
         cpu: &StageFrame<StreamingStage>,
         share: LoadShare<'_>,
     ) -> Result<Option<ShDrainBatch>> {
@@ -210,25 +245,69 @@ impl LevelStreaming {
         for resource in StreamResource::ALL {
             match resource {
                 StreamResource::Sh => {
-                    if let (Some(sh), Some(pending)) = (self.sh.as_mut(), begun.sh.take()) {
-                        let mut batch = sh.finish_drain(pending, share)?;
-                        batch.settling = settling;
-                        sh_batch = Some(batch);
+                    if let Some(pending) = begun.sh.take() {
+                        let bounds = own_bounds(begun.lifted);
+                        sh_batch = self.finish_sh_drain(pending, Some(bounds), share)?;
                     }
                 }
                 StreamResource::LightmapBlock => {
-                    if let Some(lightmap) = self.lightmap.as_mut().filter(|_| begun.lightmap) {
-                        let _scope = cpu.scope(StreamingStage::LightmapResidency);
-                        lightmap.finish_drain(share, settling)?;
+                    if begun.lightmap {
+                        self.finish_lightmap_drain(begun.lifted, cpu, share)?;
                     }
                 }
                 StreamResource::ReflectionProbe => {
                     if begun.probe {
-                        self.finish_probe_drain(settling, cpu, share)?;
+                        let bounds = own_bounds(begun.lifted);
+                        self.finish_probe_drain(Some(bounds), cpu, share)?;
                     }
                 }
             }
         }
         Ok(sh_batch)
+    }
+
+    /// The lightmap half of a drain's second step: its batch, waiting in the
+    /// session for the renderer, and the reads the permits allow.
+    pub(super) fn finish_lightmap_drain(
+        &mut self,
+        lifted: bool,
+        cpu: &StageFrame<StreamingStage>,
+        share: LoadShare<'_>,
+    ) -> Result<()> {
+        let Some(lightmap) = self.lightmap.as_mut() else {
+            return Ok(());
+        };
+        let _scope = cpu.scope(StreamingStage::LightmapResidency);
+        lightmap.finish_drain(share, lifted)
+    }
+
+    /// The SH half of a drain's second step: its batch, within `bounds`, and
+    /// the reads the permits allow. Without bounds the drain does not run:
+    /// what was admitted waits, and the reads go on.
+    pub(super) fn finish_sh_drain(
+        &mut self,
+        pending: PendingShDrain,
+        bounds: Option<DrainBounds<ShLeft>>,
+        share: LoadShare<'_>,
+    ) -> Result<Option<ShDrainBatch>> {
+        let Some(sh) = self.sh.as_mut() else {
+            return Ok(None);
+        };
+        let Some(bounds) = bounds else {
+            sh.park_drain(pending, share)?;
+            return Ok(None);
+        };
+        let mut batch = sh.finish_drain(pending, share)?;
+        batch.bounds = bounds;
+        Ok(Some(batch))
+    }
+}
+
+/// The bounds of a load that runs on no other's leftover.
+fn own_bounds<L>(lifted: bool) -> DrainBounds<L> {
+    if lifted {
+        DrainBounds::Lifted
+    } else {
+        DrainBounds::Play
     }
 }

@@ -4,15 +4,16 @@
 
 use anyhow::{Context, Result};
 use postretro_level_loader::LevelWorld;
+use postretro_stage_timing::{StageFrame, StageScope, StageSet};
 use postretro_visibility::{VisibilityStats, VisibleCells};
 
-use crate::cpu_timing;
+use crate::cpu_timing::{self, FrameStage};
 use crate::render::Renderer;
 use crate::render_preparation::PlanarRenderPreparation;
 use crate::session::Session;
-use crate::session::level_streaming::{LevelFrame, ShLoadBatches, StreamingFrame, StreamingView};
+use crate::session::level_streaming::{LevelFrame, StreamingFrame, StreamingView};
 
-pub(super) struct StreamingStepInputs<'a> {
+pub(super) struct StreamingStepInputs<'a, 'stages> {
     pub(super) session: &'a mut Session,
     pub(super) level: Option<&'a LevelWorld>,
     pub(super) renderer: &'a mut Renderer,
@@ -23,12 +24,17 @@ pub(super) struct StreamingStepInputs<'a> {
     pub(super) stats: &'a VisibilityStats,
     pub(super) scene_time: f64,
     pub(super) cpu_timer: &'a mut cpu_timing::CpuFrameTimer,
+    pub(super) cpu_stages: &'stages StageFrame<FrameStage>,
+    /// The frame's open `render_prep` scope; open again on return.
+    pub(super) stage_scope: &'a mut Option<StageScope<'stages, FrameStage>>,
     #[cfg(feature = "dev-tools")]
     pub(super) playback: &'a mut crate::playback::Playback,
 }
 
-/// Returns the prepared SH batches, for `Session::drain_sh_streaming` next.
-pub(super) fn run_streaming_step(inputs: StreamingStepInputs<'_>) -> Result<ShLoadBatches> {
+/// The running level's lightmap and probe drains, its SH drain, then the drains
+/// of a load beside it. The SH drain's CPU is the frame's `render`, all the
+/// rest its `render_prep`.
+pub(super) fn run_streaming_step(inputs: StreamingStepInputs<'_, '_>) -> Result<()> {
     let StreamingStepInputs {
         session,
         level,
@@ -38,11 +44,16 @@ pub(super) fn run_streaming_step(inputs: StreamingStepInputs<'_>) -> Result<ShLo
         stats,
         scene_time,
         cpu_timer,
+        cpu_stages,
+        stage_scope,
         #[cfg(feature = "dev-tools")]
         playback,
     } = inputs;
-    let streaming_cpu =
-        postretro_stage_timing::StageFrame::<cpu_timing::StreamingStage>::new(cpu_timer.gate());
+    let streaming_cpu = StageFrame::new(cpu_timer.gate());
+    let frame = StreamingFrame {
+        scene_time,
+        cpu: &streaming_cpu,
+    };
     let running = match level {
         Some(level) => Some(LevelFrame {
             set: renderer
@@ -62,24 +73,21 @@ pub(super) fn run_streaming_step(inputs: StreamingStepInputs<'_>) -> Result<ShLo
         }),
         None => None,
     };
-    let streaming_step = session.run_level_streaming_step(
-        renderer,
-        StreamingFrame {
-            scene_time,
-            cpu: &streaming_cpu,
-        },
-        running.as_slice(),
-    )?;
+    let step = session.run_level_streaming_step(renderer, frame, running.as_slice())?;
     // A route frame that streamed and drained writes a row even when it
     // then presents nothing (a no-draw row), carrying what it admitted.
     #[cfg(feature = "dev-tools")]
-    playback.note_streamed(streaming_step.admission);
-    let sh_batches = streaming_step.sh_batches;
+    playback.note_streamed(step.admission);
+    drop(stage_scope.take());
+    {
+        let _render_scope = cpu_stages.scope(FrameStage::Render);
+        session.drain_sh_streaming(renderer, step.sh)?;
+    }
+    *stage_scope = Some(cpu_stages.scope(FrameStage::RenderPrep));
+    session.run_beside_streaming_step(renderer, frame, step.beside)?;
     cpu_timer.nested_mut().extend_from(
         &streaming_cpu,
-        Some(postretro_stage_timing::StageSet::label(
-            cpu_timing::FrameStage::RenderPrep,
-        )),
+        Some(StageSet::label(FrameStage::RenderPrep)),
     );
-    Ok(sh_batches)
+    Ok(())
 }

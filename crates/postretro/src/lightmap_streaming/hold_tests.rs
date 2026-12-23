@@ -55,7 +55,7 @@ fn outcome(
 
 /// Camera 0's mandatory pairs 0, 1 and 2 drain; the renderer installs 0 and
 /// begins a hold, handing 1 and 2 back to wait it out.
-fn held_rig() -> Rig {
+pub(super) fn held_rig() -> Rig {
     let mut rig = Rig::corridor(None);
     let batch = rig.portal(0, &[]).unwrap();
     rig.install_all(&batch, headroom(8));
@@ -71,7 +71,7 @@ fn held_rig() -> Rig {
 
 /// One held frame at `camera_cell`: its batch is empty, and the renderer
 /// records a slice; `last` ends the hold.
-fn slice(rig: &mut Rig, camera_cell: u32, drawn: &[u32], last: bool) {
+pub(super) fn slice(rig: &mut Rig, camera_cell: u32, drawn: &[u32], last: bool) {
     let batch = rig
         .portal(camera_cell, drawn)
         .expect("no outcome outstanding");

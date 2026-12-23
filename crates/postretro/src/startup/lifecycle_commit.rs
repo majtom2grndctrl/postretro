@@ -15,7 +15,7 @@ use crate::level_load::{
 };
 use crate::render::{LevelSetId, ModelCacheCommit};
 use crate::session::level_streaming::{
-    PreparedLevelStreaming, StreamingLevelData, prepare_level_streaming,
+    CommitStreaming, StreamingLevelData, prepare_level_streaming,
 };
 use crate::startup::render_profile::renderer_surface_depth_quality;
 use postretro_renderer::{PreviousLevelSet, gpu_creation_counts};
@@ -25,7 +25,7 @@ use postretro_renderer::{PreviousLevelSet, gpu_creation_counts};
 /// that set.
 struct LevelCommitChecks {
     set: Option<LevelSetId>,
-    streaming: Option<PreparedLevelStreaming>,
+    streaming: Option<CommitStreaming>,
 }
 
 impl App {
@@ -65,7 +65,8 @@ impl App {
     ///    model install: an entry only a released level held stays
     ///    hittable until the miss fallback ran.
     /// 6. `finish_level_payload`'s tail: loading-tree images promoted, the
-    ///    streaming sessions from step 1 installed, then the CPU timer, the
+    ///    streaming sessions from step 1 installed, or the load that streams
+    ///    into the set already promoted, then the CPU timer, the
     ///    host's own pawn, the load's end and Settling.
     ///
     /// Past step 1 nothing returns an error: the streaming install fails on
@@ -201,8 +202,9 @@ impl App {
     /// still holding the bundle's set, built and unpublished, and the
     /// level's streaming sessions, built against that set's residency
     /// snapshot (`prepare_level_streaming`: the snapshot's presence, the
-    /// budget it yields, the generation clocks). None reads level data:
-    /// every level-data check ran in prep. A prep-only bundle checks
+    /// budget it yields, the generation clocks). A level that streams into
+    /// that set already, beside the running one, needs none built. None reads
+    /// level data: every level-data check ran in prep. A prep-only bundle checks
     /// nothing; its renderer-less route creates no session.
     fn check_level_commit(
         &self,
@@ -233,8 +235,17 @@ impl App {
                 "the level's set {id:?} is no longer resident"
             )));
         }
-        let streaming = prepare_level_streaming(world, streaming, renderer, id)
-            .map_err(|error| LevelLoadFailure::commit(format!("{error:#}")))?;
+        let streams_already = self
+            .session
+            .as_ref()
+            .is_some_and(|session| session.streaming.load(id).is_some());
+        let streaming = if streams_already {
+            CommitStreaming::Promote(id)
+        } else {
+            let prepared = prepare_level_streaming(world, streaming, renderer, id)
+                .map_err(|error| LevelLoadFailure::commit(format!("{error:#}")))?;
+            CommitStreaming::Install(Box::new(prepared))
+        };
         Ok(LevelCommitChecks {
             set: Some(id),
             streaming: Some(streaming),

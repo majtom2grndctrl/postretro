@@ -3,6 +3,9 @@
 //! read issuer and one drain step.
 //! See: context/lib/rendering_pipeline.md §4
 
+mod beside;
+#[cfg(test)]
+mod beside_tests;
 #[cfg(test)]
 mod budget_gate_tests;
 mod drain_cap;
@@ -32,11 +35,13 @@ use postretro_renderer::LevelSetId;
 use postretro_stage_timing::StageFrame;
 use postretro_visibility::{VisibilityPath, VisibleCells};
 
+pub(crate) use beside::{BesideStep, CommitStreaming};
 #[cfg(test)]
 pub(crate) use drain_cap::{PLAY_DRAIN_CAP_SEED_ENV, parse_cap_mib};
 #[cfg(any(test, feature = "dev-tools"))]
 pub(crate) use drain_cap::{PlayDrainCap, PlayDrainCapSource};
 pub(crate) use hooks::{PreparedLevelStreaming, prepare_level_streaming};
+use level::BegunDrains;
 pub(crate) use level::LevelStreaming;
 pub(crate) use level_data::{StreamingLevelData, StreamingLevelParts, decode_streaming_level_data};
 pub(crate) use owner::SessionStreaming;
@@ -127,15 +132,23 @@ pub(crate) struct ShLoadBatch {
     pub(crate) batch: ShDrainBatch,
 }
 
-/// Each streamed-SH load's batch this frame, the running load's first.
-pub(crate) type ShLoadBatches = [Option<ShLoadBatch>; 2];
-
-/// One frame's streaming step: every load's SH batch, for
-/// [`crate::session::Session::drain_sh_streaming`] next, and what the step
-/// admitted.
+/// What [`SessionStreaming::prepare_drains`] leaves for the frame's drains.
 #[derive(Debug, Default)]
-pub(crate) struct LevelStreamingStep {
-    pub(crate) sh_batches: ShLoadBatches,
+pub(crate) struct PreparedDrains {
+    /// The SH batch of the load whose drains run first; its lightmap and probe
+    /// batches wait in its sessions.
+    pub(crate) sh: Option<ShLoadBatch>,
+    /// A load beside the running level, begun and its offers admitted.
+    beside: Option<(LevelSetId, BegunDrains)>,
+}
+
+/// One frame's streaming step, half done. The running load's SH batch goes to
+/// [`crate::session::Session::drain_sh_streaming`] next, then `beside` to
+/// [`crate::session::Session::run_beside_streaming_step`].
+#[derive(Debug, Default)]
+pub(crate) struct LevelStreamingStep<'a> {
+    pub(crate) sh: Option<ShLoadBatch>,
+    pub(crate) beside: BesideStep<'a>,
     /// The running load's, read by camera-route playback's rows.
     #[cfg_attr(not(feature = "dev-tools"), allow(dead_code))]
     pub(crate) admission: DrainAdmission,

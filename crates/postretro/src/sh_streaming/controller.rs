@@ -17,6 +17,8 @@ use super::topology::PlannerTopology;
 use crate::streaming::cluster_hints::ClusterHints;
 use crate::streaming::drain_budget::DrainClass;
 
+#[path = "beside.rs"]
+mod beside;
 #[path = "classes.rs"]
 mod classes;
 #[path = "drain.rs"]
@@ -48,6 +50,7 @@ mod targeting_reference;
 mod waits;
 
 use classes::{TargetClass, TargetDirective};
+pub(crate) use drain::OfferedShDrain;
 use failure::{FailureCause, FailureState};
 pub(crate) use report::{ShResidencyControllerSnapshot, ShResidencyCounters, ShStreamFacts};
 pub(crate) use target_index::WorkerTargets;
@@ -319,6 +322,10 @@ pub(crate) struct ShResidencyController {
     paused_waits: BTreeMap<u32, in_hand::PausedWait>,
     stream_facts: ShStreamFacts,
     in_drain: BTreeMap<u32, u64>,
+    /// Ready clusters admitted by a drain that did not run, in admission
+    /// order: charged once already, they ride the next drain that runs, and
+    /// nothing is offered before it.
+    parked: Vec<u32>,
     /// How many departures this drain's hand-off named, `None` when it
     /// named none: each is the departure order's member at the hand-off.
     departures_requested: Option<usize>,
@@ -354,6 +361,8 @@ pub(crate) struct ShResidencyController {
     /// every path demands what it draws, and no frame is presented, so no
     /// visible miss is counted.
     full_demand: bool,
+    /// The level streams beside the running one (`beside.rs`).
+    beside: bool,
     hold: hold::HoldState,
     counters: ShResidencyCounters,
     /// The latest target update's drawn, not-Sampleable clusters by cause,
@@ -438,6 +447,7 @@ impl ShResidencyController {
             paused_waits: BTreeMap::new(),
             stream_facts: ShStreamFacts::default(),
             in_drain: BTreeMap::new(),
+            parked: Vec::new(),
             departures_requested: None,
             victims_requested: false,
             pool_holds_whole_map: false,
@@ -450,6 +460,7 @@ impl ShResidencyController {
             drawn_outside_targets: BTreeSet::new(),
             demand_updated: false,
             full_demand: false,
+            beside: false,
             hold: hold::HoldState::default(),
             counters: ShResidencyCounters::default(),
             #[cfg(test)]
@@ -664,6 +675,10 @@ mod in_hand_tests;
 #[cfg(test)]
 #[path = "controller_in_hand_mix_tests.rs"]
 mod in_hand_mix_tests;
+
+#[cfg(test)]
+#[path = "controller_beside_tests.rs"]
+mod beside_tests;
 
 #[cfg(test)]
 #[path = "controller_limit_tests.rs"]

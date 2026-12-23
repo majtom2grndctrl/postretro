@@ -14,8 +14,10 @@ use std::sync::Arc;
 use postretro_level_loader::LevelLoadProgress;
 
 use super::*;
-use crate::level_load::{LevelBundle, LevelCommitReport};
+use crate::level_load::{BundleSet, LevelBundle, LevelCommitReport};
+use crate::session::level_streaming::prepare_level_streaming;
 use crate::startup::level_loads::{ActivePhase, LoadOrder};
+use crate::streaming::load::LoadRank;
 
 /// What one Running frame's poll found of a load beside the running level.
 // The frame loop ignores it; only tests read it, a test-only seam until hub
@@ -147,6 +149,35 @@ impl App {
         }
         let retirement = stages.cancel(renderer);
         self.stage_retirements.push_load(generation, retirement);
+    }
+
+    /// Start streaming the held bundle's level beside the running one, into
+    /// its own unpublished set: from here on a frame that names it in its
+    /// streaming step settles it on the cells that frame gives, within what the
+    /// running level's drains leave of the frame. Reads nothing itself. The
+    /// commit then promotes this load, residency and reads and all; a cancel or
+    /// a failed check releases it with the set. False when no beside load holds
+    /// a ready bundle, or its level streams already.
+    // A test-only seam until hub U3 adds a production verb that starts one.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn stream_held_beside_level(&mut self) -> anyhow::Result<bool> {
+        let (Some(renderer), Some(session)) = (self.renderer.as_ref(), self.session.as_mut())
+        else {
+            return Ok(false);
+        };
+        let Some(bundle) = self.level_loads.held_bundle_mut() else {
+            return Ok(false);
+        };
+        let BundleSet::Resident(set) = bundle.set else {
+            return Ok(false);
+        };
+        if session.streaming.load(set).is_some() {
+            return Ok(false);
+        }
+        let data = std::mem::take(&mut bundle.streaming);
+        let prepared = prepare_level_streaming(&bundle.world, data, renderer, set)?;
+        session.install_prepared_level_streaming(LoadRank::Beside, &bundle.world, prepared);
+        Ok(true)
     }
 
     /// Commit the bundle a load beside the running level holds. First the

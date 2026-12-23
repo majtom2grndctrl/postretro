@@ -6,7 +6,8 @@ use std::fmt;
 
 #[cfg(test)]
 use postretro_level_format::cluster_sh_payloads::DecodedClusterShPayload;
-use postretro_level_loader::{ShDrainBatch, ShDrainOutcome};
+use postretro_level_loader::{DrainBounds, ShDrainBatch, ShDrainOutcome};
+use postretro_render_cpu::streaming_ledger::StreamedDrain;
 
 use super::{ShResidencyDrainError, ShResidencySnapshot, ShResidencyState, chunk_check};
 use crate::render::Renderer;
@@ -14,6 +15,7 @@ use crate::render::cpu_stages::RenderStage;
 use crate::render::level_resource_set::{
     LevelResourceSet, LevelSetId, LevelSetMiss, StreamingLevelSet,
 };
+use crate::render::streaming_spend::record_drain;
 use crate::render::uploads::stream_landing::LandingPolicy;
 
 /// Why an SH drain placed nothing of its batch.
@@ -86,6 +88,7 @@ impl Renderer {
             ));
         };
         let LevelResourceSet {
+            lane_rank,
             sh_streaming,
             sh_volume_resources,
             promoted_static_weight_buffer,
@@ -99,7 +102,7 @@ impl Renderer {
         };
         // What the drain makes lives as long as the set, published or not.
         let _lifetime = postretro_memory::lifetime(set.lifetime());
-        state.attach_stream(stream_thread);
+        state.attach_stream(stream_thread, lane_rank);
         // A growth's generation builds on the renderer's upload thread, ahead
         // of any level load queued there.
         if state.growth_needs_uploads()
@@ -108,7 +111,8 @@ impl Renderer {
             state.attach_growth_uploads(uploads);
         }
         state.meter.open(cpu.gate().is_enabled());
-        state.set_earlier_spend(streaming_spend.take());
+        state.set_earlier_spend(streaming_spend.ahead_of_sh());
+        let bounds = batch.bounds;
         let drained = state.drain(
             device,
             queue,
@@ -117,6 +121,12 @@ impl Renderer {
             batch,
         );
         state.meter.close();
+        if !matches!(bounds, DrainBounds::Left(_)) {
+            let landed = state.meter.landed_slices();
+            streaming_spend.record_sh_gpu(landed.bytes, landed.copies);
+        }
+        let spend = state.meter.fixed.last_spend();
+        record_drain(streaming_spend, set, StreamedDrain::Sh, &bounds, spend);
         drained.map_err(ShSetDrainError::Residency)
     }
 

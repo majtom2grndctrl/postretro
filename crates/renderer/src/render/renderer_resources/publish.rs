@@ -146,8 +146,10 @@ impl Renderer {
         if let Some(candidate) = level.planar_app_candidate {
             full.fluid_surface.set_planar_app_candidate(candidate);
         }
+        level.lane_rank.set_running(true);
         let kept = match (full.level.replace(level), previous) {
             (Some(mut replaced), PreviousLevelSet::KeepResident) => {
+                replaced.lane_rank.set_running(false);
                 replaced.fluid_targets = replaced_fluid;
                 replaced.mirror_targets = replaced_mirror;
                 // Only the published set holds glossy targets; this one

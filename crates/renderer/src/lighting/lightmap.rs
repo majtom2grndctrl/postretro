@@ -43,7 +43,7 @@ pub(crate) use postretro_render_cpu::lightmap_pool::StaticPoolPlan;
 pub(crate) use postretro_render_cpu::lightmap_pool::{StaticPool, StreamingPoolPlan};
 #[cfg(test)]
 pub(crate) use postretro_render_cpu::lightmap_pool::{plan_static_pool, plan_streaming_pool};
-use stream::{DrainEffects, LightmapStreamState};
+use stream::{DrainEffects, LightmapDrainWork, LightmapStreamState};
 pub use stream::{
     LIGHTMAP_DRAIN_TIME_BUDGET, LightmapDrainPhase, LightmapResidencyDrainError,
     LightmapStreamCounters,
@@ -347,10 +347,19 @@ impl LightmapResources {
     }
 
     /// Build the streamed pools' batches on the renderer's stream thread.
-    pub(crate) fn attach_stream(&mut self, thread: &crate::render::stream_thread::StreamThread) {
+    pub(crate) fn attach_stream(
+        &mut self,
+        thread: &crate::render::stream_thread::StreamThread,
+        rank: &crate::render::stream_thread::LaneRank,
+    ) {
         if let Some(stream) = self.stream.as_mut() {
-            stream.attach_stream(thread);
+            stream.attach_stream(thread, rank);
         }
+    }
+
+    /// What the streamed pools' last drain did that the frame bounds.
+    pub(crate) fn last_drain_work(&self) -> Option<LightmapDrainWork> {
+        self.stream.as_ref().map(LightmapStreamState::drain_work)
     }
 
     /// Drop the streamed pools' batches out: no later drain lands any.

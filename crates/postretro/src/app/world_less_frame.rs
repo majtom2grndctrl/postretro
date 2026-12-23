@@ -135,15 +135,13 @@ impl App {
             },
             settling: true,
         };
-        let streaming_step = session.run_level_streaming_step(
-            renderer,
-            StreamingFrame {
-                scene_time: self.script_time,
-                cpu: &streaming_cpu,
-            },
-            &[held],
-        )?;
-        session.drain_sh_streaming(renderer, streaming_step.sh_batches)?;
+        let frame = StreamingFrame {
+            scene_time: self.script_time,
+            cpu: &streaming_cpu,
+        };
+        let step = session.run_level_streaming_step(renderer, frame, &[held])?;
+        session.drain_sh_streaming(renderer, step.sh)?;
+        session.run_beside_streaming_step(renderer, frame, step.beside)?;
         Ok(Some(HeldLevelFrame {
             view,
             visible_render,

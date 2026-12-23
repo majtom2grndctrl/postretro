@@ -81,6 +81,14 @@ impl Default for ShStreamingLogWindow {
 }
 
 impl ShStreamingLogWindow {
+    /// Opens the window at `now_seconds` over what `live` already counts, for
+    /// a load beside the running level that becomes it: a load no window
+    /// observed before closes no line or event for those counts.
+    pub(super) fn open(&mut self, now_seconds: f64, live: &ShStreamingLiveDiagnostics) {
+        self.window_start = Some(now_seconds);
+        self.baseline = live.clone();
+    }
+
     /// Offers this frame's snapshot. `pools` reads the SH pools' ledger rows
     /// after the frame's drain; it runs only when a line is due, so a frame
     /// that closes no window reads and allocates nothing. `None` from it, or

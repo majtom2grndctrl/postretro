@@ -198,11 +198,12 @@ impl ProbeReads {
     /// Offers each ready record still targeted to the drain at its live rank;
     /// one no longer targeted, or already planned, is dropped now. A cut
     /// record is never offered: it was charged once, in the drain that took
-    /// it. One whose probe left the targets is dropped now too.
+    /// it. One whose probe left the targets is dropped now too. Without a
+    /// `drain` nothing is offered: a ready record waits.
     pub(crate) fn offer(
         &mut self,
         controller: &ProbeResidencyController,
-        drain: &mut LoadOffers<'_>,
+        mut drain: Option<&mut LoadOffers<'_>>,
     ) {
         let mut index = 0;
         while index < self.cut.len() {
@@ -224,15 +225,17 @@ impl ProbeReads {
                 .filter(|_| !controller.is_planned(class, probe))
             {
                 Some(target) => {
-                    drain.offer(DrainItem {
-                        rank: DrainRank::reflection_probe(
-                            target.drain_class,
-                            target.priority,
-                            target.lead,
-                            record.key,
-                        ),
-                        bytes: record.bytes(),
-                    });
+                    if let Some(drain) = &mut drain {
+                        drain.offer(DrainItem {
+                            rank: DrainRank::reflection_probe(
+                                target.drain_class,
+                                target.priority,
+                                target.lead,
+                                record.key,
+                            ),
+                            bytes: record.bytes(),
+                        });
+                    }
                     index += 1;
                 }
                 None => {

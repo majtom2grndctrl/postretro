@@ -202,21 +202,24 @@ impl ShResidencyController {
     /// [`SH_WAIT_BUDGET_TRIGGER_DRAINS`], read before a drain: the waits the
     /// last outcome left, each counted to that drain as the stream facts
     /// count it, over clusters still waiting and of a mandatory class now.
-    /// Walks the stream waits, which the stream permits bound.
+    /// Walks the stream waits, which the stream permits bound. Never while
+    /// the level streams beside the running one.
     pub(super) fn mandatory_wait_past_trigger(&self) -> bool {
-        self.stream_waits.iter().any(|(&cluster_id, &since)| {
-            let state = &self.states[cluster_id as usize];
-            Self::waits_on_stream(state)
-                && state.class.is_some_and(TargetClass::is_mandatory)
-                && self.drains - since + 1 > SH_WAIT_BUDGET_TRIGGER_DRAINS
-        })
+        !self.beside
+            && self.stream_waits.iter().any(|(&cluster_id, &since)| {
+                let state = &self.states[cluster_id as usize];
+                Self::waits_on_stream(state)
+                    && state.class.is_some_and(TargetClass::is_mandatory)
+                    && self.drains - since + 1 > SH_WAIT_BUDGET_TRIGGER_DRAINS
+            })
     }
 
     /// A stream wait has just passed [`SH_WAIT_CEILING_DRAINS`], from
     /// `before` drains at the last refresh to `wait` now (a wait that resumes
-    /// may cross it while set aside): logged once per wait, for the owner.
+    /// may cross it while set aside): logged once per wait, for the owner,
+    /// but not while the level streams beside the running one.
     pub(super) fn report_wait_past_ceiling(&self, cluster_id: u32, before: u64, wait: u64) {
-        if before <= SH_WAIT_CEILING_DRAINS && wait > SH_WAIT_CEILING_DRAINS {
+        if !self.beside && before <= SH_WAIT_CEILING_DRAINS && wait > SH_WAIT_CEILING_DRAINS {
             log::warn!(
                 "[SH streaming] cluster {cluster_id} has waited {wait} drains on the write \
                  stream, past its {SH_WAIT_CEILING_DRAINS}-drain ceiling: a late surface \

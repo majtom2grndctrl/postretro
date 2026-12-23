@@ -2,7 +2,8 @@
 //! See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
 use postretro_level_loader::{
-    LightmapBlockClass, LightmapDrainBatch, LightmapDrainOutcome, LightmapRefusal, LightmapTarget,
+    DrainBounds, LightmapBlockClass, LightmapDrainBatch, LightmapDrainOutcome, LightmapRefusal,
+    LightmapTarget,
 };
 
 use super::*;
@@ -11,9 +12,9 @@ use crate::streaming::shared_drain::{LoadOffers, LoadShare};
 
 impl LightmapResidencyController {
     /// Target units a drain's slice carries: one play drain's count, or every
-    /// unit while settling.
-    fn slice_count(&self, settling: bool) -> usize {
-        match settling {
+    /// unit when the drain's bounds are lifted.
+    fn slice_count(&self, lifted: bool) -> usize {
+        match lifted {
             true => usize::MAX,
             false => self.play_slice_size(),
         }
@@ -31,19 +32,19 @@ impl LightmapResidencyController {
     /// nor is a pair the renderer's frame budget cut (`cut_pairs.rs`).
     /// An offered or held-back pair is marked for this frame's miss cause.
     ///
-    /// A `settling` drain's slice carries every unit. Nothing retargets
+    /// A `lifted` drain's slice carries every unit. Nothing retargets
     /// between this offer and the batch [`Self::finish_drain`] builds, so the
     /// batch sends exactly this slice.
     pub(crate) fn offer_ready(
         &mut self,
         drain: &mut LoadOffers<'_>,
-        settling: bool,
+        lifted: bool,
     ) -> Result<(), LightmapResidencyError> {
         self.offered_slice = None;
         if self.drain_outstanding {
             return Ok(());
         }
-        let slice = (!self.held).then(|| self.choose_slice(self.slice_count(settling)));
+        let slice = (!self.held).then(|| self.choose_slice(self.slice_count(lifted)));
         self.offered_slice = slice;
         let epoch = self.miss_epoch;
         for &block in self.ready.keys() {
@@ -85,23 +86,27 @@ impl LightmapResidencyController {
     /// pairs. `None` while the previous batch's outcome is outstanding; its
     /// deltas wait.
     ///
-    /// A settling drain sends every unit, a reset's included. Settling
-    /// presents no world frame, and the renderer reserves room for a whole
-    /// reset in one tallest-first pass; a level entry sent in slices packs
-    /// worse and repacks early. A play drain sends one slice.
+    /// A `lifted` drain, behind a loading screen, sends every unit, a reset's
+    /// included. No world frame is presented, and the renderer reserves room
+    /// for a whole reset in one tallest-first pass; a level entry sent in
+    /// slices packs worse and repacks early. Any other drain sends one slice.
     pub(crate) fn finish_drain(
         &mut self,
         drain: LoadShare<'_>,
-        settling: bool,
+        lifted: bool,
     ) -> Result<Option<LightmapDrainBatch>, LightmapResidencyError> {
         if self.drain_outstanding {
             return Ok(None);
         }
         let mut batch = self.build_batch_sliced(
             drain.admitted_keys(StreamResource::LightmapBlock),
-            self.slice_count(settling),
+            self.slice_count(lifted),
         )?;
-        batch.settling = settling;
+        batch.bounds = if lifted {
+            DrainBounds::Lifted
+        } else {
+            DrainBounds::Play
+        };
         Ok(Some(batch))
     }
 
@@ -366,7 +371,8 @@ impl LightmapResidencyController {
 
     /// Tracks the level hold across outcomes: one outcome a frame, from the
     /// request drain that begins a hold to the drain that ends it. A hold
-    /// that ends past [`HOLD_CEILING_FRAMES`] is logged and counted.
+    /// that ends past [`HOLD_CEILING_FRAMES`] is logged and counted, unless
+    /// the level streams beside the running one.
     fn note_hold(&mut self, held: bool) {
         if held {
             if !self.held {
@@ -379,7 +385,11 @@ impl LightmapResidencyController {
             // This drain ended the hold: a repack's last copy slice, or a
             // growth's swap.
             self.hold_frames += 1;
-            let frames = self.hold_frames;
+            let frames = std::mem::take(&mut self.hold_frames);
+            self.held = false;
+            if self.beside {
+                return;
+            }
             let counters = &mut self.counters;
             counters.longest_hold_frames = counters.longest_hold_frames.max(frames);
             if frames > HOLD_CEILING_FRAMES {
@@ -390,7 +400,6 @@ impl LightmapResidencyController {
                      pool growth took more drains than the ceiling allows"
                 );
             }
-            self.hold_frames = 0;
         }
         self.held = held;
     }

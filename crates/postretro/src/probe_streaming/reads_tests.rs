@@ -174,7 +174,7 @@ fn a_read_whose_probe_left_demand_is_dropped_and_frees_its_permit() {
     assert_eq!(reads.permits_in_use(), 0);
     let mut drain = SharedDrain::default();
     drain.begin();
-    reads.offer(&controller, &mut drain.offers(LoadRank::Running));
+    reads.offer(&controller, Some(&mut drain.offers(LoadRank::Running)));
     drain
         .admit_within(MAX_INSTALL_DECODED_BYTES_PER_DRAIN)
         .unwrap();
@@ -213,7 +213,7 @@ fn an_admitted_record_is_taken_whole_and_a_foreign_completion_is_ignored() {
 
     let mut drain = SharedDrain::default();
     drain.begin();
-    reads.offer(&controller, &mut drain.offers(LoadRank::Running));
+    reads.offer(&controller, Some(&mut drain.offers(LoadRank::Running)));
     drain
         .admit_within(MAX_INSTALL_DECODED_BYTES_PER_DRAIN)
         .unwrap();

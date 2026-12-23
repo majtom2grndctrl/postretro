@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use postretro_level_loader::ReflectionProbeStreamSource;
+use postretro_level_loader::{DrainBounds, ProbeLeft, ReflectionProbeStreamSource};
 use postretro_renderer::ReflectionProbeStreamFailed;
 use postretro_stage_timing::StageFrame;
 
@@ -72,12 +72,13 @@ impl LevelStreaming {
         Ok(true)
     }
 
-    /// The probe half of a drain's second step: its plan, parked for the
-    /// frame's renderer drain, on the plan's time budget unless settling,
-    /// then the reads the permits allow.
+    /// The probe half of a drain's second step: its plan, within `bounds`, for
+    /// the frame's renderer drain, then the reads the permits allow. Without
+    /// bounds the drain does not run: what was admitted waits, and the reads
+    /// go on.
     pub(super) fn finish_probe_drain(
         &mut self,
-        settling: bool,
+        bounds: Option<DrainBounds<ProbeLeft>>,
         cpu: &StageFrame<StreamingStage>,
         share: LoadShare<'_>,
     ) -> Result<()> {
@@ -86,7 +87,10 @@ impl LevelStreaming {
         };
         {
             let _scope = cpu.scope(StreamingStage::ProbeDrain);
-            probe.plan_drain(share, settling);
+            match bounds {
+                Some(bounds) => probe.plan_drain(share, bounds),
+                None => probe.park_drain(share),
+            }
         }
         probe.request_reads()
     }

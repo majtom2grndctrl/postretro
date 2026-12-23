@@ -182,6 +182,9 @@ impl LevelLightGroups {
 pub(in crate::render) struct LevelResourceSet {
     /// This build's key.
     pub(in crate::render) id: LevelSetId,
+    /// Every lane its streamed resources open on the stream thread: the
+    /// running level's while the set is published.
+    pub(in crate::render) lane_rank: super::stream_thread::LaneRank,
     /// The build's geometry install, frozen at its log line.
     pub(in crate::render) geometry_install: super::GeometryInstallTiming,
     /// The set's shadow tier and the cache textures it uses.

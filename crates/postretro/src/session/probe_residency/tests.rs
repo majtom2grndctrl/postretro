@@ -17,7 +17,7 @@ use postretro_test_log_capture::LogCapture;
 use postretro_visibility::VisibleCells;
 
 use super::test_fixture::{PROBES, PoolStandIn, StreamedProbePrl, stored_tiles};
-use super::{ProbeLevelData, ProbeLevelView, ProbeStreamingSession, landing_mode};
+use super::{ProbeLevelData, ProbeLevelView, ProbePlanRun, ProbeStreamingSession, landing_mode};
 use crate::cpu_timing::StreamingStage;
 use crate::lightmap_streaming::test_fixtures::PORTAL;
 use crate::probe_streaming::MAX_PROBE_STREAM_PERMITS;
@@ -118,7 +118,10 @@ impl Harness {
         let mode = landing_mode(LoadRank::Running, settling, self.time);
         let pools = &mut self.pools;
         let result = match self.level.probe_mut() {
-            Some(probe) => probe.drain_to_renderer(records, mode, |batch| Ok(pools.drain(batch))),
+            Some(probe) => {
+                let bounds = probe.plan_run.unwrap_or_default().bounds;
+                probe.drain_to_renderer(records, mode, bounds, |batch| Ok(pools.drain(batch)))
+            }
             None => Ok(None),
         };
         self.level
@@ -639,9 +642,9 @@ fn each_frames_planning_time_is_reported_once() {
             .level
             .probe_mut()
             .expect("the probe session streams");
-        let planned = probe.plan_time.expect("the frame planned");
-        assert_eq!(probe.take_plan_time(), planned);
-        assert_eq!(probe.take_plan_time(), Duration::ZERO);
+        let planned = probe.plan_run.expect("the frame planned");
+        assert_eq!(probe.take_plan_run(), planned);
+        assert_eq!(probe.take_plan_run(), ProbePlanRun::default());
     }
 }
 

@@ -719,9 +719,9 @@ fn an_sh_drain_on_a_gone_set_gives_its_clusters_back() {
         renderer.as_mut().unwrap(),
     );
     let set = renderer.active_level_set().unwrap();
-    let batches = loop {
+    let batch = loop {
         assert!(Instant::now() < deadline, "no cluster came ready");
-        let batches = session
+        let step = session
             .run_level_streaming_step(
                 renderer,
                 StreamingFrame {
@@ -741,23 +741,22 @@ fn an_sh_drain_on_a_gone_set_gives_its_clusters_back() {
                     settling: true,
                 }],
             )
-            .expect("the streaming step runs")
-            .sh_batches;
-        let [running, _] = &batches;
-        if running
+            .expect("the streaming step runs");
+        if step
+            .sh
             .as_ref()
             .is_some_and(|running| !running.batch.ready.is_empty())
         {
-            break batches;
+            break step.sh;
         }
         session
-            .drain_sh_streaming(renderer, batches)
+            .drain_sh_streaming(renderer, step.sh)
             .expect("SH drains");
         std::thread::sleep(Duration::from_millis(1));
     };
     renderer.release_level_resources();
     session
-        .drain_sh_streaming(renderer, batches)
+        .drain_sh_streaming(renderer, batch)
         .expect("a gone set is no error");
     let state = sh_controller_state(&app);
     assert_eq!((state.absent_clusters, state.permits_in_use), (1, 0));
@@ -806,7 +805,7 @@ fn skipped_level_frame(app: &mut App) {
         panic!("a level frame has a level, a session and a renderer");
     };
     let set = renderer.active_level_set().expect("a published set");
-    let batches = session
+    let step = session
         .run_level_streaming_step(
             renderer,
             StreamingFrame {
@@ -826,10 +825,9 @@ fn skipped_level_frame(app: &mut App) {
                 settling: false,
             }],
         )
-        .expect("the in-play streaming step runs")
-        .sh_batches;
+        .expect("the in-play streaming step runs");
     session
-        .drain_sh_streaming(renderer, batches)
+        .drain_sh_streaming(renderer, step.sh)
         .expect("SH drains");
     renderer.skip_next_surface_acquire();
     let result = renderer.render_frame_indirect(

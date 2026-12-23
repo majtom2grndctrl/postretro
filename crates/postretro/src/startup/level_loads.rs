@@ -224,6 +224,15 @@ impl LevelLoads {
             ActivePhase::Queued | ActivePhase::Staged(_) => None,
         }
     }
+
+    // Test-only as above.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn held_bundle_mut(&mut self) -> Option<&mut LevelBundle> {
+        match &mut self.active.as_mut()?.phase {
+            ActivePhase::Ready(bundle) => Some(bundle),
+            ActivePhase::Queued | ActivePhase::Staged(_) => None,
+        }
+    }
 }
 
 /// A test's edit of every dispatch's prep inputs.

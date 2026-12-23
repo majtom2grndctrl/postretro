@@ -17,11 +17,14 @@ use super::drain_limits::{
 use super::install_tests::SyntheticMap;
 use super::landing::SH_LANDING_BOUND;
 use super::waiting_budget::{
-    FixedWorkClock, SH_LANDING_GPU_CAP, SH_WAIT_BUDGET_CAP, SH_WAIT_BUDGET_STEP,
-    STREAMING_DRAINS_CPU_CEILING, ShBudgetInForce, scaled_ceilings,
+    FixedWorkClock, SH_LANDING_GPU_CAP, SH_WAIT_BUDGET_CAP, SH_WAIT_BUDGET_STEP, ShBudgetInForce,
+    scaled_ceilings,
 };
 use super::*;
 use crate::render::uploads::SliceBound;
+use crate::render::uploads::stream_landing::{LandedSlices, LandingBound};
+use postretro_level_loader::{DrainBounds, ShLeft};
+use postretro_render_cpu::streaming_ledger::STREAMING_DRAINS_CPU_CEILING;
 
 const BASE: Duration = SH_DRAIN_TIME_BUDGET;
 
@@ -46,9 +49,17 @@ fn drain(
 ) -> Option<(DrainLimits, SliceBound)> {
     state.set_earlier_spend(lightmap);
     state.meter.fixed = FixedWorkClock::scripted(fixed);
-    state.budget_in_force(&ShDrainBatch {
+    let in_force = state.budget_in_force(&ShDrainBatch {
         mandatory_wait_past_trigger: waiting,
         ..ShDrainBatch::default()
+    });
+    in_force.map(|(limits, landing)| {
+        assert_eq!(
+            landing.landed,
+            LandedSlices::default(),
+            "no other's landing"
+        );
+        (limits, landing.bound)
     })
 }
 
@@ -223,7 +234,7 @@ fn the_first_play_drain_steps_from_base() {
     let mut state = play_state();
     run(&mut state, true, 8);
     let settling = state.budget_in_force(&ShDrainBatch {
-        settling: true,
+        bounds: DrainBounds::Lifted,
         mandatory_wait_past_trigger: true,
         ..ShDrainBatch::default()
     });
@@ -261,6 +272,36 @@ fn a_wait_that_clears_mid_step_falls_back_from_where_it_stood() {
     assert_eq!(run(&mut state, false, 2), [us(1_200), BASE]);
 }
 
+// A load beside the running level gets the time and the landing that level's
+// drain left, never past base, on the base ceilings, and none of it moves the
+// waiting budget: once the load commits, its first drain steps from base.
+#[test]
+fn a_drain_beside_the_running_levels_gets_what_it_left_and_never_raises() {
+    let mut state = play_state();
+    let bound = state.landing_bound();
+    for (left_us, expected) in [(0, Duration::ZERO), (250, us(250)), (3_000, BASE)] {
+        let (limits, landing) = state
+            .budget_in_force(&ShDrainBatch {
+                bounds: DrainBounds::Left(ShLeft {
+                    time: us(left_us),
+                    landed_bytes: 96,
+                    landed_copies: 3,
+                }),
+                ..ShDrainBatch::default()
+            })
+            .unwrap();
+        assert_eq!(limits.time, Some(expected));
+        assert_eq!(limits.ceilings, DrainCeilings::PLAY);
+        let landed = LandedSlices {
+            slices: 1,
+            bytes: 96,
+            copies: 3,
+        };
+        assert_eq!(landing, LandingBound { bound, landed });
+    }
+    assert_eq!(run(&mut state, true, 1), [us(1_400)]);
+}
+
 // Settling drains, and capture's synchronous path, run with no time budget,
 // ceiling or landing bound whatever the wait, and report no budget.
 #[test]
@@ -268,7 +309,7 @@ fn settling_runs_unlimited_whatever_the_wait() {
     let mut state = play_state();
     for waiting in [false, true] {
         let in_force = state.budget_in_force(&ShDrainBatch {
-            settling: true,
+            bounds: DrainBounds::Lifted,
             mandatory_wait_past_trigger: waiting,
             ..ShDrainBatch::default()
         });

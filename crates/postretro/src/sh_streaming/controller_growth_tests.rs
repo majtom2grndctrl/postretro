@@ -34,11 +34,12 @@ fn ids(batch: &ShDrainBatch) -> Vec<u32> {
 /// One drain through the shared admission: the hand-off and its charge.
 fn hand_off(c: &mut ShResidencyController) -> (ShDrainBatch, u64) {
     let mut drain = SharedDrain::default();
-    let mut batch = c
+    let offered = c
         .begin_drain(true, &mut drain.offers(LoadRank::Running))
         .unwrap();
     drain.admit().unwrap();
-    c.finish_drain(&mut batch, drain.share(LoadRank::Running))
+    let batch = c
+        .finish_drain(offered, drain.share(LoadRank::Running))
         .unwrap();
     let charged = drain
         .share(LoadRank::Running)

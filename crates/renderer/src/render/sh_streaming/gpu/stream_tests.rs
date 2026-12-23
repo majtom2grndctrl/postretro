@@ -73,7 +73,7 @@ impl Rig {
         f.state.set_landing_bound(bound);
         f.state.set_landing_policy(LandingPolicy::Synchronous);
         let thread = StreamThread::spawn(device.clone()).expect("spawn the stream thread");
-        f.state.attach_stream(&thread);
+        f.state.attach_stream(&thread, &Default::default());
         let mut rig = Self {
             f,
             thread,
@@ -916,7 +916,7 @@ fn a_settling_drain_lands_everything_built() {
     let before = rig.log().len();
     rig.drain_batch(
         ShDrainBatch {
-            settling: true,
+            bounds: postretro_level_loader::DrainBounds::Lifted,
             ..ShDrainBatch::default()
         },
         &[],
@@ -1072,3 +1072,5 @@ fn a_failed_build_or_a_gone_thread_fails_the_drain() {
 
 #[path = "install_stream_tests.rs"]
 mod install_stream_tests;
+#[path = "leftover_tests.rs"]
+mod leftover_tests;

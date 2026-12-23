@@ -10,7 +10,7 @@ use postretro_level_loader::LevelWorld;
 use super::{LevelBundle, LevelTiers, PreparedPresentation};
 use crate::collision::CollisionWorld;
 use crate::render::{LevelSetId, ModelCacheCommit};
-use crate::session::level_streaming::PreparedLevelStreaming;
+use crate::session::level_streaming::CommitStreaming;
 use postretro_renderer::GpuCreationCounts;
 
 /// A ready bundle on its way into the commit. Both variants are boxed: each
@@ -49,8 +49,9 @@ pub(crate) struct CheckedLevelBundle {
     /// renderer-less commit.
     pub(crate) set: Option<LevelSetId>,
     /// The level's streaming sessions, built against that set's residency
-    /// snapshot; `None` for a renderer-less commit.
-    pub(crate) streaming: Option<PreparedLevelStreaming>,
+    /// snapshot or streaming into it already; `None` for a renderer-less
+    /// commit.
+    pub(crate) streaming: Option<CommitStreaming>,
 }
 
 /// One commit's report. The commit creates no GPU object of its own; what

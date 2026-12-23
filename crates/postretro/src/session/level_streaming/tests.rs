@@ -9,7 +9,7 @@ use std::thread::ThreadId;
 
 use postretro_level_format::cluster_sh_payloads::DecodedClusterShPayload;
 use postretro_level_loader::{
-    LightmapDrainOutcome, PrlLoadError, ShStreamManifest, ShStreamingMode,
+    LightmapDrainBatch, LightmapDrainOutcome, PrlLoadError, ShStreamManifest, ShStreamingMode,
 };
 use postretro_renderer::LightmapResidencyDrainError;
 use postretro_visibility::{VisibilityPath, VisibleCells};
@@ -96,6 +96,16 @@ pub(super) fn renderer_installs_lightmap_batch(level: &mut LevelStreaming) -> Ve
     let Some(batch) = lightmap.take_drain_batch_for_renderer() else {
         return Vec::new();
     };
+    accept_lightmap_batch(level, &batch)
+}
+
+/// A renderer that installs every pair of `batch`, already taken from
+/// `level`. Returns the pairs' blocks.
+pub(super) fn accept_lightmap_batch(
+    level: &mut LevelStreaming,
+    batch: &LightmapDrainBatch,
+) -> Vec<u32> {
+    let lightmap = level.lightmap_mut().expect("lightmap session");
     let installed: Vec<u32> = batch.ready.iter().map(|prepared| prepared.block).collect();
     lightmap
         .apply_outcome(LightmapDrainOutcome {
@@ -215,6 +225,7 @@ fn level_issuer_reads_sh_and_lightmap_mandatory_first_in_ascending_offset_on_one
                     path: PORTAL,
                     visible_cells: &visible,
                 },
+                false,
                 false,
                 &mut drain.offers(LoadRank::Running),
             )
@@ -367,7 +378,7 @@ fn the_streaming_step_reports_each_resources_admission_from_the_shared_drain() {
     // The step reads the admission between its two halves.
     let hooks = include_str!("hooks.rs");
     let prepare = hooks
-        .find("let sh_batches = self.prepare_streaming_drains(")
+        .find("let prepared = self.prepare_streaming_drains(")
         .expect("the step prepares");
     let read = hooks
         .find("let admission = self.streaming.admission();")
@@ -390,8 +401,9 @@ fn the_streaming_step_reports_each_resources_admission_from_the_shared_drain() {
         .find("renderer.begin_streaming_drains();")
         .expect("the step starts the frame's sum");
     assert!(begin < prepare);
-    assert!(hooks.contains("let planned = probe.take_plan_time();"));
-    assert!(hooks.contains("renderer.add_streaming_drain_time(planned + started.elapsed());"));
+    assert!(hooks.contains("} = probe.take_plan_run();"));
+    assert!(hooks.contains("let total = planned.total + started.elapsed();"));
+    assert!(hooks.contains("renderer.record_probe_drain(set, &bounds,"));
     assert!(hooks.contains("renderer.drop_lightmap_batches(set);"));
     let applied = hooks
         .find("streaming.apply_probe_drain(result)?;")

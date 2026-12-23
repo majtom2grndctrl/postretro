@@ -67,6 +67,7 @@ fn batch(
     ReflectionProbeDrainBatch {
         set: renderer.active_level_set().expect("a level is active"),
         mode: ProbeInstallMode::Settled,
+        bounds: postretro_level_loader::DrainBounds::Lifted,
         classes,
     }
 }
@@ -416,6 +417,7 @@ fn batch_for(
     ReflectionProbeDrainBatch {
         set,
         mode: ProbeInstallMode::Settled,
+        bounds: postretro_level_loader::DrainBounds::Lifted,
         classes,
     }
 }

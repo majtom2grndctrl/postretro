@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Result, bail};
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
 use postretro_level_loader::{
-    LevelWorld, LightmapDrainBatch, LightmapDrainOutcome, LightmapStreamManifest, PrlReadCounters,
+    DrainBounds, LevelWorld, LightmapDrainBatch, LightmapDrainOutcome, LightmapLeft,
+    LightmapStreamManifest, PrlReadCounters,
 };
 use postretro_memory::Pool;
 use postretro_renderer::{
@@ -140,6 +141,8 @@ pub(crate) struct LightmapStreamingSession {
     consecutive_rolled_back_drains: u32,
     live: LightmapStreamingLiveDiagnostics,
     log_window: LightmapStreamingLogWindow,
+    /// The level streams beside the running one, so no log window is open.
+    beside: bool,
     /// The registered route. Last, so the controller's handle on the source
     /// drops first and the source itself drops off the frame thread.
     reads: Option<ReadRouteHandle>,
@@ -216,8 +219,25 @@ impl LightmapStreamingSession {
             consecutive_rolled_back_drains: 0,
             live: LightmapStreamingLiveDiagnostics::default(),
             log_window: LightmapStreamingLogWindow::default(),
+            beside: false,
             reads: None,
         }
+    }
+
+    /// The session's level streams beside the running one from here on: it
+    /// closes no log window, and its controller's waits and misses count
+    /// nothing.
+    pub(in crate::session) fn stream_beside(&mut self) {
+        self.beside = true;
+        self.controller.stream_beside();
+    }
+
+    /// The level is the running one from `now_seconds` on streaming's clock:
+    /// its log window opens, and its waits count from zero.
+    pub(in crate::session) fn promote(&mut self, now_seconds: f64) {
+        self.beside = false;
+        self.controller.promote();
+        self.log_window.open(now_seconds, &self.live);
     }
 
     pub(crate) fn is_for(&self, manifest: &Arc<LightmapStreamManifest>) -> bool {
@@ -373,11 +393,13 @@ impl LightmapStreamingSession {
     /// completed reads admitted, and ready pairs offered to `drain`.
     /// A settling frame demands every block its view draws, on any
     /// visibility path, as capture does: the entry's first frame waits on
-    /// them, where play only holds them.
+    /// them, where play only holds them. A `lifted` drain sends every target
+    /// unit it owes.
     pub(in crate::session) fn begin_drain(
         &mut self,
         frame: DemandFrame<'_>,
         settling: bool,
+        lifted: bool,
         drain: &mut LoadOffers<'_>,
     ) -> Result<()> {
         if settling {
@@ -397,19 +419,19 @@ impl LightmapStreamingSession {
             completion.held.release();
             self.controller.admit_completion(completion)?;
         }
-        self.controller.offer_ready(drain, settling)?;
+        self.controller.offer_ready(drain, lifted)?;
         Ok(())
     }
 
     /// Second half: the admitted pairs and target deltas become this drain's
     /// batch, parked for the renderer, then new reads go to the issuer. A
-    /// `settling` drain sends the target reset whole.
+    /// `lifted` drain sends the target reset whole.
     pub(in crate::session) fn finish_drain(
         &mut self,
         drain: LoadShare<'_>,
-        settling: bool,
+        lifted: bool,
     ) -> Result<()> {
-        if let Some(batch) = self.controller.finish_drain(drain, settling)? {
+        if let Some(batch) = self.controller.finish_drain(drain, lifted)? {
             debug_assert!(
                 self.awaiting_renderer.is_none(),
                 "the controller holds batches while an outcome is outstanding"
@@ -428,6 +450,21 @@ impl LightmapStreamingSession {
     /// frame prepares another.
     pub(crate) fn take_drain_batch_for_renderer(&mut self) -> Option<LightmapDrainBatch> {
         self.awaiting_renderer.take()
+    }
+
+    /// The parked batch of a level beside the running one runs on `left`.
+    /// False when it must stay parked instead, its pairs and targets waiting:
+    /// it carries a hold's waiters, which no budget may cut, and no time is
+    /// left to place them in.
+    pub(in crate::session) fn bound_parked_batch(&mut self, left: LightmapLeft) -> bool {
+        let Some(batch) = &mut self.awaiting_renderer else {
+            return true;
+        };
+        if left.time.is_zero() && !batch.waiters.is_empty() {
+            return false;
+        }
+        batch.bounds = DrainBounds::Left(left);
+        true
     }
 
     pub(crate) fn apply_outcome(&mut self, outcome: LightmapDrainOutcome) -> Result<()> {
@@ -476,7 +513,9 @@ impl LightmapStreamingSession {
         now_seconds: f64,
     ) {
         self.refresh_diagnostics(renderer);
-        self.log_window.observe(now_seconds, &self.live, pools);
+        if !self.beside {
+            self.log_window.observe(now_seconds, &self.live, pools);
+        }
     }
 
     /// Counts the latest frame's visible misses and reassembles the live

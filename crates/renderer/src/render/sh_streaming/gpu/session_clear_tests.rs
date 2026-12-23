@@ -105,7 +105,7 @@ fn read_cleared(f: &UploadOrderSh, device: &GpuDevice, queue: &UploadQueue) -> C
     }
 }
 
-fn reset_batch(f: &UploadOrderSh, ready: &[u32], settling: bool) -> ShDrainBatch {
+fn reset_batch(f: &UploadOrderSh, ready: &[u32], lifted: bool) -> ShDrainBatch {
     let generation = f.state.generation + 1;
     ShDrainBatch {
         generation,
@@ -119,7 +119,11 @@ fn reset_batch(f: &UploadOrderSh, ready: &[u32], settling: bool) -> ShDrainBatch
                 prepared
             })
             .collect(),
-        settling,
+        bounds: if lifted {
+            postretro_level_loader::DrainBounds::Lifted
+        } else {
+            postretro_level_loader::DrainBounds::Play
+        },
         ..ShDrainBatch::default()
     }
 }

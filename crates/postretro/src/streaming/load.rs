@@ -57,13 +57,19 @@ impl StreamLoad {
         self.rank.store(rank as u8, Ordering::Release);
     }
 
-    pub(crate) fn order(&self) -> LoadOrder {
-        let rank = if self.rank.load(Ordering::Acquire) == LoadRank::Running as u8 {
+    pub(crate) fn rank(&self) -> LoadRank {
+        if self.rank.load(Ordering::Acquire) == LoadRank::Running as u8 {
             LoadRank::Running
         } else {
             LoadRank::Beside
-        };
-        LoadOrder { rank, id: self.id }
+        }
+    }
+
+    pub(crate) fn order(&self) -> LoadOrder {
+        LoadOrder {
+            rank: self.rank(),
+            id: self.id,
+        }
     }
 
     pub(super) fn busy(&self) -> Option<&IssuerBusyLog> {

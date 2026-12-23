@@ -1,7 +1,7 @@
 //! Session-owned lightmap streaming glue: controller, route, completions, and
 //! the renderer handoff seam. See: context/lib/rendering_pipeline.md §4
 
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
@@ -19,16 +19,20 @@ use super::lightmap_streaming_diagnostics::{
     LightmapStreamingLogWindow, SectionReadBytes, assemble_live_diagnostics,
 };
 use crate::lightmap_streaming::block_map::LevelBlockMap;
-use crate::lightmap_streaming::controller::{LightmapPreloadReads, LightmapResidencyController};
+use crate::lightmap_streaming::controller::{
+    LightmapPreloadReads, LightmapResidencyController, MAX_LIGHTMAP_PERMITS,
+};
 use crate::lightmap_streaming::demand::DemandFrame;
 use crate::lightmap_streaming::route::{
     LightmapCompletion, LightmapRouteLedger, PendingLightmapRoute, lightmap_route,
 };
 use crate::lightmap_streaming::source::{LightmapBlockSource, ManifestBlockSource};
 use crate::streaming::cluster_hints::ClusterHints;
-use crate::streaming::decode_pool::DecodeQueue;
-use crate::streaming::issuer::{ReadIssuer, ReadRoute};
+use crate::streaming::issuer::ReadRouteHandle;
+use crate::streaming::load::StreamLoad;
+use crate::streaming::request::StreamResource;
 use crate::streaming::shared_drain::SharedDrain;
+use crate::streaming::stream_io::StreamIo;
 
 #[cfg(test)]
 mod tests;
@@ -113,18 +117,17 @@ pub(crate) struct LightmapPreloadSummary {
 const MAX_PRELOAD_DRAINS: u32 = 4096;
 
 /// Lightmap residency for one loaded level generation. Its reads go through
-/// the level-scope issuer, which owns the route once it spawns.
+/// the shared issuer, under a route of its own; dropping the session retires
+/// that route.
 pub(crate) struct LightmapStreamingSession {
     /// The loaded manifest this session streams. Weak, so session identity
-    /// neither extends the manifest's life nor shows in its strong count;
-    /// `source` keeps the allocation alive, so the address cannot be reused.
+    /// neither extends the manifest's life nor shows in its strong count; it
+    /// keeps the allocation, so the address cannot be reused.
     manifest: Option<Weak<LightmapStreamManifest>>,
-    source: Arc<dyn LightmapBlockSource>,
     controller: LightmapResidencyController,
     ledger: Arc<LightmapRouteLedger>,
     completions: Receiver<LightmapCompletion>,
-    /// Handed to the level-scope issuer, over its decode pool, when it
-    /// spawns.
+    /// Registered with the shared issuer on the first drain.
     route: Option<PendingLightmapRoute>,
     /// The latest batch, waiting for the renderer's lightmap drain. While it
     /// waits, the controller builds no further batch.
@@ -135,20 +138,18 @@ pub(crate) struct LightmapStreamingSession {
     rolled_back_drains: u64,
     /// Rolled-back drains since the renderer last returned an outcome.
     consecutive_rolled_back_drains: u32,
-    /// The level declined this lightmap while the issuer still delivers into
-    /// this session. It stays parked for the rest of the level, untargeted,
-    /// holding no payload and only draining its completion queue, until the
-    /// level unloads or changes.
-    declined: bool,
     live: LightmapStreamingLiveDiagnostics,
     log_window: LightmapStreamingLogWindow,
+    /// The registered route. Last, so the controller's handle on the source
+    /// drops first and the source itself drops off the frame thread.
+    reads: Option<ReadRouteHandle>,
 }
 
 impl std::fmt::Debug for LightmapStreamingSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("LightmapStreamingSession")
             .field("controller", &self.controller)
-            .field("route_spawned", &self.route.is_none())
+            .field("reads", &self.reads)
             .finish_non_exhaustive()
     }
 }
@@ -199,13 +200,12 @@ impl LightmapStreamingSession {
     ) -> Self {
         let ledger = Arc::new(LightmapRouteLedger::default());
         let (route, completions) = lightmap_route(
-            Arc::clone(&source),
+            source,
             Arc::clone(controller.target_set()),
             Arc::clone(&ledger),
         );
         Self {
             manifest: None,
-            source,
             controller,
             ledger,
             completions,
@@ -214,9 +214,9 @@ impl LightmapStreamingSession {
             read_counters: None,
             rolled_back_drains: 0,
             consecutive_rolled_back_drains: 0,
-            declined: false,
             live: LightmapStreamingLiveDiagnostics::default(),
             log_window: LightmapStreamingLogWindow::default(),
+            reads: None,
         }
     }
 
@@ -350,37 +350,23 @@ impl LightmapStreamingSession {
         self.controller.settled()
     }
 
-    /// The route for the level-scope issuer, handing read pairs to the
-    /// level's decode pool through `decode`; `None` once taken.
-    pub(in crate::session) fn take_route(
+    /// Registers this session's route for `load`, if it has none yet.
+    pub(in crate::session) fn open_reads(
         &mut self,
-        decode: &DecodeQueue,
-    ) -> Option<Box<dyn ReadRoute>> {
-        self.route
-            .take()
-            .map(|route| Box::new(route.attach(decode.clone())) as Box<dyn ReadRoute>)
-    }
-
-    /// Whether this session still waits for an issuer to read through.
-    pub(in crate::session) fn has_route(&self) -> bool {
-        self.route.is_some()
-    }
-
-    /// The level-scope issuer is being replaced while this session lives on
-    /// (only SH changed). A fresh route waits for the next issuer; every read
-    /// in flight on the old one returns to Absent, to be read again, while
-    /// ready, drained and resident pairs stay. Returns the old completion
-    /// queue: the retiring issuer may still deliver into it, and whatever it
-    /// delivers must release its bytes once that thread has joined.
-    pub(in crate::session) fn detach_from_issuer(&mut self) -> Receiver<LightmapCompletion> {
-        let (route, completions) = lightmap_route(
-            Arc::clone(&self.source),
-            Arc::clone(self.controller.target_set()),
-            Arc::clone(&self.ledger),
-        );
-        self.route = Some(route);
-        self.controller.cancel_in_flight();
-        std::mem::replace(&mut self.completions, completions)
+        io: &mut StreamIo,
+        load: &Arc<StreamLoad>,
+    ) -> std::io::Result<()> {
+        if self.reads.is_none() {
+            let resource = StreamResource::LightmapBlock;
+            let route = &mut self.route;
+            self.reads = Some(
+                io.open_route(load, resource, MAX_LIGHTMAP_PERMITS, |decode| {
+                    let route = route.take().expect("a session opens its reads once");
+                    Box::new(route.attach(decode))
+                })?,
+            );
+        }
+        Ok(())
     }
 
     /// First half of this frame's drain: demand from this frame's visibility,
@@ -401,23 +387,15 @@ impl LightmapStreamingSession {
         } else {
             self.controller.update(frame);
         }
-        loop {
-            match self.completions.try_recv() {
-                Ok(completion) => {
-                    let charged_bytes = completion.charged_bytes;
-                    let admitted = self.controller.admit_completion(completion);
-                    // Consumed: kept as a ready payload or dropped.
-                    self.ledger.release(charged_bytes);
-                    admitted?;
-                }
-                Err(TryRecvError::Empty) => break,
-                // The route holds the sender until the issuer exits; only a
-                // spawned route can disconnect.
-                Err(TryRecvError::Disconnected) if self.route.is_none() => {
-                    bail!("[Lightmap streaming] completion queue disconnected")
-                }
-                Err(TryRecvError::Disconnected) => break,
-            }
+        if let Some(reads) = &self.reads {
+            reads
+                .check()
+                .map_err(|error| anyhow::anyhow!("[Lightmap streaming] {error}"))?;
+        }
+        while let Ok(mut completion) = self.completions.try_recv() {
+            // In the controller's hand from here.
+            completion.held.release();
+            self.controller.admit_completion(completion)?;
         }
         self.controller.offer_ready(drain, settling)?;
         Ok(())
@@ -429,7 +407,6 @@ impl LightmapStreamingSession {
     pub(in crate::session) fn finish_drain(
         &mut self,
         drain: &SharedDrain,
-        issuer: Option<&ReadIssuer>,
         settling: bool,
     ) -> Result<()> {
         if let Some(batch) = self.controller.finish_drain(drain, settling)? {
@@ -439,9 +416,9 @@ impl LightmapStreamingSession {
             );
             self.awaiting_renderer = Some(batch);
         }
-        if let Some(issuer) = issuer {
+        if let Some(reads) = &self.reads {
             self.controller
-                .take_requests(&mut |request| issuer.submit(request))?;
+                .take_requests(&mut |request| reads.submit(request))?;
         }
         Ok(())
     }
@@ -484,41 +461,6 @@ impl LightmapStreamingSession {
     /// Rolled-back drains since the renderer last returned an outcome.
     pub(crate) fn consecutive_rolled_back_drains(&self) -> u32 {
         self.consecutive_rolled_back_drains
-    }
-
-    /// The level declined this lightmap, but the running issuer still
-    /// delivers into this session's queue: it stays parked, inert, for the
-    /// rest of the level, and retires when the level unloads or changes. Its
-    /// parked batch is dropped unsent, and the caller drops the renderer's
-    /// batches out. The controller never admits another completion or
-    /// outcome, so every pair in hand, in flight, ready, drained or placed,
-    /// releases its payload, permit and in-hand bytes.
-    pub(in crate::session) fn park_declined(&mut self) {
-        self.declined = true;
-        self.awaiting_renderer = None;
-        self.controller.abort_drain();
-        self.controller.release_ready();
-        self.controller.release_placed();
-        self.controller.cancel_in_flight();
-        // Untarget every block so the shared issuer cancels this session's
-        // pending reads at once instead of reading them for nothing.
-        self.controller.target_set().publish([]);
-    }
-
-    /// A parked, declined session is an inert sink for the rest of the level:
-    /// the shared issuer SH reads through keeps running and may still deliver
-    /// cancelled or finished lightmap reads into this queue. Each frame this
-    /// releases their bytes so the queue never fills and the ledger stays
-    /// exact.
-    pub(in crate::session) fn drain_declined_completions(&mut self) {
-        while let Ok(completion) = self.completions.try_recv() {
-            self.ledger.release(completion.charged_bytes);
-        }
-    }
-
-    /// Whether the level declined this lightmap; see [`Self::park_declined`].
-    pub(in crate::session) fn is_declined(&self) -> bool {
-        self.declined
     }
 
     /// Closes the frame after its drain outcome: counts the frame's visible
@@ -568,12 +510,7 @@ impl LightmapStreamingSession {
         &mut self.controller
     }
 
-    /// Drops everything but the source, which the retiring issuer's route may
-    /// still read through until its thread joins.
-    pub(in crate::session) fn into_retained_source(self) -> Arc<dyn LightmapBlockSource> {
-        self.source
-    }
-
+    #[cfg(test)]
     pub(in crate::session) fn ledger(&self) -> &Arc<LightmapRouteLedger> {
         &self.ledger
     }

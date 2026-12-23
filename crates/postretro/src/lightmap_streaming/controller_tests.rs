@@ -1084,8 +1084,8 @@ fn recycled_and_promoted_reads_never_overfill_the_issuer_queue() {
                 self.queue.push_back(request);
             }
             assert!(
-                self.queue.len() <= LIGHTMAP_QUEUE_CAPACITY,
-                "{} queued > {LIGHTMAP_QUEUE_CAPACITY}",
+                self.queue.len() <= MAX_LIGHTMAP_PERMITS,
+                "{} queued > {MAX_LIGHTMAP_PERMITS}",
                 self.queue.len()
             );
             self.peak = self.peak.max(self.queue.len());
@@ -1115,7 +1115,7 @@ fn recycled_and_promoted_reads_never_overfill_the_issuer_queue() {
         "a step's band reads were promoted in flight"
     );
     assert_eq!(
-        model.peak, LIGHTMAP_QUEUE_CAPACITY,
+        model.peak, MAX_LIGHTMAP_PERMITS,
         "every permit's read waited in the queue at once, with raises beside \
          them in flight"
     );
@@ -1208,29 +1208,6 @@ fn aborted_drain_returns_its_pairs_and_resends_no_reset() {
     assert_eq!(rig.requested_blocks(), vec![5, 6], "read again");
 }
 
-// A declined session drops its ready payloads: every ready pair returns to
-// Absent with its permit and in-hand bytes released.
-#[test]
-fn releasing_ready_pairs_drops_their_payloads_and_in_hand_bytes() {
-    let mut rig = Rig::corridor(None);
-    let batch = rig.portal(6, &[]).unwrap();
-    rig.install_all(&batch, headroom(8));
-    rig.complete_all();
-    for block in [5, 6] {
-        assert_eq!(rig.controller.phase(block), BlockPhase::Ready);
-    }
-    assert!(rig.controller.in_hand_bytes() > 0);
-
-    rig.controller.release_ready();
-    for block in [5, 6] {
-        assert_eq!(rig.controller.phase(block), BlockPhase::Absent);
-    }
-    assert_eq!(rig.controller.permits_in_use(), 0);
-    assert_eq!(rig.controller.in_hand_bytes(), 0);
-    let batch = rig.portal(6, &[]).unwrap();
-    assert!(batch.ready.is_empty(), "nothing left to drain");
-}
-
 // The in-hand charge is the controller's host row: each pair's decoded bytes
 // from its request through ready, released with the pair; the row leaves
 // with the controller.
@@ -1255,7 +1232,8 @@ fn lightmap_in_hand_host_row_tracks_reserved_pairs() {
         "ready pairs keep their charge"
     );
 
-    rig.controller.release_ready();
+    rig.portal(6, &[]).unwrap();
+    rig.controller.abort_drain();
     assert_eq!(rig.controller.in_hand_row().reserved(), 0);
     let watch = rig.controller.in_hand_row().watch();
     drop(rig);

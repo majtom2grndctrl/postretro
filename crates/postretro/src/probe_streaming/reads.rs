@@ -148,22 +148,20 @@ impl ProbeReads {
     /// Takes one completion: a read record whose probe is still a target and
     /// not planned becomes ready; anything else frees its permit. A
     /// completion from another session, or for a record not in flight, is
-    /// dropped. Returns its charged bytes for the caller to release.
+    /// dropped.
     pub(crate) fn admit(
         &mut self,
         completion: ProbeCompletion,
         controller: &ProbeResidencyController,
-    ) -> u64 {
+    ) {
         let ProbeCompletion {
-            request,
-            result,
-            charged_bytes,
+            request, result, ..
         } = completion;
         let key = request.key;
         if request.identity != self.identity
             || self.phase.get(key as usize) != Some(&Phase::InFlight)
         {
-            return charged_bytes;
+            return;
         }
         let (probe, _) = probe_of_read_key(key);
         let class = class_of_key(key);
@@ -195,7 +193,6 @@ impl ProbeReads {
                 self.release(key);
             }
         }
-        charged_bytes
     }
 
     /// Offers each ready record still targeted to the drain at its live rank;
@@ -291,12 +288,6 @@ impl ProbeReads {
         self.permits -= count;
     }
 
-    /// Frees every taken record's permit: the level's streaming stops, and
-    /// nothing out lands.
-    pub(crate) fn release_all_placed(&mut self) {
-        self.release_placed(self.placed);
-    }
-
     /// Submits every read the permits allow: the mandatory tier of both
     /// classes first, each class in capacity order, then the optional band,
     /// which stops at half the permits. A record already in hand, or one that
@@ -344,25 +335,6 @@ impl ProbeReads {
             }
         }
         Ok(())
-    }
-
-    /// Every read in flight returns to absent, its permit freed: the issuer
-    /// it went to is retiring, and the read is made again on the next one.
-    pub(crate) fn cancel_in_flight(&mut self) {
-        for key in 0..self.phase.len() as u32 {
-            if self.phase[key as usize] == Phase::InFlight {
-                self.release(key);
-            }
-        }
-    }
-
-    /// Drops every ready and cut record, freeing its permit and bytes.
-    pub(crate) fn release_ready(&mut self) {
-        let ready = std::mem::take(&mut self.ready);
-        let cut = std::mem::take(&mut self.cut);
-        for record in ready.into_iter().chain(cut) {
-            self.release(record.key);
-        }
     }
 
     /// Whether `class`'s record of `probe` is in flight or ready (tests).

@@ -24,11 +24,11 @@ mod tests;
 #[cfg(test)]
 mod wire_gate_tests;
 
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use postretro_level_format::reflection_probes::ReflectionProbeClass;
 use postretro_level_loader::ReflectionProbeStreamSource;
 use postretro_render_cpu::reflection_probe_pool::class_ceiling;
@@ -39,7 +39,6 @@ pub(crate) use level::{ProbeLevelData, ProbeLevelView};
 pub(crate) use preload::{ProbePreloadSummary, preload_probes};
 pub(crate) use renderer_drain::{ProbeDrainAnswer, ProbeRendererFailure, landing_mode};
 
-use crate::probe_streaming::ProbeStreamingError;
 use crate::probe_streaming::controller::{ProbeDemandFrame, ProbeResidencyController};
 use crate::probe_streaming::drain::ProbeDrainPlan;
 use crate::probe_streaming::plan_budget::{
@@ -50,10 +49,13 @@ use crate::probe_streaming::route::{
     ProbeCompletion, ProbeReadRoute, ProbeRouteLedger, probe_route,
 };
 use crate::probe_streaming::tables::PerClass;
+use crate::probe_streaming::{MAX_PROBE_STREAM_PERMITS, ProbeStreamingError};
 use crate::sh_streaming::generation::{GenerationClock, ProcessGenerationClock};
-use crate::streaming::issuer::{ReadIssuer, ReadRoute};
-use crate::streaming::request::ReadIdentity;
+use crate::streaming::issuer::ReadRouteHandle;
+use crate::streaming::load::StreamLoad;
+use crate::streaming::request::{ReadIdentity, StreamResource};
 use crate::streaming::shared_drain::SharedDrain;
+use crate::streaming::stream_io::StreamIo;
 use crate::streaming::target_set::TargetSet;
 
 /// One drain's plans and the read records its installs carry, waiting for
@@ -67,16 +69,18 @@ pub(crate) struct PendingProbeDrain {
 
 /// Reflection-probe residency for one loaded level. Its pools belong to the
 /// load `set`: every batch it sends names it, and the renderer refuses a
-/// batch for another load's pools.
+/// batch for another load's pools. Its reads go through the shared issuer,
+/// under a route of its own; dropping the session retires that route.
 pub(crate) struct ProbeStreamingSession {
     /// The loaded source this session streams; the route holds its own.
     source: Arc<ReflectionProbeStreamSource>,
     set: Option<LevelSetId>,
     controller: ProbeResidencyController,
     targets: Arc<TargetSet>,
+    #[cfg(test)]
     ledger: Arc<ProbeRouteLedger>,
     completions: Receiver<ProbeCompletion>,
-    /// Handed to the level-scope issuer when it spawns.
+    /// Registered with the shared issuer on the first drain.
     route: Option<ProbeReadRoute>,
     reads: ProbeReads,
     /// The latest drain's plans, waiting for the renderer. While it waits no
@@ -94,17 +98,16 @@ pub(crate) struct ProbeStreamingSession {
     /// An install with no record has been logged: it is taken back on every
     /// drain that meets one, but warns once per session.
     missing_record_warned: bool,
-    /// The level declined probe streaming while the issuer still delivers
-    /// into this session: it stays parked, inert, for the rest of the level.
-    declined: bool,
+    /// The registered route. Last, so this session's handle on the source
+    /// drops first and the source itself drops off the frame thread.
+    read_route: Option<ReadRouteHandle>,
 }
 
 impl std::fmt::Debug for ProbeStreamingSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ProbeStreamingSession")
             .field("set", &self.set)
-            .field("route_spawned", &self.route.is_none())
-            .field("declined", &self.declined)
+            .field("read_route", &self.read_route)
             .finish_non_exhaustive()
     }
 }
@@ -154,6 +157,7 @@ impl ProbeStreamingSession {
             set,
             controller: ProbeResidencyController::new(tables),
             targets,
+            #[cfg(test)]
             ledger,
             completions,
             route: Some(route),
@@ -165,7 +169,7 @@ impl ProbeStreamingSession {
             rolled_back_drains: 0,
             consecutive_rolled_back_drains: 0,
             missing_record_warned: false,
-            declined: false,
+            read_route: None,
         })
     }
 
@@ -178,37 +182,24 @@ impl ProbeStreamingSession {
         Arc::downgrade(&self.source)
     }
 
-    /// The route for the level-scope issuer; `None` once taken.
-    pub(crate) fn take_route(&mut self) -> Option<Box<dyn ReadRoute>> {
-        self.route
-            .take()
-            .map(|route| Box::new(route) as Box<dyn ReadRoute>)
-    }
-
-    /// Whether this session still waits for an issuer to read through.
-    pub(crate) fn has_route(&self) -> bool {
-        self.route.is_some()
-    }
-
-    /// The issuer is being replaced while this session lives on (only SH
-    /// changed): reads in flight return to absent and are made again on the
-    /// next issuer; ready records and residency stay. Returns the old
-    /// completion queue and its ledger, which the retiring issuer may still
-    /// deliver into.
-    pub(crate) fn detach_from_issuer(
+    /// Registers this session's route for `load`, if it has none yet.
+    pub(crate) fn open_reads(
         &mut self,
-    ) -> (Receiver<ProbeCompletion>, Arc<ProbeRouteLedger>) {
-        let (route, completions) = probe_route(
-            Arc::clone(&self.source),
-            Arc::clone(&self.targets),
-            Arc::clone(&self.ledger),
-        );
-        self.route = Some(route);
-        self.reads.cancel_in_flight();
-        (
-            std::mem::replace(&mut self.completions, completions),
-            Arc::clone(&self.ledger),
-        )
+        io: &mut StreamIo,
+        load: &Arc<StreamLoad>,
+    ) -> std::io::Result<()> {
+        if self.read_route.is_none() {
+            let resource = StreamResource::ReflectionProbe;
+            let route = &mut self.route;
+            // Tiles are stored raw: this route decodes nothing.
+            self.read_route = Some(io.open_route(
+                load,
+                resource,
+                MAX_PROBE_STREAM_PERMITS,
+                |_decode| Box::new(route.take().expect("a session opens its reads once")),
+            )?);
+        }
+        Ok(())
     }
 
     /// First half of this frame's drain: demand from `frame` (the main view's
@@ -229,18 +220,15 @@ impl ProbeStreamingSession {
                 .map_err(probe_error)?;
             self.publish_targets();
         }
-        loop {
-            match self.completions.try_recv() {
-                Ok(completion) => {
-                    let charged = self.reads.admit(completion, &self.controller);
-                    self.ledger.release(charged);
-                }
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) if self.route.is_none() => {
-                    bail!("[Probe streaming] completion queue disconnected")
-                }
-                Err(TryRecvError::Disconnected) => break,
-            }
+        if let Some(route) = &self.read_route {
+            route
+                .check()
+                .map_err(|error| anyhow::anyhow!("[Probe streaming] {error}"))?;
+        }
+        while let Ok(mut completion) = self.completions.try_recv() {
+            // In this session's hand from here.
+            completion.held.release();
+            self.reads.admit(completion, &self.controller);
         }
         self.reads.offer(&self.controller, drain);
         Ok(())
@@ -312,14 +300,14 @@ impl ProbeStreamingSession {
     }
 
     /// Submits the reads the permits allow to the issuer.
-    pub(crate) fn request_reads(&mut self, issuer: Option<&ReadIssuer>) -> Result<()> {
-        if let Some(issuer) = issuer {
+    pub(crate) fn request_reads(&mut self) -> Result<()> {
+        if let Some(route) = &self.read_route {
             let source = &self.source;
             self.reads
                 .request(
                     &self.controller,
                     &|class, tile| source.tile_ranges(class, tile),
-                    &mut |request| issuer.submit(request),
+                    &mut |request| route.submit(request),
                 )
                 .map_err(|error| anyhow::anyhow!("[Probe streaming] {error}"))?;
         }
@@ -363,31 +351,6 @@ impl ProbeStreamingSession {
             }));
     }
 
-    /// The level declined probe streaming but the running issuer still
-    /// delivers into this session: it stays parked for the rest of the level,
-    /// untargeted and holding no record. Probes already landed keep their
-    /// whole records and draw; no more install or evict, the renderer
-    /// dropping the batches still out.
-    pub(crate) fn park_declined(&mut self) {
-        self.declined = true;
-        self.awaiting_renderer = None;
-        self.reads.release_ready();
-        self.reads.release_all_placed();
-        self.reads.cancel_in_flight();
-        self.targets.publish([]);
-    }
-
-    /// A parked session's sink: releases whatever the issuer still delivers.
-    pub(crate) fn drain_declined_completions(&mut self) {
-        while let Ok(completion) = self.completions.try_recv() {
-            self.ledger.release(completion.charged_bytes);
-        }
-    }
-
-    pub(crate) fn is_declined(&self) -> bool {
-        self.declined
-    }
-
     pub(crate) fn controller(&self) -> &ProbeResidencyController {
         &self.controller
     }
@@ -410,12 +373,6 @@ impl ProbeStreamingSession {
     #[cfg(test)]
     pub(crate) fn reads(&self) -> &ProbeReads {
         &self.reads
-    }
-
-    /// Drops everything but the source, which the retiring issuer's route
-    /// may still read through until its thread joins.
-    pub(crate) fn into_retained_source(self) -> Arc<ReflectionProbeStreamSource> {
-        self.source
     }
 }
 

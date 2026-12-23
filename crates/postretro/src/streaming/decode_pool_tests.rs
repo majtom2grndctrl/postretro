@@ -1,4 +1,4 @@
-//! Decode pool: rank pickup across resources, retirement releases every job.
+//! Decode pool: rank pickup across resources, and every end returns a job's charge.
 //! See: context/lib/testing_guide.md
 
 use std::sync::atomic::AtomicI64;
@@ -6,6 +6,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use super::*;
+use crate::streaming::load::{LoadRank, StreamLoad};
 use crate::streaming::target_set::TargetSet;
 
 /// What happened to each test job, in order, and the bytes jobs still hold.
@@ -32,7 +33,7 @@ impl Journal {
 }
 
 /// A job charged `bytes` from submission until it delivers, fails, is
-/// discarded, finds the pool retiring, or drops. A gated job waits for its
+/// discarded, finds its route stopped, or drops. A gated job waits for its
 /// gate after it starts; a job over a target set ranks by its key's live
 /// class there; a panicking job panics in `run`, and a doubly panicking one
 /// in `panicked` too.
@@ -124,7 +125,7 @@ impl DecodeJob for TestJob {
         }
     }
 
-    fn run(&mut self, retiring: &AtomicBool, _: Duration) {
+    fn run(&mut self, route: &RouteKey, _: Duration) {
         self.journal.push("start", &self.name);
         if let Some(started) = &self.started {
             started.send(()).unwrap();
@@ -135,7 +136,7 @@ impl DecodeJob for TestJob {
         if self.panics {
             panic!("test job {} panicked", self.name);
         }
-        let what = if retiring.load(Ordering::Acquire) {
+        let what = if route.is_stopped() {
             "released"
         } else {
             "delivered"
@@ -147,12 +148,19 @@ impl DecodeJob for TestJob {
         self.release("discarded");
     }
 
-    fn panicked(mut self: Box<Self>, _: &AtomicBool) {
+    fn panicked(mut self: Box<Self>, _: &RouteKey) {
         if self.panics_again {
             panic!("test job {} panicked in its cleanup", self.name);
         }
         self.release("failed");
     }
+}
+
+fn running_route() -> Arc<RouteKey> {
+    RouteKey::new(
+        &StreamLoad::new(LoadRank::Running, None),
+        StreamResource::Sh,
+    )
 }
 
 fn wait_for(journal: &Journal, what: &str, count: usize) {
@@ -179,8 +187,8 @@ fn a_mandatory_job_of_either_resource_is_taken_before_every_queued_optional_job(
     use DrainClass::{Prefetch as Optional, Visible as Mandatory};
     use StreamResource::{LightmapBlock, Sh};
     let journal = Arc::new(Journal::default());
-    let pool = DecodePool::spawn(1, 8).unwrap();
-    let queue = pool.queue();
+    let pool = DecodePool::spawn(1).unwrap();
+    let queue = pool.queue(running_route());
     let (running, started, release) = TestJob::new(&journal, LightmapBlock, 0, Optional).gated();
     assert!(queue.submit(running));
     started.recv().unwrap();
@@ -214,35 +222,38 @@ fn a_mandatory_job_of_either_resource_is_taken_before_every_queued_optional_job(
     assert_eq!(journal.held.load(Ordering::SeqCst), 0);
 }
 
-// Retirement releases every job: queued ones are discarded at once, the
-// running one releases instead of delivering, and a submission after
-// retirement is discarded on the spot.
+// A stopped route's jobs all return their charge: queued ones are discarded
+// without running, the running one releases instead of delivering, and a
+// submission after the stop is discarded on the spot.
 #[test]
-fn retiring_releases_every_queued_running_and_late_job() {
+fn a_stopped_route_releases_its_queued_running_and_late_jobs() {
     use DrainClass::{Prefetch as Optional, Visible as Mandatory};
     use StreamResource::{LightmapBlock, Sh};
     let journal = Arc::new(Journal::default());
-    let pool = DecodePool::spawn(1, 8).unwrap();
-    let queue = pool.queue();
+    let pool = DecodePool::spawn(1).unwrap();
+    let route = running_route();
+    let queue = pool.queue(Arc::clone(&route));
     let (running, started, release) = TestJob::new(&journal, Sh, 0, Mandatory).gated();
     assert!(queue.submit(running));
     started.recv().unwrap();
     assert!(queue.submit(TestJob::new(&journal, LightmapBlock, 1, Optional)));
     assert!(queue.submit(TestJob::new(&journal, Sh, 2, Mandatory)));
 
-    let handles = pool.begin_retirement();
-    assert_eq!(
-        journal.names("discarded"),
-        ["lightmap streaming:1:Prefetch", "SH streaming:2:Visible"],
-        "discarded in submission order"
-    );
+    route.stop();
     assert!(!queue.submit(TestJob::new(&journal, LightmapBlock, 3, Mandatory)));
     release.send(()).unwrap();
-    for handle in handles {
-        handle.join().unwrap();
-    }
+    wait_for(&journal, "discarded", 3);
+    assert_eq!(
+        journal.names("discarded"),
+        [
+            "lightmap streaming:3:Visible",
+            "lightmap streaming:1:Prefetch",
+            "SH streaming:2:Visible"
+        ],
+        "the late job at once, the queued ones oldest first"
+    );
     assert_eq!(journal.names("released"), ["SH streaming:0:Visible"]);
-    assert!(journal.names("delivered").is_empty());
+    assert_eq!(journal.names("start").len(), 1);
     assert_eq!(
         journal.held.load(Ordering::SeqCst),
         0,
@@ -251,9 +262,31 @@ fn retiring_releases_every_queued_running_and_late_job() {
 }
 
 #[test]
+fn dropping_the_pool_discards_every_queued_job() {
+    use DrainClass::Visible;
+    use StreamResource::Sh;
+    let journal = Arc::new(Journal::default());
+    let pool = DecodePool::spawn(1).unwrap();
+    let queue = pool.queue(running_route());
+    let (running, started, release) = TestJob::new(&journal, Sh, 0, Visible).gated();
+    assert!(queue.submit(running));
+    started.recv().unwrap();
+    assert!(queue.submit(TestJob::new(&journal, Sh, 1, Visible)));
+    assert!(queue.submit(TestJob::new(&journal, Sh, 2, Visible)));
+
+    let closing = std::thread::spawn(move || drop(pool));
+    wait_for(&journal, "discarded", 2);
+    assert!(!queue.submit(TestJob::new(&journal, Sh, 3, Visible)));
+    release.send(()).unwrap();
+    closing.join().unwrap();
+    assert_eq!(journal.names("start"), ["SH streaming:0:Visible"]);
+    assert_eq!(journal.held.load(Ordering::SeqCst), 0);
+}
+
+#[test]
 fn pool_threads_are_named_for_the_shared_pool() {
     let journal = Arc::new(Journal::default());
-    let pool = DecodePool::spawn(2, 4).unwrap();
+    let pool = DecodePool::spawn(2).unwrap();
     struct Named(Arc<Journal>);
     impl DecodeJob for Named {
         fn rank(&self) -> DecodeRank {
@@ -262,7 +295,7 @@ fn pool_threads_are_named_for_the_shared_pool() {
                 resource: StreamResource::Sh,
             }
         }
-        fn run(&mut self, _: &AtomicBool, _: Duration) {
+        fn run(&mut self, _: &RouteKey, _: Duration) {
             let name = std::thread::current()
                 .name()
                 .unwrap_or_default()
@@ -270,9 +303,12 @@ fn pool_threads_are_named_for_the_shared_pool() {
             self.0.push("delivered", &name);
         }
         fn discard(self: Box<Self>) {}
-        fn panicked(self: Box<Self>, _: &AtomicBool) {}
+        fn panicked(self: Box<Self>, _: &RouteKey) {}
     }
-    assert!(pool.queue().submit(Box::new(Named(Arc::clone(&journal)))));
+    assert!(
+        pool.queue(running_route())
+            .submit(Box::new(Named(Arc::clone(&journal))))
+    );
     wait_for(&journal, "delivered", 1);
     assert!(
         journal.names("delivered")[0].starts_with(DECODE_THREAD_NAME_PREFIX),
@@ -291,8 +327,8 @@ fn a_job_raised_while_queued_is_taken_before_older_optional_work_in_rank_order()
     use StreamResource::{LightmapBlock, Sh};
     let journal = Arc::new(Journal::default());
     let live = Arc::new(TargetSet::new(8));
-    let pool = DecodePool::spawn(1, 8).unwrap();
-    let queue = pool.queue();
+    let pool = DecodePool::spawn(1).unwrap();
+    let queue = pool.queue(running_route());
     let (running, started, release) = TestJob::new(&journal, Sh, 0, Prefetch).gated();
     assert!(queue.submit(running));
     started.recv().unwrap();
@@ -333,8 +369,8 @@ fn a_visible_sh_chunk_is_taken_ahead_of_an_older_lead_lightmap_pair() {
     use DrainClass::{Lead, Visible};
     use StreamResource::{LightmapBlock, Sh};
     let journal = Arc::new(Journal::default());
-    let pool = DecodePool::spawn(1, 8).unwrap();
-    let queue = pool.queue();
+    let pool = DecodePool::spawn(1).unwrap();
+    let queue = pool.queue(running_route());
     let (running, started, release) = TestJob::new(&journal, LightmapBlock, 0, Lead).gated();
     assert!(queue.submit(running));
     started.recv().unwrap();
@@ -366,8 +402,8 @@ fn a_job_demoted_while_queued_loses_its_precedence() {
     let journal = Arc::new(Journal::default());
     let live = Arc::new(TargetSet::new(8));
     live.set(1, Some(Visible));
-    let pool = DecodePool::spawn(1, 8).unwrap();
-    let queue = pool.queue();
+    let pool = DecodePool::spawn(1).unwrap();
+    let queue = pool.queue(running_route());
     let (running, started, release) = TestJob::new(&journal, Sh, 0, Visible).gated();
     assert!(queue.submit(running));
     started.recv().unwrap();
@@ -398,8 +434,8 @@ fn a_job_panicking_in_its_cleanup_returns_its_charge_on_drop() {
     use DrainClass::Visible;
     use StreamResource::{LightmapBlock, Sh};
     let journal = Arc::new(Journal::default());
-    let pool = DecodePool::spawn(1, 8).unwrap();
-    let queue = pool.queue();
+    let pool = DecodePool::spawn(1).unwrap();
+    let queue = pool.queue(running_route());
     let (panicking, started, release) = TestJob::new(&journal, LightmapBlock, 0, Visible)
         .panicking_twice()
         .gated();
@@ -427,8 +463,8 @@ fn a_panicking_job_fails_its_item_and_the_thread_keeps_decoding() {
     use DrainClass::Visible as Mandatory;
     use StreamResource::{LightmapBlock, Sh};
     let journal = Arc::new(Journal::default());
-    let pool = DecodePool::spawn(1, 8).unwrap();
-    let queue = pool.queue();
+    let pool = DecodePool::spawn(1).unwrap();
+    let queue = pool.queue(running_route());
     let (panicking, started, release) = TestJob::new(&journal, LightmapBlock, 0, Mandatory)
         .panicking()
         .gated();

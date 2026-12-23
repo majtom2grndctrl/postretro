@@ -209,10 +209,10 @@ Lights come from PRL data via the light bridge, not classname dispatch. Entity t
 ## 4. Runtime Load/Unload
 
 Runtime level requests drain at the redraw boundary before gameplay/world work for that frame, on Loading, Frontend, Settling and Running frames. Splash (the OS-preference wait included) and the first-launch hold drain none, so a request they queue starts no stage work until boot leaves them.
-Streamed-SH reload cancellation never joins a live positional read on that boundary. The old
-four-worker pool retires cooperatively; the next pool starts only after all old handles join,
-so generations never overlap and process/session teardown still releases the retained file
-after worker join.
+Unload never waits there for a streaming read or decode in flight. It retires the level's
+routes, and the next level streams on the same threads at once, beside whatever of the old
+level's is still running; that work delivers nowhere (`rendering_pipeline.md` §4). Session
+teardown joins those threads, which releases the retained file.
 
 | Request | State behavior |
 |---------|----------------|

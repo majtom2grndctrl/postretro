@@ -248,16 +248,12 @@ pub(crate) struct Session {
     /// Session-owned streamed-SH controller. `None` for a legacy level; a
     /// streamed level creates it at install, after the renderer's pool
     /// allocation snapshot exists.
-    ///
-    /// Declared before `level_streaming`: fields drop in order, and SH's
-    /// workers must drop their handle on the level's shared issuer before
-    /// the issuer's owner joins its thread.
     pub(crate) sh_streaming: Option<ShStreamingSession>,
 
-    /// The level's lightmap residency session, the one read issuer SH and
-    /// lightmaps share, and a replaced level's retiring threads. The frame
-    /// path polls retirement and never joins a live positional read; session
-    /// teardown still joins.
+    /// The level's lightmap and probe sessions, and the read issuer and
+    /// decode pool every level streams through. Its threads start on first
+    /// need and stop only as this session drops, which joins them; no frame
+    /// waits on them.
     pub(crate) level_streaming: LevelStreaming,
 
     // --- Remaining session state: player options, settings path, frontend

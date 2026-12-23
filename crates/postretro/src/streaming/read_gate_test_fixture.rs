@@ -40,3 +40,13 @@ impl ReadGate {
         }
     }
 }
+
+/// Opens every hold when it drops, so a failed assertion cannot leave a
+/// thread blocked for a join to wait on.
+pub(crate) struct ReleaseOnDrop<'a>(pub(crate) &'a ReadGate);
+
+impl Drop for ReleaseOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.release_all();
+    }
+}

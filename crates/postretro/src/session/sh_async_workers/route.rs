@@ -10,8 +10,10 @@ use postretro_level_loader::PrlLoadError;
 use super::decode_job::ShDecodeJob;
 use super::{ShWorkerCompletion, ShWorkerResult, ShWorkerSource, WorkerShared};
 use crate::sh_streaming::controller::ShClusterRequest;
+use crate::streaming::decode_pool::DecodeQueue;
 use crate::streaming::drain_budget::DrainClass;
-use crate::streaming::issuer::{ReadOutcome, ReadRecord, ReadRoute};
+use crate::streaming::held_bytes::HeldBytes;
+use crate::streaming::read_route::{ReadOutcome, ReadRecord, ReadRoute};
 use crate::streaming::request::{ReadIdentity, ReadRanges, ReadRequest, StreamResource};
 
 /// The shared-issuer request for one SH cluster chunk at `range`.
@@ -39,12 +41,13 @@ fn cluster_request(request: ReadRequest) -> ShClusterRequest {
     }
 }
 
-/// Read bytes go to the level's decode pool, ranked by their cluster's live
+/// Read bytes go to the shared decode pool, ranked by their cluster's live
 /// class; cancellations and failures complete directly, without a decode.
 pub(in crate::session) struct ShReadRoute {
     pub(super) source: Arc<dyn ShWorkerSource>,
     pub(super) shared: Arc<WorkerShared>,
     pub(super) completed: SyncSender<ShWorkerCompletion>,
+    pub(super) decode: DecodeQueue,
 }
 
 impl ShReadRoute {
@@ -53,7 +56,7 @@ impl ShReadRoute {
             .send(ShWorkerCompletion {
                 request,
                 result,
-                ready_bytes: 0,
+                held: HeldBytes::default(),
             })
             .is_ok()
     }
@@ -106,22 +109,16 @@ impl ReadRoute for ShReadRoute {
             ReadOutcome::Read(parts) => {
                 // An SH request carries exactly one range.
                 let bytes = parts.into_iter().next().unwrap_or_default();
-                // Cancelled workers have taken the queue: SH's receiver is
-                // gone, and the read bytes drop here.
-                let Some(decode) = self.shared.decode_queue() else {
-                    self.release_read_bytes(bytes.len() as u64);
-                    return false;
-                };
                 // From here the chunk is charged at its decoded size, as a
                 // lightmap pair is; its stored bytes leave the encoded phase.
-                // A retired pool discards the job, releasing that charge.
+                // A closed pool discards the job, releasing that charge.
                 let decoded_bytes = self.source.decoded_bytes(request.cluster_id);
                 let moved = self
                     .shared
                     .phases()
                     .move_encoded_to_decoding(bytes.len() as u64, decoded_bytes);
                 moved.expect("balanced encoded read within the validated decode bound");
-                decode.submit(Box::new(ShDecodeJob {
+                self.decode.submit(Box::new(ShDecodeJob {
                     request,
                     bytes,
                     decoded_bytes,
@@ -133,5 +130,9 @@ impl ReadRoute for ShReadRoute {
             ReadOutcome::Failed(error) => self.complete(request, ShWorkerResult::Failed(error)),
             ReadOutcome::Cancelled => self.complete(request, ShWorkerResult::Cancelled),
         }
+    }
+
+    fn retired(&self) {
+        self.decode.discard_queued();
     }
 }

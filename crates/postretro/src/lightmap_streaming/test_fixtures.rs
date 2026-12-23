@@ -163,7 +163,7 @@ impl TestBlockSource {
     }
 
     /// The completion the decode pool would deliver for `request`: the
-    /// pair read and decoded, charged at its decoded size.
+    /// pair read and decoded, its route charge aside.
     pub(crate) fn completion(&self, request: ReadRequest) -> LightmapCompletion {
         let lightmap = pattern(&request.ranges.get(0));
         let shadowmask = (request.ranges.len() > 1).then(|| pattern(&request.ranges.get(1)));
@@ -172,7 +172,7 @@ impl TestBlockSource {
             .expect("a test pair splits");
         LightmapCompletion {
             request,
-            charged_bytes: self.decoded_pair_bytes(request.key),
+            held: crate::streaming::held_bytes::HeldBytes::default(),
             result: LightmapReadResult::Decoded(payload),
         }
     }

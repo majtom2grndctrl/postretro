@@ -1,4 +1,4 @@
-//! Level-scope streaming proofs: one issuer for SH and lightmaps, session
+//! Level streaming proofs: one issuer for SH and lightmaps, session
 //! replacement, Settling's drains, renderer drain failures, reload and unload
 //! lifetimes. See: context/lib/testing_guide.md
 
@@ -25,6 +25,8 @@ use crate::session::sh_residency::sync_manifest_test_fixture;
 use crate::sh_streaming::controller::ShClusterRequest;
 use crate::streaming::cell_demand::{CellDemand, DemandFrame};
 use crate::streaming::drain_budget::DrainClass;
+use crate::streaming::load::LoadRank;
+use crate::streaming::read_gate_test_fixture::ReleaseOnDrop;
 use crate::streaming::request::StreamResource;
 
 /// SH's id 49, decoded as level scope does.
@@ -85,7 +87,7 @@ fn settling_frame<'a>(
 }
 
 /// The renderer installs every pair of the parked lightmap batch.
-fn renderer_installs_lightmap_batch(level: &mut LevelStreaming) -> Vec<u32> {
+pub(super) fn renderer_installs_lightmap_batch(level: &mut LevelStreaming) -> Vec<u32> {
     let lightmap = level.lightmap_mut().expect("lightmap session");
     let Some(batch) = lightmap.take_drain_batch_for_renderer() else {
         return Vec::new();
@@ -168,7 +170,7 @@ fn at(slot: u64) -> Range<u64> {
     slot * FAR..slot * FAR + 64
 }
 
-// AC 19: with SH and lightmap demand both pending through the level-scope
+// AC 19: with SH and lightmap demand both pending through the shared
 // issuer, one thread performs every read, mandatory before optional across
 // both resources, each tier in ascending file offset.
 #[test]
@@ -179,16 +181,13 @@ fn level_issuer_reads_sh_and_lightmap_mandatory_first_in_ascending_offset_on_one
         ranges: vec![at(100), at(2), at(6), at(10), at(0)],
         log: Arc::clone(&log),
     });
-    let (decode, queue) = spawn_decode_pool().unwrap();
-    let (mut workers, sh_route) = ShAsyncWorkers::prepare_with_source(sh_source, queue.clone());
+    let mut io = StreamIo::default();
+    let load = StreamLoad::new(LoadRank::Running, None);
+    let workers = ShAsyncWorkers::open_with_source(sh_source, &mut io, &load).unwrap();
     let lightmap_source = TestBlockSource::with_log(corridor_blocks(64, false), Arc::clone(&log));
     let set = corridor_set();
     let mut lightmap = lightmap_session(&lightmap_source);
-    let mut routes = LevelRoutes::default();
-    routes[StreamResource::Sh] = Some(Box::new(sh_route));
-    routes[StreamResource::LightmapBlock] = lightmap.take_route(&queue);
-    let reads = LevelReadIssuer::spawn(decode, routes, None).unwrap();
-    workers.attach_issuer(reads.issuer().clone());
+    lightmap.open_reads(&mut io, &load).unwrap();
     workers.publish_target_keys(&(0..5).collect::<BTreeSet<_>>());
 
     // Pin the issuer inside one read while both resources queue work.
@@ -217,9 +216,7 @@ fn level_issuer_reads_sh_and_lightmap_mandatory_first_in_ascending_offset_on_one
             )
             .unwrap();
         drain.admit().unwrap();
-        lightmap
-            .finish_drain(&drain, Some(reads.issuer()), false)
-            .unwrap();
+        lightmap.finish_drain(&drain, false).unwrap();
         lightmap.take_drain_batch_for_renderer().unwrap();
         lightmap
             .apply_outcome(LightmapDrainOutcome {
@@ -262,15 +259,9 @@ fn level_issuer_reads_sh_and_lightmap_mandatory_first_in_ascending_offset_on_one
         .collect();
     assert_eq!(threads.len(), 1, "one issuer thread performs every read");
     assert!(!threads.contains(&std::thread::current().id()));
-
-    // SH's workers drop their handle before the owner joins the thread.
-    drop(workers);
-    drop(lightmap);
-    drop(reads);
 }
 
-// A lightmap-only level spawns the decode pool with its issuer;
-// every pair decodes on a `stream-decode-*` thread, never on the issuer that
+// A lightmap-only level decodes on the pool too: every pair decodes on a `stream-decode-*` thread, never on the issuer that
 // read it nor on the frame thread.
 #[test]
 fn a_lightmap_only_level_decodes_its_pairs_on_the_pool_not_the_issuer() {
@@ -402,11 +393,12 @@ fn the_streaming_step_reports_each_resources_admission_from_the_shared_drain() {
     assert!(hooks.contains("self.level_streaming.clear_admission();"));
 }
 
-// AC 13 / P3: a reload while a pair's second half is being read discards the
-// old generation's pair and releases its buffers; the new generation reads
-// the block afresh and never sees an old completion.
+// AC 13 / P3, P24: a reload while a pair's second half is being read
+// discards the old generation's pair and releases its buffers; the new
+// generation reads and installs its own pairs while that read is still
+// blocked, and never sees an old completion.
 #[test]
-fn reload_discards_the_old_generations_pair_and_rereads_it() {
+fn a_reload_reads_beside_the_old_generations_blocked_read_and_discards_its_pair() {
     let log = Arc::new(ReadLog::default());
     let source = TestBlockSource::with_log(corridor_blocks(64, true), Arc::clone(&log));
     let set = corridor_set();
@@ -420,6 +412,7 @@ fn reload_discards_the_old_generations_pair_and_rereads_it() {
 
     // Camera 6 demands blocks 5 and 6; block 6's shadowmask read is held.
     let held = source.spec(6).shadowmask.clone().unwrap().start;
+    let _open = ReleaseOnDrop(&log.gate);
     log.gate.hold(held);
     level
         .prepare_drains(&mut None, Some(&set), frame(&visible, 6, &cpu))
@@ -428,21 +421,12 @@ fn reload_discards_the_old_generations_pair_and_rereads_it() {
 
     level.retire(&mut None);
     level.install_cell_demand(CellDemand::new(corridor_set().max_lead));
-    level.install_lightmap(lightmap_session(&source));
+    let new_source = TestBlockSource::new(corridor_blocks(64, true));
+    level.install_lightmap(lightmap_session(&new_source));
     assert_ne!(
         level.lightmap().unwrap().controller().generation(),
         old_generation
     );
-    for _ in 0..3 {
-        renderer_installs_lightmap_batch(&mut level);
-        level
-            .prepare_drains(&mut None, Some(&set), frame(&visible, 6, &cpu))
-            .unwrap();
-        assert!(level.is_retiring(), "the held read has not returned");
-    }
-    assert_eq!(log.count(), 4, "no new reads while the old issuer retires");
-
-    log.gate.release(held);
     let mut installed = Vec::new();
     wait_until("the reloaded level's pairs", || {
         installed.extend(renderer_installs_lightmap_batch(&mut level));
@@ -454,18 +438,22 @@ fn reload_discards_the_old_generations_pair_and_rereads_it() {
     installed.sort_unstable();
     assert_eq!(installed, vec![5, 6]);
     assert!(
-        old_ledger.upgrade().is_none(),
-        "the old route and its read buffers are gone"
+        old_ledger.upgrade().is_some(),
+        "the old generation's read is still blocked"
     );
     let counters = level.lightmap().unwrap().controller().counters();
     assert_eq!(counters.stale_completions, 0);
     assert_eq!(counters.installs, 2);
-    assert_eq!(log.reads_at(held), 2, "held once, then read afresh");
+    log.gate.release(held);
+    wait_until("the old route and its read buffers gone", || {
+        old_ledger.upgrade().is_none()
+    });
+    assert_eq!(log.count(), 4, "the old generation read nothing more");
 }
 
-// AC 13 / P9 and P12: SH and lightmap blocks stream through one level issuer
-// and both install; unload then releases the workers, the issuer, every
-// manifest clone, and the sessions.
+// AC 13 / P9 and P12: SH and lightmap blocks stream through one issuer and
+// both install; unload then releases the sessions, their routes and every
+// manifest clone, and the threads stay for the next level.
 #[test]
 fn sh_and_lightmap_stream_through_one_issuer_and_unload_releases_everything() {
     let (_temp, path) = sync_manifest_test_fixture::write_one_cluster_prl();
@@ -504,21 +492,14 @@ fn sh_and_lightmap_stream_through_one_issuer_and_unload_releases_everything() {
 
     level.retire(&mut sh);
     assert!(sh.is_none() && level.lightmap().is_none());
-    wait_until("retired threads", || {
-        level.poll_retirement();
-        !level.is_retiring()
+    wait_until("the SH manifest's clones released", || {
+        Arc::strong_count(&manifest) == sh_baseline
     });
-    assert_eq!(
-        Arc::strong_count(&manifest),
-        sh_baseline,
-        "SH manifest clones released"
-    );
-    assert_eq!(
-        Arc::strong_count(&source),
-        1,
-        "lightmap source clones released"
-    );
-    assert!(ledger.upgrade().is_none(), "lightmap route released");
+    wait_until("the lightmap source's clones released", || {
+        Arc::strong_count(&source) == 1
+    });
+    wait_until("the lightmap route released", || ledger.upgrade().is_none());
+    assert!(level.io.is_started(), "the threads outlive the level");
     assert!(
         level.drain_capacity() > 0,
         "the drain buffer is kept for reuse"
@@ -535,9 +516,8 @@ fn no_sh(
     unreachable!("the level streams no SH")
 }
 
-// SH alone through the production drain step: the level issuer spawns over
-// SH's route, the cluster installs, and retirement then joins every thread
-// and releases every manifest clone.
+// SH alone through the production drain step: the cluster installs, and
+// retirement then releases every manifest clone.
 #[test]
 fn sh_only_level_streams_through_the_level_drain_step_and_retires_cleanly() {
     let (_temp, path) = sync_manifest_test_fixture::write_one_cluster_prl();
@@ -561,15 +541,9 @@ fn sh_only_level_streams_through_the_level_drain_step_and_retires_cleanly() {
 
     level.retire(&mut sh);
     assert!(sh.is_none());
-    wait_until("retired threads", || {
-        level.poll_retirement();
-        !level.is_retiring()
+    wait_until("the route and session released", || {
+        Arc::strong_count(&manifest) == baseline
     });
-    assert_eq!(
-        Arc::strong_count(&manifest),
-        baseline,
-        "workers, issuer and session released"
-    );
 }
 
 // The frame's Settling flag reaches SH through the production drain step: on
@@ -768,8 +742,8 @@ fn sh_mode_change_mid_level_keeps_the_lightmap_session_and_its_resident_blocks()
         assert_eq!(lightmap.controller().phase(block), BlockPhase::Installed);
     }
 
-    // SH now streams through the next issuer, and every lightmap outcome
-    // still applies against the same pool.
+    // SH now streams through its new route, and every lightmap outcome still
+    // applies against the same pool.
     wait_until("the async SH install and the band block", || {
         run_frame(&mut level, &mut sh);
         sh.as_ref().unwrap().all_targets_sampleable()
@@ -892,6 +866,8 @@ fn a_mid_level_lightmap_decline_keeps_sh_for_its_pending_outcome() {
     let mut sh = None;
     assert!(level.ensure_sessions(&mut sh, wanted, make_sh).unwrap());
 
+    let ledger = Arc::downgrade(level.lightmap().unwrap().ledger());
+
     // SH's batch is out when the renderer declines the lightmap.
     let cpu = StageFrame::default();
     let visible = VisibleCells::Culled(vec![0]);
@@ -917,18 +893,14 @@ fn a_mid_level_lightmap_decline_keeps_sh_for_its_pending_outcome() {
         Some(CellDemand::new(view.residency_set.max_lead).lead()),
         "the cell-demand stage outlives the decline"
     );
-    let parked = level.lightmap.as_ref().expect("the issuer keeps it parked");
-    assert!(parked.is_declined());
-    let controller = parked.controller();
-    assert_eq!(controller.in_hand_bytes(), 0, "parking holds no pair");
-    assert_eq!(controller.permits_in_use(), 0);
+    wait_until("the declined route retired", || ledger.upgrade().is_none());
     sh.as_mut()
         .expect("SH outlives the decline")
         .accept_drain_for_test(&sh_batch)
         .unwrap();
 
-    // Later frames keep SH's session (and its residency): the declined
-    // lightmap session stays parked, and the lightmap never returns.
+    // Later frames keep SH's session (and its residency), and the lightmap
+    // never returns.
     let sh_generation = sh.as_ref().unwrap().generation();
     for _ in 0..3 {
         assert!(level.ensure_sessions(&mut sh, wanted, make_sh).unwrap());
@@ -1142,43 +1114,6 @@ fn a_rolled_back_renderer_drain_returns_its_pairs_and_a_contract_violation_is_fa
         let error = level.apply_lightmap_drain(Err(fatal)).unwrap_err();
         assert!(error.to_string().contains("renderer drain"), "{error}");
     }
-}
-
-// Regression: a retiring issuer blocked delivering into a kept lightmap
-// session's full old completion queue never finished, because retirement
-// emptied that queue only once the issuer had.
-#[test]
-fn retirement_empties_the_old_completion_queue_its_issuer_is_blocked_on() {
-    use crate::lightmap_streaming::route::{
-        LightmapCompletion, LightmapReadResult, LightmapRouteLedger,
-    };
-    use crate::streaming::request::{ReadIdentity, ReadRanges, ReadRequest};
-
-    let (completions, queue) = std::sync::mpsc::sync_channel(1);
-    let issuer = std::thread::spawn(move || {
-        for key in 0..3 {
-            let request = ReadRequest {
-                resource: StreamResource::LightmapBlock,
-                key,
-                class: DrainClass::Visible,
-                identity: ReadIdentity {
-                    generation: 1,
-                    content_tag: [0; 32],
-                    item_hash: [0; 32],
-                },
-                ranges: ReadRanges::one(0..64),
-            };
-            let _ = completions.send(LightmapCompletion {
-                request,
-                result: LightmapReadResult::Cancelled,
-                charged_bytes: 0,
-            });
-        }
-    });
-    let mut retirement = StreamingRetirement::default();
-    retirement.add_threads(vec![issuer]);
-    retirement.drain_completions(Box::new((queue, Arc::new(LightmapRouteLedger::default()))));
-    wait_until("the blocked issuer to finish", || retirement.try_finish());
 }
 
 /// Whether a source file is itself a test module or test fixture, by the

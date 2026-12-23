@@ -83,9 +83,8 @@ impl ShStreamingSession {
     ) -> Result<PendingShDrain> {
         self.update_targets(visible_cells, reach, monotonic_seconds)?;
         let Some(workers) = self.workers.as_ref() else {
-            // A prior generation may still be finishing an uncancellable OS
-            // read. Publish target deltas and miss fallback without waiting;
-            // the level-scope owner starts this generation's workers after join.
+            // Before its owner opens its reads: targets and the miss fallback
+            // still publish.
             return Ok(PendingShDrain {
                 batch: self.controller.begin_drain(true, drain)?,
                 submit_requests: false,
@@ -104,7 +103,10 @@ impl ShStreamingSession {
             self.controller.target_classes().collect::<Vec<_>>(),
             "the workers' table holds exactly this frame's targets"
         );
-        while let Some(completion) = workers.try_completion().map_err(anyhow::Error::msg)? {
+        workers
+            .check()
+            .map_err(|error| anyhow::anyhow!("[SH streaming] {error}"))?;
+        while let Some(completion) = workers.try_completion() {
             if !self
                 .controller
                 .matches_completion_identity(completion.request)
@@ -166,7 +168,9 @@ impl ShStreamingSession {
                 .as_ref()
                 .expect("async workers were present when the drain began");
             for request in requests {
-                workers.submit(request).map_err(anyhow::Error::msg)?;
+                workers
+                    .submit(request)
+                    .map_err(|error| anyhow::anyhow!("[SH streaming] {error}"))?;
             }
         }
         Ok(batch)

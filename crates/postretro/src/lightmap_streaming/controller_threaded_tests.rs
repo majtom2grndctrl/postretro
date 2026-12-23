@@ -3,7 +3,6 @@
 
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
-use std::thread::JoinHandle;
 
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
 use postretro_level_loader::{LightmapDrainBatch, LightmapDrainOutcome};
@@ -12,8 +11,10 @@ use postretro_visibility::VisibleCells;
 use super::*;
 use crate::lightmap_streaming::route::{LightmapCompletion, LightmapRouteLedger, lightmap_route};
 use crate::lightmap_streaming::test_fixtures::*;
-use crate::streaming::issuer::{ReadIssuer, ReadRoutes};
+use crate::streaming::issuer::ReadRouteHandle;
+use crate::streaming::load::{LoadRank, StreamLoad};
 use crate::streaming::shared_drain::SharedDrain;
+use crate::streaming::stream_io::StreamIo;
 
 /// The controller driven as the session drives it, with its route on a real
 /// issuer thread. The renderer installs every pair it is handed.
@@ -23,9 +24,9 @@ struct ThreadedRig {
     controller: LightmapResidencyController,
     ledger: Arc<LightmapRouteLedger>,
     completions: Receiver<LightmapCompletion>,
-    issuer: Option<ReadIssuer>,
-    handle: Option<JoinHandle<()>>,
-    decode: Option<crate::streaming::decode_pool::DecodePool>,
+    reads: ReadRouteHandle,
+    /// Joined at teardown, after the held reads open.
+    _io: StreamIo,
     drain: SharedDrain,
     /// Every drain's installed blocks, in order.
     batches: Vec<Vec<u32>>,
@@ -47,23 +48,23 @@ impl ThreadedRig {
             Arc::clone(controller.target_set()),
             Arc::clone(&ledger),
         );
-        let decode =
-            crate::streaming::decode_pool::DecodePool::spawn(1, MAX_LIGHTMAP_PERMITS).unwrap();
-        let route = route.attach(decode.queue());
-        let (issuer, handle) = ReadIssuer::spawn(
-            ReadRoutes::default().with(StreamResource::LightmapBlock, Box::new(route)),
-            MAX_LIGHTMAP_PERMITS,
-        )
-        .unwrap();
+        let mut io = StreamIo::with_decode_threads(1);
+        let reads = io
+            .open_route(
+                &StreamLoad::new(LoadRank::Running, None),
+                StreamResource::LightmapBlock,
+                MAX_LIGHTMAP_PERMITS,
+                |decode| Box::new(route.attach(decode)),
+            )
+            .unwrap();
         Self {
             source,
             set,
             controller,
             ledger,
             completions,
-            issuer: Some(issuer),
-            handle: Some(handle),
-            decode: Some(decode),
+            reads,
+            _io: io,
             drain: SharedDrain::default(),
             batches: Vec::new(),
         }
@@ -79,9 +80,7 @@ impl ThreadedRig {
             visible_cells: &visible,
         });
         while let Ok(completion) = self.completions.try_recv() {
-            let bytes = completion.charged_bytes;
             self.controller.admit_completion(completion).unwrap();
-            self.ledger.release(bytes);
         }
         self.drain.begin();
         self.controller.offer_ready(&mut self.drain, false).unwrap();
@@ -101,9 +100,9 @@ impl ThreadedRig {
             })
             .unwrap();
         self.batches.push(installed);
-        let issuer = self.issuer.as_ref().unwrap();
+        let reads = &self.reads;
         self.controller
-            .take_requests(&mut |request| issuer.submit(request))
+            .take_requests(&mut |request| reads.submit(request))
             .unwrap();
         batch
     }
@@ -138,11 +137,6 @@ impl ThreadedRig {
 impl Drop for ThreadedRig {
     fn drop(&mut self) {
         self.source.log.gate.release_all();
-        drop(self.issuer.take());
-        if let Some(handle) = self.handle.take() {
-            handle.join().unwrap();
-        }
-        drop(self.decode.take());
     }
 }
 

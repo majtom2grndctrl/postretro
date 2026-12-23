@@ -680,10 +680,10 @@ fn a_level_change_drops_in_flight_reads_and_nothing_of_a_reaches_b() {
     );
     a.level.clear(&mut None);
     let deadline = Instant::now() + Duration::from_secs(10);
-    while a.level.is_retiring() {
-        assert!(Instant::now() < deadline, "A's I/O never retired");
-        a.level.poll_retirement();
-        std::thread::sleep(Duration::from_millis(1));
+    // The route's own handle on the ledger goes last, once its bytes are back.
+    while Arc::strong_count(&a_ledger) > 1 {
+        assert!(Instant::now() < deadline, "A's route never retired");
+        std::thread::yield_now();
     }
     assert_eq!(
         a_ledger.in_memory_bytes(),

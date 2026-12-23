@@ -80,7 +80,7 @@ fn read(request: ReadRequest) -> ProbeCompletion {
             colour: vec![7; 10],
             distance: vec![0; 6],
         },
-        charged_bytes: 16,
+        held: crate::streaming::held_bytes::HeldBytes::default(),
     }
 }
 
@@ -167,7 +167,7 @@ fn a_read_whose_probe_left_demand_is_dropped_and_frees_its_permit() {
     assert!(reads.in_hand(WATER, 0));
 
     step(&mut controller, &set, &view(1, &[1]), 0.1);
-    assert_eq!(reads.admit(read(submitted[0]), &controller), 16);
+    reads.admit(read(submitted[0]), &controller);
     assert!(!reads.in_hand(WATER, 0), "dropped on arrival");
     assert!(reads.ready().is_empty());
     assert_eq!(reads.permits_in_use(), 0);
@@ -223,8 +223,4 @@ fn an_admitted_record_is_taken_whole_and_a_foreign_completion_is_ignored() {
     assert_eq!(reads.permits_in_use(), 2);
     reads.release_placed(1);
     assert_eq!(reads.permits_in_use(), 1, "the second read's own");
-    reads.release_all_placed();
-    assert_eq!(reads.permits_in_use(), 1, "nothing taken is left");
-    reads.cancel_in_flight();
-    assert_eq!(reads.permits_in_use(), 0);
 }

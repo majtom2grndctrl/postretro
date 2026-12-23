@@ -227,12 +227,12 @@ descending effective priority, then nearest lead, then cluster ID. The pressure 
 yields the band before seam-warm work, then lower priority, then the farthest lead, then the
 least recently visible. Optional requests stop once half the stream permits are held, so
 the band never delays fresh mandatory work. This policy stops at the CPU planner: it adds
-no renderer binding, shader branch, portal traversal, or visibility behavior. One issuer
-thread, shared with lightmap blocks (below), performs every id-50 read from the validated
+no renderer binding, shader branch, portal traversal, or visibility behavior. The one read
+issuer, shared with lightmap blocks (below), performs every id-50 read from the validated
 open file, off the frame path: mandatory work before optional work, each tier in ascending
 file offset, with nearby chunks coalesced into one read. It takes new requests after every
 read, so fresh visible demand preempts queued optional work, and it skips any request
-whose cluster has left the target set. The level's decode pool (below) decodes and
+whose cluster has left the target set. The shared decode pool (below) decodes and
 verifies chunks. A completion installs only when generation, content tag, target, and
 chunk hash still match. At the one renderer drain before SH compose, evictions first
 invalidate sample words; admitted clusters install base and sparse data, then compose only
@@ -334,7 +334,7 @@ gate: under one pool policy, the pools may defer no more lightmap texel area wit
 mirror than without it. In the dev-tools Streaming tab, a level-scope slider sets L (default 16 m,
 up to the baked maximum of 32 m) for both resources. It is not a player setting.
 
-SH clusters and lightmap blocks share one read issuer thread and one per-drain byte
+SH clusters and lightmap blocks share one read issuer and one per-drain byte
 budget, with reflection probes (below). The issuer reads the mandatory tier (SH visible, pinned and lead; block visible,
 pinned and lead) before the optional tier (SH seam-warm, band and hysteresis; the lightmap
 band) across both resources, each tier in ascending file offset. A pending request's tier
@@ -343,31 +343,49 @@ is its item's live class, which each controller writes into its resource's targe
 and membership that change; the issuer and the decode pool read it there, so an item that
 turns mandatory, or is demoted, while its read or decode waits moves in place, with no
 second submission. Every submission is therefore a read holding one of its resource's
-permits until the frame admits its completion, and the issuer's queue and the decode queue
-each hold one entry per permit, never more. Lightmap reads merge only byte-contiguous
-ranges, so bytes read from ids 22/42 equal the requested ranges plus the index. The drain
+permits until the frame admits its completion, and a route's entries in the issuer's queue
+and the decode queue never exceed its permits. Opening a route reserves issuer-queue room
+for every live route's permits, and a retiring route takes its own entries out, so a
+submission never blocks, is never refused for room and never allocates. Lightmap reads merge
+only byte-contiguous ranges, so bytes read from ids 22/42 equal the requested ranges plus the index. The drain
 admits ready work in tier order up to the shared budget, always at least one item. Blocks
 upload as BC data after a lossless decode off the frame thread (below), and a pair is
 admitted or deferred whole.
 
+*Shared I/O and load routes.* The issuer and the decode pool belong to the session. The
+first route any level opens starts them, no level load or unload does, and session teardown
+joins them; a level that streams nothing async starts neither. A failed thread start is an
+error to the load that needed it, and the next load tries again. Each streamed resource of a
+loaded level reads through its own route, registered under that load's key. No request
+absorbs or coalesces with one from another route, so two loads of one map stay apart. Within
+a tier, all of the running load's work goes before the other load's, whatever its class; the
+frame thread writes each load's rank, and every read plan and decode pickup reads it live.
+Dropping a streaming session (unload, suspend, an SH mode change, a decline) retires its
+route alone, and the frame thread never waits for it. None of its queued reads or
+decodes starts afterwards; a read or decode already running ends, returns its bytes to that
+level's ledger and delivers nothing; the route's hold on the level's file drops on a worker
+thread. The issuer is two threads taking turns: one reads while the other idles, and a route that retires under
+a blocked read passes the turn on, so another load's reads go on at once. If both threads
+are blocked in retired routes' reads, the next read waits for one of them. A route whose
+receiver is gone, or whose code panics, ends alone, and its session's next drain fails.
+
 *Lossless decode.* Lightmap pairs and SH chunks are stored raw or zstd-coded; uploads take
-BC data unchanged after decode. The issuer only reads. The level's one shared decode pool
+BC data unchanged after decode. The issuer only reads. The one shared decode pool
 (`crates/postretro/src/streaming/decode_pool.rs`, `(cores/2).clamp(1,3)` threads) serves
-both resources. It spawns and retires with the issuer, whether or not SH streams async. A
-thread takes the queued job of best rank, read live from the target set at each pickup. A
+both resources of every load. A thread takes the queued job of best rank, read live from the target set at each pickup. A
 job whose item has left its targets goes first: it releases its charge and completes
 cancelled without decoding, so it never holds its permit behind queued decodes. Decodes
-follow in class order, Visible, then Pinned, then Lead, then the optional classes, with SH
-before lightmap at equal class as in the drain, then oldest first. A mandatory decode of
+follow by tier, then load rank, then in class order, Visible, then Pinned, then Lead, then
+the optional classes, with SH before lightmap at equal class as in the drain, then oldest first. A mandatory decode of
 either resource is therefore taken before every queued optional decode, and waits only for
 decodes already running and for more urgent mandatory work: a visible SH chunk goes ahead of
 a lead lightmap pair queued before it. A job whose item is demoted while queued loses its
 place. A pair counts at its decoded size, from the moment it queues, against the drain
 budget, the in-hand caps and the route ledger, and reaches the frame thread already split
 per plane, so admitting it copies no payload. A block whose decode fails is never uploaded
-and its read completes as failed; a decode that panics fails its item the same way. Dropping
-the pool or the issuer delivers or releases every queued pair, and the ledger returns to
-zero. An all-resident load decodes on the loading thread.
+and its read completes as failed; a decode that panics fails its item the same way. A
+retired route's pairs, queued, running or delivered and never admitted, all release their
+bytes, and its ledger returns to zero. An all-resident load decodes on the loading thread.
 
 The renderer owns both pools, their placement, upload, growth, repack and retirement; the
 placement policy is wgpu-free logic in `postretro-render-cpu`. One journal covers both pools,

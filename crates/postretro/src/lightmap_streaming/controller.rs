@@ -116,22 +116,11 @@ mod threaded_tests;
 /// refuses it, or it is discarded. It bounds reads; a placed pair has none
 /// left to make.
 pub(crate) const MAX_LIGHTMAP_PERMITS: usize = 32;
-/// Issuer queue slots for lightmap submissions: one per permit. Every
-/// submission is a read, and its pair holds its permit at least from the
-/// submission until the frame admits its completion, which the issuer sends only after
-/// taking the read off its queue. A permit therefore has at most one read
-/// waiting in the queue, however slow a physical read is. A tier change
-/// never uses the queue: the controller writes its block's class into the
-/// target set, where the issuer and the decode pool read it.
-pub(crate) const LIGHTMAP_QUEUE_CAPACITY: usize = MAX_LIGHTMAP_PERMITS;
 /// Completion queue slots: one per permit. Every read submission completes
 /// exactly once, and its pair holds a permit until the frame admits that
 /// completion. So the completions not yet admitted never outnumber the
 /// permits, and neither the issuer nor a decode thread ever waits on a full
-/// queue. The one release ahead of the completion,
-/// [`LightmapResidencyController::cancel_in_flight`], comes with a fresh queue
-/// when the session detaches from its issuer, and with no further reads when
-/// it declines.
+/// queue.
 pub(crate) const LIGHTMAP_COMPLETION_CAPACITY: usize = MAX_LIGHTMAP_PERMITS;
 /// Batches of placed pairs out on the renderer's stream thread before ready
 /// pairs wait: four drains' worth, as the in-hand bytes are. Each batch out

@@ -23,9 +23,10 @@ use crate::session::sh_residency::{ShStreamingSession, require_loaded_streaming_
 use crate::streaming::cluster_hints::ClusterHints;
 
 impl crate::session::Session {
-    /// Releases every streaming session, the level's issuer, and their
-    /// manifest clones: at level unload, and on every legacy frame or
-    /// world-less frame that holds no level (never Settling's held frames).
+    /// Releases every streaming session and their manifest clones: at level
+    /// unload, and on every legacy frame or world-less frame that holds no
+    /// level (never Settling's held frames). The read issuer and decode pool
+    /// stay for the next level. Waits on no read.
     /// A following streamed level always gets fresh nonzero generations,
     /// even when its content bytes match the prior map.
     pub(crate) fn clear_level_streaming(&mut self) {
@@ -47,7 +48,6 @@ impl crate::session::Session {
         renderer: &Renderer,
         frame: StreamingFrame<'_>,
     ) -> Result<ShDrainBatch> {
-        self.level_streaming.poll_retirement();
         if !self.ensure_level_streaming_sessions(sh_manifest, level, renderer)? {
             self.level_streaming.clear_admission();
             return Ok(ShDrainBatch::default());
@@ -121,7 +121,6 @@ impl crate::session::Session {
         level: &LevelWorld,
         prepared: PreparedLevelStreaming,
     ) {
-        self.level_streaming.poll_retirement();
         self.level_streaming.install_prepared(
             &mut self.sh_streaming,
             level.cell_residency_set.as_ref(),

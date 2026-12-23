@@ -1,4 +1,4 @@
-//! Lightmap session proofs: the parked renderer batch and route handoff.
+//! Lightmap session proofs: the parked renderer batch, preload and settling.
 //! See: context/lib/testing_guide.md
 
 use std::sync::Arc;
@@ -27,7 +27,7 @@ fn drain_once(session: &mut LightmapStreamingSession, set: &CellResidencySetSect
         )
         .unwrap();
     drain.admit().unwrap();
-    session.finish_drain(&drain, None, false).unwrap();
+    session.finish_drain(&drain, false).unwrap();
 }
 
 // The frame's batch waits in the session for the renderer;
@@ -43,13 +43,6 @@ fn parked_batch_holds_later_batches_until_the_renderer_returns_its_outcome() {
         None,
     )
     .unwrap();
-    // The spawned issuer would own the route; holding it keeps the
-    // completion queue connected.
-    let (_pool, queue) = crate::session::level_streaming::spawn_decode_pool().unwrap();
-    let _route = session
-        .take_route(&queue)
-        .expect("the issuer takes the route once");
-    assert!(session.take_route(&queue).is_none());
 
     drain_once(&mut session, &set);
     let reset = session
@@ -148,8 +141,6 @@ fn settling_frames_count_no_lightmap_visible_miss() {
         None,
     )
     .unwrap();
-    let (_pool, queue) = crate::session::level_streaming::spawn_decode_pool().unwrap();
-    let _route = session.take_route(&queue);
     let visible = VisibleCells::Culled(vec![0, 5]);
     let frame = |settling: bool, session: &mut LightmapStreamingSession| {
         let mut drain = SharedDrain::default();
@@ -168,7 +159,7 @@ fn settling_frames_count_no_lightmap_visible_miss() {
             )
             .unwrap();
         drain.admit().unwrap();
-        session.finish_drain(&drain, None, settling).unwrap();
+        session.finish_drain(&drain, settling).unwrap();
         session.refresh_diagnostics(None);
     };
     frame(true, &mut session);
@@ -229,7 +220,7 @@ fn entry_reset_of_an_oversized_level(settling: bool) -> (usize, usize) {
         )
         .unwrap();
     drain.admit().unwrap();
-    session.finish_drain(&drain, None, settling).unwrap();
+    session.finish_drain(&drain, settling).unwrap();
     let reset = session
         .take_drain_batch_for_renderer()
         .expect("the drain parks the generation's first batch")

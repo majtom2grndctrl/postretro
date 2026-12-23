@@ -4,10 +4,9 @@
 //! See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency)
 
 use std::ops::Range;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Condvar, Mutex};
-use std::thread::JoinHandle;
 
 use postretro_level_format::lightmap::LightmapBlockPayload;
 use postretro_level_loader::{LightmapBlockFileRanges, PrlLoadError};
@@ -18,10 +17,14 @@ use crate::lightmap_streaming::route::{
 };
 use crate::lightmap_streaming::source::BlockSummary;
 use crate::lightmap_streaming::test_fixtures::*;
-use crate::streaming::decode_pool::{DecodeJob, DecodePool, DecodeRank};
+use crate::streaming::decode_pool::{DecodeJob, DecodeRank};
 use crate::streaming::drain_budget::DrainClass;
-use crate::streaming::issuer::{ReadIssuer, ReadRoutes};
+use crate::streaming::held_bytes::HeldBytes;
+use crate::streaming::issuer::ReadRouteHandle;
+use crate::streaming::load::{LoadRank, StreamLoad};
+use crate::streaming::read_route::RouteKey;
 use crate::streaming::request::ReadRequest;
+use crate::streaming::stream_io::StreamIo;
 use crate::streaming::target_set::TargetSet;
 
 const RATIO: u64 = 4;
@@ -227,13 +230,28 @@ impl LightmapBlockSource for DecodeProbe {
     }
 }
 
+fn open_route(
+    io: &mut StreamIo,
+    load: &Arc<StreamLoad>,
+    route: crate::lightmap_streaming::route::PendingLightmapRoute,
+) -> ReadRouteHandle {
+    io.open_route(
+        load,
+        StreamResource::LightmapBlock,
+        MAX_LIGHTMAP_PERMITS,
+        |decode| Box::new(route.attach(decode)),
+    )
+    .unwrap()
+}
+
 /// The rig's route on a real issuer over a one-thread decode pool.
 struct Pipeline {
     ledger: Arc<LightmapRouteLedger>,
     completions: Receiver<LightmapCompletion>,
-    issuer: Option<ReadIssuer>,
-    handle: Option<JoinHandle<()>>,
-    decode: Option<DecodePool>,
+    load: Arc<StreamLoad>,
+    reads: Option<ReadRouteHandle>,
+    /// Joined at teardown.
+    io: StreamIo,
 }
 
 impl Pipeline {
@@ -244,90 +262,53 @@ impl Pipeline {
             Arc::clone(rig.controller.target_set()),
             Arc::clone(&ledger),
         );
-        let decode = DecodePool::spawn(1, LIGHTMAP_QUEUE_CAPACITY).unwrap();
-        let (issuer, handle) = ReadIssuer::spawn(
-            ReadRoutes::default().with(
-                StreamResource::LightmapBlock,
-                Box::new(route.attach(decode.queue())),
-            ),
-            LIGHTMAP_QUEUE_CAPACITY,
-        )
-        .unwrap();
+        let mut io = StreamIo::with_decode_threads(1);
+        let load = StreamLoad::new(LoadRank::Running, None);
+        let reads = open_route(&mut io, &load, route);
         Self {
             ledger,
             completions,
-            issuer: Some(issuer),
-            handle: Some(handle),
-            decode: Some(decode),
+            load,
+            reads: Some(reads),
+            io,
         }
     }
 
     fn submit(&self, requests: impl IntoIterator<Item = ReadRequest>) {
         for request in requests {
-            self.issuer.as_ref().unwrap().submit(request).unwrap();
+            self.reads.as_ref().unwrap().submit(request).unwrap();
         }
     }
 
     /// The next `count` completions, each admitted as the session admits
-    /// it: its charge released once the controller has consumed it. Returns
-    /// each one's block and charge.
+    /// it. Returns each one's block and charge.
     fn admit(&self, rig: &mut Rig, count: usize) -> Vec<(u32, u64)> {
         let mut admitted = Vec::new();
         for _ in 0..count {
-            let completion = self
+            let mut completion = self
                 .completions
                 .recv_timeout(std::time::Duration::from_secs(10))
                 .expect("a completion");
-            let charged = completion.charged_bytes;
-            admitted.push((completion.request.key, charged));
+            admitted.push((completion.request.key, completion.held.bytes()));
+            completion.held.release();
             rig.controller.admit_completion(completion).unwrap();
-            self.ledger.release(charged);
         }
         admitted
     }
 }
 
-impl Drop for Pipeline {
-    fn drop(&mut self) {
-        drop(self.issuer.take());
-        if let Some(handle) = self.handle.take() {
-            handle.join().unwrap();
-        }
-        drop(self.decode.take());
-    }
-}
-
-// Retiring the level's workers while one pair decodes and others wait
-// in the pool returns every charge: queued pairs are discarded, the running
-// one releases instead of delivering, and nothing reaches the frame.
+// Retiring the route while one pair decodes and others wait in the pool
+// returns every charge: queued pairs never decode, the running one releases
+// instead of delivering, and nothing reaches the frame.
 #[test]
 fn retiring_mid_decode_returns_every_charge_and_delivers_nothing() {
-    let mut rig = Rig::new(coded_corridor(64), corridor_set(), None);
-    let source = DecodeProbe::new(Arc::clone(&rig.source), None, Some(0));
-    let mut pipeline = Pipeline::over(&rig, &source);
-    let batch = rig.portal(0, &[]).unwrap();
-    rig.install_all(&batch, headroom(8));
-    assert_eq!(rig.requested_blocks(), vec![0, 1, 2]);
-    pipeline.submit(std::mem::take(&mut rig.requests));
-    source.wait_for_held_decode();
-    let decoded_pair = 2 * 64 * RATIO;
-    wait_until("every pair read and charged at decoded size", || {
-        pipeline.ledger.in_memory_bytes() == 3 * decoded_pair
-    });
-
-    drop(pipeline.issuer.take());
-    pipeline.handle.take().unwrap().join().unwrap();
-    let threads = pipeline.decode.take().unwrap().begin_retirement();
-    assert_eq!(
-        pipeline.ledger.in_memory_bytes(),
-        decoded_pair,
-        "the queued pairs released at once"
-    );
+    let (_rig, source, mut pipeline) = three_pairs_queued_behind_a_held_decode();
+    drop(pipeline.reads.take());
     source.release();
-    for thread in threads {
-        thread.join().unwrap();
-    }
-    assert_eq!(pipeline.ledger.in_memory_bytes(), 0);
+    wait_until("every charge returned", || {
+        pipeline.ledger.in_memory_bytes() == 0
+    });
+    drop(pipeline.io);
     assert!(
         pipeline.completions.try_recv().is_err(),
         "nothing delivered"
@@ -519,13 +500,13 @@ impl DecodeJob for OtherResourceJob {
         }
     }
 
-    fn run(&mut self, _: &AtomicBool, _: std::time::Duration) {
+    fn run(&mut self, _: &RouteKey, _: std::time::Duration) {
         self.0.send(()).unwrap();
     }
 
     fn discard(self: Box<Self>) {}
 
-    fn panicked(self: Box<Self>, _: &AtomicBool) {}
+    fn panicked(self: Box<Self>, _: &RouteKey) {}
 }
 
 /// An optional job of the least urgent rank: taken after every other job.
@@ -539,13 +520,13 @@ impl DecodeJob for OptionalJob {
         }
     }
 
-    fn run(&mut self, retiring: &AtomicBool, queue_wait: std::time::Duration) {
-        self.0.run(retiring, queue_wait);
+    fn run(&mut self, route: &RouteKey, queue_wait: std::time::Duration) {
+        self.0.run(route, queue_wait);
     }
 
     fn discard(self: Box<Self>) {}
 
-    fn panicked(self: Box<Self>, _: &AtomicBool) {}
+    fn panicked(self: Box<Self>, _: &RouteKey) {}
 }
 
 // A mandatory decode of the other resource queued behind
@@ -553,9 +534,10 @@ impl DecodeJob for OptionalJob {
 // only, never for theirs.
 #[test]
 fn a_mandatory_job_behind_departed_pairs_runs_without_waiting_for_their_decodes() {
-    let (mut rig, source, pipeline) = three_pairs_queued_behind_a_held_decode();
+    let (mut rig, source, mut pipeline) = three_pairs_queued_behind_a_held_decode();
     let (ran, other_ran) = std::sync::mpsc::channel();
-    let queue = pipeline.decode.as_ref().unwrap().queue();
+    let load = Arc::clone(&pipeline.load);
+    let queue = pipeline.io.decode_queue(&load, StreamResource::Sh);
     assert!(queue.submit(Box::new(OtherResourceJob(ran))));
     rig.portal(5, &[]);
     rig.requests.clear();
@@ -593,15 +575,9 @@ fn every_permit_read_and_promoted_fits_both_queues_undrained() {
         Arc::clone(&targets),
         Arc::clone(&ledger),
     );
-    let decode = DecodePool::spawn(1, LIGHTMAP_QUEUE_CAPACITY).unwrap();
-    let (issuer, handle) = ReadIssuer::spawn(
-        ReadRoutes::default().with(
-            StreamResource::LightmapBlock,
-            Box::new(route.attach(decode.queue())),
-        ),
-        LIGHTMAP_QUEUE_CAPACITY,
-    )
-    .unwrap();
+    let mut io = StreamIo::with_decode_threads(1);
+    let load = StreamLoad::new(LoadRank::Running, None);
+    let reads = open_route(&mut io, &load, route);
     let request = |block: u32| {
         let spec = source.spec(block);
         ReadRequest {
@@ -620,7 +596,7 @@ fn every_permit_read_and_promoted_fits_both_queues_undrained() {
         }
     };
     for block in 0..blocks {
-        issuer.submit(request(block)).unwrap();
+        reads.submit(request(block)).unwrap();
         targets.set(block, Some(DrainClass::Visible));
     }
     let decoded_pair = 2 * 64 * RATIO;
@@ -631,21 +607,17 @@ fn every_permit_read_and_promoted_fits_both_queues_undrained() {
     // completion.
     let (ran, last_ran) = std::sync::mpsc::channel();
     assert!(
-        decode
-            .queue()
+        io.decode_queue(&load, StreamResource::LightmapBlock)
             .submit(Box::new(OptionalJob(OtherResourceJob(ran))))
     );
     last_ran
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("the decode thread never waits on the undrained queue");
-    drop(issuer);
-    handle.join().unwrap();
-    drop(decode);
+    drop(io);
     let mut delivered: Vec<u32> = completions
         .try_iter()
         .map(|completion| {
             assert!(matches!(completion.result, LightmapReadResult::Decoded(_)));
-            ledger.release(completion.charged_bytes);
             completion.request.key
         })
         .collect();
@@ -672,14 +644,14 @@ impl DecodeJob for BlockingJob {
         }
     }
 
-    fn run(&mut self, _: &AtomicBool, _: std::time::Duration) {
+    fn run(&mut self, _: &RouteKey, _: std::time::Duration) {
         self.started.send(()).unwrap();
         self.gate.recv().unwrap();
     }
 
     fn discard(self: Box<Self>) {}
 
-    fn panicked(self: Box<Self>, _: &AtomicBool) {}
+    fn panicked(self: Box<Self>, _: &RouteKey) {}
 }
 
 /// A mandatory decode that reports the route ledger's charge when it runs.
@@ -696,13 +668,13 @@ impl DecodeJob for LedgerProbeJob {
         }
     }
 
-    fn run(&mut self, _: &AtomicBool, _: std::time::Duration) {
+    fn run(&mut self, _: &RouteKey, _: std::time::Duration) {
         self.seen.send(self.ledger.in_memory_bytes()).unwrap();
     }
 
     fn discard(self: Box<Self>) {}
 
-    fn panicked(self: Box<Self>, _: &AtomicBool) {}
+    fn panicked(self: Box<Self>, _: &RouteKey) {}
 }
 
 // An optional pair whose block has left its targets is taken before older
@@ -716,8 +688,9 @@ fn a_departed_optional_pair_is_taken_before_older_mandatory_work_and_completes_c
         None,
     );
     let ledger = Arc::new(LightmapRouteLedger::default());
-    let pool = DecodePool::spawn(1, 8).unwrap();
-    let queue = pool.queue();
+    let mut io = StreamIo::with_decode_threads(1);
+    let load = StreamLoad::new(LoadRank::Running, None);
+    let queue = io.decode_queue(&load, StreamResource::LightmapBlock);
     let (started, running) = std::sync::mpsc::channel();
     let (open, gate) = std::sync::mpsc::channel();
     assert!(queue.submit(Box::new(BlockingJob { started, gate })));
@@ -747,7 +720,7 @@ fn a_departed_optional_pair_is_taken_before_older_mandatory_work_and_completes_c
             },
             lightmap: Vec::new(),
             shadowmask: None,
-            charged_bytes: 512,
+            held: HeldBytes::charged(ledger.clone(), 512),
             source: source.clone() as Arc<dyn LightmapBlockSource>,
             // Block 0 is not a member: it has left its targets.
             targets: Arc::new(TargetSet::new(1)),
@@ -766,9 +739,8 @@ fn a_departed_optional_pair_is_taken_before_older_mandatory_work_and_completes_c
     }
     let completion = completions.recv_timeout(wait).unwrap();
     assert!(matches!(completion.result, LightmapReadResult::Cancelled));
-    assert_eq!(completion.charged_bytes, 0);
+    assert_eq!(completion.held.bytes(), 0);
     assert_eq!(source.decodes(0), 0, "never decoded");
-    drop(pool);
 }
 
 // A lightmap decode job dropped while still holding its charge (its pool's
@@ -793,7 +765,7 @@ fn a_decode_job_dropped_holding_its_charge_returns_it() {
         },
         lightmap: Vec::new(),
         shadowmask: None,
-        charged_bytes: 512,
+        held: HeldBytes::charged(ledger.clone(), 512),
         source: source as Arc<dyn LightmapBlockSource>,
         targets: Arc::new(TargetSet::new(1)),
         ledger: Arc::clone(&ledger),

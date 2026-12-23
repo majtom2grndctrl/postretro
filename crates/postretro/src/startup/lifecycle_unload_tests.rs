@@ -311,7 +311,6 @@ fn unload_level_releases_the_level_streaming_state() {
 
     let session = app.session.as_ref().expect("test app session installed");
     assert!(session.level_streaming.lightmap().is_none());
-    assert!(!session.level_streaming.is_retiring());
     assert!(
         manifest.upgrade().is_none(),
         "the manifest and its retained file are released at unload"

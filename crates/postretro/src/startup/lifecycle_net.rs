@@ -274,6 +274,7 @@ impl App {
             session.mesh_clip_tables.clear();
             session.hit_zone_store.clear();
             session.mesh_render.clear();
+            session.model_glow.clear();
             session.emitter_bridge.clear();
             session.particle_pool.clear();
             session.impact_particle_requests.clear();

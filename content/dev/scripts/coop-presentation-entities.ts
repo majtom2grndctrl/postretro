@@ -1,6 +1,6 @@
 // Co-op fixture descriptors. Registered by the dev mod; map data scripts
 // cannot declare entities. All models and sprites are already shipped in dev.
-import { activation, defineEntity, defineImpactEvent } from "postretro";
+import { activation, defineEntity, defineImpactEvent, glow } from "postretro";
 import { ballistic } from "./damage-types";
 import { combatDummyLifecycle } from "./combat-lifecycle";
 
@@ -40,6 +40,12 @@ export const coopHeatTestEntity = defineEntity({ canonicalName: "coop_heat_test"
     muzzleOffset: [0, 0.274, -0.567],
     primary: { trigger: "hold", recoveryMs: 150, steps: [activation.shot()] },
     resource: { kind: "heat", heatPerShot: 25, overheatAt: 100, coolPerSecond: 20, coolDelayMs: 500 },
+    // Dim when cold, orange as it heats, and a slow red pulse while locked out.
+    glow: glow.byHeat({
+      cold: { strength: 0.05 },
+      hot: { strength: 1, color: [1, 0.45, 0.1] },
+      overheated: glow.pulse({ min: 0.1, max: 1, periodMs: 2000, color: [1, 0.1, 0.05] }),
+    }),
     sounds: { fire: "weapons/pistol_fire" },
   },
 } });

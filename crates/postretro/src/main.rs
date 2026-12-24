@@ -67,6 +67,8 @@ mod load_pool;
 use postretro_physics::kinematic_mover;
 use postretro_sim::mover_commands;
 mod mod_digest;
+// Every declared model glow, resolved and limited once a frame.
+mod model_glow;
 // The core count every engine thread pool sizes from; tests emulate fewer.
 mod parallelism;
 use postretro_physics::movement;

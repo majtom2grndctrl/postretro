@@ -47,6 +47,14 @@ impl EmissiveFlashSource {
         glow: [0.0; 3],
     };
 
+    /// A surface that glows white at strength 1.
+    pub(crate) const fn white() -> Self {
+        Self {
+            peak: 1.0,
+            glow: [1.0; 3],
+        }
+    }
+
     /// A surface judged by one texture of `strength` and mean glow colour
     /// `glow`. Non-finite or negative values read 0.
     pub fn new(strength: f32, glow: [f32; 3]) -> Self {

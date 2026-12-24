@@ -36,8 +36,9 @@ const DEFAULT_WIELDER_CLASS: &str = "player";
 /// silent no-op returning false: there is no body to mount on, and its spawn
 /// already reported any missing presentation.
 ///
-/// Replaces the attachments only when the (socket, model) set changes and
-/// returns whether it did; the caller then runs the binding resolver.
+/// Replaces the attachments only when the set of sockets, models and the
+/// weapons they came from changes, and returns whether it did; the caller then
+/// runs the binding resolver.
 pub(crate) fn update_weapon_mount_attachments(
     registry: &mut EntityRegistry,
     pawn: EntityId,
@@ -64,53 +65,53 @@ pub(crate) fn update_weapon_mount_attachments(
         active_weapon_archetype,
         hit_zone_store,
     );
-    let mut current: Vec<(&str, &str)> = mesh
-        .attachments
-        .iter()
-        .map(|attachment| (attachment.socket.as_str(), attachment.model.as_str()))
-        .collect();
-    current.sort_unstable();
-    if current
-        .iter()
-        .copied()
-        .eq(desired.iter().map(|(s, m)| (*s, *m)))
-    {
+    // Keeps the resolved binding of every socket and model that stays, so only
+    // the changed sockets wait on the caller's binding pass.
+    let Some(attachments) = MeshAttachment::recomposed(&mesh.attachments, &desired) else {
         return false;
-    }
-
-    // Keep the resolved binding of every attachment that stays, so only the
-    // changed sockets wait on the caller's binding pass.
-    let attachments = desired
-        .iter()
-        .map(|(socket, model)| {
-            mesh.attachments
-                .iter()
-                .find(|attachment| attachment.socket == *socket && attachment.model == *model)
-                .cloned()
-                .unwrap_or_else(|| {
-                    MeshAttachment::unresolved((*socket).to_string(), (*model).to_string())
-                })
-        })
-        .collect();
+    };
     let mut mesh = mesh.clone();
     mesh.attachments = attachments;
     let _ = registry.set_component(pawn, mesh);
     true
 }
 
-/// The mounted (socket, model) list in socket order, the order a descriptor
-/// spawn gives base attachments.
-fn compose_mounted_attachments<'a>(
+/// The mounted models in socket order, the order a descriptor spawn gives base
+/// attachments, the active weapon's own naming it. Bindings are unresolved.
+fn compose_mounted_attachments(
+    holder_model: &str,
+    wielder_class: &str,
+    wielder_mesh: &MeshDescriptor,
+    active_weapon_archetype: Option<&str>,
+    hit_zone_store: &HitZoneStore,
+) -> Vec<MeshAttachment> {
+    mounted_models(
+        holder_model,
+        wielder_class,
+        wielder_mesh,
+        active_weapon_archetype,
+        hit_zone_store,
+    )
+    .into_iter()
+    .map(|(socket, (model, weapon))| MeshAttachment {
+        weapon: weapon.map(str::to_owned),
+        ..MeshAttachment::unresolved(socket.to_owned(), model.to_owned())
+    })
+    .collect()
+}
+
+/// Each socket's model, and the weapon whose mount entry supplied it.
+fn mounted_models<'a>(
     holder_model: &str,
     wielder_class: &str,
     wielder_mesh: &'a MeshDescriptor,
-    active_weapon_archetype: Option<&str>,
+    active_weapon_archetype: Option<&'a str>,
     hit_zone_store: &HitZoneStore,
-) -> BTreeMap<&'a str, &'a str> {
-    let mut mounted: BTreeMap<&str, &str> = wielder_mesh
+) -> BTreeMap<&'a str, (&'a str, Option<&'a str>)> {
+    let mut mounted: BTreeMap<&str, (&str, Option<&str>)> = wielder_mesh
         .attachments
         .iter()
-        .map(|(socket, model)| (socket.as_str(), model.as_str()))
+        .map(|(socket, model)| (socket.as_str(), (model.as_str(), None)))
         .collect();
     // No active weapon, or no table: the base attachments alone, silently.
     let (Some(weapon), Some(_)) = (active_weapon_archetype, wielder_mesh.mounts.as_ref()) else {
@@ -155,7 +156,7 @@ fn compose_mounted_attachments<'a>(
             warn_weapon_mount_model_missing(hit_zone_store, wielder_class, weapon, socket, model);
             mounted.remove(socket.as_str());
         } else {
-            mounted.insert(socket.as_str(), model.as_str());
+            mounted.insert(socket.as_str(), (model.as_str(), Some(weapon)));
         }
     }
     mounted
@@ -296,3 +297,7 @@ mod fire_tests;
 #[cfg(test)]
 #[path = "npc_equipment_tests.rs"]
 mod npc_equipment_tests;
+
+#[cfg(test)]
+#[path = "weapon_mounts_identity_tests.rs"]
+mod identity_tests;

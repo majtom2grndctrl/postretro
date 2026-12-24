@@ -30,7 +30,7 @@ use super::planar::{CapturePlanar, CapturePlanarReport};
 use super::probes::{CaptureProbeResidency, preload_capture_probes};
 use super::receivers::{
     CaptureCullViews, capture_mesh_models, collect_capture_receiver_draws_with_mirror,
-    spawn_capture_receiver_registry,
+    resolve_capture_glows, spawn_capture_receiver_registry,
 };
 use super::report_memory::{CaptureMemoryReport, CaptureShStreaming};
 use super::scene::CaptureScene;
@@ -331,6 +331,9 @@ impl PreparedCapture {
             &mut ghost_links,
             &mut ghost_collector,
             &mut mover_ghost_collector,
+            &resolve_capture_glows(&registry, &|model| {
+                renderer.skinned_model_glow_source(model)
+            }),
         );
         renderer.set_kinematic_mover_draws(
             mover_collector.instances(),

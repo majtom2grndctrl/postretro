@@ -346,3 +346,102 @@ fn a_model_that_loads_late_rises_at_the_rate_cap() {
     let rate = INTENSITY_RATE_PER_SECOND * DT;
     assert!((glow.unwrap().strength() - rate).abs() < 1e-5, "{glow:?}");
 }
+
+// Body and light show one strength, and neither may pass a strobe: a model far
+// past white hides one its light shows, and one that is dark or not loaded
+// shows nothing. The asks wander, so the two judges disagree in every way they
+// can: which caps the rate, which is out of budget, and which saturates.
+#[test]
+fn a_followed_glow_is_limited_on_its_body_and_on_its_light() {
+    let light = source(1.0);
+    let mut seed = 0x9e37_79b9u32;
+    let mut random = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed as f32 / u32::MAX as f32
+    };
+    for material in [0.0, 0.3, 1.0, 17.0] {
+        for run in 0..200 {
+            let hz = 3.0 + 9.0 * random();
+            let (low, high) = (random() * 0.5, 0.5 + random() * 0.5);
+            let dim = if run % 3 == 0 { 0.1 } else { 1.0 };
+            let mut clamp = ModelGlowClamp::default();
+            let (mut body, mut lit, mut raw) = (vec![], vec![], vec![]);
+            for n in 0..360 {
+                let t = n as f32 * DT;
+                let asked = match run % 4 {
+                    0 => square(hz, t),
+                    1 => low + (high - low) * square(hz, t),
+                    2 => 0.5 + 0.5 * (t * hz * std::f32::consts::TAU).sin(),
+                    _ => random(),
+                } * dim;
+                clamp.begin_frame(Some(&frame(DT, true)));
+                let glow = clamp.present_followed(NPC, source(material), white(asked));
+                clamp.end_frame();
+                clamp.finish_presentation(true);
+                raw.push(shown(1.0, asked));
+                body.push(shown(material, glow.strength()));
+                lit.push(shown(1.0, glow.strength()));
+            }
+            let what = format!("material {material}, run {run}, {hz} Hz");
+            if run % 4 == 0 && dim == 1.0 && hz > 4.0 {
+                assert!(worst_transitions(&raw, DT) > 6, "{what}: it flashes");
+            }
+            for (name, series) in [("body", &body), ("light", &lit)] {
+                let worst = worst_transitions(series, DT);
+                assert!(worst <= 6, "{what}: {name} {worst} transitions");
+                for pair in series.windows(2) {
+                    assert!(
+                        (pair[1] - pair[0]).abs() <= INTENSITY_RATE_PER_SECOND * DT + 1e-4,
+                        "{what}: {name} {pair:?}"
+                    );
+                }
+            }
+        }
+    }
+    assert_eq!(EmissiveFlashSource::white(), light);
+}
+
+// A light that is already lit does not dip when its model loads, and the strobe
+// it was limiting stays limited.
+#[test]
+fn a_followed_glow_stays_limited_through_its_model_loading() {
+    let on = frame(DT, true);
+    let run = |asked: &dyn Fn(f32) -> f32| -> Vec<f32> {
+        let mut clamp = ModelGlowClamp::default();
+        (0..240)
+            .map(|n| {
+                let model = if n < 90 {
+                    EmissiveFlashSource::DARK
+                } else {
+                    source(17.0)
+                };
+                clamp.begin_frame(Some(&on));
+                let glow = clamp.present_followed(NPC, model, white(asked(n as f32 * DT)));
+                clamp.end_frame();
+                clamp.finish_presentation(true);
+                glow.strength()
+            })
+            .collect()
+    };
+    assert!(run(&|_| 0.8).iter().all(|&strength| strength == 0.8));
+    let strobed = run(&|t| square(6.0, t));
+    assert!(worst_transitions(&strobed, DT) <= 6, "{strobed:?}");
+}
+
+// A pulse slow enough for the light passes on both exactly.
+#[test]
+fn a_slow_followed_pulse_passes_unchanged() {
+    let on = frame(DT, true);
+    let mut clamp = ModelGlowClamp::default();
+    for n in 0..360 {
+        let cycle = (n as f32 * DT / 2.0).fract();
+        let asked = white(0.2 + 0.8 * (1.0 - (2.0 * cycle - 1.0).abs()));
+        clamp.begin_frame(Some(&on));
+        let glow = clamp.present_followed(NPC, source(0.9), asked);
+        clamp.end_frame();
+        clamp.finish_presentation(true);
+        assert_eq!(glow, PresentedGlow::limited(asked), "frame {n}");
+    }
+}

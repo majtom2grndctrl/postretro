@@ -147,6 +147,10 @@ pub struct MeshAnimation {
     /// release's `repeat` takes effect on the next spawn.
     #[serde(skip, default)]
     pub zero_phase_states: ZeroPhaseStates,
+    /// Whether any declared state has a glow, so a frame need not search the
+    /// states. Derived in [`Self::new`]; like the glows, never persisted.
+    #[serde(skip, default)]
+    pub declares_glow: bool,
 }
 
 /// The looping states of one mesh that start at clip time 0 on entry. Derived
@@ -243,6 +247,7 @@ impl MeshAnimation {
     /// descriptor entity with an `animations` block.
     pub fn new(states: HashMap<String, AnimationState>, default_state: String) -> Self {
         Self {
+            declares_glow: states.values().any(|state| state.glow.is_some()),
             current_state: default_state.clone(),
             default_state,
             states,

@@ -167,6 +167,8 @@ pub(crate) struct LightBridge {
     /// an undrawn entity packs as a zeroed record while it keeps its slot, so
     /// any flip forces one repack (`entity_model.md` §5).
     observed_drawn_generation: u64,
+    /// What lights that follow a glow multiply their intensity by this frame.
+    followed_glows: crate::model_glow::FollowedLights,
     #[cfg(test)]
     enrollment_scan_count: usize,
 }
@@ -230,9 +232,16 @@ impl LightBridge {
             runtime_capacity_warned: false,
             observed_light_membership_generation: u64::MAX,
             observed_drawn_generation: u64::MAX,
+            followed_glows: Default::default(),
             #[cfg(test)]
             enrollment_scan_count: 0,
         }
+    }
+
+    /// Take the glow strengths this frame's lights follow, before
+    /// [`Self::update`] packs them.
+    pub(crate) fn follow_glows(&mut self, strengths: &HashMap<EntityId, f32>) {
+        self.dirty |= self.followed_glows.update(strengths);
     }
 
     pub(crate) fn clear(&mut self) {
@@ -262,6 +271,7 @@ impl LightBridge {
         self.runtime_capacity_warned = false;
         self.observed_light_membership_generation = u64::MAX;
         self.observed_drawn_generation = u64::MAX;
+        self.followed_glows.clear();
         #[cfg(test)]
         {
             self.enrollment_scan_count = 0;
@@ -431,6 +441,7 @@ impl LightBridge {
                 {
                     map_light.falloff_range = radius;
                 }
+                self.followed_glows.apply(id, component, &mut map_light);
                 Some((map_light, brightness))
             })
             .collect()
@@ -996,6 +1007,7 @@ impl LightBridge {
             if let Some(radius) = sampled_radius {
                 map_light.falloff_range = radius;
             }
+            self.followed_glows.apply(id, component, &mut map_light);
             if !self.shape[map_idx].animated_baked_raw_indices.is_empty() {
                 map_light.cone_direction = self.shape[map_idx].authored_rest_direction;
             }

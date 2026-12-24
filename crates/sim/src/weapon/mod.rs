@@ -34,6 +34,7 @@ mod attack_mode_tests;
 pub mod execution;
 #[cfg(test)]
 mod execution_tests;
+pub mod held_charge;
 pub mod mode_selection;
 #[cfg(test)]
 mod mode_shot_tests;

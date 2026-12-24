@@ -2087,6 +2087,7 @@ mod tests {
             locomotion_jump: Default::default(),
             switches: Default::default(),
             zero_phase_states: Default::default(),
+            declares_glow: false,
         };
         let live = MeshComponent {
             model: "decraniated".into(),

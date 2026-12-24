@@ -20,36 +20,127 @@ use crate::model_glow::{PresentedGlow, sound_level};
 struct SourceGlow {
     source: EmissiveFlashSource,
     glow: VolumeGlow,
+    /// Whether a light multiplies its intensity by the presented strength.
+    lights: bool,
 }
 
+/// What a light following a glow is judged by: white at strength 1, its colour
+/// its own, so a strength of 1 reads as white whatever the model's materials.
+const FOLLOWING_LIGHT: EmissiveFlashSource = EmissiveFlashSource::white();
+
+/// Passes a followed glow makes to settle on one strength both judges allow.
+/// Each judge's allowed range holds the strength last presented, so the second
+/// pass agrees with the first's result; the others take up rounding.
+const SETTLING_PASSES: usize = 4;
+
 /// One instance's clamp, judged as a full-screen change on its model's
-/// brightest material.
+/// brightest material, and on the light that follows it where one does.
 #[derive(Clone, Copy, Debug)]
-struct GlowValueClamp(ValueClamp);
+struct GlowValueClamp {
+    body: ValueClamp,
+    light: Option<ValueClamp>,
+    /// What the body was judged by last frame, and the strength it presented:
+    /// where a judge that joins or changes starts from.
+    last: (EmissiveFlashSource, f32),
+}
+
+/// `glow` through one judge's clamp.
+fn judge(
+    clamp: &mut ValueClamp,
+    source: EmissiveFlashSource,
+    glow: VolumeGlow,
+    frame: &LimiterFrameUniform,
+) -> VolumeGlow {
+    let input = source.input(glow);
+    let output = clamp.limit(input.0, input.1, frame);
+    source.presented(glow, input, output)
+}
+
+fn fresh_judge(source: EmissiveFlashSource, glow: VolumeGlow) -> ValueClamp {
+    let (strength, rgb) = source.input(glow);
+    ValueClamp::fresh(strength, rgb)
+}
+
+fn untinted(glow: VolumeGlow) -> VolumeGlow {
+    VolumeGlow {
+        color: [1.0; 3],
+        ..glow
+    }
+}
 
 impl KeyClamp for GlowValueClamp {
     type Value = SourceGlow;
 
     fn fresh(asked: SourceGlow) -> Self {
-        let (strength, rgb) = asked.source.input(asked.glow);
-        Self(ValueClamp::fresh(strength, rgb))
+        Self {
+            body: fresh_judge(asked.source, asked.glow),
+            light: asked
+                .lights
+                .then(|| fresh_judge(FOLLOWING_LIGHT, untinted(asked.glow))),
+            last: (asked.source, asked.glow.multiplier),
+        }
     }
 
     fn limit(&mut self, asked: SourceGlow, frame: &LimiterFrameUniform) -> SourceGlow {
-        let input = asked.source.input(asked.glow);
-        let output = self.0.limit(input.0, input.1, frame);
+        if !asked.lights {
+            self.light = None;
+            let glow = judge(&mut self.body, asked.source, asked.glow, frame);
+            self.last = (asked.source, glow.multiplier);
+            return SourceGlow { glow, ..asked };
+        }
+        // Body and light show one strength, so both clamps must record that
+        // strength: chaining their outputs would leave the body's holding one
+        // that never presented, and pass a swing it never saw.
+        let was = VolumeGlow {
+            multiplier: self.last.1,
+            ..asked.glow
+        };
+        // A model that loads while its light is already lit appears at the
+        // strength the light shows: no strength would suit a body rising from
+        // dark and a light already bright.
+        let body = if self.last.0 == asked.source {
+            self.body
+        } else {
+            fresh_judge(asked.source, was)
+        };
+        let light = self
+            .light
+            .unwrap_or_else(|| fresh_judge(FOLLOWING_LIGHT, untinted(was)));
+        let mut glow = asked.glow;
+        let mut presented = glow;
+        for _ in 0..SETTLING_PASSES {
+            self.body = body;
+            let shown = judge(&mut self.body, asked.source, glow, frame);
+            let mut lit = light;
+            let settled = judge(&mut lit, FOLLOWING_LIGHT, untinted(shown), frame);
+            self.light = Some(lit);
+            presented = VolumeGlow {
+                multiplier: settled.multiplier,
+                ..shown
+            };
+            if settled.multiplier == glow.multiplier {
+                break;
+            }
+            // The tint stays the asked one: each pass desaturates it afresh.
+            glow.multiplier = settled.multiplier;
+        }
+        self.last = (asked.source, presented.multiplier);
         SourceGlow {
-            glow: asked.source.presented(asked.glow, input, output),
+            glow: presented,
             ..asked
         }
     }
 
     fn absent(&mut self, frame: &LimiterFrameUniform) {
-        self.0.absent(frame);
+        self.body.absent(frame);
+        if let Some(light) = &mut self.light {
+            light.absent(frame);
+        }
+        self.last.1 = 0.0;
     }
 
     fn is_at_rest(&self) -> bool {
-        self.0.is_at_rest()
+        self.body.is_at_rest() && self.light.is_none_or(|light| light.is_at_rest())
     }
 }
 
@@ -60,10 +151,10 @@ impl KeyClamp for GlowValueClamp {
 /// Key each instance by a generation-checked identity. The first- and
 /// third-person copies of one weapon are two instances and hold two keys.
 ///
-/// Each frame: [`Self::begin_frame`], then [`Self::present`] once per instance
-/// that declares a glow, drawn or not, then [`Self::end_frame`], then
-/// [`Self::finish_presentation`] once the renderer knows whether the frame
-/// presented.
+/// Each frame: [`Self::begin_frame`], then [`Self::present`] (or
+/// [`Self::present_followed`]) once per instance that declares a glow, drawn or
+/// not, then [`Self::end_frame`], then [`Self::finish_presentation`] once the
+/// renderer knows whether the frame presented.
 ///
 /// - An instance presents at most 3 flashes in any 1 s. Over budget it rests at
 ///   its pre-flash level; a red onset over budget desaturates.
@@ -71,6 +162,8 @@ impl KeyClamp for GlowValueClamp {
 ///   it is at rest, so a glow that strobes by coming and going is limited too.
 /// - An instance whose glow is declared only at times presents
 ///   [`AUTHORED_GLOW`](crate::model_glow::AUTHORED_GLOW) at the others.
+/// - An instance a light follows is judged on the light's swing too
+///   ([`Self::present_followed`]).
 /// - Off, and on a capture, glows pass through unchanged.
 ///
 /// Renderer-side presentation state only: scripts never read a limited value.
@@ -106,6 +199,32 @@ impl<K: Copy + Eq + Hash> ModelGlowClamp<K> {
         source: EmissiveFlashSource,
         asked: GlowLevel,
     ) -> PresentedGlow {
+        self.limited(key, source, asked, false)
+    }
+
+    /// [`Self::present`] for an instance whose glow a light follows: the light
+    /// multiplies its intensity by the strength returned.
+    ///
+    /// It is judged on the light's own swing as well, as a white source at
+    /// strength 1. A model far past white reads as white throughout while its
+    /// light strobes, and one with dark materials, or not loaded yet, shows
+    /// nothing while its light does.
+    pub fn present_followed(
+        &mut self,
+        key: K,
+        source: EmissiveFlashSource,
+        asked: GlowLevel,
+    ) -> PresentedGlow {
+        self.limited(key, source, asked, true)
+    }
+
+    fn limited(
+        &mut self,
+        key: K,
+        source: EmissiveFlashSource,
+        asked: GlowLevel,
+        lights: bool,
+    ) -> PresentedGlow {
         let asked = sound_level(asked);
         let presented = self.glows.limit(
             key,
@@ -115,6 +234,7 @@ impl<K: Copy + Eq + Hash> ModelGlowClamp<K> {
                     multiplier: asked.strength,
                     color: asked.color,
                 },
+                lights,
             },
         );
         PresentedGlow::limited(GlowLevel {

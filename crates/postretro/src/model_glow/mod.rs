@@ -1,0 +1,393 @@
+// Every model glow, once a frame: what each instance's declaration asks for on
+// its own clock, through the photosensitivity limiter, for the draws and the
+// lights that follow them.
+// See: context/lib/rendering_pipeline.md §7.8 (Photosensitivity limiter), §9
+
+mod clocks;
+mod followed_lights;
+mod stage;
+mod weapon_glows;
+mod weapon_state;
+
+pub(crate) use followed_lights::FollowedLights;
+pub(crate) use stage::GlowStage;
+pub(crate) use weapon_state::WeaponStates;
+
+use std::collections::HashMap;
+
+use postretro_entities::components::inventory::Inventory;
+use postretro_entities::components::light::LightComponent;
+use postretro_entities::components::mesh::MeshComponent;
+use postretro_entities::components::weapon::WeaponComponent;
+use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
+use postretro_entities::{ComponentKind, ComponentValue, DataRegistry, EntityId, EntityRegistry};
+use postretro_foundation::{GlowLevel, WeaponGlowDescriptor};
+use postretro_model::ModelHandle;
+use postretro_render_cpu::emissive_flash::EmissiveFlashSource;
+use postretro_render_cpu::flash_clamp::ModelGlowClamp;
+use postretro_render_cpu::flash_limiter::LimiterFrameUniform;
+use postretro_render_cpu::model_glow::{
+    AUTHORED_GLOW, GlowClock, PresentedGlow, WeaponGlowReading, evaluate_glow, evaluate_weapon_glow,
+};
+
+use clocks::GlowClocks;
+use weapon_glows::{NameId, WeaponGlows};
+
+/// One glowing instance. Its clamp and its clock belong to it alone: a weapon's
+/// first- and third-person copies are two instances, and an entity id carries
+/// its generation, so a reused slot inherits nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum GlowInstance {
+    Body(EntityId),
+    Mount {
+        holder: EntityId,
+        socket: NameId,
+        weapon: NameId,
+    },
+    FirstPerson {
+        seed: EntityId,
+        weapon: NameId,
+    },
+}
+
+impl GlowInstance {
+    /// The instance's offset into a looping curve, as a fraction of its period.
+    fn phase(self) -> f32 {
+        let mix = |id: NameId, salt: u32| id.0.wrapping_add(1).wrapping_mul(salt);
+        let seed = match self {
+            Self::Body(id) => id.to_raw(),
+            Self::Mount {
+                holder,
+                socket,
+                weapon,
+            } => holder.to_raw() ^ mix(socket, 0x9e37_79b1) ^ mix(weapon, 0x85eb_ca77),
+            Self::FirstPerson { seed, weapon } => seed.to_raw() ^ mix(weapon, 0xc2b2_ae3d),
+        };
+        postretro_model::sample_params::instance_phase(seed, 1.0)
+    }
+}
+
+/// The weapon the local pawn shows in first person.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FirstPersonWeapon<'a> {
+    pub(crate) pawn: EntityId,
+    /// The entity the drawn model is seeded by (`DrawnViewmodel::seed`).
+    pub(crate) seed: EntityId,
+    pub(crate) weapon: &'a str,
+    pub(crate) model: &'a str,
+}
+
+/// What one frame's glows resolve from.
+pub(crate) struct GlowFrame<'a> {
+    pub(crate) registry: &'a EntityRegistry,
+    pub(crate) content: &'a DataRegistry,
+    pub(crate) weapons: &'a WeaponStates<'a>,
+    pub(crate) first_person: Option<FirstPersonWeapon<'a>>,
+    /// The clock poses sample, with this frame's pending stamps resolved.
+    pub(crate) anim_time: f64,
+    /// The ghosts' limiter input; `None` for a capture.
+    pub(crate) limiter: Option<&'a LimiterFrameUniform>,
+    /// `Renderer::skinned_model_glow_source`.
+    pub(crate) source_of: &'a dyn Fn(&ModelHandle) -> Option<EmissiveFlashSource>,
+}
+
+/// A model that glows, by path.
+struct GlowingModel {
+    handle: ModelHandle,
+    /// Reported as declaring a glow its materials cannot show.
+    warned: bool,
+}
+
+/// The frame's glows, limited. An instance absent here declares none and draws
+/// as authored.
+#[derive(Default)]
+pub(crate) struct ModelGlow {
+    weapons: WeaponGlows,
+    clocks: GlowClocks,
+    clamp: ModelGlowClamp<GlowInstance>,
+    models: HashMap<String, GlowingModel>,
+    bodies: HashMap<EntityId, PresentedGlow>,
+    /// By holder and index into its attachments.
+    mounts: HashMap<(EntityId, usize), PresentedGlow>,
+    first_person: Option<PresentedGlow>,
+    /// The strength each following light multiplies its intensity by.
+    followed: HashMap<EntityId, f32>,
+}
+
+impl ModelGlow {
+    /// Forget the level: its instances, their history, and which models were
+    /// reported.
+    pub(crate) fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    /// The glow `entity`'s own model draws this frame.
+    pub(crate) fn body(&self, entity: EntityId) -> Option<PresentedGlow> {
+        self.bodies.get(&entity).copied()
+    }
+
+    /// The glow the model at `index` of `holder`'s attachments draws.
+    pub(crate) fn mount(&self, holder: EntityId, index: usize) -> Option<PresentedGlow> {
+        self.mounts.get(&(holder, index)).copied()
+    }
+
+    /// The glow the first-person weapon draws.
+    pub(crate) fn first_person(&self) -> Option<PresentedGlow> {
+        self.first_person
+    }
+
+    /// The strengths following lights take, by entity.
+    pub(crate) fn followed(&self) -> &HashMap<EntityId, f32> {
+        &self.followed
+    }
+
+    /// Resolve and limit every declared glow, drawn or not. Runs once a frame,
+    /// after animation stamps resolve and before the light bridge packs. Settle
+    /// the frame with [`Self::finish_presentation`].
+    pub(crate) fn resolve(&mut self, frame: &GlowFrame<'_>) {
+        self.weapons.sync(frame.content);
+        self.bodies.clear();
+        self.mounts.clear();
+        self.first_person = None;
+        self.followed.clear();
+        self.clocks.begin_frame(frame.anim_time);
+        self.clamp.begin_frame(frame.limiter);
+
+        self.observe_carried_latches(frame);
+        for (id, value) in frame.registry.iter_with_kind(ComponentKind::Mesh) {
+            let ComponentValue::Mesh(mesh) = value else {
+                continue;
+            };
+            if let Some(asked) = self.body_level(frame, id, mesh) {
+                let source = self.source_of(frame, &mesh.model);
+                let instance = GlowInstance::Body(id);
+                let follows = frame
+                    .registry
+                    .get_component::<LightComponent>(id)
+                    .is_ok_and(|light| light.follow_glow);
+                let presented = if follows {
+                    let presented = self.clamp.present_followed(instance, source, asked);
+                    self.followed.insert(id, presented.strength());
+                    presented
+                } else {
+                    self.clamp.present(instance, source, asked)
+                };
+                self.bodies.insert(id, presented);
+            }
+            for (index, attachment) in mesh.attachments.iter().enumerate() {
+                let Some(name) = attachment.weapon.as_deref() else {
+                    continue;
+                };
+                let Some((weapon, glow)) = self.weapons.get(name) else {
+                    continue;
+                };
+                let instance = GlowInstance::Mount {
+                    holder: id,
+                    socket: self.weapons.names.id(&attachment.socket),
+                    weapon,
+                };
+                let reading = frame.weapons.reading(id, name);
+                let presented = self.held_weapon(
+                    frame,
+                    instance,
+                    id,
+                    weapon,
+                    &glow,
+                    reading,
+                    &attachment.model,
+                );
+                self.mounts.insert((id, index), presented);
+            }
+        }
+        if let Some(held) = frame.first_person
+            && let Some((weapon, glow)) = self.weapons.get(held.weapon)
+        {
+            let instance = GlowInstance::FirstPerson {
+                seed: held.seed,
+                weapon,
+            };
+            let reading = frame.weapons.reading(held.pawn, held.weapon);
+            self.first_person = Some(self.held_weapon(
+                frame, instance, held.pawn, weapon, &glow, reading, held.model,
+            ));
+        }
+
+        self.clamp.end_frame();
+        self.clocks.end_frame();
+    }
+
+    /// Settle this frame's limiter once the renderer knows whether the frame
+    /// presented: one that did not leaves every clamp where the frame began and
+    /// carries its time into the next.
+    pub(crate) fn finish_presentation(&mut self, presented: bool) {
+        self.clamp.finish_presentation(presented);
+    }
+
+    /// What `id`'s own model asks for; `None` where it never declares a glow.
+    fn body_level(
+        &mut self,
+        frame: &GlowFrame<'_>,
+        id: EntityId,
+        mesh: &MeshComponent,
+    ) -> Option<GlowLevel> {
+        let animation = mesh
+            .animation
+            .as_ref()
+            .filter(|animation| animation.declares_glow);
+        // A finite `mesh.glow` runs from the spawn, whatever state is current.
+        let clock = |clocks: &mut GlowClocks| {
+            let instance = GlowInstance::Body(id);
+            clocks.since_seen(instance, instance.phase())
+        };
+        let mesh_glow = mesh
+            .glow
+            .as_ref()
+            .map(|glow| evaluate_glow(glow, clock(&mut self.clocks)));
+        let state_glow = animation.and_then(|animation| {
+            let glow = animation
+                .states
+                .get(&animation.current_state)?
+                .glow
+                .as_ref()?;
+            let entered_at = animation.entered_at.unwrap_or(frame.anim_time);
+            Some(evaluate_glow(
+                glow,
+                GlowClock {
+                    elapsed_seconds: frame.anim_time - entered_at,
+                    phase: 0.0,
+                },
+            ))
+        });
+        state_glow
+            .or(mesh_glow)
+            .or_else(|| {
+                let (_, glow) = self.world_weapon_glow(frame.registry, id)?;
+                Some(evaluate_weapon_glow(
+                    &glow,
+                    WeaponGlowReading::default(),
+                    clock(&mut self.clocks),
+                ))
+            })
+            // A glow declared by another state: present this one too, so the
+            // limiter sees the change between them.
+            .or_else(|| animation.map(|_| AUTHORED_GLOW))
+    }
+
+    /// The `weapon.glow` of a weapon lying in the world. Provenance names it on
+    /// every peer; a client's copy has no weapon component. A projectile's
+    /// provenance names the weapon that fired it, which its body is not.
+    fn world_weapon_glow(
+        &self,
+        registry: &EntityRegistry,
+        id: EntityId,
+    ) -> Option<(NameId, std::sync::Arc<WeaponGlowDescriptor>)> {
+        if self.weapons.is_empty() {
+            return None;
+        }
+        let provenance = registry.get_component::<DescriptorProvenance>(id).ok()?;
+        if provenance.spawn_path == DescriptorSpawnPath::ProjectilePresentation {
+            return None;
+        }
+        self.weapons.get(&provenance.canonical_name)
+    }
+
+    /// Limit one copy of the weapon `holder` carries.
+    #[allow(clippy::too_many_arguments)]
+    fn held_weapon(
+        &mut self,
+        frame: &GlowFrame<'_>,
+        instance: GlowInstance,
+        holder: EntityId,
+        weapon: NameId,
+        glow: &WeaponGlowDescriptor,
+        reading: WeaponGlowReading,
+        model: &str,
+    ) -> PresentedGlow {
+        let spawned = self.clocks.since_seen(instance, instance.phase());
+        let latched = self
+            .clocks
+            .since_latched((holder, weapon), latch_shown(glow, reading));
+        let asked = evaluate_weapon_glow(glow, reading, latched.unwrap_or(spawned));
+        let source = self.source_of(frame, model);
+        self.clamp.present(instance, source, asked)
+    }
+
+    /// Follow the overheat latch of every weapon a pawn carries, so one that
+    /// overheats and is put away resumes its glow where the latch has it.
+    fn observe_carried_latches(&mut self, frame: &GlowFrame<'_>) {
+        if self.weapons.is_empty() {
+            return;
+        }
+        for (pawn, value) in frame.registry.iter_with_kind(ComponentKind::Inventory) {
+            let ComponentValue::Inventory(Inventory { wieldables, .. }) = value else {
+                continue;
+            };
+            for &id in wieldables.iter().flatten() {
+                let Ok(component) = frame.registry.get_component::<WeaponComponent>(id) else {
+                    continue;
+                };
+                let name = &component.descriptor_identity;
+                if let Some((weapon, glow)) = self.weapons.get(name)
+                    && matches!(
+                        *glow,
+                        WeaponGlowDescriptor::ByHeat {
+                            overheated: Some(_),
+                            ..
+                        }
+                    )
+                {
+                    let shown = latch_shown(&glow, frame.weapons.reading(pawn, name));
+                    self.clocks.since_latched((pawn, weapon), shown);
+                }
+            }
+        }
+    }
+
+    /// What the limiter judges `model` by. Reports a loaded model whose
+    /// materials do not glow, once a level.
+    fn source_of(&mut self, frame: &GlowFrame<'_>, model: &str) -> EmissiveFlashSource {
+        if !self.models.contains_key(model) {
+            self.models.insert(
+                model.to_owned(),
+                GlowingModel {
+                    handle: ModelHandle::from(model),
+                    warned: false,
+                },
+            );
+        }
+        let entry = self.models.get_mut(model).expect("inserted above");
+        // Not loaded yet: it draws nothing, and may still glow once it does.
+        let Some(source) = (frame.source_of)(&entry.handle) else {
+            return EmissiveFlashSource::DARK;
+        };
+        if source.is_dark() && !entry.warned {
+            entry.warned = true;
+            log::warn!(
+                "[ModelGlow] `{model}` declares a glow but none of its materials glow, so it \
+                 shows nothing; give a material an `_e` map and `extras.emissive`"
+            );
+        }
+        source
+    }
+}
+
+/// Whether `glow` plays its `overheated` glow.
+fn latch_shown(glow: &WeaponGlowDescriptor, reading: WeaponGlowReading) -> bool {
+    matches!(
+        glow,
+        WeaponGlowDescriptor::ByHeat {
+            overheated: Some(_),
+            ..
+        }
+    ) && reading.heat.is_some_and(|heat| heat.overheated)
+}
+
+#[cfg(test)]
+mod dev_content_tests;
+#[cfg(test)]
+mod glow_test_fixtures;
+#[cfg(test)]
+mod limiter_tests;
+#[cfg(test)]
+#[path = "model_glow_tests.rs"]
+mod tests;

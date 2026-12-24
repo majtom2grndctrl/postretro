@@ -3,22 +3,51 @@
 
 use postretro_combat_model::TuningPayload;
 use postretro_entities::components::inventory::Inventory;
+use postretro_entities::provenance::DescriptorProvenance;
 use postretro_entities::{DataRegistry, EntityId, EntityRegistry, EntityTypeDescriptor};
 use postretro_foundation::{WeaponPlacementDescriptor, resolve_weapon_placement};
+
+use crate::netcode::NetEndpoint;
 
 /// The first-person model one frame draws.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct DrawnViewmodel<'a> {
     /// The entity whose raw id seeds the model's animation phase.
     pub(crate) seed: EntityId,
+    /// Canonical name of the weapon.
+    pub(crate) weapon: &'a str,
     pub(crate) model: &'a str,
     pub(crate) placement: WeaponPlacementDescriptor,
+}
+
+/// What this session draws for `local_pawn` this frame: a connected client
+/// takes its placement from the host, everyone else from local content.
+pub(crate) fn drawn_viewmodel<'a>(
+    registry: &'a EntityRegistry,
+    local_pawn: EntityId,
+    content: &'a DataRegistry,
+    endpoint: Option<&'a NetEndpoint>,
+) -> Option<DrawnViewmodel<'a>> {
+    match endpoint {
+        Some(NetEndpoint::Client {
+            replication,
+            tuning,
+            ..
+        }) => client_viewmodel(
+            registry,
+            local_pawn,
+            &content.entities,
+            tuning.as_deref(),
+            replication.local_active_weapon_archetype(),
+        ),
+        _ => host_viewmodel(registry, local_pawn, content),
+    }
 }
 
 /// What a host or single-player session draws: the active weapon, placed by
 /// local content.
 pub(crate) fn host_viewmodel<'a>(
-    registry: &EntityRegistry,
+    registry: &'a EntityRegistry,
     local_pawn: EntityId,
     content: &'a DataRegistry,
 ) -> Option<DrawnViewmodel<'a>> {
@@ -26,6 +55,7 @@ pub(crate) fn host_viewmodel<'a>(
         local_viewmodel_asset(registry, local_pawn, &content.entities)?;
     Some(DrawnViewmodel {
         seed: weapon,
+        weapon: weapon_archetype(registry, weapon)?,
         model,
         placement: resolve_weapon_placement(
             content.default_weapon_placement.as_ref(),
@@ -43,11 +73,11 @@ pub(crate) fn host_viewmodel<'a>(
 /// round trip, so a weapon with no `viewmodel` draws nothing, as on a host,
 /// rather than the weapon just put away.
 pub(crate) fn client_viewmodel<'a>(
-    registry: &EntityRegistry,
+    registry: &'a EntityRegistry,
     local_pawn: EntityId,
     descriptors: &'a [EntityTypeDescriptor],
     tuning: Option<&TuningPayload>,
-    replicated_archetype: Option<&str>,
+    replicated_archetype: Option<&'a str>,
 ) -> Option<DrawnViewmodel<'a>> {
     let holds_weapon = registry
         .get_component::<Inventory>(local_pawn)
@@ -57,6 +87,7 @@ pub(crate) fn client_viewmodel<'a>(
             local_viewmodel_asset(registry, local_pawn, descriptors)?;
         return Some(DrawnViewmodel {
             seed: weapon,
+            weapon: weapon_archetype(registry, weapon)?,
             model,
             placement: tuning?.placement_for_slot(active_slot)?.clone(),
         });
@@ -65,6 +96,7 @@ pub(crate) fn client_viewmodel<'a>(
     let (model, _) = viewmodel_asset_for_archetype(archetype, descriptors)?;
     Some(DrawnViewmodel {
         seed: local_pawn,
+        weapon: archetype,
         model,
         placement: tuning?.placement_for_archetype(archetype)?.clone(),
     })
@@ -81,12 +113,17 @@ fn local_viewmodel_asset<'a>(
     let inventory = registry.get_component::<Inventory>(local_pawn).ok()?;
     let active_slot = inventory.active_slot;
     let weapon = inventory.active_wieldable()?;
-    let provenance = registry
-        .get_component::<postretro_entities::provenance::DescriptorProvenance>(weapon)
-        .ok()?;
-    let archetype = provenance.canonical_name.as_str();
+    let archetype = weapon_archetype(registry, weapon)?;
     let (viewmodel, placement) = viewmodel_asset_for_archetype(archetype, descriptors)?;
     Some((weapon, viewmodel, placement, active_slot))
+}
+
+/// The canonical archetype a weapon entity was spawned from.
+fn weapon_archetype(registry: &EntityRegistry, weapon: EntityId) -> Option<&str> {
+    registry
+        .get_component::<DescriptorProvenance>(weapon)
+        .ok()
+        .map(|provenance| provenance.canonical_name.as_str())
 }
 
 /// Resolve optional first-person presentation from a shared weapon archetype.

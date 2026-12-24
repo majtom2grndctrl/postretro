@@ -283,6 +283,7 @@ impl GhostRenderCollector {
             false,
             MirrorReach::Hidden,
             &mesh.attachments,
+            |_| None,
         );
 
         let mapping = member.mapping.matrix();

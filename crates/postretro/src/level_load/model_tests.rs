@@ -31,7 +31,7 @@ pub(crate) fn dev_content_root() -> PathBuf {
 }
 
 /// The dev mod's registered entity descriptors, from its real mod init.
-pub(super) fn dev_descriptors() -> Vec<EntityTypeDescriptor> {
+pub(crate) fn dev_descriptors() -> Vec<EntityTypeDescriptor> {
     let mut app = test_app();
     let ctx = script_ctx(&app);
     let mut primitives = postretro_scripting_core::primitives_registry::PrimitiveRegistry::new();

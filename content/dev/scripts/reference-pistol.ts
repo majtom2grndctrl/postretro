@@ -1,4 +1,4 @@
-import { activation, defineEntity, defineWeaponPlacement } from "postretro";
+import { activation, defineEntity, defineWeaponPlacement, glow } from "postretro";
 import { ballistic } from "./damage-types";
 
 const pistolPlacement =  defineWeaponPlacement({
@@ -13,6 +13,20 @@ export const referencePistolEntity = defineEntity({
       damageType: ballistic,
       range: 64.0,
       primary: { trigger: "press", recoveryMs: 180.0, steps: [activation.shot()] },
+      // Hold alt-fire for one shot of up to triple damage.
+      secondary: {
+        trigger: "press",
+        recoveryMs: 300,
+        charge: { minMs: 150, fullMs: 1000 },
+        steps: [activation.shot({
+          scale: { damage: activation.charge.times(2).plus(1) },
+        })],
+      },
+      // Its lights brighten from dim to full blue-white as that shot charges.
+      glow: glow.byCharge({
+        idle: { strength: 0.05 },
+        full: { strength: 1, color: [0.6, 0.85, 1] },
+      }),
       resolution: "hitscan",
       // Rapid trigger pulls briefly widen the cone, but this sidearm recovers
       // faster and caps lower than the rifle.

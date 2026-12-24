@@ -17,7 +17,7 @@ use winit::event_loop::ActiveEventLoop;
 use crate::input::{Action, ButtonState};
 use crate::netcode::frame_order;
 use crate::startup::BootState;
-use crate::viewmodel::asset::{client_viewmodel, host_viewmodel};
+use crate::viewmodel::asset::drawn_viewmodel;
 use crate::viewmodel::motion::{FrameClock, FrameInputs};
 use crate::viewmodel::transform::viewmodel_world_transform;
 use crate::{
@@ -2289,6 +2289,31 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             );
         }
 
+        // Model glows — after Game Logic, before the light bridge, so a light
+        // that follows a glow packs the strength its body draws this frame.
+        // Resolves this tick's animation entry stamps first; every pose and
+        // glow below reads them.
+        if app.level.is_some() {
+            let limiter = crate::scripting_systems::ghost_render::ghost_limiter_frame(
+                &script_ctx.slot_table.borrow(),
+                app.ghost_links.presented_elapsed(),
+            );
+            crate::model_glow::GlowStage {
+                endpoint: session.net_endpoint.as_ref(),
+                ai: &app.ai_runtime,
+                suppressed: app.client_weapon.suppressed,
+                anim_time: app.anim_time,
+                limiter: &limiter,
+                source_of: &|model| renderer.skinned_model_glow_source(model),
+            }
+            .run(
+                &mut script_ctx.registry.borrow_mut(),
+                &script_ctx.data_registry.borrow(),
+                &mut session.model_glow,
+                &mut session.light_bridge,
+            );
+        }
+
         // Light bridge — between Game Logic and Render. Uploads
         // mutated `LightComponent` data before `render_frame_indirect`
         // allocates slots, so scripted lights reflect their new state.
@@ -2542,19 +2567,6 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
         // `render_frame_indirect`, while `visible_cells` is still live
         // (it is reclaimed into scratch after).
         if let Some(world) = app.level.as_ref() {
-            // Resolve pass: fill every pending animation entry
-            // stamp from this frame's post-advance animation clock
-            // before the collector samples poses. Runs with a
-            // mutable registry, immediately before the (read-only)
-            // collector, so same-tick switches have all landed and
-            // the last target's stamp is concrete. See mesh.rs.
-            {
-                let mut registry = script_ctx.registry.borrow_mut();
-                postretro_entities::components::mesh::resolve_pending_animation_stamps(
-                    &mut registry,
-                    app.anim_time,
-                );
-            }
             let registry = script_ctx.registry.borrow();
             // Same frame alpha the player camera reads from
             // `frame_timing` — interpolate each mesh between its
@@ -2572,6 +2584,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 // animation time-slicing distance bucket.
                 render_eye_position,
                 &session.hit_zone_store,
+                &session.model_glow,
             );
 
             // The first-person model is not an entity attachment. A connected
@@ -2579,21 +2592,12 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             // archetype, but always takes effective placement from host tuning.
             let descriptors = script_ctx.data_registry.borrow();
             if let Some(local_pawn) = followed_player_pawn(&registry) {
-                let viewmodel = match session.net_endpoint.as_ref() {
-                    Some(netcode::NetEndpoint::Client {
-                        replication,
-                        tuning,
-                        ..
-                    }) => client_viewmodel(
-                        &registry,
-                        local_pawn,
-                        &descriptors.entities,
-                        tuning.as_deref(),
-                        replication.local_active_weapon_archetype(),
-                    ),
-                    _ => host_viewmodel(&registry, local_pawn, &descriptors),
-                };
-                if let Some(viewmodel) = viewmodel {
+                if let Some(viewmodel) = drawn_viewmodel(
+                    &registry,
+                    local_pawn,
+                    &descriptors,
+                    session.net_endpoint.as_ref(),
+                ) {
                     session.mesh_render.collect_viewmodel(
                         viewmodel.model,
                         viewmodel_world_transform(
@@ -2602,6 +2606,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                             app.viewmodel_motion.offset(),
                         ),
                         viewmodel.seed.to_raw(),
+                        session.model_glow.first_person(),
                     );
                 }
             }
@@ -3087,7 +3092,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             }
         };
         // A frame whose surface acquire failed never consumes its presented
-        // time: the ghost look clamps and the emissive volume clamps, run
+        // time: the ghost look, emissive volume and model glow clamps, run
         // before rendering, return to where they began and carry its time
         // forward, as the resolve's limiter does.
         let presented = present_handle.is_some();
@@ -3099,6 +3104,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
         session
             .emissive_volume_bridge
             .finish_presentation(presented);
+        session.model_glow.finish_presentation(presented);
         // Read back the focus rect list the renderer just exported
         // for the top stack layer (the gameplay render above laid it
         // out). The focus engine consumes it next frame's game-logic

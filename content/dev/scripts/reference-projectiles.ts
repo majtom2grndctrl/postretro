@@ -1,4 +1,4 @@
-import { activation, defineEntity, defineWeaponPlacement } from "postretro";
+import { activation, defineEntity, defineWeaponPlacement, glow } from "postretro";
 import { explosive, plasma } from "./damage-types";
 
 const PLASMA_RIFLE_MODEL = "models/cyberpunk_weapons/rpg/model.gltf";
@@ -13,6 +13,18 @@ const plasmaRiflePlacement = defineWeaponPlacement({
 const rocketLauncherPlacement = defineWeaponPlacement({
   positionFromCenter: { right: 0.4, up: -0.45, forward: 0.75 },
   rotation: { yaw: -4, pitch: 1, roll: -2 },
+});
+
+// The exhaust's uneven throb: 3 and 7 swells a second over a one-second loop.
+// The last sample repeats the first, so the loop has no seam.
+const ROCKET_EXHAUST_INTERVALS = 95;
+const rocketExhaust = glow.curve({
+  periodMs: 1000,
+  strength: Array.from({ length: ROCKET_EXHAUST_INTERVALS + 1 }, (_, i) => {
+    const t = (i % ROCKET_EXHAUST_INTERVALS) / ROCKET_EXHAUST_INTERVALS;
+    const turn = Math.PI * 2 * t;
+    return 0.55 + 0.33 * Math.sin(3 * turn) + 0.12 * Math.sin(7 * turn + 0.8);
+  }),
 });
 
 // Reference projectile weapons use their matching Cyberpunk Guns models for
@@ -118,11 +130,13 @@ export const referenceRocketEntity = defineEntity({
         // (maps/ghost-links.map). The plasma bolt does not.
         ghost: true,
         visual: {
-          body: { kind: "model", model: ROCKET_MODEL },
+          body: { kind: "model", model: ROCKET_MODEL, glow: rocketExhaust },
           light: {
             color: [0.94386, 0.79851, 0.47873],
             intensity: 1.5,
             falloffRange: 12.0,
+            // Throbs with the exhaust.
+            followGlow: true,
           },
           // A larger warm shockwave expands as it fades.
           impactLight: {

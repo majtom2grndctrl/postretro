@@ -161,6 +161,9 @@ mod tests {
             NamedReaction, PrimitiveDescriptor, ReactionDescriptor,
         };
         for (primitive, args, leaves) in [
+            ("joinSession", serde_json::json!({}), false),
+            ("hostSession", serde_json::json!({}), false),
+            ("endSession", serde_json::json!({}), false),
             ("openMenu", serde_json::json!({"tree": "options"}), true),
             ("closeDialog", serde_json::json!({}), true),
             ("loadLevel", serde_json::json!({"map": "e1m1"}), true),

@@ -301,6 +301,9 @@ someone holding the previous version's bundle takes.
 - An arrow key or gamepad step on a slider shows at once. Before, in a menu with
   nothing else going on, the value, readout and thumb stayed put until something
   else in the menu changed.
+- Every menu runs clicks and nav presses in the order they arrive, and each acts
+  on the button it landed on. A button that opens or closes a menu ends that
+  frame's input, so a second quick press can't fire on the menu being left.
 - A weapon whose raise was cut short by a switch or a drop no longer keeps the
   rest of that raise as fire cooldown. Before, it could not fire for that long
   the next time it was raised.

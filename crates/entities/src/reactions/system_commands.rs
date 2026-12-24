@@ -801,10 +801,10 @@ impl SystemReactionCommand {
         }
     }
 
-    /// The class of the reaction that enqueued this command. Exhaustive, so a
-    /// new command fails to build until it is classified.
     /// Whether draining this command replaces the active UI tree: a menu push or
-    /// pop, or a level or session change that takes the menu with it.
+    /// pop, or a level change or leave that takes the menu with it. Hosting,
+    /// joining and ending a session leave the menu up. Exhaustive, so a new
+    /// command fails to build until it is classified.
     const fn leaves_active_tree(&self) -> bool {
         match self {
             Self::PushTree { .. }
@@ -813,9 +813,6 @@ impl SystemReactionCommand {
             | Self::RestartLevel { .. }
             | Self::ReturnToFrontend { .. }
             | Self::LeaveSession { .. }
-            | Self::EndSession { .. }
-            | Self::HostSession { .. }
-            | Self::JoinSession { .. }
             | Self::ContinueRun { .. }
             | Self::NewRun { .. } => true,
             Self::PlaySound { .. }
@@ -823,6 +820,9 @@ impl SystemReactionCommand {
             | Self::FlashScreen { .. }
             | Self::Vignette { .. }
             | Self::ScreenShake { .. }
+            | Self::EndSession { .. }
+            | Self::HostSession { .. }
+            | Self::JoinSession { .. }
             | Self::DeleteRun { .. }
             | Self::SelectCharacter { .. }
             | Self::CreateCharacter { .. }
@@ -840,6 +840,8 @@ impl SystemReactionCommand {
         }
     }
 
+    /// The class of the reaction that enqueued this command. Exhaustive, so a
+    /// new command fails to build until it is classified.
     pub const fn class(&self) -> SystemReactionClass {
         match self {
             Self::PlaySound { .. }

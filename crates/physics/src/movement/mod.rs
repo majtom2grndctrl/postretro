@@ -11,6 +11,7 @@ pub mod teleport;
 pub use teleport::TeleportEvent;
 mod dispatch;
 mod environment;
+mod grade;
 mod intents;
 pub mod knockback;
 mod ledge_probe;
@@ -36,6 +37,7 @@ use crate::movement::dispatch::{
     apply_environment_transition, apply_vault_entry, dispatch_state_intent,
 };
 use crate::movement::environment::resolve_at_tick_start;
+use crate::movement::grade::{Grade, Slope};
 use crate::movement::substrate::{advance_forgiveness, derive_jump_edges};
 use postretro_collision::EnvironmentView;
 use postretro_foundation::{GroundRef, MovementState, MovementStateKind, PlayerMovementComponent};
@@ -209,6 +211,34 @@ impl MovementCollisionSource for CombinedCollisionWorld<'_> {
     fn combined_collision(&self) -> CombinedCollisionWorld<'_> {
         *self
     }
+}
+
+/// Hold what the intent authored to what a running start could climb `grade`
+/// with: a dash or a slide must not carry a pawn up a face it cannot walk. The
+/// limit covers the speed carried out of one, on the ground in any state, so it
+/// needs no memory of the burst. The substrate alone moves a swimmer or a vault.
+fn hold_climb(
+    component: &mut PlayerMovementComponent,
+    grade: Grade,
+    state: MovementStateKind,
+    next: Option<MovementStateKind>,
+    dt: f32,
+) {
+    let any = |kind| state == kind || next == Some(kind);
+    if !component.is_grounded() || any(MovementStateKind::Swim) || any(MovementStateKind::Vault) {
+        return;
+    }
+    let bursting = any(MovementStateKind::Dash) || any(MovementStateKind::Slide);
+    let run = component.ground_params.speed.run;
+    let (run, bleeding) = if bursting {
+        (
+            run * component.life_speed_scale,
+            Some(component.ground_params.friction * dt),
+        )
+    } else {
+        (run, None)
+    };
+    component.velocity = grade.held_to_a_run(component.velocity, run, bleeding);
 }
 
 /// The ground mover carry moves a body with this tick: the vault target's
@@ -385,7 +415,7 @@ pub fn tick_with_immersion_and_armed(
     // The slope under the pawn, read once for the intent, which may not query
     // collision itself. The cast starts where mover carry will put the pawn,
     // since movers already stand at their tick-end poses.
-    let face = component
+    let slope = component
         .is_grounded()
         .then(|| {
             surface_follow::carrying_slope(
@@ -395,13 +425,22 @@ pub fn tick_with_immersion_and_armed(
                 component.cos_walkable,
             )
         })
-        .flatten();
+        .flatten()
+        .map(|face| Slope {
+            normal: face.normal,
+            grade: Grade::of(
+                &collision,
+                face,
+                &component.slopes,
+                component.ground_params.step_height,
+            ),
+        });
     let state_before_dispatch = component.movement_state.kind();
     let transition = dispatch_state_intent(
         component,
         input,
         jump_edges,
-        face,
+        slope,
         &resolved_environment,
         fluid_jump,
         dt,
@@ -410,6 +449,16 @@ pub fn tick_with_immersion_and_armed(
         carry_ground,
         &mut events,
     );
+
+    if let Some(grade) = slope.and_then(|slope| slope.grade) {
+        hold_climb(
+            component,
+            grade,
+            state_before_dispatch,
+            transition.as_ref().map(MovementState::kind),
+            dt,
+        );
+    }
 
     let resize_overlap = overlap_check::check_resize(
         collision.static_world,
@@ -582,6 +631,10 @@ mod body_spacing_tests;
 mod environment_tests;
 #[cfg(test)]
 mod friction_tests;
+#[cfg(test)]
+mod grade_burst_tests;
+#[cfg(test)]
+mod grade_tests;
 #[cfg(test)]
 mod mover_golden_trace_tests;
 #[cfg(test)]

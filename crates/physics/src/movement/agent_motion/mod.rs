@@ -522,7 +522,8 @@ fn slide(
         .then(|| {
             surface_follow::carrying_slope(collision, collision_shape, current_pos, COS_WALKABLE)
         })
-        .flatten();
+        .flatten()
+        .map(|face| face.normal);
     let mut falling = velocity.y;
     if velocity.y <= 0.0
         && let Some(lifted) = step_up(

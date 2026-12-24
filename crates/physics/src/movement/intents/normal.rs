@@ -5,6 +5,7 @@ use crate::collision::moving::CombinedCollisionWorld;
 use glam::{Vec2, Vec3};
 
 use crate::movement::carry::CarryRule;
+use crate::movement::grade::Slope;
 use crate::movement::substrate::{
     JumpEdges, ResizeAnchor, air_jump_ready, anchored_standup_clearance_probe, pm_accelerate,
     resize_capsule, wish_dir_from_input,
@@ -43,7 +44,7 @@ pub(crate) fn normal_intent(
     component: &mut PlayerMovementComponent,
     input: &MovementInput,
     jump_edges: JumpEdges,
-    face: Option<Vec3>,
+    slope: Option<Slope>,
     gravity: f32,
     dt: f32,
     collision: &CombinedCollisionWorld<'_>,
@@ -62,7 +63,7 @@ pub(crate) fn normal_intent(
     // raw `jump_pressed`. Consumes NO air-jump charge: a coyote/buffered jump is
     // a grounded jump. Sets `jump_spent` so coyote cannot re-arm this stretch.
     if jump_edges.grounded {
-        component.velocity.y = grounded_launch(component, face);
+        component.velocity.y = grounded_launch(component, slope);
         component.set_grounded(false);
         component.jump_spent = true;
         events.jumped = true;
@@ -96,7 +97,8 @@ pub(crate) fn normal_intent(
     // friction trims it (the slide gate below reads it).
     let arrival = component.velocity;
     if component.is_grounded() {
-        ground_locomotion(component, input_dir_3d, ground_speed, control, dt);
+        let grade = slope.and_then(|slope| slope.grade);
+        ground_locomotion(component, grade, input_dir_3d, ground_speed, control, dt);
     } else if input_dir_3d.length_squared() > 0.0 {
         // Blend toward facing only on forward/back input: strafing left/right
         // should not redirect the capsule toward the player's nose.

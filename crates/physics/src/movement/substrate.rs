@@ -169,7 +169,8 @@ pub(super) fn integrate_collision(
             .then(|| {
                 surface_follow::carrying_slope(collision, body, current_pos, component.cos_walkable)
             })
-            .flatten();
+            .flatten()
+            .map(|face| face.normal);
     if component.is_grounded()
         && let Some(lifted) =
             swept::step_up(collision, body, current_pos, horiz_vel, remaining_dt, step)

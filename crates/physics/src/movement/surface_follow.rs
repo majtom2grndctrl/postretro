@@ -20,8 +20,15 @@ const OVERHEAD_UP_DOT: f32 = -0.05;
 /// flat ground exactly what it is without following.
 const LEVEL_UP_DOT: f32 = 0.999_99;
 
-/// The walkable, sloped face carrying a capsule at `position`, by its normal.
-/// `None` on level ground or off the ground.
+/// A sloped face under a body: its normal, and the point below the centre.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Face {
+    pub(super) normal: Vec3,
+    pub(super) point: Vec3,
+}
+
+/// The walkable, sloped face carrying a capsule at `position`. `None` on level
+/// ground or off the ground.
 ///
 /// A ray under the centre, not the contact normal: a capsule touching a curb's
 /// edge reports a steep one, and following it would launch the body. It reads
@@ -32,7 +39,7 @@ pub(super) fn carrying_slope(
     capsule: CollisionCapsule,
     position: Vec3,
     cos_walkable: f32,
-) -> Option<Vec3> {
+) -> Option<Face> {
     // On a slope the round cap touches uphill of the centre, so the ray reaches
     // the face `radius / n.y` below the cap's centre.
     let reach = capsule.half_height + (capsule.radius + CARRY_GAP) / cos_walkable.max(0.1);
@@ -49,7 +56,10 @@ pub(super) fn carrying_slope(
         return None;
     }
     let gap = (hit.time_of_impact - capsule.half_height) * normal.y - capsule.radius;
-    (gap <= CARRY_GAP).then_some(normal)
+    (gap <= CARRY_GAP).then_some(Face {
+        normal,
+        point: position - Vec3::Y * hit.time_of_impact,
+    })
 }
 
 /// `velocity` turned to run along the face with `normal`: its horizontal part

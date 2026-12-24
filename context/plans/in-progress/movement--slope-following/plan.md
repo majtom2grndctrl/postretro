@@ -124,10 +124,10 @@ Phase one is 1–4, phase two 5–7, phase three 8–15. "Delegated" means one w
 | 3 | Stairs: sampled step-up and its contact-height limit; answer the narrow-tread question; re-record traces | integrating executor | 1 | done: `stair_tests.rs`, the enemy flights in `agent_steering/slope_tests.rs`, `vault_tests` sweeping every ledge height across the limit; the stair and step-up tracks held as task 1 left them |
 | 4 | Dev course map: ramps, stairs, curbs, crest, barrier wall, README and menu entry; floor above world height 0 | delegated, beside 2 or 3 | — | done: `slope-course.map` bakes in about 90 s cold with no leak or navmesh warning; every angle within 0.0002° of its sign, by script; its lighting and feel are the owner's to judge |
 | 5 | Descriptors: `slopes`, the shared entries, the NPC block, leftovers rejected, both parsers, generated types, dev content | delegated | 2 | done: `data_descriptors/tests/slopes.rs` in both languages, `npc_movement_tests.rs`, `movement_names_gate_tests.rs`, `sdk/type-tests/npc-movement.ts`, the re-blessed payload; one 0.05° tolerance on every slope comparison |
-| 6 | Player slopes: footing, scale, slip, only faces taller than a step | integrating executor | 3, 5 | |
-| 7 | Dashes and slides get no higher than a running start | delegated | 6 | |
+| 6 | Player slopes: footing, scale, slip, only faces taller than a step | integrating executor | 3, 5 | done: `grade_tests.rs`, the 60° mover ramp in `slope_tests.rs`, and the netcode courses past the climb angle and slipping |
+| 7 | Dashes and slides get no higher than a running start | delegated | 6 | done: `grade_burst_tests.rs`, and both bursts in the netcode courses |
 | 8 | NPC `movement` reaches the agent at spawn and on reload | delegated | 5 | |
-| 9 | Player reload at any world height: drop the height-0 refusal, keep the feet in place | integrating executor | — | host side done: `movement_capsule_tests.rs`; the client row follows |
+| 9 | Player reload at any world height: drop the height-0 refusal, keep the feet in place | integrating executor | — | done: `movement_capsule_tests.rs`, and the reload row in `predict_reconcile_harness_slopes.rs` |
 | 10 | Navmesh version 4 format, with versions 2 and 3 still loading | delegated, beside 6 | 5 | done: `level-format/src/navmesh.rs` and `prl.rs` tests, with a version 3 load |
 | 11 | Bake: record steepness, join along a face, ceiling 70 | delegated | 10 | done: `navmesh_bake/slope_tests.rs`; in a sweep of 5–70° ramps at 0.25 m cells and no radius, 3,500 of 3,500 join where 3,186 did. A mover's own face carries no steepness in the section, so routes treat it as level |
 | 12 | Enemy footing, scale, slip and stuck recovery | integrating executor | 6, 8 | |

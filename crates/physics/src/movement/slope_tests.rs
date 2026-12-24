@@ -22,13 +22,13 @@ pub(super) const ENV: EnvironmentView<'static> = EnvironmentView::level_only(-20
 /// Quarter turns and headings between them, so no result leans on an axis.
 pub(super) const HEADINGS_DEG: [f32; 5] = [0.0, 27.0, 90.0, 135.0, 211.0];
 
-/// The dev player's ground tuning, standing on anything up to 70 degrees.
+/// The dev player's ground tuning, climbing by the default slopes.
 pub(super) fn runner() -> PlayerMovementDescriptor {
     let mut desc = descriptor();
     desc.capsule.radius = 0.2;
     desc.ground.accel = 15.0;
     desc.ground.step_height = 0.5;
-    desc.shared.slopes = SlopeParams::footing_only(70.0);
+    desc.shared.slopes = SlopeParams::default();
     desc.air.jump_velocity = 6.86;
     desc.air.climb_jump_cap = 6.86;
     desc
@@ -241,7 +241,7 @@ fn running_off_a_downhill_edge_falls_from_rest() {
     panic!("the pawn never left the ramp, at {position}");
 }
 
-/// One mover, its deck a wide 30 degree ramp, sliding sideways and rising.
+/// One mover, its deck a wide ramp, sliding sideways and rising.
 struct CarriedRamp(MoverPose);
 
 const RAMP_MOVER: u32 = 7;
@@ -249,8 +249,8 @@ const RAMP_MOVER: u32 = 7;
 impl CarriedRamp {
     const DRIFT: Vec3 = Vec3::new(1.2, 0.6, 1.8);
 
-    fn collider() -> MoverCollider {
-        let rise = 20.0 * 30.0_f32.to_radians().tan();
+    fn collider(deg: f32) -> MoverCollider {
+        let rise = 20.0 * deg.to_radians().tan();
         let points = [
             Vec3::new(-20.0, -rise, -20.0),
             Vec3::new(20.0, rise, -20.0),
@@ -288,12 +288,19 @@ impl MoverPoseSource for CarriedRamp {
 fn a_ramp_carried_by_a_mover_climbs_as_a_static_one() {
     let desc = runner();
     let nothing = CollisionWorld::new();
-    let movers = [CarriedRamp::collider()];
-    for yaw in [0.0, 60.0, 180.0] {
+    let run = desc.ground.speed.run;
+    for (deg, yaw, share) in [
+        (30.0, 0.0, 1.0),
+        (30.0, 60.0, 1.0),
+        (30.0, 180.0, 1.0),
+        (60.0, 0.0, 9.0 / 19.0),
+        (60.0, 180.0, 1.0),
+    ] {
+        let movers = [CarriedRamp::collider(deg)];
         let input = push(uphill(yaw), true);
         let mut component = PlayerMovementComponent::from_descriptor(&desc);
         component.ground = GroundRef::Mover(RAMP_MOVER);
-        let mut position = Vec3::Y * rest_over(&desc, 30.0, 0.0);
+        let mut position = Vec3::Y * rest_over(&desc, deg, 0.0);
         for tick in 1..70 {
             let poses = CarriedRamp::at(tick);
             let world = CombinedCollisionWorld::new(&nothing, &movers, &poses);
@@ -303,15 +310,15 @@ fn a_ramp_carried_by_a_mover_climbs_as_a_static_one() {
             if tick >= 30 {
                 let held = speed(from, position);
                 assert!(
-                    (held - desc.ground.speed.run).abs() < 0.06,
-                    "heading {yaw}: {held} m/s over the deck at tick {tick}"
+                    (held - run * share).abs() < 0.1,
+                    "{deg} degrees, heading {yaw}: {held} m/s over the deck at tick {tick}"
                 );
             }
         }
     }
 }
 
-fn dashing(desc: &mut PlayerMovementDescriptor) {
+pub(super) fn dashing(desc: &mut PlayerMovementDescriptor) {
     desc.dash = Some(DashParams {
         boost_speed: NumberOrIr::Literal(46.0),
         momentum_retention: NumberOrIr::Literal(0.65),

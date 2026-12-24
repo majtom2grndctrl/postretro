@@ -9,10 +9,8 @@
 use postretro_ui::{UiText, UiTextShadow};
 
 use super::UiPass;
-use super::text_prepare_gate_test::text;
-use super::text_shadow_checkpoint::{
-    Bench, FORMAT, HUD_SIZE, SHADOW, VIEWPORT, WIDEST, ms, spread,
-};
+use super::text_shadow_checkpoint::{Bench, FORMAT, SHADOW, VIEWPORT, WIDEST, ms, spread};
+use super::text_test_fixtures::{HUD_SIZE, text};
 use super::tree::UiDrawData;
 
 const FRAMES: u32 = 300;

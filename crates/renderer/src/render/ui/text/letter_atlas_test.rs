@@ -8,11 +8,12 @@ use postretro_ui::UiText;
 
 use super::*;
 use crate::render::gpu_test_harness::{GpuCtx, Readback, gpu_or_skip, try_init_gpu_with_limits};
+use crate::render::ui::UiPass;
 use crate::render::ui::pipelines::ui_depth_stencil_state;
 use crate::render::ui::text::{shape_span, text_bounds};
-use crate::render::ui::text_prepare_gate_test::{Item, Rig, layer, text};
-use crate::render::ui::text_shadow_checkpoint::{HUD_SIZE, Screen};
-use crate::render::ui::text_shadow_test::assert_close;
+use crate::render::ui::text_test_fixtures::{
+    HUD_SIZE, Item, Rig, Screen, assert_close, layer, text,
+};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const VIEWPORT: [u32; 2] = [3840, 2160];
@@ -20,7 +21,7 @@ const PROBE: CustomGlyphId = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Start {
-    /// As the engine makes it.
+    /// The UI pass's own.
     Large,
     /// As glyphon makes it.
     Small,
@@ -42,10 +43,11 @@ impl<'a> Text<'a> {
         let depth = ui_depth_stencil_state(false);
         let cache = GlyphCache::new(device);
         let mut viewport = Viewport::new(device, &cache);
-        let mut atlas = match start {
-            Start::Large => new(device, queue, &cache, &viewport, FORMAT, depth.clone()),
-            Start::Small => TextAtlas::new(device, queue, &cache, FORMAT),
-        };
+        let mut atlas = TextAtlas::new(device, queue, &cache, FORMAT);
+        if start == Start::Large {
+            let mut pass = UiPass::new(device, queue, FORMAT);
+            std::mem::swap(&mut atlas, &mut pass.text_for_test().text_atlas);
+        }
         let [width, height] = VIEWPORT;
         viewport.update(queue, Resolution { width, height });
         Self {

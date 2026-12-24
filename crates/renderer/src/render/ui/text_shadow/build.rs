@@ -17,7 +17,7 @@ pub(super) const MASK_WGSL: &str = include_str!("../../../shaders/ui_text_shadow
 
 /// Outline distance in r, blur in g.
 pub(super) const MASK_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg8Unorm;
-/// The horizontal pass also carries the letter's own coverage.
+/// What the vertical pass needs of a row; the mask shader names each channel.
 const HORIZONTAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// Side of a scratch page, in texels. A frame with more new letters than one
@@ -353,6 +353,12 @@ impl MaskBuilder {
 
 #[cfg(test)]
 impl MaskBuilder {
+    /// Each tile's outline size and blur size, in texels.
+    pub(super) fn last_channel_sizes(&self) -> Vec<[[u32; 2]; 2]> {
+        let sizes = |tile: &GpuTile| [tile.outline_size, tile.blur_size];
+        self.tiles.iter().map(sizes).collect()
+    }
+
     /// What the last build handed the GPU: every page's coverage, and every
     /// tile's scratch and atlas origins, sizes and radii. The masks depend on
     /// nothing else.

@@ -196,6 +196,12 @@ impl ShadowAtlas {
         self.denied.len()
     }
 
+    /// Those of `denied` that no room would help.
+    pub(super) fn oversized(&self) -> usize {
+        let oversized = |id: &&MaskId| !self.could_ever_fit(**id);
+        self.denied.iter().filter(oversized).count()
+    }
+
     /// One more shadow on screen draws from the letter.
     pub(super) fn hold(&mut self, id: MaskId) {
         let letter = self.letter_mut(id);
@@ -358,12 +364,14 @@ impl ShadowAtlas {
         true
     }
 
-    /// Place each of `ids` that finds room, in order.
+    /// Place each of `ids` that finds room, in order. Only one that could take
+    /// the room may have the unused masks make way.
     fn place_each(&mut self, ids: &[MaskId], builds: &mut Vec<(MaskKey, Mask)>) {
         let mut evicted = false;
         for &id in ids {
-            let Some(size) = self.letter(id).tile_size() else {
-                continue;
+            let size = match self.letter(id).tile_size() {
+                Some(size) if self.could_ever_fit(id) => size,
+                _ => continue,
             };
             let mut tile = place(&mut self.packing, size);
             if tile.is_none() && !evicted {

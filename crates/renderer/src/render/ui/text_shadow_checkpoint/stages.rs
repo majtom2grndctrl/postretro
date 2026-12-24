@@ -9,10 +9,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use super::rig::{Bench, FORMAT, added, cores, ms, spread};
-use super::screens::{SHADOW, SIZE_NUDGE, Screen};
+use super::{SHADOW, SIZE_NUDGE};
 use crate::render::ui::UiPass;
-use crate::render::ui::text_prepare_gate_test::text;
 use crate::render::ui::text_shadow::Stage;
+use crate::render::ui::text_test_fixtures::{Screen, text};
 
 /// One frame by stage, in ms of the frame thread's wall time.
 struct StagedFrame {

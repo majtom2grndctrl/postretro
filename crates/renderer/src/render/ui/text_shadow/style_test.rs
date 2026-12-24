@@ -15,20 +15,13 @@ use postretro_ui::{UiText, UiTextShadow};
 
 use super::build::MASK_WGSL;
 use crate::render::gpu_test_harness::{Readback, gpu_or_skip};
-use crate::render::ui::text_prepare_gate_test::{Frame, Item, Rig, layer, pinned_atlas_rig, text};
-use crate::render::ui::text_shadow_test::{
-    BLACK, SHADOW, WHITE, assert_close, over, pixels, shade, shadowed,
+use crate::render::ui::text_test_fixtures::{
+    BLACK, Frame, Item, Rig, SHADOW, WHITE, assert_close, layer, over, pinned_atlas_rig, pixels,
+    shade, shadowed, styled, text,
 };
 use crate::render::ui::tree::UiDrawData;
 
 const SCALE_4K: f32 = 3.0;
-
-fn styled(text: UiText, shadow: UiTextShadow) -> UiText {
-    UiText {
-        shadow: Some(shadow),
-        ..text
-    }
-}
 
 /// Every limit the validator sets, at 4K.
 fn at_every_limit() -> UiTextShadow {
@@ -53,7 +46,7 @@ fn valid_frame(rig: &mut Rig, layers: &[UiDrawData], what: &str) -> Frame {
     frame
 }
 
-/// AC 11. The offset is wide enough that the blur lands clear of the letter.
+/// The offset is wide enough that the blur lands clear of the letter.
 #[test]
 fn offset_moves_the_blur_and_leaves_the_outline() {
     let Some(ctx) = gpu_or_skip("offset_moves_the_blur_and_leaves_the_outline") else {
@@ -104,7 +97,7 @@ fn offset_moves_the_blur_and_leaves_the_outline() {
     assert!(compared.iter().all(|&n| n > 50), "{compared:?}");
 }
 
-/// AC 12. The darkest any fully inked pixel turns, against the same fade with
+/// The darkest any fully inked pixel turns, against the same fade with
 /// no shadow, as a share of white.
 #[test]
 fn a_fading_letter_keeps_its_color_over_its_shadow() {
@@ -155,7 +148,7 @@ fn a_fading_letter_keeps_its_color_over_its_shadow() {
     }
 }
 
-/// AC 13 and O8. What the UI layer stores of the shadow alone: its alpha beside
+/// What the UI layer stores of the shadow alone: its alpha beside
 /// the letters, over a layer that starts empty.
 #[test]
 fn a_fade_lightens_its_shadow_at_every_step() {
@@ -217,9 +210,65 @@ fn a_fade_lightens_its_shadow_at_every_step() {
     }
 }
 
-/// The widest blur at the greatest strength, against a Gaussian worked out from
-/// the letter's own pixels. Its falloff climbs under two levels a pixel, so any
-/// larger step is a visible band.
+/// A letter's blur alone, at the greatest strength.
+struct Glow {
+    letter: Readback,
+    cast: Readback,
+    /// The letter's pixels and their coverage.
+    ink: Vec<(u32, u32, f32)>,
+    shadow: UiTextShadow,
+}
+
+impl Glow {
+    /// `rig` clears to transparent, and its target holds the whole blur.
+    fn new(rig: &mut Rig, content: &str, size: f32, blur: f32) -> Self {
+        let shadow = UiTextShadow {
+            color: [0.0, 0.0, 0.0, 1.0],
+            outline: 0.0,
+            blur,
+            offset: [0.0, 0.0],
+            strength: TextShadow::MAX_STRENGTH,
+        };
+        let mut draw = |shadow| {
+            let mut letter = text(content, [190.0, 170.0], size);
+            letter.shadow = shadow;
+            rig.frame(&[layer(vec![Item::Text(letter)])]).pixels
+        };
+        let letter = draw(None);
+        Self {
+            cast: draw(Some(shadow)),
+            ink: pixels(&letter)
+                .filter(|(_, _, p)| p[3] > 0)
+                .map(|(x, y, p)| (x, y, f32::from(p[3]) / 255.0))
+                .collect(),
+            letter,
+            shadow,
+        }
+    }
+
+    /// Whether the letter leaves the blur in view.
+    fn clear(&self, x: u32, y: u32) -> bool {
+        self.letter.at(x, y)[3] == 0
+    }
+
+    /// What a Gaussian over the letter's own pixels gives, in levels.
+    fn exact(&self, x: u32, y: u32) -> f32 {
+        let sigma = self.shadow.blur / 2.0;
+        let coverage: f32 = self
+            .ink
+            .iter()
+            .map(|&(ix, iy, a)| {
+                let (dx, dy) = (x as f32 - ix as f32, y as f32 - iy as f32);
+                a * (-(dx * dx + dy * dy) / (2.0 * sigma * sigma)).exp()
+            })
+            .sum();
+        let whole = 2.0 * std::f32::consts::PI * sigma * sigma;
+        255.0 * (coverage / whole * self.shadow.strength).min(1.0)
+    }
+}
+
+/// The widest blur's falloff climbs under two levels a pixel, so any larger
+/// step is a visible band.
 #[test]
 fn a_wide_strong_blur_falls_off_without_bands() {
     let Some(ctx) = gpu_or_skip("a_wide_strong_blur_falls_off_without_bands") else {
@@ -228,46 +277,19 @@ fn a_wide_strong_blur_falls_off_without_bands() {
     let mut rig = Rig::new(ctx);
     rig.size = [448, 448];
     rig.clear = wgpu::Color::TRANSPARENT;
-    let shadow = UiTextShadow {
-        color: [0.0, 0.0, 0.0, 1.0],
-        outline: 0.0,
-        offset: [0.0, 0.0],
-        ..at_every_limit()
-    };
     for content in ["I", "M"] {
-        let mut draw = |shadow| {
-            let mut letter = text(content, [190.0, 170.0], 96.0);
-            letter.shadow = shadow;
-            rig.frame(&[layer(vec![Item::Text(letter)])]).pixels
-        };
-        let letter = draw(None);
-        let cast = draw(Some(shadow));
-        let sigma = shadow.blur / 2.0;
-        let ink: Vec<(u32, u32, f32)> = pixels(&letter)
-            .filter(|(_, _, p)| p[3] > 0)
-            .map(|(x, y, p)| (x, y, f32::from(p[3]) / 255.0))
-            .collect();
-        let exact = |x: u32, y: u32| {
-            let coverage: f32 = ink
-                .iter()
-                .map(|&(ix, iy, a)| {
-                    let (dx, dy) = (x as f32 - ix as f32, y as f32 - iy as f32);
-                    a * (-(dx * dx + dy * dy) / (2.0 * sigma * sigma)).exp()
-                })
-                .sum();
-            let whole = 2.0 * std::f32::consts::PI * sigma * sigma;
-            255.0 * (coverage / whole * shadow.strength).min(1.0)
-        };
-        let clear = |x: u32, y: u32| letter.at(x, y)[3] == 0;
+        let glow = Glow::new(&mut rig, content, 96.0, TextShadow::MAX_BLUR * SCALE_4K);
         let (mut step, mut apart) = (0, 0.0_f32);
-        for (x, y, pixel) in pixels(&cast).filter(|&(x, y, _)| x > 0 && y > 0 && clear(x, y)) {
+        for (x, y, pixel) in
+            pixels(&glow.cast).filter(|&(x, y, _)| x > 0 && y > 0 && glow.clear(x, y))
+        {
             for (x, y) in [(x - 1, y), (x, y - 1)] {
-                if clear(x, y) {
-                    step = step.max(pixel[3].abs_diff(cast.at(x, y)[3]));
+                if glow.clear(x, y) {
+                    step = step.max(pixel[3].abs_diff(glow.cast.at(x, y)[3]));
                 }
             }
             if x % 3 == 0 && y % 3 == 0 {
-                apart = apart.max((f32::from(pixel[3]) - exact(x, y)).abs());
+                apart = apart.max((f32::from(pixel[3]) - glow.exact(x, y)).abs());
             }
         }
         assert!(step <= 2, "{content}: a step of {step} levels");
@@ -275,7 +297,36 @@ fn a_wide_strong_blur_falls_off_without_bands() {
     }
 }
 
-/// O6. A mask holds the letter on whole pixels, so a hard shadow between pixels
+/// A tighter blur climbs too fast for a step to tell. Its faint end shows
+/// rounding most: the greatest strength multiplies it by 4, and along a stem
+/// every row rounds alike. `limit` is the typical error there, in levels.
+#[test]
+fn the_faint_end_of_a_tight_strong_blur_is_smooth() {
+    let Some(ctx) = gpu_or_skip("the_faint_end_of_a_tight_strong_blur_is_smooth") else {
+        return;
+    };
+    let mut rig = Rig::new(ctx);
+    rig.size = [320, 384];
+    rig.clear = wgpu::Color::TRANSPARENT;
+    for (blur, limit) in [(8.0, 0.8), (24.0, 0.54)] {
+        let (mut squares, mut count) = (0.0, 0.0);
+        for step in 0..12 {
+            let glow = Glow::new(&mut rig, "I", 30.0 + 6.0 * step as f32, blur);
+            for (x, y, pixel) in pixels(&glow.cast).filter(|&(x, y, _)| glow.clear(x, y)) {
+                let exact = glow.exact(x, y);
+                if (0.5..16.0).contains(&exact) {
+                    squares += (f32::from(pixel[3]) - exact).powi(2);
+                    count += 1.0;
+                }
+            }
+        }
+        let typical = (squares / count).sqrt();
+        assert!(count > 1000.0, "blur {blur}: {count} faint pixels");
+        assert!(typical < limit, "blur {blur}: {typical:.2} levels off");
+    }
+}
+
+/// A mask holds the letter on whole pixels, so a hard shadow between pixels
 /// is filtered across, and must neither thin nor swell.
 #[test]
 fn a_hard_shadow_keeps_its_weight_between_pixels() {
@@ -303,56 +354,7 @@ fn a_hard_shadow_keeps_its_weight_between_pixels() {
     }
 }
 
-/// AC 14. The blur never touches the outline channel; strength 0 shows that
-/// channel alone.
-#[test]
-fn a_thin_outline_keeps_its_width_and_darkness_under_any_blur() {
-    let test = "a_thin_outline_keeps_its_width_and_darkness_under_any_blur";
-    let Some(ctx) = gpu_or_skip(test) else {
-        return;
-    };
-    let mut rig = Rig::new(ctx);
-    for size in [18.0, 24.0, 40.0] {
-        for quarter in 0..4 {
-            let x = 100.0 + quarter as f32 / 4.0;
-            let mut draw = |blur, strength| {
-                let shadow = UiTextShadow {
-                    blur,
-                    strength,
-                    ..SHADOW
-                };
-                let letter = styled(text("I", [x, 70.0], size), shadow);
-                rig.frame(&[over(WHITE, [letter])]).pixels
-            };
-            let alone = draw(0.0, 0.0);
-            let row = 70 + (size * 0.6) as u32;
-            // Both sides of one row through the stem, in px of solid shadow.
-            let width = |rb: &Readback| {
-                let across: f64 = (0..rb.width).map(|x| shade(rb.at(x, row))).sum();
-                across / 2.0 / f64::from(SHADOW.color[3])
-            };
-            let darkest = |rb: &Readback| {
-                let across = (0..rb.width).map(|x| shade(rb.at(x, row)));
-                across.fold(0.0, f64::max)
-            };
-            let what = format!("{size} px at {x}");
-            let one_px = width(&alone);
-            assert!((0.85..=1.25).contains(&one_px), "{what}: {one_px:.2} px");
-            let dark = darkest(&alone);
-            assert!(dark > 0.55, "{what}: {dark:.2}");
-            for blur in [4.0, 32.0] {
-                assert_close(&draw(blur, 0.0), &alone, 1, &what);
-                let whole = darkest(&draw(blur, SHADOW.strength));
-                assert!(
-                    (whole - dark).abs() < 0.02,
-                    "{what}, blur {blur}: {whole:.2}"
-                );
-            }
-        }
-    }
-}
-
-/// AC 23 and O7: alone, then together on one frame, each beside ordinary
+/// Each alone, then together on one frame, each beside ordinary
 /// shadowed text that must not notice.
 #[test]
 fn styles_and_letters_with_parts_missing_leave_their_neighbors_alone() {
@@ -563,7 +565,7 @@ fn a_shadow_that_can_show_nothing_draws_as_none() {
     }
 }
 
-/// AC 27. The mask shader reads its source only in loops over the two radii,
+/// The mask shader reads its source only in loops over the two radii,
 /// which the vertex stage cuts to the constants the sample cap is asserted on.
 #[test]
 fn the_mask_shaders_loops_stop_at_the_sample_caps_radii() {
@@ -593,7 +595,7 @@ fn the_mask_shaders_loops_stop_at_the_sample_caps_radii() {
     );
 }
 
-/// AC 28. The largest title the dev mod draws, at 4K.
+/// The largest title the dev mod draws, at 4K.
 #[test]
 fn a_shadow_at_every_limit_draws_or_falls_back() {
     let test = "a_shadow_at_every_limit_draws_or_falls_back";

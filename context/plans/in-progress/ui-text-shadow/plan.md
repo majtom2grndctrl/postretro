@@ -127,7 +127,15 @@ At 95% about 2,000 different shadowed letters are on screen at once. No remedy b
 
 ## Review panel
 
-Eight reviewers read the branch at `bb3347852`: six depth lenses (frame encode, worker hand-over, atlas policy, mask math, theme to renderer, authored surface) and two breadth passes. No must-fix finding. Fixes in progress, renderer and authored surface separately.
+Eight reviewers read the branch at `bb3347852`: six depth lenses (frame encode, worker hand-over, atlas policy, mask math, theme to renderer, authored surface) and two breadth passes. No must-fix finding. All fixed:
+
+- Authored surface: TypeScript, Luau and docs mismatches. A misspelled field on a theme's shadow still type-checks; the docs say so.
+- Outlines came out thicker above and below a letter than beside it, by up to 0.74 px at outline 8 and 1.63 px at 24. Now within 0.04 and 0.36. A gently sloping top can still be up to about 0.5 px thick at wide outlines.
+- The horizontal blur pass now stores square roots too; the faint end of medium blurs steps less.
+- A letter larger than the atlas no longer evicts cached masks or hides a later shortage warning.
+- Weak tests now fail when the rule they name is undone. The UI text tests share `render/ui/text_test_fixtures.rs`.
+
+The fixes add no measurable cost on the software adapter.
 
 At landing, `ui.md` §2 needs more than its status line: the token categories, the required set, the unknown-token bullet and the `defineTheme` groups all omit text shadows.
 

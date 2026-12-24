@@ -15,10 +15,10 @@ use glyphon::{CacheKey, SubpixelBin, SwashCache};
 use postretro_ui::UiTextShadow;
 use postretro_ui::text::FontSystem;
 
-use super::screens::{HUD_SIZE, LETTER_COUNT, LETTERS, SIZE_NUDGE, VIEWPORT};
+use super::{LETTER_COUNT, SIZE_NUDGE, VIEWPORT};
 use crate::render::gpu_test_harness::{GpuCtx, gpu_or_skip, try_init_gpu_with_features};
 use crate::render::ui::text::shape_span;
-use crate::render::ui::text_prepare_gate_test::{Item, layer, text};
+use crate::render::ui::text_test_fixtures::{HUD_SIZE, Item, LETTERS, layer, text};
 use crate::render::ui::tree::UiDrawData;
 use crate::render::ui::{UiComposition, UiImageRegistry, UiPass, UiPassTimestamps, UiText};
 use crate::render::uploads::UploadQueue;

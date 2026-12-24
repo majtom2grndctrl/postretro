@@ -5,9 +5,9 @@
 //! has seen a letter; a fresh pass every few rounds keeps the shadow atlas
 //! from filling, and warms its pipelines before it is sampled.
 //!
-//! `rig` times a frame, and `screens` holds what it draws. `scenarios` and
-//! `stages` hold two more measurements, and `text_shadow_limit_checkpoint` a
-//! fourth, a screen near the shadow atlas's limit.
+//! `rig` times a frame. `scenarios` and `stages` hold two more measurements,
+//! and `text_shadow_limit_checkpoint` a fourth, a screen near the shadow
+//! atlas's limit.
 //!
 //! Run all four: cargo test --release -p postretro-renderer --lib text_shadow_ \
 //!        -- --ignored --nocapture --test-threads=1
@@ -18,17 +18,36 @@
 
 mod rig;
 mod scenarios;
-mod screens;
 mod stages;
 
 use glyphon::SwashCache;
+use postretro_ui::UiTextShadow;
 
 use self::rig::{median_added, report};
-use self::screens::LETTER_COUNT;
 use super::UiPass;
 
 pub(super) use self::rig::{Bench, FORMAT, Sample, ms, spread};
-pub(super) use self::screens::{HUD_SIZE, SHADOW, Screen, VIEWPORT, WIDEST};
+
+pub(super) const VIEWPORT: [u32; 2] = [3840, 2160];
+const LETTER_COUNT: u32 = 40;
+const SIZE_NUDGE: f32 = 0.005;
+/// The default style at 4K's UI scale of 3.
+pub(super) const SHADOW: UiTextShadow = UiTextShadow {
+    color: [0.0, 0.0, 0.0, 0.9],
+    outline: 3.0,
+    blur: 12.0,
+    offset: [0.0, 0.0],
+    strength: 1.6,
+};
+
+/// The widest style the limits allow, at 4K's UI scale of 3.
+pub(super) const WIDEST: UiTextShadow = UiTextShadow {
+    color: [0.0, 0.0, 0.0, 0.9],
+    outline: 24.0,
+    blur: 96.0,
+    offset: [0.0, 0.0],
+    strength: 4.0,
+};
 
 const PASSES: usize = 6;
 const WARMUP_ROUNDS: usize = 3;

@@ -122,7 +122,6 @@ mod tests {
     use super::*;
     use postretro_ui::text::{FaceRequest, UI_FONT_FAMILY};
 
-    /// AC 12.
     #[test]
     fn shadow_opacity_is_the_texts_opacity_cubed() {
         let shadow = UiTextShadow {

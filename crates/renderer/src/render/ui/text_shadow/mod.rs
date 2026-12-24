@@ -10,6 +10,8 @@ mod letters;
 mod mask_plan;
 mod new_letters;
 #[cfg(test)]
+mod outline_test;
+#[cfg(test)]
 mod pressure_test;
 mod probe;
 mod raster;
@@ -43,14 +45,38 @@ use super::text::TextPrepareStats;
 use crate::render::uploads::UploadQueue;
 use crate::render::{GpuBuffer, GpuDevice};
 
-/// Encodes with room for every shadow before a new shortage warns again. A
-/// screen that hovers at the atlas's limit stays one shortage.
+/// Encodes without a shortage before a new one warns again. A screen that
+/// hovers at the atlas's limit stays one shortage.
 const SHORTAGE_COOLDOWN: u32 = 120;
 
-/// One encode runs, in order: `gather_span` for each changed span,
-/// `start_letters`, glyphon's prepare, `finish_letters`, `hold_span` or
-/// `release_span` for each span that came, changed or went, `settle`,
-/// `place_span`, and `build_masks`.
+/// Encodes since a shortage last held.
+struct Shortage(u32);
+
+impl Shortage {
+    fn new() -> Self {
+        Self(SHORTAGE_COOLDOWN)
+    }
+
+    /// Count one encode. Returns whether a new shortage starts with it.
+    fn starts(&mut self, short: bool) -> bool {
+        if !short {
+            self.0 = self.0.saturating_add(1);
+            return false;
+        }
+        std::mem::take(&mut self.0) >= SHORTAGE_COOLDOWN
+    }
+}
+
+/// One encode runs, in order:
+/// - `gather_span` for each span that shapes, `start_letters`, and glyphon's
+///   prepare;
+/// - `gather_span` for a span that failed before and now prepared unshaped,
+///   then `finish_letters`;
+/// - `release_span` and `hold_span` for each span that went, came or changed,
+///   then `settle`;
+/// - `place_span` for each of those, or for every span if `settle` says so,
+///   which `gather_span` walks first unless this encode already has;
+/// - `build_masks`.
 pub(super) struct TextShadows {
     atlas: ShadowAtlas,
     new_letters: NewLetters,
@@ -68,8 +94,11 @@ pub(super) struct TextShadows {
     builds: Vec<(usize, Mask)>,
     /// Reused while placing one span.
     instances: Vec<ShadowInstance>,
-    /// Encodes since some letter last lacked room for its shadow.
-    encodes_with_room: u32,
+    /// Of room, for letters the atlas could hold.
+    crowded: Shortage,
+    /// Of an atlas large enough for a letter on screen. Apart from `crowded`,
+    /// so that such a letter hides no later warning.
+    oversized: Shortage,
     pub(super) probe: Probe,
     #[cfg(test)]
     spans_walked: usize,
@@ -95,7 +124,8 @@ impl TextShadows {
             released: Vec::new(),
             builds: Vec::new(),
             instances: Vec::new(),
-            encodes_with_room: SHORTAGE_COOLDOWN,
+            crowded: Shortage::new(),
+            oversized: Shortage::new(),
             probe: Probe::default(),
             #[cfg(test)]
             spans_walked: 0,
@@ -166,11 +196,9 @@ impl TextShadows {
 
     fn warn_of_shortage(&mut self) {
         let denied = self.atlas.denied();
-        if denied == 0 {
-            self.encodes_with_room = self.encodes_with_room.saturating_add(1);
-            return;
-        }
-        if std::mem::take(&mut self.encodes_with_room) >= SHORTAGE_COOLDOWN {
+        let oversized = self.atlas.oversized();
+        let crowded_starts = self.crowded.starts(denied > oversized);
+        if self.oversized.starts(oversized > 0) || crowded_starts {
             let size = self.atlas.size();
             log::warn!(
                 "[Renderer] text shadows on screen outgrow their {size}x{size} atlas; \
@@ -275,6 +303,12 @@ impl TextShadows {
 
     pub(super) fn effort_for_test(&self) -> Effort {
         self.atlas.effort
+    }
+
+    /// Where each letter of a span has its mask.
+    pub(super) fn origins_for_test(&self, shadows: &SpanShadows) -> Vec<Option<[u32; 2]>> {
+        let origin = |&id| self.atlas.mask(id).map(|mask| mask.origin);
+        shadows.held.iter().map(origin).collect()
     }
 
     /// Spans whose letters were walked since the pass was made.

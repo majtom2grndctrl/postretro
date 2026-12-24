@@ -1,6 +1,7 @@
 // Headless tests for drawing shadow letters off the frame thread: who draws a
 // letter never shows, and the frame never depends on the worker. A handshake,
-// never timing, fixes how far the worker is when the frame thread goes on.
+// never timing, fixes how far the worker is when the frame thread goes on. One
+// test lets both threads run free, and asserts nothing of who drew what.
 // See: context/lib/ui.md §5
 
 use std::path::Path;
@@ -13,8 +14,9 @@ use postretro_ui::{UiText, UiTextShadow};
 
 use super::worker::RasterWorker;
 use crate::render::gpu_test_harness::gpu_or_skip;
-use crate::render::ui::text_prepare_gate_test::{Item, Rig, layer, pinned_atlas_rig, text};
-use crate::render::ui::text_shadow_test::{SHADOW, WHITE, assert_close, darkest, over, shadowed};
+use crate::render::ui::text_test_fixtures::{
+    Item, Rig, SHADOW, WHITE, assert_close, darkest, layer, over, pinned_atlas_rig, shadowed, text,
+};
 
 fn worker(rig: &mut Rig) -> &mut RasterWorker {
     rig.text().shadows_for_test().new_letters.worker_mut()
@@ -123,6 +125,38 @@ fn who_draws_a_letter_changes_neither_its_mask_nor_its_place() {
         // Dropping the pass waits for no worker, a stuck one included.
         drop(rig);
         drop(release);
+    }
+}
+
+#[test]
+fn a_batch_the_two_threads_share_draws_as_the_frame_thread_alone_does() {
+    let test = "a_batch_the_two_threads_share_draws_as_the_frame_thread_alone_does";
+    let (Some(shared), Some(alone)) = (gpu_or_skip(test), gpu_or_skip(test)) else {
+        return;
+    };
+    let (mut shared, mut alone) = (Rig::new(shared), Rig::new(alone));
+    use_worker(&mut shared, true);
+    use_worker(&mut alone, false);
+    for batch in 0..40 {
+        // Every size makes all of these letters new.
+        let size = 14.0 + 0.25 * batch as f32;
+        let row = |content, y| UiText {
+            shadow: Some(SHADOW),
+            ..text(content, [6.0, y], size)
+        };
+        let layers = [over(
+            WHITE,
+            [row("ABCDEFGHIJKLM", 20.0), row("nopqrstuvwxyz", 60.0)],
+        )];
+        let [together, inline] = [&mut shared, &mut alone].map(|rig| {
+            let pixels = rig.frame(&layers).pixels;
+            let (coverage, tiles) = rig.text().shadows_for_test().builder.last_build();
+            (coverage.to_vec(), tiles.to_vec(), pixels)
+        });
+        assert_eq!(tally(&mut shared).0, batch + 1, "one batch a frame");
+        assert!(together.0 == inline.0, "batch {batch}: coverage");
+        assert!(together.1 == inline.1, "batch {batch}: tiles");
+        assert_close(&together.2, &inline.2, 0, "pixels");
     }
 }
 

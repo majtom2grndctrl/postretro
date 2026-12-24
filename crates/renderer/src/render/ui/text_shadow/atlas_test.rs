@@ -108,7 +108,7 @@ impl Screen {
             shown.any(|(g, size)| g == glyph && size.iter().any(|&n| n > limit))
         };
         if !bare.iter().all(oversized) {
-            // O9: whoever stays keeps its mask where it was, or goes on without.
+            // Whoever stays keeps its mask where it was, or goes on without.
             for (glyph, origin) in &after {
                 let kept = before.get(glyph).is_none_or(|held| held == origin);
                 assert!(kept, "glyph {glyph} went from {:?}", before[glyph]);
@@ -138,7 +138,7 @@ impl Screen {
         }
     }
 
-    /// O2: every texel of every live mask is the one its build wrote.
+    /// Every texel of every live mask is the one its build wrote.
     fn assert_live_masks_are_whole(&self) {
         let size = self.atlas.size;
         for id in self.texts.values().flat_map(|(_, held)| held) {
@@ -165,22 +165,26 @@ impl Screen {
             .collect()
     }
 
-    /// Whether the letters on screen fit an empty atlas tallest first, those
-    /// that never could aside.
-    fn packs_afresh(&self) -> bool {
+    /// Whether the letters on screen fit an empty atlas, those that never could
+    /// aside: tallest first, and widest first.
+    fn packs_afresh(&self) -> [bool; 2] {
         let live: HashMap<u16, [u32; 2]> = self
             .texts
             .values()
             .flat_map(|(glyphs, _)| glyphs)
-            .map(|&(glyph, [width, height])| (glyph, [height + 2, width + 2]))
-            .filter(|(_, size)| size[1] > 2 && size.iter().all(|&n| n <= self.atlas.size))
+            .filter(|(_, [width, _])| *width > 0)
+            .map(|&(glyph, [width, height])| (glyph, [width + 2, height + 2]))
+            .filter(|(_, size)| size.iter().all(|&n| n <= self.atlas.size))
             .collect();
-        let mut sizes: Vec<[u32; 2]> = live.into_values().collect();
-        sizes.sort_unstable_by_key(|&size| Reverse(size));
-        let mut packing = new_packing(self.atlas.size);
-        sizes
-            .iter()
-            .all(|&[height, width]| place(&mut packing, [width, height]).is_some())
+        // By height and then width, and the other way round.
+        [1, 0].map(|first| {
+            let mut sizes: Vec<[u32; 2]> = live.values().copied().collect();
+            sizes.sort_unstable_by_key(|size| Reverse([size[first], size[1 - first]]));
+            let mut packing = new_packing(self.atlas.size);
+            sizes
+                .iter()
+                .all(|&size| place(&mut packing, size).is_some())
+        })
     }
 }
 
@@ -261,7 +265,6 @@ fn live_masks_move_only_when_the_free_room_is_in_pieces() {
     );
 }
 
-/// O1, O9.
 #[test]
 fn a_shortage_holds_still_until_the_live_set_fits() {
     let mut screen = Screen::new(128);
@@ -296,8 +299,7 @@ fn a_shortage_holds_still_until_the_live_set_fits() {
     assert_eq!(step.effort.repacks, 0);
 }
 
-/// O1 where one letter alone exceeds the atlas: it never fits, so the others
-/// fit without it.
+/// It never fits, so the others fit without it.
 #[test]
 fn a_letter_larger_than_the_atlas_keeps_no_other_from_its_shadow() {
     let mut screen = Screen::new(128);
@@ -310,6 +312,16 @@ fn a_letter_larger_than_the_atlas_keeps_no_other_from_its_shadow() {
     assert_eq!(step.bare, [500].into(), "the rest fit again");
     let step = screen.show(&[("counter", vec![(0, QUARTER)])]);
     assert_eq!(step.effort, Effort::default(), "and nothing waits");
+
+    // Nor does it push out the masks of a text that may return.
+    let mut screen = Screen::new(128);
+    screen.show(&[("menu", letters(0, 4, QUARTER))]);
+    screen.show(&[("text", letters(100, 12, QUARTER))]);
+    screen.show(&[("excess", letters(200, 5, QUARTER))]);
+    screen.show(&[("menu", vec![])]);
+    let huge = screen.show(&[("huge", vec![(500, [200, 20])])]);
+    assert!(huge.bare.len() > 1, "others lack room as well");
+    assert_eq!(huge.effort.evictions, 0);
 
     // The largest letter that does fit takes the whole atlas.
     let mut screen = Screen::new(128);
@@ -347,6 +359,7 @@ fn random_screens_lose_shadows_only_when_they_cannot_fit() {
     };
     let mut screen = Screen::new(128);
     let (mut short, mut whole, mut repacks) = (0, 0, 0);
+    let mut only_widest_first = 0;
     for step in 0..6000 {
         let mut changes = Vec::new();
         for name in NAMES {
@@ -371,13 +384,16 @@ fn random_screens_lose_shadows_only_when_they_cannot_fit() {
         let shown = screen.show(&changes);
         repacks += shown.effort.repacks;
         let bare = shown.bare.iter().filter(|&&glyph| glyph != 1).count();
+        let packs = screen.packs_afresh();
+        only_widest_first += usize::from(packs == [false, true]);
         if bare > 0 {
             short += 1;
-            assert!(!screen.packs_afresh(), "step {step}: {bare} bare");
+            assert_eq!(packs, [false; 2], "step {step}: {bare} bare");
         } else {
             whole += 1;
         }
     }
     assert!(short > 100 && whole > 100, "{short} short, {whole} whole");
     assert!(repacks > 20, "{repacks} repacks");
+    assert!(only_widest_first > 0, "tallest first always did");
 }

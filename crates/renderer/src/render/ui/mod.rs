@@ -1,9 +1,9 @@
 // UI render pass: hand-rolled instanced quad / 9-slice pipeline for panels and
 // images. One instance per panel/image carries (rect, UV rect, color, 9-slice
 // margin, painter depth); the vertex stage expands each instance into 9 regions.
-// All wgpu lives here per renderer-owns-GPU. Shaped text is glyphon's own
-// pipeline, owned by the `text` submodule and recorded into this same pass at
-// its paint-stream position, with matching painter depths.
+// All wgpu lives here per renderer-owns-GPU. Text and its shadows have their
+// own pipelines, owned by the `text` submodule and recorded into this same pass
+// at their paint-stream position, with matching painter depths.
 // See: context/lib/ui.md §5
 
 use crate::render::gpu_create::GpuCreate;
@@ -19,8 +19,8 @@ use postretro_ui::text::FontSystem;
 pub(crate) use self::text::TextPrepareStats;
 use self::text::{TextSpan, UiTextRenderer};
 
-/// glyphon shaped-text half of the pass: embedded font, glyph atlas, and the
-/// retained per-span renderers with their change-gated prepare. Text spans
+/// The text half of the pass: glyphon's letter atlas, the retained per-span
+/// renderers with their change-gated prepare, and the shadows. Text spans
 /// record into this same render pass at their retained paint-stream positions.
 pub(crate) mod text;
 
@@ -74,13 +74,17 @@ mod tree_background_gpu_test;
 #[cfg(test)]
 mod text_prepare_gate_test;
 
+/// Builders and pixel comparisons the UI text tests and measurements share.
+#[cfg(test)]
+mod text_test_fixtures;
+
 /// Shadow cost measurements at 4K: the checkpoint, the finished screens and
 /// the stages. Ignored by default.
 #[cfg(test)]
 mod text_shadow_checkpoint;
 #[cfg(test)]
 mod text_shadow_limit_checkpoint;
-/// Headless pixels and counters for text shadows, on the gate test's rig.
+/// Headless pixels and counters for text shadows.
 #[cfg(test)]
 mod text_shadow_test;
 
@@ -192,8 +196,8 @@ pub(crate) struct UiPass {
     image_bind_group_layout: wgpu::BindGroupLayout,
     image_sampler: wgpu::Sampler,
 
-    /// glyphon shaped-text half of the pass. Owns its pipeline, atlas, and
-    /// per-span draw recorders. See `text`.
+    /// The text half of the pass. Owns the letters' and shadows' pipelines and
+    /// atlases, and the per-span draw recorders. See `text`.
     text: UiTextRenderer,
 
     /// Private depth target for the UI pass. It is cleared every encode and only
@@ -353,7 +357,7 @@ impl UiPass {
             ],
         });
 
-        // glyphon shaped-text state — its own pipeline/atlas, constructed here
+        // Letters and shadows — their own pipelines and atlases, constructed here
         // so `TextAtlas` builds in `Renderer::new` rather than on the first
         // shaped frame. The CPU `FontSystem` is session-owned.
         let text = UiTextRenderer::new(

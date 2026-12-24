@@ -1,6 +1,6 @@
-//! `text_shadow_scenarios`: the brief's finished-cost screens, settled frames
-//! and moving damage numbers, shadow on and off, and the memory the shadows
-//! hold after them.
+//! `text_shadow_scenarios`: the first frame of 40, 1,000 and 300 distinct
+//! letters, settled frames and moving damage numbers, shadow on and off, and
+//! the memory the shadows hold after them.
 //!
 //! See: context/lib/rendering_pipeline.md §12
 
@@ -8,10 +8,10 @@ use postretro_memory::RowState;
 use postretro_ui::UiTextShadow;
 
 use super::rig::{Bench, FORMAT, Sample, median_added, ms, report};
-use super::screens::{HUD_SIZE, SHADOW, SIZE_NUDGE, Screen, WIDEST};
-use super::{PASSES, WARMUP_ROUNDS};
+use super::{PASSES, SHADOW, SIZE_NUDGE, WARMUP_ROUNDS, WIDEST};
 use crate::render::ui::UiPass;
 use crate::render::ui::text::UiTextRenderer;
+use crate::render::ui::text_test_fixtures::{HUD_SIZE, Screen};
 
 fn line_out(bench: &Bench, name: &str, on: &[Sample], off: &[Sample], built: &[u32]) {
     let mut built = built.to_vec();

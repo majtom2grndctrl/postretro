@@ -79,7 +79,8 @@ fn load(in: VsOut, texel: vec2<i32>, size: vec2<i32>) -> vec4<f32> {
     return textureLoad(source, in.source_origin + texel, 0);
 }
 
-fn blurred(in: VsOut, texel: vec2<i32>, axis: vec2<i32>) -> f32 {
+// `rooted`: the source holds square roots of coverage.
+fn blurred(in: VsOut, texel: vec2<i32>, axis: vec2<i32>, rooted: bool) -> f32 {
     if (!inside(texel, in.blur_size)) {
         return 0.0;
     }
@@ -88,7 +89,8 @@ fn blurred(in: VsOut, texel: vec2<i32>, axis: vec2<i32>) -> f32 {
     var weights = 0.0;
     for (var i = -in.radii.y; i <= in.radii.y; i++) {
         let weight = exp(f32(i * i) * falloff);
-        sum += weight * load(in, texel + axis * i, in.blur_size).g;
+        let stored = load(in, texel + axis * i, in.blur_size).g;
+        sum += weight * select(stored, stored * stored, rooted);
         weights += weight;
     }
     return sum / weights;
@@ -98,23 +100,35 @@ fn blurred(in: VsOut, texel: vec2<i32>, axis: vec2<i32>) -> f32 {
 // texel the letter covers by `a` puts that edge `1 - a` away from its centre.
 
 // r: distance to the nearest ink in another column of this row, as
-// `1 - distance / far`. b: this texel's own coverage. Kept apart because the
-// vertical pass measures straight up and down from the texel's own coverage;
-// folding it into r would thicken horizontal edges.
+// `1 - distance / far`. a: the most coverage in that column and the two beside
+// it. b: this texel's own coverage.
+// A partly covered texel does not say which way its edge faces. Beside a stem,
+// the next column is solid and the edge faces sideways, as r has it. Where a
+// flat top crosses the row, every column has the same coverage, and the
+// vertical pass measures up from it.
 @fragment
 fn fs_horizontal(in: VsOut) -> @location(0) vec4<f32> {
     let texel = vec2<i32>(floor(in.position.xy)) - in.target_origin;
-    var out = vec4<f32>(0.0, blurred(in, texel, vec2<i32>(1, 0)), 0.0, 1.0);
+    var out = vec4<f32>(0.0, sqrt(blurred(in, texel, vec2<i32>(1, 0), false)), 0.0, 0.0);
     if (inside(texel, in.outline_size)) {
         let far = f32(in.radii.x + 1);
         var nearest = far;
+        var nearest_column = in.radii.x;
+        var before = 0.0;
         for (var i = -in.radii.x; i <= in.radii.x; i++) {
             let ink = load(in, texel + vec2<i32>(i, 0), in.outline_size).r;
+            let distance = f32(abs(i)) + 1.0 - ink;
             if (i == 0) {
                 out.b = ink;
-            } else if (ink > 0.0) {
-                nearest = min(nearest, f32(abs(i)) + 1.0 - ink);
             }
+            if (i != 0 && ink > 0.0 && distance < nearest) {
+                nearest = distance;
+                nearest_column = i;
+                out.a = max(before, ink);
+            } else if (i == nearest_column + 1) {
+                out.a = max(out.a, ink);
+            }
+            before = ink;
         }
         out.r = 1.0 - nearest / far;
     }
@@ -124,7 +138,7 @@ fn fs_horizontal(in: VsOut) -> @location(0) vec4<f32> {
 @fragment
 fn fs_vertical(in: VsOut) -> @location(0) vec2<f32> {
     let texel = vec2<i32>(floor(in.position.xy)) - in.target_origin;
-    var out = vec2<f32>(0.0, sqrt(blurred(in, texel, vec2<i32>(0, 1))));
+    var out = vec2<f32>(0.0, sqrt(blurred(in, texel, vec2<i32>(0, 1), true)));
     if (inside(texel, in.outline_size)) {
         let far = f32(in.radii.x + 1);
         var nearest = far;
@@ -134,7 +148,8 @@ fn fs_vertical(in: VsOut) -> @location(0) vec2<f32> {
                 nearest = min(nearest, f32(abs(i)) + 1.0 - row.b);
             }
             if (row.r > 0.0) {
-                nearest = min(nearest, length(vec2<f32>((1.0 - row.r) * far, f32(i))));
+                let aside = length(vec2<f32>((1.0 - row.r) * far, f32(i)));
+                nearest = min(nearest, max(aside, f32(abs(i)) + 1.0 - row.a));
             }
         }
         out.r = 1.0 - nearest / far;

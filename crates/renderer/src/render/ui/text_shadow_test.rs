@@ -1,8 +1,7 @@
 // Headless pixel and counter tests for text shadows: what a shadow darkens,
 // what it leaves alone, and which frames build masks or upload.
 //
-// Positions, sizes and shadow lengths are device pixels, as in
-// `text_prepare_gate_test`.
+// Positions, sizes and shadow lengths are device pixels.
 //
 // See: context/lib/ui.md §5
 
@@ -10,52 +9,13 @@ use postretro_ui::UiTextShadow;
 use postretro_ui::descriptor::FontWeight;
 
 use super::text::TEXT_RECLAIM_CADENCE;
-use super::text_prepare_gate_test::{H, Item, Rig, W, layer, pinned_atlas_rig, text};
-use super::tree::UiDrawData;
+use super::text_test_fixtures::{
+    BLACK, H, Item, Rig, SHADOW, SIZE, W, WHITE, assert_close, count_where, darkest, layer, over,
+    pinned_atlas_rig, pixels, shade, shadowed, text,
+};
 use super::{TextPrepareStats, UiText};
 use crate::render::gpu_test_harness::{Readback, gpu_or_skip};
 
-pub(super) const SHADOW: UiTextShadow = UiTextShadow {
-    color: [0.0, 0.0, 0.0, 0.9],
-    outline: 1.0,
-    blur: 4.0,
-    offset: [0.0, 0.0],
-    strength: 1.6,
-};
-pub(super) const WHITE: [f32; 4] = [1.0; 4];
-pub(super) const BLACK: [u8; 4] = [0, 0, 0, 255];
-const SIZE: f32 = 24.0;
-
-pub(super) fn shadowed(content: &str, x: f32, y: f32) -> UiText {
-    UiText {
-        shadow: Some(SHADOW),
-        ..text(content, [x, y], SIZE)
-    }
-}
-
-/// `texts` in one run over a panel that covers the target.
-pub(super) fn over(color: [f32; 4], texts: impl IntoIterator<Item = UiText>) -> UiDrawData {
-    let mut items = vec![Item::Panel([0.0, 0.0, 256.0, 256.0], color)];
-    items.extend(texts.into_iter().map(Item::Text));
-    layer(items)
-}
-
-pub(super) fn pixels(rb: &Readback) -> impl Iterator<Item = (u32, u32, [u8; 4])> + '_ {
-    (0..rb.height).flat_map(move |y| (0..rb.width).map(move |x| (x, y, rb.at(x, y))))
-}
-
-pub(super) fn darkest(rb: &Readback) -> u8 {
-    pixels(rb)
-        .map(|(_, _, p)| p[0])
-        .min()
-        .expect("a target has pixels")
-}
-
-fn count_where(rb: &Readback, keep: impl Fn(u32, u32, [u8; 4]) -> bool) -> usize {
-    pixels(rb).filter(|&(x, y, p)| keep(x, y, p)).count()
-}
-
-/// AC 9.
 #[test]
 fn white_bare_text_on_white_shows_only_with_a_shadow() {
     let Some(ctx) = gpu_or_skip("white_bare_text_on_white_shows_only_with_a_shadow") else {
@@ -72,10 +32,16 @@ fn white_bare_text_on_white_shows_only_with_a_shadow() {
         "the outline's darkest pixel is {}",
         darkest(&shadow.pixels),
     );
-    let letters = count_where(&shadow.pixels, |x, y, p| {
-        (20..110).contains(&x) && (40..70).contains(&y) && p[0] == 255
-    });
-    assert!(letters > 200, "the letters' own color shows: {letters}");
+
+    let mut ink = text("SEATS 2", [20.0, 40.0], SIZE);
+    ink.color = BLACK;
+    let ink = rig.frame(&[over(WHITE, [ink])]).pixels;
+    let letters: Vec<_> = pixels(&ink).filter(|(_, _, p)| *p == BLACK).collect();
+    assert!(letters.len() > 100, "{} inked pixels", letters.len());
+    for (x, y, _) in letters {
+        let own = shadow.pixels.at(x, y);
+        assert_eq!(own, [255; 4], "the letter's own color at ({x}, {y})");
+    }
 }
 
 #[test]
@@ -88,6 +54,8 @@ fn new_text_matches_a_fresh_pass_on_its_first_frame() {
     let frame = rig.frame(&first);
     // A, M, O, 1 and 2; the space has no ink.
     assert_eq!(frame.stats.shadow_masks_built, 5);
+    // A fresh pass that draws its shadows a frame late would match as well.
+    assert!(darkest(&frame.pixels) <= 110, "the first frame has them");
     rig.assert_matches_reference(&frame, &first, "first frame");
 
     let next = [over(WHITE, [shadowed("AMMO 34", 20.0, 40.0)])];
@@ -97,17 +65,6 @@ fn new_text_matches_a_fresh_pass_on_its_first_frame() {
     let reference = fresh.frame(&next);
     // Tiles sit elsewhere in the fresh atlas, so filtering may round apart.
     assert_close(&frame.pixels, &reference.pixels, 1, "text that changed");
-}
-
-pub(super) fn assert_close(a: &Readback, b: &Readback, tolerance: u8, what: &str) {
-    let apart = count_where(a, |x, y, p| {
-        let other = b.at(x, y);
-        (0..4).any(|c| p[c].abs_diff(other[c]) > tolerance)
-    });
-    assert_eq!(
-        apart, 0,
-        "{what}: {apart} pixels differ by over {tolerance}"
-    );
 }
 
 #[test]
@@ -196,7 +153,7 @@ fn changing_how_a_shadow_draws_builds_no_mask() {
     }
 }
 
-/// AC 10. Two rows close enough that the lower one's shadow reaches the upper
+/// Two rows close enough that the lower one's shadow reaches the upper
 /// one's letters.
 #[test]
 fn stacked_rows_keep_the_upper_rows_letter_color() {
@@ -226,7 +183,6 @@ fn stacked_rows_keep_the_upper_rows_letter_color() {
     }
 }
 
-/// AC 10.
 #[test]
 fn a_panel_painted_over_text_covers_its_shadow() {
     let Some(ctx) = gpu_or_skip("a_panel_painted_over_text_covers_its_shadow") else {
@@ -261,7 +217,6 @@ fn a_glyph_two_texts_share_builds_one_mask() {
     assert_eq!(rig.frame(&layers).stats.shadow_masks_built, 1);
 }
 
-/// AC 23.
 #[test]
 fn text_with_no_ink_builds_no_mask() {
     let Some(ctx) = gpu_or_skip("text_with_no_ink_builds_no_mask") else {
@@ -295,7 +250,6 @@ fn drifting_text_builds_no_mask_and_keeps_its_shadow() {
     }
 }
 
-/// AC 11.
 #[test]
 fn a_scroll_viewport_cuts_a_shadow_at_its_edge() {
     let Some(ctx) = gpu_or_skip("a_scroll_viewport_cuts_a_shadow_at_its_edge") else {
@@ -554,17 +508,7 @@ fn a_long_passage_builds_one_mask_per_distinct_letter() {
     assert_eq!(frame.stats.shadow_masks_built as usize, distinct.len());
 }
 
-/// How much of the white behind it a pixel lost, in linear light.
-pub(super) fn shade(pixel: [u8; 4]) -> f64 {
-    let c = f64::from(pixel[0]) / 255.0;
-    1.0 - if c <= 0.04045 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
-}
-
-/// O6 and AC 14. A capital I is one upright stem, so its outline has two sides
+/// A capital I is one upright stem, so its outline has two sides
 /// and two ends. Darkness on each side of the stem, or of its middle.
 #[test]
 fn a_thin_outline_stays_even_as_its_text_drifts() {

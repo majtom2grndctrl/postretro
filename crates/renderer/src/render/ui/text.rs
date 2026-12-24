@@ -1,6 +1,6 @@
-// glyphon shaped-text half of the UI pass: the glyph atlas and one retained
-// renderer per text span, with change-gated prepare and atlas reclaim.
-// glyphon's pipeline records into the UI pass alongside `mod.rs`'s.
+// The text half of the UI pass: glyphon's letter atlas, one retained renderer
+// per text span with change-gated prepare and atlas reclaim, and the shadows
+// beneath. Letters and shadows record into the UI pass alongside `mod.rs`'s.
 // See: context/lib/ui.md §5
 
 mod key;
@@ -33,11 +33,11 @@ use postretro_ui::text::FontSystem;
 /// that prepares a changed span, the only kind that can grow the in-use set.
 pub(crate) const TEXT_RECLAIM_CADENCE: u32 = 120;
 
-/// glyphon shaped-text state for the UI pass: glyph raster cache, glyphon's own
-/// GPU atlas, and the retained span slots. Owned by `UiPass`, which drives it
-/// from `encode`. The CPU `FontSystem` is session-owned and threaded in
-/// explicitly. All wgpu here is glyphon's own — the quad pipeline in `mod.rs`
-/// never touches it, but both record into one render pass.
+/// The UI pass's text state: the letter raster cache, glyphon's own GPU atlas,
+/// the retained span slots, and the letters' shadows. Owned by `UiPass`, which
+/// drives it from `encode`. The CPU `FontSystem` is session-owned and threaded
+/// in explicitly. glyphon owns the letters' pipeline and buffers and
+/// `TextShadows` the shadows'; both record into one render pass with the quads.
 pub(crate) struct UiTextRenderer {
     /// Per-glyph rasterization cache (CPU). First-glyph rasterization happens on
     /// the first shaped frame via `prepare`, not pre-warmed here.
@@ -595,6 +595,16 @@ impl UiTextRenderer {
     /// Whether slot `(layer, span)` draws its letters and shadows.
     pub(super) fn drawable_for_test(&self, layer: usize, span: usize) -> bool {
         self.slots[layer][span].key_valid
+    }
+
+    /// Where each of the slot's letters has its shadow mask.
+    pub(super) fn shadow_origins_for_test(
+        &self,
+        layer: usize,
+        span: usize,
+    ) -> Vec<Option<[u32; 2]>> {
+        self.shadows
+            .origins_for_test(&self.slots[layer][span].shadows)
     }
 
     pub(super) fn shadows_for_test(&mut self) -> &mut TextShadows {

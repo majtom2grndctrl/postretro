@@ -11,8 +11,9 @@ use postretro_ui::{UiText, UiTextShadow};
 use super::atlas::Effort;
 use crate::render::gpu_test_harness::{Readback, gpu_or_skip};
 use crate::render::ui::TextPrepareStats;
-use crate::render::ui::text_prepare_gate_test::{Item, Rig, layer, pinned_atlas_rig, text};
-use crate::render::ui::text_shadow_test::{SHADOW, WHITE, assert_close, over, shadowed};
+use crate::render::ui::text_test_fixtures::{
+    Item, Rig, SHADOW, WHITE, assert_close, layer, over, pinned_atlas_rig, shadowed, text,
+};
 
 const LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 const SHORTAGE: &str = "text shadows on screen outgrow";
@@ -65,7 +66,7 @@ fn cycle(first: usize, count: usize) -> String {
     LETTERS.chars().cycle().skip(first).take(count).collect()
 }
 
-/// O2. The label's span never changes, the counter's does on every frame, the
+/// The label's span never changes, the counter's does on every frame, the
 /// one the atlas fills on included.
 #[test]
 fn text_cycling_past_the_atlas_matches_a_fresh_pass_on_every_frame() {
@@ -75,10 +76,10 @@ fn text_cycling_past_the_atlas_matches_a_fresh_pass_on_every_frame() {
     }
     for worker in [false, true] {
         let mut rig = small_rig(worker);
-        let mut moved_label = 0;
+        let (mut moved_label, mut last_label) = (0, Vec::new());
         for frame in 0..70 {
             // Close to the limit, and past the free room in one piece.
-            let size = 16.0 + (frame * 5 % 5) as f32;
+            let size = 16.0 + (frame * 3 % 5) as f32;
             let layers = [
                 over(WHITE, [wide("LABEL", 12.0, 16.0, 20.0)]),
                 layer(vec![
@@ -89,19 +90,20 @@ fn text_cycling_past_the_atlas_matches_a_fresh_pass_on_every_frame() {
                     Item::Text(wide(&cycle(frame * 7 + 20, 6), 12.0, 200.0, size)),
                 ]),
             ];
-            let before = effort(&mut rig);
             let shown = rig.frame(&layers);
             let what = format!("worker {worker} frame {frame}");
             assert_eq!(denied(&mut rig), 0, "{what}: the live set fits");
             assert_fresh(&rig, &shown.pixels, &layers, &what);
+            let label = rig.text().shadow_origins_for_test(0, 0);
             if frame > 0 && !shown.stats.trimmed {
                 assert_eq!(shown.stats.spans_prepared, 1, "{what}");
-                moved_label += effort(&mut rig).repacks - before.repacks;
+                moved_label += usize::from(label != last_label);
             }
+            last_label = label;
         }
         let effort = effort(&mut rig);
         assert!(effort.evictions > 5, "{effort:?}");
-        assert!(moved_label > 0, "no mask moved under a skipped span");
+        assert!(moved_label > 0, "the label's masks never moved");
         let mut sizes = atlas_bytes(&rig);
         sizes.dedup();
         assert_eq!(sizes, [256 * 256 * 2], "the atlas grew");
@@ -128,7 +130,6 @@ fn crowd(rows: usize, counter: &str, counter_x: f32) -> [UiDrawData; 3] {
     ]
 }
 
-/// O1, O9: the overflow row on a small device.
 #[test]
 fn a_shortage_holds_still_and_ends_on_the_frame_the_text_fits() {
     let test = "a_shortage_holds_still_and_ends_on_the_frame_the_text_fits";
@@ -243,7 +244,6 @@ fn text_that_hovers_at_the_limit_warns_once_until_it_has_long_fit() {
     log.assert_logged_once(log::Level::Warn, SHORTAGE);
 }
 
-/// O1 where one letter alone exceeds the atlas.
 #[test]
 fn a_letter_larger_than_the_atlas_leaves_the_others_their_shadows() {
     let test = "a_letter_larger_than_the_atlas_leaves_the_others_their_shadows";
@@ -280,7 +280,32 @@ fn a_letter_larger_than_the_atlas_leaves_the_others_their_shadows() {
     assert_fresh(&rig, &last.pixels, &layers, "after moving");
 }
 
-/// O3, with room for the menu's masks to stay, without, and past the limit.
+/// The dash stays on screen, too long for the atlas, while a crowd comes.
+#[test]
+fn a_letter_larger_than_the_atlas_hides_no_later_shortage() {
+    let test = "a_letter_larger_than_the_atlas_hides_no_later_shortage";
+    if gpu_or_skip(test).is_none() {
+        return;
+    }
+    let mut rig = small_rig(false);
+    let log = LogCapture::start();
+    let dash = layer(vec![Item::Text(wide("\u{2014}", 0.0, 0.0, 236.0))]);
+    let screen = |rows| [vec![dash.clone()], crowd(rows, "7", 8.0).to_vec()].concat();
+    rig.frame(&screen(1));
+    assert_eq!(denied(&mut rig), 1);
+    log.assert_logged_once(log::Level::Warn, SHORTAGE);
+    log.clear();
+    rig.frame(&screen(1));
+    log.assert_not_logged(log::Level::Warn, SHORTAGE);
+
+    for _ in 0..3 {
+        rig.frame(&screen(5));
+        assert!(denied(&mut rig) > 1);
+    }
+    log.assert_logged_once(log::Level::Warn, SHORTAGE);
+}
+
+/// With room for the menu's masks to stay, without, and past the limit.
 #[test]
 fn a_menu_that_returns_rebuilds_only_what_it_lost() {
     let test = "a_menu_that_returns_rebuilds_only_what_it_lost";
@@ -332,7 +357,7 @@ fn a_menu_that_returns_rebuilds_only_what_it_lost() {
     }
 }
 
-/// O4, for a span whose text never changes: a crowd below it takes the room of
+/// The span's text never changes: a crowd below it takes the room of
 /// its letters, then of its masks.
 #[test]
 fn a_span_that_fails_gives_up_its_masks_and_returns_with_new_ones() {
@@ -382,7 +407,6 @@ fn a_span_that_fails_gives_up_its_masks_and_returns_with_new_ones() {
     assert_fresh(&rig, &back.pixels, &calm, "letters and shadows return");
 }
 
-/// O5.
 #[test]
 fn outlines_of_two_widths_share_a_letter_and_settle_in_any_order() {
     let test = "outlines_of_two_widths_share_a_letter_and_settle_in_any_order";
@@ -393,11 +417,8 @@ fn outlines_of_two_widths_share_a_letter_and_settle_in_any_order() {
     let broad = wide("B8", 120.0, 40.0, 24.0);
     // Each mask's channel sizes, narrowest first.
     let built = |rig: &mut Rig| {
-        let (_, tiles) = rig.text().shadows_for_test().builder.last_build();
-        let mut sizes: Vec<[u32; 4]> = bytemuck::pod_collect_to_vec::<u8, [u32; 11]>(tiles)
-            .into_iter()
-            .map(|tile| [tile[4], tile[5], tile[6], tile[7]])
-            .collect();
+        let builder = &rig.text().shadows_for_test().builder;
+        let mut sizes = builder.last_channel_sizes();
         sizes.sort_unstable();
         sizes
     };

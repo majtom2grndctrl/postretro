@@ -291,68 +291,69 @@ fn an_arm_queued_as_a_tick_begins_applies_on_that_tick() {
     );
 }
 
-// Play reads statuses for a tick's frame before the reactions that follow the
-// tick, so one they clear goes on the next frame.
+// Play reads statuses after a tick's own reactions and before the removals that
+// end its frame.
 #[test]
-fn a_status_cleared_after_a_tick_still_shows_on_its_frame() {
+fn a_frame_shows_the_statuses_left_before_its_removals() {
     let mut app = crate::startup::lifecycle::tests::test_app();
     react_to_deaths(
         &mut app,
         vec![
             ("first", on_tag("slay", "second")),
-            ("second", on_tag("douse", "burning")),
+            ("second", on_tag("end", "glowing")),
         ],
     );
     let scripting = &mut app.session.as_mut().expect("a session").scripting;
-    scripting
-        .reaction_registry
-        .register("douse", |registry, targets, _| {
-            for &target in targets {
-                registry.clear_status(target, 0);
-            }
-            Ok(())
-        });
     let ctx = scripting.script_ctx.clone();
-    let burning = {
-        let mut registry = ctx.registry.borrow_mut();
-        let statuses = json!([{
-            "kind": "status", "name": "glowing", "damage": 0, "tickMs": 500,
-            "presentation": { "emitter": {
-                "kind": "billboard_emitter", "rate": 24.0, "spread": 0.2, "lifetime": 0.6,
-                "velocity": [0.0, 1.5, 0.0], "buoyancy": 0.5, "drag": 0.5,
-                "size_over_lifetime": [1.0], "opacity_over_lifetime": [1.0, 0.0],
-                "color": [1.0, 1.0, 1.0], "sprite": "ember", "spin_rate": 0.0,
-            } },
-        }]);
-        registry.set_defense_vocabulary(std::sync::Arc::new(DefenseVocabulary {
-            statuses: parse_statuses(Some(&statuses), |_| None).expect("a valid status"),
-            ..Default::default()
-        }));
-        let burning = registry.spawn(Transform::default());
+    let mut registry = ctx.registry.borrow_mut();
+    let statuses = json!([{
+        "kind": "status", "name": "glowing", "damage": 0, "tickMs": 500,
+        "presentation": { "emitter": {
+            "kind": "billboard_emitter", "rate": 24.0, "spread": 0.2, "lifetime": 0.6,
+            "velocity": [0.0, 1.5, 0.0], "buoyancy": 0.5, "drag": 0.5,
+            "size_over_lifetime": [1.0], "opacity_over_lifetime": [1.0, 0.0],
+            "color": [1.0, 1.0, 1.0], "sprite": "ember", "spin_rate": 0.0,
+        } },
+    }]);
+    registry.set_defense_vocabulary(std::sync::Arc::new(DefenseVocabulary {
+        statuses: parse_statuses(Some(&statuses), |_| None).expect("a valid status"),
+        ..Default::default()
+    }));
+    let source = registry.intern_status_source("test");
+    let [doused, removed] = [(); 2].map(|()| {
+        let glowing = registry.spawn(Transform::default());
         let health = HealthComponent::from_descriptor(&HealthDescriptor {
             max: 10.0,
             hitbox: None,
             zone_multipliers: Default::default(),
             ..Default::default()
         });
-        registry.set_component(burning, health).unwrap();
+        registry.set_component(glowing, health).unwrap();
         registry
-            .set_tags(burning, vec!["burning".to_string()])
+            .set_tags(glowing, vec!["glowing".to_string()])
             .unwrap();
-        let source = registry.intern_status_source("test");
-        registry.apply_status(burning, 0, StatusApplier::Source(source), source, None);
-        let first = spawn_npc(&mut registry, "first");
-        spawn_npc(&mut registry, "second");
-        assert!(registry.enter_npc_life_state(first, "dead"));
-        burning
-    };
+        registry.apply_status(glowing, 0, StatusApplier::Source(source), source, None);
+        glowing
+    });
+    let first = spawn_npc(&mut registry, "first");
+    spawn_npc(&mut registry, "second");
+    assert!(registry.enter_npc_life_state(first, "dead"));
+    drop(registry);
+    scripting
+        .reaction_registry
+        .register("end", move |registry, _, _| {
+            registry.clear_status(doused, 0);
+            crate::impact_effects::despawn(registry, removed, None);
+            Ok(())
+        });
     let mut shown = Vec::new();
     run_ticks(&mut app, &[], 2, |_, presentation, _| {
-        let cleared = !ctx.registry.borrow().shows_status(burning, "glowing");
-        assert!(cleared, "tick 0's reactions clear it");
-        shown.push(presentation.status_presentation.attached().len());
+        let gone = !ctx.registry.borrow().exists(removed);
+        assert!(gone, "tick 0's frame ends with its removal");
+        let attached = presentation.status_presentation.attached();
+        shown.push(attached.iter().map(|one| one.entity).collect::<Vec<_>>());
     });
-    assert_eq!(shown, [1, 0], "drawn for the tick it ended on, then gone");
+    assert_eq!(shown, [vec![removed], vec![]], "{doused:?} was doused");
 }
 
 /// The local player on a wide floor, with an animated body.

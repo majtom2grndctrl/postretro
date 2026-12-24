@@ -32,9 +32,10 @@ pub(crate) struct SimulatedTick<'a> {
 }
 
 impl CaptureRun {
-    /// Settles what `simulated` left for the frame that draws it, in play's
-    /// order: riders' feet, then the weapon in hand, then the link state
-    /// membership reads.
+    /// Settles what `simulated` left for the frame that draws it: riders' feet
+    /// and then the weapon in hand, as in play, and the link state membership
+    /// reads. Play records that as its tick ends; nothing after a tick changes a
+    /// link, so it is the same here.
     pub(super) fn settle_tick(
         &mut self,
         simulated: SimulatedTick<'_>,

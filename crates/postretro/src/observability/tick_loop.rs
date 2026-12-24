@@ -144,7 +144,7 @@ impl<'a> TickLoop<'a> {
         let active = active_command_at(commands, tick);
         let effective_aim = effective_aim_at(commands, tick);
         // Re-read every tick (a `Cell<f32>`, cheap) so a mid-run `setGravity`
-        // reaction is observed the same tick as the windowed loop (`main.rs`),
+        // reaction is observed the same tick as the windowed tick,
         // rather than only at level-load time.
         let environment = postretro_collision::EnvironmentView::new(
             script_ctx.gravity.get(),
@@ -264,12 +264,6 @@ impl<'a> TickLoop<'a> {
             hit_zone_store,
         );
         drop(data_registry);
-        // Before the reactions and removals that follow, as play reads them: a
-        // status one of those clears still shows on this tick's frame.
-        #[cfg(feature = "capture")]
-        if self.inputs.presents {
-            CaptureRun::present_statuses(TICK_DT, presentation, script_ctx);
-        }
         run_headless_post_tick_reactions(self.scripting, tick_events.npc_progress.iter().cloned());
         // A `spawnFromSpawner` in one of those reactions binds its clips on
         // this tick too.
@@ -280,6 +274,12 @@ impl<'a> TickLoop<'a> {
             hit_zone_store,
             &[],
         );
+        // After the tick's own reactions and before the impacts and removals that
+        // end its frame, as play reads them.
+        #[cfg(feature = "capture")]
+        if self.inputs.presents {
+            CaptureRun::present_statuses(TICK_DT, presentation, script_ctx);
+        }
         // Ahead of the frame-end impacts and removals, as in play.
         publish_player_slots(self.scripting);
         // Script impacts that landed after the tick evaluate before the

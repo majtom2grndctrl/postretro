@@ -5,10 +5,11 @@ use super::{LevelResourceSet, Renderer, ShResidencyDrainError};
 
 impl Renderer {
     /// Put the active level's lightmap, mask and SH pools back at the sizes
-    /// its load created them with, holding nothing. A session opened next
-    /// places what a session over a fresh load would: growth outlives the
-    /// session that asked for it, and where a block or a node sits depends on
-    /// the pool's size.
+    /// its load created them with, and nothing in them the next session can
+    /// see: SH that never grew keeps its old contents until that session's
+    /// opening clear. That session places what one over a fresh load would:
+    /// growth outlives the session that asked for it, and where a block or a
+    /// node sits depends on the pool's size.
     ///
     /// Costs nothing where no session has used the pools. Call between
     /// sessions, before the next one's first drain, with no frame between: a

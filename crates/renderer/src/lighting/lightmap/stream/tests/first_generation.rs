@@ -1,4 +1,5 @@
-// GPU proofs of the streamed pools put back as their level install built them: a session after the restore places what it would over a fresh install.
+// GPU proofs of the streamed pools put back as their level install built them.
+// A session after the restore places what it would over a fresh install.
 // See: context/lib/rendering_pipeline.md §4 (Lightmap cell-block residency), §7.8
 
 use super::*;

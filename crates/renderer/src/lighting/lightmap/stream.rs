@@ -187,8 +187,8 @@ pub(crate) struct LightmapStreamState {
     /// generation is one controller: a batch under a new one comes from a
     /// fresh controller that holds nothing resident.
     generation: u64,
-    /// Highest generation any earlier level install accepted. A batch at or
-    /// below it is from a previous level.
+    /// Highest generation accepted before these pools were last built, by a
+    /// level install or a restore. A batch at or below it is from before then.
     generation_floor: u64,
     /// Each pool's generations, `None` for a pool with nothing to hold: a
     /// mask pool of a level with no id 42, or with no present plane.
@@ -379,7 +379,7 @@ impl LightmapStreamState {
     }
 
     /// The highest generation this level or an earlier one accepted; the
-    /// next level install rejects batches at or below it.
+    /// next level install or restore rejects batches at or below it.
     pub(crate) fn generation_high_water(&self) -> u64 {
         self.generation.max(self.generation_floor)
     }

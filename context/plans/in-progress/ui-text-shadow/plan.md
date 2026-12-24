@@ -46,44 +46,44 @@ Branch: `claude/kind-curie-ts7nei`. The UI, scripting, SDK, core and docs source
 
 Rows are numbered in the brief's order. GPU rows run here on a software Vulkan adapter (`mesa-vulkan-drivers`) with `POSTRETRO_REQUIRE_GPU=1`.
 
-| AC | Row | Proof | Status |
-|---|---|---|---|
-| 1 | Example in both runtimes | fixture mod in TS and Luau, run as the font-weight fixture is | achievable as stated |
-| 2 | Neither name used | serialized theme and trees equal goldens taken before the change | achievable as stated |
-| 3 | Refusals and limits | SDK tests in both runtimes, boundary values and NaN | achievable as stated |
-| 4 | Bad raw data | drain tests in both runtimes, serde tests for JSON trees | achievable as stated |
-| 5 | Where the default draws | `crates/ui` build tests over `UiText`, one per case | achievable as stated |
-| 6 | `"none"`, token, literal, unknown | build tests, glyph resolution tests, log capture | achievable as stated |
-| 7 | Layout identical | layout comparison with and without | achievable as stated |
-| 8 | Scale at two sizes | collect tests for a tree and a presentation template | achievable as stated |
-| 9 | White on white | pixel test | achievable as stated |
-| 10 | Stacked rows, covering panel | pixel test | achievable as stated |
-| 11 | Offset, scroll clip | pixel test | achievable as stated |
-| 12 | Halfway fade | pixel test with a control at the text's own opacity, which must fail | achievable as stated |
-| 13 | Sixteen fade steps | pixel test on layer alpha | achievable, clarified above |
-| 14 | 1 px outline at blur 4 and 32 | pixel test | achievable as stated |
-| 15 | Failed prepare | pixel test on the pinned-atlas rig | achievable as stated |
-| 16 | First frame has its shadow | pixels against a fresh pass: boot, font reload, theme reload, resize | achievable as stated |
-| 17 | What builds a mask | mask counter per change | achievable as stated |
-| 18 | Outline 1 beside 8 | mask counter, tile sizes, pixels, both orders | achievable as stated |
-| 19 | Drift | counter and pixels at sixteenth-pixel steps, both axes | achievable as stated |
-| 20 | Settled | mask, upload and span counters all zero | achievable as stated |
-| 21 | Long passage, shared glyph | mask counter | achievable as stated |
-| 22 | Menu returns | pixels against a fresh pass, mask counter | achievable as stated |
-| 23 | Empty and zero cases | pixels, with device validation errors failing the test | achievable as stated |
-| 24 | Cycling masks | pixels against a fresh pass on every frame, atlas size held | achievable as stated |
-| 25 | Live set over the atlas | pixels, counters, one warning, on a small device limit | achievable as stated |
-| 26 | Small texture limit | pinned-atlas rig; existing gate tests with no test body changed (`encode` gained an argument) | achievable as stated |
-| 27 | Sample cap | CPU sweep over every size; shader loop bounds read from the same constant | achievable as stated |
-| 28 | Every limit at once | pixel test at 96 px letters, 4K scale | achievable as stated |
-| 29 | Memory ledger | ledger rows under UI, after a growth during play | achievable as stated |
-| 30 | Docs advice | grep gate | achievable as stated |
-| 31 | Look, default tuning | owner, in-engine | manual |
-| 32 | Moving 1 px outline, wide corners | owner, in-engine | manual |
-| 33 | Combat, before and after | engine run, CPU stage window | manual, measure and report |
-| 34 | Checkpoint | the task 1 test, Mac and Windows | passes on both: Windows 0.23 to 0.26 ms CPU, 0.075 ms GPU; Mac 0.17 to 0.21 ms CPU, 0.31 ms GPU traced |
-| 35 | Finished costs | the same test with the brief's three screens, Mac and Windows | manual, measure and report |
-| 36 | Letter atlas starts large | pixel and atlas-size tests, one past the starting size, one on the pinned-atlas rig | achievable as stated |
+| AC | Row | Proof | Status | Result |
+|---|---|---|---|---|
+| 1 | Example in both runtimes | fixture mod in TS and Luau, run as the font-weight fixture is | achievable as stated | pass: `text_shadow_fixture_gives_the_same_theme_and_descriptors_in_both_runtimes` |
+| 2 | Neither name used | serialized theme and trees equal goldens taken before the change | achievable as stated | pass: `a_theme_and_widgets_without_text_shadows_keep_their_old_data` |
+| 3 | Refusals and limits | SDK tests in both runtimes, boundary values and NaN | achievable as stated | pass: `sdk_refuses_every_bad_shadow_literal_naming_the_field`, `sdk_theme_refuses_names_that_would_hide_a_shadow`, `sdk_widgets_refuse_what_is_neither_a_shadow_token_nor_a_shadow_nor_none` |
+| 4 | Bad raw data | drain tests in both runtimes, serde tests for JSON trees | achievable as stated | pass: `a_bad_raw_theme_shadow_is_skipped_alone_and_named`, `a_bad_raw_widget_shadow_rejects_its_tree_and_template_naming_the_field` |
+| 5 | Where the default draws | `crates/ui` build tests over `UiText`, one per case | achievable as stated | pass: `bare_text_and_labels_take_the_theme_default`, `a_fill_reaches_text_at_any_depth_through_every_container`, `a_fill_with_zero_alpha_leaves_text_bare`, `a_border_with_no_fill_leaves_text_bare`, `a_tree_background_image_leaves_text_bare` |
+| 6 | `"none"`, token, literal, unknown | build tests, glyph resolution tests, log capture | achievable as stated | pass: `none_removes_the_shadow_from_bare_text_and_labels`, `a_token_draws_its_shadow_bare_or_on_a_fill`, `an_unknown_token_draws_the_default_and_warns_once_per_build`, `a_glyph_drawing_art_ignores_its_text_shadow` |
+| 7 | Layout identical | layout comparison with and without | achievable as stated | pass: `shadows_leave_layout_and_focus_data_alone` |
+| 8 | Scale at two sizes | collect tests for a tree and a presentation template | achievable as stated | pass: `shadow_lengths_double_with_the_device_scale` |
+| 9 | White on white | pixel test | achievable as stated | pass: `white_bare_text_on_white_shows_only_with_a_shadow` |
+| 10 | Stacked rows, covering panel | pixel test | achievable as stated | pass: `stacked_rows_keep_the_upper_rows_letter_color`, `a_panel_painted_over_text_covers_its_shadow` |
+| 11 | Offset, scroll clip | pixel test | achievable as stated | pass: `offset_moves_the_blur_and_leaves_the_outline`, `a_scroll_viewport_cuts_a_shadow_at_its_edge` |
+| 12 | Halfway fade | pixel test with a control at the text's own opacity, which must fail | achievable as stated | pass: `a_fading_letter_keeps_its_color_over_its_shadow` |
+| 13 | Sixteen fade steps | pixel test on layer alpha | achievable, clarified above | pass: `a_fade_lightens_its_shadow_at_every_step` |
+| 14 | 1 px outline at blur 4 and 32 | pixel test | achievable as stated | pass: `a_thin_outline_keeps_its_width_and_darkness_under_any_blur` |
+| 15 | Failed prepare | pixel test on the pinned-atlas rig | achievable as stated | pass: `a_span_whose_letters_fail_to_prepare_draws_no_shadow`, `a_failed_span_that_fits_again_returns_with_its_shadow` |
+| 16 | First frame has its shadow | pixels against a fresh pass: boot, font reload, theme reload, resize | achievable as stated | pass: `new_text_matches_a_fresh_pass_on_its_first_frame`, `letters_after_a_font_reload_cast_the_new_face`, `a_restyle_and_a_resize_draw_whole_shadows_on_their_first_frame` |
+| 17 | What builds a mask | mask counter per change | achievable as stated | pass: `a_change_builds_only_the_masks_it_needs`, `known_digits_build_no_mask_across_a_letter_atlas_reclaim`, `changing_how_a_shadow_draws_builds_no_mask` |
+| 18 | Outline 1 beside 8 | mask counter, tile sizes, pixels, both orders | achievable as stated | pass: `outlines_of_two_widths_share_a_letter_and_settle_in_any_order` |
+| 19 | Drift | counter and pixels at sixteenth-pixel steps, both axes | achievable as stated | pass: `drifting_text_builds_no_mask_and_keeps_its_shadow`, `a_thin_outline_stays_even_as_its_text_drifts` |
+| 20 | Settled | mask, upload and span counters all zero | achievable as stated | pass: `a_settled_frame_builds_uploads_and_prepares_nothing` |
+| 21 | Long passage, shared glyph | mask counter | achievable as stated | pass: `a_long_passage_builds_one_mask_per_distinct_letter`, `a_glyph_two_texts_share_builds_one_mask` |
+| 22 | Menu returns | pixels against a fresh pass, mask counter | achievable as stated | pass: `a_menu_that_returns_rebuilds_only_what_it_lost` |
+| 23 | Empty and zero cases | pixels, with device validation errors failing the test | achievable as stated | pass: `text_with_no_ink_builds_no_mask`, `styles_and_letters_with_parts_missing_leave_their_neighbors_alone` |
+| 24 | Cycling masks | pixels against a fresh pass on every frame, atlas size held | achievable as stated | pass: `text_cycling_past_the_atlas_matches_a_fresh_pass_on_every_frame` |
+| 25 | Live set over the atlas | pixels, counters, one warning, on a small device limit | achievable as stated | pass: `a_shortage_draws_every_letter_as_it_draws_with_no_shadow`, `a_shortage_holds_still_and_ends_on_the_frame_the_text_fits`, `text_that_hovers_at_the_limit_warns_once_until_it_has_long_fit` |
+| 26 | Small texture limit | pinned-atlas rig; existing gate tests with no test body changed (`encode` gained an argument) | achievable as stated | pass: `atlas_size_takes_a_smaller_device_limit`; every existing gate test body unchanged |
+| 27 | Sample cap | CPU sweep over every size; shader loop bounds read from the same constant | achievable as stated | pass: `samples_per_texel_stay_under_the_cap_for_every_allowed_style`, `the_mask_shaders_loops_stop_at_the_sample_caps_radii` |
+| 28 | Every limit at once | pixel test at 96 px letters, 4K scale | achievable as stated | pass: `a_shadow_at_every_limit_draws_or_falls_back` |
+| 29 | Memory ledger | ledger rows under UI, after a growth during play | achievable as stated | pass: `shadow_memory_reads_under_ui_and_follows_growth` |
+| 30 | Docs advice | grep gate | achievable as stated | pass: `the_reference_tells_authors_to_put_long_passages_on_a_filled_container` |
+| 31 | Look, default tuning | owner, in-engine | manual | outstanding: owner, in engine |
+| 32 | Moving 1 px outline, wide corners | owner, in-engine | manual | outstanding: owner, in engine. Corners checked in offscreen images here |
+| 33 | Combat, before and after | engine run, CPU stage window | manual, measure and report | outstanding: Windows run |
+| 34 | Checkpoint | the task 1 test, Mac and Windows | passes on both: Windows 0.23 to 0.26 ms CPU, 0.075 ms GPU; Mac 0.17 to 0.21 ms CPU, 0.31 ms GPU traced | pass on both machines; figures at left |
+| 35 | Finished costs | the same test with the brief's three screens, Mac and Windows | manual, measure and report | measured on both machines, tables below. A last run of the landed code is outstanding |
+| 36 | Letter atlas starts large | pixel and atlas-size tests, one past the starting size, one on the pinned-atlas rig | achievable as stated | pass: `three_hundred_new_hud_letters_do_not_grow_the_atlas`, `text_that_outgrows_the_starting_size_draws_every_letter`, `a_small_texture_limit_is_the_starting_size` |
 
 ## Tasks
 
@@ -97,7 +97,7 @@ Every task after the first waits for the checkpoint, except tasks 2 and 3, which
 | 3 | `resolve_text_shadow`: the bare-text rule, tokens, literals, `"none"`, labels, glyph labels, presentation, scale. AC 5–8 | one worker | 2 | done, 18 tests; no golden changed |
 | 4 | Atlas under pressure: eviction, repack, denied letters, returning menus, failed prepares, small devices, ledger, letters refused by a full atlas rasterizing again on each change. Letters look their masks up before glyphon's prepare and use them after it, so eviction must spare every mask the encode gathered. AC 15–22, 24–26, 29 | one worker | 1 passing | done, 119 UI tests; near-limit repacks measured below |
 | 5 | Every allowed style: outline and blur ranges, offset, clip, fade, zero and color-glyph cases, sample cap, and the blocky banding the slice shows at blur 32, `strength` 4 on 4K. AC 9–14, 23, 27, 28 | same worker as 4 | 4 | done, 129 UI tests; bands gone here, still to be seen on a real GPU |
-| 6 | Finished-screen measurements, `docs/scripting-reference.md` (a `Panel` behind text is not a fill above it), changelog, and splitting any file the change pushed past its size guidance. AC 30, 33, 35; hand AC 31 and 32 to the owner | integrating executor | 3, 5 | docs and splits done; `ui/mod.rs` stays at 852 lines, since upload tests anchor `encode` there; AC 33 and a last AC 35 run wait for a real GPU |
+| 6 | Finished-screen measurements, `docs/scripting-reference.md` (a `Panel` behind text is not a fill above it), changelog, and splitting any file the change pushed past its size guidance. AC 30, 33, 35; hand AC 31 and 32 to the owner | integrating executor | 3, 5 | docs and splits done; `ui/mod.rs` stays at 852 lines, since upload tests anchor `encode` there; AC 33 and a last AC 35 run wait for a real GPU (*Last Windows run*) |
 
 Tasks 2 and 4 share no files and run at the same time in separate worktrees.
 
@@ -140,6 +140,14 @@ The fixes add no measurable cost on the software adapter. A second, single revie
 If `a_wide_strong_blur_falls_off_without_bands` fails on a real GPU, suspect its limit first: the reviewer's model of the shader sits close to it.
 
 At landing, `ui.md` §2 needs more than its status line: the token categories, the required set, the unknown-token bullet and the `defineTheme` groups all omit text shadows.
+
+## Final gate in the container
+
+At `6709c6d0e`, merged with 0.4.0, on a software Vulkan adapter:
+
+- Formatting, clippy, both Python reducers, both release checks and the crate graph pass.
+- Workspace without the renderer: 20,495 pass, 86 fail. One was the TrenchBroom docs test, broken on `main` by the 0.4.0 release and fixed here; it passes. The other 85 need more storage-buffer space than the adapter has, as before this change.
+- Renderer: 1,790 pass, 243 fail. All but one need that same space. The other, `a_declared_glow_scales_and_tints_the_glow_alone_on_both_targets`, came with 0.4.0 and fails on `main` alone with the same figures (1.344 against 1.358).
 
 ## Last Windows run
 

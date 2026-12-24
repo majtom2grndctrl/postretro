@@ -26,6 +26,20 @@ pub(crate) struct Input {
     pub(crate) maps: Vec<Loaded>,
 }
 
+impl Input {
+    /// The one map at `typed`, already parsed.
+    pub(super) fn of(typed: &str, document: Document) -> Self {
+        Self {
+            typed: typed.to_string(),
+            is_directory: false,
+            maps: vec![Loaded {
+                file: typed.to_string(),
+                document,
+            }],
+        }
+    }
+}
+
 /// Read the map, or every map under the directory. One that cannot be read
 /// as an editable map fails the whole run, naming it.
 pub(crate) fn load(

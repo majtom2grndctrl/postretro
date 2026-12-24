@@ -6,6 +6,7 @@
 //! See: context/lib/build_pipeline.md §Map editing
 
 pub(crate) mod advice;
+pub(crate) mod bound;
 pub(crate) mod glob;
 pub(crate) mod matcher;
 pub(crate) mod suggest;
@@ -73,6 +74,9 @@ pub(crate) struct Named {
     pub(crate) named: usize,
     /// Those the filter terms keep.
     pub(crate) kept: usize,
+    /// Whether it is a recipe's name for what one line made, which stands
+    /// for all of it.
+    pub(crate) together: bool,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -98,7 +102,7 @@ fn admits_faces(term: &Term) -> bool {
 
 fn is_descriptor(term: &Term) -> bool {
     match term {
-        Term::Printed(_) | Term::Descriptor(_) => true,
+        Term::Printed(_) | Term::Descriptor(_) | Term::Bound(_) => true,
         Term::Scoped { inner, .. } => is_descriptor(inner),
         _ => false,
     }
@@ -157,6 +161,7 @@ pub(crate) fn select(index: &Index<'_>, terms: &[Term]) -> Result<Selection, Amb
             term,
             named,
             kept: objects.len(),
+            together: matches!(terms[term], Term::Bound(_)),
         });
         selection.objects.extend(objects);
     }

@@ -95,7 +95,7 @@ impl Batch {
             .cache
             .as_deref()
             .and_then(|root| lost_write::lost(root, Path::new(&name), &read, &opened.text));
-        let planned = planned.filter(|finished| finished.text != opened.text);
+        let planned = planned.filter(|finished| finished.text() != opened.text);
         self.files.push(BatchFile {
             name,
             opened,
@@ -146,7 +146,7 @@ impl Batch {
             let Some(planned) = &file.planned else {
                 continue;
             };
-            if let Err(message) = file.opened.replace_partway(&planned.text) {
+            if let Err(message) = file.opened.replace_partway(planned.text()) {
                 return Ok(Saved {
                     written,
                     failed: Some(Unsaved { file: at, message }),

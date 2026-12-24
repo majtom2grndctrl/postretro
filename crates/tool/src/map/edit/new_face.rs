@@ -87,6 +87,11 @@ impl NewFaces {
         }
     }
 
+    /// The same project's rule for another map, or this one after an edit.
+    pub(crate) fn afresh(&self) -> Self {
+        Self::new(self.project.clone())
+    }
+
     /// Why the run refuses: each project value a new face took that
     /// narrows, in the `f32` TrenchBroom holds, to a number that is not
     /// finite, a scale within 0.001 of 0, which TrenchBroom draws as 1, or a

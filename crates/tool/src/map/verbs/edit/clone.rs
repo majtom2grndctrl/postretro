@@ -117,11 +117,14 @@ pub(super) fn clone<'a>(args: &Args, map: &'a Map) -> Result<Session<'a>, Refusa
         stacked::refuse(&mut session, &copier, sizes);
     }
     for (node, source) in copier.sourced() {
-        let source = session.index.descriptor(source);
-        session.pieces.push((node, source.to_string()));
+        let source = session.index.view.node_of(source);
+        session.pieces.extend(source.map(|source| (node, source)));
     }
+    let view = &session.index.view;
     let copies = copier.copies.iter();
-    session.copied = copies.map(|(&node, copy)| (node, copy.source)).collect();
+    session.copied = copies
+        .filter_map(|(&node, copy)| Some((node, view.node_of(copy.source)?)))
+        .collect();
     Ok(session)
 }
 

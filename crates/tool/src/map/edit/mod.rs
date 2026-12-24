@@ -37,11 +37,18 @@ pub(crate) struct Transaction<'a> {
     pub(crate) corrupt: Option<fn(&mut String)>,
 }
 
-/// A transaction that passed its checks: the text to write and the tree it
-/// stands for.
+/// A transaction that passed its checks: the map as the file will hold it,
+/// read back from the printed text, each node under the id the run knew it
+/// by, so another run can go on from it.
 pub(crate) struct Finished {
-    pub(crate) text: String,
     pub(crate) doc: Document,
+}
+
+impl Finished {
+    /// The text to write.
+    pub(crate) fn text(&self) -> &str {
+        self.doc.source()
+    }
 }
 
 impl<'a> Transaction<'a> {
@@ -110,8 +117,8 @@ impl<'a> Transaction<'a> {
             corrupt(&mut text);
         }
         let wrong = |what: &str| format!("internal error: the edited map {what}; nothing written");
-        let reparsed = Document::parse(text.clone())
-            .map_err(|error| wrong(&format!("does not parse ({error})")))?;
+        let mut reparsed =
+            Document::parse(text).map_err(|error| wrong(&format!("does not parse ({error})")))?;
         if let Some(fault) = structure_fault(&self.doc, &reparsed) {
             return Err(wrong(&fault));
         }
@@ -123,10 +130,8 @@ impl<'a> Transaction<'a> {
                 )));
             }
         }
-        Ok(Finished {
-            text,
-            doc: self.doc,
-        })
+        reparsed.take_ids(&self.doc);
+        Ok(Finished { doc: reparsed })
     }
 }
 

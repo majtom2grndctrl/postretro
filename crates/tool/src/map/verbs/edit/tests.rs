@@ -54,6 +54,18 @@ impl Bench {
         crate::map::verbs::execute_with(verb, args, &seams)
     }
 
+    /// Run `postretro map <verb> <words>…`, the map among them.
+    pub(crate) fn run_words(&self, verb: &str, words: &[String]) -> Output {
+        let args = words.iter().map(OsString::from).collect();
+        let detector = Fixed(self.detection);
+        let seams = Seams {
+            cache: Some(self.cache.path().to_path_buf()),
+            detector: &detector,
+            prl_build: None,
+        };
+        crate::map::verbs::execute_with(verb, args, &seams)
+    }
+
     /// Run `postretro map brush <shape> <this map> <rest>…`.
     pub(crate) fn run_brush(&self, shape: &str, rest: &[&str]) -> Output {
         let mut args: Vec<OsString> = vec![OsString::from(shape), OsString::from(&self.path)];
@@ -78,6 +90,16 @@ impl Bench {
             prl_build: None,
         };
         crate::map::verbs::execute_with("face", args, &seams)
+    }
+
+    /// Run `postretro map apply <this map> <a file holding recipe> <rest>…`.
+    pub(crate) fn apply(&self, recipe: &str, rest: &[&str]) -> Output {
+        let path = self.folder.path().join("test.recipe");
+        std::fs::write(&path, recipe).expect("a recipe writes");
+        let path = path.display().to_string();
+        let mut words = vec![path.as_str()];
+        words.extend(rest);
+        self.run("apply", &words)
     }
 
     pub(crate) fn text(&self) -> String {

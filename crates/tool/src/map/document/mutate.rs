@@ -13,6 +13,25 @@ use crate::map::style;
 /// goes before them, where its next save would put it.
 const TRAILING_KEYS: &[&str] = &["_tb_group", "_tb_layer", "_tb_protected_properties"];
 
+impl Document {
+    /// Take the node ids of `from`, a tree of the same shape, node for node,
+    /// and go on numbering where it stopped.
+    pub(crate) fn take_ids(&mut self, from: &Self) {
+        for (entity, held) in self.entities.iter_mut().zip(&from.entities) {
+            entity.id = held.id;
+            for (brush, held) in entity.brushes.iter_mut().zip(&held.brushes) {
+                brush.id = held.id;
+            }
+        }
+        self.next_id = from.next_id;
+    }
+
+    /// The first id no node held yet: one at or past it is new since.
+    pub(crate) fn next_id(&self) -> NodeId {
+        NodeId(self.next_id)
+    }
+}
+
 impl Entity {
     /// Remove the brushes `remove` names, by index, keeping the order of the
     /// rest. Each removed brush takes its label and lines with it; the text

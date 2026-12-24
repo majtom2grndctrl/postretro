@@ -11,7 +11,7 @@ use std::ops::Range;
 
 use glam::DVec3;
 
-use super::document::{Document, Entity};
+use super::document::{Document, Entity, NodeId};
 use super::geometry::{Hull, Plane};
 use containers::{
     ContainerTable, DEFAULT_LAYER_NAME, GROUP_KEY, ID_KEY, LAYER_KEY, LINK_KEY, TB_NAME_KEY,
@@ -434,6 +434,56 @@ impl<'d> View<'d> {
             ObjectId::Face(index) => Some(self.brushes[self.faces[index].brush].container),
             ObjectId::Worldspawn | ObjectId::Layer(_) | ObjectId::Region(_) => None,
         }
+    }
+
+    /// The node `object` stands for; `None` for a face, a region and the
+    /// default layer, which have none.
+    pub(crate) fn node_of(&self, object: ObjectId) -> Option<NodeId> {
+        let position = match object {
+            ObjectId::Brush(brush) => {
+                let (entity, held) = self.brushes[brush].source;
+                return Some(self.document.entities[entity].brushes[held].id);
+            }
+            ObjectId::Worldspawn => self.worldspawn?,
+            ObjectId::Entity(entity) => self.entities[entity].source,
+            ObjectId::Group(group) => self.groups[group].source,
+            ObjectId::Layer(layer) => self.layers[layer].source?,
+            ObjectId::Face(_) | ObjectId::Region(_) => return None,
+        };
+        Some(self.document.entities[position].id)
+    }
+
+    /// The brush entity a brush belongs to; `None` for a world brush and for
+    /// anything but a brush.
+    pub(crate) fn owner_of(&self, object: ObjectId) -> Option<ObjectId> {
+        let ObjectId::Brush(brush) = object else {
+            return None;
+        };
+        match self.brushes[brush].owner {
+            Owner::Entity(entity) => Some(ObjectId::Entity(entity)),
+            _ => None,
+        }
+    }
+
+    /// The object node `id` is, if it stands in the map.
+    pub(crate) fn object_at(&self, id: NodeId) -> Option<ObjectId> {
+        let Some(source) = self.document.entity_position(id) else {
+            let place = self.document.brush_position(id)?;
+            let brush = self.brushes.iter().position(|held| held.source == place)?;
+            return Some(ObjectId::Brush(brush));
+        };
+        if self.worldspawn == Some(source) {
+            return Some(ObjectId::Worldspawn);
+        }
+        let entity = self.entities.iter().position(|held| held.source == source);
+        if let Some(entity) = entity {
+            return Some(ObjectId::Entity(entity));
+        }
+        if let Some(group) = self.groups.iter().position(|held| held.source == source) {
+            return Some(ObjectId::Group(group));
+        }
+        let layer = |held: &Layer| held.source == Some(source);
+        self.layers.iter().position(layer).map(ObjectId::Layer)
     }
 
     /// The groups enclosing `object`, innermost first, itself excluded.

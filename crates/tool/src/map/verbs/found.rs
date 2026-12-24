@@ -11,6 +11,7 @@ use super::refusal::Refusal;
 use crate::map::index::{Ambiguous, Index, Several};
 use crate::map::output::Failure;
 use crate::map::select::advice::{Advice, advice};
+use crate::map::select::bound::Fault;
 use crate::map::select::term::Word;
 use crate::map::select::{self, Suggestion};
 use crate::map::view::ObjectId;
@@ -23,8 +24,12 @@ pub(super) fn read_words(
     typed: &[String],
 ) -> Result<Vec<Word>, Refusal> {
     let words = select::term::words(typed);
-    select::term::check(&words, indices).map_err(|malformed| {
-        Refusal::failure(Some(input.typed.clone()), Failure::Input(malformed.0))
+    select::term::check(&words, indices).map_err(|fault| {
+        let failure = match fault {
+            Fault::Malformed(malformed) => Failure::Input(malformed.0),
+            Fault::Refused(message) => Failure::Refused(message),
+        };
+        Refusal::failure(Some(input.typed.clone()), failure)
     })?;
     Ok(words)
 }
@@ -50,6 +55,7 @@ fn ambiguous(input: &Input, map: usize, index: &Index<'_>, ambiguous: Ambiguous)
             .collect(),
         with_files: false,
         counts: Vec::new(),
+        line: None,
     }
 }
 
@@ -122,7 +128,12 @@ pub(super) fn find_all(
             let (maps, named, kept) = &mut descriptors[held.term];
             *maps += 1;
             *named += held.named;
-            *kept += held.kept;
+            // What a recipe's name holds counts as one.
+            *kept += if held.together {
+                held.kept.min(1)
+            } else {
+                held.kept
+            };
         }
         objects.extend(selection.objects.into_iter().map(|object| (map, object)));
         // A suggestion stands when the term named nothing in any map.
@@ -221,6 +232,7 @@ pub(super) fn exactly_one(
                 .collect(),
             with_files: input.is_directory,
             counts: Vec::new(),
+            line: None,
         });
     }
     Ok(())

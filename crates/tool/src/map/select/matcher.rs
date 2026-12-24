@@ -7,10 +7,10 @@ use std::collections::{BTreeSet, HashSet};
 
 use super::glob::{Glob, holds_wildcard};
 use super::suggest::close_matches;
-use super::term::Term;
+use super::term::{Scope, Term};
 use super::{Kind, Suggestion};
 use crate::map::geometry::{Hull, ON_PLANE_EPSILON};
-use crate::map::index::descriptor::{self, Address, GroupPath};
+use crate::map::index::descriptor::{self, Address};
 use crate::map::index::{Ambiguous, Index, LABEL_KEY, NAME_KEY, Several};
 use crate::map::view::{Bounds, ObjectId};
 
@@ -62,8 +62,11 @@ impl Matcher {
     }
 }
 
-fn one_group(index: &Index<'_>, scope: &GroupPath) -> Result<Option<usize>, Ambiguous> {
-    let groups = index.resolve_group(scope)?;
+fn one_group(index: &Index<'_>, scope: &Scope) -> Result<Option<usize>, Ambiguous> {
+    let groups = match scope {
+        Scope::Path(path) => index.resolve_group(path)?,
+        Scope::Held(group) => return Ok(Some(*group)),
+    };
     match groups.as_slice() {
         [] => Ok(None),
         [one] => Ok(Some(*one)),
@@ -95,7 +98,9 @@ pub(super) fn prepare(
             .chain(view.worldspawn_entity())
     };
     Ok(match term {
-        Term::Printed(objects) => Matcher::Set(objects.iter().copied().collect()),
+        Term::Printed(objects) | Term::Bound(objects) => {
+            Matcher::Set(objects.iter().copied().collect())
+        }
         Term::Descriptor(address) => {
             let objects = index.resolve(address)?;
             if objects.is_empty() {

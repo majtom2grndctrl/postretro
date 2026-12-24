@@ -8,14 +8,17 @@
 //! selection once against the file as read, runs its operations as one
 //! transaction, reports every object it changed, and writes atomically unless
 //! `--dry-run`. `rename-texture` alone runs over many maps, each its own
-//! transaction, saved as one batch.
+//! transaction, saved as one batch. `apply` runs a recipe of the others as
+//! one edit: each line plans against the map the lines before it left.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 mod add;
+mod apply;
 #[cfg(test)]
 mod blocked_tests;
 mod brush;
+mod chain;
 mod clone;
 #[cfg(test)]
 mod clone_linked_tests;
@@ -56,12 +59,15 @@ mod lock_tests;
 mod moves;
 #[cfg(test)]
 mod moves_tests;
+mod names;
 mod new_face_report;
 #[cfg(test)]
 mod new_face_tests;
+mod opening;
 mod pivot;
 #[cfg(test)]
 mod pivot_tests;
+mod print;
 mod reach;
 #[cfg(test)]
 mod reach_tests;
@@ -100,27 +106,24 @@ mod turn_linked_tests;
 mod turn_tests;
 mod written;
 
-use std::cell::OnceCell;
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::args::Args;
 use super::found::{exactly_one, find_all, read_words};
-use super::input::{Input, Loaded};
+use super::input::Input;
 use super::refusal::{Refusal, usage};
-use crate::map::document::{Document, NodeId};
-use crate::map::edit::new_face::{NewFaces, ProjectDefaults, Resolved};
+use crate::map::document::NodeId;
 use crate::map::editor::{self, Detector};
 use crate::map::index::Index;
 use crate::map::lost_write;
 use crate::map::output::{Failure, Output};
-use crate::map::query::diff::textures::TextureSizes;
-use crate::map::save::{self, Opened};
 use crate::map::view::ObjectId;
 
+use chain::{Chain, How};
 pub(in crate::map::verbs) use face::COMMANDS as FACE_COMMANDS;
-use session::check_lock;
-pub(super) use session::{Common, Notes, Session};
+use opening::{Map, Opening, open};
+use session::{Notes, Session};
 pub(crate) use written::record_write;
 
 /// Every verb that writes a map but `merge-brushes`, for dispatch and help.
@@ -148,6 +151,7 @@ pub(crate) const EDIT_VERBS: &[&str] = &[
     "clip",
     "carve",
     "intersect",
+    "apply",
 ];
 
 /// What a run reaches outside the map: where lost-write records live, how
@@ -177,6 +181,8 @@ pub(in crate::map::verbs) fn switches(verb: &str) -> &'static [&'static str] {
     match verb {
         "set" | "add" => &["--dry-run", "--undeclared", "--force-lock", "--with-refs"],
         "clone" => &["--dry-run", "--force-lock", "--linked"],
+        // Every other flag belongs to a line of the recipe.
+        "apply" => &["--dry-run"],
         "rotate" | "mirror" | "retexture" | "rename-texture" | "face" | "brush" | "push"
         | "clip" | "carve" | "intersect" | "group" | "layer" | "put" | "ungroup" | "unlink" => {
             &["--dry-run", "--force-lock"]
@@ -209,6 +215,7 @@ pub(in crate::map::verbs) fn valued(verb: &str) -> &'static [&'static str] {
         "push" => &["--resolve", "--by", "--grid"],
         "clip" => &["--resolve", "--keep", "--grid", "--texture"],
         "carve" | "intersect" => &["--resolve", "--cutter", "--grid", "--texture"],
+        "apply" => &[],
         _ => &["--resolve"],
     }
 }
@@ -219,17 +226,21 @@ pub(in crate::map::verbs) fn execute(
     mut args: Args,
     seams: &Seams<'_>,
 ) -> Result<Output, Refusal> {
-    if verb == "rename-texture" {
-        return rename_texture::rename_texture(&args, seams);
+    match verb {
+        "rename-texture" => return rename_texture::rename_texture(&args, seams),
+        "apply" => return apply::apply(&args, seams),
+        _ => {}
     }
     let map = Map::named(args.take_map(verb));
-    let session = run(verb, &args, &map)?;
-    let opened = map.opened().expect("the verb read the map");
-    session.finish(opened, seams)
+    let (step, read) = plan(verb, &args, &map)?.close()?;
+    let (opened, opening) = map.read().expect("the verb read the map");
+    let mut chain = Chain::of_one(opening, read);
+    chain.take(None, step);
+    chain.finish(opened, &How::of(&args), seams)
 }
 
-/// Plan one edit verb's run on `map`. `args` holds the words without the map.
-fn run<'a>(verb: &str, args: &Args, map: &'a Map) -> Result<Session<'a>, Refusal> {
+/// Plan one edit verb's work on `map`. `args` holds the words without the map.
+fn plan<'a>(verb: &str, args: &Args, map: &'a Map<'_>) -> Result<Session<'a>, Refusal> {
     // `brush` and `face` refuse a wrong shape or command first.
     if !matches!(verb, "brush" | "face") {
         map.needed_by(verb)?;
@@ -257,102 +268,6 @@ fn run<'a>(verb: &str, args: &Args, map: &'a Map) -> Result<Session<'a>, Refusal
         "intersect" => reshape::cut::intersect(args, map),
         _ => Err(usage(format!("unknown map command `{verb}`"))),
     }
-}
-
-/// The one map a verb edits: named, then read when the verb asks, so a bad
-/// argument answers before a file that does not read.
-struct Map {
-    path: Option<String>,
-    read: OnceCell<(Opened, Opening)>,
-}
-
-impl Map {
-    fn named(path: Option<String>) -> Self {
-        Self {
-            path,
-            read: OnceCell::new(),
-        }
-    }
-
-    /// Refuse a run of `verb` that names no map.
-    fn needed_by(&self, verb: &str) -> Result<(), Refusal> {
-        match self.path {
-            Some(_) => Ok(()),
-            None => Err(usage(format!("{verb} needs a map"))),
-        }
-    }
-
-    fn open(&self) -> Result<&Opening, Refusal> {
-        if self.read.get().is_none() {
-            let path = self.path.as_deref().expect("a verb names its map first");
-            let _ = self.read.set(open(path)?);
-        }
-        let (_, opening) = self.read.get().expect("just read");
-        Ok(opening)
-    }
-
-    /// The file behind the map, once a verb read it.
-    fn opened(&self) -> Option<&Opened> {
-        self.read.get().map(|(opened, _)| opened)
-    }
-}
-
-/// One map as an edit reads it: an [`Input`], so the read surface's
-/// selection runs on it unchanged, with the new-face rule of the project
-/// above it.
-pub(super) struct Opening {
-    pub(super) input: Input,
-    pub(super) new_faces: NewFaces,
-    sizes: OnceCell<TextureSizes>,
-}
-
-impl Opening {
-    /// The alignment a new face of `texture` takes in this map as read.
-    pub(super) fn new_face(&self, texture: &str) -> Resolved {
-        self.new_faces.resolve(self.document(), texture)
-    }
-
-    fn document(&self) -> &Document {
-        &self.input.maps[0].document
-    }
-
-    /// The textures the map's faces name, listed on first use.
-    pub(super) fn sizes(&self) -> &TextureSizes {
-        self.sizes
-            .get_or_init(|| TextureSizes::for_map(Path::new(&self.input.typed)))
-    }
-}
-
-/// Open `path` for an edit: read and parse the map, then read the
-/// `postretro.toml` above it, every edit verb's one manifest read, before
-/// any planning. No manifest found means TrenchBroom's built-in face
-/// defaults; one the shared reader refuses stops the edit, exit status 1.
-pub(super) fn open(path: &str) -> Result<(Opened, Opening), Refusal> {
-    let typed = path.to_string();
-    let fail = |failure| Refusal::failure(Some(typed.clone()), failure);
-    if Path::new(path).is_dir() {
-        return Err(fail(Failure::Input(
-            "an edit takes one map, not a directory".to_string(),
-        )));
-    }
-    let opened = save::open(Path::new(path)).map_err(|message| fail(Failure::Input(message)))?;
-    let document = Document::parse(opened.text.clone())
-        .map_err(|error| fail(Failure::Input(error.to_string())))?;
-    let project = ProjectDefaults::above(Path::new(path))
-        .map_err(|message| fail(Failure::Refused(message)))?;
-    let opening = Opening {
-        input: Input {
-            typed: typed.clone(),
-            is_directory: false,
-            maps: vec![Loaded {
-                file: typed,
-                document,
-            }],
-        },
-        new_faces: NewFaces::new(project),
-        sizes: OnceCell::new(),
-    };
-    Ok((opened, opening))
 }
 
 /// The objects `terms` select: one, or any number with `--all` or by

@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 
+use super::chain::Lineage;
 use crate::map::carried_lights::{Ride, Unbound, carried_lights};
 use crate::map::document::NodeId;
 use crate::map::index::Index;
@@ -14,21 +15,40 @@ use crate::map::view::{ObjectId, View};
 
 /// One line per change of mover, naming every light it holds for. A light
 /// the run added rode nothing before, unless it is a copy, by `copied`,
-/// riding the copy of what its source rode.
-pub(super) fn changes(
-    before: &Index<'_>,
-    after: &Index<'_>,
-    copied: &HashMap<NodeId, ObjectId>,
-) -> Vec<String> {
+/// riding the copy of what its source rode, or rides now.
+pub(super) fn changes(before: &Index<'_>, after: &Index<'_>, copied: &Lineage) -> Vec<String> {
     let read: HashMap<NodeId, usize> = nodes(&before.view).map(|(at, id)| (id, at)).collect();
     let rode: HashMap<usize, usize> = carried_lights(&before.view)
         .into_iter()
         .filter_map(|(light, ride)| Some((light, ride.ok()?.mover)))
         .collect();
     let still: HashMap<NodeId, usize> = nodes(&after.view).map(|(at, id)| (id, at)).collect();
+    let rides = carried_lights(&after.view);
+    // The mover each light rode, and rides, by node.
+    let mut movers: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
+    for (&light, &mover) in &rode {
+        let light = node(&before.view, light);
+        movers
+            .entry(light)
+            .or_default()
+            .push(node(&before.view, mover));
+    }
+    for (light, ride) in &rides {
+        if let Ok(ride) = ride {
+            let light = node(&after.view, *light);
+            movers
+                .entry(light)
+                .or_default()
+                .push(node(&after.view, ride.mover));
+        }
+    }
+    let follows = |light: NodeId, mover: NodeId| {
+        let of_source = copied.sources(light).find_map(|source| movers.get(&source));
+        of_source.is_some_and(|movers| copied.sources(mover).any(|source| movers.contains(&source)))
+    };
     // By what it says before and after the lights, in the order they come.
     let mut lines: Vec<(Change, Vec<usize>)> = Vec::new();
-    for (light, ride) in carried_lights(&after.view) {
+    for (light, ride) in rides {
         let id = node(&after.view, light);
         let was = read.get(&id).and_then(|light| rode.get(light)).copied();
         let was_node = was.map(|mover| node(&before.view, mover));
@@ -36,15 +56,7 @@ pub(super) fn changes(
         if was_node == now_node {
             continue;
         }
-        let source = copied.get(&id).and_then(|&source| match source {
-            ObjectId::Entity(light) => rode.get(&light),
-            _ => None,
-        });
-        let follows =
-            |mover: NodeId, source: usize| copied.get(&mover) == Some(&ObjectId::Entity(source));
-        if let (Some(mover), Some(&source)) = (now_node, source)
-            && follows(mover, source)
-        {
+        if now_node.is_some_and(|mover| follows(id, mover)) {
             continue;
         }
         // The mover as it is addressed now, or as it was when it is gone.

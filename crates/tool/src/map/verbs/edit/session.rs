@@ -1,9 +1,10 @@
 //! One edit run's shared state: the selection as read, the working tree, the
 //! lock test, `--resolve`, and the run's notes and refusals. `ending` closes
-//! the run.
+//! it into a step of the run's `chain`.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use super::face::FaceReport;
@@ -18,7 +19,7 @@ use crate::map::index::descriptor::shell_word;
 use crate::map::meta::NOTE_CLASS;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::refusal::Refusal;
-use crate::map::view::ObjectId;
+use crate::map::view::{ObjectId, View};
 
 /// One edit run: the map as read and its index, the working tree, the
 /// locked regions, and what the run has to say so far.
@@ -39,19 +40,21 @@ pub(in crate::map::verbs) struct Session<'a> {
     /// Objects the lock test has run on, so each says its refusal or its
     /// `--force-lock` flag once however many operations reach it.
     lock_tested: HashSet<ObjectId>,
-    /// Each brush a cut made and each object `clone` added, with its
-    /// source's descriptor as read.
-    pub(super) pieces: Vec<(NodeId, String)>,
-    /// The object as read each entity and brush a run added is a copy of.
-    pub(super) copied: HashMap<NodeId, ObjectId>,
+    /// Each brush a cut made and each object `clone` added, with its source.
+    pub(super) pieces: Vec<(NodeId, NodeId)>,
+    /// Each entity and brush a run added, with the one it is a copy of.
+    pub(super) copied: HashMap<NodeId, NodeId>,
     /// A face verb's faces changed, counted for the report.
     pub(super) face_report: Option<FaceReport>,
+    /// What the run's selections and options named, `--resolve` aside.
+    named: RefCell<Vec<ObjectId>>,
 }
 
 impl<'a> Session<'a> {
     pub(super) fn new(opening: &'a Opening, args: &Args) -> Self {
         let document = &opening.input.maps[0].document;
-        let index = Index::build(document);
+        let mut index = Index::build(document);
+        index.bound = opening.names.as_ref();
         let locks = Locks::of(&index);
         let links = Links::of(&index.view, |object| {
             shell_word(index.descriptor(object)).into_owned()
@@ -70,13 +73,16 @@ impl<'a> Session<'a> {
             pieces: Vec::new(),
             copied: HashMap::new(),
             face_report: None,
+            named: RefCell::default(),
         }
     }
 
     /// The objects `terms` select as read: one, or any number with `--all`
     /// or by descriptors that each name one.
     pub(super) fn select(&self, terms: &[String], all: bool) -> Result<Vec<ObjectId>, Refusal> {
-        select(&self.opening.input, &self.index, terms, Some(all))
+        let selected = select(&self.opening.input, &self.index, terms, Some(all))?;
+        self.named.borrow_mut().extend(&selected);
+        Ok(selected)
     }
 
     /// The one object an option's value selects as read (`--resolve`,
@@ -91,7 +97,12 @@ impl<'a> Session<'a> {
     ) -> Result<Option<ObjectId>, Refusal> {
         let terms = [typed.to_string()];
         match select(&self.opening.input, &self.index, &terms, None) {
-            Ok(objects) => Ok(objects.first().copied()),
+            Ok(objects) => {
+                if option != "--resolve" {
+                    self.named.borrow_mut().extend(&objects);
+                }
+                Ok(objects.first().copied())
+            }
             Err(refusal) => match refusal.as_problem() {
                 Some(problem) => {
                     self.problems.push(format!("{option}: {problem}"));
@@ -131,22 +142,76 @@ impl<'a> Session<'a> {
         ObjectId::Brush(brush)
     }
 
-    /// The lock test on `object` as read, once per object per run.
+    /// The lock test on `object` as read, once per object per run. One of a
+    /// locked region's own objects always refuses; one inside a locked
+    /// region refuses unless forced, and is flagged then.
     pub(super) fn lock(&mut self, object: ObjectId) {
         if !self.lock_tested.insert(object) {
             return;
         }
-        check_lock(
-            &self.locks,
-            &self.index,
-            object,
-            &self.common,
-            &mut self.notes,
-            &mut self.problems,
-        );
+        let descriptor = self.describe(object);
+        if let Some(region) = self.locks.own(&self.index, object) {
+            let object = descriptor;
+            let blocked = Blocked::LockedRegion { object, region };
+            self.problems.push(blocked.to_string());
+            return;
+        }
+        for hit in self.locks.object(&self.index, object) {
+            if self.common.force_lock {
+                let note = format!("{descriptor}: changed inside {hit} (--force-lock)");
+                self.notes.notes.push(note);
+            } else {
+                self.problems.push(inside_lock(&descriptor, "is in", &hit));
+            }
+        }
     }
 
-    /// Remove `--resolve`'s note, once: [`Session::finish`] does it for a
+    /// The outermost objects the run added so far, in file order. Of those
+    /// in a linked instance, which every other instance gained alike, only
+    /// the ones in an instance the run's own words named.
+    pub(super) fn made(&self) -> Vec<NodeId> {
+        let first_new = self.run.before.next_id();
+        let view = View::of(&self.run.doc);
+        let is_new = |object| view.node_of(object).is_some_and(|id| id >= first_new);
+        view.objects()
+            .filter(|&object| object != ObjectId::Worldspawn && is_new(object))
+            .filter(|&object| {
+                let in_new_entity = view.owner_of(object).is_some_and(is_new);
+                !in_new_entity
+                    && view.enclosing_groups(object).all(|group| {
+                        let group = ObjectId::Group(group);
+                        !is_new(group) && self.names_instance(&view, group)
+                    })
+            })
+            .filter_map(|object| view.node_of(object))
+            .collect()
+    }
+
+    /// Whether `group` of the working tree is no linked instance as read, or
+    /// one the run's words named: itself, what it holds, or what holds it.
+    fn names_instance(&self, view: &View<'_>, group: ObjectId) -> bool {
+        let read = view
+            .node_of(group)
+            .and_then(|id| self.index.view.object_at(id));
+        let Some(ObjectId::Group(read)) = read else {
+            return true;
+        };
+        if !self.links.is_instance(read) {
+            return true;
+        }
+        let instance = ObjectId::Group(read);
+        self.named.borrow().iter().any(|&named| {
+            named == instance
+                || self.index.contains(read, named)
+                || match named {
+                    ObjectId::Group(outer) => self.index.contains(outer, instance),
+                    ObjectId::Layer(layer) => self.index.layer_of(instance) == Some(layer),
+                    _ => false,
+                }
+        })
+    }
+
+    /// Remove `--resolve`'s note, once: [`Session::close`] does it for a
     /// verb that did not.
     pub(super) fn resolve(&mut self) -> Result<(), Refusal> {
         match self.resolve.take() {
@@ -201,34 +266,6 @@ impl<'a> Session<'a> {
     }
 }
 
-/// Refuse, or flag under `--force-lock`, an edit to `object` as read: one
-/// of a locked region's own objects always refuses; one inside a locked
-/// region refuses unless forced.
-pub(super) fn check_lock(
-    locks: &Locks,
-    index: &Index<'_>,
-    object: ObjectId,
-    common: &Common,
-    notes: &mut Notes,
-    problems: &mut Vec<String>,
-) {
-    let descriptor = shell_word(index.descriptor(object)).into_owned();
-    if let Some(region) = locks.own(index, object) {
-        let object = descriptor;
-        problems.push(Blocked::LockedRegion { object, region }.to_string());
-        return;
-    }
-    for hit in locks.object(index, object) {
-        if common.force_lock {
-            notes
-                .notes
-                .push(format!("{descriptor}: changed inside {hit} (--force-lock)"));
-        } else {
-            problems.push(inside_lock(&descriptor, "is in", &hit));
-        }
-    }
-}
-
 /// The refusal of `object`, which `stands` in a locked region, as in "is in".
 pub(super) fn inside_lock(object: &str, stands: &str, hit: &Hit) -> String {
     let blocked = Blocked::InsideLock {
@@ -259,10 +296,8 @@ impl Notes {
     }
 }
 
-/// Flags every edit verb reads.
+/// Flags every edit verb reads for itself, one line of a recipe included.
 pub(in crate::map::verbs) struct Common {
-    pub(super) dry_run: bool,
-    pub(super) json: bool,
     /// Edit objects inside locked regions, flagging each.
     pub(super) force_lock: bool,
     /// Rewrite the map references a rename leaves.
@@ -272,8 +307,6 @@ pub(in crate::map::verbs) struct Common {
 impl Common {
     pub(super) fn of(args: &Args) -> Self {
         Self {
-            dry_run: args.switch("--dry-run"),
-            json: args.json,
             force_lock: args.switch("--force-lock"),
             with_refs: args.switch("--with-refs"),
         }

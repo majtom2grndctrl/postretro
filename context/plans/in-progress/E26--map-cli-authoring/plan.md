@@ -43,6 +43,9 @@ The brief's two open questions belong to phase 4. Settled here, each inside a De
 - **An empty `group`** goes in the default layer or `--into`. `layer` takes no selection; `put --into layer:<name>` fills it.
 - **`check` counts a value of spaces only as blank.** The engine looks such a name up and finds nothing, which is the same dead entity.
 - **`check` over a folder** runs the compiler once a map, one after another. A map that does not parse ends the run, exit 2, as the other directory verbs do.
+- **`@<name>:<face>`**, as in `push @plate:+z 16`, names that face of each brush the name holds. The brief's grammar has `@<name>` and `@<name>/<term>` only; without this a recipe names a brush's face by coordinates it was meant to free the author from.
+- **What several lines say alike is said once**, with the lines it holds for: `lines 1, 2, 3 and 97 more: …`.
+- **A line a shell would act on is malformed**: an unquoted `$`, backtick, `;`, `&`, `|`, `<`, `>` or parenthesis. A recipe has no shell, and taking them as text would hide a heredoc that expanded some and not others.
 - **A recipe's path** is read from the working directory, as the map's is.
 
 ## Shared contracts
@@ -57,7 +60,7 @@ The integrating executor owns these; each is settled by the first task that need
 
 Done before task 1, in a commit of its own: `select`, `verbs`, `verbs/help` and the end of `session.rs` (now `ending.rs`) split, every help text the same byte for byte.
 
-New verbs get a file each: `verbs/new.rs`, `verbs/edit/containers/{group,layer,put,ungroup,unlink}.rs`, `verbs/edit/recipe/{read,names,chain,report}.rs`, `verbs/check/` with a file a rule family. `session.rs`, `select/mod.rs`, `help.rs` and `verbs/mod.rs` are past 500 lines, so each splits, behaviour kept, in the commit before it grows.
+New verbs get a file each: `verbs/new.rs`, `verbs/edit/containers/{group,layer,put,ungroup,unlink}.rs`, `verbs/edit/apply/` with the recipe reader, `verbs/edit/{chain,names,print,opening}.rs`, `verbs/check/` with a file a rule family. `session.rs`, `select/mod.rs`, `help.rs` and `verbs/mod.rs` are past 500 lines, so each splits, behaviour kept, in the commit before it grows.
 
 ## AC-to-proof
 
@@ -124,7 +127,7 @@ The integrating executor owns shared contracts, Cargo runs across tasks, commits
 | 6 | The light and mover report, on every edit verb. Maps 6. | integrating executor | 5 | done: `rides_tests`, and `tests/map_carried_lights.rs`, which holds the rule against a level `prl-build` makes. Package with tasks 4 and 5: 1,219 passed, 0 failed, 8 ignored; Linux only. |
 | 7 | Phase 1 docs: agent guide, `level_design.md`, changelog, `build_pipeline.md`; the guide test runs unmarked lines. Then preflight and the review loop. Surface 1, 3. | worker, then integrating executor | 6 | |
 | | **Phase 2** | | | |
-| 8 | The brief's first slice: `brush box`, `clip`, then `push` on a piece, chained and compared with single runs. | integrating executor | 7 | |
+| 8 | The brief's first slice: `brush box`, `clip`, then `push` on a piece, chained and compared with single runs. | integrating executor | 7 | done. A verb run alone is a chain of one, its output unchanged. The slice held, so the recipe reader, names, report and judgement followed in the same commit: `edit/apply/tests.rs`, `recipe_tests.rs`; `a_brush_made_cut_and_pushed_writes_what_three_runs_write` is the slice. Package tests 1,267 passed. |
 | 9 | Measure the slice's speed over 200 lines on both maps. Stop for the owner if a stress-size recipe takes minutes. Apply 9 in part. | integrating executor | 8 | |
 | 10 | The recipe reader, bound names, every verb, the judgement on the finished map, the report, `--json`, one save and one record. Apply 1–8. | integrating executor; the reader to a worker | 9 | |
 | 11 | Apply 9 in full, phase 2 docs, preflight and the review loop. Surface 1–3. | worker, then integrating executor | 10 | |

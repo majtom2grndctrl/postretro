@@ -4,6 +4,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
+mod apply;
 mod containers;
 mod edit;
 mod geometry;

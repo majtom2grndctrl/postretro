@@ -4,6 +4,7 @@
 //! See: context/lib/build_pipeline.md §Map editing
 
 use std::fmt::Write;
+use std::num::NonZeroUsize;
 
 use super::json::{Fields, Json};
 use crate::map::index::descriptor::shell_word;
@@ -20,6 +21,8 @@ pub(crate) struct Refusal {
     pub(super) with_files: bool,
     /// Counts by class, for a render refused over its mark ceiling.
     pub(super) counts: Vec<(String, usize)>,
+    /// The line of a recipe that did not run.
+    pub(super) line: Option<NonZeroUsize>,
 }
 
 impl Refusal {
@@ -30,6 +33,25 @@ impl Refusal {
             candidates: Vec::new(),
             with_files: false,
             counts: Vec::new(),
+            line: None,
+        }
+    }
+
+    /// The same, as line `number` of a recipe's.
+    pub(crate) fn on_line(mut self, number: usize) -> Self {
+        let (Failure::Usage(message) | Failure::Input(message) | Failure::Refused(message)) =
+            &mut self.failure;
+        message.insert_str(0, &format!("line {number}: "));
+        self.line = NonZeroUsize::new(number);
+        self
+    }
+
+    /// What is wrong with the command line, or with the text of a file; else
+    /// `None`.
+    pub(crate) fn input_fault(&self) -> Option<&str> {
+        match &self.failure {
+            Failure::Usage(message) | Failure::Input(message) => Some(message),
+            Failure::Refused(_) => None,
         }
     }
 
@@ -67,6 +89,12 @@ impl Refusal {
                 let _ = writeln!(output.stderr, "  {descriptor}");
             }
         }
+        if let (Some(line), Failure::Refused(_)) = (self.line, &self.failure) {
+            let _ = writeln!(
+                output.stderr,
+                "  nothing written; line {line} names objects as the lines before it left them"
+            );
+        }
         if json {
             let (kind, message) = match &self.failure {
                 Failure::Usage(message) | Failure::Input(message) => ("input", message),
@@ -75,6 +103,9 @@ impl Refusal {
             let mut error = Fields::new()
                 .with("kind", kind)
                 .with("message", message.as_str());
+            if let Some(line) = self.line {
+                error.push("line", line.get());
+            }
             if !self.candidates.is_empty() {
                 let candidates: Vec<Json> = self
                     .candidates

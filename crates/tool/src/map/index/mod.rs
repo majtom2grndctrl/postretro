@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use super::document::Document;
 pub(crate) use super::meta::NAME_KEY;
 use super::meta::{Meta, REGION_CLASS};
+use super::select::bound::Bound;
 use super::view::{Container, ObjectId, View};
 use descriptor::{Address, GroupBase, GroupPath, prints_as_identity, prints_as_step, shell_word};
 
@@ -49,6 +50,9 @@ impl Ambiguous {
 
 pub(crate) struct Index<'d> {
     pub(crate) view: View<'d>,
+    /// What a recipe's `@name` holds; `None` where no recipe runs, and the
+    /// grammar reads no such word.
+    pub(crate) bound: Option<&'d Bound>,
     pub(crate) meta: Meta,
     entity_text: Vec<String>,
     group_text: Vec<String>,
@@ -303,6 +307,7 @@ impl<'d> Index<'d> {
 
         Self {
             view,
+            bound: None,
             meta,
             entity_text,
             group_text,

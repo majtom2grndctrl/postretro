@@ -249,12 +249,9 @@ fn movers_of_one_name_in_linked_copies_are_told_apart_by_unlinking() {
 /// copy of a door alone is not.
 #[test]
 fn a_copied_light_on_its_own_movers_copy_is_not_reported() {
-    use std::collections::HashMap;
-
-    use crate::map::document::NodeId;
+    use super::chain::Lineage;
     use crate::map::index::Index;
     use crate::map::test_maps::parse;
-    use crate::map::view::ObjectId;
 
     let pair = |id, x: f64, lamp_x, name| {
         [
@@ -269,13 +266,13 @@ fn a_copied_light_on_its_own_movers_copy_is_not_reported() {
     let kept = before.entities.len();
     entities.extend(pair("2", 128.0, 136, "right"));
     let mut after = parse(&map(&entities));
-    let mut copied: HashMap<NodeId, ObjectId> = HashMap::new();
+    let mut copied = Lineage::default();
     let (read, now) = (Index::build(&before), Index::build(&after));
     let node = |at: usize| now.view.document.entities[at].id;
-    copied.insert(node(kept + 1), ObjectId::Entity(0));
+    copied.extend([(node(kept + 1), read.view.document.entities[2].id)]);
     let lone = super::rides::changes(&read, &now, &copied);
     assert_eq!(lone.len(), 1, "{lone:?}");
-    copied.insert(node(kept + 2), ObjectId::Entity(1));
+    copied.extend([(node(kept + 2), read.view.document.entities[3].id)]);
     assert!(super::rides::changes(&read, &now, &copied).is_empty());
     drop(now);
     after.entities.truncate(kept);

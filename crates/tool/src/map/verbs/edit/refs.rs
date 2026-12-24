@@ -1,22 +1,22 @@
 //! The rename and drop guard. A run that takes a `name`, or a `_tags`
 //! token, off every entity that carried it must not leave a map reference
 //! naming it: it refuses and lists them, or with `--with-refs` rewrites a
-//! rename's references. The guard reads the result the whole run leaves,
-//! so removing a door and its trigger together passes.
+//! rename's references. Each edit records the references it broke, and the
+//! last map judges them once: a door and its trigger removed together pass,
+//! and so does a reference a later line of a recipe repairs.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use std::collections::{BTreeMap, HashSet};
+use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use super::{Common, Notes, check_lock};
+use super::chain::Lineage;
+use super::{Notes, Session};
 use crate::map::document::{Document, Entity, NodeId};
-use crate::map::edit::Transaction;
-use crate::map::edit::lock::Locks;
 use crate::map::edit::report::objects;
 use crate::map::index::Index;
-use crate::map::index::descriptor::shell_word;
 use crate::map::meta::{NAME_KEY, NOTE_CLASS};
 use crate::map::query::refs::{holds_token, script_matches, scripts_for};
 use crate::map::verbs::json::Json;
@@ -24,8 +24,7 @@ use crate::map::verbs::json::Json;
 const TAGS_KEY: &str = "_tags";
 
 /// A token one entity lost: renamed to `new`, or dropped.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Lost {
+struct Change {
     entity: NodeId,
     old: String,
     new: Option<String>,
@@ -50,13 +49,13 @@ fn carries(entity: &Entity, token: &str) -> bool {
 /// Every name and tag each entity of `before` no longer carries in
 /// `after`. A `_tags` value that loses one token and gains one renames it;
 /// any other loss drops it.
-fn lost(before: &Document, after: &Document) -> Vec<Lost> {
+fn changes(before: &Document, after: &Document) -> Vec<Change> {
     let mut out = Vec::new();
     let after_by_id = after.entities_by_id();
     for old in &before.entities {
         let new = after_by_id.get(&old.id).copied();
         let Some(new) = new else {
-            out.extend(name(old).into_iter().chain(tags(old)).map(|token| Lost {
+            out.extend(name(old).into_iter().chain(tags(old)).map(|token| Change {
                 entity: old.id,
                 old: token.to_string(),
                 new: None,
@@ -66,7 +65,7 @@ fn lost(before: &Document, after: &Document) -> Vec<Lost> {
         if let Some(was) = name(old)
             && name(new) != Some(was)
         {
-            out.push(Lost {
+            out.push(Change {
                 entity: old.id,
                 old: was.to_string(),
                 new: name(new).map(str::to_string),
@@ -76,7 +75,7 @@ fn lost(before: &Document, after: &Document) -> Vec<Lost> {
         let gone: Vec<&str> = was.iter().copied().filter(|t| !now.contains(t)).collect();
         let came: Vec<&str> = now.iter().copied().filter(|t| !was.contains(t)).collect();
         let renamed = (gone.len() == 1 && came.len() == 1).then(|| came[0].to_string());
-        out.extend(gone.into_iter().map(|token| Lost {
+        out.extend(gone.into_iter().map(|token| Change {
             entity: old.id,
             old: token.to_string(),
             new: renamed.clone(),
@@ -85,11 +84,43 @@ fn lost(before: &Document, after: &Document) -> Vec<Lost> {
     out
 }
 
-/// A key value in the result that holds a lost token.
-struct Match {
-    entity: NodeId,
-    key: String,
-    value: String,
+/// A token one edit took off the entities that carried it.
+pub(super) struct Loss {
+    /// The line of a recipe that lost it.
+    pub(super) line: Option<usize>,
+    token: String,
+    /// The entities that lost it, as the edit read them.
+    owners: Vec<String>,
+    /// The one new name every owner took, for a rename.
+    renamed_to: Option<String>,
+    with_refs: bool,
+    /// The entity and key of each reference that names it once the edit
+    /// ran, when nothing carries it any more.
+    broken: Vec<(NodeId, String)>,
+}
+
+/// A key value that holds a token.
+struct Match<'d> {
+    entity: &'d Entity,
+    key: &'d str,
+    value: &'d str,
+}
+
+/// Every key value of `document` that holds `token`: the references, then
+/// the values that only hold its text.
+fn matches<'d>(document: &'d Document, token: &str) -> (Vec<Match<'d>>, Vec<Match<'d>>) {
+    let matches = document.entities.iter().flat_map(|entity| {
+        let held = entity.properties.iter();
+        held.map(move |(key, value)| Match { entity, key, value })
+    });
+    matches
+        .filter(|held| holds_token(held.value, token))
+        .partition(|held| is_reference(held.entity, held.key))
+}
+
+fn carrier<'d>(document: &'d Document, token: &str) -> Option<&'d Entity> {
+    let mut entities = document.entities.iter();
+    entities.find(|entity| carries(entity, token))
 }
 
 /// Whether a match is a reference the guard counts, or text it only lists:
@@ -116,87 +147,120 @@ fn rewritten(value: &str, old: &str, new: &str) -> String {
         .join(" ")
 }
 
-/// Check the run's result for references to every token it took away;
-/// refuse, list, or rewrite them, and warn of script matches.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn guard(
-    run: &mut Transaction<'_>,
-    before: &Index<'_>,
-    map: &Path,
-    locks: &Locks,
-    common: &Common,
-    notes: &mut Notes,
-    problems: &mut Vec<String>,
-) {
-    let lost = lost(run.before, &run.doc);
-    if lost.is_empty() {
-        return;
+/// What the edit took away, each token once, in the order the file lost it,
+/// with the references it broke. `--with-refs` rewrites a rename's here.
+pub(super) fn losses(session: &mut Session<'_>) -> Vec<Loss> {
+    let mut losses: Vec<Loss> = Vec::new();
+    let changes = changes(session.run.before, &session.run.doc);
+    if changes.is_empty() {
+        return losses;
     }
-    // Every token once, in the order the file lost it.
-    let mut tokens: Vec<(&str, Vec<&Lost>)> = Vec::new();
-    for change in &lost {
-        match tokens.iter_mut().find(|(token, _)| *token == change.old) {
-            Some((_, changes)) => changes.push(change),
-            None => tokens.push((&change.old, vec![change])),
+    let objects = objects(&session.index.view);
+    for change in changes {
+        let owner = objects.get(&change.entity).map_or_else(
+            || "an entity".to_string(),
+            |&object| session.describe(object),
+        );
+        let known = losses.iter_mut().find(|loss| loss.token == change.old);
+        match known {
+            Some(loss) => {
+                loss.owners.push(owner);
+                if loss.renamed_to != change.new {
+                    loss.renamed_to = None;
+                }
+            }
+            None => losses.push(Loss {
+                line: None,
+                token: change.old,
+                owners: vec![owner],
+                renamed_to: change.new,
+                with_refs: session.common.with_refs,
+                broken: Vec::new(),
+            }),
         }
     }
-    let before_objects = objects(&before.view);
-    let after = Index::build(&run.doc);
-    let after_objects = objects(&after.view);
-    let describe = |id: NodeId| -> String {
-        let named = before_objects
-            .get(&id)
-            .map(|&object| before.descriptor(object))
-            .or_else(|| {
-                after_objects
-                    .get(&id)
-                    .map(|&object| after.descriptor(object))
-            });
-        named.map_or_else(
-            || "an entity".to_string(),
-            |text| shell_word(text).into_owned(),
-        )
+    let mut rewrites: Vec<(NodeId, String, String, String)> = Vec::new();
+    for loss in &mut losses {
+        if carrier(&session.run.doc, &loss.token).is_some() {
+            continue;
+        }
+        let (references, _) = matches(&session.run.doc, &loss.token);
+        let places = references.iter().map(|m| (m.entity.id, m.key.to_string()));
+        match &loss.renamed_to {
+            Some(new) if loss.with_refs => rewrites
+                .extend(places.map(|(entity, key)| (entity, key, loss.token.clone(), new.clone()))),
+            _ => loss.broken = places.collect(),
+        }
+    }
+    for (id, key, old, new) in rewrites {
+        // Each replacement builds on the value the earlier ones left, so a
+        // value holding two lost tokens ends with both replaced.
+        let held = session.run.entity(id).and_then(|held| held.property(&key));
+        let Some(value) = held.map(|held| rewritten(held, &old, &new)) else {
+            continue;
+        };
+        // Rewritten references are edits like any other: the lock holds.
+        if let Some(&object) = objects.get(&id) {
+            session.lock(object);
+        }
+        if let Err(reason) = session.run.set_key(id, &key, &value) {
+            session.problems.push(reason);
+        }
+    }
+    losses
+}
+
+/// What [`judge`] reads.
+pub(super) struct Judged<'j> {
+    pub(super) map: &'j Path,
+    pub(super) before: &'j Index<'j>,
+    pub(super) after: &'j Index<'j>,
+    pub(super) losses: &'j [Loss],
+    /// What each copy the run made is a copy of.
+    pub(super) copied: &'j Lineage,
+}
+
+/// Judge the last map: the problem of each edit whose broken references it
+/// still holds, with a note on every other value that holds a lost token and
+/// a warning for each script that names one nothing carries. A reference
+/// that named nothing in the first map either is the author's, and passes.
+pub(super) fn judge(judged: &Judged<'_>, notes: &mut Notes) -> Vec<String> {
+    let Judged {
+        before,
+        after,
+        losses,
+        ..
+    } = *judged;
+    let mut problems: Vec<(usize, String)> = Vec::new();
+    if losses.is_empty() {
+        return Vec::new();
+    }
+    let (before_objects, after_objects) = (objects(&before.view), objects(&after.view));
+    let describe = |entity: &Entity| -> String {
+        let read = before_objects.get(&entity.id);
+        let read = read.map(|&object| before.shell_descriptor(object));
+        read.or_else(|| {
+            let now = after_objects.get(&entity.id);
+            now.map(|&object| after.shell_descriptor(object))
+        })
+        .map_or_else(|| "an entity".to_string(), Cow::into_owned)
     };
+    let line = |m: &Match<'_>| format!("{}: {} = {}", describe(m.entity), m.key, m.value);
     let mut scripts = BTreeMap::new();
     // The rename guard proceeds without the mod-script warnings when the
     // manifest does not read; `map refs` and `trenchbroom install` refuse it.
-    let _ = scripts_for(map, before, &mut scripts);
+    let _ = scripts_for(judged.map, before, &mut scripts);
 
-    let mut rewrites: Vec<(NodeId, String, String, String)> = Vec::new();
-    for (token, changes) in tokens {
-        let owners: Vec<String> = changes.iter().map(|c| describe(c.entity)).collect();
-        let owners = owners.join(", ");
-        let renamed_to = changes[0].new.clone().filter(|new| {
-            changes
-                .iter()
-                .all(|c| c.new.as_deref() == Some(new.as_str()))
-        });
-        let carrier = run
-            .doc
-            .entities
-            .iter()
-            .find(|entity| carries(entity, token));
-        let matches: Vec<Match> = run
-            .doc
-            .entities
-            .iter()
-            .flat_map(|entity| {
-                entity
-                    .properties
-                    .iter()
-                    .filter(|(_, value)| holds_token(value, token))
-                    .map(|(key, value)| Match {
-                        entity: entity.id,
-                        key: key.clone(),
-                        value: value.clone(),
-                    })
-            })
-            .collect();
-        let entity_of = |id: NodeId| run.doc.entities.iter().find(|entity| entity.id == id);
-        let (references, others): (Vec<&Match>, Vec<&Match>) = matches
-            .iter()
-            .partition(|m| entity_of(m.entity).is_some_and(|entity| is_reference(entity, &m.key)));
-        let line = |m: &Match| format!("{}: {} = {}", describe(m.entity), m.key, m.value);
+    let mut tokens: Vec<&str> = Vec::new();
+    for loss in losses {
+        if !tokens.contains(&loss.token.as_str()) {
+            tokens.push(&loss.token);
+        }
+    }
+    let first = before.view.document;
+    let first_by_id = first.entities_by_id();
+    for token in tokens {
+        let (references, others) = matches(after.view.document, token);
         // A classname is never a name; one line says how many matched.
         let classnames = others.iter().filter(|m| m.key == "classname").count();
         if classnames > 0 {
@@ -209,8 +273,8 @@ pub(super) fn guard(
                 .notes
                 .push(format!("left {} (not a reference)", line(m)));
         }
-        if let Some(carrier) = carrier {
-            let still = describe(carrier.id);
+        if let Some(carrier) = carrier(after.view.document, token) {
+            let still = describe(carrier);
             for m in &references {
                 notes.notes.push(format!(
                     "left {}: `{token}` is still carried by {still}",
@@ -219,74 +283,78 @@ pub(super) fn guard(
             }
             continue;
         }
-        let script_lines = script_matches(&scripts, token);
-        for row in &script_lines {
+        let of_token = || losses.iter().enumerate().filter(|(_, l)| l.token == token);
+        let mut owners: Vec<&str> = Vec::new();
+        for owner in of_token().flat_map(|(_, loss)| &loss.owners) {
+            if !owners.contains(&owner.as_str()) {
+                owners.push(owner);
+            }
+        }
+        for row in &script_matches(&scripts, token) {
             notes.warnings.push(format!(
-                "warning: script {} still names `{token}`, which {owners} no longer carries",
-                script_line(row)
+                "warning: script {} still names `{token}`, which {} no longer carries",
+                script_line(row),
+                owners.join(", ")
             ));
         }
-        if references.is_empty() {
-            continue;
-        }
-        match (&renamed_to, common.with_refs) {
-            (Some(new), true) => {
-                for m in &references {
-                    rewrites.push((m.entity, m.key.clone(), token.to_string(), new.clone()));
-                }
-            }
-            _ => {
-                let mut problem = match &renamed_to {
-                    Some(new) => format!(
-                        "renaming `{token}` to `{new}` on {owners} leaves map references naming it"
-                    ),
-                    None => format!(
-                        "{owners} no longer carries `{token}`, and map references still name it"
-                    ),
-                };
-                for m in &references {
-                    let _ = write!(problem, "\n    {}", line(m));
-                }
-                problem.push_str(match (&renamed_to, common.with_refs) {
-                    (Some(_), _) => "\n    pass --with-refs to rewrite them",
-                    (None, true) => {
-                        "\n    --with-refs rewrites a rename's references, never a drop's"
-                    }
-                    (None, false) => {
-                        "\n    change or remove them in the same run, or keep the name"
-                    }
-                });
-                problems.push(problem);
+        let dangled = carrier(first, token).is_none();
+        let mut left: Vec<&Match<'_>> = references
+            .iter()
+            .filter(|m| {
+                let read = first_by_id.get(&m.entity.id);
+                let read = read.and_then(|entity| entity.property(m.key));
+                !(dangled && read.is_some_and(|value| holds_token(value, token)))
+            })
+            .collect();
+        // The last edit to break a reference answers for it.
+        let losses: Vec<_> = of_token().collect();
+        for (place, loss) in losses.into_iter().rev() {
+            let broke = |m: &&Match<'_>| {
+                let held = std::iter::once(m.entity.id).chain(judged.copied.sources(m.entity.id));
+                held.into_iter().any(|id| {
+                    let mut broken = loss.broken.iter();
+                    broken.any(|(entity, key)| *entity == id && key == m.key)
+                })
+            };
+            let (broken, rest) = left.into_iter().partition::<Vec<_>, _>(broke);
+            left = rest;
+            if !broken.is_empty() {
+                let lines: Vec<String> = broken.into_iter().map(&line).collect();
+                problems.push((place, loss.problem(&lines)));
             }
         }
     }
-    // Release the borrow of `run.doc` so `run.set_key` can mutate it below.
-    drop(after);
+    problems.sort_by_key(|(place, _)| *place);
+    problems.into_iter().map(|(_, problem)| problem).collect()
+}
 
-    // Rewritten references are edits like any other: the lock holds.
-    let mut checked = HashSet::new();
-    for (id, key, old, new) in rewrites {
-        // Each replacement builds on the value the earlier ones left, so a
-        // value holding two lost tokens ends with both replaced.
-        let Some(current) = run
-            .doc
-            .entities
-            .iter()
-            .find(|entity| entity.id == id)
-            .and_then(|entity| entity.property(&key))
-            .map(str::to_string)
-        else {
-            continue;
+impl Loss {
+    /// The refusal over `references`, each a line of its own.
+    fn problem(&self, references: &[String]) -> String {
+        let (token, owners) = (&self.token, self.owners.join(", "));
+        let mut problem = match self.line {
+            Some(line) => format!("line {line}: "),
+            None => String::new(),
         };
-        let value = rewritten(&current, &old, &new);
-        if checked.insert(id)
-            && let Some(&object) = before_objects.get(&id)
-        {
-            check_lock(locks, before, object, common, notes, problems);
+        let _ = match &self.renamed_to {
+            Some(new) => write!(
+                problem,
+                "renaming `{token}` to `{new}` on {owners} leaves map references naming it"
+            ),
+            None => write!(
+                problem,
+                "{owners} no longer carries `{token}`, and map references still name it"
+            ),
+        };
+        for reference in references {
+            let _ = write!(problem, "\n    {reference}");
         }
-        if let Err(reason) = run.set_key(id, &key, &value) {
-            problems.push(reason);
-        }
+        problem.push_str(match (&self.renamed_to, self.with_refs) {
+            (Some(_), _) => "\n    pass --with-refs to rewrite them",
+            (None, true) => "\n    --with-refs rewrites a rename's references, never a drop's",
+            (None, false) => "\n    change or remove them in the same run, or keep the name",
+        });
+        problem
     }
 }
 

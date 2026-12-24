@@ -4,6 +4,7 @@
 //! See: context/lib/build_pipeline.md §Map editing
 
 use super::Kind;
+use super::bound::{self, Fault};
 use super::glob::Glob;
 use crate::map::index::Index;
 use crate::map::index::descriptor::{self, Address, GroupPath, Malformed};
@@ -15,6 +16,8 @@ pub(crate) enum Term {
     /// A word equal to a descriptor some map prints: the objects this map
     /// prints it for, none when only another map does.
     Printed(Vec<ObjectId>),
+    /// What a recipe's `@name` holds now.
+    Bound(Vec<ObjectId>),
     Descriptor(Address),
     Class(Glob),
     Kind(Kind),
@@ -38,11 +41,19 @@ pub(crate) enum Term {
     Bounds(Bounds),
     /// `<group>/<term>`: the term's objects inside the group.
     Scoped {
-        scope: GroupPath,
+        scope: Scope,
         /// The scope as typed, its last `/` included.
         typed: String,
         inner: Box<Term>,
     },
+}
+
+/// The group a scoped term looks in.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Scope {
+    Path(GroupPath),
+    /// The one group a recipe's `@name` holds.
+    Held(usize),
 }
 
 /// A selection word as typed. Each map reads it in [`terms`], since a
@@ -63,11 +74,11 @@ pub(crate) fn words<S: AsRef<str>>(typed: &[S]) -> Vec<Word> {
 }
 
 /// What a map prints `text` for, when it prints it.
-type Printed<'p> = &'p dyn Fn(&str) -> Option<Vec<ObjectId>>;
+pub(super) type Printed<'p> = &'p dyn Fn(&str) -> Option<Vec<ObjectId>>;
 
 /// The first word no map in `indices` reads, by printed text or grammar:
 /// exit status 2.
-pub(crate) fn check(words: &[Word], indices: &[Index<'_>]) -> Result<(), Malformed> {
+pub(crate) fn check(words: &[Word], indices: &[Index<'_>]) -> Result<(), Fault> {
     let printed = |text: &str| {
         indices
             .iter()
@@ -75,7 +86,14 @@ pub(crate) fn check(words: &[Word], indices: &[Index<'_>]) -> Result<(), Malform
             .then(Vec::<ObjectId>::new)
     };
     for word in words {
-        read(&word.text, &printed)?;
+        // A recipe runs on one map.
+        match indices
+            .first()
+            .and_then(|index| bound::read(index, &word.text))
+        {
+            Some(read) => read.map(drop)?,
+            None => read(&word.text, &printed).map(drop)?,
+        }
     }
     Ok(())
 }
@@ -93,7 +111,13 @@ pub(crate) fn terms(index: &Index<'_>, words: &[Word]) -> Vec<Term> {
     };
     words
         .iter()
-        .map(|word| read(&word.text, &printed).unwrap_or(Term::Printed(Vec::new())))
+        .map(|word| {
+            let read = match bound::read(index, &word.text) {
+                Some(bound) => bound.ok(),
+                None => read(&word.text, &printed).ok(),
+            };
+            read.unwrap_or(Term::Printed(Vec::new()))
+        })
         .collect()
 }
 
@@ -104,7 +128,7 @@ pub(crate) fn parse(word: &str) -> Result<Term, Malformed> {
 }
 
 /// Read one term: printed text first, then the grammar.
-fn read(word: &str, printed: Printed<'_>) -> Result<Term, Malformed> {
+pub(super) fn read(word: &str, printed: Printed<'_>) -> Result<Term, Malformed> {
     if let Some(objects) = printed(word) {
         return Ok(Term::Printed(objects));
     }
@@ -114,7 +138,7 @@ fn read(word: &str, printed: Printed<'_>) -> Result<Term, Malformed> {
         return Ok(match rest {
             None => Term::Descriptor(Address::Group(path)),
             Some(rest) => Term::Scoped {
-                scope: path,
+                scope: Scope::Path(path),
                 typed: word[..word.len() - rest.len()].to_string(),
                 // The error names the word as typed, scope and all.
                 inner: Box::new(read(rest, printed).map_err(|_| malformed())?),

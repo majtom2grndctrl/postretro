@@ -582,10 +582,8 @@ fn cut(
     match session.run.split_brush(held.id, written) {
         Ok(ids) => {
             session.run.require_volume(ids.clone(), volume);
-            let source = session.index.descriptor(held.object).to_string();
-            session
-                .pieces
-                .extend(ids.into_iter().map(|id: NodeId| (id, source.clone())));
+            let pieces = ids.into_iter().map(|id: NodeId| (id, held.id));
+            session.pieces.extend(pieces);
         }
         Err(reason) => session.problems.push(format!("{descriptor}: {reason}")),
     }

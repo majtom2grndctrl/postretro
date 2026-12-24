@@ -108,7 +108,9 @@ pub(crate) fn advice(index: &Index<'_>, words: &[Word]) -> Result<Vec<Advice>, A
 fn names_group(term: &Term) -> bool {
     match term {
         Term::Descriptor(Address::Group(_)) => true,
-        Term::Printed(objects) => matches!(objects[..], [ObjectId::Group(_)]),
+        Term::Printed(objects) | Term::Bound(objects) => {
+            matches!(objects[..], [ObjectId::Group(_)])
+        }
         _ => false,
     }
 }

@@ -1,6 +1,6 @@
 # E22--group-scoped-names
 
-Brief · resumable · Epic 22 · reads: `context/lib/scripting.md` §12 (Entity addressing) · `context/lib/build_pipeline.md` §Source-format neutrality, §Edit verbs, §Custom FGD, §PRL section IDs, §Navigation bake · `context/lib/entity_model.md` §Components · `context/lib/networking.md` §Level identity · `context/plans/done/E22--group-recognition/`, `context/plans/done/E22--assembly-carried-members/` · research: `research.md` · read at dc8f0319
+Brief · resumable · Epic 22 · reads: `context/lib/scripting.md` §2 (Reaction composition), §12 (Entity addressing) · `context/lib/build_pipeline.md` §Source-format neutrality, §Edit verbs, §Custom FGD, §PRL section IDs, §Navigation bake · `context/lib/entity_model.md` §Components · `context/lib/networking.md` §Level identity · `context/plans/done/E22--group-recognition/`, `context/plans/done/E22--assembly-carried-members/` · research: `research.md` · read at dc8f0319
 
 **Sequence:** before phase 4 (prefabs) of `E26--map-cli-authoring`, which waits for it (owner, 2026-12-24). No order against its phases 1 to 3.
 
@@ -36,7 +36,7 @@ The owner wants prefabs that hold working parts: a door with its switch, or a bu
 - **It works for every kind `getMapEntities` answers**: lights, fog, glow, emitters, movers, triggers, spawners, traps and the rest. The set of groups is fixed when the level loads, so `getMapGroups` follows `getMapEntities`: an array now, only in a level's script (`done/sdk-addressing-model`).
 - **A group that holds nothing a script can reach is not returned.** The build warns when a name returns nothing, and says which it is: no group has the name, or one has it and holds only brushes, waypoints or destinations. Renaming a group in TrenchBroom breaks the script that names it, and nothing else would say so.
 - **The build and the level give a script the same answer for map lights and every member kind the build answers.** The build runs the level script to learn which baked lights will animate, and a different answer would leave a copy's lamp dark. Fog, glow and emitters answer empty at build, as today.
-- **Unnamed reactions with the same body are one reaction** (owner, 2026-12-24). Today a name derived from the body is shared and every match runs, so a sound defined alone in the loop would play once per copy on each press. This holds for every script, in a loop or not. Named reactions keep running every match.
+- **Unnamed reactions with the same body are one reaction** (owner, 2026-12-24). Today a name derived from the body is shared and every match runs, so a sound defined alone in the loop would play once per copy on each press. This holds for every script, in a loop or not. It narrows "same-name reactions are not deduplicated" (`scripting.md` §2); named reactions keep that rule.
 
 **Placement**
 - **The level file records the group tree, each group's name, and which group each entity is in, with no link id or editor id.** `build_pipeline.md` §Source-format neutrality has groups "flattened into the world or dropped"; here they become the engine's own assembly, which Epic 22 set out to add. An assembly is an index on entities, never an entity itself. This overturns "assemblies are compile-time only" (`done/E22--group-recognition`) and the hub's "compile-time unit": scripts and scoped tags both need the tree once the level is loaded.
@@ -49,7 +49,7 @@ The owner wants prefabs that hold working parts: a door with its switch, or a bu
 - A door's `open_event` and its siblings reaching one copy. They fire a name, and a mover has no `on`. Follow-up in `research.md`.
 - A `command` that drives a light with no script. Until that follow-up (`research.md`), a prefab that lights a lamp works only in a level whose script holds the loop.
 - `ghost_tags`, `member_tag` and `spawned_tags`: enemies from copied spawners still answer to one tag. Follow-up in `research.md`.
-- A light carried by a prop. Placed props spawn after the level script runs, so no script finds one, grouped or not. The author puts a map light beside the prop, in the group; the docs say so.
+- A light carried by a prop. Placed props spawn after the level script runs, so no script finds one, grouped or not. The author puts a map light beside the prop, in the group.
 - Commands on a whole group, to switch it on or off as one: `E22--runtime-addressable-assemblies` can add them to what `getMapGroups` returns.
 - Copying a group that holds an `ai_attack_pool`. The build still refuses two pools that share a tag (`done/E10--enemy-combat-movement`), since `member_tag` would still enrol every copy's enemies.
 - Reaching a name inside a sibling copy. Give that end its own name.
@@ -114,15 +114,17 @@ export function setupLevel() {
 
 **Refusals and warnings**
 - [ ] Two loose waypoints with one name fail once something refers to them, and the message names both. Two that nothing refers to build, with the existing unreached warning for each. An ambiguous `carrier` warns, and the light stays unbound.
+- [ ] Two ungrouped destinations with one name fail once a teleporter's `target`, a ghost link's `landmark` or a seam's `landmark` names them, and the message names both. Two that nothing refers to build.
 - [ ] Of two copies, one missing `open`: the build warns and names both groups. With three, it fails as ambiguous.
 - [ ] Of two copies whose lamp states `carrier=door`, one with its door deleted: the lamp rides the other copy's door, and the build warns and names both groups.
-- [ ] Of two copies of a room, one with its landmark deleted: the build fails and names both groups, for a seamless teleporter and for a ghost link. A `target` in the other copy binds, with no warning. A seam's `landmark` in a copy of its group fails too.
+- [ ] Of two copies of a room, one with its landmark deleted: the build fails and names both groups, for a seamless teleporter and for a ghost link. A `target` in the other copy binds, with no warning. A seam's `landmark` in a copy of its group fails too, with the two seams named apart, and the message names both groups.
 - [ ] A waypoint no mover reaches warns, though another copy's waypoint of that name is reached.
 - [ ] A path that reaches two different waypoints of one name fails. So does a cycle.
 - [ ] A scoped switch reaches both leaves of a double door in its group, a door in a group nested beside it, and a trap, a spawner and an attack pool carrying the tag, each with a command its kind takes.
 - [ ] A scoped switch in an inner group with no target there fails the build, though the group around it holds one.
 - [ ] A room group holds a blast door group and an airlock group, each with a scoped switch and a door of one tag. Each switch moves its own door. With the blast door's mover deleted, the build fails and names that switch. Three copies of one door group in the room, plain and linked, do the same.
 - [ ] Two placements of one prefab at different versions are copies: a switch without the key warns. Two groups named `Unnamed`, or with no name, and with different link ids are not, nor is an inner group with the name of the group around it: neither warns.
+- [ ] Two linked copies both named `Unnamed`, and two linked copies of which one was renamed, are copies: a switch without the key warns.
 - [ ] An ungrouped scoped switch warns and reaches every tagged target. `target_scope` with any other value fails, and so does the key with no `target_tag`.
 - [ ] Regression guard: two copies of a group that holds an attack pool fail the build, as today, even with a scoped switch.
 - [ ] A scoped switch whose command its targets do not accept gives the load warning an unscoped one gives, though another group holds a target of that tag that would accept it.
@@ -137,8 +139,9 @@ export function setupLevel() {
 - [ ] Each kind in the `getMapEntities` table is found inside its group, at any depth, and not from another group. With no filter, or no `tag`, a group gives every member of the kind it holds. All of it from a compiled map at level load (P4).
 - [ ] A group inside another is found by its own name, and its members by either group. A group beside it, or an ungrouped entity with the tag, is not in the result.
 - [ ] A name with no group returns an empty array, and `prl-build` warns with that name. A name only a group of brushes and waypoints has does the same, and the warning says the group holds nothing scripts reach.
-- [ ] Asking the first of an empty `getMapGroups` result for its entities stops the script with an error, in both languages. `getMapGroups` in a mod start script raises, as `getMapEntities` does.
-- [ ] With an unnamed reaction in the loop that only plays a sound, bound to every copy's plate, one press plays it once. Two unnamed reactions that differ both run, and two named alike both run, as today.
+- [ ] Asking the first of an empty `getMapGroups` result for its entities stops the script with an error, in both languages. `prl-build` fails on that script, and its output still holds the warning with the group's name (P7). `getMapGroups` in a mod start script raises, as `getMapEntities` does.
+- [ ] With an unnamed reaction in the loop that only plays a sound, bound to every copy's plate, one press plays it once. So does one that adds to a counter, and one reached through `fire`. The load gives no duplicate-name warning for it. Two unnamed reactions that differ both run. Two named alike both run, as today, those built from one unnamed handle included.
+- [ ] The same unnamed reaction stands in a mod script twice, scoped to two different sets of levels, and in the level script. It runs once per press in a level of either set, and still once after a reload that removes it from the mod script (P6). With the mod in TypeScript and the level in Luau, each one's trigger still runs its reaction.
 - [ ] Going from a level with groups to one with none, `getMapGroups` returns nothing. Restarting a level gives the same groups, once each, and each plate still drives its own copy (P1).
 - [ ] After a hot reload of the mod's scripts while the level runs, each plate still drives its own copy (P5).
 
@@ -158,17 +161,17 @@ export function setupLevel() {
 - **Shape:** one pure function over a small group tree and a list of named members, which the map tool feeds from its own view. Rival: mint a unique name per copy in the parser and leave every later stage alone. It is smaller, but the minted name reaches `goToPathNode` and diagnostics.
 - **Order:** names, then the assembly section with `target_scope`, then `getMapGroups` with the build's side of it, then the map tool. Each lands working. `E26--map-cli-authoring` phase 4 uses only the first two.
 - **First slice:** two copies of a mover with two waypoints, from map text to two moving doors. It crosses the parser, both name walkers in the compiler, the section, the loader and mover spawn.
-- **At run time** an entity needs its assembly from install on, machine-local and never replicated, as `MapOrdinal` is set today. `apply_direct_trigger_command` and `warn_unaccepted_trigger_commands` add the assembly test to their tag query. Rival: the compiler lists each scoped switch's targets. It keeps groups out of the file, and leaves scripts with no answer.
+- **At run time** an entity needs its assembly from install on, machine-local and never replicated, as `MapOrdinal` is set today. `apply_direct_trigger_command` and `warn_unaccepted_trigger_commands` add the assembly test to their tag query.
 - **At build time** `LightTable` carries lights and other members to `query_world_json`, which mirrors `worldQuery`. Both filter by tag today and take the assembly test together, and the table gains the groups. The lights-only table version goes with this change.
-- **Unnamed reactions** get their name in the SDK (`autoReactionId`), and `DataRegistry` composes the level's set, where `warn_duplicate_reaction_names` runs. The engine cannot tell a derived name from an authored one today.
-- `prl-build` drops the script tool's output when it succeeds, so the unknown-name warning has to come back with its result.
+- **Unnamed reactions** get their name in the SDK (`autoReactionId`), and `DataRegistry` composes the level's set, where `warn_duplicate_reaction_names` runs. The engine cannot tell a derived name from an authored one today. The collapse runs each time a set is composed, after `levels` are matched. TypeScript and Luau derive different names from one body.
+- `prl-build` drops the script tool's output when it succeeds, and writes no result when the script throws, so the unknown-name warning has to come back either way.
 - `path_waypoints` and its callers take resolved nodes: the loader, mover spawn, nav bake and light gate each walk names again today. The nav stage key folds every waypoint's `name` and `next` (`fold_mover_inputs`); it needs only the resolved origins.
 - `level_content_digest` hashes `path` and the waypoint table, so its epoch moves.
 - `parse.rs`, `runtime_movers.rs`, `entity_world_primitives.rs` and the script compiler's `light_membership.rs` are past 800 lines: the lookup goes in its own module, and mover resolution moves out of `parse.rs` first, in its own commit.
 - `see-through-surfaces` also plans a new `KinematicGeometry` version and the end of the old readers. Whichever lands second takes the next number.
 - FGD: a `choices` key with no default, as `always_active`. The help text on `kinematic_waypoint` `name` and `teleport_destination` `name` says map-unique or implies it.
 - Docs: a part on copying a group in `docs/level_design.md`; `docs/map-agent-guide.md` §References; `getMapGroups` in `docs/scripting-reference.md`, where "groups" already means `npcs()` and `players()`: say "map group" throughout. The same place says to put a map light beside a lit prop.
-- At promotion: the neutrality table row, `scripting.md` §12 (Members), and the Epic 22 hub, whose runtime-addressable spec keeps only the commands on a whole group.
+- At promotion: the neutrality table row, `scripting.md` §2 (Reaction composition) and §12 (Members), and the Epic 22 hub, whose runtime-addressable spec keeps only the commands on a whole group.
 
 ## Open questions
 - Which crate holds the shared lookup, so the map tool runs the compiler's rule and not a copy of it — **delegated**

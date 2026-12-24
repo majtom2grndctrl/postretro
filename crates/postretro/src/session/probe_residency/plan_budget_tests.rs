@@ -14,6 +14,7 @@ use postretro_render_cpu::frame_budget::{BudgetClock, BudgetLimits, ScriptedCloc
 use postretro_render_cpu::reflection_probe_pool::ProbePoolWrite;
 use postretro_visibility::VisibleCells;
 
+use super::ProbePlanRun;
 use super::test_fixture::PROBES;
 use super::tests::Harness;
 use crate::probe_streaming::plan_budget::{ProbePlanLimits, ProbePlanStep};
@@ -127,9 +128,13 @@ fn cut_probes_keep_their_permits_and_are_planned_in_later_drains_uncharged() {
             .level
             .probe_mut()
             .expect("the probe session streams");
-        let planned = session.plan_time.expect("the frame planned");
-        assert_eq!(session.take_plan_time(), planned);
-        assert_eq!(session.take_plan_time(), Duration::ZERO, "reported once");
+        let planned = session.plan_run.expect("the frame planned");
+        assert_eq!(session.take_plan_run(), planned);
+        assert_eq!(
+            session.take_plan_run(),
+            ProbePlanRun::default(),
+            "reported once"
+        );
     }
     assert_eq!(order, [2, 1, 3, 0, 4], "one a drain, in capacity order");
     assert_eq!(

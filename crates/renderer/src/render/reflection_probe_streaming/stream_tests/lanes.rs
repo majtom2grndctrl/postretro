@@ -50,6 +50,7 @@ fn no_resources_landing_holds_anothers() {
             bound,
             "other lane",
             postretro_memory::HostRow::new("probe stream proof", "lane scratch"),
+            &Default::default(),
         );
         StreamLanding::<u32>::new(Some(lane), bound, site)
     };

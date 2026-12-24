@@ -4,7 +4,7 @@
 //! See: context/lib/networking.md §Slot lifecycle
 
 use super::lifecycle_test_fixtures::{
-    commit_level_bundle_source, connect_test_app_as_client, level_world, script_ctx, test_app,
+    connect_test_app_as_client, level_world, script_ctx, test_app,
 };
 use super::spawn_pose_handoff_fixtures::{
     LEVEL, Naming, OfferOne, Relay, hint_pose_of, pose, spawn_points, standing_on,
@@ -173,28 +173,6 @@ fn unbacked_test_pose_reserves_nothing_and_its_pawn_spawns_there() {
     assert_eq!(relay.placement(offered_client), None);
 }
 
-// O8: production install sends the hints after Relevel, the host pawn's bind
-// and the retained spawn points, as the fixture's install orders them.
-#[test]
-fn commit_sends_spawn_pose_hints_after_relevel_host_bind_and_spawn_points() {
-    let commit = commit_level_bundle_source();
-    let at = |needle: &str| {
-        commit
-            .find(needle)
-            .unwrap_or_else(|| panic!("commit reaches `{needle}`"))
-    };
-    let hints = at("self.send_install_spawn_pose_hints()");
-    assert!(at("endpoint.set_relevel_catalog_id(") < hints);
-    assert!(at("bind_installed_first_player(") < hints);
-    assert!(at("self.host_spawn_points = products.spawn_points") < hints);
-    assert_eq!(
-        commit
-            .matches("self.send_install_spawn_pose_hints()")
-            .count(),
-        1
-    );
-}
-
 // R9, Running host.
 #[test]
 fn seat_admitted_into_a_running_catalog_level_receives_relevel_then_its_hint() {
@@ -212,40 +190,21 @@ fn seat_admitted_into_a_running_catalog_level_receives_relevel_then_its_hint() {
     assert_eq!(relay.placement(41), Some(1), "admission reserves the start");
 }
 
-// R9, host still Settling: the world-less poll admits the seat.
+// R9, uncatalogued level.
 #[test]
-fn seat_admitted_while_the_host_settles_receives_relevel_then_its_hint() {
+fn seat_admitted_into_an_uncatalogued_level_receives_the_hint_alone() {
     let mut relay = Relay::host();
-    relay.world_less = true;
     let points = spawn_points(3);
-    relay.install(points.clone());
+    relay.install_from(None, points.clone());
+    let identity = relay.app.published_level_identity.clone().unwrap();
 
     relay.admit(&[41]);
     let hint = relay.await_hint(41);
 
-    relevel_then_hint(&relay.naming(41));
+    assert_eq!(relay.naming(41), [Naming::Hint(hint.clone())]);
+    assert_eq!(hint.level_identity, identity);
+    assert_eq!(hint.level_life, None, "an uncatalogued level has no life");
     assert_hint_names(&hint, &points, 1);
-    assert_eq!(relay.placement(41), Some(1));
-}
-
-// R9, uncatalogued level, from both host polls.
-#[test]
-fn seat_admitted_into_an_uncatalogued_level_receives_the_hint_alone() {
-    for world_less in [false, true] {
-        let mut relay = Relay::host();
-        relay.world_less = world_less;
-        let points = spawn_points(3);
-        relay.install_from(None, points.clone());
-        let identity = relay.app.published_level_identity.clone().unwrap();
-
-        relay.admit(&[41]);
-        let hint = relay.await_hint(41);
-
-        assert_eq!(relay.naming(41), [Naming::Hint(hint.clone())]);
-        assert_eq!(hint.level_identity, identity);
-        assert_eq!(hint.level_life, None, "an uncatalogued level has no life");
-        assert_hint_names(&hint, &points, 1);
-    }
 }
 
 // R10, O3.
@@ -446,6 +405,7 @@ fn a_connected_clients_backdrop_still_publishes_its_level_identity() {
     });
 
     app.install_level_identity(&level_world(LEVEL, 1));
+    app.name_installing_level(&level_world(LEVEL, 1));
 
     assert_eq!(app.published_level_identity.as_deref(), Some(LEVEL));
 }

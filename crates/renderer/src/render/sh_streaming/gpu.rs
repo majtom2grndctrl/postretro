@@ -51,6 +51,8 @@ mod load_fixture;
 #[cfg(test)]
 pub(in crate::render) use load_fixture::write_nine_cluster_prl;
 mod pool_bytes;
+#[cfg(any(test, feature = "test-seams"))]
+pub(super) mod pool_readback_test_support;
 mod setup;
 mod upload;
 #[cfg(test)]

@@ -18,7 +18,8 @@ use crate::playback::route::tests::pose_file;
 use crate::playback::run::{Clock, RouteRun};
 use crate::playback::{ChangeKind, Playback};
 use crate::session::level_streaming::DrainAdmission;
-use crate::startup::lifecycle::tests::test_app;
+use crate::startup::lifecycle::tests::{catalog_map, script_ctx, test_app};
+use crate::startup::settle_test_fixtures::{hold_level, load};
 
 pub(crate) struct Run {
     pub(crate) app: App,
@@ -29,8 +30,15 @@ pub(crate) struct Run {
 }
 
 /// A test App playing a route of `poses` poses with `hold` hold frames,
-/// armed (Settling) as install leaves it.
+/// armed (Settling) as its level leaves it once held.
 pub(crate) fn playing(hold: u32, poses: usize, extra: &[&str]) -> Run {
+    let mut run = waiting(hold, poses, extra);
+    run.app.playback.active.as_mut().unwrap().run.arm();
+    run
+}
+
+/// [`playing`], still waiting for its level.
+pub(crate) fn waiting(hold: u32, poses: usize, extra: &[&str]) -> Run {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("cp.txt");
     let report = dir.path().join("run.playback.json");
@@ -52,7 +60,6 @@ pub(crate) fn playing(hold: u32, poses: usize, extra: &[&str]) -> Run {
     let launched = Instant::now();
     let mut app = test_app();
     app.playback = Playback::from_args(&args, launched).unwrap();
-    app.playback.active.as_mut().unwrap().run.arm();
     Run {
         app,
         file,
@@ -60,6 +67,22 @@ pub(crate) fn playing(hold: u32, poses: usize, extra: &[&str]) -> Run {
         launched,
         _dir: dir,
     }
+}
+
+/// The app holds a catalog level that has no id-51 set, ready to settle.
+fn hold_route_level(app: &mut App) {
+    hold_level(
+        app,
+        load(),
+        crate::runtime_movers::tests::single_cell_world(Default::default()),
+        Instant::now(),
+    );
+}
+
+/// One held frame's view, offered the presented pose's.
+pub(crate) fn held_view(app: &mut App) -> HeldView {
+    let fallback = app.presented_pose().held_view(app.camera.aspect());
+    app.playback_held_view_for(fallback)
 }
 
 /// One Running frame through the hooks in the frame loop's order.
@@ -150,14 +173,18 @@ fn playback_level_request_during_the_route_aborts_and_keeps_its_rows() {
 
 #[test]
 fn playback_level_request_during_settling_or_the_hold_aborts() {
-    // A reload during Settling writes no rows; a change during the hold
-    // keeps the hold rows written so far.
+    // A reload while the level settles writes no rows; a change during the
+    // hold keeps the hold rows written so far.
     let level = PathBuf::from("maps/route.prl");
     let mut settling = playing(3, 2, &[]);
-    settling.app.active_level_source = Some(LevelSource::Path(level.clone()));
+    script_ctx(&settling.app)
+        .data_registry
+        .borrow_mut()
+        .replace_maps(vec![catalog_map("e1m1", "maps/e1m1.prl", "Entryway", &[])]);
+    hold_route_level(&mut settling.app);
     settling
         .app
-        .enqueue_level_request(LevelRequest::Load(LevelSource::Path(level.clone())));
+        .enqueue_level_request(LevelRequest::Load(LevelSource::Catalog("e1m1".into())));
     settling.app.drain_level_requests();
     let record_settling = record(&settling);
     assert!(
@@ -253,7 +280,7 @@ fn playback_join_while_awaiting_the_level_aborts_the_run() {
 }
 
 #[test]
-fn playback_level_installed_as_a_connected_client_aborts_instead_of_arming() {
+fn playback_level_held_by_a_connected_client_aborts_instead_of_arming() {
     let mut run = playing(0, 2, &[]);
     run.app.playback.active.as_mut().unwrap().run = RouteRun::new(0, 2, Clock::FrameLocked);
     run.app.session.as_mut().unwrap().net_endpoint = Some(
@@ -266,8 +293,8 @@ fn playback_level_installed_as_a_connected_client_aborts_instead_of_arming() {
         .expect("client endpoint constructs")
         .expect("connect role yields an endpoint"),
     );
-    run.app.map_path = Some(PathBuf::from("maps/host.prl"));
-    run.app.playback_level_installed(false);
+    hold_route_level(&mut run.app);
+    held_view(&mut run.app);
     assert!(
         run.app.playback.active.is_none() && run.app.playback.exit_pending,
         "never armed on a host's level"
@@ -290,8 +317,7 @@ fn playback_pawn_hold_names_what_install_moved_not_the_launch_flag() {
     // moved the pawn holds it there.
     for (moved, held_at) in [(false, "spawn"), (true, "start_pose")] {
         let mut run = playing(0, 2, &["--start-pose", "1,2,3,0,0"]);
-        let active = run.app.playback.active.as_mut().unwrap();
-        active.run = RouteRun::new(0, 2, Clock::FrameLocked);
+        let active = run.app.playback.active.as_ref().unwrap();
         assert_eq!(
             active.record.header_json()["pawn_hold"]["held_at"],
             "spawn",
@@ -327,31 +353,32 @@ fn install_passes_whether_its_start_pose_moved_the_pawn_to_playback() {
 }
 
 #[test]
-fn playback_matching_level_drops_an_earlier_levels_refusal() {
-    // Level A mismatches and holds a refusal; level B then matches and
-    // arms. B's first Settling frame holds the route, never A's refusal.
-    let mut run = playing(0, 2, &[]);
-    let active = run.app.playback.active.as_mut().unwrap();
-    active.run = RouteRun::new(0, 2, Clock::FrameLocked);
-    let rebaked = "id51=0000000000000000 walk_epoch=4 size=1 mtime=1 prl=maps/a.prl";
-    assert!(!active.level_installed("maps/a.prl", rebaked.to_string()));
-    assert!(
-        active
-            .refusal
-            .as_deref()
-            .is_some_and(|refusal| refusal.contains("maps/a.prl"))
-    );
-    let matching = "id51=4b7255ff5bdf714c walk_epoch=4 size=1 mtime=1 prl=maps/b.prl";
-    assert!(active.level_installed("maps/b.prl", matching.to_string()));
-    assert!(active.refusal.is_none());
-    assert_eq!(active.run.phase(), crate::playback::run::Phase::Settling);
+fn playback_route_that_does_not_match_its_held_level_stops_the_run_before_the_commit() {
+    for (epoch, matches) in [(postretro_visibility::PORTAL_WALK_EPOCH, true), (0, false)] {
+        let mut run = playing(0, 2, &[]);
+        let active = run.app.playback.active.as_mut().unwrap();
+        active.run = RouteRun::new(0, 2, Clock::FrameLocked);
+        active.file.header.bake = format!("id51=4b7255ff5bdf714c walk_epoch={epoch}");
+        hold_route_level(&mut run.app);
 
-    let fallback = run.app.presented_pose().held_view(run.app.camera.aspect());
-    let SettlingView::Hold(view) = run.app.playback_settling_view_for(fallback) else {
-        panic!("level B matched: Settling holds the first pose");
-    };
-    assert_eq!(view.camera.eye_position, run.file.poses[0].eye);
-    assert!(run.app.playback.active.is_some());
+        let view = held_view(&mut run.app);
+        assert!(run.app.held_level().is_some(), "nothing committed yet");
+        if matches {
+            let HeldView::Hold(view) = view else {
+                panic!("the level matches: it holds the first pose");
+            };
+            assert_eq!(view.camera.eye_position, run.file.poses[0].eye);
+            let active = run.app.playback.active.as_ref().unwrap();
+            assert_eq!(active.run.phase(), crate::playback::run::Phase::Settling);
+        } else {
+            let HeldView::Refused(reason) = view else {
+                panic!("the level does not match: the run stops");
+            };
+            assert!(reason.contains("e1m1.prl"), "{reason}");
+            assert!(run.app.playback.active.is_none());
+            assert!(run.app.playback.stall.is_none());
+        }
+    }
 }
 
 #[test]
@@ -540,12 +567,12 @@ fn playback_first_world_frame_disarms_the_stall_timeout() {
 #[test]
 fn playback_records_how_settling_ended() {
     let mut run = playing(0, 1, &[]);
-    run.app.playback_level_revealed(true);
+    run.app.playback_level_settled(true);
     let active = run.app.playback.active.as_ref().unwrap();
     assert_eq!(active.record.header_json()["settle"], "timed_out");
 
     let mut settled = playing(0, 1, &[]);
-    settled.app.playback_level_revealed(false);
+    settled.app.playback_level_settled(false);
     frame(&mut settled.app, Instant::now(), true, true);
     assert_eq!(record(&settled)["header"]["settle"], "settled");
 }
@@ -691,7 +718,7 @@ fn playback_names_a_settling_life_state_change_when_the_run_ends_before_its_firs
 }
 
 #[test]
-fn playback_settling_view_is_the_first_pose_with_or_without_a_pawn() {
+fn playback_held_view_is_the_first_pose_with_or_without_a_pawn() {
     // The held view ignores the presented (spawn) pose either way.
     let mut run = playing(0, 2, &[]);
     let route = run
@@ -724,8 +751,7 @@ fn playback_settling_view_is_the_first_pose_with_or_without_a_pawn() {
                 )
                 .unwrap();
         }
-        let fallback = run.app.presented_pose().held_view(run.app.camera.aspect());
-        let SettlingView::Hold(view) = run.app.playback_settling_view_for(fallback) else {
+        let HeldView::Hold(view) = held_view(&mut run.app) else {
             panic!("an armed route holds its first pose");
         };
         assert_eq!(view.camera.eye_position, run.file.poses[0].eye);
@@ -738,15 +764,6 @@ fn playback_settling_view_is_the_first_pose_with_or_without_a_pawn() {
             "pawn {with_pawn}"
         );
     }
-
-    let mut refused = playing(0, 1, &[]);
-    refused.app.playback.active.as_mut().unwrap().refusal = Some("bake mismatch".into());
-    let fallback = refused.app.presented_pose().held_view(1.0);
-    assert!(matches!(
-        refused.app.playback_settling_view_for(fallback),
-        SettlingView::Refused(reason) if reason == "bake mismatch"
-    ));
-    assert!(refused.app.playback.active.is_none());
 }
 
 #[test]
@@ -763,7 +780,7 @@ fn playback_route_frame_aim_ignores_the_pawn_aim_and_mover_carry() {
     assert_eq!(
         run.app.render_aim_pose(carried).yaw,
         carried.yaw,
-        "Settling draws no world frame; the aim passes through"
+        "a held level draws no world frame; the aim passes through"
     );
     run.app.playback_begin_world_frame(Instant::now());
     let aim = run.app.render_aim_pose(carried);
@@ -873,6 +890,8 @@ fn playback_rows_carry_drain_columns_and_absent_cpu_and_gpu_fields_with_timing_o
 // Source order: the frame loop and its neighbours call playback where the
 // tests above assume.
 const FRAME_LOOP: &str = include_str!("../frame_loop/mod.rs");
+const PROLOGUE: &str = include_str!("../frame_loop/prologue.rs");
+const STREAMING_STEP: &str = include_str!("../frame_loop/streaming_step.rs");
 const MAIN: &str = include_str!("../main.rs");
 const BOOT_STATE: &str = include_str!("../startup/lifecycle_boot_state.rs");
 const SESSION_ENTRY: &str = include_str!("../startup/session_entry.rs");
@@ -912,13 +931,14 @@ fn frame_loop_calls_playback_hooks_in_frame_order() {
     let begin = at(FRAME_LOOP, "app.playback_begin_world_frame(now);", tick);
     let aim = at(FRAME_LOOP, "app.render_aim_pose(presented_aim)", begin);
     let eye = at(FRAME_LOOP, "frame_eye::assemble_frame_eye(", aim);
-    let streaming = at(FRAME_LOOP, "session.run_level_streaming_step(", eye);
-    let streamed = at(
-        FRAME_LOOP,
-        "app.playback.note_streamed(streaming_step.admission);",
-        streaming,
+    let streaming = at(FRAME_LOOP, "streaming_step::run_streaming_step(", eye);
+    let step = at(STREAMING_STEP, "session.run_level_streaming_step(", 0);
+    at(
+        STREAMING_STEP,
+        "playback.note_streamed(step.admission);",
+        step,
     );
-    let render = at(FRAME_LOOP, "render_frame_indirect", streamed);
+    let render = at(FRAME_LOOP, "render_frame_indirect", streaming);
     let presented = at(
         FRAME_LOOP,
         "app.playback.note_presented(presented);",
@@ -929,7 +949,7 @@ fn frame_loop_calls_playback_hooks_in_frame_order() {
         gate < snapshot && snapshot < tick && tick < begin && begin < aim && aim < eye,
         "input gate, tick, pose pick, aim, eye"
     );
-    assert!(streaming < streamed && streamed < render && render < presented && presented < end);
+    assert!(streaming < render && render < presented && presented < end);
     assert!(
         FRAME_LOOP[end..]
             .trim_start_matches("app.playback_end_frame(event_loop);")
@@ -939,8 +959,10 @@ fn frame_loop_calls_playback_hooks_in_frame_order() {
     );
     // The sim is never paused: no playback hook sits between the frame's
     // timing and the tick loop it drives.
-    let timing = at(FRAME_LOOP, "app.frame_timing.begin_frame(now)", redraw);
+    let timing = at(FRAME_LOOP, "prologue::begin_frame_clock(app)", redraw);
+    at(PROLOGUE, "app.frame_timing.begin_frame(now)", 0);
     assert!(!FRAME_LOOP[timing..tick].contains("playback_begin"));
+    assert!(!PROLOGUE.contains("playback_begin"));
 }
 
 #[test]

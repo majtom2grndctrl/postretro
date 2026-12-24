@@ -57,6 +57,7 @@ impl ShResidencyController {
         &mut self,
         drawn: &BTreeSet<u32>,
     ) -> Result<(), ShResidencyControllerError> {
+        self.sampleable_this_frame.clear();
         self.open_misses.retain(|id, _| drawn.contains(id));
         let mut not_sampleable = 0u32;
         for &cluster_id in drawn {
@@ -66,38 +67,73 @@ impl ShResidencyController {
                 continue;
             }
             not_sampleable += 1;
-            let cause = self.miss_cause(cluster_id);
-            #[cfg(test)]
-            {
-                *cause.bucket(&mut self.latest_update_miss_frames) += 1;
-            }
-            match self.open_misses.get(&cluster_id).copied() {
-                None => {
-                    Self::increment_counter(&mut self.counters.misses, "visible misses")?;
-                    Self::increment_counter(
-                        cause.bucket(&mut self.counters.miss_buckets),
-                        "visible miss bucket",
-                    )?;
-                    self.open_misses.insert(cluster_id, cause);
-                }
-                Some(filed)
-                    if cause == MissCause::WaitingOnStream
-                        && filed != MissCause::WaitingOnStream =>
-                {
-                    let from = filed.bucket(&mut self.counters.miss_buckets);
-                    *from = from.checked_sub(1).ok_or(
-                        ShResidencyControllerError::AccountingUnderflow("visible miss bucket"),
-                    )?;
-                    Self::increment_counter(
-                        cause.bucket(&mut self.counters.miss_buckets),
-                        "visible miss bucket",
-                    )?;
-                    self.open_misses.insert(cluster_id, cause);
-                }
-                Some(_) => {}
-            }
+            self.record_miss(cluster_id)?;
         }
         self.counters.last_frame_drawn_not_resident = not_sampleable;
+        Ok(())
+    }
+
+    /// One drawn, not-sampleable cluster of this frame.
+    fn record_miss(&mut self, cluster_id: u32) -> Result<(), ShResidencyControllerError> {
+        let cause = self.miss_cause(cluster_id);
+        #[cfg(test)]
+        {
+            *cause.bucket(&mut self.latest_update_miss_frames) += 1;
+        }
+        match self.open_misses.get(&cluster_id).copied() {
+            None => {
+                Self::increment_counter(&mut self.counters.misses, "visible misses")?;
+                Self::increment_counter(
+                    cause.bucket(&mut self.counters.miss_buckets),
+                    "visible miss bucket",
+                )?;
+                self.open_misses.insert(cluster_id, cause);
+            }
+            Some(filed)
+                if cause == MissCause::WaitingOnStream && filed != MissCause::WaitingOnStream =>
+            {
+                let from = filed.bucket(&mut self.counters.miss_buckets);
+                *from =
+                    from.checked_sub(1)
+                        .ok_or(ShResidencyControllerError::AccountingUnderflow(
+                            "visible miss bucket",
+                        ))?;
+                Self::increment_counter(
+                    cause.bucket(&mut self.counters.miss_buckets),
+                    "visible miss bucket",
+                )?;
+                self.open_misses.insert(cluster_id, cause);
+            }
+            Some(_) => {}
+        }
+        Ok(())
+    }
+
+    /// The frame just recorded could not compose these clusters, which a
+    /// drain had named sampleable ahead of their first compose: it samples
+    /// none of them, so each it draws is its miss, awaiting compose, unless
+    /// it already counted one before its own drain. A later drain names each
+    /// sampleable again.
+    pub(crate) fn withdraw_sampleable(
+        &mut self,
+        withdrawn: &[u32],
+    ) -> Result<(), ShResidencyControllerError> {
+        for &cluster_id in withdrawn {
+            if self.states[cluster_id as usize].state != ClusterResidencyState::Sampleable {
+                return Err(ShResidencyControllerError::InvalidDrainOutcome(
+                    "renderer withdrew a cluster the controller does not hold sampleable".into(),
+                ));
+            }
+            self.set_state(cluster_id, ClusterResidencyState::InstalledUncomposed);
+            let drawn = self.index.prev_visible.contains(&cluster_id)
+                || self.drawn_outside_targets.contains(&cluster_id);
+            let counted = self.sampleable_this_frame.contains(&cluster_id);
+            if drawn && !counted && !self.full_demand && !self.beside {
+                self.counters.last_frame_drawn_not_resident += 1;
+                self.record_miss(cluster_id)?;
+            }
+        }
+        self.refresh_index();
         Ok(())
     }
 

@@ -141,7 +141,7 @@ fn phases(workers: &ShAsyncWorkers) -> crate::sh_streaming::budget::CpuPhaseLedg
 fn completion(workers: &ShAsyncWorkers) -> ShWorkerCompletion {
     let deadline = Instant::now() + WAIT;
     loop {
-        if let Some(completion) = workers.try_completion().unwrap() {
+        if let Some(completion) = workers.try_completion() {
             return completion;
         }
         assert!(Instant::now() < deadline, "no completion arrived");
@@ -156,7 +156,7 @@ fn completion(workers: &ShAsyncWorkers) -> ShWorkerCompletion {
 fn a_queued_chunk_is_charged_at_its_decoded_size_until_the_frame_takes_it() {
     for fail in [false, true] {
         let source = GatedDecodeSource::new(fail);
-        let mut workers = ShAsyncWorkers::with_source(source.clone(), 1).unwrap();
+        let workers = ShAsyncWorkers::with_source(source.clone(), 1).unwrap();
         workers.publish_target_keys(&[0].into_iter().collect());
         workers.submit(request()).unwrap();
         source.wait_decoding();
@@ -171,26 +171,25 @@ fn a_queued_chunk_is_charged_at_its_decoded_size_until_the_frame_takes_it() {
         match (&completion.result, fail) {
             (ShWorkerResult::Prepared(chunk, _), false) => {
                 assert_eq!(chunk.bytes.len() as u64, DECODED);
-                assert_eq!(completion.ready_bytes, DECODED);
                 assert_eq!(phases(&workers).ready.high_water_bytes, DECODED);
             }
-            (ShWorkerResult::Failed(_), true) => assert_eq!(completion.ready_bytes, 0),
+            (ShWorkerResult::Failed(_), true) => {}
             (other, _) => panic!("fail={fail}: unexpected {other:?}"),
         }
         let drained = phases(&workers);
         assert_eq!(drained.encoded.current_bytes, 0);
         assert_eq!(drained.decoding.current_bytes, 0);
         assert_eq!(drained.ready.current_bytes, 0);
-        workers.stop();
     }
 }
 
-// A job the pool discards at retirement releases its decoded-size charge,
-// and the job decoding at the time releases its own once it returns.
+// Retiring SH's route discards its queued decode at once, releasing its
+// decoded-size charge; the job decoding at the time releases its own once it
+// returns.
 #[test]
 fn a_chunk_discarded_on_the_pool_releases_its_decoded_charge() {
     let source = GatedDecodeSource::new(false);
-    let mut workers = ShAsyncWorkers::with_source(source.clone(), 1).unwrap();
+    let workers = ShAsyncWorkers::with_source(source.clone(), 1).unwrap();
     workers.publish_target_keys(&[0, 1].into_iter().collect());
     // The pool's one thread takes cluster 0; cluster 1 queues behind it.
     workers.submit(request_for(0)).unwrap();
@@ -201,25 +200,22 @@ fn a_chunk_discarded_on_the_pool_releases_its_decoded_charge() {
         assert!(Instant::now() < deadline, "cluster 1 never queued");
         std::thread::yield_now();
     }
-    let mut retirement = workers.begin_retirement();
+    let shared = Arc::clone(&workers.shared);
+    let retiring = std::thread::spawn(move || drop(workers));
     // The route charges cluster 1 just before it submits the job, so the job
-    // may meet the closed pool in `submit` rather than in the queue; either
+    // may meet its stopped route in `submit` rather than in the queue; either
     // discard releases its charge while cluster 0 is still decoding.
     let deadline = Instant::now() + WAIT;
-    while phases(&workers).decoding.current_bytes != DECODED {
+    while shared.phases().decoding.current_bytes != DECODED {
         assert!(
             Instant::now() < deadline,
-            "the queued job's charge is released as the pool retires"
+            "the queued job's charge is released as the route retires"
         );
         std::thread::yield_now();
     }
     source.open();
-    let deadline = Instant::now() + WAIT;
-    while !retirement.try_finish() {
-        assert!(Instant::now() < deadline, "the pool never retired");
-        std::thread::yield_now();
-    }
-    let drained = phases(&workers);
+    retiring.join().unwrap();
+    let drained = *shared.phases();
     assert_eq!(drained.encoded.current_bytes, 0);
     assert_eq!(drained.decoding.current_bytes, 0);
     assert_eq!(drained.ready.current_bytes, 0);
@@ -232,7 +228,7 @@ fn a_chunk_discarded_on_the_pool_releases_its_decoded_charge() {
 fn a_departed_queued_chunk_completes_cancelled_without_its_decode() {
     for returns in [false, true] {
         let source = GatedDecodeSource::new(false);
-        let mut workers = ShAsyncWorkers::with_source(source.clone(), 1).unwrap();
+        let workers = ShAsyncWorkers::with_source(source.clone(), 1).unwrap();
         workers.publish_target_keys(&[0, 1].into_iter().collect());
         workers.submit(request_for(0)).unwrap();
         source.wait_decoding();
@@ -253,14 +249,12 @@ fn a_departed_queued_chunk_completes_cancelled_without_its_decode() {
             .find(|completion| completion.request.cluster_id == 1)
             .expect("cluster 1 completes");
         match (&second.result, returns) {
-            (ShWorkerResult::Cancelled, false) => assert_eq!(second.ready_bytes, 0),
-            (ShWorkerResult::Prepared(..), true) => assert_eq!(second.ready_bytes, DECODED),
+            (ShWorkerResult::Cancelled, false) | (ShWorkerResult::Prepared(..), true) => {}
             (other, _) => panic!("returns={returns}: unexpected {other:?}"),
         }
         let drained = phases(&workers);
         assert_eq!(drained.decoding.current_bytes, 0);
         assert_eq!(drained.ready.current_bytes, 0);
-        workers.stop();
     }
 }
 
@@ -272,7 +266,7 @@ fn a_departed_queued_chunk_completes_cancelled_without_its_decode() {
 fn an_sh_chunk_raised_while_queued_is_taken_in_its_live_class_order() {
     use DrainClass::{Lead, Prefetch, Visible};
     let source = GatedDecodeSource::with_clusters(false, 5);
-    let mut workers = ShAsyncWorkers::with_source(source.clone(), 1).unwrap();
+    let workers = ShAsyncWorkers::with_source(source.clone(), 1).unwrap();
     workers.publish_targets((0..5).map(|cluster| (cluster, Prefetch)));
     workers.submit(request_at(0, Prefetch)).unwrap();
     source.wait_decoding();
@@ -296,7 +290,6 @@ fn an_sh_chunk_raised_while_queued_is_taken_in_its_live_class_order() {
         [0, 4, 2, 1, 3],
         "the running decode, then Visible, Lead, and the optional chunks oldest first"
     );
-    workers.stop();
 }
 
 // An optional SH chunk whose cluster leaves its targets while its decode is
@@ -307,7 +300,7 @@ fn an_sh_chunk_raised_while_queued_is_taken_in_its_live_class_order() {
 fn a_departed_optional_chunk_is_taken_before_older_mandatory_chunks() {
     use DrainClass::{Prefetch, Visible};
     let source = GatedDecodeSource::with_clusters(false, 4);
-    let mut workers = ShAsyncWorkers::with_source(source.clone(), 1).unwrap();
+    let workers = ShAsyncWorkers::with_source(source.clone(), 1).unwrap();
     let targets = [(0, Prefetch), (1, Visible), (2, Visible), (3, Prefetch)];
     workers.publish_targets(targets);
     workers.submit(request_at(0, Prefetch)).unwrap();
@@ -334,7 +327,6 @@ fn a_departed_optional_chunk_is_taken_before_older_mandatory_chunks() {
     let drained = phases(&workers);
     assert_eq!(drained.decoding.current_bytes, 0);
     assert_eq!(drained.ready.current_bytes, 0);
-    workers.stop();
 }
 
 // The phase ledger is never left poisoned: a panic while it is held (here
@@ -343,7 +335,7 @@ fn a_departed_optional_chunk_is_taken_before_older_mandatory_chunks() {
 #[test]
 fn a_poisoned_phase_ledger_is_recovered_and_stays_exact() {
     let source = GatedDecodeSource::new(false);
-    let mut workers = ShAsyncWorkers::with_source(source.clone(), 1).unwrap();
+    let workers = ShAsyncWorkers::with_source(source.clone(), 1).unwrap();
     let shared = Arc::clone(&workers.shared);
     let poisoner = std::thread::spawn(move || {
         let _guard = shared.phases.lock().unwrap();
@@ -361,7 +353,6 @@ fn a_poisoned_phase_ledger_is_recovered_and_stays_exact() {
     assert_eq!(drained.encoded.current_bytes, 0);
     assert_eq!(drained.decoding.current_bytes, 0);
     assert_eq!(drained.ready.current_bytes, 0);
-    workers.stop();
 }
 
 // The phases are the workers' host row: the decoded-size charge while a
@@ -370,7 +361,7 @@ fn a_poisoned_phase_ledger_is_recovered_and_stays_exact() {
 #[test]
 fn sh_cpu_phase_host_row_tracks_reserved_capacity() {
     let source = GatedDecodeSource::new(false);
-    let mut workers = ShAsyncWorkers::with_source(source.clone(), 1).unwrap();
+    let workers = ShAsyncWorkers::with_source(source.clone(), 1).unwrap();
     let row = workers.shared.phase_row.clone();
     assert_eq!(row.reserved(), 0);
     workers.publish_target_keys(&[0].into_iter().collect());
@@ -385,7 +376,6 @@ fn sh_cpu_phase_host_row_tracks_reserved_capacity() {
     assert_eq!(row.reserved(), 0, "the frame took the chunk");
     let watch = row.watch();
     drop(row);
-    workers.stop();
     drop(workers);
     assert!(!watch.is_reported(), "the row leaves with the workers");
 }

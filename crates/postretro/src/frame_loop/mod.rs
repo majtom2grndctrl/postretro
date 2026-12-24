@@ -3,7 +3,9 @@
 
 mod mirror_content;
 pub(crate) mod named_drains;
-mod planar;
+pub(crate) mod planar;
+mod prologue;
+mod streaming_step;
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -14,8 +16,12 @@ use postretro_scripting_core::reaction_dispatch::dispatch_deferred_named_events_
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 use winit::event_loop::ActiveEventLoop;
 
+use self::prologue::{BootDispatch, RedrawClock};
+use self::streaming_step::StreamingStepInputs;
 use crate::input::{Action, ButtonState};
 use crate::netcode::frame_order;
+#[cfg(feature = "dev-tools")]
+use crate::session::level_streaming::LevelStreaming;
 use crate::startup::BootState;
 use crate::viewmodel::asset::{client_viewmodel, host_viewmodel};
 use crate::viewmodel::motion::{FrameClock, FrameInputs};
@@ -43,81 +49,31 @@ use crate::{
 /// self type's module, which would put this body back in the crate-root CGU
 /// and recompile it on every main.rs edit.
 pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
-    // Fixed-timestep loop: accumulate wall-clock time, tick at
-    // constant rate, interpolate for rendering.
+    // Fixed timestep: accumulate time, tick at a constant rate, interpolate.
     // See: context/lib/rendering_pipeline.md §1
-    let now = Instant::now();
-    // Lead control: a client's tick rate follows the host's input-playout
-    // record within ±5%; single player and the host seat stay at exactly 1.
-    // A reveal frame restarts it at 1. See: context/lib/networking.md
-    // §Host input command queue (Lead control).
-    let time_scale = netcode::client_time_scale(
-        app.session.as_mut().and_then(|s| s.net_endpoint.as_mut()),
-        app.boot_state == BootState::Settling,
-    );
-    app.frame_timing.set_time_scale(time_scale);
-    let frame_result = app.frame_timing.begin_frame(now);
-    let tick_dt = app.frame_timing.tick_dt();
+    let clock = prologue::begin_frame_clock(app);
+    let cpu_stages = app.cpu_timer.stages();
+    let stage_scope = cpu_stages.scope(cpu_timing::FrameStage::Housekeeping);
+    let BootDispatch::Continue {
+        clock,
+        commit_frame,
+    } = prologue::run_boot_dispatch(app, event_loop, clock)
+    else {
+        return;
+    };
+    let RedrawClock {
+        now,
+        frame_result,
+        tick_dt,
+    } = clock;
     let frame_dt = frame_result.frame_dt;
     let ticks = frame_result.ticks;
 
-    // CPU stage timing: frontend and early-returned frames never
-    // commit. See: context/lib/rendering_pipeline.md §12
-    app.cpu_timer.begin_frame(now);
-    let cpu_stages = app.cpu_timer.stages();
-    let stage_scope = cpu_stages.scope(cpu_timing::FrameStage::Housekeeping);
-    // OS preference replies land ahead of the Input stage, so a
-    // player write later this frame wins over them.
-    app.poll_os_preferences();
-    app.poll_window_mode_readback();
-    // Every boot state, Booting and Splash included: retired stages (level
-    // loads, and the upload threads of suspended renderers) join here once
-    // finished, never on suspend or on any other frame path.
-    app.poll_stage_retirements();
-
-    #[cfg(feature = "observe-live")]
-    app.drain_observe_live_requests();
-
-    // Seat holds measure elapsed rendered time rather than fixed
-    // simulation time: Frontend, Loading and Settling keep polling a
-    // host even though none runs the simulation loop. Advance exactly
-    // here, once per frame, because a Splash/install frame can drain the
-    // transport more than once.
-    app.advance_seat_hold_clock(frame_dt);
-    // An ended host delivers its closing causes in every boot state.
-    app.pump_closing_host_transport(std::time::Duration::from_secs_f32(frame_dt.max(0.0)));
-
-    // Drain changed paths every frame so the watcher channel does
-    // not back up even when the summary is empty. ScriptRuntime
-    // checks them against the active dependency set before queuing
-    // the serialized staged build.
-    //
-    // Guarded behind the per-boot signal "the splash logo frame has
-    // presented this boot cycle" (`splash_frame >= 2`: frame 0 = black,
-    // frame 1 = logo) — so reload draining never runs before the splash
-    // logo paints, and a suspend→resume re-blocks it until the resumed
-    // logo repaints (suspend resets `splash_frame` to 0). Past the logo
-    // also guarantees the script runtime exists: the watcher starts in
-    // the deferred mod init on the logo frame, and the runtime is
-    // session-lifetime. See: context/lib/boot_sequence.md §1.
-    if crate::startup::boot_allows_reload_drain(app.splash_frame >= 2) {
-        app.drain_script_reload_requests();
-    }
-
-    // A Settling redraw that reaches the Running path below is the reveal
-    // frame: its release was decided on the previous frame.
-    let reveal_frame = app.boot_state == BootState::Settling;
-    if !app.drive_boot_state_for_redraw(event_loop, frame_dt) {
-        app.service_window_modes();
-        return;
-    }
-
     // Advance the timed-reaction scheduler's monotonic frame counter
     // after the boot/install boundary but before any same-frame UI
-    // dispatch or gameplay ticks. A `levelLoad` wait enrolled at install,
-    // held through Settling, therefore advances on the reveal redraw's
-    // first tick. A UI wait enrolled below stamps the new counter and
-    // remains protected from this redraw's ticks.
+    // dispatch or gameplay ticks. A `levelLoad` wait this redraw's commit
+    // enrolled advances on the level's first tick. A UI wait enrolled below
+    // stamps the new counter and stays protected from this redraw's ticks.
     // Distinct from `frame_timing.begin_frame`.
     if let Some(session) = app.session.as_ref() {
         session.scripting.scheduler.begin_frame();
@@ -327,7 +283,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
 
     let ui_captures_gameplay = {
         let session = app.session.as_ref().expect("running session installed");
-        // A playing camera route suspends gameplay input as Settling does:
+        // A playing camera route suspends gameplay input as a commit does:
         // the sim ticks on neutral input, so nothing moves the pawn.
         gameplay_capture_gate_for_frame(
             ui_captured_gameplay_at_frame_start || playback_holds_input,
@@ -339,13 +295,13 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     // mouse_axes and look state belongs to the render-rate path.
     // Capturing UI still drains raw input to prevent stale deltas from
     // replaying later, but the consumed look is neutral so player aim
-    // cannot move while a modal owns input. The reveal frame's look is
+    // cannot move while a modal owns input. The commit frame's look is
     // neutral too, so it presents the settled orientation even under a
-    // stick held through the hold.
+    // stick held through the loading screen.
     let (gameplay_snapshot, look_turn) = {
         let session = app.session.as_mut().expect("running session installed");
         let drained_look = session.input_system.drain_look_inputs();
-        let look = if ui_captures_gameplay || reveal_frame {
+        let look = if ui_captures_gameplay || commit_frame {
             input::LookInputs::default()
         } else {
             drained_look
@@ -2070,16 +2026,6 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     // `Option` so the renderer block can hand over to `Render`.
     let mut stage_scope = Some(cpu_stages.scope(cpu_timing::FrameStage::RenderPrep));
 
-    // A streamed map retains only its validated manifest. Keep the
-    // application-side controller keyed to this exact load before
-    // the renderer records the frame; legacy storage is `None` and
-    // bypasses the developer mode gate entirely.
-    let sh_stream_manifest = app
-        .level
-        .as_ref()
-        .and_then(|world| world.sh_stream_manifest())
-        .cloned();
-
     #[cfg(feature = "dev-tools")]
     if let Some(renderer) = app.renderer.as_mut() {
         let locator = match app.level.as_ref() {
@@ -2418,49 +2364,27 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
         );
         // One level-scope streaming step for SH, lightmap blocks and
         // reflection probes (one read issuer, one shared install budget), run
-        // while no borrowed draw collection is live: it prepares SH's batch,
-        // which drains as the first step inside `render_frame_indirect`, and
-        // drains the lightmap and probes now, so the frame samples what they
-        // made resident. Its CPU folds under
-        // `render_prep` below.
-        let streaming_cpu = postretro_stage_timing::StageFrame::<cpu_timing::StreamingStage>::new(
-            app.cpu_timer.gate(),
-        );
-        let streaming_step = match session.run_level_streaming_step(
-            sh_stream_manifest.as_ref(),
-            app.level.as_ref(),
+        // while no borrowed draw collection is live, so the frame samples what
+        // it made resident.
+        let streamed = streaming_step::run_streaming_step(StreamingStepInputs {
+            session,
+            level: app.level.as_ref(),
             renderer,
-            crate::session::level_streaming::StreamingFrame {
-                visible_cells: app.planar_render.drawn_cells(&visible_cells),
-                // The main view's cells alone: the planar mirror's drawn
-                // cells never feed probe demand.
-                main_visible_cells: &visible_cells,
-                sh_visible_cells: app.planar_render.sh_visible_cells(&visible_cells),
-                camera_cell: app.level.as_ref().map(|_| stats.camera_cell as usize),
-                path: stats.path,
-                monotonic_seconds: app.script_time,
-                settling: false,
-                cpu: &streaming_cpu,
-            },
-        ) {
-            Ok(step) => step,
-            Err(err) => {
-                app.exit_result = Err(err);
-                event_loop.exit();
-                return;
-            }
-        };
-        // A route frame that streamed and drained writes a row even when it
-        // then presents nothing (a no-draw row), carrying what it admitted.
-        #[cfg(feature = "dev-tools")]
-        app.playback.note_streamed(streaming_step.admission);
-        let sh_drain_batch = streaming_step.sh_batch;
-        app.cpu_timer.nested_mut().extend_from(
-            &streaming_cpu,
-            Some(postretro_stage_timing::StageSet::label(
-                cpu_timing::FrameStage::RenderPrep,
-            )),
-        );
+            planar: &app.planar_render,
+            visible_cells: &visible_cells,
+            stats: &stats,
+            scene_time: app.script_time,
+            cpu_timer: &mut app.cpu_timer,
+            cpu_stages: &cpu_stages,
+            stage_scope: &mut stage_scope,
+            #[cfg(feature = "dev-tools")]
+            playback: &mut app.playback,
+        });
+        if let Err(err) = streamed {
+            app.exit_result = Err(err);
+            event_loop.exit();
+            return;
+        }
         let particle_collections: Vec<(&str, &[u8])> =
             session.particle_render.iter_collections().collect();
 
@@ -2734,17 +2658,17 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                     let cpu_timing_panel = app.cpu_timer.debug_panel();
                     let panel_state = &mut debug_ui.panel_state;
                     let sh_state = &mut debug_ui.sh_diagnostics_state;
-                    let sh_streaming_live = session
-                        .sh_streaming
-                        .as_ref()
+                    // The tab shows the level the player is in.
+                    let running = session.streaming.running();
+                    let sh_streaming_live = running
+                        .and_then(LevelStreaming::sh)
                         .map(|streaming| streaming.live_diagnostics());
-                    let lightmap_streaming = session
-                        .level_streaming
-                        .lightmap()
+                    let lightmap_streaming = running
+                        .and_then(LevelStreaming::lightmap)
                         .map(|streaming| *streaming.live_diagnostics());
                     // The tab edits a copy of the lead; a change is written
                     // back after the UI runs.
-                    let reach_before = session.level_streaming.cell_demand().map(|stage| {
+                    let reach_before = running.and_then(LevelStreaming::cell_demand).map(|stage| {
                         render::StreamingReachLever {
                             lead_metres: stage.lead_metres(),
                             max_lead_metres: stage.max_lead_metres(),
@@ -2752,7 +2676,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                     });
                     let mut reach = reach_before;
                     // The play drain cap travels the same way.
-                    let drain_cap_before = session.level_streaming.drain_cap_lever();
+                    let drain_cap_before = session.streaming.drain_cap_lever();
                     let mut drain_cap = drain_cap_before;
                     let network_lag_before = session
                         .net_endpoint
@@ -2786,9 +2710,8 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                                 &door_occluder_diagnostics.blocked_portal_ids,
                                 sh_streaming_live,
                                 &|| {
-                                    session
-                                        .sh_streaming
-                                        .as_ref()
+                                    running
+                                        .and_then(LevelStreaming::sh)
                                         .map(|sh| sh.mandatory_targets())
                                 },
                                 lightmap_streaming.as_ref().map(|diagnostics| {
@@ -2802,12 +2725,15 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                     });
                     if let Some(after) = reach
                         && reach_before != Some(after)
-                        && let Some(stage) = session.level_streaming.cell_demand_mut()
+                        && let Some(stage) = session
+                            .streaming
+                            .running_mut()
+                            .and_then(LevelStreaming::cell_demand_mut)
                     {
                         stage.set_lead_metres(after.lead_metres);
                     }
                     if drain_cap != drain_cap_before {
-                        session.level_streaming.apply_drain_cap_lever(&drain_cap);
+                        session.streaming.apply_drain_cap_lever(&drain_cap);
                         app.playback
                             .note_change(crate::playback::ChangeKind::DrainCap);
                     }
@@ -2964,7 +2890,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
 
         drop(stage_scope.take());
         let render_scope = cpu_stages.scope(cpu_timing::FrameStage::Render);
-        let sh_frame_result = match renderer.render_frame_indirect(
+        let rendered = renderer.render_frame_indirect(
             &mut session.font_system,
             CameraCullVisibility {
                 cells: &visible_cells,
@@ -2989,29 +2915,17 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 a: 1.0,
             },
             render::FrameScene::World,
-            sh_drain_batch,
-        ) {
-            Ok(result) => result,
-            Err(err) => {
-                app.exit_result = Err(err.into());
-                event_loop.exit();
-                return;
-            }
-        };
+        );
         // The surface request is where a vsync block lands: wait, not render.
-        if let Some(acquire) = sh_frame_result.acquire_nanos {
+        if let Some(acquire) = rendered.acquire_nanos {
             app.cpu_timer.add_wait_within(
                 cpu_timing::FrameStage::Render,
                 cpu_timing::WaitSource::Acquire,
                 acquire,
             );
         }
-        if let Err(err) = session.apply_sh_streaming_outcome(sh_frame_result.outcome, renderer) {
-            app.exit_result = Err(err);
-            event_loop.exit();
-            return;
-        }
-        let present_handle = match sh_frame_result.frame {
+        let withdrawn = session.withdraw_sampled_sh(&rendered.sh_withdrawn);
+        let present_handle = match rendered.frame.and_then(|frame| withdrawn.map(|()| frame)) {
             Ok(present_handle) => present_handle,
             Err(err) => {
                 app.exit_result = Err(err);
@@ -3072,7 +2986,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 );
             }
             if app.pending_level_log {
-                // Reveal frame just presented — close out
+                // The level's first frame just presented — close out
                 // log line C with the present-cost of the frame
                 // the user is about to see.
                 app.level_timings.log_level_line();
@@ -3093,7 +3007,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
 
     drop(stage_scope);
     let stage_scope = cpu_stages.scope(cpu_timing::FrameStage::FrameTail);
-    if reveal_frame {
+    if commit_frame {
         // The frame's lightmap drain has counted its visible misses.
         app.log_settle_summary();
     }

@@ -256,7 +256,7 @@ fn drawn_block_whose_read_install_or_drain_failed_is_failed() {
     rig.controller
         .admit_completion(LightmapCompletion {
             request,
-            charged_bytes: 0,
+            held: crate::streaming::held_bytes::HeldBytes::default(),
             result: LightmapReadResult::Failed(PrlLoadError::SectionValidation {
                 section: "test source",
                 message: "unreadable".into(),

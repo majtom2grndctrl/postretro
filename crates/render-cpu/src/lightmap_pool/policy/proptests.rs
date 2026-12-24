@@ -146,7 +146,7 @@ fn run(extents: Vec<(u32, u32)>, layers: u32, steps: Vec<Step>) {
             ready: &ready,
             waiters: &[],
             cut: &[],
-            settling: false,
+            bounds: DrainBounds::Play,
         });
         let plan = model.plan();
         for &block in &ready {

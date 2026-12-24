@@ -19,9 +19,9 @@ use postretro_render_cpu::sh_residency::ShResidencyPlan;
 use postretro_render_cpu::texture_prep::PreparedWorldTextures;
 use postretro_render_data::material::TextureMaterial;
 
+use super::collision::LevelCollision;
 use super::model_cache::ModelCacheUse;
 use super::{LevelTiers, PrepKind};
-use crate::collision::CollisionWorld;
 use crate::scripting_systems::hit_zones::ModelHitZones;
 use crate::session::level_streaming::StreamingLevelData;
 use crate::startup::lifecycle::ModelClipEntry;
@@ -40,8 +40,8 @@ pub(crate) struct PreparedLevel {
     /// only by a load that builds no set (no renderer at dispatch). A load
     /// with a set builder handed each product to it as it was made.
     pub(crate) gpu: Option<PreparedGpuLevel>,
-    /// The static collision world the commit installs.
-    pub(crate) collision: CollisionWorld,
+    /// The collision the commit installs.
+    pub(crate) collision: LevelCollision,
     /// What the commit creates the level's streaming sessions from.
     pub(crate) streaming: StreamingLevelData,
     /// The sounds and models the commit registers and installs.

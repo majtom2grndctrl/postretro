@@ -32,7 +32,6 @@ const OUTSIDE: Vec3 = Vec3::new(-10.0, 1.2, -10.0);
 fn in_source(seams: Vec<postretro_level_format::seams::SeamRecord>) -> App {
     let mut app = seam_app();
     install(&mut app, SOURCE, seam_world(seams, &spawn_points(2)));
-    reveal(&mut app);
     app
 }
 
@@ -54,8 +53,8 @@ fn bystander(app: &mut App, position: Vec3) -> postretro_entities::EntityId {
 
 // Arr 2 (host), Arr 6 and Carry 2's consumption: the harvest reads the host's
 // camera view and its pawn's motion before any teardown, and its first spawn in
-// the destination takes them through the destination landmark; Settling and
-// the reveal present the arrival eye, yaw and pitch.
+// the destination takes them through the destination landmark; the held frames
+// and the commit present the arrival eye, yaw and pitch.
 #[test]
 fn seam_crossing_arrives_host_at_mapped_pose_view_and_motion() {
     let mut app = in_source(vec![source_door()]);
@@ -110,9 +109,7 @@ fn seam_crossing_arrives_host_at_mapped_pose_view_and_motion() {
         );
         assert!((camera_yaw - yaw).abs() < 1e-5, "{stage}: arrival yaw");
         assert!((pitch + 0.2).abs() < 1e-6, "{stage}: arrival pitch");
-        if stage == "install" {
-            reveal(&mut app);
-        }
+        if stage == "install" {}
     }
     assert!(
         app.seam_crossing().is_none(),

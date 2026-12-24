@@ -152,7 +152,7 @@ impl CappedPool {
             ready: &self.ready,
             waiters: &[],
             cut: &[],
-            settling: false,
+            bounds: DrainBounds::Play,
         })
     }
 }
@@ -165,7 +165,7 @@ fn request(step: &Step) -> DrainRequest<'_> {
         ready: &step.ready,
         waiters: &[],
         cut: &[],
-        settling: false,
+        bounds: DrainBounds::Play,
     }
 }
 

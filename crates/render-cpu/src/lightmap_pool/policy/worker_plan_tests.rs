@@ -64,7 +64,7 @@ fn request<'a>(
         ready,
         waiters,
         cut: &[],
-        settling: false,
+        bounds: DrainBounds::Play,
     }
 }
 

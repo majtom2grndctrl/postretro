@@ -1,94 +1,107 @@
-//! `Session` entry points for level-scope streaming: replacement, the frame's
-//! drain step, and the lightmap renderer seam.
+//! `Session` entry points for level-scope streaming: install, the frame's
+//! drain step, and each load's renderer drains.
 //! See: context/lib/rendering_pipeline.md §4
 
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use postretro_level_loader::{
-    LevelWorld, ShChunkChecker, ShDrainBatch, ShStreamManifest, requested_streaming_mode,
-};
+use postretro_level_loader::{LevelWorld, requested_streaming_mode};
 use postretro_memory::HighWaterRead;
 use postretro_render_cpu::reflection_probe_pool::ProbeInstallMode;
-use postretro_renderer::{LevelSetId, Renderer, ShResidencySnapshot};
+use postretro_render_cpu::streaming_ledger::DrainSpend;
+use postretro_renderer::{LevelSetId, LevelSetMiss, Renderer, ShSetDrainError};
 use postretro_stage_timing::StageFrame;
 
-use super::{LevelStreamingStep, StreamingFrame, StreamingLevelData, WantedStreaming};
+use super::beside::BesideLoad;
+use super::{
+    BesideStep, LevelFrame, LevelStreamingStep, PreparedDrains, ShLoadBatch, StreamingFrame,
+    StreamingLevelData, WantedStreaming,
+};
 use crate::cpu_timing::StreamingStage;
 use crate::session::lightmap_residency::{LightmapLevelView, LightmapStreamingSession};
-use crate::session::probe_residency::{ProbeLevelView, ProbeStreamingSession, landing_mode};
+use crate::session::probe_residency::{
+    ProbeLevelView, ProbePlanRun, ProbeStreamingSession, landing_mode,
+};
 use crate::session::sh_residency::{ShStreamingSession, require_loaded_streaming_mode};
 use crate::streaming::cluster_hints::ClusterHints;
+use crate::streaming::load::LoadRank;
 
 impl crate::session::Session {
-    /// Releases every streaming session, the level's issuer, and their
-    /// manifest clones: at level unload, and on every legacy frame or
-    /// world-less frame that holds no level (never Settling's held frames).
-    /// A following streamed level always gets fresh nonzero generations,
-    /// even when its content bytes match the prior map.
-    pub(crate) fn clear_level_streaming(&mut self) {
-        self.level_streaming.clear(&mut self.sh_streaming);
-    }
-
-    /// Creates or replaces the level's streaming sessions, updates them from
-    /// this frame's visibility, and returns SH's one bounded pre-compose
-    /// batch. The lightmap batch waits in its session for
-    /// [`Self::drain_lightmap_streaming`].
+    /// Creates or replaces each named load's streaming sessions, updates them
+    /// from its visibility this frame, and returns what the frame's drains take
+    /// ([`super::SessionStreaming::prepare_drains`]).
     ///
-    /// SH streams when `sh_manifest` is present; lightmaps when the level's
-    /// storage is streaming. `level` supplies id 49 and id 51, both from the
-    /// same load as `sh_manifest`.
+    /// A load's SH streams when its level carries a stream manifest; its
+    /// lightmap when the level's storage is streaming.
     pub(crate) fn prepare_streaming_drains(
         &mut self,
-        sh_manifest: Option<&Arc<ShStreamManifest>>,
-        level: Option<&LevelWorld>,
         renderer: &Renderer,
-        frame: StreamingFrame<'_>,
-    ) -> Result<ShDrainBatch> {
-        self.level_streaming.poll_retirement();
-        if !self.ensure_level_streaming_sessions(sh_manifest, level, renderer)? {
-            self.level_streaming.clear_admission();
-            return Ok(ShDrainBatch::default());
+        cpu: &StageFrame<StreamingStage>,
+        levels: &[LevelFrame<'_>],
+    ) -> Result<PreparedDrains> {
+        for level in levels {
+            self.ensure_level_streaming_sessions(renderer, level)?;
         }
-        // Id 51 straight from the level: SH reads the reach whether or not
-        // the lightmap streams.
-        let residency_set = level.and_then(|world| world.cell_residency_set.as_ref());
-        self.level_streaming
-            .prepare_drains(&mut self.sh_streaming, residency_set, frame)
+        self.streaming
+            .prepare_drains(cpu, levels.iter().map(LevelFrame::load))
     }
 
-    /// The frame's whole streaming step, shared by every frame that holds a
-    /// level: [`Self::prepare_streaming_drains`], then
-    /// [`Self::drain_lightmap_streaming`]. Returns SH's batch for the
-    /// renderer's pre-compose drain, and what the step admitted per resource.
-    /// A Running frame draws what it made resident; a held frame (Settling)
-    /// composes it without drawing.
-    pub(crate) fn run_level_streaming_step(
+    /// The frame's streaming step, shared by every frame that holds a level:
+    /// [`Self::prepare_streaming_drains`] once for every load `levels` names,
+    /// then the running load's [`Self::drain_lightmap_streaming`] and
+    /// [`Self::drain_probe_streaming`]. The caller hands the returned step's
+    /// parts on, in order: its SH batch to [`Self::drain_sh_streaming`], then a
+    /// load beside to [`Self::run_beside_streaming_step`], so all of the
+    /// running load's drains go before any of the other's. A Running frame
+    /// draws what the running load made resident. A held load is never composed:
+    /// its settle set's SH turns sampleable as its words land, and the first
+    /// frame that draws the level composes it.
+    pub(crate) fn run_level_streaming_step<'a>(
         &mut self,
-        sh_manifest: Option<&Arc<ShStreamManifest>>,
-        level: Option<&LevelWorld>,
         renderer: &mut Renderer,
         frame: StreamingFrame<'_>,
-    ) -> Result<LevelStreamingStep> {
-        let cpu = frame.cpu;
-        let now_seconds = frame.monotonic_seconds;
+        levels: &[LevelFrame<'a>],
+    ) -> Result<LevelStreamingStep<'a>> {
+        let StreamingFrame { scene_time, cpu } = frame;
+        let now_seconds = self.streaming.clock_seconds();
         renderer.begin_streaming_drains();
-        let probe_mode = landing_mode(frame.settling, now_seconds);
-        let sh_batch = self.prepare_streaming_drains(sh_manifest, level, renderer, frame)?;
-        let admission = self.level_streaming.admission();
+        let prepared = self.prepare_streaming_drains(renderer, cpu, levels)?;
+        let admission = self.streaming.admission();
+        let beside = prepared.beside.and_then(|(set, begun)| {
+            let frame = levels.iter().find(|frame| frame.set == set)?;
+            Some(BesideLoad {
+                set,
+                level: frame.level,
+                settling: frame.settling,
+                begun,
+            })
+        });
         // The lightmap and probe drains run before the frame records its
         // passes, so the frame samples what they made resident.
-        self.drain_lightmap_streaming(renderer, cpu, now_seconds)?;
-        self.drain_probe_streaming(renderer, level, cpu, probe_mode)?;
+        for rank in LoadRank::ALL {
+            let Some(set) = self.streaming.at(rank).map(super::LevelStreaming::set) else {
+                continue;
+            };
+            if beside.as_ref().is_some_and(|beside| beside.set == set) {
+                continue;
+            }
+            let Some(frame) = levels.iter().find(|frame| frame.set == set) else {
+                continue;
+            };
+            let probe_mode = landing_mode(rank, frame.settling, scene_time);
+            self.drain_lightmap_streaming(renderer, set, cpu, now_seconds)?;
+            self.drain_probe_streaming(renderer, set, frame.level, cpu, probe_mode)?;
+        }
         Ok(LevelStreamingStep {
-            sh_batch,
+            sh: prepared.sh,
+            beside: BesideStep(beside),
             admission,
         })
     }
 
     /// Level install: creates the level's streaming sessions, so the settle
     /// chokepoint reads a missing session as "not streamed". Reads nothing:
-    /// Settling's drains make the presented pose's set resident.
+    /// the held frames' drains make the presented pose's set resident.
     ///
     /// `data` is the level's decoded streaming data
     /// ([`super::decode_streaming_level_data`] on this `level`), so every
@@ -105,43 +118,43 @@ impl crate::session::Session {
         renderer: &Renderer,
         data: StreamingLevelData,
     ) -> Result<()> {
-        let prepared = prepare_level_streaming(
-            level,
-            renderer.sh_residency_snapshot(),
-            renderer.sh_chunk_checker(),
-            data,
-            renderer.active_level_set(),
-        )?;
+        let set = renderer
+            .active_level_set()
+            .context("[Streaming] no level set holds the installed level")?;
+        let prepared = prepare_level_streaming(level, data, renderer, set)?;
         self.install_prepared_level_streaming(level, prepared);
+        self.streaming.promote(set);
         Ok(())
     }
 
-    /// Level install's second half: replace every streaming session with the
-    /// ones [`prepare_level_streaming`] built for `level`. Fails on nothing:
-    /// whatever session creation can fail on already ran there.
+    /// `level`, whose load is not committed yet, streams from here on, through
+    /// the sessions [`prepare_level_streaming`] built for it, once a frame names
+    /// its cells. Its commit promotes it
+    /// ([`super::SessionStreaming::promote`]). Fails on nothing: whatever
+    /// session creation can fail on already ran there. No other uncommitted
+    /// load may still stream.
     pub(crate) fn install_prepared_level_streaming(
         &mut self,
         level: &LevelWorld,
         prepared: PreparedLevelStreaming,
     ) {
-        self.level_streaming.poll_retirement();
-        self.level_streaming.install_prepared(
-            &mut self.sh_streaming,
+        self.streaming.install(
+            LoadRank::Beside,
             level.cell_residency_set.as_ref(),
             prepared,
         );
     }
 
-    /// Makes the streaming sessions match the loaded level (see
+    /// Makes one load's streaming sessions match its level (see
     /// [`super::LevelStreaming::ensure_sessions`]); a new SH session reads
-    /// its budget from the renderer. Returns whether anything streams.
+    /// its budget from the renderer.
     fn ensure_level_streaming_sessions(
         &mut self,
-        sh_manifest: Option<&Arc<ShStreamManifest>>,
-        level: Option<&LevelWorld>,
         renderer: &Renderer,
-    ) -> Result<bool> {
-        let sh = match sh_manifest {
+        frame: &LevelFrame<'_>,
+    ) -> Result<()> {
+        let &LevelFrame { set, level, .. } = frame;
+        let sh = match level.sh_stream_manifest() {
             Some(manifest) => {
                 let mode = requested_streaming_mode()?;
                 require_loaded_streaming_mode(mode)?;
@@ -149,27 +162,30 @@ impl crate::session::Session {
             }
             None => None,
         };
-        self.level_streaming.ensure_sessions(
-            &mut self.sh_streaming,
+        let streaming = self
+            .streaming
+            .load_mut(set)
+            .with_context(|| format!("[Streaming] no installed load fills {set:?}"))?;
+        streaming.ensure_sessions(
             WantedStreaming {
                 sh,
-                lightmap: level.and_then(LightmapLevelView::of),
-                cluster_directory: level.and_then(LevelWorld::cluster_directory),
-                residency_set: level.and_then(|world| world.cell_residency_set.as_ref()),
-                probe: level.and_then(ProbeLevelView::of),
-                probe_set: renderer.active_level_set(),
+                lightmap: LightmapLevelView::of(level),
+                cluster_directory: level.cluster_directory(),
+                residency_set: level.cell_residency_set.as_ref(),
+                probe: ProbeLevelView::of(level),
             },
-            |manifest, mode, hints| {
+            |manifest, mode, hints, set| {
                 let hints = hints.context("[SH streaming] a streamed level carries no id 49")?;
-                ShStreamingSession::from_renderer_with_mode(manifest, renderer, mode, hints)
+                ShStreamingSession::from_renderer_with_mode(manifest, renderer, set, mode, hints)
             },
-        )
+        )?;
+        Ok(())
     }
 
-    /// Runs the renderer's probe drain for the level's load, every frame:
-    /// it lands what earlier frames asked for, their fade starting as `mode`
-    /// says, and takes this frame's plan, if one is parked. Applies its
-    /// answer: refused installs and refused batches are taken back, and a
+    /// Runs the renderer's probe drain for the load that fills `set`, every
+    /// frame its level is stepped: it lands what earlier frames asked for,
+    /// their fade starting as `mode` says, and takes this frame's plan, if one
+    /// is parked. Applies its answer: refused installs and refused batches are taken back, and a
     /// renderer without streamed pools, or one refusing drains again and
     /// again, declines probe streaming for the level, dropping its batches
     /// out. A failed probe stream is fatal. Call after
@@ -178,62 +194,78 @@ impl crate::session::Session {
     pub(crate) fn drain_probe_streaming(
         &mut self,
         renderer: &mut Renderer,
-        level: Option<&LevelWorld>,
+        set: LevelSetId,
+        level: &LevelWorld,
         cpu: &StageFrame<StreamingStage>,
         mode: ProbeInstallMode,
     ) -> Result<()> {
-        let Some(probe) = self.level_streaming.probe_mut() else {
+        let Some(streaming) = self.streaming.load_mut(set) else {
+            return Ok(());
+        };
+        let Some(probe) = streaming.probe_mut() else {
             return Ok(());
         };
         let _scope = cpu.scope(StreamingStage::ProbeDrain);
-        let planned = probe.take_plan_time();
+        let ProbePlanRun {
+            bounds,
+            spend: planned,
+        } = probe.take_plan_run();
         let started = std::time::Instant::now();
         let records = level
-            .and_then(|world| world.reflection_probes.as_ref())
+            .reflection_probes
+            .as_ref()
             .map_or(&[][..], |section| section.probes.as_slice());
-        let result = probe.drain_to_renderer(records, mode, |batch| {
+        let result = probe.drain_to_renderer(records, mode, bounds, |batch| {
             renderer.drain_reflection_probe_residency(batch)
         });
-        self.level_streaming.apply_probe_drain(result)?;
-        // The drain above may have declined the probes for the level.
-        if self.level_streaming.probe().is_none() {
-            renderer.drop_reflection_probe_batches();
+        streaming.apply_probe_drain(result)?;
+        // The drain above may have declined the probes for the level. A set
+        // that is gone, or streams none, has no batch out to drop.
+        if streaming.probe().is_none() {
+            let _ = renderer.drop_reflection_probe_batches(set);
         }
-        // The plan ran earlier in this step, outside the renderer. The SH
-        // drain's leftover of the one streaming ceiling counts it too.
-        renderer.add_streaming_drain_time(planned + started.elapsed());
+        // The plan ran earlier in this step, outside the renderer, and spends
+        // the probes' share too.
+        let total = planned.total + started.elapsed();
+        renderer.record_probe_drain(set, &bounds, DrainSpend { total, ..planned });
         Ok(())
     }
 
-    /// Hands this frame's lightmap batch to the renderer's lightmap drain and
-    /// applies its result, then closes the lightmap frame: visible misses,
-    /// diagnostics, and the periodic `[Lightmap streaming]` log line. Call
-    /// once per frame after [`Self::prepare_streaming_drains`] and before the
-    /// frame records the forward pass, so the frame samples what this drain
-    /// made resident. Without a streamed lightmap it does nothing.
+    /// Hands the lightmap batch of the load that fills `set` to the renderer's
+    /// lightmap drain and applies its result, then closes the lightmap frame:
+    /// visible misses, diagnostics, and the periodic `[Lightmap streaming]`
+    /// log line. Call once per frame and load after
+    /// [`Self::prepare_streaming_drains`] and before the frame records the
+    /// forward pass, so the frame samples what this drain made resident.
+    /// Without a streamed lightmap it does nothing.
     ///
     /// `cpu` times the renderer drain and the controller's share apart;
-    /// `now_seconds` is the monotonic time the log window throttles on.
+    /// `now_seconds` is streaming's clock, which the log window throttles on.
     pub(crate) fn drain_lightmap_streaming(
         &mut self,
         renderer: &mut Renderer,
+        set: LevelSetId,
         cpu: &StageFrame<StreamingStage>,
         now_seconds: f64,
     ) -> Result<()> {
-        let Some(lightmap) = self.level_streaming.lightmap_mut() else {
+        let Some(streaming) = self.streaming.load_mut(set) else {
+            return Ok(());
+        };
+        let Some(lightmap) = streaming.lightmap_mut() else {
             return Ok(());
         };
         if let Some(batch) = lightmap.take_drain_batch_for_renderer() {
             let result = {
                 let _scope = cpu.scope(StreamingStage::LightmapDrain);
-                renderer.drain_lightmap_residency(batch)
+                renderer.drain_lightmap_residency(set, batch)
             };
             let _scope = cpu.scope(StreamingStage::LightmapResidency);
-            self.level_streaming.apply_lightmap_drain(result)?;
+            streaming.apply_lightmap_drain(result)?;
         }
-        // The drain above may have declined the lightmap for the level.
-        let Some(lightmap) = self.level_streaming.lightmap_mut() else {
-            renderer.drop_lightmap_batches();
+        // The drain above may have declined the lightmap for the level. A set
+        // that is gone, or streams none, has no batch out to drop.
+        let Some(lightmap) = streaming.lightmap_mut() else {
+            let _ = renderer.drop_lightmap_batches(set);
             return Ok(());
         };
         let _scope = cpu.scope(StreamingStage::LightmapResidency);
@@ -242,23 +274,69 @@ impl crate::session::Session {
         // high-water peeked so it moves no playback window's baseline; each
         // pool's `high_water_since` names the baseline it read from.
         lightmap.finish_frame(
-            renderer.lightmap_stream_counters().as_ref(),
+            renderer.lightmap_stream_counters(set).ok().as_ref(),
             || Some(renderer.lightmap_pool_rows(HighWaterRead::Peek)),
             now_seconds,
         );
         Ok(())
     }
+
+    /// Runs the renderer's SH drain for one load's batch, on the set the batch
+    /// names, and applies its outcome: the one place an outcome reaches a
+    /// controller, so a frame that then fails or acquires no surface cannot
+    /// lose it. Call right after [`Self::run_level_streaming_step`], whose
+    /// drains' time bounds a raised SH budget, and before the frame records.
+    /// Without a batch it does nothing.
+    pub(crate) fn drain_sh_streaming(
+        &mut self,
+        renderer: &mut Renderer,
+        batch: Option<ShLoadBatch>,
+    ) -> Result<()> {
+        let Some(ShLoadBatch { set, batch }) = batch else {
+            return Ok(());
+        };
+        let streaming = self
+            .streaming
+            .load_mut(set)
+            .and_then(super::LevelStreaming::sh_mut)
+            .with_context(|| {
+                format!("[SH streaming] a drain batch for {set:?} has no session controller")
+            })?;
+        match renderer.drain_sh_residency(set, batch) {
+            Ok(outcome) => streaming.apply_outcome(outcome, renderer, set),
+            // Its owner retires the session of a set that is gone.
+            Err(ShSetDrainError::Missed {
+                miss: LevelSetMiss::UnknownSet(_),
+                ready,
+            }) => streaming.take_back_ready(ready),
+            Err(error) => Err(anyhow::Error::new(error).context("[SH streaming] renderer drain")),
+        }
+    }
+
+    /// Hands the running level's controller the clusters its frame took back
+    /// from sampling (`FrameResult::sh_withdrawn`). Call right after the frame
+    /// records: they are that frame's misses.
+    pub(crate) fn withdraw_sampled_sh(&mut self, withdrawn: &[u32]) -> Result<()> {
+        if withdrawn.is_empty() {
+            return Ok(());
+        }
+        self.streaming
+            .running_mut()
+            .and_then(super::LevelStreaming::sh_mut)
+            .context("[SH streaming] a frame withdrew clusters no running session holds")?
+            .withdraw_sampleable(withdrawn)
+    }
 }
 
-/// A level's streaming sessions, built for the level an install is about to
-/// make current and not yet installed: SH's session over the residency
-/// snapshot of the renderer set that holds the level, the lightmap session
-/// over its block map, and the id-49 hints both share. Building them is
+/// A level's streaming sessions, built and not yet installed: SH's session over
+/// the residency snapshot of the renderer set that holds the level, the lightmap
+/// session over its block map, and the id-49 hints both share. Building them is
 /// everything session creation can fail on; installing them
 /// ([`crate::session::Session::install_prepared_level_streaming`]) fails on
 /// nothing.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct PreparedLevelStreaming {
+    pub(super) set: LevelSetId,
     pub(super) hints: Option<Arc<ClusterHints>>,
     pub(super) sh: Option<ShStreamingSession>,
     pub(super) lightmap: Option<LightmapStreamingSession>,
@@ -266,11 +344,10 @@ pub(crate) struct PreparedLevelStreaming {
 }
 
 /// Build `level`'s streaming sessions from its decoded streaming data (`data`,
-/// from this `level`, every level-data check passed) and `snapshot`, the SH
-/// residency snapshot of the renderer set built for it, published or not,
-/// with `checker`, that set's content checks for the level's SH chunks.
-/// `set` is that renderer set's key: a probe session's drains fill that
-/// load's pools and no other.
+/// from this `level`, every level-data check passed) for `set`, the set
+/// `renderer` built for it, published or not: SH's session needs that set's
+/// residency snapshot and content checks, and every drain fills that set's
+/// pools and no other.
 ///
 /// Fails only on what is not level data, each before anything else is
 /// built: no snapshot for a streamed-SH level, the SH controller refusing
@@ -281,10 +358,9 @@ pub(crate) struct PreparedLevelStreaming {
 /// streams nothing builds nothing.
 pub(crate) fn prepare_level_streaming(
     level: &LevelWorld,
-    snapshot: Option<ShResidencySnapshot>,
-    checker: Option<Arc<dyn ShChunkChecker>>,
     data: StreamingLevelData,
-    set: Option<LevelSetId>,
+    renderer: &Renderer,
+    set: LevelSetId,
 ) -> Result<PreparedLevelStreaming> {
     let StreamingLevelData {
         hints,
@@ -300,10 +376,10 @@ pub(crate) fn prepare_level_streaming(
                     .is_some_and(|manifest| Arc::ptr_eq(manifest, &sh.manifest)),
                 "[SH streaming] the decoded streaming data is not this level's"
             );
-            Some(ShStreamingSession::from_snapshot_with_topology(
+            Some(ShStreamingSession::with_topology(
                 sh.manifest,
-                snapshot,
-                checker,
+                renderer,
+                set,
                 sh.mode,
                 sh.topology,
             )?)
@@ -329,6 +405,7 @@ pub(crate) fn prepare_level_streaming(
         None => None,
     };
     Ok(PreparedLevelStreaming {
+        set,
         hints,
         sh,
         lightmap,

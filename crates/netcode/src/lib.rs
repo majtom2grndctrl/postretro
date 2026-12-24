@@ -1588,12 +1588,12 @@ pub fn client_local_presentation_offset(endpoint: Option<&NetEndpoint>) -> Vec3 
 
 /// The fixed-tick time scale for the frame about to begin: lead control's
 /// held scale on a connected client, 1 everywhere else (single player, the
-/// host seat, the frontend, after leaving a session). `reveal` marks a
-/// relevel's reveal frame, which returns the scale to 1. Call before
+/// host seat, the frontend, after leaving a session). `commit` marks a level's
+/// commit frame, which returns the scale to 1. Call before
 /// `FrameTiming::begin_frame`.
-pub fn client_time_scale(endpoint: Option<&mut NetEndpoint>, reveal: bool) -> f64 {
+pub fn client_time_scale(endpoint: Option<&mut NetEndpoint>, commit: bool) -> f64 {
     match endpoint {
-        Some(NetEndpoint::Client { prediction, .. }) => prediction.lead_time_scale(reveal),
+        Some(NetEndpoint::Client { prediction, .. }) => prediction.lead_time_scale(commit),
         _ => 1.0,
     }
 }

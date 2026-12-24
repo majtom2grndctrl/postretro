@@ -91,9 +91,9 @@ pub(super) struct Relay {
     clients: Vec<RelayClient>,
     server_address: SocketAddr,
     mod_digest: [u8; 32],
-    level_digest: [u8; 32],
+    pub(super) level_digest: [u8; 32],
     /// The host poll the frame runs: the Running net frame, or the world-less
-    /// poll a Loading, Settling or Frontend frame runs.
+    /// poll a Loading or Frontend frame runs.
     pub(super) world_less: bool,
     /// Every relay packet in both directions, once [`Self::record_packets`]
     /// turns recording on.
@@ -462,8 +462,19 @@ impl Relay {
             host_named: false,
         });
         self.app.install_level_identity(&world);
+        self.app.name_installing_level(&world);
         self.app.level_load = None;
         let ctx = script_ctx(&self.app);
+        let geometry = &world.kinematic_geometry;
+        let movers = crate::runtime_movers::SpawnStateMovers::of_level(&world);
+        let spawned = crate::runtime_movers::spawn_resolved_movers(
+            &mut ctx.registry.borrow_mut(),
+            geometry,
+            &movers,
+            crate::runtime_movers::ENGINE_AUTO_CLOSE_MS,
+        )
+        .unwrap();
+        movers.publish(&spawned, &mut self.app.kinematic_mover_tick_states);
         let first = spawn_from_player_starts(
             &points,
             &ctx.data_registry.borrow().entities,
@@ -511,16 +522,26 @@ impl Relay {
             host_named: false,
         });
         self.app.install_level_identity(&world);
+        self.app.name_installing_level(&world);
         self.app.level_load = None;
         let points = {
             let saves = &self.app.session.as_ref().unwrap().saves;
-            crate::scripting::builtins::player_spawn::spawn_set_for(
+            crate::scripting::builtins::player_spawn::active_spawn_set(
                 &level_points,
                 saves.spawn_checkpoint(),
-                saves.spawn_checkpoint_is_seam(),
             )
         };
         let ctx = script_ctx(&self.app);
+        let geometry = &world.kinematic_geometry;
+        let movers = crate::runtime_movers::SpawnStateMovers::of_level(&world);
+        let spawned = crate::runtime_movers::spawn_resolved_movers(
+            &mut ctx.registry.borrow_mut(),
+            geometry,
+            &movers,
+            crate::runtime_movers::ENGINE_AUTO_CLOSE_MS,
+        )
+        .unwrap();
+        movers.publish(&spawned, &mut self.app.kinematic_mover_tick_states);
         let first = spawn_from_player_starts(
             &points,
             &ctx.data_registry.borrow().entities,
@@ -539,7 +560,9 @@ impl Relay {
         );
         self.app.host_spawn_points = points;
         self.app.level_spawn_points = level_points;
-        self.app.collision_world = crate::collision::CollisionWorld::from_level(&world).unwrap();
+        let collision = crate::level_load::LevelCollision::from_level(&world).unwrap();
+        self.app.collision_world = collision.static_world;
+        self.app.kinematic_mover_colliders = collision.movers;
         self.app.level = Some(world);
         let _ = self.app.install_level_seams(None);
         self.app.send_install_spawn_pose_hints();
@@ -554,7 +577,7 @@ impl Relay {
         script_ctx(&self.app).data_registry.borrow_mut().entities = self.descriptors.clone();
     }
 
-    /// The host's reveal edge.
+    /// The host's commit edge.
     pub(super) fn host_reveal(&mut self) {
         self.app.publish_net_reveal();
     }

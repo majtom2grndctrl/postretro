@@ -1,14 +1,15 @@
-//! Level install's world stages: segment B (bridges, dispatch, data script,
-//! archetypes, model sweep, `levelLoad`) and the passes that follow it.
+//! Level install's App-side world stages: the model sweep, and the passes that
+//! bind and keep what the world stages built.
 //! See: context/lib/boot_sequence.md §3
 
+use super::lifecycle_model_sweep::{LevelModels, WindowedModelSweep};
+use super::lifecycle_world_cpu::WorldInstallState;
 use super::*;
 
 /// Bind PRL member-light links only after the complete mover spawn result is
 /// available. Its callers own both the map-light bridge and the mover spawn
-/// result: [`App::install_level_world_stages`], shared by the commit and the
-/// main-thread oracle, and the headless driver. The renderer-free installer owns
-/// no bridge.
+/// result: the commit's stage and the headless driver. The world stages own no
+/// bridge.
 ///
 /// A failed all-or-nothing mover spawn leaves every member unbound. The next
 /// level install builds a new bridge and registry, then calls this pass again;
@@ -81,249 +82,228 @@ pub(crate) fn resolve_carried_light_bindings_after_mover_spawn(
     }
 }
 
-impl App {
-    /// Segment B, then the bindings that read its products while the session
-    /// borrow is still live: teleporters, ghost links, carried lights.
-    /// `models` says where the model sweep's models come from: parsed and
-    /// uploaded here (the main-thread path), or a load's prepared products.
-    pub(super) fn install_level_segment_b(
-        &mut self,
-        script_ctx: &postretro_entities::ScriptCtx,
-        prm_cache_root: &Path,
-        static_collision: crate::collision::CollisionWorld,
-        suppress: bool,
-        models: super::lifecycle_model_sweep::LevelModels<'_>,
-    ) -> WorldInstallProducts {
-        // Segment B of the CPU world install: fog-volume entities, trigger-volume
-        // entities, kinematic movers, classname dispatch, the data
-        // script, the data-archetype sweep (incl. player spawn), the mesh sweep's
-        // CPU half, and the `levelLoad` fire — all renderer-free. The one
-        // renderer-coupled step (each model's renderer entry + clip-table build)
-        // is injected as the model sweep so it stays windowed; the headless driver
-        // passes one that fills the clip tables alone.
-        // Cloned so the segment-B handles do not alias a `self.content_root`
-        // borrow held across the call.
-        let install_content_root = self.content_root.clone();
-        // `install_level_identity` recorded whether this install sits under
-        // the frontend menu.
-        let frontend_backdrop = self.backdrop_installed;
-        let renderer = self
-            .renderer
-            .as_mut()
-            .expect("renderer installed before level install");
-        let model_sweep = super::lifecycle_model_sweep::WindowedModelSweep {
-            renderer,
-            prm_cache_root,
-            source: models,
-        };
+/// What a world stage borrows of `App`, for that stage alone: its handles, and
+/// the renderer and log line C the model sweep also takes.
+pub(super) struct WorldStageHost<'a> {
+    pub(super) handles: WorldInstallHandles<'a>,
+    pub(super) renderer: Option<&'a mut render::Renderer>,
+    pub(super) timings: &'a mut StartupTimings,
+}
 
-        // Collision is ready before the first game tick; segment B's mover
-        // build and spawn sweep follow it.
-        self.collision_world = static_collision;
+/// What one install resolves once for all its world stages.
+#[derive(Clone, Copy)]
+pub(super) struct WorldInstallRole {
+    /// A connected client: host-replicated placements and the boot pawn arrive
+    /// from the host. `false` for single-player and a listen host.
+    pub(super) suppress: bool,
+    pub(super) trigger_pool_policy: TriggerPoolSeedPolicy,
+}
+
+impl App {
+    pub(super) fn world_stage_host(&mut self, role: WorldInstallRole) -> WorldStageHost<'_> {
         let session = self
             .session
             .as_mut()
             .expect("session installed before level install");
-        let handles = WorldInstallHandles {
-            world: self
-                .level
-                .as_ref()
-                .expect("level installed before segment B"),
-            script_ctx,
-            command_diagnostics: session.scripting.command_diagnostics.clone(),
-            mover_auto_close_ms: session.scripting.mover_auto_close_ms,
-            spawn_context: session.scripting.spawn_context.clone(),
-            content_root: install_content_root.as_path(),
-            active_level_tags: &self.active_level_tags,
-            nav_graph: self.nav_graph.as_ref(),
-            fog_volume_bridge: &mut session.fog_volume_bridge,
-            emissive_volume_bridge: &mut session.emissive_volume_bridge,
-            trigger_volume_bridge: &mut session.trigger_volume_bridge,
-            classname_dispatch: &session.classname_dispatch,
-            script_runtime: &session.scripting.script_runtime,
-            sequence_registry: &session.scripting.sequence_registry,
-            reaction_registry: &session.scripting.reaction_registry,
-            system_registry: &session.scripting.system_registry,
-            modal_stack: &mut session.modal_stack,
-            progress_tracker: &mut session.progress_tracker,
-            crossing_detector: &mut session.crossing_detector,
-            slot_accumulator_bindings: &mut session.scripting.slot_accumulator_bindings,
-            system_reaction_ir_bindings: &session.scripting.system_reaction_ir_bindings,
-            impact_policy_runtime: &mut session.scripting.impact_policy_runtime,
-            mesh_clip_tables: &mut session.mesh_clip_tables,
-            hit_zone_store: &mut session.hit_zone_store,
-            occupancy_families: &mut session.occupancy_families,
-            trigger_pool_policy: self.session_boot_config.windowed_trigger_pool_policy(),
-            suppress_host_replicated: suppress,
-            suppress_boot_pawn: suppress,
-            frontend_backdrop,
-            local_carried_loadout: session
-                .seat_table
-                .as_ref()
-                .and_then(|seats| seats.carried_state(postretro_foundation::Seat(0)))
-                .cloned(),
-            spawn_checkpoint: session.saves.spawn_checkpoint().map(str::to_owned),
-            spawn_checkpoint_seam: session.saves.spawn_checkpoint_is_seam(),
-        };
-        let mut first_player_placement = None;
-        let products = install_world_cpu_with_models(
-            handles,
-            &mut self.level_timings,
-            model_sweep,
-            |first_player| {
-                first_player_placement = first_player.map(|spawned| spawned.placement);
-                if let Some(seats) = session.seat_table.as_mut() {
-                    bind_installed_first_player(
-                        seats,
-                        &mut script_ctx.registry.borrow_mut(),
-                        first_player,
-                    );
-                }
+        let scripting = &mut session.scripting;
+        WorldStageHost {
+            handles: WorldInstallHandles {
+                world: self
+                    .level
+                    .as_ref()
+                    .expect("the level is installed before its world stages"),
+                script_ctx: &scripting.script_ctx,
+                command_diagnostics: scripting.command_diagnostics.clone(),
+                mover_auto_close_ms: scripting.mover_auto_close_ms,
+                spawn_context: scripting.spawn_context.clone(),
+                content_root: &self.content_root,
+                active_level_tags: &self.active_level_tags,
+                nav_graph: self.nav_graph.as_ref(),
+                fog_volume_bridge: &mut session.fog_volume_bridge,
+                emissive_volume_bridge: &mut session.emissive_volume_bridge,
+                trigger_volume_bridge: &mut session.trigger_volume_bridge,
+                classname_dispatch: &session.classname_dispatch,
+                script_runtime: &scripting.script_runtime,
+                sequence_registry: &scripting.sequence_registry,
+                reaction_registry: &scripting.reaction_registry,
+                system_registry: &scripting.system_registry,
+                modal_stack: &mut session.modal_stack,
+                progress_tracker: &mut session.progress_tracker,
+                crossing_detector: &mut session.crossing_detector,
+                slot_accumulator_bindings: &mut scripting.slot_accumulator_bindings,
+                system_reaction_ir_bindings: &scripting.system_reaction_ir_bindings,
+                impact_policy_runtime: &mut scripting.impact_policy_runtime,
+                mesh_clip_tables: &mut session.mesh_clip_tables,
+                hit_zone_store: &mut session.hit_zone_store,
+                occupancy_families: &mut session.occupancy_families,
+                trigger_pool_policy: role.trigger_pool_policy,
+                suppress_host_replicated: role.suppress,
+                suppress_boot_pawn: role.suppress,
+                frontend_backdrop: self.backdrop_installed,
+                seat_table: session.seat_table.as_mut(),
+                spawn_checkpoint: session.saves.spawn_checkpoint(),
+                spawn_checkpoint_seam: session.saves.spawn_checkpoint_is_seam(),
+            },
+            renderer: self.renderer.as_mut(),
+            timings: &mut self.level_timings,
+        }
+    }
+
+    /// The model sweep over the level's models: a load's prepared products, or
+    /// parsed and uploaded here on the oracle.
+    pub(super) fn install_level_models(
+        &mut self,
+        role: WorldInstallRole,
+        state: &WorldInstallState,
+        prm_cache_root: &Path,
+        source: &mut LevelModels,
+    ) {
+        let WorldStageHost {
+            mut handles,
+            renderer,
+            timings,
+        } = self.world_stage_host(role);
+        super::lifecycle_world_models::install_sweep_models(
+            &mut handles,
+            state,
+            timings,
+            &mut WindowedModelSweep {
+                renderer: renderer.expect("a level's models install with its renderer"),
+                prm_cache_root,
+                source,
             },
         );
-        // Publish after the first-player bind, so seat zero's respawn placement
-        // is the spawn its pawn actually took and respawn agrees with the join
-        // placement. The captured index also keeps the actual spawn when no
-        // seat records it.
+    }
+
+    /// After the first player's bind, so seat zero's respawn placement is the
+    /// spawn its pawn actually took and respawn agrees with the join placement.
+    /// The captured index also keeps the actual spawn when no seat records it.
+    pub(super) fn publish_level_respawn_placements(&mut self, state: &WorldInstallState) {
+        let session = self.level_session_mut();
+        let script_ctx = &session.scripting.script_ctx;
         crate::respawn_placements::publish(
             script_ctx,
-            &products.spawn_points,
+            &state.spawn_points,
             &script_ctx.data_registry.borrow().entities,
             session.seat_table.as_ref(),
-            first_player_placement,
+            state.first_player.map(|spawned| spawned.placement),
         );
+    }
+
+    pub(super) fn bind_level_teleporters(&mut self) {
+        let script_ctx = self.level_script_ctx();
         crate::runtime_teleporters::bind_loaded_teleporters(
             &mut self.collision_world.teleporters,
             &script_ctx.registry.borrow(),
         );
+    }
+
+    pub(super) fn install_level_mover_navigation(&mut self, state: &mut WorldInstallState) {
+        let script_ctx = self.level_script_ctx();
         if let Some(graph) = self.nav_graph.as_mut() {
             postretro_sim::nav::install_mover_records(
                 graph,
                 &script_ctx.registry.borrow(),
-                &mut self.kinematic_mover_tick_states,
+                &mut state.mover_tick_states,
             );
         }
-        self.ghost_links = crate::ghost_links::GhostLinks::install(
-            self.level
-                .as_ref()
-                .expect("level installed before ghost links bind"),
-            &script_ctx.registry.borrow(),
-        );
+    }
+
+    pub(super) fn install_level_ghost_links(&mut self) {
+        let script_ctx = self.level_script_ctx();
+        let level = self
+            .level
+            .as_ref()
+            .expect("level installed before ghost links bind");
+        self.ghost_links =
+            crate::ghost_links::GhostLinks::install(level, &script_ctx.registry.borrow());
         crate::ghost_links::warn_if_links_without_opt_ins(
-            self.level
-                .as_ref()
-                .map_or(0, |level| level.ghost_links.links.len()),
+            level.ghost_links.links.len(),
             self.ghost_links.ghosts_movers(),
             &script_ctx.data_registry.borrow(),
         );
-        self.ghost_links.bind_styles(
-            self.level
-                .as_ref()
-                .expect("level installed before ghost styles bind"),
-            &script_ctx.data_registry.borrow().ghost_styles,
-        );
-        // The level's trees joined the tree set.
-        session.check_accessibility_entry();
-
-        // Lights are installed before movers. This synchronous pass is the
-        // only windowed binding funnel, so it runs before the first
-        // LightBridge::update on both initial loads and later reloads.
-        {
-            let level = self
-                .level
-                .as_ref()
-                .expect("level installed before carried-light resolution");
-            let mut registry = script_ctx.registry.borrow_mut();
-            resolve_carried_light_bindings_after_mover_spawn(
-                &level.kinematic_geometry,
-                &products.spawned_mover_entities,
-                &session.light_bridge,
-                &mut registry,
-            );
-        }
-        products
+        self.ghost_links
+            .bind_styles(level, &script_ctx.data_registry.borrow().ghost_styles);
     }
 
-    /// The passes after `levelLoad`: final reaction bindings, the products the
-    /// tick loop keeps, the local weapon presentation, host registration, and
-    /// install-time animations. Returns the first spawn for the camera.
-    pub(super) fn install_level_post_load_passes(
-        &mut self,
-        script_ctx: &postretro_entities::ScriptCtx,
-        products: WorldInstallProducts,
-    ) -> Option<(Vec3, Vec3)> {
-        // The CPU install rebuilt the session's `setState` bindings before
-        // `levelLoad` fired, so its writes evaluated at dispatch.
+    /// Lights are installed before movers. This synchronous pass is the only
+    /// windowed binding funnel, so it runs before the first
+    /// `LightBridge::update` on both initial loads and later reloads.
+    pub(super) fn bind_level_carried_lights(&mut self, state: &WorldInstallState) {
+        let (Some(level), Some(session)) = (self.level.as_ref(), self.session.as_ref()) else {
+            return;
+        };
+        resolve_carried_light_bindings_after_mover_spawn(
+            &level.kinematic_geometry,
+            &state.spawned_mover_entities,
+            &session.light_bridge,
+            &mut session.scripting.script_ctx.registry.borrow_mut(),
+        );
+    }
 
-        self.kinematic_mover_colliders = products.mover_colliders;
-        self.trigger_bindings = products.trigger_bindings;
-        self.teleporter_bindings = products.teleporter_bindings;
-        self.seam_bindings = products.seam_bindings;
-        self.warn_hosted_trigger_machine_local();
-        self.warn_if_local_player_cannot_swim();
-        // After the boot pawn spawns, so the host reads its own descriptor's
-        // terminal velocity; the surfaces drew still until now.
-        self.resolve_fluid_surface_drift();
-        // A level install starts every player unobserved: no edge memory
-        // carries from the previous level.
-        self.rebuild_player_events(false);
-        self.trigger_pool_report = products.trigger_pool_report;
-        // Retain spawn-point placements for the host's runtime seat-accept path:
-        // each accepted client's descriptor pawn materializes from them later.
-        self.host_spawn_points = products.spawn_points;
-        self.level_spawn_points = products.level_spawn_points;
+    /// What the tick loop keeps of the world stages' results. The spawn points
+    /// serve the host's runtime seat-accept path: each accepted client's
+    /// descriptor pawn materializes from them later.
+    pub(super) fn keep_level_install_state(&mut self, state: &mut WorldInstallState) {
+        self.kinematic_mover_tick_states = std::mem::take(&mut state.mover_tick_states);
+        self.trigger_bindings = std::mem::take(&mut state.trigger_bindings);
+        self.teleporter_bindings = std::mem::take(&mut state.teleporter_bindings);
+        self.seam_bindings = std::mem::take(&mut state.seam_bindings);
+        self.trigger_pool_report = std::mem::take(&mut state.trigger_pool_report);
+        self.host_spawn_points = std::mem::take(&mut state.spawn_points);
+        self.level_spawn_points = std::mem::take(&mut state.level_spawn_points);
+    }
 
-        // The boot pawn exists before the regular host snapshot cadence (and in
-        // single-player there is no `WeaponOwners` table at all), so establish its
-        // shadow-only third-person weapon prop at install time. The model sweep above
-        // has already built both CPU tables; resolve only this changed pawn through
-        // the standard socket-binding path.
-        let local_pawn = script_ctx.registry.borrow().local_player_pawn();
-        let descriptors = script_ctx.data_registry.borrow().entities.clone();
-        if let Some(pawn) = local_pawn {
-            let session = self
-                .session
-                .as_mut()
-                .expect("session installed before local weapon presentation install");
-            let mut registry = script_ctx.registry.borrow_mut();
-            if crate::netcode::synchronize_weapon_attachment_for_pawn(
+    /// The boot pawn exists before the regular host snapshot cadence (and in
+    /// single-player there is no `WeaponOwners` table at all), so establish its
+    /// shadow-only third-person weapon prop at install time. The model sweep has
+    /// built both CPU tables; resolve only this changed pawn through the standard
+    /// socket-binding path.
+    pub(super) fn attach_local_pawn_weapon(&mut self) {
+        let session = self.level_session_mut();
+        let script_ctx = &session.scripting.script_ctx;
+        let mut registry = script_ctx.registry.borrow_mut();
+        let Some(pawn) = registry.local_player_pawn() else {
+            return;
+        };
+        if crate::netcode::synchronize_weapon_attachment_for_pawn(
+            &mut registry,
+            pawn,
+            &script_ctx.data_registry.borrow().entities,
+            &session.hit_zone_store,
+        ) {
+            crate::resolve_mesh_entity_bindings_for_entities(
                 &mut registry,
-                pawn,
-                &descriptors,
+                &session.mesh_clip_tables,
                 &session.hit_zone_store,
-            ) {
-                crate::resolve_mesh_entity_bindings_for_entities(
-                    &mut registry,
-                    &session.mesh_clip_tables,
-                    &session.hit_zone_store,
-                    [pawn],
-                );
-            }
-        }
-
-        // Register host-authoritative map entities and PRL-loaded movers for outbound
-        // replication. Host-gated (a no-op off a listen host) and reload-safe; each
-        // takes its own registry borrow.
-        self.host_register_descriptor_entities_after_install();
-        self.host_register_loaded_movers_after_install();
-        self.level_timings.record("host_registration");
-
-        // Enroll descriptor lights and start install-time animations at clock zero.
-        // The first running frame advances from that origin after Settling.
-        {
-            let registry = script_ctx.registry.borrow();
-            let session = self
-                .session
-                .as_mut()
-                .expect("session installed before level install");
-            start_installed_presentation_animations(
-                &registry,
-                &mut session.light_bridge,
-                &mut session.fog_volume_bridge,
-                &mut session.emissive_volume_bridge,
-                &mut session.emitter_bridge,
+                [pawn],
             );
         }
-        products.first_spawn
+    }
+
+    /// Register host-authoritative map entities, then PRL-loaded movers,
+    /// teleporters and ghost links, for outbound replication. A no-op off a
+    /// listen host. Each registers only what is not registered yet, so a second
+    /// pass numbers new entities alone.
+    pub(super) fn host_register_level(&mut self) {
+        self.host_register_descriptor_entities_after_install();
+        self.host_register_loaded_movers_after_install();
+    }
+
+    /// Enroll descriptor lights and start install-time animations at clock zero.
+    /// The commit frame draws them at that origin.
+    pub(super) fn start_level_animations(&mut self) {
+        let session = self.level_session_mut();
+        start_installed_presentation_animations(
+            &session.scripting.script_ctx.registry.borrow(),
+            &mut session.light_bridge,
+            &mut session.fog_volume_bridge,
+            &mut session.emissive_volume_bridge,
+            &mut session.emitter_bridge,
+        );
+    }
+
+    fn level_script_ctx(&mut self) -> postretro_entities::ScriptCtx {
+        self.level_session_mut().scripting.script_ctx.clone()
     }
 }

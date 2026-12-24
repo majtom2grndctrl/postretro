@@ -22,6 +22,8 @@ use crate::streaming::drain_budget::MAX_INSTALL_DECODED_BYTES_PER_DRAIN;
 use crate::streaming::request::{ReadTier, StreamResource};
 use crate::streaming::target_set::TargetSet;
 
+#[path = "beside.rs"]
+mod beside;
 #[path = "counters.rs"]
 mod counters;
 #[path = "cut_pairs.rs"]
@@ -63,6 +65,9 @@ pub(crate) use slot::BlockPhase;
 use slot::{BlockSlot, HeldRoom};
 pub(crate) use target_slice::TARGET_UNITS_PER_DRAIN;
 use target_slice::{TargetSlice, UnitKey};
+#[cfg(test)]
+#[path = "beside_tests.rs"]
+mod beside_tests;
 #[cfg(test)]
 #[path = "bounded_walk_tests.rs"]
 mod bounded_walk_tests;
@@ -116,22 +121,11 @@ mod threaded_tests;
 /// refuses it, or it is discarded. It bounds reads; a placed pair has none
 /// left to make.
 pub(crate) const MAX_LIGHTMAP_PERMITS: usize = 32;
-/// Issuer queue slots for lightmap submissions: one per permit. Every
-/// submission is a read, and its pair holds its permit at least from the
-/// submission until the frame admits its completion, which the issuer sends only after
-/// taking the read off its queue. A permit therefore has at most one read
-/// waiting in the queue, however slow a physical read is. A tier change
-/// never uses the queue: the controller writes its block's class into the
-/// target set, where the issuer and the decode pool read it.
-pub(crate) const LIGHTMAP_QUEUE_CAPACITY: usize = MAX_LIGHTMAP_PERMITS;
 /// Completion queue slots: one per permit. Every read submission completes
 /// exactly once, and its pair holds a permit until the frame admits that
 /// completion. So the completions not yet admitted never outnumber the
 /// permits, and neither the issuer nor a decode thread ever waits on a full
-/// queue. The one release ahead of the completion,
-/// [`LightmapResidencyController::cancel_in_flight`], comes with a fresh queue
-/// when the session detaches from its issuer, and with no further reads when
-/// it declines.
+/// queue.
 pub(crate) const LIGHTMAP_COMPLETION_CAPACITY: usize = MAX_LIGHTMAP_PERMITS;
 /// Batches of placed pairs out on the renderer's stream thread before ready
 /// pairs wait: four drains' worth, as the in-hand bytes are. Each batch out
@@ -232,6 +226,8 @@ pub(crate) struct LightmapResidencyController {
     held: bool,
     /// Outcomes of the current hold, its request drain's included.
     hold_frames: u32,
+    /// The level streams beside the running one (`beside.rs`).
+    beside: bool,
     permits_in_use: usize,
     /// Pairs yet to land of each batch of placed pairs out, oldest first:
     /// batches land whole and in order.
@@ -396,6 +392,7 @@ impl LightmapResidencyController {
             drain_outstanding: false,
             held: false,
             hold_frames: 0,
+            beside: false,
             permits_in_use: 0,
             placed_out: VecDeque::new(),
             in_hand_bytes: 0,

@@ -38,6 +38,7 @@ pub mod sh_volume;
 pub mod shadow_reach;
 pub mod specular_texel;
 pub mod streaming_gpu_limits;
+pub mod streaming_ledger;
 pub mod surface_depth;
 pub mod texture_prep;
 pub mod uv_normalize;

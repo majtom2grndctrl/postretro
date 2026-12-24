@@ -298,7 +298,7 @@ fn a_completed_run_writes_its_final_partial_window_before_run_end() {
         .session
         .as_mut()
         .unwrap()
-        .level_streaming
+        .streaming
         .apply_play_drain_cap_seed(Ok("4".to_string()));
     let now = run_frames(&mut run, Instant::now(), 119, |k| 16_000 + (k % 9) * 3_000);
     assert!(windows(&hub).is_empty(), "no event per frame");

@@ -63,7 +63,6 @@ pub(crate) fn test_app() -> App {
         baked_root: None,
         core_root: postretro_ui::CoreRoot::working_directory(),
         exit_result: Ok(()),
-        telemetry_commit_level: None,
         camera: Camera::new(Vec3::ZERO, 0.0, 0.0),
         // Tests exercise level load/unload in the Running state, which touches
         // the session-owned modal stack and the whole script tranche; construct
@@ -160,8 +159,7 @@ pub(crate) fn test_app() -> App {
             mesh_render: scripting_systems::mesh_render::MeshRenderCollector::new(),
             mesh_clip_tables: scripting_systems::mesh_anim::MeshClipTables::new(),
             hit_zone_store: scripting_systems::hit_zones::HitZoneStore::new(),
-            sh_streaming: None,
-            level_streaming: crate::session::level_streaming::LevelStreaming::default(),
+            streaming: crate::session::level_streaming::SessionStreaming::default(),
             options_bridge: options::OptionsBridge::new(),
             os_preferences: crate::os_preferences::OsPreferenceFeed::fake().0,
             player_options: options::PlayerOptions::default(),
@@ -254,9 +252,9 @@ pub(crate) fn test_app() -> App {
         last_resolve_at: None,
         boot_destination: None,
         pending_level_log: false,
-        settle: None,
         settle_summary: None,
         published_level_identity: None,
+        committing_set: None,
         pending_splash_override: None,
         host_spawn_points: Vec::new(),
         level_spawn_points: Vec::new(),
@@ -350,7 +348,7 @@ pub(super) fn descriptor(name: &str) -> EntityTypeDescriptor {
     }
 }
 
-pub(super) fn catalog_map(id: &str, path: &str, name: &str, tags: &[&str]) -> ModMapEntry {
+pub(crate) fn catalog_map(id: &str, path: &str, name: &str, tags: &[&str]) -> ModMapEntry {
     ModMapEntry {
         id: id.to_string(),
         path: path.to_string(),
@@ -593,22 +591,17 @@ pub(crate) fn install_descriptor_world(
             suppress_host_replicated,
             suppress_boot_pawn: suppress_host_replicated,
             frontend_backdrop: false,
-            local_carried_loadout: None,
+            seat_table: None,
             spawn_checkpoint: None,
             spawn_checkpoint_seam: false,
         };
-        install_world_cpu(
-            handles,
-            &mut timings,
-            |models, _clip_tables| {
-                upload_models.extend(models.iter().map(|model| {
-                    assert!(model.result.is_ok(), "{} must parse", model.handle);
-                    model.handle.clone()
-                }));
-                crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
-            },
-            |_first_player| {},
-        )
+        install_world_cpu(handles, &mut timings, |models, _clip_tables| {
+            upload_models.extend(models.iter().map(|model| {
+                assert!(model.result.is_ok(), "{} must parse", model.handle);
+                model.handle.clone()
+            }));
+            crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
+        })
     };
 
     let registry = std::mem::take(&mut *ctx.registry.borrow_mut());
@@ -663,16 +656,13 @@ pub(crate) fn install_capture_world(
         suppress_host_replicated: false,
         suppress_boot_pawn: true,
         frontend_backdrop: false,
-        local_carried_loadout: None,
+        seat_table: None,
         spawn_checkpoint: None,
         spawn_checkpoint_seam: false,
     };
-    let products = install_world_cpu(
-        handles,
-        &mut StartupTimings::new(),
-        |_models, _clips| crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide,
-        |_first_player| {},
-    );
+    let products = install_world_cpu(handles, &mut StartupTimings::new(), |_models, _clips| {
+        crate::scripting_systems::hit_zones::ModelLoadWarningOwner::GameSide
+    });
     start_installed_presentation_animations(
         &ctx.registry.borrow(),
         &mut session.light_bridge,
@@ -750,16 +740,6 @@ pub(crate) fn runtime_audience_manifest(
 /// that re-exports these fixtures.
 const LIFECYCLE_TESTS_MARKER: &str = "#[cfg(test)]\npub(crate) mod tests";
 
-/// The files holding `install_level_payload` and the stages it calls. None
-/// of them holds a test module: all of each file is install code, the
-/// shared stages and the oracle's own `#[cfg(test)]` sequencer and renderer
-/// stage alike.
-const INSTALL_SOURCES: [&str; 3] = [
-    include_str!("lifecycle_install.rs"),
-    include_str!("lifecycle_install_world.rs"),
-    include_str!("lifecycle_install_presentation.rs"),
-];
-
 /// Production code of every file carved from the one `lifecycle.rs` the
 /// older source guards pinned, so a guard that counted a call in that file
 /// still counts it across all of them.
@@ -772,6 +752,8 @@ pub(in crate::startup) fn lifecycle_production_source() -> String {
         lifecycle,
         include_str!("lifecycle_finish.rs"),
         include_str!("lifecycle_commit.rs"),
+        include_str!("lifecycle_commit_run.rs"),
+        include_str!("lifecycle_commit_stages.rs"),
         include_str!("lifecycle_install.rs"),
         include_str!("lifecycle_install_world.rs"),
         include_str!("lifecycle_install_presentation.rs"),
@@ -792,146 +774,66 @@ pub(in crate::startup) fn method_source<'a>(source: &'a str, name: &str) -> Opti
     Some(&rest[..end])
 }
 
-/// Names of the methods called as `self.name(` on one line.
-fn self_calls(line: &str) -> Vec<&str> {
-    line.match_indices("self.")
-        .filter_map(|(at, _)| {
-            let rest = &line[at + "self.".len()..];
-            let len = rest
-                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-                .unwrap_or(rest.len());
-            (len > 0 && rest[len..].starts_with('(')).then(|| &rest[..len])
-        })
-        .collect()
-}
-
-/// The commit's own file: `commit_level_bundle` and the stages only it
-/// calls. It holds no tests, so all of it is production code.
-const COMMIT_SOURCES: [&str; 1] = [include_str!("lifecycle_commit.rs")];
-
-/// The main-thread install's stages a commit never runs: the sequencer
-/// itself, and the renderer stage whose work the bundle's set already holds.
-const ORACLE_ONLY_INSTALL_METHODS: [&str; 2] =
-    ["install_level_payload", "install_level_renderer_stage"];
-
-/// Every method defined at four-space indent in the install files.
-fn install_methods() -> Vec<&'static str> {
-    methods_in(&INSTALL_SOURCES)
-}
-
-/// Every method defined at four-space indent in `sources`, whatever its
-/// visibility.
-fn methods_in(sources: &[&'static str]) -> Vec<&'static str> {
-    sources
-        .iter()
-        .flat_map(|source| source.lines())
-        .filter_map(|line| {
-            let item = line.strip_prefix("    ")?;
-            let item = item
-                .strip_prefix("pub(super) ")
-                .or_else(|| item.strip_prefix("pub(crate) "))
-                .unwrap_or(item);
-            let name = item.strip_prefix("fn ")?;
-            Some(&name[..name.find('(')?])
-        })
-        .collect()
-}
-
-/// `root` as one text: its body (from `sources`) with each method it calls
-/// as `self.name(` that `sources` defines spliced in, in call order, just
-/// before the line that calls it, recursively. Returns the text and every
-/// method reached, `root` included.
-fn splice_sequencer(root: &'static str, sources: &[&'static str]) -> (String, Vec<&'static str>) {
-    fn expand(
-        text: &str,
-        depth: usize,
-        sources: &[&'static str],
-        reached: &mut Vec<&'static str>,
-    ) -> String {
-        assert!(
-            depth < 4,
-            "install stages nest deeper than the guards expect"
-        );
-        let mut out = String::new();
-        for line in text.split_inclusive('\n') {
-            for name in self_calls(line) {
-                let Some(stage) = sources
-                    .iter()
-                    .find_map(|source| method_source(source, name))
-                else {
-                    continue;
-                };
-                let name = methods_in(sources)
-                    .into_iter()
-                    .find(|method| *method == name)
-                    .expect("a spliced stage is a method of the spliced files");
-                reached.push(name);
-                out.push_str(&expand(stage, depth + 1, sources, reached));
-                out.push('\n');
-            }
-            out.push_str(line);
-        }
-        out
+impl App {
+    /// Check `bundle` and commit it with no load around it: what its load does
+    /// when the bundle is ready, then its commit's run.
+    pub(crate) fn check_and_commit_level_bundle(
+        &mut self,
+        bundle: crate::level_load::LevelBundle,
+    ) -> Result<crate::level_load::LevelCommitReport, crate::level_load::LevelLoadFailure> {
+        let checked = self.check_level_bundle(bundle)?;
+        Ok(self.commit_checked_level_bundle(checked))
     }
-    let sequencer = sources
-        .iter()
-        .find_map(|source| method_source(source, root))
-        .unwrap_or_else(|| panic!("{root} exists"));
-    let mut reached = vec![root];
-    let flattened = expand(sequencer, 0, sources, &mut reached);
-    (flattened, reached)
+
+    pub(crate) fn commit_checked_level_bundle(
+        &mut self,
+        bundle: crate::level_load::CheckedLevelBundle,
+    ) -> crate::level_load::LevelCommitReport {
+        let mut run = super::lifecycle_commit_run::StageRun::of_bundle(self, just_held(bundle));
+        run.run_all(self);
+        run.report()
+    }
+
+    /// Commit the bundle the active load holds, through every stage that needs
+    /// no renderer.
+    pub(in crate::startup) fn commit_held_level_without_renderer(&mut self) {
+        let mut run = self.begin_held_commit().expect("the load holds a bundle");
+        run.reach_the_world();
+        run.run_all(self);
+    }
 }
 
-/// `install_level_payload` as one text, for the install-order source guards:
-/// the sequencer with each install-file method it calls spliced in, in call
-/// order, just before the line that calls it. A statement-order guard then
-/// reads every stage where it runs. Every install-file method must be
-/// reached from the sequencer, so no stage escapes the guards.
-pub(in crate::startup) fn install_level_payload_source() -> String {
-    let (flattened, reached) = splice_sequencer("install_level_payload", &INSTALL_SOURCES);
-    for method in install_methods() {
-        assert!(
-            reached.contains(&method),
-            "install-file method `{method}` is not reached from install_level_payload"
-        );
+/// `bundle` as the frame its checks passed on holds it, nothing settled yet.
+pub(super) fn just_held(
+    bundle: crate::level_load::CheckedLevelBundle,
+) -> crate::startup::level_loads::HeldBundle {
+    crate::startup::level_loads::HeldBundle {
+        bundle,
+        settle: crate::startup::settle_hold::SettleHold::new(Instant::now()),
+        named_when_ready: false,
     }
-    flattened
 }
 
-/// `commit_level_bundle` as one text, the commit's sibling of
-/// [`install_level_payload_source`]: the commit with each stage it calls,
-/// its own and the install files' shared ones, spliced in where it runs.
-/// Every commit-file method must be reached from the commit, and so must
-/// every install-file stage but the oracle's own sequencer and renderer
-/// stage: both paths run the same stage functions, so a guard reading
-/// either text reads every stage.
-pub(in crate::startup) fn commit_level_bundle_source() -> String {
-    let sources: Vec<&'static str> = COMMIT_SOURCES
-        .iter()
-        .chain(INSTALL_SOURCES.iter())
-        .copied()
-        .collect();
-    let (flattened, reached) = splice_sequencer("commit_level_bundle", &sources);
-    for method in methods_in(&COMMIT_SOURCES) {
-        assert!(
-            reached.contains(&method),
-            "commit-file method `{method}` is not reached from commit_level_bundle"
-        );
+/// Everything a commit runs on `App`: its checks, the list, the runner and the
+/// stage methods, without the main-thread oracle's own sequencer and renderer
+/// stage. A guard on what no commit may call reads this.
+pub(in crate::startup) fn commit_stage_source() -> String {
+    let install = include_str!("lifecycle_install.rs");
+    let mut shared = install.to_string();
+    for oracle_only in ["install_level_payload", "install_level_renderer_stage"] {
+        let method = method_source(install, oracle_only)
+            .unwrap_or_else(|| panic!("the oracle's `{oracle_only}` exists"));
+        shared = shared.replace(method, "");
     }
-    for method in install_methods() {
-        if ORACLE_ONLY_INSTALL_METHODS.contains(&method) {
-            assert!(
-                !reached.contains(&method),
-                "the commit runs the oracle-only stage `{method}`"
-            );
-        } else {
-            assert!(
-                reached.contains(&method),
-                "install stage `{method}` is not reached from commit_level_bundle"
-            );
-        }
-    }
-    flattened
+    [
+        include_str!("lifecycle_commit.rs"),
+        include_str!("lifecycle_commit_run.rs"),
+        include_str!("lifecycle_commit_stages.rs"),
+        &shared,
+        include_str!("lifecycle_install_world.rs"),
+        include_str!("lifecycle_install_presentation.rs"),
+    ]
+    .concat()
 }
 
 thread_local! {
@@ -995,4 +897,34 @@ pub(crate) fn payload_generation(event: &postretro_telemetry::Envelope) -> Optio
         .payload
         .get("generation")
         .and_then(serde_json::Value::as_u64)
+}
+
+/// A fluid whose surface reflects.
+pub(crate) fn fluid(name: &str) -> postretro_foundation::FluidDescriptor {
+    postretro_foundation::FluidDescriptor {
+        name: name.to_string(),
+        viscosity: 2.0,
+        view_tint: [0.1, 0.3, 0.4, 0.35],
+        muffle: 0.8,
+        surface_opacity: 0.6,
+        enter_sound: None,
+        exit_sound: None,
+        fog_distance: None,
+        fog_color: None,
+        wave_period: None,
+        wave_amplitude: 8.0,
+        wave_length: [64.0, 80.0],
+        surface_reflectivity: 1.0,
+        status: None,
+    }
+}
+
+/// The mod's fluids are `names`, each a [`fluid`].
+pub(crate) fn declare_fluids(app: &App, names: &[&str]) {
+    script_ctx(app).data_registry.borrow_mut().replace_fluids(
+        postretro_foundation::FluidRegistry::from_declarations(
+            "test",
+            names.iter().map(|name| Ok(fluid(name))),
+        ),
+    );
 }

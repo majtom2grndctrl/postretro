@@ -244,7 +244,7 @@ impl Side {
             ready,
             waiters: &[],
             cut: &[],
-            settling: false,
+            bounds: DrainBounds::Play,
         };
         match reset {
             Some(_) => self.model.plan_drain_from_empty(request),

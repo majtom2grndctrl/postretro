@@ -186,10 +186,9 @@ impl LightmapResidencyController {
         }
     }
 
-    /// The issuer this controller submitted to was replaced; its reads will
-    /// never complete here. Every in-flight pair returns to Absent, its
-    /// permit and charges released, to be read again through the next
-    /// issuer. Ready, drained, and installed pairs are untouched.
+    /// Returns every in-flight pair to Absent, its permit and charges
+    /// released, so a test starts from resident blocks alone.
+    #[cfg(test)]
     pub(crate) fn cancel_in_flight(&mut self) {
         // The latest pass's stop describes reads that no longer exist.
         self.request_verdict = RequestPassVerdict::default();
@@ -201,32 +200,6 @@ impl LightmapResidencyController {
                 self.counters.cancelled_reads += 1;
             }
         }
-    }
-
-    /// The session stopped streaming: every ready pair's payload is dropped,
-    /// its permit and charges released, and the pair returns to Absent.
-    /// In-flight, drained, and installed pairs are untouched.
-    pub(crate) fn release_ready(&mut self) {
-        while let Some((block, _)) = self.ready.pop_first() {
-            self.release_in_hand(block);
-            self.slots[block as usize].phase = BlockPhase::Absent;
-            self.demand.recheck_if_held(block);
-        }
-    }
-
-    /// The renderer dropped its batches out, so no outcome will ever land a
-    /// placed pair: each releases its in-hand bytes and returns to Absent.
-    /// Call only when the session stopped streaming for good; a batch still
-    /// out would otherwise land a pair this controller no longer knows.
-    pub(crate) fn release_placed(&mut self) {
-        for block in 0..self.slots.len() as u32 {
-            if self.slots[block as usize].phase == BlockPhase::Placed {
-                self.release_in_hand(block);
-                self.slots[block as usize].phase = BlockPhase::Absent;
-                self.demand.recheck_if_held(block);
-            }
-        }
-        self.placed_out.clear();
     }
 
     pub(super) fn rebuild_request_order(&mut self) {

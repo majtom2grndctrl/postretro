@@ -7,7 +7,7 @@ use glyphon::TextBounds;
 
 use postretro_ui::{UiTextShadow, UiUniform};
 
-use super::atlas::Mask;
+use super::atlas::{Mask, MaskId};
 use super::build::{MASK_FORMAT, write_retained};
 use crate::render::gpu_create::GpuCreate;
 use crate::render::uploads::UploadQueue;
@@ -120,6 +120,9 @@ impl ShadowInstance {
 pub(in crate::render::ui) struct SpanShadows {
     buffer: Option<GpuBuffer>,
     count: u32,
+    /// The masks the span holds in the atlas while it is on screen, one entry
+    /// per letter.
+    pub(super) held: Vec<MaskId>,
 }
 
 impl SpanShadows {

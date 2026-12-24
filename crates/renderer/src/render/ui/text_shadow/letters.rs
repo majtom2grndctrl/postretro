@@ -8,14 +8,12 @@ use glyphon::{Buffer as TextBuffer, TextBounds};
 use postretro_ui::{UiText, UiTextShadow};
 
 use super::TextShadows;
-use super::atlas::MaskKey;
+use super::atlas::{MaskId, MaskKey};
 use crate::render::ui::text::{TextSpan, text_bounds};
 
 /// One letter's shadow, but for its mask.
 pub(super) struct ShadowLetter {
-    pub(super) key: MaskKey,
-    /// Its `NewLetters` index, when the atlas did not know its key.
-    pub(super) new: Option<usize>,
+    pub(super) mask: MaskId,
     /// The drawn letter's pen position in device px, its quarter-pixel
     /// fraction included.
     pub(super) pen: [f32; 2],
@@ -43,6 +41,10 @@ impl TextShadows {
         if self.gathered[index].is_some() {
             return;
         }
+        #[cfg(test)]
+        {
+            self.spans_walked += 1;
+        }
         let first = self.letters.len();
         for (((text, buffer), clip), &depth) in span
             .texts
@@ -68,14 +70,12 @@ impl TextShadows {
                         shadow.blur,
                         shadow.outline,
                     );
-                    let new = match self.atlas.get(&key) {
-                        Some(None) => continue,
-                        Some(Some(_)) => None,
-                        None => Some(self.new_letters.request(key)),
-                    };
+                    let (mask, new) = self.atlas.id(key);
+                    if new {
+                        self.new.push((mask, self.new_letters.request(key)));
+                    }
                     self.letters.push(ShadowLetter {
-                        key,
-                        new,
+                        mask,
                         pen: [
                             letter.x as f32 + letter.cache_key.x_bin.as_float(),
                             run.line_y.round() + letter.y as f32,

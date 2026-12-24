@@ -4,7 +4,7 @@
 
 use bytemuck::{Pod, Zeroable};
 
-use super::atlas::{Mask, new_packing, place};
+use super::atlas::{Mask, Tile, new_packing, place};
 use super::mask_plan::{MAX_BLUR_RADIUS, MAX_OUTLINE_RADIUS};
 use super::probe::{Probe, Stage};
 use super::raster::BYTES_PER_TEXEL;
@@ -24,6 +24,10 @@ const HORIZONTAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// page holds runs the passes again, page by page. A letter larger than this
 /// gets a larger page while it builds.
 const SCRATCH_SIZE: u32 = 512;
+
+/// The most coverage staging kept between builds: 300 letters at 4K HUD size
+/// fit. Packing a full atlas afresh takes several times as much, once.
+const KEPT_COVERAGE: usize = 2 << 20;
 
 /// A placed mask and the coverage to build it from.
 pub(super) struct NewMask<'a> {
@@ -272,6 +276,13 @@ impl MaskBuilder {
         }
         stats.shadow_masks_built = self.tiles.len() as u32;
         stats.shadow_uploads += 2;
+        if self.coverage.len() > KEPT_COVERAGE {
+            self.coverage = Vec::new();
+            self.coverage_buffer = None;
+        }
+        if size > SCRATCH_SIZE {
+            self.scratch = None;
+        }
     }
 
     /// A page, or room for the largest new tile, each of which already fits the
@@ -299,8 +310,8 @@ impl MaskBuilder {
         for NewMask { mask, texels } in new {
             let plan = &mask.plan;
             let tile_size = plan.tile_size(mask.letter.size);
-            let origin = match place(&mut packing, tile_size) {
-                Some(origin) => origin,
+            let Tile { origin, .. } = match place(&mut packing, tile_size) {
+                Some(tile) => tile,
                 None => {
                     let next = Page {
                         offset: self.coverage.len() as u64,
@@ -347,6 +358,10 @@ impl MaskBuilder {
     /// nothing else.
     pub(super) fn last_build(&self) -> (&[u8], &[u8]) {
         (&self.coverage, bytemuck::cast_slice(&self.tiles))
+    }
+
+    pub(super) fn last_pages(&self) -> usize {
+        self.pages.len()
     }
 }
 

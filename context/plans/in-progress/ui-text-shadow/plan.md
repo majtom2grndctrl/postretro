@@ -23,6 +23,9 @@ Branch: `claude/kind-curie-ts7nei`. The UI, scripting, SDK, core and docs source
 
 - "Warns once per tree build" for a presentation template → each live instance builds its own tree, so a bad token warns once per spawn, as an unknown color there already does.
 
+- "Fits" → what the atlas's packer can place, trying tallest first, then widest first. Very near full, another order may place a set this one refuses; that set then counts as a shortage (37 of 6,000 random steps on a tiny test atlas).
+- "One warning is logged" → one per shortage. A shortage that returns within 120 encodes is the same one.
+
 ## Delegated answers
 - Atlas size — 2048², two 8-bit channels (8 MiB), or the device's texture limit if smaller. The default shadow on a 4K HUD letter takes about 48×53 texels, which leaves room for over 1,000 letters.
 - Mask resolution — halve the blur channel until its sigma is at most 4 texels, and the outline channel until its reach is at most 16 texels. That caps samples at 64 per texel per pass, at any size. Outlines up to 16 device px stay at full resolution. Task 5 checks it by eye against full resolution.
@@ -90,8 +93,8 @@ Every task after the first waits for the checkpoint, except tasks 2 and 3, which
 | 1b | Letter atlas starts at 2048², or the device limit if smaller: grow it once while empty with a throwaway custom glyph, then trim. Every prepare passes a rasterizer that returns blank coverage for that glyph, since glyphon panics if a later growth asks for it and gets nothing. The glyph fills the whole atlas: a smaller one leaves a shelf that halves the room for letters. Before the machine runs, so they measure the finished text path. AC 36 | same worker as 1 | 1 | done, 5 tests, 97 renderer UI tests pass |
 | 2 | Shadow types and limits, theme category, widget prop on four widgets, both runtimes, SDK factories, generated types, fixture mod. AC 1–4 | one worker | 1, Windows passing | done; tests in both runtimes and the serde path, goldens taken before the change |
 | 3 | `resolve_text_shadow`: the bare-text rule, tokens, literals, `"none"`, labels, glyph labels, presentation, scale. AC 5–8 | one worker | 2 | done, 18 tests; no golden changed |
-| 4 | Atlas under pressure: eviction, repack, denied letters, returning menus, failed prepares, small devices, ledger, letters refused by a full atlas rasterizing again on each change. Letters look their masks up before glyphon's prepare and use them after it, so eviction must spare every mask the encode gathered. AC 15–22, 24–26, 29 | one worker | 1 passing | in progress |
-| 5 | Every allowed style: outline and blur ranges, offset, clip, fade, zero and color-glyph cases, sample cap, and the blocky banding the slice shows at blur 32, `strength` 4 on 4K. AC 9–14, 23, 27, 28 | same worker as 4 | 4 | |
+| 4 | Atlas under pressure: eviction, repack, denied letters, returning menus, failed prepares, small devices, ledger, letters refused by a full atlas rasterizing again on each change. Letters look their masks up before glyphon's prepare and use them after it, so eviction must spare every mask the encode gathered. AC 15–22, 24–26, 29 | one worker | 1 passing | done, 119 UI tests; near-limit repacks still to measure at full size |
+| 5 | Every allowed style: outline and blur ranges, offset, clip, fade, zero and color-glyph cases, sample cap, and the blocky banding the slice shows at blur 32, `strength` 4 on 4K. AC 9–14, 23, 27, 28 | same worker as 4 | 4 | in progress |
 | 6 | Finished-screen measurements, `docs/scripting-reference.md` (a `Panel` behind text is not a fill above it), changelog, and splitting any file the change pushed past its size guidance. AC 30, 33, 35; hand AC 31 and 32 to the owner | integrating executor | 3, 5 | |
 
 Tasks 2 and 4 share no files and run at the same time in separate worktrees.

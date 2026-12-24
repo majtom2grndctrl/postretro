@@ -7,8 +7,10 @@
 // See: context/lib/ui.md §5
 
 use postretro_ui::UiTextShadow;
+use postretro_ui::descriptor::FontWeight;
 
-use super::text_prepare_gate_test::{Item, Rig, layer, pinned_atlas_rig, text};
+use super::text::TEXT_RECLAIM_CADENCE;
+use super::text_prepare_gate_test::{H, Item, Rig, W, layer, pinned_atlas_rig, text};
 use super::tree::UiDrawData;
 use super::{TextPrepareStats, UiText};
 use crate::render::gpu_test_harness::{Readback, gpu_or_skip};
@@ -320,21 +322,24 @@ fn letters_built_over_several_scratch_pages_match_letters_built_apart() {
     };
     let wide = UiTextShadow {
         outline: 12.0,
-        blur: 20.0,
+        blur: 8.0,
         ..SHADOW
     };
     let rows: Vec<UiText> = ["ABCDEFGH", "IJKLMNOP", "QRSTUVWX", "YZ012345"]
         .into_iter()
         .enumerate()
-        .map(|(i, row)| UiText {
+        .flat_map(|(i, row)| [(row, i, 60.0), (row, i, 72.0)])
+        .map(|(row, i, size)| UiText {
             shadow: Some(wide),
-            ..text(row, [4.0, 4.0 + 44.0 * i as f32], 40.0)
+            ..text(row, [4.0, 4.0 + 10.0 * i as f32], size)
         })
         .collect();
     let mut together = Rig::new(ctx);
     let all = [over(WHITE, rows.clone())];
     let frame = together.frame(&all);
-    assert_eq!(frame.stats.shadow_masks_built, 32);
+    assert_eq!(frame.stats.shadow_masks_built, 64);
+    let shadows = together.text().shadows_for_test();
+    assert!(shadows.pages_for_test() > 1);
 
     let mut apart = Rig::new(gpu_or_skip(test).expect("the adapter opened above"));
     for row in &rows {
@@ -425,4 +430,223 @@ fn a_mask_that_does_not_fit_leaves_its_letter_drawn() {
     };
     assert!(!ink(&plain.pixels).is_empty());
     assert_eq!(ink(&plain.pixels), ink(&crowded.pixels));
+}
+
+/// A theme reload restyles every shadow at once, and a resize every letter.
+#[test]
+fn a_restyle_and_a_resize_draw_whole_shadows_on_their_first_frame() {
+    let test = "a_restyle_and_a_resize_draw_whole_shadows_on_their_first_frame";
+    let Some(ctx) = gpu_or_skip(test) else {
+        return;
+    };
+    let mut rig = Rig::new(ctx);
+    let screen = |shadow, scale: f32| {
+        let line = |content, y: f32| UiText {
+            shadow: Some(shadow),
+            ..text(content, [20.0 * scale, y * scale], SIZE * scale)
+        };
+        [
+            over(WHITE, [line("HULL 80", 30.0)]),
+            layer(vec![Item::Text(line("AMMO 12", 80.0))]),
+        ]
+    };
+    let themed = UiTextShadow {
+        color: [0.3, 0.0, 0.1, 1.0],
+        outline: 2.0,
+        blur: 9.0,
+        offset: [1.0, 3.0],
+        strength: 2.0,
+    };
+    rig.frame(&screen(SHADOW, 1.0));
+    let restyled = rig.frame(&screen(themed, 1.0));
+    let reference = rig.reference(&screen(themed, 1.0));
+    assert_close(&restyled.pixels, &reference, 1, "restyled");
+
+    rig.size = [384, 288];
+    let resized = rig.frame(&screen(themed, 1.5));
+    let reference = rig.reference(&screen(themed, 1.5));
+    assert_close(&resized.pixels, &reference, 1, "resized");
+}
+
+#[test]
+fn a_change_builds_only_the_masks_it_needs() {
+    let Some(ctx) = gpu_or_skip("a_change_builds_only_the_masks_it_needs") else {
+        return;
+    };
+    let mut rig = Rig::new(ctx);
+    let base = shadowed("AMMO", 20.0, 40.0);
+    let styled = |outline, blur| UiText {
+        shadow: Some(UiTextShadow {
+            outline,
+            blur,
+            ..SHADOW
+        }),
+        ..base.clone()
+    };
+    let bold = UiText {
+        weight: FontWeight::try_from(700.0).expect("a valid weight"),
+        ..base.clone()
+    };
+    let larger = UiText {
+        font_size: 25.0,
+        ..base.clone()
+    };
+    for (what, text, masks) in [
+        ("first", base.clone(), 3),
+        ("a new character", shadowed("AMMO1", 20.0, 40.0), 1),
+        ("size", larger, 3),
+        ("face", bold, 3),
+        ("blur", styled(1.0, 5.0), 3),
+        ("outline", styled(3.0, 4.0), 3),
+        ("an outline of as many whole pixels", styled(2.5, 4.0), 0),
+        ("back", base.clone(), 0),
+    ] {
+        let stats = rig.frame(&[over(WHITE, [text])]).stats;
+        assert_eq!(stats.shadow_masks_built, masks, "{what}");
+    }
+}
+
+#[test]
+fn known_digits_build_no_mask_across_a_letter_atlas_reclaim() {
+    let test = "known_digits_build_no_mask_across_a_letter_atlas_reclaim";
+    let Some(ctx) = gpu_or_skip(test) else {
+        return;
+    };
+    let mut rig = Rig::new(ctx);
+    let hud = |n: &str| {
+        [
+            over(WHITE, [shadowed("HP", 20.0, 20.0)]),
+            layer(vec![Item::Text(shadowed(n, 20.0, 70.0))]),
+        ]
+    };
+    rig.frame(&hud("0123456789"));
+    let mut reclaims = 0;
+    for n in 0..TEXT_RECLAIM_CADENCE + 5 {
+        let layers = hud(&(n * 37).to_string());
+        let frame = rig.frame(&layers);
+        assert_eq!(frame.stats.shadow_masks_built, 0, "frame {n}");
+        if frame.stats.reclaimed {
+            reclaims += 1;
+            assert_close(&frame.pixels, &rig.reference(&layers), 1, "reclaim");
+        }
+    }
+    assert_eq!(reclaims, 1);
+}
+
+#[test]
+fn a_long_passage_builds_one_mask_per_distinct_letter() {
+    let Some(ctx) = gpu_or_skip("a_long_passage_builds_one_mask_per_distinct_letter") else {
+        return;
+    };
+    let mut rig = Rig::new(ctx);
+    let passage = "the reactor core is failing so get to the lift before the doors seal";
+    let lines = (0..8).map(|row| UiText {
+        shadow: Some(SHADOW),
+        ..text(passage, [4.0, 4.0 + 20.0 * row as f32], 14.0)
+    });
+    let distinct: std::collections::HashSet<char> =
+        passage.chars().filter(|c| !c.is_whitespace()).collect();
+    let frame = rig.frame(&[over(WHITE, lines)]);
+    assert_eq!(frame.stats.shadow_masks_built as usize, distinct.len());
+}
+
+/// How much of the white behind it a pixel lost, in linear light.
+fn shade(pixel: [u8; 4]) -> f64 {
+    let c = f64::from(pixel[0]) / 255.0;
+    1.0 - if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// O6. A capital I is one upright stem, so its outline has two sides and two
+/// ends. Darkness on each side of the stem, or of its middle.
+#[test]
+fn a_thin_outline_stays_even_as_its_text_drifts() {
+    let Some(ctx) = gpu_or_skip("a_thin_outline_stays_even_as_its_text_drifts") else {
+        return;
+    };
+    let mut rig = Rig::new(ctx);
+    let about = |shades: &[f64], middle: f64| {
+        let mut halves = [0.0; 2];
+        for (at, shade) in shades.iter().enumerate() {
+            let at = at as f64;
+            if at <= middle {
+                halves[0] += shade * if at == middle { 0.5 } else { 1.0 };
+            }
+            if at >= middle {
+                halves[1] += shade * if at == middle { 0.5 } else { 1.0 };
+            }
+        }
+        halves
+    };
+    let darkest = |shades: &[f64], from: usize, to: usize| {
+        let columns = (from..to).max_by(|&a, &b| shades[a].total_cmp(&shades[b]));
+        columns.expect("a target has columns")
+    };
+    // Split at the lightest column between the two sides' darkest.
+    let sides = |columns: &[f64]| {
+        let one = darkest(columns, 0, columns.len());
+        let left = darkest(columns, 0, one - 1);
+        let right = darkest(columns, one + 2, columns.len());
+        let two = if columns[left] > columns[right] {
+            left
+        } else {
+            right
+        };
+        let between = one.min(two)..one.max(two) + 1;
+        let stem = between.min_by(|&a, &b| columns[a].total_cmp(&columns[b]));
+        about(columns, stem.expect("the sides differ") as f64)
+    };
+    let ends = |rows: &[f64]| {
+        let first = rows.iter().position(|&s| s > 0.05).expect("an outline");
+        let last = rows.iter().rposition(|&s| s > 0.05).expect("an outline");
+        about(rows, (first + last) as f64 / 2.0)
+    };
+    let outline_only = UiTextShadow {
+        blur: 0.0,
+        strength: 0.0,
+        ..SHADOW
+    };
+    for (name, shadow) in [("outline alone", outline_only), ("default", SHADOW)] {
+        for size in [18.0, 24.0, 40.0] {
+            let mut measure = |x: f32, y: f32| {
+                let line = UiText {
+                    shadow: Some(shadow),
+                    ..text("I", [x, y], size)
+                };
+                let frame = rig.frame(&[over(WHITE, [line])]);
+                let shades = |across: bool| -> Vec<f64> {
+                    let (outer, inner) = if across { (W, H) } else { (H, W) };
+                    (0..outer)
+                        .map(|a| {
+                            let at = |b| if across { (a, b) } else { (b, a) };
+                            (0..inner)
+                                .map(|b| shade(frame.pixels.at(at(b).0, at(b).1)))
+                                .sum()
+                        })
+                        .collect()
+                };
+                (sides(&shades(true)), ends(&shades(false)), frame.stats)
+            };
+            measure(60.0, 40.0);
+            let mut settled: Option<[f64; 2]> = None;
+            for step in 0..=32 {
+                let drift = step as f32 / 16.0;
+                let ([left, right], _, stats) = measure(60.0 + drift, 40.0);
+                assert_eq!(stats.shadow_masks_built, 0);
+                let ratio = left.max(right) / left.min(right);
+                let what = format!("{name} at {size} px, step {step}");
+                assert!(ratio <= 1.5, "{what}: left {left:.2} right {right:.2}");
+
+                let (_, now, stats) = measure(60.0, 40.0 + drift);
+                assert_eq!(stats.shadow_masks_built, 0);
+                let first = *settled.get_or_insert(now);
+                for (end, first) in now.iter().zip(first) {
+                    assert!((end - first).abs() < 1e-3, "{what}: {now:?}");
+                }
+            }
+        }
+    }
 }

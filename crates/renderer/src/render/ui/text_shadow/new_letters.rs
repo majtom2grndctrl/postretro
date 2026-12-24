@@ -1,4 +1,4 @@
-// One encode's letters that no mask covers yet: each distinct letter once,
+// One encode's letters whose coverage a mask needs: each distinct letter once,
 // drawn by the raster worker and the frame thread between them.
 // See: context/lib/ui.md §5
 
@@ -22,12 +22,18 @@ pub(super) struct NewLetters {
     indices: HashMap<MaskKey, usize>,
     /// `None` where the frame thread draws every letter.
     worker: Option<RasterWorker>,
-    /// The first of `keys`, once the worker has them.
+    /// The letters from `drawn.len()` on, once the worker has them.
     sent: Option<Arc<Batch>>,
-    /// Letters the frame thread drew, by index into `keys`.
-    drawn: Vec<Option<LetterRaster>>,
+    /// The first of `keys`, up to the last `finish`.
+    drawn: Vec<Drawn>,
     #[cfg(test)]
     tally: Tally,
+}
+
+enum Drawn {
+    ByFrame(LetterRaster),
+    /// By the worker, at this index of the batch.
+    ByWorker(Arc<Batch>, usize),
 }
 
 impl NewLetters {
@@ -51,16 +57,17 @@ impl NewLetters {
         })
     }
 
-    /// Start the worker on what was requested so far. A later request falls to
-    /// the frame thread.
+    /// Start the worker on what was requested since the last `finish`. A later
+    /// request falls to the frame thread.
     pub(super) fn send(&mut self, fonts: &mut FontSystem) {
-        if self.keys.len() <= MAX_INLINE_LETTERS {
+        let undrawn = &self.keys[self.drawn.len()..];
+        if undrawn.len() <= MAX_INLINE_LETTERS {
             return;
         }
         let Some(worker) = &mut self.worker else {
             return;
         };
-        match worker.send(fonts, self.keys.clone()) {
+        match worker.send(fonts, undrawn.to_vec()) {
             Ok(batch) => self.sent = Some(batch),
             Err(_) => {
                 log::warn!(
@@ -72,21 +79,27 @@ impl NewLetters {
         }
     }
 
-    /// Draw every letter the worker has not finished, without waiting for it:
-    /// first the ones it has not claimed, then any still in its hands.
+    /// Draw every requested letter the worker has not finished, without waiting
+    /// for it: first the ones it has not claimed, then any still in its hands.
     pub(super) fn finish(&mut self, fonts: &mut FontSystem, swash_cache: &mut SwashCache) {
         let mut draw =
             |key| rasterize(fonts.cosmic_mut(), swash_cache, key).unwrap_or(LetterRaster::Inkless);
-        self.drawn.resize_with(self.keys.len(), || None);
-        let sent = self.sent.as_ref();
-        while let Some(index) = sent.and_then(|batch| batch.claim()) {
-            self.drawn[index] = Some(draw(&self.keys[index]));
+        let undrawn = &self.keys[self.drawn.len()..];
+        let sent = self.sent.take();
+        let mut by_frame: Vec<Option<LetterRaster>> = Vec::new();
+        by_frame.resize_with(undrawn.len(), || None);
+        while let Some(index) = sent.as_ref().and_then(|batch| batch.claim()) {
+            by_frame[index] = Some(draw(&undrawn[index]));
         }
-        for (index, (key, drawn)) in self.keys.iter().zip(&mut self.drawn).enumerate() {
-            let finished = sent.and_then(|batch| batch.finished(index)).is_some();
-            if drawn.is_none() && !finished {
-                *drawn = Some(draw(key));
-            }
+        for (index, (key, raster)) in undrawn.iter().zip(by_frame).enumerate() {
+            let finished = sent
+                .as_ref()
+                .filter(|batch| batch.finished(index).is_some());
+            self.drawn.push(match (raster, finished) {
+                (Some(raster), _) => Drawn::ByFrame(raster),
+                (None, Some(batch)) => Drawn::ByWorker(Arc::clone(batch), index),
+                (None, None) => Drawn::ByFrame(draw(key)),
+            });
         }
         #[cfg(test)]
         self.tally.count(&self.drawn, sent);
@@ -94,10 +107,12 @@ impl NewLetters {
 
     /// The drawn letter behind a `request`, after `finish`.
     pub(super) fn get(&self, index: usize) -> &LetterRaster {
-        self.drawn[index]
-            .as_ref()
-            .or_else(|| self.sent.as_ref()?.finished(index))
-            .expect("finish leaves every requested letter drawn")
+        match &self.drawn[index] {
+            Drawn::ByFrame(raster) => raster,
+            Drawn::ByWorker(batch, index) => batch
+                .finished(*index)
+                .expect("the worker had finished this letter"),
+        }
     }
 
     /// Forget this encode's letters. The worker drops any it still holds.
@@ -122,11 +137,20 @@ pub(in crate::render::ui) struct Tally {
 
 #[cfg(test)]
 impl Tally {
-    fn count(&mut self, drawn: &[Option<LetterRaster>], sent: Option<&Arc<Batch>>) {
-        self.by_frame = drawn.iter().flatten().count();
+    /// `drawn` holds the encode's letters so far, `sent` the batch that just
+    /// finished, if this round had one.
+    fn count(&mut self, drawn: &[Drawn], sent: Option<Arc<Batch>>) {
+        let by_frame = |drawn: &&Drawn| matches!(drawn, Drawn::ByFrame(_));
+        self.by_frame = drawn.iter().filter(by_frame).count();
         self.by_worker = drawn.len() - self.by_frame;
-        self.batches += usize::from(sent.is_some());
-        self.last_batch = sent.cloned();
+        if sent.is_some() {
+            self.batches += 1;
+            self.last_batch = sent;
+        }
+    }
+
+    pub(in crate::render::ui) fn drawn(&self) -> usize {
+        self.by_frame + self.by_worker
     }
 
     /// What the worker spent on the last batch, once it is idle.

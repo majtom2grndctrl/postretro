@@ -96,8 +96,9 @@ struct TextSlot {
     failed_after_trim: bool,
     /// Drawn beneath the letters, and like them only while `key_valid`.
     shadows: SpanShadows,
-    /// The span shaped since `shadows` was placed. Glyph masks outlive a
-    /// letter-atlas trim, so a forced prepare of unchanged text leaves it unset.
+    /// `shadows` does not match the letters: the span shaped since it was
+    /// placed, or stopped drawing and gave up its masks. A forced prepare of
+    /// unchanged text leaves it unset.
     shadows_stale: bool,
 }
 
@@ -319,9 +320,9 @@ impl UiTextRenderer {
         stats
     }
 
-    /// Place the shadows of every span whose letters changed and prepared, and
-    /// record the masks they lack. Runs after `prepare_spans`, before the UI
-    /// pass opens.
+    /// Place the shadows of every span whose letters changed and prepared, or
+    /// whose masks moved, and record the masks they lack. Runs after
+    /// `prepare_spans`, before the UI pass opens.
     #[allow(clippy::too_many_arguments)]
     pub fn prepare_shadows(
         &mut self,
@@ -347,10 +348,26 @@ impl UiTextRenderer {
         self.shadows
             .finish_letters(font_system, &mut self.swash_cache);
         self.shadows.probe.mark(Stage::Join);
+
+        for slot in self.slots.iter_mut().flatten() {
+            if !slot.key_valid {
+                self.shadows.release_span(&mut slot.shadows);
+                slot.shadows_stale = true;
+            }
+        }
         for (index, span) in spans.iter().enumerate() {
             let slot = &mut self.slots[span.layer][span.span];
             if slot.shadows_due() {
+                self.shadows.hold_span(index, &mut slot.shadows);
+            }
+        }
+        let place_all = self.shadows.settle(font_system, &mut self.swash_cache);
+        for (index, span) in spans.iter().enumerate() {
+            let slot = &mut self.slots[span.layer][span.span];
+            if slot.shadows_due() || (place_all && slot.key_valid) {
                 slot.shadows_stale = false;
+                self.shadows
+                    .gather_span(index, span, &slot.buffers, viewport, font_generation);
                 self.shadows
                     .place_span(index, device, uploads, &mut slot.shadows, stats);
             }
@@ -573,6 +590,11 @@ impl UiTextRenderer {
         let mut renderer = TextRenderer::new(atlas, device, Default::default(), depth);
         letter_atlas::fill(device, queue, atlas, &mut renderer, &self.viewport, size)
             .expect("the placeholder fits");
+    }
+
+    /// Whether slot `(layer, span)` draws its letters and shadows.
+    pub(super) fn drawable_for_test(&self, layer: usize, span: usize) -> bool {
+        self.slots[layer][span].key_valid
     }
 
     pub(super) fn shadows_for_test(&mut self) -> &mut TextShadows {

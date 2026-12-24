@@ -9,6 +9,8 @@ mod draw;
 mod letters;
 mod mask_plan;
 mod new_letters;
+#[cfg(test)]
+mod pressure_test;
 mod probe;
 mod raster;
 mod worker;
@@ -21,7 +23,9 @@ use glyphon::SwashCache;
 
 use postretro_ui::text::FontSystem;
 
-use self::atlas::{Mask, ShadowAtlas};
+#[cfg(test)]
+use self::atlas::Effort;
+use self::atlas::{Mask, MaskId, ShadowAtlas};
 use self::build::{MaskBuilder, NewMask};
 pub(super) use self::draw::SpanShadows;
 use self::draw::{ShadowDraw, ShadowInstance};
@@ -37,9 +41,14 @@ use super::text::TextPrepareStats;
 use crate::render::uploads::UploadQueue;
 use crate::render::{GpuBuffer, GpuDevice};
 
+/// Encodes with room for every shadow before a new shortage warns again. A
+/// screen that hovers at the atlas's limit stays one shortage.
+const SHORTAGE_COOLDOWN: u32 = 120;
+
 /// One encode runs, in order: `gather_span` for each changed span,
-/// `start_letters`, glyphon's prepare, `finish_letters`, `place_span` for each
-/// span that prepared, and `build_masks`.
+/// `start_letters`, glyphon's prepare, `finish_letters`, `hold_span` or
+/// `release_span` for each span that came, changed or went, `settle`,
+/// `place_span`, and `build_masks`.
 pub(super) struct TextShadows {
     atlas: ShadowAtlas,
     new_letters: NewLetters,
@@ -49,11 +58,19 @@ pub(super) struct TextShadows {
     /// the encode.
     letters: Vec<ShadowLetter>,
     gathered: Vec<Option<Range<usize>>>,
-    /// Masks placed this encode, with their `NewLetters` indices.
-    placed: Vec<(usize, Mask)>,
+    /// Letters the atlas first saw this encode, with their `NewLetters` indices.
+    new: Vec<(MaskId, usize)>,
+    /// What spans held until this encode.
+    released: Vec<MaskId>,
+    /// Masks to build this encode, with their `NewLetters` indices.
+    builds: Vec<(usize, Mask)>,
     /// Reused while placing one span.
     instances: Vec<ShadowInstance>,
+    /// Encodes since some letter last lacked room for its shadow.
+    encodes_with_room: u32,
     pub(super) probe: Probe,
+    #[cfg(test)]
+    spans_walked: usize,
 }
 
 impl TextShadows {
@@ -72,9 +89,14 @@ impl TextShadows {
             new_letters: NewLetters::new(),
             letters: Vec::new(),
             gathered: Vec::new(),
-            placed: Vec::new(),
+            new: Vec::new(),
+            released: Vec::new(),
+            builds: Vec::new(),
             instances: Vec::new(),
+            encodes_with_room: SHORTAGE_COOLDOWN,
             probe: Probe::default(),
+            #[cfg(test)]
+            spans_walked: 0,
         }
     }
 
@@ -92,7 +114,70 @@ impl TextShadows {
         self.new_letters.finish(font_system, swash_cache);
     }
 
-    /// Place the shadows of gathered span `index`, whose letters just prepared.
+    /// Gathered span `index` draws its letters from now on, in place of what
+    /// `shadows` held.
+    pub(super) fn hold_span(&mut self, index: usize, shadows: &mut SpanShadows) {
+        self.release_span(shadows);
+        let letters = self.gathered[index].clone().unwrap_or_default();
+        for letter in &self.letters[letters] {
+            self.atlas.hold(letter.mask);
+            shadows.held.push(letter.mask);
+        }
+    }
+
+    /// The span no longer draws. The atlas hears of it in `settle`, after every
+    /// hold, so a letter that passes from one text to another stays live.
+    pub(super) fn release_span(&mut self, shadows: &mut SpanShadows) {
+        self.released.append(&mut shadows.held);
+    }
+
+    /// Settle which letters have masks, now that the encode's holds are known.
+    /// Returns whether spans whose text did not change must place their shadows
+    /// again.
+    pub(super) fn settle(
+        &mut self,
+        font_system: &mut FontSystem,
+        swash_cache: &mut SwashCache,
+    ) -> bool {
+        let new_letters = &self.new_letters;
+        let new = self.new.iter().map(|&(id, index)| {
+            let letter = match new_letters.get(index) {
+                LetterRaster::Inkless => None,
+                LetterRaster::Inked(coverage) => Some(coverage.letter),
+            };
+            (id, letter)
+        });
+        let settled = self.atlas.settle(&self.released, new);
+        self.released.clear();
+        self.warn_of_shortage();
+        if !settled.builds.is_empty() {
+            for (key, mask) in settled.builds {
+                self.builds.push((self.new_letters.request(key), mask));
+            }
+            // A mask that moved, or was denied until now, needs its letter
+            // drawn again.
+            self.new_letters.send(font_system);
+            self.new_letters.finish(font_system, swash_cache);
+        }
+        settled.disturbs_unchanged_spans
+    }
+
+    fn warn_of_shortage(&mut self) {
+        let denied = self.atlas.denied();
+        if denied == 0 {
+            self.encodes_with_room = self.encodes_with_room.saturating_add(1);
+            return;
+        }
+        if std::mem::take(&mut self.encodes_with_room) >= SHORTAGE_COOLDOWN {
+            let size = self.atlas.size();
+            log::warn!(
+                "[Renderer] text shadows on screen outgrow their {size}x{size} atlas; \
+                 {denied} distinct letters draw without one"
+            );
+        }
+    }
+
+    /// Place the shadows of gathered span `index`, whose masks are settled.
     pub(super) fn place_span(
         &mut self,
         index: usize,
@@ -103,11 +188,10 @@ impl TextShadows {
     ) {
         self.instances.clear();
         let letters = self.gathered[index].clone().unwrap_or_default();
-        for at in letters {
-            let Some(mask) = self.mask(at) else {
+        for letter in &self.letters[letters] {
+            let Some(mask) = self.atlas.mask(letter.mask) else {
                 continue;
             };
-            let letter = &self.letters[at];
             self.instances.extend(ShadowInstance::new(
                 &mask,
                 letter.pen,
@@ -121,28 +205,7 @@ impl TextShadows {
         }
     }
 
-    /// The mask of the encode's letter `at`, placed in the atlas if it is new.
-    /// `None` for a letter with no ink, or one the atlas has no room for.
-    fn mask(&mut self, at: usize) -> Option<Mask> {
-        let ShadowLetter { key, new, .. } = self.letters[at];
-        if let Some(known) = self.atlas.get(&key) {
-            return known;
-        }
-        let new = new?;
-        match self.new_letters.get(new) {
-            LetterRaster::Inkless => {
-                self.atlas.insert_inkless(key);
-                None
-            }
-            LetterRaster::Inked(coverage) => {
-                let mask = self.atlas.insert(key, coverage.letter)?;
-                self.placed.push((new, mask));
-                Some(mask)
-            }
-        }
-    }
-
-    /// Record the passes that build every mask placed this encode, and forget
+    /// Record the passes that build every mask settled this encode, and forget
     /// its letters.
     pub(super) fn build_masks(
         &mut self,
@@ -153,7 +216,7 @@ impl TextShadows {
         stats: &mut TextPrepareStats,
     ) {
         let new: Vec<NewMask<'_>> = self
-            .placed
+            .builds
             .iter()
             .filter_map(|&(index, mask)| match self.new_letters.get(index) {
                 LetterRaster::Inked(coverage) => Some(NewMask {
@@ -173,7 +236,8 @@ impl TextShadows {
             stats,
             &mut self.probe,
         );
-        self.placed.clear();
+        self.builds.clear();
+        self.new.clear();
         self.letters.clear();
         self.gathered.clear();
         self.new_letters.clear();
@@ -200,6 +264,20 @@ impl TextShadows {
 
     pub(super) fn tally_for_test(&self) -> &Tally {
         self.new_letters.tally()
+    }
+
+    /// Scratch pages the last build took.
+    pub(super) fn pages_for_test(&self) -> usize {
+        self.builder.last_pages()
+    }
+
+    pub(super) fn effort_for_test(&self) -> Effort {
+        self.atlas.effort
+    }
+
+    /// Spans whose letters were walked since the pass was made.
+    pub(super) fn spans_walked_for_test(&self) -> usize {
+        self.spans_walked
     }
 }
 

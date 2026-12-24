@@ -19,8 +19,8 @@ use crate::render::gpu_test_harness::{
 };
 use crate::render::uploads::UploadQueue;
 
-const W: u32 = 256;
-const H: u32 = 192;
+pub(super) const W: u32 = 256;
+pub(super) const H: u32 = 192;
 const SIZE: f32 = 24.0;
 const WHITE: [u8; 4] = [255, 255, 255, 255];
 
@@ -58,7 +58,7 @@ fn t(content: &str, x: f32, y: f32) -> Item {
 /// One pass driven frame after frame, as the windowed path drives it: encode
 /// into the same target, submit, `mark_submitted`.
 pub(super) struct Rig {
-    ctx: GpuCtx,
+    pub(super) ctx: GpuCtx,
     pass: UiPass,
     pub(super) font_system: postretro_ui::text::FontSystem,
     pub(super) size: [u32; 2],
@@ -134,7 +134,7 @@ impl Rig {
 
     /// The same composition through a fresh pass: no retained span, no
     /// retained atlas. Equal pixels mean nothing the gate skipped went stale.
-    fn reference(&self, layers: &[UiDrawData]) -> Readback {
+    pub(super) fn reference(&self, layers: &[UiDrawData]) -> Readback {
         let mut pass = UiPass::new(
             &self.ctx.device,
             &self.ctx.queue,

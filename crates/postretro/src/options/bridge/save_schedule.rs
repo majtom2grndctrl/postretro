@@ -14,6 +14,8 @@ const SAVE_DEBOUNCE_SECONDS: f32 = 0.250;
 #[derive(Default)]
 pub(super) struct SaveSchedule {
     remaining_seconds: Option<f32>,
+    /// A slider drag is down: the settle window waits for its end.
+    held: bool,
 }
 
 impl SaveSchedule {
@@ -21,6 +23,12 @@ impl SaveSchedule {
     /// path there is nothing to save, so nothing is scheduled.
     pub(super) fn arm(&mut self, settings_path: Option<&Path>) {
         self.remaining_seconds = settings_path.map(|_| SAVE_DEBOUNCE_SECONDS);
+    }
+
+    /// Hold a pending save at its full settle window while `held`, so a drag
+    /// that pauses saves once, after it ends. A flush still saves at once.
+    pub(super) fn hold(&mut self, held: bool) {
+        self.held = held;
     }
 
     /// Count down a frame with no accepted change; save once the window settles.
@@ -36,6 +44,10 @@ impl SaveSchedule {
         let Some(remaining) = self.remaining_seconds.as_mut() else {
             return;
         };
+        if self.held {
+            *remaining = SAVE_DEBOUNCE_SECONDS;
+            return;
+        }
         let elapsed = if frame_dt_seconds.is_finite() {
             frame_dt_seconds.max(0.0)
         } else {

@@ -86,8 +86,10 @@ impl App {
                 input_system,
                 settings_path,
                 scripting,
+                ui_focus,
                 ..
             } = session;
+            options_bridge.hold_saves(ui_focus.slider_drag_held());
             let mut slot_table = scripting.script_ctx.slot_table.borrow_mut();
             options_bridge.update(
                 frame_dt,

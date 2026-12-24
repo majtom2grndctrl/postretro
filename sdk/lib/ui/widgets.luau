@@ -784,10 +784,12 @@ end
 
 -- --- Slider -----------------------------------------------------------------
 
---- An interactive `slider`. Nav wires in `capturesNav` step the bound value by
---- `step` within `[min, max]`. `id` and `bind` are required. Name-XOR (M13 G2):
---- exactly one of `label` / `labelledBy` is required. `disabled` makes it
---- non-interactive.
+--- An interactive `slider`. Pressing or dragging the track with the left mouse
+--- button sets the value; list nav wires in `capturesNav` so keyboard and gamepad
+--- can step it too. Values land on `min` plus whole steps, or on `max`. A slider
+--- bound to a local cell displays it, but input cannot change it. `id` and `bind`
+--- are required. Name-XOR (M13 G2): exactly one of `label` / `labelledBy` is
+--- required. `disabled` makes it non-interactive.
 function UiWidgetsSdk.Slider(props: any): WidgetDescriptor
   requireObject(props, "Slider")
   requireNonemptyString(props.id, "id", "Slider")

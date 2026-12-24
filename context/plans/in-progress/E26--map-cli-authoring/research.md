@@ -1,0 +1,227 @@
+# E26--map-cli-authoring — research
+
+Read at f802b3cd, 2026-12-23, and rechecked at 603e7c0a, which changed nothing here but docs. TrenchBroom read at tag v2026.2 (`4c756be1a`). Informs the brief; decides nothing.
+
+## Trial (2026-12-23)
+
+A fresh agent held a bundle layout (`bin/`, `docs/`, `sdk/`, `core/`) built from f802b3cd and a project with a `player` entity and textures. It could not read the repository. The request: from nothing, a Valve 220 arena with an arrival room, a 1024 × 768 hall, two rows of four columns, a gallery reached by stairs, an upper room, six linked wall lamps, three enemy spawns and named regions; then raise the hall by 64.
+
+| Result | Figure |
+|---|---|
+| Built, sealed, compiled; a headless player walks spawn → hall → gallery → upper room | yes |
+| `postretro` runs | about 157: 7 refused or failed, about 95 wrote |
+| Near-identical repeats | about 75: `brush` 36, `push` 19, `add` 16, `move` 11 |
+| Hand-written map text | worldspawn, a Valve seed brush, 7 group shells, a link id |
+| Not seen | lit view (no GPU), TrenchBroom |
+
+Friction, in the agent's order of cost. "Checked" means reproduced or read in source by the drafting session.
+
+| Friction | Checked | Lands in |
+|---|---|---|
+| No verb creates a map | yes: missing file and empty file both exit 2 | phase 1 |
+| `brush` in a faceless `Format: Valve` map writes Standard faces | yes: `exact::write::Dialect::of` counts faces only | phase 1 |
+| No verb creates a group; `add func_group _tb_type=…` refuses, saying group edits "are their own commands" | yes: `verbs::edit::execute` has none | phase 1 |
+| `clone` of a lone group with a link id gives the copy a fresh one | yes; it is TrenchBroom's Duplicate | phase 1, `--linked` |
+| Three brush descriptors select nothing | yes: `select::select` intersects | phase 1 |
+| `push group#1/kind:face bounds:…` selects every side of each brush touched | by the agent's `--dry-run` | phase 1, `normal:` |
+| `--origin=-320,320,24` is an unknown option | reported | phase 1 |
+| One operation per run | counts above | phase 2 |
+| Blank `archetype` found only by a headless run with `RUST_LOG=warn` | FGD default is `""`; the engine warns at level load (`lifecycle_spawners.rs`) | phase 3 |
+| `clone 'group:wall_lamp' --all` copied members into the groups | yes: `group:` selects members | phase 1, `members:` |
+| `kind:group bounds:…` selects nothing | documented: groups are in no region | phase 1 |
+| New faces at scale 1 on 1024-texel textures | the project set no `[trenchbroom.face_defaults]` | guide text |
+| Lost-write warning named a group still present after a hand edit | not checked | not owed: verbs remove the need for the hand edit |
+
+## Corrections to earlier records
+
+- The roadmap says `set` and `add` refuse a project's own classes. They write and warn: "class … is not in the engine FGD; its keys are not checked". `rotate` and `mirror` refuse. Run on the f802b3cd binary.
+- §Edit verbs says the lock test "reads the state earlier operations leave". `Session::lock` tests objects as read; places a run makes are tested separately. One operation per run hides the difference. The chain makes the contract true per line.
+- Design doc §6.2 says `merge-brushes` splices byte ranges. It mutates the tree.
+
+## Phase 1 facts: what TrenchBroom writes
+
+| Topic | Rule | Symbol |
+|---|---|---|
+| Header | `// Game: <name>`, `// Format: Valve` or `Standard`, then `// Generator:` | `writeMapHeader` |
+| Reading | Line 1 is the game, line 2 the format, by position. The format is trusted: a Standard face under Valve fails the load | `readMapHeader`, `parseValveFace` |
+| Worldspawn, Valve | `mapversion` `220`, then `classname`. Standard has no `mapversion` | `createWorldNode` |
+| Group keys, in order | `classname`, `_tb_type`, `_tb_name`, `_tb_id`, `_tb_linked_group_id`, `_tb_transformation` unless identity, then `_tb_layer` or `_tb_group` | `groupProperties` |
+| Link id | On every group. Without one, a load mints a random id and the next save writes it | `groupProperties`, `initializeLinkIds` |
+| Ids | One counter for groups and layers, from 1; a load raises it past the highest | `WorldNode` |
+| Layer keys | `classname`, `_tb_type`, `_tb_name`, `_tb_id`, `_tb_layer_sort_index`, then flags when set. A new layer takes the last index + 1 | `LayerEditor::onAddLayer` |
+| Membership | Brushes sit in the container's entity. Entities and top groups carry `_tb_layer`; nested objects only `_tb_group` | `NodeSerializer` |
+| File order | Default layer depth-first, then each layer with its contents | `NodeWriter` |
+| Group Selected | Goes to the first selected node's group, else its layer. A brush of a brush entity brings the entity | `parentForNodes`, `collectGroupableNodes` |
+| Empty group or layer | Loads and saves unchanged; an issue is listed | `EmptyGroupValidator` |
+| Linked duplicate | Keeps the link id and transformation, new `_tb_id`; source untouched | `Map_Groups.cpp` |
+| Separate | Selected copies share one new link id. `unlink` differs on purpose: each copy gets its own, so none stays linked; inner links are cut at the copy's edge; and inside a linked copy it lands in every copy | `Map_Groups.cpp` |
+| New Map dialog | Preselects the first format the game config lists | `GameDialog.cpp` |
+
+`put` moves an object between groups, which TrenchBroom offers only by ungrouping. §Map editing allows it: "a verb need not copy an editor command".
+
+TrenchBroom also converts between Standard and Valve 220 when text of one format is pasted into a map of the other (`StandardMapParser` takes a source and a target format).
+
+The change to `group:` and `layer:` reaches one row of the guide, the verbs' shared help, and the selection and linked-group tests. No shipped script or template uses either term.
+
+Descriptor union changes one case. `label:lamp light@…` naming one entity twice narrows today and still selects it once. Naming two entities selects none today and both after. No test or guide example feeds two descriptors.
+
+## Phase 2 facts: chaining
+
+- An edit costs 0.33 s on `stress-env-volumes` (22,898 faces), 0.19 s on `stress-warren-hallway-inspection`, 0.03 s on `campaign-test`, whole process, one run each on a 4-core cloud container. So 200 lines on the largest is about a minute at worst. On the 69,066-brush stress fixture an edit takes about 7 s (`done/E26--map-cli-entity-edits`), so 200 lines run singly take over 20 minutes. How much of that a chain saves by skipping the save and the final guards is unmeasured.
+- Node ids are stable and new nodes take fresh ones from `Document::next_id`, which a clone of the tree carries. `Transaction::finish` proves the printed text matches the tree node for node, so ids can move across by position.
+- Reusing the finished tree without re-parsing differs from a fresh read: changed faces hold no source text, and `push` and `face_carry` read that text.
+- Postconditions assume one operation per object (`edit/posts.rs`). `Post::Shape` from a `brush` survives a later `move` of it in one transaction and would fail as an internal error. A chain checks each line's own.
+- `refs::guard` and `light::check` compare a before and an after tree and run on any pair. Per line, `refs::guard` refuses a rename the next line repairs.
+- `Links` and `Locks` index one session's view: per line.
+- New-face scale is counted by a fresh tally per line, as single runs count it. In one transaction the tally is pinned to the map as read (`the_tally_counts_the_map_once_as_read`); that test stays true per line.
+- The map's place among positionals differs: `brush <shape> <map>`, `face <op> <map>`. The recipe reader inserts it there.
+- `shell_word` single-quotes and writes `'` as `'\''`. No splitter exists in the crate.
+- Reports list added objects in file order. "What a line added" is the ids at or past its starting `next_id`.
+
+### Rivals for naming what a line made
+
+| Form | For | Against |
+|---|---|---|
+| `lamp = group --name sconce`, then `@lamp` | Reads as an assignment; scopes as `@lamp/label:bulb`. No term starts with `@` and a letter today: `find … '@lamp'` exits 2 | New syntax |
+| The same with `$lamp` | Familiar | An unquoted heredoc expands it to nothing, and the filters left on the line then match the whole map |
+| `label=` on everything | Shipped | Brushes and groups carry no key |
+| `@last` | Nothing to declare | Reaches one line back; breaks when a line is inserted |
+| Predict the descriptor | No syntax | Impossible for `_tb_id`, `~N`, or a cut's pieces |
+
+## Phase 3 facts
+
+- `definitions` paths are project-relative (`manifest/trenchbroom.rs`). `trenchbroom install` writes a `postretro.fgd` that includes the SDK's file, then each project file (`generate::fgd`). It never reads their contents.
+- TrenchBroom keeps the last declaration of a name per class type and warns on the rest (`filterRedundantClasses`). Last wins only within one class type. A base class and a point or solid class sharing a name keep the first; a point and a solid class sharing one both stand.
+- `Fgd::parse` refuses any `@` word but the class kinds, `@include` among them.
+- A classname no FGD holds can be right: the engine matches it against a script's `canonicalName` (§Built-in Classname Routing). Hence a warning.
+- `prl-build --leaks` on a light with no `_falloff_range` exits 1 with the compiler's own message. It stops at the first refusal, so `check` shows one compiler error per run.
+- Needed keys the compiler refuses without: `_falloff_range`, `path`, waypoint and teleporter names, seam and ghost link ends, `fluid`, `gravity`, `push`, `member_tag`, and the conditional ones (`period_ms` beside a curve, `spin_axis` beside a speed). It warns of a trigger or switch with no target, and of a point entity with no `origin`. What is left, read in the engine's own readers, each of which warns once at level load and then does nothing: `entity_spawner` `archetype` and `count` (`entity_spawner.rs`), `prop_mesh` `model` (`prop_mesh.rs`), `projectile_trap` `weapon` (`traps/install.rs`), a blank `player_spawn` `entity_class` (`data_archetype.rs`). The FGD marks none of them required.
+- Judgement left out of `check`: a region of effect at its neutral default (`_stream_priority 0`, `_lightmap_scale 1`, an `emissive_volume` at 1), and a crusher with no `crush_damage`. Each is a legal setting, not a dead entity.
+- What the compiler warns of in leak mode, over the 68 dev maps that are not stress maps: 93 lines. 72 say an absent key takes its default (`_color`, `_cone`, `_cone2`; `light_sun` without `angles` would too). All four read "missing '…'; defaulting to", which is the only way to tell them apart. `prl-build` filters its warnings by the caller's `RUST_LOG`, which can silence them all, so the tool sets `warn` for the child. Many lines name a class and no object, or give a place in metres and engine axes. The other 21 are on 7 maps, and each is a finding: keys an area light ignores, a bake-only light with an animation, overlapping faces with different textures, no `player_spawn`. Others in `parse.rs` name a dropped entity, an unreached waypoint or an unbound carrier.
+- The leak mode is "leaks asks the compiler" (§Read surface): the tool runs no compiler stage itself. `check` keeps that rule.
+
+| Rule | Existing piece |
+|---|---|
+| Class, key, value | `fgd::class`, `Class::key`, `check_value` |
+| Solid | `exact` `Solid::of_brush` |
+| Texture | `query::diff::textures` `Lookup` |
+| Fog cap | `query::stats` `over_cap` |
+| Shared id, dropped key | `view.warnings` |
+| Copies | `merge::linked::match_instances`: geometry and texture names only, no keys or point entities |
+| References, light in a brush, needed keys | none |
+
+Design doc §4.5 rules this brief does not take:
+
+| Rule | Why |
+|---|---|
+| Leaks left to `compile` | Reversed: leak mode shipped after that text, and a leak is the commonest reason a map does not play |
+| Names are unique | A `name` is a tag that reaches every entity carrying it; sharing one is legitimate |
+| A texture spelled in its file's case | Every reader matches names case aside |
+| Fog overlap, near-axis faces, crowded vertices, coplanar overlaps, mover sweeps | Shape advice with no reported cost yet, beyond what the compiler warns of; a later stride |
+
+The build draws the brushes of worldspawn, `func_group`, `light_area`, `switch`, `kinematic_mover` and `fluid_volume`, and drops those of a class it does not know. The game config's `transparent` tags give the same split but for `fluid_volume`, which they cover for the editor's sake.
+
+## Phase 4 facts
+
+- `dist` bakes only the levels the entry script names (`scan_map_literals`) and drops `.map` sources, so prefab files neither bake nor ship.
+- Directory verbs already walk `*.map` recursively, prefab files included.
+- The mod folder is the grandparent of a map (`content_root_for_map`), and the tool finds textures under it. A prefab in `<mod>/prefabs/` finds the same textures; one a folder deeper finds none.
+- `_tb_protected_properties` joins keys with `;`, escaping `;` and `\`. A key protected in the source or the target keeps the target's value on a sync. The list itself is not synced (`preserveEntityProperties`). TrenchBroom's own tests pin both cases (`tst_LinkedGroupUtils.cpp`, `tst_Map_Entities.cpp`); the owner's check of 2026-12-02 saw otherwise, so it is repeated. The tool's `protected_keys` splits without unescaping.
+- The editor shows the protect box only on entities inside a group (`computeShouldShowProtectedProperties`). In a prefab file entities sit at the top level, where the list still loads and saves (`NodeWriter`). So `protect` is how a key gets marked there, unless the author groups the entity first.
+- On load, and on each sync, TrenchBroom gives the plain groups inside linked copies the first copy's link ids (`initializeLinkIds`, deep). The tool then reads a nested link (`Links::of`) and refuses every edit in those copies. `clone` of an instance holding a group has this fault today: its copies edit until the first editor save. Create Linked Duplicate shares the inner ids from the start, since the copy keeps every id. Read in source and in TrenchBroom's own test; the refusal reproduced on a hand-made map.
+- Separate gives the chosen copy, its entities and its brushes new ids and skips the groups inside (`collectNodesToUnlink`). The inner groups stay linked to the ones left behind, so the inner link reaches past the outer one. Duplicate of a group on no link renews inner ids too (`copyAndSetLinkIdsBeforeAddingNodes`).
+- Copies that differ in member count or kind lose their link on load. `update-prefabs` must write every copy of a link together.
+- A group name takes any text but `"`, and a sync leaves each instance's own name, so copies on one link can carry different names.
+- An unlinked Duplicate of an instance keeps its name and `_tb_transformation` under a fresh link id. One map can therefore hold several links of one prefab.
+- TrenchBroom resets `_tb_transformation` when it unlinks a set it cannot match on load, and on a recursive link (`unlinkGroup`, `fixRecursiveLinkedGroups`). Such an instance reads as edited.
+- `extract` rewrites `_tb_transformation` on every copy, and TrenchBroom composes later moves, turns, mirrors and scales onto it (`Group::transform`). Duplicate, paste and Separate keep it.
+- A locked motion wraps a face's offset by its texture's size, and by 1 when the texture is not found. An instance and its prefab can therefore draw alike with offsets whole textures apart, and equal only at the size the texture had when the instance moved. A digest that reduces offsets by today's size changes when a PNG is resized. So does `rename-texture` to a texture of another size: it changes names, not offsets.
+- A turn gives a non-light point entity with no facing key one, and rounds every facing to whole degrees, in TrenchBroom (`EntityRotation.cpp`) and in the tool. `edit/facing.rs` `unturned` reads an absent key as no turn.
+- The Standard texture rule cannot hold shear, so a face carried to 45° and back loses it. On the tool's own port, a wall at rotation 30, scale 0.5, came back at scale 0.5534; walls with unrotated texture, floors and quarter turns came back exact. Valve 220 holds it.
+- TrenchBroom forces the alignment lock on a move only when the group has another linked copy. With the lock off, moving a map's only instance shifts its textures, and it reads as edited.
+- TrenchBroom scales and shears linked copies as it turns them. The tool proves only rotations and mirrors (`merge::linked` `rigid`).
+- The compiler reads a group's name into `MapAssembly::provenance` for messages and gives it no meaning.
+- A group is not only organization to the compiler. `synthesize_grouped_light_carriers` gives each dynamic light with no `carrier`, bake-only ones aside, to the one named `kinematic_mover` directly in the same group. Two movers in the group leave the lights unbound, with a warning. So flattening a lift-and-lamp group beside a wall light puts the wall light on the lift, and flattening two such groups unbinds both lamps. No dev map groups a light with a mover today.
+- A grouped light's mover is then found by its name across the whole map (`resolve_carried_light_links`), `carrier` included. Two movers of one name leave every light on them unbound, with a warning, so a lift with its lamp placed twice parts both. No `carrier` value means "none": a name nothing has leaves a warning at every build. A mover in a group of its own inside the hall's group leaves the hall's lamps alone (prebuilt `prl-build --leaks`, 2026-12-24).
+- Waypoint names are looked up across the whole map, and a repeated one ends the build (`validate_kinematic_waypoints`) and the level load (`waypoint_index_map`). `teleport_destination` and `level_seam` names refuse repeats too, and so does a tag two `ai_attack_pool`s share. A `target_tag` reaches every mover that carries the tag, so a lever in a prefab opens every copy's door.
+- `E22--group-scoped-names` changes this: the closest match wins, an entity's own group first and direct members before nested groups, for `path`, `next`, `carrier` and every key that names a `teleport_destination` (`trigger_teleport`, `ghost_link`, a `level_seam`'s `landmark`), and `target_scope` `group` keeps the tag of a switch or a trigger inside its group. Seam names and attack pool tags still refuse repeats, and `member_tag` still reaches every enemy in the map: two pools with tags of their own and one `member_tag` build with no warning (prebuilt `prl-build --leaks`, 2026-12-24). So flattening two door leaves that each hold an `open` leaves two equal matches, which ends the build, and flattening a scoped switch beside a second door widens what it reaches.
+- 86 of the maps in `content/dev/maps` are Standard and 2 Valve 220, so the format refusal on `place` will be met when new prefabs reach old maps.
+
+### Detecting a hand edit
+
+An instance that holds what the prefab holds now needs no record. An outdated one needs to know what its version looked like.
+
+| Way | Verdict |
+|---|---|
+| Digest as the version in the instance name | Chosen. The name survives saves and syncs, and nothing else is stored |
+| Integer version, digest per version in the prefab's worldspawn | Tells newer from older. Needs a release step that agents and authors forget, and two branches can both release one number; the loser's instances then read as edited for good |
+| Fingerprint key on an entity in each instance | Needs a carrier entity where a prefab has none; TrenchBroom syncs it; the compiler bakes it into the level |
+| Read the old prefab from git | Makes git a requirement; the SDK never requires it |
+| Compare with sibling instances | Fails with one instance |
+| The tool keeps a copy of each prefab version it writes, in a committed folder named by digest | The strongest rival, and the fallback if the first slice of phase 4 fails. An outdated instance is compared with its real old version, within TrenchBroom's snap, so rounding and the check after a rename go. It adds a tool-owned folder to every project, and does not settle offsets after a texture is resized. The digest's mistakes are safe: they read as edited |
+
+An outdated instance's place comes from `_tb_transformation`, since its old geometry is gone and nothing remains to solve it from. A wrong transformation makes the digest differ, so the instance reads as edited and nothing is written without `--overwrite`. Testing that key for identity would miss a copy that was reset and then moved; whether its content overlaps the prefab's catches both, all but near the map's origin.
+
+"Current" is tested before the name, so an edit made alike in the prefab and its instances leaves them current, and so does a change of digest method. A name left behind is a hazard all the same: the next change to the prefab matches neither the content nor the name. So `update-prefabs` and `rename-texture` bring the name up to date wherever they write such a link.
+
+Eight hex digits are 32 bits. Two versions of one prefab are the only things compared, so a clash needs a prefab with tens of thousands of versions.
+
+### How far a turn drifts
+
+TrenchBroom moves a face point to a whole number when it lies within 0.001 of one, on every load and every motion (`BrushFace::correctPoints`). Only the three points a face states are moved, and the plane is taken from them again. TrenchBroom's own boxes state points one unit apart (`BrushBuilder::createCuboid`), as do about a third of the faces in the dev maps, so a small snap tilts the plane and carries a far corner a long way. A model of that rule in three dimensions, 2,000 to 3,000 runs a row, not run in TrenchBroom; half a 1/64 step is 0.0078:
+
+| Brush, 64 to 512 units | Turn | A corner, worst | Brushes past 0.0078 | A stated point, worst |
+|---|---|---|---|---|
+| Box, points one unit apart | One of 45° about a far pivot | 0.35 | 1.5% | 0.0006 |
+| Box, points one unit apart | Eight, any axis, far pivots | 0.66 | 16.5% | 0.0010 |
+| Box, points one unit apart | Forty, any axis, far pivots | not modelled | not modelled | 0.0017 |
+| Cylinder, 8 to 16 sides | Two, any axis, own centre | 0.011 | 0.2% | 0.0012 in eight |
+
+A 64-unit cube at the origin with TrenchBroom's own points, turned 45° about `577 0 0`, moves a corner by 0.055. So corners rounded to 1/64 do not absorb every turn.
+
+Stated points do. The tool's own cuts and new brushes do not keep them alike across copies: `written_points` picks each copy's least vertex, so a turned or mirrored copy states the same new face by other corners. TrenchBroom carries them through a motion (`BrushFace::transform`, which swaps two on a mirror) and writes them back as they are. It takes new ones from the corners only when a brush is reshaped (`Brush::updateFacesFromGeometry`). So the digest reads the points, and a brush reshaped and put back can read as edited. A point off TrenchBroom's grid can also lie near a rounding edge and fall the other way after a snap. Both an odd point and a snap are needed, so it is rare, and the verdict is again edited, which writes nothing. "Current" is compared with the prefab itself, so only an outdated instance depends on the rounding.
+
+The tool's own link proof has the same fault at a tighter bound. It allows 1e-4 on a plane's distance (`merge::linked` `carries`), a tenth of the snap. A two-cube link with one copy turned as above, the snap applied by hand, refuses `set` as "not proved copies". The model fails 1 to 2% of boxes on one turn about a far pivot.
+
+TrenchBroom's finest grid step is 0.125 (`Grid::MinSize`), eight steps of 1/64.
+
+### Prefab errors and the build
+
+The draft had `prl-build` refuse an instance with no prefab or an outdated prefab. An instance holds its own brushes and entities, so it compiles without the file, and `index.md` §2 keeps load errors for placements that cannot work. `leaks` and `check` run the same parse: a renamed prefab would have stopped both. Direction review, 2026-12-23.
+
+## For the review before phase 4
+`E22--group-scoped-names` was still a draft when this brief was promoted, and grew after the brief's last review (read at 8c351dd0c, 2026-12-24). To settle once it has landed:
+- It calls two groups copies when they share a link id or a name the author gave, and keeps a scoped switch out of a copy of its own group. Placed instances each have their own link, and their names differ while their versions do. So two instances in one room, one outdated, are not copies by that test.
+- It adds a script filter, `sameGroupAs`, which finds members by group. Flattening can change what such a script finds, and the tool does not read scripts.
+- It warns about a grouped switch whose unscoped tag reaches a copy of its group. `check` relays that; a prefab with such a switch would warn once per instance.
+
+## What changes from `drafts/map-cli--prefab-map`
+
+| Draft | Here |
+|---|---|
+| `prl-build` errors and warnings on instances | `check` and `ls` |
+| Fingerprint on each instance; author raises `_prefab_version` | Digest in the instance name |
+| A prefab anywhere under the mod, found by suffix | `<mod>/prefabs/`, flat |
+| `_prefab_parameters` | Protected keys |
+| `_prefab_rotations` and its compiler error; `_prefab_description` | Cut |
+| Every command reports ad-hoc linked groups | `ls`, and a count in `check`: `clone --linked` makes them routine, and a notice on every run trains agents to skip notices |
+| `prefab:` names with a plain version number | Read as edited until the content matches; a name with a digest replaces them |
+| Derived registry index under `.build-caches/` | Cut: §Read surface keeps no disk index |
+| Scaffold layer the tool owns and rewrites | Cut: design doc decision 4, no generator owns a map |
+| Byte parity with a Python library | Cut: the tool's oracle is TrenchBroom |
+| Instances of one prefab in a map share a link, so an author's edit reaches them all | `place` gives each its own. Sharing would let one scaled, locked or edited lamp hold back every other, and would keep a room with a placed lamp from being cloned as linked. An edit that reached one map's lamps and no other map's would also be half a change to the prefab |
+| `find --prefab` | `find <dir> 'group:prefab:lamp@*'` |
+
+## Pins
+
+| Id | Scenario | Ordering | Expected |
+|---|---|---|---|
+| MA-1 | `add` a door `name=gate`; `add` a trigger whose key names `gate`; `set` the door `name=portcullis`. And `hall` to `lobby` with `--with-refs`, then `lobby` to `foyer` without | Names carried after any line, not only in the first map, against references in the last | Both refuse at the end, naming the reference; one that dangled in the first map does not refuse |
+| MA-2 | `group` a lamp that has a linked copy elsewhere and a wall as `room`, then `clone group:room --linked` | The nesting test reads the links the run would leave, not those as read | Refuses naming the lamp's link; nothing written |
+| MA-3 | A link of three outdated instances, one in a locked region; a second map with an outdated link and no lock | Every map planned, the lock test on every copy, then writes | The first map unwritten, its link and region reported, the second updated; with `--force-lock` both write and the locked copy is flagged |
+| MA-4 | Prefab with two brushes and a light; `place` twice; TrenchBroom puts the first brush in a layer and saves; `place` again | The digest reads content, not order or groups | All three read current. The same when the author groups two brushes inside an instance |
+| MA-5 | `extract` with the map changed on disk after it was read; with it read-only; with the map's rename failing after the prefab is written | The map's save tests run before the prefab is written | The first two write nothing; the third leaves the prefab, says so, and leaves the map as it was |
+| MA-6 | TrenchBroom Duplicate of an instance, then `update-prefabs`; one copy of a link of four renamed `hall lamp`, then `update-prefabs` | State read per link, the furthest down the table any copy has | Both links update; the second case reads as edited and is left alone |
+| MA-7 | A prefab with worldspawn `message`, saved unedited by TrenchBroom; its instance turned 45° and saved | The prefab's worldspawn keys stay out of the comparison; facing keys read in the prefab's frame | Current before and after |
+| MA-8 | Instance with `bulb.light` 450 protected; the prefab relabels `bulb` to `lamp`; `update-prefabs` | The instance is outdated; entities matched by label; none found | The prefab's value is written; the report names `light` 450 as not kept |
+| MA-9 | `rename-texture` over `maps/ prefabs/`, one map's write failing | Prefab files save first, whatever order the paths were typed | The prefab holds the new name; the unwritten map's instances read as outdated and update to it |

@@ -181,12 +181,22 @@ fn export_slider(app: &mut App, slot: &str, from: Option<FocusRectOwner>) {
                 max: 1.0,
                 step: 0.1,
                 captures_nav: vec!["nav.left".into(), "nav.right".into()],
+                track: [0.0, 0.0, 100.0, 20.0],
             },
         )],
         owner: from,
         ..Default::default()
     });
-    app.ui_focused_id = Some("slider".to_string());
+}
+
+/// Press left on the focused slider, through the production focus step.
+fn press_left(app: &mut App) {
+    let intent = crate::input::UiIntent {
+        seq: 0,
+        payload: crate::input::UiIntentPayload::Nav(crate::input::NavIntent::Left),
+    };
+    let result = app.run_ui_focus_step(&[intent], false, "unused", 0.0);
+    assert_eq!(result.focused.as_deref(), Some("slider"));
 }
 
 #[test]
@@ -200,9 +210,7 @@ fn an_engine_tier_slider_steps_its_field_through_the_field_action() {
         "accessibility.screenShakeScale",
         owner(ACCESSIBILITY_PANEL_NAME, ScopeTier::Engine),
     );
-    let mut intents = vec![crate::input::NavIntent::Left];
-    app.apply_slider_nav_capture(&mut intents);
-    assert!(intents.is_empty(), "the captured step is consumed");
+    press_left(&mut app);
     let scale = app
         .session
         .as_ref()
@@ -237,13 +245,12 @@ fn a_mod_tier_slider_on_a_resolved_slot_warns_and_writes_nothing() {
         "accessibility.screenShakeScale",
         owner(MOD_MENU, ScopeTier::Mod),
     );
-    let mut intents = vec![crate::input::NavIntent::Left];
-    app.apply_slider_nav_capture(&mut intents);
+    press_left(&mut app);
     assert!(
         !app.session
             .as_ref()
             .unwrap()
-            .pending_slider_steps
+            .pending_slider_writes
             .is_empty(),
         "the step rides the ordinary slider write"
     );
@@ -463,8 +470,7 @@ fn a_slider_step_and_an_external_write_on_one_frame_never_lose_the_write() {
     let slot = "options.viewFeelScale";
     export_slider(&mut app, slot, owner(MOD_MENU, ScopeTier::Mod));
     let before = slot_number(&app, slot);
-    let mut intents = vec![crate::input::NavIntent::Left];
-    app.apply_slider_nav_capture(&mut intents);
+    press_left(&mut app);
     app.session
         .as_ref()
         .unwrap()

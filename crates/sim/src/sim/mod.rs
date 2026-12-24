@@ -73,6 +73,8 @@ pub use tick_start::{
     simulate_tick_scheduled, simulate_tick_with_presentation_aim,
 };
 #[cfg(test)]
+mod blocking_volume_cost_tests;
+#[cfg(test)]
 mod blocking_volume_shot_tests;
 mod mover_blast;
 #[cfg(test)]

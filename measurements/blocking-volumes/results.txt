@@ -1,0 +1,37 @@
+# cargo test --release … two_thousand
+[Volumes] debug assertions false
+[Volumes] round 1 | None | navmesh 977.7ms (1 regions) | shapes at load 4.1µs
+[Volumes] round 1 | None | Aisle | 32 enemies: mean 230.0 us, median 225.7, p99 427.4 | player: mean 5.4 us, median 5.0, p99 11.9
+[Volumes] round 1 | None | Walls | 32 enemies: mean 224.9 us, median 221.8, p99 372.0 | player: mean 8.2 us, median 7.0, p99 20.5
+[Volumes] round 1 | Volumes | navmesh 8.0s (8184 regions) | shapes at load 16.6ms
+[Volumes] round 1 | Volumes | Aisle | 32 enemies: mean 324.8 us, median 273.3, p99 886.2 | player: mean 6.2 us, median 5.9, p99 14.2
+[Volumes] round 1 | Volumes | Walls | 32 enemies: mean 553.5 us, median 507.3, p99 1298.8 | player: mean 20.4 us, median 19.5, p99 46.9
+[Volumes] round 1 | Drawn | Aisle | 32 enemies: mean 279.1 us, median 240.1, p99 743.2 | player: mean 5.1 us, median 4.8, p99 9.9
+[Volumes] round 1 | Drawn | Walls | 32 enemies: mean 393.2 us, median 387.8, p99 771.5 | player: mean 16.1 us, median 16.3, p99 31.2
+[Volumes] round 2 | None | navmesh 860.3ms (1 regions) | shapes at load 2.1µs
+[Volumes] round 2 | None | Aisle | 32 enemies: mean 218.3 us, median 217.3, p99 338.3 | player: mean 5.2 us, median 4.8, p99 12.2
+[Volumes] round 2 | None | Walls | 32 enemies: mean 225.1 us, median 224.0, p99 335.6 | player: mean 8.0 us, median 6.9, p99 16.1
+[Volumes] round 2 | Volumes | navmesh 7.6s (8184 regions) | shapes at load 16.4ms
+[Volumes] round 2 | Volumes | Aisle | 32 enemies: mean 324.2 us, median 272.8, p99 877.5 | player: mean 6.2 us, median 5.9, p99 10.1
+[Volumes] round 2 | Volumes | Walls | 32 enemies: mean 503.4 us, median 485.3, p99 1006.0 | player: mean 17.8 us, median 18.4, p99 36.7
+[Volumes] round 2 | Drawn | Aisle | 32 enemies: mean 281.5 us, median 242.6, p99 740.1 | player: mean 5.2 us, median 4.9, p99 10.0
+[Volumes] round 2 | Drawn | Walls | 32 enemies: mean 429.2 us, median 420.6, p99 863.5 | player: mean 17.7 us, median 17.8, p99 33.5
+[Volumes] round 3 | None | navmesh 933.5ms (1 regions) | shapes at load 2.8µs
+[Volumes] round 3 | None | Aisle | 32 enemies: mean 236.3 us, median 229.5, p99 403.9 | player: mean 5.7 us, median 5.4, p99 10.6
+[Volumes] round 3 | None | Walls | 32 enemies: mean 179.0 us, median 178.8, p99 269.8 | player: mean 6.4 us, median 5.5, p99 11.5
+[Volumes] round 3 | Volumes | navmesh 7.9s (8184 regions) | shapes at load 16.9ms
+[Volumes] round 3 | Volumes | Aisle | 32 enemies: mean 329.7 us, median 276.7, p99 883.3 | player: mean 6.5 us, median 6.0, p99 18.4
+[Volumes] round 3 | Volumes | Walls | 32 enemies: mean 534.1 us, median 496.7, p99 1098.8 | player: mean 19.1 us, median 19.3, p99 41.4
+[Volumes] round 3 | Drawn | Aisle | 32 enemies: mean 290.4 us, median 246.8, p99 755.8 | player: mean 5.5 us, median 5.0, p99 12.2
+[Volumes] round 3 | Drawn | Walls | 32 enemies: mean 480.9 us, median 459.3, p99 1078.2 | player: mean 21.0 us, median 18.5, p99 48.1
+
+# prl-build --release: none, 2,000 volumes, the same 2,000 walls drawn
+round 1 | none | Parsing 0.00s  NavMesh 0.84s  Total 0.99s
+round 1 | vol6 | Parsing 0.75s  NavMesh 7.87s  Total 8.75s
+round 1 | world6 | Parsing 1.45s  NavMesh 12.88s  Total 15.67s
+round 2 | none | Parsing 0.00s  NavMesh 0.90s  Total 1.04s
+round 2 | vol6 | Parsing 0.84s  NavMesh 12.21s  Total 13.19s
+round 2 | world6 | Parsing 1.38s  NavMesh 11.62s  Total 14.33s
+round 3 | none | Parsing 0.00s  NavMesh 0.77s  Total 0.90s
+round 3 | vol6 | Parsing 0.67s  NavMesh 10.04s  Total 10.85s
+round 3 | world6 | Parsing 1.68s  NavMesh 12.49s  Total 15.53s

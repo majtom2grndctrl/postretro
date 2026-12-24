@@ -80,7 +80,7 @@ pub(crate) fn test_app() -> App {
             loading_screen: Default::default(),
             device_family: Default::default(),
             controls: Default::default(),
-            pending_slider_steps: Vec::new(),
+            pending_slider_writes: Vec::new(),
             gameplay_input_latch: input::GameplayInputLatch::new(),
             ui_dispatch: input::UiDispatch::new(),
             gamepad_system: None,

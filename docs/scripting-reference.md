@@ -7774,11 +7774,17 @@ text some `padding`, or its last letter can be cut off.
   engine before named-reaction dispatch. `id` is required (activation resolves
   the focused node id back to `onPress`).
 - **`slider`** — `{ kind: "slider", id, label, bind, min, max, step, capturesNav?, focusNeighbors? }`.
-  Focusable. `capturesNav` is an **array** of nav wire names (e.g.
-  `["nav.left", "nav.right"]`, not a bool) the slider claims first refusal on:
-  a captured directional nav steps the bound value by `step` within `[min, max]`
-  and emits a `setState` write to the bound slot (applied on the next frame).
-  `bind` is `{ slot, tween? }`.
+  Focusable. Pressing the track with the left mouse button sets the value there,
+  and dragging keeps adjusting it until release. For keyboard and gamepad, list
+  the nav names the slider takes in `capturesNav`, an **array** (e.g.
+  `["nav.left", "nav.right"]`, not a bool): right and up step the value up, left
+  and down step it down, and focus stays on the slider. Without it, only a mouse
+  can change the value. Every device lands on the same values: `min` plus whole
+  steps, and always `max` at the end of the track. With `step: 0`, the mouse sets
+  any value in the range and nav changes nothing. Each change is written to the
+  bound slot as `setState` would write it (applied on the next frame). `bind` is
+  `{ slot, tween? }`. A slider bound to a local cell displays it, but input
+  cannot change it.
 - **`bar`** — `{ kind: "bar", bind, max, fill, background, id?, styleRanges? }`.
   Passive (not focusable). Renders a `background` quad with a `fill` quad whose
   width is `value/max` clamped to `[0, 1]`. On a bar, `styleRanges` recolors the
@@ -7821,8 +7827,8 @@ engine-owned but writable slot, or any mod-declared writable slot, is a valid
 target when it has global cardinality. Per-owner slots require an owner-addressed
 write and reject `updateState`. The value is coerced to the slot's declared type (number / boolean /
 string / number array) with the same range/enum validation a script store write
-applies. This is the path a `slider`'s nav-capture step takes to publish its new
-value.
+applies. This is the path a `slider` takes to publish its new value, whether nav
+stepped it or the mouse dragged it.
 
 ```typescript
 import { defineMod, defineReaction, defineStore, updateState } from "postretro";
@@ -8883,7 +8889,7 @@ repository (`content/dev/scripts/tabs-demo.ts`, not in the SDK bundle).
 ```typescript
 Button({ id: "save", label: "Save", onPress: "save", disabled: true });
 Slider({ id: "vol", labelledBy: "volumeTitle", bind: options.master,
-         min: 0, max: 1, step: 0.05 });
+         min: 0, max: 1, step: 0.05, capturesNav: ["nav.left", "nav.right"] });
 ```
 
 ### Image alt vs. decorative

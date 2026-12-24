@@ -271,78 +271,15 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     // the frame text entry closes does nothing.
     app.apply_text_shortcuts(&ui_intents, frame_dt);
 
-    // Focus engine (game-logic phase): split the drained intents into
-    // nav (directional/confirm/cancel/next/prev) and pointer clicks,
-    // then move focus through the TOP stack tree against the focus rect
-    // list the renderer exported LAST frame (reverse N→N+1). The
-    // focused id is published on this frame's snapshot below so the UI
-    // pass draws the ring (it may trail a focus change by one frame).
-    // Only the top tree takes focus; lower trees freeze. While text entry
-    // is open, confirm/cancel were consumed above and are filtered out so
-    // the focus engine sees only directional/next/prev moves (Task 4's
-    // on-screen keyboard still navigates between keys).
-    let mut nav_intents: Vec<input::NavIntent> = Vec::new();
-    let mut click_positions: Vec<input::PointerPos> = Vec::new();
-    for intent in &ui_intents {
-        match &intent.payload {
-            input::UiIntentPayload::Nav(nav) => {
-                if text_entry_consumed_nav
-                    && matches!(nav, input::NavIntent::Confirm | input::NavIntent::Cancel)
-                {
-                    // Consumed by the text-entry commit/cancel above.
-                    continue;
-                }
-                nav_intents.push(*nav);
-            }
-            input::UiIntentPayload::PointerClick { pos } => click_positions.push(*pos),
-            // Text, Backspace and Enter are text-entry input, resolved above.
-            input::UiIntentPayload::Text(_)
-            | input::UiIntentPayload::Backspace
-            | input::UiIntentPayload::Enter
-            | input::UiIntentPayload::TextShortcut(_) => {}
-        }
-    }
-    // Slider nav-capture (M13 Goal F, Task 4): the focused slider gets
-    // first refusal on its `capturesNav` wire names. A captured nav step
-    // adjusts the slider's bound value by `step` within `[min, max]` and
-    // emits a `setState` write (applied at the game-logic command drain
-    // below → the bound slot changes on the N+1 frame). Captured intents
-    // are removed so the focus engine never sees them (focus stays put).
-    app.apply_slider_nav_capture(&mut nav_intents);
-
-    // The active (top) tree key: the modal stack's top entry name, else
-    // the always-on HUD. `None` is never the gameplay case (the HUD is
-    // always present), but the engine handles it.
-    let cursor = app.cursor_pos;
-    let focus_result = {
-        let session = app.session.as_mut().expect("running session installed");
-        let (active_key, active_name) = session.ui_focus_target(postretro_ui::tree_asset::HUD_NAME);
-        session.prune_ui_focus();
-        let rects = crate::session::focus_rects_for(session.ui_focus_rects.as_ref(), &active_name);
-        session.ui_focus.tick(
-            Some(active_key.as_str()),
-            rects,
-            &nav_intents,
-            cursor,
-            &click_positions,
-            session.ui_input_mode,
-            frame_dt,
-        )
-    };
-    app.ui_focused_id = focus_result.focused.clone();
-    app.apply_slider_repeat_steps(focus_result.slider_steps);
-    for tab in &focus_result.activations {
-        app.fire_focused_button_activation(Some(tab));
-    }
-
-    // Button activation: a `confirm` (gamepad
-    // confirm or pointer click — the focus engine reports both as
-    // `confirmed`) on a focused button resolves its `onPress` as either
-    // a reserved UI action or an ordinary named reaction, so a click and
-    // a gamepad confirm have an identical observable effect.
-    if focus_result.confirmed {
-        app.fire_focused_button_activation(focus_result.focused.as_deref());
-    }
+    // Focus engine (game-logic phase): move focus, step the focused slider and
+    // fire activations. The focused id is published on this frame's snapshot
+    // below so the UI pass draws the ring.
+    let focus_result = app.run_ui_focus_step(
+        &ui_intents,
+        text_entry_consumed_nav,
+        postretro_ui::tree_asset::HUD_NAME,
+        frame_dt,
+    );
 
     if app.pending_exit_to_desktop {
         app.pending_exit_to_desktop = false;
@@ -1683,9 +1620,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     // NOTE: a SECOND drain runs later this frame, after the state
     // crossings fire (see the crossing-detection block below), so
     // crossing-enqueued commands land this frame, not the next.
-    if !script_ctx.system_commands.is_empty() {
-        app.dispatch_system_commands();
-    }
+    app.dispatch_system_commands();
     // A leave landed in that drain: the level stops before its crossings.
     if app.level_stopped_by_session_end() {
         return;
@@ -1766,9 +1701,7 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     // have already landed, so a crossing fires on the SAME frame its
     // authoritative value arrives, never a frame late.
     let _crossings = frame_order::run_crossing_stage(app, engine_frame, applied);
-    if !script_ctx.system_commands.is_empty() {
-        app.dispatch_system_commands();
-    }
+    app.dispatch_system_commands();
     // Every script level verb this frame has run: a seam activated this
     // frame requests its level change only if none did.
     app.pick_seam_level_request();

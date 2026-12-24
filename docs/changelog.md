@@ -7,6 +7,9 @@ someone holding the previous version's bundle takes.
 
 ### Upgrading
 
+Levels compiled with 0.3.0 still load, with no need to compile them again. A
+model may need baking again (step 10).
+
 1. **Set TrenchBroom up with the new command.** If you added classes to a
    copy of `postretro.fgd`, first move them into an FGD of your own and list
    it under `[trenchbroom] definitions` in `postretro.toml`. Then, from your

@@ -375,3 +375,72 @@
 ( 762 64 64 ) ( 762 64 65 ) ( 762 65 64 ) concrete/wall [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
 }
 }
+// entity 33
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" "set 7"
+"_tb_id" "7"
+}
+// entity 34
+{
+"classname" "func_group"
+"_tb_type" "_tb_layer"
+"_tb_name" "props"
+"_tb_id" "7"
+}
+// entity 35
+{
+"classname" "light_dynamic"
+"origin" "258 128 130"
+"_color" "255 255 255"
+"_falloff_range" "96"
+"_tb_group" "7"
+}
+// entity 36
+{
+"classname" "kinematic_mover"
+"path" "stop"
+"name" "seventh"
+"_tb_group" "7"
+// brush 0
+{
+( 800 32 32 ) ( 800 33 32 ) ( 800 32 33 ) concrete/wall [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 800 32 32 ) ( 800 32 33 ) ( 801 32 32 ) concrete/wall [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 800 32 32 ) ( 801 32 32 ) ( 800 33 32 ) concrete/wall [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 832 64 64 ) ( 832 65 64 ) ( 833 64 64 ) concrete/wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 832 64 64 ) ( 833 64 64 ) ( 832 64 65 ) concrete/wall [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 832 64 64 ) ( 832 64 65 ) ( 832 65 64 ) concrete/wall [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}
+// entity 37
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" ""
+"_tb_id" "8"
+}
+// entity 38
+{
+"classname" "light_dynamic"
+"origin" "260 128 132"
+"_color" "255 255 255"
+"_falloff_range" "96"
+"_tb_group" "8"
+}
+// entity 39
+{
+"classname" "kinematic_mover"
+"path" "stop"
+"name" "eighth"
+"_tb_group" "8"
+// brush 0
+{
+( 870 32 32 ) ( 870 33 32 ) ( 870 32 33 ) concrete/wall [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 870 32 32 ) ( 870 32 33 ) ( 871 32 32 ) concrete/wall [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 870 32 32 ) ( 871 32 32 ) ( 870 33 32 ) concrete/wall [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 902 64 64 ) ( 902 65 64 ) ( 903 64 64 ) concrete/wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 902 64 64 ) ( 903 64 64 ) ( 902 64 65 ) concrete/wall [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 902 64 64 ) ( 902 64 65 ) ( 902 65 64 ) concrete/wall [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}

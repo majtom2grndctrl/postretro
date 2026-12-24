@@ -62,7 +62,7 @@ New brushes go after the last brush of worldspawn, or of the group, layer
 or brush entity --into names. Into a group of a linked group, they land in
 every instance, turned and mirrored ones included, each carried into its
 instance's frame; an instance at any other angle, or one no exact motion
-carries onto, refuses and names the link. A new brush that overlaps a
+carries onto, refuses and names the copy to unlink. A new brush that overlaps a
 locked region refuses; one that touches it only at a face does not. --into
 a locked region's own entity always refuses.
 
@@ -147,7 +147,7 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
              face an earlier push erased refuses. A face in a linked group pushes\n\
              in every instance, turned and mirrored ones included, each once; an\n\
              instance at any other angle, or one no exact motion carries onto,\n\
-             refuses and names the link. Every vertex the push makes lies on --grid\n\
+             refuses and names the copy to unlink. Every vertex the push makes lies on --grid\n\
              (default 1; none skips the test), or the run refuses and names it. A\n\
              brush that is not a closed convex solid, read exactly, refuses.",
             "  --by x,y,z  translate each selected face's plane by this vector\n\

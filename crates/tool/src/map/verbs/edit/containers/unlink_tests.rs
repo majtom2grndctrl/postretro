@@ -6,7 +6,7 @@
 use super::super::clone_tests::{ok, values};
 use super::super::linked_inner_tests::{SHARED, group, lamp, links, nested};
 use super::super::linked_tests::{proves, refuses};
-use super::super::tests::Bench;
+use super::super::tests::{Bench, json};
 use crate::map::test_maps::{map, worldspawn};
 
 /// How many of `text`'s lights hold `light` 200.
@@ -86,6 +86,93 @@ fn unlink_parts_the_selected_copies() {
     ok(&output);
     assert_eq!(bench.text(), before);
     assert!(output.stdout.contains("nothing to unlink"), "{output:?}");
+}
+
+/// Per entry of a `--json` report that gives a link change: the group, and
+/// how many others it followed and follows.
+fn relinked(report: &serde_json::Value) -> Vec<(String, u64, u64)> {
+    let entries = report["changed"].as_array().expect("a list").iter();
+    entries
+        .filter(|entry| !entry["link"].is_null())
+        .map(|entry| {
+            assert!(entry["readdressed"].is_null(), "{report}");
+            let count = |key: &str| entry["link"][key].as_u64().expect("a count");
+            let group = entry["new"].as_str().expect("a descriptor");
+            (group.to_string(), count("followed"), count("follows"))
+        })
+        .collect()
+}
+
+#[test]
+fn unlink_reports_the_copy_it_parts_and_no_other() {
+    let bench = Bench::new(&plain_rooms(3));
+    let dry = bench.run("unlink", &["group#2", "--dry-run"]);
+    ok(&dry);
+    let output = bench.run("unlink", &["group#2", "--json"]);
+    ok(&output);
+    let new = links(&bench.text())[1].clone();
+    let report = json(&output);
+    assert_eq!(
+        report["changed"],
+        serde_json::json!([{
+            "kind": "group",
+            "old": "group#2",
+            "new": "group#2",
+            "link": {"from": "room", "to": new.as_str(), "followed": 2, "follows": 0},
+        }])
+    );
+    let text = format!(
+        "changed: 'group#2' -> 'group#2'\n  link:\n    from: room\n    to: {new}\n    \
+         followed: 2\n    follows: 0\n"
+    );
+    assert!(dry.stdout.starts_with(&text), "{dry:?}");
+}
+
+#[test]
+fn unlink_reports_the_groups_inside_that_were_cut_with_it() {
+    let bench = Bench::new(&nested(SHARED));
+    let output = bench.run("unlink", &["group#3", "--json"]);
+    ok(&output);
+    let cut = |group: &str| (group.to_string(), 2, 0);
+    assert_eq!(
+        relinked(&json(&output)),
+        [cut("group#3"), cut("group#13"), cut("group#113")]
+    );
+}
+
+#[test]
+fn unlink_warns_when_a_later_save_puts_the_link_back() {
+    let before = plain_rooms(3);
+    let bench = Bench::new(&before);
+    ok(&bench.run("unlink", &["group#2"]));
+    let written = bench.text();
+    let new = links(&written)[1].clone();
+    let link = |id: &str| format!("\"_tb_linked_group_id\" \"{id}\"");
+    let named = |name: &str| format!("\"_tb_name\" \"{name}\"\n\"_tb_id\" \"2\"");
+    assert!(written.contains(&named("room")));
+
+    // Saved as written, on renewed ids, and with the group renamed.
+    for saved in [
+        format!("{written}// a comment an editor would drop\n"),
+        written
+            .replace(&link("room"), &link("kept"))
+            .replace(&link(&new), &link("parted")),
+        written.replace(&named("room"), &named("annex")),
+    ] {
+        assert_ne!(saved, written);
+        bench.replace(&saved);
+        let output = bench.run("ls", &[]);
+        assert!(!output.stderr.contains("warning"), "{}", output.stderr);
+    }
+
+    bench.replace(&before);
+    let output = bench.run("ls", &[]);
+    assert!(
+        output.stderr.contains("missing or reverted")
+            && output.stderr.contains("changed: 'group#2'\n"),
+        "{}",
+        output.stderr
+    );
 }
 
 #[test]

@@ -37,7 +37,7 @@ pub(super) fn new(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let path = Path::new(file);
     // Every verb that walks a folder looks for `.map`, so a map of another
     // name would drop out of sight.
-    if path.extension().is_none_or(|extension| extension != "map") {
+    if !file.ends_with(".map") || path.extension().is_none() {
         return Err(usage(format!(
             "new: a map's file name ends in `.map`, and `{file}` does not"
         )));

@@ -1589,7 +1589,7 @@ The copies of a linked group must stay identical, or TrenchBroom stops treating 
   linked groups: skipped 60 brushes under 3 link ids; --linked-groups would merge away 40
 ```
 
-With `--linked-groups`, a merge is made only when every copy of the group can make the same merge, and it is then made in all of them. Copies that have already drifted apart, and linked groups inside other linked groups, are reported and left alone.
+With `--linked-groups`, a merge is made only when every copy of the group can make the same merge, and it is then made in all of them. Copies that have already drifted apart are reported and left alone, and so is a linked group inside another when the two are linked separately. A group that is simply part of a linked group merges with it.
 
 ### Shadow masks on merged faces
 

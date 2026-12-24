@@ -1,17 +1,20 @@
 //! Which `kinematic_mover` each light rides, by the compiler's rule: the one
 //! its `carrier` names, else the one mover directly in its own group. Either
 //! is then found by name in the whole map, where a repeated name finds none.
+//! Its group is the compiler's, not the view's: TrenchBroom drops a group with
+//! no name, and the compiler drops one whose id a group or layer shares.
 //! `tests/map_carried_lights.rs` holds this against a compiled level.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use postretro_level_compiler::format::quake_map::light::{is_light_classname, translate_light};
 
-use super::document::Entity;
+use super::document::{Document, Entity};
 use super::edit::ops::parse_vector;
-use super::view::{Container, View};
+use super::view::View;
+use super::view::containers::{GROUP_CLASS, GROUP_KEY, ID_KEY};
 
 const MOVER_CLASS: &str = "kinematic_mover";
 
@@ -51,10 +54,15 @@ pub(crate) fn carried_lights(view: &View<'_>) -> Vec<(usize, Result<Ride, Unboun
         })
         .collect();
     let mut by_name: HashMap<&str, Vec<usize>> = HashMap::new();
-    let mut by_group: HashMap<usize, Vec<usize>> = HashMap::new();
+    let groups = marker_ids(view.document);
+    let group = |entity: usize| {
+        let id = view.entity(entity).property(GROUP_KEY)?.trim();
+        groups.contains(id).then_some(id)
+    };
+    let mut by_group: HashMap<&str, Vec<usize>> = HashMap::new();
     for &mover in &movers {
         by_name.entry(name(mover)).or_default().push(mover);
-        if let Container::Group(group) = view.entities[mover].container {
+        if let Some(group) = group(mover) {
             by_group.entry(group).or_default().push(mover);
         }
     }
@@ -66,11 +74,8 @@ pub(crate) fn carried_lights(view: &View<'_>) -> Vec<(usize, Result<Ride, Unboun
         let wanted = if by_carrier {
             carrier.as_str()
         } else {
-            let beside = match view.entities[light].container {
-                Container::Group(group) => by_group.get(&group).map_or(&[][..], Vec::as_slice),
-                Container::Layer(_) => &[],
-            };
-            match beside {
+            let beside = group(light).and_then(|group| by_group.get(group));
+            match beside.map_or(&[][..], Vec::as_slice) {
                 [] => return Err(Unbound::NoMover),
                 [mover] if name(*mover).is_empty() => return Err(Unbound::Nameless(*mover)),
                 [mover] => name(*mover),
@@ -90,6 +95,24 @@ pub(crate) fn carried_lights(view: &View<'_>) -> Vec<(usize, Result<Ride, Unboun
         .filter(|&entity| is_light_classname(view.entity(entity).classname()))
         .map(|light| (light, ride(light)))
         .collect()
+}
+
+/// The ids that lead a member to a group in the compiler: those one marker
+/// alone holds.
+fn marker_ids(document: &Document) -> HashSet<&str> {
+    let mut once = HashSet::new();
+    let mut again = HashSet::new();
+    let ids = document
+        .entities
+        .iter()
+        .filter(|entity| entity.classname() == GROUP_CLASS)
+        .filter_map(|entity| entity.property(ID_KEY));
+    for id in ids.map(str::trim).filter(|id| !id.is_empty()) {
+        if !once.insert(id) {
+            again.insert(id);
+        }
+    }
+    &once - &again
 }
 
 /// The `carrier` of a light the compiler lets ride, empty when it names

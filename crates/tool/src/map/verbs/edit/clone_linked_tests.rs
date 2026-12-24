@@ -11,7 +11,7 @@ use super::link_fixture::{
 };
 use super::linked_inner_tests::{group, lamp, links};
 use super::linked_tests::proves;
-use super::tests::Bench;
+use super::tests::{Bench, json};
 use crate::map::style::face_line;
 use crate::map::test_maps::{entity, map, parse, plain, worldspawn};
 
@@ -376,7 +376,30 @@ fn clone_linked_gives_a_source_without_a_link_id_one() {
             text.replace(&format!("\"_tb_linked_group_id\" \"{id}\"\n"), "")
         });
     let bench = Bench::new(&bare);
-    ok(&bench.run("clone", &["group#1", "--by", "0,512,0", "--linked"]));
+    let args = ["group#1", "--by", "0,512,0", "--linked", "--json"];
+    let output = bench.run("clone", &args);
+    ok(&output);
+    let changed = json(&output)["changed"].clone();
+    let gained: Vec<&str> = changed
+        .as_array()
+        .expect("a list")
+        .iter()
+        .filter(|entry| entry["link"]["from"].is_null() && entry["link"]["follows"] == 1)
+        .filter_map(|entry| entry["new"].as_str())
+        .collect();
+    let expected = ["group#1", "group#1/shelf", "group#1/shelf/jar"];
+    assert_eq!(gained, expected, "{changed}");
+
+    // A save from before the clone takes the source's id away again.
+    let linked = bench.text();
+    bench.replace(&bare);
+    let output = bench.run("ls", &[]);
+    assert!(
+        output.stderr.contains("looks saved or checked out")
+            && output.stderr.contains("changed: 'group#1'\n"),
+        "{output:?}"
+    );
+    bench.replace(&linked);
     ok(&bench.run("set", &["light@8,520,8", "light=200"]));
     assert_eq!(bright(&bench.text()), 2);
 }

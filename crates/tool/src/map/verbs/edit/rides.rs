@@ -129,12 +129,42 @@ fn unbound(after: &Index<'_>, why: &Unbound, its: &str) -> String {
         Unbound::Missing(name) => {
             format!("{its} `carrier` names `{name}`, and no mover has that `name`")
         }
-        Unbound::SameName(name, movers) => format!(
-            "{} are all named `{name}`, and a repeated name carries nothing; `set` a `name` of \
-             its own on all but one",
-            list(after, movers)
-        ),
+        Unbound::SameName(name, movers) => {
+            let named = format!(
+                "{} are all named `{name}`, and a repeated name carries nothing",
+                list(after, movers)
+            );
+            match linked_copy(&after.view, movers) {
+                Some(copy) => format!(
+                    "{named}; a `set` in one linked copy reaches every copy, so `unlink {}` \
+                     first, then `set` a `name` of its own there, and so in all copies but one",
+                    shell_word(after.descriptor(ObjectId::Group(copy)))
+                ),
+                None => format!("{named}; `set` a `name` of its own on all but one"),
+            }
+        }
     }
+}
+
+/// The outermost group around one of `movers` that is linked with another
+/// around a mover before it.
+fn linked_copy(view: &View<'_>, movers: &[usize]) -> Option<usize> {
+    let mut around: Vec<usize> = Vec::new();
+    for &mover in movers {
+        let groups: Vec<usize> = view.enclosing_groups(ObjectId::Entity(mover)).collect();
+        let linked = |&&group: &&usize| {
+            let link = view.groups[group].link_id.as_ref();
+            link.is_some()
+                && around
+                    .iter()
+                    .any(|&other| other != group && view.groups[other].link_id.as_ref() == link)
+        };
+        if let Some(&copy) = groups.iter().rev().find(linked) {
+            return Some(copy);
+        }
+        around.extend(groups);
+    }
+    None
 }
 
 fn nodes<'a>(view: &'a View<'_>) -> impl Iterator<Item = (usize, NodeId)> + 'a {

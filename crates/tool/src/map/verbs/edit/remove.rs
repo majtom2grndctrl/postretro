@@ -163,6 +163,20 @@ pub(super) fn linked_copies(
         .collect())
 }
 
+/// `selected` with each region as its entities, so a group takes the pieces of
+/// one that stand in it.
+pub(super) fn without_regions(index: &Index<'_>, selected: &[ObjectId]) -> Vec<ObjectId> {
+    let of = |&object: &ObjectId| match object {
+        ObjectId::Region(region) => index.meta.regions[region]
+            .entities
+            .iter()
+            .map(|&entity| ObjectId::Entity(entity))
+            .collect(),
+        _ => vec![object],
+    };
+    selected.iter().flat_map(of).collect()
+}
+
 /// The selection without objects a selected container takes with it: a
 /// member of a selected group at any depth, a brush of a selected entity.
 /// Each object once, in selection order.

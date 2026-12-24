@@ -217,6 +217,34 @@ fn a_second_mover_of_a_name_frees_what_rode_the_first() {
     );
 }
 
+/// The report's way out for movers in linked copies, walked: `set` alone
+/// reaches every copy.
+#[test]
+fn movers_of_one_name_in_linked_copies_are_told_apart_by_unlinking() {
+    let bench = bench(&[
+        group("1", &[("_tb_linked_group_id", "booth")]),
+        lamp(8, &[IN_HALL]),
+        door(64.0, &[IN_HALL, LEFT]),
+    ]);
+    let cloned = notes(&bench, "clone", &["group#1", "--by", "512,0,0", "--linked"]);
+    says(
+        &cloned,
+        &[
+            "no longer ride",
+            "all named `left`",
+            "reaches every copy",
+            "`unlink 'group#2'` first",
+        ],
+    );
+    ok(&bench.run("unlink", &["group#2"]));
+    let told = notes(&bench, "set", &["group#2/name:left", "name=right"]);
+    let [first, second] = &told[..] else {
+        panic!("a note a lamp: {told:?}");
+    };
+    assert!(first.contains("now rides name:left"), "{first}");
+    assert!(second.contains("now rides name:right"), "{second}");
+}
+
 /// A copied door and lamp, once told apart, are as their sources were; the
 /// copy of a door alone is not.
 #[test]

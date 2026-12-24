@@ -74,6 +74,67 @@ fn put_keeps_a_group_that_still_holds_something() {
     assert_eq!(named(&document, "inner").brushes.len(), 1);
 }
 
+/// `outer` holds a crate and `inner`; `inner` holds one of the two entities
+/// of region `vault`, and `far` a crate.
+fn split_region() -> String {
+    let piece = |number, x: f64, after: &[(&str, &str)]| {
+        let mut keys = vec![("classname", "map_region"), ("name", "vault")];
+        keys.extend_from_slice(after);
+        entity(number, &keys, &[crate_at(x, 256.0)])
+    };
+    map(&[
+        worldspawn(&[]),
+        group(1, ["outer", "1", "outer-link"], &[], &[crate_at(0.0, 0.0)]),
+        group(2, ["inner", "2", "inner-link"], &[("_tb_group", "1")], &[]),
+        piece(3, 0.0, &[("_tb_group", "2")]),
+        piece(4, 256.0, &[]),
+        group(5, ["far", "3", "far-link"], &[], &[crate_at(512.0, 0.0)]),
+    ])
+}
+
+/// A region's piece inside a selected group goes with the group, and the
+/// group that lost it keeps what else it holds.
+#[test]
+fn a_region_with_a_piece_inside_a_selected_group_empties_nothing() {
+    for (verb, end) in [
+        ("put", ["--into", "group:far"]),
+        ("group", ["--name", "far"]),
+    ] {
+        for selection in [["region:vault", "group#2"], ["group#2", "region:vault"]] {
+            let bench = Bench::new(&split_region());
+            if verb == "group" {
+                ok(&bench.run("ungroup", &["group:far"]));
+            }
+            let args = [&selection[..], &end, &["--json"]].concat();
+            let output = bench.run(verb, &args);
+            ok(&output);
+            assert_eq!(notes(&output), [""; 0], "{verb} {selection:?}");
+            assert!(
+                json(&output)["removed"]
+                    .as_array()
+                    .expect("a list")
+                    .is_empty()
+            );
+            let document = parse(&bench.text());
+            assert_eq!(named(&document, "outer").brushes.len(), 1);
+            let far = named(&document, "far").property("_tb_id");
+            let inner = named(&document, "inner");
+            assert_eq!(inner.property("_tb_group"), far);
+            let homes: Vec<Option<&str>> = document
+                .entities
+                .iter()
+                .filter(|entity| entity.classname() == "map_region")
+                .map(|entity| entity.property("_tb_group"))
+                .collect();
+            let mut expected = [inner.property("_tb_id"), far];
+            expected.sort_unstable();
+            let mut homes = homes;
+            homes.sort_unstable();
+            assert_eq!(homes, expected, "{verb} {selection:?}");
+        }
+    }
+}
+
 #[test]
 fn put_leaves_what_is_there_already() {
     let before = nested();

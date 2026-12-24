@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::super::group_ids::GroupIds;
 use super::super::{Map, Session};
+use super::carry::not_a_group;
 use super::cut::{Table, part, with_inner};
 use crate::map::verbs::args::Args;
 use crate::map::verbs::refusal::{Refusal, usage};
@@ -31,7 +32,7 @@ pub(in crate::map::verbs::edit) fn unlink<'a>(
     let mut done: HashSet<usize> = HashSet::new();
     for object in selected {
         let ObjectId::Group(group) = object else {
-            not_a_group(&mut session, object);
+            not_a_group(&mut session, "unlink", object);
             continue;
         };
         if done.contains(&group) {
@@ -93,19 +94,6 @@ fn targets(session: &Session<'_>, table: &Table, group: usize) -> Result<Vec<Vec
         }
     }
     Ok(targets)
-}
-
-fn not_a_group(session: &mut Session<'_>, object: ObjectId) {
-    let around = session.index.view.enclosing_groups(object).next();
-    let way = around.map_or(String::new(), |around| {
-        let around = session.describe(ObjectId::Group(around));
-        format!("; {around} is the group that holds it")
-    });
-    let problem = format!(
-        "unlink takes groups, and {} is not one{way}",
-        session.describe(object)
-    );
-    session.problems.push(problem);
 }
 
 /// Say why a group no other shares a link with is left as it is.

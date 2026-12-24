@@ -156,9 +156,8 @@ pub(super) fn find_all(
         found.objects.clear();
     } else if found.objects.is_empty() {
         for (map, index) in indices.iter().enumerate() {
-            let terms = select::term::terms(index, words);
             let given =
-                advice(index, &terms).map_err(|refused| ambiguous(input, map, index, refused))?;
+                advice(index, words).map_err(|refused| ambiguous(input, map, index, refused))?;
             for advice in given {
                 if !found.advice.contains(&advice) {
                     found.advice.push(advice);

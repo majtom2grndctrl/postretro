@@ -249,7 +249,7 @@ fn a_container_term_beside_a_members_only_term_advises_members() {
     let index = Index::build(&document);
     let advised = |typed: &[&str]| -> Vec<String> {
         assert!(run(&index, typed).objects.is_empty(), "{typed:?}");
-        advice(&index, &terms(&index, &words(typed)))
+        advice(&index, &words(typed))
             .expect("nothing ambiguous")
             .iter()
             .map(ToString::to_string)
@@ -278,6 +278,15 @@ fn a_container_term_beside_a_members_only_term_advises_members() {
           'group#212/members:fixture'"
         ]
     );
+    // Beside a group's descriptor, the terms go inside its scope.
+    assert_eq!(
+        advised(&["group#212", "class:light", "kind:entity"]),
+        [
+            "`group#212` selects the group, not what it holds; for that, select \
+          'group#212/class:light' 'group#212/kind:entity'"
+        ]
+    );
+    assert!(advised(&["group#212", "class:trigger_volume"]).is_empty());
     // Advice is a term that works: `members:` finds none of these either.
     assert!(advised(&["group:fixture", "class:trigger_volume"]).is_empty());
 }

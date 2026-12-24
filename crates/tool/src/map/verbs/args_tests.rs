@@ -40,6 +40,26 @@ fn a_joined_value_reads_as_the_next_word_does() {
     assert_eq!(empty.positionals, ["light"]);
 }
 
+/// `--origin --dry-run` read as a value would drop the dry run and write.
+#[test]
+fn an_option_is_no_other_options_value() {
+    for words in [
+        &["--origin", "--dry-run"][..],
+        &["--origin", "--json"],
+        &["--origin", "--", "x"],
+        &["--origin"],
+    ] {
+        let refused = read(words).expect_err("no value");
+        assert!(
+            refused.starts_with("add: --origin needs a value"),
+            "{refused}"
+        );
+    }
+    let joined = read(&["--origin=--dry-run"]).expect("it reads");
+    assert_eq!(joined.value("--origin"), Some("--dry-run"));
+    assert!(!joined.switch("--dry-run"));
+}
+
 #[test]
 fn a_switch_takes_no_joined_value_and_a_texture_word_is_no_option() {
     for switch in ["--dry-run", "--all", "--json", "--help"] {

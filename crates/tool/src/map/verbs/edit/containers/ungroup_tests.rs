@@ -3,10 +3,11 @@
 //! See: context/lib/testing_guide.md
 
 use super::super::linked_tests::proves;
-use super::super::tests::Bench;
+use super::super::tests::{Bench, json};
 use super::samples::{
     assert_notes, crate_at, group, lamp, layer, link_of, notes, ok, refuses, rooms,
 };
+use crate::map::document::Document;
 use crate::map::test_maps::{map, parse, worldspawn};
 
 /// Per group in file order, its id and its link id.
@@ -33,6 +34,14 @@ fn ungroup_of_a_linked_copy_cuts_its_inner_links() {
         &output,
         &["`link:shelf-link` was cut at 'group#1': 'group#1/shelf'"],
     );
+    let changed = json(&output)["changed"].clone();
+    let shelf = changed
+        .as_array()
+        .and_then(|entries| entries.iter().find(|entry| entry["new"] == "group#2"))
+        .unwrap_or_else(|| panic!("the shelf: {changed}"));
+    assert_eq!(shelf["link"]["from"], "shelf-link", "{changed}");
+    assert_eq!(shelf["link"]["followed"], 2, "{changed}");
+    assert_eq!(shelf["link"]["follows"], 0, "{changed}");
     let text = bench.text();
     let held = links(&text);
     let ids: Vec<&str> = held.iter().map(|(id, _)| id.as_str()).collect();
@@ -240,4 +249,28 @@ fn ungroup_refuses_a_member_of_a_linked_copy_and_what_is_no_group() {
     );
     let says = ["ungroup takes groups"];
     refuses(&bench, "ungroup", &["layer:props"], &says);
+}
+
+/// A group inside a linked copy that goes as well parts from nothing.
+#[test]
+fn ungroup_of_every_group_dissolves_nested_ones_in_linked_copies() {
+    let bench = Bench::new(&rooms());
+    let before = parse(&bench.text());
+    let count = |document: &Document| -> usize {
+        document
+            .entities
+            .iter()
+            .map(|entity| entity.brushes.len())
+            .sum()
+    };
+    ok(&bench.run("ungroup", &["kind:group", "--all"]));
+    let after = parse(&bench.text());
+    assert_eq!(count(&after), count(&before));
+    assert!(
+        after
+            .entities
+            .iter()
+            .all(|entity| entity.property("_tb_type") != Some("_tb_group")
+                && entity.property("_tb_group").is_none())
+    );
 }

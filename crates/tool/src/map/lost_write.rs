@@ -4,7 +4,8 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use std::collections::HashMap;
+mod compare;
+
 use std::ffi::OsString;
 use std::fmt::Write;
 use std::fs;
@@ -12,7 +13,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::document::{Brush, Document, Face, SurfaceField};
+use compare::count_in;
+
+use super::document::Document;
 use super::index::descriptor::shell_word;
 
 /// Names the cache root in place of the user cache. The built binary honours
@@ -94,6 +97,10 @@ pub(crate) enum ObjectText {
         owner_classname: String,
         text: String,
     },
+    /// A group whose link alone changed: its `_tb_id`, and the link id it
+    /// held before. It compares by what it follows, never by the id it was
+    /// given, and an author may still move or rename it.
+    Link { group: u64, was: Option<String> },
 }
 
 /// The record file: one per map, the last write only.
@@ -233,7 +240,7 @@ pub(crate) fn lost(
                 ObjectText::Brush {
                     owner_classname, ..
                 } => Some(owner_classname.clone()),
-                ObjectText::Entity { .. } => None,
+                ObjectText::Entity { .. } | ObjectText::Link { .. } => None,
             },
         })
         .collect();
@@ -313,174 +320,4 @@ fn read(root: &Path, canonical: &Path) -> Option<Record> {
     let text = fs::read_to_string(record_path(root, canonical)).ok()?;
     let record: Record = serde_json::from_str(&text).ok()?;
     (record.version == VERSION && record.map == canonical.to_string_lossy()).then_some(record)
-}
-
-/// How many objects of `document` equal each of `objects`, or `None` when a
-/// recorded brush does not parse.
-fn count_in(document: &Document, objects: &[&ObjectText]) -> Option<Vec<usize>> {
-    let brushes: Vec<Vec<Brush>> = objects
-        .iter()
-        .map(|object| read_brushes(object))
-        .collect::<Option<_>>()?;
-    let shapes: Vec<Shape<'_>> = objects
-        .iter()
-        .zip(&brushes)
-        .map(|(object, brushes)| shape(object, brushes))
-        .collect::<Option<_>>()?;
-    Some(count(document, &shapes))
-}
-
-/// A recorded object's brush text read back into faces.
-fn read_brushes(object: &ObjectText) -> Option<Vec<Brush>> {
-    let texts: Vec<&str> = match object {
-        ObjectText::Entity { brushes, .. } => brushes.iter().map(String::as_str).collect(),
-        ObjectText::Brush { text, .. } => vec![text.as_str()],
-    };
-    texts.into_iter().map(read_brush).collect()
-}
-
-/// One brush's text, parsed inside a stand-in entity.
-fn read_brush(text: &str) -> Option<Brush> {
-    let mut wrapped = String::from("{\n");
-    wrapped.push_str(text);
-    if !text.ends_with('\n') {
-        wrapped.push('\n');
-    }
-    wrapped.push_str("}\n");
-    let mut document = Document::parse(wrapped).ok()?;
-    let mut entity = document.entities.pop()?;
-    if entity.brushes.len() != 1 || !entity.properties.is_empty() {
-        return None;
-    }
-    entity.brushes.pop()
-}
-
-/// An object in a form that compares by value and ignores order.
-enum Shape<'a> {
-    Entity {
-        keys: Vec<(&'a str, &'a str)>,
-        /// `None`: recorded without brushes, so keys decide alone.
-        brushes: Option<Vec<BrushKey<'a>>>,
-    },
-    Brush(BrushKey<'a>),
-}
-
-/// A brush as its set of faces.
-#[derive(Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-struct BrushKey<'a>(Vec<FaceKey<'a>>);
-
-/// A face by its three points and its surface, numbers by value.
-#[derive(Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-struct FaceKey<'a> {
-    points: [[u64; 3]; 3],
-    texture: &'a str,
-    fields: Vec<FieldKey<'a>>,
-}
-
-#[derive(Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-enum FieldKey<'a> {
-    Number(u64),
-    Word(&'a str),
-}
-
-fn shape<'a>(object: &'a ObjectText, brushes: &'a [Brush]) -> Option<Shape<'a>> {
-    Some(match object {
-        ObjectText::Entity { keys, .. } => Shape::Entity {
-            keys: sorted_keys(keys),
-            brushes: (!brushes.is_empty()).then(|| brush_set(brushes)),
-        },
-        ObjectText::Brush { .. } => Shape::Brush(brush_key(brushes.first()?)),
-    })
-}
-
-fn sorted_keys(properties: &[(String, String)]) -> Vec<(&str, &str)> {
-    let mut keys: Vec<(&str, &str)> = properties
-        .iter()
-        .map(|(key, value)| (key.as_str(), value.as_str()))
-        .collect();
-    keys.sort_unstable();
-    keys
-}
-
-fn brush_set(brushes: &[Brush]) -> Vec<BrushKey<'_>> {
-    let mut keys: Vec<BrushKey<'_>> = brushes.iter().map(brush_key).collect();
-    keys.sort_unstable();
-    keys
-}
-
-fn brush_key(brush: &Brush) -> BrushKey<'_> {
-    let mut faces: Vec<FaceKey<'_>> = brush.faces.iter().map(face_key).collect();
-    faces.sort_unstable();
-    faces.dedup();
-    BrushKey(faces)
-}
-
-fn face_key(face: &Face) -> FaceKey<'_> {
-    FaceKey {
-        points: face
-            .points
-            .map(|point| [number(point.x), number(point.y), number(point.z)]),
-        texture: face.surface.texture.as_str(),
-        fields: face
-            .surface
-            .fields
-            .iter()
-            .map(|field| match field {
-                SurfaceField::Number(value) => FieldKey::Number(number(*value)),
-                SurfaceField::Word(word) => FieldKey::Word(word.as_str()),
-            })
-            .collect(),
-    }
-}
-
-/// A parsed number's bits, `-0` as `0`. The parser refuses non-finite
-/// numbers, so equal bits are equal values.
-fn number(value: f64) -> u64 {
-    if value == 0.0 { 0 } else { value.to_bits() }
-}
-
-/// How many entities or brushes of `document` equal each shape.
-fn count<'a>(document: &'a Document, shapes: &[Shape<'a>]) -> Vec<usize> {
-    let mut found = vec![0; shapes.len()];
-    let mut by_keys: HashMap<&[(&str, &str)], Vec<usize>> = HashMap::new();
-    let mut by_brush: HashMap<&BrushKey<'a>, Vec<usize>> = HashMap::new();
-    for (at, shape) in shapes.iter().enumerate() {
-        match shape {
-            Shape::Entity { keys, .. } => by_keys.entry(keys.as_slice()).or_default().push(at),
-            Shape::Brush(key) => by_brush.entry(key).or_default().push(at),
-        }
-    }
-    for entity in &document.entities {
-        if !by_keys.is_empty()
-            && let Some(wanted) = by_keys.get(sorted_keys(&entity.properties).as_slice())
-        {
-            let mut held: Option<Vec<BrushKey<'a>>> = None;
-            for &at in wanted {
-                let Shape::Entity { brushes, .. } = &shapes[at] else {
-                    continue;
-                };
-                let same = match brushes {
-                    None => true,
-                    Some(recorded) => {
-                        let current: &Vec<BrushKey<'a>> =
-                            held.get_or_insert_with(|| brush_set(&entity.brushes));
-                        current == recorded
-                    }
-                };
-                if same {
-                    found[at] += 1;
-                }
-            }
-        }
-        if !by_brush.is_empty() {
-            for brush in &entity.brushes {
-                if let Some(wanted) = by_brush.get(&brush_key(brush)) {
-                    for &at in wanted {
-                        found[at] += 1;
-                    }
-                }
-            }
-        }
-    }
-    found
 }

@@ -85,9 +85,14 @@ pub(crate) fn parse(verb: &str, args: Vec<OsString>, spec: &Spec) -> Result<Args
                 let held =
                     |names: &[&'static str]| names.iter().copied().find(|&name| name == typed);
                 if let Some(name) = held(spec.valued) {
-                    let value = joined
-                        .or_else(|| args.next().and_then(|value| value.into_string().ok()))
-                        .ok_or_else(|| format!("{verb}: {name} needs a value"))?;
+                    let value = match joined {
+                        Some(value) => value,
+                        None => args
+                            .next()
+                            .and_then(|value| value.into_string().ok())
+                            .filter(|value| !value.starts_with("--"))
+                            .ok_or_else(|| needs_value(verb, name))?,
+                    };
                     parsed.valued.push((name, value));
                 } else if let Some(name) = held(spec.switches) {
                     if joined.is_some() {
@@ -110,6 +115,12 @@ pub(crate) fn parse(verb: &str, args: Vec<OsString>, spec: &Spec) -> Result<Args
         }
     }
     Ok(parsed)
+}
+
+/// `--name --dry-run` is a value left out, not a value: read as one, a dry
+/// run would write.
+fn needs_value(verb: &str, option: &str) -> String {
+    format!("{verb}: {option} needs a value; one that starts with `--` is typed `{option}=<value>`")
 }
 
 /// What is wrong with a switch typed as `--name=value`.

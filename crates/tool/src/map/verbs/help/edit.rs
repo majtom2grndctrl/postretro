@@ -99,7 +99,7 @@ pub(super) fn verb(name: &str) -> Option<String> {
             | "unlink"
     ) {
         // These verbs take no --with-refs: they rename nothing, and what they
-        // remove is brushes, which no key references.
+        // remove is brushes and groups, which no key references.
         let (head, tail) = EDIT_OPTIONS
             .split_once("  --with-refs\n")
             .expect("EDIT_OPTIONS lists --with-refs");

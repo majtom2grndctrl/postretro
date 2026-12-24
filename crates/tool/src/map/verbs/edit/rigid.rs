@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::linked::Links;
 use super::linked_sync::sync_copies;
-use super::remove::{linked_copies, outermost};
+use super::remove::{linked_copies, outermost, without_regions};
 use super::session::inside_lock;
 use super::{Session, linked_facing};
 use crate::map::document::NodeId;
@@ -125,19 +125,6 @@ pub(super) fn expand(
         .iter()
         .partition(|held| goes_within(&session.index, &work, held.object));
     [inside, outside].concat()
-}
-
-/// `selected` with each region as its entities.
-fn without_regions(index: &Index<'_>, selected: &[ObjectId]) -> Vec<ObjectId> {
-    let of = |&object: &ObjectId| match object {
-        ObjectId::Region(region) => index.meta.regions[region]
-            .entities
-            .iter()
-            .map(|&entity| ObjectId::Entity(entity))
-            .collect(),
-        _ => vec![object],
-    };
-    selected.iter().flat_map(of).collect()
 }
 
 /// Whether `object` lies inside a group that is itself in `work`: a member

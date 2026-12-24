@@ -1,7 +1,8 @@
 //! The edit verbs: `set`, `unset`, `add`, `remove`, the rigid verbs `move`,
-//! `rotate`, `mirror` and `clone`, the container verbs `group`, `layer`, `put`
-//! and `ungroup`, the face verbs `retexture`, `rename-texture`,
-//! `face set`, `face align` and `face copy`, and the geometry verbs `brush`,
+//! `rotate`, `mirror` and `clone`, the container verbs `group`, `layer`,
+//! `put`, `ungroup` and `unlink`, the face verbs `retexture`,
+//! `rename-texture`, `face set`, `face align` and `face copy`, and the
+//! geometry verbs `brush`,
 //! `push`, `clip`, `carve`, `intersect`, which make brushes and reshape them.
 //! Each opens one map and reads the project manifest above it, resolves its
 //! selection once against the file as read, runs its operations as one

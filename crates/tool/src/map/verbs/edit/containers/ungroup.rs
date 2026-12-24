@@ -5,7 +5,7 @@
 
 use super::super::group_ids::GroupIds;
 use super::super::{Map, Session};
-use super::carry::{Home, carry, entity_node_of_group, reach};
+use super::carry::{Home, carry, entity_node_of_group, not_a_group, reach};
 use super::cut::{Table, part, with_inner};
 use crate::map::verbs::args::Args;
 use crate::map::verbs::refusal::{Refusal, usage};
@@ -24,12 +24,13 @@ pub(in crate::map::verbs::edit) fn ungroup<'a>(
     let selected = session.select(&terms, args.all)?;
     let mut groups = Vec::new();
     for object in selected {
-        let ObjectId::Group(group) = object else {
-            not_a_group(&mut session, object);
-            continue;
-        };
-        reach(&mut session, object);
-        groups.push(group);
+        match object {
+            ObjectId::Group(group) => groups.push(group),
+            _ => not_a_group(&mut session, "ungroup", object),
+        }
+    }
+    for &group in &groups {
+        reach(&mut session, ObjectId::Group(group), &groups);
     }
     if !session.problems.is_empty() {
         return Ok(session);
@@ -109,17 +110,4 @@ fn cut_inner_links(session: &mut Session<'_>, text: &str, dissolved: &[usize]) {
         }
     }
     table.write(session, &read);
-}
-
-fn not_a_group(session: &mut Session<'_>, object: ObjectId) {
-    let around = session.index.view.enclosing_groups(object).next();
-    let way = around.map_or(String::new(), |around| {
-        let around = session.describe(ObjectId::Group(around));
-        format!("; {around} is the group that holds it")
-    });
-    let problem = format!(
-        "ungroup takes groups, and {} is not one{way}",
-        session.describe(object)
-    );
-    session.problems.push(problem);
 }

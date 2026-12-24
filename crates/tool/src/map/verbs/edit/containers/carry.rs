@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use super::super::add::{self, last_child};
-use super::super::remove::{group_entities, outermost};
+use super::super::remove::{group_entities, outermost, without_regions};
 use super::super::{Session, entity_node};
 use crate::map::blocked::Blocked;
 use crate::map::document::NodeId;
@@ -40,10 +40,11 @@ pub(super) fn gather(
     selected: &[ObjectId],
 ) -> Vec<ObjectId> {
     let mut taken = Vec::new();
-    for object in outermost(&session.index, selected) {
+    let selected = without_regions(&session.index, selected);
+    for object in outermost(&session.index, &selected) {
         let named = session.describe(object);
         let view = &session.index.view;
-        let wholes = match object {
+        let whole = match object {
             ObjectId::Worldspawn => {
                 session.problems.push(format!(
                     "worldspawn stays where it is; {verb} takes its brushes by descriptor"
@@ -75,31 +76,39 @@ pub(super) fn gather(
                         );
                         session.notes.notes.push(note);
                     }
-                    vec![whole]
+                    whole
                 }
-                Owner::World => vec![object],
+                Owner::World => object,
             },
-            ObjectId::Region(region) => session.index.meta.regions[region]
-                .entities
-                .iter()
-                .map(|&entity| ObjectId::Entity(entity))
-                .collect(),
-            ObjectId::Entity(_) | ObjectId::Group(_) => vec![object],
+            ObjectId::Entity(_) | ObjectId::Group(_) | ObjectId::Region(_) => object,
         };
-        for whole in wholes {
-            if !taken.contains(&whole) {
-                reach(session, whole);
-                taken.push(whole);
-            }
+        if !taken.contains(&whole) {
+            reach(session, whole, &[]);
+            taken.push(whole);
         }
     }
     taken
 }
 
+/// Say that `verb` takes groups and `object` is none.
+pub(super) fn not_a_group(session: &mut Session<'_>, verb: &str, object: ObjectId) {
+    let around = session.index.view.enclosing_groups(object).next();
+    let way = around.map_or(String::new(), |around| {
+        let around = session.describe(ObjectId::Group(around));
+        format!("; {around} is the group that holds it")
+    });
+    let problem = format!(
+        "{verb} takes groups, and {} is not one{way}",
+        session.describe(object)
+    );
+    session.problems.push(problem);
+}
+
 /// Test that the run may take `object` from its container: it sits in no
-/// linked copy but itself, and in no locked region.
-pub(super) fn reach(session: &mut Session<'_>, object: ObjectId) {
-    if let Some((copy, link)) = copy_around(session, object) {
+/// linked copy but itself and those the run dissolves, and in no locked
+/// region.
+pub(super) fn reach(session: &mut Session<'_>, object: ObjectId, dissolved: &[usize]) {
+    if let Some((copy, link)) = copy_around(session, object, dissolved) {
         let blocked = Blocked::InsideInstance {
             object: session.describe(object),
             copy,
@@ -118,13 +127,18 @@ pub(super) fn reach(session: &mut Session<'_>, object: ObjectId) {
     }
 }
 
-/// The outermost linked copy around `object`, itself excluded, and its link
-/// id. The outermost, since only a copy inside no other goes whole.
-fn copy_around(session: &Session<'_>, object: ObjectId) -> Option<(String, String)> {
+/// The outermost linked copy around `object`, itself and `dissolved`
+/// excluded, and its link id. The outermost, since only a copy inside no
+/// other goes whole.
+fn copy_around(
+    session: &Session<'_>,
+    object: ObjectId,
+    dissolved: &[usize],
+) -> Option<(String, String)> {
     let view = &session.index.view;
     let copy = view
         .enclosing_groups(object)
-        .filter(|&group| session.links.is_instance(group))
+        .filter(|&group| session.links.is_instance(group) && !dissolved.contains(&group))
         .last()?;
     named_copy(session, copy)
 }
@@ -148,7 +162,7 @@ pub(super) fn target(
         return Ok(Some(into));
     };
     let named = session.describe(ObjectId::Group(group));
-    let around = copy_around(session, ObjectId::Group(group)).or_else(|| {
+    let around = copy_around(session, ObjectId::Group(group), &[]).or_else(|| {
         let itself = session.links.is_instance(group);
         itself.then(|| named_copy(session, group)).flatten()
     });
@@ -306,24 +320,27 @@ fn settle(session: &mut Session<'_>, object: ObjectId, home: Home) -> Result<(),
 /// group around it that held nothing else, as TrenchBroom does.
 pub(super) fn remove_emptied(session: &mut Session<'_>, moves: &[(ObjectId, Home)]) {
     let view = &session.index.view;
+    let homes: HashMap<ObjectId, Home> = moves.iter().copied().collect();
+    // The container each object is in once `moves` is done, as read; `None`
+    // for one in a group this run made.
+    let now = |object: ObjectId| match homes.get(&object) {
+        Some(Home::Made { .. }) => None,
+        Some(&Home::Read(container)) => Some(container),
+        None => view.container_of(object),
+    };
     let mut held = vec![0usize; view.groups.len()];
-    let mut count = |container: Container| {
-        if let Container::Group(group) = container {
+    let mut count = |container: Option<Container>| {
+        if let Some(Container::Group(group)) = container {
             held[group] += 1;
         }
     };
-    view.entities.iter().for_each(|held| count(held.container));
-    view.groups.iter().for_each(|held| count(held.parent));
-    view.brushes
-        .iter()
-        .filter(|held| held.owner == Owner::World)
-        .for_each(|held| count(held.container));
-    for (at, &(_, home)) in moves.iter().enumerate() {
-        match home {
-            Home::Read(container) => count(container),
-            Home::Made { parent, .. } if at == 0 => count(parent),
-            Home::Made { .. } => {}
-        }
+    (0..view.entities.len()).for_each(|entity| count(now(ObjectId::Entity(entity))));
+    (0..view.groups.len()).for_each(|group| count(now(ObjectId::Group(group))));
+    (0..view.brushes.len())
+        .filter(|&brush| view.brushes[brush].owner == Owner::World)
+        .for_each(|brush| count(now(ObjectId::Brush(brush))));
+    if let Some(&(_, Home::Made { parent, .. })) = moves.first() {
+        count(Some(parent));
     }
     let mut left: Vec<Container> = moves
         .iter()
@@ -331,12 +348,18 @@ pub(super) fn remove_emptied(session: &mut Session<'_>, moves: &[(ObjectId, Home
         .collect();
     let mut emptied = Vec::new();
     while let Some(container) = left.pop() {
-        if let Container::Group(group) = container {
-            held[group] -= 1;
-            if held[group] == 0 {
-                emptied.push(group);
-                left.push(view.groups[group].parent);
+        let Container::Group(group) = container else {
+            continue;
+        };
+        if held[group] > 0 || emptied.contains(&group) {
+            continue;
+        }
+        emptied.push(group);
+        if let Some(around) = now(ObjectId::Group(group)) {
+            if let Container::Group(around) = around {
+                held[around] -= 1;
             }
+            left.push(around);
         }
     }
     for group in emptied {

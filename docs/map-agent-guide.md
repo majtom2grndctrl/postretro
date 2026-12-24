@@ -103,7 +103,7 @@ A selection is one or more terms, each one shell word. A descriptor names object
 | `kind:<entity\|brush\|face\|group\|layer>` | objects of that kind (`entity` excludes `worldspawn`) |
 | `key:<k>` · `key:<k>=<glob>` | entities holding the key, or a matching value |
 | `texture:<glob>` | brushes holding a matching face; with `kind:face` or `normal:`, the faces themselves |
-| `normal:<+x\|-x\|+y\|-y\|+z\|-z>` | faces whose outward normal is that axis, with no `kind:face` beside it; a sloped face matches none |
+| `normal:<+x\|-x\|+y\|-y\|+z\|-z>` | faces whose outward normal is that axis; it needs no `kind:face`, and a sloped face matches none |
 | `group:<name glob>` · `layer:<name glob>` | the matching groups or layers themselves |
 | `link:<id>` | the groups on that link id, each instance once |
 | `members:<name glob>` | what a matching group or layer holds, at any depth, nested groups included; inside a group scope, of groups only those within the scope count, not the scope or its ancestors |
@@ -113,11 +113,11 @@ A selection is one or more terms, each one shell word. A descriptor names object
 
 Globs take `*` (any run) and `?` (one character), case-sensitive, against the whole value. A descriptor takes no glob: `label:hall_1` names one exact label, and `'key:label=hall_*'` selects every label that starts `hall_`. A term's value may not be empty: `label:`, `name:`, `region:`, `in:` and the rest alone are malformed, exit 2. Faces are selected only by a face descriptor, `kind:face` or `normal:`.
 
-**Groups and what they hold.** `group:booth` is the booth group, to clone, move or remove whole. `members:booth` is what stands in it. So `group:booth class:light` matches nothing, since a group is no light, and the message names `members:booth`. Alone, `in:` and `bounds:` match no group or layer, so `remove in:hall` takes the members in the hall, never a group that reaches outside it. Beside `group:`, `layer:`, `link:`, `kind:group` or `kind:layer` they match one that holds a matching object: `group:booth in:arrival_hall` is every booth with something in the hall, one that reaches outside it included.
+**Groups and what they hold.** `group:booth` is the booth group, to clone, move or remove whole. `members:booth` is what stands in it. So `group:booth class:light` matches nothing, since a group is no light, and the message names `members:booth`; for `'group#212' class:light` it names `'group#212/class:light'`. Alone, `in:` and `bounds:` match no group or layer, so `remove in:hall` takes the members in the hall, never a group that reaches outside it. Beside `group:`, `layer:`, `link:`, `kind:group` or `kind:layer` they match one that holds a matching object: `group:booth in:arrival_hall` is every booth with something in the hall, one that reaches outside it included.
 
 **Faces by direction.** A face selection by region or bounds takes every side of each brush in it. `normal:` keeps one: `in:arrival_hall normal:+z` is the top of each brush in the hall, and no side. Use it to `push` or `retexture` floors, or with `-z` ceilings, alone.
 
-**Regions and notes.** A `map_region` names the space its brushes enclose; an object is in it when its solid overlaps a region brush with positive volume, so a point on a region's face counts. Regions may overlap and nest, and an object lists every region it is in. Worldspawn is never in a region. A group or layer is matched through its members, and only [beside a term that selects groups or layers](#selecting). A region with `locked 1` is the author's alone: `show` and `ls` report it. A `map_note` carries text; `notes` lists it with its surroundings.
+**Regions and notes.** A `map_region` names the space its brushes enclose; an object is in it when its solid overlaps a region brush with positive volume, so a point on a region's face counts. Regions may overlap and nest, and an object lists every region it is in. Worldspawn is never in a region. A group or layer is matched through its members, and only [beside one of five terms](#selecting), never beside its own descriptor. A region with `locked 1` is the author's alone: `show` and `ls` report it. A `map_note` carries text; `notes` lists it with its surroundings.
 
 ## What changed
 
@@ -132,6 +132,7 @@ Globs take `*` (any run) and `?` (one character), case-sensitive, against the wh
 | `owner` | A brush now belongs to another entity. |
 | `container` | Now in another group or layer. |
 | `renamed` | A group or layer's name changed. |
+| `link` | A group now shares its link id with other groups than before. `from` and `to` are the two ids; `followed` and `follows` count the other groups that shared the old id and share the new one, so `follows: 0` means it has no link of its own. An id TrenchBroom only renewed does not report. |
 | `readdressed` | The object did not itself change, but its descriptor did, because something around it changed. The new descriptor is the one to use. |
 
 What pairs with nothing is removed or added. Some edits read as removed plus added instead of changed:
@@ -204,11 +205,12 @@ Look at `hall.png`: the whole hall, its lights numbered. The render's `objects` 
 
 ## Starting a map
 
-`new` writes an empty map for your project's TrenchBroom game. The commands below make a sealed room with a spawn, a light and a pillar, then build on the map with the edit verbs the next sections cover, in order.
+`new` writes an empty map for your project's TrenchBroom game. The commands below make a sealed room with a spawn, a light and a pillar. The next sections cover the verbs that build on it.
 
 ```sh
 postretro map new maps/foundry.map                                                              # exit 0
 postretro map brush room maps/foundry.map 0,0,0..512,512,192 --wall 16 --texture concrete/wall_03   # exit 0
+postretro map brush box maps/foundry.map 128,128,0..160,160,192 --texture concrete/wall_03       # exit 0
 postretro map add maps/foundry.map player_spawn --origin 64,64,32                               # exit 0
 postretro map add maps/foundry.map light --origin 256,256,144 light=300 _falloff_range=512      # exit 0
 postretro map new maps/foundry.map                                                              # exit 1

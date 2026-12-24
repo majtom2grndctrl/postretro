@@ -203,6 +203,7 @@ fn new_takes_one_map_name_in_a_folder_that_exists() {
         ("maps/hall", &[][..], "ends in `.map`"),
         ("maps/hall.MAP", &[], "ends in `.map`"),
         ("maps", &[], "ends in `.map`"),
+        ("maps/hall.map/", &["--dry-run"], "ends in `.map`"),
         ("maps/hall.map", &["maps/door.map"], "takes one file"),
         (
             "maps/hall.map",

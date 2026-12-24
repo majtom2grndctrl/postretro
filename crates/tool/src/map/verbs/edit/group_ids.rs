@@ -10,7 +10,8 @@ use super::copies::{Kind, Member};
 use crate::map::document::{Document, NodeId};
 use crate::map::view::containers::{GROUP_KEY, ID_KEY, LAYER_KEY, LINK_KEY, parse_id};
 
-/// The ids TrenchBroom gives the groups it duplicates (`WorldNode.cpp`
+/// The ids a run gives new groups and layers, new links, and copies: those
+/// TrenchBroom gives the groups it duplicates (`WorldNode.cpp`
 /// `doDescendantWasAdded`, `LinkedGroupUtils.cpp`
 /// `copyAndSetLinkIdsBeforeAddingNodes`).
 pub(super) struct GroupIds {

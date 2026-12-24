@@ -1011,8 +1011,9 @@ export type ImpactEvent = {
   override: (self: ImpactEvent, filter: ImpactEventOverrideFilter, build: (Impact) -> {EffectOrGroup}) -> ImpactEvent,
 }
 
---- Passive renderer-owned template data returned through ModManifest only.
+--- A cubic easing curve: how a passive presentation template rises, or how a glow follows visual heat.
 export type PresentationEasing = "linear" | "easeIn" | "easeOut" | "easeInOut"
+--- Passive renderer-owned template data returned through ModManifest only.
 --- `motion.rise` and `spawnScatter.radius` are device pixels, not world metres.
 export type PresentationTemplate = {
   id: string,

@@ -95,11 +95,14 @@ fn evaluate_uncharged(
                 fraction_or(heat.map(|heat| heat.fraction), 0.0),
             ),
         },
-        UnchargedGlow::ByVisualHeat { cold, hot, .. } => blend(
-            *cold,
-            *hot,
-            fraction_or(weapon.heat.map(|heat| heat.fraction), 0.0),
-        ),
+        UnchargedGlow::ByVisualHeat {
+            cold,
+            hot,
+            visual_heat,
+        } => {
+            let fraction = fraction_or(weapon.heat.map(|heat| heat.fraction), 0.0);
+            blend(*cold, *hot, visual_heat.easing.ease(fraction))
+        }
         UnchargedGlow::ByCell { empty, full } => {
             blend(*empty, *full, fraction_or(weapon.cell, 1.0))
         }

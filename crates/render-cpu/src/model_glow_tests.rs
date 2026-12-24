@@ -3,7 +3,7 @@
 // See: context/lib/rendering_pipeline.md §7.8 (Photosensitivity limiter), §9
 
 use super::*;
-use postretro_entities::VisualHeat;
+use postretro_entities::{PresentationEasing, VisualHeat};
 use postretro_level_format::emissive::EMISSIVE_VALUE_CEILING;
 
 const COLD: GlowLevel = GlowLevel {
@@ -51,6 +51,7 @@ fn by_visual_heat() -> WeaponGlowDescriptor {
             hot_at: 8.0,
             cool_per_second: 1.0,
             cool_delay_ms: 0.0,
+            easing: PresentationEasing::Linear,
         },
     }
     .into()
@@ -123,6 +124,32 @@ fn a_weapon_state_blends_strength_and_color_linearly() {
 
 // `overheated` plays while the latch holds, whatever the fraction; without
 // it, or with the latch off at a full fraction, the blend goes on.
+// The curves the presentation pool raises its numbers by.
+#[test]
+fn visual_heat_blends_along_its_easing() {
+    for (easing, quarter, half) in [
+        (PresentationEasing::Linear, 0.25, 0.5),
+        (PresentationEasing::EaseIn, 0.015_625, 0.125),
+        (PresentationEasing::EaseOut, 0.578_125, 0.875),
+        (PresentationEasing::EaseInOut, 0.0625, 0.5),
+    ] {
+        let mut glow = by_visual_heat();
+        let UnchargedGlow::ByVisualHeat { visual_heat, .. } = &mut glow.uncharged else {
+            panic!("visual heat");
+        };
+        visual_heat.easing = easing;
+        for (fraction, shown) in [(0.0, 0.0), (0.25, quarter), (0.5, half), (1.0, 1.0)] {
+            assert_eq!(easing.ease(fraction), shown, "{easing:?} at {fraction}");
+            assert_eq!(
+                read(&glow, heat(fraction, false)),
+                blend(COLD, HOT, shown),
+                "{easing:?} at {fraction}"
+            );
+        }
+        assert_eq!(read(&glow, WeaponGlowReading::default()), COLD);
+    }
+}
+
 #[test]
 fn the_overheat_latch_alone_plays_the_overheated_glow() {
     let alarmed = by_heat(Some(GlowDescriptor::Steady(ALARM)));

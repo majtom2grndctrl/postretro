@@ -1,5 +1,6 @@
 // Tests: `glow.byCharge` whose `idle` is itself a glow, in both runtimes.
 
+use postretro_foundation::PresentationEasing;
 use postretro_foundation::data_descriptors::VisualHeat;
 
 use super::*;
@@ -66,6 +67,7 @@ fn a_charge_builds_on_every_other_weapon_glow_alike() {
                     hot_at: 100.0,
                     cool_per_second: 67.0,
                     cool_delay_ms: 250.0,
+                    easing: PresentationEasing::Linear,
                 },
             },
         ),

@@ -6,7 +6,9 @@ use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::light::LightComponent;
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::components::weapon::WeaponComponent;
-use postretro_foundation::{ProjectileBodyVisual, ProjectileDescriptor, UnchargedGlow, VisualHeat};
+use postretro_foundation::{
+    PresentationEasing, ProjectileBodyVisual, ProjectileDescriptor, UnchargedGlow, VisualHeat,
+};
 use postretro_render_cpu::emissive_flash::EmissiveFlashSource;
 
 use super::FrameShots;
@@ -80,7 +82,6 @@ fn the_dev_rocket_keeps_its_old_pulse_within_the_flash_limit() {
         let transitions = worst_transitions_at(&shown, dt);
         assert!(transitions <= 6, "{hz} Hz: {transitions} transitions");
         let (asked, shown) = (swing(&asked), swing(&shown));
-        println!("rocket at {hz} Hz: swing {asked:.3} asked for, {shown:.3} shown");
         assert!(shown > 0.6, "{hz} Hz: flattened to {shown} of {asked}");
     }
 }
@@ -170,6 +171,7 @@ fn every_dev_rifle_warms_as_the_reference_rifle_does() {
                         hot_at: 100.0,
                         cool_per_second: 67.0,
                         cool_delay_ms: 250.0,
+                        easing: PresentationEasing::Linear,
                     },
                 }
                 .into()
@@ -194,12 +196,9 @@ pub(super) fn weapon_source(weapon: &str, gltf: &str) -> EmissiveFlashSource {
         .unwrap()
         .to_rgba8();
     let mean = mean_glow_color(map.as_raw(), &build_srgb_to_linear_lut());
-    println!(
-        "{} glow map: strength {strength}, mean {mean:?}",
-        weapon.display()
-    );
     EmissiveFlashSource::new(strength as f32, mean)
 }
+
 // Automatic fire at the rifle's 110 ms, eight shots, then let go.
 #[test]
 fn the_dev_rifle_warms_and_fades_within_the_flash_limit() {
@@ -259,12 +258,8 @@ fn the_dev_rifle_warms_and_fades_within_the_flash_limit() {
         let (warm_up, fade) = (gap(0.0, split), gap(split, f64::MAX));
         let late = full(&shown) - full(&asked);
         let steps: Vec<f32> = shown.iter().map(|(_, strength)| *strength).collect();
-        println!(
-            "rifle at {hz} Hz: up to {warm_up:.3} behind while warming, full {:.0} ms late, \
-             {fade:.4} off while fading, {} transitions",
-            late * 1000.0,
-            worst_transitions_at(&steps, dt)
-        );
+        let transitions = worst_transitions_at(&steps, dt);
+        assert!(transitions <= 6, "{hz} Hz: {transitions} transitions");
         // Its blue glow is judged dim, so a shot's step takes two frames at
         // 240 Hz and one at the slower rates.
         assert!(warm_up < 0.05, "{hz} Hz: {warm_up} behind");

@@ -13,8 +13,8 @@ fn shown(stage: &mut Stage) -> f32 {
     stage.glow.first_person().unwrap().strength()
 }
 
-// The host names a slot, not a weapon, and its tuning arrives ahead of its
-// samples: the new weapon reads the old one's until they catch up.
+// The host names a slot, not a weapon. Here its tuning lands before its samples,
+// so the ones held are still the old weapon's.
 #[test]
 fn a_weapon_that_takes_a_slot_never_shows_or_keeps_the_last_ones_samples() {
     for emptied in [false, true] {

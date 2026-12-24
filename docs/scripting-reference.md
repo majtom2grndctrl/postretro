@@ -2523,6 +2523,7 @@ local sentryGlow = glow.pulse({ min = 0.4, max = 1, periodMs = 2000 })
 | `playCount` | whole number, at least `1` | Leave it out to loop. |
 | `heatPerShot`, `hotAt`, `coolPerSecond` of `visualHeat` | finite, above `0` | |
 | `coolDelayMs` of `visualHeat` | finite, at least `0` | Defaults to `0`. |
+| `easing` of `visualHeat` | `"linear"`, `"easeIn"`, `"easeOut"` or `"easeInOut"` | Defaults to `"linear"`. |
 | `color` | three channels, each in `[0, 1]` | Defaults to white. |
 
 A key that a builder, a level or `visualHeat` does not list fails the load.
@@ -2616,6 +2617,9 @@ glow = glow.byHeat({
 - **Heat falls by `coolPerSecond`** once `coolDelayMs` has passed since the last
   shot, in hand or put away. If the delay is shorter than the time between shots,
   the glow dips between them.
+- **`easing` shapes the blend.** With `"easeOut"` the first shots add the most
+  brightness; with `"easeIn"` the last do. Cooling follows the same curve back, so
+  an `"easeOut"` glow stays bright at first, then drops quickly.
 - **It is only for show.** It never overheats the weapon or stops a shot, and
   scripts and the HUD cannot read it. The load fails if it sits beside
   `overheated`, or on a weapon that has a `heat` resource.

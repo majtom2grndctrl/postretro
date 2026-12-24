@@ -1,6 +1,7 @@
 // Tests: `glow.byHeat` on the visual heat a weapon states for itself, in both
 // runtimes.
 
+use postretro_foundation::PresentationEasing;
 use postretro_foundation::data_descriptors::VisualHeat;
 
 use super::*;
@@ -31,10 +32,15 @@ fn visual_heat_parses_alike_on_a_weapon_without_a_heat_resource() {
         hot_at: 100.0,
         cool_per_second: 67.0,
         cool_delay_ms: 250.0,
+        easing: PresentationEasing::Linear,
     };
     let undelayed = VisualHeat {
         cool_delay_ms: 0.0,
         ..rifle
+    };
+    let eased = |easing| VisualHeat {
+        easing,
+        ..undelayed
     };
     let with_delay = heated(&format!("{COOLING}, coolDelayMs: 250"));
     for (fields, expected) in [
@@ -44,6 +50,23 @@ fn visual_heat_parses_alike_on_a_weapon_without_a_heat_resource() {
         (heated(COOLING), undelayed),
         (heated(&format!("{COOLING}, coolDelayMs: 0")), undelayed),
         (heated(&format!("{COOLING}, coolDelayMs: null")), undelayed),
+        (heated(&format!("{COOLING}, easing: null")), undelayed),
+        (
+            heated(&format!(r#"{COOLING}, easing: "linear""#)),
+            undelayed,
+        ),
+        (
+            heated(&format!(r#"{COOLING}, easing: "easeIn""#)),
+            eased(PresentationEasing::EaseIn),
+        ),
+        (
+            heated(&format!(r#"{COOLING}, easing: "easeOut""#)),
+            eased(PresentationEasing::EaseOut),
+        ),
+        (
+            heated(&format!(r#"{COOLING}, easing: "easeInOut""#)),
+            eased(PresentationEasing::EaseInOut),
+        ),
         // One shot reaches full.
         (
             heated("heatPerShot: 500, hotAt: 100, coolPerSecond: 67"),
@@ -147,8 +170,14 @@ fn a_bad_visual_heat_is_refused_by_its_path() {
     }
     refuses(
         &heated(&format!("{COOLING}, overheatAt: 100")),
-        "`@.visualHeat.overheatAt` is not a visual heat field; expected heatPerShot, hotAt, coolPerSecond or coolDelayMs",
+        "`@.visualHeat.overheatAt` is not a visual heat field; expected heatPerShot, hotAt, coolPerSecond, coolDelayMs or easing",
     );
+    for easing in [r#""easeout""#, r#""cubic""#, "3", "true", "{}"] {
+        refuses(
+            &heated(&format!("{COOLING}, easing: {easing}")),
+            "`@.visualHeat.easing` must be linear, easeIn, easeOut or easeInOut",
+        );
+    }
     refuses(&heated(""), "`@.visualHeat.heatPerShot` is required");
     refuses(
         &format!("glow: glow.byHeat({{ {LEVELS}, visualHeat: true }})"),

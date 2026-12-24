@@ -4,6 +4,8 @@
 
 use std::sync::Arc;
 
+use crate::PresentationEasing;
+
 /// Linear RGB, each channel in `[0, 1]`, multiplied into the material's own
 /// `extras.emissive` colour.
 pub type GlowColor = [f32; 3];
@@ -75,6 +77,9 @@ pub struct VisualHeat {
     pub cool_per_second: f32,
     /// How long after the last shot cooling starts.
     pub cool_delay_ms: f32,
+    /// Shapes heat ÷ `hot_at` into how far the glow stands from `cold` to
+    /// `hot`, warming and cooling alike.
+    pub easing: PresentationEasing,
 }
 
 /// A weapon's glow. One that follows the weapon's own state exists only here:

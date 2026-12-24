@@ -2,13 +2,27 @@
 // or the visual heat it states for itself.
 // See: context/lib/scripting.md §7
 
+use postretro_foundation::PresentationEasing;
 use postretro_foundation::data_descriptors::{UnchargedGlow, VisualHeat};
 
 use super::super::DescriptorError;
 use super::super::strict_block::{Fields, Range, RawValue, invalid};
 use super::{glow_from_value, level, one_of, open_form, positive, required};
 
-const VISUAL_HEAT_FIELDS: [&str; 4] = ["heatPerShot", "hotAt", "coolPerSecond", "coolDelayMs"];
+const VISUAL_HEAT_FIELDS: [&str; 5] = [
+    "heatPerShot",
+    "hotAt",
+    "coolPerSecond",
+    "coolDelayMs",
+    "easing",
+];
+/// As the `PresentationEasing` script type spells them.
+const EASINGS: [(&str, PresentationEasing); 4] = [
+    ("linear", PresentationEasing::Linear),
+    ("easeIn", PresentationEasing::EaseIn),
+    ("easeOut", PresentationEasing::EaseOut),
+    ("easeInOut", PresentationEasing::EaseInOut),
+];
 
 pub(super) fn by_heat(value: RawValue, path: &str) -> Result<UnchargedGlow, DescriptorError> {
     let authored = ["cold", "hot", "overheated", "visualHeat"];
@@ -54,5 +68,23 @@ fn visual_heat(value: RawValue, path: String) -> Result<VisualHeat, DescriptorEr
         cool_delay_ms: heat
             .number("coolDelayMs", Range::non_negative())?
             .unwrap_or(0.0) as f32,
+        easing: easing(&mut heat)?,
     })
+}
+
+/// Absent, the glow follows heat evenly.
+fn easing(heat: &mut Fields) -> Result<PresentationEasing, DescriptorError> {
+    let Some((value, path)) = heat.take("easing") else {
+        return Ok(PresentationEasing::Linear);
+    };
+    EASINGS
+        .into_iter()
+        .find(|(name, _)| matches!(&value, RawValue::Text(text) if text == name))
+        .map(|(_, easing)| easing)
+        .ok_or_else(|| {
+            invalid(format!(
+                "`{path}` must be {}",
+                one_of(&EASINGS.map(|(name, _)| name))
+            ))
+        })
 }

@@ -13,7 +13,7 @@ use postretro_entities::{
     AiCue, AiEmission, Emitter, EntityId, EntityTypeDescriptor, MeshDescriptor, WeaponEmission,
 };
 use postretro_foundation::{
-    ActivationLane, BehaviorGraphDescriptor, ShotId, UnchargedGlow, VisualHeat,
+    ActivationLane, BehaviorGraphDescriptor, PresentationEasing, ShotId, UnchargedGlow, VisualHeat,
 };
 
 use super::glow_test_fixtures::*;
@@ -25,6 +25,7 @@ pub(super) const RIFLE: VisualHeat = VisualHeat {
     hot_at: 100.0,
     cool_per_second: 67.0,
     cool_delay_ms: 250.0,
+    easing: PresentationEasing::Linear,
 };
 const SHOT_GAP: f64 = 0.11;
 

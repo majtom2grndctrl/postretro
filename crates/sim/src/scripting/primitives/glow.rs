@@ -116,6 +116,7 @@ fn register_heat(registry: &mut PrimitiveRegistry) {
         .field("hotAt", "f32", "The heat that shows `hot`, and the most the weapon holds. Finite, above 0.")
         .field("coolPerSecond", "f32", "Heat lost each second while cooling, in hand or put away. Finite, above 0.")
         .field("coolDelayMs?", "f32", "Milliseconds after the last shot before cooling starts. Defaults to 0. Finite, at least 0.")
+        .field("easing?", "PresentationEasing", "How the glow follows heat from `cold` to `hot`, warming and cooling alike. `easeOut` gains most of its brightness from the first shots, `easeIn` from the last. Defaults to `linear`.")
         .finish();
     registry
         .register_type("ResourceHeatGlow")

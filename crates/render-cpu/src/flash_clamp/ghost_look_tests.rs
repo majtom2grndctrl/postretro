@@ -829,6 +829,7 @@ fn a_ghosts_fade_into_saturated_red_counts_over_budget() {
     let paler = slots_after_fading_as([0.7, 0.15, 0.15]);
     assert_eq!(slots_after_fading_as([1.0, 0.0, 0.0]), paler + 1);
 }
+
 /// Each component's share of the spread from the darkest component to the
 /// brightest: what scaling and mixing toward white both keep.
 fn hue_shares(rgb: [f32; 3]) -> [f32; 3] {

@@ -802,6 +802,8 @@ declare module "postretro" {
     coolPerSecond: number;
     /** Milliseconds after the last shot before cooling starts. Defaults to 0. Finite, at least 0. */
     coolDelayMs?: number;
+    /** How the glow follows heat from `cold` to `hot`, warming and cooling alike. `easeOut` gains most of its brightness from the first shots, `easeIn` from the last. Defaults to `linear`. */
+    easing?: PresentationEasing;
   };
 
   /** `glow.byHeat` options for a weapon with a `heat` resource, whose heat the glow follows. Unknown keys reject content. */
@@ -3663,7 +3665,7 @@ declare module "postretro" {
     restoreOnReturn?: boolean;
     background?: TreeBackground;
   };
-  /** Motion easing used by passive world-anchored presentation templates. */
+  /** A cubic easing curve: how a passive world-anchored presentation template rises, or how a glow follows visual heat. */
   export type PresentationEasing = "linear" | "easeIn" | "easeOut" | "easeInOut";
   /** VM-free passive template resolved by the impact and renderer registries. `motion.rise` and `spawnScatter.radius` are device pixels, not world metres. */
   export type PresentationTemplate = {

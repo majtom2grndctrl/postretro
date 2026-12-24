@@ -13,9 +13,11 @@ type CellSamples = (Sample<Option<f32>>, Sample<Option<f32>>);
 
 /// On a connected client, the weapons its pawn's slots last held.
 ///
-/// The host's samples name a slot, not a weapon, and arrive apart from the
-/// tuning that replaces the weapon there. So the ones held when a weapon takes
-/// another's slot are the other's, until the host sends any that differ.
+/// The host's samples name a slot, not a weapon, and nothing orders them against
+/// the tuning that replaces the weapon there. The ones held when a weapon takes
+/// another's slot are taken for the other's, until the host sends any that
+/// differ. That is a limit: where the new weapon's own land before its tuning,
+/// its glow shows rest until they change.
 #[derive(Debug, Default)]
 pub(super) struct SlotSamples([Slot; WIELDABLE_SLOT_CAPACITY]);
 

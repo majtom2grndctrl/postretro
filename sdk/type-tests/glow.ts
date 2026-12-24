@@ -28,6 +28,8 @@ const noDelay: WeaponGlow = glow.byHeat({
   hot: { strength: 1 },
   visualHeat: { heatPerShot: 10, hotAt: 100, coolPerSecond: 50 },
 });
+const eased: WeaponGlow[] = (["linear", "easeIn", "easeOut", "easeInOut"] as const).map((easing) =>
+  glow.byHeat({ cold: { strength: 0 }, hot: { strength: 1 }, visualHeat: { heatPerShot: 1, hotAt: 8, coolPerSecond: 1, easing } }));
 const byCharge: WeaponGlow = glow.byCharge({ idle: { strength: 0.5 }, full: { strength: 3, color: [0, 1, 1] } });
 const byCell: WeaponGlow = glow.byCell({ empty: { strength: 0 }, full: { strength: 1 } });
 // A charge builds on a level, or on any weapon glow but another charge.
@@ -67,6 +69,8 @@ glow.byHeat({ cold: { strength: 0 }, hot: { strength: 1 }, overheated: steady, v
 glow.byHeat({ cold: { strength: 0 }, hot: { strength: 1 }, visualHeat: { heatPerShot: 1, hotAt: 8 } });
 // @ts-expect-error Visual heat spells its ceiling `hotAt`; `overheatAt` is the resource's.
 glow.byHeat({ cold: { strength: 0 }, hot: { strength: 1 }, visualHeat: { heatPerShot: 1, hotAt: 8, coolPerSecond: 1, overheatAt: 8 } });
+// @ts-expect-error Visual heat takes one of the engine's named curves.
+glow.byHeat({ cold: { strength: 0 }, hot: { strength: 1 }, visualHeat: { heatPerShot: 1, hotAt: 8, coolPerSecond: 1, easing: "cubic" } });
 // @ts-expect-error A mesh follows no weapon, so it holds no visual heat either.
 const visualHeatOnMesh: Pick<MeshDescriptor, "glow"> = { glow: byVisualHeat };
 // @ts-expect-error A state-driven level is only a strength and a colour.
@@ -87,4 +91,4 @@ glow.steady({ strength: 1, color: [1, 1] });
 const unsampled: Glow = { kind: "pulse", min: 0, max: 1, periodMs: 100 };
 // @ts-expect-error `followGlow` replaced `flicker`.
 const oldFlicker: ProjectileLight = { color: [1, 1, 1], intensity: 1, falloffRange: 1, flicker: true };
-void [mesh, state, weapons, charges, visual, entity, heatOnMesh, visualHeatOnMesh, chargeOnState, cellOnBody, glowOnSprite, unsampled, oldFlicker];
+void [mesh, state, weapons, eased, charges, visual, entity, heatOnMesh, visualHeatOnMesh, chargeOnState, cellOnBody, glowOnSprite, unsampled, oldFlicker];

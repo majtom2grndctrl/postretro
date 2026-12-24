@@ -4,8 +4,8 @@
 use super::*;
 use postretro_foundation::{
     AttackModeDescriptor, FalloffKind, GLOW_WHITE, GlowDescriptor, GlowLevel, HeatResource,
-    ProjectileBodyVisual, ProjectileDescriptor, ProjectileLight, ProjectileVisual, UnchargedGlow,
-    VisualHeat,
+    PresentationEasing, ProjectileBodyVisual, ProjectileDescriptor, ProjectileLight,
+    ProjectileVisual, UnchargedGlow, VisualHeat,
 };
 
 fn level(strength: f32) -> GlowLevel {
@@ -222,6 +222,7 @@ fn a_state_driven_glow_never_costs_a_client_the_hosts_row() {
                 hot_at: 100.0,
                 cool_per_second: 20.0,
                 cool_delay_ms: 0.0,
+                easing: PresentationEasing::EaseOut,
             },
         }
         .into(),

@@ -32,7 +32,7 @@
     restoreOnReturn?: boolean;
     background?: TreeBackground;
   };
-  /** Motion easing used by passive world-anchored presentation templates. */
+  /** A cubic easing curve: how a passive world-anchored presentation template rises, or how a glow follows visual heat. */
   export type PresentationEasing = "linear" | "easeIn" | "easeOut" | "easeInOut";
   /** VM-free passive template resolved by the impact and renderer registries. `motion.rise` and `spawnScatter.radius` are device pixels, not world metres. */
   export type PresentationTemplate = {

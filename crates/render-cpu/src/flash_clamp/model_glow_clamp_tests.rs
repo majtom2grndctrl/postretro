@@ -745,39 +745,44 @@ fn a_red_glow_refused_over_budget_stays_refused_as_it_dims() {
 // shows after all. Counted as the flash it is, it leaves less room for the next.
 #[test]
 fn a_red_too_short_of_a_channel_to_pale_is_counted() {
-    let lamp = |strength| Lamp {
-        strength,
-        mean: [1.0, 0.4, 0.05],
-    };
-    let steady = Strobe {
-        lamp: lamp(17.0),
-        fps: 240.0,
-        strengths: [0.7241379; 2],
-        hz: 7.9602103,
-        tints: [RED, [0.02, 0.05, 1.0]],
-        tint_hz: 7.9602103,
-        slides: true,
-        followed: false,
-    };
-    let swapping = Strobe {
-        lamp: lamp(8.0),
-        fps: 60.0,
-        strengths: [0.48139334, 0.9089768],
-        hz: 9.730033,
-        tints: [[0.02, 1.0, 0.05], RED],
-        tint_hz: 9.730033,
-        ..steady
-    };
-    for strobe in [steady, swapping] {
-        let shown = strobe.run(&mut ModelGlowClamp::default(), 2.5);
-        let worst = strobe.worst(&shown);
-        assert!(
-            worst.iter().all(|&count| count <= 6),
-            "{strobe:?}: {worst:?}"
-        );
+    const RED: [f32; 3] = [1.0, 0.0, 0.0];
+    const CYAN: [f32; 3] = [0.2, 1.0, 1.0];
+    // `nearly` shows each lamp just short of saturated red.
+    for (mean, nearly, pales) in [
+        ([1.0, 0.4, 0.05], [1.0, 0.6, 1.0], false),
+        (WHITE, [1.0, 0.15, 0.15], true),
+    ] {
+        // So far past white that only the redness swings.
+        let lamp = Lamp {
+            strength: 17.0,
+            mean,
+        };
+        let on = frame(DT, true);
+        let mut clamp = ModelGlowClamp::default();
+        let mut show = |color| {
+            let asked = GlowLevel {
+                strength: 1.0,
+                color,
+            };
+            assert_eq!(lamp.shows(asked), 1.0, "{color:?}");
+            let glow = step(&mut clamp, Some(&on), lamp.source(), Some(asked)).unwrap();
+            let counted = clamp.glows.clamp(&NPC).unwrap().body.counted();
+            (lamp.redness(glow.color()), counted)
+        };
+        show(CYAN);
+        for flash in 1..=3 {
+            show(RED);
+            assert_eq!(show(CYAN).1, 2 * flash, "{mean:?}");
+        }
+        let (red, counted) = show(nearly);
+        assert!(red > 0.6 && red < RED_SATURATED, "{mean:?}: {red}");
+        assert_eq!(counted, 6, "{mean:?}: short of saturated red");
+
+        let (red, counted) = show(RED);
+        assert_eq!(red < RED_SATURATED, pales, "{mean:?}: shows {red}");
+        assert_eq!(counted, if pales { 6 } else { 7 }, "{mean:?}");
     }
 }
-
 // A hold ends with its strobe: held steady at either tint, the glow comes back
 // to exactly what it asks.
 #[test]

@@ -3,7 +3,9 @@
 // See: context/lib/testing_guide.md
 
 use postretro_entities::components::weapon::WeaponComponent;
-use postretro_foundation::{ActivationInput, ActivationRelease, UnchargedGlow, VisualHeat};
+use postretro_foundation::{
+    ActivationInput, ActivationRelease, PresentationEasing, UnchargedGlow, VisualHeat,
+};
 
 use super::FrameShots;
 use super::dev_content_tests::{dev_mod, weapon_source};
@@ -13,6 +15,8 @@ use super::visual_heat_tests::shot;
 const PLASMA: &str = "reference_plasma_bolt";
 /// The primary's recovery.
 const BOLT_GAP: f64 = 0.13;
+/// Bolts in a full cell.
+const FULL_BURST: u32 = 20;
 /// The secondary's full charge, in seconds and in fixed ticks.
 const CHARGE_S: f64 = 2.0;
 const CHARGE_TICKS: u32 = 120;
@@ -22,7 +26,7 @@ const EPSILON: f64 = 1e-9;
 
 #[derive(Clone, Copy)]
 struct Frame {
-    /// Since the first bolt, or since the charge began if none was fired.
+    /// Since the first bolt would be fired.
     at: f64,
     /// Since the last shot, the charged one included.
     since_shot: Option<f64>,
@@ -30,9 +34,9 @@ struct Frame {
     shown: f32,
 }
 
-/// Fire `bolts` bolts, hold a charge from when the next would fall due until it
-/// is full, let go, and watch the vents cool.
-fn play(hz: u32, limited: bool, bolts: u32) -> Vec<Frame> {
+/// Fire `bolts` bolts. With `charges`, hold a charge from when the next would
+/// fall due until it is full, and let go. Then watch the vents cool.
+fn play(hz: u32, limited: bool, bolts: u32, charges: bool) -> Vec<Frame> {
     let mut stage = dev_mod();
     stage.enabled = limited;
     stage.dt = 1.0 / f64::from(hz);
@@ -53,7 +57,9 @@ fn play(hz: u32, limited: bool, bolts: u32) -> Vec<Frame> {
 
     let begun = stage.time;
     let charge_at = f64::from(bolts) * BOLT_GAP;
-    let (mut fired, mut ticks, mut last_shot) = (0, 0, None);
+    // One past the last tick, no charge is ever begun.
+    let mut ticks = if charges { 0 } else { CHARGE_TICKS + 2 };
+    let (mut fired, mut last_shot) = (0, None);
     let mut frames = vec![];
     while stage.time < begun + charge_at + CHARGE_S + 1.0 {
         let at = stage.time - begun;
@@ -109,10 +115,11 @@ fn the_dev_plasma_charges_from_the_heat_its_bolts_leave() {
             cold: level(0.0),
             hot: level(0.7),
             visual_heat: VisualHeat {
-                heat_per_shot: 12.5,
+                heat_per_shot: 3.125,
                 hot_at: 100.0,
-                cool_per_second: 67.0,
+                cool_per_second: 42.0,
                 cool_delay_ms: 250.0,
+                easing: PresentationEasing::EaseOut,
             },
         }
     );
@@ -123,92 +130,140 @@ fn the_dev_plasma_charges_from_the_heat_its_bolts_leave() {
     }
 }
 
-// Eight bolts reach 0.7. The charge then blends from the heat left at each
-// moment to full, so a warm gun's vents rise, dip as the heat runs out under a
-// young charge, and climb. The shot it fires leaves one bolt's heat.
+/// The vents' level at `heat`, a fraction of `hotAt`: a cubic ease-out to 0.7.
+fn vents(heat: f64) -> f64 {
+    0.7 * (1.0 - (1.0 - heat).powi(3))
+}
+
+#[track_caller]
+fn near(actual: f32, expected: f64, what: &str) {
+    assert!(
+        (f64::from(actual) - expected).abs() < 1e-3,
+        "{what}: {actual} != {expected}"
+    );
+}
+
+/// The first frame at or past `at`.
+fn level_at(frames: &[Frame], at: f64) -> f32 {
+    let frame = frames.iter().find(|frame| frame.at >= at - EPSILON);
+    frame.expect("a frame so late").shown
+}
+
+// Every frame, of a tap, a short burst and a full cell, with and without a
+// charge after it, follows the heat the shots left and the charge held over it.
 #[test]
-fn the_dev_plasma_warms_climbs_from_there_and_cools() {
-    let near = |actual: f32, expected: f64, what: &str| {
-        assert!(
-            (f64::from(actual) - expected).abs() < 1e-4,
-            "{what}: {actual} != {expected}"
-        );
-    };
-    let cooled = |heat: f64, since: f64| (heat - 0.67 * (since - 0.25).max(0.0)).max(0.0);
-    for bolts in [0_u32, 8] {
-        let frames = play(60, false, bolts);
-        let charge_at = f64::from(bolts) * BOLT_GAP;
-        let released = frames
-            .iter()
-            .position(|frame| frame.charge.is_none() && frame.at > charge_at + 1.0)
-            .unwrap();
+fn the_dev_plasma_follows_its_shots_and_its_charge() {
+    let cooled = |heat: f64, since: f64| (heat - 0.42 * (since - 0.25).max(0.0)).max(0.0);
+    for (bolts, charges) in [
+        (0, true),
+        (8, false),
+        (8, true),
+        (FULL_BURST, false),
+        (FULL_BURST, true),
+    ] {
+        let frames = play(60, false, bolts, charges);
         let mut warmth: f64 = 0.0;
         for (index, frame) in frames.iter().enumerate() {
             if frame.since_shot == Some(0.0) {
                 let before = index
                     .checked_sub(1)
                     .and_then(|before| Some(cooled(warmth, frames[before].since_shot? + DT)));
-                warmth = (before.unwrap_or(0.0) + 0.125).min(1.0);
+                warmth = before.unwrap_or(0.0) + 0.031_25;
             }
-            let heat = 0.7 * cooled(warmth, frame.since_shot.unwrap_or(0.0));
+            let idle = vents(cooled(warmth, frame.since_shot.unwrap_or(0.0)));
             let charge = f64::from(frame.charge.unwrap_or(0.0));
             near(
                 frame.shown,
-                heat * (1.0 - charge) + charge,
-                &format!("{bolts} bolts at {:.3}", frame.at),
+                idle * (1.0 - charge) + charge,
+                &format!("{bolts} bolts, charge {charges}, at {:.3}", frame.at),
             );
         }
+    }
+}
 
-        let held = frames.iter().find(|frame| frame.charge.is_some());
-        let warm = if bolts == 0 { 0.0 } else { 0.7 };
-        near(held.unwrap().shown, warm, "as the charge begins");
-        near(frames[released - 1].shown, 1.0, "at full charge");
-        near(frames[released].shown, 0.7 * 0.125, "as it fires");
-        near(frames.last().unwrap().shown, 0.0, "cooled");
+#[test]
+fn the_dev_plasma_builds_slowly_over_a_whole_cell_and_fades() {
+    let frames = play(60, false, FULL_BURST, false);
+    let after = |bolts: u32| level_at(&frames, f64::from(bolts - 1) * BOLT_GAP);
+    near(after(5), 0.280, "after 5 bolts");
+    near(after(8), 0.405, "after 8 bolts");
+    near(after(20), 0.663, "after 20 bolts");
+    let last_shot = 19.0 * BOLT_GAP;
+    near(level_at(&frames, last_shot + 0.25), 0.663, "before cooling");
+    assert!(level_at(&frames, last_shot + 1.65) > 0.0, "still fading");
+    assert_eq!(level_at(&frames, last_shot + 1.8), 0.0, "faded");
+}
+
+// The heat goes on cooling under a charge. After a short burst the vents dim a
+// little while the charge is young; after a full cell they hold near 0.7, then
+// climb. The shot leaves one bolt's heat, however warm the charge began.
+#[test]
+fn the_dev_plasma_charges_from_cold_and_from_warm() {
+    for (bolts, begins, early, half_way) in [
+        (0, 0.0, 0.25, 0.5),
+        (8, 0.405, 0.378, 0.5),
+        (FULL_BURST, 0.663, 0.698, 0.709),
+    ] {
+        let frames = play(60, false, bolts, true);
+        let what = |moment: &str| format!("after {bolts} bolts, {moment}");
+        let charge_at = f64::from(bolts) * BOLT_GAP;
+        let held = |frame: &&Frame| frame.charge.is_some();
+        let begun = frames.iter().find(held).unwrap();
+        near(begun.shown, begins, &what("as the charge begins"));
+        let at_charge = |least: f32| {
+            let reached = |frame: &&Frame| frame.charge.is_some_and(|charge| charge >= least);
+            frames.iter().find(reached).unwrap().shown
+        };
+        near(at_charge(0.25), early, &what("a quarter charged"));
+        near(at_charge(0.5), half_way, &what("half charged"));
+        let released = frames.iter().rposition(|frame| frame.charge.is_some());
+        let released = released.unwrap() + 1;
+        assert!(frames[released].at > charge_at + CHARGE_S);
+        near(frames[released - 1].shown, 1.0, &what("at full charge"));
+        near(frames[released].shown, 0.0636, &what("as it fires"));
+        assert_eq!(frames.last().unwrap().shown, 0.0, "{}", what("cooled"));
     }
 }
 
 #[test]
 fn the_dev_plasma_glows_within_the_flash_limit() {
     for hz in [30_u32, 60, 144, 240] {
-        for bolts in [0_u32, 8] {
-            let (asked, shown) = (play(hz, false, bolts), play(hz, true, bolts));
-            let charge_at = f64::from(bolts) * BOLT_GAP;
-            let release_at = charge_at + CHARGE_S;
+        for (bolts, charges) in [
+            (0, true),
+            (8, true),
+            (FULL_BURST, false),
+            (FULL_BURST, true),
+        ] {
+            let asked = play(hz, false, bolts, charges);
+            let shown = play(hz, true, bolts, charges);
+            let bolts_end = f64::from(bolts) * BOLT_GAP;
+            let release_at = bolts_end + if charges { CHARGE_S } else { 0.0 };
+            let dt = 1.0 / f64::from(hz);
+            // The most the limiter holds back, and for how long.
             let gap = |from: f64, to: f64| {
-                asked
+                let off = asked
                     .iter()
                     .zip(&shown)
                     .filter(|(asked, _)| (from..to).contains(&asked.at))
-                    .map(|(asked, shown)| (asked.shown - shown.shown).abs())
-                    .fold(0.0, f32::max)
+                    .map(|(asked, shown)| (asked.shown - shown.shown).abs());
+                let late = off.clone().filter(|&off| off > 1e-3).count() as f64 * dt;
+                (off.fold(0.0, f32::max), late)
             };
-            let dt = 1.0 / f64::from(hz);
-            let (warm_up, charging) = (gap(0.0, charge_at), gap(charge_at, release_at));
-            let release = gap(release_at, f64::MAX);
-            // How long after the release what shows meets what is asked for.
-            let behind = asked
-                .iter()
-                .zip(&shown)
-                .filter(|(asked, shown)| {
-                    asked.at >= release_at && (asked.shown - shown.shown).abs() > 1e-3
-                })
-                .count() as f64
-                * dt;
+            let (warming, charging) = (gap(0.0, bolts_end), gap(bolts_end, release_at));
+            let after = gap(release_at, f64::MAX);
             let steps: Vec<f32> = shown.iter().map(|frame| frame.shown).collect();
             let transitions = worst_transitions_at(&steps, dt);
-            println!(
-                "plasma at {hz} Hz after {bolts} bolts: behind by {warm_up:.4} warming, \
-                 {charging:.4} charging, {release:.4} on release for {:.0} ms, {transitions} \
-                 transitions",
-                behind * 1000.0
-            );
-            assert!(transitions <= 6, "{hz} Hz: {transitions} transitions");
-            // Bolts and charge show as asked, near enough. Only the release, a
-            // fall no limited glow may make at once, visibly takes its time.
-            assert!(warm_up < 0.08, "{hz} Hz: {warm_up} behind while warming");
-            assert!(charging < 1e-3, "{hz} Hz: {charging} behind while charging");
-            assert!(behind < 0.25, "{hz} Hz: {behind} s to follow the release");
+            let what = format!("{hz} Hz, {bolts} bolts, charge {charges}");
+            assert!(transitions <= 6, "{what}: {transitions} transitions");
+            // Only the release visibly takes its time: a fall no limited glow
+            // may make at once.
+            assert!(warming.0 < 0.06, "{what}: {warming:?} while warming");
+            assert!(charging.0 < 1e-3, "{what}: {charging:?} while charging");
+            if charges {
+                assert!(after.1 < 0.25, "{what}: {after:?} after the release");
+            } else {
+                assert!(after.0 < 1e-3, "{what}: {after:?} while fading");
+            }
         }
     }
 }

@@ -1429,7 +1429,9 @@ pub(crate) mod tests {
 
     #[test]
     fn digest_ignores_the_visual_heat_a_weapon_shows() {
-        use postretro_foundation::{GLOW_WHITE, GlowLevel, UnchargedGlow, VisualHeat};
+        use postretro_foundation::{
+            GLOW_WHITE, GlowLevel, PresentationEasing, UnchargedGlow, VisualHeat,
+        };
         let level = |strength| GlowLevel {
             strength,
             color: GLOW_WHITE,
@@ -1448,6 +1450,7 @@ pub(crate) mod tests {
                         hot_at: 100.0,
                         cool_per_second: 67.0,
                         cool_delay_ms: 250.0,
+                        easing: PresentationEasing::EaseOut,
                     },
                 }
                 .into()

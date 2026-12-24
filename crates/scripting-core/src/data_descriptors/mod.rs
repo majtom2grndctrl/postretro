@@ -72,6 +72,7 @@ mod fluids;
 mod fonts;
 mod ghost_flag;
 mod ghost_styles;
+mod glow_block;
 mod input_block;
 mod life_states;
 mod loading_manifest;
@@ -97,6 +98,7 @@ mod js {
     pub mod audio_profile;
     pub mod entity;
     mod equipment;
+    mod glow;
     pub mod input_block;
     pub mod loading_manifest;
     pub mod manifest;
@@ -119,6 +121,7 @@ mod lua {
     mod behavior;
     pub mod entity;
     mod equipment;
+    mod glow;
     pub mod input_block;
     pub mod loading_manifest;
     pub mod manifest;
@@ -157,6 +160,7 @@ pub(crate) use fonts::*;
 pub use fonts::{drain_fonts_js, drain_fonts_lua};
 pub(crate) use ghost_flag::*;
 pub use ghost_styles::{drain_ghost_styles_js, drain_ghost_styles_lua};
+pub(crate) use glow_block::*;
 pub(crate) use life_states::*;
 pub(crate) use movement_sounds::*;
 pub use player_events::{PlayerEventSite, drain_player_events_js, drain_player_events_lua};
@@ -183,7 +187,7 @@ pub use postretro_entities::data_descriptors::{
 };
 pub use postretro_foundation::data_descriptors::LightDescriptor;
 pub use postretro_foundation::data_descriptors::types::{
-    behavior::*, combat::*, fluid::*, font::*, ghost_style::*, knockback::*, manifest::*,
+    behavior::*, combat::*, fluid::*, font::*, ghost_style::*, glow::*, knockback::*, manifest::*,
     movement::*, text_shadow::*, viewmodel_motion::*,
 };
 

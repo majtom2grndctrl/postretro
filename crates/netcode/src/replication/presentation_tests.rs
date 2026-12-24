@@ -76,6 +76,7 @@ fn light() -> LightComponent {
             direction: Some(vec![Vec3Lit([0.0, -1.0, 0.0])]),
             radius: None,
         }),
+        follow_glow: false,
     }
 }
 fn fog() -> FogVolumeComponent {

@@ -877,6 +877,7 @@ fn hot_reload_beside_load_installs_reloaded_models() {
         default_state: None,
         locomotion: None,
         mounts: None,
+        glow: None,
     });
     // The mod's descriptors before the reload.
     script_ctx(&app)
@@ -1069,6 +1070,7 @@ fn commit_miss_reuses_released_level_model() {
         default_state: None,
         locomotion: None,
         mounts: None,
+        glow: None,
     });
     // The mod's descriptors before the reload.
     script_ctx(&app)

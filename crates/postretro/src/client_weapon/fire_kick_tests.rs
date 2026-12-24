@@ -1,6 +1,7 @@
 // Tests: which of a connected client's shots the first-person fire kick counts.
 // See: context/lib/networking.md §Combat authority
 
+use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
 use postretro_entities::{Emitter, WeaponEmission};
 use postretro_net::wire::{ActivationOutcome as O, NetworkId, WireActivationToken};
 
@@ -8,12 +9,39 @@ use super::*;
 use crate::netcode::weapon_cues::{ObserverWeaponCueDelivery, WeaponCueKind};
 use crate::viewmodel::motion::signals::shots_by;
 
-/// What one frame's weapon pass emits, and the shots it kicks for.
+/// [`presented_catchup_app`], its weapon named as a composed inventory's is.
+fn armed_app(projectile: bool) -> crate::App {
+    let app = presented_catchup_app(projectile);
+    let ctx = app.session.as_ref().unwrap().scripting.script_ctx.clone();
+    let mut registry = ctx.registry.borrow_mut();
+    let pawn = crate::followed_player_pawn(&registry).unwrap();
+    let weapon = registry
+        .get_component::<Inventory>(pawn)
+        .unwrap()
+        .wieldables[0]
+        .unwrap();
+    registry
+        .set_component(
+            weapon,
+            DescriptorProvenance {
+                canonical_name: "rifle".to_owned(),
+                owned_components: Default::default(),
+                map_overrides: Default::default(),
+                spawn_path: DescriptorSpawnPath::DefaultWeapon,
+            },
+        )
+        .unwrap();
+    app
+}
+
+/// What one frame's weapon pass emits, and the shots it kicks for, which a glow
+/// that warms with each shot counts alike.
 fn frame(app: &mut crate::App) -> (Vec<WeaponEmission>, u32) {
     let aim = app.presented_aim_pose(0.0);
     let mut emissions = Vec::new();
     app.run_client_fire_path_post_loop(0.0, 0.0, aim, &mut emissions);
     let shots = shots_by(pawn(app), &emissions);
+    assert_eq!(crate::model_glow::shots_of(pawn(app), &emissions), shots);
     (emissions, shots)
 }
 
@@ -54,7 +82,7 @@ fn client_predicted_shots_each_kick_once_whatever_the_host_answers() {
                 recovery_ticks: 0,
             }],
         ] {
-            let mut app = presented_catchup_app(projectile);
+            let mut app = armed_app(projectile);
             let (emissions, shots) = frame(&mut app);
             assert_eq!(shots, 3, "a burst that all fell due in one frame");
             assert_eq!(emitted(&emissions, "activate"), 3, "as many as it sounds");
@@ -85,7 +113,7 @@ fn client_dry_and_silent_pulls_kick_nothing() {
         (weapon::ClientPullPresentation::DryFire, 3),
         (weapon::ClientPullPresentation::Silent, 0),
     ] {
-        let mut app = presented_catchup_app(false);
+        let mut app = armed_app(false);
         for queued in &mut app.client_weapon.due {
             queued.presentation = presentation;
         }
@@ -97,7 +125,7 @@ fn client_dry_and_silent_pulls_kick_nothing() {
 
 #[test]
 fn a_remote_players_shot_on_a_client_kicks_nothing() {
-    let mut app = presented_catchup_app(false);
+    let mut app = armed_app(false);
     app.client_weapon.due.clear();
     let id = EntityId::from_raw(900);
     app.observer_weapon_cues = vec![ObserverWeaponCueDelivery {

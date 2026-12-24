@@ -19,6 +19,9 @@ export { runtime } from "./runtime";
 export type { Activation, ActivationShotOptions, ActivationShotScale } from "./activation";
 export { activation } from "./activation";
 
+export type { FlickerGlowOptions, GlowBuilders, PulseGlowOptions } from "./glow";
+export { glow } from "./glow";
+
 export type { BrainInputs, CandidateInputs } from "./brain";
 export { carries, wields, attackTurnFree, attackTurnHeld, brain, candidate, defense, hasStatus, state } from "./brain";
 

@@ -1032,6 +1032,19 @@ impl ClientReplication {
         self.local_pawn = Some(network_id);
     }
 
+    /// Map `entity_id` as the display copy of a remote entity of `class`, the
+    /// tag its record carries, without a snapshot. For other crates' tests.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn map_remote_entity_for_test(
+        &mut self,
+        network_id: NetworkId,
+        entity_id: EntityId,
+        class: &str,
+    ) {
+        self.insert_mapping(network_id, entity_id);
+        self.cache_remote_entity_class(network_id, class);
+    }
+
     /// Resolve a client-local entity to the host-assigned `NetworkId`, if this
     /// entity is currently mapped by replication.
     pub fn network_id_for_entity(&self, entity_id: EntityId) -> Option<NetworkId> {
@@ -1148,6 +1161,21 @@ impl ClientReplication {
                     super::descriptor_class::decode_replicated_descriptor_class(class),
                 ))
             })
+    }
+
+    /// The replicated class `entity` was materialized from, as
+    /// [`Self::remote_entities_by_class`] pairs them, for a reader that already
+    /// holds the entity. `None` for one this client does not map.
+    pub fn remote_class_of(
+        &self,
+        entity: EntityId,
+    ) -> Option<super::descriptor_class::ReplicatedDescriptorClass<'_>> {
+        let class = self
+            .remote_entity_classes
+            .get(&self.network_id_for_entity(entity)?)?;
+        Some(super::descriptor_class::decode_replicated_descriptor_class(
+            class,
+        ))
     }
 
     /// Entity ids that should be drawn as remote debug markers. The local predicted
@@ -3233,6 +3261,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: None,
+            glow: None,
         };
         let mut states = HashMap::new();
         states.insert("idle".to_string(), unresolved("Idle"));
@@ -3258,6 +3287,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(clip_index),
+            glow: None,
         };
         let mut states = HashMap::new();
         states.insert("idle".to_string(), state("idle", None, 0));
@@ -4572,6 +4602,11 @@ mod tests {
         ];
         expected.sort_by_key(|(id, _)| *id);
         assert_eq!(classes, expected);
+        for (id, class) in classes {
+            assert_eq!(client.remote_class_of(id), Some(class));
+        }
+        let local = registry.spawn(Transform::default());
+        assert_eq!(client.remote_class_of(local), None);
         assert_eq!(client.remote_entity_class(NetworkId(7)), Some("player"));
         assert_eq!(client.remote_entity_class(NetworkId(8)), Some("imp"));
     }

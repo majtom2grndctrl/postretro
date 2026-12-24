@@ -67,6 +67,8 @@ mod load_pool;
 use postretro_physics::kinematic_mover;
 use postretro_sim::mover_commands;
 mod mod_digest;
+// Every declared model glow, resolved and limited once a frame.
+mod model_glow;
 // The core count every engine thread pool sizes from; tests emulate fewer.
 mod parallelism;
 use postretro_physics::movement;
@@ -11834,6 +11836,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: None,
+            glow: None,
         };
         let mut states = HashMap::new();
         states.insert("idle".to_string(), unresolved("idle_clip"));
@@ -11850,6 +11853,7 @@ mod tests {
             attachments: Vec::new(),
             pose_inputs: None,
             body_frame: Default::default(),
+            glow: None,
         };
         registry
             .set_component(id, unresolved_mesh.clone())
@@ -12137,6 +12141,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: None,
+            glow: None,
         };
         let mut states = HashMap::new();
         states.insert("idle".to_string(), unresolved("Idle", true));
@@ -12166,6 +12171,7 @@ mod tests {
                 default_state: Some("idle".to_string()),
                 locomotion: None,
                 mounts: None,
+                glow: None,
             }),
             health: None,
             behavior: None,

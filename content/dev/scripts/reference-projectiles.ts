@@ -1,4 +1,4 @@
-import { activation, defineEntity, defineWeaponPlacement } from "postretro";
+import { activation, defineEntity, defineWeaponPlacement, glow } from "postretro";
 import { explosive, plasma } from "./damage-types";
 
 const PLASMA_RIFLE_MODEL = "models/cyberpunk_weapons/rpg/model.gltf";
@@ -13,6 +13,18 @@ const plasmaRiflePlacement = defineWeaponPlacement({
 const rocketLauncherPlacement = defineWeaponPlacement({
   positionFromCenter: { right: 0.4, up: -0.45, forward: 0.75 },
   rotation: { yaw: -4, pitch: 1, roll: -2 },
+});
+
+// The exhaust's uneven throb: 3 and 7 swells a second over a one-second loop.
+// The last sample repeats the first, so the loop has no seam.
+const ROCKET_EXHAUST_INTERVALS = 95;
+const rocketExhaust = glow.curve({
+  periodMs: 1000,
+  strength: Array.from({ length: ROCKET_EXHAUST_INTERVALS + 1 }, (_, i) => {
+    const t = (i % ROCKET_EXHAUST_INTERVALS) / ROCKET_EXHAUST_INTERVALS;
+    const turn = Math.PI * 2 * t;
+    return 0.55 + 0.33 * Math.sin(3 * turn) + 0.12 * Math.sin(7 * turn + 0.8);
+  }),
 });
 
 // Reference projectile weapons use their matching Cyberpunk Guns models for
@@ -45,6 +57,18 @@ export const referencePlasmaBoltEntity = defineEntity({
       resolution: "projectile",
       viewmodel: PLASMA_RIFLE_MODEL,
       placement: plasmaRiflePlacement,
+      // The top vents. Bolts warm them slowly at first: a fifth of the way after
+      // eight, full at fourteen of the cell's twenty. They hold for half a
+      // second, then fade over three. A held charge brings them from wherever
+      // they stand to brighter than firing can.
+      glow: glow.byCharge({
+        idle: glow.byHeat({
+          cold: { strength: 0 },
+          hot: { strength: 1.0 },
+          visualHeat: { heatPerShot: 7.5, hotAt: 100, coolPerSecond: 33, coolDelayMs: 500, easing: "easeIn" },
+        }),
+        full: { strength: 1.33 },
+      }),
       muzzleOffset: [0.0, 0.372, -0.984],
       // The reference cell weapon: twenty bolts from a full cell, then a dry
       // fire. Charge refills after a brief pause in fire, and keeps refilling
@@ -106,7 +130,7 @@ export const referenceRocketEntity = defineEntity({
         kind: "ammo",
         type: "rockets",
         magazine: 4,
-        reserve: 20,
+        reserve: 400,
         reloadMs: 2500,
         reloadStyle: "magazine",
       },
@@ -118,12 +142,13 @@ export const referenceRocketEntity = defineEntity({
         // (maps/ghost-links.map). The plasma bolt does not.
         ghost: true,
         visual: {
-          body: { kind: "model", model: ROCKET_MODEL },
+          body: { kind: "model", model: ROCKET_MODEL, glow: rocketExhaust },
           light: {
             color: [0.94386, 0.79851, 0.47873],
             intensity: 1.5,
             falloffRange: 12.0,
-            flicker: true,
+            // Throbs with the exhaust.
+            followGlow: true,
           },
           // A larger warm shockwave expands as it fades.
           impactLight: {
@@ -136,13 +161,14 @@ export const referenceRocketEntity = defineEntity({
             sprite: "smoke_puff/smoke_puff_00.png",
             rate: 60.0,
             lifetime: 1.75,
-            spread: 0.55,
-            velocity: [0.3, 0.15, 0.08],
+            spread: 1.75,
+            velocity: [0.8, 0.4, 0.2],
             buoyancy: 0.03,
             drag: 1.0,
-            // Keep fresh puffs small around the rocket. Older smoke expands behind it.
-            sizeOverLifetime: [0.12, 0.24, 0.38, 1.5, 2.5],
-            opacityOverLifetime: [0.24, 0.3, 0.0],
+            // Small as it leaves the rocket, most of the way to full size a
+            // quarter of a second later, then a slow swell as it fades.
+            sizeOverLifetime: [0.33, 1.6, 2.0, 2.2, 2.3, 2.4, 2.45, 2.5],
+            opacityOverLifetime: [0.9, 0.3, 0.0],
             color: [0.9, 0.9, 0.9],
             spinRate: -1.5,
           },

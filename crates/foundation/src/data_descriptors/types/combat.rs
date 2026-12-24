@@ -2,6 +2,7 @@
 // See: context/lib/scripting.md
 
 mod attack_mode;
+mod glow;
 mod health;
 mod projectile_attack;
 mod projectile_validation;
@@ -21,8 +22,9 @@ use serde::{Deserialize, Serialize};
 use crate::data_descriptors::types::light::FalloffKind;
 use crate::data_descriptors::types::weapon_resource::{CellResource, HeatResource};
 use crate::data_descriptors::{
-    DescriptorError, KnockbackDescriptor, SplashKnockbackDescriptor, ViewmodelMotionDescriptor,
-    is_portable_content_relative_asset_path, validate_ascii_identifier, validate_sound_key,
+    DescriptorError, GlowDescriptor, KnockbackDescriptor, SplashKnockbackDescriptor,
+    ViewmodelMotionDescriptor, WeaponGlowDescriptor, is_portable_content_relative_asset_path,
+    validate_ascii_identifier, validate_sound_key,
 };
 
 /// The longest a weapon's lower or raise may take, authored or declared.
@@ -118,9 +120,11 @@ pub struct ProjectileLight {
     /// Distance-attenuation model. Defaults to [`FalloffKind::Linear`].
     #[serde(default = "default_projectile_light_falloff_model")]
     pub falloff_model: FalloffKind,
-    /// Opt into the same brightness pulse as flickering model emission.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub flicker: bool,
+    /// Multiply `intensity` by the strength the body's glow presents each
+    /// frame. Legal only beside a `model` body with a glow. Each peer reads it
+    /// from its own descriptor, so it is never serialized.
+    #[serde(skip)]
+    pub follow_glow: bool,
 }
 
 /// Descriptor-owned transient point light spawned at a projectile contact.
@@ -175,6 +179,10 @@ pub enum ProjectileBodyVisual {
     },
     Model {
         model: String,
+        /// What the model's glowing materials do. Each peer reads it from its
+        /// own descriptor, so it is never serialized.
+        #[serde(skip)]
+        glow: Option<GlowDescriptor>,
     },
 }
 
@@ -494,6 +502,11 @@ pub struct WeaponDescriptor {
     /// tuning payload never carries it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub viewmodel_motion: Option<ViewmodelMotionDescriptor>,
+    /// What the weapon model's glowing materials do, held, mounted or lying in
+    /// the world. Each peer reads it from its own descriptor, so it is never
+    /// serialized; the script readers set it after deserializing the rest.
+    #[serde(skip)]
+    pub glow: Option<WeaponGlowDescriptor>,
     /// Optional model-local projectile origin in metres. This composes through
     /// the resolved steady first-person placement at fire time.
     #[serde(default)]
@@ -731,6 +744,7 @@ mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -936,6 +950,7 @@ mod tests {
             ("body.model", |projectile| {
                 projectile.visual.body = ProjectileBodyVisual::Model {
                     model: "C:/outside.gltf".to_string(),
+                    glow: None,
                 };
             }),
             ("trail.sprite", |projectile| {
@@ -1215,6 +1230,7 @@ mod tests {
             .expect("projectile is present");
         projectile.visual.body = ProjectileBodyVisual::Model {
             model: "models/projectiles/rocket.gltf".to_string(),
+            glow: None,
         };
         projectile.visual.trail = Some(ProjectileTrailVisual {
             buoyancy: -1.0,

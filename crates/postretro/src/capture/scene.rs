@@ -99,6 +99,10 @@ pub(crate) struct CaptureScene {
     /// hand the renderer at that phase, its author ramp applied. Movers not
     /// named rest at their seeded pose with no travel state, as before.
     pub(crate) force_movers: Option<Vec<ForcedMover>>,
+    /// Capture-only glow every placed prop declares, and the time to show it
+    /// at. Capture runs no scripts, so this stands in for a `glow`. Omitted
+    /// leaves every model's glow as its materials author it.
+    pub(crate) model_glow: Option<super::model_glow::CaptureModelGlow>,
 }
 
 /// One mover a capture scene holds at a travel fraction.
@@ -323,6 +327,8 @@ pub(crate) enum SceneError {
     NonFiniteReflectionThickness,
     #[error("invalid capture scene: reflection_march thickness must be at least 0, got {value}")]
     ReflectionThicknessNegative { value: f32 },
+    #[error("invalid capture scene: model_glow {0}")]
+    InvalidModelGlow(&'static str),
     #[error("invalid capture scene: planar_reflection {0}")]
     InvalidPlanarReflection(&'static str),
     #[error("invalid capture scene: ghost_styles[{index}].{field} {requirement}, got {got}")]
@@ -456,6 +462,9 @@ fn validate_scene(scene: &CaptureScene) -> Result<(), SceneError> {
         planar
             .validate()
             .map_err(SceneError::InvalidPlanarReflection)?;
+    }
+    if let Some(glow) = &scene.model_glow {
+        glow.validate().map_err(SceneError::InvalidModelGlow)?;
     }
     if let Some(styles) = &scene.ghost_styles {
         validate_ghost_styles(styles)?;
@@ -1063,6 +1072,7 @@ mod tests {
             ghost_styles: None,
             ghost_transparency: None,
             force_movers: None,
+            model_glow: None,
         };
         assert!(matches!(
             validate_scene(&scene),

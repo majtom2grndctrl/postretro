@@ -38,6 +38,7 @@ fn state(clip: &str, looping: bool) -> AnimationState {
         playback_rate: None,
         // Unresolved, as on a client: the pose resolves the clip by name.
         clip_index: None,
+        glow: None,
     }
 }
 

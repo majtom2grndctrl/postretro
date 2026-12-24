@@ -55,9 +55,28 @@ someone holding the previous version's bundle takes.
    draws. List its `texture` in `uiImages`, or the panel gets a magenta rim, and
    replace any negative `slice` value, which is now refused. Remove a `border`
    you do not want drawn. See "Framed panels" in `docs/scripting-reference.md`.
+9. **Replace a player's `ground.maxSlope` with `movement.slopes`.** A leftover
+   `maxSlope` fails load. Delete it to take the default: full speed to 50°,
+   standing still at 69° and slipping by 70°. To keep a hard limit, say at 45°,
+   write `slopes: { climbAngle: 45, falloff: [{ degreesPast: 0, speedScale: 1 }] }`.
+   See "Slopes" in `docs/scripting-reference.md`.
+10. **Move an enemy's `behavior.knockback` to `movement.knockback`.** The same
+    values go in a `movement` block beside `behavior`. The old place fails load.
+    See "An enemy's `movement` block" in `docs/scripting-reference.md`.
+11. **Take player fields out of any descriptor with `behavior`.** One with both
+    `behavior` and a player's `movement` used to spawn as a player. It is now an
+    enemy, and a player field such as `capsule` in its `movement` fails load.
+    Drop `behavior` to keep a player.
 
 ### Added
 
+- Climbing ability per character. `movement.slopes` gives each player class and
+  each enemy its own `climbAngle`, and a `falloff` curve past it: slowing, then
+  standing without climbing, then slipping, then losing its footing. See
+  "Slopes" in `docs/scripting-reference.md`.
+- Enemies take a `movement` block beside `behavior`, holding `slopes`,
+  `knockback` and `spacingRadius`. See "An enemy's `movement` block" in
+  `docs/scripting-reference.md`.
 - The first-person weapon moves. It lowers and raises on a switch, and lowers
   while a climb blocks fire, with nothing to author. `viewmodelMotion` on a
   weapon and `defaultViewmodelMotion` in `defineMod`, built with
@@ -204,9 +223,8 @@ someone holding the previous version's bundle takes.
   walking through one another. A player pressing into an NPC or a teammate
   pushes them slowly aside, never over a ledge; an NPC stops at a player and
   never pushes them. A character that hunches, leans or is simply bigger sets
-  `spacingRadius`, on an enemy's `behavior` or a player's `movement.capsule`, to
-  keep cameras out of its face; see "Keeping players out of a model" in
-  `docs/scripting-reference.md`. A player life state with `occupancy: false`
+  `movement.spacingRadius` to keep cameras out of its face; see "Keeping
+  players out of a model" in `docs/scripting-reference.md`. A player life state with `occupancy: false`
   takes up no space, so others walk through it. A downed or dead state normally
   wants that. See "Player life states" in `docs/scripting-reference.md`.
 - An NPC's attack that cannot fire is skipped: the behavior takes its next

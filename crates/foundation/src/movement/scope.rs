@@ -151,7 +151,7 @@ mod tests {
     use super::*;
     use crate::data_descriptors::{
         AirParams, CapsuleParams, FallParams, ForgivenessParams, GroundParams,
-        PlayerMovementDescriptor, SpeedParams,
+        PlayerMovementDescriptor, SlopeParams, SpeedParams,
     };
     use crate::ir::test_scope::StubScope;
     use crate::ir::{BakedIr, CURRENT_IR_VERSION, IrNode, bind, eval_value};
@@ -200,7 +200,6 @@ mod tests {
                 radius: 0.4,
                 half_height: 0.8,
                 eye_height: 0.5,
-                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -210,7 +209,6 @@ mod tests {
                 },
                 accel: 10.0,
                 step_height: 0.3,
-                max_slope: 45.0,
                 friction: GroundParams::DEFAULT_FRICTION,
                 stop_speed: GroundParams::DEFAULT_STOP_SPEED,
             },
@@ -227,7 +225,7 @@ mod tests {
             fall: FallParams {
                 terminal_velocity: 40.0,
             },
-            knockback: Default::default(),
+            shared: SlopeParams::footing_only(45.0).into(),
             stuck_stop_enabled: PlayerMovementDescriptor::DEFAULT_STUCK_STOP_ENABLED,
             stuck_stop_threshold: PlayerMovementDescriptor::DEFAULT_STUCK_STOP_THRESHOLD,
             dash: None,

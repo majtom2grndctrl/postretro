@@ -696,7 +696,7 @@ mod tests {
     };
     use postretro_foundation::{
         AirParams, AmmoResource, CapsuleParams, FallParams, GroundParams, PlayerMovementComponent,
-        PlayerMovementDescriptor, ReloadStyle, ResolutionMode, Seat, SpeedParams,
+        PlayerMovementDescriptor, ReloadStyle, ResolutionMode, Seat, SlopeParams, SpeedParams,
         TouchableDescriptor, WeaponDescriptor, WeaponResource,
     };
     use postretro_test_log_capture::LogCapture;
@@ -709,12 +709,11 @@ mod tests {
     fn movement() -> PlayerMovementComponent {
         PlayerMovementComponent::from_descriptor(&PlayerMovementDescriptor {
             sounds: None,
-            knockback: Default::default(),
+            shared: SlopeParams::footing_only(45.0).into(),
             capsule: CapsuleParams {
                 radius: 0.4,
                 half_height: 0.8,
                 eye_height: 0.5,
-                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -724,7 +723,6 @@ mod tests {
                 },
                 accel: 10.0,
                 step_height: 0.3,
-                max_slope: 45.0,
                 friction: GroundParams::DEFAULT_FRICTION,
                 stop_speed: GroundParams::DEFAULT_STOP_SPEED,
             },
@@ -922,6 +920,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: Some(WeaponDescriptor {
                 secondary_route: None,

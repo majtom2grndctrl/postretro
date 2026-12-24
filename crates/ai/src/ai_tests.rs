@@ -60,7 +60,7 @@ use postretro_foundation::{
     BRAIN_TARGET_DIED_INPUT, BRAIN_TARGET_DISTANCE_INPUT, BRAIN_TARGET_HOSTILE_INPUT,
     BRAIN_TARGET_REACHABLE_INPUT, BRAIN_TARGET_VISIBLE_INPUT, BRAIN_TIME_IN_ACTIVITY_MS_INPUT,
     BRAIN_TIME_SINCE_DAMAGE_MS_INPUT, BRAIN_TIME_SINCE_TARGET_VISIBLE_INPUT, BakedIr,
-    BehaviorActivityDescriptor, BehaviorAiTuning, BehaviorGraphDescriptor, BehaviorGraphEnvelope,
+    BehaviorActivityDescriptor, BehaviorGraphDescriptor, BehaviorGraphEnvelope,
     BehaviorLayerDescriptor, BehaviorSelectorEntry, BehaviorSelectorRow, BindingScope,
     BoundProgram, CANDIDATE_DAMAGE_DEALT_TO_ME_INPUT, CANDIDATE_DIED_INPUT,
     CANDIDATE_DISTANCE_INPUT, CANDIDATE_TIME_SINCE_DAMAGE_FROM_CANDIDATE_INPUT, CURRENT_IR_VERSION,
@@ -70,7 +70,7 @@ use postretro_foundation::{
 };
 use postretro_scripting_core::data_descriptors::{
     AirParams, CapsuleParams, EntityTypeDescriptor, FallParams, ForgivenessParams, GroundParams,
-    PlayerMovementDescriptor, SpeedParams,
+    PlayerMovementDescriptor, SlopeParams, SpeedParams,
 };
 use postretro_scripting_core::reaction_dispatch::ProgressTracker;
 use postretro_test_log_capture::LogCapture;
@@ -106,7 +106,6 @@ macro_rules! test_behavior_graph {
     }) => {
         BehaviorGraphDescriptor {
             ai: Default::default(),
-            knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
                 rest_exits: Default::default(),
                 initial: $initial,
@@ -284,12 +283,11 @@ fn enemy_mesh() -> MeshComponent {
 fn player_movement_descriptor() -> PlayerMovementDescriptor {
     PlayerMovementDescriptor {
         sounds: None,
-        knockback: Default::default(),
+        shared: SlopeParams::footing_only(45.0).into(),
         capsule: CapsuleParams {
             radius: 0.4,
             half_height: 0.8,
             eye_height: 0.5,
-            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {
@@ -299,7 +297,6 @@ fn player_movement_descriptor() -> PlayerMovementDescriptor {
             },
             accel: 10.0,
             step_height: 0.3,
-            max_slope: 45.0,
             friction: GroundParams::DEFAULT_FRICTION,
             stop_speed: GroundParams::DEFAULT_STOP_SPEED,
         },
@@ -7594,8 +7591,8 @@ fn same_tick_contact_damage_survives_a_later_brain_outcome_publish() {
         BrainComponent::from_graph(&damage_recency_graph()),
         50.0,
     );
-    // `movement` and `behavior` are independent descriptor components, so this
-    // is a valid targetable brain-bearing entity, with the required Transform.
+    // No descriptor makes a pawn with a brain. One stands in here for any
+    // target that remembers who hit it.
     registry
         .set_component(
             victim,
@@ -9542,11 +9539,7 @@ fn reference_behavior_graph() -> BehaviorGraphDescriptor {
     };
 
     BehaviorGraphDescriptor {
-        ai: BehaviorAiTuning {
-            spacing_radius: Some(0.8),
-            ..Default::default()
-        },
-        knockback: Default::default(),
+        ai: Default::default(),
         envelope: BehaviorGraphEnvelope {
             rest_exits: Default::default(),
             initial: "idle".to_string(),
@@ -11346,6 +11339,7 @@ fn projectile_weapon_descriptor(
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: Some(WeaponDescriptor {
             secondary_route: None,

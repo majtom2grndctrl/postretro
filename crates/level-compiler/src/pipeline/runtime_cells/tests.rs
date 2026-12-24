@@ -555,7 +555,6 @@ fn pillar_interior_stays_a_solid_cell_that_buries_lights_and_blocks_the_player()
         radius: 0.2,
         half_height: 0.3,
         eye_height: 0.4,
-        spacing_radius: None,
     };
     assert!(!postretro_physics::collision::capsule_fits_combined(
         &combined, centre, &capsule
@@ -789,7 +788,6 @@ fn alcove_sealed_only_by_an_exempt_brush_stays_sealed_drawn_and_visible() {
         radius: 0.2,
         half_height: 0.3,
         eye_height: 0.4,
-        spacing_radius: None,
     };
     assert!(!postretro_physics::collision::capsule_fits_combined(
         &combined, behind, &capsule

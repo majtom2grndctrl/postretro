@@ -71,6 +71,7 @@ fn descriptor(down: Option<Assistable>) -> EntityTypeDescriptor {
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: None,
         touchable: None,

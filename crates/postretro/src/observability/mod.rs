@@ -187,8 +187,9 @@ mod tests {
         BehaviorGraphDescriptor, BehaviorGraphEnvelope, CapsuleParams, ComponentValue,
         DescriptorProvenance, DescriptorSpawnPath, EntityId, FallParams, FogVolumeComponent,
         GroundParams, KinematicMoverComponent, KinematicMoverMode, MotionVerb,
-        PlayerMovementDescriptor, ResolutionMode, SpeedParams, Transform, TriggerActivation,
-        TriggerCommand, TriggerFireMode, TriggerVolumeComponent, WeaponDescriptor,
+        PlayerMovementDescriptor, ResolutionMode, SlopeParams, SpeedParams, Transform,
+        TriggerActivation, TriggerCommand, TriggerFireMode, TriggerVolumeComponent,
+        WeaponDescriptor,
     };
     use std::collections::{BTreeSet, HashMap};
 
@@ -197,12 +198,11 @@ mod tests {
     fn sample_player_movement_descriptor() -> PlayerMovementDescriptor {
         PlayerMovementDescriptor {
             sounds: None,
-            knockback: Default::default(),
+            shared: SlopeParams::footing_only(45.0).into(),
             capsule: CapsuleParams {
                 radius: 0.35,
                 half_height: 0.9,
                 eye_height: 1.1,
-                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -212,7 +212,6 @@ mod tests {
                 },
                 accel: 12.0,
                 step_height: 0.35,
-                max_slope: 45.0,
                 friction: GroundParams::DEFAULT_FRICTION,
                 stop_speed: GroundParams::DEFAULT_STOP_SPEED,
             },
@@ -364,7 +363,6 @@ mod tests {
             ComponentKind::Brain => {
                 ComponentValue::Brain(BrainComponent::from_graph(&BehaviorGraphDescriptor {
                     ai: Default::default(),
-                    knockback: Default::default(),
                     envelope: BehaviorGraphEnvelope {
                         rest_exits: Default::default(),
                         initial: "idle".to_string(),

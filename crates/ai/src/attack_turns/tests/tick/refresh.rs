@@ -186,6 +186,7 @@ fn brute_descriptor(graph: &BehaviorGraphDescriptor) -> EntityTypeDescriptor {
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: None,
         touchable: None,

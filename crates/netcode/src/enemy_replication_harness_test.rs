@@ -98,7 +98,7 @@ use postretro_entities::{
 };
 use postretro_foundation::{
     AirParams, BRAIN_TARGET_DISTANCE_INPUT, CapsuleParams, FallParams, GroundParams, IrNode,
-    IrValue, PlayerMovementComponent, PlayerMovementDescriptor, SpeedParams,
+    IrValue, PlayerMovementComponent, PlayerMovementDescriptor, SlopeParams, SpeedParams,
 };
 
 use crate::scripting_systems::trigger_volume_bridge::TriggerVolumeBridge;
@@ -145,7 +145,6 @@ fn perfect_link() -> LinkConfig {
 fn brain() -> BrainComponent {
     BrainComponent::from_graph(&BehaviorGraphDescriptor {
         ai: Default::default(),
-        knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
             rest_exits: Default::default(),
             initial: "idle".to_string(),
@@ -364,6 +363,7 @@ fn enemy_descriptor(class: &str) -> EntityTypeDescriptor {
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: None,
         touchable: None,
@@ -386,7 +386,6 @@ fn enemy_descriptor(class: &str) -> EntityTypeDescriptor {
 fn enemy_behavior_graph() -> BehaviorGraphDescriptor {
     BehaviorGraphDescriptor {
         ai: Default::default(),
-        knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
             rest_exits: Default::default(),
             initial: "idle".to_string(),
@@ -518,6 +517,7 @@ fn prop_descriptor(class: &str) -> EntityTypeDescriptor {
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: None,
         touchable: None,
@@ -1328,12 +1328,11 @@ fn host_armed_trap_pool_spawn_reaches_client() {
             player,
             PlayerMovementComponent::from_descriptor(&PlayerMovementDescriptor {
                 sounds: None,
-                knockback: Default::default(),
+                shared: SlopeParams::footing_only(45.0).into(),
                 capsule: CapsuleParams {
                     radius: 0.4,
                     half_height: 0.8,
                     eye_height: 0.5,
-                    spacing_radius: None,
                 },
                 ground: GroundParams {
                     speed: SpeedParams {
@@ -1343,7 +1342,6 @@ fn host_armed_trap_pool_spawn_reaches_client() {
                     },
                     accel: 10.0,
                     step_height: 0.3,
-                    max_slope: 45.0,
                     friction: GroundParams::DEFAULT_FRICTION,
                     stop_speed: GroundParams::DEFAULT_STOP_SPEED,
                 },

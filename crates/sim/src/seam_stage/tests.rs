@@ -8,7 +8,7 @@ use postretro_entities::Transform;
 use postretro_entities::components::health::HealthComponent;
 use postretro_foundation::{
     AirParams, CapsuleParams, FallParams, GroundParams, LifeStateProfile, PlayerMovementComponent,
-    PlayerMovementDescriptor, SpeedParams, enter_life_state,
+    PlayerMovementDescriptor, SlopeParams, SpeedParams, enter_life_state,
 };
 use postretro_level_format::environment_volumes::EnvironmentPlane;
 use postretro_level_format::seams::SeamMode;
@@ -19,12 +19,11 @@ const HALF_HEIGHT: f32 = 0.8;
 fn movement() -> PlayerMovementComponent {
     PlayerMovementComponent::from_descriptor(&PlayerMovementDescriptor {
         sounds: None,
-        knockback: Default::default(),
+        shared: SlopeParams::footing_only(45.0).into(),
         capsule: CapsuleParams {
             radius: RADIUS,
             half_height: HALF_HEIGHT,
             eye_height: 0.5,
-            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {
@@ -34,7 +33,6 @@ fn movement() -> PlayerMovementComponent {
             },
             accel: 10.0,
             step_height: 0.3,
-            max_slope: 45.0,
             friction: GroundParams::DEFAULT_FRICTION,
             stop_speed: GroundParams::DEFAULT_STOP_SPEED,
         },

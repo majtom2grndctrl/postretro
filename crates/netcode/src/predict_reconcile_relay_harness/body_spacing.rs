@@ -172,7 +172,7 @@ fn author_reach(registry: &mut EntityRegistry, body: EntityId, reach: f32) {
             .get_component::<PlayerMovementComponent>(body)
             .unwrap()
             .clone();
-        movement.capsule.spacing_radius = Some(reach);
+        movement.spacing_radius = Some(reach);
         registry.set_component(body, movement).unwrap();
     }
 }

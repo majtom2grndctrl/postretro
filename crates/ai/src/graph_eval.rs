@@ -519,7 +519,6 @@ mod statechart_tests {
         ]);
         BehaviorGraphDescriptor {
             ai: Default::default(),
-            knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
                 rest_exits: Default::default(),
                 initial: "engage".to_string(),
@@ -862,7 +861,6 @@ mod statechart_tests {
     ) -> BehaviorGraphDescriptor {
         BehaviorGraphDescriptor {
             ai: Default::default(),
-            knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
                 rest_exits: Default::default(),
                 initial: activities[0].to_string(),

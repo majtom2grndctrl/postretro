@@ -401,7 +401,6 @@ mod tests {
         let mut registry = EntityRegistry::new();
         let id = registry.spawn(Transform::default());
         let graph = BehaviorGraphDescriptor {
-            knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
                 initial: "rest".into(),
                 activities: BTreeMap::new(),

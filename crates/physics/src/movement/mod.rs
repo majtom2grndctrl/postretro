@@ -618,7 +618,7 @@ mod tests {
     use postretro_foundation::{
         AirParams, BobParams, BoolOrIr, CapsuleParams, CrouchParams, DashParams, FallParams,
         ForgivenessParams, GroundParams, GroundRef, NumberOrIr, PlayerMovementDescriptor,
-        SlideParams, SpeedParams, SwayParams, TiltParams, ViewFeelParams,
+        SlideParams, SlopeParams, SpeedParams, SwayParams, TiltParams, ViewFeelParams,
     };
     use postretro_foundation::{IrNode, IrValue};
 
@@ -636,7 +636,6 @@ mod tests {
                 radius: 0.4,
                 half_height: 0.8,
                 eye_height: 0.5,
-                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -646,7 +645,6 @@ mod tests {
                 },
                 accel: 10.0,
                 step_height: 0.3,
-                max_slope: 45.0,
                 friction: GroundParams::DEFAULT_FRICTION,
                 stop_speed: GroundParams::DEFAULT_STOP_SPEED,
             },
@@ -663,7 +661,7 @@ mod tests {
             fall: FallParams {
                 terminal_velocity: 40.0,
             },
-            knockback: Default::default(),
+            shared: SlopeParams::footing_only(45.0).into(),
             stuck_stop_enabled: PlayerMovementDescriptor::DEFAULT_STUCK_STOP_ENABLED,
             stuck_stop_threshold: PlayerMovementDescriptor::DEFAULT_STUCK_STOP_THRESHOLD,
             dash: None,
@@ -1948,7 +1946,7 @@ mod tests {
         let world = flat_floor_and_wall_world();
         let capsule =
             crate::collision::CollisionCapsule::new(desc.capsule.radius, desc.capsule.half_height);
-        let cos_walkable = desc.ground.max_slope.to_radians().cos();
+        let cos_walkable = desc.shared.slopes.cos_footing();
         let floor_y = desc.capsule.half_height + desc.capsule.radius;
         // Position the capsule just shy of the wall (wall at x=5) so the
         // forward probe hits it on the first cast. Lifted slightly above the
@@ -1983,7 +1981,7 @@ mod tests {
         let world = ledge_and_wall_world();
         let capsule =
             crate::collision::CollisionCapsule::new(desc.capsule.radius, desc.capsule.half_height);
-        let cos_walkable = desc.ground.max_slope.to_radians().cos();
+        let cos_walkable = desc.shared.slopes.cos_footing();
         let floor_y = desc.capsule.half_height + desc.capsule.radius;
         // Approach the step riser at x=5 from the floor side. Lift the
         // capsule slightly above the floor so the forward probe doesn't
@@ -6464,7 +6462,7 @@ mod tests {
     fn knockback_wall_contact_clears_impulse_without_reverse_ghost_velocity() {
         let world = flat_floor_and_wall_world();
         let mut desc = canonical_descriptor();
-        desc.knockback.ground_drag = 0.0;
+        desc.shared.knockback.ground_drag = 0.0;
         let (mut comp, mut pos) = settle_player(&desc);
         run_ticks(&mut comp, &world, &mut pos, 10, &idle_input());
         comp.add_knockback(Vec3::X * 30.0);
@@ -6529,7 +6527,7 @@ mod tests {
 
         let world = flat_floor_and_wall_world();
         let mut desc = slide_descriptor();
-        desc.knockback.ground_drag = 0.0;
+        desc.shared.knockback.ground_drag = 0.0;
         // This test isolates the two velocity banks. Slope assistance can add
         // its own cross-axis boost from the capsule's approximate floor normal.
         desc.slide.as_mut().unwrap().slope_assist = 0.0;
@@ -6589,7 +6587,7 @@ mod tests {
     fn knockback_terminal_speed_does_not_create_upward_momentum_when_drag_removes_downward_shove() {
         let world = empty_world();
         let mut desc = canonical_descriptor();
-        desc.knockback.air_drag = 30.0;
+        desc.shared.knockback.air_drag = 30.0;
         let mut comp = PlayerMovementComponent::from_descriptor(&desc);
         comp.add_knockback(Vec3::NEG_Y * 100.0);
         let mut pos = Vec3::Y * 100.0;

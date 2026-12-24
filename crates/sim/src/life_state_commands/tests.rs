@@ -4,7 +4,7 @@ use postretro_entities::data_descriptors::{EntityTypeDescriptor, LifeStatesDescr
 use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
 use postretro_foundation::{
     Capability, LifeStateProfile, PlayerMovementComponent, PlayerMovementDescriptor, Seat,
-    player_capability,
+    SharedMovementParams, player_capability,
 };
 use postretro_scripting_core::data_descriptors::PlayerEventEdge;
 use serde_json::json;
@@ -24,6 +24,7 @@ pub(crate) fn install_states(world: &World, pawns: &[EntityId]) {
         mesh: None,
         health: None,
         behavior: None,
+        npc_movement: None,
         movement: Some(PlayerMovementDescriptor {
             capsule: movement.capsule,
             ground: movement.ground_params,
@@ -36,7 +37,11 @@ pub(crate) fn install_states(world: &World, pawns: &[EntityId]) {
             vault: movement.vault,
             view_feel: movement.view_feel,
             sounds: movement.sounds,
-            knockback: movement.knockback,
+            shared: SharedMovementParams {
+                slopes: movement.slopes,
+                knockback: movement.knockback,
+                spacing_radius: movement.spacing_radius,
+            },
             forgiveness: None,
             stuck_stop_enabled: movement.stuck_stop_enabled,
             stuck_stop_threshold: movement.stuck_stop_threshold,

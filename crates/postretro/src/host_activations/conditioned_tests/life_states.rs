@@ -10,7 +10,7 @@ use postretro_entities::data_descriptors::{
     ReactionDescriptor,
 };
 use postretro_foundation::{
-    Capability, IrNode, IrValue, LifeStateProfile, Seat, player_capability,
+    Capability, IrNode, IrValue, LifeStateProfile, Seat, SharedMovementParams, player_capability,
 };
 use postretro_sim::player_events::PlayerEventTable;
 
@@ -41,6 +41,7 @@ fn entity(canonical: &str) -> EntityTypeDescriptor {
         mesh: None,
         health: None,
         behavior: None,
+        npc_movement: None,
         movement: None,
         life_states: None,
         equipment: None,
@@ -61,7 +62,11 @@ fn movement_descriptor() -> PlayerMovementDescriptor {
         vault: component.vault,
         view_feel: component.view_feel,
         sounds: component.sounds,
-        knockback: component.knockback,
+        shared: SharedMovementParams {
+            slopes: component.slopes,
+            knockback: component.knockback,
+            spacing_radius: component.spacing_radius,
+        },
         forgiveness: None,
         stuck_stop_enabled: component.stuck_stop_enabled,
         stuck_stop_threshold: component.stuck_stop_threshold,

@@ -146,7 +146,7 @@ const FIXTURE_PLAYER: &str = "  entities: [
       components: {
         movement: {
           capsule: { radius: 0.2, halfHeight: 0.8, eyeHeight: 0.5 },
-          ground: { speed: { walk: 7, run: 11, crouch: 3 }, accel: 15, stepHeight: 0.5, maxSlope: 45 },
+          ground: { speed: { walk: 7, run: 11, crouch: 3 }, accel: 15, stepHeight: 0.5 },
           air: { forwardSteer: 0.5, accel: 10, maxControlSpeed: 2, bunnyHop: false, jumps: 0, jumpVelocity: 6.86, jumpCeiling: 0 },
           fall: { terminalVelocity: 40 },
         },

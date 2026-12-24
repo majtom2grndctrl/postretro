@@ -9,8 +9,8 @@ use crate::components::billboard_emitter::BillboardEmitterComponent;
 use crate::components::brain::TravelVariant;
 use crate::components::mesh::{AnimationState, InterruptPolicy, RATE_MAX};
 use crate::data_descriptors::{
-    BehaviorGraphDescriptor, DescriptorError, HealthDescriptor, PlayerMovementDescriptor,
-    TouchableDescriptor, WeaponDescriptor,
+    BehaviorGraphDescriptor, DescriptorError, HealthDescriptor, NpcMovementDescriptor,
+    PlayerMovementDescriptor, TouchableDescriptor, WeaponDescriptor,
 };
 use crate::provenance::DescriptorComponentKind;
 
@@ -403,7 +403,9 @@ impl MeshDescriptor {
 /// component presets. The level-load spawn path materializes these into a
 /// fresh ECS entity per matching placement.
 ///
-/// `behavior` is the sole authoring surface for an enemy brain.
+/// `behavior` is the sole authoring surface for an enemy brain, and makes the
+/// descriptor an NPC: the readers then parse its authored `movement` block into
+/// `npc_movement`, so no descriptor carries both `movement` and `behavior`.
 ///
 /// `equipment` lists the weighted sets an NPC archetype may spawn carrying;
 /// the readers drop it beside no `behavior`.
@@ -427,7 +429,12 @@ pub struct EntityTypeDescriptor {
     pub inventory: Option<InventoryDescriptor>,
     pub light: Option<LightDescriptor>,
     pub emitter: Option<BillboardEmitterComponent>,
+    /// A player's movement block, never an NPC's: its presence is what makes a
+    /// descriptor a player class.
     pub movement: Option<PlayerMovementDescriptor>,
+    /// The `movement` block of a descriptor with `behavior`. `None` moves the
+    /// NPC by the defaults.
+    pub npc_movement: Option<NpcMovementDescriptor>,
     pub life_states: Option<crate::data_descriptors::LifeStatesDescriptor>,
     pub weapon: Option<WeaponDescriptor>,
     pub touchable: Option<TouchableDescriptor>,

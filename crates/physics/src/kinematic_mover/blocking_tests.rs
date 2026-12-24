@@ -8,7 +8,8 @@ use postretro_entities::components::agent::AgentComponent;
 use postretro_entities::components::health::HealthComponent;
 use postretro_entities::{KinematicMoverConfig, KinematicMoverMode};
 use postretro_foundation::{
-    AirParams, CapsuleParams, FallParams, GroundParams, PlayerMovementDescriptor, SpeedParams,
+    AirParams, CapsuleParams, FallParams, GroundParams, PlayerMovementDescriptor, SlopeParams,
+    SpeedParams,
 };
 
 struct SingleMoverPose {
@@ -57,12 +58,11 @@ impl MoverPoseSource for LeggedMoverPose {
 fn player_movement() -> PlayerMovementComponent {
     PlayerMovementComponent::from_descriptor(&PlayerMovementDescriptor {
         sounds: None,
-        knockback: Default::default(),
+        shared: SlopeParams::footing_only(45.0).into(),
         capsule: CapsuleParams {
             radius: 0.25,
             half_height: 0.5,
             eye_height: 0.4,
-            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {
@@ -72,7 +72,6 @@ fn player_movement() -> PlayerMovementComponent {
             },
             accel: 10.0,
             step_height: 0.3,
-            max_slope: 45.0,
             friction: GroundParams::DEFAULT_FRICTION,
             stop_speed: GroundParams::DEFAULT_STOP_SPEED,
         },
@@ -2698,7 +2697,6 @@ fn crusher_reaches_delayed_npc_bodies_and_spares_the_living_target() {
         },
         move_speed: 1.0,
         ai: Default::default(),
-        knockback: Default::default(),
         attacks: Default::default(),
         candidate_filter: None,
         engagement_radius: None,

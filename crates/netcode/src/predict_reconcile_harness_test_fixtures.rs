@@ -33,7 +33,7 @@ use postretro_entities::{
 use postretro_foundation::{
     AirParams, BoolOrIr, CapsuleParams, CrouchParams, DashParams, FallParams, ForgivenessParams,
     GroundParams, HealthDescriptor, NumberOrIr, PlayerMovementComponent, PlayerMovementDescriptor,
-    SlideParams, SpeedParams,
+    SlideParams, SlopeParams, SpeedParams,
 };
 
 pub(crate) const DT: f32 = 1.0 / 60.0;
@@ -218,12 +218,11 @@ pub(crate) fn resolve_environment_records(
 pub(crate) fn player_descriptor() -> PlayerMovementDescriptor {
     PlayerMovementDescriptor {
         sounds: None,
-        knockback: Default::default(),
+        shared: SlopeParams::footing_only(45.0).into(),
         capsule: CapsuleParams {
             radius: 0.4,
             half_height: 0.8,
             eye_height: 0.5,
-            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {
@@ -233,7 +232,6 @@ pub(crate) fn player_descriptor() -> PlayerMovementDescriptor {
             },
             accel: 10.0,
             step_height: 0.3,
-            max_slope: 45.0,
             friction: GroundParams::DEFAULT_FRICTION,
             stop_speed: GroundParams::DEFAULT_STOP_SPEED,
         },
@@ -308,6 +306,7 @@ pub(crate) fn entity_descriptors() -> Vec<EntityTypeDescriptor> {
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: Some(player_descriptor()),
         weapon: None,
         touchable: None,

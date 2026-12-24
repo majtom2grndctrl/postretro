@@ -234,6 +234,7 @@ fn touchable(canonical_name: &str) -> postretro_entities::EntityTypeDescriptor {
         inventory: None,
         light: None,
         emitter: None,
+        npc_movement: None,
         movement: None,
         weapon: None,
         touchable: Some(postretro_foundation::TouchableDescriptor {

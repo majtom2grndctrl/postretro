@@ -13,7 +13,8 @@ use postretro_entities::components::health::HealthComponent;
 use postretro_entities::{EntityTypeDescriptor, LifeStatesDescriptor, ScriptCtx, Transform};
 use postretro_foundation::{
     Capability, CrouchParams, HealthDescriptor, IrNode, LifeStatePosture, LifeStateProfile,
-    MovementState, PlayerMovementDescriptor, Seat, UNDECLARED_LIFE_STATE, player_capability,
+    MovementState, PlayerMovementDescriptor, Seat, SharedMovementParams, UNDECLARED_LIFE_STATE,
+    player_capability,
 };
 use postretro_scripting_core::data_descriptors::PlayerEventEdge;
 use serde_json::json;
@@ -42,7 +43,11 @@ fn descriptor(initial: &str, rejoin_target: Option<&str>) -> EntityTypeDescripto
         vault: m.vault,
         view_feel: m.view_feel,
         sounds: m.sounds,
-        knockback: m.knockback,
+        shared: SharedMovementParams {
+            slopes: m.slopes,
+            knockback: m.knockback,
+            spacing_radius: m.spacing_radius,
+        },
         forgiveness: None,
         stuck_stop_enabled: m.stuck_stop_enabled,
         stuck_stop_threshold: m.stuck_stop_threshold,
@@ -78,6 +83,7 @@ fn descriptor(initial: &str, rejoin_target: Option<&str>) -> EntityTypeDescripto
             ..Default::default()
         }),
         behavior: None,
+        npc_movement: None,
         movement: Some(movement),
         life_states: Some(LifeStatesDescriptor {
             initial: initial.into(),

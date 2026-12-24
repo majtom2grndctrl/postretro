@@ -15,7 +15,7 @@ fn js_movement_descriptor_full_shape_parses() {
     assert_eq!(m.ground.speed.walk, 7.0);
     assert_eq!(m.ground.speed.run, 11.0);
     assert_eq!(m.ground.speed.crouch, 3.0);
-    assert_eq!(m.ground.max_slope, 45.0);
+    assert_eq!(m.shared, SharedMovementParams::default());
     assert_eq!(m.air.forward_steer, 0.0);
     assert!(!m.air.bunny_hop);
     assert_eq!(m.air.jumps, 0);
@@ -30,7 +30,7 @@ fn js_movement_speed_missing_run_reports_missing_field() {
         components: {
             movement: {
                 capsule: { radius: 0.4, halfHeight: 0.8, eyeHeight: 0.5 },
-                ground: { speed: { walk: 7.0 }, accel: 10.0, stepHeight: 0.3, maxSlope: 45.0 },
+                ground: { speed: { walk: 7.0 }, accel: 10.0, stepHeight: 0.3 },
                 air: { forwardSteer: 0.0, accel: 0.7, maxControlSpeed: 0.5, bunnyHop: false, jumps: 0, jumpVelocity: 5.5, jumpCeiling: 0.0 },
                 fall: { terminalVelocity: 40.0 }
             }
@@ -47,7 +47,7 @@ fn js_movement_speed_negative_run_is_rejected() {
         components: {
             movement: {
                 capsule: { radius: 0.4, halfHeight: 0.8, eyeHeight: 0.5 },
-                ground: { speed: { walk: 7.0, run: -1.0 }, accel: 10.0, stepHeight: 0.3, maxSlope: 45.0 },
+                ground: { speed: { walk: 7.0, run: -1.0 }, accel: 10.0, stepHeight: 0.3 },
                 air: { forwardSteer: 0.0, accel: 0.7, maxControlSpeed: 0.5, bunnyHop: false, jumps: 0, jumpVelocity: 5.5, jumpCeiling: 0.0 },
                 fall: { terminalVelocity: 40.0 }
             }
@@ -64,7 +64,7 @@ fn lua_movement_speed_missing_run_reports_missing_field() {
         components = {
             movement = {
                 capsule = { radius = 0.4, halfHeight = 0.8, eyeHeight = 0.5 },
-                ground = { speed = { walk = 7.0 }, accel = 10.0, stepHeight = 0.3, maxSlope = 45.0 },
+                ground = { speed = { walk = 7.0 }, accel = 10.0, stepHeight = 0.3 },
                 air = { forwardSteer = 0.0, accel = 0.7, maxControlSpeed = 0.5, bunnyHop = false, jumps = 0, jumpVelocity = 5.5, jumpCeiling = 0.0 },
                 fall = { terminalVelocity = 40.0 }
             }
@@ -82,7 +82,7 @@ fn js_movement_speed_missing_crouch_reports_missing_field() {
         components: {
             movement: {
                 capsule: { radius: 0.4, halfHeight: 0.8, eyeHeight: 0.5 },
-                ground: { speed: { walk: 7.0, run: 11.0 }, accel: 10.0, stepHeight: 0.3, maxSlope: 45.0 },
+                ground: { speed: { walk: 7.0, run: 11.0 }, accel: 10.0, stepHeight: 0.3 },
                 air: { forwardSteer: 0.0, accel: 0.7, maxControlSpeed: 0.5, bunnyHop: false, jumps: 0, jumpVelocity: 5.5, jumpCeiling: 0.0 },
                 fall: { terminalVelocity: 40.0 }
             }
@@ -99,7 +99,7 @@ fn lua_movement_speed_missing_crouch_reports_missing_field() {
         components = {
             movement = {
                 capsule = { radius = 0.4, halfHeight = 0.8, eyeHeight = 0.5 },
-                ground = { speed = { walk = 7.0, run = 11.0 }, accel = 10.0, stepHeight = 0.3, maxSlope = 45.0 },
+                ground = { speed = { walk = 7.0, run = 11.0 }, accel = 10.0, stepHeight = 0.3 },
                 air = { forwardSteer = 0.0, accel = 0.7, maxControlSpeed = 0.5, bunnyHop = false, jumps = 0, jumpVelocity = 5.5, jumpCeiling = 0.0 },
                 fall = { terminalVelocity = 40.0 }
             }
@@ -116,7 +116,7 @@ fn js_movement_speed_negative_crouch_is_rejected() {
         components: {
             movement: {
                 capsule: { radius: 0.4, halfHeight: 0.8, eyeHeight: 0.5 },
-                ground: { speed: { walk: 7.0, run: 11.0, crouch: -1.0 }, accel: 10.0, stepHeight: 0.3, maxSlope: 45.0 },
+                ground: { speed: { walk: 7.0, run: 11.0, crouch: -1.0 }, accel: 10.0, stepHeight: 0.3 },
                 air: { forwardSteer: 0.0, accel: 0.7, maxControlSpeed: 0.5, bunnyHop: false, jumps: 0, jumpVelocity: 5.5, jumpCeiling: 0.0 },
                 fall: { terminalVelocity: 40.0 }
             }
@@ -133,7 +133,7 @@ fn lua_movement_speed_negative_crouch_is_rejected() {
         components = {
             movement = {
                 capsule = { radius = 0.4, halfHeight = 0.8, eyeHeight = 0.5 },
-                ground = { speed = { walk = 7.0, run = 11.0, crouch = -1.0 }, accel = 10.0, stepHeight = 0.3, maxSlope = 45.0 },
+                ground = { speed = { walk = 7.0, run = 11.0, crouch = -1.0 }, accel = 10.0, stepHeight = 0.3 },
                 air = { forwardSteer = 0.0, accel = 0.7, maxControlSpeed = 0.5, bunnyHop = false, jumps = 0, jumpVelocity = 5.5, jumpCeiling = 0.0 },
                 fall = { terminalVelocity = 40.0 }
             }
@@ -151,7 +151,7 @@ fn js_movement_speed_zero_crouch_is_accepted() {
         components: {
             movement: {
                 capsule: { radius: 0.4, halfHeight: 0.8, eyeHeight: 0.5 },
-                ground: { speed: { walk: 7.0, run: 11.0, crouch: 0.0 }, accel: 10.0, stepHeight: 0.3, maxSlope: 45.0 },
+                ground: { speed: { walk: 7.0, run: 11.0, crouch: 0.0 }, accel: 10.0, stepHeight: 0.3 },
                 air: { forwardSteer: 0.0, accel: 0.7, maxControlSpeed: 0.5, bunnyHop: false, jumps: 0, jumpVelocity: 5.5, jumpCeiling: 0.0 },
                 fall: { terminalVelocity: 40.0 }
             }
@@ -169,7 +169,7 @@ fn js_movement_missing_air_field_reports_missing_field() {
         components: {
             movement: {
                 capsule: { radius: 0.4, halfHeight: 0.8, eyeHeight: 0.5 },
-                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3, maxSlope: 45.0 },
+                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3 },
                 air: { forwardSteer: 0.0, accel: 0.7, maxControlSpeed: 0.5, jumps: 0, jumpVelocity: 5.5, jumpCeiling: 0.0 },
                 fall: { terminalVelocity: 40.0 }
             }
@@ -186,7 +186,7 @@ fn js_movement_jumps_positive_without_ceiling_errors() {
         components: {
             movement: {
                 capsule: { radius: 0.4, halfHeight: 0.8, eyeHeight: 0.5 },
-                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3, maxSlope: 45.0 },
+                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3 },
                 air: { forwardSteer: 0.0, accel: 0.7, maxControlSpeed: 0.5, bunnyHop: false, jumps: 2, jumpVelocity: 5.5 },
                 fall: { terminalVelocity: 40.0 }
             }
@@ -208,24 +208,7 @@ fn js_movement_capsule_radius_zero_is_rejected() {
         components: {
             movement: {
                 capsule: { radius: 0.0, halfHeight: 0.8 },
-                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3, maxSlope: 45.0 },
-                air: { forwardSteer: 0.0, accel: 0.7, maxControlSpeed: 0.5, bunnyHop: false, jumps: 0, jumpVelocity: 5.5, jumpCeiling: 0.0 },
-                fall: { terminalVelocity: 40.0 }
-            }
-        }
-    })"#;
-    let err = eval_js(src, |ctx, v| entity_descriptor_from_js(ctx, v).unwrap_err());
-    assert!(matches!(err, DescriptorError::InvalidShape { .. }));
-}
-
-#[test]
-fn js_movement_max_slope_out_of_range_is_rejected() {
-    let src = r#"({
-        canonicalName: "player",
-        components: {
-            movement: {
-                capsule: { radius: 0.4, halfHeight: 0.8, eyeHeight: 0.5 },
-                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3, maxSlope: 95.0 },
+                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3 },
                 air: { forwardSteer: 0.0, accel: 0.7, maxControlSpeed: 0.5, bunnyHop: false, jumps: 0, jumpVelocity: 5.5, jumpCeiling: 0.0 },
                 fall: { terminalVelocity: 40.0 }
             }
@@ -242,7 +225,7 @@ fn js_movement_forward_steer_out_of_range_is_rejected() {
         components: {
             movement: {
                 capsule: { radius: 0.4, halfHeight: 0.8, eyeHeight: 0.5 },
-                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3, maxSlope: 45.0 },
+                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3 },
                 air: { forwardSteer: 1.5, accel: 0.7, maxControlSpeed: 0.5, bunnyHop: false, jumps: 0, jumpVelocity: 5.5, jumpCeiling: 0.0 },
                 fall: { terminalVelocity: 40.0 }
             }
@@ -259,7 +242,7 @@ fn js_movement_terminal_velocity_zero_is_rejected() {
         components: {
             movement: {
                 capsule: { radius: 0.4, halfHeight: 0.8, eyeHeight: 0.5 },
-                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3, maxSlope: 45.0 },
+                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3 },
                 air: { forwardSteer: 0.0, accel: 0.7, maxControlSpeed: 0.5, bunnyHop: false, jumps: 0, jumpVelocity: 5.5, jumpCeiling: 0.0 },
                 fall: { terminalVelocity: 0.0 }
             }
@@ -278,7 +261,7 @@ fn js_movement_eye_height_zero_is_rejected() {
         components: {
             movement: {
                 capsule: { radius: 0.4, halfHeight: 0.8, eyeHeight: 0.0 },
-                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3, maxSlope: 45.0 },
+                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3 },
                 air: { forwardSteer: 0.0, accel: 0.7, maxControlSpeed: 0.5, bunnyHop: false, jumps: 0, jumpVelocity: 5.5, jumpCeiling: 0.0 },
                 fall: { terminalVelocity: 40.0 }
             }
@@ -296,7 +279,7 @@ fn js_movement_eye_height_above_capsule_top_is_rejected() {
         components: {
             movement: {
                 capsule: { radius: 0.4, halfHeight: 0.8, eyeHeight: 1.5 },
-                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3, maxSlope: 45.0 },
+                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3 },
                 air: { forwardSteer: 0.0, accel: 0.7, maxControlSpeed: 0.5, bunnyHop: false, jumps: 0, jumpVelocity: 5.5, jumpCeiling: 0.0 },
                 fall: { terminalVelocity: 40.0 }
             }
@@ -314,7 +297,7 @@ fn js_movement_eye_height_at_capsule_top_is_accepted() {
         components: {
             movement: {
                 capsule: { radius: 0.4, halfHeight: 0.8, eyeHeight: 1.2 },
-                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3, maxSlope: 45.0 },
+                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3 },
                 air: { forwardSteer: 0.0, accel: 0.7, maxControlSpeed: 0.5, bunnyHop: false, jumps: 0, jumpVelocity: 5.5, jumpCeiling: 0.0 },
                 fall: { terminalVelocity: 40.0 }
             }
@@ -331,7 +314,7 @@ fn js_movement_missing_eye_height_reports_missing_field() {
         components: {
             movement: {
                 capsule: { radius: 0.4, halfHeight: 0.8 },
-                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3, maxSlope: 45.0 },
+                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3 },
                 air: { forwardSteer: 0.0, accel: 0.7, maxControlSpeed: 0.5, bunnyHop: false, jumps: 0, jumpVelocity: 5.5, jumpCeiling: 0.0 },
                 fall: { terminalVelocity: 40.0 }
             }
@@ -348,7 +331,7 @@ fn lua_movement_descriptor_full_shape_parses() {
         components = {
             movement = {
                 capsule = { radius = 0.4, halfHeight = 0.8, eyeHeight = 0.5 },
-                ground = { speed = { walk = 7.0, run = 11.0, crouch = 3.0 }, accel = 10.0, stepHeight = 0.3, maxSlope = 45.0 },
+                ground = { speed = { walk = 7.0, run = 11.0, crouch = 3.0 }, accel = 10.0, stepHeight = 0.3 },
                 air = { forwardSteer = 0.0, accel = 0.7, maxControlSpeed = 0.5, bunnyHop = false, jumps = 0, jumpVelocity = 5.5, jumpCeiling = 0.0 },
                 fall = { terminalVelocity = 40.0 }
             }
@@ -369,7 +352,7 @@ fn lua_movement_eye_height_above_capsule_top_is_rejected() {
         components = {
             movement = {
                 capsule = { radius = 0.4, halfHeight = 0.8, eyeHeight = 1.5 },
-                ground = { speed = { walk = 7.0, run = 11.0, crouch = 3.0 }, accel = 10.0, stepHeight = 0.3, maxSlope = 45.0 },
+                ground = { speed = { walk = 7.0, run = 11.0, crouch = 3.0 }, accel = 10.0, stepHeight = 0.3 },
                 air = { forwardSteer = 0.0, accel = 0.7, maxControlSpeed = 0.5, bunnyHop = false, jumps = 0, jumpVelocity = 5.5, jumpCeiling = 0.0 },
                 fall = { terminalVelocity = 40.0 }
             }
@@ -386,7 +369,7 @@ fn lua_movement_jumps_positive_without_ceiling_errors() {
         components = {
             movement = {
                 capsule = { radius = 0.4, halfHeight = 0.8, eyeHeight = 0.5 },
-                ground = { speed = { walk = 7.0, run = 11.0, crouch = 3.0 }, accel = 10.0, stepHeight = 0.3, maxSlope = 45.0 },
+                ground = { speed = { walk = 7.0, run = 11.0, crouch = 3.0 }, accel = 10.0, stepHeight = 0.3 },
                 air = { forwardSteer = 0.0, accel = 0.7, maxControlSpeed = 0.5, bunnyHop = false, jumps = 2, jumpVelocity = 5.5 },
                 fall = { terminalVelocity = 40.0 }
             }
@@ -407,7 +390,7 @@ fn lua_movement_missing_capsule_block_reports_missing_field() {
         canonicalName = "player",
         components = {
             movement = {
-                ground = { speed = { walk = 7.0, run = 11.0, crouch = 3.0 }, accel = 10.0, stepHeight = 0.3, maxSlope = 45.0 },
+                ground = { speed = { walk = 7.0, run = 11.0, crouch = 3.0 }, accel = 10.0, stepHeight = 0.3 },
                 air = { forwardSteer = 0.0, accel = 0.7, maxControlSpeed = 0.5, bunnyHop = false, jumps = 0, jumpVelocity = 5.5, jumpCeiling = 0.0 },
                 fall = { terminalVelocity = 40.0 }
             }
@@ -426,7 +409,7 @@ fn js_movement_jumps_zero_without_ceiling_is_valid() {
         components: {
             movement: {
                 capsule: { radius: 0.4, halfHeight: 0.8, eyeHeight: 0.5 },
-                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3, maxSlope: 45.0 },
+                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3 },
                 air: { forwardSteer: 0.0, accel: 0.7, maxControlSpeed: 0.5, bunnyHop: false, jumps: 0, jumpVelocity: 5.5 },
                 fall: { terminalVelocity: 40.0 }
             }
@@ -447,7 +430,7 @@ fn lua_movement_jumps_zero_without_ceiling_is_valid() {
         components = {
             movement = {
                 capsule = { radius = 0.4, halfHeight = 0.8, eyeHeight = 0.5 },
-                ground = { speed = { walk = 7.0, run = 11.0, crouch = 3.0 }, accel = 10.0, stepHeight = 0.3, maxSlope = 45.0 },
+                ground = { speed = { walk = 7.0, run = 11.0, crouch = 3.0 }, accel = 10.0, stepHeight = 0.3 },
                 air = { forwardSteer = 0.0, accel = 0.7, maxControlSpeed = 0.5, bunnyHop = false, jumps = 0, jumpVelocity = 5.5 },
                 fall = { terminalVelocity = 40.0 }
             }
@@ -480,7 +463,7 @@ fn js_movement_stuck_stop_explicit_values_parse() {
         components: {
             movement: {
                 capsule: { radius: 0.4, halfHeight: 0.8, eyeHeight: 0.5 },
-                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3, maxSlope: 45.0 },
+                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3 },
                 air: { forwardSteer: 0.0, accel: 0.7, maxControlSpeed: 0.5, bunnyHop: false, jumps: 0, jumpVelocity: 5.5, jumpCeiling: 0.0 },
                 fall: { terminalVelocity: 40.0 },
                 stuckStopEnabled: false,
@@ -501,7 +484,7 @@ fn js_movement_stuck_stop_threshold_negative_is_rejected() {
         components: {
             movement: {
                 capsule: { radius: 0.4, halfHeight: 0.8, eyeHeight: 0.5 },
-                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3, maxSlope: 45.0 },
+                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3 },
                 air: { forwardSteer: 0.0, accel: 0.7, maxControlSpeed: 0.5, bunnyHop: false, jumps: 0, jumpVelocity: 5.5, jumpCeiling: 0.0 },
                 fall: { terminalVelocity: 40.0 },
                 stuckStopThreshold: -0.1
@@ -519,7 +502,7 @@ fn js_movement_stuck_stop_enabled_wrong_type_is_rejected() {
         components: {
             movement: {
                 capsule: { radius: 0.4, halfHeight: 0.8, eyeHeight: 0.5 },
-                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3, maxSlope: 45.0 },
+                ground: { speed: { walk: 7.0, run: 11.0, crouch: 3.0 }, accel: 10.0, stepHeight: 0.3 },
                 air: { forwardSteer: 0.0, accel: 0.7, maxControlSpeed: 0.5, bunnyHop: false, jumps: 0, jumpVelocity: 5.5, jumpCeiling: 0.0 },
                 fall: { terminalVelocity: 40.0 },
                 stuckStopEnabled: "yes"
@@ -537,7 +520,7 @@ fn lua_movement_stuck_stop_defaults_when_omitted() {
         components = {
             movement = {
                 capsule = { radius = 0.4, halfHeight = 0.8, eyeHeight = 0.5 },
-                ground = { speed = { walk = 7.0, run = 11.0, crouch = 3.0 }, accel = 10.0, stepHeight = 0.3, maxSlope = 45.0 },
+                ground = { speed = { walk = 7.0, run = 11.0, crouch = 3.0 }, accel = 10.0, stepHeight = 0.3 },
                 air = { forwardSteer = 0.0, accel = 0.7, maxControlSpeed = 0.5, bunnyHop = false, jumps = 0, jumpVelocity = 5.5, jumpCeiling = 0.0 },
                 fall = { terminalVelocity = 40.0 }
             }
@@ -556,7 +539,7 @@ fn lua_movement_stuck_stop_explicit_values_parse() {
         components = {
             movement = {
                 capsule = { radius = 0.4, halfHeight = 0.8, eyeHeight = 0.5 },
-                ground = { speed = { walk = 7.0, run = 11.0, crouch = 3.0 }, accel = 10.0, stepHeight = 0.3, maxSlope = 45.0 },
+                ground = { speed = { walk = 7.0, run = 11.0, crouch = 3.0 }, accel = 10.0, stepHeight = 0.3 },
                 air = { forwardSteer = 0.0, accel = 0.7, maxControlSpeed = 0.5, bunnyHop = false, jumps = 0, jumpVelocity = 5.5, jumpCeiling = 0.0 },
                 fall = { terminalVelocity = 40.0 },
                 stuckStopEnabled = false,
@@ -577,7 +560,7 @@ fn lua_movement_stuck_stop_threshold_negative_is_rejected() {
         components = {
             movement = {
                 capsule = { radius = 0.4, halfHeight = 0.8, eyeHeight = 0.5 },
-                ground = { speed = { walk = 7.0, run = 11.0, crouch = 3.0 }, accel = 10.0, stepHeight = 0.3, maxSlope = 45.0 },
+                ground = { speed = { walk = 7.0, run = 11.0, crouch = 3.0 }, accel = 10.0, stepHeight = 0.3 },
                 air = { forwardSteer = 0.0, accel = 0.7, maxControlSpeed = 0.5, bunnyHop = false, jumps = 0, jumpVelocity = 5.5, jumpCeiling = 0.0 },
                 fall = { terminalVelocity = 40.0 },
                 stuckStopThreshold = -0.1
@@ -597,7 +580,7 @@ fn js_ground_with(extra: &str) -> String {
         components: {{
             movement: {{
                 capsule: {{ radius: 0.4, halfHeight: 0.8, eyeHeight: 0.5 }},
-                ground: {{ speed: {{ walk: 7.0, run: 11.0, crouch: 3.0 }}, accel: 10.0, stepHeight: 0.3, maxSlope: 45.0{extra} }},
+                ground: {{ speed: {{ walk: 7.0, run: 11.0, crouch: 3.0 }}, accel: 10.0, stepHeight: 0.3{extra} }},
                 air: {{ forwardSteer: 0.0, accel: 0.7, maxControlSpeed: 0.5, bunnyHop: false, jumps: 0, jumpVelocity: 5.5, jumpCeiling: 0.0 }},
                 fall: {{ terminalVelocity: 40.0 }}
             }}
@@ -613,7 +596,7 @@ fn lua_ground_with(extra: &str) -> String {
         components = {{
             movement = {{
                 capsule = {{ radius = 0.4, halfHeight = 0.8, eyeHeight = 0.5 }},
-                ground = {{ speed = {{ walk = 7.0, run = 11.0, crouch = 3.0 }}, accel = 10.0, stepHeight = 0.3, maxSlope = 45.0{extra} }},
+                ground = {{ speed = {{ walk = 7.0, run = 11.0, crouch = 3.0 }}, accel = 10.0, stepHeight = 0.3{extra} }},
                 air = {{ forwardSteer = 0.0, accel = 0.7, maxControlSpeed = 0.5, bunnyHop = false, jumps = 0, jumpVelocity = 5.5, jumpCeiling = 0.0 }},
                 fall = {{ terminalVelocity = 40.0 }}
             }}
@@ -687,60 +670,5 @@ fn lua_ground_friction_rejects_negative_and_non_finite_values() {
             err.to_string().contains(field),
             "{extra}: the error names {field}: {err}"
         );
-    }
-}
-
-#[test]
-fn movement_spacing_radius_is_optional_positive_and_reads_the_same_in_both_languages() {
-    let capsule = |js_field: &str, lua_field: &str| {
-        let js = format!(
-            r#"({{
-                canonicalName: "player",
-                components: {{ movement: {{
-                    capsule: {{ radius: 0.4, halfHeight: 0.8, eyeHeight: 0.5{js_field} }},
-                    ground: {{ speed: {{ walk: 7.0, run: 11.0, crouch: 3.0 }}, accel: 10.0, stepHeight: 0.3, maxSlope: 45.0 }},
-                    air: {{ forwardSteer: 0.0, accel: 0.7, maxControlSpeed: 0.5, bunnyHop: false, jumps: 0, jumpVelocity: 5.5, jumpCeiling: 0.0 }},
-                    fall: {{ terminalVelocity: 40.0 }}
-                }} }}
-            }})"#
-        );
-        let lua = format!(
-            r#"return {{
-                canonicalName = "player",
-                components = {{ movement = {{
-                    capsule = {{ radius = 0.4, halfHeight = 0.8, eyeHeight = 0.5{lua_field} }},
-                    ground = {{ speed = {{ walk = 7.0, run = 11.0, crouch = 3.0 }}, accel = 10.0, stepHeight = 0.3, maxSlope = 45.0 }},
-                    air = {{ forwardSteer = 0.0, accel = 0.7, maxControlSpeed = 0.5, bunnyHop = false, jumps = 0, jumpVelocity = 5.5, jumpCeiling = 0.0 }},
-                    fall = {{ terminalVelocity = 40.0 }}
-                }} }}
-            }}"#
-        );
-        let read = |descriptor: Result<EntityTypeDescriptor, DescriptorError>| {
-            descriptor.map(|descriptor| descriptor.movement.unwrap().capsule)
-        };
-        let from_js = read(eval_js(&js, |ctx, v| entity_descriptor_from_js(ctx, v)));
-        let from_lua = read(eval_lua(&lua, entity_descriptor_from_lua));
-        assert_eq!(from_js, from_lua);
-        from_js
-    };
-
-    let absent = capsule("", "").unwrap();
-    assert_eq!(absent.spacing_radius, None);
-    assert!(
-        serde_json::to_value(&absent)
-            .unwrap()
-            .get("spacing_radius")
-            .is_none(),
-        "an unauthored reach adds no bytes to the tuning payload"
-    );
-    let authored = capsule(", spacingRadius: 0.75", ", spacingRadius = 0.75").unwrap();
-    assert_eq!(authored.spacing_radius, Some(0.75));
-    for (js, lua) in [("0", "0"), ("-1", "-1"), ("Infinity", "math.huge")] {
-        let error = capsule(
-            &format!(", spacingRadius: {js}"),
-            &format!(", spacingRadius = {lua}"),
-        )
-        .unwrap_err();
-        assert!(error.to_string().contains("spacingRadius"), "{error}");
     }
 }

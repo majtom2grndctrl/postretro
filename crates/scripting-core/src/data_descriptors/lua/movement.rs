@@ -2,11 +2,15 @@
 // See: context/lib/scripting.md
 
 use super::super::*;
+use super::strict_block::field_from_lua;
 
 pub fn movement_descriptor_from_lua(
     table: &Table,
 ) -> Result<PlayerMovementDescriptor, DescriptorError> {
     let capsule_table = get_required_table_lua(table, "capsule")?;
+    if field_from_lua(&capsule_table, "spacingRadius", 0)?.is_some() {
+        return Err(moved_capsule_spacing_radius());
+    }
     let radius = validate_positive_finite(
         get_required_f32_lua(&capsule_table, "radius")?,
         "movement.capsule.radius",
@@ -21,17 +25,16 @@ pub fn movement_descriptor_from_lua(
         half_height + radius,
         "movement.capsule.eyeHeight",
     )?;
-    let spacing_radius = get_optional_f32_lua(&capsule_table, "spacingRadius")?
-        .map(|reach| validate_positive_finite(reach, "movement.capsule.spacingRadius"))
-        .transpose()?;
     let capsule = CapsuleParams {
         radius,
         half_height,
         eye_height,
-        spacing_radius,
     };
 
     let ground_table = get_required_table_lua(table, "ground")?;
+    if field_from_lua(&ground_table, "maxSlope", 0)?.is_some() {
+        return Err(moved_max_slope());
+    }
     let speed_table = get_required_table_lua(&ground_table, "speed")?;
     let speed = SpeedParams {
         walk: validate_non_negative_finite(
@@ -56,12 +59,6 @@ pub fn movement_descriptor_from_lua(
         step_height: validate_non_negative_finite(
             get_required_f32_lua(&ground_table, "stepHeight")?,
             "movement.ground.stepHeight",
-        )?,
-        max_slope: validate_in_range_finite(
-            get_required_f32_lua(&ground_table, "maxSlope")?,
-            0.0,
-            90.0,
-            "movement.ground.maxSlope",
         )?,
         friction: match get_optional_f32_lua(&ground_table, "friction")? {
             Some(v) => validate_non_negative_finite(v, "movement.ground.friction")?,
@@ -251,17 +248,8 @@ pub fn movement_descriptor_from_lua(
         None
     };
 
-    let raw: LuaValue = table.get("knockback").map_err(lua_err)?;
-    let knockback = if matches!(raw, LuaValue::Nil) {
-        KnockbackResponse::default()
-    } else {
-        let json = conv::lua_to_json(raw).map_err(lua_err)?;
-        validate_knockback_object(&json, "movement.knockback")?;
-        serde_json::from_value(json).map_err(|e| DescriptorError::InvalidShape {
-            reason: format!("`movement.knockback` invalid: {e}"),
-        })?
-    };
-    knockback.validate("movement.knockback")?;
+    let shared =
+        shared_movement_from_entries(|key| field_from_lua(table, key, SHARED_ENTRY_DEPTH))?;
 
     // `sounds` is optional presentation data: landing and jumping keys.
     let raw: LuaValue = table.get("sounds").map_err(lua_err)?;
@@ -273,7 +261,7 @@ pub fn movement_descriptor_from_lua(
     };
 
     Ok(PlayerMovementDescriptor {
-        knockback,
+        shared,
         capsule,
         ground,
         air,

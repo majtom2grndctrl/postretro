@@ -9,7 +9,7 @@ fn twins(cap: &str) -> [(&'static str, Result<EntityTypeDescriptor, DescriptorEr
     let js = format!(
         r#"({{ canonicalName: "player", components: {{ movement: {{
             capsule: {{ radius: 0.4, halfHeight: 0.8, eyeHeight: 0.5 }},
-            ground: {{ speed: {{ walk: 7, run: 11, crouch: 3 }}, accel: 10, stepHeight: 0.3, maxSlope: 45 }},
+            ground: {{ speed: {{ walk: 7, run: 11, crouch: 3 }}, accel: 10, stepHeight: 0.3 }},
             air: {{ forwardSteer: 0, accel: 0.7, maxControlSpeed: 0.5, bunnyHop: false, jumps: 0, jumpVelocity: 5{cap} }},
             fall: {{ terminalVelocity: 40 }}
         }} }} }})"#

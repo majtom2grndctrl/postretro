@@ -157,9 +157,10 @@ export const playerEntity = defineEntity({
       locomotion: { speedScale: true },
     },
     movement: {
+      capsule: { radius: 0.2, halfHeight: 0.8, eyeHeight: 0.5 },
       // The model's face leads the slim capsule, most of all in a crouched
       // walk; a teammate's camera stays out of it.
-      capsule: { radius: 0.2, halfHeight: 0.8, eyeHeight: 0.5, spacingRadius: 0.6 },
+      spacingRadius: 0.6,
       ground: {
         speed: { walk: 7.0, run: 11.0, crouch: 3.0 },
         // Accel sets how fast the player reaches speed and turns onto a new
@@ -171,7 +172,6 @@ export const playerEntity = defineEntity({
         friction: 8.0,
         stopSpeed: 2.5,
         stepHeight: 0.5,
-        maxSlope: 45.0,
       },
       air: {
         forwardSteer: 0.5,
@@ -179,8 +179,8 @@ export const playerEntity = defineEntity({
         maxControlSpeed: 2,
         bunnyHop: true,
         jumps: 0,
-        // Quake's 270 u/s: under the default -20.32 m/s² gravity the jump peaks
-        // at 1.16 m and lands in 0.675 s.
+        // Quake's 270 u/s: under the default -20.32 m/s² gravity a standing jump
+        // peaks at 1.16 m and lands in 0.675 s.
         jumpVelocity: 6.86,
         jumpCeiling: 0.0,
       },

@@ -123,11 +123,11 @@ Phase one is 1–4, phase two 5–7, phase three 8–15. "Delegated" means one w
 | 2 | Landing keeps speed; the pre-intent face stage; `air.climbJumpCap` through both languages, types, tuning payload and epoch 22 | integrating executor | 1 | done: `slope_launch_tests.rs`, `movement_climb_jump.rs` in both languages, the re-blessed payload fixture; the ramp track is re-recorded, since its first tick is a landing |
 | 3 | Stairs: sampled step-up and its contact-height limit; answer the narrow-tread question; re-record traces | integrating executor | 1 | done: `stair_tests.rs`, the enemy flights in `agent_steering/slope_tests.rs`, `vault_tests` sweeping every ledge height across the limit; the stair and step-up tracks held as task 1 left them |
 | 4 | Dev course map: ramps, stairs, curbs, crest, barrier wall, README and menu entry; floor above world height 0 | delegated, beside 2 or 3 | — | done: `slope-course.map` bakes in about 90 s cold with no leak or navmesh warning; every angle within 0.0002° of its sign, by script; its lighting and feel are the owner's to judge |
-| 5 | Descriptors: `slopes`, the shared entries, the NPC block, leftovers rejected, both parsers, generated types, dev content | delegated | 2 | |
+| 5 | Descriptors: `slopes`, the shared entries, the NPC block, leftovers rejected, both parsers, generated types, dev content | delegated | 2 | done: `data_descriptors/tests/slopes.rs` in both languages, `npc_movement_tests.rs`, `movement_names_gate_tests.rs`, `sdk/type-tests/npc-movement.ts`, the re-blessed payload; one 0.05° tolerance on every slope comparison |
 | 6 | Player slopes: footing, scale, slip, only faces taller than a step | integrating executor | 3, 5 | |
 | 7 | Dashes and slides get no higher than a running start | delegated | 6 | |
 | 8 | NPC `movement` reaches the agent at spawn and on reload | delegated | 5 | |
-| 9 | Player reload at any world height: drop the height-0 refusal, keep the feet in place | delegated | 8 | |
+| 9 | Player reload at any world height: drop the height-0 refusal, keep the feet in place | integrating executor | — | host side done: `movement_capsule_tests.rs`; the client row follows |
 | 10 | Navmesh version 4 format, with versions 2 and 3 still loading | delegated, beside 6 | 5 | |
 | 11 | Bake: record steepness, join along a face, ceiling 70 | delegated | 10 | |
 | 12 | Enemy footing, scale, slip and stuck recovery | integrating executor | 6, 8 | |

@@ -7,7 +7,7 @@ use postretro_collision::{EnvironmentView, EnvironmentVolumes};
 use postretro_entities::Transform;
 use postretro_foundation::{
     BoolOrIr, CrouchParams, DashParams, GroundRef, MovementStateKind, NumberOrIr,
-    PlayerMovementComponent, PlayerMovementDescriptor, SlideParams, SwimParams,
+    PlayerMovementComponent, PlayerMovementDescriptor, SlideParams, SlopeParams, SwimParams,
 };
 
 use super::environment_tests::{box_leaf, descriptor, idle_input, push_box};
@@ -28,7 +28,7 @@ pub(super) fn runner() -> PlayerMovementDescriptor {
     desc.capsule.radius = 0.2;
     desc.ground.accel = 15.0;
     desc.ground.step_height = 0.5;
-    desc.ground.max_slope = 70.0;
+    desc.shared.slopes = SlopeParams::footing_only(70.0);
     desc.air.jump_velocity = 6.86;
     desc.air.climb_jump_cap = 6.86;
     desc
@@ -109,7 +109,7 @@ pub(super) fn crouching(desc: &mut PlayerMovementDescriptor) {
 }
 
 // The reported fault: a run lost most of its speed on any ramp, whatever
-// `maxSlope` allowed.
+// slope its tuning allowed.
 #[test]
 fn grounded_gaits_hold_full_horizontal_speed_on_every_walkable_ramp() {
     let mut desc = runner();

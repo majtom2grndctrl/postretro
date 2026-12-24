@@ -41,6 +41,7 @@ mod reactions;
 mod respawn_args;
 mod save_verb_args;
 mod saves_manifest;
+mod slopes;
 mod sounds;
 mod stance_handles;
 mod ui_border;

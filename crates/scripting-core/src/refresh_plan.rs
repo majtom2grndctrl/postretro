@@ -556,7 +556,7 @@ mod tests {
     use crate::components::wieldable_state::WieldableState;
     use crate::data_descriptors::{
         AirParams, CapsuleParams, DashParams, FallParams, GroundParams, PlayerMovementDescriptor,
-        ResolutionMode, SpeedParams, WeaponDescriptor,
+        ResolutionMode, SlopeParams, SpeedParams, WeaponDescriptor,
     };
     use crate::provenance::{DescriptorMapOverride, DescriptorSpawnPath};
     use crate::registry::Transform;
@@ -571,6 +571,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: Some(WeaponDescriptor {
                 secondary_route: None,
@@ -631,6 +632,7 @@ mod tests {
                 is_dynamic,
             }),
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             touchable: None,
@@ -669,6 +671,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: Some(emitter_component(sprite, rate)),
+            npc_movement: None,
             movement: None,
             weapon: None,
             touchable: None,
@@ -699,14 +702,14 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: Some(PlayerMovementDescriptor {
                 sounds: None,
-                knockback: Default::default(),
+                shared: SlopeParams::footing_only(45.0).into(),
                 capsule: CapsuleParams {
                     radius,
                     half_height,
                     eye_height,
-                    spacing_radius: None,
                 },
                 ground: GroundParams {
                     speed: SpeedParams {
@@ -716,7 +719,6 @@ mod tests {
                     },
                     accel: 12.0,
                     step_height: 0.35,
-                    max_slope: 45.0,
                     friction: GroundParams::DEFAULT_FRICTION,
                     stop_speed: GroundParams::DEFAULT_STOP_SPEED,
                 },
@@ -797,6 +799,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             touchable: None,
@@ -1276,7 +1279,7 @@ mod tests {
     fn knockback_movement_refresh_preserves_live_impulse_and_updates_response() {
         let old = vec![movement_descriptor("player", 1)];
         let mut new = old.clone();
-        let response = &mut new[0].movement.as_mut().unwrap().knockback;
+        let response = &mut new[0].movement.as_mut().unwrap().shared.knockback;
         response.scale = 0.5;
         response.air_drag = 2.0;
         response.control = 0.25;
@@ -1976,6 +1979,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             touchable: None,

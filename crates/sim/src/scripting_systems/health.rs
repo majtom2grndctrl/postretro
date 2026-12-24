@@ -255,7 +255,7 @@ mod tests {
     use postretro_scripting_core::data_descriptors::{
         AirParams, BehaviorActivityDescriptor, BehaviorGraphDescriptor, BehaviorGraphEnvelope,
         CapsuleParams, FallParams, GroundParams, HealthDescriptor, MotionVerb,
-        PlayerMovementDescriptor, SpeedParams,
+        PlayerMovementDescriptor, SlopeParams, SpeedParams,
     };
 
     /// Attach a Brain component, marking the entity as brain-bearing for the
@@ -263,7 +263,6 @@ mod tests {
     fn make_brain(registry: &mut EntityRegistry, id: EntityId) {
         let graph = BehaviorGraphDescriptor {
             ai: Default::default(),
-            knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
                 rest_exits: Default::default(),
                 initial: "idle".to_string(),
@@ -348,12 +347,11 @@ mod tests {
     fn make_player(registry: &mut EntityRegistry, id: EntityId) {
         let descriptor = PlayerMovementDescriptor {
             sounds: None,
-            knockback: Default::default(),
+            shared: SlopeParams::footing_only(45.0).into(),
             capsule: CapsuleParams {
                 radius: 0.5,
                 half_height: 0.9,
                 eye_height: 0.7,
-                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -363,7 +361,6 @@ mod tests {
                 },
                 accel: 60.0,
                 step_height: 0.3,
-                max_slope: 45.0,
                 friction: GroundParams::DEFAULT_FRICTION,
                 stop_speed: GroundParams::DEFAULT_STOP_SPEED,
             },

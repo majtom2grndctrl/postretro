@@ -311,7 +311,7 @@ pub(super) fn space_motion(
 
 /// The room a player needs.
 pub fn player_size(movement: &PlayerMovementComponent) -> BodySize {
-    BodySize::player(movement.capsule.radius).reaching(movement.capsule.spacing_radius)
+    BodySize::player(movement.capsule.radius).reaching(movement.spacing_radius)
 }
 
 /// What moves a player for this tick only, m/s.

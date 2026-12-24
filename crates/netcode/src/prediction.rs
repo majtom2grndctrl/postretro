@@ -771,7 +771,7 @@ mod tests {
     use postretro_foundation::{
         AirParams, BoolOrIr, CapsuleParams, CrouchParams, DashParams, FallParams,
         ForgivenessParams, GroundParams, MovementStateKind, NumberOrIr, PlayerMovementDescriptor,
-        SlideParams, SpeedParams,
+        SlideParams, SlopeParams, SpeedParams,
     };
 
     const EPSILON: f32 = 1e-4;
@@ -793,12 +793,11 @@ mod tests {
     fn descriptor() -> PlayerMovementDescriptor {
         PlayerMovementDescriptor {
             sounds: None,
-            knockback: Default::default(),
+            shared: SlopeParams::footing_only(45.0).into(),
             capsule: CapsuleParams {
                 radius: 0.4,
                 half_height: 0.8,
                 eye_height: 0.5,
-                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -808,7 +807,6 @@ mod tests {
                 },
                 accel: 10.0,
                 step_height: 0.3,
-                max_slope: 45.0,
                 friction: GroundParams::DEFAULT_FRICTION,
                 stop_speed: GroundParams::DEFAULT_STOP_SPEED,
             },

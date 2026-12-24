@@ -184,8 +184,6 @@ pub struct BehaviorSelectorRow {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BehaviorGraphDescriptor {
-    #[serde(default)]
-    pub knockback: crate::KnockbackResponse,
     #[serde(flatten)]
     pub envelope: BehaviorGraphEnvelope,
     #[serde(default)]
@@ -243,11 +241,6 @@ pub struct BehaviorAiTuning {
     /// [`AwarenessDescriptor::default`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub awareness: Option<AwarenessDescriptor>,
-    /// Metres: how far this body's head and chest reach from its centre, for
-    /// the distance it and players keep. `None`, or less than the navigation
-    /// capsule's radius, is that radius.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub spacing_radius: Option<f32>,
 }
 
 /// The `awareness` block: an NPC without a target fills one meter per
@@ -354,8 +347,6 @@ fn default_retaliation_recency_weight() -> f32 {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct RawBehaviorGraphDescriptor {
-    #[serde(default)]
-    knockback: crate::KnockbackResponse,
     initial: String,
     #[serde(deserialize_with = "deserialize_activities")]
     activities: BTreeMap<String, BehaviorActivityDescriptor>,
@@ -379,8 +370,6 @@ struct RawBehaviorGraphDescriptor {
     tactical_range: Option<f32>,
     #[serde(default)]
     awareness: Option<AwarenessDescriptor>,
-    #[serde(default)]
-    spacing_radius: Option<f32>,
 }
 
 impl<'de> Deserialize<'de> for BehaviorGraphDescriptor {
@@ -390,7 +379,6 @@ impl<'de> Deserialize<'de> for BehaviorGraphDescriptor {
     {
         let raw = RawBehaviorGraphDescriptor::deserialize(deserializer)?;
         Ok(Self {
-            knockback: raw.knockback,
             envelope: BehaviorGraphEnvelope {
                 rest_exits: raw.rest_exits,
                 initial: raw.initial,
@@ -407,7 +395,6 @@ impl<'de> Deserialize<'de> for BehaviorGraphDescriptor {
                 always_active: raw.always_active,
                 tactical_range: raw.tactical_range,
                 awareness: raw.awareness,
-                spacing_radius: raw.spacing_radius,
             },
         })
     }
@@ -538,16 +525,12 @@ impl BehaviorGraphDescriptor {
 
     /// Shared validation used after both JS and Luau conversion paths.
     pub fn validate(mut self) -> Result<Self, DescriptorError> {
-        self.knockback.validate("components.behavior.knockback")?;
         validate_positive("moveSpeed", self.move_speed)?;
         if let Some(radius) = self.engagement_radius {
             validate_positive("engagementRadius", radius)?;
         }
         if let Some(range) = self.ai.tactical_range {
             validate_positive("tacticalRange", range)?;
-        }
-        if let Some(radius) = self.ai.spacing_radius {
-            validate_positive("spacingRadius", radius)?;
         }
         if let Some(awareness) = self.ai.awareness {
             validate_non_negative("awareness.fillMs", awareness.fill_ms)?;
@@ -1489,7 +1472,6 @@ mod tests {
     fn standoff_distance_defaults_to_per_attack_engagement_radius_override() {
         let graph = BehaviorGraphDescriptor {
             ai: Default::default(),
-            knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
                 rest_exits: Default::default(),
                 initial: "idle".to_string(),
@@ -1666,27 +1648,6 @@ mod tests {
         ranged_graph(Some(60.0), &[4.0])
             .validate()
             .expect("a positive tacticalRange is valid");
-    }
-
-    #[test]
-    fn spacing_radius_is_an_optional_positive_root_number_that_keeps_default_bytes() {
-        let absent = ranged_graph(None, &[4.0]);
-        assert_eq!(absent.ai.spacing_radius, None);
-        let mut json = serde_json::to_value(&absent).unwrap();
-        assert!(json.get("spacingRadius").is_none());
-        json["spacingRadius"] = serde_json::json!(0.75);
-        let authored: BehaviorGraphDescriptor = serde_json::from_value(json.clone()).unwrap();
-        assert_eq!(authored.ai.spacing_radius, Some(0.75));
-        assert_eq!(serde_json::to_value(&authored).unwrap(), json);
-        authored.validate().expect("a positive radius is valid");
-        for bad in [0.0, -1.0, f32::NAN, f32::INFINITY] {
-            let mut graph = absent.clone();
-            graph.ai.spacing_radius = Some(bad);
-            let error = graph
-                .validate()
-                .expect_err("a bad spacingRadius is rejected");
-            assert!(error.to_string().contains("spacingRadius"), "{error}");
-        }
     }
 
     #[test]

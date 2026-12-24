@@ -145,6 +145,7 @@ mod tests {
                 is_dynamic,
             }),
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             touchable: None,
@@ -165,6 +166,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: Some(WeaponDescriptor {
                 secondary_route: None,
@@ -523,7 +525,9 @@ mod tests {
         // The AI-only descriptor gate must match materialization: a behavior
         // block attaches both live `Brain` and `Agent` components.
         let mut descriptor = behavior_enemy_descriptor("grunt");
-        descriptor.behavior.as_mut().unwrap().knockback.scale = 0.25;
+        let mut movement = postretro_foundation::NpcMovementDescriptor::default();
+        movement.shared.knockback.scale = 0.25;
+        descriptor.npc_movement = Some(movement);
         let descriptors = vec![descriptor];
         let placements = vec![placement("grunt", &[])];
         let mut reg = EntityRegistry::new();

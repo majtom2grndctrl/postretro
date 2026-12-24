@@ -5,7 +5,7 @@ use postretro_entities::{KinematicMoverComponent, KinematicMoverMode, ScriptCtx,
 use postretro_foundation::{
     AirParams, BehaviorActivityDescriptor, BehaviorGraphDescriptor, BehaviorGraphEnvelope,
     CapsuleParams, FallParams, GroundParams, MotionVerb, PlayerMovementComponent,
-    PlayerMovementDescriptor, SpeedParams,
+    PlayerMovementDescriptor, SlopeParams, SpeedParams,
 };
 use postretro_scripting_core::data_descriptors::{
     NamedReaction, PrimitiveDescriptor, ReactionDescriptor, VolumeTriggerEventDescriptor,
@@ -59,12 +59,11 @@ fn canonical_player_pawns_uses_lowest_valid_pawn_per_identity() {
 fn movement() -> PlayerMovementComponent {
     PlayerMovementComponent::from_descriptor(&PlayerMovementDescriptor {
         sounds: None,
-        knockback: Default::default(),
+        shared: SlopeParams::footing_only(45.0).into(),
         capsule: CapsuleParams {
             radius: 0.4,
             half_height: 0.8,
             eye_height: 0.5,
-            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {
@@ -74,7 +73,6 @@ fn movement() -> PlayerMovementComponent {
             },
             accel: 10.0,
             step_height: 0.3,
-            max_slope: 45.0,
             friction: GroundParams::DEFAULT_FRICTION,
             stop_speed: GroundParams::DEFAULT_STOP_SPEED,
         },
@@ -1035,7 +1033,6 @@ fn closet_reveal_enter_edge_dispatches_door_and_enemy_release_reactions() {
         .expect("tag closet enemy");
     let graph = BehaviorGraphDescriptor {
         ai: Default::default(),
-        knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
             rest_exits: Default::default(),
             initial: "idle".to_string(),

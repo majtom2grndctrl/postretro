@@ -128,7 +128,10 @@ pub fn restore_carried_layers(
 /// descriptor's `capsule` gains `spacing_radius`; an epoch-20 client would drop
 /// it and predict its pawn nearer to a teammate than the host lets it. 22: the
 /// movement descriptor's `air` gains `climb_jump_cap`; an epoch-21 client would
-/// predict its uphill jumps lower than the host launches them.
+/// predict its uphill jumps lower than the host launches them. In the same
+/// epoch the movement descriptor gains `slopes`, always resolved, in place of
+/// `ground.max_slope`, and `spacing_radius` moves out of `capsule` to sit beside
+/// it: an epoch-21 client would refuse the payload for its missing `max_slope`.
 pub const TUNING_PAYLOAD_EPOCH: u32 = 22;
 
 /// Host-resolved values for one occupied wieldable slot.

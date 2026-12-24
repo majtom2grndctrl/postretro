@@ -16,7 +16,7 @@ use postretro_entities::{
 };
 use postretro_foundation::{
     AirParams, CapsuleParams, FallParams, ForgivenessParams, GroundParams, GroundRef,
-    PlayerMovementComponent, PlayerMovementDescriptor, SpeedParams,
+    PlayerMovementComponent, PlayerMovementDescriptor, SlopeParams, SpeedParams,
 };
 
 use super::{
@@ -44,7 +44,6 @@ pub(super) fn descriptor() -> PlayerMovementDescriptor {
             radius: RADIUS,
             half_height: HALF_HEIGHT,
             eye_height: 0.5,
-            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {
@@ -54,7 +53,6 @@ pub(super) fn descriptor() -> PlayerMovementDescriptor {
             },
             accel: 10.0,
             step_height: 0.3,
-            max_slope: 45.0,
             friction: GroundParams::DEFAULT_FRICTION,
             stop_speed: GroundParams::DEFAULT_STOP_SPEED,
         },
@@ -71,7 +69,7 @@ pub(super) fn descriptor() -> PlayerMovementDescriptor {
         fall: FallParams {
             terminal_velocity: 40.0,
         },
-        knockback: Default::default(),
+        shared: SlopeParams::footing_only(45.0).into(),
         stuck_stop_enabled: PlayerMovementDescriptor::DEFAULT_STUCK_STOP_ENABLED,
         stuck_stop_threshold: PlayerMovementDescriptor::DEFAULT_STUCK_STOP_THRESHOLD,
         dash: None,

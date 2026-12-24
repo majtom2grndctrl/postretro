@@ -211,6 +211,7 @@ levels.
 | `components.mesh` | `MeshDescriptor` (optional) | The entity's model, plus optional socket `attachments`, per-weapon `mounts` and animation states. Unknown keys fail the load. See [Character weapon mounts](#character-weapon-mounts) and [Player locomotion animation states](#player-locomotion-animation-states). |
 | `components.equipment` | `EquipmentEntry[]` (optional) | An NPC's weighted equipment sets. See [NPC equipment sets](#npc-equipment-sets). |
 | `components.behavior` | `BehaviorGraphDescriptor` (optional) | Authored enemy behavior statechart — hierarchical activities, motion/action verbs, candidate eligibility, and ordered transition guards. It owns acquisition and stand-down policy. See [`components.behavior`](#componentsbehavior). |
+| `components.movement` | `PlayerMovementDescriptor` or `NpcMovementDescriptor` (optional) | Makes the descriptor a player: see [Player ground movement](#player-ground-movement). Beside `behavior` it takes an enemy's fields instead: see [An enemy's `movement` block](#an-enemys-movement-block). |
 | `components.lifeStates` | life-state descriptor (optional) | Named profiles and an `initial` state. A player descriptor uses [capability profiles](#player-life-states) and can declare `rejoin`. A brain-bearing NPC descriptor uses [body profiles](#npc-life-states). |
 
 **Manifest commit:** returned descriptors validate as a group after
@@ -282,13 +283,96 @@ movement: {
     friction: 8.0, // omit for the default
     stopSpeed: 2.5, // omit for the default
     stepHeight: 0.5,
-    maxSlope: 45.0,
   },
   // ...capsule / air / fall...
 },
 ```
 
 The same keys work in Luau tables.
+
+### Slopes
+
+`components.movement.slopes` sets how steep a slope a character climbs, and what
+happens past that. It works the same for a player and for an enemy, so each class
+and each enemy can have its own. Leave it out for the default, written out here:
+
+```typescript
+movement: {
+  slopes: {
+    climbAngle: 50, // full speed up to here
+    falloff: [
+      { degreesPast: 0, speedScale: 1 },
+      { degreesPast: 19, speedScale: 0 }, // can stand, can't climb
+      { degreesPast: 20, speedScale: -0.1 }, // slips back; any steeper and gravity slides it
+    ],
+  },
+  // ...
+},
+```
+
+| Field | Default | Meaning |
+|-------|---------|---------|
+| `climbAngle` | `50` | Steepest slope climbed at full speed, in degrees from level. Finite and at least `0`. |
+| `falloff` | as above | What happens past `climbAngle`, as a list of points. At least one point. The speed between two points changes in a straight line. |
+| `falloff[].degreesPast` | required | Degrees steeper than `climbAngle`. `0` on the first point, and more than the point before it on every later one. |
+| `falloff[].speedScale` | required | Share of full speed kept uphill there, in `-1..=1`. `1` on the first point. |
+
+- **Only the climb slows.** `speedScale` applies to the uphill part of a walk, run
+  or crouch, and of an enemy's steering. Moving across the slope or down it stays
+  at full speed.
+- **At `0` the character stands but cannot climb.** Below `0` it slips downhill at
+  that share of its walk speed, whether or not it tries to climb.
+- **Footing ends at the last point.** Any steeper, a surface is not floor for that
+  character, and gravity slides it down. `climbAngle` plus the last point's
+  `degreesPast` must be `80` or less.
+- **Raising `climbAngle` alone moves the whole falloff.** The default one ends 20°
+  past it, so `60` is the steepest `climbAngle` that needs no `falloff` of its own.
+- **Curbs and stairs never slow anyone.** Only a face taller than the step height
+  does.
+
+For a character that climbs at full speed and then simply loses its footing, give
+`falloff` its first point alone. For one that slows on every slope, set
+`climbAngle: 0` and draw the whole curve.
+
+```lua
+movement = {
+  slopes = {
+    climbAngle = 35,
+    falloff = {
+      { degreesPast = 0, speedScale = 1 },
+      { degreesPast = 10, speedScale = 0 },
+    },
+  },
+  -- ...
+},
+```
+
+### An enemy's `movement` block
+
+A descriptor with `components.behavior` is an enemy everywhere, and its
+`components.movement` holds only what it shares with players. `behavior` decides
+what the enemy does; `movement` says how its body moves.
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `slopes` | `SlopesDescriptor` (optional) | See [Slopes](#slopes). |
+| `knockback` | `KnockbackResponse` (optional) | See [Hit and blast knockback](#hit-and-blast-knockback). |
+| `spacingRadius` | `number` (optional) | See [Keeping players out of a model](#keeping-players-out-of-a-model). |
+
+```typescript
+defineEntity({
+  canonicalName: "brute",
+  components: {
+    behavior: bruteGraph,
+    movement: { slopes: { climbAngle: 35 }, knockback: { scale: 0.5 }, spacingRadius: 0.8 },
+    // ...
+  },
+});
+```
+
+The block is optional, and so is every field in it. Any other key fails load: a
+player's `capsule` or `ground` has no place on an enemy, whose capsule comes from
+the level's navigation mesh and whose speed is `behavior.moveSpeed`.
 
 ### Player locomotion animation states
 
@@ -899,7 +983,7 @@ A pool's multiplier for a typed hit is its matrix entry × its own `resist`.
 Nothing else scales it: a layer's `resist` never touches health.
 
 **Expression parameters** read the global store, the entity's own `@state.*`,
-and — on the player's descriptor (one with `movement`) — that player's
+and — on the player's descriptor (one with `movement` and no `behavior`) — that player's
 per-owner values: `capacity: read(progression.shieldCapacity).plus(50)`. A
 per-owner read on any other descriptor fails load, as does a read of an engine
 `player.*` slot or of any layer. The host evaluates expressions at spawn, at
@@ -2416,8 +2500,8 @@ If `weapon.knockback` is also authored,
 a projectile entity contact receives both the direct push and radial push. Splash
 still replaces direct health damage, so the struck entity takes splash damage once.
 
-Players declare their response under `components.movement.knockback`; enemies
-use `components.behavior.knockback`. Every response field is optional:
+Players and enemies alike declare their response under
+`components.movement.knockback`. Every response field is optional:
 
 | Response field | Default | Meaning |
 |----------------|---------|---------|
@@ -2784,10 +2868,11 @@ Attach a `behavior` block to an entity descriptor to give it an enemy brain. The
 block is a **hierarchical behavior statechart**. Every graph uses one envelope:
 `{ initial, activities, transitions }`. The root adds graph-wide policy listed
 in [The block](#the-block): `moveSpeed`, `attacks`, `candidateFilter`,
-`retaliation`, `patrol`, `engagementRadius`, and `spacingRadius`. A nested graph layer uses the
-envelope alone. The engine owns target selection, steering, combat spacing,
-damage, animation switching, and determinism. The graph owns its activities and
-guarded routes.
+`retaliation`, `patrol`, and `engagementRadius`. A nested graph layer uses the
+envelope alone. How the enemy's body moves is authored beside it, in
+[`components.movement`](#an-enemys-movement-block). The engine owns target
+selection, steering, combat spacing, damage, animation switching, and
+determinism. The graph owns its activities and guarded routes.
 
 `activities` is a name → activity map. A leaf supplies an animation and may use
 `motion` or `action` sugar. A composite supplies `layers`, which run alongside
@@ -2912,7 +2997,6 @@ defineEntity({
 | `patrol` | `{ points, mode }` (optional) | Anchor-relative XZ route for `motion: "patrol"`. Required when an activity uses `"patrol"`. |
 | `attacks` | `Attack[]` (optional) | Attack handles from `defineAttack`. Omitted, the behavior has the attacks its actions, marks and rows reference; present, the list is exhaustive: a row to an unlisted attack is dropped with a log, and an action or mark naming one fails load. Each attack's declaration is either inline contact stats or a weapon reference. |
 | `engagementRadius` | `number` (optional) | Graph-wide combat-slot radius for non-attack activities. |
-| `spacingRadius` | `number` (optional) | How far the enemy's head and chest reach from its centre, in metres. Finite and `> 0`. Omitted, the navigation agent's radius applies. See [Keeping players out of a model](#keeping-players-out-of-a-model). |
 | `moveSpeed` | `number` | Locomotion speed in metres/sec for behavior graph movement, seeding the navigation agent. Finite and `> 0`. |
 | `tacticalRange` | `number` (optional) | Metres, default `100`; finite and `> 0`. An engaged enemy whose target is farther than this (horizontal distance) routes toward it under `chaseTarget`, `strafe` and `reposition` instead of claiming a combat slot, and claims slots again once the target is 10 m inside. A value below the archetype's largest attack standoff plus 10 m is raised to that, with a warning at load and on each reload. |
 | `awareness` | `{ fillMs?, drainMs? }` (optional) | How fast the enemy notices each candidate when it has no target. Awareness fills over `fillMs` (default `1000`) while it sees a candidate that passes its candidacy, drains over `drainMs` (default `2000`) otherwise, and full awareness targets that candidate. Each finite and `≥ 0`; `0` acts as one check. Checked at the enemy's decide rate, about every 67 ms in view, so shorter differences are not distinguishable. See [Noticing and tick rates](#noticing-and-tick-rates). |
@@ -2923,7 +3007,8 @@ defineEntity({
 Players and living enemies keep a short distance from each other, and so do
 teammates, so a player's camera never ends up inside a model. How much room a
 character needs depends on its own size, so each one can say so with
-`spacingRadius`: how far its head and chest reach from its centre, in metres.
+`movement.spacingRadius`: how far its head and chest reach from its centre, in
+metres, finite and above `0`.
 
 The distance runs centre to centre on the ground: `0.3` m past that reach, and
 never so close that the two capsules overlap. Without `spacingRadius` the reach
@@ -2935,11 +3020,13 @@ because the camera is almost touching it.
 
 ```ts
 // An enemy whose face runs 0.8 m ahead of its centre.
-behavior: { spacingRadius: 0.8, /* ... */ }
+behavior: bruteGraph,
+movement: { spacingRadius: 0.8 }
 
 // A player model that leans into its run.
 movement: {
-  capsule: { radius: 0.2, halfHeight: 0.8, eyeHeight: 0.5, spacingRadius: 0.45 },
+  capsule: { radius: 0.2, halfHeight: 0.8, eyeHeight: 0.5 },
+  spacingRadius: 0.45,
   // ...
 }
 ```
@@ -3868,7 +3955,8 @@ name the two built-in factions: `@postretro.player` (`playerFaction`), which
 every player pawn carries, and `@postretro.default-enemy`
 (`defaultEnemyFaction`), which a brain without `components.faction` joins. An
 NPC archetype may join the player faction; it is still an NPC. A player descriptor, one with
-`components.movement`, cannot declare `components.faction`. Decay always eases a changed live
+`components.movement` and no `components.behavior`, cannot declare
+`components.faction`. Decay always eases a changed live
 pair toward its immutable authored or compatibility baseline: a row's `decay`
 overrides `factionSentimentDecay`, and an omitted global and row both mean `0`.
 

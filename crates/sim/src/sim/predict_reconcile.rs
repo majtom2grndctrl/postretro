@@ -21,7 +21,7 @@ use crate::weapon::FireButtonState;
 use postretro_entities::{EntityId, EntityRegistry, Transform};
 use postretro_foundation::{
     AirParams, BoolOrIr, CapsuleParams, DashParams, FallParams, ForgivenessParams, GroundParams,
-    NumberOrIr, PlayerMovementComponent, PlayerMovementDescriptor, SpeedParams,
+    NumberOrIr, PlayerMovementComponent, PlayerMovementDescriptor, SlopeParams, SpeedParams,
 };
 use postretro_scripting_core::reaction_dispatch::ProgressTracker;
 
@@ -425,12 +425,11 @@ fn spawn_player(registry: &mut EntityRegistry, position: Vec3) -> EntityId {
 fn player_descriptor() -> PlayerMovementDescriptor {
     PlayerMovementDescriptor {
         sounds: None,
-        knockback: Default::default(),
+        shared: SlopeParams::footing_only(45.0).into(),
         capsule: CapsuleParams {
             radius: 0.4,
             half_height: 0.8,
             eye_height: 0.5,
-            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {
@@ -440,7 +439,6 @@ fn player_descriptor() -> PlayerMovementDescriptor {
             },
             accel: 10.0,
             step_height: 0.3,
-            max_slope: 45.0,
             friction: GroundParams::DEFAULT_FRICTION,
             stop_speed: GroundParams::DEFAULT_STOP_SPEED,
         },

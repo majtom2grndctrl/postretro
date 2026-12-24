@@ -190,8 +190,9 @@ mod tests {
     use postretro_foundation::{
         AirParams, BoolOrIr, CapsuleParams, DashParams, FallParams, FluidRegistry,
         ForgivenessParams, GroundParams, NumberOrIr, PlayerMovementDescriptor, PoseChannels,
-        PoseParams, PoseRow, ResolutionMode, SlideParams, SpeedParams, VaultEntry, VaultParams,
-        VaultTrigger, ViewFeelParams, WeaponPlacementDescriptor,
+        PoseParams, PoseRow, ResolutionMode, SharedMovementParams, SlideParams, SlopeFalloffPoint,
+        SlopeParams, SpeedParams, VaultEntry, VaultParams, VaultTrigger, ViewFeelParams,
+        WeaponPlacementDescriptor,
     };
 
     use super::*;
@@ -199,15 +200,32 @@ mod tests {
     const BLESS_ENV: &str = "POSTRETRO_BLESS_COMPATIBILITY_FIXTURES";
     const FIXTURE_PATH: &str = "src/tests/fixtures/tuning_payload.expected.json";
 
+    /// Slopes distinct from the engine default, so a payload that dropped them
+    /// could not round-trip by accident.
+    fn host_slopes() -> SlopeParams {
+        SlopeParams {
+            climb_angle: 48.0,
+            falloff: [(0.0, 1.0), (12.5, 0.25), (15.0, -0.2)]
+                .map(|(degrees_past, speed_scale)| SlopeFalloffPoint {
+                    degrees_past,
+                    speed_scale,
+                })
+                .to_vec(),
+        }
+    }
+
     fn movement_descriptor() -> PlayerMovementDescriptor {
         PlayerMovementDescriptor {
             sounds: None,
-            knockback: Default::default(),
+            shared: SharedMovementParams {
+                slopes: host_slopes(),
+                knockback: Default::default(),
+                spacing_radius: Some(0.6),
+            },
             capsule: CapsuleParams {
                 radius: 0.4,
                 half_height: 0.8,
                 eye_height: 0.5,
-                spacing_radius: Some(0.6),
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -217,7 +235,6 @@ mod tests {
                 },
                 accel: 18.0,
                 step_height: 0.35,
-                max_slope: 48.0,
                 friction: GroundParams::DEFAULT_FRICTION,
                 stop_speed: GroundParams::DEFAULT_STOP_SPEED,
             },
@@ -557,8 +574,8 @@ mod tests {
     #[test]
     fn payload_round_trips_nested_ir_slide_and_knockback_tuning_without_view_feel() {
         let mut descriptor = movement_descriptor();
-        descriptor.knockback.air_drag = 3.0;
-        descriptor.knockback.control = 0.4;
+        descriptor.shared.knockback.air_drag = 3.0;
+        descriptor.shared.knockback.control = 0.4;
         descriptor.slide = Some(SlideParams {
             min_speed: 8.0,
             slide_drag: 12.0,
@@ -585,6 +602,10 @@ mod tests {
         // effective keys separately (`audio.md` §4).
         assert!(json["movement"]["sounds"].is_null());
         assert_eq!(json["movement"]["slide"]["min_speed"], 8.0);
+        let slopes = &json["movement"]["slopes"];
+        assert_eq!(slopes["climb_angle"], 48.0);
+        assert_eq!(slopes["falloff"][1]["degrees_past"], 12.5);
+        assert_eq!(slopes["falloff"][1]["speed_scale"], 0.25);
         let wieldables = json["wieldables"].as_array().unwrap();
         assert_eq!(wieldables.len(), WIELDABLE_SLOT_CAPACITY);
         assert_eq!(wieldables[0]["canonical_name"], "reference_pistol");
@@ -614,10 +635,11 @@ mod tests {
             TuningPayload::new(payload.movement, payload.wieldables, payload.environment)
         );
         let movement = decoded.movement.unwrap();
-        assert_eq!(movement.capsule.spacing_radius, Some(0.6));
+        assert_eq!(movement.shared.slopes, host_slopes());
+        assert_eq!(movement.shared.spacing_radius, Some(0.6));
         assert_eq!(movement.air.climb_jump_cap, 3.25);
-        assert!((movement.knockback.air_drag - 3.0).abs() < 1.0e-6);
-        assert!((movement.knockback.control - 0.4).abs() < 1.0e-6);
+        assert!((movement.shared.knockback.air_drag - 3.0).abs() < 1.0e-6);
+        assert!((movement.shared.knockback.control - 0.4).abs() < 1.0e-6);
         let dash = movement.dash.as_ref().unwrap();
         assert_eq!(dash.boost_speed, NumberOrIr::Literal(18.0));
         assert!(matches!(dash.momentum_retention, NumberOrIr::Ir(_)));

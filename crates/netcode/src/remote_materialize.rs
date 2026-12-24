@@ -368,7 +368,7 @@ mod tests {
         AirParams, CapsuleParams, FallParams, GroundParams, NavAgentParams,
         PlayerMovementDescriptor, ProjectileBodyVisual, ProjectileDescriptor,
         ProjectileTrailSpinAnimation, ProjectileTrailVisual, ProjectileVisual, ResolutionMode,
-        SpeedParams, WeaponDescriptor,
+        SlopeParams, SpeedParams, WeaponDescriptor,
     };
     use std::collections::HashMap;
 
@@ -399,6 +399,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             touchable: None,
@@ -423,12 +424,11 @@ mod tests {
         descriptor.mesh.as_mut().unwrap().shadow_only = true;
         descriptor.movement = Some(PlayerMovementDescriptor {
             sounds: None,
-            knockback: Default::default(),
+            shared: SlopeParams::footing_only(45.0).into(),
             capsule: CapsuleParams {
                 radius: 0.4,
                 half_height: 0.8,
                 eye_height: 0.5,
-                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -438,7 +438,6 @@ mod tests {
                 },
                 accel: 10.0,
                 step_height: 0.3,
-                max_slope: 45.0,
                 friction: GroundParams::DEFAULT_FRICTION,
                 stop_speed: GroundParams::DEFAULT_STOP_SPEED,
             },

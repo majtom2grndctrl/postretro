@@ -5253,6 +5253,7 @@
 "classname" "player_spawn"
 "origin" "700 1040 224"
 "angles" "0 0 0"
+"entity_class" "player_climber"
 "_tags" "player"
 }
 {
@@ -5261,10 +5262,16 @@
 "angles" "0 0 0"
 "_tags" "player"
 }
-// The gap between them is for a brute that climbs less.
+// The brute between them climbs less, so it takes the 30 degree ramp.
 {
 "classname" "reference_enemy"
 "origin" "640 3400 248"
+"angles" "0 270 0"
+"_tags" "enemy"
+}
+{
+"classname" "slope_brute"
+"origin" "768 3400 248"
 "angles" "0 270 0"
 "_tags" "enemy"
 }

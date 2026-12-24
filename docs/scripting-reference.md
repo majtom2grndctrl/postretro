@@ -329,6 +329,9 @@ movement: {
   past it, so `60` is the steepest `climbAngle` that needs no `falloff` of its own.
 - **Curbs and stairs never slow anyone.** Only a face taller than the step height
   does.
+- **A dash or a slide is no way up.** Where a face takes speed from the climb, one
+  gets no higher than a running start would. Knockback and push volumes are not
+  slowed.
 
 For a character that climbs at full speed and then simply loses its footing, give
 `falloff` its first point alone. For one that slows on every slope, set
@@ -346,6 +349,35 @@ movement = {
   -- ...
 },
 ```
+
+### Jumping uphill
+
+A jump keeps the climb the player was making. Two fields of
+`components.movement.air` set how fast it leaves the ground:
+
+| Field | Default | Meaning |
+|-------|---------|---------|
+| `jumpVelocity` | required | Upward speed of a jump, in metres/sec. Finite and at least `0`. A jump on flat ground launches at exactly this. |
+| `climbJumpCap` | `jumpVelocity` | Most upward speed, in metres/sec, that a jump from the ground adds for running uphill. Finite and at least `0`. `0` turns it off. |
+
+A jump from the ground adds the speed the player was rising at, up to
+`climbJumpCap`, so a run up a steep ramp jumps higher than a walk up a gentle one.
+Running downhill takes nothing off. A jump just after leaving an edge and a jump in
+the air add nothing. With the default cap, no jump leaves the ground faster than
+twice `jumpVelocity`.
+
+```typescript
+movement: {
+  air: {
+    jumpVelocity: 6.86,
+    climbJumpCap: 3, // omit for the default, jumpVelocity
+    // ...
+  },
+  // ...
+},
+```
+
+The same keys work in Luau tables.
 
 ### An enemy's `movement` block
 
@@ -369,6 +401,13 @@ defineEntity({
   },
 });
 ```
+
+An enemy also plans its routes by its own `slopes`. It never routes over ground
+where its `speedScale` is `0` or less, up or down, and it weighs a slow climb by the
+time it takes, so a heavy enemy goes round where a light one goes straight up. One
+that starts on such ground, or is knocked there, may walk down off it. How steep the
+ground is comes from the map: see
+[Slopes in enemy routes](level_design.md#slopes-in-enemy-routes).
 
 A script reload gives live enemies the edited block on the next tick, as it does
 live players. An entry the reload drops, or the whole block, goes back to its
@@ -3185,7 +3224,7 @@ an action or no action. A nested offense graph has its own active activity path.
 
 | `motion` | At runtime |
 |----------|-----------|
-| `"chaseTarget"` | Steer toward the target's assigned combat slot. With no target this degrades to a stand-down (there is nothing to move relative to). |
+| `"chaseTarget"` | Steer toward the target's assigned combat slot, one the enemy can reach by its own [`slopes`](#an-enemys-movement-block) and stand on without slipping. With no target this degrades to a stand-down (there is nothing to move relative to). |
 | `"moveToAnchor"` | Steer toward this brain's spawn-time home anchor, then stand when it arrives. The anchor is host-only brain state; placing the entity authors its home. |
 | `"moveToLastKnown"` | Steer toward the remembered last-known target position, then stand when it arrives. With no remembered position, clear the destination. |
 | `"patrol"` | Steer through the graph-wide anchor-relative route, advancing its persistent cursor in `"loop"` or `"pingPong"` order. |
@@ -3418,7 +3457,7 @@ exception is `brain.targetDistance`, which keeps its `1e9` sentinel.
 | `brain.targetDied` | `@brain.targetDied` | `boolean` | Whether the selected target's death sweep latch has fired; `false` with no target or no health component. Meaningful only when `hasTarget` is true. |
 | `brain.distanceFromAnchor` | `@brain.distanceFromAnchor` | `number` | XZ distance in metres from this brain's spawn-time home anchor. Always meaningful, including with no selected target. Use it for an authored leash or retreat; it is not an engine leash field. |
 | `brain.targetHostile` | `@brain.targetHostile` | `boolean` | Whether the selected target is hostile; `false` with no target. Use this durable authored fact to stand down a retained target that turns friendly. |
-| `brain.targetReachable` | `@brain.targetReachable` | `boolean` | Cached verdict from the gated, ground-aware route query (`nav::find_path_from`) for the selected target; `false` with no target or on maps without a navmesh. It reports the pathfinder's current ability, not ground-truth reachability: freestanding-wall wraparounds have a known false-negative limitation. It reads door state: `false` while a door docked at a waypoint cuts the only route, `true` again once the door leaves. See [Doors and `targetReachable`](#doors-and-targetreachable). |
+| `brain.targetReachable` | `@brain.targetReachable` | `boolean` | Cached verdict from the gated, ground-aware route query (`nav::find_path_from`) for the selected target; `false` with no target or on maps without a navmesh. The route is by this enemy's own [`slopes`](#an-enemys-movement-block), so two enemies can read different answers for one target. It reports the pathfinder's current ability, not ground-truth reachability: freestanding-wall wraparounds have a known false-negative limitation. It reads door state: `false` while a door docked at a waypoint cuts the only route, `true` again once the door leaves. See [Doors and `targetReachable`](#doors-and-targetreachable). |
 | `brain.attacksFiredInActivity` | `@brain.attacksFiredInActivity` | `number` | Successful action fires since the activity whose rows are being evaluated was entered. Scope-relative. A fire becomes visible to guards on the next tick. |
 | `brain.attacksHeldInActivity` | `@brain.attacksHeldInActivity` | `number` | Shots the gun's near-path test held since the activity whose rows are being evaluated was entered: a clip moment that whiffed on a blocked near path, a burst shot skipped on one, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). Scope-relative; visible to guards on the next tick. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance count nothing. Host-only. |
 | `brain.timeSinceDamageMs` | `@brain.timeSinceDamageMs` | `number` | Milliseconds since this enemy last took damage. A never-hit brain reads the `1e9` no-memory sentinel; a landed hit resets it to `0`, then later AI ticks age it back to that sentinel. |
@@ -3712,13 +3751,15 @@ and the hit lands at its moment only within `maxRange`:
 - On takeoff the leap picks a **landing spot**: `standoffDistance` short of
   where the target stands, on the line between them. It does not re-aim
   after that. A target that moves off the spot is missed at the moment, and
-  the leap still ends. A spot over a drop, off the walkable floor, moves to
-  the nearest walkable ground on that line, toward the target first. If the
-  line has none, the leap warns once and stands.
+  the leap still ends. A spot over a drop, off the walkable floor, or on a
+  slope this enemy would not route over, moves to the nearest ground on that
+  line that it would, toward the target first. If the line has none, the leap
+  warns once and stands.
 - It flies there to **land at the moment** (`at`, by default `hit`). Each
   tick it sets its speed from the path left and the time left, so a near and
   a far leap both land on time, and a tick lost to a corner is made up. It
-  follows the level's walkable route to the spot.
+  follows a route to the spot by the enemy's own
+  [`slopes`](#an-enemys-movement-block). With no such route it stands.
 - `release.speed` is its **top speed**, times `moveSpeed`. Omitted, it is
   the nearest enclosing activity's `speed`, else 1×. A spot too far to
   reach by the moment at that speed is not reached, and the strike misses.

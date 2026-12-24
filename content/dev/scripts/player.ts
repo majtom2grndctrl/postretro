@@ -179,8 +179,9 @@ export const playerEntity = defineEntity({
         maxControlSpeed: 2,
         bunnyHop: true,
         jumps: 0,
-        // Quake's 270 u/s: under the default -20.32 m/s² gravity a standing jump
-        // peaks at 1.16 m and lands in 0.675 s.
+        // Quake's 270 u/s: under the default -20.32 m/s² gravity a jump on flat
+        // ground peaks at 1.16 m and lands in 0.675 s. One taken running uphill
+        // goes higher: `climbJumpCap`, left at this same speed, caps the extra.
         jumpVelocity: 6.86,
         jumpCeiling: 0.0,
       },

@@ -32,8 +32,8 @@ Owner playtest under the dev lag profile (`networking.md` §Testing the conditio
 // Proposed design
 export const grunt = defineEntity({
   components: {
+    movement: { knockback: { scale: 1, groundDrag: 4, airDrag: 1, control: 0.2 } },
     behavior: {
-      knockback: { scale: 1, groundDrag: 4, airDrag: 1, control: 0.2 },
       hitJolt: 0.08, // peak metres along the hit direction; 0 turns it off; omit for the engine default
       // …states, attacks
     },
@@ -125,7 +125,7 @@ The single-push envelope is the peak a clean-link run of the same single push re
 - Volumes: host falloff and candidacy need Health (`is_damage_target_eligible`, `damageable_volume` in `hit_zones.rs`), which display copies and the client's own pawn lack. The client needs a volume path that reads the hit-zone bound or `HitVolumeComponent` directly.
 - Enemy guess: grounded response scale and ground drag, swept with the client's `CollisionWorld`. Handover offset: the guess at time since contact, minus the same model at time since the render tick passed the verdict's host tick. `ClientReplication::sample_into_registry` writes the interpolated pose directly. The jolt decays in about 150 ms.
 - Numbers: `evaluate_dispatch` and `apply_presentation_spawn` are private. Load-time sorting walks bound inputs with a recording `BindingScope`; `OverlayStateScope` is the precedent. Selection in `impact_policy.rs` selects every matching policy, and a same-id variant replaces its base under one qualified id, so a spawn identity needs more than the policy id (research: marker identity). Deltas cannot remove a component, so the marker persists and empties. Client copies are built tagless in `net_descriptor.rs`. Routing: `route_host_presentation_spawns`; shooter-exclusion precedent: `send_observer_weapon_cue_to_server`. The `present()` doc in `sdk/lib/data_script.ts` gains the shooter exclusion.
-- Jolt: `hitJolt` sits beside `knockback` on `BehaviorGraphDescriptor`; `retaliation` is the precedent for engine-owned scalar feel tuning.
+- Jolt: `hitJolt` sits on `BehaviorGraphDescriptor`, while an NPC's `knockback` now sits in its `movement` block; `retaliation` is the precedent for engine-owned scalar feel tuning.
 - Strongest rival for the world push: key it on the declared contact tick. That is exact only when the declaration beats the tick, so loss moves every rocket jump. Rejected.
 - `ready/coop--host-switch-timing` also bumps versions and works the same per-client-tick seam; whichever lands second rebases.
 - Files past ~800 lines this extends: netcode `lib.rs` and `client.rs`, `prediction.rs`, `reconcile.rs`, `projectile_stage.rs`, `wire.rs`, `main.rs`. Split first where the change lands inside one.

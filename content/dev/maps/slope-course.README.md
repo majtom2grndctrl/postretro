@@ -22,7 +22,8 @@ after a number is a degree mark. On the stairs, `16-24` is rise and tread in map
 units. A plain number on a curb or ledge is its height in centimetres.
 
 Ramp colours show what a character with the default `slopes` does there. They
-are painted on, so they do not follow a retuned `slopes`.
+are painted on, so they do not follow a retuned `slopes`, or the climber and the
+brute below.
 
 | Colour | Slope | Expected |
 |---|---|---|
@@ -57,11 +58,39 @@ is through the south one.
 - **Barrier (south hall, south-east corner).** An 8.13 m block with an 82° face
   (`82°`) and a vertical wall (`90°`). Nobody should get up either.
 - **Chase room (north doorway).** A 4.06 m ledge with a 60° ramp on its north
-  side, 2.35 m long on plan, and a 30° ramp on its south side, 7.04 m long. Two
-  `reference_enemy` stand past the 60° ramp. From there the 30° way means
-  walking round the ledge first, so it is clearly the longer one.
-  A brute with `climbAngle: 35` is still to be added, between the two enemies at
-  `768 3400 248`. It should go round by the 30° ramp.
+  side, 2.35 m long on plan, and a 30° ramp on its south side, 7.04 m long.
+  Three enemies stand past the 60° ramp: a `slope_brute` between two
+  `reference_enemy`. From there the 30° way means walking round the ledge first,
+  so it is clearly the longer one.
+
+## Who climbs what
+
+Both characters below live in `content/dev/scripts/slope-course.ts`, and differ
+from the default one in `slopes` alone.
+
+| Character | Full speed to | Stands still at | Slips by | Loses footing past |
+|---|---|---|---|---|
+| `player`, `reference_enemy` | 50° | 69° | 70° | 70° |
+| `player_climber`, the second player class | 60°, half speed at 70° | 74° | 75° | 75° |
+| `slope_brute` | 35° | 54° | 55° | 55° |
+
+**Play the climber in co-op.** The second player spawn carries
+`entity_class player_climber`, so the host is a `player` and the first to join is
+a climber. On one machine, run this in two terminals:
+
+```bash
+cargo run -p postretro-cli -- run --install-root . content/dev/maps/slope-course.prl --host
+cargo run -p postretro-cli -- run --install-root . content/dev/maps/slope-course.prl --connect 127.0.0.1:27015
+```
+
+**Play the climber alone.** Give the first spawn the class, then build the map
+again:
+
+```bash
+cargo run -p postretro-cli -- map set content/dev/maps/slope-course.map 'player_spawn@700,1120,224' entity_class=player_climber
+```
+
+Afterwards, take it off with `map unset` on the same spawn and key.
 
 ## True angles
 
@@ -108,7 +137,15 @@ The curb and ledge heights are within 0.001 mm of their signs.
    but never stop you.
 5. Run each curb lane without a hitch. The 50 cm ledge steps up and the 55 cm one
    does not.
-6. Stand on the ledge in the chase room and let the enemies come. Then lead them
-   through the doorway, up the ramp row and up the stairs.
-7. Host the map with a second machine joined and repeat 1 to 5 on the client.
-   Nothing should rubber-band. There are three player spawns.
+6. Stand on the ledge in the chase room and let the enemies come. The two
+   `reference_enemy` take the 60° ramp and slow on it. The brute goes round by
+   the 30° one. Then lead them through the doorway, up the ramp row and up the
+   stairs.
+7. With the brute on its way round, raise its `climbAngle` to 60 in
+   `slope-course.ts` and save. It should take the 60° ramp without a respawn.
+8. Climb as the `player_climber`: full speed to 60°, half speed at 70°, up the
+   red 71° ramp, and slipping at 75°. Beside it, a `player` still stops at 69°.
+9. Host the map with a second machine joined and repeat 1 to 5 on the client.
+   Nothing should rubber-band. The client is a climber, so it slows and slips at
+   the angles in check 8. There are three player spawns, and the third is a
+   `player`.

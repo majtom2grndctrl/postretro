@@ -71,13 +71,24 @@ someone holding the previous version's bundle takes.
     ground is, and `nav_max_slope` defaults to 70 where it was 45. An older map
     still loads, with a warning, and its enemies plan as if all its walkable
     ground were level. See "Slopes in enemy routes" in `docs/level_design.md`.
+13. **Set `air.climbJumpCap` to 0 to keep every jump the height it was.** A jump
+    while running uphill now rises higher than one on flat ground. See "Jumping
+    uphill" in `docs/scripting-reference.md`.
+14. **Check any ledge just taller than a step.** Players and enemies no longer
+    step onto a ledge more than 1 cm taller than their step height, where before
+    they climbed one up to about 10 cm taller. Lower the ledge, or raise the
+    player's `ground.stepHeight` or the map's `nav_step_height`.
 
 ### Added
 
 - Climbing ability per character. `movement.slopes` gives each player class and
   each enemy its own `climbAngle`, and a `falloff` curve past it: slowing, then
-  standing without climbing, then slipping, then losing its footing. See
-  "Slopes" in `docs/scripting-reference.md`.
+  standing without climbing, then slipping, then losing its footing. A dash or a
+  slide gets no higher up such a slope than a running start. See "Slopes" in
+  `docs/scripting-reference.md`.
+- Uphill jumps. A jump from the ground adds the speed the player was climbing at,
+  up to `movement.air.climbJumpCap`, which defaults to `jumpVelocity`. See
+  "Jumping uphill" in `docs/scripting-reference.md`.
 - Enemies take a `movement` block beside `behavior`, holding `slopes`,
   `knockback` and `spacingRadius`. See "An enemy's `movement` block" in
   `docs/scripting-reference.md`.
@@ -223,6 +234,16 @@ someone holding the previous version's bundle takes.
 
 ### Changed
 
+- Players and enemies climb ramps and stairs at their own speed. Before, no climb
+  rose faster than about 1.2 m/s, so a run up a 30° ramp fell to a crawl, and
+  ordinary stairs could stop one. Landing on a ramp now keeps your speed. Treads
+  shallower than the player is wide still cost some.
+- Each enemy plans its routes by its own `slopes`: where it chases,
+  `brain.targetReachable`, the combat slots it takes and where a leap lands. An
+  enemy whose leap has no route to its landing spot stands. See "An enemy's
+  `movement` block" in `docs/scripting-reference.md`.
+- A script reload updates a live enemy's whole `movement` block on the next tick,
+  as it does a live player's. An entry the reload drops goes back to its default.
 - Players and living NPCs keep a short distance from each other instead of
   walking through one another. A player pressing into an NPC or a teammate
   pushes them slowly aside, never over a ledge; an NPC stops at a player and
@@ -272,6 +293,10 @@ someone holding the previous version's bundle takes.
 
 ### Fixed
 
+- A script reload that edits a player's `movement` reaches players at any height.
+  Before, one whose new capsule reached below world height 0 kept the old values,
+  and one on a higher floor sank into it if the capsule grew. The feet now stay
+  where they were.
 - A headless run now follows your mod's entity and faction declarations. NPCs
   with an equipment set fire and switch their weapons, and sentiment and friendly
   fire apply. Before, such an NPC fought as if unarmed, and every NPC treated the

@@ -56,8 +56,7 @@ impl ProjectileDescriptor {
     }
 
     /// Whether `other` shows the same visual, glow and `followGlow` aside.
-    /// Compared in place: an unchanged tuning row allocates nothing.
-    pub fn same_visual_but_glow(&self, other: &Self) -> bool {
+    fn same_visual_but_glow(&self, other: &Self) -> bool {
         // Exhaustive, so a new field joins the compare.
         let ProjectileVisual {
             body,
@@ -96,17 +95,24 @@ impl ProjectileDescriptor {
 
     /// Whether `other` is this projectile, glow and `followGlow` aside.
     pub fn same_but_glow(&self, other: &Self) -> bool {
+        self.ghost == other.ghost && self.same_but_glow_and_ghost(other)
+    }
+
+    /// Whether `other` is this projectile, aside from what each peer resolves
+    /// itself: glow, `followGlow` and the `ghost` opt-in. Compared in place: an
+    /// unchanged tuning row allocates nothing.
+    pub fn same_but_glow_and_ghost(&self, other: &Self) -> bool {
+        // Exhaustive, so a new field joins the compare.
         let Self {
             speed,
             radius,
             lifetime_ms,
             visual: _,
-            ghost,
+            ghost: _,
         } = other;
         self.speed == *speed
             && self.radius == *radius
             && self.lifetime_ms == *lifetime_ms
-            && self.ghost == *ghost
             && self.same_visual_but_glow(other)
     }
 

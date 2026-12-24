@@ -102,7 +102,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("maxPlaybackRate?", "f32", "Upper bound of the enemy stride rule's playback rate for this state. Optional; must be finite and >= 1.5, the engine default. Raises only this state's cap; the 0.5 floor is unchanged. Production content should keep the default: legs flail past 1.5x.")
         .field("scaleWithSpeed?", "bool", "Whether the enemy stride rule may scale this state's playback rate. Optional; defaults to true. `false` plays the state at `playbackRate` however its activity moves, so an airborne clip keeps its hit time while the enemy steers.")
         .field("playbackRate?", "f32", "Fixed playback speed for an enemy state the stride rule does not scale: one outside the rate-scaled set, or one with `scaleWithSpeed: false`. Optional; must be finite and > 0; defaults to 1. Not bounded by the stride clamp. Clip moments such as `hit` land at clip time divided by this rate. A stride-scaled state ignores it.")
-        .field("glow?", "Glow", "Optional glow shown while this state is current, in place of `mesh.glow`. Built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. Omit it to keep the mesh's own; a `_left`, `_right` or `_backward` variant that omits it takes its base state's.")
+        .field("glow?", "Glow", "Optional glow shown while this state is current, in place of `mesh.glow`. Built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. Omit it to keep the mesh's own; a `_left`, `_right` or `_backward` variant that omits it takes its base state's. A hot reload applies it at the next level load.")
         .finish();
     mesh_types::register_meshdescriptor(registry);
     mesh_types::register_mountdescriptor(registry);
@@ -341,7 +341,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("intensity", "f32", "Linear multiplier on `color` that sets how bright the cast light is. Use a finite number of 0 or greater. Under the default `Linear` falloff, the near-field radiance on a surface is roughly `colorChannel * intensity` (bounded), and a surface blooms once that result exceeds the bloom threshold of 1.0 — so keep `intensity` at about 1.0 or below for a bright glow that does not bloom.")
         .field("falloffRange", "f32", "The distance in metres over which the light attenuates to zero. Use a finite number greater than 0.")
         .field("falloffModel?", "FalloffKind", "How the light attenuates with distance. Optional; defaults to `Linear`. `Linear` — bounded attenuation in `[0, 1]`, the default and least likely to bloom. `InverseDistance` — `1/d` falloff. `InverseSquared` — physically-accurate `1/d²` falloff; unbounded near the source so it blooms easily, use with care on fast or close projectiles.")
-        .field("followGlow?", "bool", "When true, `intensity` is multiplied each frame by the strength the body's `glow` shows, so the light dims and brightens with it. Defaults to false, a steady light. Requires a `model` body that declares `glow`.")
+        .field("followGlow?", "bool", "When true, `intensity` is multiplied each frame by the strength the body's `glow` shows, so the light dims and brightens with it. Defaults to false, a steady light. Requires a `model` body that declares `glow`. A hot reload applies it from the next shot, or at the next level load when the same save changes the projectile's model or trail.")
         .finish();
     registry
         .register_type("ProjectileImpactLight")
@@ -367,7 +367,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .register_type("ProjectileModelBodyVisual")
         .doc("The settings used when `body.kind` is `model`. The model is a rigid 3D object: it does not play an animation while flying.")
         .field("model", "String", "The glTF model to draw, as a non-empty path relative to the mod's content, such as `models/projectiles/rocket.gltf`. Use forward slashes and do not use `..` to go up folders. Author the front of the model along local `+Z`; the engine turns that front toward the firing aim.")
-        .field("glow?", "Glow", "Optional glow of the model's glowing materials, built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. Omit it to leave them as authored. Set `light.followGlow` to make the projectile's light follow it.")
+        .field("glow?", "Glow", "Optional glow of the model's glowing materials, built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. Omit it to leave them as authored. Set `light.followGlow` to make the projectile's light follow it. A hot reload applies it from the next shot, or at the next level load when the same save changes the projectile's model or trail.")
         .finish();
     registry
         .register_tagged_union("ProjectileBodyVisual")

@@ -16,15 +16,27 @@ pub(crate) struct FollowedLights {
 }
 
 impl FollowedLights {
-    /// Take this frame's strengths (`ModelGlow::followed`). Returns whether any
-    /// changed, so a light holding steady costs no repack.
-    pub(crate) fn update(&mut self, strengths: &HashMap<EntityId, f32>) -> bool {
+    /// Take this frame's strengths (`ModelGlow::followed`). Returns whether one
+    /// changed on a light that `draws`: a light holding steady costs no repack,
+    /// nor does a hidden one, which packs as zeros whatever its strength.
+    pub(crate) fn update(
+        &mut self,
+        strengths: &HashMap<EntityId, f32>,
+        draws: impl Fn(EntityId) -> bool,
+    ) -> bool {
         if self.strengths == *strengths {
             return false;
         }
+        let shows = strengths
+            .iter()
+            .any(|(id, strength)| self.strengths.get(id) != Some(strength) && draws(*id))
+            || self
+                .strengths
+                .keys()
+                .any(|id| !strengths.contains_key(id) && draws(*id));
         self.strengths.clear();
         self.strengths.extend(strengths);
-        true
+        shows
     }
 
     /// Dim or brighten the light packed for `entity`. A light that follows no
@@ -33,7 +45,9 @@ impl FollowedLights {
         if component.follow_glow
             && let Some(strength) = self.strengths.get(&entity)
         {
-            light.intensity *= strength;
+            // Two finite factors can overflow, and an infinite light packs NaN
+            // wherever its colour is black. Any finite product stands.
+            light.intensity = (light.intensity * strength).clamp(f32::MIN, f32::MAX);
         }
     }
 

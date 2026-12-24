@@ -1,6 +1,6 @@
 // Declared model glow: the level a declaration asks for at a moment, and the
 // limited level packed into a skinned instance's spare lanes.
-// See: context/lib/rendering_pipeline.md §7.3, §9
+// See: context/lib/rendering_pipeline.md §7.8 (Photosensitivity limiter), §9
 
 use postretro_entities::{GlowCurve, GlowDescriptor, GlowLevel, WeaponGlowDescriptor};
 
@@ -132,13 +132,25 @@ fn curve_strength(curve: &GlowCurve, clock: GlowClock) -> f32 {
     }
 }
 
-/// `level` with a strength that is finite and not negative and channels in
+/// The most a presented glow may multiply by. A model's shader multiplies it by
+/// a material strength of up to `EMISSIVE_VALUE_CEILING` before it caps the
+/// product there, and a following light by its intensity, so it stays far from
+/// overflow. It is no look limit: a material as dim as 0.0001 still reaches the
+/// ceiling under it.
+pub(crate) const MAX_GLOW_STRENGTH: f32 = 1.0e6;
+
+/// `level` with a strength in `[0, MAX_GLOW_STRENGTH]` and channels in
 /// `[0, 1]`: a bad number asks for nothing, a huge one for the most.
 pub(crate) fn sound_level(level: GlowLevel) -> GlowLevel {
     GlowLevel {
-        strength: up_to(level.strength, f32::MAX),
+        strength: sound_strength(level.strength),
         color: level.color.map(|channel| up_to(channel, 1.0)),
     }
+}
+
+/// `strength` in `[0, MAX_GLOW_STRENGTH]`, and 0 for NaN.
+pub(crate) fn sound_strength(strength: f32) -> f32 {
+    up_to(strength, MAX_GLOW_STRENGTH)
 }
 
 fn up_to(value: f32, most: f32) -> f32 {
@@ -167,13 +179,13 @@ impl PresentedGlow {
         Self(level)
     }
 
-    /// The multiplier on each material's own strength. A light that follows
-    /// the glow multiplies by this.
+    /// The multiplier on each material's own strength, at most
+    /// `MAX_GLOW_STRENGTH`. A light that follows the glow multiplies by this.
     pub fn strength(self) -> f32 {
         self.0.strength
     }
 
-    /// The linear tint.
+    /// The linear tint, before it packs. A draw takes it packed; tests read it.
     pub fn color(self) -> [f32; 3] {
         self.0.color
     }
@@ -194,8 +206,8 @@ impl PresentedGlow {
         [color, DECLARED | strength.to_bits()]
     }
 
-    /// The shader's decode of the packed lanes: `None` where the instance
-    /// declares no glow.
+    /// The CPU twin of the decode in `skinned_mesh_material.wgsl`, for tests:
+    /// `None` where the instance declares no glow.
     pub fn unpack([color, strength]: [u32; 2]) -> Option<GlowLevel> {
         (strength & DECLARED != 0).then(|| GlowLevel {
             strength: f32::from_bits(strength & !DECLARED),

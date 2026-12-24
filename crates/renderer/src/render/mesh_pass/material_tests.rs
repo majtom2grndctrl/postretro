@@ -357,3 +357,36 @@ fn near_dissolve_matches_its_cpu_twin_and_the_viewmodel_skips_it() {
     assert_eq!(MESH_WGSL.matches("instance.base_and_pad.z").count(), 2);
     assert!(squashed(wgsl_fn(MESH_WGSL, "vs_main")).contains("out.glow=instance.base_and_pad.zw;"));
 }
+
+// The glow decode's constants are twins of the CPU packing's: read them back
+// from packed lanes, one full channel at a time, and match the shader's text.
+#[test]
+fn the_glow_decode_declares_the_cpu_packings_constants() {
+    let lanes = |color| {
+        let level = postretro_entities::GlowLevel {
+            strength: 0.0,
+            color,
+        };
+        crate::render::skinned_material_frame_test::presented(level).pack()
+    };
+    let declares = |line: String| {
+        assert!(MATERIAL_WGSL.contains(&line), "declares `{line}`");
+    };
+    let [black, declared] = lanes([0.0; 3]);
+    assert_eq!(black, 0);
+    declares(format!("const GLOW_DECLARED: u32 = {declared:#x}u;"));
+
+    let full = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|color| lanes(color)[0]);
+    let [r, g, b] = full.map(u32::trailing_zeros);
+    declares(format!(
+        "const GLOW_CHANNEL_SHIFTS: vec3<u32> = vec3<u32>({r}u, {g}u, {b}u);"
+    ));
+    for lane in full {
+        let most = lane >> lane.trailing_zeros();
+        declares(format!("const GLOW_CHANNEL_MAX: u32 = {most:#x}u;"));
+    }
+    declares(format!(
+        "const GLOW_STRENGTH_CEILING: f32 = {:.1};",
+        postretro_level_format::emissive::EMISSIVE_VALUE_CEILING
+    ));
+}

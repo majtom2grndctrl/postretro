@@ -170,7 +170,8 @@ fn instance_entry_packs_model_base_index_and_shadow_bias_scale() {
         "bias scale must be packed at byte offset 68"
     );
 
-    // A world instance leaves the last two lanes zero, so it dissolves.
+    // A world instance that declares no glow leaves the last two lanes zero,
+    // so it dissolves and glows as authored.
     assert_eq!(&bytes[72..80], &[0u8; 8]);
 
     // The viewmodel's instance differs by the skip lane alone.

@@ -33,6 +33,11 @@ A gap U1 leaves open by decision. U1 ships a photosensitivity floor only on the 
   - limiter-induced brightening of non-judged members or texels during a held red under a coloured scripted colour;
   - per-texel variation inside one texture, the bloom halo such strobes drive, and any shared budget across sources.
 
+- **Model glow** (built; `rendering_pipeline.md` §7.8): each drawn copy of a model that declares a glow is a per-value clamp source, judged by the luminance it shows, tint included. Left here:
+  - a model with several glowing materials: the clamp judges the one brightest before the tint, so a dimmer one, or one the tint favours, can strobe unseen;
+  - a mostly near-black glow texture: its mean is so dark that no swing on its few bright texels reaches the threshold;
+  - colour strobes of equal luminance.
+
 ## Questions for the session
 
 - **Combined sources.** Two sources can each be within limits and strobe together (a light and a UI panel in phase). Is a per-source floor enough, or does a shared CPU budget across primitives earn its cost?

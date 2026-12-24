@@ -381,7 +381,6 @@ fn a_weapon_state_glow_is_refused_everywhere_but_on_a_weapon() {
     }
 }
 
-/// Each case's `@` is the glow's own path, so every surface names it.
 #[test]
 fn an_inherited_glow_is_refused_rather_than_read() {
     let expected = "`components.mesh.glow` is inherited; author it directly on `components.mesh`";
@@ -496,4 +495,93 @@ fn a_travel_variant_inherits_its_base_states_glow_unless_it_has_its_own() {
     assert_eq!(states["run_left"].glow, steady(2.0));
     assert_eq!(states["run_right"].glow, steady(0.0));
     assert_eq!(states["idle"].glow, None);
+}
+
+/// The message a builder call throws in QuickJS and in Luau. Panics if either
+/// runtime lets the call return.
+#[track_caller]
+fn builder_errors(call: &str) -> [String; 2] {
+    let runtime = rquickjs::Runtime::new().unwrap();
+    let context = rquickjs::Context::full(&runtime).unwrap();
+    let from_js = context.with(|ctx| {
+        crate::quickjs::evaluate_prelude(&ctx).unwrap();
+        ctx.eval::<Option<String>, _>(format!(
+            "(() => {{ try {{ {call}; return null; }} catch (error) {{ return error.message; }} }})()"
+        ))
+        .unwrap()
+        .unwrap_or_else(|| panic!("JS accepted {call}"))
+    });
+    let vm = mlua::Lua::new();
+    crate::luau_prelude::evaluate_prelude(&vm, None).unwrap();
+    let from_lua = vm
+        .load(to_lua(call))
+        .exec()
+        .expect_err("Luau accepted the call")
+        .to_string();
+    [from_js, from_lua]
+}
+
+#[test]
+fn a_builder_refuses_the_fields_it_writes_itself() {
+    for (call, builder, field) in [
+        (
+            r#"glow.steady({ strength: 1, kind: "curve" })"#,
+            "steady",
+            "kind",
+        ),
+        (
+            r#"glow.curve({ periodMs: 1, strength: [1], kind: "steady" })"#,
+            "curve",
+            "kind",
+        ),
+        (
+            r#"glow.byCell({ empty: { strength: 0 }, full: { strength: 1 }, kind: "byHeat" })"#,
+            "byCell",
+            "kind",
+        ),
+        (
+            "glow.pulse({ min: 0, max: 1, periodMs: 10, samples: [9] })",
+            "pulse",
+            "samples",
+        ),
+        (
+            "glow.flicker({ min: 0, max: 1, rate: 1, samples: [9] })",
+            "flicker",
+            "samples",
+        ),
+    ] {
+        let expected = format!("glow.{builder}: `{field}` is not a field; the builder writes it");
+        for message in builder_errors(call) {
+            assert!(message.contains(&expected), "{call}: {message}");
+        }
+    }
+}
+
+// The two runtimes spell the stray element differently, so each names it its
+// own way; neither may drop it.
+#[test]
+fn a_stray_array_element_is_refused_rather_than_dropped() {
+    let script = entity(&mesh("glow.steady({ strength: 1, STRAY })"));
+    let [from_js, from_lua] = parse_pair(
+        &script.replace("STRAY", "0: 2"),
+        &to_lua(&script).replace("STRAY", "2"),
+    );
+    let refused = |reason: &str| {
+        DescriptorError::InvalidShape {
+            reason: reason.to_string(),
+        }
+        .to_string()
+    };
+    assert_eq!(
+        from_js.expect_err("JS"),
+        refused(
+            "`components.mesh.glow.0` is not a `glow.steady` field; expected strength or color"
+        )
+    );
+    assert_eq!(
+        from_lua.expect_err("Luau"),
+        refused(
+            "`components.mesh.glow` must be a glow built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`"
+        )
+    );
 }

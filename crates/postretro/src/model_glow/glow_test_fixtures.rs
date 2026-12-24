@@ -11,12 +11,15 @@ use postretro_entities::components::mesh::{
 };
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
-use postretro_entities::{DataRegistry, EntityId, EntityRegistry, EntityTypeDescriptor, Transform};
+use postretro_entities::{
+    DataRegistry, EntityId, EntityRegistry, EntityTypeDescriptor, MeshDescriptor, Transform,
+};
 use postretro_foundation::{
     ActivationInput, ActivationLane, ActivationToken, GLOW_WHITE, GlowCurve, GlowDescriptor,
     GlowLevel, PlayerMovementComponent, WeaponDescriptor, WeaponGlowDescriptor,
 };
 use postretro_model::ModelHandle;
+use postretro_net::wire::NetworkId;
 use postretro_render_cpu::emissive_flash::EmissiveFlashSource;
 use postretro_render_cpu::flash_limiter::{LimiterFrameInput, pack_limiter_frame};
 use postretro_sim::weapon::FireButtonState;
@@ -24,6 +27,8 @@ use postretro_sim::weapon::activation_prediction::advance_predicted_weapon_tick;
 use postretro_sim::weapon::execution::ActivationCommand;
 
 use super::{GlowStage, ModelGlow};
+use crate::netcode::{NetEndpoint, NetRole};
+use crate::scripting::builtins::net_descriptor::materialize_net_descriptor_presentation;
 use crate::scripting_systems::light_bridge::LightBridge;
 use crate::viewmodel::test_support::weapon_viewmodel_descriptor;
 
@@ -35,7 +40,19 @@ mod flash_counter;
 
 /// Most transitions `series`, one value a frame, makes in any second.
 pub(super) fn worst_transitions(series: &[f32]) -> usize {
-    flash_counter::worst_transitions(series, DT as f32)
+    worst_transitions_at(series, DT)
+}
+
+/// [`worst_transitions`] for frames `dt` seconds apart.
+pub(super) fn worst_transitions_at(series: &[f32], dt: f64) -> usize {
+    flash_counter::worst_transitions(series, dt as f32)
+}
+
+/// How far `series` moves from its least to its greatest.
+pub(super) fn swing(series: &[f32]) -> f32 {
+    let max = series.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let min = series.iter().copied().fold(f32::INFINITY, f32::min);
+    max - min
 }
 
 pub(super) const DT: f64 = 1.0 / 60.0;
@@ -55,7 +72,11 @@ pub(super) struct Stage {
     pub(super) glow: ModelGlow,
     pub(super) lights: LightBridge,
     pub(super) time: f64,
+    /// Seconds a frame takes.
+    pub(super) dt: f64,
     pub(super) enabled: bool,
+    /// This machine's network role; `None` plays alone.
+    pub(super) endpoint: Option<NetEndpoint>,
 }
 
 impl Stage {
@@ -69,7 +90,9 @@ impl Stage {
             glow: ModelGlow::default(),
             lights: LightBridge::new(),
             time: 100.0,
+            dt: DT,
             enabled: true,
+            endpoint: None,
         }
     }
 
@@ -81,17 +104,47 @@ impl Stage {
         }
     }
 
+    /// A connected client with the limiter off. It never hears from a host.
+    pub(super) fn client(descriptors: Vec<EntityTypeDescriptor>) -> Self {
+        let role = NetRole::Connect {
+            addr: "127.0.0.1:1".parse().unwrap(),
+        };
+        Self {
+            endpoint: NetEndpoint::from_role(&role, None).expect("an ephemeral endpoint"),
+            ..Self::unlimited(descriptors)
+        }
+    }
+
+    /// This client's display copy of a remote entity of `class`, its tag and
+    /// canonical name, built as replication builds a descriptor's.
+    pub(super) fn display_copy(&mut self, network_id: u32, class: &str) -> EntityId {
+        let (_, name) = class.split_once(':').expect("a tagged class");
+        let id = self.registry.spawn(Transform::default());
+        assert!(materialize_net_descriptor_presentation(
+            name,
+            &self.content.entities,
+            &mut self.registry,
+            id,
+            None,
+        ));
+        let Some(NetEndpoint::Client { replication, .. }) = &mut self.endpoint else {
+            panic!("a client");
+        };
+        replication.map_remote_entity_for_test(NetworkId(network_id), id, class);
+        id
+    }
+
     /// Resolve one frame at the current time, as the frame loop does.
     pub(super) fn resolve(&mut self) {
         let limiter = pack_limiter_frame(
             LimiterFrameInput {
-                elapsed_seconds: DT as f32,
+                elapsed_seconds: self.dt as f32,
             },
             self.enabled,
             false,
         );
         GlowStage {
-            endpoint: None,
+            endpoint: self.endpoint.as_ref(),
             ai: &self.ai,
             suppressed: None,
             anim_time: self.time,
@@ -110,7 +163,7 @@ impl Stage {
     pub(super) fn frame(&mut self) {
         self.resolve();
         self.glow.finish_presentation(true);
-        self.time += DT;
+        self.time += self.dt;
     }
 
     pub(super) fn frames(&mut self, count: usize) {
@@ -264,6 +317,21 @@ pub(super) fn animated(states: &[(&str, Option<GlowDescriptor>)]) -> MeshCompone
     mesh
 }
 
+/// A `mesh` block that draws `model` and nothing more.
+pub(super) fn mesh_descriptor(model: &str) -> MeshDescriptor {
+    MeshDescriptor {
+        model: model.to_owned(),
+        shadow_only: false,
+        attachments: Default::default(),
+        shadow_bias_scale: 1.0,
+        animations: Default::default(),
+        default_state: None,
+        locomotion: None,
+        mounts: None,
+        glow: None,
+    }
+}
+
 pub(super) fn weapon(name: &str, glow: Option<WeaponGlowDescriptor>) -> EntityTypeDescriptor {
     let mut descriptor = weapon_viewmodel_descriptor(name, Some(MODEL), None);
     descriptor.weapon.as_mut().unwrap().glow = glow;
@@ -373,8 +441,5 @@ pub(super) fn charge_tick(weapon: &mut WeaponComponent, tick: u32, input: Activa
 
 /// `model` mounted at `socket` by the weapon named `weapon`.
 pub(super) fn mounted(socket: &str, model: &str, weapon: &str) -> MeshAttachment {
-    MeshAttachment {
-        weapon: Some(weapon.to_owned()),
-        ..MeshAttachment::unresolved(socket.to_owned(), model.to_owned())
-    }
+    MeshAttachment::mounted(socket, model, Some(weapon))
 }

@@ -96,6 +96,7 @@ pub(super) fn resolve_capture_glows(
             registry,
             content: &content,
             weapons: &WeaponStates::new(registry, None, &ai, None),
+            replication: None,
             first_person: None,
             anim_time,
             limiter: None,

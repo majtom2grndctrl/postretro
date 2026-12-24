@@ -2,6 +2,7 @@
 -- Sampled strength shapes shared by emissive volumes and material glow. The
 -- Luau prelude evaluator installs this table as a temporary bridge for both,
 -- and hides it before author code runs.
+-- See: context/lib/scripting.md §7
 
 -- Same 8-step irregular pattern fog_volumes.luau and lights.luau flicker with.
 local FLICKER_PATTERN: {number} = {

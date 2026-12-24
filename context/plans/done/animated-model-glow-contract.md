@@ -74,7 +74,7 @@ The Luau mirror has the same names, fields and defaults. Samples come from the s
   - Every declared glow is limited each frame, drawn or not.
   - An entity that declares a glow only at times (one animation state has one, the next and the mesh do not) presents `AUTHORED_GLOW` at the others. It draws like undeclared and keeps the clamp's history.
   - A glow that a light follows is also judged on the light's own swing: a white source that saturates at the brightest strength the glow declares, or at 1 if that is dimmer. A following light is never capped (owner, 2026-12-23): caps stay high enough for deliberate excess. Body and light both show the final value. A bright exhaust reads as white throughout, so the body's clamp alone would pass a strobe the light shows.
-  - The judged input follows emissive volumes: strength × the luminance of the mean glow colour, capped at 1, on the model's brightest material, with the tint applied to the colour. The mean is taken over non-black texels at full resolution. One function computes it for the bake and the model loader.
+  - The judged input is strength × the luminance of the mean glow colour under the tint, capped at 1, on the model's brightest untinted material. The light's judge is untinted. The mean is taken over non-black texels at full resolution. One function computes it for the bake and the model loader.
   - It uses the ghosts' presented-frame time, enable flag and unpresented-frame merge. Capture bypasses it.
   - Scripts and gameplay never read a limited value.
 - **Presentation only.** `glow` and `followGlow` follow `viewmodelMotion`: absent from the wire, the tuning payload and the mod digest. No replicated light intensity changes. Neither version constant moves.
@@ -148,8 +148,10 @@ Changed while building:
 
 - A following light was first judged at strength 1. It is now judged at its glow's own peak, so no light is capped.
 - The charge demo moved from the pistol to the shotgun, and the heat demo from the SMG to the rifle. Almost none of the first pair's glow faces the player.
+- The rocket's smoke is fuller, spreads wider and swells sooner, and the reference pistol and rocket carry more reserve ammo. The owner asked for both.
 
 Not verified: the manual rows below the acceptance table, a real host and client session, the Mac's AMD GPU, the Luau type checker, and `sdk-check`.
+
 ## Non-goals
 
 - Replicating heat, charge or cell to observers: the follow-up brief.

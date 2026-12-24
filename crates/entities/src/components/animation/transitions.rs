@@ -226,7 +226,8 @@ pub enum RestartResult {
 /// `entered_at` is set pending (`None`) so the resolve pass refills it from the
 /// frame's post-advance clock (clip-local time `anim_time - entered_at` then
 /// restarts at 0), and every fade bookkeeping field is cleared so no stale
-/// `previous_state` blends a ghost of the prior playthrough.
+/// `previous_state` blends a ghost of the prior playthrough. The state's `glow`
+/// runs on the same stamp, so it restarts too.
 ///
 /// No-ops (returns without writing) when the entity is not animated, `target` is
 /// unusable, or the entity is not currently in `target` — restarting a clip the

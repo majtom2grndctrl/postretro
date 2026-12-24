@@ -218,11 +218,12 @@ struct BonePaletteEntry {
 // Per-instance data, one entry per batched instance, read by
 // `@builtin(instance_index)`. std430 layout: `model` (mat4x4, 64 B) then a
 // trailing `vec4<u32>` whose x is the palette base index and whose y is the
-// `shadowBiasScale` f32 bitcast (zw padding) — total 80 B, base at byte 64 and
-// bias scale at byte 68. The base index NEVER travels through `first_instance`
-// (DX12 reads it as 0, gfx-rs/wgpu#2471); it lives here, addressed by the
-// instance index. This SSBO is shaped to drop into `multi_draw_indexed_indirect`
-// later without a contract change; this pass draws with instanced `draw_indexed`.
+// `shadowBiasScale` f32 bitcast, with the dissolve bit and the declared glow in
+// zw — total 80 B, base at byte 64 and bias scale at byte 68. The base index
+// NEVER travels through `first_instance` (DX12 reads it as 0,
+// gfx-rs/wgpu#2471); it lives here, addressed by the instance index. This SSBO
+// is shaped to drop into `multi_draw_indexed_indirect` later without a contract
+// change; this pass draws with instanced `draw_indexed`.
 struct Instance {
     model: mat4x4<f32>,
     // x = base index into `bone_palette`; y = bitcast<f32>(shadowBiasScale).

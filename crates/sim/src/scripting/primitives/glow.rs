@@ -41,7 +41,7 @@ fn register_plain(registry: &mut PrimitiveRegistry) {
         .doc("A `glow.flicker` value. Build it with `glow.flicker`, which samples the shape.")
         .field("min", "f32", MIN_DOC)
         .field("max", "f32", MAX_DOC)
-        .field("rate", "f32", "Runs of the 8-step pattern per second. Finite, above 0. Each run dips several times, so a rate of 1 or more can already meet the flash limiter's cap of three flashes a second.")
+        .field("rate", "f32", "Runs of the 8-step pattern per second. Finite, above 0. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts is softened at any `rate`.")
         .field("samples", "Vec<f32>", SAMPLES_DOC)
         .field("color?", "[f32; 3]", COLOR_DOC)
         .finish();

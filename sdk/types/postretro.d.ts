@@ -52,7 +52,7 @@ declare module "postretro" {
     scaleWithSpeed?: boolean;
     /** Fixed playback speed for an enemy state the stride rule does not scale: one outside the rate-scaled set, or one with `scaleWithSpeed: false`. Optional; must be finite and > 0; defaults to 1. Not bounded by the stride clamp. Clip moments such as `hit` land at clip time divided by this rate. A stride-scaled state ignores it. */
     playbackRate?: number;
-    /** Optional glow shown while this state is current, in place of `mesh.glow`. Built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. Omit it to keep the mesh's own; a `_left`, `_right` or `_backward` variant that omits it takes its base state's. */
+    /** Optional glow shown while this state is current, in place of `mesh.glow`. Built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. Omit it to keep the mesh's own; a `_left`, `_right` or `_backward` variant that omits it takes its base state's. A hot reload applies it at the next level load. */
     glow?: Glow;
   };
 
@@ -439,7 +439,7 @@ declare module "postretro" {
     falloffRange: number;
     /** How the light attenuates with distance. Optional; defaults to `Linear`. `Linear` — bounded attenuation in `[0, 1]`, the default and least likely to bloom. `InverseDistance` — `1/d` falloff. `InverseSquared` — physically-accurate `1/d²` falloff; unbounded near the source so it blooms easily, use with care on fast or close projectiles. */
     falloffModel?: FalloffKind;
-    /** When true, `intensity` is multiplied each frame by the strength the body's `glow` shows, so the light dims and brightens with it. Defaults to false, a steady light. Requires a `model` body that declares `glow`. */
+    /** When true, `intensity` is multiplied each frame by the strength the body's `glow` shows, so the light dims and brightens with it. Defaults to false, a steady light. Requires a `model` body that declares `glow`. A hot reload applies it from the next shot, or at the next level load when the same save changes the projectile's model or trail. */
     followGlow?: boolean;
   };
 
@@ -479,7 +479,7 @@ declare module "postretro" {
   export type ProjectileModelBodyVisual = {
     /** The glTF model to draw, as a non-empty path relative to the mod's content, such as `models/projectiles/rocket.gltf`. Use forward slashes and do not use `..` to go up folders. Author the front of the model along local `+Z`; the engine turns that front toward the firing aim. */
     model: string;
-    /** Optional glow of the model's glowing materials, built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. Omit it to leave them as authored. Set `light.followGlow` to make the projectile's light follow it. */
+    /** Optional glow of the model's glowing materials, built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. Omit it to leave them as authored. Set `light.followGlow` to make the projectile's light follow it. A hot reload applies it from the next shot, or at the next level load when the same save changes the projectile's model or trail. */
     glow?: Glow;
   };
 
@@ -761,7 +761,7 @@ declare module "postretro" {
     min: number;
     /** Highest strength, multiplying the material's `extras.emissive`. Finite, at least 0. */
     max: number;
-    /** Runs of the 8-step pattern per second. Finite, above 0. Each run dips several times, so a rate of 1 or more can already meet the flash limiter's cap of three flashes a second. */
+    /** Runs of the 8-step pattern per second. Finite, above 0. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts is softened at any `rate`. */
     rate: number;
     /** The sampled shape. Written by the builder; the engine rejects a glow without it. */
     samples: ReadonlyArray<number>;
@@ -3017,7 +3017,7 @@ declare module "postretro" {
     min: number;
     /** Highest strength, multiplying the material's `extras.emissive`. Finite, at least 0. */
     max: number;
-    /** Runs of the 8-step pattern per second. Finite, above 0. Each run dips several times, so a rate of 1 or more can already meet the flash limiter's cap of three flashes a second. */
+    /** Runs of the 8-step pattern per second. Finite, above 0. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts is softened at any `rate`. */
     rate: number;
     /** Linear `[r, g, b]` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged. */
     color?: readonly [number, number, number];
@@ -3029,7 +3029,7 @@ declare module "postretro" {
     steady(options: GlowLevel): Glow;
     /** Swell smoothly between `min` and `max`, looping. Legal wherever a glow is. */
     pulse(options: PulseGlowOptions): Glow;
-    /** Stutter irregularly between `min` and `max`, looping. It dips several times per cycle, so a fast `rate` meets the flash limiter's cap of three flashes a second. Legal wherever a glow is. */
+    /** Stutter irregularly between `min` and `max`, looping. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts is softened at any `rate`. Legal wherever a glow is. */
     flicker(options: FlickerGlowOptions): Glow;
     /** Run through authored strengths, blending between neighbours. Legal wherever a glow is. */
     curve(options: CurveGlow): Glow;

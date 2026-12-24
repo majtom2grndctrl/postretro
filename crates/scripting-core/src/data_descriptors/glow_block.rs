@@ -20,6 +20,7 @@ pub(crate) const GLOW_DEPTH: u8 = 2;
 pub(crate) const WEAPON_GLOW_DEPTH: u8 = GLOW_DEPTH + 1;
 
 const PLAIN_BUILDERS: &str = "`glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`";
+const WEAPON_BUILDERS: &str = "`glow.steady`, `glow.pulse`, `glow.flicker`, `glow.curve`, `glow.byHeat`, `glow.byCharge` or `glow.byCell`";
 
 /// What one VM read off a projectile's body and light.
 #[derive(Debug, Default)]
@@ -108,7 +109,7 @@ pub(crate) fn glow_from_value(
     value
         .map(|value| {
             let (kind, value) = glow_kind(value, path, PLAIN_BUILDERS)?;
-            plain_glow(&kind, value, path)
+            plain_glow(&kind, value, path, PLAIN_BUILDERS)
         })
         .transpose()
 }
@@ -122,8 +123,7 @@ pub(crate) fn weapon_glow_from_value(
     let Some(value) = value else {
         return Ok(None);
     };
-    const BUILDERS: &str = "`glow.steady`, `glow.pulse`, `glow.flicker`, `glow.curve`, `glow.byHeat`, `glow.byCharge` or `glow.byCell`";
-    let (kind, value) = glow_kind(value, path, BUILDERS)?;
+    let (kind, value) = glow_kind(value, path, WEAPON_BUILDERS)?;
     Ok(Some(match kind.as_str() {
         "byHeat" => {
             let mut form = open_form(value, path, &kind, &["cold", "hot", "overheated"], &[])?;
@@ -150,7 +150,7 @@ pub(crate) fn weapon_glow_from_value(
                 full: level(&mut form, "full")?,
             }
         }
-        _ => WeaponGlowDescriptor::Plain(plain_glow(&kind, value, path)?),
+        _ => WeaponGlowDescriptor::Plain(plain_glow(&kind, value, path, WEAPON_BUILDERS)?),
     }))
 }
 
@@ -160,20 +160,14 @@ fn glow_kind(
     path: &str,
     builders: &str,
 ) -> Result<(String, RawValue), DescriptorError> {
-    let value = match value {
-        // An empty Luau table reads as a block, so an empty JS array does too.
-        RawValue::List(list) if list.is_empty() => RawValue::Block(RawBlock::default()),
-        value => value,
-    };
+    let value = value.empty_list_as_block();
     let RawValue::Block(block) = &value else {
         return Err(invalid(format!(
             "`{path}` must be a glow built with {builders}"
         )));
     };
-    if !block.inherited.is_empty() || block.inherits_unnamed {
-        // Names the inherited key before anything else about the block.
-        Fields::open(value.clone(), path.to_string(), |_| String::new(), &[])?;
-    }
+    // Inheritance is named before anything else about the block.
+    block.refuse_inherited(path)?;
     match block.fields.get("kind") {
         Some(RawValue::Text(kind)) => Ok((kind.clone(), value)),
         _ => Err(invalid(format!(
@@ -182,7 +176,13 @@ fn glow_kind(
     }
 }
 
-fn plain_glow(kind: &str, value: RawValue, path: &str) -> Result<GlowDescriptor, DescriptorError> {
+/// `builders` names what is legal at `path`, for a `kind` that is none of them.
+fn plain_glow(
+    kind: &str,
+    value: RawValue,
+    path: &str,
+    builders: &str,
+) -> Result<GlowDescriptor, DescriptorError> {
     match kind {
         "steady" => {
             let mut form = open_form(value, path, kind, &["strength", "color"], &[])?;
@@ -227,7 +227,7 @@ fn plain_glow(kind: &str, value: RawValue, path: &str) -> Result<GlowDescriptor,
             "`{path}` is `glow.{kind}`, which follows a weapon's own state and is legal only as `components.weapon.glow`; use {PLAIN_BUILDERS}"
         ))),
         _ => Err(invalid(format!(
-            "`{path}.kind` names no glow, got \"{kind}\"; build it with {PLAIN_BUILDERS}"
+            "`{path}.kind` names no glow, got \"{kind}\"; build it with {builders}"
         ))),
     }
 }
@@ -268,10 +268,7 @@ fn level(form: &mut Fields, key: &str) -> Result<GlowLevel, DescriptorError> {
     let Some((value, path)) = form.take(key) else {
         return Err(invalid(format!("`{}` is required", form.path_of(key))));
     };
-    let value = match value {
-        RawValue::List(list) if list.is_empty() => RawValue::Block(RawBlock::default()),
-        value => value,
-    };
+    let value = value.empty_list_as_block();
     let authored = ["strength", "color"];
     let unknown = |key: &str| {
         format!(
@@ -295,7 +292,8 @@ fn required(form: &mut Fields, key: &str, range: Range) -> Result<f64, Descripto
         .ok_or_else(|| invalid(format!("`{}` is required", form.path_of(key))))
 }
 
-/// Judge the authored bounds, which the samples already carry.
+/// Judge the authored bounds. The builder samples between them; hand-written
+/// `samples` are judged as strengths alone.
 fn bounds(form: &mut Fields) -> Result<(), DescriptorError> {
     for key in ["min", "max"] {
         required(form, key, Range::non_negative())?;
@@ -387,7 +385,8 @@ fn play_count(form: &mut Fields) -> Result<Option<u32>, DescriptorError> {
     };
     if count.fract() != 0.0 || !(1.0..=f64::from(u32::MAX)).contains(&count) {
         return Err(invalid(format!(
-            "`{path}` must be a whole number of at least 1, got {count}; omit it to loop"
+            "`{path}` must be a whole number from 1 to {}, got {count}; omit it to loop",
+            u32::MAX
         )));
     }
     Ok(Some(count as u32))

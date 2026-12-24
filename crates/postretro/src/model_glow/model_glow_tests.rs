@@ -132,14 +132,12 @@ fn an_overheated_glow_starts_when_the_latch_sets_each_time() {
     near(held(&stage), 0.75 + DT as f32 / 2.0);
 }
 
-// An NPC's rig may give a weapon no holster, so putting it away unmounts it.
-#[test]
-fn an_npcs_overheated_glow_resumes_after_the_weapon_was_unmounted() {
+/// An NPC equipped with the heat weapon named `name`, overheated.
+fn overheated_npc(stage: &mut Stage, name: &str) -> EntityId {
     use postretro_entities::{NpcEquipmentItems, NpcEquipmentSpawn};
-    let mut stage = Stage::unlimited(vec![heat_weapon("blaster", Some(ramp(2.0, Some(1))))]);
     let npc = stage.spawn_mesh(MeshComponent::stateless(DARK_MODEL.to_owned()));
     let items = NpcEquipmentItems {
-        carried_weapons: vec!["blaster".to_owned()],
+        carried_weapons: vec![name.to_owned()],
         ..Default::default()
     };
     let spawn = NpcEquipmentSpawn {
@@ -151,9 +149,17 @@ fn an_npcs_overheated_glow_resumes_after_the_weapon_was_unmounted() {
         .registry
         .install_npc_equipment(npc, items, spawn)
         .unwrap();
-    let blaster = stage.descriptor("blaster");
-    let hot = stage.ai.carry_weapon(npc, "blaster", &blaster);
+    let descriptor = stage.descriptor(name);
+    let hot = stage.ai.carry_weapon(npc, name, &descriptor);
     hot.heat.as_mut().unwrap().overheated = true;
+    npc
+}
+
+// An NPC's rig may give a weapon no holster, so putting it away unmounts it.
+#[test]
+fn an_npcs_overheated_glow_resumes_after_the_weapon_was_unmounted() {
+    let mut stage = Stage::unlimited(vec![heat_weapon("blaster", Some(ramp(2.0, Some(1))))]);
+    let npc = overheated_npc(&mut stage, "blaster");
     let mount = |stage: &mut Stage, attachments| {
         stage.edit::<MeshComponent>(npc, |mesh| mesh.attachments = attachments);
     };
@@ -183,15 +189,8 @@ fn mount_content(weapons: Vec<postretro_entities::EntityTypeDescriptor>) -> Stag
         })
         .collect();
     player.mesh = Some(postretro_entities::MeshDescriptor {
-        model: DARK_MODEL.to_owned(),
-        shadow_only: false,
-        attachments: Default::default(),
-        shadow_bias_scale: 1.0,
-        animations: Default::default(),
-        default_state: None,
-        locomotion: None,
         mounts: Some(mounts),
-        glow: None,
+        ..mesh_descriptor(DARK_MODEL)
     });
     let mut descriptors = weapons;
     descriptors.push(player);
@@ -296,6 +295,181 @@ fn a_weapon_in_the_world_shows_its_mesh_glow_or_its_weapon_glow_at_rest() {
     );
 }
 
+// Regression: a display copy carries no provenance, so a weapon lying in the
+// world showed no `weapon.glow` on a client.
+#[test]
+fn a_clients_copy_of_a_weapon_in_the_world_glows_as_the_hosts_does() {
+    let mut bolter = cell_weapon("bolter");
+    bolter.mesh = Some(mesh_descriptor(MODEL));
+    let mut dressed = cell_weapon("dressed");
+    dressed.mesh = Some(postretro_entities::MeshDescriptor {
+        glow: Some(steady(0.5)),
+        ..mesh_descriptor(MODEL)
+    });
+    let mut stage = Stage::client(vec![bolter, dressed]);
+    let lying = stage.display_copy(1, "descriptor:bolter");
+    let dressed = stage.display_copy(2, "descriptor:dressed");
+    for id in [lying, dressed] {
+        assert!(
+            stage
+                .registry
+                .get_component::<DescriptorProvenance>(id)
+                .is_err()
+        );
+    }
+    stage.frame();
+    assert_eq!(stage.body(lying), 1.0, "a full cell");
+    assert_eq!(stage.body(dressed), 0.5);
+}
+
+#[test]
+fn a_clients_copy_of_a_pawn_or_a_projectile_is_not_taken_for_its_weapon() {
+    let mut bolter = cell_weapon("bolter");
+    bolter.mesh = Some(mesh_descriptor(MODEL));
+    let mut stage = Stage::client(vec![bolter]);
+    let pawn = stage.display_copy(1, "pawn:bolter");
+    let bolt = stage.display_copy(2, "projectile:bolter");
+    let lying = stage.display_copy(3, "descriptor:bolter");
+    stage.frame();
+    assert_eq!(stage.glow.body(pawn), None);
+    assert_eq!(stage.glow.body(bolt), None);
+    assert_eq!(stage.body(lying), 1.0, "the class alone tells them apart");
+}
+
+// An unresolved mount emits no draw, so the draws after it no longer sit at
+// their attachment's index.
+#[test]
+fn each_draw_carries_the_glow_resolved_for_it() {
+    use crate::scripting_systems::hit_zones::HitZoneStore;
+    use crate::scripting_systems::mesh_anim::MeshClipTables;
+    use crate::scripting_systems::mesh_render::MeshRenderCollector;
+    use postretro_entities::components::mesh::AttachmentBinding;
+
+    let plain = |name, strength| {
+        let glow = WeaponGlowDescriptor::Plain(steady(strength));
+        weapon(name, Some(glow))
+    };
+    let mut stage = Stage::unlimited(vec![
+        plain("blaster", 0.5),
+        plain("bolter", 0.75),
+        plain("lance", 0.9),
+    ]);
+    let mut mesh = MeshComponent::stateless(MODEL.to_owned());
+    mesh.glow = Some(steady(0.25));
+    mesh.attachments = vec![
+        mounted("missing", MODEL, "blaster"),
+        MeshAttachment {
+            binding: AttachmentBinding::Rigid(glam::Mat4::IDENTITY),
+            ..mounted("hip", MODEL, "bolter")
+        },
+    ];
+    let npc = stage.spawn_mesh(mesh);
+    let pawn = stage.spawn_pawn();
+    stage.give(pawn, 0, "lance");
+    stage.frame();
+    assert_eq!(
+        stage.mount(npc, 0),
+        0.5,
+        "resolved, though it draws nothing"
+    );
+
+    let mut collector = MeshRenderCollector::new();
+    collector.collect_with_mirror(
+        &stage.registry,
+        &crate::runtime_movers::tests::single_cell_world(Default::default()),
+        &postretro_visibility::VisibleCells::DrawAll,
+        None,
+        1.0,
+        stage.time,
+        &MeshClipTables::new(),
+        glam::Vec3::ZERO,
+        &HitZoneStore::new(),
+        &stage.glow,
+    );
+    collector.collect_viewmodel(
+        MODEL,
+        glam::Mat4::IDENTITY,
+        pawn.to_raw(),
+        stage.glow.first_person(),
+    );
+    let drawn: Vec<(&str, bool, Option<f32>)> = collector
+        .instances()
+        .iter()
+        .map(|instance| {
+            (
+                instance.model.as_str(),
+                instance.presentation.is_viewmodel(),
+                instance.glow.map(PresentedGlow::strength),
+            )
+        })
+        .collect();
+    assert_eq!(
+        drawn,
+        [
+            (MODEL, false, Some(0.25)),
+            (MODEL, false, Some(0.75)),
+            (DARK_MODEL, false, None),
+            (MODEL, true, Some(0.9)),
+        ],
+        "the NPC, its one bound mount, the pawn's body, the viewmodel"
+    );
+}
+
+// Regression: a suspend kept every start time while the next install restarted
+// the clock, so a glow waited out the old level's age.
+#[test]
+fn a_platform_suspend_forgets_the_levels_glows() {
+    let mut stage = Stage::unlimited(vec![]);
+    let mut mesh = MeshComponent::stateless(MODEL.to_owned());
+    mesh.glow = Some(ramp(1.0, Some(1)));
+    let prop = stage.spawn_mesh(mesh);
+    stage.frames(31);
+    near(stage.body(prop), 0.5);
+
+    let mut app = crate::startup::lifecycle::tests::test_app();
+    let mut swap = |app: &mut crate::App| {
+        let session = app.session.as_mut().unwrap();
+        std::mem::swap(&mut stage.glow, &mut session.model_glow);
+    };
+    swap(&mut app);
+    app.suspend_platform();
+    swap(&mut app);
+    assert_eq!(stage.glow.body(prop), None);
+    stage.time = 0.0;
+    stage.frames(31);
+    near(stage.body(prop), 0.5);
+}
+
+// A glow resolved after the light bridge packs, or after the draws are
+// collected, shows a frame late, and one never settled drops the limiter's
+// history. Nothing else in the suite runs the frame loop's own order.
+#[test]
+fn the_frame_resolves_glows_before_the_lights_and_draws_that_read_them() {
+    let stripped = |source: &str| -> String {
+        source
+            .chars()
+            .filter(|character| !character.is_whitespace())
+            .collect()
+    };
+    let frame_loop = stripped(include_str!("../frame_loop/mod.rs"));
+    let order = [
+        "crate::model_glow::GlowStage {",
+        "session.light_bridge.update(",
+        "session.mesh_render.collect_with_mirror(",
+        "&session.model_glow,",
+        "session.mesh_render.collect_viewmodel(",
+        "session.model_glow.first_person()",
+        "renderer.render_frame_indirect(",
+        "session.model_glow.finish_presentation(presented);",
+    ]
+    .map(|needle| {
+        let needle = stripped(needle);
+        assert_eq!(frame_loop.matches(&needle).count(), 1, "one `{needle}`");
+        frame_loop.find(&needle).unwrap()
+    });
+    assert!(order.is_sorted(), "{order:?}");
+}
+
 #[test]
 fn a_reloaded_weapon_glow_shows_on_the_next_frame() {
     let plain = |strength| {
@@ -363,9 +537,18 @@ fn a_settled_frame_allocates_nothing() {
     stage.spawn_mesh(npc);
     let dropped = stage.spawn_mesh(MeshComponent::stateless(MODEL.to_owned()));
     stage.provenance(dropped, "bolter", DescriptorSpawnPath::MapPlacement);
-    super::limiter_tests::fire_rocket(&mut stage, MODEL, ramp(1.0, None));
+    let armed = overheated_npc(&mut stage, "blaster");
+    stage.edit::<MeshComponent>(armed, |mesh| {
+        mesh.attachments = vec![mounted("hand", MODEL, "blaster")];
+    });
+    let rocket = super::limiter_tests::fire_rocket(&mut stage, MODEL, ramp(1.0, None));
     stage.set_heat(blaster, 100.0, true);
     stage.frames(5);
+    assert!(stage.glow.mount(armed, 0).is_some(), "an armed NPC");
+    assert!(
+        stage.glow.followed().contains_key(&rocket),
+        "a light that follows"
+    );
 
     let probe = crate::alloc_probe::AllocSnapshot::arm();
     stage.frames(120);

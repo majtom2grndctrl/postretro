@@ -113,5 +113,11 @@ fn comparing_but_for_glow_still_sees_every_other_field() {
         edit(&mut edited);
         assert!(!base.same_but_glow(&edited), "edit {index}");
         assert!(!edited.same_but_glow(&base), "edit {index} reversed");
+        let only_ghost = edited.ghost != base.ghost;
+        assert_eq!(
+            base.same_but_glow_and_ghost(&edited),
+            only_ghost,
+            "edit {index}"
+        );
     }
 }

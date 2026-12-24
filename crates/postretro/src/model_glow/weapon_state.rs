@@ -1,6 +1,6 @@
 // What a holder's weapon is doing, as its glow reads it: the one place that
 // knows whether this machine runs the simulation.
-// See: context/lib/networking.md · context/lib/rendering_pipeline.md §7.3
+// See: context/lib/networking.md · context/lib/rendering_pipeline.md §7.8, §9
 
 use postretro_ai::AiRuntime;
 use postretro_entities::components::inventory::Inventory;
@@ -75,7 +75,8 @@ impl<'a> WeaponStates<'a> {
     }
 
     /// `holder`'s heat, charge and cell for the weapon named `weapon`, in hand
-    /// or not. A resource the weapon does not run is absent.
+    /// or not. A resource the weapon does not run is absent. Two weapons of one
+    /// name share a reading: that of the one in hand, else of the first carried.
     pub(crate) fn reading(&self, holder: EntityId, weapon: &str) -> WeaponGlowReading {
         match &self.source {
             Source::Simulation(ai) => match self.carried(holder, weapon) {

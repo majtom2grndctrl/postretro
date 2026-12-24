@@ -124,16 +124,90 @@ impl EmissiveFlashSource {
             .collect()
     }
 
-    /// The clamp's input for `glow`: strength `min(multiplier × peak, 1)`,
-    /// colour glow colour × the glow's tint, so the red-flash rule sees what
-    /// the surface shows.
+    /// The clamp's input for a volume's `glow`: strength `min(multiplier ×
+    /// peak, 1)`, colour glow colour × the glow's tint, so the red-flash rule
+    /// sees what the surface shows. The strength leaves the tint out.
     pub(crate) fn input(self, glow: VolumeGlow) -> (f32, [f32; 3]) {
-        let strength = (glow.multiplier * self.peak).min(1.0);
-        let rgb = std::array::from_fn(|channel| self.glow[channel] * glow.color[channel]);
-        (strength, rgb)
+        self.input_at(self.peak, glow)
     }
 
-    /// The multiplier and colour that present what the clamp let through.
+    /// [`Self::input`] with the tint in the strength too: the luminance the
+    /// surface shows, capped at 1. The same as [`Self::input`] untinted.
+    pub(crate) fn tinted_input(self, glow: VolumeGlow) -> (f32, [f32; 3]) {
+        self.input_at(self.tinted_peak(glow.color), glow)
+    }
+
+    fn input_at(self, peak: f32, glow: VolumeGlow) -> (f32, [f32; 3]) {
+        ((glow.multiplier * peak).min(1.0), self.tinted(glow.color))
+    }
+
+    fn tinted(self, color: [f32; 3]) -> [f32; 3] {
+        std::array::from_fn(|channel| self.glow[channel] * color[channel])
+    }
+
+    /// What the texture shows a unit of multiplier under the tint `color`:
+    /// exactly `peak` for white, 0 where the tint leaves nothing of the glow.
+    fn tinted_peak(self, color: [f32; 3]) -> f32 {
+        let untinted = luminance(self.glow);
+        if untinted > 0.0 {
+            self.peak * (luminance(self.tinted(color)) / untinted)
+        } else {
+            0.0
+        }
+    }
+
+    /// `glow` through `clamp` for one presented frame, judged by
+    /// [`Self::tinted_input`]. Returns what presents, and leaves the clamp
+    /// holding the strength that shows.
+    ///
+    /// The multiplier never passes `ceiling`, the greater of the one asked and
+    /// the one last presented. The clamp lets a strength fall only so fast, and
+    /// a tint that darkens in a frame would need a multiplier far past the
+    /// script's to hold the old strength. So the tint's own fall shows at once,
+    /// as a return.
+    pub(crate) fn limit_tinted(
+        self,
+        clamp: &mut ValueClamp,
+        glow: VolumeGlow,
+        ceiling: f32,
+        frame: &LimiterFrameUniform,
+    ) -> VolumeGlow {
+        let peak = self.tinted_peak(glow.color);
+        let before = *clamp;
+        let input = self.input_at(peak, glow);
+        let output = clamp.limit(input.0, input.1, frame);
+        let presented = self.presented_at(peak, glow, input, output);
+        if peak > 0.0 && presented.multiplier <= ceiling {
+            return presented;
+        }
+        *clamp = before;
+        let fallen = VolumeGlow {
+            multiplier: presented.multiplier.min(ceiling),
+            ..glow
+        };
+        self.fall_tinted(clamp, fallen, frame)
+    }
+
+    /// Present `glow` at its own multiplier, however far that falls this frame.
+    /// The multiplier is at or below one [`Self::limit_tinted`] returned from
+    /// the same `clamp`, so no onset over budget passes; only the colour is
+    /// still limited.
+    pub(crate) fn fall_tinted(
+        self,
+        clamp: &mut ValueClamp,
+        glow: VolumeGlow,
+        frame: &LimiterFrameUniform,
+    ) -> VolumeGlow {
+        let (strength, rgb) = self.tinted_input(glow);
+        let (_, out_rgb) = clamp.fall_to(strength, rgb, frame);
+        VolumeGlow {
+            color: self.presented_color(glow.color, rgb, out_rgb),
+            ..glow
+        }
+    }
+
+    /// The multiplier and colour that present what the clamp let through of
+    /// [`Self::input`].
     ///
     /// - Multiplier: where the clamp passed the input strength unchanged, the
     ///   scripted multiplier exactly, so a volume past 1 presents its full
@@ -168,26 +242,41 @@ impl EmissiveFlashSource {
         input: (f32, [f32; 3]),
         output: (f32, [f32; 3]),
     ) -> VolumeGlow {
-        let (in_strength, in_rgb) = input;
-        let (out_strength, out_rgb) = output;
-        let multiplier = if out_strength == in_strength || self.peak <= 0.0 {
+        self.presented_at(self.peak, glow, input, output)
+    }
+
+    /// [`Self::presented`] for an input whose strength was judged at `peak`.
+    fn presented_at(
+        self,
+        peak: f32,
+        glow: VolumeGlow,
+        (in_strength, in_rgb): (f32, [f32; 3]),
+        (out_strength, out_rgb): (f32, [f32; 3]),
+    ) -> VolumeGlow {
+        let multiplier = if out_strength == in_strength || peak <= 0.0 {
             glow.multiplier
         } else {
-            out_strength / self.peak
+            out_strength / peak
         };
-        let color = if out_rgb == in_rgb {
-            glow.color
-        } else {
-            let brightest = glow.color.into_iter().fold(0.0, f32::max);
-            std::array::from_fn(|channel| {
-                if self.glow[channel] > 0.0 {
-                    (out_rgb[channel] / self.glow[channel]).min(brightest)
-                } else {
-                    glow.color[channel]
-                }
-            })
-        };
-        VolumeGlow { multiplier, color }
+        VolumeGlow {
+            multiplier,
+            color: self.presented_color(glow.color, in_rgb, out_rgb),
+        }
+    }
+
+    /// The colour half of [`Self::presented`].
+    fn presented_color(self, asked: [f32; 3], in_rgb: [f32; 3], out_rgb: [f32; 3]) -> [f32; 3] {
+        if out_rgb == in_rgb {
+            return asked;
+        }
+        let brightest = asked.into_iter().fold(0.0, f32::max);
+        std::array::from_fn(|channel| {
+            if self.glow[channel] > 0.0 {
+                (out_rgb[channel] / self.glow[channel]).min(brightest)
+            } else {
+                asked[channel]
+            }
+        })
     }
 }
 

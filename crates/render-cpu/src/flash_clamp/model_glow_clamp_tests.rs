@@ -2,10 +2,13 @@
 // that never present, and how long an instance's history lasts.
 // See: context/lib/rendering_pipeline.md §7.8 (Photosensitivity limiter)
 
-use super::super::flash_clamp_test_fixtures::worst_transitions;
-use super::super::value::INTENSITY_RATE_PER_SECOND;
+use super::super::flash_clamp_test_fixtures::{
+    worst_red_transitions, worst_shown_transitions, worst_transitions,
+};
+use super::super::value::{INTENSITY_RATE_PER_SECOND, luminance, redness};
 use super::*;
 use crate::flash_limiter::{LimiterFrameInput, pack_limiter_frame};
+use crate::model_glow::MAX_GLOW_STRENGTH;
 
 /// A generation-checked identity: slot and generation.
 type Key = (u32, u32);
@@ -34,6 +37,62 @@ fn white(strength: f32) -> GlowLevel {
 /// A white-glowing model whose material strength is `strength`.
 fn source(strength: f32) -> EmissiveFlashSource {
     EmissiveFlashSource::new(strength, WHITE)
+}
+
+/// A model as its shader draws it: a material strength and a mean glow colour.
+#[derive(Clone, Copy, Debug)]
+struct Lamp {
+    strength: f32,
+    mean: [f32; 3],
+}
+
+impl Lamp {
+    fn source(self) -> EmissiveFlashSource {
+        EmissiveFlashSource::new(self.strength, self.mean)
+    }
+
+    /// The colour shown under `strength` and `tint`.
+    fn surface(self, strength: f32, tint: [f32; 3]) -> [f32; 3] {
+        std::array::from_fn(|c| strength * self.strength * self.mean[c] * tint[c])
+    }
+
+    /// What an unlimited `asked` shows, in the clamp's units.
+    fn shows(self, asked: GlowLevel) -> f32 {
+        luminance(self.surface(asked.strength, asked.color)).min(1.0)
+    }
+
+    fn presents(self, glow: PresentedGlow) -> f32 {
+        luminance(self.surface(glow.strength(), glow.color())).min(1.0)
+    }
+}
+
+/// The SDK's flicker shape between `low` and 1, `rate` times a second.
+fn flicker(low: f32, rate: f32, t: f32) -> f32 {
+    const PATTERN: [f32; 8] = [0.95, 0.40, 1.00, 0.72, 0.15, 0.88, 0.30, 0.65];
+    let at = (t * rate).fract() * 7.0;
+    let (from, to) = (PATTERN[at as usize], PATTERN[(at as usize + 1).min(7)]);
+    low + (1.0 - low) * (from + (to - from) * at.fract())
+}
+
+fn swing(series: &[f32]) -> f32 {
+    series.iter().copied().fold(f32::MIN, f32::max)
+        - series.iter().copied().fold(f32::MAX, f32::min)
+}
+
+/// One frame of a single instance whose glow a light follows, settled as
+/// presented.
+fn step_followed(
+    clamp: &mut ModelGlowClamp<Key>,
+    frame: &LimiterFrameUniform,
+    source: EmissiveFlashSource,
+    asked: Option<GlowLevel>,
+    brightest: f32,
+) -> Option<PresentedGlow> {
+    clamp.begin_frame(Some(frame));
+    let presented = asked.map(|asked| clamp.present_followed(NPC, source, asked, brightest));
+    clamp.end_frame();
+    clamp.finish_presentation(true);
+    presented
 }
 
 /// 0 ↔ 1 at `hz`, starting dark.
@@ -99,35 +158,195 @@ fn a_full_swing_flicker_presents_at_most_three_flashes_in_any_second() {
 }
 
 // The SDK's flicker shape between unequal bounds, tinted, as an author writes
-// it.
+// it, counted on what shows: the mean glow colour through the tint.
+//
+// Regression: the tint was left out of the judged strength, so a dim tint, or
+// one unlike the glow it tints, read as saturated white throughout while the
+// screen strobed.
 #[test]
 fn a_tinted_uneven_flicker_presents_at_most_three_flashes_in_any_second() {
-    const PATTERN: [f32; 8] = [0.95, 0.40, 1.00, 0.72, 0.15, 0.88, 0.30, 0.65];
-    let orange = EmissiveFlashSource::new(3.0, [1.0, 0.4, 0.05]);
-    // What the source shows a unit of glow strength.
-    let peak = 3.0 * (0.2126 + 0.4 * 0.7152 + 0.05 * 0.0722);
+    let lamp = |strength, mean| Lamp { strength, mean };
+    let cases = [
+        (
+            "orange",
+            lamp(3.0, [1.0, 0.4, 0.05]),
+            [1.0, 0.8, 0.6],
+            0.0,
+            6.0,
+        ),
+        ("dimmed white", lamp(3.0, WHITE), [0.3; 3], 0.34, 2.0),
+        (
+            "red on cyan",
+            lamp(8.0, [0.05, 0.9, 1.0]),
+            [1.0, 0.1, 0.1],
+            0.34,
+            2.0,
+        ),
+    ];
+    for (name, lamp, color, low, rate) in cases {
+        for fps in [30.0f32, 60.0, 240.0] {
+            let dt = 1.0 / fps;
+            let mut clamp = ModelGlowClamp::default();
+            let (raw, limited): (Vec<f32>, Vec<f32>) = (0..(4.0 * fps) as usize)
+                .map(|n| {
+                    let asked = GlowLevel {
+                        strength: flicker(low, rate, n as f32 * dt),
+                        color,
+                    };
+                    let on = frame(dt, true);
+                    let glow = step(&mut clamp, Some(&on), lamp.source(), Some(asked)).unwrap();
+                    (lamp.shows(asked), lamp.presents(glow))
+                })
+                .unzip();
+            let what = format!("{name}, {fps} fps");
+            assert!(worst_transitions(&raw, dt) > 6, "{what}: it flashes");
+            let worst = worst_shown_transitions(&limited, dt);
+            assert!(worst <= 6, "{what}: {worst} transitions");
+            assert!(swing(&limited) > 0.2, "{what}: it still moves");
+        }
+    }
+}
+
+// Heat, charge and cell move the tint every frame, and an animation state swaps
+// it. Neither resets the count, and a tint that darkens never multiplies the
+// strength past what was asked or last shown.
+#[test]
+fn a_changing_tint_neither_resets_the_count_nor_blows_the_glow_out() {
+    const TINTS: [[f32; 3]; 6] = [
+        WHITE,
+        [0.3; 3],
+        [0.0; 3],
+        [0.02, 0.05, 1.0],
+        [0.002; 3],
+        [1e-20; 3],
+    ];
+    let lerp = |from: [f32; 3], to: [f32; 3], t: f32| -> [f32; 3] {
+        std::array::from_fn(|c| from[c] * (1.0 - t) + to[c] * t)
+    };
+    for (strength, followed) in [(1.0, false), (17.0, false), (1.0, true), (17.0, true)] {
+        let lamp = Lamp {
+            strength,
+            mean: WHITE,
+        };
+        for (from, to) in (0..TINTS.len()).flat_map(|a| (0..a).map(move |b| (TINTS[a], TINTS[b]))) {
+            for (hz, swapped) in [(1.3, false), (5.0, false), (5.0, true)] {
+                let mut clamp = ModelGlowClamp::default();
+                let (mut body, mut light, mut last) = (vec![], vec![], None);
+                for n in 0..180 {
+                    let t = n as f32 * DT;
+                    let mix = match swapped {
+                        true => square(hz, t),
+                        false => 0.5 + 0.5 * (t * hz * std::f32::consts::TAU).sin(),
+                    };
+                    let asked = GlowLevel {
+                        strength: 0.4 + 0.6 * square(7.0, t),
+                        color: lerp(from, to, mix),
+                    };
+                    let on = frame(DT, true);
+                    let glow = if followed {
+                        step_followed(&mut clamp, &on, lamp.source(), Some(asked), 1.0)
+                    } else {
+                        step(&mut clamp, Some(&on), lamp.source(), Some(asked))
+                    }
+                    .unwrap();
+                    let what = format!("{strength}, {from:?} to {to:?}, frame {n}");
+                    assert!(
+                        glow.strength() <= asked.strength.max(last.unwrap_or(0.0)),
+                        "{what}: {glow:?} for {asked:?} after {last:?}"
+                    );
+                    assert!(
+                        glow.color().iter().all(|c| (0.0..=1.0).contains(c)),
+                        "{what}: {glow:?}"
+                    );
+                    last = Some(glow.strength());
+                    body.push(lamp.presents(glow));
+                    light.push(glow.strength());
+                }
+                let what = format!("{strength}, {from:?} to {to:?}, {hz} Hz, swapped {swapped}");
+                let worst = worst_shown_transitions(&body, DT);
+                assert!(worst <= 6, "{what}: body {worst}");
+                if followed {
+                    let worst = worst_shown_transitions(&light, DT);
+                    assert!(worst <= 6, "{what}: light {worst}");
+                }
+            }
+        }
+    }
+}
+
+// A held bright glow whose tint darkens in one frame shows that tint as asked:
+// holding the old brightness would take 100 times the strength. Brightening
+// again is a rise like any other.
+#[test]
+fn a_tint_that_darkens_shows_at_once_and_one_that_brightens_rises_at_the_rate_cap() {
+    let on = frame(DT, true);
+    let lamp = Lamp {
+        strength: 1.0,
+        mean: WHITE,
+    };
+    for dark in [[0.01; 3], [0.0; 3]] {
+        let mut clamp = ModelGlowClamp::default();
+        let mut show = |color| {
+            let asked = GlowLevel {
+                strength: 1.0,
+                color,
+            };
+            step(&mut clamp, Some(&on), lamp.source(), Some(asked)).unwrap()
+        };
+        for color in [WHITE, WHITE, dark, dark] {
+            let asked = GlowLevel {
+                strength: 1.0,
+                color,
+            };
+            assert_eq!(show(color), PresentedGlow::limited(asked));
+        }
+        let mut before = lamp.shows(GlowLevel {
+            strength: 1.0,
+            color: dark,
+        });
+        for n in 0..5 {
+            let now = lamp.presents(show(WHITE));
+            let rate = INTENSITY_RATE_PER_SECOND * DT;
+            assert!((now - before - rate).abs() < 1e-5, "{n}: {before} to {now}");
+            before = now;
+        }
+    }
+}
+
+// A red tint's onsets share the budget, and one past it desaturates.
+#[test]
+fn a_red_strobe_presents_at_most_three_red_flashes_in_any_second() {
+    let lamp = Lamp {
+        strength: 6.0,
+        mean: WHITE,
+    };
     for fps in [30.0f32, 60.0, 240.0] {
         let dt = 1.0 / fps;
         let mut clamp = ModelGlowClamp::default();
-        let (raw, limited): (Vec<f32>, Vec<f32>) = (0..(4.0 * fps) as usize)
-            .map(|n| {
-                let at = (n as f32 * dt * 6.0).fract() * 7.0;
-                let (from, to) = (PATTERN[at as usize], PATTERN[(at as usize + 1).min(7)]);
-                let asked = from + (to - from) * at.fract();
-                let asked = GlowLevel {
-                    strength: asked,
-                    color: [1.0, 0.8, 0.6],
-                };
-                let glow = step(&mut clamp, Some(&frame(dt, true)), orange, Some(asked));
-                (
-                    shown(peak, asked.strength),
-                    shown(peak, glow.unwrap().strength()),
-                )
-            })
-            .unzip();
-        assert!(worst_transitions(&raw, dt) > 6, "{fps} fps: it flashes");
-        let worst = worst_transitions(&limited, dt);
+        let (mut raw, mut red, mut shown, mut desaturated) = (vec![], vec![], vec![], 0);
+        for n in 0..(4.0 * fps) as usize {
+            let asked = GlowLevel {
+                strength: square(6.0, n as f32 * dt),
+                color: [1.0, 0.05, 0.02],
+            };
+            let glow = step(
+                &mut clamp,
+                Some(&frame(dt, true)),
+                lamp.source(),
+                Some(asked),
+            )
+            .unwrap();
+            raw.push(lamp.shows(asked) * redness(asked.color));
+            red.push(lamp.presents(glow) * redness(glow.color()));
+            shown.push(lamp.presents(glow));
+            desaturated += usize::from(redness(glow.color()) < redness(asked.color) - 0.1);
+        }
+        assert!(worst_red_transitions(&raw, dt) > 6, "{fps} fps: it flashes");
+        let worst = worst_red_transitions(&red, dt);
+        assert!((1..=6).contains(&worst), "{fps} fps: {worst} red");
+        let worst = worst_shown_transitions(&shown, dt);
         assert!(worst <= 6, "{fps} fps: {worst} transitions");
+        assert!(desaturated > 0, "{fps} fps: an onset is held");
     }
 }
 
@@ -296,10 +515,6 @@ fn an_instance_limited_while_undrawn_keeps_its_history() {
     };
     // Drawn from frame 45 on, before its first flashes leave the window.
     const DRAWN: usize = 45;
-    let swing = |series: &[f32]| {
-        series.iter().copied().fold(f32::MIN, f32::max)
-            - series.iter().copied().fold(f32::MAX, f32::min)
-    };
     let known = from(0, DRAWN + 12);
     let new = from(DRAWN, 12);
     assert!(swing(&new) >= 0.1, "a new instance flashes: {new:?}");
@@ -354,7 +569,6 @@ fn a_model_that_loads_late_rises_at_the_rate_cap() {
 // that declares strengths past 1 is judged the same, against its brightest.
 #[test]
 fn a_followed_glow_is_limited_on_its_body_and_on_its_light() {
-    let light = source(1.0);
     let mut seed = 0x9e37_79b9u32;
     let mut random = || {
         seed ^= seed << 13;
@@ -405,7 +619,183 @@ fn a_followed_glow_is_limited_on_its_body_and_on_its_light() {
             }
         }
     }
-    assert_eq!(EmissiveFlashSource::white_up_to(1.0), light);
+}
+
+#[test]
+fn a_following_light_is_judged_white_at_its_brightest_or_at_one() {
+    for (brightest, peak) in [
+        (4.0, 0.25),
+        (1.0, 1.0),
+        (0.2, 1.0),
+        (0.0, 1.0),
+        (f32::NAN, 1.0),
+    ] {
+        assert_eq!(EmissiveFlashSource::white_up_to(brightest), source(peak));
+    }
+}
+
+// Strobes, tints and frame rates a followed glow meets: neither the tinted body
+// nor the untinted light passes more than three flashes, and both show one
+// strength.
+#[test]
+fn a_followed_tinted_glow_is_limited_at_every_frame_rate() {
+    for fps in [30.0f32, 60.0, 240.0] {
+        let dt = 1.0 / fps;
+        for (strength, tint) in [
+            (1.0, WHITE),
+            (3.0, [0.3; 3]),
+            (17.0, [1.0, 0.4, 0.05]),
+            (17.0, [0.02, 0.05, 1.0]),
+        ] {
+            let lamp = Lamp {
+                strength,
+                mean: [1.0, 0.8, 0.6],
+            };
+            let mut clamp = ModelGlowClamp::default();
+            let (mut raw, mut body, mut light) = (vec![], vec![], vec![]);
+            for n in 0..(4.0 * fps) as usize {
+                let asked = GlowLevel {
+                    strength: square(6.0, n as f32 * dt),
+                    color: tint,
+                };
+                let on = frame(dt, true);
+                let glow = step_followed(&mut clamp, &on, lamp.source(), Some(asked), 1.0).unwrap();
+                raw.push(lamp.shows(asked));
+                body.push(lamp.presents(glow));
+                light.push(glow.strength());
+            }
+            let what = format!("{strength} tinted {tint:?}, {fps} fps");
+            assert!(worst_transitions(&raw, dt) > 6, "{what}: it flashes");
+            for (name, series) in [("body", &body), ("light", &light)] {
+                let worst = worst_shown_transitions(series, dt);
+                assert!(worst <= 6, "{what}: {name} {worst}");
+            }
+            assert!(swing(&body) > 0.1, "{what}: it still moves");
+        }
+    }
+}
+
+// Swapping between two lit models, or between two glows with their own
+// brightest point, changes what the judges measure by and not what they
+// remember.
+#[test]
+fn a_followed_glow_keeps_its_history_when_its_judges_change() {
+    let on = frame(DT, true);
+    let mut clamp = ModelGlowClamp::default();
+    let (mut body, mut light) = (vec![], vec![]);
+    for n in 0..240 {
+        let other = (n / 5) % 2 == 1;
+        let material = if other { 0.99 } else { 1.0 };
+        let brightest = if other { 1.01 } else { 1.0 };
+        let asked = white(square(6.0, n as f32 * DT));
+        let glow = step_followed(&mut clamp, &on, source(material), Some(asked), brightest);
+        let strength = glow.unwrap().strength();
+        body.push(shown(material, strength));
+        light.push(strength);
+    }
+    for (name, series) in [("body", &body), ("light", &light)] {
+        let worst = worst_shown_transitions(series, DT);
+        assert!((1..=6).contains(&worst), "{name}: {worst}");
+    }
+}
+
+// A glow that declares more than any strength may reach is judged against what
+// it can reach, so the light it drives still counts. The model is dark: a lit
+// one would hold the light far below its own swing.
+#[test]
+fn a_followed_glow_past_every_bound_is_bounded_and_still_limited() {
+    let on = frame(DT, true);
+    let mut clamp = ModelGlowClamp::default();
+    let light: Vec<f32> = (0..240)
+        .map(|n| {
+            let asked = white(1e38 * square(6.0, n as f32 * DT));
+            let dark = EmissiveFlashSource::DARK;
+            let glow = step_followed(&mut clamp, &on, dark, Some(asked), 1e38);
+            glow.unwrap().strength() / MAX_GLOW_STRENGTH
+        })
+        .collect();
+    assert!(light.iter().all(|&share| share <= 1.0), "{light:?}");
+    assert!(swing(&light) > 0.2, "{light:?}");
+    assert!(worst_shown_transitions(&light, DT) <= 6, "{light:?}");
+}
+
+// A failed frame leaves both judges as they were, and its time joins the next.
+#[test]
+fn a_followed_glow_is_restored_by_a_frame_that_never_presents() {
+    let on = frame(DT, true);
+    let mut skipping = ModelGlowClamp::default();
+    let mut reference = ModelGlowClamp::default();
+    let tinted = |n: usize| GlowLevel {
+        strength: square(6.0, n as f32 * DT),
+        color: [1.0, 0.4, 0.05],
+    };
+    for n in 0..45 {
+        step_followed(&mut skipping, &on, source(3.0), Some(tinted(n)), 1.0);
+        step_followed(&mut reference, &on, source(3.0), Some(tinted(n)), 1.0);
+    }
+    let before = format!("{:?}", skipping.glows.clamp(&NPC));
+    for _ in 0..3 {
+        skipping.begin_frame(Some(&on));
+        skipping.present_followed(NPC, source(3.0), white(1.0), 1.0);
+        skipping.end_frame();
+        assert_ne!(format!("{:?}", skipping.glows.clamp(&NPC)), before);
+        skipping.finish_presentation(false);
+        assert_eq!(format!("{:?}", skipping.glows.clamp(&NPC)), before);
+    }
+    for n in 0..60 {
+        let merged = frame(if n == 0 { 4.0 * DT } else { DT }, true);
+        let asked = Some(tinted(n));
+        let got = step_followed(&mut skipping, &on, source(3.0), asked, 1.0).unwrap();
+        let want = step_followed(&mut reference, &merged, source(3.0), asked, 1.0).unwrap();
+        assert!(
+            (got.strength() - want.strength()).abs() < 1e-5,
+            "frame {n}: {got:?} vs {want:?}"
+        );
+    }
+}
+
+// Coming and going strobes the light as well as the body. Neither returns at
+// the strength it left with.
+#[test]
+fn a_followed_glow_that_vanishes_returns_from_dark_and_stays_limited() {
+    let lamp = Lamp {
+        strength: 4.0,
+        mean: WHITE,
+    };
+    for fps in [30.0f32, 60.0, 240.0] {
+        let dt = 1.0 / fps;
+        let on = frame(dt, true);
+        let mut clamp = ModelGlowClamp::default();
+        // History starts with nothing glowing.
+        step_followed(&mut clamp, &on, lamp.source(), None, 1.0);
+        let (mut body, mut light) = (vec![], vec![]);
+        for n in 0..(4.0 * fps) as usize {
+            let asked = GlowLevel {
+                strength: 1.0,
+                color: [0.3; 3],
+            };
+            let asked = (square(7.0, n as f32 * dt) == 1.0).then_some(asked);
+            let glow = step_followed(&mut clamp, &on, lamp.source(), asked, 1.0);
+            body.push(glow.map_or(0.0, |glow| lamp.presents(glow)));
+            light.push(glow.map_or(0.0, PresentedGlow::strength));
+        }
+        for (name, series) in [("body", &body), ("light", &light)] {
+            let worst = worst_shown_transitions(series, dt);
+            assert!(worst <= 6, "{fps} fps: {name} {worst}");
+        }
+    }
+
+    let on = frame(DT, true);
+    let mut clamp = ModelGlowClamp::default();
+    for _ in 0..30 {
+        step_followed(&mut clamp, &on, lamp.source(), Some(white(1.0)), 1.0);
+    }
+    step_followed(&mut clamp, &on, lamp.source(), None, 1.0);
+    let back = step_followed(&mut clamp, &on, lamp.source(), Some(white(1.0)), 1.0).unwrap();
+    assert!(
+        back.strength() <= INTENSITY_RATE_PER_SECOND * DT + 1e-5,
+        "{back:?}"
+    );
 }
 
 // A light that is already lit does not dip when its model loads, and the strobe

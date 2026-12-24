@@ -240,8 +240,15 @@ impl LightBridge {
 
     /// Take the glow strengths this frame's lights follow, before
     /// [`Self::update`] packs them.
-    pub(crate) fn follow_glows(&mut self, strengths: &HashMap<EntityId, f32>) {
-        self.dirty |= self.followed_glows.update(strengths);
+    pub(crate) fn follow_glows(
+        &mut self,
+        registry: &EntityRegistry,
+        strengths: &HashMap<EntityId, f32>,
+    ) {
+        let surface = registry.presentation();
+        self.dirty |= self
+            .followed_glows
+            .update(strengths, |id| surface.draws(id));
     }
 
     pub(crate) fn clear(&mut self) {

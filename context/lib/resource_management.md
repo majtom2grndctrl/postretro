@@ -207,7 +207,7 @@ and `_color`, never the emissive map or its strength (`build_pipeline.md`
     own brightness ([0, 1], 1 with no script) and color, never the range
     (`scripting.md` §10.2a). Its keys take the same ceiling as strength.
   - Faces outside every volume, movers and fluids take texture strength only.
-    Models glow at their material's strength (§7); no volume scales them.
+    Models glow at their material's strength times their `glow` (§7); no volume scales them.
   - The photosensitivity limiter judges each volume by what it shows
     (`rendering_pipeline.md` §7.8).
 - **Composite and fallback:** forward rendering writes `lit + emissive` into the

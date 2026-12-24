@@ -115,34 +115,30 @@ fn a_client_answers_for_its_own_pawn_alone() {
     assert_eq!(states.reading(own, "blaster"), REST);
 }
 
+// Validation refuses such a weapon, but a client's own is tuned by the host's
+// row, which may drop the resource its glow follows.
 #[test]
 fn a_glow_that_follows_a_resource_its_weapon_lacks_shows_rest() {
-    use postretro_render_cpu::model_glow::{GlowClock, evaluate_weapon_glow};
-
-    let mut stage = Stage::new(vec![
-        heat_weapon("blaster", None),
-        cell_weapon("bolter"),
-        weapon("plain", None),
-    ]);
+    let mut stage = Stage::unlimited(vec![heat_weapon("blaster", None), cell_weapon("bolter")]);
     let pawn = stage.spawn_pawn();
-    stage.give(pawn, 0, "plain");
-    let states = WeaponStates::for_simulation(&stage.registry, &stage.ai, None);
-    let reading = states.reading(pawn, "plain");
-    assert_eq!(reading, REST);
-    let shown = |name: &str| {
-        let glow = stage.descriptor(name).glow.unwrap();
-        evaluate_weapon_glow(
-            &glow,
-            reading,
-            GlowClock {
-                elapsed_seconds: 0.0,
-                phase: 0.0,
-            },
-        )
-        .strength
+    let blaster = stage.give(pawn, 0, "blaster");
+    let bolter = stage.give(pawn, 1, "bolter");
+    let shown = |stage: &mut Stage, slot: usize| {
+        stage.edit::<Inventory>(pawn, |inventory| inventory.active_slot = slot);
+        stage.frame();
+        stage.glow.first_person().unwrap().strength()
     };
-    assert_eq!(shown("blaster"), 0.0, "cold");
-    assert_eq!(shown("bolter"), 1.0, "full");
+    stage.set_heat(blaster, 75.0, false);
+    stage.edit::<WeaponComponent>(bolter, |weapon| {
+        weapon.cell.as_mut().unwrap().charge = 5.0;
+    });
+    assert_eq!(shown(&mut stage, 0), 0.75);
+    assert_eq!(shown(&mut stage, 1), 0.25);
+
+    stage.edit::<WeaponComponent>(blaster, |weapon| weapon.heat = None);
+    stage.edit::<WeaponComponent>(bolter, |weapon| weapon.cell = None);
+    assert_eq!(shown(&mut stage, 0), 0.0, "cold");
+    assert_eq!(shown(&mut stage, 1), 1.0, "full");
 }
 
 // Regression risk: two readers of one held charge. Every way the HUD's clears,

@@ -310,9 +310,9 @@ impl GhostRenderCollector {
 /// Returns this frame's limiter input: the presented-frame time from the ghost
 /// membership ramp (`GhostLinks::presented_elapsed`, the clock the ramp stepped
 /// by) and the `accessibility.flashLimiter` enable flag, read from the slot store
-/// this frame's resolve snapshot copies. The ghost clamps and the emissive-volume
-/// flash clamps share this one clock and one flag; the keyed clamp starts fresh
-/// on its own when the limiter turns on.
+/// this frame's resolve snapshot copies. The ghost clamps, the emissive-volume
+/// flash clamps and the model glow clamps share this one clock and one flag; the
+/// keyed clamps start fresh on their own when the limiter turns on.
 pub(crate) fn ghost_limiter_frame(slots: &SlotTable, elapsed_seconds: f32) -> LimiterFrameUniform {
     let enabled = flash_limiter_enabled_value(
         slots

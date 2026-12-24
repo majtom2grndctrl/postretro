@@ -34,6 +34,7 @@ impl Names {
 pub(super) struct WeaponGlows {
     pub(super) names: Names,
     glows: HashMap<String, (NameId, Arc<WeaponGlowDescriptor>)>,
+    any_overheated: bool,
     /// The descriptor snapshot `glows` was read from.
     generation: Option<u64>,
 }
@@ -64,6 +65,7 @@ impl WeaponGlows {
                 .entry(name.clone())
                 .or_insert_with(|| (id, Arc::new(glow.clone())));
         }
+        self.any_overheated = self.glows.values().any(|(_, glow)| plays_overheated(glow));
     }
 
     pub(super) fn get(&self, weapon: &str) -> Option<(NameId, Arc<WeaponGlowDescriptor>)> {
@@ -75,4 +77,20 @@ impl WeaponGlows {
     pub(super) fn is_empty(&self) -> bool {
         self.glows.is_empty()
     }
+
+    /// Whether any weapon's glow follows its overheat latch.
+    pub(super) fn any_overheated(&self) -> bool {
+        self.any_overheated
+    }
+}
+
+/// Whether `glow` has a glow of its own for an overheated weapon.
+pub(super) fn plays_overheated(glow: &WeaponGlowDescriptor) -> bool {
+    matches!(
+        glow,
+        WeaponGlowDescriptor::ByHeat {
+            overheated: Some(_),
+            ..
+        }
+    )
 }

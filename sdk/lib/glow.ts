@@ -9,7 +9,7 @@ import type {
   HeatGlow,
   WeaponGlow,
 } from "postretro";
-import { flickerSamples, pulseSamples } from "./util/glow_shapes";
+import { __glowFlickerSamples, __glowPulseSamples } from "./util/glow_shapes";
 
 /** `glow.pulse` options. The engine rejects unknown keys. */
 export type PulseGlowOptions = Readonly<{
@@ -29,7 +29,7 @@ export type FlickerGlowOptions = Readonly<{
   min: number;
   /** Highest strength, multiplying the material's `extras.emissive`. Finite, at least 0. */
   max: number;
-  /** Runs of the 8-step pattern per second. Finite, above 0. Each run dips several times, so a rate of 1 or more can already meet the flash limiter's cap of three flashes a second. */
+  /** Runs of the 8-step pattern per second. Finite, above 0. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts is softened at any `rate`. */
   rate: number;
   /** Linear `[r, g, b]` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged. */
   color?: readonly [number, number, number];
@@ -41,7 +41,7 @@ export type GlowBuilders = Readonly<{
   steady(options: GlowLevel): Glow;
   /** Swell smoothly between `min` and `max`, looping. Legal wherever a glow is. */
   pulse(options: PulseGlowOptions): Glow;
-  /** Stutter irregularly between `min` and `max`, looping. It dips several times per cycle, so a fast `rate` meets the flash limiter's cap of three flashes a second. Legal wherever a glow is. */
+  /** Stutter irregularly between `min` and `max`, looping. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts is softened at any `rate`. Legal wherever a glow is. */
   flicker(options: FlickerGlowOptions): Glow;
   /** Run through authored strengths, blending between neighbours. Legal wherever a glow is. */
   curve(options: CurveGlow): Glow;
@@ -53,33 +53,42 @@ export type GlowBuilders = Readonly<{
   byCell(options: CellGlow): WeaponGlow;
 }>;
 
+// The builder writes these fields, so an authored one is refused rather than
+// overwritten.
+function __refuseGlowField(kind: string, options: unknown, key: "kind" | "samples"): void {
+  if ((options as Partial<Record<typeof key, unknown>> | null | undefined)?.[key] != null) {
+    throw new TypeError(`glow.${kind}: \`${key}\` is not a field; the builder writes it`);
+  }
+}
+
 // The authored fields pass through untouched, unknown ones included, so the
-// engine judges them and names their path; `kind` comes last so none can
-// replace it.
-function build(kind: string, options: unknown, samples?: number[]): any {
+// engine judges them and names their path.
+function __buildGlow(kind: string, options: unknown, samples?: number[]): any {
+  __refuseGlowField(kind, options, "kind");
   const fields = typeof options === "object" && !Array.isArray(options) ? options : undefined;
   return Object.freeze(samples === undefined ? { ...fields, kind } : { ...fields, samples, kind });
 }
 
 // Bounds that are not numbers leave the samples out; the engine rejects the
 // bound itself first.
-function shaped(
+function __buildSampledGlow(
   kind: string,
   options: { min: number; max: number },
   sample: (min: number, max: number) => number[],
 ): any {
+  __refuseGlowField(kind, options, "samples");
   const { min, max } = options ?? {};
   const sampled = typeof min === "number" && typeof max === "number";
-  return build(kind, options, sampled ? sample(min, max) : undefined);
+  return __buildGlow(kind, options, sampled ? sample(min, max) : undefined);
 }
 
 /** Builders for what a model's glowing materials do. Each returns plain data; none runs per frame. */
 export const glow: GlowBuilders = Object.freeze({
-  steady: (options: GlowLevel): Glow => build("steady", options),
-  pulse: (options: PulseGlowOptions): Glow => shaped("pulse", options, pulseSamples),
-  flicker: (options: FlickerGlowOptions): Glow => shaped("flicker", options, flickerSamples),
-  curve: (options: CurveGlow): Glow => build("curve", options),
-  byHeat: (options: HeatGlow): WeaponGlow => build("byHeat", options),
-  byCharge: (options: ChargeGlow): WeaponGlow => build("byCharge", options),
-  byCell: (options: CellGlow): WeaponGlow => build("byCell", options),
+  steady: (options: GlowLevel): Glow => __buildGlow("steady", options),
+  pulse: (options: PulseGlowOptions): Glow => __buildSampledGlow("pulse", options, __glowPulseSamples),
+  flicker: (options: FlickerGlowOptions): Glow => __buildSampledGlow("flicker", options, __glowFlickerSamples),
+  curve: (options: CurveGlow): Glow => __buildGlow("curve", options),
+  byHeat: (options: HeatGlow): WeaponGlow => __buildGlow("byHeat", options),
+  byCharge: (options: ChargeGlow): WeaponGlow => __buildGlow("byCharge", options),
+  byCell: (options: CellGlow): WeaponGlow => __buildGlow("byCell", options),
 });

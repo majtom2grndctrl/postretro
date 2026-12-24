@@ -57,6 +57,15 @@ impl MeshAttachment {
         }
     }
 
+    /// `model` at `socket`, supplied by the mount of `weapon`, or by a base
+    /// attachment or worn gear where that is `None`.
+    pub fn mounted(socket: &str, model: &str, weapon: Option<&str>) -> Self {
+        Self {
+            weapon: weapon.map(str::to_owned),
+            ..Self::unresolved(socket.to_owned(), model.to_owned())
+        }
+    }
+
     /// Whether this mounts `model` at `socket` for `weapon`.
     pub fn mounts(&self, socket: &str, model: &str, weapon: Option<&str>) -> bool {
         self.socket == socket && self.model == model && self.weapon.as_deref() == weapon
@@ -317,10 +326,7 @@ mod tests {
     // Each peer derives a mount's weapon, so no wire row or save may carry it.
     #[test]
     fn an_attachments_weapon_is_never_serialized() {
-        let mounted = MeshAttachment {
-            weapon: Some("blaster".to_owned()),
-            ..MeshAttachment::unresolved("hand".to_owned(), "gun.gltf".to_owned())
-        };
+        let mounted = MeshAttachment::mounted("hand", "gun.gltf", Some("blaster"));
         let json = serde_json::to_string(&mounted).unwrap();
         assert!(
             !json.contains("weapon") && !json.contains("blaster"),
@@ -333,9 +339,8 @@ mod tests {
     #[test]
     fn recomposing_attachments_reports_a_new_weapon_and_keeps_bindings() {
         let held = |weapon: &str, binding| MeshAttachment {
-            weapon: Some(weapon.to_owned()),
             binding,
-            ..MeshAttachment::unresolved("hand".to_owned(), "gun.gltf".to_owned())
+            ..MeshAttachment::mounted("hand", "gun.gltf", Some(weapon))
         };
         let current = [held("rifle", AttachmentBinding::Skinned(3))];
         let same = [held("rifle", AttachmentBinding::Unresolved)];

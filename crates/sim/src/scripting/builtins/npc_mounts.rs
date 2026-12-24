@@ -96,7 +96,7 @@ pub fn compose_carried_attachments(
     } else {
         None
     };
-    fn from<'a>(
+    fn models_of<'a>(
         models: &'a std::collections::HashMap<String, String>,
         weapon: Option<&'a str>,
     ) -> impl Iterator<Item = (&'a str, (&'a str, Option<&'a str>))> {
@@ -104,7 +104,8 @@ pub fn compose_carried_attachments(
             .iter()
             .map(move |(socket, model)| (socket.as_str(), (model.as_str(), weapon)))
     }
-    let mut mounted: BTreeMap<&str, (&str, Option<&str>)> = from(&mesh.attachments, None).collect();
+    let mut mounted: BTreeMap<&str, (&str, Option<&str>)> =
+        models_of(&mesh.attachments, None).collect();
     if let Some(equipment) = equipment {
         for weapon in &equipment.carried_weapons {
             if equipment.wielded_weapon.as_deref() == Some(weapon.as_str())
@@ -116,7 +117,7 @@ pub fn compose_carried_attachments(
                 .mount(weapon)
                 .and_then(|entry| entry.holstered.as_ref())
             {
-                mounted.extend(from(attachments, Some(weapon)));
+                mounted.extend(models_of(attachments, Some(weapon)));
             }
         }
         if let Some(weapon) = equipment.wielded_weapon.as_deref().filter(|weapon| {
@@ -128,23 +129,20 @@ pub fn compose_carried_attachments(
             .mount(weapon)
             .and_then(|entry| entry.attachments.as_ref())
         {
-            mounted.extend(from(attachments, Some(weapon)));
+            mounted.extend(models_of(attachments, Some(weapon)));
         }
         for gear in &equipment.worn_gear {
             if let Some(attachments) = mesh
                 .mount(gear)
                 .and_then(|entry| entry.attachments.as_ref())
             {
-                mounted.extend(from(attachments, None));
+                mounted.extend(models_of(attachments, None));
             }
         }
     }
     mounted
         .into_iter()
-        .map(|(socket, (model, weapon))| MeshAttachment {
-            weapon: weapon.map(str::to_owned),
-            ..MeshAttachment::unresolved(socket.to_owned(), model.to_owned())
-        })
+        .map(|(socket, (model, weapon))| MeshAttachment::mounted(socket, model, weapon))
         .collect()
 }
 

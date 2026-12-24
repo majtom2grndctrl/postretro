@@ -1,6 +1,6 @@
 // Declared model glow: interpolation, the overheat latch, missing state, curve
 // clocks and phases, and the packed lanes.
-// See: context/lib/rendering_pipeline.md §7.3, §9
+// See: context/lib/rendering_pipeline.md §7.8 (Photosensitivity limiter), §9
 
 use super::*;
 use postretro_level_format::emissive::EMISSIVE_VALUE_CEILING;
@@ -267,9 +267,24 @@ fn an_unsound_level_packs_a_sound_one() {
             color: [0.0, 0.0, 1.0]
         })
     );
-    let endless = sound_level(GlowLevel {
-        strength: f32::INFINITY,
-        color: [1.0; 3],
-    });
-    assert_eq!(endless.strength, f32::MAX);
+}
+
+// The shader multiplies the packed strength by the material's before it caps
+// the product, so a huge finite strength must not carry that to infinity. The
+// bound sits far past the ceiling: a dim material may want a big multiplier.
+#[test]
+fn a_huge_strength_packs_one_that_no_material_overflows() {
+    for strength in [1e38, f32::MAX, f32::INFINITY] {
+        let glow = PresentedGlow::limited(sound_level(GlowLevel {
+            strength,
+            color: [1.0; 3],
+        }));
+        assert_eq!(glow.strength(), MAX_GLOW_STRENGTH);
+        let read = PresentedGlow::unpack(glow.pack()).expect("declared");
+        assert_eq!(read.strength, MAX_GLOW_STRENGTH);
+        assert!((EMISSIVE_VALUE_CEILING * read.strength).is_finite());
+    }
+    // What takes a material of strength 0.0001 to the ceiling passes whole.
+    let wanted = EMISSIVE_VALUE_CEILING / 1e-4;
+    assert_eq!(sound_strength(wanted), wanted);
 }

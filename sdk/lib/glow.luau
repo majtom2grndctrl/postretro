@@ -23,7 +23,7 @@ export type FlickerGlowOptions = {
   min: number,
   --- Highest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
   max: number,
-  --- Runs of the 8-step pattern per second. Finite, above 0. Each run dips several times, so a rate of 1 or more can already meet the flash limiter's cap of three flashes a second.
+  --- Runs of the 8-step pattern per second. Finite, above 0. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts is softened at any `rate`.
   rate: number,
   --- Linear `{ r, g, b }` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged.
   color: {number}?,
@@ -35,7 +35,7 @@ export type GlowBuilders = {
   steady: (options: GlowLevel) -> Glow,
   --- Swell smoothly between `min` and `max`, looping. Legal wherever a glow is.
   pulse: (options: PulseGlowOptions) -> Glow,
-  --- Stutter irregularly between `min` and `max`, looping. It dips several times per cycle, so a fast `rate` meets the flash limiter's cap of three flashes a second. Legal wherever a glow is.
+  --- Stutter irregularly between `min` and `max`, looping. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts is softened at any `rate`. Legal wherever a glow is.
   flicker: (options: FlickerGlowOptions) -> Glow,
   --- Run through authored strengths, blending between neighbours. Legal wherever a glow is.
   curve: (options: CurveGlow) -> Glow,
@@ -47,16 +47,22 @@ export type GlowBuilders = {
   byCell: (options: CellGlow) -> WeaponGlow,
 }
 
--- The authored fields pass through untouched, unknown ones included, so the
--- engine judges them and names their path; `kind` comes last so none can
--- replace it.
+-- The builder writes these fields, so an authored one is refused rather than
+-- overwritten. `level` points the error at the author's call.
+local function refuseWritten(kind: string, options: any, key: string, level: number)
+  if type(options) == "table" and rawget(options, key) ~= nil then
+    error(`glow.{kind}: \`{key}\` is not a field; the builder writes it`, level)
+  end
+end
+
+-- The authored fields pass through untouched, unknown and non-string keys
+-- included, so the engine judges them and names their path.
 local function build(kind: string, options: any, samples: {number}?): any
-  local fields: {[string]: any} = {}
+  refuseWritten(kind, options, "kind", 4)
+  local fields: {[any]: any} = {}
   if type(options) == "table" then
     for key, value in next, options do
-      if type(key) == "string" then
-        fields[key] = value
-      end
+      fields[key] = value
     end
   end
   if samples ~= nil then
@@ -69,6 +75,8 @@ end
 -- Bounds that are not numbers leave the samples out; the engine rejects the
 -- bound itself first.
 local function shaped(kind: string, options: any, sample: (number, number) -> {number}): any
+  refuseWritten(kind, options, "kind", 4)
+  refuseWritten(kind, options, "samples", 4)
   local samples: {number}? = nil
   if type(options) == "table" then
     local min, max = rawget(options, "min"), rawget(options, "max")

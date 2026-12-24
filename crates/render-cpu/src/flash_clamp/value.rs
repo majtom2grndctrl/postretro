@@ -337,12 +337,24 @@ impl ValueClamp {
     /// vanished. The fall counts as a return, so a value that strobes by
     /// appearing and vanishing spends its budget like any other strobe.
     pub fn absent(&mut self, frame: &LimiterFrameUniform) {
-        // A rate allowance of a full blend lets the strength reach zero now.
-        let vanish = LimiterFrameUniform {
+        self.fall_to(0.0, [0.0; 3], frame);
+    }
+
+    /// [`Self::limit`] for a value that falls to `strength` this frame whatever
+    /// the rate cap: something other than the clamp dimmed it. The fall counts
+    /// as a return, and the color is limited as ever.
+    pub(crate) fn fall_to(
+        &mut self,
+        strength: f32,
+        rgb: [f32; 3],
+        frame: &LimiterFrameUniform,
+    ) -> (f32, [f32; 3]) {
+        // A rate allowance of a full blend reaches any strength now.
+        let uncapped = LimiterFrameUniform {
             dt_rate: 1.0 / INTENSITY_RATE_PER_SECOND,
             ..*frame
         };
-        self.limit(0.0, [0.0; 3], &vanish);
+        self.limit(strength, rgb, &uncapped)
     }
 
     /// Start fresh against this frame's own values: an empty window and

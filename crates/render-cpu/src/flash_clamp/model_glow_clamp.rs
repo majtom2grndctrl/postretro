@@ -12,10 +12,11 @@ use super::value::ValueClamp;
 use crate::emissive_flash::EmissiveFlashSource;
 use crate::emissive_volume::VolumeGlow;
 use crate::flash_limiter::LimiterFrameUniform;
-use crate::model_glow::{PresentedGlow, sound_level};
+use crate::model_glow::{PresentedGlow, sound_level, sound_strength};
 
 /// One instance's glow and what its model is judged by. The glow is a volume's
-/// pair, so the judging math is the emissive volumes'.
+/// pair, so the judging math is the emissive volumes', with the tint judged as
+/// well (`EmissiveFlashSource::limit_tinted`).
 #[derive(Clone, Copy, Debug)]
 struct SourceGlow {
     source: EmissiveFlashSource,
@@ -26,8 +27,10 @@ struct SourceGlow {
 }
 
 /// Passes a followed glow makes to settle on one strength both judges allow.
-/// Each judge's allowed range holds the strength last presented, so the second
-/// pass agrees with the first's result; the others take up rounding.
+/// While the tint holds, each judge's allowed range holds the strength last
+/// presented, so the second pass agrees with the first's result; the others
+/// take up rounding. A tint that brightens can leave the two ranges apart, and
+/// no pass settles them.
 const SETTLING_PASSES: usize = 4;
 
 /// One instance's clamp, judged as a full-screen change on its model's
@@ -35,26 +38,15 @@ const SETTLING_PASSES: usize = 4;
 #[derive(Clone, Copy, Debug)]
 struct GlowValueClamp {
     body: ValueClamp,
-    light: Option<(EmissiveFlashSource, ValueClamp)>,
+    light: Option<ValueClamp>,
     /// What the body was judged by last frame, and the strength it presented:
-    /// where a judge that joins or changes starts from.
+    /// where a judge that joins starts from, and as bright as a strength may
+    /// stay this frame unless more is asked.
     last: (EmissiveFlashSource, f32),
 }
 
-/// `glow` through one judge's clamp.
-fn judge(
-    clamp: &mut ValueClamp,
-    source: EmissiveFlashSource,
-    glow: VolumeGlow,
-    frame: &LimiterFrameUniform,
-) -> VolumeGlow {
-    let input = source.input(glow);
-    let output = clamp.limit(input.0, input.1, frame);
-    source.presented(glow, input, output)
-}
-
 fn fresh_judge(source: EmissiveFlashSource, glow: VolumeGlow) -> ValueClamp {
-    let (strength, rgb) = source.input(glow);
+    let (strength, rgb) = source.tinted_input(glow);
     ValueClamp::fresh(strength, rgb)
 }
 
@@ -73,15 +65,18 @@ impl KeyClamp for GlowValueClamp {
             body: fresh_judge(asked.source, asked.glow),
             light: asked
                 .light
-                .map(|source| (source, fresh_judge(source, untinted(asked.glow)))),
+                .map(|source| fresh_judge(source, untinted(asked.glow))),
             last: (asked.source, asked.glow.multiplier),
         }
     }
 
     fn limit(&mut self, asked: SourceGlow, frame: &LimiterFrameUniform) -> SourceGlow {
+        let ceiling = asked.glow.multiplier.max(self.last.1);
         let Some(light_source) = asked.light else {
             self.light = None;
-            let glow = judge(&mut self.body, asked.source, asked.glow, frame);
+            let glow = asked
+                .source
+                .limit_tinted(&mut self.body, asked.glow, ceiling, frame);
             self.last = (asked.source, glow.multiplier);
             return SourceGlow { glow, ..asked };
         };
@@ -94,51 +89,61 @@ impl KeyClamp for GlowValueClamp {
         };
         // A model that loads while its light is already lit appears at the
         // strength the light shows: no strength would suit a body rising from
-        // dark and a light already bright.
-        let body = if self.last.0 == asked.source {
-            self.body
-        } else {
+        // dark and a light already bright. Any other change of source or of the
+        // light's brightest point keeps the history, or alternating two would
+        // never count.
+        let body = if self.last.0.is_dark() && !asked.source.is_dark() {
             fresh_judge(asked.source, was)
+        } else {
+            self.body
         };
-        let light = match self.light {
-            Some((source, light)) if source == light_source => light,
-            _ => fresh_judge(light_source, untinted(was)),
-        };
+        let light = self
+            .light
+            .unwrap_or_else(|| fresh_judge(light_source, untinted(was)));
         let mut glow = asked.glow;
-        let mut presented = glow;
+        let mut shown = glow;
+        let mut lit = glow.multiplier;
         for _ in 0..SETTLING_PASSES {
+            let (mut body, mut light) = (body, light);
+            // The tint stays the asked one: each pass desaturates it afresh.
+            shown = asked.source.limit_tinted(&mut body, glow, ceiling, frame);
+            lit = light_source
+                .limit_tinted(&mut light, untinted(shown), ceiling, frame)
+                .multiplier;
             self.body = body;
-            let shown = judge(&mut self.body, asked.source, glow, frame);
-            let mut lit = light;
-            let settled = judge(&mut lit, light_source, untinted(shown), frame);
-            self.light = Some((light_source, lit));
-            presented = VolumeGlow {
-                multiplier: settled.multiplier,
-                ..shown
-            };
-            if settled.multiplier == glow.multiplier {
+            self.light = Some(light);
+            if lit == glow.multiplier {
                 break;
             }
-            // The tint stays the asked one: each pass desaturates it afresh.
-            glow.multiplier = settled.multiplier;
+            glow.multiplier = lit;
         }
-        self.last = (asked.source, presented.multiplier);
+        if shown.multiplier != lit {
+            // The judges disagree. Each allows any strength below its own,
+            // since a return always passes, so both take the dimmer one.
+            let (mut body, mut light) = (body, light);
+            glow.multiplier = shown.multiplier.min(lit);
+            shown = asked.source.fall_tinted(&mut body, glow, frame);
+            light_source.fall_tinted(&mut light, untinted(glow), frame);
+            self.body = body;
+            self.light = Some(light);
+        }
+        self.last = (asked.source, shown.multiplier);
         SourceGlow {
-            glow: presented,
+            glow: shown,
             ..asked
         }
     }
 
     fn absent(&mut self, frame: &LimiterFrameUniform) {
         self.body.absent(frame);
-        if let Some((_, light)) = &mut self.light {
+        if let Some(light) = &mut self.light {
             light.absent(frame);
         }
         self.last.1 = 0.0;
     }
 
     fn is_at_rest(&self) -> bool {
-        self.body.is_at_rest() && self.light.is_none_or(|(_, light)| light.is_at_rest())
+        self.body.is_at_rest() && self.light.is_none_or(|light| light.is_at_rest())
     }
 }
 
@@ -154,8 +159,12 @@ impl KeyClamp for GlowValueClamp {
 /// not, then [`Self::end_frame`], then [`Self::finish_presentation`] once the
 /// renderer knows whether the frame presented.
 ///
-/// - An instance presents at most 3 flashes in any 1 s. Over budget it rests at
-///   its pre-flash level; a red onset over budget desaturates.
+/// - An instance presents at most 3 flashes in any 1 s, judged by what it shows,
+///   tint included. Over budget it rests at its pre-flash level; a red onset
+///   over budget desaturates.
+/// - The strength presented never passes the greater of the one asked and the
+///   one last presented, so a tint that darkens under a held glow never blows
+///   out.
 /// - An instance not presented on a frame vanished. Its history is kept until
 ///   it is at rest, so a glow that strobes by coming and going is limited too.
 /// - An instance whose glow is declared only at times presents
@@ -218,7 +227,7 @@ impl<K: Copy + Eq + Hash> ModelGlowClamp<K> {
         asked: GlowLevel,
         brightest: f32,
     ) -> PresentedGlow {
-        let light = EmissiveFlashSource::white_up_to(brightest);
+        let light = EmissiveFlashSource::white_up_to(sound_strength(brightest));
         self.limited(key, source, asked, Some(light))
     }
 

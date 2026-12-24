@@ -23,6 +23,7 @@ struct Start {
 pub(super) struct GlowClocks {
     now: f64,
     instances: HashMap<GlowInstance, Start>,
+    /// By holder and weapon name, so two weapons of one name share a start.
     latches: HashMap<(EntityId, NameId), Start>,
 }
 

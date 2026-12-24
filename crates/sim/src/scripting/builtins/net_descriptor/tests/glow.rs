@@ -80,15 +80,24 @@ fn row_from(weapon: &WeaponDescriptor) -> WieldableTuningPayload {
 
 /// This client's launcher after the host's `row` lands on it.
 fn joined(local: &WeaponDescriptor, row: &WieldableTuningPayload) -> WeaponComponent {
+    joined_by(local, &[row])
+}
+
+/// [`joined`], for `rows` landing in turn.
+fn joined_by(local: &WeaponDescriptor, rows: &[&WieldableTuningPayload]) -> WeaponComponent {
+    let mut own = weapon_descriptor("launcher");
+    own.weapon = Some(local.clone());
     let mut registry = EntityRegistry::new();
     let id = registry.spawn(Transform::default());
     registry
         .set_component(id, WeaponComponent::from_descriptor(local))
         .unwrap();
-    assert!(
-        apply_net_wieldable_tuning(&mut registry, id, row),
-        "the row applies"
-    );
+    for row in rows {
+        assert!(
+            apply_net_wieldable_tuning(std::slice::from_ref(&own), &mut registry, id, row),
+            "the row applies"
+        );
+    }
     registry
         .get_component::<WeaponComponent>(id)
         .unwrap()
@@ -131,6 +140,46 @@ fn a_clients_glow_survives_a_host_that_glows_otherwise() {
             weapon.attack_modes[0].projectile,
             Some(projectile(local.map(steady)))
         );
+    }
+}
+
+// Regression: the glow was kept from the installed instance, so a host row that
+// dropped what holds it, then one that restored it, lost it for good.
+#[test]
+fn a_clients_glow_returns_when_the_host_restores_what_holds_it() {
+    let local = launcher(Some(2.0));
+    let whole = row_from(&launcher(None));
+    let each_projectile = |weapon: &mut WeaponDescriptor, edit: fn(&mut ProjectileDescriptor)| {
+        edit(weapon.projectile.as_mut().unwrap());
+        edit(weapon.modes[0].projectile.as_mut().unwrap());
+    };
+    let drops: [(&str, &dyn Fn(&mut WeaponDescriptor)); 4] = [
+        ("projectile", &|weapon| {
+            weapon.resolution = ResolutionMode::Hitscan;
+            weapon.projectile = None;
+        }),
+        ("light", &|weapon| {
+            each_projectile(weapon, |projectile| projectile.visual.light = None);
+        }),
+        ("body", &|weapon| {
+            each_projectile(weapon, |projectile| {
+                projectile.visual.body = serde_json::from_value(
+                    serde_json::json!({ "kind": "sprite", "sprite": "sprites/shell.png" }),
+                )
+                .unwrap();
+            });
+        }),
+        ("mode", &|weapon| weapon.modes.clear()),
+    ];
+    for (dropped, drop) in drops {
+        let mut host = launcher(None);
+        drop(&mut host);
+        let without = row_from(&host);
+        assert!(
+            !net_wieldable_gameplay_matches(&joined(&local, &without), &whole),
+            "{dropped}: the row drops it"
+        );
+        assert_glows(&joined_by(&local, &[&whole, &without, &whole]), Some(2.0));
     }
 }
 

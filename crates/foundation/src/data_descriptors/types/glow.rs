@@ -1,6 +1,6 @@
 // Declared material glow: what a script says a model's glowing materials do.
 // Descriptor data only; evaluation lives above this crate.
-// See: context/lib/scripting.md §7 · context/lib/rendering_pipeline.md §7.3
+// See: context/lib/scripting.md §7 · context/lib/rendering_pipeline.md §7.8, §9
 
 use std::sync::Arc;
 

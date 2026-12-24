@@ -3,6 +3,8 @@
 
 use super::*;
 
+// Each case's `@` is the glow's own path, so every surface names it, and `%` is
+// the builders legal there.
 #[test]
 fn a_bad_glow_value_is_refused_by_its_full_path_on_every_surface() {
     const BUILD: &str = "`glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`";
@@ -137,11 +139,13 @@ fn a_bad_glow_value_is_refused_by_its_full_path_on_every_surface() {
         ),
         (
             "glow.curve({ periodMs: 10, strength: [1], playCount: 0 })",
-            "`@.playCount` must be a whole number of at least 1, got 0; omit it to loop".into(),
+            "`@.playCount` must be a whole number from 1 to 4294967295, got 0; omit it to loop"
+                .into(),
         ),
         (
             "glow.curve({ periodMs: 10, strength: [1], playCount: 1.5 })",
-            "`@.playCount` must be a whole number of at least 1, got 1.5; omit it to loop".into(),
+            "`@.playCount` must be a whole number from 1 to 4294967295, got 1.5; omit it to loop"
+                .into(),
         ),
         // Hand-written values the builders never return.
         (
@@ -161,7 +165,7 @@ fn a_bad_glow_value_is_refused_by_its_full_path_on_every_surface() {
         (r#""steady""#, "`@` must be a glow built with %".into()),
         (
             r#"{ kind: "strobe" }"#,
-            format!("`@.kind` names no glow, got \"strobe\"; build it with {BUILD}"),
+            "`@.kind` names no glow, got \"strobe\"; build it with %".into(),
         ),
         (
             r#"{ kind: "pulse", min: 0, max: 1, periodMs: 10 }"#,

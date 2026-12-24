@@ -58,15 +58,19 @@ someone holding the previous version's bundle takes.
    draws. List its `texture` in `uiImages`, or the panel gets a magenta rim, and
    replace any negative `slice` value, which is now refused. Remove a `border`
    you do not want drawn. See "Framed panels" in `docs/scripting-reference.md`.
+10. **Rename a top-level `glow` in a TypeScript script.** The SDK now declares
+    that name, so a script that declares its own fails to load with
+    `redeclaration of 'glow'`.
 
 ### Added
 
-- Animated glow on any model. A `glow` on an entity's mesh, on one of its
+- Animated glow on an entity's model. A `glow` on an entity's mesh, on one of its
   animation states, on a weapon or on a projectile's model pulses, flickers or
   follows a curve you write, with an optional tint. A weapon's glow can follow
   its heat, held charge or cell, and `followGlow` makes a projectile's light
   follow its body. The photosensitivity limiter covers all of it. See "Model
-  glow" in `docs/scripting-reference.md`.
+  glow" in `docs/scripting-reference.md`. A capture scene's `model_glow` key
+  stands in for a script's glow on placed props; see `docs/agent-runs.md`.
 - The first-person weapon moves. It lowers and raises on a switch, and lowers
   while a climb blocks fire, with nothing to author. `viewmodelMotion` on a
   weapon and `defaultViewmodelMotion` in `defineMod`, built with

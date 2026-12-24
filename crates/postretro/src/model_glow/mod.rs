@@ -14,6 +14,7 @@ pub(crate) use stage::GlowStage;
 pub(crate) use weapon_state::WeaponStates;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::light::LightComponent;
@@ -30,8 +31,9 @@ use postretro_render_cpu::model_glow::{
     AUTHORED_GLOW, GlowClock, PresentedGlow, WeaponGlowReading, evaluate_glow, evaluate_weapon_glow,
 };
 
+use crate::netcode::{ClientReplication, ReplicatedDescriptorClass};
 use clocks::GlowClocks;
-use weapon_glows::{NameId, WeaponGlows};
+use weapon_glows::{NameId, WeaponGlows, plays_overheated};
 
 /// One glowing instance. Its clamp and its clock belong to it alone: a weapon's
 /// first- and third-person copies are two instances, and an entity id carries
@@ -82,6 +84,8 @@ pub(crate) struct GlowFrame<'a> {
     pub(crate) registry: &'a EntityRegistry,
     pub(crate) content: &'a DataRegistry,
     pub(crate) weapons: &'a WeaponStates<'a>,
+    /// On a connected client, what names its display copies.
+    pub(crate) replication: Option<&'a ClientReplication>,
     pub(crate) first_person: Option<FirstPersonWeapon<'a>>,
     /// The clock poses sample, with this frame's pending stamps resolved.
     pub(crate) anim_time: f64,
@@ -91,7 +95,7 @@ pub(crate) struct GlowFrame<'a> {
     pub(crate) source_of: &'a dyn Fn(&ModelHandle) -> Option<EmissiveFlashSource>,
 }
 
-/// A model that glows, by path.
+/// A model some instance declares a glow on, by path.
 struct GlowingModel {
     handle: ModelHandle,
     /// Reported as declaring a glow its materials cannot show.
@@ -264,7 +268,7 @@ impl ModelGlow {
         state_glow
             .or(mesh_glow)
             .or_else(|| {
-                let (_, glow) = self.world_weapon_glow(frame.registry, id)?;
+                let glow = self.world_weapon_glow(frame, id)?;
                 Some(evaluate_weapon_glow(
                     &glow,
                     WeaponGlowReading::default(),
@@ -276,22 +280,35 @@ impl ModelGlow {
             .or_else(|| animation.map(|_| AUTHORED_GLOW))
     }
 
-    /// The `weapon.glow` of a weapon lying in the world. Provenance names it on
-    /// every peer; a client's copy has no weapon component. A projectile's
-    /// provenance names the weapon that fired it, which its body is not.
+    /// The `weapon.glow` of a weapon lying in the world. Provenance names an
+    /// entity this machine owns, the replicated class a client's display copy,
+    /// which carries no provenance. A pawn is not a weapon, and a projectile's
+    /// name is that of the weapon that fired it.
     fn world_weapon_glow(
         &self,
-        registry: &EntityRegistry,
+        frame: &GlowFrame<'_>,
         id: EntityId,
-    ) -> Option<(NameId, std::sync::Arc<WeaponGlowDescriptor>)> {
+    ) -> Option<Arc<WeaponGlowDescriptor>> {
         if self.weapons.is_empty() {
             return None;
         }
-        let provenance = registry.get_component::<DescriptorProvenance>(id).ok()?;
-        if provenance.spawn_path == DescriptorSpawnPath::ProjectilePresentation {
-            return None;
-        }
-        self.weapons.get(&provenance.canonical_name)
+        let name = match frame.registry.get_component::<DescriptorProvenance>(id) {
+            Ok(provenance) => match provenance.spawn_path {
+                DescriptorSpawnPath::MapPlacement
+                | DescriptorSpawnPath::RuntimeSpawn
+                | DescriptorSpawnPath::DefaultWeapon => provenance.canonical_name.as_str(),
+                DescriptorSpawnPath::PlayerSpawn
+                | DescriptorSpawnPath::NetworkSlot
+                | DescriptorSpawnPath::ProjectilePresentation => return None,
+            },
+            Err(_) => match frame.replication?.remote_class_of(id)? {
+                ReplicatedDescriptorClass::Descriptor(name) => name,
+                ReplicatedDescriptorClass::Pawn(_) | ReplicatedDescriptorClass::Projectile(_) => {
+                    return None;
+                }
+            },
+        };
+        self.weapons.get(name).map(|(_, glow)| glow)
     }
 
     /// Limit one copy of the weapon `holder` carries.
@@ -319,7 +336,7 @@ impl ModelGlow {
     /// that overheats and is put away, mounted or not, resumes its glow where
     /// the latch has it.
     fn observe_carried_latches(&mut self, frame: &GlowFrame<'_>) {
-        if self.weapons.is_empty() {
+        if !self.weapons.any_overheated() {
             return;
         }
         for (pawn, value) in frame.registry.iter_with_kind(ComponentKind::Inventory) {
@@ -345,21 +362,15 @@ impl ModelGlow {
 
     fn observe_latch(&mut self, frame: &GlowFrame<'_>, holder: EntityId, name: &str) {
         if let Some((weapon, glow)) = self.weapons.get(name)
-            && matches!(
-                *glow,
-                WeaponGlowDescriptor::ByHeat {
-                    overheated: Some(_),
-                    ..
-                }
-            )
+            && plays_overheated(&glow)
         {
             let shown = latch_shown(&glow, frame.weapons.reading(holder, name));
             self.clocks.since_latched((holder, weapon), shown);
         }
     }
 
-    /// What the limiter judges `model` by. Reports a loaded model whose
-    /// materials do not glow, once a level.
+    /// What the limiter judges `model` by. Reports a loaded model with no
+    /// glowing material, once a level.
     fn source_of(&mut self, frame: &GlowFrame<'_>, model: &str) -> EmissiveFlashSource {
         if !self.models.contains_key(model) {
             self.models.insert(
@@ -379,7 +390,8 @@ impl ModelGlow {
             entry.warned = true;
             log::warn!(
                 "[ModelGlow] `{model}` declares a glow but none of its materials glow, so it \
-                 shows nothing; give a material an `_e` map and `extras.emissive`"
+                 shows nothing; give a material an `_e` map and `extras.emissive`, or, if one \
+                 has both, check that its baked textures loaded"
             );
         }
         source
@@ -402,13 +414,7 @@ fn brightest_declared(mesh: &MeshComponent) -> f32 {
 
 /// Whether `glow` plays its `overheated` glow.
 fn latch_shown(glow: &WeaponGlowDescriptor, reading: WeaponGlowReading) -> bool {
-    matches!(
-        glow,
-        WeaponGlowDescriptor::ByHeat {
-            overheated: Some(_),
-            ..
-        }
-    ) && reading.heat.is_some_and(|heat| heat.overheated)
+    plays_overheated(glow) && reading.heat.is_some_and(|heat| heat.overheated)
 }
 
 #[cfg(test)]

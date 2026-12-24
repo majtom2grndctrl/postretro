@@ -1100,7 +1100,7 @@ Luau passes each name explicitly:
 `Postretro.defineStatus("burning", { damage = 4, type = fire, tickMs = 500 })`.
 
 In TypeScript, don't bind a declaration to a name the SDK already uses, such as
-`fire`, `wait` or `players`. The script fails to load with
+`fire`, `wait`, `players` or `glow`. The script fails to load with
 `redeclaration of 'fire'`. Name the binding something else and pass the name
 explicitly: `export const fireDamage = defineDamageType("fire", { health: 1.25 })`
 declares a type named `fire`.
@@ -2512,7 +2512,18 @@ local sentryGlow = glow.pulse({ min = 0.4, max = 1, periodMs = 2000 })
 | `glow.curve` | `strength` (a list), `periodMs`, `playCount?`, `color?` | Runs through your own values, blending between neighbours. It loops, or plays `playCount` times and holds the last value. |
 | `glow.byHeat` | `cold`, `hot`, `overheated?` | Weapon only. Blends from `cold` to `hot` as heat rises. |
 | `glow.byCharge` | `idle`, `full` | Weapon only. Blends as the player holds a charged shot. |
-| `glow.byCell` | `empty`, `full` | Weapon only. Blends as the cell refills. |
+| `glow.byCell` | `empty`, `full` | Weapon only. Blends as the cell drains and refills. |
+
+| Field | Range | Notes |
+|---|---|---|
+| `strength` of `steady`, or of a `cold`, `hot`, `idle`, `full` or `empty` level | finite, at least `0` | |
+| `min`, `max` | finite, at least `0` | A `min` above `max` is swapped with it. |
+| `periodMs`, `rate` | finite, above `0` | |
+| `strength` list of `curve` | at least one value, each finite and at least `0` | The values span the period from first to last. Repeat the first value last for a seamless loop. |
+| `playCount` | whole number, at least `1` | Leave it out to loop. |
+| `color` | three channels, each in `[0, 1]` | Defaults to white. |
+
+A key that a builder or a level does not list fails the load.
 
 - **Strength multiplies the material's own.** `1` is the glow as the model
   authored it, `0` is dark, and `2` is twice as bright. The result is capped at 64.
@@ -2524,6 +2535,8 @@ local sentryGlow = glow.pulse({ min = 0.4, max = 1, periodMs = 2000 })
 - **Copies drift apart.** Two entities with the same looping glow run out of
   step. A glow on an animation state starts from the beginning each time the
   state starts.
+- **A finite weapon glow replays.** A `playCount` glow on a weapon runs from
+  when that copy of the weapon appears, so drawing the weapon again replays it.
 - **The model needs an `_e` map.** Without one there is nothing to light, and
   the log names the model.
 
@@ -2537,7 +2550,14 @@ local sentryGlow = glow.pulse({ min = 0.4, max = 1, periodMs = 2000 })
 | `glow` on a projectile's `model` body | The projectile in flight |
 
 A weapon lying in the world shows its `mesh.glow`, or its `weapon.glow` at rest
-if the mesh has none.
+if the mesh has none. Attachments that are not weapons, and worn gear, take no
+glow. A `_left`, `_right` or `_backward` state without its own `glow` takes
+its base state's.
+
+**Hot reload.** `weapon.glow` applies at once. `mesh.glow` and a state's `glow`
+apply at the next level load. A projectile body's `glow` and `followGlow` apply
+from the next shot, or at the next level load when the same save changes the
+projectile's model or trail.
 
 ### Glow that follows a weapon
 
@@ -2564,7 +2584,9 @@ defineEntity({
 ```
 
 `overheated` takes any of the first four builders and plays while the weapon is
-locked out. Leave it out and the glow blends back down as the weapon cools.
+locked out. It starts at its beginning when the weapon overheats, without the
+offset that sets other looping copies out of step. Leave it out and the glow
+blends back down as the weapon cools.
 
 `byHeat` needs a `heat` resource, `byCell` needs a `cell` resource, and
 `byCharge` needs a charge on the weapon or one of its modes. Without it, the
@@ -2603,8 +2625,9 @@ its swing.
 
 - A slow pulse passes exactly as written. Start at a period of one second or
   more, and longer on a material with a high `emissive`.
-- `glow.flicker` dips three times in each run, so keep `rate` at `1` or below.
-  At higher rates much of the flicker is held back.
+- `glow.flicker` dips several times in each run. On a bright material, a swing
+  from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and
+  the instant jump where the pattern restarts is softened at any `rate`.
 - For a warning, change `color` or use a slow, deep pulse, not a strobe.
 
 ---
@@ -8084,7 +8107,7 @@ resolved value, live during play whether or not a menu is open:
 | `accessibility.reduceMotionFollowsSystem` | boolean | True while reduce motion follows the OS. |
 | `accessibility.screenShakeScale` | number, 0–1 | Screen-shake scale. |
 | `accessibility.viewFeelScale` | number, 0–1 | View-feel (bob, tilt, sway, impulses, camera pose, ledge focus, and the first-person weapon's look lag, kicks and idle drift) scale. |
-| `accessibility.flashLimiter` | boolean | Photosensitivity flash limiter. Limits `screen.flash` and `screen.vignette`. |
+| `accessibility.flashLimiter` | boolean | Photosensitivity flash limiter. Limits `screen.flash`, `screen.vignette` and declared [model glow](#model-glow). |
 | `accessibility.masterVolume`, `sfxVolume`, `musicVolume`, `uiVolume` | number, 0–1 | Volumes. |
 | `accessibility.monoAudio` | boolean | Mono audio. |
 | `accessibility.holdTimingScale` | number, 1–3 | Multiplier on tap and hold thresholds. Lengthens them, never shortens. |

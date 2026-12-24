@@ -49,15 +49,20 @@ impl GlowStage<'_> {
                 model: drawn.model,
             })
         });
+        let replication = match self.endpoint {
+            Some(NetEndpoint::Client { replication, .. }) => Some(&**replication),
+            _ => None,
+        };
         glow.resolve(&GlowFrame {
             registry,
             content,
+            replication,
             weapons: &WeaponStates::new(registry, self.endpoint, self.ai, self.suppressed),
             first_person,
             anim_time: self.anim_time,
             limiter: Some(self.limiter),
             source_of: self.source_of,
         });
-        lights.follow_glows(glow.followed());
+        lights.follow_glows(registry, glow.followed());
     }
 }

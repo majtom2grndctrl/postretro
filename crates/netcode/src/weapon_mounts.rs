@@ -93,10 +93,7 @@ fn compose_mounted_attachments(
         hit_zone_store,
     )
     .into_iter()
-    .map(|(socket, (model, weapon))| MeshAttachment {
-        weapon: weapon.map(str::to_owned),
-        ..MeshAttachment::unresolved(socket.to_owned(), model.to_owned())
-    })
+    .map(|(socket, (model, weapon))| MeshAttachment::mounted(socket, model, weapon))
     .collect()
 }
 

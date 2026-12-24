@@ -297,7 +297,7 @@ pub fn materialize_net_local_wieldable_inventory_from_tuning(
                     );
                     continue;
                 }
-                if apply_net_wieldable_tuning(registry, weapon_id, tuning) {
+                if apply_net_wieldable_tuning(descriptors, registry, weapon_id, tuning) {
                     adopt_host_attack_mode(registry, weapon_id, tuning);
                 }
             }
@@ -386,7 +386,7 @@ fn materialize_net_local_wieldable_at_slot(
         let _ = registry.despawn(weapon_id);
         return false;
     }
-    if apply_net_wieldable_tuning(registry, weapon_id, tuning) {
+    if apply_net_wieldable_tuning(descriptors, registry, weapon_id, tuning) {
         adopt_host_attack_mode(registry, weapon_id, tuning);
     }
     true
@@ -552,20 +552,7 @@ fn attack_modes_match(
          incoming: &Option<postretro_foundation::ProjectileDescriptor>| {
             match (installed, incoming) {
                 (None, None) => true,
-                (Some(installed), Some(incoming)) => {
-                    // Exhaustive, so a new projectile field joins the compare.
-                    let postretro_foundation::ProjectileDescriptor {
-                        speed,
-                        radius,
-                        lifetime_ms,
-                        visual: _,
-                        ghost: _,
-                    } = incoming;
-                    installed.speed == *speed
-                        && installed.radius == *radius
-                        && installed.lifetime_ms == *lifetime_ms
-                        && installed.same_visual_but_glow(incoming)
-                }
+                (Some(installed), Some(incoming)) => installed.same_but_glow_and_ghost(incoming),
                 _ => false,
             }
         };
@@ -594,8 +581,10 @@ fn attack_modes_match(
 
 /// Install the host row on this instance. `false` when the row is rejected:
 /// the instance then keeps this client's tuning, and no host mode or instance
-/// is adopted against it.
+/// is adopted against it. `descriptors` are this client's own, whose glow the
+/// row installs around.
 fn apply_net_wieldable_tuning(
+    descriptors: &[EntityTypeDescriptor],
     registry: &mut EntityRegistry,
     weapon_id: EntityId,
     tuning: &WieldableTuningPayload,
@@ -644,9 +633,13 @@ fn apply_net_wieldable_tuning(
             .as_ref()
             .and_then(|local| local.sounds.clone());
     }
-    // Glow is this client's own too, on the body the host's row names.
+    // Glow is this client's own too, on the body the host's row names. It
+    // comes from the descriptor: an earlier row that dropped the projectile, its
+    // light or its body left none on the instance to keep.
+    let own = find_descriptor(descriptors, &tuning.canonical_name)
+        .and_then(|descriptor| descriptor.weapon.as_ref());
     if let Some(projectile) = &mut descriptor.projectile {
-        projectile.keep_local_glow(weapon.projectile.as_ref());
+        projectile.keep_local_glow(own.and_then(|own| own.projectile.as_ref()));
     }
     // Each mode's action sounds and projectile glow are this client's own, by
     // mode name.
@@ -666,7 +659,8 @@ fn apply_net_wieldable_tuning(
                 .and_then(|local| local.sounds.clone());
         }
         if let Some(projectile) = &mut mode.projectile {
-            projectile.keep_local_glow(local.and_then(|local| local.projectile.as_ref()));
+            let own_mode = own.and_then(|own| own.modes.iter().find(|own| own.name == mode.name));
+            projectile.keep_local_glow(own_mode.and_then(|own| own.projectile.as_ref()));
         }
     }
     // Keep the established clamp boundary for spread while validating new action/stat data.
@@ -2134,7 +2128,7 @@ mod tests {
             row.resource = local.resource.clone();
             row.bloom_per_shot_degrees = 1.0;
             row.bloom_max_degrees = 6.0;
-            apply_net_wieldable_tuning(&mut registry, weapon_id, row);
+            apply_net_wieldable_tuning(&[], &mut registry, weapon_id, row);
             let mut shots = Vec::new();
 
             for tick in 10..=30 {
@@ -2179,8 +2173,8 @@ mod tests {
                 let before = weapon.clone();
                 registry.set_component(weapon_id, weapon).unwrap();
                 let probe = crate::alloc_probe::AllocSnapshot::arm();
-                apply_net_wieldable_tuning(&mut registry, weapon_id, row);
-                apply_net_wieldable_tuning(&mut registry, weapon_id, row);
+                apply_net_wieldable_tuning(&[], &mut registry, weapon_id, row);
+                apply_net_wieldable_tuning(&[], &mut registry, weapon_id, row);
                 let allocations = probe.allocs_since();
                 assert_eq!(
                     allocations, 0,
@@ -2279,7 +2273,7 @@ mod tests {
         registry.set_component(weapon_id, weapon).unwrap();
 
         row.damage = f32::NAN;
-        apply_net_wieldable_tuning(&mut registry, weapon_id, row);
+        apply_net_wieldable_tuning(&[], &mut registry, weapon_id, row);
         let installed = registry
             .get_component::<WeaponComponent>(weapon_id)
             .unwrap();
@@ -2293,7 +2287,7 @@ mod tests {
         ));
 
         row.damage = 25.0;
-        apply_net_wieldable_tuning(&mut registry, weapon_id, row);
+        apply_net_wieldable_tuning(&[], &mut registry, weapon_id, row);
         let installed = registry
             .get_component::<WeaponComponent>(weapon_id)
             .unwrap();
@@ -2335,7 +2329,7 @@ mod tests {
             let payload = tuning.wieldables[0].as_mut().unwrap();
             payload.pellet_count = pellet_count;
             payload.spread_degrees = spread_degrees;
-            apply_net_wieldable_tuning(&mut registry, weapon_id, payload);
+            apply_net_wieldable_tuning(&[], &mut registry, weapon_id, payload);
 
             let weapon = registry
                 .get_component::<WeaponComponent>(weapon_id)
@@ -2399,7 +2393,7 @@ mod tests {
             payload.bloom_decay_delay_ms = decay_delay;
             payload.movement_spread_degrees = movement;
             payload.spread_vertical_bias = bias;
-            apply_net_wieldable_tuning(&mut registry, weapon_id, payload);
+            apply_net_wieldable_tuning(&[], &mut registry, weapon_id, payload);
 
             let weapon = registry
                 .get_component::<WeaponComponent>(weapon_id)
@@ -2465,7 +2459,7 @@ mod tests {
         payload.bloom_decay_delay_ms = 175.0;
         payload.movement_spread_degrees = 3.0;
         payload.spread_vertical_bias = 0.2;
-        apply_net_wieldable_tuning(&mut registry, weapon_id, payload);
+        apply_net_wieldable_tuning(&[], &mut registry, weapon_id, payload);
 
         let mut weapon = registry
             .get_component::<WeaponComponent>(weapon_id)
@@ -3007,7 +3001,7 @@ mod tests {
         // allocates nothing.
         let row = resend.wieldables[0].as_ref().unwrap();
         let probe = crate::alloc_probe::AllocSnapshot::arm();
-        apply_net_wieldable_tuning(&mut reg, weapon_id, row);
+        apply_net_wieldable_tuning(&[], &mut reg, weapon_id, row);
         assert_eq!(
             probe.allocs_since(),
             0,
@@ -3455,7 +3449,7 @@ mod tests {
             impact: None,
         });
         row.secondary = Some(host_secondary.clone());
-        apply_net_wieldable_tuning(&mut registry, weapon_id, row);
+        apply_net_wieldable_tuning(&[], &mut registry, weapon_id, row);
         let weapon = registry
             .get_component::<WeaponComponent>(weapon_id)
             .unwrap();
@@ -3482,7 +3476,7 @@ mod tests {
             Some("sfx/local-secondary")
         );
         row.secondary = None;
-        apply_net_wieldable_tuning(&mut registry, weapon_id, row);
+        apply_net_wieldable_tuning(&[], &mut registry, weapon_id, row);
         assert!(
             registry
                 .get_component::<WeaponComponent>(weapon_id)
@@ -3491,7 +3485,7 @@ mod tests {
                 .is_none()
         );
         row.secondary = Some(host_secondary);
-        apply_net_wieldable_tuning(&mut registry, weapon_id, row);
+        apply_net_wieldable_tuning(&[], &mut registry, weapon_id, row);
         assert_eq!(
             registry
                 .get_component::<WeaponComponent>(weapon_id)

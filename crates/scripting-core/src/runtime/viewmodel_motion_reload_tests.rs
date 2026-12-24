@@ -112,6 +112,11 @@ impl Reloads {
         );
     }
 
+    /// A level load: it installs what the last commit deferred.
+    pub(super) fn load_level(&mut self) {
+        assert!(self.runtime.install_deferred_mesh_descriptors(&self.ctx));
+    }
+
     pub(super) fn committed_entity(&self) -> crate::data_descriptors::EntityTypeDescriptor {
         self.ctx.data_registry.borrow().entities[0].clone()
     }

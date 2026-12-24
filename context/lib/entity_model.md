@@ -97,7 +97,7 @@ Carried mounts. The table is `mesh.mounts`, entries `{ item, attachments }`: one
 **Model glow.** A `glow` scales and tints the glow a model's materials author (`resource_management.md` §7), for one drawn copy, every material alike. Undeclared draws as authored.
 - *Body.* The current animation state's glow, else `mesh.glow`. A directional variant without its own takes its base state's. A projectile's model body declares its own.
 - *Carried weapon.* Each mounted, holstered or first-person copy shows its `weapon.glow`. A mount names the weapon it came from, so a switch between two weapons that share a socket and model still changes the glow. Each peer derives that name; it never persists or replicates.
-- *Weapon in the world.* Its `mesh.glow`, else its `weapon.glow` at rest.
+- *Weapon in the world.* Its `mesh.glow`, else its `weapon.glow` at rest. A client's display copy has no provenance, so its replicated class names the weapon.
 - *Base attachments and worn gear.* None.
 - **One lookup reads weapon state.** It answers a holder's heat, charge and cell for a weapon, and alone knows whether this machine simulates. A machine that does answers for every holder, NPCs included. A connected client answers for its own pawn only. An unanswered value shows rest: `cold`, `idle` or `full`. Showing other characters' state on a client is planned, not built; it fills in this lookup and changes nothing else.
 - **Clocks.** Glow runs on the animation clock poses use. Looping `mesh` and `weapon` curves take a per-instance phase, so copies drift apart. A state's glow starts when the state is entered, and `overheated` when the latch sets; neither takes a phase.

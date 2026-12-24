@@ -46,6 +46,33 @@ pub(crate) struct RawBlock {
     pub inherits_unnamed: bool,
 }
 
+impl RawValue {
+    /// An empty Luau table reads as a block, so a reader that wants a block
+    /// takes an empty JS array as one too.
+    pub fn empty_list_as_block(self) -> Self {
+        match self {
+            Self::List(list) if list.is_empty() => Self::Block(RawBlock::default()),
+            value => value,
+        }
+    }
+}
+
+impl RawBlock {
+    /// Refuse a block at `path` that inherits anything, naming the smallest
+    /// inherited key.
+    pub fn refuse_inherited(&self, path: &str) -> Result<(), DescriptorError> {
+        if let Some(key) = self.inherited.first() {
+            return Err(inherited_key(path, key));
+        }
+        if self.inherits_unnamed {
+            return Err(invalid(format!(
+                "`{path}` inherits fields through its prototype or `__index`; author them directly on `{path}`"
+            )));
+        }
+        Ok(())
+    }
+}
+
 pub(crate) fn invalid(reason: String) -> DescriptorError {
     DescriptorError::InvalidShape { reason }
 }
@@ -168,14 +195,7 @@ impl Fields {
         let RawValue::Block(block) = value else {
             return Err(invalid(format!("`{path}` must be an object")));
         };
-        if let Some(key) = block.inherited.first() {
-            return Err(inherited_key(&path, key));
-        }
-        if block.inherits_unnamed {
-            return Err(invalid(format!(
-                "`{path}` inherits fields through its prototype or `__index`; author them directly on `{path}`"
-            )));
-        }
+        block.refuse_inherited(&path)?;
         if let Some(key) = block
             .fields
             .keys()

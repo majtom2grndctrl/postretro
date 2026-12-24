@@ -46,7 +46,7 @@ pub(crate) fn drawn_viewmodel<'a>(
 
 /// What a host or single-player session draws: the active weapon, placed by
 /// local content.
-pub(crate) fn host_viewmodel<'a>(
+fn host_viewmodel<'a>(
     registry: &'a EntityRegistry,
     local_pawn: EntityId,
     content: &'a DataRegistry,
@@ -72,7 +72,7 @@ pub(crate) fn host_viewmodel<'a>(
 /// holds an active weapon. After that it trails the client's own switch by a
 /// round trip, so a weapon with no `viewmodel` draws nothing, as on a host,
 /// rather than the weapon just put away.
-pub(crate) fn client_viewmodel<'a>(
+fn client_viewmodel<'a>(
     registry: &'a EntityRegistry,
     local_pawn: EntityId,
     descriptors: &'a [EntityTypeDescriptor],

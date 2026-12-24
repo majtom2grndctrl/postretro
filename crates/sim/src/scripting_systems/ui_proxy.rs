@@ -594,7 +594,7 @@ impl PlayerHudStatePublisher {
             SlotValue::Number(values.effective_spread_degrees),
         );
         let charging = values.charging.filter(|(token, _)| {
-            values.sampled.is_none_or(|weapon| {
+            values.sampled.is_some_and(|weapon| {
                 !crate::weapon::held_charge::is_suppressed(
                     self.charge_presentation_suppression,
                     weapon,

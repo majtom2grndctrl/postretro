@@ -185,20 +185,74 @@ fn a_following_light_never_strobes_whatever_its_body_shows() {
         (UNLOADED_MODEL, 0.0),
     ] {
         for hz in [4.0, 6.0, 10.0] {
-            let mut stage = Stage::new(vec![]);
-            let id = fire_rocket(&mut stage, model, strobe(hz));
-            let mut packed = PackedLight::default();
-            let (mut body, mut light) = (vec![], vec![]);
-            for _ in 0..300 {
-                stage.frame();
-                body.push((stage.body(id) * body_scale).min(1.0));
-                light.push(packed.red(&mut stage) / 4.0);
-            }
+            let run = |enabled| {
+                let mut stage = Stage::new(vec![]);
+                stage.enabled = enabled;
+                let id = fire_rocket(&mut stage, model, strobe(hz));
+                let mut packed = PackedLight::default();
+                let (mut body, mut light) = (vec![], vec![]);
+                for _ in 0..300 {
+                    stage.frame();
+                    body.push((stage.body(id) * body_scale).min(1.0));
+                    light.push(packed.red(&mut stage) / 4.0);
+                }
+                (body, light)
+            };
+            let (_, unlimited) = run(false);
+            let control = worst_transitions(&unlimited);
+            assert!(control > 6, "{model} at {hz} Hz: {control} unlimited");
+            let (body, light) = run(true);
+            let still_moves = light[240..].windows(2).any(|pair| pair[0] != pair[1]);
+            assert!(still_moves, "{model} at {hz} Hz: frozen, not limited");
             let (body, light) = (worst_transitions(&body), worst_transitions(&light));
             assert!(body <= 6, "{model} at {hz} Hz: body {body}");
             assert!(light <= 6, "{model} at {hz} Hz: light {light}");
         }
     }
+}
+
+// A brightening glow never caps its light, so the two can multiply past f32.
+#[test]
+fn a_following_light_stays_finite_at_any_strength() {
+    let mut stage = Stage::unlimited(vec![]);
+    let mut rocket = projectile(MODEL, Some(steady(4.0)), true);
+    rocket.visual.light.as_mut().unwrap().intensity = f32::MAX;
+    let id = host_projectile(&mut stage, rocket);
+    stage.frame();
+    let light = stage.registry.get_component::<LightComponent>(id).unwrap();
+    assert_eq!(
+        light.intensity * stage.body(id),
+        f32::INFINITY,
+        "it would overflow"
+    );
+    assert_eq!(PackedLight::default().red(&mut stage), f32::MAX);
+}
+
+#[test]
+fn a_hidden_following_light_costs_no_repack_and_returns_at_its_strength() {
+    let mut stage = Stage::unlimited(vec![]);
+    let id = fire_rocket(&mut stage, MODEL, ramp(2.0, None));
+    let repacks = |stage: &mut Stage| {
+        stage.frame();
+        let time = stage.time as f32;
+        stage
+            .lights
+            .update(&mut stage.registry, time, 1.0)
+            .is_some_and(|update| update.has_dirty_data)
+    };
+    assert!(repacks(&mut stage));
+    assert!(repacks(&mut stage), "a drawn light follows its body");
+    stage.registry.set_drawn(id, false).unwrap();
+    assert!(repacks(&mut stage), "it goes dark");
+    let hidden_at = stage.body(id);
+    for _ in 0..30 {
+        assert!(!repacks(&mut stage));
+    }
+    assert_ne!(stage.body(id), hidden_at, "its clock keeps running");
+    stage.registry.set_drawn(id, true).unwrap();
+    stage.frame();
+    let red = PackedLight::default().red(&mut stage);
+    assert!((red - 4.0 * stage.body(id)).abs() < 1e-5, "{red}");
 }
 
 #[test]

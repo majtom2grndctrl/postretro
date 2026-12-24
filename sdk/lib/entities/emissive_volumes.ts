@@ -11,7 +11,7 @@ import type {
 } from "postretro";
 import type { AnimatableScalar } from "../animation";
 import type { SequenceStep } from "../data_script";
-import { flickerSamples, pulseSamples } from "../util/glow_shapes";
+import { __glowFlickerSamples, __glowPulseSamples } from "../util/glow_shapes";
 
 /**
  * Emissive member returned by `getMapEntities("emissive")`.
@@ -59,7 +59,7 @@ export function wrapEmissiveVolumeEntity(
         {
           id,
           primitive: "setEmissiveAnimation",
-          args: brightnessAnim(opts.periodMs, pulseSamples(opts.min, opts.max)),
+          args: brightnessAnim(opts.periodMs, __glowPulseSamples(opts.min, opts.max)),
         },
       ];
     },
@@ -79,7 +79,7 @@ export function wrapEmissiveVolumeEntity(
         {
           id,
           primitive: "setEmissiveAnimation",
-          args: brightnessAnim(1000 / opts.rate, flickerSamples(opts.min, opts.max)),
+          args: brightnessAnim(1000 / opts.rate, __glowFlickerSamples(opts.min, opts.max)),
         },
       ];
     },

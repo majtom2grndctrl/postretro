@@ -7,6 +7,8 @@ use postretro_foundation::{
     ProjectileLight, ProjectileVisual, WeaponGlowDescriptor,
 };
 
+// The digest hashes no entity descriptor today, so this cannot fail yet. It
+// guards against descriptors joining the recipe with their glow.
 #[test]
 fn digest_ignores_every_glow_and_follow_glow() {
     let digest_with = |glow: Option<GlowDescriptor>, follow_glow: bool| {

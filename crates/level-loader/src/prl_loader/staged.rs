@@ -13,6 +13,7 @@ use postretro_level_format::animated_light_chunks::AnimatedLightChunksSection;
 use postretro_level_format::animated_light_weight_maps::AnimatedLightWeightMapsSection;
 use postretro_level_format::area_glow::AreaGlowSection;
 use postretro_level_format::billboard_direct_scatter_volume::BillboardDirectScatterVolumeSection;
+use postretro_level_format::blocking_volumes::BlockingVolumeRecord;
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
 use postretro_level_format::chunk_light_list::ChunkLightListSection;
 use postretro_level_format::cluster_directory::ClusterDirectorySection;
@@ -271,6 +272,7 @@ pub struct EntitiesHandOut {
     pub teleporters: TeleportersSection,
     pub ghost_links: GhostLinksSection,
     pub seams: SeamsSection,
+    pub blocking_volumes: Vec<BlockingVolumeRecord>,
     pub environment_volumes: EnvironmentVolumesSection,
     pub environment_push_forces: Vec<f32>,
     pub reflection_probes: Option<ReflectionProbesSection>,
@@ -626,6 +628,7 @@ pub fn assemble(hand_outs: CompleteHandOuts) -> LevelWorld {
         teleporters,
         ghost_links,
         seams,
+        blocking_volumes,
         environment_volumes,
         environment_push_forces,
         reflection_probes,
@@ -733,6 +736,7 @@ pub fn assemble(hand_outs: CompleteHandOuts) -> LevelWorld {
         teleporters,
         ghost_links,
         seams,
+        blocking_volumes,
         fog_volumes,
         fog_pixel_scale,
         environment_volumes,

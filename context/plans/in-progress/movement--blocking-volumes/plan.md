@@ -107,7 +107,7 @@ No row needs restatement.
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
 | 1 | The brief's first slice: the runtime side with a hand-built volume, player only: the boundary row, and hitscan through it (3 for the player) | integrating executor | — | done: `movement/blocking_volume_tests.rs`, `collision/blocking_tests.rs`; physics, collision, sim, ai, netcode, level-format, xtask suites pass |
-| 2 | Section 66: codec, faults, loader field, install into `CollisionWorld` on both paths, digest fold (20, 22) | delegated | 1 | |
+| 2 | Section 66: codec, faults, loader field, install into `CollisionWorld` on both paths, digest fold (20, 22) | delegated | 1 | done: `level-format` `blocking_volumes/tests.rs`, `level-loader` `prl_blocking_volumes.rs`, `physics` `blocking_level_tests.rs`, engine `blocking_volume_digest.rs`; those four suites pass. Row 20's compile proof waits for 7 |
 | 3 | Enemies and the remaining player queries: agent motion, combat slots, vault refusal, stand-up, teleport, seam and respawn arrivals, overlap check; a source gate that movement and pin code call only body-aware casts (3–6, 10) | integrating executor | 1 | |
 | 4 | Movers, and downed against dead: pin, push, carry, escape, `move_corpse` (7–9) | integrating executor | 3 | |
 | 5 | What passes: one test per query and kind, with a drawn-wall control (11) | delegated | 3 | |

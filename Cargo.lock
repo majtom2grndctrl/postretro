@@ -4727,6 +4727,7 @@ dependencies = [
  "postretro-foundation",
  "postretro-level-format",
  "postretro-level-loader",
+ "postretro-render-data",
  "postretro-sim",
  "postretro-test-log-capture",
  "proptest",

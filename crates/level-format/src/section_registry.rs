@@ -285,6 +285,11 @@ pub enum SectionId {
     /// Written only when the map has an area light; absent means none.
     /// See `area_glow::AreaGlowSection`.
     AreaGlow = 62,
+    // 63 to 65 are reserved: context/lib/build_pipeline.md §PRL section IDs.
+    /// Optional invisible convex brushes that stop players, NPCs or both.
+    /// Written only when the map has a `blocking_volume`; absent means none.
+    /// See `blocking_volumes::BlockingVolumesSection`.
+    BlockingVolumes = 66,
 }
 
 impl SectionId {
@@ -340,6 +345,7 @@ impl SectionId {
             60 => Some(Self::Emissive),
             61 => Some(Self::Seams),
             62 => Some(Self::AreaGlow),
+            66 => Some(Self::BlockingVolumes),
             _ => None,
         }
     }
@@ -402,6 +408,7 @@ mod tests {
             SectionId::Emissive,
             SectionId::Seams,
             SectionId::AreaGlow,
+            SectionId::BlockingVolumes,
         ];
 
         for section_id in registered {

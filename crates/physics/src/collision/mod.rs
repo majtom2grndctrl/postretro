@@ -37,6 +37,8 @@ use postretro_level_loader::LevelWorld;
 
 mod blocking;
 #[cfg(test)]
+mod blocking_level_tests;
+#[cfg(test)]
 mod blocking_tests;
 mod capsule_triangle;
 pub mod moving;
@@ -197,14 +199,15 @@ impl CollisionWorld {
         }
     }
 
-    /// Build the trimesh from PRL static geometry. All triangles are included —
-    /// no material filter. A level with no triangles yields the empty
-    /// placeholder world. Pure: level install builds this before mutating any
-    /// state, so a rejected mesh fails the load cleanly.
+    /// Build the trimesh from PRL static geometry, and the level's blocking
+    /// volumes beside it. All triangles are included — no material filter. A
+    /// level with no triangles yields the empty placeholder mesh. Pure: level
+    /// install builds this before mutating any state, so a rejected level fails
+    /// the load cleanly.
     ///
-    /// Cannot fail today: parry's only error for a mesh built without topology
-    /// flags is an empty index list, which is filtered above. The `Result`
-    /// keeps a future flagged build (or parry release) from panicking a load.
+    /// Fails on a blocking volume whose brush encloses no space. The meshes
+    /// themselves cannot fail today: parry's only error for one built without
+    /// topology flags is an empty index list, which never reaches it.
     pub fn from_level(world: &LevelWorld) -> Result<Self, CollisionMeshError> {
         // The PRL Geometry decoder rejects index counts that are not a
         // multiple of 3, so `as_chunks` drops nothing here.
@@ -215,10 +218,12 @@ impl CollisionWorld {
             world.indices.len()
         );
 
+        let volumes = blocking::BlockingVolumes::from_records(&world.blocking_volumes)?;
         let triangles: Vec<[u32; 3]> = world.indices.as_chunks::<3>().0.to_vec();
         if triangles.is_empty() {
             let mut collision = Self::new();
             collision.solid_cells = solid_cells::SolidCells::from_level(world);
+            collision.volumes = volumes;
             collision.teleporters =
                 crate::teleporters::Teleporters::from_section(&world.teleporters);
             return Ok(collision);
@@ -232,6 +237,7 @@ impl CollisionWorld {
         Ok(Self {
             mesh: TriMesh::new(points, triangles).map_err(CollisionMeshError::from_parry)?,
             solid_cells: solid_cells::SolidCells::from_level(world),
+            volumes,
             teleporters: crate::teleporters::Teleporters::from_section(&world.teleporters),
             surfaces: overlap::SurfaceTable::from_level(world),
             ..Self::new()

@@ -24,6 +24,7 @@ use crate::collision::moving::MoverCollider;
 use crate::content_hash::{hash_f32, hash_len, hash_str, hash_u32, hash_vec3};
 use crate::render::{KinematicMoverInstance, MoverOccluderAabb, MoverTravel};
 
+mod blocking_volume_digest;
 mod travel;
 #[cfg(test)]
 mod travel_closet_tests;
@@ -149,6 +150,7 @@ pub(crate) fn level_content_digest(geometry: &KinematicGeometry, world: &LevelWo
     hash_environment_volumes(&mut hasher, &world.environment_volumes);
     hash_push_forces(&mut hasher, world);
     crate::runtime_teleporters::hash_content(&mut hasher, world);
+    blocking_volume_digest::hash_player_stopping_volumes(&mut hasher, &world.blocking_volumes);
 
     *hasher.finalize().as_bytes()
 }
@@ -186,21 +188,25 @@ fn hash_environment_volumes(hasher: &mut blake3::Hasher, section: &EnvironmentVo
         hasher.update(&[u8::from(push.is_some())]);
         hash_vec3(hasher, Vec3::from(push.unwrap_or([0.0; 3])));
         hash_str(hasher, fluid);
-        hash_len(hasher, brushes.len());
-        for brush in brushes {
-            let EnvironmentBrush {
-                aabb_min,
-                aabb_max,
-                planes,
-            } = brush;
-            hash_vec3(hasher, Vec3::from(*aabb_min));
-            hash_vec3(hasher, Vec3::from(*aabb_max));
-            hash_len(hasher, planes.len());
-            for plane in planes {
-                let EnvironmentPlane { normal, distance } = plane;
-                hash_vec3(hasher, Vec3::from(*normal));
-                hash_f32(hasher, *distance);
-            }
+        hash_brushes(hasher, brushes);
+    }
+}
+
+fn hash_brushes(hasher: &mut blake3::Hasher, brushes: &[EnvironmentBrush]) {
+    hash_len(hasher, brushes.len());
+    for brush in brushes {
+        let EnvironmentBrush {
+            aabb_min,
+            aabb_max,
+            planes,
+        } = brush;
+        hash_vec3(hasher, Vec3::from(*aabb_min));
+        hash_vec3(hasher, Vec3::from(*aabb_max));
+        hash_len(hasher, planes.len());
+        for plane in planes {
+            let EnvironmentPlane { normal, distance } = plane;
+            hash_vec3(hasher, Vec3::from(*normal));
+            hash_f32(hasher, *distance);
         }
     }
 }

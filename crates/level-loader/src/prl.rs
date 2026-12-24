@@ -20,6 +20,8 @@ use postretro_level_format::area_glow::AreaGlowSection;
 #[cfg(feature = "load-prl")]
 use postretro_level_format::billboard_direct_scatter_volume::BillboardDirectScatterVolumeSection;
 #[cfg(feature = "load-prl")]
+use postretro_level_format::blocking_volumes::BlockingVolumeRecord;
+#[cfg(feature = "load-prl")]
 use postretro_level_format::cell_draw_index::CellDrawIndexSection;
 #[cfg(feature = "load-prl")]
 use postretro_level_format::cell_residency_set::CellResidencySetSection;
@@ -860,6 +862,10 @@ pub struct LevelWorld {
     /// Level-seam regions (id 61), empty when absent.
     #[cfg(feature = "load-prl")]
     pub seams: SeamsSection,
+    /// Invisible shapes that stop bodies and nothing else (id 66), in map
+    /// order. Empty when absent.
+    #[cfg(feature = "load-prl")]
+    pub blocking_volumes: Vec<BlockingVolumeRecord>,
     /// Empty when section absent or no `fog_volume` brushes authored.
     #[cfg(feature = "load-prl")]
     pub fog_volumes: Vec<FogVolumeRecord>,
@@ -1058,6 +1064,8 @@ impl LevelWorld {
             ghost_links: GhostLinksSection::default(),
             #[cfg(feature = "load-prl")]
             seams: SeamsSection::default(),
+            #[cfg(feature = "load-prl")]
+            blocking_volumes: Vec::new(),
             #[cfg(feature = "load-prl")]
             fog_volumes: Vec::new(),
             #[cfg(feature = "load-prl")]
@@ -2254,6 +2262,8 @@ mod tests {
             ghost_links: GhostLinksSection::default(),
             #[cfg(feature = "load-prl")]
             seams: SeamsSection::default(),
+            #[cfg(feature = "load-prl")]
+            blocking_volumes: Vec::new(),
             fog_volumes: Vec::new(),
             fog_pixel_scale: 4,
             environment_volumes: EnvironmentVolumesSection::default(),
@@ -2373,6 +2383,8 @@ mod tests {
             ghost_links: GhostLinksSection::default(),
             #[cfg(feature = "load-prl")]
             seams: SeamsSection::default(),
+            #[cfg(feature = "load-prl")]
+            blocking_volumes: Vec::new(),
             fog_volumes: Vec::new(),
             fog_pixel_scale: 4,
             environment_volumes: EnvironmentVolumesSection::default(),
@@ -2446,6 +2458,8 @@ mod tests {
             ghost_links: GhostLinksSection::default(),
             #[cfg(feature = "load-prl")]
             seams: SeamsSection::default(),
+            #[cfg(feature = "load-prl")]
+            blocking_volumes: Vec::new(),
             fog_volumes: Vec::new(),
             fog_pixel_scale: 4,
             environment_volumes: EnvironmentVolumesSection::default(),

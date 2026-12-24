@@ -518,6 +518,7 @@ pub(crate) fn level_world(
         teleporters: Default::default(),
         ghost_links: Default::default(),
         seams: Default::default(),
+        blocking_volumes: Vec::new(),
         environment_push_forces: Vec::new(),
         reflection_probes: None,
         reflection_probe_streaming: Default::default(),

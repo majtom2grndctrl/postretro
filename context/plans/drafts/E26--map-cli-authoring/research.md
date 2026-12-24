@@ -116,6 +116,8 @@ Design doc §4.5 rules this brief does not take:
 | A texture spelled in its file's case | Every reader matches names case aside |
 | Fog overlap, near-axis faces, crowded vertices, coplanar overlaps, mover sweeps | Shape advice with no reported cost yet; a later stride |
 
+The build draws the brushes of worldspawn, `func_group`, `light_area`, `switch`, `kinematic_mover` and `fluid_volume`, and drops those of a class it does not know. The game config's `transparent` tags give the same split but for `fluid_volume`, which they cover for the editor's sake.
+
 ## Phase 4 facts
 
 - `dist` bakes only the levels the entry script names (`scan_map_literals`) and drops `.map` sources, so prefab files neither bake nor ship.
@@ -123,12 +125,13 @@ Design doc §4.5 rules this brief does not take:
 - The mod folder is the grandparent of a map (`content_root_for_map`), and the tool finds textures under it. A prefab in `<mod>/prefabs/` finds the same textures; one a folder deeper finds none.
 - `_tb_protected_properties` joins keys with `;`, escaping `;` and `\`. A key protected in the source or the target keeps the target's value on a sync. The list itself is not synced (`preserveEntityProperties`). The tool's `protected_keys` splits without unescaping.
 - The editor shows the protect box only on entities inside a group (`computeShouldShowProtectedProperties`). In a prefab file entities sit at the top level, where the list still loads and saves (`NodeWriter`). So `protect` is how a key gets marked there, unless the author groups the entity first.
+- On load, and on each sync, TrenchBroom gives the plain groups inside linked copies the first copy's link ids (`initializeLinkIds`, deep). The tool then reads a nested link (`Links::of`) and refuses every edit in those copies. `clone` of an instance holding a group has this fault today: its copies edit until the first editor save. Read in source and in TrenchBroom's own test; the refusal reproduced on a hand-made map.
 - Copies that differ in member count or kind lose their link on load. `update-prefabs` must write every copy of a link together.
 - A group name takes any text but `"`, and a sync leaves each instance's own name, so copies on one link can carry different names.
 - An unlinked Duplicate of an instance keeps its name and `_tb_transformation` under a fresh link id. One map can therefore hold several links of one prefab.
 - TrenchBroom resets `_tb_transformation` when it unlinks a set it cannot match on load, and on a recursive link (`unlinkGroup`, `fixRecursiveLinkedGroups`). Such an instance reads as edited.
 - `extract` rewrites `_tb_transformation` on every copy, and TrenchBroom composes later moves, turns, mirrors and scales onto it (`Group::transform`). Duplicate, paste and Separate keep it.
-- A locked motion wraps a face's offset by its texture's size, and by 1 when the texture is not found. An instance and its prefab can therefore draw alike with offsets whole textures apart, and equal only at the size the texture had when the instance moved. A digest that reduces offsets by today's size changes when a PNG is resized.
+- A locked motion wraps a face's offset by its texture's size, and by 1 when the texture is not found. An instance and its prefab can therefore draw alike with offsets whole textures apart, and equal only at the size the texture had when the instance moved. A digest that reduces offsets by today's size changes when a PNG is resized. So does `rename-texture` to a texture of another size: it changes names, not offsets.
 - A turn gives a non-light point entity with no facing key one, and rounds every facing to whole degrees, in TrenchBroom (`EntityRotation.cpp`) and in the tool. `edit/facing.rs` `unturned` reads an absent key as no turn.
 - The Standard texture rule cannot hold shear, so a face carried to 45° and back loses it. On the tool's own port, a wall at rotation 30, scale 0.5, came back at scale 0.5534; walls with unrotated texture, floors and quarter turns came back exact. Valve 220 holds it.
 - TrenchBroom forces the alignment lock on a move only when the group has another linked copy. With the lock off, moving a map's only instance shifts its textures, and it reads as edited.
@@ -186,3 +189,4 @@ The draft had `prl-build` refuse an instance with no prefab or an outdated prefa
 | MA-6 | TrenchBroom Duplicate of an instance, then `update-prefabs`; one copy of a link of four renamed `hall lamp`, then `update-prefabs` | State read per link, the lowest row any copy reaches | Both links update; the second case reads as edited and is left alone |
 | MA-7 | A prefab with worldspawn `message`, saved unedited by TrenchBroom; its instance turned 45° and saved | The prefab's worldspawn keys stay out of the comparison; facing keys read in the prefab's frame | Current before and after |
 | MA-8 | Instance with `bulb.light` 450 protected; the prefab relabels `bulb` to `lamp`; `update-prefabs` | The instance is outdated; entities matched by label; none found | The prefab's value is written; the report names `light` 450 as not kept |
+| MA-9 | `rename-texture` over `maps/ prefabs/`, one map's write failing | Prefab files save first, whatever order the paths were typed | The prefab holds the new name; the unwritten map's instances read as outdated and update to it |

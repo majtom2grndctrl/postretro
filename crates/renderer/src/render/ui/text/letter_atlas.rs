@@ -30,7 +30,7 @@ pub(super) fn new(
     // The pipeline is the one every text span uses, cached by glyphon.
     let mut renderer =
         TextRenderer::new(&mut atlas, device, Default::default(), Some(depth_stencil));
-    let size = STARTING_SIZE.min(device.limits().max_texture_dimension_2d);
+    let size = starting_size(device);
     let grown = fill(device, queue, &mut atlas, &mut renderer, viewport, size);
     if let Err(e) = grown {
         log::warn!("[Renderer] UI letter atlas starts small, and grows as text needs it: {e}");
@@ -38,6 +38,18 @@ pub(super) fn new(
     // Out of use, the placeholder makes way for the first letter.
     atlas.trim();
     atlas
+}
+
+fn starting_size(device: &GpuDevice) -> u32 {
+    STARTING_SIZE.min(device.limits().max_texture_dimension_2d)
+}
+
+/// For the measurements that report what text holds.
+#[cfg(test)]
+impl super::UiTextRenderer {
+    pub(in crate::render::ui) fn letter_atlas_starting_size_for_test(device: &GpuDevice) -> u32 {
+        starting_size(device)
+    }
 }
 
 /// Prepare a placeholder `size` square, which glyphon must grow to hold.

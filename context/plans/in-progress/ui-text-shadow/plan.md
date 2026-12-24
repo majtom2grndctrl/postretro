@@ -97,9 +97,21 @@ Every task after the first waits for the checkpoint, except tasks 2 and 3, which
 | 3 | `resolve_text_shadow`: the bare-text rule, tokens, literals, `"none"`, labels, glyph labels, presentation, scale. AC 5–8 | one worker | 2 | done, 18 tests; no golden changed |
 | 4 | Atlas under pressure: eviction, repack, denied letters, returning menus, failed prepares, small devices, ledger, letters refused by a full atlas rasterizing again on each change. Letters look their masks up before glyphon's prepare and use them after it, so eviction must spare every mask the encode gathered. AC 15–22, 24–26, 29 | one worker | 1 passing | done, 119 UI tests; near-limit repacks measured below |
 | 5 | Every allowed style: outline and blur ranges, offset, clip, fade, zero and color-glyph cases, sample cap, and the blocky banding the slice shows at blur 32, `strength` 4 on 4K. AC 9–14, 23, 27, 28 | same worker as 4 | 4 | done, 129 UI tests; bands gone here, still to be seen on a real GPU |
-| 6 | Finished-screen measurements, `docs/scripting-reference.md` (a `Panel` behind text is not a fill above it), changelog, and splitting any file the change pushed past its size guidance. AC 30, 33, 35; hand AC 31 and 32 to the owner | integrating executor | 3, 5 | |
+| 6 | Finished-screen measurements, `docs/scripting-reference.md` (a `Panel` behind text is not a fill above it), changelog, and splitting any file the change pushed past its size guidance. AC 30, 33, 35; hand AC 31 and 32 to the owner | integrating executor | 3, 5 | docs and splits done; `ui/mod.rs` stays at 852 lines, since upload tests anchor `encode` there; AC 33 and a last AC 35 run wait for a real GPU |
 
 Tasks 2 and 4 share no files and run at the same time in separate worktrees.
+
+## Memory held
+
+After the finished-cost screens, from the memory ledger (`text_shadow_scenarios`):
+
+| Resource | Bytes |
+|---|---|
+| Shadow atlas, 2048², two channels | 8,388,608 |
+| Shadow scratch | 1,572,864 |
+| Shadow upload buffers | 2,113,536 |
+| Shadow instance buffers | 131,072 |
+| Letter atlas at its starting size, monochrome part | 4,194,304 |
 
 ## Changing text near the atlas's limit
 

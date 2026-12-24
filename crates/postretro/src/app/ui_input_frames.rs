@@ -20,6 +20,8 @@ impl App {
         self.pending_menu_toggle = false;
         if let Some(session) = self.session.as_mut() {
             session.ui_dispatch.discard_all();
+            // A drag's release may be among the dropped input.
+            session.ui_focus.end_slider_drag();
             if let Some(gp) = session.gamepad_system.as_mut() {
                 gp.discard_pending_events(&mut session.input_system);
             }

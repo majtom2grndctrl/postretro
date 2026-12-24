@@ -112,7 +112,8 @@ impl UiTree {
         // nav stops on it; its group still propagates to its children below.
         // Interactive kinds carry a required id, so `focus_meta` always yields one
         // here; no fallback id is needed.
-        let stop = widget_interaction(widget).and_then(|interaction| {
+        let track = || self.slider_track_rect(node, ref_origin, scale);
+        let stop = widget_interaction(widget, track).and_then(|interaction| {
             let (id, neighbors) = focus_meta(widget);
             id.map(|id| (id, neighbors, interaction))
         });
@@ -217,6 +218,23 @@ impl UiTree {
                 );
             }
         }
+    }
+}
+
+impl UiTree {
+    /// The drawn track of the slider at `node`: its first private child, projected
+    /// exactly as the draw walk projects it.
+    fn slider_track_rect(&self, node: NodeId, ref_origin: [f32; 2], scale: f32) -> [f32; 4] {
+        let track = self
+            .taffy
+            .child_at_index(node, 0)
+            .expect("a slider builds its track as its first child");
+        let layout = self.taffy.layout(track).expect("track has computed layout");
+        let origin = [
+            ref_origin[0] + layout.location.x,
+            ref_origin[1] + layout.location.y,
+        ];
+        project_rect(origin, layout, scale)
     }
 }
 

@@ -392,6 +392,7 @@ impl App {
     /// the last dispatch is dropped with the rest, never replayed into the
     /// next level.
     pub(crate) fn discard_pending_system_commands(&mut self) {
+        self.discard_level_slider_writes();
         if let Some(session) = self.session.as_ref() {
             session.scripting.script_ctx.system_commands.discard_all();
         }
@@ -405,6 +406,7 @@ impl App {
     /// queued. Without the menu, the unload leads to a played level, where the
     /// press would only be refused, so it goes with the rest.
     fn discard_level_system_commands(&mut self) {
+        self.discard_level_slider_writes();
         let keep_presses = self.frontend_menu_is_present();
         let Some(session) = self.session.as_ref() else {
             return;
@@ -420,6 +422,17 @@ impl App {
             {
                 queue.push(command);
             }
+        }
+    }
+
+    /// Drop slider writes a frame queued and never drained, or they would land in
+    /// the store the next level starts from. The player's own `options.*` working
+    /// copies are no level's, so those still apply.
+    fn discard_level_slider_writes(&mut self) {
+        if let Some(session) = self.session.as_mut() {
+            session
+                .pending_slider_writes
+                .retain(|write| write.slot().starts_with("options."));
         }
     }
 

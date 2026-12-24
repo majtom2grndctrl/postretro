@@ -11,19 +11,48 @@ pub(super) fn worst_transitions(series: &[f32], dt: f32) -> usize {
     most_in_any_second(&transition_times(series, &times))
 }
 
+/// How far a value worked back out of a presented strength and tint may round
+/// from the one the clamp held.
+const HAIR: f32 = 1e-5;
+
+/// Frame times stretched by far less than a frame, so two transitions exactly a
+/// second apart never round into one window.
+fn times_past_ties(frames: usize, dt: f32) -> Vec<f32> {
+    let dt = dt * (1.0 + 10.0 * HAIR);
+    (0..frames).map(|n| n as f32 * dt).collect()
+}
+
 /// [`worst_transitions`] for a brightness worked back out of a presented
-/// strength and tint. A held value rests just under a swing of 0.1, and the
-/// arithmetic can round it up to one, so a swing counts from a hair past that.
+/// strength and tint. A held value rests just under a swing of 0.1, and one
+/// falling from 1 at the rate cap lands on the 0.8 dark limit, so rounding can
+/// tip either. A swing counts from a [`HAIR`] past 0.1, and the dark limit is
+/// tried a hair to each side, taking the lower count.
 pub(super) fn worst_shown_transitions(series: &[f32], dt: f32) -> usize {
-    let times: Vec<f32> = (0..series.len()).map(|n| n as f32 * dt).collect();
-    most_in_any_second(&swing_times(series, &times, 0.1 + 1e-5, 0.8))
+    let times = times_past_ties(series.len(), dt);
+    let worst = |dark_limit: f32| {
+        let dark = |from: usize, to: usize| series[from].min(series[to]) < dark_limit;
+        most_in_any_second(&swing_times(series, &times, 0.1 + HAIR, dark))
+    };
+    worst(0.8 - HAIR).min(worst(0.8 + HAIR))
 }
 
 /// [`worst_transitions`] for red flashes: `series` is redness × strength, and a
 /// swing of 0.2 counts whatever its darker state.
 pub(super) fn worst_red_transitions(series: &[f32], dt: f32) -> usize {
     let times: Vec<f32> = (0..series.len()).map(|n| n as f32 * dt).collect();
-    most_in_any_second(&swing_times(series, &times, 0.2, f32::INFINITY))
+    most_in_any_second(&swing_times(series, &times, 0.2, |_, _| true))
+}
+
+/// [`worst_red_transitions`] counting only swings with a saturated red at either
+/// end, as WCAG does. `saturated[n]` is whether frame `n` shows one.
+pub(super) fn worst_saturated_red_transitions(
+    series: &[f32],
+    saturated: &[bool],
+    dt: f32,
+) -> usize {
+    let times = times_past_ties(series.len(), dt);
+    let counts = |from: usize, to: usize| saturated[from] || saturated[to];
+    most_in_any_second(&swing_times(series, &times, 0.2 + HAIR, counts))
 }
 
 /// Steps of the albedo and background grid a ghost's drawn value is counted
@@ -107,30 +136,37 @@ pub(super) fn worst_transitions_over_any_background_at(
 /// When each transition of `series` is counted, frame `n` presenting at
 /// `times[n]`.
 fn transition_times(series: &[f32], times: &[f32]) -> Vec<f32> {
-    swing_times(series, times, 0.1, 0.8)
+    swing_times(series, times, 0.1, |from, to| {
+        series[from].min(series[to]) < 0.8
+    })
 }
 
-/// When each swing of `threshold` with its darker state under `dark_limit` is
-/// counted.
-fn swing_times(series: &[f32], times: &[f32], threshold: f32, dark_limit: f32) -> Vec<f32> {
+/// When each swing of `threshold` is counted: the first frame `to` it has come
+/// that far from its extremum, frame `from`, and `counts(from, to)`.
+fn swing_times(
+    series: &[f32],
+    times: &[f32],
+    threshold: f32,
+    counts: impl Fn(usize, usize) -> bool,
+) -> Vec<f32> {
     let mut counted_at = Vec::new();
-    let (mut ext, mut peak, mut dir, mut counted) = (series[0], series[0], 0.0f32, false);
+    let (mut ext, mut peak, mut dir, mut counted) = (0, 0, 0.0f32, false);
     for (n, &v) in series.iter().enumerate().skip(1) {
-        let beyond = (v - peak) * dir;
+        let beyond = (v - series[peak]) * dir;
         if dir == 0.0 {
-            if v != peak {
-                dir = (v - peak).signum();
-                peak = v;
+            if v != series[peak] {
+                dir = (v - series[peak]).signum();
+                peak = n;
             }
         } else if beyond > 0.0 {
-            peak = v;
+            peak = n;
         } else if -beyond >= threshold {
             ext = peak;
-            peak = v;
+            peak = n;
             dir = -dir;
             counted = false;
         }
-        if !counted && (v - ext).abs() >= threshold && v.min(ext) < dark_limit {
+        if !counted && (v - series[ext]).abs() >= threshold && counts(ext, n) {
             counted = true;
             counted_at.push(times[n]);
         }

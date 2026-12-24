@@ -3,9 +3,10 @@
 // See: context/lib/rendering_pipeline.md §7.8 (Photosensitivity limiter)
 
 use super::super::flash_clamp_test_fixtures::{
-    worst_red_transitions, worst_shown_transitions, worst_transitions,
+    worst_red_transitions, worst_saturated_red_transitions, worst_shown_transitions,
+    worst_transitions,
 };
-use super::super::value::{INTENSITY_RATE_PER_SECOND, luminance, redness};
+use super::super::value::{INTENSITY_RATE_PER_SECOND, RED_SATURATED, luminance, redness};
 use super::*;
 use crate::flash_limiter::{LimiterFrameInput, pack_limiter_frame};
 use crate::model_glow::MAX_GLOW_STRENGTH;
@@ -15,6 +16,10 @@ type Key = (u32, u32);
 
 const NPC: Key = (3, 1);
 const WHITE: [f32; 3] = [1.0; 3];
+/// A mean glow with almost no green, so a red held under it cannot desaturate
+/// without dimming.
+const MAGENTA: [f32; 3] = [0.6, 0.05, 1.0];
+const RED: [f32; 3] = [1.0, 0.1, 0.1];
 const DT: f32 = 1.0 / 60.0;
 
 fn frame(dt: f32, enabled: bool) -> LimiterFrameUniform {
@@ -63,6 +68,11 @@ impl Lamp {
 
     fn presents(self, glow: PresentedGlow) -> f32 {
         luminance(self.surface(glow.strength(), glow.color())).min(1.0)
+    }
+
+    /// The redness this shows under `tint` at any strength.
+    fn redness(self, tint: [f32; 3]) -> f32 {
+        redness(std::array::from_fn(|c| self.mean[c] * tint[c]))
     }
 }
 
@@ -212,22 +222,24 @@ fn a_tinted_uneven_flicker_presents_at_most_three_flashes_in_any_second() {
 // strength past what was asked or last shown.
 #[test]
 fn a_changing_tint_neither_resets_the_count_nor_blows_the_glow_out() {
-    const TINTS: [[f32; 3]; 6] = [
+    const TINTS: [[f32; 3]; 7] = [
         WHITE,
         [0.3; 3],
         [0.0; 3],
         [0.02, 0.05, 1.0],
         [0.002; 3],
         [1e-20; 3],
+        RED,
     ];
     let lerp = |from: [f32; 3], to: [f32; 3], t: f32| -> [f32; 3] {
         std::array::from_fn(|c| from[c] * (1.0 - t) + to[c] * t)
     };
-    for (strength, followed) in [(1.0, false), (17.0, false), (1.0, true), (17.0, true)] {
-        let lamp = Lamp {
-            strength,
-            mean: WHITE,
-        };
+    for (strength, mean, followed) in [1.0, 17.0].into_iter().flat_map(|strength| {
+        [WHITE, MAGENTA]
+            .into_iter()
+            .flat_map(move |mean| [(strength, mean, false), (strength, mean, true)])
+    }) {
+        let lamp = Lamp { strength, mean };
         for (from, to) in (0..TINTS.len()).flat_map(|a| (0..a).map(move |b| (TINTS[a], TINTS[b]))) {
             for (hz, swapped) in [(1.3, false), (5.0, false), (5.0, true)] {
                 let mut clamp = ModelGlowClamp::default();
@@ -249,7 +261,7 @@ fn a_changing_tint_neither_resets_the_count_nor_blows_the_glow_out() {
                         step(&mut clamp, Some(&on), lamp.source(), Some(asked))
                     }
                     .unwrap();
-                    let what = format!("{strength}, {from:?} to {to:?}, frame {n}");
+                    let what = format!("{lamp:?}, {from:?} to {to:?}, frame {n}");
                     assert!(
                         glow.strength() <= asked.strength.max(last.unwrap_or(0.0)),
                         "{what}: {glow:?} for {asked:?} after {last:?}"
@@ -262,7 +274,7 @@ fn a_changing_tint_neither_resets_the_count_nor_blows_the_glow_out() {
                     body.push(lamp.presents(glow));
                     light.push(glow.strength());
                 }
-                let what = format!("{strength}, {from:?} to {to:?}, {hz} Hz, swapped {swapped}");
+                let what = format!("{lamp:?}, {from:?} to {to:?}, {hz} Hz, swapped {swapped}");
                 let worst = worst_shown_transitions(&body, DT);
                 assert!(worst <= 6, "{what}: body {worst}");
                 if followed {
@@ -316,12 +328,15 @@ fn a_tint_that_darkens_shows_at_once_and_one_that_brightens_rises_at_the_rate_ca
 // A red tint's onsets share the budget, and one past it desaturates.
 #[test]
 fn a_red_strobe_presents_at_most_three_red_flashes_in_any_second() {
-    let lamp = Lamp {
-        strength: 6.0,
-        mean: WHITE,
-    };
-    for fps in [30.0f32, 60.0, 240.0] {
+    for (mean, fps) in [WHITE, MAGENTA]
+        .into_iter()
+        .flat_map(|mean| [(mean, 30.0f32), (mean, 60.0), (mean, 240.0)])
+    {
         let dt = 1.0 / fps;
+        let lamp = Lamp {
+            strength: 6.0,
+            mean,
+        };
         let mut clamp = ModelGlowClamp::default();
         let (mut raw, mut red, mut shown, mut desaturated) = (vec![], vec![], vec![], 0);
         for n in 0..(4.0 * fps) as usize {
@@ -329,25 +344,217 @@ fn a_red_strobe_presents_at_most_three_red_flashes_in_any_second() {
                 strength: square(6.0, n as f32 * dt),
                 color: [1.0, 0.05, 0.02],
             };
-            let glow = step(
-                &mut clamp,
-                Some(&frame(dt, true)),
-                lamp.source(),
-                Some(asked),
-            )
-            .unwrap();
-            raw.push(lamp.shows(asked) * redness(asked.color));
-            red.push(lamp.presents(glow) * redness(glow.color()));
+            let on = frame(dt, true);
+            let glow = step(&mut clamp, Some(&on), lamp.source(), Some(asked)).unwrap();
+            let (asked_red, shown_red) = (lamp.redness(asked.color), lamp.redness(glow.color()));
+            raw.push(lamp.shows(asked) * asked_red);
+            red.push(lamp.presents(glow) * shown_red);
             shown.push(lamp.presents(glow));
-            desaturated += usize::from(redness(glow.color()) < redness(asked.color) - 0.1);
+            desaturated += usize::from(shown_red < asked_red - 0.1);
         }
-        assert!(worst_red_transitions(&raw, dt) > 6, "{fps} fps: it flashes");
+        let what = format!("{mean:?}, {fps} fps");
+        assert!(worst_red_transitions(&raw, dt) > 6, "{what}: it flashes");
         let worst = worst_red_transitions(&red, dt);
-        assert!((1..=6).contains(&worst), "{fps} fps: {worst} red");
+        assert!((1..=6).contains(&worst), "{what}: {worst} red");
         let worst = worst_shown_transitions(&shown, dt);
-        assert!(worst <= 6, "{fps} fps: {worst} transitions");
-        assert!(desaturated > 0, "{fps} fps: an onset is held");
+        assert!(worst <= 6, "{what}: {worst} transitions");
+        assert!(desaturated > 0, "{what}: an onset is held");
     }
+}
+
+// Regression: a held red desaturates at unchanged luminance, which a coloured
+// glow cannot show, so it dimmed. The clamp recorded no dip, and a red tint
+// alternating with a white one of the same brightness strobed.
+//
+// The dip counts, and the hold rests where it lands. Desaturating from the
+// dimmed level each frame would sink it to black, sooner at a higher rate.
+#[test]
+fn a_held_red_on_a_coloured_glow_never_strobes() {
+    let lamp = Lamp {
+        strength: 3.0,
+        mean: MAGENTA,
+    };
+    let red = GlowLevel {
+        strength: 1.0,
+        color: RED,
+    };
+    for (other, followed) in [(0.6, false), (1.0, false), (0.6, true), (1.0, true)] {
+        for fps in [60usize, 240] {
+            let dt = 1.0 / fps as f32;
+            let on = frame(dt, true);
+            let mut clamp = ModelGlowClamp::default();
+            let (mut body, mut light) = (vec![], vec![]);
+            for n in 0..4 * fps {
+                let asked = match (n / (fps / 12)) % 2 {
+                    0 => white(other),
+                    _ => red,
+                };
+                let glow = if followed {
+                    step_followed(&mut clamp, &on, lamp.source(), Some(asked), 1.0)
+                } else {
+                    step(&mut clamp, Some(&on), lamp.source(), Some(asked))
+                }
+                .unwrap();
+                body.push(lamp.presents(glow));
+                light.push(glow.strength());
+            }
+            let what = format!("white at {other}, followed {followed}, {fps} fps");
+            let worst = worst_shown_transitions(&body, dt);
+            assert!(worst <= 6, "{what}: {worst} transitions");
+            if followed {
+                let worst = worst_shown_transitions(&light, dt);
+                assert!(worst <= 6, "{what}: light {worst}");
+            } else {
+                assert!(body.iter().all(|&level| level > 0.2), "{what}: {body:?}");
+            }
+        }
+    }
+}
+
+// Once the window has room the red presents as asked, and gets there no faster
+// than any rise.
+#[test]
+fn a_held_red_on_a_coloured_glow_releases_at_the_rate_cap() {
+    let lamp = Lamp {
+        strength: 3.0,
+        mean: MAGENTA,
+    };
+    let red = GlowLevel {
+        strength: 1.0,
+        color: RED,
+    };
+    for fps in [60usize, 240] {
+        let dt = 1.0 / fps as f32;
+        let on = frame(dt, true);
+        let mut clamp = ModelGlowClamp::default();
+        let mut shown = vec![];
+        let mut last = None;
+        for n in 0..3 * fps {
+            let strobes = n < fps && (n / (fps / 12)) % 2 == 0;
+            let asked = if strobes { white(0.6) } else { red };
+            last = step(&mut clamp, Some(&on), lamp.source(), Some(asked));
+            shown.push(lamp.presents(last.unwrap()));
+        }
+        assert!(shown[fps] < 0.3, "{fps} fps: held at {}", shown[fps]);
+        for pair in shown[fps..].windows(2) {
+            assert!(
+                pair[1] - pair[0] <= INTENSITY_RATE_PER_SECOND * dt + 1e-5,
+                "{fps} fps: {pair:?}"
+            );
+        }
+        assert_eq!(last, Some(PresentedGlow::limited(red)), "{fps} fps");
+    }
+}
+
+/// The next of a repeatable run of numbers in `[0, 1]`.
+fn random(seed: &mut u32) -> f32 {
+    *seed ^= *seed << 13;
+    *seed ^= *seed >> 17;
+    *seed ^= *seed << 5;
+    *seed as f32 / u32::MAX as f32
+}
+
+// Any strength, tint, glow colour and frame rate, followed or not: what shows
+// flashes at most three times in any second, and no strength passes the greater
+// of the one asked and the one last presented.
+//
+// Red flashes are counted only where the tint swaps in one frame. Where it
+// slides, a return from saturated red spread over two frames goes uncounted, on
+// every value the red rule judges.
+#[test]
+fn a_random_glow_presents_at_most_three_flashes_in_any_second() {
+    const MEANS: [[f32; 3]; 7] = [
+        WHITE,
+        MAGENTA,
+        [0.9, 0.06, 0.04],
+        [0.05, 0.9, 1.0],
+        [1.0, 0.4, 0.05],
+        [1.0, 0.05, 0.6],
+        [0.1, 0.1, 1.0],
+    ];
+    const TINTS: [[f32; 3]; 7] = [
+        WHITE,
+        RED,
+        [0.3; 3],
+        [0.0; 3],
+        [0.02, 0.05, 1.0],
+        [0.02, 1.0, 0.05],
+        [0.5, 0.0, 0.0],
+    ];
+    let mut seed = 0x9e37_79b9u32;
+    let pick = |seed: &mut u32, colors: &[[f32; 3]]| -> [f32; 3] {
+        let at = (random(seed) * (colors.len() + 1) as f32) as usize;
+        let other = std::array::from_fn(|_| random(seed));
+        colors.get(at).copied().unwrap_or(other)
+    };
+    let mut flashed = 0;
+    for run in 0..400 {
+        let lamp = Lamp {
+            strength: [0.3, 1.0, 3.0, 8.0, 17.0][run % 5],
+            mean: pick(&mut seed, &MEANS),
+        };
+        let fps = [30.0f32, 60.0, 144.0, 240.0][run / 5 % 4];
+        let tints = [pick(&mut seed, &TINTS), pick(&mut seed, &TINTS)];
+        let strengths = [random(&mut seed), 0.5 + 0.5 * random(&mut seed)];
+        let hz = 1.0 + 11.0 * random(&mut seed);
+        // Half swap the tint with the strength, or hold the strength.
+        let tint_hz = match random(&mut seed) < 0.5 {
+            true => hz,
+            false => 1.0 + 11.0 * random(&mut seed),
+        };
+        let held = random(&mut seed) < 0.3;
+        let slides = random(&mut seed) < 0.25;
+        let followed = random(&mut seed) < 0.4;
+        let dt = 1.0 / fps;
+        let on = frame(dt, true);
+        let mut clamp = ModelGlowClamp::default();
+        let (mut raw, mut body, mut light) = (vec![], vec![], vec![]);
+        let (mut red, mut saturated) = (vec![], vec![]);
+        let mut last = 0.0f32;
+        for n in 0..(2.5 * fps) as usize {
+            let t = n as f32 * dt;
+            let mix = match slides {
+                true => 0.5 + 0.5 * (t * tint_hz * std::f32::consts::TAU).sin(),
+                false => square(tint_hz, t),
+            };
+            let asked = GlowLevel {
+                strength: strengths[usize::from(held || square(hz, t) == 1.0)],
+                color: std::array::from_fn(|c| tints[0][c] * (1.0 - mix) + tints[1][c] * mix),
+            };
+            let glow = if followed {
+                step_followed(&mut clamp, &on, lamp.source(), Some(asked), 1.0)
+            } else {
+                step(&mut clamp, Some(&on), lamp.source(), Some(asked))
+            }
+            .unwrap();
+            assert!(
+                n == 0 || glow.strength() <= asked.strength.max(last),
+                "run {run}, frame {n}: {glow:?} for {asked:?} after {last}"
+            );
+            last = glow.strength();
+            raw.push(lamp.shows(asked));
+            body.push(lamp.presents(glow));
+            light.push(glow.strength());
+            red.push(lamp.presents(glow) * lamp.redness(glow.color()));
+            saturated.push(lamp.redness(glow.color()) >= RED_SATURATED);
+        }
+        flashed += usize::from(worst_transitions(&raw, dt) > 6);
+        let what = format!(
+            "run {run}: {lamp:?}, {tints:?} at {tint_hz} Hz, slides {slides}, \
+             {strengths:?} at {hz} Hz, held {held}, followed {followed}, {fps} fps"
+        );
+        let worst = worst_shown_transitions(&body, dt);
+        assert!(worst <= 6, "{what}: body {worst}");
+        if followed {
+            let worst = worst_shown_transitions(&light, dt);
+            assert!(worst <= 6, "{what}: light {worst}");
+        }
+        if !slides {
+            let worst = worst_saturated_red_transitions(&red, &saturated, dt);
+            assert!(worst <= 6, "{what}: red {worst}");
+        }
+    }
+    assert!(flashed > 100, "only {flashed} runs flash unlimited");
 }
 
 // A pulse slower than the budget and the rate cap presents exactly as asked,
@@ -570,12 +777,7 @@ fn a_model_that_loads_late_rises_at_the_rate_cap() {
 #[test]
 fn a_followed_glow_is_limited_on_its_body_and_on_its_light() {
     let mut seed = 0x9e37_79b9u32;
-    let mut random = || {
-        seed ^= seed << 13;
-        seed ^= seed >> 17;
-        seed ^= seed << 5;
-        seed as f32 / u32::MAX as f32
-    };
+    let mut random = || random(&mut seed);
     for (material, brightest) in [0.0, 0.3, 1.0, 17.0]
         .into_iter()
         .flat_map(|material| [(material, 1.0), (material, 4.0)])
@@ -696,6 +898,60 @@ fn a_followed_glow_keeps_its_history_when_its_judges_change() {
     for (name, series) in [("body", &body), ("light", &light)] {
         let worst = worst_shown_transitions(series, DT);
         assert!((1..=6).contains(&worst), "{name}: {worst}");
+    }
+}
+
+// A model that comes and goes under a steady light appears at the light's
+// strength each time, and each appearance counts. A light that stops and
+// resumes following is the same the other way round.
+#[test]
+fn a_followed_glow_whose_judge_comes_and_goes_is_limited() {
+    let on = frame(DT, true);
+    for material in [1.0, 17.0] {
+        for hz in [2.0, 5.0, 9.0] {
+            let mut unloads = ModelGlowClamp::default();
+            let mut unfollows = ModelGlowClamp::default();
+            let (mut body, mut light) = (Vec::<f32>::new(), vec![]);
+            let (mut steady_body, mut resumed) = (vec![], vec![]);
+            for n in 0..240 {
+                let here = square(hz, n as f32 * DT) == 1.0;
+                let model = match here {
+                    true => source(material),
+                    false => EmissiveFlashSource::DARK,
+                };
+                let glow = step_followed(&mut unloads, &on, model, Some(white(0.8)), 1.0);
+                let strength = glow.unwrap().strength();
+                let visible = if here { shown(material, strength) } else { 0.0 };
+                if visible > 0.0 && body.iter().all(|&before| before == 0.0) {
+                    assert_eq!(strength, 0.8, "the first appearance is whole");
+                }
+                body.push(visible);
+                light.push(strength);
+
+                let glow = if here {
+                    step(
+                        &mut unfollows,
+                        Some(&on),
+                        source(material),
+                        Some(white(0.8)),
+                    )
+                } else {
+                    step_followed(&mut unfollows, &on, source(material), Some(white(0.8)), 1.0)
+                };
+                let strength = glow.unwrap().strength();
+                steady_body.push(shown(material, strength));
+                resumed.push(if here { 0.0 } else { strength });
+            }
+            for (name, series) in [
+                ("body that unloads", &body),
+                ("its light", &light),
+                ("body", &steady_body),
+                ("light that stops following", &resumed),
+            ] {
+                let worst = worst_shown_transitions(series, DT);
+                assert!(worst <= 6, "material {material}, {hz} Hz: {name} {worst}");
+            }
+        }
     }
 }
 

@@ -337,13 +337,13 @@ impl ValueClamp {
     /// vanished. The fall counts as a return, so a value that strobes by
     /// appearing and vanishing spends its budget like any other strobe.
     pub fn absent(&mut self, frame: &LimiterFrameUniform) {
-        self.fall_to(0.0, [0.0; 3], frame);
+        self.limit_at_any_rate(0.0, [0.0; 3], frame);
     }
 
-    /// [`Self::limit`] for a value that falls to `strength` this frame whatever
-    /// the rate cap: something other than the clamp dimmed it. The fall counts
-    /// as a return, and the color is limited as ever.
-    pub(crate) fn fall_to(
+    /// [`Self::limit`] without the rate cap, for a strength something other than
+    /// the clamp set: a value that vanished, or a tint that dimmed it. Its
+    /// flashes count and hold as ever.
+    pub(crate) fn limit_at_any_rate(
         &mut self,
         strength: f32,
         rgb: [f32; 3],
@@ -355,6 +355,32 @@ impl ValueClamp {
             ..*frame
         };
         self.limit(strength, rgb, &uncapped)
+    }
+
+    /// Let this value, dark until now, appear at `strength`: the next
+    /// [`Self::limit`] moves from there instead of from dark. The appearance
+    /// still counts as an onset. With no room for one the value stays dark, so
+    /// one that comes and goes is limited too.
+    pub(crate) fn appear_at(&mut self, strength: f32) {
+        if self.window.onset_fits() {
+            self.level.out = unit_strength(strength);
+        }
+    }
+
+    /// The strength last let through.
+    pub(crate) fn strength(&self) -> f32 {
+        self.level.out
+    }
+
+    /// The most strength the color `rgb` may show in place of the one last let
+    /// through: less where it is saturated red and would show more red.
+    pub(crate) fn strength_allowed(&self, rgb: [f32; 3]) -> f32 {
+        let color_red = redness(rgb);
+        if color_red >= RED_SATURATED {
+            self.level.out.min(self.red.out / color_red)
+        } else {
+            self.level.out
+        }
     }
 
     /// Start fresh against this frame's own values: an empty window and

@@ -169,40 +169,70 @@ impl EmissiveFlashSource {
         self,
         clamp: &mut ValueClamp,
         glow: VolumeGlow,
-        ceiling: f32,
+        mut ceiling: f32,
         frame: &LimiterFrameUniform,
     ) -> VolumeGlow {
         let peak = self.tinted_peak(glow.color);
         let before = *clamp;
         let input = self.input_at(peak, glow);
         let output = clamp.limit(input.0, input.1, frame);
-        let presented = self.presented_at(peak, glow, input, output);
-        if peak > 0.0 && presented.multiplier <= ceiling {
+        let mut presented = self.presented_at(peak, glow, input, output);
+        if peak <= 0.0 || presented.multiplier > ceiling {
+            *clamp = before;
+            ceiling = ceiling.min(presented.multiplier);
+            let fallen = VolumeGlow {
+                multiplier: ceiling,
+                ..glow
+            };
+            let input = self.input_at(peak, fallen);
+            let output = clamp.limit_at_any_rate(input.0, input.1, frame);
+            presented = self.presented_at(peak, fallen, input, output);
+            // Dividing the peak back out can round up.
+            presented.multiplier = presented.multiplier.min(ceiling);
+        }
+        if presented.color == glow.color {
             return presented;
         }
-        *clamp = before;
-        let fallen = VolumeGlow {
-            multiplier: presented.multiplier.min(ceiling),
-            ..glow
-        };
-        self.fall_tinted(clamp, fallen, frame)
+        self.record_shown(clamp, before, presented, input.1, ceiling, frame)
     }
 
-    /// Present `glow` at its own multiplier, however far that falls this frame.
-    /// The multiplier is at or below one [`Self::limit_tinted`] returned from
-    /// the same `clamp`, so no onset over budget passes; only the colour is
-    /// still limited.
-    pub(crate) fn fall_tinted(
+    /// Settle a held red onset: `presented` shows less than `clamp` let through
+    /// where the glow colour lacks what desaturating asks of it
+    /// ([`Self::presented`]). The multiplier makes that up as far as `ceiling`.
+    /// The clamp then records what still falls short, from `before` this frame,
+    /// so the dip is a return and the release a rise like any other. Left
+    /// unrecorded, a red tint alternating with a white one would strobe.
+    ///
+    /// It records the colour asked, `asked_rgb`, so the red stays held.
+    fn record_shown(
         self,
         clamp: &mut ValueClamp,
-        glow: VolumeGlow,
+        before: ValueClamp,
+        presented: VolumeGlow,
+        asked_rgb: [f32; 3],
+        ceiling: f32,
         frame: &LimiterFrameUniform,
     ) -> VolumeGlow {
-        let (strength, rgb) = self.tinted_input(glow);
-        let (_, out_rgb) = clamp.fall_to(strength, rgb, frame);
+        let peak = self.tinted_peak(presented.color);
+        let allowed = clamp.strength_allowed(self.tinted(presented.color));
+        let shown = |multiplier: f32| (multiplier * peak).min(1.0);
+        let near = |a: f32, b: f32| (a - b).abs() <= 1e-6;
+        let mut multiplier = presented.multiplier;
+        let shows_allowed = near(shown(multiplier), allowed);
+        if shows_allowed && near(allowed, clamp.strength()) {
+            return presented;
+        }
+        if !shows_allowed && peak > 0.0 {
+            multiplier = (allowed / peak).min(ceiling);
+        }
+        *clamp = before;
+        let (recorded, _) = clamp.limit_at_any_rate(shown(multiplier), asked_rgb, frame);
+        if recorded < shown(multiplier) {
+            multiplier = multiplier.min(recorded / peak);
+        }
         VolumeGlow {
-            color: self.presented_color(glow.color, rgb, out_rgb),
-            ..glow
+            multiplier,
+            ..presented
         }
     }
 

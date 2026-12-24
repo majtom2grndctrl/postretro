@@ -27,10 +27,11 @@ struct SourceGlow {
 }
 
 /// Passes a followed glow makes to settle on one strength both judges allow.
-/// While the tint holds, each judge's allowed range holds the strength last
-/// presented, so the second pass agrees with the first's result; the others
-/// take up rounding. A tint that brightens can leave the two ranges apart, and
-/// no pass settles them.
+/// While the tint holds and no red onset is held, each judge's allowed range
+/// holds the strength last presented, so the second pass agrees with the
+/// first's result; the others take up rounding. A tint that brightens, or a
+/// held red that dims the body, can leave the two ranges apart, and no pass
+/// settles them.
 const SETTLING_PASSES: usize = 4;
 
 /// One instance's clamp, judged as a full-screen change on its model's
@@ -38,11 +39,12 @@ const SETTLING_PASSES: usize = 4;
 #[derive(Clone, Copy, Debug)]
 struct GlowValueClamp {
     body: ValueClamp,
+    /// The light's judge, kept while no light follows: the light shows nothing
+    /// to it then.
     light: Option<ValueClamp>,
-    /// What the body was judged by last frame, and the strength it presented:
-    /// where a judge that joins starts from, and as bright as a strength may
-    /// stay this frame unless more is asked.
-    last: (EmissiveFlashSource, f32),
+    /// What presented last frame. Its strength is where a judge that joins
+    /// starts from, and as bright as this frame's may stay unless more is asked.
+    last: SourceGlow,
 }
 
 fn fresh_judge(source: EmissiveFlashSource, glow: VolumeGlow) -> ValueClamp {
@@ -66,40 +68,49 @@ impl KeyClamp for GlowValueClamp {
             light: asked
                 .light
                 .map(|source| fresh_judge(source, untinted(asked.glow))),
-            last: (asked.source, asked.glow.multiplier),
+            last: asked,
         }
     }
 
     fn limit(&mut self, asked: SourceGlow, frame: &LimiterFrameUniform) -> SourceGlow {
-        let ceiling = asked.glow.multiplier.max(self.last.1);
+        let ceiling = asked.glow.multiplier.max(self.last.glow.multiplier);
         let Some(light_source) = asked.light else {
-            self.light = None;
+            if let Some(light) = &mut self.light {
+                light.absent(frame);
+            }
             let glow = asked
                 .source
                 .limit_tinted(&mut self.body, asked.glow, ceiling, frame);
-            self.last = (asked.source, glow.multiplier);
-            return SourceGlow { glow, ..asked };
+            self.last = SourceGlow { glow, ..asked };
+            return self.last;
         };
         // Body and light show one strength, so both clamps must record that
         // strength: chaining their outputs would leave the body's holding one
         // that never presented, and pass a swing it never saw.
         let was = VolumeGlow {
-            multiplier: self.last.1,
+            multiplier: self.last.glow.multiplier,
             ..asked.glow
         };
         // A model that loads while its light is already lit appears at the
-        // strength the light shows: no strength would suit a body rising from
-        // dark and a light already bright. Any other change of source or of the
-        // light's brightest point keeps the history, or alternating two would
-        // never count.
-        let body = if self.last.0.is_dark() && !asked.source.is_dark() {
-            fresh_judge(asked.source, was)
-        } else {
-            self.body
+        // strength the light shows, and a light that follows again at the
+        // body's: rising from dark, either would drag the other down. The
+        // appearance counts, so one that comes and goes is limited. Any other
+        // change of source, or of the light's brightest point, keeps the
+        // history as it is.
+        let mut body = self.body;
+        if self.last.source.is_dark() && !asked.source.is_dark() {
+            body.appear_at(asked.source.tinted_input(was).0);
+        }
+        let light = match self.light {
+            Some(mut light) => {
+                if self.last.light.is_none() {
+                    light.appear_at(light_source.tinted_input(untinted(was)).0);
+                }
+                light
+            }
+            None => fresh_judge(light_source, untinted(was)),
         };
-        let light = self
-            .light
-            .unwrap_or_else(|| fresh_judge(light_source, untinted(was)));
+
         let mut glow = asked.glow;
         let mut shown = glow;
         let mut lit = glow.multiplier;
@@ -122,16 +133,20 @@ impl KeyClamp for GlowValueClamp {
             // since a return always passes, so both take the dimmer one.
             let (mut body, mut light) = (body, light);
             glow.multiplier = shown.multiplier.min(lit);
-            shown = asked.source.fall_tinted(&mut body, glow, frame);
-            light_source.fall_tinted(&mut light, untinted(glow), frame);
+            shown = asked
+                .source
+                .limit_tinted(&mut body, glow, glow.multiplier, frame);
+            shown.multiplier = light_source
+                .limit_tinted(&mut light, untinted(shown), shown.multiplier, frame)
+                .multiplier;
             self.body = body;
             self.light = Some(light);
         }
-        self.last = (asked.source, shown.multiplier);
-        SourceGlow {
+        self.last = SourceGlow {
             glow: shown,
             ..asked
-        }
+        };
+        self.last
     }
 
     fn absent(&mut self, frame: &LimiterFrameUniform) {
@@ -139,7 +154,7 @@ impl KeyClamp for GlowValueClamp {
         if let Some(light) = &mut self.light {
             light.absent(frame);
         }
-        self.last.1 = 0.0;
+        self.last.glow.multiplier = 0.0;
     }
 
     fn is_at_rest(&self) -> bool {
@@ -161,7 +176,7 @@ impl KeyClamp for GlowValueClamp {
 ///
 /// - An instance presents at most 3 flashes in any 1 s, judged by what it shows,
 ///   tint included. Over budget it rests at its pre-flash level; a red onset
-///   over budget desaturates.
+///   over budget desaturates, and dims where the glow colour cannot show that.
 /// - The strength presented never passes the greater of the one asked and the
 ///   one last presented, so a tint that darkens under a held glow never blows
 ///   out.

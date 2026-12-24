@@ -549,6 +549,12 @@ fn a_builder_refuses_the_fields_it_writes_itself() {
             "flicker",
             "samples",
         ),
+        // A built glow holds both; each runtime names the same one.
+        (
+            r#"glow.pulse({ min: 0, max: 1, periodMs: 10, samples: [9], kind: "pulse" })"#,
+            "pulse",
+            "kind",
+        ),
     ] {
         let expected = format!("glow.{builder}: `{field}` is not a field; the builder writes it");
         for message in builder_errors(call) {

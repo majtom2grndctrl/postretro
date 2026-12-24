@@ -23,7 +23,7 @@ export type FlickerGlowOptions = {
   min: number,
   --- Highest strength, multiplying the material's `extras.emissive`. Finite, at least 0.
   max: number,
-  --- Runs of the 8-step pattern per second. Finite, above 0. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts is softened at any `rate`.
+  --- Runs of the 8-step pattern per second. Finite, above 0. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts can be softened at any `rate`.
   rate: number,
   --- Linear `{ r, g, b }` multiplied into the material's own glow colour, each channel in [0, 1]. Defaults to white, which leaves it unchanged.
   color: {number}?,
@@ -35,7 +35,7 @@ export type GlowBuilders = {
   steady: (options: GlowLevel) -> Glow,
   --- Swell smoothly between `min` and `max`, looping. Legal wherever a glow is.
   pulse: (options: PulseGlowOptions) -> Glow,
-  --- Stutter irregularly between `min` and `max`, looping. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts is softened at any `rate`. Legal wherever a glow is.
+  --- Stutter irregularly between `min` and `max`, looping. On a bright material, a swing from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and the instant jump where the pattern restarts can be softened at any `rate`. Legal wherever a glow is.
   flicker: (options: FlickerGlowOptions) -> Glow,
   --- Run through authored strengths, blending between neighbours. Legal wherever a glow is.
   curve: (options: CurveGlow) -> Glow,
@@ -51,7 +51,7 @@ export type GlowBuilders = {
 -- overwritten. `level` points the error at the author's call.
 local function refuseWritten(kind: string, options: any, key: string, level: number)
   if type(options) == "table" and rawget(options, key) ~= nil then
-    error(`glow.{kind}: \`{key}\` is not a field; the builder writes it`, level)
+    error(`glow.{kind}: \`{key}\` is not a field; the builder writes it. Copy the options, not a built glow`, level)
   end
 end
 

@@ -337,8 +337,6 @@ fn hash_strings(hasher: &mut blake3::Hasher, values: &[String]) {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    mod glow;
-
     use std::collections::{BTreeMap, HashMap};
     use std::fmt::Write as _;
     use std::fs;

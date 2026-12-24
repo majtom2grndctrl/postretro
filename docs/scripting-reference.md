@@ -2627,7 +2627,7 @@ its swing.
   more, and longer on a material with a high `emissive`.
 - `glow.flicker` dips several times in each run. On a bright material, a swing
   from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and
-  the instant jump where the pattern restarts is softened at any `rate`.
+  the instant jump where the pattern restarts can be softened at any `rate`.
 - For a warning, change `color` or use a slow, deep pulse, not a strobe.
 
 ---

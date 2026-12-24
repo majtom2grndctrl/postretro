@@ -208,7 +208,7 @@ levels.
 | `canonicalName` | `string` (optional) | The `.map` classname this archetype matches. Omit it for descriptors that are not directly map-placeable. Built-in classnames (e.g. `billboard_emitter`) take precedence. |
 | `components.emitter` | `ComponentValue` (optional) | Emitter component attached at spawn. Use `smokeEmitter`, `sparkEmitter`, or `emitter()`. |
 | `components.light` | `{ color: [r, g, b], range: number, intensity: number, is_dynamic: boolean }` (optional) | Light component attached at spawn. Descriptor-spawned lights are always treated as dynamic regardless of `is_dynamic`. |
-| `components.mesh` | `MeshDescriptor` (optional) | The entity's model, plus optional socket `attachments`, per-weapon `mounts` and animation states. Unknown keys fail the load. See [Character weapon mounts](#character-weapon-mounts) and [Player locomotion animation states](#player-locomotion-animation-states). |
+| `components.mesh` | `MeshDescriptor` (optional) | The entity's model, plus optional socket `attachments`, per-weapon `mounts`, animation states and a [`glow`](#model-glow). Unknown keys fail the load. See [Character weapon mounts](#character-weapon-mounts) and [Player locomotion animation states](#player-locomotion-animation-states). |
 | `components.equipment` | `EquipmentEntry[]` (optional) | An NPC's weighted equipment sets. See [NPC equipment sets](#npc-equipment-sets). |
 | `components.behavior` | `BehaviorGraphDescriptor` (optional) | Authored enemy behavior statechart — hierarchical activities, motion/action verbs, candidate eligibility, and ordered transition guards. It owns acquisition and stand-down policy. See [`components.behavior`](#componentsbehavior). |
 | `components.weaponSpeed` | `{ switch?, reload? }` (optional) | How fast a player or NPC switches and reloads the weapons it carries. See [`components.weaponSpeed`](#componentsweaponspeed). |
@@ -1430,6 +1430,7 @@ defineEntity({
 | `raiseMs` | `number` (optional) | Whole milliseconds this weapon takes to come up before it can fire. Default `200`; `0` is ready on the next tick. Same range and divisor as `lowerMs`. |
 | `modes`, `defaultMode`, `modeSwitchMs` | attack modes (optional) | The configurations the player switches this weapon between. See [Attack modes](#attack-modes). |
 | `viewmodelMotion` | `ViewmodelMotionDescriptor` (optional) | How the first-person weapon moves. See [First-person weapon motion](#first-person-weapon-motion). |
+| `glow` | `WeaponGlow` (optional) | What the weapon's glowing materials do, in the hand and on a character. It can follow heat, a held charge or the cell. See [Model glow](#model-glow). |
 
 ### Weapon activations
 
@@ -2467,6 +2468,142 @@ Movement addresses fire only for the local player pawn. A state change emits
 the old state's exit address before the new state's entry address, so a
 `slide_ended` reaction always precedes the next state's entry reaction. The
 `landed` and `jumped` addresses retain their normal movement-tick ordering.
+
+---
+
+## Model glow
+
+A model glows where its `_e` map is painted, at the strength its glTF material
+sets (see "Glow strength" in [`docs/level_design.md`](level_design.md)). That
+glow is steady. Declare a `glow` to pulse it, flicker it, recolor it, or make a
+weapon's glow show its heat, charge or cell.
+
+```typescript
+import { defineEntity, glow } from "postretro";
+
+defineEntity({
+  canonicalName: "sentry",
+  components: {
+    mesh: {
+      model: "models/sentry/sentry.gltf",
+      glow: glow.pulse({ min: 0.4, max: 1, periodMs: 2000 }),
+      defaultState: "idle",
+      animations: {
+        idle: { clip: "Idle" },
+        // While this state plays, its glow replaces the mesh's.
+        alert: { clip: "Alert", glow: glow.steady({ strength: 1.5, color: [1, 0.2, 0.1] }) },
+      },
+    },
+  },
+});
+```
+
+```luau
+local sentryGlow = glow.pulse({ min = 0.4, max = 1, periodMs = 2000 })
+```
+
+| Builder | Options | What the glow does |
+|---|---|---|
+| `glow.steady` | `strength`, `color?` | Holds one strength. |
+| `glow.pulse` | `min`, `max`, `periodMs`, `color?` | Swells smoothly between the two, looping. |
+| `glow.flicker` | `min`, `max`, `rate`, `color?` | Stutters irregularly between the two. `rate` is runs of the pattern per second. |
+| `glow.curve` | `strength` (a list), `periodMs`, `playCount?`, `color?` | Runs through your own values, blending between neighbours. It loops, or plays `playCount` times and holds the last value. |
+| `glow.byHeat` | `cold`, `hot`, `overheated?` | Weapon only. Blends from `cold` to `hot` as heat rises. |
+| `glow.byCharge` | `idle`, `full` | Weapon only. Blends as the player holds a charged shot. |
+| `glow.byCell` | `empty`, `full` | Weapon only. Blends as the cell refills. |
+
+- **Strength multiplies the material's own.** `1` is the glow as the model
+  authored it, `0` is dark, and `2` is twice as bright. The result is capped at 64.
+- **`color` tints.** It is linear `[r, g, b]` with each channel in `[0, 1]`, and
+  it multiplies the `_e` map's color. It defaults to white, which changes
+  nothing. To tint freely, paint the map white or gray.
+- **One glow covers the whole model.** Every glowing material on it scales
+  together.
+- **Copies drift apart.** Two entities with the same looping glow run out of
+  step. A glow on an animation state starts from the beginning each time the
+  state starts.
+- **The model needs an `_e` map.** Without one there is nothing to light, and
+  the log names the model.
+
+### Where a glow goes
+
+| Field | Applies to |
+|---|---|
+| `components.mesh.glow` | Any entity's model |
+| `glow` on a state in `components.mesh.animations` | The same model, while that state plays |
+| `components.weapon.glow` | The weapon in first person, and on whoever carries it |
+| `glow` on a projectile's `model` body | The projectile in flight |
+
+A weapon lying in the world shows its `mesh.glow`, or its `weapon.glow` at rest
+if the mesh has none.
+
+### Glow that follows a weapon
+
+```typescript
+import { activation, defineEntity, glow } from "postretro";
+
+defineEntity({
+  canonicalName: "coil_rifle",
+  components: {
+    weapon: {
+      damage: 9,
+      range: 60,
+      primary: { trigger: "hold", recoveryMs: 90, steps: [activation.shot()] },
+      resolution: "hitscan",
+      resource: { kind: "heat", heatPerShot: 6, overheatAt: 100, coolPerSecond: 40 },
+      glow: glow.byHeat({
+        cold: { strength: 0.2, color: [1, 0.3, 0.1] },
+        hot: { strength: 1.5, color: [1, 0.9, 0.7] },
+        overheated: glow.pulse({ min: 0.5, max: 1.5, periodMs: 1000 }),
+      }),
+    },
+  },
+});
+```
+
+`overheated` takes any of the first four builders and plays while the weapon is
+locked out. Leave it out and the glow blends back down as the weapon cools.
+
+`byHeat` needs a `heat` resource, `byCell` needs a `cell` resource, and
+`byCharge` needs a charge on the weapon or one of its modes. Without it, the
+load fails and names the field.
+
+**Co-op.** Glow is presentation: each machine uses its own content's, and
+players whose glow differs can still play together. A client sees its own
+weapon's heat, charge and cell. Weapons other characters carry show their
+resting level there: `cold`, `idle` or `full`. The host sees them all live.
+
+### A projectile's light
+
+Set `followGlow: true` on a projectile's `light` to make nearby surfaces
+brighten and dim with its body:
+
+```typescript
+visual: {
+  body: {
+    kind: "model",
+    model: "models/projectiles/rocket/model.gltf",
+    glow: glow.pulse({ min: 0.4, max: 1, periodMs: 1000 }),
+  },
+  light: { color: [1, 0.5, 0.2], intensity: 3, falloffRange: 6, followGlow: true },
+},
+```
+
+The light's `intensity` is scaled by the glow's strength; its color stays its
+own. It needs a `model` body that declares a `glow`.
+
+### Flashing and the photosensitivity limiter
+
+The engine limits every declared glow, unless the player turns that off. A glow
+flashes at most three times in any second, and its shown brightness takes at
+least a quarter of a second to go from dark to full. A faster glow loses most of
+its swing.
+
+- A slow pulse passes exactly as written. Start at a period of one second or
+  more, and longer on a material with a high `emissive`.
+- `glow.flicker` dips three times in each run, so keep `rate` at `1` or below.
+  At higher rates much of the flicker is held back.
+- For a warning, change `color` or use a slow, deep pulse, not a strobe.
 
 ---
 

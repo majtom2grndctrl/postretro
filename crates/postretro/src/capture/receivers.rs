@@ -5,13 +5,10 @@ use std::collections::HashSet;
 
 use anyhow::{Context, Result, bail};
 use glam::Vec3;
-use postretro_ai::AiRuntime;
-use postretro_entities::{ComponentKind, ComponentValue, DataRegistry, EntityRegistry};
-use postretro_model::ModelHandle;
-use postretro_render_cpu::emissive_flash::EmissiveFlashSource;
+use postretro_entities::{ComponentKind, ComponentValue, EntityRegistry};
 use postretro_visibility::VisibleCells;
 
-use crate::model_glow::{GlowFrame, ModelGlow, WeaponStates};
+use crate::model_glow::ModelGlow;
 use crate::runtime_movers::{
     ENGINE_AUTO_CLOSE_MS, KinematicMoverRenderCollector, spawn_loaded_kinematic_movers,
 };
@@ -64,26 +61,6 @@ pub(super) fn capture_mesh_models(registry: &EntityRegistry) -> Result<Vec<Strin
         }
     }
     Ok(models)
-}
-
-/// The glows capture's receivers declare, unlimited, at the instant capture
-/// renders. Capture loads no descriptors and runs no weapons, so only a mesh's
-/// own glow can show.
-pub(super) fn resolve_capture_glows(
-    registry: &EntityRegistry,
-    source_of: &dyn Fn(&ModelHandle) -> Option<EmissiveFlashSource>,
-) -> ModelGlow {
-    let mut glows = ModelGlow::default();
-    glows.resolve(&GlowFrame {
-        registry,
-        content: &DataRegistry::default(),
-        weapons: &WeaponStates::new(registry, None, &AiRuntime::new(), None),
-        first_person: None,
-        anim_time: 0.0,
-        limiter: None,
-        source_of,
-    });
-    glows
 }
 
 /// Test entry, with no mirror.

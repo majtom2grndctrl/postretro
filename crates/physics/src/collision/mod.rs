@@ -41,15 +41,22 @@ mod blocking_level_tests;
 #[cfg(test)]
 mod blocking_tests;
 mod capsule_triangle;
+mod carry;
+#[cfg(test)]
+mod carry_tests;
 pub mod moving;
 mod overlap;
 pub mod shot_queries;
 #[cfg(any(test, feature = "test-support"))]
+pub mod test_drawn;
+#[cfg(any(test, feature = "test-support"))]
 pub mod test_movers;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_volumes;
-pub use blocking::{BodyWalls, MovingBody};
-pub use overlap::{MAP_UNIT_METRES, OverlapCheckTimer, OverlapSurface, StaticOverlap};
+pub use blocking::{BodyWalls, MovingBody, NpcVolumes};
+pub use overlap::{
+    MAP_UNIT_METRES, OverlapCheckTimer, OverlapSurface, StaticOverlap, map_position,
+};
 mod skin_cast;
 mod solid_cells;
 

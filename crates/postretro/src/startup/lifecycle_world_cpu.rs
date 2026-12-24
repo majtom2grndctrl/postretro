@@ -470,6 +470,11 @@ pub(crate) fn install_world_cpu_with_models(
             );
         }
 
+        postretro_sim::blocked_placement::warn_map_placements(
+            &spawn_context.npc_volumes(),
+            &registry,
+        );
+
         // A connected client must NOT spawn a boot pawn (its authoritative pawn
         // arrives as a host-replicated baseline); single-player and the listen host
         // spawn exactly one, the first player's: a spawn point is a place, not a

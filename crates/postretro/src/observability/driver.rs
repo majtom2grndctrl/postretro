@@ -226,6 +226,10 @@ fn run_headless_inner(
     let active_level_tags = active_level_tags_for_headless_install();
     let mut timings = StartupTimings::new();
 
+    session
+        .scripting
+        .spawn_context
+        .set_npc_volumes(collision_world.npc_volumes());
     let products = {
         // The registry keeps the pawn's seat; nothing reads the table after it.
         let mut seats = crate::netcode::SeatTable::local_only();

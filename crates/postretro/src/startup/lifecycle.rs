@@ -18,6 +18,9 @@ mod host_named_level;
 mod host_named_level_tests;
 #[path = "lifecycle_beside.rs"]
 mod lifecycle_beside;
+#[cfg(test)]
+#[path = "lifecycle_blocked_placement_tests.rs"]
+mod lifecycle_blocked_placement_tests;
 #[path = "lifecycle_boot_state.rs"]
 mod lifecycle_boot_state;
 #[cfg(test)]

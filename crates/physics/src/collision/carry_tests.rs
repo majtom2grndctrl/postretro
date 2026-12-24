@@ -1,0 +1,217 @@
+// What stops a body carrying something to a spot beside it, and what does not.
+// See: context/lib/entity_model.md §7
+
+use glam::{Quat, Vec3};
+
+use super::moving::CombinedCollisionWorld;
+use super::test_drawn::drawn_boxes;
+use super::test_movers::{DoorPoses, door_slab};
+use super::test_volumes::volume_box;
+use super::*;
+use postretro_level_format::blocking_volumes::BlockedBodies;
+
+const BODY: CollisionCapsule = CollisionCapsule {
+    radius: 0.2,
+    half_height: 0.8,
+};
+const STEP: f32 = 0.5;
+/// Centre of [`BODY`] at rest on ground at y = 0.
+const STANDING: Vec3 = Vec3::new(0.0, 1.0 + SKIN_DISTANCE, 0.0);
+
+const GROUND: (Vec3, Vec3) = (Vec3::new(-9.0, -1.0, -9.0), Vec3::new(9.0, 0.0, 9.0));
+
+/// A wall across the way at x = 0.5, from `bottom` up to `top`.
+fn wall(bottom: f32, top: f32) -> (Vec3, Vec3) {
+    (Vec3::new(0.5, bottom, -9.0), Vec3::new(0.525, top, 9.0))
+}
+
+fn carries(world: &CombinedCollisionWorld<'_>, from: Vec3, floor: Vec3) -> bool {
+    world.body_carries_to(from, BODY, STEP, floor, Vec3::Y)
+}
+
+fn player_carries(world: &CollisionWorld, from: Vec3, floor: Vec3) -> bool {
+    carries(
+        &CombinedCollisionWorld::static_only(world, MovingBody::Player),
+        from,
+        floor,
+    )
+}
+
+#[test]
+fn only_what_a_step_cannot_clear_stops_the_carry() {
+    for (barrier, passes, what) in [
+        (None, true, "open floor"),
+        (Some(wall(0.0, 4.0)), false, "a thin full wall"),
+        (Some(wall(0.0, 1.0)), false, "a waist-high wall"),
+        (Some(wall(0.0, 0.3)), true, "a curb"),
+        (Some(wall(1.5, 4.0)), false, "a beam at head height"),
+        (Some(wall(2.1, 4.0)), true, "a lintel just over the crown"),
+    ] {
+        let mut shapes = vec![GROUND];
+        shapes.extend(barrier);
+        assert_eq!(
+            player_carries(&drawn_boxes(&shapes), STANDING, Vec3::X),
+            passes,
+            "{what}"
+        );
+    }
+}
+
+#[test]
+fn a_carry_starting_against_a_wall_goes_along_it_and_away_but_not_through() {
+    let world = drawn_boxes(&[GROUND, wall(0.0, 4.0)]);
+    let pressed = STANDING + Vec3::X * (0.5 - BODY.radius - SKIN_DISTANCE);
+    assert!(!player_carries(
+        &world,
+        pressed,
+        pressed.with_y(0.0) + Vec3::X
+    ));
+    for open in [Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+        assert!(
+            player_carries(&world, pressed, pressed.with_y(0.0) + open),
+            "towards {open}"
+        );
+    }
+}
+
+/// Steps of 0.25 m rise and 0.3 m tread, climbing towards +X from x = 0.3.
+fn stairs() -> Vec<(Vec3, Vec3)> {
+    let mut shapes = vec![GROUND];
+    shapes.extend((0..4).map(|step| {
+        let step = step as f32;
+        (
+            Vec3::new(0.3 + step * 0.3, 0.0, -9.0),
+            Vec3::new(9.0, (step + 1.0) * 0.25, 9.0),
+        )
+    }));
+    shapes
+}
+
+#[test]
+fn stairs_the_body_can_climb_do_not_stop_the_carry() {
+    let up = Vec3::new(1.05, 0.75, 0.0);
+    assert!(player_carries(&drawn_boxes(&stairs()), STANDING, up));
+
+    // The same rise in one piece is a wall.
+    let block = drawn_boxes(&[
+        GROUND,
+        (Vec3::new(0.5, 0.0, -9.0), Vec3::new(9.0, 0.75, 9.0)),
+    ]);
+    assert!(!player_carries(&block, STANDING, up));
+}
+
+#[test]
+fn a_stairway_down_under_a_falling_ceiling_does_not_stop_the_carry() {
+    // Down the same stairs, with a ceiling 2.65 m over each tread.
+    let mut shapes = stairs();
+    shapes.extend((0..4).map(|step| {
+        let step = step as f32;
+        (
+            Vec3::new(step * 0.3, step * 0.25 + 2.65, -9.0),
+            Vec3::new((step + 1.0) * 0.3, 6.0, 9.0),
+        )
+    }));
+    let world = drawn_boxes(&shapes);
+    let top = STANDING + Vec3::new(1.5, 1.0, 0.0);
+    assert!(player_carries(&world, top, Vec3::new(0.75, 0.5, 0.0)));
+
+    // The lowest of those ceilings over level ground stops it.
+    let level = drawn_boxes(&[
+        (Vec3::new(-9.0, -1.0, -9.0), Vec3::new(9.0, 1.0, 9.0)),
+        (Vec3::new(-9.0, 2.9, -9.0), Vec3::new(0.6, 6.0, 9.0)),
+    ]);
+    assert!(!player_carries(&level, top, Vec3::new(0.75, 1.0, 0.0)));
+}
+
+#[test]
+fn a_crouched_body_carries_a_step_above_its_feet_only_where_there_is_headroom() {
+    let crouched = CollisionCapsule::new(0.2, 0.2);
+    let from = Vec3::Y * (0.4 + SKIN_DISTANCE);
+    let curb = wall(0.0, 0.5);
+    let carries = |shapes: &[(Vec3, Vec3)]| {
+        CombinedCollisionWorld::static_only(&drawn_boxes(shapes), MovingBody::Player)
+            .body_carries_to(from, crouched, STEP, Vec3::X, Vec3::Y)
+    };
+    assert!(carries(&[GROUND, curb]));
+    let duct = (Vec3::new(-9.0, 0.85, -9.0), Vec3::new(9.0, 2.0, 9.0));
+    assert!(carries(&[GROUND, duct]), "a clear duct");
+    assert!(!carries(&[GROUND, duct, curb]), "a curb filling the duct");
+}
+
+#[test]
+fn a_volume_stops_the_setting_down_only_for_the_bodies_it_names() {
+    // A pit 0.8 m deep ahead, its mouth covered by a volume level with the rim.
+    let pit = |blocks: Option<BlockedBodies>| {
+        let world = drawn_boxes(&[
+            (Vec3::new(-9.0, -2.0, -9.0), Vec3::new(0.4, 0.0, 9.0)),
+            (Vec3::new(0.4, -2.0, -9.0), Vec3::new(9.0, -0.8, 9.0)),
+        ]);
+        let lid = blocks
+            .map(|blocks| volume_box(blocks, Vec3::new(0.4, -0.1, -9.0), Vec3::new(9.0, 0.0, 9.0)));
+        world.with_blocking_volumes_for_test(lid.as_slice())
+    };
+    let bottom = Vec3::new(1.0, -0.8, 0.0);
+    assert!(player_carries(&pit(None), STANDING, bottom));
+    assert!(player_carries(
+        &pit(Some(BlockedBodies::NPCS)),
+        STANDING,
+        bottom
+    ));
+    for blocks in [BlockedBodies::PLAYERS, BlockedBodies::EVERYONE] {
+        assert!(!player_carries(&pit(Some(blocks)), STANDING, bottom));
+    }
+}
+
+#[test]
+fn a_volume_flush_with_the_floor_lets_the_body_set_down_on_it() {
+    let world = drawn_boxes(&[GROUND]).with_blocking_volumes_for_test(&[volume_box(
+        BlockedBodies::EVERYONE,
+        Vec3::new(-9.0, -1.0, -9.0),
+        Vec3::new(9.0, 0.0, 9.0),
+    )]);
+    assert!(player_carries(&world, STANDING, Vec3::X));
+}
+
+#[test]
+fn ground_that_climbs_past_the_carriers_centre_hides_the_floor_below_it() {
+    // A 45° ramp up from x = 0.2; a caller looking down from the carrier's
+    // centre at x = 1.5 starts beneath it and finds the floor it stands on.
+    let world = CollisionWorld::from_triangles_for_test(
+        vec![
+            Vec3::new(-9.0, 0.0, -9.0),
+            Vec3::new(9.0, 0.0, -9.0),
+            Vec3::new(9.0, 0.0, 9.0),
+            Vec3::new(-9.0, 0.0, 9.0),
+            Vec3::new(0.2, 0.0, -9.0),
+            Vec3::new(9.2, 9.0, -9.0),
+            Vec3::new(9.2, 9.0, 9.0),
+            Vec3::new(0.2, 0.0, 9.0),
+        ],
+        vec![[0, 2, 1], [0, 3, 2], [4, 6, 5], [4, 7, 6]],
+    );
+    assert!(!player_carries(&world, STANDING, Vec3::X * 1.8));
+    let combined = CombinedCollisionWorld::static_only(&world, MovingBody::Player);
+    let ramp_up = Vec3::new(-1.0, 1.0, 0.0).normalize();
+    assert!(
+        combined.body_carries_to(STANDING, BODY, STEP, Vec3::new(0.9, 0.7, 0.0), ramp_up),
+        "the ramp itself is no barrier"
+    );
+}
+
+#[test]
+fn a_closed_door_stops_the_carry_and_the_deck_underfoot_does_not() {
+    let world = drawn_boxes(&[GROUND]);
+    let slab = [door_slab(7, 0.05, 3.0, 4.0)];
+    let closed = DoorPoses::default().place(7, Vec3::X * 0.5, Quat::IDENTITY);
+    let open = DoorPoses::default().place(7, Vec3::new(0.5, 3.0, 0.0), Quat::IDENTITY);
+    for (poses, passes) in [(&closed, false), (&open, true)] {
+        let combined = CombinedCollisionWorld::new(&world, &slab, poses, MovingBody::Player);
+        assert_eq!(carries(&combined, STANDING, Vec3::X), passes);
+    }
+
+    // A lift deck 0.6 m up, its body reaching past the spot.
+    let deck = [door_slab(8, 4.0, 0.2, 4.0)];
+    let raised = DoorPoses::default().place(8, Vec3::Y * 0.4, Quat::IDENTITY);
+    let combined = CombinedCollisionWorld::new(&world, &deck, &raised, MovingBody::Player);
+    assert!(carries(&combined, STANDING + Vec3::Y * 0.6, Vec3::X));
+}

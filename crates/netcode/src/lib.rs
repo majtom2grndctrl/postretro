@@ -237,6 +237,9 @@ mod predict_reconcile_harness_landing;
 mod predict_reconcile_harness_riders;
 #[cfg(test)]
 mod predict_reconcile_harness_vault;
+// Co-op blocking volumes: running into, along and onto them replayed from acked baselines.
+#[cfg(test)]
+mod predict_reconcile_harness_blocking_volumes;
 // E24 swim slots: the output-only immersion component is never read by prediction,
 // replay or the wire merge.
 #[cfg(test)]
@@ -3088,6 +3091,7 @@ pub fn remote_entity_positions(endpoint: &NetEndpoint, registry: &EntityRegistry
 #[cfg(test)]
 mod tests {
     mod allegiance_shot_tests;
+    mod blocking_volume_tests;
     mod life_state_projectile_tests;
     mod mover_shot_tests;
     mod splash_march_scale_tests;

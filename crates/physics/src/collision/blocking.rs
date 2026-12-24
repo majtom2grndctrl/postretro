@@ -2,6 +2,8 @@
 // collision queries movement and mover-pin code make on its behalf.
 // See: context/lib/entity_model.md §7 (Blocking Volumes) · context/lib/movement.md §1
 
+use std::sync::Arc;
+
 use glam::Vec3;
 use parry3d::math::Pose;
 use parry3d::query::intersection_test;
@@ -38,8 +40,28 @@ const DRAWN_SURFACE_PREFERENCE: f32 = 1.0e-4;
 /// volume stops has no shape.
 #[derive(Debug, Default)]
 pub(super) struct BlockingVolumes {
-    players: Option<VolumeShape>,
-    npcs: Option<VolumeShape>,
+    players: Option<Arc<VolumeShape>>,
+    npcs: Option<Arc<VolumeShape>>,
+}
+
+/// The level's volumes that stop NPCs, held apart from the collision world by
+/// code that places enemies where that world is out of reach. Empty for a level
+/// with none.
+#[derive(Debug, Clone, Default)]
+pub struct NpcVolumes(Option<Arc<VolumeShape>>);
+
+impl NpcVolumes {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_none()
+    }
+
+    /// Whether a capsule at `position` is inside one, by the measure of
+    /// [`BodyWalls::overlap`]: resting contact is not inside.
+    pub fn overlaps(&self, position: Vec3, capsule: CollisionCapsule) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|volumes| volumes.overlaps(position, capsule))
+    }
 }
 
 /// The volumes that stop one kind of body: their faces for casts and contact,
@@ -69,8 +91,8 @@ impl BlockingVolumes {
 
     fn stopping(&self, body: MovingBody) -> Option<&VolumeShape> {
         match body {
-            MovingBody::Player => self.players.as_ref(),
-            MovingBody::Npc => self.npcs.as_ref(),
+            MovingBody::Player => self.players.as_deref(),
+            MovingBody::Npc => self.npcs.as_deref(),
             MovingBody::Nobody => None,
         }
     }
@@ -80,7 +102,7 @@ impl VolumeShape {
     fn build(
         records: &[BlockingVolumeRecord],
         stops: impl Fn(&BlockingVolumeRecord) -> bool,
-    ) -> Result<Option<Self>, CollisionMeshError> {
+    ) -> Result<Option<Arc<Self>>, CollisionMeshError> {
         let mut leaves = Vec::new();
         let mut vertices: Vec<Vec3> = Vec::new();
         let mut triangles: Vec<[u32; 3]> = Vec::new();
@@ -106,10 +128,18 @@ impl VolumeShape {
         if triangles.is_empty() {
             return Ok(None);
         }
-        Ok(Some(Self {
+        Ok(Some(Arc::new(Self {
             mesh: TriMesh::new(vertices, triangles).map_err(CollisionMeshError::from_parry)?,
             solid: ConvexLeafSet::build(leaves),
-        }))
+        })))
+    }
+
+    fn overlaps(&self, position: Vec3, capsule: CollisionCapsule) -> bool {
+        let pose = Pose::from_translation(position);
+        deepest_triangle(&self.mesh, &pose, &capsule.parry()).is_some()
+            || capsule_core(position, capsule)
+                .iter()
+                .any(|&point| self.solid.contains(point))
     }
 }
 
@@ -127,6 +157,10 @@ impl CollisionWorld {
             world: self,
             volumes: self.volumes.stopping(body),
         }
+    }
+
+    pub fn npc_volumes(&self) -> NpcVolumes {
+        NpcVolumes(self.volumes.npcs.clone())
     }
 }
 
@@ -163,6 +197,19 @@ impl BodyWalls<'_> {
         self.cast_capsule_to(pos, capsule, dir, max_toi, SKIN_DISTANCE)
     }
 
+    /// Whether a volume stops this sweep, whatever drawn surfaces it crosses.
+    pub(super) fn volume_stops_capsule(
+        self,
+        pos: Vec3,
+        capsule: &ParryCapsule,
+        dir: Vec3,
+        max_toi: f32,
+    ) -> bool {
+        self.volumes.is_some_and(|volumes| {
+            cast_capsule_mesh_to(&volumes.mesh, pos, capsule, dir, max_toi, SKIN_DISTANCE).is_some()
+        })
+    }
+
     pub(crate) fn cast_ray(self, origin: Vec3, dir: Vec3, max_toi: f32) -> Option<CombinedCastHit> {
         let cast = |mesh| cast_ray_mesh(mesh, origin, dir, max_toi);
         let drawn = cast(&self.world.mesh).map(|hit| static_ray_hit(hit, CollisionSource::Static));
@@ -192,12 +239,9 @@ impl BodyWalls<'_> {
                     .then_some(OverlapSurface::Untextured)
             })
             .or_else(|| {
-                let volumes = self.volumes?;
-                (deepest_triangle(&volumes.mesh, &pose, &shape).is_some()
-                    || capsule_core(position, capsule)
-                        .iter()
-                        .any(|&point| volumes.solid.contains(point)))
-                .then_some(OverlapSurface::BlockingVolume)
+                self.volumes?
+                    .overlaps(position, capsule)
+                    .then_some(OverlapSurface::BlockingVolume)
             })?;
         Some(StaticOverlap { position, surface })
     }

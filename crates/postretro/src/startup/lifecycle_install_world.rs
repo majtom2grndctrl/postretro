@@ -124,6 +124,10 @@ impl App {
             .session
             .as_mut()
             .expect("session installed before level install");
+        session
+            .scripting
+            .spawn_context
+            .set_npc_volumes(self.collision_world.npc_volumes());
         let handles = WorldInstallHandles {
             world: self
                 .level

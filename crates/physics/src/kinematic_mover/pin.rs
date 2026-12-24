@@ -23,9 +23,7 @@ use crate::collision::moving::{
     MoverCollider, MoverPose, MoverPoseSource, cast_capsule_against_movers,
     deepest_mover_penetration, deepest_mover_push_penetration, point_inside_mover,
 };
-use crate::collision::{
-    CollisionCapsule, CollisionWorld, MAP_UNIT_METRES, MovingBody, SKIN_DISTANCE,
-};
+use crate::collision::{CollisionCapsule, CollisionWorld, MovingBody, SKIN_DISTANCE, map_position};
 use crate::movement::carry_ground_for;
 
 /// A body as the pin test reads it: a player pawn, a living agent or, for
@@ -619,7 +617,7 @@ pub(super) fn apply_yield(
         blocking_state.note_agent_yield(pin.entity, mover.mover_id);
     }
     if pins.iter().any(|pin| pin.rider) && blocking_state.claim_rider_yield_warning(entity) {
-        let map = Vec3::new(-position.z, -position.x, position.y) / MAP_UNIT_METRES;
+        let map = map_position(position);
         log::warn!(
             "[Mover] mover {} yielded to a rider pinned on its course at TrenchBroom ({:.0}, {:.0}, {:.0}); \
              give its riders standing headroom along the path, or author `crush`",

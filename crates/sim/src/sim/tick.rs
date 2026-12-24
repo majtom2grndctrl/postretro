@@ -490,7 +490,7 @@ where
         let mut registry = registry.borrow_mut();
         touch_system.run_authoritative_tick_with_capabilities(
             &mut registry,
-            collision_world,
+            &combined_collision,
             descriptors,
             &players,
             use_pressed,

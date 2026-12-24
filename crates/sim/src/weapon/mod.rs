@@ -31,6 +31,8 @@ use postretro_collision::EnvironmentView;
 pub mod activation_prediction;
 #[cfg(test)]
 mod attack_mode_tests;
+#[cfg(test)]
+mod blocking_volume_client_shot_tests;
 pub mod execution;
 #[cfg(test)]
 mod execution_tests;

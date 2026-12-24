@@ -14015,6 +14015,8 @@ mod decide;
 
 #[path = "awareness_tests.rs"]
 mod awareness;
+#[path = "blocking_volume_tests.rs"]
+mod blocking_volumes;
 #[path = "mover_sight_tests.rs"]
 mod mover_sight;
 

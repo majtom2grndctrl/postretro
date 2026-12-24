@@ -5,6 +5,9 @@ use glam::Vec3;
 use postretro_level_format::blocking_volumes::{BlockedBodies, BlockingVolumeRecord};
 use postretro_level_format::environment_volumes::{EnvironmentBrush, EnvironmentPlane};
 
+use super::CollisionWorld;
+use super::test_drawn::{BoxSpan, drawn_boxes};
+
 pub fn volume(blocks: BlockedBodies, brushes: Vec<EnvironmentBrush>) -> BlockingVolumeRecord {
     BlockingVolumeRecord { blocks, brushes }
 }
@@ -30,4 +33,19 @@ pub fn box_brush(min: Vec3, max: Vec3) -> EnvironmentBrush {
             plane(Vec3::NEG_Z, -min.z),
         ],
     }
+}
+
+/// One world per kind of volume, each with that volume filling `span` beside
+/// the same `drawn` boxes. The control is [`drawn_boxes`] with `span` among them.
+pub fn volume_worlds(span: BoxSpan, drawn: &[BoxSpan]) -> [(BlockedBodies, CollisionWorld); 3] {
+    [
+        BlockedBodies::EVERYONE,
+        BlockedBodies::PLAYERS,
+        BlockedBodies::NPCS,
+    ]
+    .map(|blocks| {
+        let world = drawn_boxes(drawn)
+            .with_blocking_volumes_for_test(&[volume_box(blocks, span.0, span.1)]);
+        (blocks, world)
+    })
 }

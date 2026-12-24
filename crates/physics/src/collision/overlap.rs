@@ -46,13 +46,17 @@ pub enum OverlapSurface {
 }
 
 impl StaticOverlap {
-    /// [`Self::position`] in TrenchBroom map units: engine `(x, y, z)` is map
-    /// `(-z, -x, y)` over [`MAP_UNIT_METRES`], inverting the compiler's axis
-    /// swizzle.
+    /// [`Self::position`] in TrenchBroom map units.
     pub fn map_position(&self) -> Vec3 {
-        let p = self.position;
-        Vec3::new(-p.z, -p.x, p.y) / MAP_UNIT_METRES
+        map_position(self.position)
     }
+}
+
+/// An engine position in TrenchBroom map units: engine `(x, y, z)` is map
+/// `(-z, -x, y)` over [`MAP_UNIT_METRES`], inverting the compiler's axis
+/// swizzle.
+pub fn map_position(engine: Vec3) -> Vec3 {
+    Vec3::new(-engine.z, -engine.x, engine.y) / MAP_UNIT_METRES
 }
 
 /// Texture per collision triangle, from the level's BVH leaves (each face has

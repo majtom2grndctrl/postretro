@@ -9,6 +9,7 @@
 use std::ffi::OsString;
 
 mod blocked;
+mod carried_lights;
 mod dialect;
 mod document;
 #[cfg(test)]

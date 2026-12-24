@@ -1,0 +1,377 @@
+// Game: Postretro
+// Format: Valve
+// entity 0
+{
+"mapversion" "220"
+"classname" "worldspawn"
+// brush 0
+{
+( -16 -16 -16 ) ( -16 -15 -16 ) ( -16 -16 -15 ) concrete/wall [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( -16 -16 -16 ) ( -16 -16 -15 ) ( -15 -16 -16 ) concrete/wall [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( -16 -16 -16 ) ( -15 -16 -16 ) ( -16 -15 -16 ) concrete/wall [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 1040 272 0 ) ( 1040 273 0 ) ( 1041 272 0 ) concrete/wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 1040 272 0 ) ( 1041 272 0 ) ( 1040 272 1 ) concrete/wall [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 1040 272 0 ) ( 1040 272 1 ) ( 1040 273 0 ) concrete/wall [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+// brush 1
+{
+( -16 -16 256 ) ( -16 -15 256 ) ( -16 -16 257 ) concrete/wall [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( -16 -16 256 ) ( -16 -16 257 ) ( -15 -16 256 ) concrete/wall [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( -16 -16 256 ) ( -15 -16 256 ) ( -16 -15 256 ) concrete/wall [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 1040 272 272 ) ( 1040 273 272 ) ( 1041 272 272 ) concrete/wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 1040 272 272 ) ( 1041 272 272 ) ( 1040 272 273 ) concrete/wall [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 1040 272 272 ) ( 1040 272 273 ) ( 1040 273 272 ) concrete/wall [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+// brush 2
+{
+( -16 -16 0 ) ( -16 -15 0 ) ( -16 -16 1 ) concrete/wall [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( -16 -16 0 ) ( -16 -16 1 ) ( -15 -16 0 ) concrete/wall [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( -16 -16 0 ) ( -15 -16 0 ) ( -16 -15 0 ) concrete/wall [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 0 272 256 ) ( 0 273 256 ) ( 1 272 256 ) concrete/wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 0 272 256 ) ( 1 272 256 ) ( 0 272 257 ) concrete/wall [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 0 272 256 ) ( 0 272 257 ) ( 0 273 256 ) concrete/wall [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+// brush 3
+{
+( 1024 -16 0 ) ( 1024 -15 0 ) ( 1024 -16 1 ) concrete/wall [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 1024 -16 0 ) ( 1024 -16 1 ) ( 1025 -16 0 ) concrete/wall [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 1024 -16 0 ) ( 1025 -16 0 ) ( 1024 -15 0 ) concrete/wall [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 1040 272 256 ) ( 1040 273 256 ) ( 1041 272 256 ) concrete/wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 1040 272 256 ) ( 1041 272 256 ) ( 1040 272 257 ) concrete/wall [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 1040 272 256 ) ( 1040 272 257 ) ( 1040 273 256 ) concrete/wall [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+// brush 4
+{
+( 0 -16 0 ) ( 0 -15 0 ) ( 0 -16 1 ) concrete/wall [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 0 -16 0 ) ( 0 -16 1 ) ( 1 -16 0 ) concrete/wall [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 0 -16 0 ) ( 1 -16 0 ) ( 0 -15 0 ) concrete/wall [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 1024 0 256 ) ( 1024 1 256 ) ( 1025 0 256 ) concrete/wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 1024 0 256 ) ( 1025 0 256 ) ( 1024 0 257 ) concrete/wall [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 1024 0 256 ) ( 1024 0 257 ) ( 1024 1 256 ) concrete/wall [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+// brush 5
+{
+( 0 256 0 ) ( 0 257 0 ) ( 0 256 1 ) concrete/wall [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 0 256 0 ) ( 0 256 1 ) ( 1 256 0 ) concrete/wall [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 0 256 0 ) ( 1 256 0 ) ( 0 257 0 ) concrete/wall [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 1024 272 256 ) ( 1024 273 256 ) ( 1025 272 256 ) concrete/wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 1024 272 256 ) ( 1025 272 256 ) ( 1024 272 257 ) concrete/wall [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 1024 272 256 ) ( 1024 272 257 ) ( 1024 273 256 ) concrete/wall [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}
+// entity 1
+{
+"classname" "player_spawn"
+"origin" "64 128 8"
+}
+// entity 2
+{
+"classname" "kinematic_waypoint"
+"origin" "512 128 32"
+"name" "stop"
+"next" "end"
+}
+// entity 3
+{
+"classname" "kinematic_waypoint"
+"origin" "512 128 48"
+"name" "end"
+}
+// entity 4
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" "set 1"
+"_tb_id" "1"
+}
+// entity 5
+{
+"classname" "light_dynamic"
+"origin" "230 128 102"
+"_color" "255 255 255"
+"_falloff_range" "96"
+"_tb_group" "1"
+}
+// entity 6
+{
+"classname" "light_dynamic_spot"
+"origin" "232 128 104"
+"_color" "255 255 255"
+"_falloff_range" "96"
+"angles" "-90 0 0"
+"_cone" "20"
+"_cone2" "30"
+"_tb_group" "1"
+}
+// entity 7
+{
+"classname" "kinematic_mover"
+"path" "stop"
+"name" "left"
+"_tb_group" "1"
+// brush 0
+{
+( 170 32 32 ) ( 170 33 32 ) ( 170 32 33 ) concrete/wall [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 170 32 32 ) ( 170 32 33 ) ( 171 32 32 ) concrete/wall [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 170 32 32 ) ( 171 32 32 ) ( 170 33 32 ) concrete/wall [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 202 64 64 ) ( 202 65 64 ) ( 203 64 64 ) concrete/wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 202 64 64 ) ( 203 64 64 ) ( 202 64 65 ) concrete/wall [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 202 64 64 ) ( 202 64 65 ) ( 202 65 64 ) concrete/wall [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}
+// entity 8
+{
+"classname" "light_dynamic"
+"origin" "234 128 106"
+"_color" "255 255 255"
+"_falloff_range" "96"
+"carrier" "right"
+"_tb_group" "1"
+}
+// entity 9
+{
+"classname" "light"
+"origin" "236 128 108"
+"_color" "255 255 255"
+"_falloff_range" "96"
+"_tb_group" "1"
+}
+// entity 10
+{
+"classname" "light_dynamic"
+"origin" "238 128 110"
+"_color" "255 255 255"
+"_falloff_range" "96"
+"_bake_only" "1"
+"_tb_group" "1"
+}
+// entity 11
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" "set 2"
+"_tb_id" "2"
+}
+// entity 12
+{
+"classname" "light_dynamic"
+"origin" "240 128 112"
+"_color" "255 255 255"
+"_falloff_range" "96"
+"_tb_group" "2"
+}
+// entity 13
+{
+"classname" "kinematic_mover"
+"path" "stop"
+"_tb_group" "2"
+// brush 0
+{
+( 240 32 32 ) ( 240 33 32 ) ( 240 32 33 ) concrete/wall [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 240 32 32 ) ( 240 32 33 ) ( 241 32 32 ) concrete/wall [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 240 32 32 ) ( 241 32 32 ) ( 240 33 32 ) concrete/wall [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 272 64 64 ) ( 272 65 64 ) ( 273 64 64 ) concrete/wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 272 64 64 ) ( 273 64 64 ) ( 272 64 65 ) concrete/wall [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 272 64 64 ) ( 272 64 65 ) ( 272 65 64 ) concrete/wall [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}
+// entity 14
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" "set 3"
+"_tb_id" "3"
+}
+// entity 15
+{
+"classname" "light_dynamic"
+"origin" "242 128 114"
+"_color" "255 255 255"
+"_falloff_range" "96"
+"_tb_group" "3"
+}
+// entity 16
+{
+"classname" "kinematic_mover"
+"path" "stop"
+"name" "alone"
+"_tb_group" "3"
+// brush 0
+{
+( 310 32 32 ) ( 310 33 32 ) ( 310 32 33 ) concrete/wall [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 310 32 32 ) ( 310 32 33 ) ( 311 32 32 ) concrete/wall [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 310 32 32 ) ( 311 32 32 ) ( 310 33 32 ) concrete/wall [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 342 64 64 ) ( 342 65 64 ) ( 343 64 64 ) concrete/wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 342 64 64 ) ( 343 64 64 ) ( 342 64 65 ) concrete/wall [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 342 64 64 ) ( 342 64 65 ) ( 342 65 64 ) concrete/wall [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}
+// entity 17
+{
+"classname" "kinematic_mover"
+"path" "stop"
+"_tb_group" "3"
+// brush 0
+{
+( 380 32 32 ) ( 380 33 32 ) ( 380 32 33 ) concrete/wall [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 380 32 32 ) ( 380 32 33 ) ( 381 32 32 ) concrete/wall [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 380 32 32 ) ( 381 32 32 ) ( 380 33 32 ) concrete/wall [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 412 64 64 ) ( 412 65 64 ) ( 413 64 64 ) concrete/wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 412 64 64 ) ( 413 64 64 ) ( 412 64 65 ) concrete/wall [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 412 64 64 ) ( 412 64 65 ) ( 412 65 64 ) concrete/wall [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}
+// entity 18
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" "set 4"
+"_tb_id" "4"
+}
+// entity 19
+{
+"classname" "light_dynamic"
+"origin" "244 128 116"
+"_color" "255 255 255"
+"_falloff_range" "96"
+"_tb_group" "4"
+}
+// entity 20
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" "set 5"
+"_tb_id" "5"
+"_tb_group" "4"
+}
+// entity 21
+{
+"classname" "kinematic_mover"
+"path" "stop"
+"name" "deeper"
+"_tb_group" "5"
+// brush 0
+{
+( 450 32 32 ) ( 450 33 32 ) ( 450 32 33 ) concrete/wall [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 450 32 32 ) ( 450 32 33 ) ( 451 32 32 ) concrete/wall [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 450 32 32 ) ( 451 32 32 ) ( 450 33 32 ) concrete/wall [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 482 64 64 ) ( 482 65 64 ) ( 483 64 64 ) concrete/wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 482 64 64 ) ( 483 64 64 ) ( 482 64 65 ) concrete/wall [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 482 64 64 ) ( 482 64 65 ) ( 482 65 64 ) concrete/wall [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}
+// entity 22
+{
+"classname" "light_dynamic"
+"origin" "246 128 118"
+"_color" "255 255 255"
+"_falloff_range" "96"
+"_tb_group" "5"
+}
+// entity 23
+{
+"classname" "kinematic_mover"
+"path" "stop"
+"name" "right"
+// brush 0
+{
+( 520 32 32 ) ( 520 33 32 ) ( 520 32 33 ) concrete/wall [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 520 32 32 ) ( 520 32 33 ) ( 521 32 32 ) concrete/wall [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 520 32 32 ) ( 521 32 32 ) ( 520 33 32 ) concrete/wall [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 552 64 64 ) ( 552 65 64 ) ( 553 64 64 ) concrete/wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 552 64 64 ) ( 553 64 64 ) ( 552 64 65 ) concrete/wall [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 552 64 64 ) ( 552 64 65 ) ( 552 65 64 ) concrete/wall [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}
+// entity 24
+{
+"classname" "light_dynamic"
+"origin" "248 128 120"
+"_color" "255 255 255"
+"_falloff_range" "96"
+"carrier" " right "
+}
+// entity 25
+{
+"classname" "light_dynamic"
+"origin" "250 128 122"
+"_color" "255 255 255"
+"_falloff_range" "96"
+}
+// entity 26
+{
+"classname" "kinematic_mover"
+"path" "stop"
+"name" "twice"
+// brush 0
+{
+( 590 32 32 ) ( 590 33 32 ) ( 590 32 33 ) concrete/wall [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 590 32 32 ) ( 590 32 33 ) ( 591 32 32 ) concrete/wall [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 590 32 32 ) ( 591 32 32 ) ( 590 33 32 ) concrete/wall [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 622 64 64 ) ( 622 65 64 ) ( 623 64 64 ) concrete/wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 622 64 64 ) ( 623 64 64 ) ( 622 64 65 ) concrete/wall [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 622 64 64 ) ( 622 64 65 ) ( 622 65 64 ) concrete/wall [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}
+// entity 27
+{
+"classname" "kinematic_mover"
+"path" "stop"
+"name" "twice"
+// brush 0
+{
+( 660 32 32 ) ( 660 33 32 ) ( 660 32 33 ) concrete/wall [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 660 32 32 ) ( 660 32 33 ) ( 661 32 32 ) concrete/wall [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 660 32 32 ) ( 661 32 32 ) ( 660 33 32 ) concrete/wall [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 692 64 64 ) ( 692 65 64 ) ( 693 64 64 ) concrete/wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 692 64 64 ) ( 693 64 64 ) ( 692 64 65 ) concrete/wall [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 692 64 64 ) ( 692 64 65 ) ( 692 65 64 ) concrete/wall [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}
+// entity 28
+{
+"classname" "light_dynamic"
+"origin" "252 128 124"
+"_color" "255 255 255"
+"_falloff_range" "96"
+"carrier" "twice"
+}
+// entity 29
+{
+"classname" "light_dynamic"
+"origin" "254 128 126"
+"_color" "255 255 255"
+"_falloff_range" "96"
+"carrier" "nobody"
+}
+// entity 30
+{
+"classname" "func_group"
+"_tb_type" "_tb_group"
+"_tb_name" "set 6"
+"_tb_id" "6"
+}
+// entity 31
+{
+"classname" "light_dynamic"
+"origin" "256 128 128"
+"_color" "255 255 255"
+"_falloff_range" "96"
+"_tb_group" "6"
+}
+// entity 32
+{
+"classname" "kinematic_mover"
+"path" "stop"
+"name" "twice"
+"_tb_group" "6"
+// brush 0
+{
+( 730 32 32 ) ( 730 33 32 ) ( 730 32 33 ) concrete/wall [ 0 -1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 730 32 32 ) ( 730 32 33 ) ( 731 32 32 ) concrete/wall [ 1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 730 32 32 ) ( 731 32 32 ) ( 730 33 32 ) concrete/wall [ -1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 762 64 64 ) ( 762 65 64 ) ( 763 64 64 ) concrete/wall [ 1 0 0 0 ] [ 0 -1 0 0 ] 0 1 1
+( 762 64 64 ) ( 763 64 64 ) ( 762 64 65 ) concrete/wall [ -1 0 0 0 ] [ 0 0 -1 0 ] 0 1 1
+( 762 64 64 ) ( 762 64 65 ) ( 762 65 64 ) concrete/wall [ 0 1 0 0 ] [ 0 0 -1 0 ] 0 1 1
+}
+}

@@ -4,7 +4,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::face::FaceReport;
 use super::linked::Links;
@@ -42,6 +42,8 @@ pub(in crate::map::verbs) struct Session<'a> {
     /// Each brush a cut made and each object `clone` added, with its
     /// source's descriptor as read.
     pub(super) pieces: Vec<(NodeId, String)>,
+    /// The object as read each entity and brush a run added is a copy of.
+    pub(super) copied: HashMap<NodeId, ObjectId>,
     /// A face verb's faces changed, counted for the report.
     pub(super) face_report: Option<FaceReport>,
 }
@@ -66,6 +68,7 @@ impl<'a> Session<'a> {
             resolve: args.value("--resolve").map(str::to_string),
             lock_tested: HashSet::new(),
             pieces: Vec::new(),
+            copied: HashMap::new(),
             face_report: None,
         }
     }

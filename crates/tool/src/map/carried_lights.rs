@@ -1,0 +1,131 @@
+//! Which `kinematic_mover` each light rides, by the compiler's rule: the one
+//! its `carrier` names, else the one mover directly in its own group. Either
+//! is then found by name in the whole map, where a repeated name finds none.
+//! `tests/map_carried_lights.rs` holds this against a compiled level.
+//!
+//! See: context/lib/build_pipeline.md §Edit verbs
+
+use std::collections::HashMap;
+
+use postretro_level_compiler::format::quake_map::light::{is_light_classname, translate_light};
+
+use super::document::Entity;
+use super::edit::ops::parse_vector;
+use super::view::{Container, View};
+
+const MOVER_CLASS: &str = "kinematic_mover";
+
+/// The mover a light rides, by its entity's view index.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Ride {
+    pub(crate) mover: usize,
+    /// Whether the light's own `carrier` names it, or its group holds it.
+    pub(crate) by_carrier: bool,
+}
+
+/// Why a light rides nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Unbound {
+    /// A baked or bake-only light, or one the compiler refuses.
+    NotDynamic,
+    /// No `carrier`, and no mover in its group, if it is in one.
+    NoMover,
+    /// The one mover in its group has no name to find it by.
+    Nameless(usize),
+    /// Its group holds several movers.
+    Several(Vec<usize>),
+    /// No mover has the name its `carrier` gives.
+    Missing(String),
+    /// Several movers have the name.
+    SameName(String, Vec<usize>),
+}
+
+/// Each light of the map, by view index in file order, and what it rides.
+pub(crate) fn carried_lights(view: &View<'_>) -> Vec<(usize, Result<Ride, Unbound>)> {
+    let name = |mover: usize| view.entity(mover).property("name").unwrap_or("").trim();
+    // A mover without brushes is none to the compiler.
+    let movers: Vec<usize> = (0..view.entities.len())
+        .filter(|&entity| {
+            view.entity(entity).classname() == MOVER_CLASS
+                && view.entities[entity].is_brush_entity()
+        })
+        .collect();
+    let mut by_name: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut by_group: HashMap<usize, Vec<usize>> = HashMap::new();
+    for &mover in &movers {
+        by_name.entry(name(mover)).or_default().push(mover);
+        if let Container::Group(group) = view.entities[mover].container {
+            by_group.entry(group).or_default().push(mover);
+        }
+    }
+    let ride = |light: usize| {
+        let Some(carrier) = dynamic_carrier(view.entity(light)) else {
+            return Err(Unbound::NotDynamic);
+        };
+        let by_carrier = !carrier.is_empty();
+        let wanted = if by_carrier {
+            carrier.as_str()
+        } else {
+            let beside = match view.entities[light].container {
+                Container::Group(group) => by_group.get(&group).map_or(&[][..], Vec::as_slice),
+                Container::Layer(_) => &[],
+            };
+            match beside {
+                [] => return Err(Unbound::NoMover),
+                [mover] if name(*mover).is_empty() => return Err(Unbound::Nameless(*mover)),
+                [mover] => name(*mover),
+                movers => return Err(Unbound::Several(movers.to_vec())),
+            }
+        };
+        match by_name.get(wanted).map_or(&[][..], Vec::as_slice) {
+            [] => Err(Unbound::Missing(wanted.to_string())),
+            [mover] => Ok(Ride {
+                mover: *mover,
+                by_carrier,
+            }),
+            movers => Err(Unbound::SameName(wanted.to_string(), movers.to_vec())),
+        }
+    };
+    (0..view.entities.len())
+        .filter(|&entity| is_light_classname(view.entity(entity).classname()))
+        .map(|light| (light, ride(light)))
+        .collect()
+}
+
+/// The `carrier` of a light the compiler lets ride, empty when it names
+/// none; `None` for one that cannot.
+fn dynamic_carrier(light: &Entity) -> Option<String> {
+    let keys: HashMap<String, String> = light.properties.iter().cloned().collect();
+    let origin = light.property("origin").and_then(parse_vector)?;
+    let translated = translate_light(&keys, origin, light.classname()).ok()?;
+    (translated.is_dynamic && !translated.bake_only).then_some(translated.carrier)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::map::test_maps::parse;
+
+    /// The table `tests/map_carried_lights.rs` holds a compiled level
+    /// against.
+    #[test]
+    fn carried_lights_match_the_table_the_compiler_is_held_to() {
+        let document = parse(include_str!("../../tests/fixtures/map/carried-lights.map"));
+        let view = View::of(&document);
+        let movers: Vec<usize> = (0..view.entities.len())
+            .filter(|&entity| view.entity(entity).classname() == MOVER_CLASS)
+            .collect();
+        let mut table = String::new();
+        for (light, ride) in carried_lights(&view) {
+            let origin = view.entity(light).property("origin").expect("an origin");
+            let rides = ride.map_or("-".to_string(), |ride| {
+                let place = movers.iter().position(|&mover| mover == ride.mover);
+                place.expect("a mover").to_string()
+            });
+            table.push_str(&format!("{origin}\t{rides}\n"));
+        }
+        let expected = include_str!("../../tests/fixtures/map/carried-lights.tsv");
+        let rows: Vec<&str> = expected.lines().filter(|l| !l.starts_with('#')).collect();
+        assert_eq!(table.lines().collect::<Vec<_>>(), rows);
+    }
+}

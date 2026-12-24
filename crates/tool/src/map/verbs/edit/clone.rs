@@ -122,6 +122,8 @@ pub(super) fn clone(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         let source = session.index.descriptor(source);
         session.pieces.push((node, source.to_string()));
     }
+    let copies = copier.copies.iter();
+    session.copied = copies.map(|(&node, copy)| (node, copy.source)).collect();
     session.finish(seams)
 }
 

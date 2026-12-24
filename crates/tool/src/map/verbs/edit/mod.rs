@@ -77,6 +77,9 @@ mod reshape;
 mod retexture;
 #[cfg(test)]
 mod retexture_tests;
+mod rides;
+#[cfg(test)]
+mod rides_tests;
 mod rigid;
 #[cfg(test)]
 mod selection_tests;

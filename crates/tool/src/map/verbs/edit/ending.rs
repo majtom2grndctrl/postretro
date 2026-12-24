@@ -11,7 +11,7 @@ use std::path::Path;
 
 use super::session::Session;
 use super::written::written_objects;
-use super::{Seams, light, new_face_report, refs, refused};
+use super::{Seams, light, new_face_report, refs, refused, rides};
 use crate::map::blocked::Blocked;
 use crate::map::document::NodeId;
 use crate::map::edit::{report, uv};
@@ -219,6 +219,7 @@ impl Session<'_> {
             notes,
             common,
             pieces,
+            copied,
             face_report,
             ..
         } = self;
@@ -264,6 +265,7 @@ impl Session<'_> {
             Refusal::failure(Some(file.to_string()), Failure::Refused(message))
         })?;
         let after = Index::build(&finished.doc);
+        notes.notes.extend(rides::changes(index, &after, &copied));
         let sizes = TextureSizes::for_map(Path::new(file));
         let mut entries = report::entries(
             index,

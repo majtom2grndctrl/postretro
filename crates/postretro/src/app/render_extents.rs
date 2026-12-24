@@ -58,8 +58,9 @@ mod tests {
     #[test]
     fn gameplay_frame_commits_extents_after_option_writes_and_before_the_camera() {
         // The gameplay frame is the free fn `frame_loop::redraw`, its stage
-        // functions (`app`, not `self`) and the scene presentation step; the frontend's own option writes and
-        // commit stay in `run_frontend_ui_logic` in main.rs.
+        // functions (`app`, not `self`) and the scene presentation step; the
+        // frontend's own option writes and commit stay in
+        // `run_frontend_ui_logic` in main.rs.
         let redraw = crate::frame_loop::source::redraw_in_execution_order();
         let options = position(
             &redraw,
@@ -138,6 +139,29 @@ mod tests {
             body.matches("self.poll_staged_manifest_results();").count(),
             1
         );
+    }
+
+    // Regression: both frame paths skipped the drain while no command was queued,
+    // which stranded slider writes until some other command ran. A frame-order scan
+    // of both paths, so it sits with the others and shares their ranges.
+    #[test]
+    fn neither_frame_path_gates_the_command_drain_on_its_queue() {
+        let redraw = crate::frame_loop::source::redraw_in_execution_order();
+        let (start, end) = frontend_logic_range();
+        for (path, body, drains) in [
+            ("gameplay", redraw.as_str(), 2),
+            ("frontend", &MAIN[start..end], 1),
+        ] {
+            assert_eq!(
+                body.matches("dispatch_system_commands();").count(),
+                drains,
+                "{path} frame drains"
+            );
+            assert!(
+                !body.contains("system_commands.is_empty"),
+                "{path} frame checks the queue, not the drain"
+            );
+        }
     }
 
     // P1, P3–P5: window events only record; nothing rebuilds inside a handler.

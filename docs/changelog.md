@@ -212,6 +212,11 @@ someone holding the previous version's bundle takes.
   particles, dynamic lights, fog, ghosts and animated characters. Such a run
   needs a GPU; one without the section still needs none. See "Captures" in
   `docs/agent-runs.md`.
+- The mouse sets sliders. Press anywhere on a `Slider`'s track with the left
+  button, or hold and drag, in your menus and the engine's own, with nothing to
+  author. Mouse, keyboard and gamepad now land on the same values, `min` plus
+  whole steps, so a value off that grid moves onto it at the next step. See
+  `slider` in `docs/scripting-reference.md`.
 
 ### Changed
 
@@ -299,6 +304,12 @@ someone holding the previous version's bundle takes.
 - `postretro dist` ships the levels named in a file your `start-script.luau`
   requires. Before, only paths written in the start script itself counted, and
   the others were left out with no error.
+- An arrow key or gamepad step on a slider shows at once. Before, in a menu with
+  nothing else going on, the value, readout and thumb stayed put until something
+  else in the menu changed.
+- Every menu runs clicks and nav presses in the order they arrive, and each acts
+  on the button it landed on. A button that opens or closes a menu ends that
+  frame's input, so a second quick press can't fire on the menu being left.
 - A weapon whose raise was cut short by a switch or a drop no longer keeps the
   rest of that raise as fire cooldown. Before, it could not fire for that long
   the next time it was raised.

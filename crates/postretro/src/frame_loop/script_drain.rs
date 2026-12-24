@@ -164,9 +164,7 @@ pub(super) fn drain_events(
     // NOTE: a SECOND drain runs later this frame, after the state
     // crossings fire (see `settle_slots`), so
     // crossing-enqueued commands land this frame, not the next.
-    if !script_ctx.system_commands.is_empty() {
-        app.dispatch_system_commands();
-    }
+    app.dispatch_system_commands();
 }
 
 /// Writes the engine-owned slots, detects this frame's state crossings and
@@ -255,9 +253,7 @@ pub(super) fn settle_slots(
     // have already landed, so a crossing fires on the SAME frame its
     // authoritative value arrives, never a frame late.
     let _crossings = frame_order::run_crossing_stage(app, engine_frame, applied);
-    if !script_ctx.system_commands.is_empty() {
-        app.dispatch_system_commands();
-    }
+    app.dispatch_system_commands();
     // Every script level verb this frame has run: a seam activated this
     // frame requests its level change only if none did.
     app.pick_seam_level_request();

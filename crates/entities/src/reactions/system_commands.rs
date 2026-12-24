@@ -527,6 +527,14 @@ impl SystemCommandQueue {
     pub fn is_empty(&self) -> bool {
         self.commands.borrow().is_empty()
     }
+
+    /// Whether a queued command will replace the active UI tree when it drains.
+    pub fn will_leave_active_tree(&self) -> bool {
+        self.commands
+            .borrow()
+            .iter()
+            .any(|(_, command)| command.leaves_active_tree())
+    }
 }
 
 impl std::fmt::Debug for SystemCommandQueue {
@@ -790,6 +798,45 @@ impl SystemReactionCommand {
             | Self::Vignette { audience, .. }
             | Self::ScreenShake { audience, .. } => *audience = None,
             _ => {}
+        }
+    }
+
+    /// Whether draining this command replaces the active UI tree: a menu push or
+    /// pop, or a level change or leave that takes the menu with it. Hosting,
+    /// joining and ending a session leave the menu up. Exhaustive, so a new
+    /// command fails to build until it is classified.
+    const fn leaves_active_tree(&self) -> bool {
+        match self {
+            Self::PushTree { .. }
+            | Self::PopTree
+            | Self::LoadLevel { .. }
+            | Self::RestartLevel { .. }
+            | Self::ReturnToFrontend { .. }
+            | Self::LeaveSession { .. }
+            | Self::ContinueRun { .. }
+            | Self::NewRun { .. } => true,
+            Self::PlaySound { .. }
+            | Self::Rumble { .. }
+            | Self::FlashScreen { .. }
+            | Self::Vignette { .. }
+            | Self::ScreenShake { .. }
+            | Self::EndSession { .. }
+            | Self::HostSession { .. }
+            | Self::JoinSession { .. }
+            | Self::DeleteRun { .. }
+            | Self::SelectCharacter { .. }
+            | Self::CreateCharacter { .. }
+            | Self::DeleteCharacter { .. }
+            | Self::Checkpoint { .. }
+            | Self::SetState { .. }
+            | Self::SetSentiment { .. }
+            | Self::AdjustSentiment { .. }
+            | Self::SetFriendlyFire { .. }
+            | Self::SetGhostAudio(..)
+            | Self::CellWrite { .. }
+            | Self::AppendText { .. }
+            | Self::BackspaceText { .. }
+            | Self::ClearText { .. } => false,
         }
     }
 

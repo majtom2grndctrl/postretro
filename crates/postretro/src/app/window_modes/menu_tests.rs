@@ -17,7 +17,7 @@ use std::time::Instant;
 
 const DEVICE: [u32; 2] = [1280, 720];
 
-fn install_shipped_menu(app: &mut App) {
+pub(in crate::app) fn install_shipped_menu(app: &mut App) {
     let source =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/dev/scripts/frontend-menu.ts");
     let dir = tempfile::tempdir().unwrap();
@@ -130,7 +130,7 @@ fn update_options(app: &mut App, backend: &mut FakeBackend, dt: f32, now: Instan
 
 /// Snapshot the session's real slots and local cells, evaluate the visible
 /// shipped tree, and export the focus rectangles consumed by activation.
-fn draw_data(app: &mut App) -> UiDrawData {
+pub(in crate::app) fn draw_data(app: &mut App) -> UiDrawData {
     let session = app.session.as_mut().unwrap();
     let snapshot = App::build_ui_read_snapshot(
         &session.modal_stack,

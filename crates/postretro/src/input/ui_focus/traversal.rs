@@ -127,6 +127,11 @@ pub(super) fn center(rect: [f32; 4]) -> (f32, f32) {
 /// A stop with a scroll `clip` is hit only inside that clip, so a fully
 /// clipped stop is not clickable (nav still reaches it and scrolls it in).
 pub(super) fn hit_test_topmost(rects: &FocusRectList, pos: PointerPos) -> Option<&str> {
+    hit_topmost(rects, pos).map(|r| r.id.as_str())
+}
+
+/// The stop `hit_test_topmost` names.
+pub(super) fn hit_topmost(rects: &FocusRectList, pos: PointerPos) -> Option<&FocusRect> {
     let px = pos.x as f32;
     let py = pos.y as f32;
     rects
@@ -140,7 +145,6 @@ pub(super) fn hit_test_topmost(rects: &FocusRectList, pos: PointerPos) -> Option
                 && r.clip.is_none_or(|clip| contains(clip, px, py))
         })
         .max_by_key(|r| r.z)
-        .map(|r| r.id.as_str())
 }
 
 /// Whether a device-pixel rect `[x, y, w, h]` contains the point `(px, py)`.

@@ -3,7 +3,7 @@
 
 mod backend;
 #[cfg(test)]
-mod menu_tests;
+pub(in crate::app) mod menu_tests;
 mod picker;
 mod policy;
 #[cfg(test)]

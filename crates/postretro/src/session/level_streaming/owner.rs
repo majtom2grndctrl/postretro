@@ -46,6 +46,10 @@ pub(crate) struct SessionStreaming {
     /// Who set the override: the launch seed or a lever.
     #[cfg(any(test, feature = "dev-tools"))]
     pub(super) play_drain_cap_source: PlayDrainCapSource,
+    /// The latest step's time in the first half of a load beside the running
+    /// level: its demand and its offers, which run among the running load's.
+    #[cfg(test)]
+    beside_begin: std::time::Duration,
 }
 
 impl SessionStreaming {
@@ -202,6 +206,10 @@ impl SessionStreaming {
         loads: impl Iterator<Item = LoadFrame<'f>> + Clone,
     ) -> Result<PreparedDrains> {
         self.drain.begin();
+        #[cfg(test)]
+        {
+            self.beside_begin = Default::default();
+        }
         for load in loads.clone() {
             anyhow::ensure!(
                 self.load(load.set).is_some(),
@@ -222,6 +230,8 @@ impl SessionStreaming {
             let Some(load) = loads.clone().find(|load| load.set == level.set()) else {
                 continue;
             };
+            #[cfg(test)]
+            let started = std::time::Instant::now();
             level.open_reads(&mut self.io)?;
             *begun = Some(level.begin_drains(
                 &load,
@@ -230,6 +240,10 @@ impl SessionStreaming {
                 cpu,
                 &mut self.drain.offers(rank),
             )?);
+            #[cfg(test)]
+            if rank == LoadRank::Beside {
+                self.beside_begin = started.elapsed();
+            }
         }
         let settles_alone = alone && loads.clone().any(|load| load.settling);
         self.admit_offered(settles_alone)?;
@@ -268,6 +282,11 @@ impl SessionStreaming {
     #[cfg(test)]
     pub(crate) fn shared_drain(&self) -> &SharedDrain {
         &self.drain
+    }
+
+    #[cfg(test)]
+    pub(crate) fn beside_begin(&self) -> std::time::Duration {
+        self.beside_begin
     }
 
     #[cfg(test)]

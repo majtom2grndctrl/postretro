@@ -120,7 +120,7 @@ Tasks run in order on the feature branch, one commit or more each, with this fil
 | 11 | In two commits: (a) checks and streaming state at bundle-ready in both orders, still committing that frame; (b) the hold. Pre-commit hold for every entry: checks at bundle-ready, settle, then the commit edge on a frame that ticks nothing and draws. `BootState::Settling` retires. Cancel routes, bar, timeout, entry log, Line C, telemetry, playback | builder; the executor owns the frame-loop seam | 5–10 | (a) done: each bundle is checked once, on the frame it is ready, and streams from then on into its own set, in both orders; a cancel or a GPU error before the commit releases both. Engine 3623 passed, renderer 1988, headless identity 2, pictures 73/73. An intermittent ledger test from Task 7 fixed (0 of 80 runs fail). (b) done: a checked bundle holds in Loading, settles its presented pose into its own set, and commits on the redraw after the decision, which ticks nothing and draws. `BootState::Settling`, the reveal edge and the compose-only frame are gone. Engine 3647 passed, renderer 1988, headless identity 2, pictures 73/73. Until Task 12 a client starts its load at its host's commit |
 | 12 | Net half of identity at the host's bundle-ready: relevel, parity and hints once each; admission between bundle-ready and commit; hints that move a client's held pose; cancel clears seats | builder | 9, 11 | done: a host behind its loading screen names the level once, on the frame its checks pass: relevel, parity and each seat's hint. The commit hints only a pose that moved; a cancel withdraws the name and frees the reserved starts. `lifecycle_level_name_tests` (P15, P44, P88 and the cancel routes), `spawn_pose_handoff_tests`. Engine 3709 passed, netcode 1499, net 401, sim 2543, renderer 1988, headless identity 2, pictures 73/73. A client already loading a level its host then cancels goes on until the next relevel |
 | 13 | Row sweep: every row above has its named test, and each pin its own case | builder that wrote none of 11 or 12 | 12 | done: every closing clause has a named test, and all but three source pins were shown to fail under a break in production code. Nine tests added, two folded into others. They close six gaps: a hint's settle set and timeout, a held frame's mirror-only rooms, a request queued after the deciding drain, the splash clear, first-frame lightmap and probe misses, and a `levelLoad` write no peer can take. No production bug found. Tick order and drain order are read from source, since `redraw` needs an event loop. Engine 3716 passed, netcode 1499, net 401, sim 2543, renderer 1988, headless identity 2, pictures 73/73; dev-map oracles pass on 19 maps |
-| 14 | Same pictures against the baseline. Load, settle and first-frame times on five maps, the starting engine and the new one interleaved in one sitting; needs the screen unlocked and the Mac idle, so ask first. The commit frame's CPU time and compose cost; frame time while B streams beside A, offscreen | measurement agent | 13 | method tried on the starting engine (below) |
+| 14 | Same pictures against the baseline. Load, settle and first-frame times on five maps, the starting engine and the new one interleaved in one sitting; needs the screen unlocked and the Mac idle, so ask first. The commit frame's CPU time and compose cost; frame time while B streams beside A, offscreen | measurement agent | 13 | done: 73 of 73 pictures match on every task's tree and on the merged one; timings below, `main` at f27501c62 against this branch merged to it. The level scripts did change since the baseline, but on `main`; the picture tree is frozen, so the comparison holds |
 | 15 | `/preflight`, then the review panel and fix loop | executor | 14 | |
 
 **Starting engine's load times** (Mac 5300M, release, 5 runs a map after one warm-up, median and range in ms, from line C). The commit frame resolves a 10 ms change on every map; the total resolves 50 ms on all but the two stress warrens, which need more runs.
@@ -132,6 +132,50 @@ Tasks run in order on the feature branch, one commit or more each, with this fil
 | stress-warren-mini-glossy | 1742 (1692–1838) | 26 (24–28) | 505 (441–608) | 614 |
 | seam-pair-a | 453 (445–474) | 30 (30–32) | 70 (54–87) | 159 |
 | movement-feel | 777 (754–798) | 17 (16–18) | 300 (285–316) | 390 |
+
+**Old engine against new** (Task 14; same Mac, release, windowed, engines alternating, medians in ms; 7 runs an engine, 15 on the stress warrens). "Longest pause" is the longest single frame of the entry: the new engine commits and first draws in one redraw, the old one did not.
+
+| Map | Load total | Bundle ready to first frame | Longest pause |
+|---|---|---|---|
+| campaign-test | 955 → 936, not resolved | 400 → 375, not resolved | 99 → 109 |
+| seam-pair-a | 442 → 422 | 190 → 161 | 91 → 93, not resolved |
+| movement-feel | 794 → 768, not resolved | 408 → 403, not resolved | 91 → 79 |
+| stress-warren-hallway-inspection | 1956 → 1927, not resolved | 413 → 390 | 89 → 113 |
+| stress-warren-mini-glossy | 1772 → 1709 | 657 → 584 | 108 → 114 |
+
+The commit's own work is unchanged (16 to 39 ms, within 2 ms of the old). No entry timed out on either engine. The first compose now falls on the commit frame, which lengthens that frame where the settle set is large.
+
+**First compose, on the frame that first draws the level** (`first_compose_cost`; offscreen, 1280×720, real spawn view, medians; submit-to-done time, since this adapter reports no pass timing).
+
+| Map | Rows a pass | Commit frame GPU | Steady frame GPU | Of the excess, compose |
+|---|---|---|---|---|
+| campaign-test | 1,476 | 57.8 ms | 13.3 ms | about 12 ms |
+| stress-warren-hallway-inspection | 2,560–3,320 | 66.3 ms | 12.6 ms | about 35 ms |
+| stress-warren-mini-glossy | 5,085 | 95.9 ms | 14.2 ms | about 53 ms |
+
+Compose costs about 4 µs a row over all passes. The rest of the excess is other first-draw work, not separated.
+
+**A load beside a running level** (`frame_cost_beside_a_load`; offscreen, paced at 60 Hz, 10 runs). It has no simulation, scripts, meshes or surface, and each frame waits for its own GPU work. Milliseconds, p50 / p95 / max.
+
+| Running, then beside | Phase | CPU | GPU |
+|---|---|---|---|
+| campaign-test, mini-glossy | alone | 2.9 / 3.7 / 5.8 | 13.2 / 14.7 / 20.6 |
+| | stages | 2.1 / 2.8 / 5.5 | 12.9 / 17.0 / 51.2 |
+| | settling | 4.6 / 5.9 / 7.7 | 13.5 / 18.6 / 21.4 |
+| | held, settled | 4.4 / 5.1 / 7.1 | 14.7 / 18.5 / 21.6 |
+| | commit frame | 61.5, max 68.2 | 82.3, max 91.1 |
+| seam-pair-a, seam-pair-b | alone | 1.1 / 1.3 / 2.0 | 10.9 / 11.7 / 35.8 |
+| | stages | 1.0 / 2.5 / 3.5 | 10.6 / 13.5 / 13.9 |
+| | settling | 1.4 / 1.7 / 1.7 | 10.8 / 12.3 / 13.4 |
+| | held, settled | 1.3 / 1.5 / 2.0 | 11.0 / 11.5 / 26.2 |
+| | commit frame | 26.1, max 27.7 | 21.5, max 29.8 |
+
+Mini-glossy settles beside campaign-test in 2.2 s over 114 frames; seam-pair-b in 61 ms over 4. The running level drew no SH or lightmap miss on any frame; probe misses were not counted.
+
+**What this leaves for later checkpoints:**
+- An uncapped swap takes 47 ms on the seam pair and 144 ms on the campaign pair, CPU and GPU added, against 16.7. Capping the stage list alone cannot reach that: the first compose and other first-draw work are GPU time on the same frame (checkpoints 3 and 4).
+- A held, settled level still costs 1.3 ms of CPU a frame to stream on the campaign pair, for as long as a prefetch holds it.
+- The last frame before mini-glossy's bundle is ready takes 28 to 30 ms on the GPU, in all 10 runs. Not traced; it fits the bundle's uploads sharing the queue.
 
 **Highest risks.** Task 11 edits the top of `redraw`, where tick count, frame time and the client's lead scale are fixed before a commit can run; the commit frame must reset each. Task 4 rewrites a shared thread whose failure stops all streaming. Task 8 is the one place where a mistake draws wrong light instead of late light.
 

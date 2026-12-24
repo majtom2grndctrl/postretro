@@ -260,6 +260,8 @@ mod renderer_shadow_passes;
 mod renderer_splash;
 mod renderer_state;
 mod renderer_textures;
+#[cfg(any(test, feature = "test-seams"))]
+mod renderer_timed_frame;
 mod renderer_types;
 mod renderer_ui_layer;
 mod renderer_world_less_capture;
@@ -383,6 +385,8 @@ pub use renderer_playback::{
 };
 pub use renderer_render_frame::{FrameResult, FrameScene};
 pub use renderer_splash::PresentationDrawInput;
+#[cfg(feature = "test-seams")]
+pub use renderer_timed_frame::TimedFrame;
 pub use residency::{
     ResidencyAllocation, ResidencyAllocationShape, ResidencyAllocationState, ResidencySource,
 };

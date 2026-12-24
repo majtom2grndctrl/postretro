@@ -21,6 +21,8 @@ use crate::startup::lifecycle::lifecycle_beside::BesideLoadStep;
 mod bundle_ready;
 #[path = "lifecycle_first_draw_tests.rs"]
 mod first_draw;
+#[path = "lifecycle_beside_frame_cost_measurement.rs"]
+mod frame_cost;
 #[path = "lifecycle_beside_frame_fixture.rs"]
 mod frame_fixture;
 #[path = "lifecycle_held_view_tests.rs"]

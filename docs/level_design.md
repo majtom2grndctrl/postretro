@@ -547,7 +547,7 @@ Each also takes `priority` (see How overlapping volumes combine).
 
 Each brush is one convex piece of the volume. One entity may own several brushes, and together they make one volume. Volumes may be any convex shape, at any height: a fluid block can float in mid-air with nothing under it.
 
-**Volumes are never solid.** They draw nothing except a fluid's surface, never block movement or shots, never seal the map, and change nothing about lighting, visibility or navigation. A volume that crosses a wall works on both sides of it, so keep each volume inside the space you mean it for.
+**Volumes are never solid.** They draw nothing except a fluid's surface, never block movement or shots, never seal the map, and change nothing about lighting, visibility or navigation. A volume that crosses a wall works on both sides of it, so keep each volume inside the space you mean it for. For an invisible wall, use a [`blocking_volume`](#invisible-walls-blocking-volumes).
 
 **Volumes cannot move.** They are baked into the level when it compiles. A volume cannot be part of a `kinematic_mover`, and scripts cannot move, switch off or retune one.
 
@@ -634,6 +634,51 @@ Worldspawn brushes always follow the rule. A TrenchBroom group or layer cannot c
 - **Mind the depth.** A player starts swimming only once the fluid covers the share of their body that the player descriptor's `enterDepth` names; at `0.5`, about waist deep. Shallower is wading.
 - **Push is acceleration.** `8` is a firm wind; `25` up is enough to lift a player against the default gravity. Start small and tune by feel.
 - **Keep volumes clear of walls you don't mean.** Like fog, a volume does not stop at a wall.
+
+---
+
+## Invisible Walls: Blocking Volumes
+
+A `blocking_volume` is an invisible wall for players and enemies. Use it where the level needs an edge you do not want to draw: behind a railing, along a rooftop, across a gap enemies must not cross.
+
+### Placing a `blocking_volume`
+
+1. Draw a brush where the wall should stand. Any convex shape works, and a thin brush stops as well as a thick one.
+2. Select it and use **Entity > Tie to Entity** (or press `T`) to bind it to `blocking_volume`. One entity may own several brushes, which act as one wall.
+3. Set `blocks` in the Entity Inspector, or leave it blank to stop everyone.
+
+**Run it to the ceiling,** or well above the highest a player can get by jumping and dashing. A player who gets on top of one can stand there and walk over it. A [vault](scripting-reference.md#movementvault) never climbs onto one.
+
+The texture does not matter. TrenchBroom draws the brush see-through, and the game draws nothing.
+
+| Key | Type | Default | What it does |
+|-----|------|---------|--------------|
+| `blocks` | blank, `players` or `npcs` | blank | Whom it stops. Blank stops players and enemies. `players` lets enemies through. `npcs` stops enemies and any allies, and lets players through. |
+
+Any other value fails the build, and so does an entity with no brush. The error names the entity.
+
+### What it stops
+
+- **Every move.** Walking, jumping, dashing, sliding and knockback all end at it as at a wall. A teleporter never puts a player inside one that stops players; the player stays where they are.
+- **Enemy routes.** Enemies walk round one that stops them. If it closes the only way, they have no route. They get no route along its top either, but a floor or walkway you draw above it keeps its routes.
+- **Dropped items.** An item a player drops never lands past one that stops players. It lands on the near side, or stays in hand when there is no room.
+- **Downed enemies, not dead ones.** A downed enemy stays on top of one, and a dead one falls through. If your enemies get up again, lay them down in a `down` life state: a corpse that rises inside a volume is stuck there. See [NPC life states](scripting-reference.md#npc-life-states).
+
+Shots, blasts, melee hits, sight, light and sound all pass as if it were not there.
+
+### What to watch for
+
+- **It does not seal the map.** A gap closed only by a volume still leaks (see [Map Sealing](#map-sealing)).
+- **Keep movers out of it.** A mover holds or backs off rather than carry or push someone into one that stops them, as it does at a wall, so a lift or door can stay stuck there. A `crush` mover does not hold, and can carry its riders through. The build warns when a mover's path crosses a volume, whomever it stops.
+- **It cannot move or switch off.** It cannot be part of a `kinematic_mover`, and scripts cannot change it. For a barrier that opens, use a door.
+- **Keep spawns and arrivals clear.** The build warns when a `player_spawn`, or the point a classic teleporter delivers to, is inside one that stops players. It checks only the teleporter's point, so leave room around it for the player's body.
+- **Keep enemies clear.** An enemy placed or spawned inside one that stops it cannot move. The game's log warns, naming the enemy and the spot in TrenchBroom coordinates.
+- **Do not lay one over stairs as a ramp.** Players step up stairs without help, and a volume that stops enemies takes their route off the stairs.
+- **Co-op.** As with any change to a map, everyone needs the same build of it.
+
+**Draw a wall instead** when players should see what stops them, when it should stop shots or hide something, or when it must seal the map. In the open, give players a visible reason to stop, such as a railing, and stand the volume behind it.
+
+To see the volumes while you play, turn on their outlines (see [Runtime Diagnostics](diagnostics.md)).
 
 ---
 
@@ -1091,7 +1136,7 @@ inside. Tick it again to bring them back.
 | Tag | Brush entities |
 |-----|----------------|
 | Region | `map_region` |
-| Volume | every class ending in `_volume`: fog, fluid, gravity, push, trigger, emissive, reflection, SH protection, and the two streaming volumes |
+| Volume | every class ending in `_volume`: blocking, fog, fluid, gravity, push, trigger, emissive, reflection, SH protection, and the two streaming volumes |
 | Teleporter | `trigger_teleport` |
 | Seam | `level_seam` |
 | Ghost link | `ghost_link` |
@@ -1606,6 +1651,8 @@ Each lit face can hold precise shadows for the highlights of up to four lights. 
 | Lightmap atlas layer overflow | Too many surfaces at the current texel density, or a `_lightmap_scale` region too fine | Raise `--lightmap-density` (coarser texels), lower the region's `_lightmap_scale`, or split the map |
 | Animated block count exceeds the block-table cap | More faces lie within animated lights' reach than the animated lightmap can hold | Shrink animated lights' `_falloff_range`, make some of them static, or split the map |
 | `Leak: entity N '<class>' at origin "x y z" is reachable from outside the map` (a warning; an error under `--fail-on-leak`) | Gap in the brush hull | Run `bin/postretro map leaks <map> --pointfile` and load the point file in TrenchBroom to find the hole. See [Map Sealing](#map-sealing). |
+| … `blocking_volume` … `blocks` must be `players` or `npcs`, or blank to stop both | `blocks` holds any other value, such as `player` or `all` | Use `players` or `npcs`, or clear the key to stop everyone |
+| … `blocking_volume` … has no brushes | The entity owns no brush, so it would stop nobody | Tie a brush to it, or delete it |
 | `ai_attack_pool` has an empty `member_tag` | An attack pool names no members | Set `member_tag` to the tag its enemies carry |
 | … `ai_attack_pool` … share `_tags` … | Two attack pools carry the same tag, so a trigger on it would reach both | Give each pool its own tag |
 | `ai_attack_pool` has a `member_tag` with whitespace | A member tag is one tag, so a space-separated list matches nothing | Set `member_tag` to a single tag with no spaces |

@@ -274,6 +274,9 @@ pub(in crate::render) struct FullRenderer {
     /// site to decide whether to push region/portal debug lines this frame.
     #[cfg(feature = "dev-tools")]
     pub(in crate::render) show_navmesh: bool,
+    /// Blocking-volume overlay toggle, flipped by `Alt+Shift+B`.
+    #[cfg(feature = "dev-tools")]
+    pub(in crate::render) show_blocking_volumes: bool,
     /// Cyan capsule markers for replicated entities that have no mesh yet,
     /// toggled from the Network tab. Off by default.
     #[cfg(feature = "dev-tools")]

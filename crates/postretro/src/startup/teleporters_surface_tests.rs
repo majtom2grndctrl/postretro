@@ -93,6 +93,12 @@ fn run_prl_build(map: &str) -> Vec<u8> {
 /// Compile `source` with the real `prl-build`, cold, with `extra` arguments
 /// after the defaults, and return the PRL bytes.
 pub(crate) fn run_prl_build_on(source: &Path, extra: &[&str]) -> Vec<u8> {
+    run_prl_build_reporting(source, extra).0
+}
+
+/// [`run_prl_build_on`], with what the compiler printed on stdout: its summary,
+/// warnings counted and listed.
+pub(super) fn run_prl_build_reporting(source: &Path, extra: &[&str]) -> (Vec<u8>, String) {
     let out = tempfile::tempdir().unwrap();
     let map = source.file_stem().unwrap().to_string_lossy();
     let prl = out.path().join(format!("{map}.prl"));
@@ -123,7 +129,10 @@ pub(crate) fn run_prl_build_on(source: &Path, extra: &[&str]) -> Vec<u8> {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr),
     );
-    std::fs::read(&prl).expect("read the compiled PRL")
+    (
+        std::fs::read(&prl).expect("read the compiled PRL"),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+    )
 }
 
 /// Keys sorted; values untouched, so an explicit `null` is a divergence. The

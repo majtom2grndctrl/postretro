@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use anyhow::{Result, bail};
+use glam::DVec3;
 use postretro_level_format::blocking_volumes::{BlockedBodies, BlockingVolumeRecord};
 use shambler::GeoMap;
 use shambler::brush::BrushId;
@@ -43,13 +44,7 @@ pub(super) fn resolve_blocking_volume(
         Some(other) => {
             let centre = match origin {
                 Some(_) => String::new(),
-                None => {
-                    let at = quake_map::engine_to_map_units(region_centre(&brushes), format);
-                    // Whole thousandths hide the metre round trip, and adding
-                    // zero turns a negative zero positive.
-                    let [x, y, z] = at.to_array().map(|v| (v * 1000.0).round() / 1000.0 + 0.0);
-                    format!(" centred at \"{x} {y} {z}\"")
-                }
+                None => format!(" {}", centred_at(region_centre(&brushes), format)),
             };
             bail!(
                 "{entity}{centre} `blocks` must be `players` or `npcs`, or blank to stop both, \
@@ -58,6 +53,21 @@ pub(super) fn resolve_blocking_volume(
         }
     };
     Ok(BlockingVolumeRecord { blocks, brushes })
+}
+
+/// How a mapper finds a brush entity with no origin: `centre`, an engine
+/// position, in map units.
+pub(super) fn centred_at(centre: DVec3, format: MapFormat) -> String {
+    format!("centred at {}", in_map_units(centre, format))
+}
+
+/// An engine position as an `origin` key would hold it, quoted.
+pub(super) fn in_map_units(engine: DVec3, format: MapFormat) -> String {
+    let at = quake_map::engine_to_map_units(engine, format);
+    // Whole thousandths hide the metre round trip, and adding zero turns a
+    // negative zero positive.
+    let [x, y, z] = at.to_array().map(|v| (v * 1000.0).round() / 1000.0 + 0.0);
+    format!("\"{x} {y} {z}\"")
 }
 
 #[cfg(test)]

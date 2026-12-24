@@ -29,6 +29,8 @@ use postretro_level_format::kinematic_geometry::KINEMATIC_WAYPOINT_MIN_SEGMENT_L
 mod attack_pools;
 #[path = "parse/authoring_regions.rs"]
 mod authoring_regions;
+#[path = "parse/blocking_volume_warnings.rs"]
+mod blocking_volume_warnings;
 #[path = "parse/blocking_volumes.rs"]
 mod blocking_volumes;
 #[path = "parse/brush_sources.rs"]
@@ -2101,6 +2103,14 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
     player_starts::warn_without_player_spawn(&map_entities);
     seams.warn_without_player_spawn(&map_entities);
     let seams = seams.finish(teleporters.destinations())?;
+    blocking_volume_warnings::warn_of_misplaced_volumes(
+        &blocking_volumes,
+        &leak_seeds,
+        &teleporters,
+        &kinematic_movers,
+        &kinematic_waypoints,
+        format,
+    );
 
     Ok(MapData {
         brush_volumes,

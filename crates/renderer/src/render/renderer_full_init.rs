@@ -463,6 +463,8 @@ pub(crate) fn build_full_renderer(
         #[cfg(feature = "dev-tools")]
         show_navmesh: false,
         #[cfg(feature = "dev-tools")]
+        show_blocking_volumes: false,
+        #[cfg(feature = "dev-tools")]
         show_remote_entity_markers: false,
         light_term_mask: LightTermMask::ALL,
         sdf_shadow_mode: SdfShadowMode::On,

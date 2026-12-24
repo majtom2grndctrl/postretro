@@ -61,6 +61,11 @@ someone holding the previous version's bundle takes.
 
 ### Added
 
+- Invisible walls. A `blocking_volume` brush stops players and enemies, or only
+  the kind its `blocks` key names, and lets shots, sight, light and sound
+  through. Enemies plan their routes round one that stops them. Run
+  `bin/postretro trenchbroom install` again for the class in TrenchBroom. See
+  "Invisible Walls: Blocking Volumes" in `docs/level_design.md`.
 - The first-person weapon moves. It lowers and raises on a switch, and lowers
   while a climb blocks fire, with nothing to author. `viewmodelMotion` on a
   weapon and `defaultViewmodelMotion` in `defineMod`, built with
@@ -214,6 +219,10 @@ someone holding the previous version's bundle takes.
 
 ### Changed
 
+- An item a player drops never lands past something that stops the player. It
+  lands on the near side of a wall, a closed door or a `blocking_volume` that
+  stops players, or stays in hand when there is no room. Before, it could land
+  behind a thin wall, a low wall or a closed door, out of the player's reach.
 - Players and living NPCs keep a short distance from each other instead of
   walking through one another. A player pressing into an NPC or a teammate
   pushes them slowly aside, never over a ledge; an NPC stops at a player and

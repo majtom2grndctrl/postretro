@@ -35,6 +35,7 @@ pub mod cluster_directory_bake;
 #[cfg(test)]
 #[allow(dead_code)] // Shared fixture appearances are also used by CLI integration targets.
 mod coloured_bounce_test_fixtures;
+pub(crate) mod convex_overlap;
 pub mod coverage_proof;
 pub mod delta_drop_policy;
 pub mod delta_sections;
@@ -72,6 +73,7 @@ pub(crate) mod materials_toml;
 pub(crate) mod mover_light_gate;
 pub(crate) mod mover_pose;
 pub(crate) mod mover_probe_channel;
+pub(crate) mod mover_sweep;
 pub mod navmesh_bake;
 pub mod pack;
 pub mod parse;

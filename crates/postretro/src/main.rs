@@ -1435,6 +1435,11 @@ pub(crate) struct App {
     #[cfg(feature = "dev-tools")]
     debug_chase_agent: Option<postretro_entities::EntityId>,
 
+    /// `level`'s blocking volumes as the `Alt+Shift+B` overlay draws them.
+    /// Cleared on level unload.
+    #[cfg(feature = "dev-tools")]
+    blocking_volume_outlines: render::blocking_volume_diagnostics::BlockingVolumeOutlines,
+
     /// `--camera-route` playback: inactive unless the launch named a pose file.
     #[cfg(feature = "dev-tools")]
     playback: playback::Playback,
@@ -6437,6 +6442,12 @@ impl App {
             DiagnosticAction::ToggleNavOverlay => {
                 if let Some(renderer) = self.renderer.as_mut() {
                     renderer.toggle_navmesh_overlay();
+                }
+            }
+            #[cfg(feature = "dev-tools")]
+            DiagnosticAction::ToggleBlockingVolumeOverlay => {
+                if let Some(renderer) = self.renderer.as_mut() {
+                    renderer.toggle_blocking_volume_overlay();
                 }
             }
             #[cfg(feature = "dev-tools")]
@@ -11620,6 +11631,7 @@ mod tests {
             KeyCode::KeyV,
             KeyCode::KeyP,
             KeyCode::KeyN,
+            KeyCode::KeyB,
             KeyCode::KeyA,
             KeyCode::KeyL,
             KeyCode::KeyG,

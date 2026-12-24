@@ -2851,6 +2851,11 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 renderer.emit_bvh_overlay_diagnostics(bvh_visible_cell_mask.as_deref());
                 renderer.emit_cell_overlay_diagnostics(world, &visible_cells);
                 renderer.emit_portal_overlay_diagnostics(world);
+                render::blocking_volume_diagnostics::emit(
+                    renderer,
+                    &world.blocking_volumes,
+                    &mut app.blocking_volume_outlines,
+                );
                 if session
                     .debug_ui
                     .as_ref()

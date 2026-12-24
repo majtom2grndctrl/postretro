@@ -412,6 +412,63 @@ fn a_bad_blocks_value_and_a_volume_without_brushes_fail_the_build_by_name() {
     }
 }
 
+/// The lines of a build's stderr about blocking volumes.
+fn volume_warnings(dir: &BuildDir, name: &str, map: &str) -> Vec<String> {
+    let (output, _) = build(dir, name, map);
+    assert!(output.status.success(), "{name}\n{}", logs(&output));
+    String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .filter(|line| line.contains("blocking_volume"))
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn a_build_warns_once_of_each_volume_a_player_starts_in_or_a_mover_crosses() {
+    let dir = BuildDir::temp();
+    let placed_well = volume_warnings(&dir, "clean", &furnished_map(&[], &every_kind()));
+    assert_eq!(placed_well, Vec::<String>::new());
+
+    let misplaced = [
+        volume(
+            &[("blocks", "players")],
+            &[([-144, -16, 0], [-112, 16, 64])],
+        ),
+        volume(&[], &[([-240, -112, 0], [-208, -80, 96])]),
+        volume(&[("blocks", "npcs")], &[([112, -8, 48], [128, 8, 80])]),
+        entity(
+            "trigger_teleport",
+            &[("target", "pad")],
+            &[([160, -112, 0], [176, -96, 32])],
+        ),
+        entity(
+            "teleport_destination",
+            &[("name", "pad"), ("origin", "-224 -96 40")],
+            &[],
+        ),
+    ];
+    let warnings = volume_warnings(&dir, "misplaced", &furnished_map(&[], &misplaced));
+    let expected = [
+        "'player_spawn' at origin \"-128 0 32\" stands inside \
+         blocking_volume centred at \"-128 0 32\" (stops players)",
+        "teleport_destination `pad` at origin \"-224 -96 40\" is inside \
+         blocking_volume centred at \"-224 -96 48\" (stops players and NPCs)",
+        "kinematic_mover `lift` centred at \"120 0 8\" crosses \
+         blocking_volume centred at \"120 0 64\" (stops NPCs)",
+    ];
+    assert_eq!(warnings.len(), expected.len(), "{warnings:#?}");
+    for message in expected {
+        assert_eq!(
+            warnings
+                .iter()
+                .filter(|line| line.contains(message))
+                .count(),
+            1,
+            "`{message}` in {warnings:#?}"
+        );
+    }
+}
+
 /// How the leak test finds the player spawn of a room whose east wall has a
 /// gap that `plug` fills exactly.
 fn spawn_outcome(dir: &BuildDir, name: &str, plug: impl Fn(Box3) -> (Vec<Box3>, String)) -> String {

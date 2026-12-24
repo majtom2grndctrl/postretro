@@ -10,6 +10,8 @@ mod font_weight_fixture_test;
 mod ui_lifecycle_render_test;
 
 #[cfg(feature = "dev-tools")]
+pub(crate) mod blocking_volume_diagnostics;
+#[cfg(feature = "dev-tools")]
 pub(crate) mod nav_diagnostics;
 
 #[cfg(feature = "dev-tools")]
@@ -43,6 +45,7 @@ pub use postretro_renderer::{
 #[cfg(feature = "dev-tools")]
 #[allow(unused_imports)]
 pub use postretro_renderer::{
-    AgentDiagnosticsRow, DeltaVolumeMeta, DoorOccluderDiagnosticsRow, FrameTimingSnapshot,
-    MarkerMode, ShDiagnosticsState, TriggerDiagnosticsRow,
+    AgentDiagnosticsRow, BLOCKS_EVERYONE_COLOR, BLOCKS_NPCS_COLOR, BLOCKS_PLAYERS_COLOR,
+    DeltaVolumeMeta, DoorOccluderDiagnosticsRow, FrameTimingSnapshot, MarkerMode,
+    ShDiagnosticsState, TriggerDiagnosticsRow,
 };

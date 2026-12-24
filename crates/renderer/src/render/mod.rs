@@ -456,7 +456,8 @@ pub use rigid_occluder_depth::MoverOccluderAabb;
 
 #[cfg(feature = "dev-tools")]
 pub use debug_ui::{
-    AgentDiagnosticsRow, CpuTimingPanel, DebugUi, DoorOccluderDiagnosticsRow, LightmapStreamingTab,
+    AgentDiagnosticsRow, BLOCKS_EVERYONE_COLOR, BLOCKS_NPCS_COLOR, BLOCKS_PLAYERS_COLOR,
+    CpuTimingPanel, DebugUi, DoorOccluderDiagnosticsRow, LightmapStreamingTab,
     MEMORY_REFRESH_INTERVAL, MemoryFeed, MemoryPanel, MemorySection, NetworkLagLever,
     NetworkSessionRole, StreamingDrainCapLever, TriggerDiagnosticsRow, draw_diagnostics_panel,
     memory_sections,

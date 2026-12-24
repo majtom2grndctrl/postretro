@@ -2225,6 +2225,11 @@ previous damage; dropping it is not a heal. Ordinary scripted damage or despawn
 still applies to explicitly addressed held items. Use tags deliberately if a
 script should reach inventory items rather than world targets.
 
+A dropped item lands on the floor about a metre in front of the player, never
+past a wall, a closed door or a
+[`blocking_volume`](level_design.md#invisible-walls-blocking-volumes) that stops
+players. With no clear spot there it stays in hand.
+
 
 ### Projectile weapons
 
@@ -5672,6 +5677,11 @@ player and NPC tables. Brain-bearing NPCs use the following profiles.
 | `{}` | Living. Shots stop and damage applies. AI and steering pause at zero HP. |
 | `{ body: "down" }` | Quiescent at any HP. Shots, splash and crush can damage it. |
 | `{ body: "corpse" }` | Quiescent at any HP. Shots pass, and splash and crush can damage it. |
+
+A [`blocking_volume`](level_design.md#invisible-walls-blocking-volumes) that
+stops NPCs holds a down body and lets a corpse fall through. Give an NPC that
+gets up again a `down` state: one that rises from a corpse state inside a volume
+is stuck there.
 
 Down bodies and corpses ride movers without blocking them. A corpse profile
 can use `shots: "stop"` to stop hitscan, pellets and projectiles, and

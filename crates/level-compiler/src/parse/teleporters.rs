@@ -9,7 +9,7 @@ use postretro_level_format::teleporters::{
     TeleportersSection,
 };
 use shambler::{GeoMap, brush::BrushId};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// A resolved `teleport_destination`: teleporters and ghost links both name these.
 pub(super) struct Destination {
@@ -132,6 +132,18 @@ impl TeleporterParser {
     /// been extracted, so sibling region parsers resolve against it at finish.
     pub(super) fn destinations(&self) -> &HashMap<String, Destination> {
         &self.destinations
+    }
+    /// The `teleport_destination`s classic teleporters put a player at, with
+    /// their names, each once.
+    pub(super) fn classic_arrivals(&self) -> Vec<(&str, &Destination)> {
+        let mut seen = HashSet::new();
+        self.pending
+            .iter()
+            .filter(|teleporter| teleporter.record.mode == TeleportMode::Classic)
+            .filter_map(|teleporter| self.destinations.get_key_value(&teleporter.target))
+            .filter(|(name, _)| seen.insert(name.as_str()))
+            .map(|(name, destination)| (name.as_str(), destination))
+            .collect()
     }
     pub(super) fn finish(self) -> Result<TeleportersSection> {
         let mut teleporters = Vec::with_capacity(self.pending.len());

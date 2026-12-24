@@ -13,8 +13,8 @@ use super::*;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::test_volumes::volume_box;
 use crate::collision::{CollisionCapsule, MovingBody, OVERLAP_TOLERANCE};
-use crate::nav::NavGraph;
 use crate::nav::bake_contract_tests::{floor_quad, geo_from_triangles};
+use crate::nav::{NavGraph, find_path};
 
 const START: Vec3 = Vec3::new(-4.0, 0.0, 0.0);
 const GOAL: Vec3 = Vec3::new(4.0, 0.0, 0.0);
@@ -81,6 +81,36 @@ fn an_enemy_walks_round_a_volume_across_its_way() {
             assert!(!blocked);
             let widest = places.iter().map(|at| at.z).fold(f32::MIN, f32::max);
             assert!(widest > 1.0, "{blocks:?}: it went no further than {widest}");
+        }
+    }
+}
+
+// Erosion crowds the portals round a wall's end closer than a body's radius, and
+// a search that gives up there leaves the enemy standing.
+#[test]
+fn a_route_round_a_volumes_end_joins_every_pair_of_places() {
+    let graph = routes(&[thin_wall(BlockedBodies::NPCS, 1.0, [0.0, 3.0])]);
+    let places = |side: f32| {
+        (0..6).flat_map(move |x| {
+            (0..15).map(move |z| {
+                Vec3::new(side * (0.7 + 0.93 * x as f32), 0.0, -5.4 + 0.77 * z as f32)
+            })
+        })
+    };
+    for from in places(-1.0) {
+        for to in places(1.0) {
+            for (from, to) in [(from, to), (to, from)] {
+                let path = find_path(&graph, from, to)
+                    .unwrap_or_else(|| panic!("no route from {from} to {to}"));
+                let mut at = from;
+                for &next in &path.into_parts().0 {
+                    if (at.x < 0.0) != (next.x < 0.0) {
+                        let z = at.z + (next.z - at.z) * at.x / (at.x - next.x);
+                        assert!(z > 1.0, "{from} to {to} crosses the volume at z {z}");
+                    }
+                    at = next;
+                }
+            }
         }
     }
 }

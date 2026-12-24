@@ -58,12 +58,12 @@ export const coopPresentationEntities = [
   defineEntity({ canonicalName: "coop_target_dummy", components: {
     mesh: animatedMesh,
     health: { max: 48, hitbox: { halfExtents: [0.4, 0.9, 0.4], offset: [0, 0.9, 0] } },
+    movement: { spacingRadius: 0.8 },
     behavior: {
       initial: "idle",
       activities: { idle: { animation: "idle", motion: "hold" } },
       transitions: {},
       moveSpeed: 1,
-      spacingRadius: 0.8,
     },
   } }),
   defineEntity({ canonicalName: "coop_invisible_target", components: {

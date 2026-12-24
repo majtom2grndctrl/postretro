@@ -516,6 +516,7 @@ fn packed_navmesh_keeps_container_version_one_and_body_at_current_version() {
             z1: 1,
             floor_y_min: 0.0,
             floor_y_max: 0.0,
+            slope_deg: 0.0,
         }],
         portals: Vec::new(),
         gates: Vec::new(),

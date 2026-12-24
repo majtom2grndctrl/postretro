@@ -99,10 +99,8 @@ it.
 You can walk through the volume, so cross it and watch the enemy take the long
 way back.
 
-The enemy may stand still, facing you, when you are close behind the volume or
-far to the east of the gap. That is a known fault in the path search round
-sharp corners. It is not the volume: a drawn wall there does the same. Go back
-to the yellow square and it should come.
+Stand close behind the volume too, and far to the east of the gap. The enemy
+should still come round to you, not stand facing you.
 
 ## Co-op
 

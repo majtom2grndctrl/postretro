@@ -26,16 +26,16 @@ fn health(hp: f32) -> HealthComponent {
 }
 fn movement_descriptor() -> postretro_foundation::PlayerMovementDescriptor {
     use postretro_foundation::{
-        AirParams, CapsuleParams, FallParams, GroundParams, PlayerMovementDescriptor, SpeedParams,
+        AirParams, CapsuleParams, FallParams, GroundParams, PlayerMovementDescriptor, SlopeParams,
+        SpeedParams,
     };
     PlayerMovementDescriptor {
         sounds: None,
-        knockback: Default::default(),
+        shared: SlopeParams::footing_only(45.0).into(),
         capsule: CapsuleParams {
             radius: 0.4,
             half_height: 0.8,
             eye_height: 0.5,
-            spacing_radius: None,
         },
         ground: GroundParams {
             speed: SpeedParams {
@@ -45,7 +45,6 @@ fn movement_descriptor() -> postretro_foundation::PlayerMovementDescriptor {
             },
             accel: 10.0,
             step_height: 0.3,
-            max_slope: 45.0,
             friction: GroundParams::DEFAULT_FRICTION,
             stop_speed: GroundParams::DEFAULT_STOP_SPEED,
         },
@@ -56,6 +55,7 @@ fn movement_descriptor() -> postretro_foundation::PlayerMovementDescriptor {
             bunny_hop: false,
             jumps: 1,
             jump_velocity: 6.0,
+            climb_jump_cap: 6.0,
             jump_ceiling: 0.0,
         },
         fall: FallParams {
@@ -191,7 +191,6 @@ fn actual_movement_ai_mover_and_death_producers_select_frame_origins() {
     };
     let graph = BehaviorGraphDescriptor {
         ai: Default::default(),
-        knockback: Default::default(),
         envelope: BehaviorGraphEnvelope {
             rest_exits: Default::default(),
             initial: "a".into(),

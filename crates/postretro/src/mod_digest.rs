@@ -344,7 +344,7 @@ pub(crate) mod tests {
         FactionSentimentState, FallParams, FriendlyFireDefaultsDescriptor, FriendlyFireDescriptor,
         FriendlyFireRowDescriptor, GroundParams, HealthDescriptor, ImpactEventDescriptor,
         MeshDescriptor, MotionVerb, PlayerMovementDescriptor, PrimitiveDescriptor,
-        ReactionDescriptor, ScopedReaction, SpeedParams, WeaponDescriptor,
+        ReactionDescriptor, ScopedReaction, SlopeParams, SpeedParams, WeaponDescriptor,
     };
     use postretro_foundation::ir::{IrNode, IrValue};
     use postretro_scripting_core::data_descriptors::{ModFontAssets, ModThemeTokens};
@@ -502,6 +502,7 @@ pub(crate) mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -517,12 +518,11 @@ pub(crate) mod tests {
     pub(crate) fn movement_descriptor() -> PlayerMovementDescriptor {
         PlayerMovementDescriptor {
             sounds: None,
-            knockback: Default::default(),
+            shared: SlopeParams::footing_only(48.0).into(),
             capsule: CapsuleParams {
                 radius: 0.4,
                 half_height: 0.8,
                 eye_height: 0.5,
-                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -532,7 +532,6 @@ pub(crate) mod tests {
                 },
                 accel: 18.0,
                 step_height: 0.35,
-                max_slope: 48.0,
                 friction: GroundParams::DEFAULT_FRICTION,
                 stop_speed: GroundParams::DEFAULT_STOP_SPEED,
             },
@@ -543,6 +542,7 @@ pub(crate) mod tests {
                 bunny_hop: true,
                 jumps: 2,
                 jump_velocity: 5.5,
+                climb_jump_cap: 5.5,
                 jump_ceiling: 1.5,
             },
             fall: FallParams {
@@ -563,7 +563,6 @@ pub(crate) mod tests {
     fn behavior_descriptor() -> BehaviorGraphDescriptor {
         BehaviorGraphDescriptor {
             ai: Default::default(),
-            knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
                 rest_exits: Default::default(),
                 initial: "idle".to_string(),

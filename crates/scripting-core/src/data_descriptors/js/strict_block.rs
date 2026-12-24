@@ -6,7 +6,7 @@ use rquickjs::{Atom, object::Filter};
 
 /// Read `parent`'s own `key` for a strict validator. A `key` that `parent`
 /// inherits is rejected through `inherited` rather than read. `depth` is how
-/// many blocks may nest, the field's own table included.
+/// many blocks and lists may nest, the field's own table included.
 pub(super) fn own_field_from_js(
     parent: &Object<'_>,
     key: &str,
@@ -23,9 +23,18 @@ pub(super) fn own_field_from_js(
     raw_value_from_js(raw, depth)
 }
 
-/// Classify one value. `blocks_left` counts the blocks that may still nest
-/// here; an object past it is not read.
-fn raw_value_from_js(
+/// Read `parent`'s `key`, own or inherited, for a strict validator.
+pub(super) fn field_from_js(
+    parent: &Object<'_>,
+    key: &str,
+    depth: u8,
+) -> Result<Option<RawValue>, DescriptorError> {
+    raw_value_from_js(parent.get(key).map_err(js_err)?, depth)
+}
+
+/// Classify one value. `blocks_left` counts the blocks and lists that may
+/// still nest here; one past it is not read.
+pub(super) fn raw_value_from_js(
     raw: JsValue<'_>,
     blocks_left: u8,
 ) -> Result<Option<RawValue>, DescriptorError> {
@@ -38,10 +47,21 @@ fn raw_value_from_js(
     if let Some(value) = raw.as_bool() {
         return Ok(Some(RawValue::Bool(value)));
     }
-    // Arrays and functions carry the object tag in QuickJS but are not a
-    // block of fields; Luau refuses a table with array entries likewise.
-    if blocks_left == 0 || raw.is_array() || raw.is_function() {
+    // A function carries the object tag in QuickJS but is not a block of
+    // fields.
+    if blocks_left == 0 || raw.is_function() {
         return Ok(Some(RawValue::Other));
+    }
+    if let Some(array) = raw.as_array() {
+        if array.len() > MAX_LIST_ENTRIES {
+            return Ok(Some(RawValue::Other));
+        }
+        let mut list = Vec::with_capacity(array.len());
+        for index in 0..array.len() {
+            let entry: JsValue = array.get(index).map_err(js_err)?;
+            list.push(raw_value_from_js(entry, blocks_left - 1)?.unwrap_or(RawValue::Other));
+        }
+        return Ok(Some(RawValue::List(list)));
     }
     let Some(obj) = raw.into_object() else {
         return Ok(Some(RawValue::Other));

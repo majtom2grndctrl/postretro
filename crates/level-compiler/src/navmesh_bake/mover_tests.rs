@@ -2,6 +2,7 @@
 // See: context/lib/build_pipeline.md §Navigation bake
 
 use glam::DVec3;
+use postretro_level_format::blocking_volumes::BlockingVolumeRecord;
 use postretro_level_format::navmesh::{NavMeshSection, NavMoverGate, NavMoverLink};
 
 use super::stage::{NavMeshCache, stage_key};
@@ -454,6 +455,51 @@ fn a_lift_links_to_the_floor_it_docks_flush_with_at_each_dock() {
     assert_point(low.right, [4.0, 0.0, 3.25]);
     assert_point(high.left, [6.0, 3.0, 3.25]);
     assert_point(high.right, [6.0, 3.0, 0.75]);
+}
+
+/// The regions a lift's upper dock links to, `drop` below the foot of a 60 degree
+/// ramp that starts at its east rim.
+pub(super) fn regions_linked_to_a_ramp(
+    drop: f32,
+    volumes: &[BlockingVolumeRecord],
+) -> (NavMeshSection, Vec<u32>) {
+    let (run, rise) = (3.0, 3.0 * 3.0_f32.sqrt());
+    let foot = 3.0 + drop;
+    let (low, high) = ([6.0, foot], [6.0 + run, foot + rise]);
+    let corner = |at: [f32; 2], z: f32| [at[0], at[1], z];
+    let ramp = [
+        [corner(low, 0.0), corner(high, 4.0), corner(high, 0.0)],
+        [corner(low, 0.0), corner(low, 4.0), corner(high, 4.0)],
+    ];
+    let mut triangles = floor_quad(0.0, 0.0, 4.0, 4.0, 0.0).to_vec();
+    triangles.extend(ramp);
+    let (_, movers, waypoints) = lift_map(&[]);
+    let geo = geo_from_triangles(&triangles);
+    let section = bake_navmesh_with_movers(&geo, &params(), &movers, &waypoints, volumes)
+        .expect("fixture must bake");
+    let linked = section
+        .links
+        .iter()
+        .filter(|link| link.waypoint == 1)
+        .map(|link| link.region)
+        .collect();
+    (section, linked)
+}
+
+#[test]
+fn a_lift_links_to_a_ramp_that_starts_at_its_rim_but_not_above_a_step() {
+    let (section, linked) = regions_linked_to_a_ramp(0.0, &[]);
+    assert!(!linked.is_empty(), "the ramp's foot is flush with the dock");
+    for region in linked {
+        let slope = section.regions[region as usize].slope_deg;
+        assert!(
+            (slope - 60.0).abs() < 0.01,
+            "links to the ramp, not {slope}"
+        );
+    }
+
+    let (_, linked) = regions_linked_to_a_ramp(0.55, &[]);
+    assert!(linked.is_empty(), "a foot taller than a step links nothing");
 }
 
 #[test]

@@ -18,7 +18,9 @@ const STRIDE_SHARE: f32 = 0.25;
 /// walking down in smaller ones keeps clear of.
 const STRIDE_HALVINGS: u32 = 3;
 
-/// Rise over run of a slope steeper than any walkable one ([`COS_WALKABLE`]).
+/// Rise over run of a slope steeper than any an item comes to rest on
+/// ([`COS_WALKABLE`]). That limit is the same for every carrier, however steep it
+/// climbs: past it the round foot's touch cannot tell a face from a wall's edge.
 const STEEPEST: f32 = 1.2;
 
 /// A body's capsule, cut short at the feet by what it is raised, on its way to a

@@ -2,6 +2,8 @@
 // surface that the pathfinding query (`nav/path.rs`) and steering sit on.
 // See: context/lib/build_pipeline.md §Navigation bake
 
+mod climb_tree;
+mod connectivity;
 mod gate;
 mod path;
 mod region_index;
@@ -13,8 +15,8 @@ mod region_index;
 pub(crate) use gate::NavMoverBound;
 pub use gate::{MoverNav, NavGate, install_mover_records};
 pub use path::{
-    NavScratch, NavStart, find_path, find_path_from, find_path_from_in, find_path_gated,
-    find_path_gated_in,
+    NavScratch, NavStart, default_slopes, find_path, find_path_from, find_path_from_in,
+    find_path_gated, find_path_gated_in,
 };
 
 // Bake→runtime funnel contract tests: bake fixture floors with the real
@@ -25,12 +27,21 @@ pub use path::{
 #[cfg(test)]
 pub(crate) mod bake_contract_tests;
 #[cfg(test)]
+mod corner_route_tests;
+#[cfg(test)]
+mod diagonal_ramp_tests;
+#[cfg(test)]
 mod region_index_tests;
+#[cfg(test)]
+pub(crate) mod slope_course;
+#[cfg(test)]
+mod slope_route_tests;
 
 // A 4,216-region multi-arena level for scale proofs and the AI multi-arena row.
 #[cfg(any(test, feature = "test-support"))]
 pub mod arena_fixture;
 
+use climb_tree::ClimbTree;
 use glam::Vec3;
 #[cfg(any(test, feature = "test-support"))]
 use postretro_level_format::navmesh::NAVMESH_VERSION;
@@ -100,9 +111,10 @@ pub struct NavGraph {
     portals: Vec<NavPortal>,
     /// `region_portals[i]` = portal indices touching region `i`.
     region_portals: Vec<Vec<usize>>,
-    /// Connected-component id per region. Built once at load so callers can
-    /// distinguish a disconnected destination from a path-repair refusal.
-    region_components: Vec<usize>,
+    /// What each pair of regions has to climb between them at best.
+    climbs: ClimbTree,
+    /// The steepest region, in degrees. Slopes that climb it refuse nothing here.
+    steepest_deg: f32,
     /// Baked mover gates, unvalidated: the section cannot see the movers, so
     /// references are checked after mover spawn.
     gates: Vec<NavMoverGate>,
@@ -132,7 +144,7 @@ fn region_links(links: &[NavMoverLink], region_count: usize) -> Vec<Vec<usize>> 
 }
 
 /// Links in wire order: by mover, waypoint, region, then the boarding edge's
-/// bits. [`NavGraph::mover_links`] and the component merge read each mover's
+/// bits. [`NavGraph::mover_links`] and the climb tree read each mover's
 /// links as one run, and `from_bytes` checks counts and strides only, so the
 /// order is made here rather than trusted. Stable, so equal keys keep section
 /// order.
@@ -272,54 +284,28 @@ impl NavGraph {
             }
         }
 
-        let mut region_components = vec![usize::MAX; regions.len()];
-        let mut component_count = 0;
-        for start in 0..regions.len() {
-            if region_components[start] != usize::MAX {
-                continue;
-            }
-            let mut pending = vec![start];
-            region_components[start] = component_count;
-            while let Some(region_index) = pending.pop() {
-                for &portal_index in &region_portals[region_index] {
-                    let portal = &section.portals[portal_index];
-                    let neighbor = if portal.region_a as usize == region_index {
-                        portal.region_b as usize
-                    } else {
-                        portal.region_a as usize
-                    };
-                    let Some(neighbor_component) = region_components.get_mut(neighbor) else {
-                        continue;
-                    };
-                    if *neighbor_component == usize::MAX {
-                        *neighbor_component = component_count;
-                        pending.push(neighbor);
-                    }
-                }
-            }
-            component_count += 1;
-        }
-        // A lift joins its landings, so components stay a superset of what any
-        // dock state can connect. Sorted links put each mover's in one run, so
-        // neighbouring pairs chain all of them.
+        // A mover joins any two of its landings directly, so all are paired with
+        // its gentlest: joined through a steeper one, two level landings would
+        // read as a climb.
         let links = sorted_links(&section.links);
-        for pair in links.windows(2) {
-            if pair[0].mover_id != pair[1].mover_id {
-                continue;
-            }
-            let joined = (
-                region_components.get(pair[0].region as usize).copied(),
-                region_components.get(pair[1].region as usize).copied(),
-            );
-            if let (Some(keep), Some(merge)) = joined {
-                for component in region_components.iter_mut() {
-                    if *component == merge {
-                        *component = keep;
-                    }
-                }
-            }
-        }
+        let slopes: Vec<f32> = section.regions.iter().map(|r| r.slope_deg).collect();
+        let doorways = section.portals.iter().map(|p| (p.region_a, p.region_b));
+        let landings = links
+            .chunk_by(|a, b| a.mover_id == b.mover_id)
+            .flat_map(|run| {
+                let gentlest = run
+                    .iter()
+                    .filter_map(|link| Some((*slopes.get(link.region as usize)?, link.region)))
+                    .min_by(|a, b| a.0.total_cmp(&b.0));
+                run.iter()
+                    .filter_map(move |link| Some((gentlest?.1, link.region)))
+            });
+        let climbs = ClimbTree::build(&slopes, doorways.chain(landings));
 
+        let steepest_deg = regions
+            .iter()
+            .map(|region| region.cell.slope_deg)
+            .fold(0.0, f32::max);
         let region_index =
             region_index::RegionIndex::build(&regions, grid.cell_size, snap_tolerance(agent, grid));
         Self {
@@ -329,7 +315,8 @@ impl NavGraph {
             regions,
             portals: section.portals.clone(),
             region_portals,
-            region_components,
+            climbs,
+            steepest_deg,
             gates: section.gates.clone(),
             portal_gates: portal_gates(&section.gates, section.portals.len()),
             region_links: region_links(&links, section.regions.len()),
@@ -601,15 +588,25 @@ impl NavGraph {
         if let Some(region) = self.region_at(position) {
             return Some(region);
         }
+        self.nearest_region(position, |_| true)
+    }
+
+    /// The nearest region `accept` takes within [`region_snap_tolerance`] of
+    /// `position`, by the snap's rule.
+    fn nearest_region(&self, position: Vec3, accept: impl Fn(usize) -> bool) -> Option<usize> {
         let tolerance = self.region_snap_tolerance();
         let mut snap = SnapBest::default();
-        let indexed = self.region_index.as_ref().is_some_and(|index| {
-            index.for_each_snap_candidate(position, tolerance, |i| {
+        let mut consider = |i: usize| {
+            if accept(i) {
                 snap.consider(i, &self.regions[i], position, tolerance);
-            })
-        });
+            }
+        };
+        let indexed = self
+            .region_index
+            .as_ref()
+            .is_some_and(|index| index.for_each_snap_candidate(position, tolerance, &mut consider));
         if !indexed {
-            return self.snap_region_linear(position);
+            (0..self.regions.len()).for_each(&mut consider);
         }
         snap.region()
     }
@@ -621,6 +618,7 @@ impl NavGraph {
             .or_else(|| self.snap_region_linear(position))
     }
 
+    #[cfg(test)]
     fn snap_region_linear(&self, position: Vec3) -> Option<usize> {
         let tolerance = self.region_snap_tolerance();
         let mut snap = SnapBest::default();
@@ -628,97 +626,6 @@ impl NavGraph {
             snap.consider(i, region, position, tolerance);
         }
         snap.region()
-    }
-
-    /// Whether a route query can resolve `position` to a region: it lies on
-    /// one, or within the off-mesh snap tolerance of one
-    /// ([`Self::resolve_region_at`]). A destination that does not resolve has
-    /// no route to it.
-    pub fn resolves(&self, position: Vec3) -> bool {
-        self.resolve_region_at(position).is_some()
-    }
-
-    /// Whether two resolved endpoints connect through the portals and links
-    /// open now. Deliberately weaker than [`find_path_from`]: it ignores funnel
-    /// clearance and link surfaces, so it tells a genuinely disconnected
-    /// destination from a transient funnel-clearance refusal without rerunning
-    /// a graph search.
-    pub(crate) fn endpoints_are_topologically_connected(
-        &self,
-        gate: NavGate<'_>,
-        start: Vec3,
-        goal: Vec3,
-    ) -> bool {
-        let Some(start_region) = self.resolve_region_at(start) else {
-            return false;
-        };
-        let Some(goal_region) = self.resolve_region_at(goal) else {
-            return false;
-        };
-        // Components join every portal and link whatever the dock state, so
-        // they are a superset of what connects now, and exact for a level
-        // with no mover records.
-        if self.region_components.get(start_region) != self.region_components.get(goal_region) {
-            return false;
-        }
-        (self.gates.is_empty() && self.links.is_empty())
-            || self.connected_now(gate, start_region, goal_region)
-    }
-
-    /// Flood from `start` across open portals and open links: a link is open
-    /// while its mover docks at its waypoint, and leads to the mover's other
-    /// links as A* would, at the same dock or by a ride between termini. Off
-    /// the per-tick path: only a refused funnel in a level with mover records
-    /// reaches it.
-    fn connected_now(&self, gate: NavGate<'_>, start: usize, goal: usize) -> bool {
-        if start == goal {
-            return true;
-        }
-        let mut seen = vec![false; self.regions.len()];
-        let mut frontier = vec![start];
-        seen[start] = true;
-        let mut reach = |region: usize, frontier: &mut Vec<usize>| {
-            if let Some(slot) = seen.get_mut(region)
-                && !*slot
-            {
-                *slot = true;
-                frontier.push(region);
-            }
-        };
-        while let Some(region) = frontier.pop() {
-            if region == goal {
-                return true;
-            }
-            for &portal_index in self.region_portal_indices(region) {
-                if gate.portal_closed(self, portal_index) {
-                    continue;
-                }
-                let portal = &self.portals[portal_index];
-                let next = if portal.region_a as usize == region {
-                    portal.region_b
-                } else {
-                    portal.region_a
-                };
-                reach(next as usize, &mut frontier);
-            }
-            for &boarding in self.region_links(region) {
-                let board = &self.links[boarding];
-                if !gate.docked_at(board.mover_id, board.waypoint) {
-                    continue;
-                }
-                let rides = gate.rests_at_stops(board.mover_id)
-                    && gate.moves_on_its_own(board.mover_id)
-                    && self.is_terminus(board.mover_id, board.waypoint);
-                for exit in self.mover_links(board.mover_id) {
-                    let exit = &self.links[exit];
-                    let same_dock = exit.waypoint == board.waypoint;
-                    if same_dock || (rides && self.is_terminus(exit.mover_id, exit.waypoint)) {
-                        reach(exit.region as usize, &mut frontier);
-                    }
-                }
-            }
-        }
-        false
     }
 
     /// The lift a route from `ground` starts on: a mover with links that rests
@@ -744,6 +651,23 @@ impl NavGraph {
     pub fn between_docks(&self, gate: NavGate<'_>, ground: GroundRef) -> bool {
         self.route_mover(gate, ground)
             .is_some_and(|mover_id| gate.docked_waypoint(mover_id).is_none())
+    }
+
+    /// Whether a portal joins regions `a` and `b` where they meet at `position`
+    /// (XZ only).
+    fn joined_at(&self, a: usize, b: usize, position: Vec3) -> bool {
+        let tolerance = 0.1 * self.cell_size();
+        self.region_portal_indices(a).iter().any(|&portal| {
+            let portal = &self.portals[portal];
+            let other = if portal.region_a as usize == a {
+                portal.region_b
+            } else {
+                portal.region_a
+            };
+            let (left, right) = (Vec3::from(portal.left), Vec3::from(portal.right));
+            other as usize == b
+                && path::segment_point_distance_xz(left, right, position) < tolerance
+        })
     }
 
     /// Iterate the portals touching `region_index` (the per-region adjacency
@@ -803,6 +727,7 @@ mod tests {
                 z1: 6,
                 floor_y_min: 0.0,
                 floor_y_max: 0.25,
+                slope_deg: 0.0,
             }],
             portals: Vec::new(),
             gates: Vec::new(),
@@ -831,6 +756,7 @@ mod tests {
                     z1: 4,
                     floor_y_min: 0.0,
                     floor_y_max: 0.1,
+                    slope_deg: 0.0,
                 },
                 NavRegion {
                     x0: 0,
@@ -839,6 +765,7 @@ mod tests {
                     z1: 8,
                     floor_y_min: 0.5,
                     floor_y_max: 0.6,
+                    slope_deg: 0.0,
                 },
             ],
             portals: vec![NavPortal {
@@ -985,6 +912,7 @@ mod tests {
         let connected = NavGraph::from_section(&stacked_region_section());
         assert!(connected.endpoints_are_topologically_connected(
             NavGate::OPEN,
+            default_slopes(),
             Vec3::new(2.0, 0.0, 1.0),
             Vec3::new(2.0, 0.0, 5.0),
         ));
@@ -994,11 +922,13 @@ mod tests {
         let disconnected = NavGraph::from_section(&disconnected_section);
         assert!(!disconnected.endpoints_are_topologically_connected(
             NavGate::OPEN,
+            default_slopes(),
             Vec3::new(2.0, 0.0, 1.0),
             Vec3::new(2.0, 0.0, 5.0),
         ));
         assert!(!connected.endpoints_are_topologically_connected(
             NavGate::OPEN,
+            default_slopes(),
             Vec3::new(100.0, 0.0, 100.0),
             Vec3::new(2.0, 0.0, 5.0),
         ));
@@ -1050,6 +980,7 @@ mod tests {
             z1,
             floor_y_min: 0.0,
             floor_y_max: 0.1,
+            slope_deg: 0.0,
         };
         NavMeshSection {
             version: NAVMESH_VERSION,
@@ -1106,7 +1037,12 @@ mod tests {
                 let [without, with] = [false, true].map(|gated| {
                     let graph = NavGraph::from_section(&lift_only_section(links.clone(), gated));
                     let docks = lift_docks(&links, gated, at_rest);
-                    graph.endpoints_are_topologically_connected(NavGate::new(&docks), west, east)
+                    graph.endpoints_are_topologically_connected(
+                        NavGate::new(&docks),
+                        default_slopes(),
+                        west,
+                        east,
+                    )
                 });
                 assert_eq!(
                     without, with,
@@ -1117,6 +1053,50 @@ mod tests {
                     "{route}: connected only while the lift docks"
                 );
             }
+        }
+    }
+
+    // Regression: a lift's landings were joined in index order, so a steep one
+    // between two level ones refused the ride to a climber who needs only those.
+    #[test]
+    fn a_steep_landing_does_not_refuse_the_ride_between_two_level_ones() {
+        let from = Vec3::new(2.0, 0.05, 2.0);
+        let to = Vec3::new(2.0, 0.05, 6.0);
+        let slopes = slope_course::lame();
+        for steep_dock in [0, 1] {
+            let links = vec![
+                lift_link(0, 0, 4.0),
+                lift_link(steep_dock, 1, 8.0),
+                NavMoverLink {
+                    left: [4.0, 0.0, 4.0],
+                    right: [4.0, 0.0, 8.0],
+                    ..lift_link(1, 2, 4.0)
+                },
+            ];
+            let mut section = lift_only_section(links.clone(), false);
+            section.portals.clear();
+            section.regions[1].slope_deg = 60.0;
+            let graph = NavGraph::from_section(&section);
+            let docks = lift_docks(&links, false, true);
+            let gate = NavGate::new(&docks);
+            let start = NavStart {
+                position: from,
+                ground: GroundRef::World,
+                height: 2.0,
+                slopes: &slopes,
+                on_unclimbable: false,
+            };
+
+            let label = format!("60 degree landing at dock {steep_dock}");
+            assert!(graph.slopes_allow(start, to), "{label}");
+            assert!(
+                graph.endpoints_are_topologically_connected(gate, &slopes, from, to),
+                "{label}"
+            );
+            let route = find_path_from(&graph, gate, start, to).expect(&label);
+            assert!(route.ride().is_some(), "{label}: it rides across");
+            let steep = Vec3::new(10.0, 0.05, 2.0);
+            assert_eq!(find_path_from(&graph, gate, start, steep), None, "{label}");
         }
     }
 
@@ -1174,13 +1154,20 @@ mod tests {
             find_path_gated(&graph, NavGate::new(&docked), west, east).is_none(),
             "no ride on a lift that never rests"
         );
-        assert!(!graph.endpoints_are_topologically_connected(NavGate::new(&docked), west, east));
+        assert!(!graph.endpoints_are_topologically_connected(
+            NavGate::new(&docked),
+            default_slopes(),
+            west,
+            east
+        ));
 
         // Over the west landing, on the lift.
         let aboard = NavStart {
             position: Vec3::new(4.5, 1.0, 2.0),
             ground: GroundRef::Mover(LIFT),
             height: 2.0,
+            slopes: default_slopes(),
+            on_unclimbable: false,
         };
         for (state, docks) in [("docked", &docked), ("moving", &moving)] {
             let gate = NavGate::new(docks);
@@ -1239,8 +1226,8 @@ mod tests {
                 "region {region} indexes the sorted table"
             );
         }
-        assert_eq!(
-            graph.region_components[0], graph.region_components[1],
+        assert!(
+            graph.climbs.connects(0, 1, 0.0),
             "each lift joins the two regions no portal does"
         );
     }

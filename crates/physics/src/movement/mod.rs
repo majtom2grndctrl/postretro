@@ -11,6 +11,7 @@ pub mod teleport;
 pub use teleport::TeleportEvent;
 mod dispatch;
 mod environment;
+mod grade;
 mod intents;
 pub mod knockback;
 mod ledge_probe;
@@ -20,6 +21,7 @@ pub mod overlap_check;
 mod push;
 mod shove_ledge;
 mod substrate;
+mod surface_follow;
 pub mod swept;
 mod swim_transition;
 mod vault;
@@ -36,6 +38,7 @@ use crate::movement::dispatch::{
     apply_environment_transition, apply_vault_entry, dispatch_state_intent,
 };
 use crate::movement::environment::resolve_at_tick_start;
+use crate::movement::grade::{Grade, Slope};
 use crate::movement::substrate::{advance_forgiveness, derive_jump_edges};
 use postretro_collision::EnvironmentView;
 use postretro_foundation::{GroundRef, MovementState, MovementStateKind, PlayerMovementComponent};
@@ -214,6 +217,61 @@ impl MovementCollisionSource for CombinedCollisionWorld<'_> {
     }
 }
 
+/// The speed the pawn moves itself at in `state`. A dash or a slide counts as a
+/// run, the most that either may climb with.
+fn own_speed(
+    component: &PlayerMovementComponent,
+    input: &MovementInput,
+    state: MovementStateKind,
+) -> f32 {
+    let speeds = &component.ground_params.speed;
+    let speed = match state {
+        MovementStateKind::Crouch => speeds.crouch,
+        MovementStateKind::Dash | MovementStateKind::Slide => fastest(component),
+        _ if input.running => speeds.run,
+        _ => speeds.walk,
+    };
+    speed * component.life_speed_scale
+}
+
+/// A class may walk faster than it runs.
+fn fastest(component: &PlayerMovementComponent) -> f32 {
+    let speeds = &component.ground_params.speed;
+    speeds.run.max(speeds.walk).max(speeds.crouch)
+}
+
+/// Hold what the intent authored to what a running start could climb `grade`
+/// with: a dash or a slide must not carry a pawn up a face it cannot walk. The
+/// limit covers the speed carried out of one, on the ground in any state, so it
+/// needs no memory of the burst. `before` is the velocity the intent began with.
+/// The substrate alone moves a swimmer or a vault.
+fn hold_climb(
+    component: &mut PlayerMovementComponent,
+    grade: Grade,
+    before: Vec3,
+    state: MovementStateKind,
+    next: Option<MovementStateKind>,
+    dt: f32,
+) {
+    let any = |kind| state == kind || next == Some(kind);
+    if !component.is_grounded() || any(MovementStateKind::Swim) || any(MovementStateKind::Vault) {
+        return;
+    }
+    let run = fastest(component);
+    let bursts = |kind| matches!(kind, MovementStateKind::Dash | MovementStateKind::Slide);
+    let starting = next.is_some_and(bursts);
+    component.velocity = if starting || bursts(state) {
+        grade.held_burst(
+            component.velocity,
+            run * component.life_speed_scale,
+            component.ground_params.friction * dt,
+            (!starting).then_some(before),
+        )
+    } else {
+        grade.held_to_a_run(component.velocity, run)
+    };
+}
+
 /// The ground mover carry moves a body with this tick: the vault target's
 /// mover while vaulting (none for a static ledge), else `previous_ground`. The
 /// host pin test reads the same rule to know which bodies a mover carries.
@@ -385,11 +443,36 @@ pub fn tick_with_immersion_and_armed(
             &mut events,
         );
     }
+    // The slope under the pawn, read once for the intent, which may not query
+    // collision itself. The cast starts where mover carry will put the pawn,
+    // since movers already stand at their tick-end poses.
+    let slope = component
+        .is_grounded()
+        .then(|| {
+            surface_follow::carrying_slope(
+                &collision,
+                body_capsule(component),
+                mover_carry::apply_mover_carry(position, carry_ground, &collision),
+                component.cos_walkable,
+            )
+        })
+        .flatten()
+        .map(|face| {
+            Slope::of(
+                &collision,
+                face,
+                &component.slopes,
+                component.ground_params.step_height,
+                jump_edges.grounded,
+            )
+        });
+    let velocity_before_dispatch = component.velocity;
     let state_before_dispatch = component.movement_state.kind();
     let transition = dispatch_state_intent(
         component,
         input,
         jump_edges,
+        slope,
         &resolved_environment,
         fluid_jump,
         dt,
@@ -398,6 +481,20 @@ pub fn tick_with_immersion_and_armed(
         carry_ground,
         &mut events,
     );
+
+    let grade = slope.and_then(|slope| slope.grade);
+    let wall_climb =
+        grade.map(|grade| grade.wall_climb(own_speed(component, input, state_before_dispatch)));
+    if let Some(grade) = grade {
+        hold_climb(
+            component,
+            grade,
+            velocity_before_dispatch,
+            state_before_dispatch,
+            transition.as_ref().map(MovementState::kind),
+            dt,
+        );
+    }
 
     let resize_overlap =
         overlap_check::check_resize(&collision, tick_start, (position, body_capsule(component)));
@@ -486,6 +583,7 @@ pub fn tick_with_immersion_and_armed(
         carry_ground,
         events.jumped || launched || left_ground,
         spacing,
+        wall_climb,
     );
 
     events.static_overlap = resize_overlap.or_else(|| {
@@ -570,6 +668,10 @@ mod environment_tests;
 #[cfg(test)]
 mod friction_tests;
 #[cfg(test)]
+mod grade_burst_tests;
+#[cfg(test)]
+mod grade_tests;
+#[cfg(test)]
 mod mover_golden_trace_tests;
 #[cfg(test)]
 mod overlap_baseline_tests;
@@ -579,6 +681,14 @@ mod overlap_baseline_tracks;
 mod overlap_tests;
 #[cfg(test)]
 mod push_tests;
+#[cfg(test)]
+mod slope_edge_tests;
+#[cfg(test)]
+mod slope_launch_tests;
+#[cfg(test)]
+mod slope_tests;
+#[cfg(test)]
+mod stair_tests;
 #[cfg(test)]
 mod swim_tests;
 #[cfg(test)]
@@ -599,7 +709,7 @@ mod tests {
     use postretro_foundation::{
         AirParams, BobParams, BoolOrIr, CapsuleParams, CrouchParams, DashParams, FallParams,
         ForgivenessParams, GroundParams, GroundRef, NumberOrIr, PlayerMovementDescriptor,
-        SlideParams, SpeedParams, SwayParams, TiltParams, ViewFeelParams,
+        SlideParams, SlopeParams, SpeedParams, SwayParams, TiltParams, ViewFeelParams,
     };
     use postretro_foundation::{IrNode, IrValue};
 
@@ -617,7 +727,6 @@ mod tests {
                 radius: 0.4,
                 half_height: 0.8,
                 eye_height: 0.5,
-                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -627,7 +736,6 @@ mod tests {
                 },
                 accel: 10.0,
                 step_height: 0.3,
-                max_slope: 45.0,
                 friction: GroundParams::DEFAULT_FRICTION,
                 stop_speed: GroundParams::DEFAULT_STOP_SPEED,
             },
@@ -638,12 +746,13 @@ mod tests {
                 bunny_hop: false,
                 jumps: 0,
                 jump_velocity: 5.5,
+                climb_jump_cap: 5.5,
                 jump_ceiling: 0.0,
             },
             fall: FallParams {
                 terminal_velocity: 40.0,
             },
-            knockback: Default::default(),
+            shared: SlopeParams::footing_only(45.0).into(),
             stuck_stop_enabled: PlayerMovementDescriptor::DEFAULT_STUCK_STOP_ENABLED,
             stuck_stop_threshold: PlayerMovementDescriptor::DEFAULT_STUCK_STOP_THRESHOLD,
             dash: None,
@@ -1928,7 +2037,7 @@ mod tests {
         let world = flat_floor_and_wall_world();
         let capsule =
             crate::collision::CollisionCapsule::new(desc.capsule.radius, desc.capsule.half_height);
-        let cos_walkable = desc.ground.max_slope.to_radians().cos();
+        let cos_walkable = desc.shared.slopes.cos_footing();
         let floor_y = desc.capsule.half_height + desc.capsule.radius;
         // Position the capsule just shy of the wall (wall at x=5) so the
         // forward probe hits it on the first cast. Lifted slightly above the
@@ -1963,7 +2072,7 @@ mod tests {
         let world = ledge_and_wall_world();
         let capsule =
             crate::collision::CollisionCapsule::new(desc.capsule.radius, desc.capsule.half_height);
-        let cos_walkable = desc.ground.max_slope.to_radians().cos();
+        let cos_walkable = desc.shared.slopes.cos_footing();
         let floor_y = desc.capsule.half_height + desc.capsule.radius;
         // Approach the step riser at x=5 from the floor side. Lift the
         // capsule slightly above the floor so the forward probe doesn't
@@ -6445,7 +6554,7 @@ mod tests {
     fn knockback_wall_contact_clears_impulse_without_reverse_ghost_velocity() {
         let world = flat_floor_and_wall_world();
         let mut desc = canonical_descriptor();
-        desc.knockback.ground_drag = 0.0;
+        desc.shared.knockback.ground_drag = 0.0;
         let (mut comp, mut pos) = settle_player(&desc);
         run_ticks(&mut comp, &world, &mut pos, 10, &idle_input());
         comp.add_knockback(Vec3::X * 30.0);
@@ -6510,7 +6619,7 @@ mod tests {
 
         let world = flat_floor_and_wall_world();
         let mut desc = slide_descriptor();
-        desc.knockback.ground_drag = 0.0;
+        desc.shared.knockback.ground_drag = 0.0;
         // This test isolates the two velocity banks. Slope assistance can add
         // its own cross-axis boost from the capsule's approximate floor normal.
         desc.slide.as_mut().unwrap().slope_assist = 0.0;
@@ -6570,7 +6679,7 @@ mod tests {
     fn knockback_terminal_speed_does_not_create_upward_momentum_when_drag_removes_downward_shove() {
         let world = empty_world();
         let mut desc = canonical_descriptor();
-        desc.knockback.air_drag = 30.0;
+        desc.shared.knockback.air_drag = 30.0;
         let mut comp = PlayerMovementComponent::from_descriptor(&desc);
         comp.add_knockback(Vec3::NEG_Y * 100.0);
         let mut pos = Vec3::Y * 100.0;

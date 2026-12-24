@@ -1,23 +1,27 @@
 // Test-only reference: the A* search exactly as it ran before route scratch,
 // allocating and filling graph-sized arrays per query. Route queries with a
-// reused `NavScratch` must return what this returns.
+// reused `NavScratch` must return what this returns. The slope rules postdate it
+// and are applied at the same steps.
 // See: context/lib/build_pipeline.md §Navigation bake
 
 use std::collections::BinaryHeap;
 
 use glam::Vec3;
 
-use super::{CorridorHop, Frontier, RIDE_COST, SearchStart, link_midpoint, portal_midpoint};
-use crate::nav::{NavGate, NavGraph, distance_xz};
+use super::{
+    CorridorHop, Frontier, RIDE_COST, SearchStart, SlopeRules, link_midpoint, portal_midpoint,
+};
+use crate::nav::{NavGate, distance_xz};
 
 pub(super) fn astar_corridor(
-    graph: &NavGraph,
+    rules: SlopeRules<'_>,
     gate: NavGate<'_>,
     start: Vec3,
     goal: Vec3,
     search_start: SearchStart,
     goal_region: usize,
 ) -> Option<Vec<CorridorHop>> {
+    let graph = rules.graph;
     let portals = graph.portals();
     let links = graph.links();
     // Node ids: `2 * portal + dir`, then per link `board` and `exit`.
@@ -32,6 +36,13 @@ pub(super) fn astar_corridor(
             portal_midpoint(&portals[node / 2])
         } else {
             link_mid(link_of(node))
+        }
+    };
+    let height = |node: usize| {
+        if node < link_base {
+            rules.portal_height(node / 2)
+        } else {
+            rules.floor(links[link_of(node)].region as usize)
         }
     };
     // The region a node arrives in; a boarding node arrives on a mover.
@@ -64,6 +75,17 @@ pub(super) fn astar_corridor(
             Some(2 * portal_index + 1)
         } else {
             None
+        }
+    };
+    // The least cost left from a crossing: exact once it arrives in the goal's
+    // region, so the first such crossing popped closes the best route.
+    let remaining = |node: usize| {
+        let distance = distance_xz(mid(node), goal);
+        match arrived_region(node) {
+            Some(region) if region == goal_region => {
+                rules.cost(region, || rules.floor(region) - height(node), distance)
+            }
+            _ => distance,
         }
     };
     let surface_tolerance = graph.agent.step_height.max(0.01);
@@ -107,18 +129,25 @@ pub(super) fn astar_corridor(
                 let Some(node) = directed_leaving(portal_index, start_region) else {
                     continue;
                 };
-                let g = distance_xz(start, mid(node));
+                if !arrived_region(node).is_some_and(|to| rules.may_enter(start_region, to)) {
+                    continue;
+                }
+                let rise = || height(node) - rules.floor(start_region);
+                let g = rules.cost(start_region, rise, distance_xz(start, mid(node)));
                 if g < g_score[node] {
                     g_score[node] = g;
                     came_from[node] = None;
                     open.push(Frontier {
                         node,
-                        f: g + distance_xz(mid(node), goal),
+                        f: g + remaining(node),
                     });
                 }
             }
             for &link in graph.region_links(start_region) {
                 if !gate.docked_at(links[link].mover_id, links[link].waypoint) {
+                    continue;
+                }
+                if !rules.may_board(start_region, links[link].left[1]) {
                     continue;
                 }
                 let node = board_node(link);
@@ -127,7 +156,7 @@ pub(super) fn astar_corridor(
                     g_score[node] = g;
                     open.push(Frontier {
                         node,
-                        f: g + distance_xz(link_mid(link), goal),
+                        f: g + remaining(node),
                     });
                 }
             }
@@ -141,6 +170,9 @@ pub(super) fn astar_corridor(
                 let Some((cost, ride)) = leave_mover(link, dock, foot) else {
                     continue;
                 };
+                if rules.refuses(links[link].region as usize) {
+                    continue;
+                }
                 let node = exit_node(link);
                 let g = distance_xz(start, link_mid(link)) + cost;
                 if g < g_score[node] {
@@ -148,7 +180,7 @@ pub(super) fn astar_corridor(
                     rode_from[link] = ride;
                     open.push(Frontier {
                         node,
-                        f: g + distance_xz(link_mid(link), goal),
+                        f: g + remaining(node),
                     });
                 }
             }
@@ -168,6 +200,9 @@ pub(super) fn astar_corridor(
                 let Some((cost, ride)) = leave_mover(next_link, link.waypoint, link.left[1]) else {
                     continue;
                 };
+                if rules.refuses(links[next_link].region as usize) {
+                    continue;
+                }
                 let next = exit_node(next_link);
                 let tentative = g_score[node] + distance_xz(mid(node), link_mid(next_link)) + cost;
                 if tentative < g_score[next] {
@@ -176,7 +211,7 @@ pub(super) fn astar_corridor(
                     rode_from[next_link] = ride;
                     open.push(Frontier {
                         node: next,
-                        f: tentative + distance_xz(link_mid(next_link), goal),
+                        f: tentative + remaining(next),
                     });
                 }
             }
@@ -202,13 +237,18 @@ pub(super) fn astar_corridor(
             let Some(next) = directed_leaving(portal_index, region) else {
                 continue;
             };
-            let tentative = g_score[node] + distance_xz(mid(node), mid(next));
+            if !arrived_region(next).is_some_and(|to| rules.may_enter(region, to)) {
+                continue;
+            }
+            let rise = || height(next) - height(node);
+            let tentative =
+                g_score[node] + rules.cost(region, rise, distance_xz(mid(node), mid(next)));
             if tentative < g_score[next] {
                 g_score[next] = tentative;
                 came_from[next] = Some(node);
                 open.push(Frontier {
                     node: next,
-                    f: tentative + distance_xz(mid(next), goal),
+                    f: tentative + remaining(next),
                 });
             }
         }
@@ -216,14 +256,19 @@ pub(super) fn astar_corridor(
             if !gate.docked_at(links[link].mover_id, links[link].waypoint) {
                 continue;
             }
+            if !rules.may_board(region, links[link].left[1]) {
+                continue;
+            }
             let next = board_node(link);
-            let tentative = g_score[node] + distance_xz(mid(node), link_mid(link));
+            let rise = || rules.floor(region) - height(node);
+            let tentative =
+                g_score[node] + rules.cost(region, rise, distance_xz(mid(node), link_mid(link)));
             if tentative < g_score[next] {
                 g_score[next] = tentative;
                 came_from[next] = Some(node);
                 open.push(Frontier {
                     node: next,
-                    f: tentative + distance_xz(link_mid(link), goal),
+                    f: tentative + remaining(next),
                 });
             }
         }

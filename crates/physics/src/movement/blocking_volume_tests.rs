@@ -12,6 +12,7 @@ use postretro_level_format::teleporters::{TeleportMode, TeleporterRecord, Telepo
 use super::environment_tests::idle_input;
 use super::overlap_tests::{Geometry, settled};
 use super::seam_arrival::{Landmark, LandmarkRelative, SeamArrivalRefusal, apply_seam_arrival};
+use super::slope_tests::{push, ramp, rest_over, runner, standing};
 use super::vault_tests::{
     REACH, RISER_X, forward, ground_auto, grounded_at_riser, ledge_world, vault_descriptor,
     with_crouch_slide_dash,
@@ -214,6 +215,55 @@ fn a_player_walks_into_the_volumes_that_name_players_and_through_the_rest() {
             blocks.stops_players(),
             "{blocks:?}: reached {furthest}"
         );
+    }
+}
+
+/// Thin upright volumes across a ramp, 1 m up it and down it from the origin.
+fn walls_on_a_ramp(deg: f32) -> [BlockingVolumeRecord; 2] {
+    let high = deg.to_radians().tan() + 12.0;
+    let across = |x: f32| {
+        volume_box(
+            BlockedBodies::EVERYONE,
+            Vec3::new(x, -high, -40.0),
+            Vec3::new(x + THICK, high, 40.0),
+        )
+    };
+    [across(1.0), across(-1.0 - THICK)]
+}
+
+#[test]
+fn a_volume_across_a_steep_ramp_holds_a_player_going_up_and_down_it() {
+    let desc = runner();
+    for deg in [40.0_f32, 55.0, 62.0] {
+        let bounded = ramp(deg, 0.0).with_blocking_volumes_for_test(&walls_on_a_ramp(deg));
+        for way in [Vec3::X, Vec3::NEG_X] {
+            for (heading, knocked) in [(way, false), (way, true), (way + Vec3::Z * 0.4, false)] {
+                let run = |world: &CollisionWorld| {
+                    let start = Vec3::Y * rest_over(&desc, deg, 0.0);
+                    let (mut component, mut position) = standing(&desc, world, start);
+                    let mut furthest = f32::MIN;
+                    for tick in 0..90 {
+                        if knocked && tick % 30 == 5 {
+                            assert!(component.add_knockback(way * 20.0 + Vec3::Y * 4.0));
+                        }
+                        let input = push(heading.normalize(), true);
+                        position =
+                            tick_with_immersion(&mut component, &input, world, ENV, DT, position).0;
+                        assert_clear(world, &component, position);
+                        furthest = furthest.max(position.dot(way) + desc.capsule.radius);
+                    }
+                    furthest
+                };
+                let what = format!("{deg} degrees toward {heading}, knocked: {knocked}");
+                let held = run(&bounded);
+                assert!(
+                    (0.85..=1.0 + OVERLAP_TOLERANCE).contains(&held),
+                    "{what}: reached {held}"
+                );
+                let free = run(&ramp(deg, 0.0));
+                assert!(free > 1.5, "{what}: control stopped at {free}");
+            }
+        }
     }
 }
 

@@ -712,7 +712,6 @@ fn enemy(registry: &mut EntityRegistry, position: Vec3) -> EntityId {
     let id = damageable(registry, position);
     let graph = postretro_foundation::BehaviorGraphDescriptor {
         ai: Default::default(),
-        knockback: Default::default(),
         envelope: postretro_foundation::BehaviorGraphEnvelope {
             rest_exits: Default::default(),
             initial: "idle".to_string(),

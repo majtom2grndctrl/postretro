@@ -4,7 +4,7 @@
 
 use glam::Vec3;
 use postretro_entities::components::brain::BrainComponent;
-use postretro_foundation::MotionVerb;
+use postretro_foundation::{MotionVerb, SlopeParams};
 
 use super::clip_clock::{self, ClipSource};
 use super::engine_floor::SteeringIntent;
@@ -32,9 +32,10 @@ pub(crate) struct LeapTravel {
 /// kept, or a leap entered with no target), it fixes the landing spot: its
 /// standoff short of where the target stands now, on the line from the
 /// target to the enemy, or where the enemy stands if it is already that
-/// close. A spot no route can reach moves to walkable ground on that line
-/// ([`walkable_spot`]); the second value is `true` when none was found, and
-/// the leap then has no route and stands. It never re-aims after: a target
+/// close. A spot off the navmesh, or on ground the enemy's `slopes` cannot
+/// climb, moves to ground it could walk to on that line ([`walkable_spot`]);
+/// the second value is `true` when none was found, and the leap then has no
+/// route and stands. It never re-aims after: a target
 /// that moves off the spot is missed at the moment. It travels to the spot
 /// while its moment is ahead; [`pace`] then decides this tick's travel once
 /// the clip clock has settled.
@@ -45,6 +46,7 @@ pub(super) fn steer(
     position: Vec3,
     steering: SteeringIntent,
     nav_graph: Option<&NavGraph>,
+    slopes: &SlopeParams,
 ) -> (SteeringIntent, bool) {
     let Some(motion) = motion.filter(|motion| motion.verb == MotionVerb::Leap) else {
         brain.leap_spot = None;
@@ -63,7 +65,7 @@ pub(super) fn steer(
         brain.leap_spot = target.map(|target| {
             let spot = landing_spot(target.position, position, standoff);
             match nav_graph {
-                Some(graph) => walkable_spot(graph, spot, target.position, position)
+                Some(graph) => walkable_spot(graph, slopes, spot, target.position, position)
                     .unwrap_or_else(|| {
                         off_mesh = true;
                         spot
@@ -118,19 +120,20 @@ pub(super) fn landing_spot(target: Vec3, enemy: Vec3, standoff: f32) -> Vec3 {
     target + offset * (standoff.max(0.0) / distance)
 }
 
-/// `spot`, when a route query resolves it; else the nearest point a route
-/// query resolves on the line from `target` through `spot` to `enemy`,
+/// `spot`, when the navmesh holds it for `slopes`; else the nearest point it
+/// holds on the line from `target` through `spot` to `enemy`,
 /// stepping a nav cell at a time out from `spot` both ways, toward the
 /// target first at equal distance (a spot past a ledge's lip moves back onto
-/// the ledge the target stands on, not across the drop). `None` when nothing
-/// on the line resolves.
+/// the ledge the target stands on, not across the drop). `None` when the whole
+/// line holds no ground those slopes can climb.
 pub(super) fn walkable_spot(
     graph: &NavGraph,
+    slopes: &SlopeParams,
     spot: Vec3,
     target: Vec3,
     enemy: Vec3,
 ) -> Option<Vec3> {
-    if graph.resolves(spot) {
+    if graph.holds(slopes, spot) {
         return Some(spot);
     }
     let step = graph.cell_size().max(0.05);
@@ -145,7 +148,7 @@ pub(super) fn walkable_spot(
                 continue;
             }
             let candidate = spot.lerp(end, (along / length).min(1.0));
-            if graph.resolves(candidate) {
+            if graph.holds(slopes, candidate) {
                 return Some(candidate);
             }
         }
@@ -160,6 +163,12 @@ mod tests {
 
     /// A 1 m-cell navmesh of floor regions spanning `x0..x1` by `0..4`.
     fn strips(spans: &[(u32, u32)]) -> NavGraph {
+        let level: Vec<_> = spans.iter().map(|&(x0, x1)| (x0, x1, 0.0)).collect();
+        sloped_strips(&level)
+    }
+
+    /// [`strips`], each of the slope given in degrees.
+    fn sloped_strips(spans: &[(u32, u32, f32)]) -> NavGraph {
         NavGraph::from_section(&NavMeshSection {
             version: NAVMESH_VERSION,
             origin: [0.0, 0.0, 0.0],
@@ -172,13 +181,14 @@ mod tests {
             max_slope_deg: 45.0,
             regions: spans
                 .iter()
-                .map(|&(x0, x1)| NavRegion {
+                .map(|&(x0, x1, slope_deg)| NavRegion {
                     x0,
                     z0: 0,
                     x1,
                     z1: 4,
                     floor_y_min: 0.0,
                     floor_y_max: 0.25,
+                    slope_deg,
                 })
                 .collect(),
             portals: Vec::new(),
@@ -197,19 +207,48 @@ mod tests {
         let target = Vec3::new(3.5, 0.0, 2.0);
         let enemy = Vec3::new(14.0, 0.0, 2.0);
         let spot = landing_spot(target, enemy, 4.0);
-        assert!(!graph.resolves(spot), "fixture: the spot is off the mesh");
-        let moved = walkable_spot(&graph, spot, target, enemy).expect("ground on the line");
-        assert!(graph.resolves(moved));
+        let slopes = SlopeParams::default();
+        assert!(
+            !graph.holds(&slopes, spot),
+            "fixture: the spot is off the mesh"
+        );
+        let moved =
+            walkable_spot(&graph, &slopes, spot, target, enemy).expect("ground on the line");
+        assert!(graph.holds(&slopes, moved));
         assert!(
             (moved - Vec3::new(5.5, 0.0, 2.0)).length() < 1.0e-4,
             "two cells back toward the target, onto the ledge: {moved}"
         );
         // On the mesh already: unchanged.
         let near = landing_spot(target, enemy, 1.0);
-        assert_eq!(walkable_spot(&graph, near, target, enemy), Some(near));
+        assert_eq!(
+            walkable_spot(&graph, &slopes, near, target, enemy),
+            Some(near)
+        );
         // Nothing walkable anywhere on the line.
         let far = strips(&[(40, 44)]);
-        assert_eq!(walkable_spot(&far, spot, target, enemy), None);
+        assert_eq!(walkable_spot(&far, &slopes, spot, target, enemy), None);
+    }
+
+    // An enemy leaps only to ground it can climb: past its own footing it would
+    // land and slide.
+    #[test]
+    fn a_spot_on_a_face_too_steep_for_the_enemy_moves_off_it() {
+        let graph = sloped_strips(&[(0, 4, 0.0), (4, 8, 60.0), (8, 16, 0.0)]);
+        let target = Vec3::new(2.5, 0.0, 2.0);
+        let enemy = Vec3::new(14.0, 0.0, 2.0);
+        let spot = landing_spot(target, enemy, 2.5);
+        assert!(
+            (spot.x - 5.0).abs() < 1.0e-4,
+            "fixture: on the face, {spot}"
+        );
+        let find = |slopes: &SlopeParams| walkable_spot(&graph, slopes, spot, target, enemy);
+
+        assert_eq!(find(&SlopeParams::default()), Some(spot));
+        let poor = SlopeParams::validated(Some(35.0), None).unwrap();
+        let moved = find(&poor).expect("level ground on the line");
+        assert!((3.0..=4.0).contains(&moved.x), "off the face: {moved}");
+        assert!(graph.holds(&poor, moved));
     }
 
     #[test]

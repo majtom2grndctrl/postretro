@@ -7,7 +7,12 @@ use postretro_level_format::blocking_volumes::{BlockedBodies, BlockingVolumeReco
 use postretro_level_format::environment_volumes::{EnvironmentBrush, EnvironmentPlane};
 use postretro_level_format::navmesh::NavMeshSection;
 
-use super::mover_tests::{GEOMETRY, keyed, lift_map, params, reaches, region_at};
+use super::mover_tests::{
+    GEOMETRY, keyed, lift_map, params, reaches, region_at, regions_linked_to_a_ramp,
+};
+use super::slope_tests::{
+    self, CELLS, HALF_WIDTH, HEADINGS, RAMP_RISE, foot_reaches_top, ramp, run_of,
+};
 use super::stage::stage_key;
 use super::tests::{ceiling_quad, floor_quad, geo_from_triangles};
 use super::{bake_navmesh, bake_navmesh_with_movers, bake_or_load_navmesh};
@@ -399,6 +404,58 @@ fn a_volume_that_fills_the_space_under_a_ramp_blocks_nothing() {
         raised.is_none_or(|section| section.regions.len() < open.regions.len() / 2),
         "nothing on the buried ramp is walkable"
     );
+}
+
+#[test]
+fn a_thin_wall_across_a_ramp_closes_it_at_any_slope_cell_size_and_heading() {
+    for cell in CELLS {
+        let params = slope_tests::params(cell);
+        for angle in [30.0, 50.0, 60.0, 69.0] {
+            for heading in HEADINGS {
+                let set = ramp(angle, heading, 0.0);
+                let run = run_of(angle);
+                let across = |x: f32, z: [f32; 2], heights| {
+                    let ends = z.map(|z| set.place([x, 0.0, z])).map(|[x, _, z]| [x, z]);
+                    npcs(wall(ends[0], ends[1], UNIT, heights))
+                };
+                let opens = |volume: BlockingVolumeRecord| {
+                    let mesh = set.bake_among(&params, &[volume]);
+                    foot_reaches_top(&set, &mesh, angle, RAMP_RISE)
+                };
+                let what = format!("{angle} degrees, {cell} m cells, turned {heading}");
+                let whole = [-HALF_WIDTH - 0.5, HALF_WIDTH + 0.5];
+                for part in [0.3, 0.5, 0.71] {
+                    let floor = RAMP_RISE * part;
+                    let at = run * part;
+                    assert!(!opens(across(at, whole, [-1.0, 10.0])), "{part}: {what}");
+                    let low = [floor - 0.1, floor + 0.4];
+                    assert!(!opens(across(at, whole, low)), "low, {part}: {what}");
+                    let over = [floor + 4.0, floor + 5.0];
+                    assert!(opens(across(at, whole, over)), "overhead, {part}: {what}");
+                }
+                let half = [-HALF_WIDTH - 0.5, 0.0];
+                assert!(opens(across(run * 0.5, half, [-1.0, 10.0])), "half: {what}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_thin_volume_between_a_lift_and_a_ramp_at_its_rim_breaks_the_link() {
+    let slab = |heights: [f32; 2]| {
+        npcs(box_brush(
+            [6.08, heights[0], -1.0],
+            [6.08 + UNIT, heights[1], 5.0],
+        ))
+    };
+    // The ramp is 0.14 m over the dock there, and the lane ends higher up it.
+    for heights in [[2.0, 6.0], [3.0, 3.3], [4.0, 4.1]] {
+        let (_, linked) = regions_linked_to_a_ramp(0.0, &[slab(heights)]);
+        assert!(linked.is_empty(), "{heights:?}: links {linked:?}");
+    }
+    let (_, open) = regions_linked_to_a_ramp(0.0, &[]);
+    let (_, under_a_beam) = regions_linked_to_a_ramp(0.0, &[slab([9.0, 9.5])]);
+    assert_eq!(under_a_beam, open);
 }
 
 #[test]

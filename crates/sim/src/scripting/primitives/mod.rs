@@ -12,6 +12,7 @@ mod life_states;
 pub mod light;
 pub(crate) mod manifest;
 mod mesh_types;
+mod movement_types;
 pub mod store;
 mod viewmodel_motion;
 pub(crate) mod world;
@@ -642,15 +643,15 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         )
         .variant(
             "strafe",
-            "Engaged: circle the target at standoff in one direction as a continuous orbit, reversing when the way ahead is unreachable, occupied or out of sight. Faces the target by default. Takes no parameters.",
+            "Engaged: circle the target at standoff in one direction as a continuous orbit, reversing when the way ahead is unreachable by this enemy's own `slopes`, occupied or out of sight. Faces the target by default. Takes no parameters.",
         )
         .variant(
             "reposition",
-            "Engaged: claim a combat slot at least one slot spacing from the slot held at entry, within the activity's `reposition` bounds, and hold on arrival or when none qualifies. Never backs straight off. Faces the target by default.",
+            "Engaged: claim a combat slot this enemy's own `slopes` reach, at least one slot spacing from the slot held at entry, within the activity's `reposition` bounds, and hold on arrival or when none qualifies. Never backs straight off. Faces the target by default.",
         )
         .variant(
             "leap",
-            "Engaged: fix a landing spot on entry (or on the first tick with a target), the attack's standoff short of where the target stands then, and travel there to arrive by the activity's own clip moment, pacing each tick by the path and time left, never faster than the activity's `speed`; then stand. Never re-aims, so a target that moves off the spot is missed. A leaf's own motion beside an attack with `at`; not a selector's.",
+            "Engaged: fix a landing spot on entry (or on the first tick with a target), the attack's standoff short of where the target stands then, and travel there to arrive by the activity's own clip moment, pacing each tick by the path and time left, never faster than the activity's `speed`; then stand. The spot is ground this enemy's own `slopes` climb, and with no route to it the enemy stands. Never re-aims, so a target that moves off the spot is missed. A leaf's own motion beside an attack with `at`; not a selector's.",
         )
         .finish();
     registry
@@ -782,22 +783,21 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("retaliation?", "RetaliationDescriptor", "Optional scalar tuning for the engine-owned retaliation preference. The block cannot author ranking logic; omitted values use compatibility defaults and the default tolerance keeps the term inert.")
         .field("patrol?", "PatrolDescriptor", "Optional anchor-relative patrol route. Required with at least one point when any root or nested layer selects `\"patrol\"` motion.")
         .field("attacks?", "BehaviorAttacks", "Optional list of attack handles from `defineAttack`. Omitted, the behavior has the attacks its actions, marks and rows reference; present, the list is exhaustive: a row to an unlisted attack is dropped with a log, and an action or mark naming one rejects load.")
-        .field("knockback?", "KnockbackResponse", "Optional enemy impulse response. Omit for default scale 1, groundDrag 8, airDrag 0, control 1.")
         .field("moveSpeed", "f32", "Graph navigation movement speed in metres/sec, seeding the navigation agent for `chaseTarget`, `moveToAnchor`, `moveToLastKnown`, and `patrol`. Must be finite and > 0.")
         .field("engagementRadius?", "f32", "Default radius of the ring of combat slots the engine spreads engaged agents around their target, in metres. Must be finite and > 0 when present. Attack-firing states use the named attack's `standoffDistance` when present, otherwise that action's resolved engagement radius; non-attack states use this value or the engine default.")
-        .field("spacingRadius?", "f32", "Optional metres; finite and > 0. How far this enemy's head and chest reach from its centre while it stands and runs. Players and this enemy stop at least 0.3 m past it, and never closer than their capsules touch. Set it for a hunched or bulky enemy, or a player can press into its face. Omitted, or smaller than the level's navigation agent, the navigation agent's radius applies. It changes no hitbox, collision or path. A contact attack needs a `maxRange` greater than that whole distance to land.")
         .field("alwaysActive?", "boolean", "Optional; default false. True keeps this archetype's NPCs out of the dormant tier: they keep full-rate AI whether or not a player can perceive them, so an unseen escort, race or scripted walker reaches its triggers on time. Costs full rate for those NPCs only. A placed NPC's `always_active` map key (0 or 1) overrides it; NPCs a spawner releases take this value. A reload moves live NPCs placed without the key.")
         .field("tacticalRange?", "f32", "Optional metres, default 100; finite and > 0. An engaged NPC whose target is farther than this (horizontal distance) heads straight for it under `chaseTarget`, `strafe` and `reposition` instead of claiming a combat slot, and claims slots again once the target is 10 m inside. A value below the archetype's largest attack standoff plus 10 m is raised to that, with a warning at load and on each reload.")
         .field("awareness?", "AwarenessDescriptor", "Optional. How fast an NPC notices each candidate: awareness fills over `fillMs` (default 1000) while it sees them and they pass its candidacy, drains over `drainMs` (default 2000) otherwise, and full awareness targets them. Each ≥ 0. Checked at the NPC's decide rate, about every 67 ms in view; shorter differences are not distinguishable.")
         .finish();
-    registry
+    movement_types::register_types(registry);
+    let player = registry
         .register_type("PlayerMovementDescriptor")
         .doc("Authored player-movement preset. `capsule`, `ground`, `air`, and `fall` are required. `dash`, `crouch`, `slide`, and `viewFeel` are opt-in features; `forgiveness` has engine defaults when omitted. Distances use metres and time uses seconds unless a key is suffixed `Ms`.")
         .field("capsule", "CapsuleParams", "Required collision capsule and camera attachment geometry, in metres.")
-        .field("ground", "GroundParams", "Required on-ground speed, acceleration, stepping, and slope limits.")
+        .field("ground", "GroundParams", "Required on-ground speed, acceleration and stepping.")
         .field("air", "AirParams", "Required jump and mid-air steering parameters.")
-        .field("fall", "FallParams", "Required terminal falling-speed limit.")
-        .field("knockback?", "KnockbackResponse", "Optional player impulse response. Omit for default scale 1, groundDrag 8, airDrag 0, control 1.")
+        .field("fall", "FallParams", "Required terminal falling-speed limit.");
+    movement_types::shared_fields(player)
         .field(
             "dash?",
             "DashParams",
@@ -861,15 +861,13 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("radius", "f32", "Capsule radius in metres. Must be finite and > 0.")
         .field("halfHeight", "f32", "Cylinder half-height in metres, excluding the rounded caps. Must be finite and > 0.")
         .field("eyeHeight", "f32", "Camera attachment point measured upward from the capsule center in metres. Must be finite and lie in (0, halfHeight + radius].")
-        .field("spacingRadius?", "f32", "Optional metres; finite and > 0. How far this player model's head and chest reach from its centre while it stands, runs and crouch-walks. Teammates stop at least 0.3 m past the longer reach of the two, so neither camera ends up in the other's face. Omitted, or smaller than `radius`, `radius` applies. It changes no collision, nor how near enemies come.")
         .finish();
     registry
         .register_type("GroundParams")
-        .doc("On-ground locomotion parameters. `maxSlope` is in degrees on the wire and converted to a cosine at materialization.")
+        .doc("On-ground locomotion parameters. How steep a slope the player climbs is `movement.slopes`.")
         .field("speed", "SpeedParams", "Horizontal walk, run, and crouch target speeds in metres/sec.")
         .field("accel", "f32", "Ground acceleration rate per second: how quickly the player reaches speed and changes direction. Each second adds up to `accel` times the speed target. While walking, running or crouching it turns velocity but never lifts ground speed past the speed target. Must be finite and ≥ 0.")
         .field("stepHeight", "f32", "Maximum automatic step-up height in metres. Must be finite and ≥ 0; 0 disables stepping.")
-        .field("maxSlope", "f32", "Steepest walkable surface angle in degrees. Must be finite and lie in [0, 90].")
         .field("friction?", "f32", "Ground friction rate per second, applied each tick the player walks, runs or crouches on ground (not while sliding or dashing), before acceleration: how quickly the player stops, and how fast speed banked above the target (a dash or slide exit) bleeds away. With `accel` below `friction`, ground speed settles at `accel / friction` of the target instead of reaching it; knockback `control` scales `accel` the same way while a shove lasts. Grounded wind drift settles at push / friction, and grows to terminal velocity at 0. At 60 or more (the tick rate) every tick stops ground motion dead. Defaults to 8. Must be finite and ≥ 0.")
         .field("stopSpeed?", "f32", "Speed in metres/sec below which friction, with no movement input, brakes as if moving at this speed, so a stop ends at exactly zero instead of creeping. 0 leaves pure exponential decay. Defaults to 2.5. Must be finite and ≥ 0.")
         .finish();
@@ -888,7 +886,8 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("maxControlSpeed", "f32", "Horizontal speed cap in metres/sec that air acceleration can push toward. Must be finite and ≥ 0.")
         .field("bunnyHop", "bool", "Permit chained jumps on landing without releasing the jump input.")
         .field("jumps", "u32", "Additional jumps allowed in air after the initial ground jump. 0 disables air jumps.")
-        .field("jumpVelocity", "f32", "Upward velocity in metres/sec applied by a ground jump. Must be finite and ≥ 0.")
+        .field("jumpVelocity", "f32", "Upward velocity in metres/sec a ground jump launches at from level ground. Up a slope `climbJumpCap` adds to it. Must be finite and ≥ 0.")
+        .field("climbJumpCap?", "f32", "Most upward speed in metres/sec that a ground jump adds from running uphill. A jump up a slope launches at `jumpVelocity` plus the pawn's climb rate, up to this cap; running downhill takes nothing off, and coyote and air jumps add none. Must be finite and ≥ 0; 0 turns it off. Defaults to `jumpVelocity`.")
         .field("jumpCeiling", "f32", "Air-jump activation threshold in metres/sec: an air jump may fire only while current vertical velocity is ≤ this value, after which velocity is set to `jumpVelocity`. Required when `jumps > 0`; 0 is conventional when air jumps are disabled.")
         .finish();
     registry

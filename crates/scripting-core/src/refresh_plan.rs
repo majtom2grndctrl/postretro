@@ -4,6 +4,9 @@
 mod combat;
 mod equipment;
 mod movement;
+#[cfg(test)]
+mod movement_capsule_tests;
+mod npc_movement;
 mod presentation;
 mod weapon_speed;
 
@@ -29,6 +32,7 @@ use crate::provenance::{
 use crate::registry::{
     ComponentKind, ComponentValue, EntityId, EntityRegistry, RegistryError, Transform,
 };
+use postretro_foundation::SharedMovementParams;
 use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -92,6 +96,12 @@ pub enum DescriptorRefreshAction {
         declared: bool,
         archetype: String,
         warning: Option<String>,
+    },
+    /// A live NPC takes the reloaded `movement` block, or the defaults where
+    /// the reload dropped it.
+    NpcMovement {
+        entity: EntityId,
+        movement: SharedMovementParams,
     },
     Replace {
         entity: EntityId,
@@ -187,6 +197,7 @@ pub fn plan_descriptor_refresh(
                     &mut plan,
                 );
                 weapon_speed::plan_weapon_speed(entity, Some(new_descriptor), registry, &mut plan);
+                npc_movement::plan_npc_movement(entity, new_descriptor, registry, &mut plan);
                 plan_existing_descriptor(entity, &provenance, new_descriptor, registry, &mut plan);
             }
             None => {
@@ -232,6 +243,18 @@ pub fn apply_descriptor_refresh_plan(
                 );
                 summary.applied_actions += 1;
             }
+            DescriptorRefreshAction::NpcMovement { entity, movement } => {
+                if !registry.exists(*entity) {
+                    log::warn!(
+                        "[Scripting] dropping descriptor refresh action for missing entity {entity}",
+                    );
+                    summary.dropped_missing_targets += 1;
+                    continue;
+                }
+                npc_movement::apply_npc_movement(registry, *entity, movement)
+                    .map_err(DescriptorRefreshApplyError::Registry)?;
+                summary.applied_actions += 1;
+            }
             DescriptorRefreshAction::KeepOld { .. } => {
                 summary.kept_old_actions += 1;
             }
@@ -243,9 +266,20 @@ pub fn apply_descriptor_refresh_plan(
                     summary.dropped_missing_targets += 1;
                     continue;
                 }
+                let rise = registry
+                    .get_component::<PlayerMovementComponent>(*entity)
+                    .map_or(0.0, |live| feet_kept_rise(live, component));
                 registry
                     .set_component_value(*entity, component.clone())
                     .map_err(DescriptorRefreshApplyError::Registry)?;
+                if rise != 0.0
+                    && let Ok(mut transform) = registry.get_component::<Transform>(*entity).copied()
+                {
+                    transform.position.y += rise;
+                    registry
+                        .set_component(*entity, transform)
+                        .map_err(DescriptorRefreshApplyError::Registry)?;
+                }
                 if component.kind() == ComponentKind::PlayerMovement {
                     summary.changed_movement_entities.push(*entity);
                 }
@@ -546,7 +580,7 @@ mod tests {
     use crate::components::wieldable_state::WieldableState;
     use crate::data_descriptors::{
         AirParams, CapsuleParams, DashParams, FallParams, GroundParams, PlayerMovementDescriptor,
-        ResolutionMode, SpeedParams, WeaponDescriptor,
+        ResolutionMode, SlopeParams, SpeedParams, WeaponDescriptor,
     };
     use crate::provenance::{DescriptorMapOverride, DescriptorSpawnPath};
     use crate::registry::Transform;
@@ -561,6 +595,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: Some(WeaponDescriptor {
                 secondary_route: None,
@@ -622,6 +657,7 @@ mod tests {
                 is_dynamic,
             }),
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -661,6 +697,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: Some(emitter_component(sprite, rate)),
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -676,7 +713,7 @@ mod tests {
         movement_descriptor_with_capsule(name, jumps, 0.35, 0.9, 1.1)
     }
 
-    fn movement_descriptor_with_capsule(
+    pub(super) fn movement_descriptor_with_capsule(
         name: &str,
         jumps: u32,
         radius: f32,
@@ -692,14 +729,14 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: Some(PlayerMovementDescriptor {
                 sounds: None,
-                knockback: Default::default(),
+                shared: SlopeParams::footing_only(45.0).into(),
                 capsule: CapsuleParams {
                     radius,
                     half_height,
                     eye_height,
-                    spacing_radius: None,
                 },
                 ground: GroundParams {
                     speed: SpeedParams {
@@ -709,7 +746,6 @@ mod tests {
                     },
                     accel: 12.0,
                     step_height: 0.35,
-                    max_slope: 45.0,
                     friction: GroundParams::DEFAULT_FRICTION,
                     stop_speed: GroundParams::DEFAULT_STOP_SPEED,
                 },
@@ -720,6 +756,7 @@ mod tests {
                     bunny_hop: true,
                     jumps,
                     jump_velocity: 5.0,
+                    climb_jump_cap: 5.0,
                     jump_ceiling: 2.0,
                 },
                 fall: FallParams {
@@ -767,7 +804,10 @@ mod tests {
         descriptor
     }
 
-    fn provenance(name: &str, owned: &[DescriptorComponentKind]) -> DescriptorProvenance {
+    pub(super) fn provenance(
+        name: &str,
+        owned: &[DescriptorComponentKind],
+    ) -> DescriptorProvenance {
         DescriptorProvenance {
             canonical_name: name.to_string(),
             owned_components: owned.iter().copied().collect(),
@@ -787,6 +827,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,
@@ -1177,9 +1218,6 @@ mod tests {
         assert_eq!(component.falloff_range, 8.0);
     }
 
-    /// A transform whose Y places the capsule center high enough that the
-    /// canonical `movement_descriptor` capsule (half_height 0.9 + radius 0.35 =
-    /// 1.25) keeps the pawn's feet above the world-origin floor plane (y=0).
     fn standing_pawn_transform() -> Transform {
         Transform {
             position: Vec3::new(0.0, 2.0, 0.0),
@@ -1270,7 +1308,7 @@ mod tests {
     fn knockback_movement_refresh_preserves_live_impulse_and_updates_response() {
         let old = vec![movement_descriptor("player", 1)];
         let mut new = old.clone();
-        let response = &mut new[0].movement.as_mut().unwrap().knockback;
+        let response = &mut new[0].movement.as_mut().unwrap().shared.knockback;
         response.scale = 0.5;
         response.air_drag = 2.0;
         response.control = 0.25;
@@ -1683,42 +1721,6 @@ mod tests {
     }
 
     #[test]
-    fn movement_refresh_keeps_old_when_capsule_embeds_pawn_in_floor() {
-        // Pawn is standing with its capsule center at y=1.0 — feet at the floor
-        // for the old capsule (half_height 0.9 + radius 0.35 = 1.25 would already
-        // be too tall, so the old capsule is sized to fit). The refreshed capsule
-        // grows tall enough that its lower extent drops below the world-origin
-        // floor plane at the pawn's current position, which must be rejected.
-        let old = vec![movement_descriptor_with_capsule("player", 0, 0.3, 0.5, 0.4)];
-        let new = vec![movement_descriptor_with_capsule("player", 0, 0.5, 1.5, 0.4)];
-        let mut registry = EntityRegistry::new();
-        let id = registry.spawn(Transform {
-            position: Vec3::new(0.0, 1.0, 0.0),
-            ..Transform::default()
-        });
-        let live = PlayerMovementComponent::from_descriptor(old[0].movement.as_ref().unwrap());
-        registry.set_component(id, live).unwrap();
-        registry
-            .set_component(
-                id,
-                provenance("player", &[DescriptorComponentKind::Movement]),
-            )
-            .unwrap();
-
-        let plan = plan_descriptor_refresh(&old, &new, &registry);
-
-        assert_eq!(plan.actions.len(), 1);
-        let DescriptorRefreshAction::KeepOld { reason, .. } = &plan.actions[0] else {
-            panic!("expected keep-old action, got {:?}", plan.actions[0]);
-        };
-        assert!(
-            reason.contains("embed the pawn in the ground"),
-            "unexpected keep-old reason: {reason}"
-        );
-        assert_eq!(plan.diagnostics.len(), 1);
-    }
-
-    #[test]
     fn emitter_refresh_preserves_live_burst_and_animation_state() {
         let old = vec![emitter_descriptor("smoke", "smoke", 5.0)];
         let new = vec![emitter_descriptor("smoke", "smoke", 12.0)];
@@ -2006,6 +2008,7 @@ mod tests {
             inventory: None,
             light: None,
             emitter: None,
+            npc_movement: None,
             movement: None,
             weapon: None,
             weapon_speed: None,

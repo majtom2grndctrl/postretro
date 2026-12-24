@@ -5,6 +5,7 @@ use glam::Vec3;
 
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::movement::carry::{CarryRule, apply_boost, apply_horizontal};
+use crate::movement::grade::Slope;
 use crate::movement::intents::{
     crouching_intent, dash_intent, normal_intent, sliding_intent, swim_intent, vault_intent,
 };
@@ -244,6 +245,7 @@ pub(super) fn dispatch_state_intent(
     component: &mut PlayerMovementComponent,
     input: &MovementInput,
     jump_edges: JumpEdges,
+    slope: Option<Slope>,
     environment: &ResolvedEnvironment,
     fluid_jump: bool,
     dt: f32,
@@ -259,7 +261,7 @@ pub(super) fn dispatch_state_intent(
     let mut state = std::mem::replace(&mut component.movement_state, MovementState::Normal);
     let transition = match &mut state {
         MovementState::Normal => normal_intent(
-            component, input, jump_edges, gravity, dt, collision, position, events,
+            component, input, jump_edges, slope, gravity, dt, collision, position, events,
         ),
         MovementState::Dash { elapsed_ms, boost } => {
             dash_intent(component, input, gravity, dt, elapsed_ms, boost)
@@ -268,6 +270,7 @@ pub(super) fn dispatch_state_intent(
             component,
             input,
             jump_edges,
+            slope,
             gravity,
             dt,
             collision,
@@ -283,6 +286,7 @@ pub(super) fn dispatch_state_intent(
             component,
             input,
             jump_edges,
+            slope,
             gravity,
             dt,
             collision,

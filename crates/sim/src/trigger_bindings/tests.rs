@@ -60,7 +60,6 @@ fn spawn_brain(registry: &mut EntityRegistry, tag: &str) -> EntityId {
     registry.set_tags(entity, vec![tag.into()]).unwrap();
     let graph = postretro_foundation::BehaviorGraphDescriptor {
         ai: Default::default(),
-        knockback: Default::default(),
         envelope: postretro_foundation::BehaviorGraphEnvelope {
             rest_exits: Default::default(),
             initial: "idle".to_string(),

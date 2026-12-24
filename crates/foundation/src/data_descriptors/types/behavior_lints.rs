@@ -90,7 +90,6 @@ mod tests {
     fn graph() -> BehaviorGraphDescriptor {
         BehaviorGraphDescriptor {
             ai: Default::default(),
-            knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
                 rest_exits: Default::default(),
                 initial: "initial".to_string(),

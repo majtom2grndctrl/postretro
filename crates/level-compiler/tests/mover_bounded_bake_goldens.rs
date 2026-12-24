@@ -125,18 +125,22 @@ const CAPTURE_ENV: &str = "POSTRETRO_CAPTURE_MOVER_GOLDENS";
 /// packed before this change and a Windows one did not. The new keys name
 /// another first `high` pose, and serving that one from `low` moves the
 /// corrupt-high row.
+/// Recaptured on `movement--slope-following` for NavMesh (id 36) v4 (a slope
+/// per region) and the default `nav_max_slope` of 70: with id 36 alone
+/// rewritten as v3 with a maximum of 45, every row reproduced its previous
+/// digest, so no other byte moved.
 fn golden(fixture: &str, fidelity: &str) -> &'static str {
     match (fixture, fidelity) {
-        ("closet", "low") => "4717501fec1e3337d7a1291c0bf2213827ed001f5f16f149ec9b6d6cc5846cbc",
-        ("closet", "high") => "fe1cadb46f129069e1358a86924254db4020694f9e78da5014e66ee5ba508ba8",
+        ("closet", "low") => "41058ee17d951d2c8e1a4b8fa1b5146b86af385274b29fe17444c9a7f8f2c4c8",
+        ("closet", "high") => "9e1c4514cdce0e71368cf52818dda38317be581402e8e88260cb2497f51ae257",
         ("closet-two-doors", "low") => {
-            "ccad063470013804f7cf7ea7192be8fe28efd2d8928a4cf26ef26716904b2cdd"
+            "5ba06948482d100572fc049cad885e35def94b24a0f9686ffd7c0b8b9e25a78b"
         }
         ("closet-two-doors", "high") => {
-            "753af8c4edb50d7dc852ab323848251760eff4c1e084d1408f78f5121bb54e6a"
+            "869ab8b513ff460f40ccec4d7527bcb5a846ae997f3d73d6c6641da4fd040f12"
         }
         ("closet-two-doors-corrupt-high", "low") => {
-            "7045a06456db8fff7a91457f96d8122ac21a78b460ec5f78164d1fd97d73cd75"
+            "13fc43033dbec0ae39f58a5ad11feb1cd9800356ae82f56c7df15104fac17d20"
         }
         _ => panic!("no golden for {fixture} at {fidelity}"),
     }

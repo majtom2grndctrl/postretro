@@ -76,8 +76,8 @@ pub const BRAIN_TARGET_HOSTILE_INPUT: &str = "@brain.targetHostile";
 /// selected target. `false` without a target or when the map has no navmesh.
 ///
 /// This is the cached verdict from the same gated, ground-aware route query
-/// (`nav::find_path_from`) chase relies on, not a ground-truth reachability
-/// oracle: it inherits the pathfinder's current routing limitations. It holds
+/// (`nav::find_path_from`) chase relies on, by this enemy's own `slopes`. It
+/// answers for walking the navmesh, not for a jump or a shot. It holds
 /// its last verdict while the agent rides a lift, or is carried between docks
 /// of a lift that rests at its stops.
 pub const BRAIN_TARGET_REACHABLE_INPUT: &str = "@brain.targetReachable";

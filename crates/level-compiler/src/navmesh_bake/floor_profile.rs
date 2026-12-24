@@ -28,15 +28,32 @@ impl Slice {
     }
 }
 
+/// The lowest and highest a body's feet can be on the way from `from` to `to`:
+/// up to a step over the lower end, and as far past both ends as the ground at
+/// each, carried on until the two meet, dips or peaks between them. `rises` is
+/// how much the ground at each end climbs over the whole way, 0 on the level.
+pub(super) fn heights_between(
+    [from, to]: [DVec3; 2],
+    rises: [f64; 2],
+    params: &NavParams,
+) -> [f64; 2] {
+    let slack = f64::from(STEP_EPS);
+    let dip = (from.y + rises[0].min(0.0)).max(to.y - rises[1].max(0.0));
+    let peak = (from.y + rises[0].max(0.0)).min(to.y - rises[1].min(0.0));
+    let lowest = from.y.min(to.y) - slack;
+    let highest = from.y.max(to.y).max(lowest + f64::from(params.step_height)) + 2.0 * slack;
+    [lowest.min(dip - slack), highest.max(peak + 2.0 * slack)]
+}
+
 /// The floor a body walks from `from` to `to`, whose heights are where it
-/// stands at each: the highest drawn surface it can step on along the way. A
+/// stands at each: the highest drawn surface within `heights` along the way. A
 /// step shows as two level runs, not one slope. Over a gap in the floor the run
 /// goes straight across.
 pub(super) fn floor_between<'t>(
     triangles: impl Iterator<Item = &'t Triangle>,
     from: DVec3,
     to: DVec3,
-    params: &NavParams,
+    [lowest, highest]: [f64; 2],
 ) -> Vec<FloorRun> {
     let flat = DVec3::new(to.x - from.x, 0.0, to.z - from.z);
     let length = flat.length();
@@ -44,9 +61,6 @@ pub(super) fn floor_between<'t>(
         return Vec::new();
     }
     let along = flat / length;
-    let slack = f64::from(STEP_EPS);
-    let lowest = from.y.min(to.y) - slack;
-    let highest = from.y.max(to.y).max(lowest + f64::from(params.step_height)) + 2.0 * slack;
 
     let slices: Vec<Slice> = triangles
         .filter_map(|triangle| slice(triangle, from, along, length))
@@ -136,12 +150,9 @@ mod tests {
 
     fn runs(quads: &[[[[f32; 3]; 3]; 2]], from: [f64; 3], to: [f64; 3]) -> Vec<FloorRun> {
         let triangles = collect_triangles(&geo_from_triangles(&quads.concat()));
-        floor_between(
-            triangles.iter(),
-            from.into(),
-            to.into(),
-            &NavParams::default(),
-        )
+        let (from, to) = (from.into(), to.into());
+        let heights = heights_between([from, to], [0.0; 2], &NavParams::default());
+        floor_between(triangles.iter(), from, to, heights)
     }
 
     /// The runs' heights at `x`, for lines along +X.
@@ -189,6 +200,32 @@ mod tests {
         assert_height(&runs, 0.95, 0.0);
         assert_height(&runs, 1.1, 0.1);
         assert_height(&runs, 1.25, 0.2);
+    }
+
+    // A peak a metre up, met from cells whose centres stand half that high: no
+    // step reaches it, but the ramps do. The same ground upside down is a dip.
+    #[test]
+    fn steep_ground_peaks_and_dips_past_both_ends() {
+        let ramp = |x0: f32, y0: f32, x1: f32, y1: f32| {
+            [
+                [[x0, y0, 0.0], [x1, y1, 1.0], [x1, y1, 0.0]],
+                [[x0, y0, 0.0], [x0, y0, 1.0], [x1, y1, 1.0]],
+            ]
+        };
+        for (sign, params) in [1.0_f32, -1.0].map(|sign| (sign, NavParams::default())) {
+            let quads = [
+                ramp(0.0, 0.0, 1.0, sign * 2.0),
+                ramp(1.0, sign * 2.0, 2.0, 0.0),
+            ];
+            let triangles = collect_triangles(&geo_from_triangles(&quads.concat()));
+            let height = f64::from(sign);
+            let (from, to) = (DVec3::new(0.5, height, 0.3), DVec3::new(1.5, height, 0.3));
+            let heights = heights_between([from, to], [2.0 * height, -2.0 * height], &params);
+            let runs = floor_between(triangles.iter(), from, to, heights);
+            assert_height(&runs, 0.75, 1.5 * height);
+            assert_height(&runs, 1.0, 2.0 * height);
+            assert_height(&runs, 1.25, 1.5 * height);
+        }
     }
 
     #[test]

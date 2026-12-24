@@ -123,13 +123,13 @@ fn response_pair(
         [
             eval_js(
                 &format!(
-                    r#"({{ components: {{ behavior: {{ initial: "idle", activities: {{ idle: {{ animation: "idle", motion: "hold" }} }}, transitions: {{}}, moveSpeed: 3, knockback: {js} }} }} }})"#
+                    r#"({{ components: {{ behavior: {{ initial: "idle", activities: {{ idle: {{ animation: "idle", motion: "hold" }} }}, transitions: {{}}, moveSpeed: 3 }}, movement: {{ knockback: {js} }} }} }})"#
                 ),
                 entity_descriptor_from_js,
             ),
             eval_lua(
                 &format!(
-                    r#"return {{ components = {{ behavior = {{ initial = "idle", activities = {{ idle = {{ animation = "idle", motion = "hold" }} }}, transitions = {{}}, moveSpeed = 3, knockback = {lua} }} }} }}"#
+                    r#"return {{ components = {{ behavior = {{ initial = "idle", activities = {{ idle = {{ animation = "idle", motion = "hold" }} }}, transitions = {{}}, moveSpeed = 3 }}, movement = {{ knockback = {lua} }} }} }}"#
                 ),
                 entity_descriptor_from_lua,
             ),
@@ -138,7 +138,7 @@ fn response_pair(
         let js_source =
             JS_PLAYER_MOVEMENT.replace("movement: {", &format!("movement: {{ knockback: {js},"));
         let lua_source = format!(
-            r#"return {{ components = {{ movement = {{ knockback = {lua}, capsule = {{ radius = 0.4, halfHeight = 0.8, eyeHeight = 0.5 }}, ground = {{ speed = {{ walk = 7, run = 11, crouch = 3 }}, accel = 10, stepHeight = 0.3, maxSlope = 45 }}, air = {{ forwardSteer = 0, accel = 0.7, maxControlSpeed = 0.5, bunnyHop = false, jumps = 0, jumpVelocity = 5.5, jumpCeiling = 0 }}, fall = {{ terminalVelocity = 40 }} }} }} }}"#
+            r#"return {{ components = {{ movement = {{ knockback = {lua}, capsule = {{ radius = 0.4, halfHeight = 0.8, eyeHeight = 0.5 }}, ground = {{ speed = {{ walk = 7, run = 11, crouch = 3 }}, accel = 10, stepHeight = 0.3 }}, air = {{ forwardSteer = 0, accel = 0.7, maxControlSpeed = 0.5, bunnyHop = false, jumps = 0, jumpVelocity = 5.5, jumpCeiling = 0 }}, fall = {{ terminalVelocity = 40 }} }} }} }}"#
         );
         [
             eval_js(&js_source, entity_descriptor_from_js),
@@ -162,9 +162,9 @@ fn knockback_response_parsers_match_player_and_enemy_defaults_overrides_and_reje
             for result in response_pair(js, lua, behavior) {
                 let descriptor = result.unwrap();
                 let response = if behavior {
-                    descriptor.behavior.unwrap().knockback
+                    descriptor.npc_movement.unwrap().shared.knockback
                 } else {
-                    descriptor.movement.unwrap().knockback
+                    descriptor.movement.unwrap().shared.knockback
                 };
                 assert!((response.scale - expected_scale).abs() < f32::EPSILON);
                 assert!((response.ground_drag - expected_drag).abs() < f32::EPSILON);

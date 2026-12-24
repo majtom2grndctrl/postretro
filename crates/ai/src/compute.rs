@@ -24,7 +24,7 @@ use super::targeting::{
 };
 use super::{AttackOutcome, EnemyOutcome, EnteredActivity, PendingAttack};
 use super::{attack_turns, clip_clock, engaged_motion, leap};
-use crate::nav::{NavScratch, NavStart, find_path_from_in};
+use crate::nav::{self, NavScratch, NavStart, find_path_from_in};
 use crate::weapon_controller::{WeaponAim, WeaponAttackRequest};
 use postretro_entities::components::agent::AgentComponent;
 use postretro_foundation::{ActionVerb, BRAIN_NO_TARGET_DISTANCE, GroundRef, MotionVerb};
@@ -425,6 +425,8 @@ pub(super) fn evaluate(
                         position: snap.position,
                         ground,
                         height,
+                        slopes: agent.map_or(nav::default_slopes(), |agent| &agent.slopes),
+                        on_unclimbable: agent.is_some_and(|agent| agent.on_unclimbable),
                     };
                     brain.target_reachable =
                         find_path_from_in(nav_scratch, graph, gate, from, target.position)

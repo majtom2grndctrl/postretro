@@ -5,12 +5,11 @@ use postretro_entities::EntityTypeDescriptor;
 use postretro_entities::data_descriptors::descriptor_label;
 
 /// Warn once for each NPC descriptor that authors `weaponSpeed.reload`: an NPC
-/// never reloads. A descriptor with `movement` is a player, whatever else it
-/// declares. Call it once per committed load, on the snapshot that load
+/// never reloads. Call it once per committed load, on the snapshot that load
 /// installs; the parsers run more often than that.
 pub(super) fn warn_unused_reload_speeds(entities: &[EntityTypeDescriptor]) {
     for descriptor in entities {
-        let npc = descriptor.behavior.is_some() && descriptor.movement.is_none();
+        let npc = descriptor.behavior.is_some();
         let authored = descriptor
             .weapon_speed
             .as_ref()

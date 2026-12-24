@@ -791,18 +791,17 @@ mod tests {
     };
     use postretro_foundation::{
         AirParams, BRAIN_NO_TARGET_DISTANCE, CapsuleParams, FallParams, GroundParams,
-        PlayerMovementDescriptor, SpeedParams,
+        PlayerMovementDescriptor, SlopeParams, SpeedParams,
     };
 
     fn movement() -> PlayerMovementComponent {
         PlayerMovementComponent::from_descriptor(&PlayerMovementDescriptor {
             sounds: None,
-            knockback: Default::default(),
+            shared: SlopeParams::footing_only(45.0).into(),
             capsule: CapsuleParams {
                 radius: 0.35,
                 half_height: 0.9,
                 eye_height: 1.1,
-                spacing_radius: None,
             },
             ground: GroundParams {
                 speed: SpeedParams {
@@ -812,7 +811,6 @@ mod tests {
                 },
                 accel: 20.0,
                 step_height: 0.4,
-                max_slope: 45.0,
                 friction: GroundParams::DEFAULT_FRICTION,
                 stop_speed: GroundParams::DEFAULT_STOP_SPEED,
             },
@@ -823,6 +821,7 @@ mod tests {
                 bunny_hop: false,
                 jumps: 0,
                 jump_velocity: 5.0,
+                climb_jump_cap: 5.0,
                 jump_ceiling: 0.0,
             },
             fall: FallParams {
@@ -872,7 +871,6 @@ mod tests {
         });
         let graph = BehaviorGraphDescriptor {
             ai: Default::default(),
-            knockback: Default::default(),
             envelope: BehaviorGraphEnvelope {
                 rest_exits: Default::default(),
                 initial: "idle".to_string(),

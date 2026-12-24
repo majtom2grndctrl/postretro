@@ -58,6 +58,29 @@ someone holding the previous version's bundle takes.
    draws. List its `texture` in `uiImages`, or the panel gets a magenta rim, and
    replace any negative `slice` value, which is now refused. Remove a `border`
    you do not want drawn. See "Framed panels" in `docs/scripting-reference.md`.
+10. **Replace a player's `ground.maxSlope` with `movement.slopes`.** A leftover
+    `maxSlope` fails load. Delete it to take the default: full speed to 50°,
+    standing still at 69° and slipping by 70°. To keep a hard limit, say at 45°,
+    write `slopes: { climbAngle: 45, falloff: [{ degreesPast: 0, speedScale: 1 }] }`.
+    See "Slopes" in `docs/scripting-reference.md`.
+11. **Move an enemy's `behavior.knockback` to `movement.knockback`.** The same
+    values go in a `movement` block beside `behavior`. The old place fails load.
+    See "An enemy's `movement` block" in `docs/scripting-reference.md`.
+12. **Take player fields out of any descriptor with `behavior`.** One with both
+    `behavior` and a player's `movement` used to spawn as a player. It is now an
+    enemy, and a player field such as `capsule` in its `movement` fails load.
+    Drop `behavior` to keep a player.
+13. **Rebuild maps so enemies route by slope.** Maps now record how steep their
+    ground is, and `nav_max_slope` defaults to 70 where it was 45. An older map
+    still loads, with a warning, and its enemies plan as if all its walkable
+    ground were level. See "Slopes in enemy routes" in `docs/level_design.md`.
+14. **Set `air.climbJumpCap` to 0 to keep every jump the height it was.** A jump
+    while running uphill now rises higher than one on flat ground. See "Jumping
+    uphill" in `docs/scripting-reference.md`.
+15. **Check any ledge just taller than a step.** Players and enemies no longer
+    step onto a ledge more than 1 cm taller than their step height, where before
+    they climbed one up to about 10 cm taller. Lower the ledge, or raise the
+    player's `ground.stepHeight` or the map's `nav_step_height`.
 
 ### Added
 
@@ -66,6 +89,17 @@ someone holding the previous version's bundle takes.
   through. Enemies plan their routes round one that stops them. Run
   `bin/postretro trenchbroom install` again for the class in TrenchBroom. See
   "Invisible Walls: Blocking Volumes" in `docs/level_design.md`.
+- Climbing ability per character. `movement.slopes` gives each player class and
+  each enemy its own `climbAngle`, and a `falloff` curve past it: slowing, then
+  standing without climbing, then slipping, then losing its footing. A dash or a
+  slide gets no higher up such a slope than a running start. See "Slopes" in
+  `docs/scripting-reference.md`.
+- Uphill jumps. A jump from the ground adds the speed the player was climbing at,
+  up to `movement.air.climbJumpCap`, which defaults to `jumpVelocity`. See
+  "Jumping uphill" in `docs/scripting-reference.md`.
+- Enemies take a `movement` block beside `behavior`, holding `slopes`,
+  `knockback` and `spacingRadius`. See "An enemy's `movement` block" in
+  `docs/scripting-reference.md`.
 - The first-person weapon moves. It lowers and raises on a switch, and lowers
   while a climb blocks fire, with nothing to author. `viewmodelMotion` on a
   weapon and `defaultViewmodelMotion` in `defineMod`, built with
@@ -241,13 +275,22 @@ someone holding the previous version's bundle takes.
   lands on the near side of a wall, a closed door or a `blocking_volume` that
   stops players, or stays in hand when there is no room. Before, it could land
   behind a thin wall, a low wall or a closed door, out of the player's reach.
+- Players and enemies climb ramps and stairs at their own speed. Before, no climb
+  rose faster than about 1.2 m/s, so a run up a 30° ramp fell to a crawl, and
+  ordinary stairs could stop one. Landing on a ramp now keeps your speed. Treads
+  shallower than the player is wide still cost some.
+- Each enemy plans its routes by its own `slopes`: where it chases,
+  `brain.targetReachable`, the combat slots it takes and where a leap lands. An
+  enemy whose leap has no route to its landing spot stands. See "An enemy's
+  `movement` block" in `docs/scripting-reference.md`.
+- A script reload updates a live enemy's whole `movement` block on the next tick,
+  as it does a live player's. An entry the reload drops goes back to its default.
 - Players and living NPCs keep a short distance from each other instead of
   walking through one another. A player pressing into an NPC or a teammate
   pushes them slowly aside, never over a ledge; an NPC stops at a player and
   never pushes them. A character that hunches, leans or is simply bigger sets
-  `spacingRadius`, on an enemy's `behavior` or a player's `movement.capsule`, to
-  keep cameras out of its face; see "Keeping players out of a model" in
-  `docs/scripting-reference.md`. A player life state with `occupancy: false`
+  `movement.spacingRadius` to keep cameras out of its face; see "Keeping
+  players out of a model" in `docs/scripting-reference.md`. A player life state with `occupancy: false`
   takes up no space, so others walk through it. A downed or dead state normally
   wants that. See "Player life states" in `docs/scripting-reference.md`.
 - An NPC's attack that cannot fire is skipped: the behavior takes its next
@@ -291,6 +334,17 @@ someone holding the previous version's bundle takes.
 
 ### Fixed
 
+- A script reload that edits a player's `movement` reaches players at any height.
+  Before, one whose new capsule reached below world height 0 kept the old values,
+  and one on a higher floor sank into it if the capsule grew. The feet now stay
+  where they were.
+- Enemies find their way to any place the navmesh joins to where they stand.
+  Before, a route round a corner, beside a ramp or through a doorway about as
+  wide as the enemy could come back as none, and the enemy stood still.
+- A target out of an enemy's reach no longer slows the game down. Each enemy
+  searched everywhere it could walk before it gave up.
+- A ramp that passes over open floor joins it at its foot. Before, `prl-build`
+  could cut such a ramp off, shallow ones most often. Rebuild the map.
 - A headless run now follows your mod's entity and faction declarations. NPCs
   with an equipment set fire and switch their weapons, and sentiment and friendly
   fire apply. Before, such an NPC fought as if unarmed, and every NPC treated the

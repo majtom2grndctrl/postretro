@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::KnockbackResponse;
+use super::SharedMovementParams;
 use crate::data_descriptors::DescriptorError;
 use crate::ir::IrNode;
 
@@ -14,13 +14,13 @@ use crate::ir::IrNode;
 /// its absence disables slide entirely; `swim` is optional — its absence
 /// means the pawn cannot swim. The data-archetype
 /// spawn path materializes the runtime movement component from this.
-/// `ground.max_slope` is in degrees on the wire and converted to a cosine at
-/// materialization (not here).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlayerMovementDescriptor {
-    /// Response to weapon and blast impulses.
-    #[serde(default)]
-    pub knockback: KnockbackResponse,
+    /// The entries an NPC's `movement` block takes too. Flat, so the tuning
+    /// payload carries `slopes`, `knockback` and `spacing_radius` as authored:
+    /// beside `capsule` and `ground`.
+    #[serde(flatten)]
+    pub shared: SharedMovementParams,
     pub capsule: CapsuleParams,
     pub ground: GroundParams,
     pub air: AirParams,
@@ -155,12 +155,6 @@ pub struct CapsuleParams {
     /// tick to derive eye position. Must lie in `(0, half_height + radius]` —
     /// the upper bound is the top of the capsule.
     pub eye_height: f32,
-    /// How far the model's head and chest reach from its centre, in meters, for
-    /// the distance teammates keep. Never a collision size. `None`, or less than
-    /// `radius`, is `radius`. Skipped when absent, so a descriptor without it
-    /// encodes as it did before.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub spacing_radius: Option<f32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -168,7 +162,6 @@ pub struct GroundParams {
     pub speed: SpeedParams,
     pub accel: f32,
     pub step_height: f32,
-    pub max_slope: f32,
     /// Ground friction rate (1/sec), applied every grounded `Normal` and
     /// `Crouching` tick before acceleration. Sets how fast a player stops and how
     /// fast speed banked above the cap bleeds away. With `accel` below it, ground
@@ -207,6 +200,9 @@ pub struct AirParams {
     pub bunny_hop: bool,
     pub jumps: u32,
     pub jump_velocity: f32,
+    /// Most of the pawn's climb rate a grounded jump adds to its launch,
+    /// metres/sec. Always resolved: an omitted entry takes `jump_velocity`.
+    pub climb_jump_cap: f32,
     pub jump_ceiling: f32,
 }
 

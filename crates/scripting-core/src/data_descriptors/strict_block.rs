@@ -11,6 +11,10 @@ use super::DescriptorError;
 /// for inherited entries. A chain still going past it is reported unnamed.
 pub(crate) const MAX_INHERITANCE_WALK: usize = 16;
 
+/// Longest list a reader keeps. A longer one reads as [`RawValue::Other`], so
+/// a sparse JS array cannot make the read unbounded.
+pub(crate) const MAX_LIST_ENTRIES: usize = 4_096;
+
 /// A present, non-nil value as one VM read it. Absent, `null`, `undefined` and
 /// `nil` entries are never recorded, because Luau cannot hold a nil entry and
 /// both runtimes must see the same keys.
@@ -21,9 +25,12 @@ pub(crate) enum RawValue {
     Number(f64),
     Bool(bool),
     Block(RawBlock),
-    /// Neither a number, a boolean nor a block of named fields: a string, an
-    /// array, a function, a Luau table with array entries or a non-string key,
-    /// or a table nested past the depth the reader was given.
+    /// A JS array, or a Luau table holding only entries 1 to n. An empty Luau
+    /// table has no list to tell it from a block and reads as an empty block.
+    List(Vec<RawValue>),
+    /// None of the above: a string, a function, a Luau table mixing named and
+    /// listed entries, a list hole, or a table nested past the depth the
+    /// reader was given.
     Other,
 }
 
@@ -136,6 +143,14 @@ impl Range {
     }
 }
 
+/// `value` at `path` as a number whose range is not checked yet.
+pub(crate) fn unchecked_number(value: RawValue, path: &str) -> Result<f32, DescriptorError> {
+    match value {
+        RawValue::Number(value) => Ok(value as f32),
+        _ => Err(invalid(format!("`{path}` must be a number"))),
+    }
+}
+
 /// One block's own fields, after its shape, inheritance and key set passed.
 pub(crate) struct Fields {
     path: String,
@@ -193,6 +208,19 @@ impl Fields {
             Some((RawValue::Number(value), path)) => range.check(&path, value).map(Some),
             Some((_, path)) => Err(invalid(format!("`{path}` must be a number"))),
         }
+    }
+
+    /// A number the caller range-checks with the descriptor it belongs to.
+    pub fn unchecked(&mut self, key: &str) -> Result<Option<f32>, DescriptorError> {
+        match self.take(key) {
+            None => Ok(None),
+            Some((value, path)) => unchecked_number(value, &path).map(Some),
+        }
+    }
+
+    pub fn required_unchecked(&mut self, key: &str) -> Result<f32, DescriptorError> {
+        self.unchecked(key)?
+            .ok_or_else(|| invalid(format!("`{}` is required", self.path_of(key))))
     }
 
     pub fn required(&mut self, key: &str, range: Range) -> Result<f32, DescriptorError> {

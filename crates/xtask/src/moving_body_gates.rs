@@ -23,8 +23,11 @@ const BODY_SOURCES: &[&str] = &[
 /// `CollisionWorld` a query could be rebuilt from.
 const DRAWN_ONLY: &[&str] = &[
     "cast_ray",
+    "cast_ray_parry",
     "cast_ray_combined",
+    "cast_ray_combined_parry",
     "cast_sphere_exact",
+    "cast_sphere_exact_parry",
     "cast_sphere_exact_combined",
     "line_of_sight",
     "line_of_sight_combined",

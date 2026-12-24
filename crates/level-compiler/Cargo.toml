@@ -51,6 +51,9 @@ toml.workspace = true
 # a pose baked at t is where the mover stands when it hands t over. Tests also
 # check runtime cells through its containment query on a compiled level.
 postretro-physics.workspace = true
+# The navmesh slope ceiling defaults to where the default movement slopes end
+# footing, and compares faces with motion's own angle slack.
+postretro-foundation.workspace = true
 
 [dev-dependencies]
 postretro-telemetry = { workspace = true, features = ["test-support"] }
@@ -62,7 +65,6 @@ postretro-render-data.workspace = true
 # `sh_body::pre_flag`: upgrades a baseline compiler's pre-flag PRL so the
 # parity suite can compare it with this compiler's.
 postretro-level-format = { workspace = true, features = ["serde", "gltf-resolve", "test-support"] }
-postretro-foundation.workspace = true
 # `alloc_probe`: the counting allocator behind zero-allocation and peak-byte
 # assertions (testing_guide.md §Resource bounds).
 postretro-sim = { workspace = true, features = ["test-support"] }

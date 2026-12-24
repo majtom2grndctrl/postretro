@@ -97,7 +97,7 @@ Descriptor union changes one case. `label:lamp light@…` naming one entity twic
 - `prl-build --leaks` on a light with no `_falloff_range` exits 1 with the compiler's own message. It stops at the first refusal, so `check` shows one compiler error per run.
 - Needed keys the compiler refuses without: `_falloff_range`, `path`, waypoint and teleporter names, seam and ghost link ends, `fluid`, `gravity`, `push`, `member_tag`, and the conditional ones (`period_ms` beside a curve, `spin_axis` beside a speed). It warns of a trigger or switch with no target, and of a point entity with no `origin`. What is left, read in the engine's own readers, each of which warns once at level load and then does nothing: `entity_spawner` `archetype` and `count` (`entity_spawner.rs`), `prop_mesh` `model` (`prop_mesh.rs`), `projectile_trap` `weapon` (`traps/install.rs`), a blank `player_spawn` `entity_class` (`data_archetype.rs`). The FGD marks none of them required.
 - Judgement left out of `check`: a region of effect at its neutral default (`_stream_priority 0`, `_lightmap_scale 1`, an `emissive_volume` at 1), and a crusher with no `crush_damage`. Each is a legal setting, not a dead entity.
-- What the compiler warns of in leak mode, over the 68 dev maps that are not stress maps: 93 lines. 72 say an absent key takes its default (`_color`, `_cone`, `_cone2`). The other 21 are on 7 maps, and each is a finding: keys an area light ignores, a bake-only light with an animation, overlapping faces with different textures, no `player_spawn`. Others in `parse.rs` name a dropped entity, an unreached waypoint or an unbound carrier.
+- What the compiler warns of in leak mode, over the 68 dev maps that are not stress maps: 93 lines. 72 say an absent key takes its default (`_color`, `_cone`, `_cone2`; `light_sun` without `angles` would too). All four read "missing '…'; defaulting to", which is the only way to tell them apart. `prl-build` filters its warnings by the caller's `RUST_LOG`, which can silence them all, so the tool sets `warn` for the child. Many lines name a class and no object, or give a place in metres and engine axes. The other 21 are on 7 maps, and each is a finding: keys an area light ignores, a bake-only light with an animation, overlapping faces with different textures, no `player_spawn`. Others in `parse.rs` name a dropped entity, an unreached waypoint or an unbound carrier.
 - The leak mode is "leaks asks the compiler" (§Read surface): the tool runs no compiler stage itself. `check` keeps that rule.
 
 | Rule | Existing piece |
@@ -161,17 +161,24 @@ An outdated instance's place comes from `_tb_transformation`, since its old geom
 
 Eight hex digits are 32 bits. Two versions of one prefab are the only things compared, so a clash needs a prefab with tens of thousands of versions.
 
-### How far a turned corner drifts
+### How far a turn drifts
 
-TrenchBroom moves a face point to a whole number when it lies within 0.001 of one, on every load and every motion (`BrushFace::correctPoints`, `correct_epsilon`). A model of that rule in the plane, 20,000 runs a row, not run in TrenchBroom:
+TrenchBroom moves a face point to a whole number when it lies within 0.001 of one, on every load and every motion (`BrushFace::correctPoints`). Only the three points a face states are moved, and the plane is taken from them again. TrenchBroom's own boxes state points one unit apart (`BrushBuilder::createCuboid`), as do about a third of the faces in the dev maps, so a small snap tilts the plane and carries a far corner a long way. A model of that rule in three dimensions, 2,000 to 3,000 runs a row, not run in TrenchBroom; half a 1/64 step is 0.0078:
 
-| Shape | One 45° turn, worst | Eight turns at any angle, worst |
-|---|---|---|
-| Box on the grid | 0.0006 | 0.0016 |
-| 8-, 12- or 16-sided, corners off the grid | 0.0007 | 0.0014 |
-| Thin wedge | 0.0007 | 0.0012 |
+| Brush, 64 to 512 units | Turn | A corner, worst | Brushes past 0.0078 | A stated point, worst |
+|---|---|---|---|---|
+| Box, points one unit apart | One of 45° about a far pivot | 0.35 | 1.5% | 0.0006 |
+| Box, points one unit apart | Eight, any axis, far pivots | 0.66 | 16.5% | 0.0010 |
+| Box, points one unit apart | Forty, any axis, far pivots | not modelled | not modelled | 0.0017 |
+| Cylinder, 8 to 16 sides | Two, any axis, own centre | 0.011 | 0.2% | 0.0012 in eight |
 
-Half of a 1/64 step is 0.0078, five times the worst. TrenchBroom's finest grid step is 0.125 (`Grid::MinSize`), eight steps. Corners on that grid never fall near a rounding edge. An edit under 0.0078 goes unseen.
+A 64-unit cube at the origin with TrenchBroom's own points, turned 45° about `577 0 0`, moves a corner by 0.055. So **corners rounded to 1/64 do not absorb every turn**, as the Decision still says they do.
+
+Stated points do. TrenchBroom carries them through a motion (`BrushFace::transform`, which swaps two on a mirror) and writes them back as they are. It takes new ones from the corners only when a brush is reshaped (`Brush::updateFacesFromGeometry`). A digest over them would read a brush reshaped and put back as edited.
+
+The tool's own link proof has the same fault at a tighter bound. It allows 1e-4 on a plane's distance (`merge::linked` `carries`), a tenth of the snap. A two-cube link with one copy turned as above, the snap applied by hand, refuses `set` as "not proved copies". The model fails 1 to 2% of boxes on one turn about a far pivot.
+
+TrenchBroom's finest grid step is 0.125 (`Grid::MinSize`), eight steps of 1/64.
 
 ### Prefab errors and the build
 
@@ -198,7 +205,7 @@ The draft had `prl-build` refuse an instance with no prefab or an outdated prefa
 | Id | Scenario | Ordering | Expected |
 |---|---|---|---|
 | MA-1 | `add` a door `name=gate`; `add` a trigger whose key names `gate`; `set` the door `name=portcullis`. And `hall` to `lobby` with `--with-refs`, then `lobby` to `foyer` without | Names carried after any line, not only in the first map, against references in the last | Both refuse at the end, naming the reference; one that dangled in the first map does not refuse |
-| MA-2 | `group` a lamp instance and a wall as `room`, then `clone group:room --linked` | The nesting test reads the links the run would leave, not those as read | Refuses naming the lamp's link; nothing written |
+| MA-2 | `group` a lamp that has a linked copy elsewhere and a wall as `room`, then `clone group:room --linked` | The nesting test reads the links the run would leave, not those as read | Refuses naming the lamp's link; nothing written |
 | MA-3 | A link of three outdated instances, one in a locked region; a second map with an outdated link and no lock | Every map planned, the lock test on every copy, then writes | The first map unwritten, its link and region reported, the second updated; with `--force-lock` both write and the locked copy is flagged |
 | MA-4 | Prefab with two brushes and a light; `place` twice; TrenchBroom puts the first brush in a layer and saves; `place` again | The digest reads content, not order; the new copy takes the order and the inner groups of the link it joins | The two read current; the third joins; TrenchBroom keeps it linked. The same when the author groups two brushes inside an instance |
 | MA-5 | `extract` with the map changed on disk after it was read; with it read-only; with the map's rename failing after the prefab is written | The map's save tests run before the prefab is written | The first two write nothing; the third leaves the prefab, says so, and leaves the map as it was |

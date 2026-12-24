@@ -28,7 +28,7 @@ Placement: the mechanism is engine substrate, in the movement tick. The feel is 
 
 **Both**
 - **The eye stays in clear space.** It never sinks below the body. It rides above the capsule's top only as far as the room overhead is clear, movers included. Where there is no room it gives way at once and eases on from there.
-- **The eased eye is predicted, replayed and replicated** with the rest of the movement state, and clients use the host's values. A co-op correction glides the drawn eye by how far the eye was wrong, not how far the body was. The correction offset that exists already moves only the eye, so it carries this; there is no second one.
+- **The eased eye is predicted, replayed and replicated** with the rest of the movement state, and clients use the host's values. A co-op correction glides the drawn eye by how far the eye was wrong, not how far the body was. The correction offset that exists already moves only the eye, so ordinary corrections keep using it.
 - **A life-state change that arrives from the host plays at its own rate.** The client sees the same glide the host played, later by the link's delay and never faster (owner, 2026-12-24).
 - **A seamless crossing carries the ease; a cut clears it.** A seamless teleporter or seam swap keeps it, as `E25--seamless-seam` promises for the view's motion (owner, 2026-12-22). A classic teleport, a respawn and a loading-screen entry start at posture height. Leaving the ground clears nothing.
 - **Reduced motion and view-feel scale do not touch it.** It removes motion, and it moves the shot origin. This is why it sits in `ground`, not `viewFeel`.

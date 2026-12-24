@@ -91,7 +91,7 @@ Descriptor union changes one case. `label:lamp light@…` naming one entity twic
 ## Phase 3 facts
 
 - `definitions` paths are project-relative (`manifest/trenchbroom.rs`). `trenchbroom install` writes a `postretro.fgd` that includes the SDK's file, then each project file (`generate::fgd`). It never reads their contents.
-- TrenchBroom keeps the last declaration of a name per class type and warns on the rest (`filterRedundantClasses`).
+- TrenchBroom keeps the last declaration of a name per class type and warns on the rest (`filterRedundantClasses`). Last wins only within one class type. A base class and a point or solid class sharing a name keep the first; a point and a solid class sharing one both stand.
 - `Fgd::parse` refuses any `@` word but the class kinds, `@include` among them.
 - A classname no FGD holds can be right: the engine matches it against a script's `canonicalName` (§Built-in Classname Routing). Hence a warning.
 - `prl-build --leaks` on a light with no `_falloff_range` exits 1 with the compiler's own message. It stops at the first refusal, so `check` shows one compiler error per run.
@@ -127,6 +127,12 @@ Design doc §4.5 rules this brief does not take:
 - A group name takes any text but `"`, and a sync leaves each instance's own name, so copies on one link can carry different names.
 - An unlinked Duplicate of an instance keeps its name and `_tb_transformation` under a fresh link id. One map can therefore hold several links of one prefab.
 - TrenchBroom resets `_tb_transformation` when it unlinks a set it cannot match on load, and on a recursive link (`unlinkGroup`, `fixRecursiveLinkedGroups`). Such an instance reads as edited, which writes nothing.
+- `extract` rewrites `_tb_transformation` on every copy, and TrenchBroom composes later moves, turns, mirrors and scales onto it (`Group::transform`). Duplicate, paste and Separate keep it.
+- A locked motion wraps a face's offset by its texture's size, and by 1 when the texture is not found. An instance and its prefab can therefore draw alike with offsets whole textures apart, and equal only at the size the texture had when the instance moved. A digest that reduces offsets by today's size changes when a PNG is resized.
+- A turn gives a non-light point entity with no facing key one, and rounds every facing to whole degrees, in TrenchBroom (`EntityRotation.cpp`) and in the tool. `edit/facing.rs` `unturned` reads an absent key as no turn.
+- The Standard texture rule cannot hold shear, so a face carried to 45° and back loses it. On the tool's own port, a wall at rotation 30, scale 0.5, came back at scale 0.5534; walls with unrotated texture, floors and quarter turns came back exact. Valve 220 holds it.
+- TrenchBroom forces the alignment lock on a move only when the group has another linked copy. With the lock off, moving a map's only instance shifts its textures, and it reads as edited.
+- TrenchBroom scales and shears linked copies as it turns them. The tool proves only rotations and mirrors (`merge::linked` `rigid`).
 - The compiler reads a group's name into `MapAssembly::provenance` for messages and gives it no meaning.
 - 86 of the maps in `content/dev/maps` are Standard and 2 Valve 220, so the format refusal on `place` will be met when new prefabs reach old maps.
 
@@ -161,8 +167,21 @@ The draft had `prl-build` refuse an instance with no prefab or an outdated prefa
 | A prefab anywhere under the mod, found by suffix | `<mod>/prefabs/`, flat |
 | `_prefab_parameters` | Protected keys |
 | `_prefab_rotations` and its compiler error; `_prefab_description` | Cut |
-| Every command reports ad-hoc linked groups | `ls`, and a count in `check` |
+| Every command reports ad-hoc linked groups | `ls`, and a count in `check`: `clone --linked` makes them routine, and a notice on every run trains agents to skip notices |
 | Derived registry index under `.build-caches/` | Cut: §Read surface keeps no disk index |
 | Scaffold layer the tool owns and rewrites | Cut: design doc decision 4, no generator owns a map |
 | Byte parity with a Python library | Cut: the tool's oracle is TrenchBroom |
 | `find --prefab` | `find <dir> 'group:prefab:lamp@*'` |
+
+## Pins
+
+| Id | Scenario | Ordering | Expected |
+|---|---|---|---|
+| MA-1 | `add` a door `name=gate`; `add` a trigger whose key names `gate`; `set` the door `name=portcullis`. And `hall` to `lobby` with `--with-refs`, then `lobby` to `foyer` without | Names carried after any line, not only in the first map, against references in the last | Both refuse at the end, naming the reference; one that dangled in the first map does not refuse |
+| MA-2 | `group` a lamp instance and a wall as `room`, then `clone group:room --linked` | The nesting test reads the links the run would leave, not those as read | Refuses naming the lamp's link; nothing written |
+| MA-3 | A link of three outdated instances, one in a locked region; a second map with an outdated link and no lock | Every map planned, the lock test on every copy, then writes | Both maps unwritten; with `--force-lock` both write and the locked copy is flagged |
+| MA-4 | Prefab with two brushes and a light; `place` twice; TrenchBroom puts the first brush in a layer and saves; `place` again | The digest reads content, not order; the new copy takes the order of the link it joins | The two read current; the third joins; TrenchBroom keeps it linked |
+| MA-5 | `extract` with the map changed on disk after it was read; with it read-only; with the map's rename failing after the prefab is written | The map's save tests run before the prefab is written | The first two write nothing; the third leaves the prefab, says so, and leaves the map as it was |
+| MA-6 | TrenchBroom Duplicate of an instance, then `update-prefabs`; one copy of a link of four renamed `hall lamp`, then `update-prefabs` | State read per link, the lowest row any copy reaches | Both links update; the second case reads as edited and is left alone |
+| MA-7 | A prefab with worldspawn `message`, saved unedited by TrenchBroom; its instance turned 45° and saved | The prefab's worldspawn keys stay out of the comparison; facing keys read in the prefab's frame | Current before and after |
+| MA-8 | Instance with `bulb.light` 450 protected; the prefab relabels `bulb` to `lamp`; `update-prefabs` | The instance is outdated; entities matched by label; none found | The prefab's value is written; the report names `light` 450 as not kept |

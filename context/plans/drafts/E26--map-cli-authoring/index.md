@@ -5,7 +5,7 @@ Brief · resumable · Epic 26 · reads: `context/lib/build_pipeline.md` §Map ed
 **Sequence:** eighth stride of Epic 26, after `done/E26--map-cli-rigid-transforms`. Four phases, built and landed in order: new maps and groups, `apply`, project classes and `check`, prefabs. Replaces `drafts/map-cli--prefab-map`.
 
 ## Problem
-The owner wants agents to build TrenchBroom maps with `postretro map` that an author then keeps editing. An agent given only the SDK built an arena on 2026-12-23 and had to leave the tool to finish it (`research.md` §Trial). No verb creates a map, a group or a linked copy, so it hand-wrote map text and edited a link id with `sed`. About half its runs were near-repeats, because one run is one operation. Its enemy spawners named no enemy, and nothing said so before a headless run. Prefabs are an anticipated need: a fixture lives in one map today, while the reference game project holds 115 prefabs, 481 instances in one level, and its own code to sync them (design doc §2). When this is done, an agent takes a project from no map to a grouped, linked, checked level using verbs alone. It writes many operations as one save, learns of dead entities before it hands off, and reuses a fixture across maps as a prefab the author edits in TrenchBroom.
+The owner wants agents to build TrenchBroom maps with `postretro map` that an author then keeps editing. An agent given only the SDK built an arena on 2026-12-23 and had to leave the tool to finish it (`research.md` §Trial). No verb creates a map, a group or a linked copy, so it hand-wrote map text and edited a link id with `sed`. About half its runs were near-repeats, because one run is one operation. Its enemy spawners named no enemy, and nothing said so before a headless run. Prefabs are an anticipated need: a fixture lives in one map today, while the reference game project keeps a prefab library, places it hundreds of times in one level, and syncs it with its own code (design doc §2). When this is done, an agent takes a project from no map to a grouped, linked, checked level using verbs alone. It writes many operations as one save, learns of dead entities before it hands off, and reuses a fixture across maps as a prefab the author edits in TrenchBroom.
 
 ## Decisions
 
@@ -15,14 +15,14 @@ The owner wants agents to build TrenchBroom maps with `postretro map` that an au
 
 **Phase 1: new maps and groups**
 - **`new` writes an empty map, Valve 220 by default** (owner, 2026-12-23); `--format standard` writes the other. It holds the header, naming the project's TrenchBroom game, and a worldspawn. An existing path refuses.
-- **TrenchBroom's New Map dialog starts on Valve 220 too.** It preselects the first format the SDK's game config lists, so the config lists Valve first.
+- **TrenchBroom's New Map dialog starts on Valve 220 too**, through the order of formats in the SDK's game config.
 - **A map with no face takes the format its header states**, then its `mapversion`, then Valve 220. Today it takes Standard, so the first `brush` run in an empty Valve map writes faces TrenchBroom refuses to load. A map with faces keeps the majority rule.
 - **`group` and `layer` make containers, `put` moves objects between them, `ungroup` dissolves a group.** They write the keys TrenchBroom writes, a link id on every group included. A group may start empty, so `brush` and `add --into` can fill it.
 - **One brush of a brush entity takes the whole entity along** into a group or a `put`, as in TrenchBroom, and the report says so.
 - **Container verbs refuse inside a linked instance**, and `put` refuses to move an object into or out of one. A whole instance may be grouped, put or ungrouped. No consumer needs nested groups carried across copies.
 - **`clone --linked` is TrenchBroom's Create Linked Duplicate**: each copy shares the source group's link id. Without the flag `clone` stays Duplicate, and says when a lone group's copy comes out unlinked. Anything but a whole group refuses the flag.
-- **`group:`, `layer:` and `link:` select the containers themselves; `members:<name glob>` selects what a matching group or layer holds.** All three select members today. The trial's agent typed `clone 'group:wall_lamp'`, meant the lamp, and copied loose parts into it. Pre-stable, so the old meaning goes without an alias.
-- **Beside a container term or `kind:group`, `in:` and `bounds:` match a group or layer that holds a matching object.** Alone they match none, as today, so `remove in:hall` cannot take a group that reaches outside the hall. The trial's agent tried `kind:group bounds:…` and got nothing.
+- **`group:`, `layer:` and `link:` select the containers themselves; `members:<name glob>` selects what a matching group or layer holds.** All three select members today. An agent that types `clone 'group:wall_lamp'` means the lamp. Pre-stable, so the old meaning goes without an alias.
+- **Beside a container term or `kind:group`, `in:` and `bounds:` match a group or layer that holds a matching object.** Alone they match none, as today, so `remove in:hall` cannot take a group that reaches outside the hall.
 - **Several descriptors select all they name; filter terms still narrow the result.** Two descriptors of different objects select nothing today, so a set of brushes cannot be named. A descriptor that matches nothing refuses, whatever the others match.
 - **Descriptors that each name one object need no `--all`.** The flag guards against matching more than was meant, and naming objects one by one is not that.
 - **`normal:<±x|±y|±z>` filters faces.** A face selection by region or bounds takes every side of each brush, so a `push` meant for ceilings inflates walls. It needs no `kind:face` beside it.
@@ -35,7 +35,7 @@ The owner wants agents to build TrenchBroom maps with `postretro map` that an au
 - **References and the light check are judged once, on the finished map.** A rename one line makes and a later line repairs is a sound recipe. Locks, linked groups and grid stay per line.
 - **`lamp = <verb> …` binds what the line made, and `@lamp` selects it in later lines.** It holds the outermost objects the line added, so a cloned group is one object, and needs no `--all`. Generated ids and `~N` suffixes cannot be known when the recipe is written.
 - **The sigil is `@`, not `$`.** Agents write recipes through shell heredocs, where an unquoted `$lamp` expands to nothing and turns `remove $lamp class:light --all` into every light in the map.
-- **`apply` takes every verb that edits one map and nothing else.** `new`, `merge-brushes`, and verbs that write or span other files run alone.
+- **`apply` takes the edit verbs that write only the recipe's map.** `new`, `merge-brushes`, read verbs, and verbs that write or span other files run alone.
 - **`--dry-run` and `--json` belong to the run; every other flag belongs to its line**, `--force-lock` included, so an override covers one operation.
 
 **Phase 3: project classes and `check`**
@@ -49,27 +49,27 @@ The owner wants agents to build TrenchBroom maps with `postretro map` that an au
 | Warning: probably a mistake | A class no FGD declares; an undeclared key; a reference nothing carries; a light inside a brush; linked instances that are no longer copies; a key TrenchBroom drops from a group or layer |
 | Warning, from phase 4 | A prefab instance that is not current; a prefab file `place` would refuse |
 
-- **The compiler speaks for itself.** `check` runs `prl-build`'s leak mode, which parses the map first, and reports its refusal or its leaks. It adds no compiler stage or mode, and states that lighting, texture bake and script errors need a full build.
+- **The compiler speaks for itself.** `check` reports `prl-build`'s own refusal or leaks and adds no compiler stage or mode. It states that lighting, texture bake and script errors need a full build.
 - **An enemy archetype name is not checked,** only that one is given: names live in the mod's scripts, which the tool does not run.
 - **The agent guide and the project's `AGENTS.md` template make `check` the last step before a map is handed back.** Edits do not run it, and the build stays quiet about prefabs, so an agent that skips it hears neither.
 - **Ad-hoc linked groups show in `ls` and are counted in `check`'s summary, never as a finding.** The draft had every command report them; `clone --linked` makes them routine, and a notice on every run trains agents to skip notices.
 
 **Phase 4: prefabs**
-- **A prefab is `<mod>/prefabs/<name>.prefab.map`; an instance is a group named `prefab:<name>@<version>`** (owner, 2026-11-23). One flat folder makes the file name the identity, needs no search, and lets the tool find the prefab's textures as it does a map's.
+- **A prefab is a map file in the mod's `prefabs/` folder; an instance is a group whose name gives the prefab and its version** (owner, 2026-11-23; forms in the Boundary inventory). One flat folder makes the file name the identity, needs no search, and lets the tool find the prefab's textures as it does a map's.
 - **The version is a digest of the prefab's content.** Saving the prefab in TrenchBroom is the release, two branches cannot claim one number, and nothing else is stored in the prefab or its instances. Cost: a name does not say which version is newer, so an old checkout can roll instances back; git is the way out.
-- **An instance has one state**, the first that fits. A link takes the lowest row any of its instances reaches, because TrenchBroom spreads an edit to every copy; a copy under another name counts as edited.
+- **An instance has one state**, the first that fits. A link takes the lowest row any of its instances reaches, because TrenchBroom spreads an edit to every copy; a copy whose name gives another prefab, or none, counts as edited.
 
 | State | Test |
 |---|---|
-| No prefab | The file does not exist, or `place` would refuse it in this map |
-| Current | It holds what the prefab holds now, whatever its name says |
+| No prefab | The file does not exist, holds what `place` refuses, or is of the other format |
+| Current | It holds what the prefab holds now, whatever version its name gives |
 | Outdated | Its content matches the digest in its own name |
 | Unknown | Its name carries no version, or one from a method the tool does not know |
 | Edited | None of these |
 
 - **The digest covers what is drawn and played**: solids, textures and their projection, entity classes, keys and values, and which keys are protected, in the prefab's frame. Protected values, groups, layers, `_tb_*` keys and the Valve rotation field stay out. Where rounding leaves doubt the instance counts as edited, since that verdict writes nothing.
 - **A digest names the method that made it.** Without that, a changed method would make every outdated instance read as edited. An unknown one is left alone, `--overwrite` alike.
-- **An instance's `_tb_transformation` places the prefab's frame in the map.** `extract` rewrites it on every copy, and TrenchBroom composes later moves onto it. It is the only record of where an outdated instance belongs.
+- **An instance's `_tb_transformation` places the prefab's frame in the map**, the only record of where an outdated instance belongs.
 - **A prefab's parameters are its protected keys.** `protect` marks a key on an entity in the prefab, as TrenchBroom's own protected properties do, and each instance then keeps its value. The entity carries a `label` unique in the prefab, which `place` and updates match it by. A key protected on an instance alone counts as an edit.
 - **Prefab verbs:** `extract`, `place`, `update-prefabs`, `unlink`, `protect`, `unprotect`.
   - `extract` writes a group to a new prefab, moved so `--pivot` is its origin, and every copy on its link becomes an instance. A key any copy protects is protected in all of them and the prefab. An existing prefab refuses, and so does a group that would make a prefab `place` refuses.
@@ -89,7 +89,7 @@ The owner wants agents to build TrenchBroom maps with `postretro map` that an au
 - Refusing an edit that adds a `check` error (design doc §4.5): a map mid-build has errors by nature.
 - Converting a map or prefab between formats: TrenchBroom converts on paste.
 - Renaming groups, renaming or removing layers: no trial has wanted it.
-- Prefabs at runtime, and one shared template for instances: `E22--kinematic-instancing`.
+- One shared template for instances: `E22--kinematic-instancing`. Spawning prefabs at runtime: the compiled level holds none.
 - `drop`, `attach`, `brush arch`, `brush trim`, `cut`: no trial has wanted them.
 
 ### Agent surface
@@ -134,56 +134,58 @@ rotate @row 180 --about 512,384,0
 - [ ] A group made empty takes brushes and entities through `--into`, and `clone` copies it with them.
 - [ ] `group` of one brush of a two-brush door takes the door whole and reports it; so does `put`. Objects from two containers go to the first one's container, or to `--into`.
 - [ ] `group` and `put` refuse on a member of a linked instance, and `put` into one refuses; each names the link. A whole instance goes through and stays linked. `put` of a group into itself or its own member refuses.
-- [ ] After `clone --linked --count 2`, a `set` on one copy's light changes all three. Without `--linked` it changes one, and the clone's report said the copy is unlinked. `--linked` on a loose brush refuses.
-- [ ] `clone group:lamp` copies the group, `link:<id>` selects each instance once, `layer:props` selects the layer, and `members:` of each selects what it holds, nested objects included. `group:lamp class:light` selects nothing, and the refusal names `members:`.
+- [ ] `group`, `put` and `ungroup` refuse on an object in a locked region and name the region; with `--force-lock` they write and flag it. A locked region's own brushes refuse either way.
+- [ ] After `clone --linked --count 2`, a `set` on one copy's light changes all three. Without `--linked` it changes one, and the clone's report said the copy is unlinked. `--linked` on a loose brush refuses. `--linked` on a group that holds a linked instance refuses and names the link it would nest, though the group itself was linked to nothing (MA-2).
+- [ ] `clone group:lamp` copies the group, `link:<id>` selects each instance once, `layer:props` selects the layer, and `members:lamp` and `members:props` select what each holds, nested objects included. `group:lamp class:light` selects nothing, and the refusal names `members:`.
 - [ ] Two brush descriptors select both brushes with no `--all`; with a `texture:` term, only the one holding it. One right and one mistyped descriptor refuse and name the mistyped one. Two descriptors of one object select it once. One descriptor that names several, like a shared label, still needs `--all`.
 - [ ] `group:lamp in:hall` selects the lamps that hold an object in the hall, one reaching outside included; `in:hall` alone still selects members only.
 - [ ] `push` with `normal:+z` and a region moves upward faces only; a sloped face matches no axis.
 - [ ] `--origin=-320,320,24` and `--origin -320,320,24` write the same bytes.
 
 **`apply`**
-- [ ] For a recipe covering every verb `apply` takes, the file equals the one the same commands write run singly, comments and `~N` descriptors included. Phase 4 adds its verbs to this row.
+- [ ] For a recipe covering every verb `apply` takes, the file equals the one the same commands write run singly, comments and `~N` descriptors included. Phase 4 adds its verbs to this row. The same recipe with CRLF line ends writes the same bytes, and a quoted value with spaces and a word like `group#2` read as a shell reads them.
 - [ ] A line can select, reshape, move and remove what an earlier line added, cut or turned.
-- [ ] A refusal on the last line writes nothing, names the line and exits 1. A malformed line exits 2 before any line runs.
-- [ ] A name changed on one line and its reference repaired on the next writes; left unrepaired, the recipe refuses and names the reference. A light added invalid and completed later writes; left invalid, it refuses.
-- [ ] `@row` of a `clone --count 3` of a group is three groups, not their members; after one is removed, the other two; after all are, a refusal. An unbound or twice-bound name, and a name bound to a line that made nothing, refuse.
+- [ ] A refusal on the last line writes nothing, names the line and exits 1. A malformed line exits 2 before any line runs. A line carrying `--dry-run` or `--json` is malformed. A verb `apply` does not take refuses and says to run it alone.
+- [ ] A name changed on one line and its reference repaired on the next writes; left unrepaired, the recipe refuses and names the reference. A light added invalid and completed later writes; left invalid, it refuses. So does a name one line adds, a second refers to and a third drops, and a name renamed twice, the first time alone with `--with-refs`. A reference already dangling before the run does not refuse (MA-1).
+- [ ] `@row` of a `clone --count 3` of a group is three groups, not their members; after one is removed, the other two; after all are, a refusal. An unbound or twice-bound name, and a name bound to a line that made nothing, refuse. `@lamp/label:bulb` selects the bulb in the group `@lamp` names, and refuses where the name holds several groups or none.
 - [ ] A line that edits a locked region refuses the recipe, though another line carries `--force-lock`.
 - [ ] The report compares the first map with the last: an object added then removed is absent. `--json` also gives each bound name's final descriptors.
 - [ ] A map changed on disk during the run is not written. One lost-write record covers the recipe. An empty recipe writes nothing and exits 0.
-- [ ] A verb `apply` does not take refuses and says to run it alone.
 - [ ] Measured and reported: a 200-line recipe on the largest dev map and on the edit verbs' stress fixture, wall time and peak memory, against the same lines run singly.
 
 **Project classes and `check`**
 - [ ] With a project FGD whose class inherits an engine base, `add` and `set` accept its keys, refuse an undeclared one and an ill-typed value, and `rotate` turns its facing. Outside the project the same map behaves as today.
 - [ ] A class the project redeclares takes the project's keys. An FGD with a syntax error warns with file and line, and the edit writes.
-- [ ] One fixture per `check` rule reports that rule, by descriptor, at its severity; a clean fixture reports none. Run once over `content/dev/maps`, each error it reports is confirmed a fault of that map.
-- [ ] A map with warnings only exits 0; one error exits 1; a file that does not parse exits 2. Over a directory each finding carries its file.
+- [ ] One fixture per `check` rule reports that rule, by descriptor, at its severity; a clean fixture reports none. A blank `archetype` is an error and a set one is not, whatever it names. An ad-hoc linked group is no finding; the summary counts it and `ls` shows it as linked.
+- [ ] The errors `check` reports over `content/dev/maps` equal a list in the test, each entry confirmed a fault of that map when it was written.
+- [ ] A map with warnings only exits 0; one error exits 1; a file that does not parse exits 2. Over a directory each finding carries its file. A clean result says which errors only a full build finds.
 - [ ] A light missing a required key and a map with a hole each report the compiler's own finding. A prefab file gets every rule but the compiler's.
-- [ ] A blank `archetype` is an error and a set one is not, whatever it names.
-- [ ] A map whose only oddity is an ad-hoc linked group has no finding, and the summary counts the group.
 - [ ] The agent guide and the `AGENTS.md` template each name `check` as the step before handing a map back.
 
 **Prefabs**
 - [ ] `extract` of one of three linked copies, one turned and one mirrored, leaves three current instances where the copies stood, drawing the same. `place` at the same pivot reproduces the group. A key one copy protected is a parameter afterwards.
-- [ ] `extract` to an existing prefab, or under a name the inventory below does not allow, refuses with nothing written. With `--overwrite`, an edited instance becomes the prefab and its link current, and other maps' instances read as outdated and update in place; the prefab keeps its protected keys' values. It refuses when the prefab changed since the instance's version, and on a group that is no instance of that prefab.
-- [ ] Instances placed, turned and mirrored by the tool, and moved, turned 45° and saved by TrenchBroom, each read as current, in both formats, and `update-prefabs` on them writes nothing.
+- [ ] `extract` to an existing prefab, or under a name the inventory below does not allow, refuses with nothing written. With `--overwrite`, an edited instance becomes the prefab and its link current, and other maps' instances read as outdated and update in place; the prefab keeps its protected keys' values. It refuses when the prefab changed since the instance's version, and on a group that is no instance of that prefab. `--dry-run`, and a map that is read-only or changed on disk since it was read, write neither file. When the map's write fails after the prefab's, the message names the prefab written (MA-5).
+- [ ] Instances placed, turned and mirrored by the tool, and moved, turned 45° and saved by TrenchBroom, each read as current, in both formats, and `update-prefabs` on them writes nothing. The prefabs hold a door, a spot light with a `mangle` and a worldspawn key of their own; another holds one light and no brush. A prefab TrenchBroom opens and saves with no edit leaves its instances current (MA-7).
+- [ ] An instance holding a `player_spawn` with no facing key reads as current after `rotate` by 90, and again after a turn back. An outdated one so turned reads as outdated.
 - [ ] A moved brush, a changed texture, a shifted offset, a changed unprotected key and a key protected on the instance alone each read as edited. A changed protected value, a rewritten rotation field and a moved instance do not.
-- [ ] After a prefab gains a brush and drops a light, `update-prefabs` rebuilds every outdated instance in its place, one turned 45° included, with its group ids and protected values. The copies stay linked.
-- [ ] A key the prefab newly protects takes the prefab's value on update; one it stops protecting loses the instance's.
+- [ ] After a prefab gains a brush and drops a light, `update-prefabs` rebuilds every outdated instance in its place, one turned 45° included, with its group ids and protected values. The copies stay linked. Two links of the prefab in one map both update, and an instance inside a plain group or a layer stays there. The same update run on two branches writes the same instance name.
+- [ ] A key the prefab newly protects takes the prefab's value on update; one it stops protecting loses the instance's. So does a protected entity the prefab relabels or drops. The report names each instance's value that an update did not keep (MA-8).
 - [ ] `update-prefabs <name>` leaves another prefab's outdated instances alone; `--all` updates both; neither given is a bad argument.
-- [ ] Over a folder, an edited link and one with no prefab stay as they are and the rest update. The report lists every instance with its state, `--dry-run` alike. A refusal in one map writes none.
-- [ ] One edited copy in a link of four leaves all four alone, and `--overwrite` rebuilds all four.
+- [ ] Over a folder, an edited link, one with no prefab and one in a map of the other format stay as they are and the rest update. The report lists every instance with its state, `--dry-run` alike. A refusal in one map writes none, and a map two paths reach updates once.
+- [ ] One edited copy in a link of four leaves all four alone, and so does one renamed in the editor; `--overwrite` rebuilds all four (MA-6).
+- [ ] With one instance of a link in a locked region, `update-prefabs`, `extract` and `extract --overwrite` refuse, name the region and write no file; with `--force-lock` every copy changes and that one is flagged. `place` into a locked region refuses (MA-3).
 - [ ] `rename-texture` over the maps and the prefab leaves every instance current, and the next `update-prefabs` changes only names.
 - [ ] An instance whose name carries no version or an unknown method's reads as unknown and is left alone, `--overwrite` alike; one that holds what the prefab holds is current and gets its name.
-- [ ] Two maps updated from the same prefab on two branches write the same instance name.
 - [ ] `place` and `update-prefabs` refuse a prefab with a protected entity lacking a unique label, a shared link id, an instance or a locked region, naming each; `check` on that file warns of the same. A plain group in the prefab flattens. `extract` of a group with such an entity refuses, and writes neither file.
+- [ ] `protect` writes the key into `_tb_protected_properties` as TrenchBroom does, a key holding `;` or `\` escaped, and every verb reads it back so; `unprotect` of the last one removes the property. `place` then takes that key as a parameter.
 - [ ] `place … bulb.light=450` sets that instance alone; a key the prefab does not protect refuses, and so does a label it lacks.
-- [ ] `place` joins a current link, starts its own beside an edited one, refuses beside an outdated one naming `update-prefabs`, and refuses a prefab of the other format.
+- [ ] `place` joins a current link, starts its own beside an edited one, refuses beside an outdated one naming `update-prefabs`, and refuses a prefab of the other format. After TrenchBroom regroups a prefab's objects and changes nothing else, instances still read as current, and `place` joins their link with members in their order: a `set` on one copy's light then reaches all (MA-4).
 - [ ] `unlink` of two of four copies leaves two linked and two each on its own; an unlinked instance is named for the lamp alone, and no longer counts as one.
 - [ ] A `set` of an unprotected key inside an instance writes, and warns naming the prefab file; of a protected key, no warning.
 - [ ] A map holding outdated, edited and orphaned instances builds to the same `.prl` with and without its prefab files, and `leaks` runs on it. `ls` gives each instance's state.
 
 **Agent surface**
+- [ ] Grep gate: the diff touches no non-test file under the compiler, level-format or engine crates.
 - [ ] The guide's examples, the block and the recipe above included, run in its test against fixture maps and exit as marked.
 
 ### Manual
@@ -193,15 +195,15 @@ rotate @row 180 --about 512,384,0
 
 ## Path
 - **Phase 2 shape:** a chain of the existing sessions. Each line's finished text is parsed again and takes over the previous tree's node ids, so every verb keeps planning against "the map as read" and the final report pairs by id. Rival: make every verb and postcondition plan against a live tree.
-- **Its risk is speed.** Design doc §6.2 chose the edit model to avoid a parse per operation, and a chain pays it: single edits take about 7 s at stress size. Measure after the first slice, and bring the owner the figure before building the rest if a recipe at stress size takes minutes.
+- **Its risk is speed.** Design doc §6.2 chose the edit model to avoid a parse per operation, and a chain pays it (`research.md` §Phase 2 facts). Measure after the first slice, and bring the owner the figure before building the rest if a recipe at stress size takes minutes.
 - **First slice of phase 2:** `brush box`, `clip`, then `push` on a piece, chained and compared with single runs. It falsifies the claim that ids and bytes survive the chain.
 - **First slice of phase 4:** the digest, over instances TrenchBroom itself moved, turned to 45° and saved; the owner makes those maps if none can be produced here. If they cannot be told from edited ones, stop for the owner before any prefab verb.
+- `prl-build`'s leak mode parses the map before it floods, so one run gives `check` both the refusal and the leaks.
 - Seams: verbs open their own file and `Session::conclude` saves, so both ends need a split. `Opening` can hold an in-memory document. `GroupIds` seeds new ids from the file text.
 - `select` takes candidates from the first descriptor only. A union gathers from each and keeps filters as they are. `Matcher::Group`, `Layer` and `InsideAny` test ancestors, which is what `members:` needs.
 - `Fgd::resolve` fails on a duplicate class and on an undeclared base, so files merge before it runs. `fgd::engine()` is read as a static at each consumer.
 - `save` cannot create a file: `new` and `extract` need that path. `extract` writes the prefab before the map, so a failure between them leaves an unused prefab.
-- `rename-texture`'s batch save is the seam for `update-prefabs`. Its guarantee is all planned, then file by file.
-- The mod folder is `content_root_for_map`, for a map and for a prefab.
+- `rename-texture`'s batch save is the seam for `update-prefabs`.
 - The docs that change: `docs/map-agent-guide.md`, `docs/level_design.md`, `docs/changelog.md`, `sdk/templates/AGENTS.md`.
 
 ## Open questions

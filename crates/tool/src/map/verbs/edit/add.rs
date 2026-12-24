@@ -107,20 +107,16 @@ fn run<'a>(
             origin.is_none()
         }
     };
-    match (solid, origin.is_some(), brushes.is_empty()) {
-        (false, _, false) => session.problems.push(format!(
-            "{classname} is a point class; it takes --origin, not brushes"
-        )),
-        (false, false, true) => session.problems.push(format!(
-            "{classname} is a point class; give it --origin x,y,z"
-        )),
-        (true, true, _) => session.problems.push(format!(
-            "{classname} is a brush class; it takes brushes, not --origin"
-        )),
-        (true, false, true) => session.problems.push(format!(
-            "{classname} is a brush class; name the brushes it takes"
-        )),
-        _ => {}
+    let misshapen = match (solid, origin.is_some(), brushes.is_empty()) {
+        (false, _, false) => Some("is a point class; it takes --origin, not brushes"),
+        (false, false, true) => Some("is a point class; give it --origin x,y,z"),
+        (true, true, _) => Some("is a brush class; it takes brushes, not --origin"),
+        (true, false, true) => Some("is a brush class; name the brushes it takes"),
+        _ => None,
+    };
+    if let Some(misshapen) = misshapen {
+        let problem = format!("{classname} {misshapen}{}", class_use.unread());
+        session.problems.push(problem);
     }
 
     // Keys, checked against the FGD as `set` checks them.

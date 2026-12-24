@@ -715,6 +715,11 @@ brush box 80,80,0..96,96,128 --texture metal/plate
 carve 'brush[64,64,0..128,128,80]' --cutter 'brush[80,80,0..96,96,128]'
 ";
     assert_eq!(applied(&hall(), recipe), singly(&hall(), singles));
+    // A face reads as it does after a descriptor: any spelling of a normal.
+    assert_eq!(
+        applied(&hall(), &recipe.replace("@plate:+z", "'@plate:(0,0,1)'")),
+        applied(&hall(), recipe)
+    );
     refused(
         &hall(),
         "lamp = clone group:lamp --by 0,64,0\npush @lamp:+z 16",

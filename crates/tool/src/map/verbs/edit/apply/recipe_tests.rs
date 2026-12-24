@@ -139,6 +139,9 @@ fn a_term_no_map_can_print_is_malformed_before_any_line_runs() {
         "unset kind:lamp classname",
         "remove 'brush[0,0,0..1,1,1]lamp'",
         "remove 'brush[0,0,0..1,1,1]:+q'",
+        "push @lamp:+q 8",
+        "push @lamp: 8",
+        "remove '@lamp:+z lamp'",
     ] {
         malformed(
             &format!("remove label:nobody\n{line}"),
@@ -148,7 +151,7 @@ fn a_term_no_map_can_print_is_malformed_before_any_line_runs() {
     }
     for line in [
         "remove 'mod/lamp@1,2,3' 'mod/door[0,0,0..8,8,8]~2'",
-        "remove @lamp/kind:brush @lamp @lamp:+z '@lamp/mod/lamp@1,2,3'",
+        "remove @lamp/kind:brush @lamp @lamp:+z '@lamp:(0,0,1)~2' '@lamp/mod/lamp@1,2,3'",
     ] {
         assert_eq!(read(line).len(), 1);
     }

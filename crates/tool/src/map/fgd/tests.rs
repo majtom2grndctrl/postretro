@@ -25,7 +25,8 @@ fn engine_key(class: &str, key: &str) -> &'static KeyDecl {
 }
 
 /// The classes of `files` read as one, and what was left out: its file, its
-/// line, its name and the classes based on it.
+/// line, why, the others left out with it, and the classes left on an earlier
+/// declaration.
 fn merged(files: &[&str]) -> (Fgd, Vec<String>) {
     let read: Vec<Vec<Declared>> = files
         .iter()
@@ -35,11 +36,12 @@ fn merged(files: &[&str]) -> (Fgd, Vec<String>) {
     let (fgd, faults) = merge(&files);
     let says = |fault: super::merge::Fault| {
         format!(
-            "{}:{} {} [{}]",
+            "{}:{} {} [{}] [{}]",
             fault.file,
             fault.line,
             fault.reason,
-            fault.based.join(" ")
+            fault.others.join(" "),
+            fault.on_earlier.join(" ")
         )
     };
     (fgd, faults.into_iter().map(says).collect())
@@ -313,11 +315,49 @@ fn a_missing_base_or_a_cycle_leaves_out_that_declaration_alone() {
     assert_eq!(
         left_out,
         [
-            "1:1 `Lit` is based on `Nowhere`, which no FGD the tool read declares []",
-            "1:3 `Mine` is based on `Gone`, which no FGD the tool read declares [sconce]",
-            "2:1 `lamp` is based on itself []",
+            "1:1 `Lit` is based on `Nowhere`, which no FGD the tool read declares [] [lamp torch]",
+            "1:3 `Mine` is based on `Gone`, which no FGD the tool read declares [sconce] []",
+            "2:1 `lamp` is based on itself [] []",
         ]
     );
+}
+
+/// One base missing is one fault, however many classes hang on it: at the
+/// first of them, naming the rest.
+#[test]
+fn a_missing_base_is_one_fault() {
+    let mut text = "@BaseClass base(Monster) = Flier []\n".to_string();
+    for at in 0..3 {
+        text += &format!("@PointClass base(Monster) = imp{at} []\n");
+        text += &format!("@PointClass base(Flier) = bat{at} []\n");
+    }
+    let (fgd, left_out) = merged(&[&text]);
+    assert!(fgd.classes.is_empty());
+    assert_eq!(
+        left_out,
+        [
+            "0:1 `Flier` is based on `Monster`, which no FGD the tool read declares \
+          [imp0 imp1 imp2 bat0 bat1 bat2] []"
+        ]
+    );
+}
+
+/// The cost of a merge grows with the classes, not with the classes times
+/// those left out: this many would not end otherwise.
+#[test]
+fn a_large_project_with_many_faults_merges() {
+    let mut text = "@BaseClass = B0 [ k0(string) ]\n".to_string();
+    for at in 1..100 {
+        let base = at - 1;
+        text += &format!("@BaseClass base(B{base}) = B{at} [ k{at}(string) ]\n");
+    }
+    for at in 0..2000 {
+        text += &format!("@PointClass base(B99) = sound{at} []\n");
+        text += &format!("@PointClass base(Gone{at}) = broken{at} []\n");
+    }
+    let (fgd, left_out) = merged(&[&text]);
+    assert_eq!((fgd.classes.len(), left_out.len()), (2000, 2000));
+    assert_eq!(point(&fgd, "sound7").keys.len(), 100);
 }
 
 /// What TrenchBroom's parser takes beyond the engine FGD's own forms: `@Main`,
@@ -342,6 +382,41 @@ fn a_project_fgd_may_use_what_the_engines_does_not() {
         Some("ab")
     );
     assert_eq!(lamp.model.as_deref(), Some("\"lamp.glb\""));
+}
+
+/// As TrenchBroom's tokenizers skip them, `//` starts a comment inside a
+/// header's parentheses, but not inside a string there.
+#[test]
+fn a_comment_inside_a_header_is_no_part_of_it() {
+    let (fgd, left_out) = merged(&["\
+@BaseClass = Named [ name(string) ]
+@BaseClass = Lit [ glow(float) ]
+@PointClass base(
+    Named, // its (name
+    Lit
+) size(-8 -8 -8, // low
+    8 8 8) model({ \"path\": \"a//b.glb\" // was 6\" wide, a.mdl
+}) = lamp []
+"]);
+    assert_eq!(left_out, [""; 0]);
+    let lamp = point(&fgd, "lamp");
+    assert_eq!(names(lamp), ["name", "glow"]);
+    assert_eq!(lamp.size, Some(([-8.0; 3], [8.0; 3])));
+    let model = lamp.model.as_deref().expect("a model");
+    let words: Vec<&str> = model.split_whitespace().collect();
+    assert_eq!(words, ["{", "\"path\":", "\"a//b.glb\"", "}"]);
+}
+
+/// A comment ends with its line, whichever way the file ends lines.
+#[test]
+fn every_line_ending_ends_a_comment_and_a_line() {
+    for ending in ["\n", "\r\n", "\r"] {
+        let text = ["// ours", "@PointClass = lamp []", "@Nope"].join(ending);
+        let error = read(&text).expect_err("no such type");
+        assert!(error.starts_with("line 3: "), "{ending:?}: {error}");
+        let text = ["// ours", "@PointClass = lamp []"].join(ending);
+        assert_eq!(read(&text).expect("parses").len(), 1, "{ending:?}");
+    }
 }
 
 #[test]

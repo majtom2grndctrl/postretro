@@ -347,6 +347,51 @@ fn a_project_class_is_carried_into_every_linked_copy() {
     assert!(proves(&engine(&after)), "{after}");
 }
 
+/// Whether copies differ is unknown while the class they hold is unread, so
+/// the refusal says so and parts nothing: the repaired FGD proves them.
+#[test]
+fn a_link_that_holds_an_unread_class_says_so() {
+    let before = rooms(
+        &[plain([0.0; 3], [64.0, 32.0, 16.0])],
+        &[("player_spawn", "16 8 40")],
+        &[quarter()],
+        &[],
+    )
+    .replace("player_spawn", "hero_spawn");
+    let bench = Bench::new(&before);
+    let push = ["brush[0,0,0..64,32,16]:+x", "16"];
+    let broken = HERO.replacen("base(", "base(Gone, ", 1);
+    assert_ne!(broken, HERO);
+    defining(&bench, &[("game.fgd", &broken)]);
+    let says = ["link:room", "game.fgd: line 1: ", "`Gone`", "repair that"];
+    refuses(&bench, "push", &push, &says);
+    let output = bench.run("push", &push);
+    assert!(!output.stderr.contains("unlink"), "{}", output.stderr);
+
+    defining(&bench, &[("game.fgd", HERO)]);
+    ok(&bench.run("push", &push));
+}
+
+/// A refusal over a class says which declaration was left out, where that
+/// one would have made the edit legal.
+#[test]
+fn a_refusal_names_the_declaration_the_tool_goes_on_without() {
+    let bench = Bench::new(&sconces());
+    let game = "@PointClass = door [ at(string) ]\n\
+                @SolidClass base(Gone) = door []\n\
+                @BaseClass base(Lost) = MapLabel [ team(integer) ]\n";
+    defining(&bench, &[("game.fgd", game)]);
+    let brush = "brush[256,256,256..272,272,272]";
+    refuses(
+        &bench,
+        "add",
+        &["door", brush],
+        &["is a point class", "`Gone`"],
+    );
+    let add = ["player_spawn", "team=1", "--origin", "0,0,0"];
+    refuses(&bench, "add", &add, &["declares no key `team`", "`Lost`"]);
+}
+
 /// A pivot counts a point entity by its class's box.
 #[test]
 fn a_default_pivot_measures_a_project_classs_box() {

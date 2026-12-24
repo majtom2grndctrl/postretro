@@ -59,8 +59,11 @@ struct InForce {
 struct Fault {
     /// The file, the line where there is one, and what is wrong.
     says: String,
-    /// The classes left out; `None` for the whole file's.
+    /// The classes left out, the one at fault first; `None` for the whole
+    /// file's.
     without: Option<Vec<String>>,
+    /// The classes that stand on an earlier declaration of one left out.
+    on_earlier: Vec<String>,
 }
 
 impl Definitions {
@@ -107,13 +110,10 @@ impl Definitions {
         self.faults().iter().map(|fault| {
             let without = match fault.without.as_deref() {
                 None => "its classes".to_string(),
-                Some([_, based @ ..]) if !based.is_empty() => {
-                    let based: Vec<String> = based.iter().map(|name| format!("`{name}`")).collect();
-                    format!(
-                        "this declaration and those based on it ({})",
-                        based.join(", ")
-                    )
-                }
+                Some([_, others @ ..]) if !others.is_empty() => format!(
+                    "this declaration and those that hang on the same base ({})",
+                    first_few(others)
+                ),
                 Some(_) => "this declaration".to_string(),
             };
             format!(
@@ -160,6 +160,7 @@ impl Listed {
                 Err(reason) => faults.push(Fault {
                     says: format!("{path}: {reason}"),
                     without: None,
+                    on_earlier: Vec::new(),
                 }),
             }
         }
@@ -173,7 +174,8 @@ impl Listed {
                 "{}: line {}: {}",
                 names[fault.file], fault.line, fault.reason
             ),
-            without: Some([vec![fault.name], fault.based].concat()),
+            without: Some([vec![fault.name], fault.others].concat()),
+            on_earlier: fault.on_earlier,
         }));
         InForce { fgd, faults }
     }
@@ -190,6 +192,21 @@ impl Listed {
         })?;
         reader::read(&text)
     }
+}
+
+/// `names` in backquotes, the first few.
+fn first_few(names: &[String]) -> String {
+    const MOST: usize = 8;
+    let listed: Vec<String> = names
+        .iter()
+        .take(MOST)
+        .map(|name| format!("`{name}`"))
+        .collect();
+    let rest = match names.len().saturating_sub(MOST) {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    format!("{}{rest}", listed.join(", "))
 }
 
 /// A class by the name an entity gives it, declared or not.
@@ -223,7 +240,10 @@ impl ClassUse<'_> {
         let near: Vec<&str> = faults
             .filter(|fault| match &fault.without {
                 None => true,
-                Some(names) => names.iter().any(|name| name == self.name),
+                Some(names) => names
+                    .iter()
+                    .chain(&fault.on_earlier)
+                    .any(|name| name == self.name),
             })
             .map(|fault| fault.says.as_str())
             .collect();

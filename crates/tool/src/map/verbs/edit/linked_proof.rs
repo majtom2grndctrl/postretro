@@ -29,12 +29,34 @@ pub(super) fn prove(
 ) -> Result<Proof, String> {
     let instances: Vec<&Instance> = link.instances.iter().collect();
     copies(document, link, &instances, definitions).ok_or_else(|| {
-        Blocked::UnprovedLink {
-            link: link.id.clone(),
-            odd: differing(document, link, definitions).join(" "),
+        let link_id = link.id.clone();
+        match unread(document, &instances, definitions) {
+            Some(why) => Blocked::UnreadClass { link: link_id, why },
+            None => Blocked::UnprovedLink {
+                link: link_id,
+                odd: differing(document, link, definitions).join(" "),
+            },
         }
         .to_string()
     })
+}
+
+/// Of the point classes `instances` hold, that no FGD in force declares the
+/// first a definition left out may declare, and which that is. Until it is
+/// read, whether the copies differ is unknown.
+fn unread(
+    document: &Document,
+    instances: &[&Instance],
+    definitions: &Definitions,
+) -> Option<String> {
+    instances
+        .iter()
+        .flat_map(|instance| &instance.members)
+        .map(|&member| &document.entities[member])
+        .filter(|entity| entity.brushes.is_empty() && entity.classname() != GROUP_CLASS)
+        .map(|entity| definitions.of_entity(entity))
+        .find(|class| class.found.is_none() && !class.unread().is_empty())
+        .map(|class| class.undeclared_since())
 }
 
 /// The instances of `link` outside its largest set of copies, the first such

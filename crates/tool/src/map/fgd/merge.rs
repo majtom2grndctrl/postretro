@@ -1,9 +1,9 @@
 //! Many FGDs read as one, as TrenchBroom 2026.2 reads them
 //! (`EntityDefinitionParser.cpp`, `filterRedundantClasses` and
 //! `resolveInheritance`): the last declaration of a class stands, then each
-//! class takes its bases' keys. One departure: a class with a missing base
-//! is left out, where TrenchBroom keeps what it has. Checked against half
-//! its keys, an edit would refuse the other half.
+//! class takes its bases' keys. Two departures: a class with a missing base,
+//! or based on itself, is left out, where TrenchBroom keeps what it has.
+//! Checked against half its keys, an edit would refuse the other half.
 //!
 //! See: context/lib/build_pipeline.md §Custom FGD
 
@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use super::reader::Declared;
 use super::{Class, ClassKind, Fgd, KeyDecl};
 
-/// A declaration the merge leaves out.
+/// A declaration the merge leaves out, and what follows from it.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Fault {
     /// Which of the merged files holds it.
@@ -20,8 +20,11 @@ pub(super) struct Fault {
     pub(super) line: usize,
     pub(super) reason: String,
     pub(super) name: String,
-    /// The classes left out with it, being based on it.
-    pub(super) based: Vec<String>,
+    /// The others left out for the same reason: they are based on it, or on
+    /// the base it misses.
+    pub(super) others: Vec<String>,
+    /// The classes that stand on an earlier declaration of one left out.
+    pub(super) on_earlier: Vec<String>,
 }
 
 /// One declaration among all the files'.
@@ -44,33 +47,49 @@ pub(super) fn merge(files: &[&[Declared]]) -> (Fgd, Vec<Fault>) {
         }
     }
     let mut faults: Vec<Fault> = Vec::new();
+    // The fault each name went with: a declaration's, or a base's that no
+    // file declares.
+    let mut went: HashMap<&str, usize> = HashMap::new();
     loop {
         let (standing, dropped) = Standing::of(&all);
-        let broken = match standing.resolved() {
-            Ok(fgd) => {
+        let broken = match standing.order() {
+            Ok(order) => {
                 faults.extend(dropped.into_iter().map(shares_a_name));
+                for fault in &mut faults {
+                    fault.on_earlier = standing.on(&order, fault);
+                }
                 faults.sort_by_key(|fault| (fault.file, fault.line));
-                return (fgd, faults);
+                return (standing.folded(&order), faults);
             }
             Err(broken) => broken,
         };
-        let (placed, reason) = match broken {
-            Broken::NoBase(placed, base) => {
-                let gone = faults
-                    .iter_mut()
-                    .find(|fault| fault.name == *base || fault.based.contains(base));
-                if let Some(fault) = gone {
-                    fault.based.push(placed.class.name.clone());
-                    all.retain(|held| held.at != placed.at);
-                    continue;
+        let mut gone = HashSet::new();
+        match broken {
+            Broken::NoBase(missing) => {
+                for (placed, base) in missing {
+                    if !gone.insert(placed.at) {
+                        continue;
+                    }
+                    let name = placed.class.name.as_str();
+                    let fault = *went.entry(base).or_insert_with(|| {
+                        let reason =
+                            format!("is based on `{base}`, which no FGD the tool read declares");
+                        faults.push(Fault::new(placed, &reason));
+                        faults.len() - 1
+                    });
+                    if faults[fault].name != name {
+                        faults[fault].others.push(name.to_string());
+                    }
+                    went.entry(name).or_insert(fault);
                 }
-                let reason = format!("is based on `{base}`, which no FGD the tool read declares");
-                (placed, reason)
             }
-            Broken::Cycle(placed) => (placed, "is based on itself".to_string()),
-        };
-        faults.push(Fault::new(placed, &reason));
-        all.retain(|held| held.at != placed.at);
+            Broken::Cycle(placed) => {
+                gone.insert(placed.at);
+                went.entry(&placed.class.name).or_insert(faults.len());
+                faults.push(Fault::new(placed, "is based on itself"));
+            }
+        }
+        all.retain(|held| !gone.contains(&held.at));
     }
 }
 
@@ -94,18 +113,24 @@ impl Fault {
             line: placed.class.line,
             reason: format!("`{name}` {reason}"),
             name,
-            based: Vec::new(),
+            others: Vec::new(),
+            on_earlier: Vec::new(),
         }
     }
 }
 
-/// Why a class does not resolve: the declaration at fault.
+/// Why the standing classes do not all resolve.
 enum Broken<'a> {
-    /// It names a base nothing declares.
-    NoBase(Placed<'a>, &'a String),
+    /// Each declaration that names a base nothing declares, in the order
+    /// read, and that base.
+    NoBase(Vec<(Placed<'a>, &'a str)>),
     /// The last one read of those that inherit from each other.
     Cycle(Placed<'a>),
 }
+
+/// A declaration as a class of one kind inherits it: which declaration a
+/// base's name means can hang on the kind.
+type Link<'a> = (Placed<'a>, ClassKind);
 
 /// The declarations that count, by name: one base class, or a point class, a
 /// brush class or both.
@@ -137,18 +162,46 @@ impl<'a> Standing<'a> {
         (Self(standing), dropped)
     }
 
-    fn resolved(&self) -> Result<Fgd, Broken<'a>> {
+    /// The point and brush classes and every base they reach, each after its
+    /// bases.
+    fn order(&self) -> Result<Vec<Link<'a>>, Broken<'a>> {
         let mut classes: Vec<Placed<'a>> = self.0.values().flatten().copied().collect();
         // One order, so that a fault is found the same way on every run.
         classes.sort_unstable_by_key(|placed| placed.at);
-        let mut fgd = Fgd::default();
+        let mut walk = Walk::default();
         for placed in classes {
             if let Some(kind) = placed.class.kind {
-                let class = self.inherit(placed, kind, &mut Vec::new())?;
-                fgd.insert(&placed.class.name, class);
+                self.visit((placed, kind), &mut walk);
             }
         }
-        Ok(fgd)
+        if !walk.missing.is_empty() {
+            walk.missing.sort_by_key(|(placed, _)| placed.at);
+            return Err(Broken::NoBase(walk.missing));
+        }
+        match walk.cycle {
+            Some(last) => Err(Broken::Cycle(last)),
+            None => Ok(walk.order),
+        }
+    }
+
+    fn visit(&self, link: Link<'a>, walk: &mut Walk<'a>) {
+        let (placed, kind) = link;
+        if !walk.seen.insert((placed.at, kind)) {
+            if let Some(from) = walk.chain.iter().position(|above| above.at == placed.at) {
+                let ring = walk.chain[from..].iter().copied();
+                walk.cycle = walk.cycle.or_else(|| ring.max_by_key(|placed| placed.at));
+            }
+            return;
+        }
+        walk.chain.push(placed);
+        for name in &placed.class.bases {
+            match self.base(name, kind) {
+                Some(base) => self.visit((base, kind), walk),
+                None => walk.missing.push((placed, name)),
+            }
+        }
+        walk.chain.pop();
+        walk.order.push(link);
     }
 
     /// The declaration a class of `kind` takes for its base `name`: of a
@@ -163,44 +216,85 @@ impl<'a> Standing<'a> {
         }
     }
 
-    /// `placed` with its bases folded in, for a class of `kind`. `chain`
-    /// holds the declarations being folded above this one.
-    fn inherit(
-        &self,
-        placed: Placed<'a>,
-        kind: ClassKind,
-        chain: &mut Vec<Placed<'a>>,
-    ) -> Result<Class, Broken<'a>> {
-        if let Some(from) = chain.iter().position(|above| above.at == placed.at) {
-            let ring = chain[from..].iter().copied();
-            let last = ring.max_by_key(|placed| placed.at).unwrap_or(placed);
-            return Err(Broken::Cycle(last));
+    /// The classes with their bases folded in, from what [`Self::order`]
+    /// gave.
+    fn folded(&self, order: &[Link<'a>]) -> Fgd {
+        let mut folded: HashMap<(usize, ClassKind), Class> = HashMap::new();
+        for &(placed, kind) in order {
+            let declared = placed.class;
+            let mut class = Class {
+                kind,
+                keys: Vec::new(),
+                size: declared.size,
+                model: declared.model.clone(),
+            };
+            let bases = declared.bases.iter();
+            let bases = bases.filter_map(|name| self.base(name, kind));
+            for base in bases.filter_map(|base| folded.get(&(base.at, kind))) {
+                for key in &base.keys {
+                    if class.key(&key.name).is_none() {
+                        class.keys.push(key.clone());
+                    }
+                }
+                class.size = class.size.or(base.size);
+                class.model = class.model.or_else(|| base.model.clone());
+            }
+            for key in &declared.keys {
+                declare(&mut class.keys, key);
+            }
+            folded.insert((placed.at, kind), class);
         }
-        chain.push(placed);
-        let declared = placed.class;
-        let mut class = Class {
-            kind,
-            keys: Vec::new(),
-            size: declared.size,
-            model: declared.model.clone(),
-        };
-        for name in &declared.bases {
-            let base = self.base(name, kind).ok_or(Broken::NoBase(placed, name))?;
-            let base = self.inherit(base, kind, chain)?;
-            for key in base.keys {
-                if class.key(&key.name).is_none() {
-                    class.keys.push(key);
+        let mut fgd = Fgd::default();
+        for &(placed, kind) in order {
+            if placed.class.kind == Some(kind)
+                && let Some(class) = folded.remove(&(placed.at, kind))
+            {
+                fgd.insert(&placed.class.name, class);
+            }
+        }
+        fgd
+    }
+
+    /// The point and brush classes based, at any depth, on an earlier
+    /// declaration of a name `fault` left out.
+    fn on(&self, order: &[Link<'a>], fault: &Fault) -> Vec<String> {
+        let gone: HashSet<&str> = std::iter::once(&fault.name)
+            .chain(&fault.others)
+            .map(String::as_str)
+            .filter(|name| self.0.contains_key(name))
+            .collect();
+        if gone.is_empty() {
+            return Vec::new();
+        }
+        let mut reached = HashSet::new();
+        let mut classes = Vec::new();
+        for &(placed, kind) in order {
+            let on = placed.class.bases.iter().any(|name| {
+                let base = self.base(name, kind);
+                gone.contains(name.as_str())
+                    || base.is_some_and(|base| reached.contains(&(base.at, kind)))
+            });
+            if on {
+                reached.insert((placed.at, kind));
+                if placed.class.kind == Some(kind) {
+                    classes.push(placed.class.name.clone());
                 }
             }
-            class.size = class.size.or(base.size);
-            class.model = class.model.or(base.model);
         }
-        for key in &declared.keys {
-            declare(&mut class.keys, key);
-        }
-        chain.pop();
-        Ok(class)
+        classes
     }
+}
+
+/// A walk down the bases of each class.
+#[derive(Default)]
+struct Walk<'a> {
+    seen: HashSet<(usize, ClassKind)>,
+    /// The declarations above the one at hand.
+    chain: Vec<Placed<'a>>,
+    order: Vec<Link<'a>>,
+    missing: Vec<(Placed<'a>, &'a str)>,
+    /// The last one read of the first ring found.
+    cycle: Option<Placed<'a>>,
 }
 
 /// Adds `key`, replacing a base's declaration of the same name in place.

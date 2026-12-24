@@ -195,19 +195,27 @@ const DELIMITERS: [char; 8] = [':', '[', ']', '=', '(', ')', ',', '"'];
 struct Cursor {
     chars: Vec<char>,
     at: usize,
+    /// Where each line after the first starts. A line ends in `\n`, `\r\n`
+    /// or `\r`, as TrenchBroom's do.
+    lines: Vec<usize>,
 }
 
 impl Cursor {
     fn new(text: &str) -> Self {
+        let chars: Vec<char> = text.chars().collect();
+        let ends = |at: &usize| {
+            chars[*at] == '\n' || chars[*at] == '\r' && chars.get(at + 1) != Some(&'\n')
+        };
+        let lines = (0..chars.len()).filter(ends).map(|at| at + 1).collect();
         Self {
-            chars: text.chars().collect(),
+            chars,
             at: 0,
+            lines,
         }
     }
 
     fn line(&self) -> usize {
-        let end = self.at.min(self.chars.len());
-        self.chars[..end].iter().filter(|&&c| c == '\n').count() + 1
+        self.lines.partition_point(|&start| start <= self.at) + 1
     }
 
     fn error(&self, what: &str) -> String {
@@ -218,14 +226,20 @@ impl Cursor {
         loop {
             match self.chars.get(self.at) {
                 Some(c) if c.is_whitespace() => self.at += 1,
-                Some('/') if self.chars.get(self.at + 1) == Some(&'/') => {
-                    while self.chars.get(self.at).is_some_and(|&c| c != '\n') {
-                        self.at += 1;
-                    }
-                }
+                Some('/') if self.at_comment() => self.skip_comment(),
                 _ => return,
             }
         }
+    }
+
+    fn at_comment(&self) -> bool {
+        self.chars[self.at..].starts_with(&['/', '/'])
+    }
+
+    /// On to the end of the line, which stays unread.
+    fn skip_comment(&mut self) {
+        let rest = self.chars[self.at..].iter();
+        self.at += rest.take_while(|&&c| c != '\n' && c != '\r').count();
     }
 
     /// The next character after whitespace and comments.
@@ -314,14 +328,19 @@ impl Cursor {
         Ok(self.chars[start..start + length].iter().collect())
     }
 
-    /// The text inside balanced parentheses, trimmed. Quoted text may hold
-    /// parentheses; braces and brackets pass through (`model({ … [a, b] })`).
+    /// The text inside balanced parentheses, trimmed, less its comments.
+    /// Quoted text may hold parentheses and `//`; braces and brackets pass
+    /// through (`model({ … [a, b] })`).
     fn parenthesised(&mut self) -> Result<String, String> {
         self.expect('(')?;
         let start = self.at;
+        let mut inner = String::new();
         let mut depth = 1usize;
         let mut quoted = false;
         loop {
+            if !quoted && self.at_comment() {
+                self.skip_comment();
+            }
             let Some(&c) = self.chars.get(self.at) else {
                 self.at = start;
                 return Err(self.error("unclosed `(`"));
@@ -333,12 +352,12 @@ impl Cursor {
                 ')' if !quoted => {
                     depth -= 1;
                     if depth == 0 {
-                        let inner: String = self.chars[start..self.at - 1].iter().collect();
                         return Ok(inner.trim().to_string());
                     }
                 }
                 _ => {}
             }
+            inner.push(c);
         }
     }
 }

@@ -47,6 +47,7 @@ The brief's two open questions belong to phase 4. Settled here, each inside a De
 - **What several lines say alike is said once**, with the lines it holds for: `lines 1, 2, 3 and 97 more: …`.
 - **A line a shell would act on is malformed**: an unquoted `$`, backtick, `;`, `&`, `|`, `<`, `>` or parenthesis. A recipe has no shell, and taking them as text would hide a heredoc that expanded some and not others.
 - **A class whose base is missing is left out**, with a warning, where TrenchBroom keeps it without that base's keys. Checked against half its keys, an edit would refuse the other half.
+- **So is a class based on itself**, which TrenchBroom keeps with the keys it reached.
 - **A base class and another class of one name keep whichever comes first**, and the other warns. Of two bases that declare a key, the first wins. Both are TrenchBroom's; no engine class changes.
 - **`@include` is not followed.** Its file is left out, and the warning says to list what it names under `definitions`.
 - **A project class on a light that names a target keeps its `angles` in a turn**, as TrenchBroom leaves them.
@@ -86,9 +87,18 @@ Five reviewers on `0345dd300`, then one on the fixes. What changed a contract or
 - **Two kinds of untidy file broke byte equality with single runs.** A multi-line value rewritten in a CRLF file took LF inside. An entity moved off the end of a file with no final line ending left a blank line, or a comment on the brace's own line, which `group` alone refused as an internal error. The writer now ends both as the file does. Then 2,250 random recipes (17,874 lines) over untidy maps wrote what their lines write singly.
 - **A malformed selection anywhere stops the recipe before any line runs**, one beside an unbound name or an owned key included. A term a map's own class might print still waits for the map.
 - **The edit that last took a name away answers for every reference to it**, one a later line made included. Where nothing named it when it went, a reference made since is the author's, as in single runs.
-- **What later lines undo is not told**: names taken and put back, textures on brushes made and removed.
+- **What later lines undo is not told**: names taken and put back, textures on brushes made and removed. One case is still told: a texture new on a brush since removed, where a brush that already wore it was moved in the same recipe.
 
 Left: a verb's internal error names no line, and a refusal by one of the last two tests has no `error.line`, which the guide says. The second round's fixes are reviewed with phase 3.
+
+## Phase 3 review
+
+One reviewer on `0345dd300..e484eb43b`: the second round of phase 2's fixes and project classes. Six should, five nits; all fixed but the texture note above. What changed a result:
+
+- **A refusal names the definition left out that may have caused it.** A linked group holding a class from a broken FGD was called unproved, and the advice was to `unlink` it: that parts a sound link. It now says to repair the file.
+- **One missing base is one warning**, naming the classes on it, not one a class on every edit.
+- **Comments inside a header's parentheses are skipped**, as TrenchBroom skips them. Before, one could leave out a whole sound file.
+- **A malformed face after a bound name**, as `@plate:+q`, stops the recipe before any line runs, and `@plate:(0,0,1)` reads as it does after a descriptor.
 
 ## AC-to-proof
 

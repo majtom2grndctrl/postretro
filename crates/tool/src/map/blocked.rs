@@ -60,6 +60,10 @@ reasons! {
         "the instances of `link:{link}` are not proved copies of each other, so an edit cannot \
          reach each one alike; `unlink {odd}` first, which parts what differs and changes nothing \
          it holds",
+    /// Instances holding a class whose declaration the tool cannot read.
+    UnreadClass { link, why } =>
+        "whether the instances of `link:{link}` are copies of each other hangs on a class the tool \
+         cannot read: {why}; repair that definition first",
     /// An edit after which the instances would no longer be copies.
     PartsLink { link, copy } =>
         "the edit would leave the instances of `link:{link}` no longer copies of each other, and \

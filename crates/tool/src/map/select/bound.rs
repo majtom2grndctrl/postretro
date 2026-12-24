@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use super::term::{self, Scope, Term};
 use crate::map::document::NodeId;
 use crate::map::index::Index;
-use crate::map::index::descriptor::Malformed;
+use crate::map::index::descriptor::{self, Malformed};
 use crate::map::view::ObjectId;
 
 /// Each name a recipe bound, and the nodes it holds now, in file order.
@@ -49,9 +49,10 @@ pub(super) fn read(index: &Index<'_>, word: &str) -> Option<Result<Term, Fault>>
     }
     if index.unread {
         // A line before this one may bind it, to anything.
-        let read = match rest.strip_prefix('/') {
-            Some(term) => inner(index, word, term).map(drop),
+        let read = match rest.chars().next() {
             None => Ok(()),
+            Some('/') => inner(index, word, &rest[1..]).map(drop),
+            Some(_) => descriptor::read_face(word, &rest[1..]).map(drop),
         };
         return Some(read.map(|()| Term::Bound(Vec::new())).map_err(Fault::from));
     }
@@ -72,7 +73,7 @@ pub(super) fn read(index: &Index<'_>, word: &str) -> Option<Result<Term, Fault>>
     Some(match rest.chars().next() {
         None => Ok(Term::Bound(held)),
         Some('/') => scoped(index, name, &held, word, &rest[1..]),
-        Some(_) => faces(index, name, &held, &rest[1..]),
+        Some(_) => faces(index, name, &held, word, &rest[1..]),
     })
 }
 
@@ -105,7 +106,15 @@ fn inner(index: &Index<'_>, word: &str, rest: &str) -> Result<Term, Malformed> {
 }
 
 /// `@name:<normal>`: that face of each brush `@name` holds.
-fn faces(index: &Index<'_>, name: &str, held: &[ObjectId], face: &str) -> Result<Term, Fault> {
+fn faces(
+    index: &Index<'_>,
+    name: &str,
+    held: &[ObjectId],
+    word: &str,
+    face: &str,
+) -> Result<Term, Fault> {
+    let (normal, tie) = descriptor::read_face(word, face)?;
+    let tie = tie.map(|tie| format!("~{tie}")).unwrap_or_default();
     let mut faces = Vec::new();
     for &object in held {
         let ObjectId::Brush(brush) = object else {
@@ -114,7 +123,7 @@ fn faces(index: &Index<'_>, name: &str, held: &[ObjectId], face: &str) -> Result
                 list(index, held)
             )));
         };
-        let typed = format!("{}:{face}", index.descriptor(object));
+        let typed = format!("{}:{normal}{tie}", index.descriptor(object));
         let of_brush = index.view.brushes[brush].faces.clone();
         faces.extend(
             of_brush

@@ -249,13 +249,20 @@ fn parse_shape(word: &str) -> Result<Address, Malformed> {
     if class != "brush" {
         return Err(malformed(word));
     }
-    let (normal, face_tie) = take_tie(word, face)?;
-    let normal = number::parse_normal(normal).ok_or_else(|| malformed(word))?;
+    let (normal, tie) = read_face(word, face)?;
     Ok(Address::Face {
         brush: Box::new(shape),
         normal,
-        tie: face_tie,
+        tie,
     })
+}
+
+/// `face`, what follows the `:` of `word`: a face's normal in canonical
+/// text, and its `~N`.
+pub(crate) fn read_face(word: &str, face: &str) -> Result<(String, Option<usize>), Malformed> {
+    let (normal, tie) = take_tie(word, face)?;
+    let normal = number::parse_normal(normal).ok_or_else(|| malformed(word))?;
+    Ok((normal, tie))
 }
 
 /// Whether an entity of some class could print `word`, though the grammar

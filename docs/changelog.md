@@ -458,15 +458,15 @@ someone holding the previous version's bundle takes.
   maps each number to its descriptor.
 - `postretro map` edits maps in place: `set`, `unset`, `add`, `remove` and
   `move`. An edit changes only the lines it must and is replaced atomically.
-  It checks keys against the engine's FGD, refuses inside a locked region
-  and refuses a rename or removal that would leave a reference behind. It
-  moves with texture lock, and lands in every instance of a TrenchBroom
-  linked group. The next `postretro map` command warns when a later save
-  dropped part of an edit. `merge-brushes` now warns about lost writes and
-  about a running TrenchBroom, as the edit verbs do.
-  `docs/map-agent-guide.md` covers the edit verbs,
-  and `docs/map-friction-report.md` is a template for recording a command
-  the tool lacks.
+  It checks keys against the engine's FGD and the project's own, refuses
+  inside a locked region and refuses a rename or removal that would leave a
+  reference behind. It moves with texture lock, and lands in every instance
+  of a TrenchBroom linked group. The next `postretro map` command warns when
+  a later save dropped part of an edit. `merge-brushes` now warns about lost
+  writes and about a running TrenchBroom, as the edit verbs do.
+  `docs/map-agent-guide.md` covers the edit verbs, and
+  `docs/map-friction-report.md` is a template for recording a command the
+  tool lacks.
 - `postretro map` builds and reshapes brushes in place. `brush box`,
   `convex`, `ramp`, `stairs`, `cylinder` and `room` make new brushes; `push`
   moves faces, and `clip`, `carve` and `intersect` cut brushes by a plane, a

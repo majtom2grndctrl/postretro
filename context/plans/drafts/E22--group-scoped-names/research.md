@@ -34,7 +34,7 @@ The chosen rule passes both. If a name is unique in the map, every level that ho
 | Made by | Link id | Name |
 |---|---|---|
 | Create Linked Duplicate, `clone --linked` | shared | shared |
-| Duplicate, `clone`, two placements of one prefab | fresh | shared |
+| Duplicate, `clone`, two placements of one prefab | fresh | shared, once a prefab's version is left off |
 | Duplicate, then renamed | fresh | differs: not seen as a copy |
 
 - The last row is a limit. A renamed copy that has lost its own target can still reach a sibling's inside a shared outer group.
@@ -58,7 +58,6 @@ The chosen rule passes both. If a name is unique in the map, every level that ho
 - **Protected keys filled in by hand.** For one door: the mover's `path`, each waypoint's `name` and `next`, then the tag on the door and on the switch. One missed edit wires two copies together, and nothing reports it.
 - **Build nothing; E26 protects the keys.** The same cost, moved to the arguments of `place`.
 - **The compiler resolves every `target_tag`, scoped or not.** One way of finding targets. It works today: movers come only from the mover section, traps, spawners and pools only from their own map classes, and no run-time code retags them. It would end late binding for tags, change every existing trigger, and move the unaccepted-command warning out of level install, for no gain to the Problem.
-
 - **The compiler lists each scoped switch's targets in its record.** The first draft of this brief. No group reaches the level file, but scripts need the same fact, so it would have been worked out twice and stored two ways.
 - **A scoped switch narrows the tags in the reactions it fires.** No script change at all. But a reaction runs by name, queues, waits and fires others, on host and client; the origin group would have to follow it everywhere, and one reaction would mean different things by caller.
 - **Scripts match by distance.** Works today with `position`. A button nearer to the next copy's lamp wires the wrong one, and nobody is told.
@@ -77,7 +76,7 @@ The chosen rule passes both. If a name is unique in the map, every level that ho
 | Enemies from one copy's spawner | The spawned-by relation in `done/sdk-addressing-model` research §Doors | Spawned enemies are a live set, not members |
 
 ## Attack pools
-`AttackPoolChecker` fails the build when two pools share any `_tags` tag, because a trigger or script reaching it would address both. `target_scope` and `sameGroupAs` answer that. Lifting the refusal would still leave each copy's pool enrolling every copy's enemies, since `member_tag` is not scoped. A pool stays a scoped target so that the key reaches every kind a command reaches.
+`AttackPoolChecker` fails the build when two pools share any `_tags` tag, because a trigger or script reaching it would address both. `target_scope` and the `group` filter answer that. Lifting the refusal would still leave each copy's pool enrolling every copy's enemies, since `member_tag` is not scoped. A pool stays a scoped target so that the key reaches every kind a command reaches.
 
 ## Spelling
 The door's `switch`, in each form.
@@ -101,25 +100,31 @@ group_only=1
 
 `target_scope` has no listed value for the whole map: absence means it, as the owner asked for override keys (2026-10-26, portal granularity).
 
-The script filter, in each form.
+A script reaching one copy's launchers, in each form.
 
 ```ts
-// Proposed. Same word as the map key and TrenchBroom.
-getMapEntities("light", { tag: "shrine_lamp", sameGroupAs: button })
+// Chosen (owner, 2026-12-24). Parent, then children.
+for (const trap of getMapGroups("dart_trap"))
+  getMapEntities("trap", { tag: "launcher", group: trap });
 
-// A method on the member. Reads well, but it is a second way to query, and
-// every kind of member would carry it.
-button.groupMates("light", { tag: "shrine_lamp" })
+// Start from one member and look for others with it. No name in the level file,
+// but plate and launcher are siblings, so the loop hides what it repeats over.
+// It needs an outward search for nested groups, and a rule to stop that search
+// at another copy. Also tried as sameGroupAs, groupOf and beside.
+for (const plate of getMapEntities("trigger", { tag: "plate" }))
+  getMapEntities("trap", { tag: "launcher", siblingOf: plate });
 
-// Avoids "group", but says less, and "beside" sounds like distance.
-getMapEntities("light", { tag: "shrine_lamp", beside: button })
-
-// Groups as handles. The loop is over copies, but it needs a new handle, a
-// query for groups, and a tag on the group itself.
-getMapGroups({ tag: "shrine" }).map((g) => g.members("light"))
+// A tag on the group. TrenchBroom drops custom keys from a group when it saves.
+// A marker entity inside the group could carry one, at the cost of a new class
+// and a step the author can forget.
+getMapGroups({ tag: "dart_trap" });
 ```
 
+What the choice costs: a group's name becomes something scripts depend on. The build's warning on a name with no group is the guard, since TrenchBroom will rename one without a word.
+
 ## What this changes for E26 phase 4
-Read at cc95a421. That plan already covers names, `target_scope` and attack pools under flattening. The script filter adds two things, for its own branch to take up.
-- **Flattening can change what a script finds.** Two button-and-lamp pairs in inner groups become one group, and each button then finds both lamps. The tool runs no scripts, so it cannot refuse by reference as it does for a path. It can warn when it flattens an inner group that holds tagged entities.
+Read at cc95a421. That plan already covers names, `target_scope` and attack pools under flattening. Scripts add these, for its own branch to take up.
+- **`extract` can break a script.** It renames a group `dart trap` to `prefab:dart_trap@…`, and scripts then see `dart_trap`. Its report should name each script that holds the old name, as a rename of an entity does (`verbs/edit/refs.rs`).
+- **Flattening removes a group a script may name.** An inner group goes when a prefab is written. `extract` can check the inner groups' names against scripts the same way.
 - **A prefab that needs a script does not carry it.** `extract` and `place` move map text only. The level's own script has to hold the loop.
+- **The compiler reads the instance name's form**, so a change to `prefab:<name>@<version>` there changes the reader here.

@@ -31,6 +31,11 @@ Owner, 2026-12-23, unless marked *session*.
    - It answers for every holder whose shots this machine already observes. Where no signal carries them, the glow shows rest. No wire change is made for it.
    - A client knows a remote holder's shot but not its weapon, so it warms the one drawn in that holder's hand. Where that is ambiguous, the glow shows rest.
    - The reference rifle is the first consumer; the weapons that spread it inherit the glow.
+10. **A charge can build on another glow** (owner's ask, 2026-12-24: plasma vents glow to about 70% as the gun fires, and to 100% as it charges). `byCharge.idle` takes a level, or any other weapon glow. No new name.
+   - With no charge held the weapon shows `idle` as that glow stands. A held charge blends strength and colour from there to `full`, so a warm gun charges up from warm.
+   - The inner glow keeps its own rules: its resource or `visualHeat`, its latch, its clock, its held-over reading. `byCharge` inside `idle` is rejected; it would follow one charge twice.
+   - `full` stays a level, as do the ends of `byHeat` and `byCell`: nothing needs more.
+   - The reference plasma rifle is the first consumer. Its vents are dark at rest.
 
 ## Scripting surface
 
@@ -46,7 +51,7 @@ glow.curve({ periodMs, strength: [..], playCount?, color? })
 // `weapon.glow` only. Each level is { strength, color? }.
 glow.byHeat({ cold, hot, overheated? })  // overheated: any glow from the first group
 glow.byHeat({ cold, hot, visualHeat: { heatPerShot, hotAt, coolPerSecond, coolDelayMs } })
-glow.byCharge({ idle, full })
+glow.byCharge({ idle, full })  // idle: a level, or any weapon glow but byCharge
 glow.byCell({ empty, full })
 ```
 
@@ -65,6 +70,7 @@ The Luau mirror has the same names, fields and defaults. Samples come from the s
 | `coolDelayMs` | Finite, ≥ 0; optional, default 0, as on the heat resource |
 | `heatPerShot` above `hotAt` | Accepted: one shot reaches full |
 | `byCharge` where no lane of the weapon or its modes charges | Rejected at parse |
+| `byCharge.idle` holding a glow | Every rule of that glow applies, and its errors name `idle`. `byCharge` there is rejected |
 | `followGlow` on a sprite body, or a body without `glow` | Rejected at parse |
 | `min` above `max` | Accepted and swapped, as emissive volumes do |
 | Unknown keys | Rejected inside a glow |

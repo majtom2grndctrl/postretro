@@ -125,6 +125,12 @@ The full 2048² atlas with 54 px letters holds 2,177 distinct default masks, or 
 
 At 95% about 2,000 different shadowed letters are on screen at once. No remedy built.
 
+## Review panel
+
+Eight reviewers read the branch at `bb3347852`: six depth lenses (frame encode, worker hand-over, atlas policy, mask math, theme to renderer, authored surface) and two breadth passes. No must-fix finding. Fixes in progress, renderer and authored surface separately.
+
+At landing, `ui.md` §2 needs more than its status line: the token categories, the required set, the unknown-token bullet and the `defineTheme` groups all omit text shadows.
+
 ## Running the checkpoint
 
 On an idle machine, with no build, bake or engine running. The same command works in PowerShell and zsh, and takes about three minutes after the build:

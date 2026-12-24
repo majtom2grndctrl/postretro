@@ -51,6 +51,16 @@ pub enum GlowDescriptor {
     Curve(GlowCurve),
 }
 
+impl GlowDescriptor {
+    /// The greatest strength it declares.
+    pub fn brightest(&self) -> f32 {
+        match self {
+            Self::Steady(level) => level.strength,
+            Self::Curve(curve) => curve.strength.iter().copied().fold(0.0, f32::max),
+        }
+    }
+}
+
 /// A weapon's glow. The last three forms follow the weapon's own state, so
 /// they exist only here: no mesh, animation state or projectile can hold one.
 #[derive(Debug, Clone, PartialEq)]

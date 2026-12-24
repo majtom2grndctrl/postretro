@@ -73,7 +73,7 @@ The Luau mirror has the same names, fields and defaults. Samples come from the s
   - One clamp per glowing instance, keyed by that instance. The first-person and third-person copies of a weapon hold separate clamps.
   - Every declared glow is limited each frame, drawn or not.
   - An entity that declares a glow only at times (one animation state has one, the next and the mesh do not) presents `AUTHORED_GLOW` at the others. It draws like undeclared and keeps the clamp's history.
-  - A glow that a light follows is also judged on the light's own swing: a white source at strength 1. Body and light both show the final value. A bright exhaust reads as white throughout, so the body's clamp alone would pass a strobe the light shows.
+  - A glow that a light follows is also judged on the light's own swing: a white source that saturates at the brightest strength the glow declares, or at 1 if that is dimmer. A following light is never capped (owner, 2026-12-23): caps stay high enough for deliberate excess. Body and light both show the final value. A bright exhaust reads as white throughout, so the body's clamp alone would pass a strobe the light shows.
   - The judged input follows emissive volumes: strength × the luminance of the mean glow colour, capped at 1, on the model's brightest material, with the tint applied to the colour. The mean is taken over non-black texels at full resolution. One function computes it for the bake and the model loader.
   - It uses the ghosts' presented-frame time, enable flag and unpresented-frame merge. Capture bypasses it.
   - Scripts and gameplay never read a limited value.

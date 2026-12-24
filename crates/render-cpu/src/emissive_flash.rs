@@ -47,10 +47,16 @@ impl EmissiveFlashSource {
         glow: [0.0; 3],
     };
 
-    /// A surface that glows white at strength 1.
-    pub(crate) const fn white() -> Self {
+    /// A white source that shows its full brightness at a multiplier of
+    /// `brightest`, or at 1 where that is less or not finite.
+    pub(crate) fn white_up_to(brightest: f32) -> Self {
+        let brightest = if brightest.is_finite() {
+            brightest.max(1.0)
+        } else {
+            1.0
+        };
         Self {
-            peak: 1.0,
+            peak: brightest.recip(),
             glow: [1.0; 3],
         }
     }

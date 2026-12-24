@@ -377,7 +377,7 @@ fn a_followed_glow_is_limited_on_its_body_and_on_its_light() {
                     _ => random(),
                 } * dim;
                 clamp.begin_frame(Some(&frame(DT, true)));
-                let glow = clamp.present_followed(NPC, source(material), white(asked));
+                let glow = clamp.present_followed(NPC, source(material), white(asked), 1.0);
                 clamp.end_frame();
                 clamp.finish_presentation(true);
                 raw.push(shown(1.0, asked));
@@ -400,7 +400,7 @@ fn a_followed_glow_is_limited_on_its_body_and_on_its_light() {
             }
         }
     }
-    assert_eq!(EmissiveFlashSource::white(), light);
+    assert_eq!(EmissiveFlashSource::white_up_to(1.0), light);
 }
 
 // A light that is already lit does not dip when its model loads, and the strobe
@@ -418,7 +418,7 @@ fn a_followed_glow_stays_limited_through_its_model_loading() {
                     source(17.0)
                 };
                 clamp.begin_frame(Some(&on));
-                let glow = clamp.present_followed(NPC, model, white(asked(n as f32 * DT)));
+                let glow = clamp.present_followed(NPC, model, white(asked(n as f32 * DT)), 1.0);
                 clamp.end_frame();
                 clamp.finish_presentation(true);
                 glow.strength()
@@ -439,9 +439,45 @@ fn a_slow_followed_pulse_passes_unchanged() {
         let cycle = (n as f32 * DT / 2.0).fract();
         let asked = white(0.2 + 0.8 * (1.0 - (2.0 * cycle - 1.0).abs()));
         clamp.begin_frame(Some(&on));
-        let glow = clamp.present_followed(NPC, source(0.9), asked);
+        let glow = clamp.present_followed(NPC, source(0.9), asked, 1.0);
         clamp.end_frame();
         clamp.finish_presentation(true);
         assert_eq!(glow, PresentedGlow::limited(asked), "frame {n}");
     }
+}
+
+// A light's glow may go as bright as its author asks. Only how fast it swings
+// is limited, against its own brightest point, so a strobe wholly above
+// strength 1 counts and a slow swing there passes untouched.
+#[test]
+fn a_followed_glow_above_one_keeps_its_brightness_and_loses_its_strobe() {
+    let on = frame(DT, true);
+    let run = |asked: &dyn Fn(f32) -> f32| -> Vec<f32> {
+        let mut clamp = ModelGlowClamp::default();
+        (0..360)
+            .map(|n| {
+                clamp.begin_frame(Some(&on));
+                let asked = white(asked(n as f32 * DT));
+                let glow = clamp.present_followed(NPC, source(17.0), asked, 3.0);
+                clamp.end_frame();
+                clamp.finish_presentation(true);
+                glow.strength()
+            })
+            .collect()
+    };
+    let of_brightest = |series: &[f32]| series.iter().map(|s| s / 3.0).collect::<Vec<_>>();
+
+    let slow = |t: f32| 2.0 + (t / 2.0 * std::f32::consts::TAU).cos();
+    for (n, strength) in run(&slow).into_iter().enumerate() {
+        assert_eq!(strength, slow(n as f32 * DT), "frame {n}");
+    }
+
+    let strobe = |t: f32| 1.0 + 2.0 * square(6.0, t);
+    let raw: Vec<f32> = (0..360).map(|n| strobe(n as f32 * DT)).collect();
+    assert!(worst_transitions(&of_brightest(&raw), DT) > 6, "it flashes");
+    let shown = run(&strobe);
+    assert!(
+        worst_transitions(&of_brightest(&shown), DT) <= 6,
+        "{shown:?}"
+    );
 }

@@ -21,7 +21,7 @@ use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
 use postretro_entities::{ComponentKind, ComponentValue, DataRegistry, EntityId, EntityRegistry};
-use postretro_foundation::{GlowLevel, WeaponGlowDescriptor};
+use postretro_foundation::{GlowDescriptor, GlowLevel, WeaponGlowDescriptor};
 use postretro_model::ModelHandle;
 use postretro_render_cpu::emissive_flash::EmissiveFlashSource;
 use postretro_render_cpu::flash_clamp::ModelGlowClamp;
@@ -166,7 +166,10 @@ impl ModelGlow {
                     .get_component::<LightComponent>(id)
                     .is_ok_and(|light| light.follow_glow);
                 let presented = if follows {
-                    let presented = self.clamp.present_followed(instance, source, asked);
+                    let brightest = brightest_declared(mesh);
+                    let presented = self
+                        .clamp
+                        .present_followed(instance, source, asked, brightest);
                     self.followed.insert(id, presented.strength());
                     presented
                 } else {
@@ -369,6 +372,20 @@ impl ModelGlow {
         }
         source
     }
+}
+
+/// The greatest strength `mesh` declares, over its own glow and its states'.
+fn brightest_declared(mesh: &MeshComponent) -> f32 {
+    let states = mesh
+        .animation
+        .iter()
+        .flat_map(|animation| animation.states.values())
+        .filter_map(|state| state.glow.as_ref());
+    mesh.glow
+        .iter()
+        .chain(states)
+        .map(GlowDescriptor::brightest)
+        .fold(0.0, f32::max)
 }
 
 /// Whether `glow` plays its `overheated` glow.

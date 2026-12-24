@@ -37,7 +37,7 @@ The chosen rule passes both. If a name is unique in the map, every level that ho
 | Duplicate, `clone`, two placements of one prefab | fresh | shared, once a prefab's version is left off |
 | Duplicate, then renamed | fresh | differs: not seen as a copy |
 
-Only warnings use this, so a wrong answer never fails a build.
+Warnings use this, and one refusal: a `landmark` in another copy.
 - The last row is a limit: a forgotten `target_scope`, or a path that falls into a renamed copy, goes unreported.
 - `Unnamed` is TrenchBroom's stock name. The maps it saved for the map tool's tests hold many (`crates/tool/tests/fixtures/map/tb/`); no map under `content/` does.
 - A path or carrier into a copy only warns, and is not passed over: a unique name states one target, and maps with unique names keep building.
@@ -66,7 +66,7 @@ Only warnings use this, so a wrong answer never fails a build.
 ## How a script reaches a light
 - No `command` reaches a light, fog or glow (`COMMAND_KINDS`). A switch drives one through a reaction, by `on_fire` name or a trigger member's `on`.
 - A reaction targets a tag, which every copy shares, or a member id that `getMapEntities` gave at level load. Member steps bake the id, and a light step on a baked light makes the build reserve it.
-- The build answers the same query from `LightTable` (`query_world_json`), so the group filter has to exist on both sides.
+- The build answers the same query from `LightTable` (`query_world_json`), so a group's query has to exist on both sides.
 - Snapshots carry `id`, `position`, `tags` and some components. Nothing says what stands with what.
 
 ## Follow-ups this leaves
@@ -74,10 +74,11 @@ Only warnings use this, so a wrong answer never fails a build.
 |---|---|---|
 | Lights on a switch with no script | Lights accept `start` and `stop` from `command` | Which curve runs, and how it meets the baked reservation, is a design of its own. A level names one data script, so until then a prefab that lights a lamp needs a few lines in each level's script |
 | A door event that reaches its own copy | `on` for a mover member, as a trigger member has | A new event source with its own payload and host rules |
+| A light carried by a prop | Placed props spawn before the level script, and the build's light table learns descriptor lights | It reorders level install for every map. `docs/scripting-reference.md` reaches such a light by tag when a reaction fires, which every copy shares |
 | Enemies from one copy's spawner | The spawned-by relation in `done/sdk-addressing-model` research §Doors | Spawned enemies are a live set, not members |
 
 ## Attack pools
-`AttackPoolChecker` fails the build when two pools share any `_tags` tag, because a trigger or script reaching it would address both. `target_scope` and the `group` filter answer that. Lifting the refusal would still leave each copy's pool enrolling every copy's enemies, since `member_tag` is not scoped. A pool stays a scoped target so that the key reaches every kind a command reaches.
+`AttackPoolChecker` fails the build when two pools share any `_tags` tag, because a trigger or script reaching it would address both. `target_scope` and a group's own `getMapEntities` answer that. Lifting the refusal would still leave each copy's pool enrolling every copy's enemies, since `member_tag` is not scoped. A pool stays a scoped target so that the key reaches every kind a command reaches.
 
 ## Spelling
 The door's `switch`, in each form.
@@ -106,7 +107,12 @@ A script reaching one copy's launchers, in each form.
 ```ts
 // Chosen (owner, 2026-12-24). Parent, then children.
 for (const trap of getMapGroups("dart_trap"))
-  getMapEntities("trap", { tag: "launcher", group: trap });
+  trap.getMapEntities("trap", { tag: "launcher" });
+
+// The group as a filter. After a rename the first group is missing, and a
+// missing filter field reads as no filter, so the script wires the whole map.
+// TypeScript could raise; a Luau table cannot tell nil from an absent key.
+getMapEntities("trap", { tag: "launcher", group: getMapGroups("dart_trap")[0] });
 
 // Start from one member and look for others with it. No name in the level file,
 // but plate and launcher are siblings, so the loop hides what it repeats over.
@@ -139,3 +145,4 @@ Orderings the Acceptance rows cite.
 | P2 | Three groups of one name: one holds only fog, one only a bake-only or buried light, one a trap | parse, buried-light check, level script at build, pack, level script at load | One tree serves both runs. The group whose only light has no place in the level is in neither |
 | P3 | Three copies of a sliding door, one turned a quarter | paths resolve at parse, then the navigation bake and the mover light check read them | Each door is posed along its own nodes. Poses are offsets from the first node, so copies that are only moved pass on a map-wide lookup too |
 | P4 | One level load with groups | lights, volumes and movers spawn, built-in placements spawn, the level script runs, other placements spawn, the command warning runs | Every member a script can query has its group before the script runs. A scoped switch's warning reads groups after the last placement |
+| P5 | A mod script is edited while a grouped level runs | reload commit, recompose, the next press | The level script does not run again: it is baked into the map. Each plate still drives its own copy, by the member ids it bound at load |

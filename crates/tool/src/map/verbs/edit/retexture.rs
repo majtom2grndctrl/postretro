@@ -19,7 +19,7 @@ use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::json::{Fields, Json};
-use crate::map::verbs::{Refusal, usage};
+use crate::map::verbs::refusal::{Refusal, usage};
 
 pub(super) fn retexture(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let (path, mut terms) = path_and_rest(args, "retexture")?;

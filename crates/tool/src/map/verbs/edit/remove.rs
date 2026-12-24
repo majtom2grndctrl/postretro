@@ -7,7 +7,7 @@ use crate::map::index::Index;
 use crate::map::merge::linked::Motion;
 use crate::map::output::Output;
 use crate::map::verbs::args::Args;
-use crate::map::verbs::{Refusal, usage};
+use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::view::{ObjectId, Owner};
 
 pub(super) fn remove(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {

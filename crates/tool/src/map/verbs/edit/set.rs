@@ -17,7 +17,7 @@ use crate::map::index::descriptor::shell_word;
 use crate::map::output::Output;
 use crate::map::select;
 use crate::map::verbs::args::Args;
-use crate::map::verbs::{Refusal, usage};
+use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::view::ObjectId;
 
 /// How an assignment changes a key, or `face set` a face field.

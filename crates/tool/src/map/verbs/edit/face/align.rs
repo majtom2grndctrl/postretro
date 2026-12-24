@@ -21,7 +21,7 @@ use crate::map::output::Output;
 use crate::map::query::diff::textures::{Lookup, Size, TextureSizes};
 use crate::map::verbs::args::Args;
 use crate::map::verbs::edit::Seams;
-use crate::map::verbs::{Refusal, usage};
+use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::{style, vm};
 
 /// What `face align` does to each face.

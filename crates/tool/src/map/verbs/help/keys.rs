@@ -1,0 +1,71 @@
+//! `--help` for the verbs that set keys and add or remove objects.
+//!
+//! See: context/lib/build_pipeline.md §Edit verbs
+
+use super::edit::Entry;
+
+pub(super) fn entry(name: &str) -> Option<Entry> {
+    Some(match name {
+        "set" => (
+            "postretro map set <map> <term>… <key>=<value>… [--all] [--undeclared]\n      \
+             [--dry-run] [--resolve <note>] [--force-lock] [--with-refs] [--json]",
+            "Set keys on one entity, or on every match with --all. Each assignment\n\
+             is one shell word: key=value writes the value as typed; key*=n and\n\
+             key+=n scale or add to the number, or to each number of a\n\
+             space-separated value such as _color. One n applies to every number;\n\
+             several apply one per number. Results compute exactly from the digits\n\
+             written (_light_size*=1.1 on 8 writes 8.8); in a key the FGD types\n\
+             integer or color255 they round to whole numbers, halves away from\n\
+             zero, and the report notes it. Assignments apply in order, each\n\
+             seeing the last. A relative assignment on an entity that lacks the\n\
+             key refuses, naming the FGD default; the tool never writes a default.\n\
+             \n\
+             Keys are checked against the engine FGD: on a class it declares, an\n\
+             undeclared key refuses with close matches, and a value outside its\n\
+             type's plain form refuses: an integer key takes digits with an\n\
+             optional leading minus within 32 bits, a float key any finite\n\
+             number, a color255 key three integers 0-255; other types are not\n\
+             checked. A value outside a choices list warns and is written. A\n\
+             class the FGD does not declare warns and is written. A value that\n\
+             holds a double quote or a line break, or ends in a backslash, is a\n\
+             bad argument (exit 2). classname, origin (use move), locked and\n\
+             _tb_* keys refuse.",
+            "  --undeclared  write a key the class's FGD entry does not declare; pass\n\
+             \x20               it only when the author asks for it",
+        ),
+        "unset" => (
+            "postretro map unset <map> <term>… <key> [--all] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--with-refs] [--json]",
+            "Remove one key from one entity, or from every match with --all. An\n\
+             entity that lacks the key refuses the run, with close matches.\n\
+             classname, origin, locked and _tb_* keys refuse.",
+            "",
+        ),
+        "add" => (
+            "postretro map add <map> <class> (--origin x,y,z | <term>…) [<key>=<value>…]\n      \
+             [--into <group or layer>] [--all] [--undeclared]\n      \
+             [--dry-run] [--resolve <note>] [--force-lock] [--with-refs] [--json]",
+            "Add an entity. A point class takes --origin; a brush class takes the\n\
+             brushes the selection names (--all for several), which leave their\n\
+             owner with their lines unchanged. Taking a brush entity's last brush\n\
+             refuses. Keys are checked against the engine FGD as set checks them.\n\
+             A class name or value that holds a double quote or a line break, or\n\
+             ends in a backslash, is a bad argument (exit 2). The entity goes\n\
+             into the default layer, or --into a group or layer, after its last\n\
+             child.",
+            "  --undeclared  write a key the class's FGD entry does not declare; pass\n\
+             \x20               it only when the author asks for it",
+        ),
+        "remove" => (
+            "postretro map remove <map> <term>… [--all] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--with-refs] [--json]",
+            "Remove entities, brushes, notes and groups; a group goes with its\n\
+             members at any depth; region:<name> removes every entity of the\n\
+             region. An object inside a selected group or brush\n\
+             entity goes with it, once. Worldspawn, layers, faces and a brush\n\
+             entity's last brush refuse.",
+            "",
+        ),
+        _ => return None,
+    })
+}

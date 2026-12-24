@@ -28,7 +28,7 @@ use crate::map::verbs::edit::face_carry::{BrushIndex, differed, differing};
 use crate::map::verbs::edit::faces::HeldFace;
 use crate::map::verbs::edit::linked_exact::Carried;
 use crate::map::verbs::edit::{Seams, Session, open, path_and_rest};
-use crate::map::verbs::{Refusal, usage};
+use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::view::ObjectId;
 
 /// How far each face goes.

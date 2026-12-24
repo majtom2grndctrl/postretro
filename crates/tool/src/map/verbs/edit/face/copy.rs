@@ -33,7 +33,7 @@ use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::edit::Seams;
-use crate::map::verbs::{Refusal, usage};
+use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::view::ObjectId;
 
 pub(super) fn copy(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {

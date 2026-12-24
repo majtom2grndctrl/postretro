@@ -13,8 +13,10 @@ use serde_json::Value;
 
 use super::args::Args;
 use super::edit::Seams;
+use super::input::{loaded, path_and_terms};
 use super::json::{Fields, Json};
-use super::{Refusal, loaded, path_and_terms, printed, usage};
+use super::printed;
+use super::refusal::{Refusal, usage};
 use crate::binaries::{Helper, Overrides};
 use crate::map::index::Index;
 use crate::map::index::number;

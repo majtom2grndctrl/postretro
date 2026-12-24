@@ -17,7 +17,7 @@ use crate::map::index::Index;
 use crate::map::output::{Failure, Output};
 use crate::map::style;
 use crate::map::verbs::args::Args;
-use crate::map::verbs::{Refusal, usage};
+use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::view::{Container, ObjectId};
 
 pub(super) fn add(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {

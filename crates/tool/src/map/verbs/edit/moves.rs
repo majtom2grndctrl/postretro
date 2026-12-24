@@ -14,7 +14,7 @@ use crate::map::merge::linked::Motion;
 use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
-use crate::map::verbs::{Refusal, usage};
+use crate::map::verbs::refusal::{Refusal, usage};
 
 pub(super) fn move_(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let (path, mut terms) = path_and_rest(args, "move")?;

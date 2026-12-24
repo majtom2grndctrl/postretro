@@ -19,7 +19,7 @@ use crate::map::merge::linked::Motion;
 use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
-use crate::map::verbs::{Refusal, usage};
+use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::view::ObjectId;
 
 const AXES: [&str; 3] = ["x", "y", "z"];

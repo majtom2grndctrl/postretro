@@ -20,6 +20,7 @@ mod clone_resolve_tests;
 #[cfg(test)]
 mod clone_tests;
 mod copies;
+mod ending;
 mod exact_args;
 mod face;
 mod face_carry;
@@ -90,7 +91,9 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use super::args::Args;
-use super::{Input, Loaded, Refusal, exactly_one, find_all, read_words, usage};
+use super::found::{exactly_one, find_all, read_words};
+use super::input::{Input, Loaded};
+use super::refusal::{Refusal, usage};
 use crate::map::document::{Document, NodeId};
 use crate::map::edit::new_face::{NewFaces, ProjectDefaults, Resolved};
 use crate::map::editor::{self, Detector};

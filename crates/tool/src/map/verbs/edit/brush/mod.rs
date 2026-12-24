@@ -25,7 +25,7 @@ use crate::map::exact::{Dialect, ExactMotion, Plane, Q, Solid, faces, new_surfac
 use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
-use crate::map::verbs::{Refusal, usage};
+use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::view::ObjectId;
 use shapes::Rise;
 

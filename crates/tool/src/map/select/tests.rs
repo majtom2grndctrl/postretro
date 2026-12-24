@@ -3,7 +3,8 @@
 //! See: context/lib/testing_guide.md
 
 use super::glob::Glob;
-use super::{Selection, check, parse, select, terms, words};
+use super::term::{check, parse, terms, words};
+use super::{Selection, select};
 use crate::map::index::{Ambiguous, Index};
 use crate::map::test_maps::{cuboid, entity, map, parse as parse_map, plain, worldspawn};
 use crate::map::view::ObjectId;

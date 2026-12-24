@@ -53,6 +53,8 @@ The integrating executor owns these; each is settled by the first task that need
 - `verbs/edit/ending.rs`: what ends a run, split from `Session::conclude`: the checks on the finished map, the report, the save. A single verb is a chain of one line. Task 8 splits it with no change in behaviour, in a commit of its own before the slice.
 - `carried_lights`: which mover each light rides in one document, by the compiler's rule. The report compares two documents. `E22--group-scoped-names` replaces its lookup, whichever lands second. Task 6.
 
+Done before task 1, in a commit of its own: `select`, `verbs`, `verbs/help` and the end of `session.rs` (now `ending.rs`) split, every help text the same byte for byte.
+
 New verbs get a file each: `verbs/new.rs`, `verbs/edit/containers/{group,layer,put,ungroup,unlink}.rs`, `verbs/edit/recipe/{read,names,chain,report}.rs`, `verbs/check/` with a file a rule family. `session.rs`, `select/mod.rs`, `help.rs` and `verbs/mod.rs` are past 500 lines, so each splits, behaviour kept, in the commit before it grows.
 
 ## AC-to-proof

@@ -13,7 +13,7 @@ use crate::map::exact::{ExactMotion, Point, Q};
 use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
-use crate::map::verbs::{Refusal, usage};
+use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::view::ObjectId;
 
 /// The most copies of its selection one run makes: a longer row is a slip.

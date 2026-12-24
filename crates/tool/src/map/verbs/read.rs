@@ -7,11 +7,11 @@ use std::fmt::Write;
 use std::path::Path;
 
 use super::args::Args;
+use super::found::{exactly_one, find_all, read_words, suggestions_json, suggestions_text};
+use super::input::{indices, loaded, path_and_terms};
 use super::json::{Fields, Json};
-use super::{
-    Refusal, exactly_one, find_all, indices, loaded, path_and_terms, printed, read_words,
-    suggestions_json, suggestions_text, usage,
-};
+use super::printed;
+use super::refusal::{Refusal, usage};
 use crate::map::document::Document;
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;

@@ -26,8 +26,8 @@ use crate::map::query::diff::textures::{TextureSizes, textures_folder};
 use crate::map::save::batch::Batch;
 use crate::map::select::suggest::close_matches;
 use crate::map::verbs::args::Args;
+use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::verbs::walk::{MapId, maps_under};
-use crate::map::verbs::{Refusal, usage};
 use crate::map::view::ObjectId;
 
 use report::{FileReport, Outcome, Run};

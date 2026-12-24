@@ -28,7 +28,7 @@ use crate::map::verbs::edit::exact_args::{
     box_solid, corners, grid, number, point, texture_warning, unwritable_texture,
 };
 use crate::map::verbs::edit::{Seams, Session, open, path_and_rest};
-use crate::map::verbs::{Refusal, usage};
+use crate::map::verbs::refusal::{Refusal, usage};
 
 /// Which side of a clip plane stays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

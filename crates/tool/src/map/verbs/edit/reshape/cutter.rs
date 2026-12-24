@@ -6,9 +6,9 @@
 use super::cut::{Blade, Tool, Work, axial_rank};
 use super::{Held, copies, planed, push_once, sound};
 use crate::map::exact::face_points;
-use crate::map::verbs::Refusal;
 use crate::map::verbs::edit::Session;
 use crate::map::verbs::edit::remove::outermost;
+use crate::map::verbs::refusal::Refusal;
 use crate::map::view::{ObjectId, Owner};
 
 /// A `--cutter` brush: what cuts, read as written, and every brush the run

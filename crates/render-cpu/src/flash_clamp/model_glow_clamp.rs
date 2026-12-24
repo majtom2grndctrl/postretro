@@ -39,17 +39,30 @@ const SETTLING_PASSES: usize = 4;
 #[derive(Clone, Copy, Debug)]
 struct GlowValueClamp {
     body: ValueClamp,
-    /// The light's judge, kept while no light follows: the light shows nothing
-    /// to it then.
+    /// The light's judge, from the first frame one follows. It is kept while
+    /// none does: the light shows nothing to it then.
     light: Option<ValueClamp>,
     /// What presented last frame. Its strength is where a judge that joins
     /// starts from, and as bright as this frame's may stay unless more is asked.
     last: SourceGlow,
 }
 
-fn fresh_judge(source: EmissiveFlashSource, glow: VolumeGlow) -> ValueClamp {
-    let (strength, rgb) = source.tinted_input(glow);
-    ValueClamp::fresh(strength, rgb)
+impl GlowValueClamp {
+    /// A clamp whose judges `judge` starts, each from the strength and colour it
+    /// reads in `asked`.
+    fn judged(asked: SourceGlow, judge: impl Fn(f32, [f32; 3]) -> ValueClamp) -> Self {
+        let start = |source: EmissiveFlashSource, glow: VolumeGlow| {
+            let (strength, rgb) = source.tinted_input(glow);
+            judge(strength, rgb)
+        };
+        Self {
+            body: start(asked.source, asked.glow),
+            light: asked
+                .light
+                .map(|source| start(source, untinted(asked.glow))),
+            last: asked,
+        }
+    }
 }
 
 fn untinted(glow: VolumeGlow) -> VolumeGlow {
@@ -63,13 +76,18 @@ impl KeyClamp for GlowValueClamp {
     type Value = SourceGlow;
 
     fn fresh(asked: SourceGlow) -> Self {
-        Self {
-            body: fresh_judge(asked.source, asked.glow),
-            light: asked
-                .light
-                .map(|source| fresh_judge(source, untinted(asked.glow))),
-            last: asked,
-        }
+        Self::judged(asked, ValueClamp::fresh)
+    }
+
+    /// Appearing counts. A clamp that started at the strength appearing would
+    /// miss the rise to it; a dim glow can then vanish uncounted as well and be
+    /// dropped, so one that comes and goes would start over every time.
+    fn appearing(asked: SourceGlow) -> Self {
+        Self::judged(asked, |strength, _| {
+            let mut clamp = ValueClamp::default();
+            clamp.appear_at(strength);
+            clamp
+        })
     }
 
     fn limit(&mut self, asked: SourceGlow, frame: &LimiterFrameUniform) -> SourceGlow {
@@ -92,7 +110,7 @@ impl KeyClamp for GlowValueClamp {
             ..asked.glow
         };
         // A model that loads while its light is already lit appears at the
-        // strength the light shows, and a light that follows again at the
+        // strength the light shows, and a light that starts to follow at the
         // body's: rising from dark, either would drag the other down. The
         // appearance counts, so one that comes and goes is limited. Any other
         // change of source, or of the light's brightest point, keeps the
@@ -101,15 +119,10 @@ impl KeyClamp for GlowValueClamp {
         if self.last.source.is_dark() && !asked.source.is_dark() {
             body.appear_at(asked.source.tinted_input(was).0);
         }
-        let light = match self.light {
-            Some(mut light) => {
-                if self.last.light.is_none() {
-                    light.appear_at(light_source.tinted_input(untinted(was)).0);
-                }
-                light
-            }
-            None => fresh_judge(light_source, untinted(was)),
-        };
+        let mut light = self.light.unwrap_or_default();
+        if self.last.light.is_none() {
+            light.appear_at(light_source.tinted_input(untinted(was)).0);
+        }
 
         let mut glow = asked.glow;
         let mut shown = glow;

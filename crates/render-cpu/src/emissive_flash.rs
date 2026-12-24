@@ -203,7 +203,9 @@ impl EmissiveFlashSource {
     /// so the dip is a return and the release a rise like any other. Left
     /// unrecorded, a red tint alternating with a white one would strobe.
     ///
-    /// It records the colour asked, `asked_rgb`, so the red stays held.
+    /// The strength is judged in the colour asked, `asked_rgb`: in the colour
+    /// shown the red would read as gone, and its hold would end. The red itself
+    /// is recorded as it shows ([`ValueClamp::keep_red_hold`]).
     fn record_shown(
         self,
         clamp: &mut ValueClamp,
@@ -225,11 +227,12 @@ impl EmissiveFlashSource {
         if !shows_allowed && peak > 0.0 {
             multiplier = (allowed / peak).min(ceiling);
         }
-        *clamp = before;
+        let held = std::mem::replace(clamp, before);
         let (recorded, _) = clamp.limit_at_any_rate(shown(multiplier), asked_rgb, frame);
         if recorded < shown(multiplier) {
             multiplier = multiplier.min(recorded / peak);
         }
+        clamp.keep_red_hold(&held, shown(multiplier), self.tinted(presented.color));
         VolumeGlow {
             multiplier,
             ..presented

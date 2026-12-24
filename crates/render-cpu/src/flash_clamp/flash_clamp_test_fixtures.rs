@@ -12,7 +12,9 @@ pub(super) fn worst_transitions(series: &[f32], dt: f32) -> usize {
 }
 
 /// How far a value worked back out of a presented strength and tint may round
-/// from the one the clamp held.
+/// from the one the clamp held. A swing that must also pass its threshold by a
+/// hair can count a frame late, and so fall in one second with later ones, so
+/// each count here is the lower of the strict one and the one allowing a hair.
 const HAIR: f32 = 1e-5;
 
 /// Frame times stretched by far less than a frame, so two transitions exactly a
@@ -25,15 +27,17 @@ fn times_past_ties(frames: usize, dt: f32) -> Vec<f32> {
 /// [`worst_transitions`] for a brightness worked back out of a presented
 /// strength and tint. A held value rests just under a swing of 0.1, and one
 /// falling from 1 at the rate cap lands on the 0.8 dark limit, so rounding can
-/// tip either. A swing counts from a [`HAIR`] past 0.1, and the dark limit is
-/// tried a hair to each side, taking the lower count.
+/// tip either: allowing a [`HAIR`], a swing counts from that far past 0.1, and
+/// the dark limit is tried that far to each side.
 pub(super) fn worst_shown_transitions(series: &[f32], dt: f32) -> usize {
     let times = times_past_ties(series.len(), dt);
-    let worst = |dark_limit: f32| {
+    let worst = |threshold: f32, dark_limit: f32| {
         let dark = |from: usize, to: usize| series[from].min(series[to]) < dark_limit;
-        most_in_any_second(&swing_times(series, &times, 0.1 + HAIR, dark))
+        most_in_any_second(&swing_times(series, &times, threshold, dark))
     };
-    worst(0.8 - HAIR).min(worst(0.8 + HAIR))
+    worst(0.1, 0.8)
+        .min(worst(0.1 + HAIR, 0.8 - HAIR))
+        .min(worst(0.1 + HAIR, 0.8 + HAIR))
 }
 
 /// [`worst_transitions`] for red flashes: `series` is redness × strength, and a
@@ -52,7 +56,9 @@ pub(super) fn worst_saturated_red_transitions(
 ) -> usize {
     let times = times_past_ties(series.len(), dt);
     let counts = |from: usize, to: usize| saturated[from] || saturated[to];
-    most_in_any_second(&swing_times(series, &times, 0.2 + HAIR, counts))
+    let worst =
+        |threshold: f32| most_in_any_second(&swing_times(series, &times, threshold, counts));
+    worst(0.2).min(worst(0.2 + HAIR))
 }
 
 /// Steps of the albedo and background grid a ghost's drawn value is counted

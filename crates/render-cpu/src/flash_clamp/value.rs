@@ -367,6 +367,26 @@ impl ValueClamp {
         }
     }
 
+    /// Keep the red onset `held` is holding. This clamp judged the same frame
+    /// again at the dimmer strength that shows, in the color asked, and there
+    /// the onset can fall under the threshold and pass: a rise that never
+    /// showed, from which the next one would be measured. So the red goes back
+    /// to `held`'s level, and what does show, `strength` of `rgb`, is where the
+    /// next rise starts.
+    ///
+    /// A red transition only one of the two judged counts as this clamp has it.
+    pub(crate) fn keep_red_hold(&mut self, held: &Self, strength: f32, rgb: [f32; 3]) {
+        if self.red.last_sign != held.red.last_sign {
+            return;
+        }
+        self.red = held.red;
+        let shown = strength * redness(rgb);
+        if shown < held.red.out {
+            self.red.present(shown, RED_TRANSITION_THRESHOLD);
+            self.red.out = held.red.out;
+        }
+    }
+
     /// The strength last let through.
     pub(crate) fn strength(&self) -> f32 {
         self.level.out
@@ -392,6 +412,12 @@ impl ValueClamp {
         self.level.restart(strength);
         self.red.restart(strength * redness(rgb));
         self.was_saturated_red = redness(rgb) >= RED_SATURATED;
+    }
+
+    /// Transitions counted in the last second.
+    #[cfg(test)]
+    pub(super) fn counted(&self) -> usize {
+        self.window.count
     }
 
     /// Whether the clamp holds nothing a fresh one at zero would not: its

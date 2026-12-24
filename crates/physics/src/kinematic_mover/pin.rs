@@ -165,10 +165,11 @@ impl PinWorld<'_> {
 
     /// Whether moving a `kind` body's `capsule` from `position` by `motion`
     /// meets something fixed in place that stops it, or a mover other than
-    /// `mover_id`, stopping `target_distance` short of surfaces. Each other mover is swept against by the motion
-    /// relative to its own previewed next-tick translation, so parts of one
-    /// machine moving together never pin a rider between them. An other
-    /// mover's spin is not part of that relative motion.
+    /// `mover_id`, stopping `target_distance` short of surfaces. Each other
+    /// mover is swept against by the motion relative to its own previewed
+    /// next-tick translation, so parts of one machine moving together never pin
+    /// a rider between them. An other mover's spin is not part of that relative
+    /// motion.
     fn sweep_is_blocked(
         &self,
         mover_id: u32,

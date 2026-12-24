@@ -225,30 +225,49 @@ fn a_route_goes_round_a_volume_and_through_a_doorway_between_two() {
 }
 
 // Regression: a thin stub butted against the corridor's edge crossed one link
-// with no floor past it, read as a solid's corner, and cut nothing.
+// with no floor past it, or only another volume's, read as a solid's corner, and
+// cut nothing.
 #[test]
 fn thin_stubs_from_both_edges_close_a_gap_too_narrow_for_the_body() {
-    let geo = geometry(&[floor_quad(0.0, 0.0, 10.0, 1.25, 0.0)]);
     let params = NavParams {
         agent_radius: 0.3,
         ..params()
     };
-    let passes = |thick: f32, reach: f32| {
-        let stubs = [
-            ([5.0, 0.0, 0.0], [5.0 + thick, 3.0, reach]),
-            ([5.0, 0.0, 1.25 - reach], [5.0 + thick, 3.0, 1.25]),
-        ]
-        .map(|(min, max)| npcs(box_brush(min, max)));
-        let section =
-            bake_navmesh_with_movers(&geo, &params, &[], &[], &stubs).expect("fixture must bake");
-        let from = region_at(&section, 1.1, 0.6, 0.0);
-        let to = region_at(&section, 8.9, 0.6, 0.0);
-        reaches(&section, from, to, &[])
-    };
-    for thick in [UNIT, 0.1, 0.3] {
-        assert!(!passes(thick, 0.37), "a 0.51 m gap, {thick} thick");
+    // The floor ends at the corridor's edges, or runs on under a volume there.
+    let ends = (geometry(&[floor_quad(0.0, 0.0, 10.0, 1.25, 0.0)]), vec![]);
+    let runs_on = (
+        geometry(&[floor_quad(0.0, -0.5, 10.0, 1.75, 0.0)]),
+        vec![
+            ([0.0, 0.0, -1.0], [10.0, 3.0, 0.0]),
+            ([0.0, 0.0, 1.25], [10.0, 3.0, 2.0]),
+        ],
+    );
+    for (geo, sides) in [ends, runs_on] {
+        let passes = |thick: f32, reach: f32| {
+            let stubs = [
+                ([5.0, 0.0, 0.0], [5.0 + thick, 3.0, reach]),
+                ([5.0, 0.0, 1.25 - reach], [5.0 + thick, 3.0, 1.25]),
+            ];
+            let volumes: Vec<_> = stubs
+                .iter()
+                .chain(&sides)
+                .map(|&(min, max)| npcs(box_brush(min, max)))
+                .collect();
+            let section = bake_navmesh_with_movers(&geo, &params, &[], &[], &volumes)
+                .expect("fixture must bake");
+            let from = region_at(&section, 1.1, 0.6, 0.0);
+            let to = region_at(&section, 8.9, 0.6, 0.0);
+            reaches(&section, from, to, &[])
+        };
+        let edges = sides.len();
+        for thick in [UNIT, 0.1, 0.3] {
+            assert!(
+                !passes(thick, 0.37),
+                "a 0.51 m gap, {thick} thick, {edges} edge volumes"
+            );
+        }
+        assert!(passes(UNIT, 0.05), "a 1.15 m gap, {edges} edge volumes");
     }
-    assert!(passes(UNIT, 0.05), "a 1.15 m gap");
 }
 
 #[test]

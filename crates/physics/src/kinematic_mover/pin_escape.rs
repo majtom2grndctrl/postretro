@@ -82,6 +82,8 @@ pub fn find_mover_clear_point(
         next_travel: &parked,
         corpse_yields: &[],
     };
+    let on_volume = floor_below(collision, capsule, position, step_height, COS_WALKABLE)
+        .is_some_and(|floor| floor.on_volume);
     let spacing = capsule.radius.max(COURSE_SAMPLE_SPACING);
     let rings = (reach / spacing).floor() as u32;
     let mut deck_course_sweeps = 0;
@@ -90,9 +92,13 @@ pub fn find_mover_clear_point(
         for step in 0..RING_ANGLES {
             let angle = TAU * step as f32 / RING_ANGLES as f32;
             let offset = Vec3::new(angle.cos(), 0.0, angle.sin()) * distance;
-            let Some((point, floor)) =
-                standing_point(collision, capsule, position + offset, step_height)
-            else {
+            let Some((point, floor)) = standing_point(
+                collision,
+                capsule,
+                position + offset,
+                step_height,
+                on_volume,
+            ) else {
                 continue;
             };
             if !walk_is_clear(collision, collider, capsule, position, point, step_height) {
@@ -141,12 +147,14 @@ fn mover_by_id(
 
 /// The capsule pose resting on a walkable floor near `candidate`, clear of the
 /// walls that stop the body and of every mover as they stand now, and that
-/// floor. Never a blocking volume's top, where an enemy has no route onward.
+/// floor. A blocking volume's top, where an enemy has no route onward, serves only
+/// a body already on one (`on_volume`).
 fn standing_point(
     collision: &CombinedCollisionWorld<'_>,
     capsule: CollisionCapsule,
     candidate: Vec3,
     step_height: f32,
+    on_volume: bool,
 ) -> Option<(Vec3, GroundRef)> {
     let lifted = candidate + Vec3::Y * step_height;
     let floor = floor_below(
@@ -161,7 +169,7 @@ fn standing_point(
     let clear = !collision.walls().overlaps(point, capsule)
         && deepest_mover_penetration(collision.movers, collision.poses, point, &parry).is_none()
         && !point_inside_mover(collision.movers, collision.poses, point);
-    (clear && !floor.on_volume && !matches!(floor.ground, GroundRef::Airborne))
+    (clear && (on_volume || !floor.on_volume) && !matches!(floor.ground, GroundRef::Airborne))
         .then_some((point, floor.ground))
 }
 

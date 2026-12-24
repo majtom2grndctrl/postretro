@@ -176,7 +176,8 @@ fn an_item_never_lands_past_what_stops_the_pawn() {
 fn an_item_dropped_in_mid_jump_never_lands_past_a_barrier_the_jump_does_not_clear() {
     for blocks in [BlockedBodies::PLAYERS, BlockedBodies::EVERYONE] {
         for top in [1.2, 1.3, 1.4, 1.5] {
-            for (gap, feet) in gaps().flat_map(|gap| (1..12).map(move |up| (gap, up as f32 * 0.1)))
+            for (gap, feet) in
+                gaps().flat_map(|gap| (1..=29).map(move |up| (gap, up as f32 * 0.04)))
             {
                 let (min, max) = across(gap, 0.0, top);
                 let mut jumping = standing();

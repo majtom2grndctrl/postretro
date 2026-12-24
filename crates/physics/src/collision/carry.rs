@@ -18,7 +18,8 @@ const STRIDE_SHARE: f32 = 0.25;
 /// walking down in smaller ones keeps clear of.
 const STRIDE_HALVINGS: u32 = 3;
 
-/// A body's capsule without the step's height at its feet, on its way to a spot.
+/// A body's capsule, cut short at the feet by what it is raised, on its way to a
+/// spot.
 struct Carried<'a> {
     world: &'a CombinedCollisionWorld<'a>,
     shape: ParryCapsule,
@@ -49,9 +50,9 @@ impl CombinedCollisionWorld<'_> {
         floor_normal: Vec3,
     ) -> bool {
         let clearance = step_height.max(0.0) + STEP_UP_LIFT_MARGIN;
-        let airborne = floor_below(self, capsule, carrier, clearance, COS_WALKABLE)
+        let above_ground = floor_below(self, capsule, carrier, clearance, COS_WALKABLE)
             .map_or(clearance, |floor| floor.drop.clamp(0.0, clearance));
-        let raise = clearance - airborne;
+        let raise = clearance - above_ground;
         // Cut the raise off the body's feet and leave its crown where it is: that
         // space the body already fills, so no low ceiling is in the way. A body
         // too short for the cut is lifted by the rest, as far as it has headroom.
@@ -111,6 +112,7 @@ impl Carried<'_> {
         self.at += forward * length;
         if let Some(hit) = self.look_down(self.clearance)
             && hit.classification == ContactClassification::Floor
+            && !self.is_edge_in_the_way(&hit)
         {
             self.rise(self.clearance - hit.time_of_impact);
         }
@@ -122,6 +124,13 @@ impl Carried<'_> {
         if let Some(hit) = self.look_down(self.at.y - self.lowest) {
             self.at.y -= (hit.time_of_impact - self.clearance).max(0.0);
         }
+    }
+
+    /// Whether what `hit` found below is an edge standing higher than the bottom
+    /// of the shape, beside its round foot: a wall just too high to step over,
+    /// whose top would else pass for ground to rise from.
+    fn is_edge_in_the_way(&self, hit: &CombinedCastHit) -> bool {
+        (self.shape.radius + SKIN_DISTANCE) * (1.0 - hit.normal.y) > hit.time_of_impact
     }
 
     fn is_stopped(&self, forward: Vec3, length: f32) -> bool {

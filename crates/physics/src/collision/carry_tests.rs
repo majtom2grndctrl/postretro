@@ -211,19 +211,59 @@ fn a_sloping_tunnel_the_body_fits_carries_down_it() {
     }
 }
 
+// Regression: strides short enough to bring the foot over a wall's top edge took
+// that edge for ground, and the body rose over the wall.
 #[test]
-fn a_body_in_the_air_has_no_step_to_carry_over_a_wall_with() {
-    let reaches = |feet: f32, top: f32| {
-        let world = drawn_boxes(&[GROUND, wall(0.0, top)]);
-        player_carries(&world, STANDING + Vec3::Y * feet, Vec3::X)
-    };
-    for top in [0.71, 0.91, 1.11, 1.31, 1.51] {
-        for feet in (0..12).map(|tenth| tenth as f32 * 0.1) {
-            let clears = feet + SKIN_DISTANCE > top;
-            assert_eq!(reaches(feet, top), clears, "feet {feet} m up, {top} m wall");
+fn a_wall_just_too_high_to_step_over_stops_the_carry_at_every_gap() {
+    // A resting body's foot, a step and its margin up, less the skin.
+    let highest = STEP + STEP_UP_LIFT_MARGIN;
+    for (top, passes) in [
+        (0.4, true),
+        (highest - 0.01, true),
+        (highest + 0.01, false),
+        (0.58, false),
+        (0.6096, false),
+        (0.62, false),
+        (0.7, false),
+    ] {
+        for gap in (0..56).map(|step| 0.23 + step as f32 * 0.01) {
+            let world = drawn_boxes(&[
+                GROUND,
+                (Vec3::new(gap, 0.0, -9.0), Vec3::new(gap + 0.025, top, 9.0)),
+            ]);
+            assert_eq!(
+                player_carries(&world, STANDING, Vec3::X * 1.1),
+                passes,
+                "a {top} m wall {gap} m ahead"
+            );
         }
     }
-    assert!(reaches(0.3, 0.4), "a curb it could land and step over");
+}
+
+#[test]
+fn a_body_in_the_air_has_no_step_to_carry_over_a_wall_with() {
+    let reaches = |feet: f32, top: f32, gap: f32| {
+        let world = drawn_boxes(&[
+            GROUND,
+            (Vec3::new(gap, 0.0, -9.0), Vec3::new(gap + 0.025, top, 9.0)),
+        ]);
+        player_carries(&world, STANDING + Vec3::Y * feet, Vec3::X * 1.1)
+    };
+    for gap in (0..14).map(|step| 0.23 + step as f32 * 0.04) {
+        for feet in (6..12).map(|tenth| tenth as f32 * 0.1) {
+            assert!(
+                reaches(feet, feet - 0.02, gap),
+                "feet {feet} m up, over a wall 2 cm lower, {gap} m ahead"
+            );
+            for over in [0.01, 0.03, 0.05, 0.07, 0.1, 0.4] {
+                assert!(
+                    !reaches(feet, feet + over, gap),
+                    "feet {feet} m up, past a wall {over} m higher, {gap} m ahead"
+                );
+            }
+        }
+        assert!(reaches(0.3, 0.4, gap), "a curb it could land and step over");
+    }
 }
 
 #[test]

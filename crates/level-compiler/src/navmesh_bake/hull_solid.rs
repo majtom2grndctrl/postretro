@@ -142,6 +142,11 @@ type Column = (u32, u32);
 /// A span of a column, by its place in the column's list.
 type Place = (Column, usize);
 
+type HullIndices = BTreeSet<usize>;
+
+/// The floors dropped for standing inside hulls, each with those hulls.
+type Solid = BTreeMap<Column, Vec<(f32, HullIndices)>>;
+
 /// Two spans of neighbouring columns a body can step between, the near one at
 /// lower x or z.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -172,19 +177,21 @@ impl HullSolid<'_> {
             return;
         }
         let covered = self.covered(cells);
-        let mut solid: BTreeMap<Column, Vec<f32>> = BTreeMap::new();
-        for &(column, place) in &covered {
+        let gone = covered.keys().copied().collect();
+        let mut solid = Solid::new();
+        for ((column, place), hulls) in covered {
             let floor = cells[self.index(column)][place].floor;
-            solid.entry(column).or_default().push(floor);
+            solid.entry(column).or_default().push((floor, hulls));
         }
-        self.remove(cells, covered);
+        self.remove(cells, gone);
         let cut = self.cut_links(cells, &solid);
         self.remove(cells, cut);
     }
 
-    fn covered(&self, cells: &[Vec<Footing>]) -> BTreeSet<Place> {
-        let mut around: BTreeMap<Place, [bool; 4]> = BTreeMap::new();
-        for hull in self.hulls {
+    /// The spans standing inside hulls, each with those hulls.
+    fn covered(&self, cells: &[Vec<Footing>]) -> BTreeMap<Place, HullIndices> {
+        let mut around: BTreeMap<Place, Met<4>> = BTreeMap::new();
+        for (index, hull) in self.hulls.iter().enumerate() {
             for column in self.columns_near(&hull.bounds) {
                 let centre = self.centre(column);
                 for place in self.places(cells, column) {
@@ -192,30 +199,25 @@ impl HullSolid<'_> {
                     let band = [feet + self.body.bottom, feet + self.body.top];
                     for (side, aside) in AROUND.into_iter().enumerate() {
                         if hull.meets_line(centre + aside * BESIDE_M, band) {
-                            around.entry(place).or_default()[side] = true;
+                            around.entry(place).or_default().meet(side, index);
                         }
                     }
                 }
             }
         }
-        on_every_side(around).collect()
+        met_on_every_side(around)
     }
 
     /// The spans to drop so that no route passes a hull that parts every pair of
     /// columns it runs between, however thin it is or however it lies: the far
     /// span of each link a hull crosses, unless only a corner crosses it (see
     /// [`Self::is_corner`]). Regions grow and join only along links.
-    /// A hull with no floor past it crosses no link and costs nothing. `solid`
-    /// holds the floors already dropped for standing inside a hull.
-    fn cut_links(
-        &self,
-        cells: &[Vec<Footing>],
-        solid: &BTreeMap<Column, Vec<f32>>,
-    ) -> BTreeSet<Place> {
+    /// A hull with no floor past it crosses no link and costs nothing.
+    fn cut_links(&self, cells: &[Vec<Footing>], solid: &Solid) -> BTreeSet<Place> {
         let floors = self.floors_near_hulls();
         let mut walks: BTreeMap<Link, [Vec<FloorRun>; 2]> = BTreeMap::new();
-        let mut sides: BTreeMap<Link, [bool; 2]> = BTreeMap::new();
-        for hull in self.hulls {
+        let mut sides: BTreeMap<Link, Met<2>> = BTreeMap::new();
+        for (index, hull) in self.hulls.iter().enumerate() {
             for (near, far) in self.neighbours_near(&hull.bounds) {
                 for link in self.links(cells, near, far) {
                     let ends = [link.near, link.far].map(|place| self.feet(cells, place));
@@ -234,16 +236,16 @@ impl HullSolid<'_> {
                     });
                     for (side, runs) in runs.iter().enumerate() {
                         if runs.iter().any(|&run| hull.meets_sweep(run, self.body)) {
-                            sides.entry(link).or_default()[side] = true;
+                            sides.entry(link).or_default().meet(side, index);
                         }
                     }
                 }
             }
         }
 
-        let crossed: BTreeSet<Link> = on_every_side(sides).collect();
+        let crossed = met_on_every_side(sides);
         let mut dropped = BTreeSet::new();
-        for link in &crossed {
+        for link in crossed.keys() {
             if !dropped.contains(&link.near) && !self.is_corner(cells, solid, &crossed, link) {
                 dropped.insert(link.far);
             }
@@ -252,24 +254,24 @@ impl HullSolid<'_> {
     }
 
     /// Whether only a corner of a solid pokes across `link`: its two spans are
-    /// joined clear of every hull round the block of four columns to one side,
-    /// so they lie on one side of any wall, and to the other side the solid itself
-    /// took the floor such a ring needs. Floor that was never there, past a drawn
-    /// wall or a ledge, says nothing: a thin stub standing against it is no
-    /// corner. A crossed ring there is how a thin wall's free end
-    /// looks, and its link is cut to keep the agent radius off that end. A wall
-    /// under about a column thick, or a sharp jamb, can look the same when
-    /// turned off the grid, and a doorway in it may lose a column.
+    /// joined clear of every hull round the block of four columns to one side, so
+    /// they lie on one side of any wall, and to the other side the hull itself
+    /// took the floor such a ring needs. Two things look alike and are cut, to
+    /// keep the agent radius off them. Past a thin wall's free end the ring is
+    /// there but crossed. Past a thin stub's foot the floor was never there, or
+    /// went under another hull. A wall under about a column thick, or a sharp
+    /// jamb, can look the same when turned off the grid, and a doorway in it may
+    /// lose a column.
     fn is_corner(
         &self,
         cells: &[Vec<Footing>],
-        solid: &BTreeMap<Column, Vec<f32>>,
-        crossed: &BTreeSet<Link>,
+        solid: &Solid,
+        crossed: &BTreeMap<Link, HullIndices>,
         link: &Link,
     ) -> bool {
         let clear = |[one, other]: [Place; 2]| {
             let (near, far) = (one.min(other), one.max(other));
-            !crossed.contains(&Link { near, far })
+            !crossed.contains_key(&Link { near, far })
         };
         let (a, b) = (link.near, link.far);
         let beside = |(x, z): Column, side: i32| {
@@ -292,7 +294,11 @@ impl HullSolid<'_> {
                 let floor = cells[self.index(column)][place].floor;
                 beside(column, side)
                     .and_then(|column| solid.get(&column))
-                    .is_some_and(|floors| floors.iter().any(|&gone| self.is_step(gone, floor)))
+                    .is_some_and(|floors| {
+                        floors.iter().any(|(gone, hulls)| {
+                            self.is_step(*gone, floor) && !hulls.is_disjoint(&crossed[link])
+                        })
+                    })
             })
         };
         match (ring(-1), ring(1)) {
@@ -420,9 +426,32 @@ impl HullSolid<'_> {
     }
 }
 
-/// The keys hulls stand on every side of.
-fn on_every_side<K, const N: usize>(sides: BTreeMap<K, [bool; N]>) -> impl Iterator<Item = K> {
-    sides
-        .into_iter()
-        .filter_map(|(key, sides)| (sides == [true; N]).then_some(key))
+/// The hulls that meet a place or a link, and to which sides of it.
+struct Met<const N: usize> {
+    sides: [bool; N],
+    hulls: HullIndices,
+}
+
+impl<const N: usize> Default for Met<N> {
+    fn default() -> Self {
+        Self {
+            sides: [false; N],
+            hulls: HullIndices::new(),
+        }
+    }
+}
+
+impl<const N: usize> Met<N> {
+    fn meet(&mut self, side: usize, hull: usize) {
+        self.sides[side] = true;
+        self.hulls.insert(hull);
+    }
+}
+
+/// The keys hulls stand on every side of, with those hulls.
+fn met_on_every_side<K: Ord, const N: usize>(met: BTreeMap<K, Met<N>>) -> BTreeMap<K, HullIndices> {
+    met.into_iter()
+        .filter(|(_, met)| met.sides == [true; N])
+        .map(|(key, met)| (key, met.hulls))
+        .collect()
 }

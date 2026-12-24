@@ -2627,12 +2627,16 @@ fn arch_platform_rig(ledge: bool) -> (Rig, EntityId, EntityId) {
 
 /// The clear point steering would walk the rider to, and the floor under it.
 fn rider_clear_point(rig: &Rig, rider: EntityId) -> Option<(Vec3, GroundRef)> {
+    clear_point_from(rig, rider, rig.position(rider))
+}
+
+fn clear_point_from(rig: &Rig, rider: EntityId, position: Vec3) -> Option<(Vec3, GroundRef)> {
     let agent = rig.agent(rider);
     find_mover_clear_point(
         &rig.registry,
         &CombinedCollisionWorld::new(&rig.world, &rig.colliders, &rig.table, MovingBody::Npc),
         LIFT,
-        rig.position(rider),
+        position,
         CollisionCapsule::new(agent.radius, agent.half_height()),
         agent.step_height,
         5.0,
@@ -2672,6 +2676,26 @@ fn a_clear_point_is_never_a_volumes_own_top() {
     assert!(
         (point.y - rest_y(0.0)).abs() < 0.02,
         "on the ledge: {point:?}"
+    );
+}
+
+// An enemy already up on a volume, with nothing else in reach, steps aside on
+// it. One that stands elsewhere is still not sent there.
+#[test]
+fn a_volumes_own_top_is_a_clear_point_only_for_a_body_on_one() {
+    let (mut rig, _, rider) = arch_platform_rig(false);
+    let bare = std::mem::replace(&mut rig.world, CollisionWorld::new());
+    rig.world = bare.with_blocking_volumes_for_test(&[volume_box(
+        BlockedBodies::NPCS,
+        Vec3::new(-5.0, -1.0, 1.5),
+        Vec3::new(2.8, 0.0, 5.0),
+    )]);
+    assert_eq!(rider_clear_point(&rig, rider), None, "not onto one");
+    let beside = rig.position(rider).with_z(1.8);
+    let point = clear_point_from(&rig, rider, beside).map(|(point, _)| point);
+    assert!(
+        point.is_some_and(|point| point.z > 1.5),
+        "aside on the volume it stands on: {point:?}"
     );
 }
 

@@ -19,7 +19,7 @@ Owner, 2026-12-23, unless marked *session*.
 7. **Other characters' weapon state does not cross the wire here.** The owner made it conditional on scope. It needs a field beside the record the weapon-clips brief reserves, and NPC weapon state lives only on the host. It becomes its own brief.
    - One function answers "what are this holder's heat, charge and cell for this weapon?". That brief supplies its missing answers and changes nothing else in this system.
    - A machine that runs the simulation answers for every holder, NPCs included. A connected client answers for its own pawn only.
-   - An unanswered value shows the glow at rest: `cold`, `idle`, `full`.
+   - An unanswered value shows the glow at rest: `cold`, `idle`, `full`. So does a weapon whose own state lacks the resource its glow follows: a client keeps its own `glow` while the host tunes the weapon.
 8. **`charge` is a held shot; `cell` is the battery** (*session*). Both drive glow, under separate names.
 
 ## Scripting surface
@@ -46,12 +46,13 @@ The Luau mirror has the same names, fields and defaults. Samples come from the s
 | `strength`, `min`, `max`, samples | Finite, ≥ 0, a multiplier on `extras.emissive`. The product clamps at `EMISSIVE_VALUE_CEILING` |
 | `color` | Linear, three channels in `[0, 1]`; default white |
 | `periodMs`, `rate` | Finite, > 0 |
-| `playCount` | Absent loops. A finite count settles on the last sample |
+| `playCount` | Absent loops. A whole number ≥ 1 settles on the last sample |
 | Weapon-state glow outside `weapon.glow` | Rejected at parse |
 | `byHeat` without a heat resource, `byCell` without a cell | Rejected at parse |
 | `byCharge` where no lane of the weapon or its modes charges | Rejected at parse |
 | `followGlow` on a sprite body, or a body without `glow` | Rejected at parse |
-| Unknown keys | Rejected |
+| `min` above `max` | Accepted and swapped, as emissive volumes do |
+| Unknown keys | Rejected inside a glow |
 | `glow` on a model whose materials have no glow | Warns once per model per level; draws nothing |
 
 ## Invariants
@@ -63,7 +64,7 @@ The Luau mirror has the same names, fields and defaults. Samples come from the s
 - **Clock.** Curves run on the animation clock that poses use. Looping curves take a per-instance phase. A finite curve starts at spawn. A state's glow starts when the state is entered, looping or not, and takes no phase.
 - **Order.** Glow resolves once a frame, after animation stamps resolve and before the light bridge packs, so a following light and its body show one value.
 - **Who glows with what.**
-  - Body: current state's glow, else `mesh.glow`, else none.
+  - Body: current state's glow, else `mesh.glow`, else none. A directional variant (`_left`, `_right`, `_backward`) without its own glow takes its base state's.
   - A mounted, holstered or first-person weapon: its `weapon.glow`, else none.
   - A weapon entity lying in the world: its `mesh.glow`, else its `weapon.glow` at rest.
   - Base attachments and worn gear: none.
@@ -91,7 +92,7 @@ Kept, because nothing here replaces them: the rocket's model, textures and smoke
 
 ## Tracks
 
-Sequential on this branch, one build at a time.
+Sequential on this branch, one build at a time. Track 1 landed at `da5ec34f2`.
 
 | Track | Owns | Model |
 |---|---|---|

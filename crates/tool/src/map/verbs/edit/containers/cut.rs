@@ -107,9 +107,13 @@ fn reaches_out(table: &Table, targets: &[Vec<usize>], place: usize) -> bool {
     })
 }
 
+/// The link id one place holds in each copy.
+type Ids = Vec<Option<String>>;
+
 /// Give each link inside `group` that reaches past it a new id, the same in
-/// each of `targets`; with `own`, `group` itself too. Says whether it cut
-/// any.
+/// each of `targets`; with `own`, or when another copy's `group` reaches
+/// past them, `group` itself too. Says whether it cut any. `gone` holds the
+/// groups the run dissolves, which no note names.
 pub(super) fn part(
     session: &mut Session<'_>,
     table: &mut Table,
@@ -117,19 +121,25 @@ pub(super) fn part(
     group: usize,
     own: bool,
     targets: &[Vec<usize>],
+    gone: &[usize],
 ) -> bool {
-    // By the ids a place holds, copy by copy: the places on them.
-    let mut cut: BTreeMap<Vec<Option<String>>, Vec<usize>> = BTreeMap::new();
+    let own = own || targets.len() > 1 && reaches_out(table, targets, 0);
+    // By the ids a place holds, copy by copy: the places on them. Places on
+    // the same ids were linked to each other and stay so; one that holds
+    // none in some copy was linked to nothing there, so it goes by itself.
+    let mut cut: BTreeMap<(Ids, Option<usize>), Vec<usize>> = BTreeMap::new();
     for place in 0..targets[0].len() {
         let parted = match place {
             0 => own,
             _ => reaches_out(table, targets, place),
         };
         if parted {
-            let held = targets
+            let held: Ids = targets
                 .iter()
-                .map(|target| table.ids[target[place]].clone());
-            cut.entry(held.collect()).or_default().push(place);
+                .map(|target| table.ids[target[place]].clone())
+                .collect();
+            let alone = held.contains(&None).then_some(place);
+            cut.entry((held, alone)).or_default().push(place);
         }
     }
     if cut.is_empty() {
@@ -142,17 +152,23 @@ pub(super) fn part(
     if targets.len() > 1
         && let Some(around) = table.copy_around(&session.index.view, group)
     {
-        session.notes.notes.push(format!(
-            "{named} sits in linked group {}, so the same group in each of its {} copies was \
-             unlinked with it; they still follow each other",
-            session.describe(ObjectId::Group(around)),
-            targets.len()
-        ));
+        let (around, copies) = (session.describe(ObjectId::Group(around)), targets.len());
+        session.notes.notes.push(if own {
+            format!(
+                "{named} sits in linked group {around}, so the same group in each of its \
+                 {copies} copies was unlinked with it; they still follow each other"
+            )
+        } else {
+            format!(
+                "{named} sits in linked group {around}, so what it holds was cut alike in each \
+                 of its {copies} copies; {named} itself only follows {around}"
+            )
+        });
     }
-    for (held, places) in cut {
+    for ((held, _), places) in cut {
         let inner: Vec<String> = places
             .iter()
-            .filter(|&&place| place > 0)
+            .filter(|&&place| place > 0 && !gone.contains(&targets[0][place]))
             .map(|&place| session.describe(ObjectId::Group(targets[0][place])))
             .collect();
         if !inner.is_empty() {

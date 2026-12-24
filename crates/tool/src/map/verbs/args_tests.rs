@@ -46,6 +46,7 @@ fn an_option_is_no_other_options_value() {
     for words in [
         &["--origin", "--dry-run"][..],
         &["--origin", "--json"],
+        &["--origin", "-h"],
         &["--origin", "--", "x"],
         &["--origin"],
     ] {

@@ -71,7 +71,7 @@ pub(super) struct Found {
     one_by_one: bool,
     /// The suggestions every map gave, for a term that names nothing in any.
     suggestions: Vec<Suggestion>,
-    /// For a selection that finds nothing, the `members:` terms that would.
+    /// For a selection that finds nothing, the terms that would.
     advice: Vec<Advice>,
 }
 

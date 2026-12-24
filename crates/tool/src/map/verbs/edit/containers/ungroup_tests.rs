@@ -263,7 +263,9 @@ fn ungroup_of_every_group_dissolves_nested_ones_in_linked_copies() {
             .map(|entity| entity.brushes.len())
             .sum()
     };
-    ok(&bench.run("ungroup", &["kind:group", "--all"]));
+    let output = bench.run("ungroup", &["kind:group", "--all"]);
+    ok(&output);
+    assert!(!output.stdout.contains("was cut"), "{output:?}");
     let after = parse(&bench.text());
     assert_eq!(count(&after), count(&before));
     assert!(

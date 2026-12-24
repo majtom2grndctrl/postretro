@@ -46,7 +46,15 @@ pub(in crate::map::verbs::edit) fn unlink<'a>(
                 || table.id(group).is_some_and(|id| table.links().contains(id)));
         match targets(&session, &table, group) {
             Ok(targets) => {
-                if part(&mut session, &mut table, &mut ids, group, own, &targets) {
+                if part(
+                    &mut session,
+                    &mut table,
+                    &mut ids,
+                    group,
+                    own,
+                    &targets,
+                    &[],
+                ) {
                     done.extend(targets.iter().map(|target| target[0]));
                 } else {
                     left.push(group);

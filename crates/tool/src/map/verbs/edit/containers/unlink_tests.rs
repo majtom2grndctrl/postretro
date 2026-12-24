@@ -271,6 +271,8 @@ fn unlink_of_a_group_that_follows_its_room_cuts_what_it_holds_outside() {
     let output = bench.run("unlink", &["group#11"]);
     ok(&output);
     assert!(output.stdout.contains("`link:jar` was cut"), "{output:?}");
+    assert!(output.stdout.contains("only follows"), "{output:?}");
+    assert!(!output.stdout.contains("unlinked with it"), "{output:?}");
     assert_eq!(reached(&bench, 8.0), 3);
     assert_eq!(reached(&bench, 2056.0), 1);
 }
@@ -283,6 +285,49 @@ fn unlink_cuts_inner_ids_that_differ_from_copy_to_copy() {
     let bench = Bench::new(&text);
     ok(&bench.run("unlink", &["group#11"]));
     assert_eq!(reached(&bench, 8.0), 3);
+    assert_eq!(reached(&bench, 2056.0), 1);
+}
+
+#[test]
+fn unlink_parts_a_group_whose_place_in_another_copy_is_linked_outside() {
+    let mut text = nested([["one", "jar"], ["two", "jar"], ["two", "jar"]]);
+    text.push_str(&group("9", "shelf", "two", None, 2048.0));
+    text.push_str(&lamp("9", 2048.0));
+    let bench = Bench::new(&text);
+    let output = bench.run("unlink", &["group#11"]);
+    ok(&output);
+    assert!(!output.stdout.contains("left as it is"), "{output:?}");
+    assert!(!links(&bench.text()).iter().take(9).any(|id| id == "two"));
+    assert_eq!(reached(&bench, 8.0), 3);
+    assert_eq!(reached(&bench, 2056.0), 1);
+}
+
+/// Two groups with no link id in one copy were linked to nothing there, so
+/// cutting their places does not link them to each other.
+#[test]
+fn unlink_links_no_groups_that_held_no_id() {
+    let mut text = map(&[worldspawn(&[])]);
+    for (room, x) in [("1", 0.0), ("2", 512.0)] {
+        let id = |part: &str| format!("{room}{part}");
+        text.push_str(&group(&id("0"), "room", "room", None, x));
+        text.push_str(&group(&id("1"), "wing", "wing", Some(&id("0")), x));
+        for (part, inner, at) in [("2", "4", x), ("3", "5", x + 32.0)] {
+            let shelf = group(&id(part), "shelf", "shelf", Some(&id("1")), at);
+            text.push_str(&match room {
+                "1" => shelf.replace("\"_tb_linked_group_id\" \"shelf\"\n", ""),
+                _ => shelf,
+            });
+            text.push_str(&group(&id(inner), "jar", &id(inner), Some(&id(part)), at));
+            text.push_str(&lamp(&id(inner), at));
+        }
+    }
+    text.push_str(&group("9", "shelf", "shelf", None, 2048.0));
+    text.push_str(&lamp("9", 2048.0));
+    let bench = Bench::new(&text);
+    ok(&bench.run("unlink", &["group#11", "group#14"]));
+    for x in [8.0, 40.0] {
+        assert_eq!(reached(&bench, x), 2, "{x}");
+    }
     assert_eq!(reached(&bench, 2056.0), 1);
 }
 

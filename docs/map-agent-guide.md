@@ -132,7 +132,7 @@ Globs take `*` (any run) and `?` (one character), case-sensitive, against the wh
 | `owner` | A brush now belongs to another entity. |
 | `container` | Now in another group or layer. |
 | `renamed` | A group or layer's name changed. |
-| `link` | A group now shares its link id with other groups than before. `from` and `to` are the two ids; `followed` and `follows` count the other groups that shared the old id and share the new one, so `follows: 0` means it has no link of its own. An id TrenchBroom only renewed does not report. |
+| `link` | A group now shares its link id with other groups than before. `from` and `to` are the two ids; `followed` and `follows` count the other groups that shared the old id and share the new one, so `follows: 0` means no other group follows it now. An id TrenchBroom only renewed does not report. |
 | `readdressed` | The object did not itself change, but its descriptor did, because something around it changed. The new descriptor is the one to use. |
 
 What pairs with nothing is removed or added. Some edits read as removed plus added instead of changed:

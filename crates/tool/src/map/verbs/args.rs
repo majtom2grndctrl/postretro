@@ -90,7 +90,7 @@ pub(crate) fn parse(verb: &str, args: Vec<OsString>, spec: &Spec) -> Result<Args
                         None => args
                             .next()
                             .and_then(|value| value.into_string().ok())
-                            .filter(|value| !value.starts_with("--"))
+                            .filter(|value| !value.starts_with("--") && value != "-h")
                             .ok_or_else(|| needs_value(verb, name))?,
                     };
                     parsed.valued.push((name, value));

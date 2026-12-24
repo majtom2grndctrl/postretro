@@ -106,7 +106,8 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
              past a refusal that says a link nests.\n\
              \n\
              A group that already follows only the linked group around it, or that\n\
-             shares its link with no other, is left as it is and the report says so.",
+             shares its link with no other, is left as it is and the report says so,\n\
+             unless a group inside it follows one outside: then that link is cut.",
             "",
         ),
         _ => return None,

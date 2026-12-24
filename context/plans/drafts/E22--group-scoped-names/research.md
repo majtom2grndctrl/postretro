@@ -37,8 +37,8 @@ The chosen rule passes both. If a name is unique in the map, every level that ho
 | Duplicate, `clone`, two placements of one prefab | fresh | shared, once a prefab's version is left off |
 | Duplicate, then renamed | fresh | differs: not seen as a copy |
 
-- The last row is a limit. A renamed copy that has lost its own target can still reach a sibling's inside a shared outer group.
-- A false match costs little. Two unrelated groups with one name only matter when a scoped tag in one means to reach into the other; the build names both, and renaming either settles it.
+Only warnings use this, so a wrong answer never fails a build.
+- The last row is a limit: a forgotten `target_scope`, or a path that falls into a renamed copy, goes unreported.
 - Dev maps hold many groups named `Unnamed`, TrenchBroom's stock name.
 - A path or carrier into a copy only warns, and is not passed over: a unique name states one target, and maps with unique names keep building.
 - Names chain: a group that shares its name with one group and its link id with another puts all three in one set.
@@ -60,6 +60,7 @@ The chosen rule passes both. If a name is unique in the map, every level that ho
 - **The compiler resolves every `target_tag`, scoped or not.** One way of finding targets. It works today: movers come only from the mover section, traps, spawners and pools only from their own map classes, and no run-time code retags them. It would end late binding for tags, change every existing trigger, and move the unaccepted-command warning out of level install, for no gain to the Problem.
 - **The compiler lists each scoped switch's targets in its record.** The first draft of this brief. No group reaches the level file, but scripts need the same fact, so it would have been worked out twice and stored two ways.
 - **A scoped switch narrows the tags in the reactions it fires.** No script change at all. But a reaction runs by name, queues, waits and fires others, on host and client; the origin group would have to follow it everywhere, and one reaction would mean different things by caller.
+- **A scoped switch searches outward for the nearest group with a target.** An earlier shape of this brief. A blast door that lost its mover opened the airlock beside it, and a rule against reaching into copies does not see that, since the two are not copies. Staying inside costs one case: a button grouped with its trim, beside the door's group, fails to build until ungrouped, so one linked button unit cannot serve several door groups. Reaching further can be added later; taking it away would break maps.
 - **Scripts match by distance.** Works today with `position`. A button nearer to the next copy's lamp wires the wrong one, and nobody is told.
 
 ## How a script reaches a light

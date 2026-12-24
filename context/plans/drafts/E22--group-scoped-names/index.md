@@ -25,9 +25,8 @@ The owner wants prefabs that hold working parts: a door with its switch, or a bu
 
 **Switches and triggers**
 - **`target_scope` = `group` on `switch` and `trigger_volume` keeps `target_tag` inside the group.** Tags are shared on purpose, so the key is stated per entity (owner, 2026-12-24) and the default stays. The author still addresses by tag, as `build_pipeline.md` §Custom FGD commits to; only the reach narrows. Absent or blank reaches the whole map, as today. Any other value fails the build, and so does the key with no `target_tag`.
-- **It takes the closest enclosing group that holds a target, and every target in it**, nested groups included. A target is a mover, trap, spawner or attack pool carrying the tag. One group may hold a double door, so fan-out stays.
-- **It never reaches past the outermost group.** With no target there, the build fails and names the switch, the tag and the group. An unmatched `target_tag` is silent today; here the author stated a fact the map contradicts, and an agent cannot see a dead switch.
-- **It never reaches into a copy.** Where the group it settles on holds a target inside a copy of a group the switch is in, the build fails and names both. Otherwise a door deleted from one of three copies in a room would leave its switch opening the other two.
+- **It reaches every target in the entity's own group, groups nested in it included, and nothing outside** (owner, 2026-12-24). The own group is the innermost one that holds the switch. Scripts look inside a group the same way. A target is a mover, trap, spawner or attack pool carrying the tag. One group may hold a double door, so fan-out stays.
+- **With no target there, the build fails** and names the switch, the tag and the group. An unmatched `target_tag` is silent today; here the author stated a fact the map contradicts, and an agent cannot see a dead switch.
 - **On an ungrouped entity it warns and reaches the whole map.** A prefab file opened alone has no group around its contents and must still build.
 - **A grouped switch with no `target_scope` warns when its tag reaches targets both in a group around it and in a copy of that group** (owner, 2026-12-24). That is the forgotten key, and it is silent today. An author who means the wide reach moves the switch out of the group.
 
@@ -39,8 +38,8 @@ The owner wants prefabs that hold working parts: a door with its switch, or a bu
 - **The build and the level give a script the same answer.** The build runs the level script to learn which baked lights will animate. A different answer there would leave a copy's lamp dark.
 
 **Placement**
-- **The level file records the group tree, each group's name, and which group each entity is in, with no link id or editor id.** Switches and scripts both read it. `build_pipeline.md` §Source-format neutrality has groups "flattened into the world or dropped"; here they become the engine's own assembly, which Epic 22 set out to add. The name goes along because scripts now read it, as they read a tag. An assembly is an index on entities, never an entity itself.
-- **The compiler settles names and the group a scoped tag is kept to.** Run time then only asks whether a tagged entity is inside that group. A tag with no scope stays late bound, as today.
+- **The level file records the group tree, each group's name, and which group each entity is in, with no link id or editor id.** Switches and scripts both read it. `build_pipeline.md` §Source-format neutrality has groups "flattened into the world or dropped"; here they become the engine's own assembly, which Epic 22 set out to add. The name goes along because scripts now read it, as they read a tag. An assembly is an index on entities, never an entity itself. This overturns "assemblies are compile-time only" (`done/E22--group-recognition`) and the hub's "compile-time unit": scripts and scoped tags both need the tree once the level is loaded.
+- **The compiler settles names; a scoped tag is matched at run time inside its group.** A tag stays late bound, scoped or not, as today.
 - **Each mover carries its own ordered nodes**, and the map-wide waypoint table goes. The loader, mover spawn, nav bake and light gate each walk names again today; one resolved path replaces them all. Older versions of the mover and trigger sections leave the decoder, and maps are recompiled.
 - **The map tool judges references by the same rule.** Its rename guard counts a name as kept while any entity carries it, so renaming a waypoint in one of two door copies passes and breaks that copy. It refuses instead, and `--with-refs` rewrites only references that reached the renamed entity. `clone` stops warning that a copied name reaches every copy where it no longer does.
 
@@ -114,9 +113,9 @@ export function setupLevel() {
 - [ ] Of two copies, one missing `open`: the build warns and names both groups. With three, it fails as ambiguous.
 - [ ] A path that reaches two different waypoints of one name fails. So does a cycle.
 - [ ] A scoped switch reaches both leaves of a double door in its group, a door in a group nested beside it, and a trap, a spawner and an attack pool carrying the tag.
-- [ ] A scoped switch in an inner group with no target takes the target in the group around it. With a target only outside the outermost group, the build fails.
-- [ ] Three door copies in a room group, plain and linked, one with its door deleted: the build fails, naming that switch and the doors it would have reached. It fails with a door loose in the room as well. With no door in any copy, the switches take the loose one.
-- [ ] Two placements of one prefab at different versions are copies. Two groups named `Unnamed`, or with no name, and with different link ids are not: a switch in one takes a door in the other where a group holds both. A switch in a group named `door` takes a door in an inner group of the same name.
+- [ ] A scoped switch in an inner group with no target there fails the build, though the group around it holds one.
+- [ ] A room group holds a blast door group and an airlock group, each with a scoped switch and a door of one tag. Each switch moves its own door. With the blast door's mover deleted, the build fails and names that switch. Three copies of one door group in the room, plain and linked, do the same.
+- [ ] Two placements of one prefab at different versions are copies: a switch without the key warns. Two groups named `Unnamed`, or with no name, and with different link ids are not, nor is an inner group with the name of the group around it: neither warns.
 - [ ] An ungrouped scoped switch warns and reaches every tagged target. `target_scope` with any other value fails, and so does the key with no `target_tag`.
 - [ ] Regression guard: two copies of a group that holds an attack pool fail the build, as today, even with a scoped switch.
 - [ ] A scoped switch whose command its targets do not accept gives the load warning an unscoped one gives.
@@ -147,7 +146,7 @@ export function setupLevel() {
 ## Path
 - **Resolve during parse**, once every entity is read: `resolve_kinematic_movers`, `resolve_carried_light_links`, `TeleporterParser::destinations`, `GhostLinkParser::finish` and the seams' `finish`. `MarkerTreeLink` holds the parent id each marker states, and is dropped after `assign_assembly_addresses`. `AssemblyMembers` holds triggers, movers and map entities, but not waypoints or destinations.
 - **Shape:** one pure function over a small group tree and a list of named members, which the map tool feeds from its own view. Rival: mint a unique name per copy in the parser and leave every later stage alone. It is smaller, but the minted name reaches `goToPathNode` and diagnostics.
-- **Order:** names, then the assembly section with `target_scope`, then the script filter with the build's side of it, then the map tool. Each lands working.
+- **Order:** names, then the assembly section with `target_scope`, then the script filter with the build's side of it, then the map tool. Each lands working. `E26--map-cli-authoring` phase 4 uses only the first two.
 - **First slice:** two copies of a mover with two waypoints, from map text to two moving doors. It crosses the parser, both name walkers in the compiler, the section, the loader and mover spawn.
 - **At run time** an entity needs its assembly from install on, machine-local and never replicated, as `MapOrdinal` is set today. `apply_direct_trigger_command` and `warn_unaccepted_trigger_commands` add the assembly test to their tag query. Rival: the compiler lists each scoped switch's targets. It keeps groups out of the file, and leaves scripts with no answer.
 - **At build time** `LightTable` carries lights and other members to `query_world_json`, which mirrors `worldQuery`. Both filter by tag today and take the assembly test together, and the table gains the groups. The lights-only table version goes with this change. Fog, glow and emitters answer empty at build, as now.
@@ -167,7 +166,7 @@ export function setupLevel() {
 
 | Name | Rust | Wire | JS / TS / Luau | FGD KVP |
 |---|---|---|---|---|
-| Target scope | canonical trigger field | assembly index in id 44 | n/a | `target_scope`: absent or `group` |
+| Target scope | canonical trigger field | `u8` in id 44 | n/a | `target_scope`: absent or `group` |
 | Map groups by name | raw world query beside `worldQuery` | n/a; not replicated | `getMapGroups(name)` in TS and Luau | the group's name in TrenchBroom |
 | Group filter | raw `worldQuery` field | n/a; not replicated | `group` on the `getMapEntities` filter | n/a |
 | Map group | index on an entity | the new section | `MapGroupHandle`: `id`, `name` | n/a |
@@ -182,9 +181,9 @@ Little-endian. Strings are a `u32` byte length then UTF-8. Lists are a `u32` cou
 - Refused: an empty list; one node on a mover with no spin; a blank or repeated name in one list; a non-finite origin; two nodes in a row no farther apart than the minimum segment; a first node that is not the mover's origin.
 
 **TriggerVolumes, id 44, version 3.** Appended to each record after `on_exit`:
-- `u32` index of the assembly the tag is kept to; `0xFFFFFFFF` is the whole map. An ungrouped entity that states the key is written as the whole map.
-- Refused: an index with a blank `target_tag`.
-- An index the assembly section lacks fails the load.
+- `u8` scope of the target tag: 0 whole map, 1 the trigger's own group, which the assembly section gives. An ungrouped entity that states the key is written as 0.
+- Refused: another value; 1 with a blank `target_tag`.
+- 1 on a trigger the assembly section does not list fails the load.
 
 **Assemblies, new section, next free id, version 1.** Written when some recorded entity is in a group; absent means none is.
 - `u16` version.

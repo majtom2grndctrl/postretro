@@ -37,7 +37,7 @@ You place a brush for the region that is seen, and reuse two
 2. Put a `teleport_destination` in the first copy, say `era_a`, and one at the
    matching spot in the second, `era_b`. If the second copy is built rotated,
    give `era_b` the same rotation in its yaw. If you made the second room by
-   copying a group, keep the two points and the links outside the groups: each
+   copying a map group, keep the two points and the links outside the groups: each
    room needs its own names on them.
 3. Draw one or more convex brushes covering the first copy and tie them to a
    `ghost_link` (**Entity > Tie to Entity**, or `T`). Several brushes make one

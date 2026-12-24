@@ -3,6 +3,10 @@
 use crate::FormatError;
 
 pub const TRIGGER_VOLUMES_VERSION: u16 = 3;
+/// A trigger with every string and list empty: six lengths, two corners, the
+/// rearm time, and one byte each for activation, command, fire mode, enabled
+/// and target scope.
+const TRIGGER_MIN_ENCODED_BYTES: usize = 6 * 4 + 24 + 4 + 5;
 
 /// The largest valid `command` value: `fire`. Widening the closed vocabulary
 /// leaves the entry layout unchanged, so the section version holds.
@@ -106,11 +110,11 @@ impl TriggerVolumesSection {
                 "trigger volumes: unsupported version {version} (expected {TRIGGER_VOLUMES_VERSION})"
             ));
         }
-        let n = count_(&mut o, data, "trigger count")?;
+        let n = entries_(&mut o, data, "trigger count", TRIGGER_MIN_ENCODED_BYTES)?;
         let mut triggers = Vec::with_capacity(n);
         for i in 0..n {
             let name = string_(&mut o, data, &format!("trigger {i} name"))?;
-            let tags_n = count_(&mut o, data, &format!("trigger {i} tag count"))?;
+            let tags_n = entries_(&mut o, data, &format!("trigger {i} tag count"), 4)?;
             let mut tags = Vec::with_capacity(tags_n);
             for j in 0..tags_n {
                 tags.push(string_(&mut o, data, &format!("trigger {i} tag {j}"))?);
@@ -254,6 +258,18 @@ fn f32_(o: &mut usize, d: &[u8], what: &str) -> crate::Result<f32> {
 fn count_(o: &mut usize, d: &[u8], what: &str) -> crate::Result<usize> {
     Ok(u32_(o, d, what)? as usize)
 }
+/// A list's length, refused when the bytes left cannot hold that many entries:
+/// a corrupt count must not size an allocation.
+fn entries_(o: &mut usize, d: &[u8], what: &str, min_bytes: usize) -> crate::Result<usize> {
+    let n = count_(o, d, what)?;
+    let left = d.len().saturating_sub(*o);
+    if n > left / min_bytes {
+        return invalid(format!(
+            "trigger volumes: {what} {n} exceeds the {left} bytes remaining"
+        ));
+    }
+    Ok(n)
+}
 fn vec3_(o: &mut usize, d: &[u8], what: &str) -> crate::Result<[f32; 3]> {
     Ok([f32_(o, d, what)?, f32_(o, d, what)?, f32_(o, d, what)?])
 }
@@ -356,6 +372,42 @@ mod tests {
 
         section.triggers[0].command = 5;
         assert!(refusal(&section.to_bytes()).contains("invalid command 5"));
+    }
+
+    #[test]
+    fn a_count_the_section_cannot_hold_is_refused_before_reserving() {
+        let mut section = sample();
+        section.triggers.truncate(1);
+        section.triggers[0].name = String::new();
+        let bytes = section.to_bytes();
+        // After the version, then after the trigger count and an empty name.
+        for (count, what) in [(2, "trigger count"), (2 + 4 + 4, "tag count")] {
+            let mut bytes = bytes.clone();
+            bytes[count..count + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+            let error = refusal(&bytes);
+            assert!(error.contains(what) && error.contains("exceeds"), "{error}");
+        }
+    }
+
+    #[test]
+    fn the_smallest_trigger_fits_its_own_bound() {
+        let mut section = sample();
+        section.triggers.truncate(1);
+        let trigger = &mut section.triggers[0];
+        trigger.tags.clear();
+        for text in [
+            &mut trigger.name,
+            &mut trigger.target_tag,
+            &mut trigger.command_arg,
+            &mut trigger.on_fire,
+            &mut trigger.on_exit,
+        ] {
+            text.clear();
+        }
+        trigger.target_scope = TargetScope::Map;
+        let bytes = section.to_bytes();
+        assert_eq!(bytes.len(), 2 + 4 + TRIGGER_MIN_ENCODED_BYTES);
+        assert_eq!(TriggerVolumesSection::from_bytes(&bytes).unwrap(), section);
     }
 
     #[test]

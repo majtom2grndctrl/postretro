@@ -2323,6 +2323,7 @@ fn a_reaction_parses_as_unnamed_only_when_its_mark_equals_its_name_in_both_runti
             r#", derivedName = "auto_2""#,
             false,
         ),
+        (", derivedName: 5", ", derivedName = 5", false),
     ] {
         let js = eval_js(
             &format!(r#"({{ name: "auto_1", sequence: []{js_mark} }})"#),

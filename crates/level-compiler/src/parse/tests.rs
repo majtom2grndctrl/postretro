@@ -3312,6 +3312,17 @@ fn near_zero_kinematic_path_segment_rejects() {
     );
 }
 
+// Far from the origin the level file's `f32` steps are coarser than the map's
+// text, so two points that differ there can be one in the level.
+#[test]
+fn waypoints_that_are_one_point_once_stored_reject() {
+    let map_text = kinematic_test_map("wp_b")
+        .replacen("\"origin\" \"0 0 0\"", "\"origin\" \"0 0 4096\"", 2)
+        .replace("\"origin\" \"0 0 64\"", "\"origin\" \"0 0 4096.00002\"");
+    let err = parse_inline_map(&map_text).expect_err("a stored segment of no length must reject");
+    assert!(err.to_string().contains("zero-length segment"), "{err}");
+}
+
 #[test]
 fn brush_sides_have_valid_vertices() {
     let map_data = parse_map_file(&test_map_path(), MapFormat::IdTech2)

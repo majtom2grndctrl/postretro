@@ -1038,6 +1038,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
                 &classname,
                 entities.len() - 1,
                 group,
+                &groups.tree,
                 &mut map_entities,
             )?;
             continue;
@@ -1344,18 +1345,12 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
                     margin: use_reach * scale as f32,
                     brush_ids: brush_ids.clone(),
                 });
-                let trigger_index = trigger_volumes.len();
                 trigger_labels.push(format!(
                     "entity {} '{classname}' `{}`",
                     entities.len() - 1,
                     trigger.name
                 ));
                 trigger_volumes.push(trigger);
-                if let Some(assembly_index) = sibling_assembly_index {
-                    assembly_members[assembly_index]
-                        .trigger_indices
-                        .push(trigger_index);
-                }
                 reflection_capture_overrides.record_brush_entity(
                     &props,
                     &format!("entity {} '{classname}'", entities.len() - 1),
@@ -1367,8 +1362,13 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
             if classname == "kinematic_mover" {
                 let props = collect_entity_properties(&geo_map, entity_id);
                 let pending_mover_index = pending_kinematic_movers.len();
-                pending_kinematic_movers
-                    .push(parse_kinematic_mover(&props, origin, brush_ids, group)?);
+                pending_kinematic_movers.push(parse_kinematic_mover(
+                    &props,
+                    origin,
+                    brush_ids,
+                    group,
+                    entities.len() - 1,
+                )?);
                 if let Some(assembly_index) = sibling_assembly_index {
                     assembly_members[assembly_index]
                         .pending_mover_indices
@@ -1504,7 +1504,6 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         // MapEntity persists this sequence; HashMap iteration order is randomized.
         key_values.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
 
-        let map_entity_index = map_entities.len();
         map_entities.push(MapEntityRecord {
             classname: classname.clone(),
             origin: entity_origin,
@@ -1512,11 +1511,6 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
             key_values,
             tags,
         });
-        if let Some(assembly_index) = sibling_assembly_index {
-            assembly_members[assembly_index]
-                .map_entity_indices
-                .push(map_entity_index);
-        }
     }
     member_groups.record_new(
         member_table_lengths(
@@ -1528,18 +1522,6 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
             &pending_emissive_volumes,
         ),
         group,
-    );
-
-    #[cfg(debug_assertions)]
-    debug_assert!(
-        assembly_members
-            .iter()
-            .all(|members| members.indices_are_in_bounds(
-                lights.len(),
-                pending_kinematic_movers.len(),
-                map_entities.len(),
-                trigger_volumes.len(),
-            ))
     );
 
     environment_volumes::attach_fluid_surface_sides(

@@ -1140,9 +1140,10 @@ export type LevelManifest = {
 --- step raises. Any other body, a misspelled key included, passes through, and
 --- the level load skips that one reaction with a warning. `name` is optional;
 --- when omitted a deterministic, run-stable id is derived from the lowered
---- body. An explicit `name` wins over a body's own. Use explicit names when TS
---- and Luau scripts must agree. The returned handle can be passed to button
---- `onPress` or crossing `fire` entries.
+--- body. Unnamed reactions with the same body are one reaction, which runs once
+--- each time it fires; name them to have each run. An explicit `name` wins over
+--- a body's own. Use explicit names when TS and Luau scripts must agree. The
+--- returned handle can be passed to button `onPress` or crossing `fire` entries.
 declare defineReaction: (
   ((descriptor: ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList) -> NamedReactionDescriptor)
   & ((name: string, descriptor: ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList) -> NamedReactionDescriptor)

@@ -16,8 +16,10 @@ pub fn named_reaction_from_lua(value: LuaValue) -> Result<NamedReaction, Descrip
         }
     };
     let name = get_required_string_lua(&table, "name")?;
-    // Equal, not just present: a mark that reaches a named reaction does nothing.
-    let unnamed = get_optional_string_lua(&table, "derivedName")?.as_ref() == Some(&name);
+    // Equal, not just present: a mark that reaches a named reaction does nothing,
+    // whatever it holds.
+    let unnamed = get_optional_string_lua(&table, "derivedName")
+        .is_ok_and(|mark| mark.as_ref() == Some(&name));
 
     let has_progress = table.contains_key("progress").map_err(lua_err)?;
     let has_primitive = table.contains_key("primitive").map_err(lua_err)?;

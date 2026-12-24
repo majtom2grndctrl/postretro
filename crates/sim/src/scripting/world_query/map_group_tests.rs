@@ -1,3 +1,6 @@
+// The member query within one map group, and map groups found by name.
+// See: context/lib/scripting.md §12 (Entity addressing)
+
 use postretro_entities::registry::{MapGroup, MapGroups};
 use postretro_entities::{
     TriggerActivation, TriggerCommand, TriggerFireMode, TriggerVolumeComponent,
@@ -209,6 +212,25 @@ fn the_first_of_no_map_groups_cannot_be_asked_for_its_entities() {
         r#"return getMapGroups("renamed")[1]:getMapEntities("trigger")"#,
     )
     .unwrap_err();
+}
+
+#[test]
+fn a_name_that_is_no_string_is_refused_in_both_languages() {
+    let Traps { ctx, .. } = traps();
+    let _level = LevelDataContext::enter();
+    let ts = quickjs(
+        &ctx,
+        r#"(() => {
+            try { getMapGroups(5); } catch (e) { return "threw"; }
+            return "no-throw";
+        })()"#,
+    );
+    assert_eq!(ts, "threw");
+    let error = luau(&ctx, "return getMapGroups(5)").unwrap_err();
+    assert!(
+        error.to_string().contains("must be a string, got number"),
+        "{error}"
+    );
 }
 
 #[test]

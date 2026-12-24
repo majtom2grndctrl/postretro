@@ -39,7 +39,7 @@ pub(super) fn resolve_kinematic_movers(
                 waypoint.origin
             );
         }
-        names.insert(&waypoint.name, waypoint.group, index);
+        names.insert(groups, &waypoint.name, waypoint.group, index);
     }
     let mut reached = HashSet::new();
     let mut movers = Vec::with_capacity(pending_movers.len());
@@ -127,49 +127,64 @@ fn resolve_path(
     names: &NameTable,
     groups: &GroupTree,
 ) -> anyhow::Result<Vec<usize>> {
+    // Copies share every name, so a message says which mover it means.
+    let subject = || {
+        format!(
+            "kinematic_mover `{}` (entity {}, {})",
+            mover.name,
+            mover.entity_index,
+            groups.describe(mover.group)
+        )
+    };
+    let place = |index: usize| {
+        let waypoint = &waypoints[index];
+        format!(
+            "{} {}",
+            waypoint.source_label,
+            groups.describe(waypoint.group)
+        )
+    };
     let mut path: Vec<usize> = Vec::new();
     let mut from = mover.group;
     let mut name = mover.path.as_str();
+    let mut warned: Vec<(GroupId, GroupId)> = Vec::new();
 
     loop {
         let index = match names.closest(groups, from, name) {
             Lookup::Found(index) => index,
-            Lookup::Missing => anyhow::bail!(
-                "kinematic_mover `{}` path references unknown waypoint `{name}`",
-                mover.name
-            ),
+            Lookup::Missing => {
+                anyhow::bail!("{} path references unknown waypoint `{name}`", subject())
+            }
             Lookup::Ambiguous(matches) => {
-                let matches: Vec<String> = matches
-                    .iter()
-                    .map(|&index| {
-                        let waypoint = &waypoints[index];
-                        format!(
-                            "{} {}",
-                            waypoint.source_label,
-                            groups.describe(waypoint.group)
-                        )
-                    })
-                    .collect();
+                let matches: Vec<String> = matches.into_iter().map(place).collect();
                 anyhow::bail!(
-                    "kinematic_mover `{}` path reaches an ambiguous waypoint name `{name}`; these are equally close: {}",
-                    mover.name,
+                    "{} path reaches an ambiguous waypoint name `{name}`; these are equally close: {}",
+                    subject(),
                     matches.join("; ")
                 );
             }
         };
         let waypoint = &waypoints[index];
-        if let Some((own, other)) = groups.copies_between(from, waypoint.group) {
+        // The mover's own copy counts at every step, or a path that goes by an
+        // ungrouped waypoint would cross to another copy unseen.
+        let crossing = [mover.group, from]
+            .into_iter()
+            .filter_map(|start| groups.copies_between(start, waypoint.group))
+            .find(|crossing| !warned.contains(crossing));
+        if let Some((own, other)) = crossing {
             log::warn!(
-                "[Compiler] kinematic_mover `{}` path leaves its own copy, {}, for waypoint `{name}` in another copy, {}; its own copy has none it can reach",
-                mover.name,
+                "[Compiler] {} path leaves {} for waypoint `{name}` in its copy, {}; the path finds none in {}",
+                subject(),
                 groups.label(own),
-                groups.label(other)
+                groups.label(other),
+                groups.label(own)
             );
+            warned.push((own, other));
         }
         if path.contains(&index) {
             anyhow::bail!(
-                "kinematic_mover `{}` path `{}` contains waypoint cycle at `{name}`",
-                mover.name,
+                "{} path `{}` contains waypoint cycle at `{name}`",
+                subject(),
                 mover.path
             );
         }
@@ -178,22 +193,24 @@ fn resolve_path(
             .find(|&&index| waypoints[index].name == waypoint.name)
         {
             anyhow::bail!(
-                "kinematic_mover `{}` path reaches two waypoints named `{name}`: {} {}, and {} {}; a node name must be unique within one path",
-                mover.name,
-                waypoints[earlier].source_label,
-                groups.describe(waypoints[earlier].group),
-                waypoint.source_label,
-                groups.describe(waypoint.group)
+                "{} path reaches two waypoints named `{name}`: {}, and {}; a node name must be unique within one path",
+                subject(),
+                place(earlier),
+                place(index)
             );
         }
         if let Some(&previous) = path.last() {
             let previous = &waypoints[previous];
-            if (previous.origin - waypoint.origin).length()
-                <= KINEMATIC_WAYPOINT_MIN_SEGMENT_LENGTH as f64
-            {
+            // Measured as the level file stores it: two points that narrow to
+            // one would build a level that does not load.
+            let distance = previous
+                .origin
+                .as_vec3()
+                .distance(waypoint.origin.as_vec3());
+            if distance <= KINEMATIC_WAYPOINT_MIN_SEGMENT_LENGTH {
                 anyhow::bail!(
-                    "kinematic_mover `{}` path has zero-length segment between waypoints `{}` and `{}`",
-                    mover.name,
+                    "{} path has zero-length segment between waypoints `{}` and `{}`",
+                    subject(),
                     previous.name,
                     waypoint.name
                 );
@@ -209,8 +226,8 @@ fn resolve_path(
 
     if path.len() < 2 && mover.spin_speed_deg_s == 0.0 {
         anyhow::bail!(
-            "kinematic_mover `{}` path `{}` resolves to fewer than two waypoints without non-zero spin_speed",
-            mover.name,
+            "{} path `{}` resolves to fewer than two waypoints without non-zero spin_speed",
+            subject(),
             mover.path
         );
     }

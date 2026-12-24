@@ -2,6 +2,8 @@
 // `target_scope`, and the warning for a copy that lacks it.
 // See: context/lib/build_pipeline.md §Map groups
 
+use std::collections::{HashMap, HashSet};
+
 use postretro_level_format::assemblies::AssemblyTable;
 use postretro_level_format::trigger_volumes::TargetScope;
 
@@ -12,10 +14,13 @@ use crate::script_light_membership::{
     ATTACK_POOL_CLASSNAME, ENTITY_SPAWNER_CLASSNAME, PROJECTILE_TRAP_CLASSNAME,
 };
 
-/// An entity a trigger's command can drive.
-struct Target<'a> {
-    tags: &'a [String],
-    group: Option<GroupId>,
+/// What carries one tag, of all that a trigger's command can drive.
+#[derive(Default)]
+struct Tagged {
+    /// The group each target stands in, in map order.
+    targets: Vec<Option<GroupId>>,
+    /// Every group that holds one, at any depth.
+    holders: HashSet<GroupId>,
 }
 
 /// Check every trigger's reach against the map's groups. `labels` names each
@@ -33,10 +38,7 @@ pub(super) fn resolve_target_scopes(
     let movers = movers
         .iter()
         .zip(groups.of_table(AssemblyTable::Movers))
-        .map(|(mover, &group)| Target {
-            tags: &mover.tags,
-            group,
-        });
+        .map(|(mover, &group)| (&mover.tags, group));
     let placed = map_entities
         .iter()
         .zip(groups.of_table(AssemblyTable::MapEntities))
@@ -48,11 +50,16 @@ pub(super) fn resolve_target_scopes(
             ]
             .contains(&entity.classname.as_str())
         })
-        .map(|(entity, &group)| Target {
-            tags: &entity.tags,
-            group,
-        });
-    let targets: Vec<Target<'_>> = movers.chain(placed).collect();
+        .map(|(entity, &group)| (&entity.tags, group));
+    let mut by_tag: HashMap<&str, Tagged> = HashMap::new();
+    for (tags, group) in movers.chain(placed) {
+        for tag in tags {
+            let tagged = by_tag.entry(tag).or_default();
+            tagged.targets.push(group);
+            tagged.holders.extend(tree.around(group));
+        }
+    }
+    let none = Tagged::default();
 
     for ((trigger, label), &group) in triggers
         .iter_mut()
@@ -60,14 +67,10 @@ pub(super) fn resolve_target_scopes(
         .zip(groups.of_table(AssemblyTable::Triggers))
     {
         let tag = trigger.target_tag.as_str();
-        let reached: Vec<Option<GroupId>> = targets
-            .iter()
-            .filter(|target| target.tags.iter().any(|carried| carried == tag))
-            .map(|target| target.group)
-            .collect();
+        let reached = by_tag.get(tag).unwrap_or(&none);
         match (trigger.target_scope, group) {
             (TargetScope::Group, Some(group)) => {
-                if !reached.iter().any(|&target| tree.holds(group, target)) {
+                if !reached.holders.contains(&group) {
                     anyhow::bail!(
                         "{label} states `target_scope` `group`, but {} holds no kinematic_mover, projectile_trap, entity_spawner or ai_attack_pool tagged `{tag}`",
                         tree.label(group)
@@ -81,7 +84,7 @@ pub(super) fn resolve_target_scopes(
                 trigger.target_scope = TargetScope::Map;
             }
             (TargetScope::Map, _) => {
-                if let Some((own, copy)) = reach_into_a_copy(tree, group, &reached) {
+                if let Some((own, copy)) = reach_into_a_copy(tree, group, reached) {
                     log::warn!(
                         "[Compiler] {label} has `target_tag` `{tag}`, which reaches targets in {} and in its copy, {}; state `target_scope` `group` to stay in its own group, or move it out of the group if it means to reach every copy",
                         tree.label(own),
@@ -99,13 +102,14 @@ pub(super) fn resolve_target_scopes(
 fn reach_into_a_copy(
     tree: &GroupTree,
     trigger: Option<GroupId>,
-    reached: &[Option<GroupId>],
+    reached: &Tagged,
 ) -> Option<(GroupId, GroupId)> {
     tree.around(trigger).find_map(|own| {
-        if !reached.iter().any(|&target| tree.holds(own, target)) {
+        if !reached.holders.contains(&own) {
             return None;
         }
         reached
+            .targets
             .iter()
             .flat_map(|&target| tree.around(target))
             .find(|&other| tree.are_copies(own, other))

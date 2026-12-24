@@ -4689,6 +4689,7 @@ reaction with a warning, and the script's other reactions install.
 - **Named reactions that share a name all run** when that name fires, and the level load warns.
 - **Unnamed reactions with the same body are one reaction.** Each time it fires it runs once, however many times you define or return it: in a loop or not, in the level script or the mod manifest. Nothing warns. Two with different bodies are two reactions.
 - To have two reactions with the same body both run, name them.
+- A state crossing or an NPC event runs every entry of its `fire` list, so a list that repeats a handle runs it once per entry. List it once.
 - The same body in TypeScript and in Luau makes two unnamed reactions. Name a reaction that scripts in both languages must agree on.
 
 ### System steps
@@ -4777,7 +4778,7 @@ A `wait` changes when a step happens, never who sees or hears it.
 
 A script reaches an entity in one of three ways, chosen by whether the set can change while the level runs:
 
-- **Map members** — entities placed in the map: movers, triggers, teleporters, level seams, ghost links, lights, fog volumes, emissive volumes, emitters, spawners, projectile traps, attack pools. The set is fixed when the level loads, so `getMapEntities` hands you an array to inspect, sort and address one by one. To take only those inside one TrenchBroom group, such as one copy of a trap, ask [getMapGroups](#getmapgroups) for that map group first.
+- **Map members** — entities placed in the map: movers, triggers, teleporters, level seams, ghost links, lights, fog volumes, emissive volumes, emitters, spawners, projectile traps, attack pools. The set is fixed when the level loads, so `getMapEntities` hands you an array to inspect, sort and address one by one. To take only those inside one map group, such as one copy of a trap, ask [getMapGroups](#getmapgroups) for that map group first.
 - **Groups** — NPCs and players, which come and go. `npcs()` and `players()` are opaque handles the engine resolves each time a command takes effect, so an NPC a spawner releases mid-level is included.
 - **Subject tokens** — the entity an event is about: `on.activators` and `on.trigger` inside a trigger-event reaction, `on.activators` and `on.teleporter` inside a teleport-event reaction, `on.activators` and `on.seam` inside a seam `arrive` reaction.
 
@@ -4899,7 +4900,8 @@ end
 ```
 
 - **The name** is the one the group has in TrenchBroom. `Unnamed`, TrenchBroom's name for a new group, counts as no name, so `getMapGroups("Unnamed")` finds nothing. A placed prefab is found by the prefab's own name: `getMapGroups("dart_trap")` finds a group named `prefab:dart_trap@a1b2c3d4e`, whatever its version.
-- **A map group that holds nothing scripts reach is not returned,** such as one with only brushes, waypoints, props, enemies or player starts.
+- **A map group that holds nothing scripts reach is not returned,** such as one with only brushes, waypoints, props, enemies, player starts, bake-only lights or lights buried in solid.
+- **Fog, emissive volumes and emitters read as empty while the map builds.** The build runs the script to learn which lights it animates, and does not know these three kinds yet. Choose lights by something else: a group picked because it holds fog is skipped at build, and its baked light does not animate in the level.
 - **No match returns an empty array,** and `prl-build` warns with the name. The warning says whether no map group has the name, or one has it but holds nothing scripts reach. Renaming a group in TrenchBroom breaks a script that uses its old name, so look for this warning.
 - **Call it where you call `getMapEntities`:** in a level's data script, during module evaluation or in `setupLevel`. In a mod start script it raises an error.
 - **Lights a prop carries are not in the result.** Put a map light beside a lit prop, in the same map group.
@@ -4911,6 +4913,7 @@ For what else keeps a copy to its own parts, see [Copying a Group](level_design.
 If a shared reaction waits, bind it straight to each copy's trigger, and return it in `reactions` with the others:
 
 ```typescript
+// wait is from "postretro", playSound from "postretro/ui".
 const alarm = defineReaction([wait(800), playSound("sfx/test_tone")]);
 // One wait for each plate: two plates pressed close together both sound.
 plates.map((plate) => plate.on("enter", [spring, alarm]));

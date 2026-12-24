@@ -9,43 +9,13 @@ use shambler::entity::EntityId;
 use super::get_property;
 use crate::map_data::MapAssembly;
 
-/// Transient indices of sibling members recognized by the format adapter.
-///
-/// Assemblies themselves remain compiler-shaped identity/provenance records;
-/// this map exists only while the parser has indices into its typed outputs.
-/// A later assembly consumer can use it before those temporary parse vectors
-/// are resolved without letting `_tb_group` enter a generic runtime KVP bag.
+/// The lights and movers directly in one group, as indices into the parser's
+/// lists: a light rides the mover it shares a group with. What a level file
+/// records of a group's members is `MemberGroups`.
 #[derive(Debug, Default)]
 pub(super) struct AssemblyMembers {
     pub(super) light_indices: Vec<usize>,
     pub(super) pending_mover_indices: Vec<usize>,
-    pub(super) map_entity_indices: Vec<usize>,
-    pub(super) trigger_indices: Vec<usize>,
-}
-
-impl AssemblyMembers {
-    #[cfg(debug_assertions)]
-    pub(super) fn indices_are_in_bounds(
-        &self,
-        light_count: usize,
-        pending_mover_count: usize,
-        map_entity_count: usize,
-        trigger_count: usize,
-    ) -> bool {
-        self.light_indices.iter().all(|&index| index < light_count)
-            && self
-                .pending_mover_indices
-                .iter()
-                .all(|&index| index < pending_mover_count)
-            && self
-                .map_entity_indices
-                .iter()
-                .all(|&index| index < map_entity_count)
-            && self
-                .trigger_indices
-                .iter()
-                .all(|&index| index < trigger_count)
-    }
 }
 
 /// Read a `func_group` marker into the canonical identity the rest of the

@@ -13,6 +13,7 @@ pub const KINEMATIC_GEOMETRY_VERSION: u16 = 9;
 /// node no farther than this from the mover's origin.
 pub const KINEMATIC_WAYPOINT_MIN_SEGMENT_LENGTH: f32 = f32::EPSILON;
 const PATH_NODE_MIN_ENCODED_BYTES: usize = 4 + 12;
+const VERTEX_ENCODED_BYTES: usize = 36;
 const MOVE_MODE_ONCE: u8 = 0;
 const MOVE_MODE_PING_PONG: u8 = 1;
 
@@ -147,7 +148,7 @@ fn mover_byte_len(mover: &KinematicMoverRecord) -> usize {
         + 1
         + 1
         + 4
-        + mover.vertices.len() * 36
+        + mover.vertices.len() * VERTEX_ENCODED_BYTES
         + 4
         + mover.indices.len() * 4
         + 4
@@ -256,7 +257,7 @@ fn read_mover(
 ) -> crate::Result<KinematicMoverRecord> {
     let mover_id = read_u32(data, offset, &format!("mover {mover_idx} id"))?;
     let name = read_string(data, offset, &format!("mover {mover_idx} name"))?;
-    let tag_count = read_count(data, offset, &format!("mover {mover_idx} tag count"))?;
+    let tag_count = read_bounded_count(data, offset, &format!("mover {mover_idx} tag count"), 4)?;
     let mut tags = Vec::with_capacity(tag_count);
     for tag_idx in 0..tag_count {
         tags.push(read_string(
@@ -286,13 +287,19 @@ fn read_mover(
         }
     };
 
-    let vertex_count = read_count(data, offset, &format!("mover {mover_idx} vertex count"))?;
+    let vertex_count = read_bounded_count(
+        data,
+        offset,
+        &format!("mover {mover_idx} vertex count"),
+        VERTEX_ENCODED_BYTES,
+    )?;
     let mut vertices = Vec::with_capacity(vertex_count);
     for vertex_idx in 0..vertex_count {
         vertices.push(read_vertex(data, offset, mover_idx, vertex_idx)?);
     }
 
-    let index_count = read_count(data, offset, &format!("mover {mover_idx} index count"))?;
+    let index_count =
+        read_bounded_count(data, offset, &format!("mover {mover_idx} index count"), 4)?;
     let mut indices = Vec::with_capacity(index_count);
     for index_idx in 0..index_count {
         indices.push(read_u32(
@@ -302,7 +309,12 @@ fn read_mover(
         )?);
     }
 
-    let face_count = read_count(data, offset, &format!("mover {mover_idx} face_meta count"))?;
+    let face_count = read_bounded_count(
+        data,
+        offset,
+        &format!("mover {mover_idx} face_meta count"),
+        8,
+    )?;
     let mut face_meta = Vec::with_capacity(face_count);
     for face_idx in 0..face_count {
         let leaf_index = read_u32(
@@ -503,13 +515,12 @@ fn read_path_nodes(
     offset: &mut usize,
     mover_idx: usize,
 ) -> crate::Result<Vec<KinematicPathNode>> {
-    let count = read_count(data, offset, &format!("mover {mover_idx} path node count"))?;
-    let bytes_remaining = data.len().saturating_sub(*offset);
-    if count > bytes_remaining / PATH_NODE_MIN_ENCODED_BYTES {
-        return invalid_data(format!(
-            "kinematic geometry: mover {mover_idx} path node count {count} exceeds the {bytes_remaining} bytes remaining"
-        ));
-    }
+    let count = read_bounded_count(
+        data,
+        offset,
+        &format!("mover {mover_idx} path node count"),
+        PATH_NODE_MIN_ENCODED_BYTES,
+    )?;
     (0..count)
         .map(|node_idx| {
             let ctx = format!("mover {mover_idx} path node {node_idx}");
@@ -831,6 +842,24 @@ fn write_optional_f32(buf: &mut Vec<u8>, value: Option<f32>) {
 
 fn read_count(data: &[u8], offset: &mut usize, ctx: &str) -> crate::Result<usize> {
     Ok(read_u32(data, offset, ctx)? as usize)
+}
+
+/// A list's length, refused when the bytes left cannot hold that many entries:
+/// a corrupt count must not size an allocation.
+fn read_bounded_count(
+    data: &[u8],
+    offset: &mut usize,
+    ctx: &str,
+    min_entry_bytes: usize,
+) -> crate::Result<usize> {
+    let count = read_count(data, offset, ctx)?;
+    let bytes_remaining = data.len().saturating_sub(*offset);
+    if count > bytes_remaining / min_entry_bytes {
+        return invalid_data(format!(
+            "kinematic geometry: {ctx} {count} exceeds the {bytes_remaining} bytes remaining"
+        ));
+    }
+    Ok(count)
 }
 
 fn read_u8(data: &[u8], offset: &mut usize, ctx: &str) -> crate::Result<u8> {

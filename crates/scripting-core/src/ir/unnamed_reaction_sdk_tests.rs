@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 fn in_both_runtimes(ts: &str, luau: &str) -> [(&'static str, &'static str, Value); 2] {
     [
         ("ts", "reaction_fc67325f", quickjs_fixture_value(ts)),
-        ("luau", "reaction_6f85e938", luau_fixture_value(luau)),
+        ("luau", "reaction_ae2d3966", luau_fixture_value(luau)),
     ]
 }
 
@@ -130,4 +130,21 @@ fn scope_reactions_keeps_the_mark_of_an_unnamed_reaction_and_adds_none_to_a_name
             "{runtime}"
         );
     }
+}
+
+// Two bodies whose Luau names once met, because the hash lost its low bits.
+#[test]
+fn luau_derives_different_names_for_waits_that_differ() {
+    let names = luau_fixture_value(
+        r#"
+        local Postretro = require("postretro")
+        local names = {}
+        for _, wait in { 5737, 5856 } do
+          local sound = { primitive = "playSound", args = { sound = "ding" } }
+          table.insert(names, Postretro.defineReaction({ Postretro.wait(wait), sound }).name)
+        end
+        return names
+        "#,
+    );
+    assert_ne!(names[0], names[1]);
 }

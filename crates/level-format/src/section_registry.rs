@@ -184,7 +184,7 @@ pub enum SectionId {
     /// See `shadowmask_atlas::ShadowmaskAtlasSection`.
     ShadowmaskAtlas = 42,
 
-    /// Origin-relative brush geometry and waypoint records for deterministic
+    /// Origin-relative brush geometry and path nodes of the deterministic
     /// kinematic movers. See `kinematic_geometry::KinematicGeometrySection`.
     KinematicGeometry = 43,
     /// Invisible AABB brush triggers with declarative mover commands.

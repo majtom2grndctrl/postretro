@@ -233,9 +233,10 @@ someone holding the previous version's bundle takes.
 
 ### Changed
 
-- Two waypoints, or two `teleport_destination`s, may share a name. The build
-  fails only when a key names two equally close ones, where a repeated name
-  always failed before. A `level_seam`'s `name` stays unique in its map.
+- Two waypoints, or two `teleport_destination`s, may share a name, where a
+  repeated name always failed before. The build fails when a key names two
+  equally close ones, or one mover's path reaches two waypoints of one name. A
+  `level_seam`'s `name` stays unique in its map.
 - Players and living NPCs keep a short distance from each other instead of
   walking through one another. A player pressing into an NPC or a teammate
   pushes them slowly aside, never over a ledge; an NPC stops at a player and

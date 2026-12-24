@@ -237,6 +237,38 @@ fn rejects_an_oversized_node_count_before_reserving() {
 }
 
 #[test]
+fn rejects_oversized_tag_and_mesh_counts_before_reserving() {
+    let mut section = sample_section();
+    let mover = &mut section.movers[0];
+    mover.name = String::new();
+    mover.tags.clear();
+    let nodes: usize = mover
+        .nodes
+        .iter()
+        .map(|node| 4 + node.name.len() + 12)
+        .sum();
+    let tags = 2 + 4 + 4 + 4;
+    // Tags, origin, nodes, speed, wait, mode, start.
+    let vertices = tags + 4 + 12 + 4 + nodes + 4 + 4 + 1 + 1;
+    let indices = vertices + 4 + mover.vertices.len() * VERTEX_ENCODED_BYTES;
+    let faces = indices + 4 + mover.indices.len() * 4;
+    let bytes = section.to_bytes();
+    for (count, what) in [
+        (tags, "tag count"),
+        (vertices, "vertex count"),
+        (indices, "index count"),
+        (faces, "face_meta count"),
+    ] {
+        let mut bytes = bytes.clone();
+        bytes[count..count + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        let error = KinematicGeometrySection::from_bytes(&bytes)
+            .expect_err("a count past the payload must reject")
+            .to_string();
+        assert!(error.contains(&format!("{what} {}", u32::MAX)), "{error}");
+    }
+}
+
+#[test]
 fn rejects_invalid_utf8() {
     let mut bytes = sample_section().to_bytes();
     let name_payload = 2 + 4 + 4 + 4;

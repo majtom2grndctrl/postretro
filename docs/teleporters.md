@@ -74,7 +74,7 @@ entity); use its numbers if they differ.
 ### Names and map groups
 
 `target` and `landmark` take the closest destination with that name. The search
-starts in the TrenchBroom group that holds the teleporter and goes outward, one
+starts in the map group that holds the teleporter and goes outward, one
 group at a time, to the whole map. So a teleporter grouped with its destinations
 can be copied whole, and each copy keeps to its own points. The full rule is in
 [Copying a Group](level_design.md#copying-a-group).
@@ -83,8 +83,8 @@ can be copied whole, and each copy keeps to its own points. The full rule is in
   `target` or `landmark` names them. Rename one, or group each with its
   teleporter.
 - **A `landmark` must be in its own copy.** It marks a spot in the room the
-  player leaves. If a copied group lost its point and the closest one left is in
-  another copy, the build fails and names both groups.
+  player leaves. If a copied map group lost its point and the closest one left
+  is in another copy, the build fails and names both groups.
 - **A `target` may be in another copy.** To reach one, give that point a name the
   teleporter's own copy does not use.
 
@@ -325,7 +325,7 @@ map count; monsters an `entity_spawner` releases do not. See
 |---------|-----|
 | `target` or `landmark` names no `teleport_destination` | Check the spelling against the destination's `name`. |
 | `target` or `landmark` is ambiguous: two destinations with that name are equally close | Rename one, or group each with its teleporter. |
-| `landmark` is found only in another copy of the teleporter's group | Put the missing point back in this copy. |
+| `landmark` is found only in another copy of the teleporter's map group | Put the missing point back in this copy. |
 | A seamless teleporter has no `landmark` | Add the source-side point. |
 | A classic teleporter has a `landmark` | Remove it, or set `mode` to `seamless`. |
 | `landmark` equals `target` | A seamless pair needs two different points. |

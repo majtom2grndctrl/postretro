@@ -110,6 +110,10 @@ end
 --- array when no group has the name. Callable where `getMapEntities` is;
 --- elsewhere it raises.
 function MapEntitiesSdk.getMapGroups(name: string): {MapGroupHandle}
+  -- Luau would turn a number into the name it spells.
+  if type(name) ~= "string" then
+    error("getMapGroups: the name must be a string, got " .. type(name), 2)
+  end
   local groups: {MapGroupHandle} = {}
   for i, group in ipairs((_G :: any).worldGroupQuery(name)) do
     groups[i] = {

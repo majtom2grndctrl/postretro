@@ -510,6 +510,9 @@ fn the_unaccepted_warning_looks_only_inside_a_scoped_triggers_group() {
             warnings,
             "own {own_copy_accepts}, other {other_copy_accepts}"
         );
+        for record in capture.records() {
+            assert!(record.message.contains("in its own map group"));
+        }
     }
 
     // A carrier only the other copy holds is out of reach, so nothing is said.

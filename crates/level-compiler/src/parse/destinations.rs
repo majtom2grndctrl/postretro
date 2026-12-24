@@ -30,8 +30,9 @@ pub(super) struct Referrer<'a> {
 }
 
 impl Destinations {
-    pub(super) fn insert(&mut self, name: &str, destination: Destination) {
-        self.names.insert(name, destination.group, self.all.len());
+    pub(super) fn insert(&mut self, groups: &GroupTree, name: &str, destination: Destination) {
+        self.names
+            .insert(groups, name, destination.group, self.all.len());
         self.all.push(destination);
     }
 

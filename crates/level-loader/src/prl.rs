@@ -285,6 +285,7 @@ pub(crate) fn named_section_ids(section_ids: &[u32]) -> String {
         .join(", ")
 }
 
+#[cfg(feature = "load-prl")]
 fn sh_bodies_omitted_message(section_ids: &[u32], streamable: bool) -> String {
     let sections = named_section_ids(section_ids);
     if streamable {
@@ -1062,6 +1063,7 @@ impl LevelWorld {
             ghost_links: GhostLinksSection::default(),
             #[cfg(feature = "load-prl")]
             seams: SeamsSection::default(),
+            #[cfg(feature = "load-prl")]
             assemblies: AssembliesSection::default(),
             #[cfg(feature = "load-prl")]
             fog_volumes: Vec::new(),
@@ -1073,7 +1075,9 @@ impl LevelWorld {
             environment_push_forces: Vec::new(),
             #[cfg(feature = "load-prl")]
             reflection_probes: None,
+            #[cfg(feature = "load-prl")]
             reflection_probe_streaming: Default::default(),
+            #[cfg(feature = "load-prl")]
             reflection_probe_stream: None,
             #[cfg(feature = "load-prl")]
             fog_cell_masks: None,
@@ -2259,6 +2263,7 @@ mod tests {
             ghost_links: GhostLinksSection::default(),
             #[cfg(feature = "load-prl")]
             seams: SeamsSection::default(),
+            #[cfg(feature = "load-prl")]
             assemblies: AssembliesSection::default(),
             fog_volumes: Vec::new(),
             fog_pixel_scale: 4,
@@ -2379,6 +2384,7 @@ mod tests {
             ghost_links: GhostLinksSection::default(),
             #[cfg(feature = "load-prl")]
             seams: SeamsSection::default(),
+            #[cfg(feature = "load-prl")]
             assemblies: AssembliesSection::default(),
             fog_volumes: Vec::new(),
             fog_pixel_scale: 4,
@@ -2453,6 +2459,7 @@ mod tests {
             ghost_links: GhostLinksSection::default(),
             #[cfg(feature = "load-prl")]
             seams: SeamsSection::default(),
+            #[cfg(feature = "load-prl")]
             assemblies: AssembliesSection::default(),
             fog_volumes: Vec::new(),
             fog_pixel_scale: 4,

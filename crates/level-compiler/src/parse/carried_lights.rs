@@ -109,7 +109,7 @@ pub(super) fn resolve_carried_light_links(
 ) -> Vec<crate::map_data::CarriedLightLink> {
     let mut names = NameTable::default();
     for (index, (mover, &group)) in movers.iter().zip(mover_groups).enumerate() {
-        names.insert(&mover.name, group, index);
+        names.insert(groups, &mover.name, group, index);
     }
     let mut links = Vec::new();
 
@@ -174,11 +174,12 @@ pub(super) fn resolve_carried_light_links(
         let mover = &movers[mover_index];
         if let Some((own, other)) = groups.copies_between(light_group, mover_groups[mover_index]) {
             log::warn!(
-                "[Compiler] dynamic light at {:?} carrier `{}` leaves its own copy, {}, for the kinematic_mover in another copy, {}; its own copy has none it can reach",
+                "[Compiler] dynamic light at {:?} carrier `{}` leaves {} for the kinematic_mover in its copy, {}; the light finds none in {}",
                 light.origin,
                 light.carrier,
                 groups.label(own),
                 groups.label(other),
+                groups.label(own),
             );
         }
 

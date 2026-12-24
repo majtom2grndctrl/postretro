@@ -86,8 +86,10 @@ pub(crate) fn build_loaded_mover_colliders(world: &LevelWorld) -> Vec<MoverColli
 
 /// Canonical connection-time identity for every static input that can affect
 /// deterministic prediction or collision. The net crate treats the digest as
-/// opaque; keeping the byte recipe engine-side preserves that boundary.
+/// opaque; keeping the byte recipe engine-side preserves that boundary. Map
+/// groups and a trigger's target scope stay out: only the host fires commands.
 pub(crate) fn level_content_digest(geometry: &KinematicGeometry, world: &LevelWorld) -> [u8; 32] {
+    // 5 belongs to the recipe of `see-through-surfaces`.
     const FINGERPRINT_EPOCH: u32 = 6;
 
     let mut hasher = blake3::Hasher::new();

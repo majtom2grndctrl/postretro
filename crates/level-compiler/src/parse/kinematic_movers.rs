@@ -15,6 +15,8 @@ use crate::name_scope::GroupId;
 pub(super) struct PendingKinematicMover {
     /// The innermost group that holds the mover, where its `path` lookup starts.
     pub(super) group: Option<GroupId>,
+    /// Its position among the map's entities, for a diagnostic.
+    pub(super) entity_index: usize,
     pub(super) name: String,
     pub(super) tags: Vec<String>,
     pub(super) authored_origin: Option<DVec3>,
@@ -52,6 +54,7 @@ pub(super) fn parse_kinematic_mover(
     authored_origin: Option<DVec3>,
     brush_ids: Vec<BrushId>,
     group: Option<GroupId>,
+    entity_index: usize,
 ) -> anyhow::Result<PendingKinematicMover> {
     let name = props
         .get("name")
@@ -213,6 +216,7 @@ pub(super) fn parse_kinematic_mover(
 
     Ok(PendingKinematicMover {
         group,
+        entity_index,
         name,
         tags,
         authored_origin,

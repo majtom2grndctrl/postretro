@@ -36,6 +36,7 @@ impl TeleporterParser {
         classname: &str,
         index: usize,
         group: Option<GroupId>,
+        groups: &GroupTree,
         companions: &mut Vec<MapEntityRecord>,
     ) -> Result<bool> {
         if !matches!(classname, "trigger_teleport" | "teleport_destination") {
@@ -64,6 +65,7 @@ impl TeleporterParser {
                 );
             }
             self.destinations.insert(
+                groups,
                 name,
                 Destination {
                     origin,

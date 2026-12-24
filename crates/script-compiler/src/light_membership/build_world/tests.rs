@@ -81,6 +81,12 @@ fn a_name_that_finds_nothing_says_whether_a_group_has_it() {
     assert!(
         world
             .nothing_named("dart_traps")
-            .contains("no map group has the name")
+            .ends_with("no map group has the name")
+    );
+    assert!(world.nothing_named("Unnamed").contains("with no name"));
+    assert!(
+        world
+            .nothing_named("prefab:dart_trap@1")
+            .contains("without `prefab:`")
     );
 }

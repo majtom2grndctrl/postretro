@@ -3022,9 +3022,11 @@ declare module "postretro" {
    * throws. Any other body, a misspelled key or an empty object `{}` included,
    * passes through, and the level load skips that one reaction with a warning.
    * `name` is optional; when omitted a deterministic, run-stable id is derived
-   * from the lowered body. An explicit `name` wins over a body's own. Use
-   * explicit names when TS and Luau scripts must agree. The returned handle can
-   * be passed to `Button.onPress` or crossing `fire` entries.
+   * from the lowered body. Unnamed reactions with the same body are one
+   * reaction, which runs once each time it fires; name them to have each run.
+   * An explicit `name` wins over a body's own. Use explicit names when TS and
+   * Luau scripts must agree. The returned handle can be passed to
+   * `Button.onPress` or crossing `fire` entries.
    * @param name Stable event/reaction name consumed by dispatch. Optional.
    * @param descriptor Reaction body data consumed later by Rust. */
   export function defineReaction<S = {}>(descriptor: ReactionBody<S>): Reaction<S>;

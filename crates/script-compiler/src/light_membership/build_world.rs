@@ -125,10 +125,17 @@ impl BuildWorld {
     fn nothing_named(&self, name: &str) -> String {
         if self.unreached_groups.contains(name) {
             format!(
-                "getMapGroups(\"{name}\") finds nothing: a map group has the name, but holds nothing a level script can reach. Brushes, waypoints, props, enemies and player starts are out of a script's reach"
+                "getMapGroups(\"{name}\") finds nothing: a map group has the name, but holds nothing a level script can reach. Brushes, waypoints, props, enemies, player starts, bake-only lights and lights buried in solid are out of a script's reach"
             )
         } else {
-            format!("getMapGroups(\"{name}\") finds nothing: no map group has the name")
+            let hint = match name.trim() {
+                "Unnamed" => "; `Unnamed` is what the editor calls a group with no name",
+                prefab if prefab.starts_with("prefab:") => {
+                    "; a placed prefab goes by the prefab's own name, without `prefab:` and the version"
+                }
+                _ => "",
+            };
+            format!("getMapGroups(\"{name}\") finds nothing: no map group has the name{hint}")
         }
     }
 }

@@ -215,8 +215,12 @@ pub fn warn_unaccepted_trigger_commands(registry: &EntityRegistry) {
             accepts(kind, &trigger.command) && !reached_members(registry, column, &reach).is_empty()
         });
         if carried && !accepted {
+            let (among, there) = match trigger.target_scope {
+                TriggerTargetScope::Map => ("", ""),
+                TriggerTargetScope::Group => (" in its own map group", " there"),
+            };
             log::warn!(
-                "[Trigger] trigger {id}: command `{}` reaches no member tagged `{tag}`; no brainless member carrying the tag accepts it",
+                "[Trigger] trigger {id}: command `{}` reaches no member tagged `{tag}`{among}; no brainless member carrying the tag{there} accepts it",
                 command_name(&trigger.command)
             );
         }

@@ -231,6 +231,52 @@ fn a_copy_that_lost_a_waypoint_warns_when_one_other_copy_has_it() {
     assert_mentions(&map.error(), &["ambiguous", "(id `1`)", "(id `3`)"]);
 }
 
+// The ungrouped waypoint is in no copy, so only the mover's own group shows that
+// the path crossed.
+#[test]
+fn a_path_through_an_ungrouped_waypoint_into_another_copy_warns_once() {
+    let mut map = MapText::new();
+    map.waypoint("start", "open", [0, 0, 0], "")
+        .group("1", "door", "")
+        .mover("door", "start", [0, 0, 0], "1")
+        .group("2", "door", "")
+        .mover("door", "start", [0, 0, 0], "2")
+        .waypoint("open", "end", [0, 0, 64], "2")
+        .waypoint("end", "", [0, 0, 96], "2");
+    let (parsed, warnings) = map.parse_with_warnings();
+    assert_eq!(paths(&parsed)[0], paths(&parsed)[1]);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_mentions(&warnings[0], &["`open`", "(id `1`)", "(id `2`)"]);
+}
+
+// The first crossing must not hide a second one inside the copy it led to.
+#[test]
+fn a_path_warns_for_each_copy_it_crosses_into() {
+    let mut map = MapText::new();
+    map.group("1", "room", "")
+        .mover("door", "start", [0, 0, 0], "1")
+        .group("2", "room", "")
+        .waypoint("start", "open", [0, 0, 0], "3")
+        .group("3", "door", "2")
+        .group("4", "door", "2")
+        .waypoint("open", "", [0, 0, 64], "4");
+    let (_, warnings) = map.parse_with_warnings();
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    assert_mentions(&warnings[0], &["`start`", "(id `1`)", "(id `2`)"]);
+    assert_mentions(&warnings[1], &["`open`", "(id `3`)", "(id `4`)"]);
+}
+
+#[test]
+fn a_broken_path_names_the_group_of_its_mover() {
+    let mut map = MapText::new();
+    map.group("1", "door", "")
+        .door("1", 64)
+        .group("2", "door", "");
+    map.waypoint("closed", "gone", [0, 0, 0], "2")
+        .mover("door", "closed", [0, 0, 0], "2");
+    assert_mentions(&map.error(), &["`gone`", "(id `2`)"]);
+}
+
 #[test]
 fn a_waypoint_lost_from_a_room_names_both_rooms_from_a_door_inside_one() {
     let mut map = MapText::new();

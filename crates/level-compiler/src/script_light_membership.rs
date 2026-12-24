@@ -40,7 +40,8 @@ const TELEPORTER_CLASSNAME: &str = "trigger_teleport";
 
 /// Whether a map entity of this classname is a member a level script can reach:
 /// the runtime places it before the script runs, and some `getMapEntities` kind
-/// answers it. Props, enemies and player starts are placed after.
+/// answers it. No kind answers a prop, and enemies and player starts are placed
+/// after.
 pub(crate) fn is_script_member_classname(classname: &str) -> bool {
     [
         ENTITY_SPAWNER_CLASSNAME,
@@ -970,7 +971,7 @@ mod tests {
     // A map with no movers, triggers or spawners omits `mapMembers`; the
     // version declares that absence an authoritative empty member table.
     #[test]
-    fn map_without_members_sends_a_lights_only_light_table() {
+    fn a_map_without_members_omits_them_from_the_light_table() {
         let map = parse_inline_map("no-members", &worldspawn());
         let members = members_of(&map);
         assert!(members.is_empty());

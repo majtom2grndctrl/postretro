@@ -13,8 +13,10 @@ pub fn named_reaction_from_js<'js>(
     })?;
 
     let name: String = get_required_string_js(&obj, "name")?;
-    // Equal, not just present: a mark that reaches a named reaction does nothing.
-    let unnamed = get_optional_string_js(&obj, "derivedName")?.as_ref() == Some(&name);
+    // Equal, not just present: a mark that reaches a named reaction does nothing,
+    // whatever it holds.
+    let unnamed =
+        get_optional_string_js(&obj, "derivedName").is_ok_and(|mark| mark.as_ref() == Some(&name));
 
     // Discriminator: presence of `progress` / `primitive` / `sequence` keys.
     let has_progress = obj.contains_key("progress").map_err(js_err)?;

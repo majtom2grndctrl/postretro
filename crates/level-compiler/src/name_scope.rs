@@ -2,8 +2,8 @@
 // group of the entity that states the name.
 // See: context/lib/build_pipeline.md §Map groups
 //
-// No source-format types here: the parser and the map tool each build the tree
-// from their own view of a map, and ask it the same question.
+// No source-format types here, so that whatever reads a map can build the tree
+// from its own view of it and ask the same question.
 
 use std::collections::HashMap;
 
@@ -187,18 +187,31 @@ pub enum Lookup {
     Ambiguous(Vec<usize>),
 }
 
-/// The entities of one kind that a key can name.
+/// The entities of one kind that a key can name. A lookup costs the depth of the
+/// group it starts in, however many copies share the name.
 #[derive(Debug, Default)]
 pub struct NameTable {
-    by_name: HashMap<String, Vec<(Option<GroupId>, usize)>>,
+    by_name: HashMap<String, HashMap<Option<GroupId>, Offered>>,
+}
+
+/// The members of one name that a level offers, each list in insertion order.
+#[derive(Debug, Default)]
+struct Offered {
+    direct: Vec<usize>,
+    /// In groups inside the level, at any depth.
+    nested: Vec<usize>,
 }
 
 impl NameTable {
-    pub fn insert(&mut self, name: &str, group: Option<GroupId>, member: usize) {
-        self.by_name
-            .entry(name.to_owned())
-            .or_default()
-            .push((group, member));
+    /// `tree` must be the one every lookup is made with.
+    pub fn insert(&mut self, tree: &GroupTree, name: &str, group: Option<GroupId>, member: usize) {
+        let levels = self.by_name.entry(name.to_owned()).or_default();
+        levels.entry(group).or_default().direct.push(member);
+        let mut inner = group;
+        while let Some(group) = inner {
+            inner = tree.parent(group);
+            levels.entry(inner).or_default().nested.push(member);
+        }
     }
 
     /// The closest member called `name`, seen from an entity in `from`. Each
@@ -207,23 +220,18 @@ impl NameTable {
     /// go first so that placing a group cannot disturb a reference between two
     /// entities outside it.
     pub fn closest(&self, tree: &GroupTree, from: Option<GroupId>, name: &str) -> Lookup {
-        let Some(named) = self.by_name.get(name) else {
+        let Some(levels) = self.by_name.get(name) else {
             return Lookup::Missing;
         };
         let mut level = from;
         loop {
-            let direct = named.iter().filter(|(group, _)| *group == level);
-            let nested = named
-                .iter()
-                .filter(|(group, _)| group.is_some_and(|group| tree.is_inside(group, level)));
-            for offered in [
-                direct.map(|(_, member)| *member).collect::<Vec<_>>(),
-                nested.map(|(_, member)| *member).collect(),
-            ] {
-                match offered.as_slice() {
-                    [] => {}
-                    [only] => return Lookup::Found(*only),
-                    _ => return Lookup::Ambiguous(offered),
+            if let Some(offered) = levels.get(&level) {
+                for members in [&offered.direct, &offered.nested] {
+                    match members.as_slice() {
+                        [] => {}
+                        [only] => return Lookup::Found(*only),
+                        _ => return Lookup::Ambiguous(members.clone()),
+                    }
                 }
             }
             match level {

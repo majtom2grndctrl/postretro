@@ -41,7 +41,7 @@ pub mod map_format;
 #[allow(dead_code)]
 pub(crate) mod member_groups;
 pub(crate) mod mover_pose;
-/// Shared with the map tool, which judges references by the build's own rule.
+/// Public so that the map tool can judge a reference by the build's own rule.
 pub mod name_scope;
 pub mod navmesh_bake;
 pub mod partition;

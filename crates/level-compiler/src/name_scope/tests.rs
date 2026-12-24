@@ -17,10 +17,10 @@ fn tree(parents: &[Option<usize>]) -> GroupTree {
 
 /// Members in the groups listed, all called `open`; a member's index is its
 /// position.
-fn open_in(groups: &[Option<usize>]) -> NameTable {
+fn open_in(tree: &GroupTree, groups: &[Option<usize>]) -> NameTable {
     let mut table = NameTable::default();
     for (member, group) in groups.iter().enumerate() {
-        table.insert("open", group.map(GroupId), member);
+        table.insert(tree, "open", group.map(GroupId), member);
     }
     table
 }
@@ -28,7 +28,7 @@ fn open_in(groups: &[Option<usize>]) -> NameTable {
 #[test]
 fn each_copy_finds_its_own_member() {
     let tree = tree(&[None, None]);
-    let names = open_in(&[Some(0), Some(1)]);
+    let names = open_in(&tree, &[Some(0), Some(1)]);
     assert_eq!(
         names.closest(&tree, Some(GroupId(0)), "open"),
         Lookup::Found(0)
@@ -45,11 +45,11 @@ fn a_direct_member_wins_over_one_in_a_nested_group() {
     // An ungrouped lift beside a placed door, and a lift directly in a room
     // that holds a door group.
     assert_eq!(
-        open_in(&[Some(0), None]).closest(&tree, None, "open"),
+        open_in(&tree, &[Some(0), None]).closest(&tree, None, "open"),
         Lookup::Found(1)
     );
     assert_eq!(
-        open_in(&[Some(1), Some(0)]).closest(&tree, Some(GroupId(0)), "open"),
+        open_in(&tree, &[Some(1), Some(0)]).closest(&tree, Some(GroupId(0)), "open"),
         Lookup::Found(1)
     );
 }
@@ -57,7 +57,7 @@ fn a_direct_member_wins_over_one_in_a_nested_group() {
 #[test]
 fn a_nested_member_wins_over_one_further_out() {
     let tree = tree(&[None, Some(0)]);
-    let names = open_in(&[None, Some(1)]);
+    let names = open_in(&tree, &[None, Some(1)]);
     assert_eq!(
         names.closest(&tree, Some(GroupId(0)), "open"),
         Lookup::Found(1)
@@ -67,7 +67,7 @@ fn a_nested_member_wins_over_one_further_out() {
 #[test]
 fn a_name_the_group_lacks_is_found_further_out() {
     let tree = tree(&[None, Some(0), None]);
-    let names = open_in(&[Some(2)]);
+    let names = open_in(&tree, &[Some(2)]);
     assert_eq!(
         names.closest(&tree, Some(GroupId(1)), "open"),
         Lookup::Found(0)
@@ -77,12 +77,12 @@ fn a_name_the_group_lacks_is_found_further_out() {
 #[test]
 fn equally_close_members_are_ambiguous_in_map_order() {
     let tree = tree(&[None, None, None]);
-    let names = open_in(&[Some(1), Some(2), None, None]);
+    let names = open_in(&tree, &[Some(1), Some(2), None, None]);
     assert_eq!(
         names.closest(&tree, None, "open"),
         Lookup::Ambiguous(vec![2, 3])
     );
-    let nested = open_in(&[Some(1), Some(2)]);
+    let nested = open_in(&tree, &[Some(1), Some(2)]);
     assert_eq!(
         nested.closest(&tree, Some(GroupId(0)), "open"),
         Lookup::Ambiguous(vec![0, 1])
@@ -93,7 +93,7 @@ fn equally_close_members_are_ambiguous_in_map_order() {
 fn an_unused_name_is_missing() {
     let tree = tree(&[None]);
     assert_eq!(
-        open_in(&[Some(0)]).closest(&tree, None, "closed"),
+        open_in(&tree, &[Some(0)]).closest(&tree, None, "closed"),
         Lookup::Missing
     );
 }

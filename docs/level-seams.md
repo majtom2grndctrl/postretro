@@ -60,8 +60,8 @@ beyond it.
 The build fails, naming the entity, on a missing `name` or `target`, two seams
 with one `name` in a map, grouped or not, or a `landmark` that names no
 `teleport_destination`, names two equally close ones, or is found only in
-another copy of the seam's group. A map with a seam but no `player_spawn` builds
-with a warning: players outside a seam need a start to arrive at.
+another copy of the seam's map group. A map with a seam but no `player_spawn`
+builds with a warning: players outside a seam need a start to arrive at.
 
 The compiler sees one map at a time, so it cannot check the other side. At run
 time:

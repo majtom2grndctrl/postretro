@@ -103,15 +103,19 @@ end
 -- Deterministic, run-stable id derived from a reaction body via FNV-1a (32-bit)
 -- over its order-stable serialization. Re-running registration yields the same
 -- id — crossings and the `onPress` wire form reference it. Bit ops use bit32.
--- NOTE: run-stable within Luau but NOT identical to the TS auto-id (different
--- stable-stringify). Do not assume cross-runtime id parity; use an explicit
--- name when the id must match between TS and Luau runtimes.
+-- NOTE: run-stable within Luau but NOT identical to the TS auto-id. The two
+-- stringify alike for some bodies only, so the prefix keeps the ids apart for
+-- all: equal ids would make two unnamed reactions one. Do not assume
+-- cross-runtime id parity; use an explicit name when the id must match between
+-- TS and Luau runtimes.
 local function autoReactionId(descriptor: any): string
-  local serialized = stableStringify(descriptor)
+  local serialized = "luau:" .. stableStringify(descriptor)
   local hash = 0x811c9dc5
   for i = 1, #serialized do
     hash = bit32.bxor(hash, string.byte(serialized, i))
-    hash = bit32.band(hash * 0x01000193, 0xffffffff)
+    -- Times 0x01000193, by halves: the whole product does not fit a double.
+    local low, high = hash % 0x10000, hash // 0x10000
+    hash = (low * 0x01000193 + (high * 0x0193 % 0x10000) * 0x10000) % 0x100000000
   end
   return string.format("reaction_%08x", hash)
 end
@@ -291,9 +295,10 @@ end
 --- step raises. Any other body, a misspelled key included, passes through, and
 --- the level load skips that one reaction with a warning. `name` is optional;
 --- when omitted a deterministic, run-stable id is derived from the lowered
---- body. An explicit `name` wins over a body's own. Use explicit names when TS
---- and Luau scripts must agree. The returned handle can be passed to button
---- `onPress` or crossing `fire` entries.
+--- body. Unnamed reactions with the same body are one reaction, which runs once
+--- each time it fires; name them to have each run. An explicit `name` wins over
+--- a body's own. Use explicit names when TS and Luau scripts must agree. The
+--- returned handle can be passed to button `onPress` or crossing `fire` entries.
 function ReactionsSdk.defineReaction(
   nameOrBody: string | (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList) | ((CrossingParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)),
   descriptor: (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList | ((CrossingParams) -> (ProgressReactionDescriptor | PrimitiveReactionDescriptor | SequenceReactionDescriptor | ReactionStepList)))?

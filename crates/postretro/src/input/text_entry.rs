@@ -206,9 +206,10 @@ mod tests {
             intent(0, UiIntentPayload::Nav(NavIntent::Down)),
             intent(
                 1,
-                UiIntentPayload::PointerClick {
+                UiIntentPayload::Pointer(super::super::ui_pointer::PointerIntent::Press {
                     pos: super::super::ui_dispatch::PointerPos { x: 1.0, y: 2.0 },
-                },
+                    primary: true,
+                }),
             ),
         ];
         let r = resolve_text_entry(&intents, false);

@@ -324,7 +324,7 @@ fn slider_exports_focusable_rect_with_step_interaction() {
     ));
     let mut ui = UiTree::from_descriptor(&tree, &theme());
     let mut fs = font_system();
-    ui.build_draw_data([1280, 720], &mut fs, &no_images(), &no_slots());
+    let data = ui.build_draw_data([1280, 720], &mut fs, &no_images(), &no_slots());
     let focus = ui.export_focus_rects(&tree, [1280, 720], &no_slots(), &no_cells());
     let rect = focus
         .rects
@@ -339,6 +339,7 @@ fn slider_exports_focusable_rect_with_step_interaction() {
             max: 1.0,
             step: 0.1,
             captures_nav: vec!["nav.left".to_string(), "nav.right".to_string()],
+            track: data.quads.instances[0].rect,
         }),
     );
 }

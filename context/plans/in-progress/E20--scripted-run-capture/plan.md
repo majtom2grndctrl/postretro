@@ -61,7 +61,9 @@ Source re-read at 47088b4d, 290 commits past the brief's read. No other Decision
 - The container's only adapter is lavapipe (software Vulkan). It binds 128 MiB of storage buffer where the renderer requires 2 GiB. GPU rows run here with a local clamp of that check, which is never committed (precedent: `plans/done/level-load-perf/contract.md`). Checked at 47088b4d: two processes captured `mover-closet` to byte-identical PNGs.
 - Rows are same-adapter byte identity, so lavapipe proves them. One pass on the owner's machine, without the clamp, stays outstanding at landing.
 - One static capture test fails at 47088b4d, before this brief: `spawner_capture_forced_alarm_reds_dynamic_receivers_and_keeps_baked_rest`. Its helper (`tests/capture_receiver_controls`) drops the mover from KinematicGeometry (id 43) and leaves its probe channel (id 57), which the loader refuses. Row 48 needs it green, so task 1 opens with that test-only fix, own commit. The other ignored GPU capture tests get a baseline run in the same step. Fixed in 1e1627b4.
-- Baseline so far, at 47088b4d with the clamp. `capture_frame`: 5 pass; `sampled_row_gate_capture_matches_full_resident_at_stepped_times` needs `stress-warren-mini.prl`, not baked here. `capture_lightmap_streaming`: one passes; `forced_missing_lightmap_block_drops_exactly_…` fails, its fixture carrying no id 51. `capture_mover_probe_channel`: `d2_…` passes, `k1_…` fails with its message not yet read. The other suites have not run.
+- Baseline so far, at 47088b4d with the clamp. `capture_frame`: 5 pass; `sampled_row_gate_capture_matches_full_resident_at_stepped_times` needs `stress-warren-mini.prl`, not baked here. `capture_lightmap_streaming`: one passes; `forced_missing_lightmap_block_drops_exactly_…` fails, its fixture carrying no id 51. `capture_mover_probe_channel`: `d2_…` passes, `k1_…` fails: the closed closet reads brighter than its static-door reference (0.26 against 0.01). Both engines draw it alike, so it predates this build.
+- Not run, for their bake times: `capture_mover_promotion_pop`, `capture_probe_depth_tiles`, `capture_shadowmask_groups`, and the campaign and hallway tests.
+- Set `POSTRETRO_SH_STREAMING=sync-proof` only for static-capture runs. The engine's own `beside_load_…` test fails under it.
 - Rows 3 and 48 compare with binaries and PNGs from 47088b4d, taken before the first engine edit.
 
 ## AC-to-proof
@@ -116,8 +118,8 @@ Rows are numbered in the brief's order. **G** needs an adapter. Test names are p
 | 45 | Settled misses nothing; streamed completes | G `settled_views_miss_nothing_and_streamed_runs_complete` | achievable as stated |
 | 46 | Streaming variables ignored, one warning each | G `streaming_environment_is_ignored_with_one_warning`; cap half under `dev-tools` | achievable as stated |
 | 47 | One presentation step | source gate `collectors_have_one_per_frame_caller` | green |
-| 48 | Static capture and frame-loop tests hold | existing tests; G PNG comparison against 47088b4d | achievable as stated |
-| 49 | Mirror light count equals the main view's | G renderer test, promotion frame included | achievable as stated |
+| 48 | Static capture and frame-loop tests hold | existing tests; G PNG comparison against 47088b4d | green for 1(a), 1(b) and the renderer pieces: 13 of 13 scenes byte-identical; rerun on the final tree |
+| 49 | Mirror light count equals the main view's | G renderer test, promotion frame included | green |
 | 50 | Capture rows fail with no adapter when required | shared helper; the gate pass sets `POSTRETRO_REQUIRE_GPU` | achievable as stated |
 | 51 | Bundle runs a capture runspec outside the repository | G `xtask sdk-check` capture step, release-engine refusal included | achievable as stated |
 | 52 | Captures beside windowed screenshots | owner, in-engine | manual |
@@ -129,7 +131,7 @@ Task 1 is the brief's named first slice. Its three commits follow the brief's Pa
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
 | 1 | First slice. (a) Split `redraw`, behavior-preserving, own commit. (b) Extract the shared presentation step and `PresentationState`; rows 21, 47, 48. (c) A capture-bearing runspec on a fixture with one emitter, one dynamic light, one fog volume and one promotable light near a skinned mesh, captured at tick 0 and a later tick | integrating executor; workers for (a), (b), (c) | — | (a) and (b) landed. Engine `--bins`: 3,830 pass, 87 refused by the software adapter; those 87 pass with the clamp on (a). Row 47 green. (c) written, not compiled |
-| 2 | Mirror light count, own commit; row 49 | renderer worker | 1b | |
+| 2 | Mirror light count, own commit; row 49 | renderer worker | 1b | landed. Renderer lib with the clamp: 1,953 pass. With the fix off, the row's test fails |
 | 3 | Run contract: full `capture` vocabulary and parse failures, feature refusal, output checks before tick 0, named failures, dump marker and `out_of_frame`; rows 3–7, 10, 28, 50 | runspec worker; executor integrates | 1 | |
 | 4 | Presentation parity: install passes, weapon on the body, ghost commands and history, limiter and fades on tick time with judging split from culling, mod profile and player defaults, `--baked-root`; rows 2, 8, 9, 11–20, 22–25 | integrating executor | 3 | |
 | 5 | Player pose and viewmodel: held view, override parity, opt-in first-person pass, motion layer per tick; rows 26, 27, 29–31 | worker | 4 | |

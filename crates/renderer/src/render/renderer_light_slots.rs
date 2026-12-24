@@ -303,6 +303,8 @@ impl Renderer {
                 TOTAL_LIGHT_COUNT_OFFSET,
                 &level.total_light_count.to_ne_bytes(),
             );
+            full.planar_reflection
+                .upload_total_light_count(queue, level.total_light_count);
             full.dynamic_depth_cache.state.reset_level();
             full.dynamic_depth_cache_frame_plan = DynamicDepthCachePlan::default();
             // No candidate, no mirror-only light: the mirror reads the main
@@ -801,6 +803,10 @@ impl Renderer {
             TOTAL_LIGHT_COUNT_OFFSET,
             &level.total_light_count.to_ne_bytes(),
         );
+        // The mirror's uniform was copied from the main view's before this
+        // frame's promotions were counted.
+        full.planar_reflection
+            .upload_total_light_count(queue, level.total_light_count);
 
         // Upload slot matrices to both fragment-side storage (group 5 binding 2)
         // and vertex-side dynamic-offset uniform buffer. Matrices come from

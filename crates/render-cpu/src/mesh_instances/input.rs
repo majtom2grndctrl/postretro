@@ -8,6 +8,7 @@ use postretro_model::ModelHandle;
 use postretro_model::sample_params::{CaptureInstruction, MeshSampleParams};
 
 use crate::ghost_instance::GhostInstanceLook;
+use crate::model_glow::PresentedGlow;
 
 /// Stable identity for one instance's renderer-side palette cache entry.
 ///
@@ -197,4 +198,7 @@ pub struct MeshInstanceInput {
     /// separately from world instances so they use the shared palette/instance
     /// buffers without ever entering world shadow-depth passes.
     pub presentation: MeshPresentation,
+    /// The limited glow the instance's materials show; `None` declares none,
+    /// and draws them as authored. A ghost draws unlit and ignores it.
+    pub glow: Option<PresentedGlow>,
 }

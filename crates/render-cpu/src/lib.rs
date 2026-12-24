@@ -22,6 +22,8 @@ pub mod loaded_texture;
 pub mod material_plan;
 pub mod mesh_instances;
 pub mod mesh_pass;
+pub mod model_glow;
+pub mod model_glow_source;
 pub mod near_dissolve;
 pub mod planar_reflection;
 pub mod planar_tilt;

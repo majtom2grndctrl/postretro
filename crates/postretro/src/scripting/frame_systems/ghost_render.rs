@@ -265,6 +265,7 @@ impl GhostRenderCollector {
             // Ghosts never draw in the mirror (`rendering_pipeline.md` §7.3a
             // Content).
             mirror: MirrorReach::Hidden,
+            glow: None,
             presentation: MeshPresentation::World,
         });
         let has_skinned_attachment = attachments::emit_for_holder(

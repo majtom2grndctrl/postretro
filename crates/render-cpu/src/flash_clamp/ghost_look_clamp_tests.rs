@@ -4,7 +4,7 @@
 
 use super::super::value::INTENSITY_RATE_PER_SECOND;
 use super::*;
-use crate::flash_limiter::HITCH_CEILING_SECONDS;
+use crate::flash_limiter::{HITCH_CEILING_SECONDS, LimiterFrameInput, pack_limiter_frame};
 
 /// A ghost identity: link and generation-checked entity.
 type Key = (u16, u32);
@@ -139,17 +139,13 @@ fn a_frame_that_never_presents_leaves_the_clamp_as_if_it_never_ran_and_merges_it
 fn frames_that_never_present_keep_both_tables_allocated() {
     let step = frame(1.0 / 60.0, true);
     let mut clamp = GhostLookClamp::<Key>::default();
-    let room = (clamp.looks.capacity(), clamp.frame_start.capacity());
+    let room = clamp.looks.capacities();
     assert!(room.0 > 0 && room.1 > 0, "{room:?}");
     for n in 0..30 {
         clamp.begin_frame(Some(&step));
         clamp.present(GHOST, look(0.5, WHITE));
         clamp.end_frame();
         clamp.finish_presentation(false);
-        assert_eq!(
-            (clamp.looks.capacity(), clamp.frame_start.capacity()),
-            room,
-            "frame {n}"
-        );
+        assert_eq!(clamp.looks.capacities(), room, "frame {n}");
     }
 }

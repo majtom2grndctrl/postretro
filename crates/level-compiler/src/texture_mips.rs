@@ -66,19 +66,8 @@ pub(crate) fn emissive_map_lookup(texture_root: &Path) -> impl Fn(&str) -> bool 
 
 // -- Gamma helpers --------------------------------------------------------
 
-/// 256-entry sRGB → linear lookup. Built once per world-bundle bake.
-pub(crate) fn build_srgb_to_linear_lut() -> [f32; 256] {
-    let mut lut = [0.0f32; 256];
-    for (i, slot) in lut.iter_mut().enumerate() {
-        let c = (i as f32) / 255.0;
-        *slot = if c <= 0.04045 {
-            c / 12.92
-        } else {
-            bake_math::powf((c + 0.055) / 1.055, 2.4)
-        };
-    }
-    lut
-}
+// Built once per world-bundle bake; the model loader decodes with it too.
+pub(crate) use postretro_level_format::glow_texels::build_srgb_to_linear_lut;
 
 /// IEC 61966-2-1 piecewise sRGB encode. Input is clamped to [0, 1] before
 /// quantising; output is [0, 1].

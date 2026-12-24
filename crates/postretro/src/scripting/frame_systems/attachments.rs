@@ -125,6 +125,7 @@ pub(crate) fn emit_for_holder(
             forward_visible,
             dynamic_shadow_visible,
             mirror,
+            glow: None,
             presentation: MeshPresentation::World,
         });
     }

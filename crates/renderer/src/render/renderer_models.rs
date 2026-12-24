@@ -6,6 +6,7 @@ use super::material_plan::build_material_bind_group_with_plan;
 use super::mesh_pass::{MeshPass, ModelAnimationData};
 use super::*;
 use crate::render::GpuDevice;
+use postretro_render_cpu::material_plan::model_material_uniform_plan;
 use postretro_render_cpu::texture_prep::{PreparedModelMaterials, prepare_model_materials};
 
 impl Renderer {
@@ -153,6 +154,18 @@ impl Renderer {
     ) -> postretro_render_data::cone_frustum::Aabb {
         self.active_models()
             .local_bounds(&postretro_model::ModelHandle::from(model_handle))
+    }
+
+    /// What the photosensitivity limiter judges a loaded skinned model's glow
+    /// by, for `ModelGlowClamp::present`; `None` when the model is not cached.
+    /// A dark source belongs to a model none of whose materials glows.
+    pub fn skinned_model_glow_source(
+        &self,
+        model: &postretro_model::ModelHandle,
+    ) -> Option<postretro_render_cpu::emissive_flash::EmissiveFlashSource> {
+        self.active_models()
+            .entry(model)
+            .map(|entry| entry.glow_source)
     }
 
     /// Replace this frame's skinned-mesh instance list with the inputs emitted by
@@ -367,7 +380,11 @@ pub(in crate::render) fn build_model_entry(
     model: &postretro_model::gltf_loader::LoadedModel,
     materials: PreparedModelMaterials,
 ) -> super::mesh_pass::ModelEntry {
-    let PreparedModelMaterials { plan, textures } = materials;
+    let PreparedModelMaterials {
+        plan,
+        textures,
+        glow_source,
+    } = materials;
     // One texture bundle per distinct key, parallel to `plan.distinct_keys`.
     // Each stays on the entry, beside the bind groups that keep it alive on
     // the GPU, so its ledger rows live as long.
@@ -375,7 +392,7 @@ pub(in crate::render) fn build_model_entry(
         .iter()
         .map(|prepared| upload_prepared_texture(device, queue, prepared))
         .collect();
-    // One bind group per distinct bundle and glow setting, parallel to
+    // One bind group per distinct (key, glow strength) material, parallel to
     // `plan.materials`, so each submesh draw indexes into it.
     let mut material_uniforms = Vec::with_capacity(plan.materials.len());
     let material_bind_groups: Vec<wgpu::BindGroup> = plan
@@ -396,7 +413,7 @@ pub(in crate::render) fn build_model_entry(
                 bind.texture_bgl,
                 tex,
                 &character_model_sampler,
-                material.uniform_plan(),
+                model_material_uniform_plan(material.emissive_strength),
                 bind.surface_depth_quality,
                 &format!(
                     "Skinned Model Material {key_hex} glow {}",
@@ -450,6 +467,7 @@ pub(in crate::render) fn build_model_entry(
             clips: clips.clone(),
             pose_stack: pose_stack.clone(),
         },
+        glow_source,
     );
     entry.uploaded.material_textures = material_textures;
     entry.uploaded.material_uniforms = material_uniforms;

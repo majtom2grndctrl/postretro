@@ -1,6 +1,6 @@
-// Emissive volumes through the photosensitivity limiter: one per-value flash
-// clamp per volume, fed what the volume's surface shows, and mapped back to
-// the glow factor the volume table packs.
+// Glow through the photosensitivity limiter: what a glowing surface is judged
+// by, for emissive volumes and models alike, and the volumes' clamp, one
+// per-value flash clamp each, mapped back to the glow factor their table packs.
 // See: context/lib/rendering_pipeline.md §7.8 (Photosensitivity limiter)
 
 use postretro_level_format::emissive::{EMISSIVE_VALUE_CEILING, EmissiveSection, EmissiveTexture};
@@ -26,27 +26,29 @@ fn non_negative(value: f32) -> f32 {
     }
 }
 
-/// What the limiter judges one volume by: the member texture whose glow shows
-/// brightest, its baked strength × the luminance of its mean glow colour.
-/// Each texture's mean glow colour stands in for its texels.
+/// What the limiter judges one glowing thing by, an emissive volume or a
+/// model: the texture whose glow shows brightest, its strength × the luminance
+/// of its mean glow colour. Each texture's mean glow colour stands in for its
+/// texels. A volume's textures are its member faces', at their baked strength;
+/// a model's are its materials', at theirs (`model_glow_source.rs`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EmissiveFlashSource {
-    /// Strength × glow luminance of the brightest member texture; 0 for a
-    /// volume with no member face, or none whose texture glows.
+    /// Strength × glow luminance of the brightest texture; 0 where none
+    /// glows.
     peak: f32,
     /// That texture's mean glow colour (linear).
     glow: [f32; 3],
 }
 
 impl EmissiveFlashSource {
-    /// A volume whose surface shows nothing: it feeds the clamp 0.
+    /// A surface that shows nothing: it feeds the clamp 0.
     pub const DARK: Self = Self {
         peak: 0.0,
         glow: [0.0; 3],
     };
 
-    /// A volume judged by one texture of baked `strength` and mean glow
-    /// colour `glow`. Non-finite or negative values read 0.
+    /// A surface judged by one texture of `strength` and mean glow colour
+    /// `glow`. Non-finite or negative values read 0.
     pub fn new(strength: f32, glow: [f32; 3]) -> Self {
         let glow = glow.map(non_negative);
         let peak = non_negative(non_negative(strength) * luminance(glow));
@@ -57,6 +59,22 @@ impl EmissiveFlashSource {
         }
     }
 
+    /// Whether no texture glows, so no glow declared on it can show.
+    pub fn is_dark(self) -> bool {
+        self.peak <= 0.0
+    }
+
+    /// The source showing brightest, the first of equals; [`Self::DARK`] for
+    /// none.
+    pub fn brightest_of(sources: impl IntoIterator<Item = Self>) -> Self {
+        sources.into_iter().fold(
+            Self::DARK,
+            |best, next| {
+                if next.peak > best.peak { next } else { best }
+            },
+        )
+    }
+
     /// The brightest of the textures `member_textures` names (indices into
     /// `textures`, `None` for a face with no texture). An empty set, or one
     /// with no glowing texture, is [`Self::DARK`]: no NaN or −inf reaches the
@@ -65,16 +83,12 @@ impl EmissiveFlashSource {
         textures: &[EmissiveTexture],
         member_textures: impl IntoIterator<Item = Option<u32>>,
     ) -> Self {
-        member_textures
-            .into_iter()
-            .filter_map(|index| textures.get(index? as usize))
-            .map(|texture| Self::new(texture.strength, texture.glow_color))
-            .fold(
-                Self::DARK,
-                |best, next| {
-                    if next.peak > best.peak { next } else { best }
-                },
-            )
+        Self::brightest_of(
+            member_textures
+                .into_iter()
+                .filter_map(|index| textures.get(index? as usize))
+                .map(|texture| Self::new(texture.strength, texture.glow_color)),
+        )
     }
 
     /// Every volume of `section`, in record order, judged by its brightest
@@ -97,9 +111,9 @@ impl EmissiveFlashSource {
     }
 
     /// The clamp's input for `glow`: strength `min(multiplier × peak, 1)`,
-    /// colour glow colour × volume colour, so the red-flash rule sees what
+    /// colour glow colour × the glow's tint, so the red-flash rule sees what
     /// the surface shows.
-    fn input(self, glow: VolumeGlow) -> (f32, [f32; 3]) {
+    pub(crate) fn input(self, glow: VolumeGlow) -> (f32, [f32; 3]) {
         let strength = (glow.multiplier * self.peak).min(1.0);
         let rgb = std::array::from_fn(|channel| self.glow[channel] * glow.color[channel]);
         (strength, rgb)
@@ -134,7 +148,7 @@ impl EmissiveFlashSource {
     /// raises the weak channels toward that cap, so member faces or texels
     /// unlike the judged glow can brighten during the hold. That is an
     /// accepted limit, owned by the photosensitivity source floor.
-    fn presented(
+    pub(crate) fn presented(
         self,
         glow: VolumeGlow,
         input: (f32, [f32; 3]),

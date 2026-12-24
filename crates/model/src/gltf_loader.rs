@@ -36,7 +36,7 @@ const MIN_PACKED_DIRECTION_LENGTH_SQUARED: f32 = 1.0e-12;
 /// (`postretro_level_format::bundle_key`, over the base-color PNG and every
 /// sibling beside it — the address the baker writes) rather than an owned
 /// `Material`, so the renderer resolves and de-duplicates textures through the
-/// shared cache at upload time. Material identity includes the glow strength and flicker flag.
+/// shared cache at upload time. Material identity is (key, glow strength).
 /// `indices` is a `start..end` range into the **merged** index buffer (what
 /// `draw_indexed` consumes directly), so the renderer draws this submesh by
 /// slicing that range.
@@ -50,8 +50,6 @@ pub struct Submesh {
     /// (0..=64). 1.0 by default when the bundle has `_e`; 0 without, which
     /// samples no emissive.
     pub emissive_strength: f32,
-    /// Animate the glow using render time and mesh UVs.
-    pub emissive_flicker: bool,
     /// `start..end` into the merged index buffer — the half-open range of indices
     /// this primitive contributed, as `draw_indexed` expects.
     pub indices: std::ops::Range<u32>,
@@ -1903,19 +1901,16 @@ fn load_mesh(
             .extend(local_indices.iter().map(|&i| base_vertex + i));
         let end = out.indices.len() as u32;
 
-        let emissive_strength = material_emissive_strengths
-            .get(primitive_index)
-            .copied()
-            .unwrap_or(0.0);
         submeshes.push(Submesh {
             // Resolved from the material's bundle when the sources were read.
             material_key: material_keys
                 .get(primitive_index)
                 .cloned()
                 .unwrap_or_else(zero_material_key),
-            emissive_strength,
-            emissive_flicker: emissive_strength > 0.0
-                && super::model_material::emissive_flicker(primitive.material().extras()),
+            emissive_strength: material_emissive_strengths
+                .get(primitive_index)
+                .copied()
+                .unwrap_or(0.0),
             indices: start..end,
         });
     }

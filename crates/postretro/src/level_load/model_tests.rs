@@ -76,7 +76,6 @@ fn dev_rocket_uses_a_separate_model_with_emission_only_at_the_rear() {
     for part in &rocket.submeshes {
         assert_ne!(part.material_key, "0".repeat(64), "missing rocket texture");
         if part.emissive_strength > 0.0 {
-            assert!(part.emissive_flicker);
             for &index in
                 &rocket.mesh.indices[part.indices.start as usize..part.indices.end as usize]
             {

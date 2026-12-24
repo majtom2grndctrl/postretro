@@ -1,5 +1,5 @@
-// Keyed flash clamps: one limiter clamp per presented source (a ghost, today),
-// each judged as a full-screen change on the screen channels' rules.
+// Keyed flash clamps: one limiter clamp per presented source (a ghost, a
+// glowing model), each judged as a full-screen change on the screen channels' rules.
 // See: context/lib/rendering_pipeline.md §7.8 (Photosensitivity limiter), §7.9
 
 use std::collections::HashMap;

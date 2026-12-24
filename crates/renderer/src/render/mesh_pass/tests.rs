@@ -14,6 +14,7 @@ use postretro_model::ModelHandle;
 use postretro_model::sample_params::SnapshotTag;
 use postretro_render_cpu::ghost_instance::GhostInstanceLook;
 use postretro_render_cpu::mesh_instances::MeshPaletteCacheKey;
+use postretro_render_cpu::model_glow::PresentedGlow;
 
 use crate::render::{
     pipeline_layout::{material_bind_group_layout_entries, uniform_bind_group_layout_entries},
@@ -144,7 +145,7 @@ fn instance_entry_packs_model_base_index_and_shadow_bias_scale() {
     );
 
     let m = glam::Mat4::from_translation(Vec3::new(4.0, 5.0, 6.0));
-    let bytes = build_instance_entry(m, 7, 2.5, None, false);
+    let bytes = build_instance_entry(m, 7, 2.5, None, false, None);
     assert_eq!(bytes.len(), 80);
 
     // Model matrix occupies bytes 0..64 (column-major f32x16).
@@ -173,10 +174,36 @@ fn instance_entry_packs_model_base_index_and_shadow_bias_scale() {
     assert_eq!(&bytes[72..80], &[0u8; 8]);
 
     // The viewmodel's instance differs by the skip lane alone.
-    let viewmodel = build_instance_entry(m, 7, 2.5, None, true);
+    let viewmodel = build_instance_entry(m, 7, 2.5, None, true, None);
     assert_eq!(viewmodel[..72], bytes[..72]);
     assert_eq!(viewmodel[72..76], 1u32.to_ne_bytes());
     assert_eq!(viewmodel[76..80], [0u8; 4]);
+}
+
+// A declared glow takes the lanes' spare bits beside the dissolve flag and
+// touches nothing else; declared at 0 is not the same as undeclared.
+#[test]
+fn instance_entry_packs_a_declared_glow_beside_the_dissolve_flag() {
+    let m = glam::Mat4::from_translation(Vec3::new(4.0, 5.0, 6.0));
+    let level = |strength| postretro_entities::GlowLevel {
+        strength,
+        color: [1.0, 0.0, 1.0],
+    };
+    for skips in [false, true] {
+        let undeclared = build_instance_entry(m, 7, 2.5, None, skips, None);
+        for strength in [0.0, 2.5] {
+            let glow = crate::render::skinned_material_frame_test::presented(level(strength));
+            let entry = build_instance_entry(m, 7, 2.5, None, skips, Some(glow));
+            assert_eq!(entry[..72], undeclared[..72]);
+            assert_ne!(entry[72..], undeclared[72..]);
+            let lane = |at: usize| u32::from_ne_bytes(entry[at..at + 4].try_into().unwrap());
+            assert_eq!(lane(72) & 1, u32::from(skips));
+            assert_eq!(
+                PresentedGlow::unpack([lane(72), lane(76)]),
+                Some(level(strength))
+            );
+        }
+    }
 }
 
 #[test]
@@ -187,8 +214,8 @@ fn ghost_instance_entry_packs_look_into_zw_and_keeps_the_stride() {
         tint: [0.6, 0.8, 1.0],
     };
     let m = glam::Mat4::from_translation(Vec3::new(1.0, 2.0, 3.0));
-    let ghost = build_instance_entry(m, 9, 1.0, Some(look), false);
-    let real = build_instance_entry(m, 9, 1.0, None, false);
+    let ghost = build_instance_entry(m, 9, 1.0, Some(look), false, None);
+    let real = build_instance_entry(m, 9, 1.0, None, false, None);
     assert_eq!(ghost.len(), INSTANCE_ENTRY_SIZE);
     assert_eq!(
         ghost[..72],

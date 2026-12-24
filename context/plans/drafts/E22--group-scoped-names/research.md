@@ -1,6 +1,6 @@
 # E22--group-scoped-names: research
 
-Read at dc8f0319. `E26--map-cli-authoring` read at 5bd28c85, on its own branch.
+Read at dc8f0319. `E26--map-cli-authoring` read at cc95a421, on its own branch.
 
 ## Where names are looked up
 
@@ -44,11 +44,27 @@ The chosen rule passes both. If a name is unique in the map, every level that ho
 - **The map tool generates unique names for each placed prefab.** Helps placed prefabs only, not TrenchBroom's Duplicate. Linked copies share every unprotected key, so each generated name would also have to be protected.
 - **Protected keys filled in by hand.** For one door: the mover's `path`, each waypoint's `name` and `next`, then the tag on the door and on the switch. One missed edit wires two copies together, and nothing reports it.
 - **Build nothing; E26 protects the keys.** The same cost, moved to the arguments of `place`.
+- **The compiler resolves every `target_tag`, scoped or not.** One way of finding targets. It works today: movers come only from the mover section, traps, spawners and pools only from their own map classes, and no run-time code retags them. It would end late binding for tags, change every existing trigger, and move the unaccepted-command warning out of level install, for no gain to the Problem.
 
-- **The compiler resolves every `target_tag`, scoped or not.** One dispatch path and no scope byte. It works today: movers come only from the mover section, traps, spawners and pools only from their own map classes, and no run-time code retags them. It would end late binding for tags, change every existing trigger, and move the unaccepted-command warning out of level install, for no gain to the Problem.
+- **The compiler lists each scoped switch's targets in its record.** The first draft of this brief. No group reaches the level file, but scripts need the same fact, so it would have been worked out twice and stored two ways.
+- **A scoped switch narrows the tags in the reactions it fires.** No script change at all. But a reaction runs by name, queues, waits and fires others, on host and client; the origin group would have to follow it everywhere, and one reaction would mean different things by caller.
+- **Scripts match by distance.** Works today with `position`. A button nearer to the next copy's lamp wires the wrong one, and nobody is told.
+
+## How a script reaches a light
+- No `command` reaches a light, fog or glow (`COMMAND_KINDS`). A switch drives one through a reaction, by `on_fire` name or a trigger member's `on`.
+- A reaction targets a tag, which every copy shares, or a member id that `getMapEntities` gave at level load. Member steps bake the id, and a light step on a baked light makes the build reserve it.
+- The build answers the same query from `LightTable` (`query_world_json`), so the group filter has to exist on both sides.
+- Snapshots carry `id`, `position`, `tags` and some components. Nothing says what stands with what.
+
+## Follow-ups this leaves
+| Gap | Smallest form | Why not here |
+|---|---|---|
+| Lights on a switch with no script | Lights accept `start` and `stop` from `command` | Which curve runs, and how it meets the baked reservation, is a design of its own. A level names one data script, so until then a prefab that lights a lamp needs a few lines in each level's script |
+| A door event that reaches its own copy | `on` for a mover member, as a trigger member has | A new event source with its own payload and host rules |
+| Enemies from one copy's spawner | The spawned-by relation in `done/sdk-addressing-model` research §Doors | Spawned enemies are a live set, not members |
 
 ## Attack pools
-`AttackPoolChecker` fails the build when two pools share any `_tags` tag, because a trigger or script reaching it would address both. `target_scope` answers that for triggers only. Lifting the refusal would also leave each copy's pool enrolling every copy's enemies, since `member_tag` is not scoped. A pool stays a scoped target so that the key reaches every kind a command reaches.
+`AttackPoolChecker` fails the build when two pools share any `_tags` tag, because a trigger or script reaching it would address both. `target_scope` and `sameGroupAs` answer that. Lifting the refusal would still leave each copy's pool enrolling every copy's enemies, since `member_tag` is not scoped. A pool stays a scoped target so that the key reaches every kind a command reaches.
 
 ## Spelling
 The door's `switch`, in each form.
@@ -72,9 +88,25 @@ group_only=1
 
 `target_scope` has no listed value for the whole map: absence means it, as the owner asked for override keys (2026-10-26, portal granularity).
 
+The script filter, in each form.
+
+```ts
+// Proposed. Same word as the map key and TrenchBroom.
+getMapEntities("light", { tag: "shrine_lamp", sameGroupAs: button })
+
+// A method on the member. Reads well, but it is a second way to query, and
+// every kind of member would carry it.
+button.groupMates("light", { tag: "shrine_lamp" })
+
+// Avoids "group", but says less, and "beside" sounds like distance.
+getMapEntities("light", { tag: "shrine_lamp", beside: button })
+
+// Groups as handles. The loop is over copies, but it needs a new handle, a
+// query for groups, and a tag on the group itself.
+getMapGroups({ tag: "shrine" }).map((g) => g.members("light"))
+```
+
 ## What this changes for E26 phase 4
-For that plan's own branch to take up; nothing here edits it.
-- **Flattening changes what names mean.** Phase 4 flattens groups inside a prefab. Two door leaves in inner groups, each with its own `open`, become two direct matches, and the build fails. Its rule for a light's mover ("flattening never changes which mover a light rides") needs to cover every lookup here, `target_scope` included.
-- **Destination names and tags need no protecting.** Its decision "Names inside a prefab are written as they are" says to protect a `teleport_destination` name and a tag meant for one instance. With this brief neither is needed; the tag case takes `target_scope`.
-- **Container verbs can rewire.** Phase 1's `group`, `put` and `ungroup` report a light whose mover they change. A path or a scoped switch can change the same way.
-- **`check` relays the new warnings** with no work: they are the compiler's.
+Read at cc95a421. That plan already covers names, `target_scope` and attack pools under flattening. The script filter adds two things, for its own branch to take up.
+- **Flattening can change what a script finds.** Two button-and-lamp pairs in inner groups become one group, and each button then finds both lamps. The tool runs no scripts, so it cannot refuse by reference as it does for a path. It can warn when it flattens an inner group that holds tagged entities.
+- **A prefab that needs a script does not carry it.** `extract` and `place` move map text only. The level's own script has to hold the loop.

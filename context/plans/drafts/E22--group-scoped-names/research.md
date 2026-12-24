@@ -30,6 +30,19 @@ Two rules were rejected.
 
 The chosen rule passes both. If a name is unique in the map, every level that holds it holds one, so old maps resolve the same.
 
+## What counts as a copy
+| Made by | Link id | Name |
+|---|---|---|
+| Create Linked Duplicate, `clone --linked` | shared | shared |
+| Duplicate, `clone`, two placements of one prefab | fresh | shared |
+| Duplicate, then renamed | fresh | differs: not seen as a copy |
+
+- The last row is a limit. A renamed copy that has lost its own target can still reach a sibling's inside a shared outer group.
+- A false match costs little. Two unrelated groups with one name only matter when a scoped tag in one means to reach into the other; the build names both, and renaming either settles it.
+- Dev maps hold many groups named `Unnamed`, TrenchBroom's stock name.
+- A path or carrier into a copy only warns, and is not passed over: a unique name states one target, and maps with unique names keep building.
+- Names chain: a group that shares its name with one group and its link id with another puts all three in one set.
+
 ## Content today
 - No dev map repeats a waypoint or destination name. Several repeat a mover name, most of them blank.
 - `campaign-test` groups `campaign_plus_bridge_crusher_up`; its `next` is ungrouped. This is the one authored path that crosses a group edge.

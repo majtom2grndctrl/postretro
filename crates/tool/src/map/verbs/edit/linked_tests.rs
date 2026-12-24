@@ -75,7 +75,7 @@ fn ok(output: &Output) {
     assert_eq!(output.code, 0, "{output:?}");
 }
 
-fn refuses(bench: &Bench, verb: &str, args: &[&str], says: &[&str]) {
+pub(super) fn refuses(bench: &Bench, verb: &str, args: &[&str], says: &[&str]) {
     let before = bench.text();
     let output = bench.run(verb, args);
     assert_eq!(output.code, 1, "{args:?}: {output:?}");
@@ -359,7 +359,7 @@ fn named_group(
 
 #[test]
 fn linked_edit_in_nested_or_unproved_link_refuses_naming_it() {
-    let bench = Bench::new(&nested_links());
+    let bench = Bench::new(&nested_links_with_a_loose_inner());
     refuses(
         &bench,
         "set",
@@ -725,7 +725,7 @@ fn linked_removing_every_instance_of_a_link_succeeds() {
 
 #[test]
 fn linked_whole_inner_instance_inside_an_outer_instance_refuses_naming_it() {
-    let bench = Bench::new(&nested_links());
+    let bench = Bench::new(&nested_links_with_a_loose_inner());
     refuses(&bench, "move", &["group#2", "0,0,8"], &["`link:inner`"]);
     refuses(&bench, "remove", &["group#2"], &["`link:inner`"]);
 }

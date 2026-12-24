@@ -20,6 +20,7 @@ use super::exact_args::{
 use super::linked_exact::Carried;
 use super::reshape::push_once;
 use super::{Seams, Session, open};
+use crate::map::blocked::Blocked;
 use crate::map::dialect::Dialect;
 use crate::map::document::{Face, NodeId};
 use crate::map::exact::{ExactMotion, Plane, Q, Solid, faces, new_surface};
@@ -258,12 +259,9 @@ fn container(session: &mut Session<'_>, into: Option<&str>) -> Result<Option<Con
                 return Ok(None);
             };
             if let Some(region) = session.locks.own(&session.index, object) {
-                let problem = format!(
-                    "{} belongs to locked region `{region}`; no flag adds a brush to a locked \
-                     region's own entities",
-                    session.describe(object)
-                );
-                session.problems.push(problem);
+                let object = session.describe(object);
+                let blocked = Blocked::IntoLockedRegion { object, region };
+                session.problems.push(blocked.to_string());
                 return Ok(None);
             }
             let view = &session.index.view;

@@ -9,6 +9,7 @@ use super::copies::Copier;
 use super::grid_test::grid_test;
 use super::rigid::{Parts, Verb, Work, expand, land};
 use super::{Seams, Session, exact_args, open, path_and_rest, reach, stacked};
+use crate::map::blocked::Blocked;
 use crate::map::exact::{ExactMotion, Point, Q};
 use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
@@ -119,11 +120,9 @@ pub(super) fn clone(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
 fn refuse_locked_regions(session: &mut Session<'_>, work: &[Work]) {
     for held in work {
         if let Some(region) = session.locks.own(&session.index, held.object) {
-            let problem = format!(
-                "cloning {} would copy locked region `{region}`; no flag copies a locked region",
-                session.describe(held.object)
-            );
-            session.problems.push(problem);
+            let object = session.describe(held.object);
+            let blocked = Blocked::CopiesLockedRegion { object, region };
+            session.problems.push(blocked.to_string());
         }
     }
 }
@@ -148,12 +147,9 @@ fn refuse_nested_links(session: &mut Session<'_>, work: &[Work]) {
                 .enclosing_groups(object)
                 .any(|outer| session.links.is_instance(outer));
             if nested {
-                let link = view.groups[inner].link_id.as_deref().unwrap_or_default();
-                problems.push(format!(
-                    "cloning {} would nest another instance of `link:{link}` in a linked group; \
-                     clone it in TrenchBroom",
-                    session.describe(held.object)
-                ));
+                let link = view.groups[inner].link_id.clone().unwrap_or_default();
+                let object = session.describe(held.object);
+                problems.push(Blocked::CopyNests { object, link }.to_string());
             } else if let Err(reason) = session.links.touch_instance(view.document, inner) {
                 problems.push(reason);
             }

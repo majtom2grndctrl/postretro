@@ -9,9 +9,10 @@ use std::collections::HashSet;
 use super::face::FaceReport;
 use super::linked::Links;
 use super::{Opening, entity_node, select};
+use crate::map::blocked::Blocked;
 use crate::map::document::NodeId;
 use crate::map::edit::Transaction;
-use crate::map::edit::lock::Locks;
+use crate::map::edit::lock::{Hit, Locks};
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
 use crate::map::meta::NOTE_CLASS;
@@ -208,10 +209,8 @@ pub(super) fn check_lock(
 ) {
     let descriptor = shell_word(index.descriptor(object)).into_owned();
     if let Some(region) = locks.own(index, object) {
-        problems.push(format!(
-            "{descriptor} belongs to locked region `{region}`; no flag edits a locked \
-             region's own entities or brushes"
-        ));
+        let object = descriptor;
+        problems.push(Blocked::LockedRegion { object, region }.to_string());
         return;
     }
     for hit in locks.object(index, object) {
@@ -220,11 +219,19 @@ pub(super) fn check_lock(
                 .notes
                 .push(format!("{descriptor}: changed inside {hit} (--force-lock)"));
         } else {
-            problems.push(format!(
-                "{descriptor} is in {hit}; pass --force-lock only when the author asks for it"
-            ));
+            problems.push(inside_lock(&descriptor, "is in", &hit));
         }
     }
+}
+
+/// The refusal of `object`, which `stands` in a locked region, as in "is in".
+pub(super) fn inside_lock(object: &str, stands: &str, hit: &Hit) -> String {
+    let blocked = Blocked::InsideLock {
+        object: object.to_string(),
+        stands: stands.to_string(),
+        hit: hit.to_string(),
+    };
+    blocked.to_string()
 }
 
 /// What a run says besides its changes.

@@ -654,10 +654,40 @@ fn nested_links_are_never_merged() {
         tb(1, &[("_tb_linked_group_id", "outer")]),
         tb(2, &[("_tb_group", "1"), ("_tb_linked_group_id", "inner")]),
         tb(3, &[("_tb_linked_group_id", "inner")]),
+        tb(4, &[("_tb_linked_group_id", "outer")]),
     ]);
     let result = merged(&text, true);
     assert_eq!(result.text, text);
-    assert_eq!(result.report.linked.irregular_brushes, 6);
+    assert_eq!(result.report.linked.irregular_brushes, 8);
+}
+
+/// TrenchBroom gives an inner group one link id in every copy of the outer,
+/// and gives every other group an id of its own.
+#[test]
+fn inner_groups_merge_with_the_link_or_group_they_follow() {
+    let tb = |number: usize, link: &str, parent: Option<&str>| {
+        let id = number.to_string();
+        let mut keys = vec![
+            ("classname", "func_group"),
+            ("_tb_type", "_tb_group"),
+            ("_tb_id", id.as_str()),
+            ("_tb_linked_group_id", link),
+        ];
+        keys.extend(parent.map(|parent| ("_tb_group", parent)));
+        entity(number, &keys, &pair(|point| point))
+    };
+    let text = map(&[
+        worldspawn(&[]),
+        tb(1, "outer", None),
+        tb(2, "inner", Some("1")),
+        tb(3, "outer", None),
+        tb(4, "inner", Some("3")),
+        tb(5, "hall", None),
+        tb(6, "shelf", Some("5")),
+    ]);
+    let result = merged(&text, true);
+    assert_eq!(result.report.linked.irregular_brushes, 0);
+    assert_eq!(result.report.brushes_after, 6);
 }
 
 #[test]

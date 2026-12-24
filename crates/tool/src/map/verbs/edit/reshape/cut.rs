@@ -18,6 +18,7 @@ use num_traits::{Signed, Zero};
 use super::cutter::{brush_cutter, brushes_of, link_of, remove_cutter, unselected};
 use super::exposed::{Exposed, carried, given};
 use super::{Held, copies, lines, made_off_grid, planed, push_once, sound, write};
+use crate::map::blocked::Blocked;
 use crate::map::document::NodeId;
 use crate::map::exact::{ExactMotion, Plane, Point, Q, Side, Solid};
 use crate::map::output::Output;
@@ -233,14 +234,12 @@ fn run(verb: Verb, args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
             Ok(found) => {
                 for (copy, motion) in found {
                     if brushes.contains(&copy) {
-                        let problem = format!(
-                            "the selection holds {} and its copy {} in another instance of `{}`; \
-                             select the brush in one instance, and the cut lands in each",
-                            session.describe(held.object),
-                            session.describe(copy.object),
-                            link_of(&session, held)
-                        );
-                        push_once(&mut session, problem);
+                        let blocked = Blocked::CutsBothCopies {
+                            object: session.describe(held.object),
+                            copy: session.describe(copy.object),
+                            link: link_of(&session, held),
+                        };
+                        push_once(&mut session, blocked.to_string());
                     } else if !work.iter().any(|(done, _)| *done == copy) {
                         work.push((copy, Some((held, motion))));
                     }

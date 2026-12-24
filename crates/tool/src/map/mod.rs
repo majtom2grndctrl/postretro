@@ -8,6 +8,7 @@
 
 use std::ffi::OsString;
 
+mod blocked;
 mod dialect;
 mod document;
 #[cfg(test)]
@@ -29,6 +30,9 @@ mod lost_write;
 mod lost_write_tests;
 pub(crate) mod merge;
 mod meta;
+mod nesting;
+#[cfg(test)]
+mod nesting_tests;
 mod output;
 mod query;
 mod save;

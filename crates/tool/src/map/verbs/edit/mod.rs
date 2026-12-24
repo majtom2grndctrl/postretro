@@ -39,6 +39,8 @@ mod linked_exact;
 mod linked_facing;
 #[cfg(test)]
 mod linked_facing_tests;
+#[cfg(test)]
+mod linked_inner_tests;
 mod linked_keys;
 mod linked_sync;
 #[cfg(test)]

@@ -12,6 +12,7 @@ use std::path::Path;
 use super::session::Session;
 use super::written::written_objects;
 use super::{Seams, light, new_face_report, refs, refused};
+use crate::map::blocked::Blocked;
 use crate::map::document::NodeId;
 use crate::map::edit::{report, uv};
 use crate::map::editor;
@@ -198,9 +199,9 @@ impl Session<'_> {
                 continue;
             }
             if self.locks.names_locked(&self.index, name) {
-                self.problems.push(format!(
-                    "a map_region cannot take the name `{name}`: that names a locked region"
-                ));
+                let name = name.to_string();
+                self.problems
+                    .push(Blocked::TakesLockedName { name }.to_string());
             }
         }
     }

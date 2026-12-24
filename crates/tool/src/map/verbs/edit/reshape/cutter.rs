@@ -5,6 +5,7 @@
 
 use super::cut::{Blade, Tool, Work, axial_rank};
 use super::{Held, copies, planed, push_once, sound};
+use crate::map::blocked::Blocked;
 use crate::map::exact::face_points;
 use crate::map::verbs::edit::Session;
 use crate::map::verbs::edit::remove::outermost;
@@ -72,12 +73,12 @@ pub(super) fn unselected(session: &mut Session<'_>, cutter: &Cutter, work: &[Wor
             "the --cutter {} is also selected; a cutter cuts the selection and goes",
             session.describe(cutter.held.object)
         ),
-        _ => format!(
-            "the --cutter {} is also selected: {} is its copy in another instance of `{}`",
-            session.describe(cutter.held.object),
-            session.describe(held.object),
-            link_of(session, cutter.held)
-        ),
+        _ => Blocked::CutterIsCopy {
+            cutter: session.describe(cutter.held.object),
+            copy: session.describe(held.object),
+            link: link_of(session, cutter.held),
+        }
+        .to_string(),
     };
     session.problems.push(problem);
     false

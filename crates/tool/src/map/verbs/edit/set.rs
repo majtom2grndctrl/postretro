@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 use super::linked::{Counterpart, Place};
 use super::linked_keys::{Differed, in_frame, protected_keys};
 use super::{Notes, Opening, Seams, Session, entity_node, open, path_and_rest};
+use crate::map::blocked::Blocked;
 use crate::map::document::{Document, Entity};
 use crate::map::edit::Transaction;
 use crate::map::edit::decimal::Decimal;
@@ -460,9 +461,12 @@ fn mirror(
             let wanted = match carried(&result.properties, key) {
                 Ok(wanted) => wanted,
                 Err(reason) => {
-                    session
-                        .problems
-                        .push(format!("{name}: in `link:{link}`: {reason}"));
+                    let blocked = Blocked::UnknownFacing {
+                        object: name.clone(),
+                        link: link.clone(),
+                        reason,
+                    };
+                    session.problems.push(blocked.to_string());
                     continue;
                 }
             };

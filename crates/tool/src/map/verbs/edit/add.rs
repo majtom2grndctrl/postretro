@@ -7,8 +7,10 @@
 
 use glam::DVec3;
 
+use super::session::inside_lock;
 use super::set::{assignment, owned, suggest, unwritable};
 use super::{Opening, Seams, Session, open, path_and_rest};
+use crate::map::blocked::Blocked;
 use crate::map::document::{Brush, NodeId};
 use crate::map::edit::facing::{self, carried_origin};
 use crate::map::edit::ops::typed_vector;
@@ -268,9 +270,7 @@ fn place_point(session: &mut Session<'_>, new: &str, origin: DVec3) {
                 .notes
                 .push(format!("{new}: added inside {hit} (--force-lock)"));
         } else {
-            session.problems.push(format!(
-                "{new} would be in {hit}; pass --force-lock only when the author asks for it"
-            ));
+            session.problems.push(inside_lock(new, "would be in", &hit));
         }
     }
 }
@@ -301,27 +301,19 @@ fn mirror(
         if let Some(brush) = place
             && !same_instance
         {
-            let link = &session.links.links[brush.link].id;
-            let object = session.brush_object(entity, held);
-            let problem = format!(
-                "{} sits in linked group `link:{link}`; its brushes go only --into a group of the \
-                 same instance, so every instance can take its own",
-                session.describe(object)
-            );
-            session.problems.push(problem);
+            let link = session.links.links[brush.link].id.clone();
+            let object = session.describe(session.brush_object(entity, held));
+            let blocked = Blocked::LeavesInstance { object, link };
+            session.problems.push(blocked.to_string());
             return;
         }
         if place.is_none()
             && let Some(group) = into_place
         {
-            let link = &session.links.links[group.link].id;
-            let object = session.brush_object(entity, held);
-            let problem = format!(
-                "{} sits outside linked group `link:{link}`, so the other instances have no \
-                 copy of it to take; add it in TrenchBroom",
-                session.describe(object)
-            );
-            session.problems.push(problem);
+            let link = session.links.links[group.link].id.clone();
+            let object = session.describe(session.brush_object(entity, held));
+            let blocked = Blocked::EntersInstance { object, link };
+            session.problems.push(blocked.to_string());
             return;
         }
         brush_places.push((place, held));
@@ -351,10 +343,12 @@ fn mirror(
         let mut copy = properties.to_vec();
         if let Some(origin) = origin {
             let Some(carried) = carried_origin(&counterpart.motion, classname, origin) else {
-                session.problems.push(format!(
-                    "{new}: class `{classname}` is not in the engine FGD, so where TrenchBroom \
-                     puts it in a turned instance of `link:{link}` is unknown"
-                ));
+                let blocked = Blocked::UnknownPlace {
+                    object: new,
+                    classname: classname.clone(),
+                    link: link.clone(),
+                };
+                session.problems.push(blocked.to_string());
                 continue;
             };
             if let Some(held) = copy.iter_mut().find(|(name, _)| name == "origin") {
@@ -369,9 +363,12 @@ fn mirror(
                 None => copy.push((key, value)),
             },
             Err(reason) => {
-                session
-                    .problems
-                    .push(format!("{new}: in `link:{link}`: {reason}"));
+                let blocked = Blocked::UnknownFacing {
+                    object: new,
+                    link: link.clone(),
+                    reason,
+                };
+                session.problems.push(blocked.to_string());
                 continue;
             }
         }

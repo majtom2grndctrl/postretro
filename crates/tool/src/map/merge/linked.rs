@@ -13,6 +13,12 @@ use crate::map::scope::LinkSet;
 /// Slack on a transformed unit normal, per component.
 const NORMAL_EPSILON: f64 = 1e-6;
 
+/// Slack on a face's stated point, per component. TrenchBroom moves the three
+/// points a face states and snaps each by up to 0.001; the slack is twice
+/// that, since turns add up. Points close together make the plane they state
+/// drift far past the slack on a plane.
+const STATED_EPSILON: f64 = 0.002;
+
 /// For one instance: per member entity, per brush, the face of this
 /// instance that is each face of the first instance's brush, in that
 /// brush's face order.
@@ -28,7 +34,7 @@ pub(crate) struct Match {
 /// The proof for every instance of `set`, or `None` unless each instance is
 /// the first one under a rotation or mirror plus a translation: entity for
 /// entity and brush for brush in file order, every face on the moved plane
-/// of a face with the same texture.
+/// or the moved points of a face with the same texture.
 ///
 /// Merging the same brushes at the same faces in every instance then keeps
 /// the instances copies of each other, which is what TrenchBroom needs to
@@ -113,6 +119,8 @@ struct Instance<'a> {
 
 struct BrushFaces<'a> {
     planes: Vec<Plane>,
+    /// The three points each face line states.
+    stated: Vec<[DVec3; 3]>,
     textures: Vec<&'a str>,
 }
 
@@ -153,6 +161,7 @@ impl<'a> BrushFaces<'a> {
                 .iter()
                 .map(|face| Plane::from_points(&face.points))
                 .collect::<Option<_>>()?,
+            stated: brush.faces.iter().map(|face| face.points).collect(),
             textures: brush
                 .faces
                 .iter()
@@ -259,13 +268,49 @@ impl Motion {
         })
     }
 
-    /// Whether `plane` of the copy lands on `expected` of the reference.
-    fn carries(&self, plane: &Plane, expected: &Plane) -> bool {
+    /// Whether face `from` of `copy` lands on face `to` of `reference`, with
+    /// its texture: plane on plane, or the points it states on those the
+    /// other states.
+    fn carries(&self, copy: &BrushFaces, from: usize, reference: &BrushFaces, to: usize) -> bool {
+        copy.textures[from] == reference.textures[to]
+            && (self.carries_plane(&copy.planes[from], &reference.planes[to])
+                || self.carries_stated(copy, from, reference, to))
+    }
+
+    fn carries_plane(&self, plane: &Plane, expected: &Plane) -> bool {
         let normal = self.rotation * plane.normal;
         // A plane's distance grows by `normal · translation`.
         let distance = plane.distance + expected.normal.dot(self.translation);
         (normal - expected.normal).abs().max_element() <= NORMAL_EPSILON
             && (distance - expected.distance).abs() <= ON_PLANE_EPSILON
+    }
+
+    /// In any order: a mirror restates a face's points to keep it facing out.
+    fn carries_stated(
+        &self,
+        copy: &BrushFaces,
+        from: usize,
+        reference: &BrushFaces,
+        to: usize,
+    ) -> bool {
+        const ORDERS: [[usize; 3]; 6] = [
+            [0, 1, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [0, 2, 1],
+            [2, 1, 0],
+            [1, 0, 2],
+        ];
+        let normal = self.rotation * copy.planes[from].normal;
+        let moved = copy.stated[from].map(|point| self.point(point));
+        let expected = &reference.stated[to];
+        normal.dot(reference.planes[to].normal) > 0.0
+            && ORDERS.iter().any(|order| {
+                (0..3).all(|at| {
+                    let gap = moved[order[at]] - expected[at];
+                    gap.abs().max_element() <= STATED_EPSILON
+                })
+            })
     }
 
     /// The face correspondence under this motion, or `None` when some face
@@ -276,9 +321,7 @@ impl Motion {
             (0..expected.planes.len())
                 .map(|face| {
                     let found = (0..brush.planes.len()).find(|&candidate| {
-                        !taken[candidate]
-                            && brush.textures[candidate] == expected.textures[face]
-                            && self.carries(&brush.planes[candidate], &expected.planes[face])
+                        !taken[candidate] && self.carries(brush, candidate, expected, face)
                     })?;
                     taken[found] = true;
                     Some(found)
@@ -312,8 +355,7 @@ impl Motion {
                 && order.iter().enumerate().all(|(face, &found)| {
                     found < taken.len()
                         && !std::mem::replace(&mut taken[found], true)
-                        && brush.textures[found] == expected.textures[face]
-                        && self.carries(&brush.planes[found], &expected.planes[face])
+                        && self.carries(brush, found, expected, face)
                 })
         };
         reference.brushes.len() == copy.brushes.len()

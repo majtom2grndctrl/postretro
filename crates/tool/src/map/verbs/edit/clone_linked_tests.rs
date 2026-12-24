@@ -91,25 +91,26 @@ fn clone_lands_beside_a_30_degree_instance() {
 
 #[test]
 fn clone_refuses_to_nest_a_link() {
-    let nested = |id: &str, parent: &str| {
-        entity(
-            9,
-            &[
-                ("classname", "func_group"),
-                ("_tb_type", "_tb_group"),
-                ("_tb_name", "shelf"),
-                ("_tb_id", id),
-                ("_tb_linked_group_id", "shelf"),
-                ("_tb_group", parent),
-            ],
-            &[plain([256.0; 3], [272.0; 3])],
-        )
+    let shelf = |id: &str, parent: Option<&str>| {
+        let mut keys = vec![
+            ("classname", "func_group"),
+            ("_tb_type", "_tb_group"),
+            ("_tb_name", "shelf"),
+            ("_tb_id", id),
+            ("_tb_linked_group_id", "shelf"),
+        ];
+        keys.extend(parent.map(|parent| ("_tb_group", parent)));
+        entity(9, &keys, &[plain([256.0; 3], [272.0; 3])])
     };
     let text = rooms(
         &block(),
         &[],
         &[mirror()],
-        &[nested("8", "1"), nested("9", "2")],
+        &[
+            shelf("8", Some("1")),
+            shelf("9", Some("2")),
+            shelf("10", None),
+        ],
     );
     let bench = Bench::new(&text);
     for source in ["group#1", "group#8"] {

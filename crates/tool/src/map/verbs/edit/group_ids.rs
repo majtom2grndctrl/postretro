@@ -2,7 +2,8 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
 use super::copies::{Kind, Member};
 use crate::map::document::{Document, NodeId};
@@ -15,8 +16,8 @@ pub(super) struct GroupIds {
     /// The highest id in the map: one a group or layer holds, or one a
     /// member names though nothing holds it, which a new group would adopt.
     highest: u64,
-    /// Every link id in the map.
-    links: HashSet<String>,
+    /// How many groups hold each link id, copies made so far included.
+    links: HashMap<String, usize>,
     /// What minted link ids derive from: the map's text.
     seed: blake3::Hash,
     minted: u64,
@@ -37,7 +38,14 @@ impl GroupIds {
                 .filter_map(parse_id)
                 .max()
                 .unwrap_or(0),
-            links: values(LINK_KEY).map(str::to_string).collect(),
+            // A blank id links nothing.
+            links: values(LINK_KEY).filter(|id| !id.is_empty()).fold(
+                HashMap::new(),
+                |mut links, id| {
+                    *links.entry(id.to_string()).or_default() += 1;
+                    links
+                },
+            ),
             seed: blake3::hash(text.as_bytes()),
             minted: 0,
         }
@@ -63,7 +71,7 @@ impl GroupIds {
         Ok(())
     }
 
-    /// A link id no group holds, in TrenchBroom's form: a version 4 UUID.
+    /// A link id the map has never held, in TrenchBroom's form: a version 4 UUID.
     /// It derives from the map, so a dry run gives the ids the run writes.
     pub(super) fn link(&mut self) -> String {
         loop {
@@ -83,9 +91,20 @@ impl GroupIds {
                 &hex[20..],
             ]
             .join("-");
-            if self.links.insert(text.clone()) {
+            if let Entry::Vacant(free) = self.links.entry(text.clone()) {
+                free.insert(0);
                 return text;
             }
         }
+    }
+
+    /// Whether more than one group holds link id `id`.
+    pub(super) fn shared(&self, id: &str) -> bool {
+        self.links.get(id).is_some_and(|&holders| holders > 1)
+    }
+
+    /// Count one more group that holds link id `id`.
+    pub(super) fn hold(&mut self, id: &str) {
+        *self.links.entry(id.to_string()).or_default() += 1;
     }
 }

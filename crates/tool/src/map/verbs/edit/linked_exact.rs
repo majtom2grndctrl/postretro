@@ -12,6 +12,7 @@ use num_integer::Integer;
 use num_traits::Zero;
 
 use super::linked::{Links, Place};
+use crate::map::blocked::Blocked;
 use crate::map::document::{Document, Entity, Face, Surface};
 use crate::map::edit::transform::centres;
 use crate::map::edit::uv;
@@ -47,20 +48,13 @@ impl Links {
             .into_iter()
             .map(|copy| {
                 let turning = ExactMotion::turning(&copy.motion.rotation).ok_or_else(|| {
-                    format!(
-                        "an instance of `link:{}` is turned against the selected one by no \
-                         quarter turn or mirror along the axes, and no exact geometry carries \
-                         there; make this edit in TrenchBroom",
-                        link.id
-                    )
+                    let link = link.id.clone();
+                    Blocked::OffAxes { link }.to_string()
                 })?;
                 let to = &link.instances[copy.instance].members;
                 let motion = solved(document, from, to, turning).ok_or_else(|| {
-                    format!(
-                        "no exact motion carries the selected instance of `link:{}` onto every \
-                         other; its copies are not exact, so make this edit in TrenchBroom",
-                        link.id
-                    )
+                    let link = link.id.clone();
+                    Blocked::InexactLink { link }.to_string()
                 })?;
                 Ok(Copy {
                     instance: copy.instance,

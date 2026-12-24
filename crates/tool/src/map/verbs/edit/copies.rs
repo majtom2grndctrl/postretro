@@ -39,6 +39,10 @@ pub(super) struct Copier {
     /// made in between lands in a group copied then.
     members: HashMap<usize, Rc<[Member]>>,
     ids: GroupIds,
+    /// The link id of each group copied inside a linked instance, by copy
+    /// number, link and child position: every instance's copy takes the
+    /// same, so it follows that link.
+    inner_links: HashMap<(u32, usize, usize), String>,
     /// What each node added is a copy of.
     pub(super) copies: HashMap<NodeId, Copied>,
     /// The copy of each selected object and of its linked copies, in the
@@ -108,6 +112,7 @@ impl Copier {
             next_tails: HashMap::new(),
             members: HashMap::new(),
             ids: GroupIds::of(&session.run.doc, &session.opening.opened.text),
+            inner_links: HashMap::new(),
             copies: HashMap::new(),
             outermost: Vec::new(),
             brushes: Vec::new(),
@@ -280,12 +285,8 @@ impl Copier {
             new_ids.insert(member.id, copy.id);
             if member.kind == Kind::Group {
                 copy.set_property(ID_KEY, &numbers[&member.id].to_string());
-                let kept = source
-                    .property(LINK_KEY)
-                    .is_some_and(|id| session.links.links.iter().any(|link| link.id == id));
-                if !kept {
-                    copy.set_property(LINK_KEY, &self.ids.link());
-                }
+                let link = self.link_id(session, number, group, member.id, &source);
+                copy.set_property(LINK_KEY, &link);
             } else if number == 1 {
                 warn_of_names(session, &source);
             }
@@ -335,6 +336,38 @@ impl Copier {
         self.outermost.push(new_ids[&root]);
         self.insert(session, container, block);
         Ok(())
+    }
+
+    /// The link id copy `number` of `source`, the group `node` of `group`,
+    /// takes. Inside a linked instance it is one the copy in each other
+    /// instance takes too; elsewhere an id that links its source is kept.
+    fn link_id(
+        &mut self,
+        session: &Session<'_>,
+        number: u32,
+        group: usize,
+        node: NodeId,
+        source: &Entity,
+    ) -> String {
+        let place = match self.read.get(&node) {
+            Some(&ObjectId::Group(copied)) => {
+                session
+                    .links
+                    .place_around(&session.index.view, group, copied)
+            }
+            _ => None,
+        };
+        let id = match (place, source.property(LINK_KEY)) {
+            (Some(place), _) => self
+                .inner_links
+                .entry((number, place.link, place.position))
+                .or_insert_with(|| self.ids.link())
+                .clone(),
+            (None, Some(id)) if self.ids.shared(id) => id.to_string(),
+            _ => self.ids.link(),
+        };
+        self.ids.hold(&id);
+        id
     }
 
     /// The entities of group `group`, its own among them, in file order.

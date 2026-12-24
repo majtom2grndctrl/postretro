@@ -10,13 +10,15 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use glam::DVec3;
 
+use crate::map::blocked::Blocked;
 use crate::map::document::{Document, Entity};
 use crate::map::edit::facing::{self, carried_origin};
 use crate::map::edit::ops::parse_vector;
 use crate::map::merge::linked::{FaceOrder, Motion, match_instances_where};
+use crate::map::nesting::{self, Held};
 use crate::map::scope::LinkSet;
 use crate::map::view::containers::GROUP_CLASS;
-use crate::map::view::{ObjectId, View};
+use crate::map::view::{Container, ObjectId, View};
 
 /// Slack on an origin carried from one instance to another.
 const ORIGIN_EPSILON: f64 = 0.01;
@@ -89,22 +91,28 @@ pub(super) struct Links {
 
 impl Links {
     pub(super) fn of(view: &View<'_>) -> Self {
+        // An inner group that follows an outer link is a member like any
+        // other; TrenchBroom also writes an id on every group that links
+        // nothing.
+        let held: Vec<Held> = view
+            .groups
+            .iter()
+            .map(|group| Held {
+                link: group.link_id.as_deref(),
+                parent: match group.parent {
+                    Container::Group(parent) => Some(parent),
+                    Container::Layer(_) => None,
+                },
+            })
+            .collect();
+        let linked = nesting::links(&held);
         let mut by_id: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
-        for (group, held) in view.groups.iter().enumerate() {
-            if let Some(id) = held.link_id.as_deref() {
+        for (group, held) in held.iter().enumerate() {
+            if let Some(id) = held.link.filter(|id| linked.contains(id)) {
                 by_id.entry(id).or_default().push(group);
             }
         }
-        // TrenchBroom 2026.2 writes a link id of its own on every group; an
-        // id only one group holds links nothing.
-        by_id.retain(|_, roots| roots.len() > 1);
-        let linked: BTreeSet<&str> = by_id.keys().copied().collect();
-        let has_link = |group: usize| {
-            view.groups[group]
-                .link_id
-                .as_deref()
-                .is_some_and(|id| linked.contains(id))
-        };
+        let has_link = |group: usize| held[group].link.is_some_and(|id| linked.contains(id));
         let mut links = Vec::new();
         let mut places = HashMap::new();
         for (id, roots) in by_id {
@@ -175,6 +183,32 @@ impl Links {
     /// Where document entity `entity` sits, when inside an instance.
     pub(super) fn place(&self, entity: usize) -> Option<Place> {
         self.places.get(&entity).map(|&(place, _)| place)
+    }
+
+    /// Where group `inner` sits in the innermost linked instance around
+    /// group `group`, which holds `inner` or is it (view indices).
+    pub(super) fn place_around(
+        &self,
+        view: &View<'_>,
+        group: usize,
+        inner: usize,
+    ) -> Option<Place> {
+        let source = view.groups[inner].source;
+        view.enclosing_groups(ObjectId::Group(group))
+            .find_map(|around| {
+                self.links.iter().enumerate().find_map(|(link, held)| {
+                    let instance = held.instances.iter().position(|i| i.group == around)?;
+                    let position = held.instances[instance]
+                        .members
+                        .binary_search(&source)
+                        .ok()?;
+                    Some(Place {
+                        link,
+                        instance,
+                        position,
+                    })
+                })
+            })
     }
 
     /// Whether `group` (view index) is a whole instance.
@@ -297,12 +331,7 @@ impl Links {
                     .iter()
                     .position(|held| &held.id == id)
                     .is_none_or(|again| now.proof(after, again).is_ok());
-                (!proved).then(|| {
-                    format!(
-                        "the edit would leave the instances of `link:{id}` no longer copies of \
-                         each other; TrenchBroom would unlink them"
-                    )
-                })
+                (!proved).then(|| Blocked::PartsLink { link: id.clone() }.to_string())
             })
             .collect()
     }
@@ -310,10 +339,8 @@ impl Links {
 
 fn prove(document: &Document, link: &Link) -> Result<Proof, String> {
     if link.nested {
-        return Err(format!(
-            "linked group `link:{}` nests in another link or holds one; edit it in TrenchBroom",
-            link.id
-        ));
+        let link = link.id.clone();
+        return Err(Blocked::NestedLink { link }.to_string());
     }
     let set = LinkSet {
         link_id: link.id.clone(),
@@ -350,11 +377,8 @@ fn prove(document: &Document, link: &Link) -> Result<Proof, String> {
             orders: matches.into_iter().map(|found| found.order).collect(),
         })
         .ok_or_else(|| {
-            format!(
-                "the instances of `link:{}` are not proved copies of each other, so an edit \
-                 cannot reach each one alike; edit them in TrenchBroom",
-                link.id
-            )
+            let link = link.id.clone();
+            Blocked::UnprovedLink { link }.to_string()
         })
 }
 

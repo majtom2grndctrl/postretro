@@ -26,8 +26,9 @@ Every symbol Decisions and Path cite was re-read at this commit. No Decision res
 
 **Clarifications that keep a Decision's meaning**
 - The forgotten-key warning names "a grouped switch" → it covers a grouped `trigger_volume` too. The key works on both, and the mistake is as silent there.
-- "Unnamed reactions with the same body are one reaction" holds within a language. TypeScript and Luau name one body differently, as Path says, so a plate bound to both languages' copies runs both. P6 asks only that each one's trigger runs its own.
+- "Unnamed reactions with the same body are one reaction" holds within a language. TypeScript and Luau name one body differently, which Luau's rounding slip did by accident and a prefix now does on purpose, so a plate bound to both languages' copies runs both. P6 asks only that each one's trigger runs its own.
 - The map tool "judges references by the same rule" → it looks up every reference before and after an edit, so a change through `move`, `put`, `group` or `add` is seen as well as a lost name. Renames and removals refuse, as Acceptance states; other edits warn. A tag renamed on the only target of a scoped switch refuses, since the build would fail.
+- "Runs once" is per firing. A state crossing or an NPC event runs every entry of its `fire` list, as before, so a list that repeats one handle runs it once per entry. The scripting reference says so.
 - A group whose editor id is missing or repeated has no members today, with a warning → its contents count as ungrouped.
 
 ## Delegated answers
@@ -81,11 +82,11 @@ Rows are numbered in the brief's order within each heading. "Map to play" means 
 | 1 round trips, refusals, old versions | format tests; loader tests for the checks that cross sections | pass: section tests in `postretro-level-format`, `load_prl_rejects_a_mover_with_a_malformed_path` |
 | 2 no editor ids in the level | whole-file search for distinctive ids planted in the map; query test for `tags` | pass: `a_compiled_level_holds_no_editor_id_link_id_or_prefab_version` |
 | 3 the digest sees one node | digest test in `runtime_movers.rs` | pass: `level_content_digest_changes_for_prediction_inputs` |
-| 4 rename and remove in one of two copies | map tool tests beside `refs_guard_rename_and_tag_drop` | achievable |
-| 5 `clone` warnings | map tool tests beside `clone_of_a_named_region_joins_it_and_warns` | achievable |
+| 4 rename and remove in one of two copies | map tool tests beside `refs_guard_rename_and_tag_drop` | not built: task 8 is on hold |
+| 5 `clone` warnings | map tool tests beside `clone_of_a_named_region_joins_it_and_warns` | not built: task 8 is on hold |
 | **Manual** | | |
-| 1 door group in TrenchBroom | owner, in-engine | manual |
-| 2 dart trap in TrenchBroom | owner, in-engine | manual |
+| 1 door group in TrenchBroom | owner, in-engine | outstanding |
+| 2 dart trap in TrenchBroom | owner, in-engine | outstanding |
 
 ## Tasks
 The integrating executor owns shared contracts, every cargo run, this file and all commits.
@@ -100,7 +101,15 @@ The integrating executor owns shared contracts, every cargo run, this file and a
 | 5 | `getMapGroups` at load: both queries, both languages, type definitions. Scripts 6, 7, 12, and the mod start part of 9. | integrating executor; the SDK half to a worker | 3 | done: 5 query tests in both languages, 3 on the registry side |
 | 6 | The build's side of it: groups in the light table, the lights-only version gone, both warnings, the passed-on output. Scripts 1–5, 8, 9, 14. | integrating executor | 4, 5 | done: 4 build-world tests, 11 map-to-play tests |
 | 7 | Docs and FGD help: `level_design.md`, `teleporters.md`, `level-seams.md`, `scripting-reference.md`, changelog. | worker | 6 | done: docs and FGD gates pass |
-| 8 | The map tool: references judged by the shared lookup, `clone` warnings, the light rule and its parity test, the agent guide. Level file 4, 5. | worker | 2, and E26 phases 1–3 on `main` | |
-| 9 | Preflight, the review loop, the full gate, results. | integrating executor | all | |
+| 8 | The map tool: references judged by the shared lookup, `clone` warnings, the light rule and its parity test, the agent guide. Level file 4, 5. | worker | 2, and E26 phases 1–3 on `main` | on hold: E26 phases 1–3 are not on `main` |
+| 9 | Preflight, the review loop, the full gate, results. | integrating executor | all | done for tasks 0–7: 111 test programs, 22,430 tests passed, none failed; every other preflight check passes |
 
 **If E26 phases 1–3 are not on `main` when tasks 0–7 are done:** hold task 8, report, and let the owner choose between waiting and landing the rest first. That branch splits the reference guard this task changes and adds the light rule it moves, so building against today's `main` would be done twice. Until task 8 lands, the tool still lets a rename break one of two copies; the build then warns or fails.
+
+## Review
+The panel ran eight read-only reviewers over tasks 0–7 and found no serious defect. A second round, one reviewer over the fixes, found two missing or toothless tests and some wording. All acted on except where noted.
+
+- **Behaviour fixed.** A path that reached another copy by way of an ungrouped waypoint did not warn. A path segment that is zero only at the level file's precision built, then failed to load. A corrupt list count could reserve memory before it was refused. Luau's reaction names lost low bits, so different reactions could share one. `getMapGroups(5)` was refused in TypeScript only. A mark that is no string rejected its reaction.
+- **Cost fixed.** A lookup searched every entity with the name; names are now indexed by group level.
+- **Also repaired.** `postretro-level-loader` did not build without its default features, partly from before this brief.
+- **Left as is.** Fog, emissive volumes and emitters read as empty while the map builds, as they did for `getMapEntities`. The scripting reference warns against choosing lights by them.

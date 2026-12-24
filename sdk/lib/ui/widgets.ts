@@ -1028,7 +1028,7 @@ export type SliderProps = {
   disabled?: boolean;
   visibleWhen?: Predicate;
   role?: WidgetRole;
-  /** The label's shadow. */
+  /** The shadow of the label and the value text. */
   textShadow?: TextShadowProp;
 } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
 

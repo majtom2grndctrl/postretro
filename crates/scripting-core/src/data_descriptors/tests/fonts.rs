@@ -333,6 +333,22 @@ fn drain_theme_skips_a_bad_font_weight_token_alone_in_both_runtimes() {
     capture.assert_logged(Level::Warn, "theme `fontWeights` must be a map of numbers");
 }
 
+#[test]
+fn drain_theme_registers_no_font_weight_from_a_list_in_both_runtimes() {
+    let capture = LogCapture::start();
+    let js = eval_js("({ theme: { fontWeights: [400] } })", |_, value| {
+        drain_theme_js(&Object::from_value(value).unwrap(), "test").unwrap()
+    });
+    capture.assert_logged_once(Level::Warn, "theme `fontWeights` must be a map");
+    capture.clear();
+    let lua = eval_lua("return { theme = { fontWeights = { 400 } } }", |value| {
+        drain_theme_lua(&lua_table(value, "manifest").unwrap(), "test").unwrap()
+    });
+    capture.assert_logged_once(Level::Warn, "theme `fontWeights` must be a map");
+    assert_eq!(js.font_weights, HashMap::new());
+    assert_eq!(lua.font_weights, HashMap::new());
+}
+
 fn raw_text_js(extra: &str) -> Result<TextWidget, DescriptorError> {
     let source = format!(
         r#"({{ kind: "text", content: "x", fontSize: 12, color: [1, 1, 1, 1], {extra} }})"#

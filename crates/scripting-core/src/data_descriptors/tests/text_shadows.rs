@@ -180,13 +180,14 @@ fn luau(js: &str) -> String {
 
 /// Every shadow literal that breaks a rule, with the field its error names.
 /// Numbers past a limit are the next representable one.
-const BAD_LITERALS: [(&str, &str); 28] = [
+const BAD_LITERALS: [(&str, &str); 29] = [
     ("{ outline: 1 }", "color"),
     ("{ color: undefined, blur: 1 }", "color"),
     ("{ color: [0, 0, 0] }", "color"),
     ("{ color: [0, 0, 0, 1, 1] }", "color"),
     ("{ color: [0, 0, 0, NaN] }", "color"),
     ("{ color: [0, 0, Infinity, 1] }", "color"),
+    ("{ color: [0, 0, undefined, 1] }", "color"),
     ("{ color: [0, 0, 1e300, 1] }", "color"),
     ("{ color: true }", "color"),
     ("{ color: { color: [0, 0, 0, 1] } }", "color"),
@@ -377,7 +378,7 @@ fn sdk_refuses_every_bad_shadow_literal_naming_the_field() {
             let error = error.expect_err(literal);
             // Without a color the object is a group, so no error can name a
             // field of the shadow it was meant to be.
-            let is_group = literal.starts_with("{ outline") || literal.contains("undefined");
+            let is_group = literal.starts_with("{ outline") || literal.contains("color: undefined");
             let field = if is_group { "" } else { field };
             let named = format!("defineTheme: textShadow.hud.alert.{field}");
             assert!(error.contains(&named), "{literal}: {error}");
@@ -390,6 +391,48 @@ fn sdk_refuses_every_bad_shadow_literal_naming_the_field() {
                     "{literal}: {error}"
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn sdk_theme_refuses_a_color_with_a_hole() {
+    for error in sdk_both(
+        "defineTheme({ textShadow: { default: { color: [0, , 0, 1] } } })",
+        "defineTheme({ textShadow = { default = { color = { 0, nil, 0, 1 } } } } :: any)",
+    ) {
+        let error = error.expect_err("the color has three channels");
+        assert!(
+            error.contains("defineTheme: textShadow.default.color"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn sdk_colors_reach_the_largest_f32_and_no_further() {
+    let max = f64::from(f32::MAX);
+    // Narrowing this to an f32 would round it back down to the limit.
+    let past = max.next_up();
+    let shadow = |channel: f64| format!("{{ color: [{channel:e}, 0, 0, 1] }}");
+    for built in sdk_theme(&format!("{{ default: {} }}", shadow(max))) {
+        let theme = built.expect("the theme builds");
+        assert_eq!(theme["default"]["color"][0], json!(max));
+    }
+    for error in sdk_theme(&format!("{{ default: {} }}", shadow(past))) {
+        let error = error.expect_err("the channel is past the limit");
+        assert!(error.contains("textShadow.default.color"), "{error}");
+    }
+    for (factory, built) in sdk_widgets(&shadow(max)) {
+        for widget in built {
+            let widget = widget.expect("the widget builds");
+            assert_eq!(widget["textShadow"]["color"][0], json!(max), "{factory}");
+        }
+    }
+    for (factory, built) in sdk_widgets(&shadow(past)) {
+        for error in built {
+            let error = error.expect_err("the channel is past the limit");
+            assert!(error.contains("textShadow.color"), "{factory}: {error}");
         }
     }
 }
@@ -594,6 +637,39 @@ fn a_raw_theme_whose_shadows_are_not_a_map_keeps_its_other_tokens() {
     }
 }
 
+#[test]
+fn a_raw_theme_that_lists_its_shadows_registers_none_of_them() {
+    for (runtime, drain) in DRAINS {
+        let capture = LogCapture::start();
+        let tokens = drain("[{ color: [0, 0, 0, 1] }]");
+        assert_eq!(tokens.text_shadows, HashMap::new(), "{runtime}");
+        assert_eq!(tokens.spacing.get("m"), Some(&8.0), "{runtime}");
+        capture.assert_logged_once(Level::Warn, "theme `textShadows` must be a map");
+    }
+}
+
+#[test]
+fn a_raw_luau_shadow_without_a_string_key_is_skipped_alone() {
+    let capture = LogCapture::start();
+    let theme = r#"return { theme = { textShadows = {
+        { color = { 0, 0, 0, 1 } },
+        [2.5] = { color = { 0, 0, 0, 1 } },
+        [true] = { color = { 0, 0, 0, 1 } },
+        alert = { color = { 0, 0, 0, 1 } },
+    } } }"#;
+    let tokens = eval_lua(theme, |value| {
+        drain_theme_lua(&lua_table(value, "manifest").unwrap(), "test").unwrap()
+    });
+    assert_eq!(
+        tokens.text_shadows,
+        HashMap::from([("alert".to_string(), color_only(BLACK))])
+    );
+    for key in ["1", "2.5", "a boolean"] {
+        capture.assert_logged_once(Level::Warn, &format!("got the key {key};"));
+    }
+    assert_eq!(capture.records().len(), 3);
+}
+
 /// The four widgets as raw data holding `shadow`, in JavaScript syntax.
 fn raw_widgets(shadow: &str) -> [String; 4] {
     [
@@ -755,4 +831,25 @@ fn presentation_widgets_refuse_an_empty_shadow_or_color_token() {
             assert!(error.contains(named), "{widget}: {error}");
         }
     }
+}
+
+// --- Docs -------------------------------------------------------------------
+
+#[test]
+fn the_reference_tells_authors_to_put_long_passages_on_a_filled_container() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/scripting-reference.md"
+    );
+    let docs = std::fs::read_to_string(path).expect("the scripting reference reads");
+    let (_, rest) = docs
+        .split_once("\n### Text shadows")
+        .expect("the reference has a text shadows section");
+    let section = rest.split("\n## ").next().unwrap();
+    let section = section.split("\n### ").next().unwrap();
+    let advised = section.split("\n- ").any(|bullet| {
+        let bullet = bullet.split_whitespace().collect::<Vec<_>>().join(" ");
+        bullet.contains("long passages") && bullet.contains("filled container")
+    });
+    assert!(advised, "no advice on long passages in:{section}");
 }

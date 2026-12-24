@@ -18,12 +18,18 @@ const { color, font, textShadow } = getDesignTokens(theme);
 
 const outlined: TextShadow = { color: [0, 0, 0, 1], outline: 1 };
 const choice: TextShadowProp = "none";
+// A theme's shadow is a widget's too, and so is a readonly one.
+const shared: TextShadow = alarm;
+const frozen = { color: [0, 0, 0, 1], offset: [0, 2] } as const;
 const widgets = [
   Text({ content: "OPEN SEATS 2" }),
   Text({ content: "LOW AMMO", textShadow: textShadow.hud.alert }),
   Text({ content: "NEW", textShadow: outlined }),
   Text({ content: "TINTED", textShadow: { color: color.panel.default, blur: 4 } }),
   Text({ content: "watermark", textShadow: choice }),
+  Text({ content: "ALARM", textShadow: alarm }),
+  Text({ content: "SHARED", textShadow: shared }),
+  Button({ id: "quit", label: "Quit", onPress: "quit", textShadow: frozen }),
   Button({ id: "play", label: "Play", onPress: "start", textShadow: textShadow.default }),
   Slider({ id: "health", label: "Health", bind: { local: "health" }, min: 0, max: 1, step: 0.1, textShadow: "none" }),
   Glyph({ command: "nav_confirm", textShadow: { color: [0, 0, 0, 1] } }),

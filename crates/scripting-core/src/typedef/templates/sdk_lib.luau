@@ -2142,8 +2142,8 @@ export type ButtonProps = { id: string, onPress: ReactionHandleRef | string, rep
 --- An interactive `button`. `id` is required. `onPress` accepts a `defineReaction` handle (its `.name` is read) or a bare reaction-name string, emitting the unchanged `onPress: string` wire form. Exactly one of `label` / `labelledBy` is required.
 declare function Button(props: ButtonProps): WidgetDescriptor
 
---- Props for `Slider`. `bind` is a `SliderBindProp` (numeric slot); required. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `disabled` makes it non-interactive.
 export type SliderValueDisplay = { min: number, max: number, suffix: string?, decimalPlaces: number? }
+--- Props for `Slider`. `bind` is a `SliderBindProp` (numeric slot); required. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `disabled` makes it non-interactive. `textShadow` covers the label and the value text.
 export type SliderProps = { id: string, bind: SliderBindProp, min: number, max: number, step: number, valueDisplay: SliderValueDisplay?, capturesNav: {string}?, focusNeighbors: FocusNeighborsProp?, disabled: boolean?, visibleWhen: Predicate?, role: WidgetRole?, textShadow: TextShadowProp? } & ({ label: LocalizedText } | { labelledBy: string })
 --- An interactive `slider`. Pressing or dragging the track with the left mouse button sets the value; list nav wires in `capturesNav` so keyboard and gamepad can step it too. Values land on `min` plus whole steps, or on `max`. A slider bound to a local cell displays it, but input cannot change it. Exactly one of `label` / `labelledBy` is required.
 declare function Slider(props: SliderProps): WidgetDescriptor

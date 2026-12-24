@@ -1,9 +1,10 @@
 // Checks for the values a widget prop holds: numbers, colors, theme tokens and
 // text shadows. Each names the factory and field in its error.
+// See: context/lib/ui.md §2
 
 import type { TokenCategory } from "./theme";
 import { __readTextShadow } from "./text_shadow";
-import { __isFontWeight, __unwrapThemeToken } from "./theme";
+import { __isFiniteF32, __isFontWeight, __unwrapThemeToken } from "./theme";
 
 export function requireFiniteNumber(value: unknown, field: string, factory: string): void {
   if (typeof value !== "number" || !Number.isFinite(value)) {
@@ -11,16 +12,14 @@ export function requireFiniteNumber(value: unknown, field: string, factory: stri
   }
 }
 
-const F32_MAX = 3.4028234663852886e38;
-
 export function requireFiniteF32Number(value: unknown, field: string, factory: string): void {
   requireFiniteNumber(value, field, factory);
-  if (Math.abs(value as number) > F32_MAX) {
+  if (!__isFiniteF32(value)) {
     throw new Error(`${factory}: \`${field}\` must be representable as a finite f32`);
   }
 }
 
-export function unwrapToken(
+function unwrapToken(
   value: unknown,
   category: TokenCategory,
   field: string,

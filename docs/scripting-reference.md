@@ -8124,7 +8124,8 @@ Text({ content: "NEW", fontWeight: 650 });
   cannot restyle a number written into a widget.
 - **`fontStyle`** — `"normal"` or `"italic"`. Absent means normal.
 
-Text with nothing behind it also draws a shadow. See *Text shadows* below.
+Text that is not inside a filled container also draws a shadow. See
+*Text shadows* below.
 
 If the family has no file for the weight and style asked for, the engine draws
 the nearest one it has and logs a warning. *Registering trees, theme, and fonts*
@@ -8362,11 +8363,11 @@ ratio; give both for an exact box. Sizes must be positive numbers.
 
 ### Text shadows (`textShadow`)
 
-Text with nothing behind it draws with a dark outline and a soft shadow, so it
-stays readable over any scene. You write nothing to get this. It applies to
-`Text`, to `Button`, `Slider` and `Glyph` labels, and to text in presentation
-templates, unless a container above the text in its own tree has a `fill`. Text
-on a fill draws plain.
+Text that is not inside a filled container draws with a dark outline and a soft
+shadow, so it stays readable over any scene. You write nothing to get this. It
+applies to `Text`, to `Button`, `Slider` and `Glyph` labels, and to text in
+presentation templates. A container counts as filled when it, or any container
+around it in the same tree, has a `fill`. Text inside one draws plain.
 
 `textShadow` changes the look for a whole theme or for one widget:
 
@@ -8382,7 +8383,7 @@ const theme = defineTheme({
 });
 const { color, textShadow } = getDesignTokens(theme);
 
-Text({ content: "OPEN SEATS 2" });                                  // nothing behind it: `default`
+Text({ content: "OPEN SEATS 2" });                                  // not in a filled container: `default`
 VStack({ fill: color.panel.default }, [Text({ content: "AMMO" })]); // on a fill: none
 Text({ content: "LOW AMMO", textShadow: textShadow.hud.alert });    // a token, on a fill or not
 Text({ content: "NEW", textShadow: { color: [0, 0, 0, 1], outline: 1 } }); // outline only

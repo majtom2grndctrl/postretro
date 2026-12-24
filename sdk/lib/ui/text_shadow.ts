@@ -1,8 +1,8 @@
 // The text shadow shape shared by `defineTheme` and the widget factories.
 // Mirrors `TextShadow` in `postretro-foundation`, limits included.
+// See: context/lib/ui.md §2
 
-import type { ThemeColorValue } from "./theme";
-import type { WidgetColor } from "./widgets";
+import type { ColorToken, ThemeColorValue } from "./theme";
 
 type TextShadowOf<Color> = {
   /** Tints the outline and the blurred shadow. Linear RGBA. */
@@ -20,8 +20,8 @@ type TextShadowOf<Color> = {
 /** A theme's text shadow. Lengths are logical px. */
 export type ThemeTextShadow = TextShadowOf<ThemeColorValue>;
 
-/** A widget's own text shadow. Lengths are logical px. */
-export type TextShadow = TextShadowOf<WidgetColor>;
+/** A widget's own text shadow, which may be a `ThemeTextShadow`. Lengths are logical px. */
+export type TextShadow = TextShadowOf<ThemeColorValue | ColorToken>;
 
 const FIELDS: readonly PropertyKey[] = ["color", "outline", "blur", "offset", "strength"];
 const MAX_OFFSET = 32;

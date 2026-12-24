@@ -160,7 +160,7 @@ pub struct SliderWidget {
     /// Optional a11y role override (M13 G2). See `TextWidget::role`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<Role>,
-    /// The label's shadow. See `TextWidget::text_shadow`.
+    /// The shadow of the label and the value text. See `TextWidget::text_shadow`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_shadow: Option<TextShadowValue>,
 }

@@ -80,11 +80,11 @@ someone holding the previous version's bundle takes.
   and its italics, or one variable font file. The family name you write is now
   the one that counts, where a font whose own name differed was skipped before.
   See "Font files" in `docs/scripting-reference.md`.
-- Text shadows. UI text with nothing behind it draws with a dark outline and a
-  soft shadow, so it reads over any scene. `textShadow` in a theme sets that
-  `default` and names others. The `textShadow` prop on `Text`, `Button`,
-  `Slider` and `Glyph` takes a token, a shadow of its own, or `"none"`. See
-  "Text shadows" in `docs/scripting-reference.md`.
+- Text shadows. UI text that is not inside a filled container draws with a dark
+  outline and a soft shadow, so it reads over any scene. `textShadow` in a theme
+  sets that `default` and names others. The `textShadow` prop on `Text`,
+  `Button`, `Slider` and `Glyph` takes a token, a shadow of its own, or
+  `"none"`. See "Text shadows" in `docs/scripting-reference.md`.
 - Friendly fire. `friendlyFire(from, to, { damage, knockback?, dispatch?,
   shots? })` rows and `friendlyFireDefaults` in `defineMod` decide what a hit
   between factions does, and whether its shot passes the body. The

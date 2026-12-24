@@ -50,13 +50,9 @@ pub(crate) fn text_shadow_tokens_from_lua(
     let mut tokens = RawTokens::new();
     for pair in shadows.pairs::<LuaValue, LuaValue>() {
         let (key, value) = pair.map_err(lua_err)?;
-        let token = match key {
-            LuaValue::String(name) => name.to_string_lossy(),
-            LuaValue::Integer(number) => number.to_string(),
-            LuaValue::Number(number) => number.to_string(),
-            other => format!("({})", other.type_name()),
-        };
-        tokens.push((token, conv::lua_to_json(value).map_err(lua_err)));
+        if let Some(token) = theme_token_name_from_lua(key, "textShadows") {
+            tokens.push((token, conv::lua_to_json(value).map_err(lua_err)));
+        }
     }
     Ok(text_shadow_tokens(tokens))
 }

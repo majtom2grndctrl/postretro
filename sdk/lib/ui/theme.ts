@@ -31,7 +31,11 @@ export type ThemeTokenTree<Leaf> = {
   readonly [key: string]: Leaf | ThemeTokenTree<Leaf>;
 };
 
-/** Nested shadows. An object with a `color` is a shadow, so no key here is `color`. */
+/**
+ * Nested shadows. An object with a `color` is a shadow, so no key here is `color`.
+ * `defineTheme` checks a shadow's field names when it builds the theme; this type
+ * lets a misspelled one through.
+ */
 export type ThemeTextShadowTree = {
   readonly [key: string]: ThemeTextShadow | ThemeTextShadowTree;
 } & { readonly color?: never };
@@ -168,6 +172,12 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
+const F32_MAX = 3.4028234663852886e38;
+
+export function __isFiniteF32(value: unknown): value is number {
+  return isFiniteNumber(value) && Math.abs(value) <= F32_MAX;
+}
+
 function validateColorLeaf(value: unknown, path: string): ThemeColorValue | undefined {
   if (!Array.isArray(value)) {
     return undefined;
@@ -214,11 +224,8 @@ function validateSpacingLeaf(value: unknown, path: string): number | undefined {
 }
 
 function validateTextShadowColor(value: unknown, name: string): ThemeColorValue {
-  if (
-    !Array.isArray(value) ||
-    value.length !== 4 ||
-    !value.every((channel) => isFiniteNumber(channel) && Number.isFinite(Math.fround(channel)))
-  ) {
+  // By index: `value.every` would skip a hole.
+  if (!Array.isArray(value) || value.length !== 4 || ![0, 1, 2, 3].every((i) => __isFiniteF32(value[i]))) {
     throw new Error(
       `${name} must be four finite numbers; an object with a \`color\` is a shadow, so no token or group may be named \`color\``,
     );

@@ -3889,7 +3889,7 @@ declare module "postretro/ui" {
     /** Multiplies the blurred shadow's darkness, 0 to 4. Omitted means 1. */
     readonly strength?: number;
   };
-  /** Nested text shadows. An object with a `color` is a shadow and one without is a group, so no token or group may be named `color`. */
+  /** Nested text shadows. An object with a `color` is a shadow and one without is a group, so no token or group may be named `color`. A shadow's field names are checked when `defineTheme` builds the theme, not by this type. */
   export type ThemeTextShadowTree = { readonly [key: string]: ThemeTextShadow | ThemeTextShadowTree } & { readonly color?: never };
   /** Nested singular token groups accepted by `defineTheme`. */
   export type ThemeDefinition = {
@@ -3943,8 +3943,8 @@ declare module "postretro/ui" {
 
   export type LocalizedText = string;
   export type WidgetColor = [number, number, number, number] | ColorToken;
-  /** A widget's own text shadow. The fields are those of `ThemeTextShadow`, and `color` also takes a color token. */
-  export type TextShadow = { readonly color: WidgetColor; readonly outline?: number; readonly blur?: number; readonly offset?: readonly [number, number]; readonly strength?: number };
+  /** A widget's own text shadow. The fields are those of `ThemeTextShadow`, and `color` also takes a color token, so a `ThemeTextShadow` fits here too. */
+  export type TextShadow = { readonly color: ThemeColorValue | ColorToken; readonly outline?: number; readonly blur?: number; readonly offset?: readonly [number, number]; readonly strength?: number };
   /** The shadow of a widget's text: a `textShadow` token from `getDesignTokens(theme)`, a shadow object, or `"none"`. Prefer a token: a theme cannot restyle an object. Omitted, text with no filled container above it draws the theme's `default` shadow, and text on a fill draws none. */
   export type TextShadowProp = TextShadowToken | TextShadow | "none";
   export type WidgetSpacing = number | SpacingToken;
@@ -4093,8 +4093,8 @@ declare module "postretro/ui" {
   export type ButtonProps = { id: string; onPress: ReactionHandleRef | string; repeatOnHold?: RepeatPolicyProp; focusNeighbors?: FocusNeighborsProp; selected?: Predicate; checked?: Predicate; bind?: Predicate; styleRanges?: StyleRangesProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole; valueText?: ValueTextCase[]; textShadow?: TextShadowProp } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
   /** Build an interactive button descriptor. Pure; activation is resolved by the app at runtime. */
   export function Button(props: ButtonProps): WidgetDescriptor;
-  /** Props for `Slider`. `bind` is writable numeric state, or a local cell to display. `min`, `max`, and `step` are finite numbers. Exactly one of `label` or `labelledBy` is required. */
   export type SliderValueDisplay = { min: number; max: number; suffix?: string; decimalPlaces?: number };
+  /** Props for `Slider`. `bind` is writable numeric state, or a local cell to display. `min`, `max`, and `step` are finite numbers. Exactly one of `label` or `labelledBy` is required. `textShadow` covers the label and the value text. */
   export type SliderProps = { id: string; bind: SliderBindProp; min: number; max: number; step: number; valueDisplay?: SliderValueDisplay; capturesNav?: string[]; focusNeighbors?: FocusNeighborsProp; disabled?: boolean; visibleWhen?: Predicate; role?: WidgetRole; textShadow?: TextShadowProp } & ({ label: LocalizedText; labelledBy?: never } | { labelledBy: string; label?: never });
   /** Build an interactive slider descriptor. Pressing or dragging the track with the left mouse button sets the value; list nav wires in `capturesNav` so keyboard and gamepad can step it too. Values land on `min` plus whole steps, or on `max`. A slider bound to a local cell displays it, but input cannot change it. */
   export function Slider(props: SliderProps): WidgetDescriptor;

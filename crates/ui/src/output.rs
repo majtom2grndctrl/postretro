@@ -147,8 +147,10 @@ pub struct UiUniform {
     pub _pad: [f32; 2],
 }
 
-/// Dark outline plus blurred shadow drawn behind a text line. Lengths are in
-/// device pixels. `color` tints both parts and is linear RGBA.
+/// Dark outline plus blurred shadow drawn behind a text line. Lengths are
+/// logical-reference px on a tree node, and device pixels once
+/// `shadow_in_device_px` has scaled them for a [`UiText`]. `color` tints both
+/// parts and is linear RGBA.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct UiTextShadow {
     pub color: [f32; 4],

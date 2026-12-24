@@ -25,7 +25,7 @@ The owner wants prefabs that hold working parts: a door with its switch, or a bu
 
 **Switches and triggers**
 - **`target_scope` = `group` on `switch` and `trigger_volume` keeps `target_tag` inside the group.** Tags are shared on purpose, so the key is stated per entity (owner, 2026-12-24) and the default stays. The author still addresses by tag, as `build_pipeline.md` §Custom FGD commits to; only the reach narrows. Absent or blank reaches the whole map, as today. Any other value fails the build, and so does the key with no `target_tag`.
-- **It reaches every target in the entity's own group, groups nested in it included, and nothing outside** (owner, 2026-12-24). The own group is the innermost one that holds the switch. Scripts look inside a group the same way. A target is a mover, trap, spawner or attack pool carrying the tag. One group may hold a double door, so fan-out stays.
+- **It reaches every target in the entity's own group, groups nested in it included, and nothing outside** (owner, 2026-12-24). The own group is the innermost one that holds the switch. A target is a mover, trap, spawner or attack pool carrying the tag. One group may hold a double door, so fan-out stays.
 - **With no target there, the build fails** and names the switch, the tag and the group. An unmatched `target_tag` is silent today; here the author stated a fact the map contradicts, and an agent cannot see a dead switch.
 - **On an ungrouped entity it warns and reaches the whole map.** A prefab file opened alone has no group around its contents and must still build.
 - **A grouped switch with no `target_scope` warns when its tag reaches targets both in a group around it and in a copy of that group** (owner, 2026-12-24). That is the forgotten key, and it is silent today. An author who means the wide reach moves the switch out of the group.
@@ -38,10 +38,10 @@ The owner wants prefabs that hold working parts: a door with its switch, or a bu
 - **The build and the level give a script the same answer.** The build runs the level script to learn which baked lights will animate. A different answer there would leave a copy's lamp dark.
 
 **Placement**
-- **The level file records the group tree, each group's name, and which group each entity is in, with no link id or editor id.** Switches and scripts both read it. `build_pipeline.md` §Source-format neutrality has groups "flattened into the world or dropped"; here they become the engine's own assembly, which Epic 22 set out to add. The name goes along because scripts now read it, as they read a tag. An assembly is an index on entities, never an entity itself. This overturns "assemblies are compile-time only" (`done/E22--group-recognition`) and the hub's "compile-time unit": scripts and scoped tags both need the tree once the level is loaded.
+- **The level file records the group tree, each group's name, and which group each entity is in, with no link id or editor id.** `build_pipeline.md` §Source-format neutrality has groups "flattened into the world or dropped"; here they become the engine's own assembly, which Epic 22 set out to add. An assembly is an index on entities, never an entity itself. This overturns "assemblies are compile-time only" (`done/E22--group-recognition`) and the hub's "compile-time unit": scripts and scoped tags both need the tree once the level is loaded.
 - **The compiler settles names; a scoped tag is matched at run time inside its group.** A tag stays late bound, scoped or not, as today.
-- **Each mover carries its own ordered nodes**, and the map-wide waypoint table goes. The loader, mover spawn, nav bake and light gate each walk names again today; one resolved path replaces them all. Older versions of the mover and trigger sections leave the decoder, and maps are recompiled.
-- **The map tool judges references by the same rule.** Its rename guard counts a name as kept while any entity carries it, so renaming a waypoint in one of two door copies passes and breaks that copy. It refuses instead, and `--with-refs` rewrites only references that reached the renamed entity. `clone` stops warning that a copied name reaches every copy where it no longer does.
+- **Each mover carries its own ordered nodes**, and the map-wide waypoint table goes. Older versions of the mover and trigger sections leave the decoder, and maps are recompiled.
+- **The map tool judges references by the same rule.** Renaming a waypoint in one of two door copies refuses, where today it passes and breaks that copy; `--with-refs` rewrites only references that reached the renamed entity. `clone` stops warning that a copied name reaches every copy where it no longer does.
 
 **Not doing**
 - Narrowing a reaction that names a tag itself, or a mod-wide `defineTriggerEvent`. Both are tag rules by design; a script that wants one copy uses members.
@@ -95,6 +95,7 @@ export function setupLevel() {
 ### Automated
 **Copies stand alone**
 - [ ] The door above, copied to three groups, builds as plain groups and as linked copies. Each door travels its own nodes and each light rides its own door.
+- [ ] With one of three door copies turned a quarter, the navigation bake and the mover light check pose each door along its own nodes (P3).
 - [ ] Pressing one copy's switch moves that copy's door alone. A `trigger_volume` with the key does the same on touch and on use. With the key absent, and with it blank, every door moves.
 - [ ] On a host with a client, the client's press moves the same one door on both.
 - [ ] `goToPathNode("open")` on one copy's handle, and a scoped `go_to_path_node` command, each move that copy alone.
@@ -104,6 +105,7 @@ export function setupLevel() {
 - [ ] A mover beside its waypoints' nested group binds to them, in each of two copies.
 - [ ] A door group inside a room group that has its own `open`: the door takes its own, the room's lift takes the room's.
 - [ ] A grouped waypoint whose `next` is ungrouped binds, with no warning.
+- [ ] An ungrouped lift's `path` names a waypoint only one of two groups holds, and that waypoint's `next` is `open`, which both hold: it takes the one in its own group, with no warning.
 - [ ] Every dev map builds each mover's path from the same waypoints as a map-wide lookup gives.
 - [ ] Two teleporter pairs in two groups with the same names each stay in their group. So do two seamless teleporters' landmarks and a ghost link's landmark. A teleporter in one room group whose destination is in another binds, with no warning.
 - [ ] The same door in two layers with no group fails as ambiguous. Two seams with one name fail, grouped or not.
@@ -111,29 +113,32 @@ export function setupLevel() {
 **Refusals and warnings**
 - [ ] Two loose waypoints with one name fail once something refers to them, and the message names both. Two that nothing refers to build, with the existing unreached warning for each. An ambiguous `carrier` warns, and the light stays unbound.
 - [ ] Of two copies, one missing `open`: the build warns and names both groups. With three, it fails as ambiguous.
+- [ ] Of two copies whose lamp states `carrier=door`, one with its door deleted: the lamp rides the other copy's door, and the build warns and names both groups.
+- [ ] A waypoint no mover reaches warns, though another copy's waypoint of that name is reached.
 - [ ] A path that reaches two different waypoints of one name fails. So does a cycle.
-- [ ] A scoped switch reaches both leaves of a double door in its group, a door in a group nested beside it, and a trap, a spawner and an attack pool carrying the tag.
+- [ ] A scoped switch reaches both leaves of a double door in its group, a door in a group nested beside it, and a trap, a spawner and an attack pool carrying the tag, each with a command its kind takes.
 - [ ] A scoped switch in an inner group with no target there fails the build, though the group around it holds one.
 - [ ] A room group holds a blast door group and an airlock group, each with a scoped switch and a door of one tag. Each switch moves its own door. With the blast door's mover deleted, the build fails and names that switch. Three copies of one door group in the room, plain and linked, do the same.
 - [ ] Two placements of one prefab at different versions are copies: a switch without the key warns. Two groups named `Unnamed`, or with no name, and with different link ids are not, nor is an inner group with the name of the group around it: neither warns.
 - [ ] An ungrouped scoped switch warns and reaches every tagged target. `target_scope` with any other value fails, and so does the key with no `target_tag`.
 - [ ] Regression guard: two copies of a group that holds an attack pool fail the build, as today, even with a scoped switch.
-- [ ] A scoped switch whose command its targets do not accept gives the load warning an unscoped one gives.
-- [ ] A copied switch without the key warns, naming the switch, the tag and the other copy's group. The same switch moved out of the group does not, nor does one whose group has no copy.
+- [ ] A scoped switch whose command its targets do not accept gives the load warning an unscoped one gives, though another group holds a target of that tag that would accept it.
+- [ ] A copied switch without the key warns, naming the switch, the tag and the other copy's group. The same switch moved out of the group does not, nor does one whose group has no copy. A room is copied, with its switch in an inner group and its door directly in the room: with no key, the switch warns.
 
 **Scripts**
 - [ ] The Scripting surface example, over three copies, plain and linked: stepping on one plate fires that copy's launchers and lights its lamp alone. Its Luau form does the same. A fourth copy works with no script change.
-- [ ] The lamps in that map are baked lights that start dark. Each copy's lamp lights, so the build reserved every copy's.
+- [ ] The lamps in that map are baked point lights that start dark and do not state `_animated`. Each copy's lamp lights, so the build reserved every copy's.
 - [ ] A copy with two plates fires from either. One with no plate, and one with no launcher, load, and the other copies still work.
-- [ ] A group named `prefab:dart_trap@a1b2c3d4e` is found as `dart_trap`, beside one at another version and one named plainly. `getMapGroups("Unnamed")` finds nothing.
-- [ ] For each kind the build answers, the build and the loaded level return the same members in the same order for the same group. `getMapGroups` gives the same groups in the same order.
-- [ ] Each kind in the `getMapEntities` table is found inside its group, at any depth, and not from another group. A prop that carries a light is found there as a light. `group` with no `tag` gives every member of the kind.
+- [ ] A group named `prefab:dart_trap@a1b2c3d4e` is found as `dart_trap`, beside one at another version and one named plainly. `getMapGroups("Unnamed")` and `getMapGroups("")` find nothing.
+- [ ] For each kind the build answers, the build and the loaded level return the same members in the same order for the same group. `getMapGroups` gives the same groups in the same order: of three groups with one name, one holding only fog, one only a bake-only or buried light, and one a trap, both list the same two (P2).
+- [ ] Each kind in the `getMapEntities` table is found inside its group, at any depth, and not from another group. A prop that carries a light is found there as a light. `group` with no `tag` gives every member of the kind. All of it from a compiled map at level load (P4).
 - [ ] A group inside another is found by its own name, and its members by either group. A group beside it, or an ungrouped entity with the tag, is not in the result.
-- [ ] A name with no group returns an empty array, and the build warns with that name. `group` given anything but a map group, `npcs()` included, raises an error that names it, in both languages. `getMapGroups` in a mod start script raises, as `getMapEntities` does.
+- [ ] A name with no group returns an empty array, and `prl-build` warns with that name. `group` given anything but a map group, `npcs()` and a plate included, raises an error that names it, in both languages. `getMapGroups` in a mod start script raises, as `getMapEntities` does.
+- [ ] Going from a level with groups to one with none, `getMapGroups` returns nothing. Restarting a level gives the same groups, once each, and each plate still drives its own copy (P1).
 - [ ] After a hot reload of the level script, each plate still drives its own copy.
 
 **Level file and tool**
-- [ ] All three sections round-trip. A map with no groups writes no assembly section and loads. Each malformed case in Wire format, and an older version, is refused.
+- [ ] The mover, trigger and assembly sections round-trip. A map with no groups writes no assembly section and loads. Each malformed case in Wire format, and an older version, is refused.
 - [ ] No link id, editor id or prefab version reaches the compiled level, and a script's `tags` hold only what the map authored.
 - [ ] Moving or renaming one node of one copy changes the level content digest.
 - [ ] With two plain copies of the door, renaming `open` in one refuses and names that copy's reference; with `--with-refs` it rewrites that reference and leaves the other copy alone. Removing it refuses.
@@ -144,14 +149,13 @@ export function setupLevel() {
 - [ ] Owner, TrenchBroom: the same with the dart trap and the example script.
 
 ## Path
-- **Resolve during parse**, once every entity is read: `resolve_kinematic_movers`, `resolve_carried_light_links`, `TeleporterParser::destinations`, `GhostLinkParser::finish` and the seams' `finish`. `MarkerTreeLink` holds the parent id each marker states, and is dropped after `assign_assembly_addresses`. `AssemblyMembers` holds triggers, movers and map entities, but not waypoints or destinations.
+- **Resolve during parse**, once every entity is read: `resolve_kinematic_movers`, `resolve_carried_light_links`, `TeleporterParser::destinations`, `GhostLinkParser::finish` and the seams' `finish`. `MarkerTreeLink` holds the parent id each marker states, and is dropped after `assign_assembly_addresses`. `AssemblyMembers` holds triggers, movers and map entities, but not waypoints, destinations, fog or glow volumes, nor the light index the packed file uses.
 - **Shape:** one pure function over a small group tree and a list of named members, which the map tool feeds from its own view. Rival: mint a unique name per copy in the parser and leave every later stage alone. It is smaller, but the minted name reaches `goToPathNode` and diagnostics.
 - **Order:** names, then the assembly section with `target_scope`, then the script filter with the build's side of it, then the map tool. Each lands working. `E26--map-cli-authoring` phase 4 uses only the first two.
 - **First slice:** two copies of a mover with two waypoints, from map text to two moving doors. It crosses the parser, both name walkers in the compiler, the section, the loader and mover spawn.
 - **At run time** an entity needs its assembly from install on, machine-local and never replicated, as `MapOrdinal` is set today. `apply_direct_trigger_command` and `warn_unaccepted_trigger_commands` add the assembly test to their tag query. Rival: the compiler lists each scoped switch's targets. It keeps groups out of the file, and leaves scripts with no answer.
 - **At build time** `LightTable` carries lights and other members to `query_world_json`, which mirrors `worldQuery`. Both filter by tag today and take the assembly test together, and the table gains the groups. The lights-only table version goes with this change. Fog, glow and emitters answer empty at build, as now.
-- `AssemblyMembers` does not hold fog or glow volumes either, nor the light index the packed file uses.
-- `path_waypoints` and its callers take resolved nodes. The nav stage key folds every waypoint's `name` and `next` (`fold_mover_inputs`); it needs only the resolved origins.
+- `path_waypoints` and its callers take resolved nodes: the loader, mover spawn, nav bake and light gate each walk names again today. The nav stage key folds every waypoint's `name` and `next` (`fold_mover_inputs`); it needs only the resolved origins.
 - `level_content_digest` hashes `path` and the waypoint table, so its epoch moves.
 - `parse.rs`, `runtime_movers.rs`, `entity_world_primitives.rs` and the script compiler's `light_membership.rs` are past 800 lines: the lookup goes in its own module, and mover resolution moves out of `parse.rs` first, in its own commit.
 - `see-through-surfaces` also plans a new `KinematicGeometry` version and the end of the old readers. Whichever lands second takes the next number.

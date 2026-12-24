@@ -39,7 +39,7 @@ The chosen rule passes both. If a name is unique in the map, every level that ho
 
 Only warnings use this, so a wrong answer never fails a build.
 - The last row is a limit: a forgotten `target_scope`, or a path that falls into a renamed copy, goes unreported.
-- Dev maps hold many groups named `Unnamed`, TrenchBroom's stock name.
+- `Unnamed` is TrenchBroom's stock name. The maps it saved for the map tool's tests hold many (`crates/tool/tests/fixtures/map/tb/`); no map under `content/` does.
 - A path or carrier into a copy only warns, and is not passed over: a unique name states one target, and maps with unique names keep building.
 - Names chain: a group that shares its name with one group and its link id with another puts all three in one set.
 
@@ -129,3 +129,13 @@ Read at cc95a421. That plan already covers names, `target_scope` and attack pool
 - **Flattening removes a group a script may name.** An inner group goes when a prefab is written. `extract` can check the inner groups' names against scripts the same way.
 - **A prefab that needs a script does not carry it.** `extract` and `place` move map text only. The level's own script has to hold the loop.
 - **The compiler reads the instance name's form**, so a change to `prefab:<name>@<version>` there changes the reader here.
+
+## Pins
+Orderings the Acceptance rows cite.
+
+| Id | Scenario | Ordering | Expected outcome |
+|---|---|---|---|
+| P1 | Level with groups, then one with none; also a restart of the same level | unload, install, level script | The script sees only the installed level's groups. With none, every `getMapGroups` call returns an empty array. A map with no groups writes no section, so install has to clear the last tree |
+| P2 | Three groups of one name: one holds only fog, one only a bake-only or buried light, one a trap | parse, buried-light check, level script at build, pack, level script at load | One tree serves both runs. The group whose only light has no place in the level is in neither |
+| P3 | Three copies of a sliding door, one turned a quarter | paths resolve at parse, then the navigation bake and the mover light check read them | Each door is posed along its own nodes. Poses are offsets from the first node, so copies that are only moved pass on a map-wide lookup too |
+| P4 | One level load with groups | lights, volumes and movers spawn, built-in placements spawn, the level script runs, other placements spawn, the command warning runs | Every member a script can query has its group before the script runs. A scoped switch's warning reads groups after the last placement |

@@ -57,17 +57,18 @@ The bold column is the proposed default. At crouch and walk speed its single-ste
 ## Surface rivals
 
 ```typescript
-ground: { stepEaseRate: 15 }                     // one number: a class can be quicker, never softer
-viewFeel: { stepEase: { rate: 15, softness: 0.5 } } // view feel is local, scaled and off under reduced motion; this moves shots
-crouch: { transitionRate: { crouch: 8, down: 3 } }  // names life states inside crouch; the state already owns its posture
+ground: { cameraStepRate: 15 }                   // one number: a class can be quicker, never softer
+viewFeel: { cameraStepEase: { rate: 15, softness: 0.5 } } // view feel is local, scaled and off under reduced motion; this moves shots
+crouch: { cameraEaseRate: { crouch: 8, down: 3 } }  // names life states inside crouch; the state already owns its posture
+movement: { camera: { stepEase, postureRate } }     // a second camera block beside viewFeel, which would hide that only one of them moves shots
 ```
 
-An entry and exit pair on `postureRate` was left out: a revived player is in the state they were revived into, which can carry its own rate.
+An entry and exit pair on a life state's `cameraEaseRate` was left out: a revived player is in the state they were revived into, which can carry its own rate.
 
 ## Other rivals
 
 - Spreading the step over ticks in the body itself would smooth other bodies too. It reopens collision, hit shapes and the step code slope-following rewrites.
-- One ease for steps and posture would drop the authored `transitionRate`.
+- One ease for steps and posture would drop the authored posture rate.
 
 ## Rounding at ramps and ledges
 

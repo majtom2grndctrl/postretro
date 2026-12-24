@@ -18,11 +18,12 @@ Placement: the mechanism is engine substrate, in the movement tick. The feel is 
 **Posture**
 - **The body still changes size at once; only the eye glides.** This keeps crouch D3: hits, spacing and ducking into a gap are unchanged. A player who ducks breaks NPC sight at once and is lost after the usual sight grace. Until the view settles they can still see and shoot over the cover (owner accepts, 2026-12-24).
 - **A posture change never moves the eye by itself.** The eye keeps its place in the world on the tick the body resizes, then eases to the new posture. This covers crouch, slide, standing up, the swim seam and life-state postures, on the ground and in the air.
-- **`crouch.transitionRate` sets the pace, and a life state may set its own** (owner, 2026-12-24): going down can sag slowly in a class that ducks fast. The rate belongs to the state the pawn is in, so a revive rises at the revived state's rate.
+- **`crouch.cameraEaseRate` sets the pace, and a life state may set its own** (owner, 2026-12-24): going down can sag slowly in a class that ducks fast. The rate belongs to the state the pawn is in, so a revive rises at the revived state's rate.
+- **`cameraEaseRate` replaces `crouch.transitionRate`.** The body has always resized at once, so the old name and its SDK comment promise a transition that never happens. An author or agent that cannot see the game tunes by name. A leftover `transitionRate` rejects the descriptor and names its replacement, as a leftover `viewFeel.slide` does.
 
 **Steps**
 - **Only steps feed the step ease.** A step is grounded height gained or lost that the face under the pawn's centre does not explain, over every tick the rounded capsule takes to cross the edge. Jumps, landings, falls, mover carry, vaults and posture changes add nothing. A ramp's foot and crest and a ledge's lip may add the few centimetres the capsule's round bottom rolls there (owner accepts, 2026-12-24).
-- **Each player class authors its step ease** (owner, 2026-12-24): how fast the view catches up, and how softly each step starts. Omitted, the engine default applies, so stairs are smooth in every mod. Two eases in series give both, never overshoot at any legal value, and leave how far the view trails to the rate alone. A hard cap on the trail brings the jolt back, because on steep stairs every step hits it.
+- **Each player class authors its step ease** (owner, 2026-12-24): how fast the view catches up, and how softly each step starts. Omitted, the engine default applies, so stairs are smooth in every mod. The name says camera, because it never changes how the body climbs. Two eases in series give both, never overshoot at any legal value, and leave how far the view trails to the rate alone. A hard cap on the trail brings the jolt back, because on steep stairs every step hits it.
 
 **Both**
 - **The eye stays in clear space.** It never sinks below the body. It rides above the capsule's top only as far as the room overhead is clear, movers included. Where there is no room it gives way at once and eases on from there.
@@ -39,13 +40,13 @@ defineEntity({
   components: {
     movement: {
       ground: {
-        stepEase: {          // optional; these values are the default
+        cameraStepEase: {    // optional; these values are the default
           rate: 15,          // per second; higher catches up sooner and trails less
           softness: 0.5,     // 0 starts each step crisply, 1 most softly
         },
         /* remaining ground fields unchanged */
       },
-      crouch: { halfHeight: 0.4, eyeHeight: 0.3, transitionRate: 8 },
+      crouch: { halfHeight: 0.4, eyeHeight: 0.3, cameraEaseRate: 8 },
     },
     lifeStates: {
       initial: "alive",
@@ -54,7 +55,7 @@ defineEntity({
         down: {
           movement: {
             posture: "crouch",
-            postureRate: 3,  // optional; defaults to crouch.transitionRate
+            cameraEaseRate: 3, // optional; defaults to crouch.cameraEaseRate
           },
         },
       },
@@ -63,7 +64,7 @@ defineEntity({
 });
 ```
 
-Each `stepEase` field is optional. `rate` and `postureRate` are finite and above 0; `softness` lies in [0, 1]. An invalid value or an unknown key rejects the descriptor and names the field. There is no off switch: a very high rate follows the body tick for tick. A live state's `postureRate` paces every posture change the player makes in it. `crouch.transitionRate` keeps its name, unit and range, and now paces the whole glide, into and out of a crouch or slide.
+Each `cameraStepEase` field is optional. `rate` and `cameraEaseRate` are finite and above 0; `softness` lies in [0, 1]. An invalid value or an unknown key rejects the descriptor and names the field. There is no off switch: a very high rate follows the body tick for tick. A live state's `cameraEaseRate` paces every posture change the player makes in it. `crouch.cameraEaseRate` keeps the old field's unit and range, and paces the whole glide, into and out of a crouch or slide.
 
 ## Acceptance
 
@@ -75,15 +76,16 @@ Each `stepEase` field is optional. `rate` and `postureRate` are finite and above
 - [ ] On a 45° flight and one of 0.2 m rises on 0.3 m treads, both ways at a run: the largest tick move and the greatest trail are measured and reported.
 
 #### Each class has its own feel
-- [ ] The example above, with the other required fields filled in, loads and runs in TypeScript and in its Luau mirror. A descriptor that omits the new fields, one field of `stepEase`, or all of it gets the defaults.
+- [ ] The example above, with the other required fields filled in, loads and runs in TypeScript and in its Luau mirror. A descriptor that omits the new fields, one field of `cameraStepEase`, or all of it gets the defaults.
 - [ ] Two classes in one session, one crisp and one soft, take the same step: the soft one's first tick moves less, the lower rate settles later, and each connected client matches the host's values, not its own files'.
 - [ ] At a rate of 1, a very high rate, and `softness` 0 and 1, the eye stays finite and never overshoots a step. The very high rate follows the body tick for tick.
-- [ ] Zero, negative, non-finite and out-of-range values and an unknown key are each refused, naming the field, in both languages.
+- [ ] Zero, negative, non-finite and out-of-range values and an unknown key are each refused, naming the field, in both languages. A leftover `transitionRate` is refused, naming `cameraEaseRate`.
+- [ ] Headless runs of successive lengths over one step show the eased eye in the player's dumped movement component, so an agent can read the curve it is tuning.
 - [ ] A script reload that changes these values mid-ease never moves the eye away from posture height, and the eye still settles there.
 
 #### Posture changes are smooth
 - [ ] Crouch, stand up, slide entry, slide exit and slide-jump, each on the ground and those that can happen in the air there too: in every tick the eye moves, beyond the body's own travel, no more than the live rate allows over the distance left. Today's build fails this on the first tick.
-- [ ] A life state that forces a crouch, its release, and entering water while crouched meet the same bound, with `postureRate` authored and omitted.
+- [ ] A life state that forces a crouch, its release, and entering water while crouched meet the same bound, with its `cameraEaseRate` authored and omitted.
 - [ ] Crouch and stand toggled every tick, and a stand-up begun mid-crouch, never jump the eye.
 - [ ] A dash started from a crouch, with crouch held and released: while the body keeps its crouched size, in the dash and after it, the view settles at the crouched height and NPC aim and the fluid rules use it.
 - [ ] The body's size, position and hit shape on every tick of these runs match today's.
@@ -119,9 +121,9 @@ Each `stepEase` field is optional. `rate` and `postureRate` are finite and above
 - [ ] Reduced motion and a zero view-feel scale leave the eased eye unchanged.
 
 ### Manual
-- [ ] On slope-following's dev course, walk, run, crouch and turn on the stairs, both ways: no jolt, no float at the top, no feeling of lag. The owner settles the default `stepEase` here.
-- [ ] Script reload between crisp and floaty `stepEase` values on the same stairs: the two feel clearly different.
-- [ ] Crouch, stand, slide and slide-jump in the open and under low ceilings: the view glides and ducking still feels quick. The dev player's `transitionRate` now covers the whole drop, so the owner retunes it here, and `postureRate` for going down.
+- [ ] On slope-following's dev course, walk, run, crouch and turn on the stairs, both ways: no jolt, no float at the top, no feeling of lag. The owner settles the default `cameraStepEase` here.
+- [ ] Script reload between crisp and floaty `cameraStepEase` values on the same stairs: the two feel clearly different.
+- [ ] Crouch, stand, slide and slide-jump in the open and under low ceilings: the view glides and ducking still feels quick. The dev player's crouch `cameraEaseRate` now covers the whole drop, so the owner retunes it here, and the one for going down.
 - [ ] Fire at a distant wall while running stairs and while ducking: marks land on the crosshair.
 - [ ] Two machines in co-op with injected latency: a client's stairs, crouch and going down feel like the host's, with no bounce on corrections.
 - [ ] The weapon, head bob and slide camera look right throughout.
@@ -133,27 +135,23 @@ Each `stepEase` field is optional. `rate` and `postureRate` are finite and above
 - **Steps.** `integrate_collision` lifts by more than the step and `snap_to_floor` takes back the excess, so only net height counts. Slope-following's face-under-centre lookup says how much of it is slope. Lift less snap alone would miss the roll over an edge.
 - **Curve.** The first ease follows the body and the second follows the first. Scaling their rates to `rate × (1 + softness)` and `rate × (1 + softness) / softness` keeps the steady trail at climb speed over `rate`; at `softness` 0 the second copies the first. `research.md` has the figures.
 - **Readers.** View eye: `pawn_eye_position`, `attacker_eye`, `remote_projectile_aim`, `anchors.rs`, `view_feel_driver`, `host_presentation.rs` and the eye height remote samples carry. Body eye: `perception.rs::target_aim` and the environment probe. Leave none on the raw field. A remote's centre is blended between samples but its eye height is held from the earlier one; blend both.
-- **Tuning** rides routes that exist: the movement descriptor and life profiles in the tuning payload, and `restamp_life_state` with its carry twin. `docs/scripting-reference.md` documents both blocks. The dev `player.ts` authors `stepEase` and a slower `postureRate` for `down`.
-- **Corrections.** `seed_presentation_offset` takes the body's displacement. A predicted step or crouch and its ease cancel at the eye, so a correction that undoes both must glide the eye's own displacement.
+- **Tuning** rides routes that exist: the movement descriptor and life profiles in the tuning payload, and `restamp_life_state` with its carry twin. `docs/scripting-reference.md` documents both blocks. The dev `player.ts` authors `cameraStepEase` and a slower `cameraEaseRate` for `down`. The draft `player-descriptor-composition` shows the old crouch field; rename it there too.
+- **Corrections.** One offset is enough: `presentation_offset` moves only the first-person eye, and the pawn's mesh snaps. Seed it with the eye's displacement, because a predicted step or crouch and its ease cancel there. Keep classifying a correction as ordinary or teleport by the body's displacement. The mover share that `exclude_mover_share_from_offset` takes out stays as it is.
 - **Life-state corrections.** `LifeStateEye` already eases them apart from ordinary ones, at the crouch rate. Decaying the eye's error at the live state's rate reproduces the host's curve exactly, because both are the same exponential.
 - **Headroom** costs one upward sweep, only on ticks where the eye is above the capsule's top. If `movement--blocking-volumes` has landed, the eye's sweep is not a body's and passes through volumes.
 - **Strongest rival:** a drawn-only ease, with shots converging on what the crosshair hits. The host rebuilds a client's projectile from its own eye, yaw and pitch, so convergence needs its own wire data, and posture easing is already simulated.
 - **First slice:** the step measurement on slope-following's code, printed over a ramp, a flight and a curb on a ramp. If more than the capsule's own rounding leaks from slope into step, stop and report. Posture easing does not depend on it.
 - `crates/physics/src/movement/mod.rs` is far past the split size, mostly tests; new tests go in their own file.
 
-## Open questions
-
-- The names, shape and defaults under Scripting surface — owner — **blocks build**
-- Whether a correction's eye term lives in the presentation offset or beside it, since that offset also moves the pawn's shadow body — **delegated**.
-
 ## Boundary inventory
 
 | Name | Rust | Wire / serde | JS / TS | Luau | FGD KVP |
 |---|---|---|---|---|---|
-| step ease block | `GroundParams.step_ease` | tuning payload, as its sibling ground fields | `movement.ground.stepEase` | same | n/a |
-| catch-up rate | `StepEaseParams.rate` | tuning payload | `rate` | `rate` | n/a |
-| start softness | `StepEaseParams.softness` | tuning payload | `softness` | `softness` | n/a |
-| life-state posture rate | `LifeStateMovementProfile.posture_rate` | tuning payload, `"postureRate"` | life-state profile `movement.postureRate` | same | n/a |
+| step ease block | `GroundParams.camera_step_ease` | tuning payload, as its sibling ground fields | `movement.ground.cameraStepEase` | same | n/a |
+| catch-up rate | `CameraStepEaseParams.rate` | tuning payload | `rate` | `rate` | n/a |
+| start softness | `CameraStepEaseParams.softness` | tuning payload | `softness` | `softness` | n/a |
+| posture rate, replaces `transition_rate` | `CrouchParams.camera_ease_rate` | tuning payload, as its sibling crouch fields | `movement.crouch.cameraEaseRate` | same | n/a |
+| life-state posture rate | `LifeStateMovementProfile.camera_ease_rate` | tuning payload, `"cameraEaseRate"` | life-state profile `movement.cameraEaseRate` | same | n/a |
 | step ease offset | movement component | snapshot `step_ease` | n/a | n/a | n/a |
 | step ease first stage | movement component | snapshot `step_ease_lead` | n/a | n/a | n/a |
 

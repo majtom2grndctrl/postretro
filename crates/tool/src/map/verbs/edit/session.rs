@@ -51,7 +51,9 @@ impl<'a> Session<'a> {
         let document = &opening.input.maps[0].document;
         let index = Index::build(document);
         let locks = Locks::of(&index);
-        let links = Links::of(&index.view);
+        let links = Links::of(&index.view, |object| {
+            shell_word(index.descriptor(object)).into_owned()
+        });
         Self {
             opening,
             index,

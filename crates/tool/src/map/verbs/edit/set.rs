@@ -86,9 +86,10 @@ pub(super) fn owned(key: &str) -> Option<&'static str> {
         "classname" => Some("an entity's class is not a key the tool edits"),
         "origin" => Some("use `move` to change an origin"),
         "locked" => Some("`locked` is the author's alone; set it in TrenchBroom"),
-        _ if key.starts_with("_tb_") => {
-            Some("`_tb_*` keys are TrenchBroom's; use `group`, `layer`, `put` or `ungroup`")
-        }
+        _ if key.starts_with("_tb_") => Some(
+            "`_tb_*` keys are TrenchBroom's; use `group`, `layer`, `put`, `ungroup`, \
+                 `unlink` or `clone --linked`",
+        ),
         _ => None,
     }
 }
@@ -453,6 +454,10 @@ fn mirror(
             session.lock(object);
         }
         let name = session.describe(object);
+        let at = Place {
+            instance: counterpart.instance,
+            ..class.place
+        };
         let linear = counterpart.motion.rotation;
         let carried = |properties: &[(String, String)], key: &str| {
             in_frame(result.classname(), properties, key, linear)
@@ -465,6 +470,7 @@ fn mirror(
                         object: name.clone(),
                         link: link.clone(),
                         reason,
+                        copy: session.links.name(at).to_string(),
                     };
                     session.problems.push(blocked.to_string());
                     continue;

@@ -355,7 +355,7 @@ fn move_once_each_drops_a_brush_whose_entity_moves() {
     ]);
     let document = parse(&text);
     let index = Index::build(&document);
-    let links = Links::of(&index.view);
+    let links = Links::of(&index.view, |_| String::new());
     let view = &index.view;
     let doors: Vec<usize> = (0..view.entities.len())
         .filter(|&entity| view.entity(entity).classname() == "kinematic_mover")

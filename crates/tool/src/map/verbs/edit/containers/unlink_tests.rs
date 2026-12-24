@@ -1,0 +1,231 @@
+//! `unlink`, on maps that hold what TrenchBroom's Separate and Duplicate
+//! write.
+//!
+//! See: context/lib/testing_guide.md
+
+use super::super::clone_tests::{ok, values};
+use super::super::linked_inner_tests::{SHARED, group, lamp, links, nested};
+use super::super::linked_tests::{proves, refuses};
+use super::super::tests::Bench;
+use crate::map::test_maps::{map, worldspawn};
+
+/// How many of `text`'s lights hold `light` 200.
+fn lit(text: &str) -> usize {
+    let lights = values(text, "light", "light");
+    lights.iter().filter(|light| *light == "200").count()
+}
+
+/// `set` the light at `x` to 200, and count the lights that then hold it.
+fn reached(bench: &Bench, x: f64) -> usize {
+    let before = bench.text();
+    ok(&bench.run("set", &[&format!("light@{x},8,8"), "light=200"]));
+    let count = lit(&bench.text());
+    bench.replace(&before);
+    count
+}
+
+/// `count` copies of `room`, 512 apart, each with a lamp in it.
+fn plain_rooms(count: usize) -> String {
+    let mut entities = vec![worldspawn(&[])];
+    for copy in 0..count {
+        let (id, x) = ((copy + 1).to_string(), 512.0 * copy as f64);
+        entities.push(group(&id, "room", "room", None, x));
+        entities.push(lamp(&id, x));
+    }
+    map(&entities)
+}
+
+/// `nested(SHARED)` after Separate on its last `count` rooms: each takes a
+/// link id of its own, and the groups inside keep theirs.
+fn separated(count: usize) -> String {
+    (3 - count..3).fold(nested(SHARED), |text, copy| {
+        let held = format!(
+            "\"_tb_id\" \"{}\"\n\"_tb_linked_group_id\" \"room\"",
+            copy + 1
+        );
+        let own = held.replace("\"room\"", &format!("\"alone{copy}\""));
+        assert!(text.contains(&held));
+        text.replacen(&held, &own, 1)
+    })
+}
+
+/// Two copies of `room`, each holding for every `(name, link)` of `inner` a
+/// group with a lamp: groups `11`, `12`… in the first, `21`, `22`… in the
+/// second.
+fn two_rooms(inner: &[(&str, &str)]) -> String {
+    let mut entities = vec![worldspawn(&[])];
+    for copy in 0..2 {
+        let (id, x) = ((copy + 1).to_string(), 512.0 * copy as f64);
+        entities.push(group(&id, "room", "room", None, x));
+        for (place, (name, link)) in inner.iter().enumerate() {
+            let at = x + 32.0 * place as f64;
+            let inner = format!("{id}{}", place + 1);
+            entities.push(group(&inner, name, link, Some(&id), at));
+            entities.push(lamp(&inner, at));
+        }
+    }
+    map(&entities)
+}
+
+#[test]
+fn unlink_parts_the_selected_copies() {
+    let bench = Bench::new(&plain_rooms(4));
+    ok(&bench.run("unlink", &["group#2", "group#3"]));
+    let ids = links(&bench.text());
+    assert_eq!(ids[0], "room");
+    assert_eq!(ids[3], "room");
+    assert_ne!(ids[1], ids[2]);
+    assert!(!ids[1..3].contains(&"room".to_string()), "{ids:?}");
+    assert_eq!(reached(&bench, 520.0), 1);
+    assert_eq!(reached(&bench, 1032.0), 1);
+    assert_eq!(reached(&bench, 8.0), 2);
+
+    // Alone on its link already.
+    let before = bench.text();
+    let output = bench.run("unlink", &["group#2"]);
+    ok(&output);
+    assert_eq!(bench.text(), before);
+    assert!(output.stdout.contains("nothing to unlink"), "{output:?}");
+}
+
+#[test]
+fn unlink_of_every_copy_leaves_none_linked() {
+    let bench = Bench::new(&nested(SHARED));
+    ok(&bench.run("unlink", &["link:room", "--all"]));
+    let mut ids = links(&bench.text());
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), 9, "{ids:?}");
+}
+
+#[test]
+fn unlink_refuses_what_is_no_group_and_names_the_one_around_it() {
+    let bench = Bench::new(&plain_rooms(2));
+    refuses(&bench, "unlink", &["light@8,8,8"], &["group#1", "not one"]);
+}
+
+/// Whichever copy it is run on, the separated room's shelf comes apart from
+/// the two left behind, which still follow each other.
+#[test]
+fn unlink_after_separate_frees_the_copy_and_those_left_behind() {
+    for light in ["light@8,8,8", "light@520,8,8", "light@1032,8,8"] {
+        let bench = Bench::new(&separated(1));
+        refuses(&bench, "set", &[light, "light=200"], &["`unlink 'group#"]);
+    }
+    for shelf in ["group#11", "group#12", "group#13"] {
+        let bench = Bench::new(&separated(1));
+        ok(&bench.run("unlink", &[shelf]));
+        assert_eq!(reached(&bench, 1032.0), 1, "{shelf}");
+        assert_eq!(reached(&bench, 8.0), 2, "{shelf}");
+        assert_eq!(reached(&bench, 520.0), 2, "{shelf}");
+        assert!(proves(&bench.text()), "{shelf}");
+    }
+}
+
+/// With every room on its own the shelves are a link like any other, so the
+/// edit writes, and the report lists each light it reached.
+#[test]
+fn groups_separate_leaves_linked_take_edits() {
+    let bench = Bench::new(&separated(3));
+    let output = bench.run("set", &["light@8,8,8", "light=200"]);
+    ok(&output);
+    assert_eq!(lit(&bench.text()), 3);
+    for x in [8, 520, 1032] {
+        assert!(
+            output.stdout.contains(&format!("light@{x},8,8")),
+            "{output:?}"
+        );
+    }
+}
+
+#[test]
+fn unlink_of_a_room_cuts_the_links_inside_at_its_edge() {
+    let lamps = [("lamp", "lamp"); 4];
+    let bench = Bench::new(&two_rooms(&lamps));
+    let output = bench.run("unlink", &["group#1"]);
+    ok(&output);
+    assert!(output.stdout.contains("`link:lamp` was cut"), "{output:?}");
+    let ids = links(&bench.text());
+    let (first, second) = ids.split_at(5);
+    assert!(first[1..].iter().all(|id| *id == first[1]), "{ids:?}");
+    assert!(second[1..].iter().all(|id| id == "lamp"), "{ids:?}");
+    assert!(!second.contains(&first[0]) && !second.contains(&first[1]));
+    for x in [8.0, 520.0] {
+        assert_eq!(reached(&bench, x), 4);
+    }
+}
+
+#[test]
+fn unlink_lands_in_every_outer_copy() {
+    let before = two_rooms(&[("shelf", "shelf"), ("shelf", "shelf")]);
+    let bench = Bench::new(&before);
+    refuses(&bench, "set", &["light@8,8,8", "light=200"], &["`unlink "]);
+    let output = bench.run("unlink", &["group#22"]);
+    ok(&output);
+    assert!(output.stdout.contains("each of its 2 copies"), "{output:?}");
+    let ids = links(&bench.text());
+    assert_eq!([&ids[0], &ids[1]], ["room", "shelf"]);
+    assert_eq!(ids[..3], ids[3..]);
+    assert_ne!(ids[2], "shelf");
+    for x in [8.0, 40.0, 520.0, 552.0] {
+        assert_eq!(reached(&bench, x), 2, "{x}");
+    }
+}
+
+#[test]
+fn unlink_clears_two_nested_links_in_either_order() {
+    let inner = [
+        ("shelf", "shelf"),
+        ("bracket", "bracket"),
+        ("shelf", "shelf"),
+        ("bracket", "bracket"),
+    ];
+    for [first, second] in [["group#13", "group#24"], ["group#14", "group#23"]] {
+        let bench = Bench::new(&two_rooms(&inner));
+        ok(&bench.run("unlink", &[first]));
+        refuses(&bench, "set", &["light@8,8,8", "light=200"], &["`unlink "]);
+        ok(&bench.run("unlink", &[second]));
+        for x in [8.0, 40.0, 72.0, 104.0] {
+            assert_eq!(reached(&bench, x), 2, "{first}, {second}: {x}");
+        }
+    }
+}
+
+#[test]
+fn a_group_that_only_follows_a_linked_room_is_left_and_the_room_named() {
+    for link in [["shelf"; 2], ["own", "other"]] {
+        let before = two_rooms(&[("shelf", "shelf")]).replacen(
+            "\"_tb_id\" \"21\"\n\"_tb_linked_group_id\" \"shelf\"",
+            &format!("\"_tb_id\" \"21\"\n\"_tb_linked_group_id\" \"{}\"", link[1]),
+            1,
+        );
+        let bench = Bench::new(&before);
+        let output = bench.run("unlink", &["group#11"]);
+        ok(&output);
+        assert_eq!(bench.text(), before);
+        assert!(
+            output.stdout.contains("linked group 'group#1'"),
+            "{output:?}"
+        );
+    }
+}
+
+#[test]
+fn unlink_keeps_locks() {
+    let region = crate::map::test_maps::entity(
+        9,
+        &[
+            ("classname", "map_region"),
+            ("name", "vault"),
+            ("locked", "1"),
+        ],
+        &[crate::map::test_maps::plain(
+            [500.0, -8.0, -8.0],
+            [640.0, 80.0, 80.0],
+        )],
+    );
+    let bench = Bench::new(&format!("{}{region}", plain_rooms(2)));
+    refuses(&bench, "unlink", &["group#2"], &["locked region `vault`"]);
+    ok(&bench.run("unlink", &["group#2", "--force-lock"]));
+    assert_eq!(reached(&bench, 8.0), 1);
+}

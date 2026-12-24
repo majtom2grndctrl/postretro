@@ -1,9 +1,12 @@
 //! `clone`: copies of entities, brushes and groups, copy `i` moved by `i`
-//! steps. Group and link ids follow TrenchBroom's Duplicate. A copy inside a
+//! steps. Group and link ids follow TrenchBroom's Duplicate, or with
+//! `--linked` its Create Linked Duplicate. A copy inside a
 //! linked instance lands in every instance. A copy of a locked region, one
 //! that nests a link, and one that exactly duplicates another object refuse.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
+
+mod linked;
 
 use super::copies::Copier;
 use super::grid_test::grid_test;
@@ -57,6 +60,10 @@ pub(super) fn clone(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let work = expand(&mut session, &selected, &motion(1).approx());
     refuse_locked_regions(&mut session, &work);
     refuse_nested_links(&mut session, &work);
+    let linked = args.switch("--linked");
+    if linked {
+        linked::refuse(&mut session, &work);
+    }
     let mut parts = Parts::of(&mut session, &selected, &work, Verb::Clone);
     let run = &session.run;
     parts.points.retain(|part| run.entity(part.id).is_some());
@@ -87,7 +94,10 @@ pub(super) fn clone(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         around.any(|group| session.links.is_instance(group))
     };
     let (members, others): (Vec<Work>, Vec<Work>) = work.iter().partition(|held| inside(held));
-    let mut copier = Copier::new(&mut session);
+    if !linked {
+        linked::note_unlinked(&mut session, &work);
+    }
+    let mut copier = Copier::new(&mut session, linked);
     for work in [members, others] {
         if work.is_empty() {
             continue;
@@ -148,8 +158,13 @@ fn refuse_nested_links(session: &mut Session<'_>, work: &[Work]) {
                 .any(|outer| session.links.is_instance(outer));
             if nested {
                 let link = view.groups[inner].link_id.clone().unwrap_or_default();
-                let object = session.describe(held.object);
-                problems.push(Blocked::CopyNests { object, link }.to_string());
+                let (object, inner) = (session.describe(held.object), session.describe(object));
+                let blocked = Blocked::CopyNests {
+                    object,
+                    link,
+                    inner,
+                };
+                problems.push(blocked.to_string());
             } else if let Err(reason) = session.links.touch_instance(view.document, inner) {
                 problems.push(reason);
             }

@@ -71,8 +71,8 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
         ),
         "clone" => (
             "postretro map clone <map> <term>… --by <x,y,z> [--count <n>]\n      \
-             [--grid <step|none>] [--all] [--dry-run] [--resolve <note>]\n      \
-             [--force-lock] [--json]",
+             [--grid <step|none>] [--linked] [--all] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--json]",
             "Copy entities, brushes and groups. Copy i stands i steps of --by from\n\
              its source, inside the same group, layer or worldspawn. The report\n\
              lists each copy as added, with its source. For a turned copy, clone,\n\
@@ -82,7 +82,9 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
              move. A brush of a brush entity brings a copy of the entity that holds\n\
              the brushes selected. Each copied group takes the ids TrenchBroom's\n\
              Duplicate gives: a fresh _tb_id, and a link id of its own, except that a\n\
-             copy of a linked instance is one more instance of its link. --dry-run\n\
+             copy of a linked instance is one more instance of its link. With --linked\n\
+             the copies of a group share its link id, and the ids of the groups in\n\
+             it, so an edit in one lands in all; unlink parts one again. --dry-run\n\
              reports the _tb_ids the run writes. A copy of a member of a linked instance\n\
              lands in every instance, the step turned into each one's frame.\n\
              \n\
@@ -93,6 +95,8 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
              Refused: a copy that exactly duplicates another object, as a rerun\n\
              would make; a copy of a locked region, whatever the flags; a copy that\n\
              lands in one, without --force-lock; a copy that nests linked groups;\n\
+             under --linked, anything but a whole group, a group inside a linked\n\
+             instance, and one that holds a group linked to another;\n\
              a copy that passes 524288 on an axis, where the tool reads no solid;\n\
              worldspawn, layers and faces. The source may stand in a locked region.\n\
              A note --resolve removes is not copied.",
@@ -100,6 +104,8 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
              \x20            the step from each copy to the next\n\
              \x20 --count <n>\n\
              \x20            how many copies (default 1, at most 100000)\n\
+             \x20 --linked   make copies of a group that follow it and each other,\n\
+             \x20            as TrenchBroom's Create Linked Duplicate does\n\
              \x20 --grid <step|none>\n\
              \x20            refuse a vertex on this grid that a copy takes off it\n\
              \x20            (default 1); none skips the test",

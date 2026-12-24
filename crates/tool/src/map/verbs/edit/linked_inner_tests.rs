@@ -12,7 +12,7 @@ use super::tests::Bench;
 use crate::map::test_maps::{entity, map, parse, plain, worldspawn};
 
 /// A group `name` at `x` inside group `parent`, on link `link`.
-fn group(id: &str, name: &str, link: &str, parent: Option<&str>, x: f64) -> String {
+pub(super) fn group(id: &str, name: &str, link: &str, parent: Option<&str>, x: f64) -> String {
     let placement = format!("1 0 0 {x} 0 1 0 0 0 0 1 0 0 0 0 1");
     let mut keys = vec![
         ("classname", "func_group"),
@@ -29,7 +29,7 @@ fn group(id: &str, name: &str, link: &str, parent: Option<&str>, x: f64) -> Stri
     entity(0, &keys, &[plain([x, 0.0, 0.0], [x + size, 64.0, 64.0])])
 }
 
-fn lamp(parent: &str, x: f64) -> String {
+pub(super) fn lamp(parent: &str, x: f64) -> String {
     entity(
         0,
         &[
@@ -47,7 +47,7 @@ fn lamp(parent: &str, x: f64) -> String {
 /// holding a lamp, on the link ids `inner` gives each copy's shelf and jar.
 /// Groups `1`, `11` and `111` are the first copy's, `2`, `12` and `112` the
 /// second's.
-fn nested(inner: [[&str; 2]; 3]) -> String {
+pub(super) fn nested(inner: [[&str; 2]; 3]) -> String {
     let mut entities = vec![worldspawn(&[])];
     for (copy, [shelf, jar]) in inner.into_iter().enumerate() {
         let x = 512.0 * copy as f64;
@@ -60,10 +60,10 @@ fn nested(inner: [[&str; 2]; 3]) -> String {
     map(&entities)
 }
 
-const SHARED: [[&str; 2]; 3] = [["shelf", "jar"]; 3];
+pub(super) const SHARED: [[&str; 2]; 3] = [["shelf", "jar"]; 3];
 const OWN: [[&str; 2]; 3] = [["a", "b"], ["c", "d"], ["e", "f"]];
 
-fn links(text: &str) -> Vec<String> {
+pub(super) fn links(text: &str) -> Vec<String> {
     values(text, "func_group", "_tb_linked_group_id")
 }
 
@@ -146,7 +146,7 @@ fn an_inner_group_linked_outside_its_outer_copies_still_nests() {
 /// A box TrenchBroom drew, its faces stated by points one unit apart, and
 /// the same turned 45 degrees about a point 577 units away: the corner the
 /// turn lands 0.0009 from a whole number snaps to it and tilts its faces.
-fn turned_far() -> String {
+pub(super) fn turned_far() -> String {
     let pivot = DVec3::new(-408.0, -408.0, 0.0);
     let placed = about(DMat3::from_rotation_z(45f64.to_radians()), pivot);
     rooms(

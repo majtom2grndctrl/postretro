@@ -324,7 +324,7 @@ fn group_refuses_what_no_group_holds() {
         &["cannot go into itself"],
     );
     // `set` sends the keys that say what holds an object here.
-    let ways = ["`group`, `layer`, `put` or `ungroup`"];
+    let ways = ["`group`, `layer`, `put`, `ungroup`"];
     refuses(&bench, "set", &["label:bulb", "_tb_group=1"], &ways);
     misused(&bench, "group", &["label:bulb"], "group needs --name");
     misused(

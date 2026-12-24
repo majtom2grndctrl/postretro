@@ -96,6 +96,7 @@ pub(super) fn verb(name: &str) -> Option<String> {
             | "group"
             | "put"
             | "ungroup"
+            | "unlink"
     ) {
         // These verbs take no --with-refs: they rename nothing, and what they
         // remove is brushes, which no key references.

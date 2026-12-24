@@ -1179,7 +1179,8 @@ fn the_report_says_why_unresolved_groups_were_left_alone() {
         result.report.text("level.map", false),
         "level.map: 4 brushes -> 4 (0 merged away)\n  \
          4 brushes left alone: in linked groups whose copies differ or nest, or in groups \
-         the file does not resolve (duplicate group id, parent loop)\n"
+         the file does not resolve (duplicate group id, parent loop); `unlink` a copy that \
+         differs, or an inner group that nests, to free the rest\n"
     );
 }
 

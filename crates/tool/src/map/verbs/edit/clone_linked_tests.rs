@@ -9,10 +9,11 @@ use super::face_carry_tests::in_mod;
 use super::link_fixture::{
     Placed, assert_carried, assert_instances, mirror, quarter, rooms, turned, wedge,
 };
+use super::linked_inner_tests::{group, lamp, links};
 use super::linked_tests::proves;
 use super::tests::Bench;
 use crate::map::style::face_line;
-use crate::map::test_maps::{entity, parse, plain};
+use crate::map::test_maps::{entity, map, parse, plain, worldspawn};
 
 /// `text` with its lights as the compiler takes them, in a mod whose `wall`
 /// texture has the fixture's size.
@@ -297,4 +298,125 @@ fn a_member_copied_beside_a_whole_instance_gives_its_copy_its_faces() {
     };
     assert_eq!(copy(&both), copy(&alone));
     assert!(proves(&both.text()));
+}
+
+/// A room with a shelf in it, in that a jar, and in that a lamp, each group
+/// on a link id of its own.
+fn one_room() -> String {
+    map(&[
+        worldspawn(&[]),
+        group("1", "room", "room", None, 0.0),
+        group("11", "shelf", "shelf", Some("1"), 0.0),
+        group("111", "jar", "jar", Some("11"), 0.0),
+        lamp("111", 0.0),
+    ])
+}
+
+/// How many of `text`'s lights hold `light` 200.
+fn bright(text: &str) -> usize {
+    let lights = values(text, "light", "light");
+    lights.iter().filter(|light| *light == "200").count()
+}
+
+#[test]
+fn clone_linked_copies_follow_each_other() {
+    let bench = Bench::new(&one_room());
+    let row = ["group#1", "--by", "0,512,0", "--count", "2", "--linked"];
+    ok(&bench.run("clone", &row));
+    let linked = bench.text();
+    assert_eq!(links(&linked), ["room", "shelf", "jar"].repeat(3));
+    ok(&bench.run("set", &["light@8,520,8", "light=200"]));
+    assert_eq!(bright(&bench.text()), 3);
+
+    // An inner group moves in every copy, its placement with it.
+    ok(&bench.run("move", &["group#11", "0,0,32"]));
+    let after = bench.text();
+    let heights: Vec<String> = values(&after, "func_group", "_tb_transformation")
+        .iter()
+        .map(|placement| placement.split(' ').nth(11).expect("a row").to_string())
+        .collect();
+    assert_eq!(heights, ["0", "32", "32"].repeat(3));
+    assert!(proves(&after), "{after}");
+
+    // A plain clone of a linked copy joins the link, inner groups included.
+    bench.replace(&linked);
+    ok(&bench.run("clone", &["group#1", "--by", "512,0,0"]));
+    ok(&bench.run("set", &["light@520,8,8", "light=200"]));
+    assert_eq!(bright(&bench.text()), 4);
+
+    // One of an inner group adds one to every copy, on one new link.
+    bench.replace(&linked);
+    let output = bench.run("clone", &["group#11", "--by", "0,0,128"]);
+    ok(&output);
+    assert!(!output.stdout.contains("not linked"), "{output:?}");
+    ok(&bench.run("set", &["light@8,8,136", "light=200"]));
+    let after = bench.text();
+    assert_eq!(values(&after, "light", "light").len(), 6);
+    assert_eq!(bright(&after), 3);
+}
+
+#[test]
+fn clone_without_linked_says_the_copies_do_not_follow() {
+    let bench = Bench::new(&one_room());
+    let output = bench.run("clone", &["group#1", "--by", "0,512,0", "--count", "2"]);
+    ok(&output);
+    assert!(output.stdout.contains("not linked"), "{output:?}");
+    assert!(output.stdout.contains("--linked"), "{output:?}");
+    ok(&bench.run("set", &["light@8,520,8", "light=200"]));
+    assert_eq!(bright(&bench.text()), 1);
+}
+
+/// An older map's group may hold no link id: the source gains the one its
+/// copies take.
+#[test]
+fn clone_linked_gives_a_source_without_a_link_id_one() {
+    let bare = ["room", "shelf", "jar"]
+        .iter()
+        .fold(one_room(), |text, id| {
+            text.replace(&format!("\"_tb_linked_group_id\" \"{id}\"\n"), "")
+        });
+    let bench = Bench::new(&bare);
+    ok(&bench.run("clone", &["group#1", "--by", "0,512,0", "--linked"]));
+    ok(&bench.run("set", &["light@8,520,8", "light=200"]));
+    assert_eq!(bright(&bench.text()), 2);
+}
+
+#[test]
+fn clone_linked_takes_whole_groups_only() {
+    let bench = Bench::new(&one_room());
+    let brush = "brush[0,0,0..64,64,64]";
+    let args = ["light@8,8,8", "--by", "0,512,0", "--linked"];
+    refuses(&bench, &args, &["whole groups"]);
+    let loose = map(&[worldspawn(&[plain([0.0; 3], [64.0; 3])])]);
+    let args = [brush, "--by", "0,512,0", "--linked"];
+    refuses(&Bench::new(&loose), &args, &["whole groups"]);
+}
+
+#[test]
+fn clone_linked_refuses_part_of_a_wider_link() {
+    // The room is on no link, and holds one of two linked shelves.
+    let wider = map(&[
+        worldspawn(&[]),
+        group("1", "room", "room", None, 0.0),
+        group("11", "shelf", "shelf", Some("1"), 0.0),
+        group("2", "shelf", "shelf", None, 1024.0),
+    ]);
+    // Four lamps on one link, all inside.
+    let mut lamps = vec![worldspawn(&[]), group("1", "room", "room", None, 0.0)];
+    for place in 1..5 {
+        let id = format!("1{place}");
+        lamps.push(group(
+            &id,
+            "lamp",
+            "lamp",
+            Some("1"),
+            32.0 * f64::from(place),
+        ));
+    }
+    for (text, link) in [(wider, "`link:shelf`"), (map(&lamps), "`link:lamp`")] {
+        let bench = Bench::new(&text);
+        let args = ["group#1", "--by", "0,512,0", "--linked"];
+        refuses(&bench, &args, &[link, "`unlink "]);
+        ok(&bench.run("clone", &args[..3]));
+    }
 }

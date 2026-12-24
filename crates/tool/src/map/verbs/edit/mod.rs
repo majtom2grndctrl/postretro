@@ -12,6 +12,8 @@
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 mod add;
+#[cfg(test)]
+mod blocked_tests;
 mod brush;
 mod clone;
 #[cfg(test)]
@@ -44,6 +46,7 @@ mod linked_facing_tests;
 #[cfg(test)]
 mod linked_inner_tests;
 mod linked_keys;
+mod linked_proof;
 mod linked_sync;
 #[cfg(test)]
 mod linked_tests;
@@ -138,6 +141,7 @@ pub(crate) const EDIT_VERBS: &[&str] = &[
     "clip",
     "carve",
     "intersect",
+    "unlink",
 ];
 
 /// What a run reaches outside the map: where lost-write records live, how
@@ -166,8 +170,9 @@ impl Seams<'static> {
 pub(in crate::map::verbs) fn switches(verb: &str) -> &'static [&'static str] {
     match verb {
         "set" | "add" => &["--dry-run", "--undeclared", "--force-lock", "--with-refs"],
-        "rotate" | "mirror" | "clone" | "retexture" | "rename-texture" | "face" | "brush"
-        | "push" | "clip" | "carve" | "intersect" | "group" | "layer" | "put" | "ungroup" => {
+        "clone" => &["--dry-run", "--force-lock", "--linked"],
+        "rotate" | "mirror" | "retexture" | "rename-texture" | "face" | "brush" | "push"
+        | "clip" | "carve" | "intersect" | "group" | "layer" | "put" | "ungroup" | "unlink" => {
             &["--dry-run", "--force-lock"]
         }
         _ => &["--dry-run", "--force-lock", "--with-refs"],
@@ -229,6 +234,7 @@ pub(in crate::map::verbs) fn execute(
         "clip" => reshape::cut::clip(args, seams),
         "carve" => reshape::cut::carve(args, seams),
         "intersect" => reshape::cut::intersect(args, seams),
+        "unlink" => containers::unlink::unlink(args, seams),
         _ => Err(usage(format!("unknown map command `{verb}`"))),
     }
 }

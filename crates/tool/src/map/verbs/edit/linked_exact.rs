@@ -11,7 +11,7 @@ use num_bigint::BigInt;
 use num_integer::Integer;
 use num_traits::Zero;
 
-use super::linked::{Links, Place};
+use super::linked::{Counterpart, Links, Place};
 use crate::map::blocked::Blocked;
 use crate::map::document::{Document, Entity, Face, Surface};
 use crate::map::edit::transform::centres;
@@ -44,25 +44,44 @@ impl Links {
         let copies = self.counterparts(document, place)?;
         let link = &self.links[place.link];
         let from = &link.instances[place.instance].members;
-        copies
+        let turned: Vec<(Counterpart, Option<ExactMotion>)> = copies
             .into_iter()
-            .map(|copy| {
-                let turning = ExactMotion::turning(&copy.motion.rotation).ok_or_else(|| {
-                    let link = link.id.clone();
-                    Blocked::OffAxes { link }.to_string()
-                })?;
-                let to = &link.instances[copy.instance].members;
-                let motion = solved(document, from, to, turning).ok_or_else(|| {
-                    let link = link.id.clone();
-                    Blocked::InexactLink { link }.to_string()
-                })?;
-                Ok(Copy {
+            .map(|copy| (copy, ExactMotion::turning(&copy.motion.rotation)))
+            .collect();
+        let apart = |bad: Vec<usize>| self.to_part(place.link, place.instance, &bad);
+        let off: Vec<usize> = turned
+            .iter()
+            .filter(|(_, turning)| turning.is_none())
+            .map(|(copy, _)| copy.instance)
+            .collect();
+        if !off.is_empty() {
+            let blocked = Blocked::OffAxes {
+                link: link.id.clone(),
+                turned: apart(off),
+            };
+            return Err(blocked.to_string());
+        }
+        let mut loose = Vec::new();
+        let mut exact = Vec::new();
+        for (copy, turning) in turned {
+            let to = &link.instances[copy.instance].members;
+            match turning.and_then(|turning| solved(document, from, to, turning)) {
+                Some(motion) => exact.push(Copy {
                     instance: copy.instance,
                     entity: copy.entity,
                     motion,
-                })
-            })
-            .collect()
+                }),
+                None => loose.push(copy.instance),
+            }
+        }
+        if !loose.is_empty() {
+            let blocked = Blocked::InexactLink {
+                link: link.id.clone(),
+                loose: apart(loose),
+            };
+            return Err(blocked.to_string());
+        }
+        Ok(exact)
     }
 }
 

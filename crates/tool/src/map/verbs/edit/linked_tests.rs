@@ -93,7 +93,7 @@ pub(super) fn refuses(bench: &Bench, verb: &str, args: &[&str], says: &[&str]) {
 pub(super) fn proves(text: &str) -> bool {
     let document = parse(text);
     let view = View::of(&document);
-    let links = Links::of(&view);
+    let links = Links::of(&view, |_| String::new());
     (0..links.links.len()).all(|link| {
         let place = Place {
             link,

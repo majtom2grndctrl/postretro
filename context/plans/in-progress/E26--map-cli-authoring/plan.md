@@ -37,6 +37,7 @@ The brief's two open questions belong to phase 4. Settled here, each inside a De
 
 - **Refusals over a link, lock or prefab are one type.** An enum holds each reason and prints its message, way out included. The walk test runs over every variant through an exhaustive match, so a new reason with no fixture does not compile.
 - **A copy turned off quarter turns, and a geometry edit:** the way out is `unlink`, and the message says that the copies no longer follow each other. Only the author can cut such a link as a whole.
+- **`unlink` renews an inner link only where it reaches past the copy.** An id held only inside the copy stays: a new one would change bytes and nothing else.
 - **`brush` into a faceless map** reads `// Format:` anywhere in the leading comment lines. A format the tool does not read refuses.
 - **`new` creates no folder.** A missing parent is bad input, exit 2. `--dry-run` runs the same tests and writes nothing.
 - **An empty `group`** goes in the default layer or `--into`. `layer` takes no selection; `put --into layer:<name>` fills it.
@@ -119,7 +120,7 @@ The integrating executor owns shared contracts, Cargo runs across tasks, commits
 | 2 | Selection: containers, `members:`, `in:` and `bounds:` beside them, several descriptors, `normal:`; every test, help text and guide row that used the old meaning. Maps 14–17. | worker | 1 | done: the planned proofs, plus `descriptors_that_each_name_one_object_need_no_all`, `an_edit_takes_the_group_by_name_and_its_members_by_members` and `a_push_by_region_and_normal_moves_only_the_faces_that_way`. Package: 1,154 passed, 0 failed, 8 ignored. |
 | 3 | Links: the one nesting rule, faces matched by their stated points, the refusal type with today's reasons moved into it, all in edits and `merge-brushes`. Maps 13. | integrating executor | 2 | done: `inner_groups_follow_their_outer_link` and the rest of `linked_inner_tests`, `nesting_tests`, `scope_tests`. Package with task 2: 1,168 passed, 0 failed, 8 ignored. |
 | 4 | `group`, `layer`, `put`, `ungroup`. Maps 5, 7–10. | worker | 3 | done: the planned proofs, plus `ungroup_of_a_linked_copy_cuts_its_inner_links`, `one_brush_of_an_entity_brings_it_whole` and the rest of `containers/*_tests`. Package: 1,193 passed, 0 failed, 8 ignored. Expected bytes come from TrenchBroom's serializer source, not from a file it saved. |
-| 5 | `clone --linked`, inner link ids, `unlink`, each message that can now name a command, the walk test. Maps 11, 12; Surface 2. | integrating executor | 3 (alongside 4) | |
+| 5 | `clone --linked`, inner link ids, `unlink`, each message that can now name a command, the walk test. Maps 11, 12; Surface 2. | integrating executor | 3 (alongside 4) | done: `clone_linked_tests`, `unlink_tests`, `blocked_tests` over every reason, the two from task 4 included. `ungroup` and `unlink` share one cut (`containers/cut.rs`). Package: with task 6. |
 | 6 | The light and mover report, on every edit verb. Maps 6. | worker | 5 | |
 | 7 | Phase 1 docs: agent guide, `level_design.md`, changelog, `build_pipeline.md`; the guide test runs unmarked lines. Then preflight and the review loop. Surface 1, 3. | worker, then integrating executor | 6 | |
 | | **Phase 2** | | | |

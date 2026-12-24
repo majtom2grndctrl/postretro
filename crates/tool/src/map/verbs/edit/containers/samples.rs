@@ -172,7 +172,7 @@ fn room(first: usize, [room, shelf]: [&str; 2], x: f64) -> [String; 4] {
 /// Three copies of one linked room (`group#1`, `#3`, `#5`), 512 apart along
 /// x. Each holds a shelf (`group#2`, `#4`, `#6`) that follows it. Beside
 /// them stand a loose crate and lamp, and the layer `props` (id 7).
-pub(super) fn rooms() -> String {
+pub(in crate::map::verbs::edit) fn rooms() -> String {
     let mut entities = vec![
         worldspawn(&[crate_at(0.0, 1024.0)]),
         lamp(1, "loose", "8 1032 96", &[]),

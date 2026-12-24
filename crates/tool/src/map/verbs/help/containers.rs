@@ -1,4 +1,4 @@
-//! `--help` for the verbs that change which group or layer holds what.
+//! `--help` for the verbs that change what holds and follows what.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
@@ -89,6 +89,24 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
              \n\
              Refused: a group inside a linked copy; one that holds an object in a\n\
              locked region, without --force-lock; anything but a group.",
+            "",
+        ),
+        "unlink" => (
+            "postretro map unlink <map> <term>… [--all] [--dry-run]\n      \
+             [--resolve <note>] [--force-lock] [--json]",
+            "Give each selected copy of a linked group a link of its own, so an edit\n\
+             in it lands there alone. What it holds stays as it is, and the copies\n\
+             not selected still follow each other. Each selected copy gets its own\n\
+             link: none stays linked to another.\n\
+             \n\
+             A link inside the copy that reaches past it is cut at its edge: groups\n\
+             linked to each other inside stay so, on a new link, and the report\n\
+             names each link cut. A group inside a linked copy is unlinked in every\n\
+             copy alike, and then follows only the group around it. That is the way\n\
+             past a refusal that says a link nests.\n\
+             \n\
+             A group that already follows only the linked group around it, or that\n\
+             shares its link with no other, is left as it is and the report says so.",
             "",
         ),
         _ => return None,

@@ -3,15 +3,13 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use std::collections::BTreeMap;
-
 use super::super::group_ids::GroupIds;
 use super::super::{Seams, Session, open, path_and_rest};
 use super::carry::{Home, carry, entity_node_of_group, reach};
+use super::cut::{Table, part, with_inner};
 use crate::map::output::Output;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::refusal::{Refusal, usage};
-use crate::map::view::containers::LINK_KEY;
 use crate::map::view::{Container, ObjectId, Owner};
 
 pub(in crate::map::verbs::edit) fn ungroup(
@@ -102,54 +100,16 @@ fn children(session: &Session<'_>, group: usize) -> Vec<ObjectId> {
 /// which takes no edit in either. Groups linked to each other inside the
 /// copy stay so, on one new id.
 fn cut_inner_links(session: &mut Session<'_>, text: &str, dissolved: &[usize]) {
-    let view = &session.index.view;
+    let read = Table::of(&session.index.view);
+    let mut table = Table::of(&session.index.view);
     let mut ids = GroupIds::of(&session.run.doc, text);
-    let mut held: Vec<Option<String>> = view
-        .groups
-        .iter()
-        .map(|group| group.link_id.clone())
-        .collect();
-    let copies: Vec<usize> = dissolved
-        .iter()
-        .copied()
-        .filter(|&group| session.links.is_instance(group))
-        .collect();
-    for copy in copies {
-        let count = session.index.view.groups.len();
-        let inside: Vec<bool> = (0..count)
-            .map(|group| session.index.contains(copy, ObjectId::Group(group)))
-            .collect();
-        let mut cut: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-        for group in (0..count).filter(|&group| inside[group]) {
-            let Some(id) = &held[group] else {
-                continue;
-            };
-            if (0..count).any(|other| !inside[other] && held[other].as_ref() == Some(id)) {
-                cut.entry(id.clone()).or_default().push(group);
-            }
-        }
-        for (old, groups) in cut {
-            let new = ids.link();
-            let named: Vec<String> = groups
-                .iter()
-                .map(|&group| session.describe(ObjectId::Group(group)))
-                .collect();
-            let note = format!(
-                "`link:{old}` was cut at {}: {} inside it no longer follow{} the groups outside",
-                session.describe(ObjectId::Group(copy)),
-                named.join(", "),
-                if named.len() == 1 { "s" } else { "" }
-            );
-            session.notes.notes.push(note);
-            for group in groups {
-                let id = entity_node_of_group(session, group);
-                if let Err(reason) = session.run.set_key(id, LINK_KEY, &new) {
-                    session.problems.push(reason);
-                }
-                held[group] = Some(new.clone());
-            }
+    for &copy in dissolved {
+        if session.links.is_instance(copy) {
+            let held = with_inner(session, copy);
+            part(session, &mut table, &mut ids, copy, &[held]);
         }
     }
+    table.write(session, &read);
 }
 
 fn not_a_group(session: &mut Session<'_>, object: ObjectId) {

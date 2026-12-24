@@ -43,6 +43,9 @@ pub(super) struct Copier {
     /// number, link and child position: every instance's copy takes the
     /// same, so it follows that link.
     inner_links: HashMap<(u32, usize, usize), String>,
+    /// Whether a copied group shares its link ids with its source, as in
+    /// TrenchBroom's Create Linked Duplicate.
+    linked: bool,
     /// What each node added is a copy of.
     pub(super) copies: HashMap<NodeId, Copied>,
     /// The copy of each selected object and of its linked copies, in the
@@ -100,7 +103,7 @@ pub(super) struct Member {
 }
 
 impl Copier {
-    pub(super) fn new(session: &mut Session<'_>) -> Self {
+    pub(super) fn new(session: &mut Session<'_>, linked: bool) -> Self {
         // The run may have removed a note.
         session.run.locate();
         Self {
@@ -113,6 +116,7 @@ impl Copier {
             members: HashMap::new(),
             ids: GroupIds::of(&session.run.doc, &session.opening.opened.text),
             inner_links: HashMap::new(),
+            linked,
             copies: HashMap::new(),
             outermost: Vec::new(),
             brushes: Vec::new(),
@@ -285,7 +289,7 @@ impl Copier {
             new_ids.insert(member.id, copy.id);
             if member.kind == Kind::Group {
                 copy.set_property(ID_KEY, &numbers[&member.id].to_string());
-                let link = self.link_id(session, number, group, member.id, &source);
+                let link = self.link_id(session, number, group, member.id, &source)?;
                 copy.set_property(LINK_KEY, &link);
             } else if number == 1 {
                 warn_of_names(session, &source);
@@ -340,15 +344,17 @@ impl Copier {
 
     /// The link id copy `number` of `source`, the group `node` of `group`,
     /// takes. Inside a linked instance it is one the copy in each other
-    /// instance takes too; elsewhere an id that links its source is kept.
+    /// instance takes too. Elsewhere an id that links its source is kept, and
+    /// under `--linked` so is any other id of a group not linked yet; a
+    /// source without one gains it.
     fn link_id(
         &mut self,
-        session: &Session<'_>,
+        session: &mut Session<'_>,
         number: u32,
         group: usize,
         node: NodeId,
         source: &Entity,
-    ) -> String {
+    ) -> Result<String, String> {
         let place = match self.read.get(&node) {
             Some(&ObjectId::Group(copied)) => {
                 session
@@ -364,10 +370,21 @@ impl Copier {
                 .or_insert_with(|| self.ids.link())
                 .clone(),
             (None, Some(id)) if self.ids.shared(id) => id.to_string(),
+            (None, held) if self.linked && !session.links.is_instance(group) => {
+                match held.filter(|id| !id.is_empty()) {
+                    Some(id) => id.to_string(),
+                    None => {
+                        let id = self.ids.link();
+                        session.run.set_key(node, LINK_KEY, &id)?;
+                        self.ids.hold(&id);
+                        id
+                    }
+                }
+            }
             _ => self.ids.link(),
         };
         self.ids.hold(&id);
-        id
+        Ok(id)
     }
 
     /// The entities of group `group`, its own among them, in file order.

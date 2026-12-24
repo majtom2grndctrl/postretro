@@ -7,6 +7,7 @@
 
 use glam::DVec3;
 
+use super::linked::Place;
 use super::session::inside_lock;
 use super::set::{assignment, owned, suggest, unwritable};
 use super::{Opening, Seams, Session, open, path_and_rest};
@@ -303,7 +304,8 @@ fn mirror(
         {
             let link = session.links.links[brush.link].id.clone();
             let object = session.describe(session.brush_object(entity, held));
-            let blocked = Blocked::LeavesInstance { object, link };
+            let copy = session.links.name(brush).to_string();
+            let blocked = Blocked::LeavesInstance { object, link, copy };
             session.problems.push(blocked.to_string());
             return;
         }
@@ -312,7 +314,8 @@ fn mirror(
         {
             let link = session.links.links[group.link].id.clone();
             let object = session.describe(session.brush_object(entity, held));
-            let blocked = Blocked::EntersInstance { object, link };
+            let copy = session.links.name(group).to_string();
+            let blocked = Blocked::EntersInstance { object, link, copy };
             session.problems.push(blocked.to_string());
             return;
         }
@@ -340,6 +343,11 @@ fn mirror(
             "the new {classname}'s copy in {}",
             session.describe(ObjectId::Group(group))
         );
+        let at = Place {
+            instance: counterpart.instance,
+            ..place
+        };
+        let instance = session.links.name(at).to_string();
         let mut copy = properties.to_vec();
         if let Some(origin) = origin {
             let Some(carried) = carried_origin(&counterpart.motion, classname, origin) else {
@@ -347,6 +355,7 @@ fn mirror(
                     object: new,
                     classname: classname.clone(),
                     link: link.clone(),
+                    copy: instance,
                 };
                 session.problems.push(blocked.to_string());
                 continue;
@@ -367,6 +376,7 @@ fn mirror(
                     object: new,
                     link: link.clone(),
                     reason,
+                    copy: instance,
                 };
                 session.problems.push(blocked.to_string());
                 continue;

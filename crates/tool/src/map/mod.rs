@@ -78,7 +78,9 @@ USAGE:
       [--grid <step|none>] [--all] [--dry-run] [--resolve <note>]
       [--force-lock] [--json]
   postretro map clone <file.map> <term>… --by <x,y,z> [--count <n>]
-      [--grid <step|none>] [--all] [--dry-run]
+      [--grid <step|none>] [--linked] [--all] [--dry-run]
+      [--resolve <note>] [--force-lock] [--json]
+  postretro map unlink <file.map> <term>… [--all] [--dry-run]
       [--resolve <note>] [--force-lock] [--json]
   postretro map group <file.map> [<term>…] --name <name>
       [--into <group or layer>] [--all] [--dry-run]
@@ -162,7 +164,10 @@ the report and writes nothing):
   mirror    flip entities, brushes or groups across the plane normal to an
             axis, facing included
   clone     copy entities, brushes or groups, each copy one --by step from
-            the last; --count gives how many
+            the last; --count gives how many, --linked makes copies of a
+            group that follow it and each other
+  unlink    give a copy of a linked group a link of its own, so an edit in
+            it lands there alone
   group     put entities, brushes and groups in a new group, or make an
             empty one for brush and add --into to fill
   layer     make an empty layer, for put to fill

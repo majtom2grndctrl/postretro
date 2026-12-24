@@ -150,10 +150,10 @@ COMMANDS:
                        the void outside a map reaches into it. Write an
                        empty map: new. Edit one map in place: set, unset,
                        add, remove, move, rotate, mirror, clone, group,
-                       layer, put, ungroup, retexture, face set, face align,
-                       face copy, brush, push, clip, carve, intersect,
-                       merge-brushes. Rename a texture across maps:
-                       rename-texture.
+                       layer, put, ungroup, unlink, retexture, face set,
+                       face align, face copy, brush, push, clip, carve,
+                       intersect, merge-brushes. Rename a texture across
+                       maps: rename-texture.
                        `postretro map --help` gives each command's usage;
                        `postretro map --agent-guide` prints the guide for
                        agents and scripts.

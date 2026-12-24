@@ -1519,6 +1519,8 @@ Then the compiler undoes each cut whose two sides see each other almost everywhe
 
 So portals end up across sealed doorways, where a wall hides most of one side from the other, and on grid lines through open space wider than a square.
 
+**Hang a door flush.** A closed door hides the room behind it only when it meets or overlaps its frame, the floor and the other leaf on every side. Through any gap you can see the room, so the engine draws it, however thin the gap. When a mover fills its doorway but for a gap of up to about 4 units with a clear view straight through, the compiler warns and names each gap. It checks the mover where it stands at its first waypoint, the only place a closed door hides anything. It gives no warning when any gap is wider, which it reads as meant to be open, or when you can see through the mover itself, such as a portcullis.
+
 ---
 
 ## Merging Brushes
@@ -1606,6 +1608,7 @@ Each lit face can hold precise shadows for the highlights of up to four lights. 
 | Lightmap atlas layer overflow | Too many surfaces at the current texel density, or a `_lightmap_scale` region too fine | Raise `--lightmap-density` (coarser texels), lower the region's `_lightmap_scale`, or split the map |
 | Animated block count exceeds the block-table cap | More faces lie within animated lights' reach than the animated lightmap can hold | Shrink animated lights' `_falloff_range`, make some of them static, or split the map |
 | `Leak: entity N '<class>' at origin "x y z" is reachable from outside the map` (a warning; an error under `--fail-on-leak`) | Gap in the brush hull | Run `bin/postretro map leaks <map> --pointfile` and load the point file in TrenchBroom to find the hole. See [Map Sealing](#map-sealing). |
+| `Door gap: closed, kinematic_mover '<name>' leaves a narrow gap you can see straight through` (a warning) | A closed door stops a few units short of its frame, the floor or the other leaf, so the room behind it keeps drawing. The message gives each gap's width, side and position in map units | Extend the door or its frame until they meet, or overlap them. See [Cells and Portals](#cells-and-portals) |
 | `ai_attack_pool` has an empty `member_tag` | An attack pool names no members | Set `member_tag` to the tag its enemies carry |
 | … `ai_attack_pool` … share `_tags` … | Two attack pools carry the same tag, so a trigger on it would reach both | Give each pool its own tag |
 | `ai_attack_pool` has a `member_tag` with whitespace | A member tag is one tag, so a space-separated list matches nothing | Set `member_tag` to a single tag with no spaces |

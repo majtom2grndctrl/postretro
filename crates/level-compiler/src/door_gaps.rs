@@ -324,7 +324,7 @@ fn warning(door: &DoorGaps, name: &str, format: MapFormat) -> String {
         })
         .collect();
     format!(
-        "[Compiler] Door gap: closed, kinematic_mover `{name}` leaves a narrow gap you can see \
+        "[Compiler] Door gap: closed, kinematic_mover '{name}' leaves a narrow gap you can see \
          straight through, so what is behind it keeps drawing. Gaps, in map units: {}. Extend \
          the door or its frame until they meet, or overlap them.",
         gaps.join("; ")

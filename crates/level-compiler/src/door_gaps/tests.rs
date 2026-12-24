@@ -94,7 +94,7 @@ impl Scene {
             let warnings = self.warnings(turn);
             assert_eq!(warnings.len(), movers.len(), "turned {turn}: {warnings:#?}");
             for (warning, name) in warnings.iter().zip(movers) {
-                assert!(warning.contains(&format!("`{name}`")), "{warning}");
+                assert!(warning.contains(&format!("'{name}'")), "{warning}");
                 assert_eq!(warning.matches(" near (").count(), gaps, "{warning}");
             }
         }
@@ -164,7 +164,7 @@ fn a_warning_names_the_door_and_each_gap_in_map_units() {
     assert_eq!(
         warnings,
         [
-            "[Compiler] Door gap: closed, kinematic_mover `door` leaves a narrow gap you can \
+            "[Compiler] Door gap: closed, kinematic_mover 'door' leaves a narrow gap you can \
              see straight through, so what is behind it keeps drawing. Gaps, in map units: \
              0.5 below it near (544.5, 264, 0.25); 1 on its -x side near (512.5, 264, 56.25). \
              Extend the door or its frame until they meet, or overlap them."
@@ -266,7 +266,7 @@ fn three_units_reads_as_a_gap_and_four_as_an_opening() {
     hung([0.0, 0.0, 4.0, 0.0]).is_silent();
 }
 
-/// A door standing in the middle of a wall 40 thick, its edges `overlap`
+/// A door standing in the middle of a wall 40 thick, its edges 6 units
 /// inside a groove 8 units clear of each face, round both jambs and the
 /// lintel.
 fn grooved(below: f64) -> Scene {

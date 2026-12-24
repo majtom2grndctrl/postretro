@@ -160,17 +160,71 @@ fn a_reload_that_lowers_the_climb_angle_drops_a_route_up_the_ramp() {
         scene.run(stride, 30, |_, _, _| {});
         assert!(!scene.agent().path.is_empty(), "{label}: plans up the ramp");
         assert!(scene.agent().path_steepest_deg > 59.0, "{label}");
-        scene.update(|agent| {
-            agent.set_movement(&SharedMovementParams {
-                slopes: lame(),
-                knockback: agent.knockback,
-                spacing_radius: agent.authored_spacing_radius,
-            });
-        });
+        scene.update(|agent| agent.set_movement(&moving_by(lame(), agent)));
         let held = scene.feet();
         scene.run(stride, 120, |_, _, _| {});
         assert!(scene.feet().y < 0.1, "{label}: ends at {}", scene.feet());
         assert!(scene.feet().x < held.x + 1.5, "{label}: ran on to the ramp");
+        scene.assert_stands_without_a_route(&label);
+    }
+}
+
+fn moving_by(slopes: SlopeParams, agent: &AgentComponent) -> SharedMovementParams {
+    SharedMovementParams {
+        slopes,
+        knockback: agent.knockback,
+        spacing_radius: agent.authored_spacing_radius,
+    }
+}
+
+// Regression: the plan a reload owes ran before the body read the face under it
+// by the new slopes, so it started from the ledge above and was held for as long
+// as a plan lasts.
+#[test]
+fn a_reload_on_the_ramp_soon_drops_a_route_onto_the_ledge_above() {
+    let flat_zero = slopes(50.0, &[(0.0, 1.0), (2.0, 0.0), (18.0, 0.0), (20.0, -0.1)]);
+    let course = SlopeCourse::to_ledge(60.0, 0.0);
+    let top = LEDGE / 60.0_f32.to_radians().tan();
+    let start = course.on_ramp(top - 0.55, 0.0, 60.0);
+    let goal = on_ledge(&course, 7.0);
+    let mut scene = Scene::new(course, &SlopeParams::default(), start, goal);
+    scene.run(1, 3, |_, _, _| {});
+    assert!(!scene.agent().path.is_empty(), "plans onto the ledge");
+    assert!(scene.feet().y < LEDGE - 0.2, "still on the ramp");
+    scene.update(|agent| agent.set_movement(&moving_by(flat_zero, agent)));
+    scene.run(1, 4, |_, _, _| {});
+    scene.assert_stands_without_a_route("reloaded on the ramp");
+}
+
+// Regression: a route was kept by its steepest ground alone, and a falloff that
+// dips can climb that and refuse a gentler face further on.
+#[test]
+fn a_reload_to_a_dipping_falloff_drops_a_route_over_a_gentler_refused_face() {
+    // Climbs 65 degrees, and not 60.
+    let dipping = slopes(50.0, &[(0.0, 1.0), (8.0, -0.2), (18.0, 0.5)]);
+    let [near, far] = [65.0_f32, 60.0].map(|deg| LEDGE / deg.to_radians().tan());
+    let turn = near + 6.0;
+    for stride in STRIDES {
+        let label = format!("every {stride} ticks");
+        // The second ramp is round a corner, so the next waypoint is short of it.
+        let course = SlopeCourse::turned(0.0)
+            .floor([-8.0, 0.0], [-2.0, 2.0], 0.0)
+            .ramp([0.0, near], [-2.0, 2.0], [0.0, LEDGE])
+            .floor([near, turn], [-2.0, 10.0], LEDGE)
+            .ramp([turn, turn + far], [6.0, 10.0], [LEDGE, 2.0 * LEDGE])
+            .floor([turn + far, turn + far + 6.0], [6.0, 10.0], 2.0 * LEDGE);
+        let start = course.rest([-6.0, 0.0, 0.0], 0.0);
+        let goal = course.rest([turn + far + 3.0, 2.0 * LEDGE, 8.0], 0.0);
+        let mut scene = Scene::new(course, &slopes(70.0, &[(0.0, 1.0)]), start, goal);
+        scene.run(stride, 30, |_, _, _| {});
+        assert!(
+            scene.agent().path.len() > 2,
+            "{label}: plans round a corner"
+        );
+        assert!(scene.agent().path_steepest_deg > 64.0, "{label}");
+        scene.update(|agent| agent.set_movement(&moving_by(dipping.clone(), agent)));
+        scene.run(stride, 120, |_, _, _| {});
+        assert!(scene.feet().y < 0.1, "{label}: ends at {}", scene.feet());
         scene.assert_stands_without_a_route(&label);
     }
 }

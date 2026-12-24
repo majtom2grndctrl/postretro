@@ -10,10 +10,10 @@ use super::{NavGate, NavGraph, NavStart, band_distance};
 
 impl NavGraph {
     /// Whether two resolved endpoints connect through the portals and links
-    /// open now, over ground `slopes` can climb. Deliberately weaker than
-    /// [`super::find_path_from`]: it ignores funnel clearance and link
-    /// surfaces, so it tells a genuinely disconnected destination from a
-    /// transient funnel-clearance refusal without rerunning a graph search.
+    /// open now, over ground `slopes` can climb. For a body on the ground it
+    /// agrees with [`super::find_path_from`] but for one thing: it ignores which
+    /// surface of a mover a link stands on, so a lift boarded at one deck and
+    /// left at another reads as a way across where no route takes it.
     pub(crate) fn endpoints_are_topologically_connected(
         &self,
         gate: NavGate<'_>,
@@ -68,9 +68,32 @@ impl NavGraph {
     /// steep for them is off their mesh, so a position on it resolves to the
     /// nearest ground they walk within the off-mesh snap tolerance, as one in
     /// the eroded band does: a route to a target on the first metre of a cliff
-    /// ends at its foot. A refused region where there is none.
+    /// ends at its foot ([`Self::end_of_route`]). A refused region where there
+    /// is none.
     pub(crate) fn region_to_walk(&self, slopes: &SlopeParams, position: Vec3) -> Option<usize> {
         self.region_on_side(slopes, position, false)
+    }
+
+    /// [`Self::region_to_walk`], and the point a route to `goal` walks to: the
+    /// goal itself, or the nearest to it on the region that stands in for ground
+    /// the walker cannot climb, so nobody pushes against the face.
+    pub(super) fn end_of_route(&self, slopes: &SlopeParams, goal: Vec3) -> Option<(usize, Vec3)> {
+        let under = self.resolve_region_at(goal)?;
+        let region = self.nearest_on_side(slopes, goal, under, false);
+        if region == under {
+            return Some((region, goal));
+        }
+        let rules = SlopeRules::new(self, slopes);
+        let ([min_x, min_z], [max_x, max_z]) = {
+            let footprint = &self.regions[region];
+            (footprint.world_min_xz, footprint.world_max_xz)
+        };
+        let foot = Vec3::new(
+            goal.x.min(max_x).max(min_x),
+            goal.y + rules.floor(region) - rules.floor(under),
+            goal.z.min(max_z).max(min_z),
+        );
+        Some((region, foot))
     }
 
     /// The region a body stands on. At a slope's edge the navmesh counts whole
@@ -81,14 +104,26 @@ impl NavGraph {
     }
 
     fn region_on_side(&self, slopes: &SlopeParams, position: Vec3, refused: bool) -> Option<usize> {
-        let region = self.resolve_region_at(position)?;
-        if self.refuses(slopes, region) == refused {
-            return Some(region);
+        let under = self.resolve_region_at(position)?;
+        Some(self.nearest_on_side(slopes, position, under, refused))
+    }
+
+    /// `under`, the region at `position`, if `slopes` refuse it as `refused`
+    /// says; else the nearest that is so, or `under` where none is near.
+    fn nearest_on_side(
+        &self,
+        slopes: &SlopeParams,
+        position: Vec3,
+        under: usize,
+        refused: bool,
+    ) -> usize {
+        if self.refuses(slopes, under) == refused {
+            return under;
         }
         // A floor a storey under a ramp is no nearer to a body on the ramp.
         let near = |i: usize| band_distance(&self.regions[i], position.y) <= self.agent.height;
         self.nearest_region(position, |i| self.refuses(slopes, i) == refused && near(i))
-            .or(Some(region))
+            .unwrap_or(under)
     }
 
     /// Whether a route query can end at `position` for a body with `slopes`: it
@@ -112,7 +147,8 @@ impl NavGraph {
     /// `gate`, only those open now: a link is open while its mover docks at its
     /// waypoint, and leads to the mover's other links as A* would, at the same
     /// dock or by a ride between termini. Off the per-tick path: only a refused
-    /// route in a level with mover records or ground too steep reaches it.
+    /// route, and a knocked agent's check of the route it holds, reach it, and
+    /// only in a level with mover records or ground too steep.
     fn connected(
         &self,
         gate: Option<NavGate<'_>>,

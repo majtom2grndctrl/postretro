@@ -533,10 +533,9 @@ fn slide(
     let mut met_wall = false;
     let mut steep_face = None;
 
-    // Motion keeps to the floor it meets, landing included; a body thrown
-    // upward does not.
-    let keeps_to_floor = vertical_velocity <= 0.0;
-    let face = (keeps_to_floor && previous_ground.is_grounded())
+    // Motion keeps to the floor it meets, landing included. A body thrown
+    // upward leaves the floor it stood on.
+    let face = (vertical_velocity <= 0.0 && previous_ground.is_grounded())
         .then(|| {
             surface_follow::carrying_slope(
                 collision,
@@ -554,6 +553,7 @@ fn slide(
     let HeldSteering {
         mut steering,
         mut on_unclimbable,
+        mut grade,
     } = match (face, motion.climb) {
         (Some(face), Some(climb)) => climb.hold(collision, face, capsule.step_height, wanted),
         _ => HeldSteering::free(wanted),
@@ -618,7 +618,15 @@ fn slide(
                     remaining_dt
                 };
 
-                if normal.y >= capsule.cos_footing {
+                let is_floor = surface_follow::meets_floor(
+                    collision,
+                    collision_shape,
+                    current_pos + dir * toi,
+                    normal,
+                    capsule.cos_footing,
+                    followed.is_none() && velocity.y > 0.0,
+                );
+                if is_floor {
                     ground = ground_ref_from_hit(h);
                 } else if !met_wall {
                     // Only the first wall met: a later one is brushed in the
@@ -632,7 +640,7 @@ fn slide(
                     }
                 }
                 current_pos += dir * toi;
-                if keeps_to_floor && normal.y >= capsule.cos_footing {
+                if is_floor {
                     // The body turns onto the new floor, and no layer loses
                     // horizontal speed to it.
                     velocity.y = 0.0;
@@ -645,11 +653,11 @@ fn slide(
                     if let Some(climb) = motion.climb
                         && followed.is_some()
                         && !graded.is_some_and(|face| surface_follow::is_same_face(face, normal))
-                        && let Some(met) = surface_follow::carrying_slope(
+                        && let Some(met) = surface_follow::touched_face(
                             collision,
                             collision_shape,
                             current_pos,
-                            capsule.cos_footing,
+                            normal,
                         )
                     {
                         graded = Some(met.normal);
@@ -658,22 +666,40 @@ fn slide(
                         velocity += held.steering - steering;
                         steering = held.steering;
                         on_unclimbable = held.on_unclimbable;
+                        grade = held.grade;
                     }
                 } else {
+                    followed = surface_follow::after_contact(
+                        collision,
+                        collision_shape,
+                        current_pos,
+                        followed,
+                        normal,
+                    );
+                    let turned = |v: Vec3| surface_follow::turned_by_contact(v, followed, normal);
+                    let before = steering;
                     if normal.y > 0.0 {
                         let off = climb::off_steep_face(steering, normal);
                         velocity += off - steering;
                         steering = off;
                         steep_face = Some(normal);
                     } else {
-                        crate::movement::knockback::project(&mut steering, normal);
+                        steering = turned(steering);
                     }
-                    // Project velocity onto the contact plane (slide along surface).
-                    let v_dot_n = velocity.dot(normal);
-                    velocity -= normal * v_dot_n;
-                    crate::movement::knockback::project(knockback_velocity, normal);
-                    crate::movement::knockback::project(&mut shove, normal);
-                    followed = surface_follow::after_wall(followed, normal);
+                    velocity = turned(velocity);
+                    *knockback_velocity = turned(*knockback_velocity);
+                    shove = turned(shove);
+                    // The slope takes its share of the climb a wall turns
+                    // steering into.
+                    if followed.is_some()
+                        && let Some(grade) = grade
+                    {
+                        let held = grade.held_past_wall(before, horizontal(steering));
+                        let lost = horizontal(steering) - held;
+                        lost_to_slope += lost;
+                        velocity -= lost;
+                        steering -= lost;
+                    }
                 }
                 if let Some(face) = followed {
                     velocity = surface_follow::along(velocity, face);
@@ -685,12 +711,11 @@ fn slide(
                     // than re-reporting TOI=0 in place. Off a slope the body
                     // stands on it goes straight up: along the normal, a body
                     // at rest would creep downhill a nudge a tick.
-                    let off = if keeps_to_floor && normal.y >= capsule.cos_footing {
-                        Vec3::Y
-                    } else {
-                        normal
-                    };
-                    current_pos += off * NORMAL_NUDGE;
+                    let off = if is_floor { Vec3::Y } else { normal };
+                    // Under a ceiling a body on a slope has no room for it.
+                    if followed.is_none() || !surface_follow::is_overhead(off) {
+                        current_pos += off * NORMAL_NUDGE;
+                    }
                 } else {
                     remaining_dt = (remaining_dt - consumed).max(0.0);
                 }
@@ -704,11 +729,13 @@ fn slide(
         velocity.y = falling.min(0.0);
     }
 
+    let climbed = current_pos.y - checked_start.y;
     // Ground-stick: snap the capsule down onto a walkable floor within the step
     // envelope so it does not float a tick after cresting a step or sliding off
     // a wall corner. Only when not climbing (vertical velocity non-positive).
     if velocity.y <= 1e-3
-        && let Some((snapped, floor)) = snap_to_floor(collision, collision_shape, current_pos, step)
+        && let Some((snapped, floor)) =
+            snap_to_floor(collision, collision_shape, current_pos, step, climbed)
     {
         current_pos = snapped;
         ground = floor.ground;
@@ -735,6 +762,18 @@ fn slide(
         velocity.y = 0.0;
         knockback_velocity.y = 0.0;
     }
+
+    // A body carried past the face's top or foot stands on it no more, and routes
+    // must not start from there.
+    let on_unclimbable = on_unclimbable
+        && !(ground.is_grounded()
+            && surface_follow::carrying_slope(
+                collision,
+                collision_shape,
+                current_pos,
+                capsule.cos_footing,
+            )
+            .is_none());
 
     let outcome = SlideResult {
         position: current_pos,
@@ -825,6 +864,9 @@ fn agent_gravity(environment: EnvironmentView<'_>, position: Vec3) -> f32 {
 
 #[cfg(test)]
 mod overlap_tests;
+
+#[cfg(test)]
+mod slope_edge_tests;
 
 #[cfg(test)]
 mod tests {

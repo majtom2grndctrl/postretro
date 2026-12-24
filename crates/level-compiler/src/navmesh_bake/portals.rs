@@ -22,8 +22,9 @@ pub(super) fn extract_portals(
     let step = params.step_height;
     let mut portals: Vec<NavPortal> = Vec::new();
 
-    // O(n^2) over regions: deterministic, allocation-stable, and region counts
-    // are small at v1 scale (logged for fragmentation feedback).
+    // O(n^2) over regions: deterministic and allocation-stable. A ramp turned off
+    // the grid bakes about a region per cell, so a ramp-heavy map has thousands
+    // (logged for fragmentation feedback).
     for a in 0..regions.len() {
         for b in (a + 1)..regions.len() {
             let pair = RegionPair {

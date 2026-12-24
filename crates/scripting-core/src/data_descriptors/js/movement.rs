@@ -1,6 +1,7 @@
 // Data-context descriptors: JS movement-descriptor converters.
 // See: context/lib/scripting.md
 
+use super::super::strict_block::unchecked_number;
 use super::super::*;
 use super::strict_block::field_from_js;
 
@@ -109,8 +110,11 @@ pub fn movement_descriptor_from_js<'js>(
         bunny_hop: get_required_bool_js(&air_obj, "bunnyHop")?,
         jumps,
         jump_velocity,
-        climb_jump_cap: match get_optional_f32_js(&air_obj, "climbJumpCap")? {
-            Some(v) => validate_non_negative_finite(v, "movement.air.climbJumpCap")?,
+        climb_jump_cap: match field_from_js(&air_obj, "climbJumpCap", 0)? {
+            Some(v) => validate_non_negative_finite(
+                unchecked_number(v, "movement.air.climbJumpCap")?,
+                "movement.air.climbJumpCap",
+            )?,
             None => jump_velocity,
         },
         jump_ceiling: if jumps > 0 || jump_ceiling_present {

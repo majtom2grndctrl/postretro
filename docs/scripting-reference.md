@@ -321,7 +321,8 @@ movement: {
   or crouch, and of an enemy's steering. Moving across the slope or down it stays
   at full speed.
 - **At `0` the character stands but cannot climb.** Below `0` it slips downhill at
-  that share of its walk speed, whether or not it tries to climb.
+  that share of its walk speed (an enemy's `moveSpeed`), whether or not it tries
+  to climb.
 - **Footing ends at the last point.** Any steeper, a surface is not floor for that
   character, and gravity slides it down. `climbAngle` plus the last point's
   `degreesPast` must be `80` or less.

@@ -177,7 +177,7 @@ pub fn entity_descriptor_from_lua(
                         validate_behavior_raw_fields_lua(behavior_table)?;
                     }
                     let mut json = conv::lua_to_json(raw).map_err(lua_err)?;
-                    reject_moved_behavior_entries(&json)?;
+                    reject_moved_behavior_entries(&mut json)?;
                     normalize_behavior_selectors(&mut json)?;
                     lower_behavior(&mut json, canonical_name.as_deref())?;
                     let descriptor: BehaviorGraphDescriptor = serde_json::from_value(json)

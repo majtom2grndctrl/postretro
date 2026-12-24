@@ -5,10 +5,10 @@
 use glam::Vec3;
 
 use super::{AgentCapsule, CombinedCollisionWorld};
-use crate::movement::grade::Grade;
+use crate::movement::grade::{Grade, uphill_of};
 use crate::movement::mover_carry::apply_mover_carry;
 use crate::movement::surface_follow::{self, Face};
-use postretro_foundation::{GroundRef, SlopeParams};
+use postretro_foundation::{GroundRef, SlopeParams, slope_deg};
 
 /// How an agent climbs. Read against the face under it in each part of a step,
 /// so a step over several ticks slows where it meets the slope.
@@ -24,8 +24,10 @@ pub struct AgentClimb<'a> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HeldSteering {
     pub steering: Vec3,
-    /// The body stands on a face it gains nothing up.
+    /// The body stands on a face routes refuse it: it gains nothing up it.
     pub on_unclimbable: bool,
+    /// The slope that took the share.
+    pub(super) grade: Option<Grade>,
 }
 
 impl HeldSteering {
@@ -34,6 +36,7 @@ impl HeldSteering {
         Self {
             steering,
             on_unclimbable: false,
+            grade: None,
         }
     }
 }
@@ -50,7 +53,11 @@ impl AgentClimb<'_> {
             HeldSteering::free(steering),
             |grade| HeldSteering {
                 steering: grade.holdable(steering, self.walk_speed),
-                on_unclimbable: grade.scale <= 0.0,
+                on_unclimbable: self
+                    .slopes
+                    .climbing_scale(slope_deg(face.normal.y))
+                    .is_none(),
+                grade: Some(grade),
             },
         )
     }
@@ -98,9 +105,4 @@ pub(super) fn shed_lost_climb(knockback: &mut Vec3, thrown: Vec3, normal: Vec3) 
     let lost = (*knockback - thrown).dot(uphill);
     let climb = knockback.dot(uphill).max(0.0);
     *knockback -= uphill * lost.clamp(0.0, climb);
-}
-
-/// Unit horizontal direction straight up a face. Zero for level ground.
-fn uphill_of(normal: Vec3) -> Vec3 {
-    Vec3::new(-normal.x, 0.0, -normal.z).normalize_or_zero()
 }

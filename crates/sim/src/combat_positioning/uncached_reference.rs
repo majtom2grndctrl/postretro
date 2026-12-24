@@ -103,10 +103,9 @@ fn has_tactically_direct_target_path(
     let Some(target_path) =
         find_path_from_in(scratch, query.nav_graph, gate, from, query.target_pos)
     else {
-        // The funnel can conservatively refuse a route when a moving endpoint
-        // grazes a clearance disk, even while its regions remain connected.
-        // Keep a reachable slot in that narrow case so pursuit keeps moving;
-        // a disconnected corral still has no shared component and is rejected.
+        // No portal, link or slope leads there, and the flood agrees: a corral
+        // is rejected. It differs only over a lift boarded at one deck and left
+        // at another, which it takes for a way across and no route does.
         return query.nav_graph.endpoints_are_topologically_connected(
             gate,
             query.agent_slopes,

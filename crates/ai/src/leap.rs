@@ -124,8 +124,8 @@ pub(super) fn landing_spot(target: Vec3, enemy: Vec3, standoff: f32) -> Vec3 {
 /// holds on the line from `target` through `spot` to `enemy`,
 /// stepping a nav cell at a time out from `spot` both ways, toward the
 /// target first at equal distance (a spot past a ledge's lip moves back onto
-/// the ledge the target stands on, not across the drop). `None` when nothing
-/// on the line resolves.
+/// the ledge the target stands on, not across the drop). `None` when the whole
+/// line holds no ground those slopes can climb.
 pub(super) fn walkable_spot(
     graph: &NavGraph,
     slopes: &SlopeParams,

@@ -37,7 +37,9 @@ use walk_grid::{FloorSpan, WalkGrid, rasterize};
 /// 7: transcendentals come from `bake_math` (libm), so every OS bakes the same bits.
 /// 8: regions record their slope (section version 4), and cells join along a
 ///    ramp's own rise.
-pub const NAVMESH_STAGE_VERSION: u32 = 8;
+/// 9: a merged span's floor is the surface an agent stands on, and headroom ends
+///    at the underside of what is overhead.
+pub const NAVMESH_STAGE_VERSION: u32 = 9;
 
 /// Tolerance on every `step_height` comparison. A floor delta exactly equal to
 /// `step_height` must count as a climbable step (a one-step riser is reachable),

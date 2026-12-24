@@ -260,10 +260,10 @@ pub(crate) fn within_limit(time_of_impact: f32, max_toi: f32) -> bool {
     time_of_impact <= max_toi
 }
 
-/// A surface counts as walkable when its contact normal points mostly upward.
-/// Mirrors the agent controller's floor test (`movement::agent_motion`) so
-/// placement queries and agent movement agree about walls vs. floors. Exposed so the fixed-tick
-/// foot ground-probe step applies the same floor-vs-wall threshold movement uses.
+/// Floor threshold for checks with no `slopes` to ask, such as the fixed-tick
+/// foot ground probe: a contact normal at least this far up is floor. Living
+/// agents test their own `cos_footing`, and placement queries test
+/// [`CapsulePlacement::cos_footing`].
 pub const COS_WALKABLE: f32 = postretro_foundation::WALKABLE_SURFACE_MIN_UP_DOT;
 
 /// Upright engine-owned capsule description used by public collision queries.

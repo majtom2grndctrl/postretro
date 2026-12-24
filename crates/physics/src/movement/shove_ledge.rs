@@ -3,7 +3,7 @@
 // by the player and agent sweeps.
 // See: context/lib/movement.md §6 (Body spacing)
 
-use glam::{Quat, Vec3};
+use glam::{Quat, Vec2, Vec3};
 
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::{CollisionCapsule, SKIN_DISTANCE};
@@ -53,7 +53,7 @@ pub(super) fn sweep_held_at_ledge<T>(
     if shove == Vec3::ZERO || ends_on_floor(collision, capsule, &whole, step) {
         return whole.outcome;
     }
-    let along = part_along_edge(collision, capsule, whole.from + walk * dt, shove, dt, step);
+    let along = part_along_edge(collision, capsule, whole.from, walk, shove, dt, step);
     if along != Vec3::ZERO && along != shove {
         let slid = sweep(along);
         if ends_on_floor(collision, capsule, &slid, step) {
@@ -72,20 +72,25 @@ fn ends_on_floor<T>(
     step: StepParams,
 ) -> bool {
     let above = Vec3::new(swept.to.x, swept.to.y.max(swept.from.y), swept.to.z);
-    floor_carries_on(collision, capsule, above, step)
+    floor_carries_on(collision, capsule, swept.from, above, step)
 }
 
-/// The most of `shove` that runs along the edge it would cross from `from`, by
-/// floor probes alone: a guess the sweep then proves.
+/// The most of `shove` that runs along the edge it would cross, for a body that
+/// starts at `from` and moves itself at `walk`. By floor probes alone: a guess
+/// the sweep then proves.
 fn part_along_edge(
     collision: &CombinedCollisionWorld<'_>,
     capsule: CollisionCapsule,
     from: Vec3,
+    walk: Vec3,
     shove: Vec3,
     dt: f32,
     step: StepParams,
 ) -> Vec3 {
-    let supported = |shove: Vec3| floor_carries_on(collision, capsule, from + shove * dt, step);
+    let supported = |shove: Vec3| {
+        let to = from + (walk + shove) * dt;
+        floor_carries_on(collision, capsule, from, to, step)
+    };
     if supported(shove) {
         return shove;
     }
@@ -123,25 +128,32 @@ fn part_along_edge(
     }
 }
 
-/// Whether a capsule centred at `position` has walkable floor within a step
-/// below its feet. Judged under its centre: a body resting on its rim, centre
-/// past the edge, is one gravity then works off.
+/// Whether a capsule moved from `from` to `to` has walkable floor within a step
+/// below its feet there. Judged under its centre: a body resting on its rim,
+/// centre past the edge, is one gravity then works off.
 fn floor_carries_on(
     collision: &CombinedCollisionWorld<'_>,
     capsule: CollisionCapsule,
-    position: Vec3,
+    from: Vec3,
+    to: Vec3,
     step: StepParams,
 ) -> bool {
-    // On a slope the centre rides this much higher than on flat floor.
-    let slope_rise = capsule.radius * (1.0 / step.cos_walkable - 1.0);
     // One skin for the gap a resting body keeps, one for the lift a floor push
     // may have left it at.
-    let drop = step.step_height.max(slope_rise) + 2.0 * SKIN_DISTANCE;
-    cast_ray_query(
-        collision,
-        position,
-        Vec3::NEG_Y,
-        capsule.half_height + capsule.radius + drop,
-    )
-    .is_some_and(|hit| hit.normal.y >= step.cos_walkable)
+    let gap = 2.0 * SKIN_DISTANCE;
+    // Over a floor sloped as `up_dot` says, the centre rides this much higher
+    // than on a flat one, and the floor falls away this much on the way.
+    let travel = Vec2::new(to.x - from.x, to.z - from.z).length();
+    let slope_drop = |up_dot: f32| {
+        let tangent = (1.0 - up_dot * up_dot).max(0.0).sqrt() / up_dot;
+        (capsule.radius + gap) * (1.0 / up_dot - 1.0) + travel * tangent
+    };
+    let feet = capsule.half_height + capsule.radius + gap;
+    let deepest = step.step_height.max(slope_drop(step.cos_walkable));
+    cast_ray_query(collision, to, Vec3::NEG_Y, feet + deepest).is_some_and(|hit| {
+        // Allowed by the floor that is there, not by the steepest a body could
+        // stand on: a level ledge below is a drop.
+        hit.normal.y >= step.cos_walkable
+            && hit.time_of_impact - feet <= step.step_height.max(slope_drop(hit.normal.y))
+    })
 }

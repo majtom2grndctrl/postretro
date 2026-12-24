@@ -5,7 +5,7 @@
 use glam::{Vec2, Vec3};
 use postretro_collision::EnvironmentView;
 use postretro_foundation::{
-    GroundRef, MovementStateKind, PlayerMovementComponent, PlayerMovementDescriptor,
+    GroundRef, MovementStateKind, PlayerMovementComponent, PlayerMovementDescriptor, SlopeParams,
 };
 
 use super::agent_motion::{
@@ -412,11 +412,12 @@ fn shoved_npc(
     ticks: u32,
     steps: u32,
 ) -> SlideResult {
+    // A default enemy, on its feet up to 70 degrees.
     let capsule = AgentCapsule {
         radius: 0.35,
         half_height: 0.55,
         step_height: 0.4,
-        cos_footing: crate::collision::COS_WALKABLE,
+        cos_footing: SlopeParams::default().cos_footing(),
     };
     let dt = DT * ticks as f32;
     let mut at = SlideResult {
@@ -480,6 +481,46 @@ fn a_wall_never_turns_an_npcs_shove_over_a_ledge() {
             );
             assert!(held.x <= EDGE, "turned out over the drop to {held:?}");
             assert!(held.z < 1.2, "never reached the wall at {held:?}");
+        }
+    }
+}
+
+// Deeper than a step, though no deeper than a body's foot may hang over the
+// steepest slope it can stand on.
+#[test]
+fn an_npc_is_never_shoved_off_a_ledge_a_little_over_a_step_high() {
+    let start = Vec3::new(EDGE - 0.5, 0.9 + SKIN_DISTANCE, 0.0);
+    for drop in [0.5, 0.6, 0.75] {
+        let world = Geometry::default()
+            .floor((-50.0, EDGE), 0.0)
+            .floor((EDGE, 50.0), -drop)
+            .build();
+        for ticks in [1, 4] {
+            let collision = CombinedCollisionWorld::static_only(&world);
+            let held = shoved_npc(&collision, start, Vec3::X, ticks, 180).position;
+            assert!(
+                held.x <= EDGE && held.y > 0.85,
+                "{drop} m drop, {ticks}-tick steps: shoved to {held:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_shove_carries_an_npc_down_a_steep_slope_it_can_stand_on() {
+    for deg in [45.0_f32, 65.0] {
+        let slope = deg.to_radians().tan();
+        let world = Geometry::default()
+            .slope((-50.0, 50.0), (50.0 * slope, -50.0 * slope))
+            .build();
+        let rest = 0.55 + (0.35 + SKIN_DISTANCE) / deg.to_radians().cos();
+        for ticks in [1, 4] {
+            let collision = CombinedCollisionWorld::static_only(&world);
+            let down = shoved_npc(&collision, Vec3::Y * rest, Vec3::X, ticks, 60).position;
+            assert!(
+                down.x > 0.5,
+                "{deg} degrees, {ticks}-tick steps: held at {down:?}"
+            );
         }
     }
 }

@@ -140,7 +140,7 @@ pub fn entity_descriptor_from_js<'js>(
                 let raw: JsValue = components_obj.get("behavior").map_err(js_err)?;
                 if !raw.is_null() && !raw.is_undefined() {
                     let mut json = conv::js_to_json(ctx, raw).map_err(js_err)?;
-                    reject_moved_behavior_entries(&json)?;
+                    reject_moved_behavior_entries(&mut json)?;
                     reject_object_where_move_selector_belongs(&json)?;
                     lower_behavior(&mut json, canonical_name.as_deref())?;
                     let descriptor: BehaviorGraphDescriptor = serde_json::from_value(json)

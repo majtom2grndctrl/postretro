@@ -10,6 +10,10 @@ use crate::nav::NavGraph;
 /// with it. A region is one level; this only absorbs rounding.
 const LEVEL_TOLERANCE: f32 = 0.01;
 
+/// Metres short of a whole cell's rise a climbable region must stand to be the
+/// far side of a dip ([`SlopeRules::may_enter`]), so rounding makes no lip one.
+const DIP_MARGIN: f32 = 0.001;
+
 /// The navmesh as one character climbs it. A region is refused where the
 /// character has no footing or gains nothing uphill, whichever way a route
 /// would cross it, so none leads down a slope it could not climb back.
@@ -47,12 +51,23 @@ impl<'a> SlopeRules<'a> {
     /// Whether a route may cross from `left` into `entered`. A route is only
     /// ever on refused ground because it started there, and then it may leave
     /// downhill or along the level, never up.
+    ///
+    /// Floors are read at cell centres, so where a steep face runs straight into
+    /// a gentler rise, the way out of the dip between them reads as uphill. It
+    /// stands less than one cell's rise higher there. Over the face's top edge
+    /// it stands at least that much higher, and stays closed.
     pub(in crate::nav) fn may_enter(&self, left: usize, entered: usize) -> bool {
-        if self.refuses(left) {
-            self.floor(entered) <= self.floor(left) + LEVEL_TOLERANCE
-        } else {
-            !self.refuses(entered)
+        if !self.refuses(left) {
+            return !self.refuses(entered);
         }
+        let rise = self.floor(entered) - self.floor(left);
+        if rise <= LEVEL_TOLERANCE {
+            return true;
+        }
+        let steepness = |region: usize| self.graph.regions[region].cell.slope_deg;
+        let gentler = steepness(entered) < steepness(left) && !self.refuses(entered);
+        let cell_rise = self.graph.cell_size() * steepness(entered).to_radians().tan();
+        gentler && rise < cell_rise - DIP_MARGIN
     }
 
     /// Whether a route may step from `left` onto a mover whose edge there
@@ -62,7 +77,7 @@ impl<'a> SlopeRules<'a> {
     }
 
     /// The region's floor height, midway through its band.
-    pub(super) fn floor(&self, region: usize) -> f32 {
+    pub(in crate::nav) fn floor(&self, region: usize) -> f32 {
         let region = &self.graph.regions()[region];
         0.5 * (region.floor_y_min + region.floor_y_max)
     }

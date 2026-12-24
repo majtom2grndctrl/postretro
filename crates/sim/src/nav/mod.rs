@@ -144,7 +144,7 @@ fn region_links(links: &[NavMoverLink], region_count: usize) -> Vec<Vec<usize>> 
 }
 
 /// Links in wire order: by mover, waypoint, region, then the boarding edge's
-/// bits. [`NavGraph::mover_links`] and the component merge read each mover's
+/// bits. [`NavGraph::mover_links`] and the climb tree read each mover's
 /// links as one run, and `from_bytes` checks counts and strides only, so the
 /// order is made here rather than trusted. Stable, so equal keys keep section
 /// order.
@@ -279,15 +279,22 @@ impl NavGraph {
             }
         }
 
-        // Sorted links put each mover's in one run, so neighbouring pairs chain
-        // its landings together.
+        // A mover joins any two of its landings directly, so all are paired with
+        // its gentlest: joined through a steeper one, two level landings would
+        // read as a climb.
         let links = sorted_links(&section.links);
         let slopes: Vec<f32> = section.regions.iter().map(|r| r.slope_deg).collect();
         let doorways = section.portals.iter().map(|p| (p.region_a, p.region_b));
         let landings = links
-            .windows(2)
-            .filter(|pair| pair[0].mover_id == pair[1].mover_id)
-            .map(|pair| (pair[0].region, pair[1].region));
+            .chunk_by(|a, b| a.mover_id == b.mover_id)
+            .flat_map(|run| {
+                let gentlest = run
+                    .iter()
+                    .filter_map(|link| Some((*slopes.get(link.region as usize)?, link.region)))
+                    .min_by(|a, b| a.0.total_cmp(&b.0));
+                run.iter()
+                    .filter_map(move |link| Some((gentlest?.1, link.region)))
+            });
         let climbs = ClimbTree::build(&slopes, doorways.chain(landings));
 
         let steepest_deg = regions
@@ -1041,6 +1048,50 @@ mod tests {
                     "{route}: connected only while the lift docks"
                 );
             }
+        }
+    }
+
+    // Regression: a lift's landings were joined in index order, so a steep one
+    // between two level ones refused the ride to a climber who needs only those.
+    #[test]
+    fn a_steep_landing_does_not_refuse_the_ride_between_two_level_ones() {
+        let from = Vec3::new(2.0, 0.05, 2.0);
+        let to = Vec3::new(2.0, 0.05, 6.0);
+        let slopes = slope_course::lame();
+        for steep_dock in [0, 1] {
+            let links = vec![
+                lift_link(0, 0, 4.0),
+                lift_link(steep_dock, 1, 8.0),
+                NavMoverLink {
+                    left: [4.0, 0.0, 4.0],
+                    right: [4.0, 0.0, 8.0],
+                    ..lift_link(1, 2, 4.0)
+                },
+            ];
+            let mut section = lift_only_section(links.clone(), false);
+            section.portals.clear();
+            section.regions[1].slope_deg = 60.0;
+            let graph = NavGraph::from_section(&section);
+            let docks = lift_docks(&links, false, true);
+            let gate = NavGate::new(&docks);
+            let start = NavStart {
+                position: from,
+                ground: GroundRef::World,
+                height: 2.0,
+                slopes: &slopes,
+                on_unclimbable: false,
+            };
+
+            let label = format!("60 degree landing at dock {steep_dock}");
+            assert!(graph.slopes_allow(start, to), "{label}");
+            assert!(
+                graph.endpoints_are_topologically_connected(gate, &slopes, from, to),
+                "{label}"
+            );
+            let route = find_path_from(&graph, gate, start, to).expect(&label);
+            assert!(route.ride().is_some(), "{label}: it rides across");
+            let steep = Vec3::new(10.0, 0.05, 2.0);
+            assert_eq!(find_path_from(&graph, gate, start, steep), None, "{label}");
         }
     }
 

@@ -82,16 +82,23 @@ pub(super) fn plan_movement_replace(
     Ok(ComponentValue::PlayerMovement(Box::new(refreshed)))
 }
 
-/// How far a movement refresh raises a pawn's centre so its feet stay where they
-/// were: the capsule hangs from the centre, so one that grows or shrinks about it
-/// would otherwise sink into the floor or leave it. Any floor, at any height.
-/// Headroom goes unchecked, as a reload has no collision world.
+/// How far a movement refresh raises a pawn's centre so it rests on its floor as
+/// before: the capsule hangs from the centre, so one that grows or shrinks about
+/// it would otherwise sink into the floor or leave it. Any floor, at any height
+/// and slope: a capsule touches a slope beside its lowest point, so a wider one
+/// needs more room over a steep face than over a level one. Headroom goes
+/// unchecked, as a reload has no collision world.
 pub(super) fn feet_kept_rise(live: &PlayerMovementComponent, refreshed: &ComponentValue) -> f32 {
     let ComponentValue::PlayerMovement(refreshed) = refreshed else {
         return 0.0;
     };
-    let sole = |capsule: &CapsuleParams| capsule.half_height + capsule.radius;
-    sole(&refreshed.capsule) - sole(&live.capsule)
+    let floor_up = live
+        .last_floor_normal
+        .map(|normal| normal.y)
+        .filter(|&up| up > 0.0 && live.ground.is_grounded())
+        .unwrap_or(1.0);
+    let reach = |capsule: &CapsuleParams| capsule.half_height + capsule.radius / floor_up;
+    reach(&refreshed.capsule) - reach(&live.capsule)
 }
 
 /// Keep a crouched pawn's live capsule across a movement refresh. The rebuilt

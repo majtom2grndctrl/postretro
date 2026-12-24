@@ -32,9 +32,10 @@ pub(super) use vault::vault_intent;
 /// leaves it. Downhill takes nothing off. A coyote or air jump has no slope: the
 /// ground that gave the climb is gone.
 pub(super) fn grounded_launch(component: &PlayerMovementComponent, slope: Option<Slope>) -> f32 {
-    let climb = slope.map_or(0.0, |slope| {
+    let face = slope.and_then(|slope| slope.launching);
+    let climb = face.map_or(0.0, |normal| {
         let moving = component.velocity + component.knockback_velocity + component.push_velocity;
-        surface_follow::along(moving, slope.normal).y
+        surface_follow::along(moving, normal).y
     });
     component.air.jump_velocity + climb.min(component.air.climb_jump_cap).max(0.0)
 }

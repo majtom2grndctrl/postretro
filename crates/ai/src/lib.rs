@@ -205,8 +205,8 @@ pub(crate) struct EnemyOutcome {
     /// A `leap` travelling to its spot: its `MoveTo` is paced to the clip
     /// moment. `None` for any other steering.
     leap: Option<leap::LeapTravel>,
-    /// A leap entered this tick whose spot no route query resolves, near it
-    /// or on its line back to the enemy: apply warns.
+    /// A leap entered this tick whose spot, and whole line back to the enemy,
+    /// holds no ground it can climb: apply warns.
     leap_spot_off_mesh: bool,
     /// `true` when the selected state is ENGAGED with the target — it chases it
     /// or acts on it (`graph_eval::engages`). Drives facing and combat-slot

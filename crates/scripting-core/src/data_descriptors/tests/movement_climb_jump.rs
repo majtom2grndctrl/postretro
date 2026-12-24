@@ -53,3 +53,11 @@ fn a_negative_or_non_finite_cap_is_refused_by_name() {
         }
     }
 }
+
+#[test]
+fn a_cap_of_the_wrong_type_is_refused_in_the_same_words_by_both_runtimes() {
+    let [js, luau] =
+        twins(", climbJumpCap: \"7\"").map(|(_, descriptor)| descriptor.unwrap_err().to_string());
+    assert_eq!(js, luau);
+    assert!(js.contains("movement.air.climbJumpCap"), "{js}");
+}

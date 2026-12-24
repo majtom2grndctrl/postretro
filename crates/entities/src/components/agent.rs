@@ -369,13 +369,16 @@ impl AgentComponent {
 
     /// Take how the body moves from the archetype's `movement` block, at spawn
     /// and on a reload. A route was chosen for the slopes it was planned with,
-    /// so new ones owe the agent a plan.
+    /// and a ride for its landing, so new ones end both and owe the agent a
+    /// plan. A lift that carries it on still does so, without an exit.
     pub fn set_movement(&mut self, movement: &SharedMovementParams) {
         self.knockback = movement.knockback;
         self.authored_spacing_radius = movement.spacing_radius;
         if *self.slopes != movement.slopes {
             self.slopes = Arc::new(movement.slopes.clone());
             self.planned_destination = None;
+            self.planned_ride = None;
+            self.ride = None;
         }
     }
 

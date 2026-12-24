@@ -1157,3 +1157,49 @@ fn a_rider_airborne_through_a_dormant_step_has_spent_the_grace() {
         "0.5 s in the air is past the 150 ms grace at the step that finds it"
     );
 }
+
+// Regression: a ride, or the walk onto its lift, outlived the slopes it was
+// planned with, so a reload left the body pushing at a landing it cannot climb.
+#[test]
+fn a_reload_ends_a_ride_to_a_landing_the_new_slopes_refuse() {
+    for riding in [false, true] {
+        let label = if riding { "riding" } else { "boarding" };
+        let mut rig = Rig::new(LiftSpec::shuttle(3000.0));
+        let mut section = section(TOP);
+        section.regions[1].slope_deg = 60.0;
+        rig.graph = NavGraph::from_section(&section);
+        crate::nav::install_mover_records(&mut rig.graph, &rig.registry, &mut rig.movers);
+        rig.tick();
+
+        let goal = Vec3::new(20.0, rest_y(TOP), 5.0);
+        let id = rig.agent(Vec3::new(5.0, rest_y(0.0), 5.0), Some(goal));
+        assert!(
+            rig.run_until(id, 900, |rig| {
+                let agent = rig.state(id);
+                if riding {
+                    agent.ride.is_some() && rig.lift_y() > 1.0
+                } else {
+                    agent.planned_ride.is_some() && rig.position(id).x > 10.02
+                }
+            }),
+            "{label}: at {:?}",
+            rig.position(id)
+        );
+
+        let mut agent = rig.state(id).clone();
+        agent.set_movement(&crate::nav::slope_course::lame().into());
+        rig.registry.set_component(id, agent).unwrap();
+        for _ in 0..900 {
+            rig.tick();
+            let agent = rig.state(id);
+            assert_eq!(agent.planned_ride, None, "{label}");
+            assert!(
+                agent.ride.is_none_or(|ride| ride.exit_waypoint.is_none()),
+                "{label}: {:?}",
+                agent.ride
+            );
+            let at = rig.position(id);
+            assert!(at.x < 14.0, "{label}: walked off at the landing, {at}");
+        }
+    }
+}

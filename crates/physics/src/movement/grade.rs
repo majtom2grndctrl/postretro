@@ -15,6 +15,12 @@ const TALLER_MARGIN: f32 = 0.01;
 /// How far above and below a face a probe looks for it.
 const PROBE_BAND: f32 = 0.05;
 
+/// How far past a facet's end the next is looked for, as height along it.
+const NEXT_FACET: f32 = 0.02;
+
+/// Facets counted each way before a broken face's height is settled.
+const MAX_FACETS: u32 = 6;
+
 /// Two surfaces this parallel are one face.
 const SAME_FACE_DOT: f32 = 0.999;
 
@@ -35,8 +41,32 @@ pub(super) struct Grade {
 /// not query collision itself.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Slope {
-    pub(super) normal: Vec3,
     pub(super) grade: Option<Grade>,
+    /// The normal of a face a jump leaves with its climb. `None` on a tick that
+    /// jumps off no ground, and on a face no taller than a step: a curb's bevel
+    /// is no ramp.
+    pub(super) launching: Option<Vec3>,
+}
+
+impl Slope {
+    pub(super) fn of(
+        collision: &CombinedCollisionWorld<'_>,
+        face: Face,
+        slopes: &SlopeParams,
+        step_height: f32,
+        jumping: bool,
+    ) -> Self {
+        let grade = Grade::of(collision, face, slopes, step_height);
+        let tall = grade.is_some()
+            || jumping
+                && is_taller_than(collision, face, step_height + TALLER_MARGIN, |deg| {
+                    deg > 0.0
+                });
+        Self {
+            grade,
+            launching: (jumping && tall).then_some(face.normal),
+        }
+    }
 }
 
 impl Grade {
@@ -50,10 +80,12 @@ impl Grade {
         step_height: f32,
     ) -> Option<Self> {
         let scale = slopes.speed_scale(slope_deg(face.normal.y));
-        let uphill = Vec3::new(-face.normal.x, 0.0, -face.normal.z).normalize_or_zero();
+        let uphill = uphill_of(face.normal);
         (scale < 1.0
             && uphill != Vec3::ZERO
-            && is_taller_than(collision, face, uphill, step_height + TALLER_MARGIN))
+            && is_taller_than(collision, face, step_height + TALLER_MARGIN, |deg| {
+                slopes.speed_scale(deg) < 1.0
+            }))
         .then_some(Self { uphill, scale })
     }
 
@@ -71,63 +103,130 @@ impl Grade {
     }
 
     /// `velocity` with its uphill part held to `run_speed`, so nothing climbs
-    /// higher here than a running start does. A dash or slide (`bleeding`) then
-    /// loses the share given of what this face would not let a run keep, as a
-    /// run-up does to ground friction.
-    pub(super) fn held_to_a_run(
+    /// higher here than a running start does.
+    pub(super) fn held_to_a_run(&self, velocity: Vec3, run_speed: f32) -> Vec3 {
+        let climb = velocity.dot(self.uphill);
+        velocity + self.uphill * (climb.min(run_speed) - climb)
+    }
+
+    /// The climb a dash or slide keeps of `velocity`. Past what this face lets a
+    /// run keep, it loses the share `lost`, as a run-up does to ground friction,
+    /// and steering, which `steered` from that velocity, adds none.
+    pub(super) fn held_burst(
         &self,
         velocity: Vec3,
         run_speed: f32,
-        bleeding: Option<f32>,
+        lost: f32,
+        steered: Option<Vec3>,
     ) -> Vec3 {
         let climb = velocity.dot(self.uphill);
-        let mut held = climb.min(run_speed);
         let kept = run_speed * self.scale.max(0.0);
-        if let Some(lost) = bleeding
-            && held > kept
-        {
+        let most = steered.map_or(run_speed, |from| from.dot(self.uphill).max(kept));
+        let mut held = climb.min(run_speed).min(most);
+        if held > kept {
             held = kept + (held - kept) * (1.0 - lost).max(0.0);
         }
         velocity + self.uphill * (held - climb)
     }
+
+    /// What a wall leaves of `velocity` when it turns it to `turned`. The climb
+    /// a wall adds is climb like any other, and keeps this face's share. The body
+    /// slows along the wall, since losing the uphill part alone would press it in.
+    pub(super) fn held_past_wall(&self, velocity: Vec3, turned: Vec3) -> Vec3 {
+        let had = velocity.dot(self.uphill).max(0.0);
+        let climb = turned.dot(self.uphill);
+        if climb <= had {
+            return turned;
+        }
+        let held = had + (climb - had) * self.scale.max(0.0);
+        turned * (held / climb)
+    }
 }
 
-/// Whether `face` stands taller than `height`, foot to top.
+/// Unit horizontal direction straight up a face. Zero for level ground.
+pub(super) fn uphill_of(normal: Vec3) -> Vec3 {
+    Vec3::new(-normal.x, 0.0, -normal.z).normalize_or_zero()
+}
+
+/// Whether the ground around `face` rises more than `height` without a break,
+/// foot to top, on faces whose slope in degrees `counts`. A cliff built of small
+/// facets is as tall as one built of a single face.
 fn is_taller_than(
     collision: &CombinedCollisionWorld<'_>,
     face: Face,
-    uphill: Vec3,
     height: f32,
+    counts: impl Fn(f32) -> bool,
 ) -> bool {
-    // One metre of height along the face, as a displacement.
-    let flat = Vec3::new(face.normal.x, 0.0, face.normal.z).length();
-    let climb = uphill * (face.normal.y / flat) + Vec3::Y;
-    let is_on_face = |rise: f32| {
-        cast_ray_combined_parry(
-            collision.static_world,
-            collision.movers,
-            collision.poses,
-            face.point + climb * rise + Vec3::Y * PROBE_BAND,
-            Vec3::NEG_Y,
-            2.0 * PROBE_BAND,
-        )
-        .is_some_and(|hit| hit.normal.dot(face.normal) > SAME_FACE_DOT)
-    };
     // A long ramp answers here, on the first ray or the second.
-    if is_on_face(height) || is_on_face(-height) {
+    if is_on_face(collision, face, height) || is_on_face(collision, face, -height) {
         return true;
     }
-    let reach = |way: f32| {
+    let above = extent(collision, face, height, 1.0, &counts);
+    above > height || above + extent(collision, face, height, -1.0, &counts) > height
+}
+
+/// A displacement along `face` that rises one metre.
+fn climb_along(face: Face) -> Vec3 {
+    let flat = Vec3::new(face.normal.x, 0.0, face.normal.z).length();
+    uphill_of(face.normal) * (face.normal.y / flat) + Vec3::Y
+}
+
+/// The ground `rise` up the line of `face`, if any is there.
+fn ground_along(collision: &CombinedCollisionWorld<'_>, face: Face, rise: f32) -> Option<Face> {
+    let above = face.point + climb_along(face) * rise + Vec3::Y * PROBE_BAND;
+    cast_ray_combined_parry(
+        collision.static_world,
+        collision.movers,
+        collision.poses,
+        above,
+        Vec3::NEG_Y,
+        2.0 * PROBE_BAND,
+    )
+    .map(|hit| Face {
+        normal: hit.normal,
+        point: above - Vec3::Y * hit.time_of_impact,
+    })
+}
+
+fn is_on_face(collision: &CombinedCollisionWorld<'_>, face: Face, rise: f32) -> bool {
+    ground_along(collision, face, rise)
+        .is_some_and(|hit| hit.normal.dot(face.normal) > SAME_FACE_DOT)
+}
+
+/// How far the ground rises above `face`'s point (`way` 1) or falls below it
+/// (-1) on faces that count, looking a little past `height` at most.
+fn extent(
+    collision: &CombinedCollisionWorld<'_>,
+    face: Face,
+    height: f32,
+    way: f32,
+    counts: &impl Fn(f32) -> bool,
+) -> f32 {
+    let start = face.point.y;
+    let mut facet = face;
+    let mut total = 0.0;
+    for _ in 0..MAX_FACETS {
         let (mut on, mut off) = (0.0, height);
         for _ in 0..END_SEARCH_STEPS {
             let middle = 0.5 * (on + off);
-            if is_on_face(way * middle) {
+            if is_on_face(collision, facet, way * middle) {
                 on = middle;
             } else {
                 off = middle;
             }
         }
-        on
-    };
-    reach(1.0) + reach(-1.0) > height
+        total = (facet.point.y - start) * way + on;
+        if total > height {
+            break;
+        }
+        // The next facet, unless the ground turns back past a ridge or a gully.
+        let next = ground_along(collision, facet, way * (off + NEXT_FACET)).filter(|next| {
+            (next.point.y - facet.point.y) * way > on
+                && uphill_of(next.normal).dot(uphill_of(facet.normal)) > 0.0
+                && counts(slope_deg(next.normal.y))
+        });
+        let Some(next) = next else { break };
+        facet = next;
+    }
+    total
 }

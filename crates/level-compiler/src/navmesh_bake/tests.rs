@@ -210,6 +210,39 @@ fn low_clearance_ceiling_blocks_walkability() {
     );
 }
 
+// Regression: headroom under a slab thin enough to merge into one span was
+// measured to its top, so a gap too low for the agent stayed floor.
+#[test]
+fn headroom_under_a_thin_slab_ends_at_its_underside() {
+    let walked = |underside: f32| {
+        let mut tris = floor_quad(0.0, 0.0, 4.0, 2.0, 0.0).to_vec();
+        tris.extend_from_slice(&ceiling_quad(2.0, 0.0, 4.0, 2.0, underside));
+        tris.extend_from_slice(&floor_quad(2.0, 0.0, 4.0, 2.0, underside + 0.4));
+        let section = bake_navmesh(&geo_from_triangles(&tris), &no_erode_params())
+            .expect("the open floor must bake");
+        // Cells of floor before the slab, under it, and on top of it.
+        let cells = |slab: bool, level: f32| -> u32 {
+            section
+                .regions
+                .iter()
+                .filter(|r| (r.floor_y_min - level).abs() < 1.0e-3)
+                .map(|r| {
+                    let (from, to) = if slab { (8, 16) } else { (0, 8) };
+                    r.x1.min(to).saturating_sub(r.x0.max(from)) * (r.z1 - r.z0)
+                })
+                .sum()
+        };
+        [
+            cells(false, 0.0),
+            cells(true, 0.0),
+            cells(true, underside + 0.4),
+        ]
+    };
+    // The agent is 1.8 m tall.
+    assert_eq!(walked(1.5), [64, 0, 64], "too low to walk under");
+    assert_eq!(walked(1.9), [64, 64, 64], "tall enough");
+}
+
 #[test]
 fn agent_radius_erodes_floor_edges() {
     // 2 m floor with agent_radius 0.25. The conservative cell-square test

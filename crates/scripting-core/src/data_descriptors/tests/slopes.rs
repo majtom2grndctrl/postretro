@@ -323,6 +323,12 @@ fn a_leftover_name_is_refused_naming_its_replacement() {
     }
 }
 
+#[test]
+fn a_null_under_a_moved_behavior_name_is_absent() {
+    let components = format!("behavior: {{ {BEHAVIOR}, knockback: null, spacingRadius: null }}");
+    assert!(read(&components).is_ok(), "{:?}", read(&components));
+}
+
 /// Lists every player entry from the descriptor itself, so a new one cannot
 /// miss the check.
 #[test]

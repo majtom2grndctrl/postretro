@@ -335,7 +335,9 @@ where
             let class = entity_class(registry, outcome.id);
             if warned.insert(format!("{LEAP_SPOT_WARNING}{class}")) {
                 log::warn!(
-                    "[AI] `{class}` leap: no ground it can climb to near its landing                      spot or on the line back to it, so it has no route there and stands through the                      release. Warned once per entity class."
+                    "[AI] `{class}` leap: no ground it can climb to near its landing spot \
+                     or on the line back to it, so it has no route there and stands through the \
+                     release. Warned once per entity class."
                 );
             }
         }

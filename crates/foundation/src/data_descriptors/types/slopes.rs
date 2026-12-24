@@ -108,26 +108,32 @@ impl SlopeParams {
     }
 
     /// [`Self::speed_scale`] where this character gains ground uphill, and
-    /// `None` where it cannot: no footing, or a scale of 0 or less.
+    /// `None` where it cannot: no footing, or a scale of 0 or less, within
+    /// [`SLOPE_TOLERANCE_DEG`]. A slope that only rounding makes climbable keeps
+    /// a share of speed no body gets anywhere on.
     pub fn climbing_scale(&self, angle_deg: f32) -> Option<f32> {
         if angle_deg > self.footing_deg() + SLOPE_TOLERANCE_DEG {
             return None;
         }
-        Some(self.speed_scale(angle_deg)).filter(|&scale| scale > 0.0)
+        let scale = self.speed_scale(angle_deg);
+        let climbs = scale >= 1.0
+            || (scale > 0.0 && self.speed_scale(angle_deg + SLOPE_TOLERANCE_DEG) > 0.0);
+        climbs.then_some(scale)
     }
 
     /// Whether this character gains ground up everything from level to
     /// `angle_deg`: a falloff may dip to 0 and recover, so the steepest alone
     /// does not say.
     pub fn climbs_all_to(&self, angle_deg: f32) -> bool {
-        let climbs = |deg: f32| self.climbing_scale(deg).is_some();
-        climbs(angle_deg)
+        let past = angle_deg + SLOPE_TOLERANCE_DEG - self.climb_angle;
+        self.climbing_scale(angle_deg).is_some()
             && self
                 .falloff
                 .iter()
-                .map(|point| self.climb_angle + point.degrees_past)
-                .filter(|&deg| deg < angle_deg)
-                .all(climbs)
+                .filter(|point| {
+                    point.degrees_past > SLOPE_TOLERANCE_DEG && point.degrees_past < past
+                })
+                .all(|point| point.speed_scale > 0.0)
     }
 
     /// Steepest angle, degrees, this character gains any ground up.
@@ -139,11 +145,13 @@ impl SlopeParams {
             return self.climb_angle + SLOPE_TOLERANCE_DEG;
         };
         let from = self.falloff[last];
-        let past = self.falloff.get(last + 1).map_or(from.degrees_past, |to| {
-            let drop = from.speed_scale - to.speed_scale;
-            from.degrees_past + (to.degrees_past - from.degrees_past) * from.speed_scale / drop
-        });
-        self.climb_angle + past + SLOPE_TOLERANCE_DEG
+        let Some(to) = self.falloff.get(last + 1) else {
+            return self.footing_deg() + SLOPE_TOLERANCE_DEG;
+        };
+        let drop = from.speed_scale - to.speed_scale;
+        let zero =
+            from.degrees_past + (to.degrees_past - from.degrees_past) * from.speed_scale / drop;
+        self.climb_angle + zero.max(SLOPE_TOLERANCE_DEG)
     }
 
     /// Steepest angle, degrees, below which nothing slows this character: the
@@ -317,6 +325,24 @@ mod tests {
                 assert_eq!(slopes.climbs_all_to(deg), all, "{falloff:?} to {deg}");
             }
         }
+    }
+
+    // Regression: a ramp a hair gentler than the angle climbing ends at was
+    // climbable, at a thousandth of a run.
+    #[test]
+    fn a_slope_within_the_tolerance_of_standing_still_is_not_climbed() {
+        let slopes = SlopeParams::default();
+        let ramp = 216.0_f32.atan2(83.0).to_degrees();
+        assert!(ramp < 69.0 && slopes.speed_scale(ramp) > 0.0, "{ramp} deg");
+        assert_eq!(slopes.climbing_scale(ramp), None);
+        assert!(!slopes.climbs_all_to(ramp));
+        assert!(slopes.climbing_scale(68.5).is_some());
+
+        // Neither a full-speed limit nor the last footing is cut short.
+        let sheer = SlopeParams::validated(Some(40.0), Some(points(&[(0.0, 1.0), (0.1, -1.0)])));
+        assert_eq!(sheer.unwrap().climbing_scale(40.0), Some(1.0));
+        let slowed = SlopeParams::validated(Some(35.0), Some(points(&[(0.0, 1.0), (10.0, 0.4)])));
+        assert!(slowed.unwrap().climbing_scale(45.0).is_some());
     }
 
     #[test]

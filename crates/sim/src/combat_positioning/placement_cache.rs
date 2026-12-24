@@ -1,9 +1,9 @@
 //! Per-batch sharing of combat-slot placement work. Grounding, the
 //! docked-mover test and the tactically-direct target route depend only on
 //! the target, the slot and what the enemy can climb, so a batch computes each
-//! once per position for all enemies with equal slopes; clearance reads a proximity grid of the batch's
-//! agents. Nothing outlives the batch: movers, gates and agents move between
-//! batches.
+//! once per position for all enemies with equal slopes; clearance reads a
+//! proximity grid of the batch's agents. Nothing outlives the batch: movers,
+//! gates and agents move between batches.
 //!
 //! See: context/lib/entity_model.md §7c (combat slots) · §9 (its named
 //! exception for this per-batch proximity query)

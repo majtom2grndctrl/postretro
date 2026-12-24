@@ -80,6 +80,12 @@ impl Geometry {
         self
     }
 
+    /// A quad with these corners, facing `facing`.
+    pub(super) fn quad(mut self, corners: [Vec3; 4], facing: Vec3) -> Self {
+        quad(&mut self.points, &mut self.tris, corners, facing);
+        self
+    }
+
     /// A vertical wall in the plane x = `x` over heights `y`, facing `facing`
     /// (`Vec3::X` or `Vec3::NEG_X`).
     pub(super) fn wall_x(mut self, x: f32, y: (f32, f32), facing: Vec3) -> Self {

@@ -97,13 +97,13 @@ impl Deref for NavPath {
 /// against a wall — inside the conservatively-eroded band and therefore outside
 /// every region — still routes from/to its nearest region instead of failing.
 /// Ground the walker cannot climb counts as off the mesh in the same way
-/// ([`NavGraph::region_to_walk`]).
+/// ([`NavGraph::region_to_walk`]), and a route to a goal on it ends beside it.
 /// The emitted terminals normally keep the RAW `start`/`goal` positions; only the
 /// region resolution snaps. This matters for pursuit: chase targets hug corners
 /// and steered agents get pushed wall-ward, and a query that returned `None` for
 /// those positions froze chasing agents in a permanent `blocked` state.
 ///
-/// The one exception: a terminal snapped into the eroded band can land inside a
+/// The other exception: a terminal snapped into the eroded band can land inside a
 /// wide portal endpoint's clearance disk. Such a terminal is projected onto the
 /// disk boundary, so the emitted first/last waypoint becomes a walkable STANDOFF
 /// at the obstacle edge rather than the raw start/goal. The true entity target
@@ -114,7 +114,7 @@ impl Deref for NavPath {
 /// Returns `None` when `start` or `goal` lies farther than the snap tolerance
 /// from every region, when either endpoint is non-finite, or when no corridor
 /// connects their regions. A reachable goal yields a path whose first/last
-/// waypoints are `start`/`goal` (or their disk-boundary standoffs); a goal in the
+/// waypoints are `start`/`goal` (or what stands in for them, above); a goal in the
 /// start region is a trivial two-point `[start, goal]`.
 ///
 /// Routes as a body with the default slopes; [`find_path_from`] takes a
@@ -224,7 +224,7 @@ pub fn find_path_from_in(
     from: NavStart<'_>,
     goal: Vec3,
 ) -> Option<NavPath> {
-    route(graph, gate, from, goal, |search_start, goal_region| {
+    route(graph, gate, from, goal, |search_start, goal, region| {
         astar_corridor(
             scratch,
             SlopeRules::new(graph, from.slopes),
@@ -232,7 +232,7 @@ pub fn find_path_from_in(
             from.position,
             goal,
             search_start,
-            goal_region,
+            region,
         )
     })
 }
@@ -246,25 +246,26 @@ pub(crate) fn find_path_from_fresh(
     from: NavStart<'_>,
     goal: Vec3,
 ) -> Option<NavPath> {
-    route(graph, gate, from, goal, |search_start, goal_region| {
+    route(graph, gate, from, goal, |search_start, goal, region| {
         fresh_reference::astar_corridor(
             SlopeRules::new(graph, from.slopes),
             gate,
             from.position,
             goal,
             search_start,
-            goal_region,
+            region,
         )
     })
 }
 
-/// Endpoint resolution, search, then funnel; `corridor` runs the search.
+/// Endpoint resolution, search, then funnel; `corridor` runs the search to the
+/// point and region it is given.
 fn route(
     graph: &NavGraph,
     gate: NavGate<'_>,
     from: NavStart<'_>,
     goal: Vec3,
-    corridor: impl FnOnce(SearchStart, usize) -> Option<Vec<CorridorHop>>,
+    corridor: impl FnOnce(SearchStart, Vec3, usize) -> Option<Vec<CorridorHop>>,
 ) -> Option<NavPath> {
     let start = from.position;
     // Finiteness guard: a NaN/inf endpoint makes every funnel area comparison
@@ -279,7 +280,7 @@ fn route(
         return None;
     }
 
-    let goal_region = graph.region_to_walk(from.slopes, goal)?;
+    let (goal_region, goal) = graph.end_of_route(from.slopes, goal)?;
     let search_start = search_start(graph, gate, from)?;
     if let SearchStart::Region(start_region) = search_start
         && start_region == goal_region
@@ -300,7 +301,7 @@ fn route(
         return None;
     }
 
-    let corridor = corridor(search_start, goal_region)?;
+    let corridor = corridor(search_start, goal, goal_region)?;
     let steepest_deg = steepest_climbed(rules, &corridor);
     let route = walked_route(graph, &corridor, start);
     let goal = route.ride.map_or(goal, |ride| ride.board_point);
@@ -1846,23 +1847,18 @@ mod tests {
 
     #[test]
     fn find_path_routes_bent_twin_portal_chicane_without_dropping_to_none() {
-        // Guards `ensure_endpoint_clearance` against dropping a routable bent
-        // twin-portal chicane to `None`. The funnel's naive chord grazes a raw
-        // endpoint disk; the repair must bevel it clear and still return `Some`
-        // with every segment clearing every wide-portal raw endpoint.
+        // The funnel's naive chord grazes a raw endpoint disk of a bent
+        // twin-portal chicane. The route must bend clear of it, every segment
+        // clearing every wide-portal raw endpoint.
         //
-        // Fixture gap size is load-bearing. The repair offsets bevels along the
-        // portal normal (axis-aligned), so it can only thread a pinch gap that is
-        // comfortably wider than `2 * clearance` — an axis-aligned route exists
-        // there with margin. The two convex corners are set ~0.94 apart against a
-        // 0.64 (`2 * clearance`) minimum, a ~0.30 m safe gap. That is wide enough
-        // for a clean bevel route yet tight enough that the naive chord still cuts
-        // corner_b's disk (~0.077 m of incursion), so the repair genuinely fires
-        // rather than the corridor collapsing to a trivial straight `[start,
-        // goal]`. A gap only marginally above `2 * clearance` (e.g. ~0.05 m) has
-        // no axis-aligned threading — the sole clear route is a segment tilted off
-        // the normal axis, which this repair does not emit — so shrinking the gap
-        // would make the drop a genuine geometric limit, not a regression.
+        // Fixture gap size is load-bearing: this covers the vertex repair
+        // (`ensure_endpoint_clearance`), not the rounding that takes over where
+        // the repair finds no way. The repair offsets bevels along the portal
+        // normal, so it threads only a gap comfortably wider than `2 * clearance`.
+        // The two convex corners stand ~0.94 apart against that 0.64, yet the
+        // naive chord still cuts corner_b's disk (~0.077 m of incursion), so the
+        // repair fires rather than the corridor collapsing to a straight
+        // `[start, goal]`.
         //
         // Regions are integer cells for `region_at`; the portal geometry is float.
         let mut navmesh = section(

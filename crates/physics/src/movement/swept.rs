@@ -287,11 +287,16 @@ fn probe_floor(
 /// Snap-to-floor (ground-stick): drop the capsule onto a walkable floor within
 /// [`ground_stick_reach`], returning the snapped position and the floor. `None`
 /// when no floor is in reach, or when `params.step_height` is zero or less.
+///
+/// `climbed` is how far the sweep rose. Following a curb's edge or a ramp past
+/// its top carries a fast body higher than the usual reach, and it still ends on
+/// any floor no lower than it began.
 pub fn snap_to_floor(
     collision: &CombinedCollisionWorld<'_>,
     capsule: CollisionCapsule,
     position: Vec3,
     params: StepParams,
+    climbed: f32,
 ) -> Option<(Vec3, FloorBelow)> {
     if params.step_height <= 0.0 {
         return None;
@@ -300,7 +305,7 @@ pub fn snap_to_floor(
         collision,
         capsule,
         position,
-        ground_stick_reach(params),
+        ground_stick_reach(params).max(climbed + 2.0 * SKIN_DISTANCE),
         params.cos_walkable,
     )?;
     Some((position - Vec3::Y * floor.drop, floor))

@@ -50,6 +50,21 @@ Path and source:
 - Joining a ramp to the floor it passes over → the bake kept the lower of two walkable surfaces within 0.45 m of each other, so the first cells of a ramp over open floor took the floor's height and the ramp was cut off at the next cell. Most such ramps under 45° baked as islands, before this brief too. The upper surface is now the floor, since nothing stands between them. A ramp brush resting on a solid floor was not affected.
 - `path/rounding.rs` refused routes it should have found: it kept clear of walls on the floor below a ramp, pushed a path that met a wall head on back along its own line, and gave up at necks narrower than two clearances. It now does none of these, and where it still cannot settle it keeps less room, since the bake already holds the mesh a body's radius off every wall. Two older tests asserted no route through such a neck, one calling it "the documented residual"; both now assert the route down its middle. `a_route_rounds_a_stepped_eroded_corner` was ignored as a known failure and passes.
 
+Found by the review of the whole branch, and fixed:
+
+- "Add the climb to a jump" → a 5 cm bevel at a curb gave a running jump the full `climbJumpCap`. A jump now takes climb only from ground taller than a step, as slowing does ("Only a face taller than the step height…").
+- "Only a face taller than the step height" was read as one flat face, so a cliff built of facets under 0.5 m each never slowed anyone. Height is now counted facet to facet while each is past the climb angle. A fast body crosses such a facet in one tick, so it is held to about the gentlest facet's share.
+- A body on a ramp's open side edge touches no face with its centre or its side, so it climbed at full speed. It now follows the face that ends at that edge.
+- A wall set across a steep face turned sideways speed into climb the slope never charged for: 13.6 m/s up a 60° face where a run gets 9.0. The slope now takes its share of climb a wall adds. Steering a dash or a slide uphill had the same gap, and the same answer.
+- Following a curb's edge or a short ramp for a whole fast tick left a dash up to 2 m over the top. The snap back to the floor now reaches as far as the tick rose.
+- Between a ramp and a ceiling a body stood still while storing full run speed. Both faces now clip its speed.
+- A rising jump that grazed a ledge's edge ended there as a landing, from starts up to 10 cm or more apart. An edge steeper than 50° is now a wall to a rising body. A foot within a centimetre or two of the top still lands on it.
+- A body shoved toward a ledge was held only at drops deeper than the steepest slope it could stand on explains, 0.79 m for a default enemy. The floor that is there now sets the limit: a step on level ground, more down a slope.
+- A lift with one landing on ground a character refuses lost that character the ride between its other landings.
+- A route to a target on a face the enemy cannot climb now ends at the face's foot, not at the target.
+- Rounding a route's corners could carry it round the outside of a wall opposite. A rounded path must now cross every portal, in order, or keep less room.
+- Headroom under a slab was measured to its top. It is now measured to its underside.
+
 Acceptance, clarified with the same meaning:
 
 - 27: the bake works in cells, so "level ground" means every cell centred on the floor or the landing; a centre on the ramp's edge counts as level.

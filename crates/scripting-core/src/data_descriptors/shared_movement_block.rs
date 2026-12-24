@@ -110,12 +110,16 @@ pub(crate) fn moved_capsule_spacing_radius() -> DescriptorError {
 }
 
 /// Refuse the entries `behavior` once held, naming where each now lives. Runs
-/// before serde, which would only call them unknown.
+/// before serde, which would only call them unknown. A JS `null` is absent, as
+/// Luau `nil` is, and is dropped so serde does not see it.
 pub(crate) fn reject_moved_behavior_entries(
-    behavior: &serde_json::Value,
+    behavior: &mut serde_json::Value,
 ) -> Result<(), DescriptorError> {
+    let Some(fields) = behavior.as_object_mut() else {
+        return Ok(());
+    };
     for key in ["knockback", "spacingRadius"] {
-        if behavior.get(key).is_some() {
+        if fields.remove(key).is_some_and(|value| !value.is_null()) {
             return Err(invalid(format!(
                 "`components.behavior.{key}` has moved; author `components.movement.{key}` instead"
             )));

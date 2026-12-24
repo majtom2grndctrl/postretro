@@ -12,8 +12,8 @@
 // one or more ticks, or carry only, through `carry_without_step`. Siblings take
 // the ticks path steering does not: `pin_escape` walks a pinned agent clear of
 // a mover, `mover_link` boards, rides and exits lifts, and `corpse` moves the
-// dead. `body_step` moves the body for every branch. The capsule sweep, carry and displacement live in
-// `movement::agent_motion`.
+// dead. `body_step` moves the body for every branch. The capsule sweep, carry
+// and displacement live in `movement::agent_motion`.
 //
 // See: context/lib/build_pipeline.md §Navigation bake (pathfinding query surface)
 //      context/lib/entity_model.md §7 (collision), §5 (fixed-tick game logic)
@@ -310,9 +310,10 @@ const SEPARATION_STRENGTH: f32 = 0.6;
 /// the previous route (stale-but-moving) rather than wiping it, so `blocked`
 /// only latches when the agent holds no path at all — its destination is
 /// genuinely unroutable from where it stands (endpoints are snap-resolved by
-/// the route query, so the eroded wall margin never causes this), or a mover
-/// closed the route ahead. The blocked state is transient by design: retries
-/// ride the replan cooldown, a gate or link opening, and the
+/// the route query, so the eroded wall margin never causes this), a mover
+/// closed the route ahead, the route climbs what the agent's slopes cannot, or
+/// a leap has no route to its spot. The blocked state is transient by design:
+/// retries ride the replan cooldown, a gate or link opening, and the
 /// drift/topology/direct-routable admission clauses.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AgentPathState {
@@ -1353,10 +1354,13 @@ fn route_ahead_closed(
     })
 }
 
-/// Whether the agent cannot climb the route it holds: its slopes no longer take
-/// the steepest ground on it, or they do not let the agent get from where it
-/// stands to the waypoint it walks toward. A body on a lift is judged by the
-/// route alone, since the ground under the lift says nothing about its way on.
+/// Whether the agent may not climb the route it holds: its slopes refuse
+/// something no steeper than the steepest ground on it, or they do not let the
+/// agent get from where it stands to the waypoint it walks toward. The route
+/// keeps only its steepest angle, and a falloff that dips can refuse a gentler
+/// one, so a doubtful route counts as too steep and costs a replan. A body on a
+/// lift is judged by the route alone, since the ground under the lift says
+/// nothing about its way on.
 fn route_ahead_too_steep(
     agent: &AgentComponent,
     position: Vec3,
@@ -1365,10 +1369,7 @@ fn route_ahead_too_steep(
     let (Some(graph), Some(&next)) = (nav_graph, agent.path.get(agent.waypoint_cursor)) else {
         return false;
     };
-    agent
-        .slopes
-        .climbing_scale(agent.path_steepest_deg)
-        .is_none()
+    !agent.slopes.climbs_all_to(agent.path_steepest_deg)
         || !graph.slopes_allow(nav_start(agent, position), next)
 }
 

@@ -142,7 +142,12 @@ pub(super) fn move_body(
     result.lost_to_slope += lost_before_the_sweep;
     agent.velocity = result.velocity;
     agent.ground = result.ground;
-    agent.on_unclimbable = result.on_unclimbable || held_before_the_sweep;
+    let on_unclimbable = result.on_unclimbable || held_before_the_sweep;
+    if agent.on_unclimbable != on_unclimbable {
+        // Its plan started from the other side of the slope's edge.
+        agent.on_unclimbable = on_unclimbable;
+        agent.planned_destination = None;
+    }
     Moved { result, spaced }
 }
 

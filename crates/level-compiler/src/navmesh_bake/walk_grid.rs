@@ -20,7 +20,8 @@ const SAME_FLOOR_M: f32 = 0.03;
 /// Where an agent stands in one column.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct FloorSpan {
-    /// The lowest walkable surface of the merged band, at the column's centre.
+    /// The floor an agent stands on in the merged band ([`stood_on`]), at the
+    /// column's centre.
     pub(super) floor_y: f32,
     pub(super) slope: FaceSlope,
 }
@@ -43,7 +44,7 @@ struct Span {
     /// Bottom of the merged solid band (world meters).
     bottom_y: f32,
     /// Top of the merged solid band (world meters). Clearance is measured from
-    /// here to the next span's floor.
+    /// here to the next span's bottom.
     top_y: f32,
     /// The standable floor, or `None` when no surface in the band is walkable.
     floor: Option<FloorSpan>,
@@ -263,7 +264,8 @@ fn sample_triangle_y(t: &Triangle, at: Vec2) -> Option<f32> {
 /// underside or the ground under a ramp's foot, would sink the region below the
 /// walk surface, and the step up to the next column could exceed `step_height`,
 /// leaving a disconnected island. Where two walkable surfaces meet, the shallower
-/// one is the floor. Clearance is the gap from a span's top to the next span's floor; the
+/// one is the floor. Clearance is the gap from a span's top to the underside of
+/// the next, never to the floor on it: a slab's thickness is no headroom. The
 /// topmost span has open sky (+inf).
 fn merge_column(fragments: &mut [Fragment], agent_height: f32) -> Vec<Span> {
     // Stable sort by height so identical inputs merge identically.
@@ -300,8 +302,7 @@ fn merge_column(fragments: &mut [Fragment], agent_height: f32) -> Vec<Span> {
     }
 
     for i in 1..spans.len() {
-        let next_floor = spans[i].floor.map_or(spans[i].bottom_y, |f| f.floor_y);
-        spans[i - 1].clearance = next_floor - spans[i - 1].top_y;
+        spans[i - 1].clearance = spans[i].bottom_y - spans[i - 1].top_y;
     }
     spans
 }

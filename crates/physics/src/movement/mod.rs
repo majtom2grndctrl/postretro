@@ -216,10 +216,12 @@ impl MovementCollisionSource for CombinedCollisionWorld<'_> {
 /// Hold what the intent authored to what a running start could climb `grade`
 /// with: a dash or a slide must not carry a pawn up a face it cannot walk. The
 /// limit covers the speed carried out of one, on the ground in any state, so it
-/// needs no memory of the burst. The substrate alone moves a swimmer or a vault.
+/// needs no memory of the burst. `before` is the velocity the intent began with.
+/// The substrate alone moves a swimmer or a vault.
 fn hold_climb(
     component: &mut PlayerMovementComponent,
     grade: Grade,
+    before: Vec3,
     state: MovementStateKind,
     next: Option<MovementStateKind>,
     dt: f32,
@@ -228,17 +230,21 @@ fn hold_climb(
     if !component.is_grounded() || any(MovementStateKind::Swim) || any(MovementStateKind::Vault) {
         return;
     }
-    let bursting = any(MovementStateKind::Dash) || any(MovementStateKind::Slide);
-    let run = component.ground_params.speed.run;
-    let (run, bleeding) = if bursting {
-        (
+    // A class may walk faster than it runs.
+    let speeds = &component.ground_params.speed;
+    let run = speeds.run.max(speeds.walk).max(speeds.crouch);
+    let bursts = |kind| matches!(kind, MovementStateKind::Dash | MovementStateKind::Slide);
+    let starting = next.is_some_and(bursts);
+    component.velocity = if starting || bursts(state) {
+        grade.held_burst(
+            component.velocity,
             run * component.life_speed_scale,
-            Some(component.ground_params.friction * dt),
+            component.ground_params.friction * dt,
+            (!starting).then_some(before),
         )
     } else {
-        (run, None)
+        grade.held_to_a_run(component.velocity, run)
     };
-    component.velocity = grade.held_to_a_run(component.velocity, run, bleeding);
 }
 
 /// The ground mover carry moves a body with this tick: the vault target's
@@ -426,15 +432,16 @@ pub fn tick_with_immersion_and_armed(
             )
         })
         .flatten()
-        .map(|face| Slope {
-            normal: face.normal,
-            grade: Grade::of(
+        .map(|face| {
+            Slope::of(
                 &collision,
                 face,
                 &component.slopes,
                 component.ground_params.step_height,
-            ),
+                jump_edges.grounded,
+            )
         });
+    let velocity_before_dispatch = component.velocity;
     let state_before_dispatch = component.movement_state.kind();
     let transition = dispatch_state_intent(
         component,
@@ -450,10 +457,12 @@ pub fn tick_with_immersion_and_armed(
         &mut events,
     );
 
-    if let Some(grade) = slope.and_then(|slope| slope.grade) {
+    let grade = slope.and_then(|slope| slope.grade);
+    if let Some(grade) = grade {
         hold_climb(
             component,
             grade,
+            velocity_before_dispatch,
             state_before_dispatch,
             transition.as_ref().map(MovementState::kind),
             dt,
@@ -550,6 +559,7 @@ pub fn tick_with_immersion_and_armed(
         carry_ground,
         events.jumped || launched || left_ground,
         spacing,
+        grade,
     );
 
     events.static_overlap = resize_overlap.or_else(|| {
@@ -645,6 +655,8 @@ mod overlap_baseline_tracks;
 mod overlap_tests;
 #[cfg(test)]
 mod push_tests;
+#[cfg(test)]
+mod slope_edge_tests;
 #[cfg(test)]
 mod slope_launch_tests;
 #[cfg(test)]

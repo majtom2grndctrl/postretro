@@ -761,7 +761,7 @@ mod tests {
         );
     }
 
-    // Regression: a slot across a wall shared the target's nav component, but
+    // Regression: a slot across a wall was connected to the target, but
     // reaching the target required a long route around the wall end.
     #[test]
     fn combat_candidates_reject_same_component_slot_with_long_target_detour() {

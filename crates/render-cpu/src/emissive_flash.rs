@@ -124,15 +124,9 @@ impl EmissiveFlashSource {
             .collect()
     }
 
-    /// The clamp's input for a volume's `glow`: strength `min(multiplier ×
-    /// peak, 1)`, colour glow colour × the glow's tint, so the red-flash rule
-    /// sees what the surface shows. The strength leaves the tint out.
-    pub(crate) fn input(self, glow: VolumeGlow) -> (f32, [f32; 3]) {
-        self.input_at(self.peak, glow)
-    }
-
-    /// [`Self::input`] with the tint in the strength too: the luminance the
-    /// surface shows, capped at 1. The same as [`Self::input`] untinted.
+    /// The clamp's input for `glow`: the luminance the surface shows, tint
+    /// included and capped at 1, and its colour, glow colour × the glow's tint.
+    /// So the red-flash rule sees what the surface shows.
     pub(crate) fn tinted_input(self, glow: VolumeGlow) -> (f32, [f32; 3]) {
         self.input_at(self.tinted_peak(glow.color), glow)
     }
@@ -165,11 +159,16 @@ impl EmissiveFlashSource {
     /// a tint that darkens in a frame would need a multiplier far past the
     /// script's to hold the old strength. So the tint's own fall shows at once,
     /// as a return.
+    ///
+    /// `makes_up` is whether a held red may take a larger multiplier, still
+    /// under `ceiling`, for what its paler colour cannot show. That keeps the
+    /// judged texture bright, and strobes any whiter texture beside it.
     pub(crate) fn limit_tinted(
         self,
         clamp: &mut ValueClamp,
         glow: VolumeGlow,
         mut ceiling: f32,
+        makes_up: bool,
         frame: &LimiterFrameUniform,
     ) -> VolumeGlow {
         let peak = self.tinted_peak(glow.color);
@@ -193,12 +192,15 @@ impl EmissiveFlashSource {
         if presented.color == glow.color {
             return presented;
         }
+        if !makes_up {
+            ceiling = presented.multiplier;
+        }
         self.record_shown(clamp, before, presented, input.1, ceiling, frame)
     }
 
     /// Settle a held red onset: `presented` shows less than `clamp` let through
     /// where the glow colour lacks what desaturating asks of it
-    /// ([`Self::presented`]). The multiplier makes that up as far as `ceiling`.
+    /// ([`Self::presented_at`]). The multiplier makes that up as far as `ceiling`.
     /// The clamp then records what still falls short, from `before` this frame,
     /// so the dip is a return and the release a rise like any other. Left
     /// unrecorded, a red tint alternating with a white one would strobe.
@@ -239,15 +241,15 @@ impl EmissiveFlashSource {
         }
     }
 
-    /// The multiplier and colour that present what the clamp let through of
-    /// [`Self::input`].
+    /// The multiplier and colour that present what the clamp let through of an
+    /// input judged at `peak`, the glow's [`Self::tinted_peak`].
     ///
     /// - Multiplier: where the clamp passed the input strength unchanged, the
     ///   scripted multiplier exactly, so a volume past 1 presents its full
     ///   value once the clamp has caught up. Otherwise `out ÷ peak`, so the
     ///   presented peak `min(multiplier × peak, 1)` is the clamp's strength
-    ///   exactly. The clamp's output stays within its past inputs, so this
-    ///   multiplier never exceeds one the script presented.
+    ///   exactly. A tint that darkens can push that past the script's own, which
+    ///   [`Self::limit_tinted`] bounds.
     /// - Colour: where the clamp passed the colour unchanged, the scripted
     ///   colour exactly. Otherwise each channel is `out ÷ glow` where the
     ///   glow colour has that channel, capped at the scripted colour's
@@ -269,16 +271,6 @@ impl EmissiveFlashSource {
     /// raises the weak channels toward that cap, so member faces or texels
     /// unlike the judged glow can brighten during the hold. That is an
     /// accepted limit, owned by the photosensitivity source floor.
-    pub(crate) fn presented(
-        self,
-        glow: VolumeGlow,
-        input: (f32, [f32; 3]),
-        output: (f32, [f32; 3]),
-    ) -> VolumeGlow {
-        self.presented_at(self.peak, glow, input, output)
-    }
-
-    /// [`Self::presented`] for an input whose strength was judged at `peak`.
     fn presented_at(
         self,
         peak: f32,
@@ -297,7 +289,7 @@ impl EmissiveFlashSource {
         }
     }
 
-    /// The colour half of [`Self::presented`].
+    /// The colour half of [`Self::presented_at`].
     fn presented_color(self, asked: [f32; 3], in_rgb: [f32; 3], out_rgb: [f32; 3]) -> [f32; 3] {
         if out_rgb == in_rgb {
             return asked;
@@ -321,8 +313,17 @@ fn packed(glow: VolumeGlow) -> [f32; 3] {
         .map(|channel| non_negative(channel).min(EMISSIVE_VALUE_CEILING))
 }
 
+/// One volume's clamp, and the multiplier it last presented: this frame's may
+/// stay that bright unless more is asked ([`EmissiveFlashSource::limit_tinted`]).
+#[derive(Clone, Copy, Debug, Default)]
+struct VolumeClamp {
+    clamp: ValueClamp,
+    last_multiplier: f32,
+}
+
 /// Every emissive volume through the photosensitivity limiter, one
-/// [`ValueClamp`] per volume in id-60 record order.
+/// [`ValueClamp`] per volume in id-60 record order, judged as a model glow is:
+/// by the luminance it shows, tint included.
 ///
 /// Each frame: [`Self::present`] with every volume's scripted glow, culled or
 /// not (the limiter judges the source, not its framing), then
@@ -343,9 +344,9 @@ fn packed(glow: VolumeGlow) -> [f32; 3] {
 #[derive(Clone, Debug, Default)]
 pub struct EmissiveFlashClamp {
     sources: Vec<EmissiveFlashSource>,
-    clamps: Vec<ValueClamp>,
+    clamps: Vec<VolumeClamp>,
     /// `clamps` as the unsettled frame began, restored if it never presents.
-    frame_start: Vec<ValueClamp>,
+    frame_start: Vec<VolumeClamp>,
     /// Whether the previous frame ran with the limiter on.
     history_live: bool,
     /// `history_live` as the unsettled frame began.
@@ -364,7 +365,7 @@ impl EmissiveFlashClamp {
         self.sources.clear();
         self.sources.extend_from_slice(sources);
         self.clamps.clear();
-        self.clamps.resize(sources.len(), ValueClamp::default());
+        self.clamps.resize(sources.len(), VolumeClamp::default());
         self.frame_start.clone_from(&self.clamps);
         self.history_live = false;
         self.history_live_at_start = false;
@@ -410,19 +411,23 @@ impl EmissiveFlashClamp {
             return;
         }
         debug_assert_eq!(scripted.len(), self.clamps.len());
-        for (((clamp, source), &glow), out) in self
+        for (((volume, source), &glow), out) in self
             .clamps
             .iter_mut()
             .zip(&self.sources)
             .zip(scripted)
             .zip(presented.iter_mut())
         {
-            let input = source.input(glow);
             if fresh {
-                clamp.restart(input.0, input.1);
+                let (strength, rgb) = source.tinted_input(glow);
+                volume.clamp.restart(strength, rgb);
+                volume.last_multiplier = glow.multiplier;
             }
-            let output = clamp.limit(input.0, input.1, &frame);
-            *out = packed(source.presented(glow, input, output));
+            let ceiling = glow.multiplier.max(volume.last_multiplier);
+            // The volume's other faces may be whiter than the one judged.
+            let shown = source.limit_tinted(&mut volume.clamp, glow, ceiling, false, &frame);
+            volume.last_multiplier = shown.multiplier;
+            *out = packed(shown);
         }
     }
 

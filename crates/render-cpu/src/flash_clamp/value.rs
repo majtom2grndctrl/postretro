@@ -2,6 +2,7 @@
 // presented value (a strength and the redness of its color).
 // See: context/lib/rendering_pipeline.md §7.8 (Photosensitivity limiter)
 
+use super::red::Redness;
 use crate::flash_limiter::LimiterFrameUniform;
 
 // The limiter's rules (WCAG 2.3.1 thresholds, flash window, rate cap), applied
@@ -94,6 +95,11 @@ impl Tracker {
         };
     }
 
+    /// Whether moving to `next` comes back from the peak by `reversal` or more.
+    pub(super) fn reverses(&self, next: f32, reversal: f32) -> bool {
+        self.dir != 0.0 && (self.peak - next) * self.dir >= reversal
+    }
+
     /// The excursion after moving to `next`: moving back from the peak by
     /// `reversal` or more makes the peak the new extremum; a smaller dip
     /// leaves the excursion running. WCAG counts a flash as a pair of opposing
@@ -105,15 +111,14 @@ impl Tracker {
             dir: self.dir,
             peak: self.peak,
         };
-        let beyond = (next - self.peak) * self.dir;
         if self.dir == 0.0 {
             if next != self.peak {
                 step.dir = (next - self.peak).signum();
                 step.peak = next;
             }
-        } else if beyond > 0.0 {
+        } else if (next - self.peak) * self.dir > 0.0 {
             step.peak = next;
-        } else if -beyond >= reversal {
+        } else if self.reverses(next, reversal) {
             step.ext = self.peak;
             step.dir = -self.dir;
             step.peak = next;
@@ -198,32 +203,29 @@ impl FlashWindow {
     }
 }
 
-/// Decide one tracked part's next presented level. Onsets (rises) are admitted
-/// only while the window holds them, their return, and the returns earlier
-/// onsets still owe; over budget the part holds. Returns always pass.
-///
-/// A ghost's redness runs the same rule on its own window
-/// (`GhostRedness::limit`, `GhostWindow::red_onset_fits`); a change to one
-/// belongs in both.
-fn decide(
+/// Decide one tracked part's next presented level, and the transition it
+/// counted: `true` for an onset, `false` for a return. Onsets (rises) are
+/// admitted only while the window `fits` one: itself, its return, and the
+/// returns earlier onsets still owe. Over budget the part holds. Returns always
+/// pass.
+pub(super) fn decide(
     tracker: &mut Tracker,
-    window: &mut FlashWindow,
-    part: Part,
+    fits: bool,
     target: f32,
     threshold: f32,
     deadband: f32,
     counts: bool,
-) -> f32 {
-    let fits = window.onset_fits();
+) -> (f32, Option<bool>) {
     if fits {
         tracker.suppressing = false;
     }
     let (excursion, _) = tracker.excursion(target, threshold);
     let sign: i8 = if excursion > 0.0 { 1 } else { -1 };
     let onset = sign > 0;
+    let mut counted = None;
     if counts && sign != tracker.last_sign && excursion.abs() >= threshold {
         if !onset || fits {
-            window.push(part, onset);
+            counted = Some(onset);
             tracker.last_sign = sign;
         } else {
             tracker.suppressing = true;
@@ -231,11 +233,12 @@ fn decide(
     } else if counts && onset && !fits && sign != tracker.last_sign && excursion >= deadband {
         tracker.suppressing = true;
     }
-    if tracker.suppressing && target > tracker.out {
+    let level = if tracker.suppressing && target > tracker.out {
         tracker.out
     } else {
         target
-    }
+    };
+    (level, counted)
 }
 
 /// The photosensitivity limiter for one presented value, judged as a
@@ -261,10 +264,7 @@ fn decide(
 pub struct ValueClamp {
     window: FlashWindow,
     level: Tracker,
-    red: Tracker,
-    /// Whether the last presented color was saturated red, so a move away from
-    /// it counts as the return of a red transition.
-    was_saturated_red: bool,
+    red: Redness,
 }
 
 impl ValueClamp {
@@ -292,43 +292,24 @@ impl ValueClamp {
         // The overlay's darker state is its weaker blend.
         let dark_ok = capped.min(self.level.excursion(capped, FLASH_LUMINANCE_THRESHOLD).1)
             < FLASH_DARK_LIMIT;
-        let level = decide(
+        let (level, counted) = decide(
             &mut self.level,
-            &mut self.window,
-            Part::Level,
+            self.window.onset_fits(),
             capped,
             FLASH_LUMINANCE_THRESHOLD,
             SUPPRESSION_DEADBAND,
             dark_ok,
         );
+        if let Some(onset) = counted {
+            self.window.push(Part::Level, onset);
+        }
         self.level.present(level, FLASH_LUMINANCE_THRESHOLD);
 
         // Red: the overlay's redness, weighted by how strongly it blends.
-        let color_red = redness(rgb);
-        let red_target = level * color_red;
-        let saturated = color_red >= RED_SATURATED || self.was_saturated_red;
-        self.was_saturated_red = color_red >= RED_SATURATED;
-        let red = decide(
-            &mut self.red,
-            &mut self.window,
-            Part::Red,
-            red_target,
-            RED_TRANSITION_THRESHOLD,
-            RED_SUPPRESSION_DEADBAND,
-            saturated,
-        );
-        self.red.present(red, RED_TRANSITION_THRESHOLD);
-        let rgb = if red < red_target && red_target > 0.0 {
-            // Hold the presented redness (strength × tint redness) by
-            // desaturating the tint toward its own luminance; `red_target > 0`
-            // means `level > 0`.
-            let held = (red / level).clamp(0.0, 1.0);
-            let d = desaturation_to_redness(rgb, held);
-            let gray = luminance(rgb);
-            rgb.map(|channel| channel + (gray - channel) * d)
-        } else {
-            rgb
-        };
+        let (rgb, counted) = self.red.limit(level, rgb, self.window.onset_fits());
+        if let Some(onset) = counted {
+            self.window.push(Part::Red, onset);
+        }
         (level, rgb)
     }
 
@@ -376,15 +357,7 @@ impl ValueClamp {
     ///
     /// A red transition only one of the two judged counts as this clamp has it.
     pub(crate) fn keep_red_hold(&mut self, held: &Self, strength: f32, rgb: [f32; 3]) {
-        if self.red.last_sign != held.red.last_sign {
-            return;
-        }
-        self.red = held.red;
-        let shown = strength * redness(rgb);
-        if shown < held.red.out {
-            self.red.present(shown, RED_TRANSITION_THRESHOLD);
-            self.red.out = held.red.out;
-        }
+        self.red.keep_hold(&held.red, strength, rgb);
     }
 
     /// The strength last let through.
@@ -397,7 +370,7 @@ impl ValueClamp {
     pub(crate) fn strength_allowed(&self, rgb: [f32; 3]) -> f32 {
         let color_red = redness(rgb);
         if color_red >= RED_SATURATED {
-            self.level.out.min(self.red.out / color_red)
+            self.level.out.min(self.red.presented() / color_red)
         } else {
             self.level.out
         }
@@ -410,8 +383,7 @@ impl ValueClamp {
         let strength = unit_strength(strength);
         self.window = FlashWindow::default();
         self.level.restart(strength);
-        self.red.restart(strength * redness(rgb));
-        self.was_saturated_red = redness(rgb) >= RED_SATURATED;
+        self.red = Redness::fresh(strength, rgb);
     }
 
     /// Transitions counted in the last second.
@@ -423,7 +395,7 @@ impl ValueClamp {
     /// Whether the clamp holds nothing a fresh one at zero would not: its
     /// window is empty and it presents nothing.
     pub fn is_at_rest(&self) -> bool {
-        self.window.count == 0 && self.level.out == 0.0 && self.red.out == 0.0
+        self.window.count == 0 && self.level.out == 0.0 && self.red.presented() == 0.0
     }
 }
 

@@ -2,11 +2,11 @@
 // the edge points on one flash window per ghost, and the look that presents.
 // See: context/lib/rendering_pipeline.md §7.8 (Photosensitivity limiter), §7.9
 
-use super::ghost_red::GhostRedness;
 use super::ghost_tint::{drawn_luminance, on_grid_at_luminance};
 use super::ghost_trackers::{Drawn, EdgeTrackers, rate_cap_scale};
 use super::ghost_window::{Budget, GhostWindow, SlotClass};
 use super::keyed::KeyClamp;
+use super::red::Redness;
 use super::value::{INTENSITY_RATE_PER_SECOND, unit_strength};
 use crate::flash_limiter::LimiterFrameUniform;
 use crate::ghost_instance::{GhostInstanceLook, SCREEN_DOOR_PIXELS, screen_door_coverage};
@@ -219,7 +219,7 @@ struct FrameAsk {
 pub(super) struct LookValueClamp {
     window: GhostWindow,
     edges: EdgeTrackers,
-    red: GhostRedness,
+    red: Redness,
     /// The presented opacity. Dithered, the screen door draws its coverage.
     opacity: f32,
     /// The opacity the presented look drew at, under the transparency it
@@ -243,7 +243,7 @@ impl LookValueClamp {
         Self {
             window: GhostWindow::default(),
             edges: edges(Drawn::of(drawn, luminance)),
-            red: GhostRedness::fresh(drawn, look.tint),
+            red: Redness::fresh(drawn, look.tint),
             opacity,
             drawn,
             tint: look.tint,
@@ -281,6 +281,17 @@ impl LookValueClamp {
             transparency,
         };
         Self::starting(unseen, |_| EdgeTrackers::unknown_history())
+    }
+
+    /// The tint `tint` presents as at the drawn `opacity`, its redness counted
+    /// on this ghost's window, each transition in a slot of its own.
+    fn limit_red(&mut self, opacity: f32, tint: [f32; 3]) -> [f32; 3] {
+        let fits = self.window.red_onset_fits();
+        let (tint, counted) = self.red.limit(opacity, tint, fits);
+        if let Some(onset) = counted {
+            self.window.count_red(onset);
+        }
+        tint
     }
 
     /// The asked `opacity` and drawn `luminance` under the straight-line rate
@@ -360,14 +371,14 @@ impl LookValueClamp {
                 0,
                 &mut next.window,
             );
-            next.red.limit(&mut next.window, drawn, self.tint);
+            next.limit_red(drawn, self.tint);
             next.opacity = exempt_opacity;
             next.drawn = drawn;
             return (next, fits);
         }
         let (opacity, aimed) = ask.segment.at(tau);
         let drawn = (ask.drawn_opacity)(opacity);
-        let hue = next.red.limit(&mut next.window, drawn, ask.tint);
+        let hue = next.limit_red(drawn, ask.tint);
         let (tint, luminance) = self.realize(hue, aimed);
         let onward = if ask.budget == Budget::Continue {
             next.window.continuing()
@@ -447,7 +458,7 @@ impl KeyClamp for LookValueClamp {
         let opacity = unit_strength(look.opacity);
         let drawn = drawn_opacity(transparency)(opacity);
         // An empty window has room for a red onset, so the tint is unchanged.
-        clamp.red.limit(&mut clamp.window, drawn, look.tint);
+        clamp.limit_red(drawn, look.tint);
         let counted = clamp.edges.step(
             Drawn::of(drawn, clamp.luminance),
             SlotClass::Exempt,

@@ -15,8 +15,8 @@ use crate::flash_limiter::LimiterFrameUniform;
 use crate::model_glow::{PresentedGlow, sound_level, sound_strength};
 
 /// One instance's glow and what its model is judged by. The glow is a volume's
-/// pair, so the judging math is the emissive volumes', with the tint judged as
-/// well (`EmissiveFlashSource::limit_tinted`).
+/// pair, so the judging math is the emissive volumes'
+/// (`EmissiveFlashSource::limit_tinted`).
 #[derive(Clone, Copy, Debug)]
 struct SourceGlow {
     source: EmissiveFlashSource,
@@ -98,7 +98,7 @@ impl KeyClamp for GlowValueClamp {
             }
             let glow = asked
                 .source
-                .limit_tinted(&mut self.body, asked.glow, ceiling, frame);
+                .limit_tinted(&mut self.body, asked.glow, ceiling, true, frame);
             self.last = SourceGlow { glow, ..asked };
             return self.last;
         };
@@ -130,9 +130,11 @@ impl KeyClamp for GlowValueClamp {
         for _ in 0..SETTLING_PASSES {
             let (mut body, mut light) = (body, light);
             // The tint stays the asked one: each pass desaturates it afresh.
-            shown = asked.source.limit_tinted(&mut body, glow, ceiling, frame);
+            shown = asked
+                .source
+                .limit_tinted(&mut body, glow, ceiling, true, frame);
             lit = light_source
-                .limit_tinted(&mut light, untinted(shown), ceiling, frame)
+                .limit_tinted(&mut light, untinted(shown), ceiling, true, frame)
                 .multiplier;
             self.body = body;
             self.light = Some(light);
@@ -148,9 +150,9 @@ impl KeyClamp for GlowValueClamp {
             glow.multiplier = shown.multiplier.min(lit);
             shown = asked
                 .source
-                .limit_tinted(&mut body, glow, glow.multiplier, frame);
+                .limit_tinted(&mut body, glow, glow.multiplier, true, frame);
             shown.multiplier = light_source
-                .limit_tinted(&mut light, untinted(shown), shown.multiplier, frame)
+                .limit_tinted(&mut light, untinted(shown), shown.multiplier, true, frame)
                 .multiplier;
             self.body = body;
             self.light = Some(light);

@@ -26,15 +26,17 @@ A gap U1 leaves open by decision. U1 ships a photosensitivity floor only on the 
 
 - **Area lights** (done; `plans/done/area-lights/`): a `light_area`'s faces glow with its light's live colour and brightness, evaluated in the forward shader from the light's compose descriptor, not packed CPU-side. That brief leaves the glow unlimited, as light animation is. A light-animation clamp here must therefore reach the compose descriptor or its curve inputs, so that glow and room light are limited together; a clamp on CPU-packed values alone misses the glow.
 
-- **Emissive volumes** (built; `rendering_pipeline.md` §7.8): each `emissive_volume` is a per-value clamp source, one `ValueClamp` per volume, fed the shown glow (brightest member texture's strength × baked mean glow luminance × volume multiplier, capped at 1) with glow colour × volume colour as the clamp's colour. Left here, per the owner's rulings at its review (2026-11-20):
-  - colour-only strobes at any strength (white ↔ blue reads one strength both ways);
+- **Emissive volumes** (built; `rendering_pipeline.md` §7.8): each `emissive_volume` is a per-value clamp source, one `ValueClamp` per volume, judged as model glow is, by the luminance its brightest member texture shows, volume colour included, with glow colour × volume colour as the clamp's colour (owner, 2026-12-24). Left here, per the owner's rulings at its review (2026-11-20) as that one narrows them:
+  - colour strobes of equal shown luminance, such as white ↔ blue bright enough that both read white;
   - multi-texture volumes: the clamp judges the brightest member, which is not always the worst case under the dark-state rule;
-  - the one-step luminance rise when a red hold releases on a saturated-red glow texture;
+  - a red refused partway up, as under model glow below;
   - limiter-induced brightening of non-judged members or texels during a held red under a coloured scripted colour;
   - per-texel variation inside one texture, the bloom halo such strobes drive, and any shared budget across sources.
 
 - **Model glow** (built; `rendering_pipeline.md` §7.8): each drawn copy of a model that declares a glow is a per-value clamp source, judged by the luminance it shows, tint included. Left here:
   - a model with several glowing materials: the clamp judges the one brightest before the tint, so a dimmer one, or one the tint favours, can strobe unseen;
+  - the same model under a red hold: the strength rises to keep the judged red material bright, so a whiter one beside it strobes (a white material at 0.9 beside a red sign strobing at 6 Hz made 13 transitions a second, 0 ↔ 0.13). Volumes no longer do this;
+  - a red refused partway up: a tint slides from a paler colour toward saturated red over budget and is held, but a strong glow colour short of a channel (orange, magenta) cannot be shown pale enough, so the held colour still reads saturated. In 60,000 random runs, a quarter of them sliding, 49 exceeded the budget, nearly all by one or two transitions. Dimming it below a red swing instead trades it for a brightness flash and cleared few;
   - a mostly near-black glow texture: its mean is so dark that no swing on its few bright texels reaches the threshold;
   - colour strobes of equal luminance;
   - a light that follows a glow is judged against the greatest strength that glow declares, so a swing small beside that peak counts for nothing on the light. The body's own clamp stops most of them. Deferred here on purpose (owner, 2026-12-24): ordinary animated lights are not limited at all, so one rule should cover both.

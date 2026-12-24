@@ -619,6 +619,97 @@ fn a_held_red_shows_no_rise_the_clamp_missed() {
     }
 }
 
+/// Strobes whose red swing took several frames to complete, so that it went
+/// uncounted: a swap that falls just short of a red flash, which the strength's
+/// own swap then completes, or a tint that slides out of red.
+const SPREAD_REDS: [(&str, Strobe); 6] = {
+    let swapped = Strobe {
+        lamp: Lamp {
+            strength: 3.0,
+            mean: [1.0, 0.4, 0.05],
+        },
+        fps: 240.0,
+        strengths: [0.6937328, 0.71616817],
+        hz: 4.5616484,
+        tints: [[0.4468611, 0.3836741, 0.9392787], RED],
+        tint_hz: 7.2465014,
+        slides: false,
+        followed: false,
+    };
+    let sliding = Strobe {
+        lamp: Lamp {
+            strength: 0.9,
+            mean: WHITE,
+        },
+        fps: 30.0,
+        strengths: [1.0; 2],
+        hz: 1.0,
+        tints: [RED, [0.3; 3]],
+        tint_hz: 5.0,
+        slides: true,
+        followed: false,
+    };
+    [
+        ("lavender and red", swapped),
+        (
+            "mauve and red",
+            Strobe {
+                lamp: Lamp {
+                    strength: 3.0,
+                    mean: [1.0, 0.05, 0.6],
+                },
+                fps: 144.0,
+                strengths: [0.8200186, 0.7791048],
+                hz: 9.54877,
+                tints: [[0.8094238, 0.48697597, 0.4534391], RED],
+                tint_hz: 7.661688,
+                ..swapped
+            },
+        ),
+        (
+            "red and pink, followed",
+            Strobe {
+                lamp: Lamp {
+                    strength: 8.0,
+                    mean: WHITE,
+                },
+                fps: 144.0,
+                strengths: [0.8818799, 0.50488275],
+                hz: 4.262766,
+                tints: [RED, [0.94088113, 0.0036905257, 0.3423157]],
+                tint_hz: 4.262766,
+                followed: true,
+                ..swapped
+            },
+        ),
+        ("a slide at 30 Hz", sliding),
+        (
+            "a slide at 60 Hz",
+            Strobe {
+                fps: 60.0,
+                ..sliding
+            },
+        ),
+        (
+            "a slide at 240 Hz",
+            Strobe {
+                fps: 240.0,
+                ..sliding
+            },
+        ),
+    ]
+};
+
+// Regression: see `SPREAD_REDS`.
+#[test]
+fn a_red_swing_spread_over_frames_is_counted() {
+    for (name, strobe) in SPREAD_REDS {
+        let shown = strobe.run(&mut ModelGlowClamp::default(), 2.5);
+        let worst = strobe.worst(&shown);
+        assert!(worst.iter().all(|&count| count <= 6), "{name}: {worst:?}");
+    }
+}
+
 // A hold ends with its strobe: held steady at either tint, the glow comes back
 // to exactly what it asks.
 #[test]
@@ -664,10 +755,9 @@ fn a_glow_that_strobes_then_holds_steady_returns_to_what_it_asks() {
 // flashes at most three times in any second, and no strength passes the greater
 // of the one asked and the one last presented.
 //
-// Red flashes are not counted where the tint slides: a return from saturated red
-// spread over several frames goes uncounted, on every value the red rule judges.
-// A swapped tint can meet the same gap, where the swap falls just short of a red
-// flash and the strength completes it later. That is rare, and no run here does.
+// One gap is left, about 3 in a thousand sliding tints on a strong coloured
+// lamp, and no run here meets it: a red refused partway up, on a glow colour with
+// too little of a channel to be shown any paler, still shows as saturated red.
 #[test]
 fn a_random_glow_presents_at_most_three_flashes_in_any_second() {
     const MEANS: [[f32; 3]; 7] = [
@@ -724,12 +814,8 @@ fn a_random_glow_presents_at_most_three_flashes_in_any_second() {
         flashed += usize::from(worst_transitions(&shown.raw, 1.0 / fps) > 6);
         let [body, light, red] = strobe.worst(&shown);
         assert!(
-            body <= 6 && light <= 6,
-            "run {run}: {strobe:?}: {body}, {light}"
-        );
-        assert!(
-            strobe.slides || red <= 6,
-            "run {run}: {strobe:?}: red {red}"
+            body <= 6 && light <= 6 && red <= 6,
+            "run {run}: {strobe:?}: {body}, {light}, red {red}"
         );
     }
     assert!(flashed > 100, "only {flashed} runs flash unlimited");

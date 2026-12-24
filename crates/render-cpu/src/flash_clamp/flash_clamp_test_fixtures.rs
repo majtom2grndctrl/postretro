@@ -1,6 +1,6 @@
-// An independent WCAG flash counter the flash-clamp tests judge presented
-// series against, shared by the screen-channel, keyed-clamp and ghost-look
-// tests, and what a ghost draws over a dense grid of albedos and backgrounds.
+// An independent WCAG flash counter the flash-clamp and emissive-volume tests
+// judge presented series against, and what a ghost draws over a dense grid of
+// albedos and backgrounds.
 // See: context/lib/testing_guide.md §4 · context/lib/rendering_pipeline.md §7.8
 
 /// Count transitions of `series` (one value per frame at `dt`) in any one
@@ -29,7 +29,7 @@ fn times_past_ties(frames: usize, dt: f32) -> Vec<f32> {
 /// falling from 1 at the rate cap lands on the 0.8 dark limit, so rounding can
 /// tip either: allowing a [`HAIR`], a swing counts from that far past 0.1, and
 /// the dark limit is tried that far to each side.
-pub(super) fn worst_shown_transitions(series: &[f32], dt: f32) -> usize {
+pub(crate) fn worst_shown_transitions(series: &[f32], dt: f32) -> usize {
     let times = times_past_ties(series.len(), dt);
     let worst = |threshold: f32, dark_limit: f32| {
         let dark = |from: usize, to: usize| series[from].min(series[to]) < dark_limit;
@@ -49,7 +49,7 @@ pub(super) fn worst_red_transitions(series: &[f32], dt: f32) -> usize {
 
 /// [`worst_red_transitions`] counting only swings with a saturated red at either
 /// end, as WCAG does. `saturated[n]` is whether frame `n` shows one.
-pub(super) fn worst_saturated_red_transitions(
+pub(crate) fn worst_saturated_red_transitions(
     series: &[f32],
     saturated: &[bool],
     dt: f32,

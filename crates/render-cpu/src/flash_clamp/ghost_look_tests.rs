@@ -6,7 +6,7 @@
 use std::ops::Range;
 
 use super::super::flash_clamp_test_fixtures::{
-    transition_frames_over, transitions_over, worst_transitions,
+    transition_frames_over, transitions_over, worst_saturated_red_transitions, worst_transitions,
     worst_transitions_over_any_background, worst_transitions_over_any_background_at,
 };
 use super::super::ghost_look_clamp::GhostLookClamp;
@@ -727,6 +727,54 @@ fn a_red_tint_strobe_desaturates_over_budget_keeping_luminance() {
             desaturated > 0,
             "{fps} fps: an over-budget red onset desaturates"
         );
+    }
+}
+
+// Regression: a red tint whose return spread over frames went uncounted, as on
+// the other clamps that share the rule (`red.rs`). Beside it, a tint that never
+// reaches saturated red and a red one inside the budget present as asked.
+#[test]
+fn a_red_tint_swing_counts_however_many_frames_it_takes() {
+    let red = [1.0, 0.0, 0.0];
+    // Saturated by less than a swing, so its return completes on a paler red.
+    let crimson = [0.85, 0.075, 0.075];
+    let brick = [0.7, 0.15, 0.15];
+    for fps in [30.0f32, 60.0, 240.0] {
+        let frames = (3.0 * fps) as usize;
+        // Toward the grey of its own luminance and back: only redness swings.
+        let slide = |rgb: [f32; 3], hz: f32, n: usize| {
+            let mix = 0.5 + 0.5 * (n as f32 / fps * hz * std::f32::consts::TAU).cos();
+            let gray = luminance(rgb);
+            look(1.0, rgb.map(|channel| channel + (gray - channel) * mix))
+        };
+        let worst = |looks: &[GhostInstanceLook]| {
+            let red: Vec<f32> = looks
+                .iter()
+                .map(|look| look.opacity * redness(drawn_tint(look.tint)))
+                .collect();
+            let saturated: Vec<bool> = looks
+                .iter()
+                .map(|look| redness(drawn_tint(look.tint)) >= RED_SATURATED)
+                .collect();
+            worst_saturated_red_transitions(&red, &saturated, 1.0 / fps)
+        };
+        for (rgb, hz) in [red, crimson]
+            .into_iter()
+            .flat_map(|rgb| [4.0, 5.0, 7.0].map(|hz| (rgb, hz)))
+        {
+            let asked: Vec<_> = (0..frames).map(|n| slide(rgb, hz, n)).collect();
+            assert!(worst(&asked) > 6, "{fps} fps, {hz} Hz flashes");
+            let shown = worst(&present_looks(frames, fps, |n| slide(rgb, hz, n)));
+            assert!(shown <= 6, "{fps} fps, {hz} Hz: {shown} transitions");
+        }
+        for (rgb, hz) in [(brick, 5.0), (brick, 7.0), (red, 1.5)] {
+            for (n, shown) in present_looks(frames, fps, |n| slide(rgb, hz, n))
+                .into_iter()
+                .enumerate()
+            {
+                assert_eq!(shown, slide(rgb, hz, n), "{fps} fps, {hz} Hz, frame {n}");
+            }
+        }
     }
 }
 

@@ -158,6 +158,10 @@ impl PresentHandle {
         Self { output }
     }
 
+    pub(super) fn texture(&self) -> &wgpu::Texture {
+        &self.output.texture
+    }
+
     pub(super) fn surface_view(&self) -> wgpu::TextureView {
         self.output
             .texture

@@ -42,11 +42,22 @@ use crate::{
 /// A free function, not an `App` method: rustc codegens every method in its
 /// self type's module, which would put this body back in the crate-root CGU
 /// and recompile it on every main.rs edit.
+/// PROTOTYPE, not for main: see tools/video-capture-prototype/README.md.
+static TMP_FRAME: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn tmp_env(name: &str, default: f64) -> f64 {
+    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+}
+
 pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     // Fixed-timestep loop: accumulate wall-clock time, tick at
     // constant rate, interpolate for rendering.
     // See: context/lib/rendering_pipeline.md §1
-    let now = Instant::now();
+    let now = if postretro_renderer::tmp_video_on() {
+        app.frame_timing.last_frame + Duration::from_secs_f64(1.0 / tmp_env("TMP_VIDEO_HZ", 60.0))
+    } else {
+        Instant::now()
+    };
     // Lead control: a client's tick rate follows the host's input-playout
     // record within ±5%; single player and the host seat stay at exactly 1.
     // A reveal frame restarts it at 1. See: context/lib/networking.md
@@ -344,6 +355,29 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
     // stick held through the hold.
     let (gameplay_snapshot, look_turn) = {
         let session = app.session.as_mut().expect("running session installed");
+        if postretro_renderer::tmp_video_on() {
+            use std::sync::atomic::Ordering::Relaxed;
+            let hz = tmp_env("TMP_VIDEO_HZ", 60.0);
+            let frame = f64::from(TMP_FRAME.fetch_add(1, Relaxed)) / hz;
+            let input = &mut session.input_system;
+            let key = winit::keyboard::KeyCode::Digit5;
+            input.handle_keyboard_event(key, (0.5..0.6).contains(&frame));
+            let fire = tmp_env("TMP_VIDEO_FIRE", 3.0);
+            let shots = tmp_env("TMP_VIDEO_SHOTS", 1.0);
+            let since = frame - fire;
+            let down = since >= 0.0 && since < shots * 0.9 && since % 0.9 < 0.1;
+            input.handle_mouse_button(winit::event::MouseButton::Left, down);
+            if frame < 1.0 / hz {
+                input.handle_mouse_delta(tmp_env("TMP_VIDEO_DX", 0.0), tmp_env("TMP_VIDEO_DY", 0.0));
+            }
+            postretro_renderer::TMP_VIDEO_RECORD
+                .store(frame >= tmp_env("TMP_VIDEO_FROM", 2.0), Relaxed);
+            if frame > tmp_env("TMP_VIDEO_TO", 7.0) {
+                postretro_renderer::TMP_VIDEO_RECORD.store(false, Relaxed);
+                postretro_renderer::tmp_video_finish();
+                event_loop.exit();
+            }
+        }
         let drained_look = session.input_system.drain_look_inputs();
         let look = if ui_captures_gameplay || reveal_frame {
             input::LookInputs::default()
@@ -1943,7 +1977,27 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             },
         );
     }
-    let render_camera = eye.camera;
+    let tmp_side = postretro_renderer::tmp_video_on() && std::env::var_os("TMP_VIDEO_SIDE").is_some();
+    let mut render_camera = eye.camera;
+    if tmp_side {
+        let forward = render_camera.forward.with_y(0.0).normalize();
+        let right = forward.cross(glam::Vec3::Y);
+        let yaw = eye.camera_right;
+        let _ = yaw;
+        let at = render_camera.eye_position
+            + forward * tmp_env("TMP_SIDE_F", 8.0) as f32
+            + right * tmp_env("TMP_SIDE_R", 6.0) as f32
+            + glam::Vec3::Y * tmp_env("TMP_SIDE_U", 0.3) as f32;
+        render_camera = crate::camera::RenderCamera::new(
+            at,
+            app.camera.aspect(),
+            app.camera.yaw + (tmp_env("TMP_SIDE_YAW", 90.0) as f32).to_radians(),
+            0.0,
+            0.0,
+            glam::Vec3::ZERO,
+            0.0,
+        );
+    }
     let view_proj = render_camera.view_projection;
     // The render eye and matrix are assembled together.
     // Portal traversal, camera uniforms, and every render-stage
@@ -2511,7 +2565,9 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
             // client resolves its local asset by inventory or replicated
             // archetype, but always takes effective placement from host tuning.
             let descriptors = script_ctx.data_registry.borrow();
-            if let Some(local_pawn) = followed_player_pawn(&registry) {
+            if !tmp_side
+                && let Some(local_pawn) = followed_player_pawn(&registry)
+            {
                 let viewmodel = match session.net_endpoint.as_ref() {
                     Some(netcode::NetEndpoint::Client {
                         replication,

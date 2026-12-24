@@ -265,6 +265,8 @@ mod renderer_ui_layer;
 mod renderer_world_less_capture;
 #[cfg(test)]
 mod shadow_reach_probes;
+mod tmp_video;
+pub use tmp_video::*;
 mod shadow_world_draws;
 #[cfg(test)]
 mod shadow_world_frame_tests;

@@ -737,6 +737,16 @@ fn window_attributes() -> WindowAttributes {
     // that does not gate the first frame on an OS paint event delivered to a
     // hidden window (e.g. a Win32 class background brush matching the splash
     // color). See: context/lib/boot_sequence.md §1 (Splash state machine).
+    if postretro_renderer::tmp_video_on() {
+        use winit::platform::windows::WindowAttributesExtWindows;
+        return Window::default_attributes()
+            .with_title("Postretro video")
+            .with_inner_size(winit::dpi::PhysicalSize::new(1600, 900))
+            .with_position(winit::dpi::PhysicalPosition::new(-20000, -20000))
+            .with_decorations(false)
+            .with_active(false)
+            .with_skip_taskbar(true);
+    }
     Window::default_attributes()
         .with_title("Postretro")
         .with_inner_size(winit::dpi::LogicalSize::new(1280, 720))

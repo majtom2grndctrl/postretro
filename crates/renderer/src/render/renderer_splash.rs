@@ -14,6 +14,7 @@ impl Renderer {
     /// renderer; callers only decide whether to present a returned handle.
     pub fn present(&self, handle: PresentHandle) {
         self.queue.assert_empty("present");
+        super::tmp_video::record(&self.device, self.queue.raw(), handle.texture());
         handle.present(self.queue.raw());
     }
 

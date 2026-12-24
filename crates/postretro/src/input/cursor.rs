@@ -5,6 +5,9 @@ use winit::window::{CursorGrabMode, Window};
 
 /// Attempt to capture the mouse cursor, trying Locked first then Confined.
 pub fn capture_cursor(window: &Window) {
+    if postretro_renderer::tmp_video_on() {
+        return;
+    }
     if window.set_cursor_grab(CursorGrabMode::Locked).is_ok() {
         window.set_cursor_visible(false);
         return;

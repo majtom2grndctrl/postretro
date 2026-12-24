@@ -578,7 +578,10 @@ impl Session {
         //    (`audio` stays `None`) — never a crash. `audio_init_complete` is
         //    recorded before the scripting bootstrap so the boot order keeps
         //    audio ahead of `script_runtime_ctor`. See: context/lib/audio.md §1.
-        let audio = match postretro_audio::Audio::new() {
+        let audio = if postretro_renderer::tmp_video_on() {
+            None
+        } else {
+            match postretro_audio::Audio::new() {
             Ok(audio) => {
                 log::info!("[Audio] Initialized");
                 Some(audio)
@@ -587,7 +590,7 @@ impl Session {
                 log::error!("[Audio] Init failed, running silent: {err}");
                 None
             }
-        };
+        }};
         boot_timings.record("audio_init_complete");
 
         // 3. Scripting bootstrap: primitive registry, runtime construction, SDK

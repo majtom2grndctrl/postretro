@@ -3,6 +3,7 @@
 // See: context/lib/rendering_pipeline.md §7.8 (Photosensitivity limiter), §9
 
 use super::*;
+use postretro_entities::VisualHeat;
 use postretro_level_format::emissive::EMISSIVE_VALUE_CEILING;
 
 const COLD: GlowLevel = GlowLevel {
@@ -80,6 +81,16 @@ fn a_weapon_state_blends_strength_and_color_linearly() {
         empty: COLD,
         full: HOT,
     };
+    let by_visual_heat = WeaponGlowDescriptor::ByVisualHeat {
+        cold: COLD,
+        hot: HOT,
+        visual_heat: VisualHeat {
+            heat_per_shot: 1.0,
+            hot_at: 8.0,
+            cool_per_second: 1.0,
+            cool_delay_ms: 0.0,
+        },
+    };
     for (fraction, expected) in [
         (0.0, COLD),
         (0.5, HALFWAY),
@@ -88,6 +99,7 @@ fn a_weapon_state_blends_strength_and_color_linearly() {
         (3.0, HOT),
     ] {
         assert_eq!(read(&by_heat(None), heat(fraction, false)), expected);
+        assert_eq!(read(&by_visual_heat, heat(fraction, false)), expected);
         assert_eq!(read(&by_charge, charge(fraction)), expected);
         assert_eq!(read(&by_cell, cell(fraction)), expected);
     }

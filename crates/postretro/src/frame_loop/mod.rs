@@ -2235,6 +2235,11 @@ pub(crate) fn redraw(app: &mut App, event_loop: &ActiveEventLoop) {
                 endpoint: session.net_endpoint.as_ref(),
                 ai: &app.ai_runtime,
                 suppressed: app.client_weapon.suppressed,
+                shots: crate::model_glow::FrameShots {
+                    weapon: &pending_weapon_script_events,
+                    ai: &pending_ai_events,
+                    observed: &app.observer_weapon_cues,
+                },
                 anim_time: app.anim_time,
                 limiter: &limiter,
                 source_of: &|model| renderer.skinned_model_glow_source(model),

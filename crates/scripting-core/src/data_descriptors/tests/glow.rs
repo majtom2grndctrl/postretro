@@ -6,6 +6,7 @@
 use super::super::*;
 
 mod values;
+mod visual_heat;
 
 const SHOT: &str = r#"primary: { trigger: "press", recoveryMs: 180, steps: [{ kind: "shot" }] }"#;
 const CHARGED: &str = r#"primary: { trigger: "press", recoveryMs: 180, steps: [{ kind: "shot" }], charge: { minMs: 0, fullMs: 500 } }"#;
@@ -321,11 +322,11 @@ fn a_weapon_state_glow_is_refused_without_the_state_it_follows() {
     for (fields, expected) in [
         (
             by_heat.to_string(),
-            "`components.weapon.glow` is `glow.byHeat`, which needs a `heat` resource in `components.weapon.resource`",
+            "`components.weapon.glow` is `glow.byHeat`, which needs a `heat` resource in `components.weapon.resource`, or `visualHeat` in the glow for a weapon without one",
         ),
         (
             format!("{CELL}, {by_heat}"),
-            "`components.weapon.glow` is `glow.byHeat`, which needs a `heat` resource in `components.weapon.resource`",
+            "`components.weapon.glow` is `glow.byHeat`, which needs a `heat` resource in `components.weapon.resource`, or `visualHeat` in the glow for a weapon without one",
         ),
         (
             by_cell.to_string(),

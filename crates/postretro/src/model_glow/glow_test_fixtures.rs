@@ -26,7 +26,7 @@ use postretro_sim::weapon::FireButtonState;
 use postretro_sim::weapon::activation_prediction::advance_predicted_weapon_tick;
 use postretro_sim::weapon::execution::ActivationCommand;
 
-use super::{GlowStage, ModelGlow};
+use super::{FrameShots, GlowStage, ModelGlow};
 use crate::netcode::{NetEndpoint, NetRole};
 use crate::scripting::builtins::net_descriptor::materialize_net_descriptor_presentation;
 use crate::scripting_systems::light_bridge::LightBridge;
@@ -56,7 +56,7 @@ pub(super) fn swing(series: &[f32]) -> f32 {
 }
 
 pub(super) const DT: f64 = 1.0 / 60.0;
-/// Glows at strength 1.
+/// Glows white at strength 1, unless [`Stage::source`] says otherwise.
 pub(super) const MODEL: &str = "models/glowing.gltf";
 /// Loaded, with no glowing material.
 pub(super) const DARK_MODEL: &str = "models/dark.gltf";
@@ -75,6 +75,8 @@ pub(super) struct Stage {
     /// Seconds a frame takes.
     pub(super) dt: f64,
     pub(super) enabled: bool,
+    /// What the limiter judges `MODEL` by.
+    pub(super) source: EmissiveFlashSource,
     /// This machine's network role; `None` plays alone.
     pub(super) endpoint: Option<NetEndpoint>,
 }
@@ -92,6 +94,7 @@ impl Stage {
             time: 100.0,
             dt: DT,
             enabled: true,
+            source: EmissiveFlashSource::new(1.0, [1.0; 3]),
             endpoint: None,
         }
     }
@@ -136,6 +139,11 @@ impl Stage {
 
     /// Resolve one frame at the current time, as the frame loop does.
     pub(super) fn resolve(&mut self) {
+        self.resolve_firing(FrameShots::default());
+    }
+
+    /// [`Self::resolve`], on a frame that sounds `shots`.
+    pub(super) fn resolve_firing(&mut self, shots: FrameShots<'_>) {
         let limiter = pack_limiter_frame(
             LimiterFrameInput {
                 elapsed_seconds: self.dt as f32,
@@ -147,9 +155,10 @@ impl Stage {
             endpoint: self.endpoint.as_ref(),
             ai: &self.ai,
             suppressed: None,
+            shots,
             anim_time: self.time,
             limiter: &limiter,
-            source_of: &source_of,
+            source_of: &|model| source_of(model, self.source),
         }
         .run(
             &mut self.registry,
@@ -161,7 +170,12 @@ impl Stage {
 
     /// One presented frame, after which the clock advances.
     pub(super) fn frame(&mut self) {
-        self.resolve();
+        self.frame_firing(FrameShots::default());
+    }
+
+    /// [`Self::frame`], on a frame that sounds `shots`.
+    pub(super) fn frame_firing(&mut self, shots: FrameShots<'_>) {
+        self.resolve_firing(shots);
         self.glow.finish_presentation(true);
         self.time += self.dt;
     }
@@ -259,14 +273,13 @@ impl Stage {
     }
 }
 
-fn source_of(model: &ModelHandle) -> Option<EmissiveFlashSource> {
-    let strength = match &*model.0 {
-        MODEL => 1.0,
-        BRIGHT_MODEL => 17.0,
-        DARK_MODEL => return Some(EmissiveFlashSource::DARK),
-        _ => return None,
-    };
-    Some(EmissiveFlashSource::new(strength, [1.0; 3]))
+fn source_of(model: &ModelHandle, own: EmissiveFlashSource) -> Option<EmissiveFlashSource> {
+    match &*model.0 {
+        MODEL => Some(own),
+        BRIGHT_MODEL => Some(EmissiveFlashSource::new(17.0, [1.0; 3])),
+        DARK_MODEL => Some(EmissiveFlashSource::DARK),
+        _ => None,
+    }
 }
 
 pub(super) fn level(strength: f32) -> GlowLevel {

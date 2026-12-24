@@ -791,8 +791,20 @@ export type Glow =
   --- Authored strengths over a period.
   | (CurveGlow & { kind: "curve" })
 
---- `glow.byHeat` options. The weapon needs a `heat` resource. Unknown keys reject content.
-export type HeatGlow = {
+--- Heat a weapon shows but does not run on: each shot adds to it, and it cools when the shots stop. It never overheats or stops a shot, and nothing else can read it. Unknown keys reject content.
+export type VisualHeat = {
+  --- Heat each shot adds: every shot of a burst, and one for a shot of many pellets. Heat stops at `hotAt`, so a value above it reaches full in one shot. Finite, above 0.
+  heatPerShot: number,
+  --- The heat that shows `hot`, and the most the weapon holds. Finite, above 0.
+  hotAt: number,
+  --- Heat lost each second while cooling, in hand or put away. Finite, above 0.
+  coolPerSecond: number,
+  --- Milliseconds after the last shot before cooling starts. Defaults to 0. Finite, at least 0.
+  coolDelayMs: number?,
+}
+
+--- `glow.byHeat` options for a weapon with a `heat` resource, whose heat the glow follows. Unknown keys reject content.
+export type ResourceHeatGlow = {
   --- The glow at no heat.
   cold: GlowLevel,
   --- The glow once heat reaches the resource's `overheatAt`. Strength and colour blend between `cold` and this on the way.
@@ -800,6 +812,19 @@ export type HeatGlow = {
   --- Any `Glow`, shown in place of both levels while the overheat lock holds. Omit it to keep following heat as the weapon cools.
   overheated: Glow?,
 }
+
+--- `glow.byHeat` options for a weapon without a `heat` resource, such as one that spends ammo. Unknown keys reject content.
+export type VisualHeatGlow = {
+  --- The glow at no heat.
+  cold: GlowLevel,
+  --- The glow once heat reaches `visualHeat.hotAt`. Strength and colour blend between `cold` and this on the way.
+  hot: GlowLevel,
+  --- The heat the weapon shows as it fires.
+  visualHeat: VisualHeat,
+}
+
+--- `glow.byHeat` options: the weapon's `heat` resource drives the glow, or `visualHeat` does on a weapon without one. `overheated` and `visualHeat` never sit together, since visual heat never overheats.
+export type HeatGlow = ResourceHeatGlow & { visualHeat: VisualHeat? }
 
 --- `glow.byCharge` options. A `primary` or `secondary` of the weapon, or of one of its `modes`, needs `charge`. Unknown keys reject content.
 export type ChargeGlow = {
@@ -3304,7 +3329,7 @@ export type GlowBuilders = {
   flicker: (options: FlickerGlowOptions) -> Glow,
   --- Run through authored strengths, blending between neighbours. Legal wherever a glow is.
   curve: (options: CurveGlow) -> Glow,
-  --- Follow the weapon's heat from `cold` to `hot`. Legal only on `weapon.glow`, and only with a `heat` resource.
+  --- Follow the weapon's heat from `cold` to `hot`. Legal only on `weapon.glow`, and only with a `heat` resource, or with `visualHeat` on a weapon without one.
   byHeat: (options: HeatGlow) -> WeaponGlow,
   --- Follow the held charge from `idle` to `full`. Legal only on `weapon.glow`, and only when a lane of the weapon or of one of its modes has `charge`.
   byCharge: (options: ChargeGlow) -> WeaponGlow,

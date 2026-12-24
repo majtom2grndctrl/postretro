@@ -27,12 +27,14 @@ pub struct GlowClock {
     pub phase: f32,
 }
 
-/// A weapon's heat, as its glow reads it.
+/// A weapon's heat, as its glow reads it: its heat resource's, or its visual
+/// heat.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WeaponHeatReading {
-    /// Heat ÷ the heat it overheats at.
+    /// Heat ÷ the heat it overheats at, or shows `hot` at.
     pub fraction: f32,
     /// The overheat latch, which outlasts a fraction of 1 as the weapon cools.
+    /// Visual heat has none.
     pub overheated: bool,
 }
 
@@ -79,6 +81,11 @@ pub fn evaluate_weapon_glow(
                 fraction_or(heat.map(|heat| heat.fraction), 0.0),
             ),
         },
+        WeaponGlowDescriptor::ByVisualHeat { cold, hot, .. } => blend(
+            *cold,
+            *hot,
+            fraction_or(weapon.heat.map(|heat| heat.fraction), 0.0),
+        ),
         WeaponGlowDescriptor::ByCharge { idle, full } => {
             blend(*idle, *full, fraction_or(weapon.charge, 0.0))
         }

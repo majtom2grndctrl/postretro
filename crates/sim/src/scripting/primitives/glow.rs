@@ -65,13 +65,7 @@ fn register_plain(registry: &mut PrimitiveRegistry) {
 }
 
 fn register_weapon_state(registry: &mut PrimitiveRegistry) {
-    registry
-        .register_type("HeatGlow")
-        .doc("`glow.byHeat` options. The weapon needs a `heat` resource. Unknown keys reject content.")
-        .field("cold", "GlowLevel", "The glow at no heat.")
-        .field("hot", "GlowLevel", "The glow once heat reaches the resource's `overheatAt`. Strength and colour blend between `cold` and this on the way.")
-        .field("overheated?", "Glow", "Any `Glow`, shown in place of both levels while the overheat lock holds. Omit it to keep following heat as the weapon cools.")
-        .finish();
+    register_heat(registry);
     registry
         .register_type("ChargeGlow")
         .doc("`glow.byCharge` options. A `primary` or `secondary` of the weapon, or of one of its `modes`, needs `charge`. Unknown keys reject content.")
@@ -96,5 +90,42 @@ fn register_weapon_state(registry: &mut PrimitiveRegistry) {
         .register_type("WeaponGlow")
         .doc("What a weapon model's glowing materials do: any `Glow`, or one that follows the weapon's heat, charge or cell.")
         .alias("Glow | WeaponStateGlow", "Glow | WeaponStateGlow")
+        .finish();
+}
+
+/// `overheated` and `visualHeat` exclude each other. TypeScript needs `never`
+/// for that: a plain union takes any member's fields together. Luau's checker
+/// refuses the legal tables against such a union, so its type permits both and
+/// the loader refuses them.
+fn register_heat(registry: &mut PrimitiveRegistry) {
+    registry
+        .register_type("VisualHeat")
+        .doc("Heat a weapon shows but does not run on: each shot adds to it, and it cools when the shots stop. It never overheats or stops a shot, and nothing else can read it. Unknown keys reject content.")
+        .field("heatPerShot", "f32", "Heat each shot adds: every shot of a burst, and one for a shot of many pellets. Heat stops at `hotAt`, so a value above it reaches full in one shot. Finite, above 0.")
+        .field("hotAt", "f32", "The heat that shows `hot`, and the most the weapon holds. Finite, above 0.")
+        .field("coolPerSecond", "f32", "Heat lost each second while cooling, in hand or put away. Finite, above 0.")
+        .field("coolDelayMs?", "f32", "Milliseconds after the last shot before cooling starts. Defaults to 0. Finite, at least 0.")
+        .finish();
+    registry
+        .register_type("ResourceHeatGlow")
+        .doc("`glow.byHeat` options for a weapon with a `heat` resource, whose heat the glow follows. Unknown keys reject content.")
+        .field("cold", "GlowLevel", "The glow at no heat.")
+        .field("hot", "GlowLevel", "The glow once heat reaches the resource's `overheatAt`. Strength and colour blend between `cold` and this on the way.")
+        .field("overheated?", "Glow", "Any `Glow`, shown in place of both levels while the overheat lock holds. Omit it to keep following heat as the weapon cools.")
+        .finish();
+    registry
+        .register_type("VisualHeatGlow")
+        .doc("`glow.byHeat` options for a weapon without a `heat` resource, such as one that spends ammo. Unknown keys reject content.")
+        .field("cold", "GlowLevel", "The glow at no heat.")
+        .field("hot", "GlowLevel", "The glow once heat reaches `visualHeat.hotAt`. Strength and colour blend between `cold` and this on the way.")
+        .field("visualHeat", "VisualHeat", "The heat the weapon shows as it fires.")
+        .finish();
+    registry
+        .register_type("HeatGlow")
+        .doc("`glow.byHeat` options: the weapon's `heat` resource drives the glow, or `visualHeat` does on a weapon without one. `overheated` and `visualHeat` never sit together, since visual heat never overheats.")
+        .alias(
+            "(ResourceHeatGlow & { visualHeat?: never }) | (VisualHeatGlow & { overheated?: never })",
+            "ResourceHeatGlow & { visualHeat: VisualHeat? }",
+        )
         .finish();
 }

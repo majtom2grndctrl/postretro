@@ -215,7 +215,7 @@ fn a_bad_weapon_state_level_is_refused_by_its_path() {
         ),
         (
             "glow.byHeat({ cold: { strength: 1 }, hot: { strength: 1 }, warm: { strength: 1 } })",
-            "`@.warm` is not a `glow.byHeat` field; expected cold, hot or overheated",
+            "`@.warm` is not a `glow.byHeat` field; expected cold, hot, overheated or visualHeat",
         ),
         (
             "glow.byHeat({ cold: { strength: 1 }, hot: { strength: 1 }, overheated: { strength: 1 } })",

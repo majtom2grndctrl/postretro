@@ -61,7 +61,23 @@ impl GlowDescriptor {
     }
 }
 
-/// A weapon's glow. The last three forms follow the weapon's own state, so
+/// Heat that exists only to be seen: each shot adds to it, and it cools when
+/// the shots stop. It gates nothing and never overheats.
+///
+/// `heat_per_shot`, `hot_at` and `cool_per_second` are finite and above 0;
+/// `cool_delay_ms` is finite and at least 0.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VisualHeat {
+    /// May exceed `hot_at`: one shot then reaches full.
+    pub heat_per_shot: f32,
+    /// The heat that shows `hot`, and the most there can be.
+    pub hot_at: f32,
+    pub cool_per_second: f32,
+    /// How long after the last shot cooling starts.
+    pub cool_delay_ms: f32,
+}
+
+/// A weapon's glow. Every form but `Plain` follows the weapon's own state, so
 /// they exist only here: no mesh, animation state or projectile can hold one.
 #[derive(Debug, Clone, PartialEq)]
 pub enum WeaponGlowDescriptor {
@@ -73,6 +89,13 @@ pub enum WeaponGlowDescriptor {
         cold: GlowLevel,
         hot: GlowLevel,
         overheated: Option<GlowDescriptor>,
+    },
+    /// `glow.byHeat` with `visualHeat`: between `cold` and `hot` as the
+    /// weapon's visual heat rises. The weapon has no heat resource.
+    ByVisualHeat {
+        cold: GlowLevel,
+        hot: GlowLevel,
+        visual_heat: VisualHeat,
     },
     /// Between `idle` and `full` as the held charge grows. Some lane of the
     /// weapon or of one of its modes charges.

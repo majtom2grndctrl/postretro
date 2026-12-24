@@ -1427,6 +1427,38 @@ pub(crate) mod tests {
         assert_eq!(baseline, digest_with(None, motion), "mod default");
     }
 
+    #[test]
+    fn digest_ignores_the_visual_heat_a_weapon_shows() {
+        use postretro_foundation::{GLOW_WHITE, GlowLevel, VisualHeat, WeaponGlowDescriptor};
+        let level = |strength| GlowLevel {
+            strength,
+            color: GLOW_WHITE,
+        };
+        let digest_with = |heat_per_shot: Option<f32>| {
+            let (_, mut entity) = entity_descriptor_edits()
+                .into_iter()
+                .find(|(field, _)| *field == "weapon")
+                .expect("weapon fixture");
+            entity.weapon.as_mut().unwrap().glow =
+                heat_per_shot.map(|heat_per_shot| WeaponGlowDescriptor::ByVisualHeat {
+                    cold: level(0.05),
+                    hot: level(1.0),
+                    visual_heat: VisualHeat {
+                        heat_per_shot,
+                        hot_at: 100.0,
+                        cool_per_second: 67.0,
+                        cool_delay_ms: 250.0,
+                    },
+                });
+            let mut registry = DataRegistry::new();
+            registry.replace_entity_types(vec![entity]);
+            mod_compatibility_digest_from_registry(&registry)
+        };
+        let baseline = digest_with(None);
+        assert_eq!(baseline, digest_with(Some(12.5)));
+        assert_eq!(baseline, digest_with(Some(50.0)));
+    }
+
     fn fluid(name: &str, viscosity: f32) -> postretro_foundation::FluidDescriptor {
         postretro_foundation::FluidDescriptor {
             name: name.to_string(),

@@ -610,11 +610,15 @@ fn a_settled_frame_allocates_nothing() {
     let mut stage = Stage::new(vec![
         heat_weapon("blaster", Some(ramp(1.0, None))),
         cell_weapon("bolter"),
+        super::visual_heat_tests::warming("rifle", super::visual_heat_tests::RIFLE),
     ]);
     let pawn = stage.spawn_pawn();
     let blaster = stage.give(pawn, 0, "blaster");
     stage.edit::<MeshComponent>(pawn, |mesh| {
-        mesh.attachments = vec![mounted("hand", MODEL, "blaster")];
+        mesh.attachments = vec![
+            mounted("hand", MODEL, "blaster"),
+            mounted("back", MODEL, "rifle"),
+        ];
     });
     let mut npc = animated(&[("idle", None), ("attack", Some(ramp(1.0, None)))]);
     npc.glow = Some(ramp(1.0, None));
@@ -627,14 +631,22 @@ fn a_settled_frame_allocates_nothing() {
     });
     let rocket = super::limiter_tests::fire_rocket(&mut stage, MODEL, ramp(1.0, None));
     stage.set_heat(blaster, 100.0, true);
+    let shots = [super::visual_heat_tests::shot(pawn, "rifle")];
+    let firing = FrameShots {
+        weapon: &shots,
+        ..Default::default()
+    };
+    stage.frame_firing(firing);
     stage.frames(5);
     assert!(stage.glow.mount(armed, 0).is_some(), "an armed NPC");
+    assert!(stage.mount(pawn, 1) > 0.0, "a weapon that has fired");
     assert!(
         stage.glow.followed().contains_key(&rocket),
         "a light that follows"
     );
 
     let probe = crate::alloc_probe::AllocSnapshot::arm();
+    stage.frame_firing(firing);
     stage.frames(120);
     assert_eq!(probe.allocs_since(), 0);
     let control = crate::alloc_probe::AllocSnapshot::arm();

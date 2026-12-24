@@ -4,7 +4,7 @@
 use super::*;
 use postretro_foundation::{
     AttackModeDescriptor, FalloffKind, GLOW_WHITE, GlowDescriptor, GlowLevel, HeatResource,
-    ProjectileBodyVisual, ProjectileDescriptor, ProjectileLight, ProjectileVisual,
+    ProjectileBodyVisual, ProjectileDescriptor, ProjectileLight, ProjectileVisual, VisualHeat,
     WeaponGlowDescriptor,
 };
 
@@ -204,8 +204,25 @@ fn a_state_driven_glow_never_costs_a_client_the_hosts_row() {
     host.resource = None;
     host.glow = None;
     host.range = 99.0;
-    let weapon = joined(&local.validate().unwrap(), &row_from(&host));
+    let weapon = joined(&local.clone().validate().unwrap(), &row_from(&host));
     assert!(weapon.heat.is_none() && weapon.range == 99.0);
+
+    // Nor does the resource that visual heat stands in for.
+    let mut local = local;
+    let resource = local.resource.take();
+    local.glow = Some(WeaponGlowDescriptor::ByVisualHeat {
+        cold: level(0.1),
+        hot: level(2.0),
+        visual_heat: VisualHeat {
+            heat_per_shot: 10.0,
+            hot_at: 100.0,
+            cool_per_second: 20.0,
+            cool_delay_ms: 0.0,
+        },
+    });
+    host.resource = resource;
+    let weapon = joined(&local.validate().unwrap(), &row_from(&host));
+    assert!(weapon.heat.is_some() && weapon.range == 99.0);
 }
 
 #[test]

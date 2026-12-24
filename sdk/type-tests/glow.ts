@@ -18,11 +18,21 @@ const curve: Glow = glow.curve({ periodMs: 800, strength: [0, 2, 0], playCount: 
 
 // A plain glow is legal everywhere; one that follows weapon state, on a weapon.
 const byHeat: WeaponGlow = glow.byHeat({ cold: { strength: 0.1 }, hot: { strength: 2 }, overheated: flicker });
+const byVisualHeat: WeaponGlow = glow.byHeat({
+  cold: { strength: 0.1 },
+  hot: { strength: 1, color: [1, 0.5, 0.2] },
+  visualHeat: { heatPerShot: 10, hotAt: 100, coolPerSecond: 50, coolDelayMs: 250 },
+});
+const noDelay: WeaponGlow = glow.byHeat({
+  cold: { strength: 0 },
+  hot: { strength: 1 },
+  visualHeat: { heatPerShot: 10, hotAt: 100, coolPerSecond: 50 },
+});
 const byCharge: WeaponGlow = glow.byCharge({ idle: { strength: 0.5 }, full: { strength: 3, color: [0, 1, 1] } });
 const byCell: WeaponGlow = glow.byCell({ empty: { strength: 0 }, full: { strength: 1 } });
 const mesh: Pick<MeshDescriptor, "glow"> = { glow: pulse };
 const state: AnimationStateDescriptor = { clip: "attack", glow: curve };
-const weapons: Pick<WeaponDescriptor, "glow">[] = [{ glow: tinted }, { glow: byHeat }, { glow: byCharge }, { glow: byCell }];
+const weapons: Pick<WeaponDescriptor, "glow">[] = [{ glow: tinted }, { glow: byHeat }, { glow: byVisualHeat }, { glow: noDelay }, { glow: byCharge }, { glow: byCell }];
 const visual: ProjectileVisual = {
   body: { kind: "model", model: "models/rocket.gltf", glow: steady },
   light: { color: [1, 0.5, 0.2], intensity: 2, falloffRange: 6, followGlow: true },
@@ -42,6 +52,14 @@ const cellOnBody: ProjectileVisual = { body: { kind: "model", model: "rocket.glt
 const glowOnSprite: ProjectileVisual = { body: { kind: "sprite", sprite: "bolt.png", glow: steady } };
 // @ts-expect-error `overheated` is a plain glow.
 glow.byHeat({ cold: { strength: 0 }, hot: { strength: 1 }, overheated: byCell });
+// @ts-expect-error Visual heat never overheats, so `overheated` cannot sit beside it.
+glow.byHeat({ cold: { strength: 0 }, hot: { strength: 1 }, overheated: steady, visualHeat: { heatPerShot: 1, hotAt: 8, coolPerSecond: 1 } });
+// @ts-expect-error Visual heat needs its cooling rate.
+glow.byHeat({ cold: { strength: 0 }, hot: { strength: 1 }, visualHeat: { heatPerShot: 1, hotAt: 8 } });
+// @ts-expect-error Visual heat spells its ceiling `hotAt`; `overheatAt` is the resource's.
+glow.byHeat({ cold: { strength: 0 }, hot: { strength: 1 }, visualHeat: { heatPerShot: 1, hotAt: 8, coolPerSecond: 1, overheatAt: 8 } });
+// @ts-expect-error A mesh follows no weapon, so it holds no visual heat either.
+const visualHeatOnMesh: Pick<MeshDescriptor, "glow"> = { glow: byVisualHeat };
 // @ts-expect-error A state-driven level is only a strength and a colour.
 glow.byCell({ empty: { strength: 0, rate: 1 }, full: { strength: 1 } });
 // @ts-expect-error A pulse needs its period.
@@ -56,4 +74,4 @@ glow.steady({ strength: 1, color: [1, 1] });
 const unsampled: Glow = { kind: "pulse", min: 0, max: 1, periodMs: 100 };
 // @ts-expect-error `followGlow` replaced `flicker`.
 const oldFlicker: ProjectileLight = { color: [1, 1, 1], intensity: 1, falloffRange: 1, flicker: true };
-void [mesh, state, weapons, visual, entity, heatOnMesh, chargeOnState, cellOnBody, glowOnSprite, unsampled, oldFlicker];
+void [mesh, state, weapons, visual, entity, heatOnMesh, visualHeatOnMesh, chargeOnState, cellOnBody, glowOnSprite, unsampled, oldFlicker];

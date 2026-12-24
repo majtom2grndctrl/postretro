@@ -39,7 +39,7 @@ export type GlowBuilders = {
   flicker: (options: FlickerGlowOptions) -> Glow,
   --- Run through authored strengths, blending between neighbours. Legal wherever a glow is.
   curve: (options: CurveGlow) -> Glow,
-  --- Follow the weapon's heat from `cold` to `hot`. Legal only on `weapon.glow`, and only with a `heat` resource.
+  --- Follow the weapon's heat from `cold` to `hot`. Legal only on `weapon.glow`, and only with a `heat` resource, or with `visualHeat` on a weapon without one.
   byHeat: (options: HeatGlow) -> WeaponGlow,
   --- Follow the held charge from `idle` to `full`. Legal only on `weapon.glow`, and only when a lane of the weapon or of one of its modes has `charge`.
   byCharge: (options: ChargeGlow) -> WeaponGlow,

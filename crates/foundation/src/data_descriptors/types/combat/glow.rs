@@ -151,12 +151,14 @@ impl WeaponDescriptor {
     /// A state-driven glow needs the state it follows, and a projectile light
     /// that follows a glow needs a body that has one.
     pub(super) fn validate_glow(&self) -> Result<(), DescriptorError> {
+        let heats = matches!(self.resource, Some(WeaponResource::Heat(_)));
         let missing = match &self.glow {
-            Some(WeaponGlowDescriptor::ByHeat { .. })
-                if !matches!(self.resource, Some(WeaponResource::Heat(_))) =>
-            {
-                Some("`glow.byHeat`, which needs a `heat` resource in `components.weapon.resource`")
-            }
+            Some(WeaponGlowDescriptor::ByHeat { .. }) if !heats => Some(
+                "`glow.byHeat`, which needs a `heat` resource in `components.weapon.resource`, or `visualHeat` in the glow for a weapon without one",
+            ),
+            Some(WeaponGlowDescriptor::ByVisualHeat { .. }) if heats => Some(
+                "`glow.byHeat` with `visualHeat`, which is for a weapon without a `heat` resource; remove `visualHeat` to follow the one in `components.weapon.resource`",
+            ),
             Some(WeaponGlowDescriptor::ByCell { .. })
                 if !matches!(self.resource, Some(WeaponResource::Cell(_))) =>
             {

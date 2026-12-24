@@ -2510,7 +2510,7 @@ local sentryGlow = glow.pulse({ min = 0.4, max = 1, periodMs = 2000 })
 | `glow.pulse` | `min`, `max`, `periodMs`, `color?` | Swells smoothly between the two, looping. |
 | `glow.flicker` | `min`, `max`, `rate`, `color?` | Stutters irregularly between the two. `rate` is runs of the pattern per second. |
 | `glow.curve` | `strength` (a list), `periodMs`, `playCount?`, `color?` | Runs through your own values, blending between neighbours. It loops, or plays `playCount` times and holds the last value. |
-| `glow.byHeat` | `cold`, `hot`, `overheated?` | Weapon only. Blends from `cold` to `hot` as heat rises. |
+| `glow.byHeat` | `cold`, `hot`, and `overheated?` or `visualHeat` | Weapon only. Blends from `cold` to `hot` as heat rises. |
 | `glow.byCharge` | `idle`, `full` | Weapon only. Blends as the player holds a charged shot. |
 | `glow.byCell` | `empty`, `full` | Weapon only. Blends as the cell drains and refills. |
 
@@ -2521,9 +2521,11 @@ local sentryGlow = glow.pulse({ min = 0.4, max = 1, periodMs = 2000 })
 | `periodMs`, `rate` | finite, above `0` | |
 | `strength` list of `curve` | at least one value, each finite and at least `0` | The values span the period from first to last. Repeat the first value last for a seamless loop. |
 | `playCount` | whole number, at least `1` | Leave it out to loop. |
+| `heatPerShot`, `hotAt`, `coolPerSecond` of `visualHeat` | finite, above `0` | |
+| `coolDelayMs` of `visualHeat` | finite, at least `0` | Defaults to `0`. |
 | `color` | three channels, each in `[0, 1]` | Defaults to white. |
 
-A key that a builder or a level does not list fails the load.
+A key that a builder, a level or `visualHeat` does not list fails the load.
 
 - **Strength multiplies the material's own.** `1` is the glow as the model
   authored it, `0` is dark, and `2` is twice as bright. The result is capped at 64.
@@ -2589,9 +2591,38 @@ locked out. It starts at its beginning when the weapon overheats, without the
 offset that sets other looping copies out of step. Leave it out and the glow
 blends back down as the weapon cools.
 
-`byHeat` needs a `heat` resource, `byCell` needs a `cell` resource, and
-`byCharge` needs a charge on the weapon or one of its modes. Without it, the
-load fails and names the field.
+A weapon without a `heat` resource, such as one that spends ammo, can still glow
+hotter as it fires. Give the glow a `visualHeat`:
+
+```typescript
+glow: glow.byHeat({
+  cold: { strength: 0.1 },
+  hot: { strength: 1.2 },
+  visualHeat: { heatPerShot: 10, hotAt: 100, coolPerSecond: 50, coolDelayMs: 300 },
+}),
+```
+
+```luau
+glow = glow.byHeat({
+  cold = { strength = 0.1 },
+  hot = { strength = 1.2 },
+  visualHeat = { heatPerShot = 10, hotAt = 100, coolPerSecond = 50, coolDelayMs = 300 },
+}),
+```
+
+- **Each shot adds `heatPerShot`.** The glow reaches `hot` at `hotAt`, and heat
+  stops there. A burst counts every shot. A shot of many pellets counts once. A
+  dry fire counts nothing.
+- **Heat falls by `coolPerSecond`** once `coolDelayMs` has passed since the last
+  shot, in hand or put away. If the delay is shorter than the time between shots,
+  the glow dips between them.
+- **It is only for show.** It never overheats the weapon or stops a shot, and
+  scripts and the HUD cannot read it. The load fails if it sits beside
+  `overheated`, or on a weapon that has a `heat` resource.
+
+`byHeat` needs a `heat` resource or a `visualHeat`, `byCell` needs a `cell`
+resource, and `byCharge` needs a charge on the weapon or one of its modes.
+Without it, the load fails and names the field.
 
 **Co-op.** Glow is presentation: each machine uses its own content's, and
 players whose glow differs can still play together. A client sees its own
@@ -2599,6 +2630,11 @@ weapon's heat, charge and cell. Weapons other characters carry show their
 resting level there: `cold`, `idle` or `full`. The host sees them all live. For
 a moment after a client draws a weapon, before the host's values arrive, its heat
 or cell glow stays where that client last saw it.
+
+Visual heat is the exception: every machine warms it from the shots it sees, so
+it shows on other characters' weapons too. A player who joins late sees each one
+cold until its next shot. A client always sees `cold` on an NPC that can fire more
+than one weapon at a time, since it cannot tell which one fired.
 
 ### A projectile's light
 

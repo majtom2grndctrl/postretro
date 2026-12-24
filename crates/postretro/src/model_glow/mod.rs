@@ -6,11 +6,16 @@
 mod clocks;
 mod followed_lights;
 mod known_readings;
+mod shots;
 mod stage;
+mod visual_heat;
 mod weapon_glows;
 mod weapon_state;
 
 pub(crate) use followed_lights::FollowedLights;
+pub(crate) use shots::FrameShots;
+#[cfg(test)]
+pub(crate) use shots::shots_of;
 pub(crate) use stage::GlowStage;
 pub(crate) use weapon_state::WeaponStates;
 
@@ -29,12 +34,14 @@ use postretro_render_cpu::emissive_flash::EmissiveFlashSource;
 use postretro_render_cpu::flash_clamp::ModelGlowClamp;
 use postretro_render_cpu::flash_limiter::LimiterFrameUniform;
 use postretro_render_cpu::model_glow::{
-    AUTHORED_GLOW, PresentedGlow, WeaponGlowReading, evaluate_glow, evaluate_weapon_glow,
+    AUTHORED_GLOW, PresentedGlow, WeaponGlowReading, WeaponHeatReading, evaluate_glow,
+    evaluate_weapon_glow,
 };
 
 use crate::netcode::{ClientReplication, ReplicatedDescriptorClass};
 use clocks::GlowClocks;
 use known_readings::KnownReadings;
+use visual_heat::VisualHeats;
 use weapon_glows::{NameId, WeaponGlows, plays_overheated};
 
 /// One glowing instance. Its clamp and its clock belong to it alone: a weapon's
@@ -86,6 +93,7 @@ pub(crate) struct GlowFrame<'a> {
     pub(crate) registry: &'a EntityRegistry,
     pub(crate) content: &'a DataRegistry,
     pub(crate) weapons: &'a WeaponStates<'a>,
+    pub(crate) shots: FrameShots<'a>,
     /// On a connected client, what names its display copies.
     pub(crate) replication: Option<&'a ClientReplication>,
     pub(crate) first_person: Option<FirstPersonWeapon<'a>>,
@@ -111,6 +119,7 @@ pub(crate) struct ModelGlow {
     weapons: WeaponGlows,
     clocks: GlowClocks,
     readings: KnownReadings,
+    heats: VisualHeats,
     clamp: ModelGlowClamp<GlowInstance>,
     models: HashMap<String, GlowingModel>,
     bodies: HashMap<EntityId, PresentedGlow>,
@@ -160,6 +169,7 @@ impl ModelGlow {
         self.clocks.begin_frame(frame.anim_time);
         self.clamp.begin_frame(frame.limiter);
 
+        self.warm_fired_weapons(frame);
         self.observe_carried_latches(frame);
         for (id, value) in frame.registry.iter_with_kind(ComponentKind::Mesh) {
             let ComponentValue::Mesh(mesh) = value else {
@@ -196,7 +206,7 @@ impl ModelGlow {
                     socket: self.weapons.names.id(&attachment.socket),
                     weapon,
                 };
-                let reading = self.reading(frame, id, weapon, name);
+                let reading = self.reading(frame, id, weapon, name, &glow);
                 let presented = self.held_weapon(
                     frame,
                     instance,
@@ -216,7 +226,7 @@ impl ModelGlow {
                 seed: held.seed,
                 weapon,
             };
-            let reading = self.reading(frame, held.pawn, weapon, held.weapon);
+            let reading = self.reading(frame, held.pawn, weapon, held.weapon, &glow);
             self.first_person = Some(self.held_weapon(
                 frame, instance, held.pawn, weapon, &glow, reading, held.model,
             ));
@@ -225,6 +235,7 @@ impl ModelGlow {
         self.clamp.end_frame();
         self.clocks.end_frame();
         self.readings.end_frame(frame.registry);
+        self.heats.end_frame(frame.registry);
     }
 
     /// Settle this frame's limiter once the renderer knows whether the frame
@@ -318,7 +329,22 @@ impl ModelGlow {
         holder: EntityId,
         weapon: NameId,
         name: &str,
+        glow: &WeaponGlowDescriptor,
     ) -> WeaponGlowReading {
+        // Visual heat is this machine's own, whatever resource a host tunes the
+        // weapon to run.
+        if let WeaponGlowDescriptor::ByVisualHeat { visual_heat, .. } = glow {
+            let fraction = self
+                .heats
+                .fraction((holder, weapon), *visual_heat, frame.anim_time);
+            return WeaponGlowReading {
+                heat: Some(WeaponHeatReading {
+                    fraction,
+                    overheated: false,
+                }),
+                ..Default::default()
+            };
+        }
         let answer = frame.weapons.answer(holder, name);
         self.readings.settle((holder, weapon), answer)
     }
@@ -342,6 +368,24 @@ impl ModelGlow {
         let asked = evaluate_weapon_glow(glow, reading, latched.unwrap_or(spawned));
         let source = self.source_of(frame, model);
         self.clamp.present(instance, source, asked)
+    }
+
+    /// Heat each weapon that fired this frame and shows visual heat, drawn or
+    /// not.
+    fn warm_fired_weapons(&mut self, frame: &GlowFrame<'_>) {
+        let Self { weapons, heats, .. } = self;
+        frame.shots.each(
+            frame.registry,
+            frame.content,
+            frame.replication,
+            |holder, name| {
+                if let Some((weapon, glow)) = weapons.get(name)
+                    && let WeaponGlowDescriptor::ByVisualHeat { visual_heat, .. } = &*glow
+                {
+                    heats.fire((holder, weapon), *visual_heat, frame.anim_time);
+                }
+            },
+        );
     }
 
     /// Follow the overheat latch of every weapon a pawn or NPC carries, so one
@@ -376,7 +420,7 @@ impl ModelGlow {
         if let Some((weapon, glow)) = self.weapons.get(name)
             && plays_overheated(&glow)
         {
-            let shown = latch_shown(&glow, self.reading(frame, holder, weapon, name));
+            let shown = latch_shown(&glow, self.reading(frame, holder, weapon, name, &glow));
             self.clocks.since_latched((holder, weapon), shown);
         }
     }
@@ -438,3 +482,5 @@ mod limiter_tests;
 #[cfg(test)]
 #[path = "model_glow_tests.rs"]
 mod tests;
+#[cfg(test)]
+mod visual_heat_tests;

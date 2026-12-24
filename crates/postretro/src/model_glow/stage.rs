@@ -10,7 +10,7 @@ use postretro_model::ModelHandle;
 use postretro_render_cpu::emissive_flash::EmissiveFlashSource;
 use postretro_render_cpu::flash_limiter::LimiterFrameUniform;
 
-use super::{FirstPersonWeapon, GlowFrame, ModelGlow, WeaponStates};
+use super::{FirstPersonWeapon, FrameShots, GlowFrame, ModelGlow, WeaponStates};
 use crate::netcode::NetEndpoint;
 use crate::scripting_systems::light_bridge::LightBridge;
 use crate::viewmodel::asset::drawn_viewmodel;
@@ -21,6 +21,8 @@ pub(crate) struct GlowStage<'a> {
     pub(crate) ai: &'a AiRuntime,
     /// The local activation whose charge the HUD has already cleared.
     pub(crate) suppressed: Option<(EntityId, ActivationToken)>,
+    /// The shots this frame sounds.
+    pub(crate) shots: FrameShots<'a>,
     pub(crate) anim_time: f64,
     /// The ghosts' limiter input.
     pub(crate) limiter: &'a LimiterFrameUniform,
@@ -58,6 +60,7 @@ impl GlowStage<'_> {
             content,
             replication,
             weapons: &WeaponStates::new(registry, self.endpoint, self.ai, self.suppressed),
+            shots: self.shots,
             first_person,
             anim_time: self.anim_time,
             limiter: Some(self.limiter),

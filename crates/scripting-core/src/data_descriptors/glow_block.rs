@@ -10,6 +10,8 @@ use postretro_foundation::data_descriptors::{
 use super::DescriptorError;
 use super::strict_block::{Fields, Range, RawBlock, RawValue, inherited_key, invalid};
 
+mod heat;
+
 pub(crate) const GLOW_KEY: &str = "glow";
 pub(crate) const FOLLOW_GLOW_KEY: &str = "followGlow";
 
@@ -125,17 +127,7 @@ pub(crate) fn weapon_glow_from_value(
     };
     let (kind, value) = glow_kind(value, path, WEAPON_BUILDERS)?;
     Ok(Some(match kind.as_str() {
-        "byHeat" => {
-            let mut form = open_form(value, path, &kind, &["cold", "hot", "overheated"], &[])?;
-            WeaponGlowDescriptor::ByHeat {
-                cold: level(&mut form, "cold")?,
-                hot: level(&mut form, "hot")?,
-                overheated: match form.take("overheated") {
-                    None => None,
-                    Some((value, path)) => glow_from_value(Some(value), &path)?,
-                },
-            }
-        }
+        "byHeat" => heat::by_heat(value, path)?,
         "byCharge" => {
             let mut form = open_form(value, path, &kind, &["idle", "full"], &[])?;
             WeaponGlowDescriptor::ByCharge {
@@ -192,7 +184,7 @@ fn plain_glow(
             let authored = ["min", "max", "periodMs", "color"];
             let mut form = open_form(value, path, kind, &authored, &["samples"])?;
             bounds(&mut form)?;
-            let period_ms = period(required(&mut form, "periodMs", Range::above_zero())?);
+            let period_ms = positive(required(&mut form, "periodMs", Range::above_zero())?);
             shaped(form, path, kind, period_ms)
         }
         "flicker" => {
@@ -200,12 +192,12 @@ fn plain_glow(
             let mut form = open_form(value, path, kind, &authored, &["samples"])?;
             bounds(&mut form)?;
             let rate = required(&mut form, "rate", Range::above_zero())?;
-            shaped(form, path, kind, period(1000.0 / rate))
+            shaped(form, path, kind, positive(1000.0 / rate))
         }
         "curve" => {
             let authored = ["periodMs", "strength", "playCount", "color"];
             let mut form = open_form(value, path, kind, &authored, &[])?;
-            let period_ms = period(required(&mut form, "periodMs", Range::above_zero())?);
+            let period_ms = positive(required(&mut form, "periodMs", Range::above_zero())?);
             let strength = match form.take("strength") {
                 None => {
                     return Err(invalid(format!(
@@ -301,9 +293,9 @@ fn bounds(form: &mut Fields) -> Result<(), DescriptorError> {
     Ok(())
 }
 
-/// A positive period that f32 narrowing cannot round to zero or infinity.
-fn period(milliseconds: f64) -> f32 {
-    milliseconds.clamp(f64::from(f32::MIN_POSITIVE), f64::from(f32::MAX)) as f32
+/// A positive number that f32 narrowing cannot round to zero or infinity.
+fn positive(value: f64) -> f32 {
+    value.clamp(f64::from(f32::MIN_POSITIVE), f64::from(f32::MAX)) as f32
 }
 
 /// A looping form whose builder sampled a shape it shares with emissive

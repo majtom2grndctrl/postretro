@@ -1,13 +1,17 @@
 // Tests: the dev mod's own glows as the frame shows them, and how far the
-// limiter softens the rocket's exhaust.
+// limiter softens the rocket's exhaust and the rifle's warm-up.
 // See: context/lib/testing_guide.md
 
 use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::light::LightComponent;
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::components::weapon::WeaponComponent;
-use postretro_foundation::{ProjectileBodyVisual, ProjectileDescriptor, WeaponGlowDescriptor};
+use postretro_foundation::{
+    ProjectileBodyVisual, ProjectileDescriptor, VisualHeat, WeaponGlowDescriptor,
+};
+use postretro_render_cpu::emissive_flash::EmissiveFlashSource;
 
+use super::FrameShots;
 use super::glow_test_fixtures::*;
 
 fn dev_mod() -> Stage {
@@ -146,4 +150,118 @@ fn the_dev_weapons_and_warrior_show_their_glows_through_the_limiter() {
         })
         .collect();
     assert!(swing(&breath) > 0.85, "the breath: {}", swing(&breath));
+}
+
+#[test]
+fn every_dev_rifle_warms_as_the_reference_rifle_does() {
+    let stage = dev_mod();
+    for name in [
+        "reference_rifle",
+        "incendiary_rifle",
+        "selector_rifle",
+        "elemental_rifle",
+    ] {
+        assert_eq!(
+            stage.descriptor(name).glow,
+            Some(WeaponGlowDescriptor::ByVisualHeat {
+                cold: level(0.05),
+                hot: level(1.0),
+                visual_heat: VisualHeat {
+                    heat_per_shot: 12.5,
+                    hot_at: 100.0,
+                    cool_per_second: 67.0,
+                    cool_delay_ms: 250.0,
+                },
+            }),
+            "{name}"
+        );
+    }
+}
+
+/// What the limiter judges the rifle by: its material's strength and the mean
+/// of its glow map, as `model_glow_source` takes them from the bake.
+fn rifle_source() -> EmissiveFlashSource {
+    use postretro_level_format::glow_texels::{build_srgb_to_linear_lut, mean_glow_color};
+    let rifle = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../content/dev/models/cyberpunk_weapons/rifle");
+    let gltf: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(rifle.join("model.gltf")).unwrap()).unwrap();
+    let strength = gltf["materials"][0]["extras"]["emissive"].as_f64().unwrap();
+    let map = image::open(rifle.join("texture_e.png")).unwrap().to_rgba8();
+    let mean = mean_glow_color(map.as_raw(), &build_srgb_to_linear_lut());
+    println!("rifle glow map: strength {strength}, mean {mean:?}");
+    EmissiveFlashSource::new(strength as f32, mean)
+}
+
+// Automatic fire at the rifle's 110 ms, eight shots, then let go.
+#[test]
+fn the_dev_rifle_warms_and_fades_within_the_flash_limit() {
+    const WARM_UP: f64 = 7.0 * 0.11;
+    let source = rifle_source();
+    for hz in [30u32, 60, 144, 240] {
+        let dt = 1.0 / f64::from(hz);
+        // Seconds since the first shot, and the strength shown.
+        let series = |enabled| {
+            let mut stage = dev_mod();
+            stage.enabled = enabled;
+            stage.dt = dt;
+            stage.source = source;
+            let mut descriptors = stage.content.entities.to_vec();
+            for weapon in descriptors.iter_mut().filter_map(|d| d.weapon.as_mut()) {
+                weapon.viewmodel = Some(MODEL.to_owned());
+            }
+            stage.content.replace_entity_types(descriptors);
+            let pawn = stage.spawn_pawn();
+            stage.give(pawn, 0, "reference_rifle");
+            stage.frames(30);
+            let begun = stage.time;
+            let mut fired = 0;
+            let mut shown = vec![];
+            while stage.time < begun + WARM_UP + 2.5 {
+                let since = stage.time - begun;
+                if fired < 8 && since >= f64::from(fired) * 0.11 - 1e-9 {
+                    fired += 1;
+                    let shot = super::visual_heat_tests::shot(pawn, "reference_rifle");
+                    stage.frame_firing(FrameShots {
+                        weapon: &[shot],
+                        ..Default::default()
+                    });
+                } else {
+                    stage.frame();
+                }
+                shown.push((since, stage.glow.first_person().unwrap().strength()));
+            }
+            shown
+        };
+        let (asked, shown): (Vec<(f64, f32)>, Vec<(f64, f32)>) = (series(false), series(true));
+        let gap = |from: f64, to: f64| {
+            asked
+                .iter()
+                .zip(&shown)
+                .filter(|((since, _), _)| (from..to).contains(since))
+                .map(|((_, asked), (_, shown))| (asked - shown).abs())
+                .fold(0.0, f32::max)
+        };
+        let full = |series: &[(f64, f32)]| {
+            let full = series.iter().find(|(_, strength)| *strength > 0.999);
+            full.expect("it reaches full").0
+        };
+        // The last shot's own climb belongs to the warm-up; cooling starts
+        // 250 ms after it.
+        let split = WARM_UP + 0.2;
+        let (warm_up, fade) = (gap(0.0, split), gap(split, f64::MAX));
+        let late = full(&shown) - full(&asked);
+        let steps: Vec<f32> = shown.iter().map(|(_, strength)| *strength).collect();
+        println!(
+            "rifle at {hz} Hz: up to {warm_up:.3} behind while warming, full {:.0} ms late, \
+             {fade:.4} off while fading, {} transitions",
+            late * 1000.0,
+            worst_transitions_at(&steps, dt)
+        );
+        // Its blue glow is judged dim, so a shot's step takes two frames at
+        // 240 Hz and one at the slower rates.
+        assert!(warm_up < 0.05, "{hz} Hz: {warm_up} behind");
+        assert!(late <= dt + 1e-9, "{hz} Hz: full {late} s late");
+        assert!(fade < 1e-4, "{hz} Hz: the fade is {fade} off");
+    }
 }

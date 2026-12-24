@@ -24,7 +24,7 @@ const DEMOTE_SECONDS: f32 = 0.3;
 /// Dynamic-tier records occupy the world-forward prefix. Every raw
 /// `AnimatedBakedLights` entry then owns a mover-only forward tail record;
 /// selected-static promotion records append after that tail.
-fn forward_light_count(level: &LevelResourceSet) -> u32 {
+pub(super) fn forward_light_count(level: &LevelResourceSet) -> u32 {
     level.light_count + level.animated_baked_light_count as u32
 }
 
@@ -240,13 +240,7 @@ impl Renderer {
         if self.full().level.is_none() {
             // No level, no candidate: clear both pools' occupancy as an
             // empty candidate set would, and touch no level state.
-            let full = self.full_mut();
-            full.spot_shadow_pool.clear_occupancy();
-            if let Some(pool) = &mut full.cube_shadow_pool {
-                pool.clear_occupancy();
-            }
-            full.promoted_depth_cache_frame_plan = PromotedDepthCacheFramePlan::default();
-            full.dynamic_depth_cache_frame_plan = DynamicDepthCachePlan::default();
+            self.full_mut().clear_shadow_seats();
             return Ok(());
         }
         // Last frame's capture pins end here: release, ranking, the ramp and
@@ -263,30 +257,15 @@ impl Renderer {
             let full = full
                 .as_mut()
                 .expect("renderer full-init must complete before full-ready paths run");
+            full.clear_shadow_seats();
+            // A level with no surviving candidates must not retain a
+            // static-world cache layer from its prior animated receiver.
+            full.reset_shadow_depth_caches();
             let level = full
                 .level
                 .as_mut()
                 .expect("a level-gated renderer path requires an active level set");
-            full.spot_shadow_pool.clear_occupancy();
-            if let Some(pool) = &mut full.cube_shadow_pool {
-                pool.clear_occupancy();
-            }
-            level.promoted_baked_records.clear();
-            level.promoted_baked_cache_layers.clear();
-            level.promoted_static_weights.fill(0.0);
-            level
-                .promoted_static_states
-                .fill(PromotedBakedLightState::default());
-            level
-                .promoted_animated_states
-                .fill(PromotedBakedLightState::default());
-            // A level with no surviving candidates must not retain a
-            // static-world cache layer from its prior animated receiver.
-            if let Some(cache) = &mut full.promoted_depth_cache {
-                cache.reset_level();
-            }
-            full.promoted_depth_cache_frame_plan = PromotedDepthCacheFramePlan::default();
-            level.total_light_count = forward_light_count(level);
+            level.clear_promotions();
             // The raw section-45 tail survives even when none of its rows is a
             // promotion candidate. Rebuild it after zeroing state so authored
             // RGB from the bridge cannot remain live with `w == 0`.
@@ -305,8 +284,6 @@ impl Renderer {
             );
             full.planar_reflection
                 .upload_total_light_count(queue, level.total_light_count);
-            full.dynamic_depth_cache.state.reset_level();
-            full.dynamic_depth_cache_frame_plan = DynamicDepthCachePlan::default();
             // No candidate, no mirror-only light: the mirror reads the main
             // view's records, and the frame's reach is spent.
             level.mirror_lighting.clear_reach();

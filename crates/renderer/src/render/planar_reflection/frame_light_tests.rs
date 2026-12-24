@@ -28,7 +28,7 @@ const SPOT_RANGE: f32 = 10.0;
 
 /// Main-view light reach far from the spot: its influence meets no
 /// main-view cell, so with a mirror reach it ranks mirror-only.
-const FAR_CELL: (Vec3, Vec3) = (Vec3::splat(50.0), Vec3::splat(51.0));
+pub(super) const FAR_CELL: (Vec3, Vec3) = (Vec3::splat(50.0), Vec3::splat(51.0));
 /// The mirror's light reach: every cell of the scene.
 const MIRROR_CELLS: (Vec3, Vec3) = (Vec3::splat(-10.0), Vec3::splat(10.0));
 
@@ -241,7 +241,7 @@ fn renderer_lit_by(light: MapLight) -> Option<(Renderer, View)> {
 
 /// [`lit_renderer`]'s scene with the spot baked and promotable. The panel is
 /// the entity occluder that lets it promote.
-fn promotable_renderer() -> Option<(Renderer, View)> {
+pub(super) fn promotable_renderer() -> Option<(Renderer, View)> {
     let (mut renderer, view) = renderer_lit_by(MapLight {
         is_dynamic: false,
         casts_entity_shadows: true,
@@ -266,15 +266,17 @@ fn capture_lit(
     main_reach: &[(Vec3, Vec3)],
     mirror_reach: &[(Vec3, Vec3)],
 ) -> Vec<u8> {
-    capture_lit_at(renderer, view, main_reach, mirror_reach, 1.0)
+    capture_lit_at(renderer, view, main_reach, mirror_reach, &[], 1.0)
 }
 
-/// [`capture_lit`] at `time` seconds on the render clock.
-fn capture_lit_at(
+/// [`capture_lit`] at `time` seconds on the render clock, its fog reached
+/// through the cells `fog_reachable` (empty: every volume).
+pub(super) fn capture_lit_at(
     renderer: &mut Renderer,
     view: View,
     main_reach: &[(Vec3, Vec3)],
     mirror_reach: &[(Vec3, Vec3)],
+    fog_reachable: &[u32],
     time: f32,
 ) -> Vec<u8> {
     renderer.set_planar_mirror_light_reach(mirror_reach);
@@ -290,7 +292,7 @@ fn capture_lit_at(
             },
             &[],
             main_reach,
-            &[],
+            fog_reachable,
             ShSampleRegionSets {
                 visible_cells: &all,
                 fog_cells: &[],
@@ -528,7 +530,7 @@ fn planar_mirror_light_count_equals_the_main_views_on_every_frame() {
         (3.1, FAR, 0),
         (3.35, FAR, 0),
     ] {
-        capture_lit_at(&mut renderer, view, reach, &[], time);
+        capture_lit_at(&mut renderer, view, reach, &[], &[], time);
         let full = renderer.full();
         assert!(
             full.planar_reflection.camera.is_some(),

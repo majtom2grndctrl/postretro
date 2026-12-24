@@ -5,6 +5,8 @@ mod api;
 #[cfg(test)]
 mod frame_content_tests;
 #[cfg(test)]
+mod frame_history_tests;
+#[cfg(test)]
 mod frame_light_tests;
 #[cfg(test)]
 mod frame_port_tests;

@@ -262,6 +262,7 @@ mod renderer_state;
 mod renderer_textures;
 mod renderer_types;
 mod renderer_ui_layer;
+mod renderer_view_history;
 mod renderer_world_less_capture;
 #[cfg(test)]
 mod shadow_reach_probes;

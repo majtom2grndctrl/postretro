@@ -47,17 +47,16 @@ pub(super) fn compile_dev_map_with(
     map_name: &str,
     flags: &[&str],
 ) -> tempfile::TempPath {
+    compile_dev_map_by(prl_build(), workspace, map_name, flags)
+}
+
+/// A launch of this checkout's `prl-build`, its own arguments still to come.
+pub(super) fn prl_build() -> Command {
     let mut cargo = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
-    cargo.args([
-        "run",
-        "--quiet",
-        "-p",
-        "postretro-level-compiler",
-        "--bin",
-        "prl-build",
-        "--",
-    ]);
-    compile_dev_map_by(cargo, workspace, map_name, flags)
+    cargo
+        .args(["run", "--quiet", "-p", "postretro-level-compiler"])
+        .args(["--bin", "prl-build", "--"]);
+    cargo
 }
 
 /// [`compile_dev_map_with`] through a prebuilt `prl-build` at `compiler`, e.g.
@@ -77,7 +76,7 @@ pub(super) fn compile_dev_map_using(
 /// Runs `compile`, a `prl-build` launch with any leading arguments set, on
 /// `map_name`'s source.
 fn compile_dev_map_by(
-    mut compile: Command,
+    compile: Command,
     workspace: &Path,
     map_name: &str,
     flags: &[&str],
@@ -94,10 +93,23 @@ fn compile_dev_map_by(
         .tempfile_in(workspace.join("content/dev/maps"))
         .expect("reserve capture PRL path in content/dev/maps")
         .into_temp_path();
+    run_prl_build(compile, workspace, &source_map, &map, flags);
+    map
+}
+
+/// Runs `compile`, as [`compile_dev_map_by`] takes it, on the map at `source`,
+/// and fails unless it writes `output`.
+pub(super) fn run_prl_build(
+    mut compile: Command,
+    workspace: &Path,
+    source: &Path,
+    output: &Path,
+    flags: &[&str],
+) {
     let compile = compile
-        .arg(&source_map)
+        .arg(source)
         .arg("-o")
-        .arg(&map)
+        .arg(output)
         .arg("--no-tui")
         .args(flags)
         // The lightmap reach cull's verify mode, on in every test bake. Keep
@@ -110,11 +122,11 @@ fn compile_dev_map_by(
         .expect("launch prl-build");
     assert!(
         compile.status.success(),
-        "`{map_name}` capture map compile failed\nstdout:\n{}\nstderr:\n{}",
+        "`{}` compile failed\nstdout:\n{}\nstderr:\n{}",
+        source.display(),
         String::from_utf8_lossy(&compile.stdout),
         String::from_utf8_lossy(&compile.stderr),
     );
-    map
 }
 
 /// Compile `content/dev/start-script.ts`, once per test binary, before a

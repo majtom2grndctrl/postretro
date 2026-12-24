@@ -1,8 +1,10 @@
 --!strict
 -- The mod of the scripted-run capture maps (`content/dev/maps/scripted-run-*.map`):
 -- archetypes that make a chosen thing happen on a chosen tick of a headless run.
--- Tests copy this directory into a temporary mod root and add the maps, the
--- models and, where a test needs one, another `scripts/variant.luau`.
+-- A test copies this file into a temporary mod root, beside it from `content/dev`
+-- the `scripted-run` folders of scripts, models and textures, the two
+-- `scripted_run_*` sprite folders and the one map it bakes. It may replace
+-- `scripts/scripted-run/variant.luau` in that copy.
 
 local Postretro = require("postretro")
 local Entities = require("./scripts/scripted-run/entities.luau")

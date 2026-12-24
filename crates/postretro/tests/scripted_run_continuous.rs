@@ -12,8 +12,8 @@ mod support;
 
 use scripted_run::actors::HALL;
 use scripted_run::{
-    Camera, Eye, FixtureMod, Frame, Input, Mode, Run, Shot, View, assert_same_pngs, component,
-    map_point, of_player, room_y, shown_weights,
+    Camera, Eye, FixtureMod, Frame, Input, Mode, Run, Shot, UNIT, View, assert_same_pngs,
+    component, map_point, of_player, room_y, shown_weights,
 };
 
 const POOLS: &str = "scripted-run-pools";
@@ -138,7 +138,7 @@ fn continuous_player_pose_captures_add_no_draw() {
     let mast = component(&run.document, "mast", "transform").expect("the hall's mast");
     let player = map_point(&of_player(&run.document, "transform")["position"]);
     assert_eq!(player[1].round(), room_y(HALL));
-    let ahead = (map_point(&mast["position"])[0] - player[0]) * 0.0254;
+    let ahead = (map_point(&mast["position"])[0] - player[0]) * UNIT;
     assert!(ahead > FAR_METRES, "the mast is {ahead} m off");
 
     // Two draws more would shift which of four frames samples the pose by two.

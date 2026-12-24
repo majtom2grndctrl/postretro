@@ -304,6 +304,10 @@ someone holding the previous version's bundle takes.
 - `postretro dist` ships the levels named in a file your `start-script.luau`
   requires. Before, only paths written in the start script itself counted, and
   the others were left out with no error.
+- A planar mirror, such as still water at the `"very_high"` reflection tier,
+  shows the shadow a character casts from a baked light on the same frame the
+  main view does. Before, the reflection took it up a frame late, and a frame
+  capture that drew a single frame left it out.
 - An arrow key or gamepad step on a slider shows at once. Before, in a menu with
   nothing else going on, the value, readout and thumb stayed put until something
   else in the menu changed.

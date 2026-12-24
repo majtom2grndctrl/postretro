@@ -23,7 +23,7 @@ pub(crate) use runspec::{Camera, Eye, Frame, Input, Mode, Run, View};
 pub(crate) use shot::{Hue, Shot, centroid, differing_pixels, shown_weights};
 
 /// Metres per map unit.
-const UNIT: f32 = 0.0254;
+pub(crate) const UNIT: f32 = 0.0254;
 /// The rooms of the effects and actors maps lie this far apart along y.
 const ROOM_PITCH: f32 = 144.0;
 
@@ -76,6 +76,17 @@ pub(crate) mod effects {
 
     pub(crate) const GLOW_FIRST: MapPoint = [152.0, 24.0, 64.0];
     pub(crate) const GLOW_LATER: MapPoint = [152.0, 64.0, 64.0];
+}
+
+/// What a scripted shot reaches in `scripted-run-approach`, and what shows it.
+pub(crate) mod approach {
+    use super::{Camera, MapPoint};
+
+    /// Killing it takes the entered room's glow panel from dark to full.
+    pub(crate) const FUSE_GLOW: MapPoint = [60.0, 176.0, 20.0];
+    pub(crate) const GLOW: MapPoint = [2288.0, 232.0, 56.0];
+    /// Faces the glow panel, in a room whose SH the start does not stream in.
+    pub(crate) const FACING_GLOW: Camera = Camera::new([2096.0, 232.0, 56.0], 0.0);
 }
 
 /// The rooms of `scripted-run-actors` and what a scripted shot reaches there.

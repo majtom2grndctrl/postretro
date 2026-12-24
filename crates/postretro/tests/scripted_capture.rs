@@ -55,7 +55,6 @@ fn run_fixture(workspace: &Path, map: &Path, folder: &Path) -> Option<ScriptedRu
     command
         .arg("--headless")
         .arg(&runspec)
-        .env_remove("POSTRETRO_SH_STREAMING")
         .current_dir(workspace);
     let run = run_or_skip_without_adapter(command)?;
     Some(ScriptedRun {

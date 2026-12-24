@@ -14,8 +14,8 @@ use scripted_run::actors::{
     ACTOR_X, FUSE_CUT, FUSE_FADE, FUSE_RECUT, HALL, PADDLE_PIVOT_Z, TURNER,
 };
 use scripted_run::{
-    Camera, Eye, FixtureMod, Frame, Hue, Input, MapPoint, Run, Shot, View, centroid, component,
-    map_point, room_y,
+    Camera, Eye, FixtureMod, Frame, Hue, Input, MapPoint, Run, Shot, UNIT, View, centroid,
+    component, map_point, room_y,
 };
 
 const POOLS: &str = "scripted-run-pools";
@@ -132,7 +132,7 @@ fn isolated_far_entity_resamples_its_pose() {
         return;
     };
     let actor = component(&run.document, "mast", "transform").expect("the hall's mast");
-    let ahead = (map_point(&actor["position"])[0] - camera.position[0]) * 0.0254;
+    let ahead = (map_point(&actor["position"])[0] - camera.position[0]) * UNIT;
     assert!(ahead > FAR_METRES, "the actor is {ahead} m off");
     // Every single-capture run samples its own pose, so these are the clip's:
     // 36 degrees apart, which moves the paddle's middle 6 pixels.
@@ -155,7 +155,7 @@ fn isolated_far_entity_resamples_its_pose() {
 fn isolated_override_fogs_at_settled_weight() {
     const TICK: u32 = 100;
     /// Height of the murk's surface, in metres.
-    const SURFACE: f32 = -4.0 * 0.0254;
+    const SURFACE: f32 = -4.0 * UNIT;
     const ABOVE: Camera = Camera::new([8.0, 512.0, 72.0], -35.0);
     /// Fewer than the pool covers.
     const MIN_FOGGED: usize = 2000;

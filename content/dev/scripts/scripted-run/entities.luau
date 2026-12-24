@@ -51,6 +51,7 @@ local runner = Postretro.defineEntity({
       fall = MOVEMENT.fall,
     },
     health = PLAYER_HEALTH,
+    inventory = { loadout = { Weapons.rifle } },
   },
 })
 

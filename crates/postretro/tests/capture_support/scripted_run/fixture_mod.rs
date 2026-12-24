@@ -9,7 +9,8 @@ use serde_json::{Value, json};
 use super::runspec::{Camera, Frame, Mode, Run, View};
 use super::shot::Shot;
 use crate::support::{
-    capture_command, output_or_skip_without_adapter, run_or_skip_without_adapter, workspace_root,
+    capture_command, output_or_skip_without_adapter, prl_build, run_or_skip_without_adapter,
+    run_prl_build, workspace_root,
 };
 
 /// What steers streaming in play.
@@ -54,26 +55,9 @@ impl FixtureMod {
         fs::copy(dev.join(format!("maps/{map_name}.map")), &source).expect("copy the fixture map");
         let map = maps.join(format!("{map_name}.prl"));
 
-        let compile = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-            .args(["run", "--quiet", "-p", "postretro-level-compiler"])
-            .args(["--bin", "prl-build", "--"])
-            .arg(&source)
-            .arg("-o")
-            .arg(&map)
-            .arg("--baked-root")
-            .arg(root.path().join("baked"))
-            .arg("--no-tui")
-            // As every test bake sets it: `compile_dev_map_by`.
-            .env("POSTRETRO_LIGHTMAP_REACH_VERIFY", "1")
-            .current_dir(&workspace)
-            .output()
-            .expect("launch prl-build");
-        assert!(
-            compile.status.success(),
-            "`{map_name}` fixture bake failed\nstdout:\n{}\nstderr:\n{}",
-            String::from_utf8_lossy(&compile.stdout),
-            String::from_utf8_lossy(&compile.stderr),
-        );
+        let mut compile = prl_build();
+        compile.arg("--baked-root").arg(root.path().join("baked"));
+        run_prl_build(compile, &workspace, &source, &map, &[]);
         Self { root, map }
     }
 

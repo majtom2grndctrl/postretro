@@ -18,8 +18,11 @@ use std::ops::Range;
 use scripted_run::actors::{
     ACTOR_X, ARMED_GHOSTS, FUSE_ARM, FUSE_GHOST, PADDLE_PIVOT_Z, RAMPED_GHOSTS,
 };
+use scripted_run::approach::{FACING_GLOW, FUSE_GLOW, GLOW};
 use scripted_run::effects::{FUSE_LATER, GLOW_LATER, PANELS, SLIDER};
-use scripted_run::{Camera, Captured, FixtureMod, Frame, Run, assert_same_pngs, component, room_y};
+use scripted_run::{
+    Camera, Captured, FixtureMod, Frame, Mode, Run, assert_same_pngs, component, room_y,
+};
 
 fn assert_within(what: &str, value: f32, range: Range<f32>) {
     assert!(range.contains(&value), "{what}: {value}, not in {range:?}");
@@ -66,9 +69,8 @@ fn emissive_clamp_steps_once_per_tick() {
         "the dump keeps the script's value"
     );
 
-    // Captures between the wanted ones, some on one tick. Those before tick k
-    // leave this room's SH resident, or another's, so the k+1 capture preloads
-    // in fewer frames, or more, than above, where it was the first to draw.
+    // Captures between the wanted ones, some on one tick. Each loads its view
+    // from nothing, as those above did, so what they add is frames drawn.
     let elsewhere = Camera::of_room(SLIDER);
     let dense = Run::new(LATER)
         .shots(&shots)
@@ -77,13 +79,78 @@ fn emissive_clamp_steps_once_per_tick() {
         .frames([K + 4, K + 5, K + 12].map(|tick| Frame::new(tick, camera)));
     let dense = fixture.capture(&dense).expect("the first run's adapter");
     assert_same_pngs(&sparse, &dense, "the run also captured between");
+}
 
-    let warm = Run::new(LATER)
-        .shots(&shots)
-        .frames([Frame::new(K, camera)])
-        .frames(wanted);
-    let warm = fixture.capture(&warm).expect("the first run's adapter");
-    assert_same_pngs(&sparse, &warm, "this view was resident before tick k+1");
+/// How many frames the renderer drew from the last view of `run`, each time it
+/// turned to it but the last. The log names the frame a view changed on.
+fn frames_from_last_view(run: &Captured) -> Vec<u64> {
+    let changes: Vec<(u64, &str)> = run
+        .stderr
+        .lines()
+        .filter(|line| line.contains("view_proj changed"))
+        .map(|line| {
+            let (_, rest) = line.split_once("[cull f=").expect("the frame's number");
+            let (frame, rest) = rest.split_once(']').expect("the frame's number ends");
+            let (_, view) = rest.split_once("hash=").expect("the view's hash");
+            (frame.parse().expect("a number"), view)
+        })
+        .collect();
+    let (_, last) = changes.last().expect("the renderer logs its views");
+    changes
+        .windows(2)
+        .filter(|pair| pair[0].1 == *last)
+        .map(|pair| pair[1].0 - pair[0].0)
+        .collect()
+}
+
+#[test]
+#[ignore = "requires a GPU adapter and a local prl-build bake; run with `cargo test -p postretro-engine --features capture,observability --test scripted_run_limiter -- --ignored`"]
+fn emissive_clamp_ignores_preload_frames() {
+    const K: u32 = 10;
+    const LATER: u32 = K + 30;
+    /// Of full strength: a seventh of one tick's step.
+    const SLACK: f32 = 0.01;
+    let fixture = FixtureMod::bake("scripted-run-approach");
+    // A settled run keeps what each view loaded, where an isolated one starts
+    // empty each time. The player waits at the start, whose view never loads
+    // this room, so only an earlier capture of it can.
+    let run = |ticks: &[u32]| {
+        Run::new(LATER)
+            .mode(Mode::Settled)
+            .env("RUST_LOG", "postretro_renderer=debug")
+            .shots(&[(K, FUSE_GLOW)])
+            .frames(ticks.iter().map(|&tick| Frame::new(tick, FACING_GLOW)))
+    };
+    let Some(cold) = fixture.capture(&run(&[K + 1, LATER])) else {
+        return;
+    };
+    let warm = fixture
+        .capture(&run(&[K, K + 1, LATER]))
+        .expect("the first run's adapter");
+
+    let [cold_frames] = frames_from_last_view(&cold)[..] else {
+        panic!("one capture came before the last");
+    };
+    let [_, warm_frames] = frames_from_last_view(&warm)[..] else {
+        panic!("two captures came before the last");
+    };
+    assert_eq!(warm_frames, 1, "the capture at tick k loaded the view");
+    assert!(
+        cold_frames > warm_frames,
+        "the first capture of the view needed no preload: {cold_frames} frames"
+    );
+
+    let [cold, warm] = [&cold, &warm].map(|run| {
+        let light = |tick| run.at(tick, FACING_GLOW).light_at(GLOW)[0];
+        let full = light(LATER);
+        assert!(full > 0.95, "full strength by {LATER}: {full}");
+        light(K + 1) / full
+    });
+    assert_within("k+1, 1 step", cold, 0.04..0.10);
+    assert!(
+        (cold - warm).abs() < SLACK,
+        "{cold_frames} frames show {cold} of full, and {warm_frames} show {warm}"
+    );
 }
 
 #[test]

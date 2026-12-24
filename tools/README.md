@@ -95,7 +95,10 @@ siblings are untagged linear grey. Its test checks every byte. Run with
 
 Generates the maps, models and textures of the scripted-run capture fixtures
 (`content/dev/maps/scripted-run-*.map`; `scripted-run.README.md` beside them says what
-each is for). The output is committed; edit the script, not the output. Run with
+each is for). It imports three sibling modules, which are not entry points:
+`scripted_run_maps.py` (the maps), `scripted_run_brushwork.py` (the brushes, rooms and
+map file they are built of) and `scripted_run_assets.py` (the models and textures). The
+output is committed; edit the modules, not the output. Run with
 `python3 tools/gen_scripted_run_fixtures.py`; its test, which checks the committed files
 against a fresh run, runs with
 `python3 -m unittest discover -s tools/tests -p test_gen_scripted_run_fixtures.py`.

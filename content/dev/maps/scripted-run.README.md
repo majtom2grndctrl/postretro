@@ -28,7 +28,7 @@ Each map's header comment gives its layout. The last column names the
 | `scripted-run-player` | A walk off a dais into a teleporter; a promoted light in the spawn view | `view`, `continuous` |
 | `scripted-run-promotion` | Promoted lights that compete for shadow slots. No `player_spawn`, so no player | `promotion`, `view`, `continuous`, `dump` |
 | `scripted-run-pools` | Mirror pools, a deep pool, and a room the player sees only after it turns | `isolated`, `continuous` |
-| `scripted-run-approach` | A long run to two rooms that have not streamed in at the start | `residency` |
+| `scripted-run-approach` | A long run to two rooms that have not streamed in at the start; a glow panel in one | `residency`, `limiter` |
 
 ## How a test makes something happen
 
@@ -50,14 +50,35 @@ map −y, its y is map z, and its z is map −x. Yaw 0 looks along map +x.
 
 ## Run
 
+Every capture test, `scripted_capture.rs` included, failing where there is no
+GPU adapter:
+
 ```bash
-cargo test -p postretro-engine --features capture,observability --test scripted_run_residency -- --ignored
+POSTRETRO_REQUIRE_GPU=1 cargo test -p postretro-engine --features capture,observability --test 'scripted_*' -- --ignored
 ```
 
-Each test bakes its own map; none takes more than a few seconds. Without a GPU
-adapter the tests skip, or fail when `POSTRETRO_REQUIRE_GPU` is set. A capture
-run on one of these maps looks like this; a frame with no `camera` is the
-player's own view:
+In PowerShell, where the quotes round the features matter too:
+
+```powershell
+$env:POSTRETRO_REQUIRE_GPU = '1'
+cargo test -p postretro-engine --features 'capture,observability' --test 'scripted_*' -- --ignored
+Remove-Item Env:POSTRETRO_REQUIRE_GPU
+```
+
+Without that variable the tests skip on a machine with no adapter, and a skipped
+test passes. For one file, name it: `--test scripted_run_residency`. Each test
+bakes its own map; on a software adapter one takes from ten seconds to over a
+minute.
+
+One rule needs a build without `capture`: that build refuses a runspec with a
+`capture` section. It needs no GPU:
+
+```bash
+cargo test -p postretro-engine --features observability --test headless_byte_identity
+```
+
+A capture run on one of these maps looks like this; a frame with no `camera` is
+the player's own view:
 
 ```json
 {
@@ -80,8 +101,8 @@ player's own view:
 ## Change
 
 `tools/gen_scripted_run_fixtures.py` writes the maps, the models and the
-textures. Edit the script and run it; do not edit its output. The scripts are
-written by hand.
+textures, from the `scripted_run_*.py` modules beside it. Edit those and run the
+script; do not edit its output. The Luau scripts are written by hand.
 
 ```bash
 python3 tools/gen_scripted_run_fixtures.py

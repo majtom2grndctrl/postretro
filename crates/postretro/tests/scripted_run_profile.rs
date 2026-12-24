@@ -2,14 +2,15 @@
 // profile, and every player option at its default whatever the machine saved.
 // See: context/lib/player_options.md §4 · context/lib/rendering_pipeline.md §7.8
 
-use std::fs;
-
 #[path = "capture_support/scripted_run/mod.rs"]
 #[allow(dead_code)]
 mod scripted_run;
 #[path = "capture_support/mod.rs"]
 #[allow(dead_code)]
 mod support;
+
+#[cfg(target_os = "linux")]
+use std::{fs, path::Path, process::Command};
 
 use scripted_run::{Camera, FixtureMod, Frame, Hue, Run, Shot, Variant, differing_pixels};
 
@@ -92,18 +93,54 @@ fn capture_run_draws_the_mod_profile_at_player_defaults() {
     let shown = mirrored(&mirror.expect("the first run's adapter"));
     assert!(shown >= MIN_MIRRORED, "the mirror shows {shown} pixels");
 
-    // The same quality saved on the machine is not the run's.
-    let config = tempfile::tempdir().expect("create a config home");
-    let options = config.path().join("postretro");
-    fs::create_dir_all(&options).expect("create the options folder");
+    // The same quality saved on the machine is not the run's. Only Linux takes
+    // its settings folder from a variable the test can set; elsewhere the
+    // engine would read this machine's own, and equal pictures prove nothing.
+    #[cfg(target_os = "linux")]
+    {
+        let config = tempfile::tempdir().expect("create a config home");
+        save_reflection_quality(config.path(), "unheard_of");
+        assert!(play_refuses_the_saved_quality(config.path()));
+        save_reflection_quality(config.path(), "very_high");
+        assert!(!play_refuses_the_saved_quality(config.path()));
+        let saved = shoot(&run.config_home(config.path())).expect("the first run's adapter");
+        assert!(
+            saved.png == whole.png,
+            "a saved player option reached the capture"
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn save_reflection_quality(config_home: &Path, quality: &str) {
+    let folder = config_home.join("postretro");
+    fs::create_dir_all(&folder).expect("create the options folder");
     fs::write(
-        options.join("settings.toml"),
-        "reflection_quality = \"very_high\"\n",
+        folder.join("settings.toml"),
+        format!("reflection_quality = \"{quality}\"\n"),
     )
     .expect("write the saved options");
-    let saved = shoot(&run.config_home(config.path())).expect("the first run's adapter");
-    assert!(
-        saved.png == whole.png,
-        "a saved player option reached the capture"
-    );
+}
+
+/// Whether a windowed launch warns of the quality saved under `config_home`,
+/// which shows that play looks there. It reads its options, then ends for want
+/// of a display.
+#[cfg(target_os = "linux")]
+fn play_refuses_the_saved_quality(config_home: &Path) -> bool {
+    let launch = Command::new(env!("CARGO_BIN_EXE_postretro-engine"))
+        .arg("no-such-map.prl")
+        .current_dir(config_home)
+        .env("XDG_CONFIG_HOME", config_home)
+        .env("XDG_DATA_HOME", config_home)
+        .env("RUST_LOG", "info")
+        .env("DISPLAY", "")
+        .env("WAYLAND_DISPLAY", "")
+        .env_remove("WAYLAND_SOCKET")
+        .output()
+        .expect("launch the engine");
+    assert!(!launch.status.success(), "it found a display");
+    let stderr = String::from_utf8_lossy(&launch.stderr);
+    let folder = config_home.join("postretro").display().to_string();
+    assert!(stderr.contains(&folder), "it looks elsewhere:\n{stderr}");
+    stderr.contains("unrecognized value for `reflection_quality`")
 }

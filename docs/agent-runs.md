@@ -30,7 +30,7 @@ bin/postretro run --observe-live 7777 content/base/maps/arena.prl
 
 Bake the level first. `bin/postretro dist` bakes every level your mod declares; for one level, run `bin/prl-build` as [docs/external-projects.md](external-projects.md) shows.
 
-A headless run's player is your mod's `player` entity, so the mod has to define one. With no `player` class the run still succeeds, but the document has no `player` and stderr warns `entity_class player not registered`; only a capture of the player's view needs one.
+A headless run's player is your mod's `player` entity, so the mod has to define one. With no `player` class the run still succeeds, but the document has no `player` and stderr warns `entity_class player not registered`; only a capture of the player's view, or a [`continuous`](#modes) capture run, whatever it captures, needs one.
 
 `run` prints its own launch line to stderr, so `bin/postretro run --headless spec.json > out.json` leaves `out.json` pure JSON.
 
@@ -130,7 +130,7 @@ Each entry takes effect on its `tick` (counted from 0) and holds until the next 
 | `origin` | `[x, y, z]` | The world position shots start from. It is a fixed point, not an offset from the player: the engine does not move it as the player moves, so set it to the player's eye position yourself. |
 | `direction` | `[x, y, z]` | The look and shot direction; it need not be unit length. A swimmer who moves forward follows it up or down. The player turns to face its horizontal heading. Straight up or down has none, so the player keeps the heading they had, or yaw 0 if no earlier aim gave one. |
 
-Until an entry sets `aim`, the player faces yaw 0 and shoots from the world origin toward −z.
+The player starts facing the way their spawn does, and the first tick turns them to the `aim` in force. Until an entry sets one, that is yaw 0, with shots from the world origin toward −z. To keep the spawn's facing, set `aim` along it on tick 0.
 
 A command whose `tick` is at or past `ticks` never runs. The engine logs a warning for it, which you see only with `RUST_LOG=warn`.
 
@@ -186,7 +186,7 @@ A successful run prints one JSON document to stdout and nothing else. An abridge
 | `entities` | One record per component, not per entity: with no `component` filter, an entity with five components gives five records. Records are grouped by component kind, in the order of the name list above, then by entity. Each has `entity` (the id), `tags`, and `component`, whose `kind` is the component name and whose other keys are that component's state. |
 | `truncated` | Records left out by `cap`. Check it: a non-zero value means the list is short. |
 | `events` | With `dump.events` on, one entry per tick, empty lists included: `tick`, then `movement`, `ai`, `weapon` and `death`, each a list of the event names that fired that tick. |
-| `player` | The local player at the end of the run: `entity`, `position`, `facing_yaw` in radians, and `health` (`current`, `max`) when the player has health. Absent when no player spawned. |
+| `player` | The local player at the end of the run: `entity`, `position`, `facing_yaw`, and `health` (`current`, `max`) when the player has health. `facing_yaw` is the heading of the last `aim` in radians, not always the way the player faces: a run of 0 ticks never turns them to it, and a teleport on the last tick turns them away from it. The `rotation` of the player's `transform` record holds the way they face. Absent when no player spawned. |
 | `cell_visibility` | With `dump.cell_visibility` on: `component_ids`, one reachability group per cell of the level (cells in different groups can never see each other), and `coupled_pairs`, the pairs of cells that can, each with `cell_a`, `cell_b`, `distance` and `aperture`. |
 | `slots` | With `dump.slots` on: every slot in your mod's stores, and every `player.*` slot, by its full name, as it stands after the last tick. `null` means the slot holds no value, such as `player.ammo` with a weapon that uses none, or `player.weaponCooldownMs`, which only a co-op guest has. A slot kept per player shows the local player's value. |
 | `capture` | `true` when the run had a `capture` section. Absent otherwise. |
@@ -266,7 +266,11 @@ A capture at tick N shows the state after N ticks have run. Tick 0 is the level 
 
 #### Where a capture looks from
 
-Without `camera`, a capture looks from the player's eye, the way the player faces, pitched as the last `aim` set it (straight ahead before any), with the game's default field of view. It leaves out view bob, roll, sway and shake. This needs a player: with none, the run fails and tells you to give the capture a `camera`.
+Without `camera`, a capture looks from the player's eye, the way the player faces, pitched as the last `aim` set it (straight ahead before any), with the game's default field of view. It leaves out view bob, roll, sway and shake.
+
+At tick 0 the player faces the way their spawn does. From tick 1 they face the last `aim`, or yaw 0 before any, so the view can turn between the two. To keep the spawn's view, set `aim` along it on tick 0. A teleporter that turns the player turns the view for the tick it happens on; the next tick faces the last `aim` again.
+
+The player's view needs a player: with none, the run fails and tells you to give the capture a `camera`.
 
 With `viewmodel`, the held weapon draws where its author placed it. Lowering, raising and a reload dip move it as in play; look lag, kicks and idle drift don't. With no weapon in hand, `viewmodel` changes nothing.
 
@@ -296,7 +300,7 @@ Because lights, fog and emitters animate and settle, the held weapon hangs on th
 - Every capture has the same `resolution`, and captures of the player's view on one tick agree on `viewmodel`.
 - A capture with a `camera` is an extra picture on its tick. It leaves the player's view of that tick alone, but it can affect later ticks, as looking there would.
 
-**Settled** loads what each new view needs before drawing it. **Streamed** loads the first view in full, as play does behind the loading screen, then streams as play does, so a later capture can show the brief fallback a player sees while data arrives. Look at streamed captures; don't diff them.
+**Settled** loads what each new view needs before drawing it. **Streamed** loads the first view in full, as play does behind the loading screen, then streams as play does, so a later capture can show the brief fallback a player sees while data arrives. If nothing more arrives for 10 seconds while the first view loads, the run logs a warning, visible with `RUST_LOG=warn`, and goes on, as play does; what is missing draws as that same fallback. Look at streamed captures; don't diff them.
 
 "Same bytes" means on one machine with one GPU. Another GPU rounds differently, so keep reference images per machine. The document is the same every time in every mode.
 
@@ -326,7 +330,7 @@ With a `capture` section, the run also fails before any tick when:
 - an output fails its check; the message names the entry and the path
 - the machine has no GPU the engine can use; the message says `frame capture requires a GPU adapter`
 
-A capture that fails during the run ends it at that tick. The message names the entry, counted from 0, its tick and its output, stdout stays empty, and PNGs already written stay, so check the exit status before you trust a picture. A streamed run also fails when the first view never finishes loading: nothing new arrived for 10 seconds.
+A capture that fails during the run ends it at that tick. The message names the entry, counted from 0, its tick and its output, stdout stays empty, and PNGs already written stay, so check the exit status before you trust a picture.
 
 When the start script or `scripts-build` is missing, the message says where it belongs: the map must sit in a mod folder that has a start script, and `bin/scripts-build` must be beside the engine.
 

@@ -52,6 +52,20 @@ fn capture_run_dump_repeats_and_shows_settled_writes() {
     assert!(emitter["spin_animation"].is_null(), "spinning: {emitter}");
     assert_eq!(emitter["spin_rate"], 2.0, "the tween's last rate");
 
+    // Without captures nothing plays the three, so each stays as it was set.
+    let batch = fixture.batch(&run);
+    for (tag, kind, playing) in [
+        ("one_shot", "light", "animation"),
+        ("burst", "billboard_emitter", "burst"),
+        ("burst", "billboard_emitter", "spin_animation"),
+    ] {
+        let held = component(&batch, tag, kind).unwrap_or_else(|| panic!("`{tag}` has no {kind}"));
+        assert!(
+            !held[playing].is_null(),
+            "a batch run settled {playing}: {held}"
+        );
+    }
+
     // What the settled values above were presented beside.
     assert!(!read("glow_pulse", "emissive_volume")["animation"].is_null());
     assert!(!read("fog_animated", "fog_volume")["animation"].is_null());

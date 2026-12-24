@@ -10,8 +10,7 @@ use glam::DVec3;
 use super::floor_profile::{FloorRun, floor_between};
 use super::mover_footprint::column_span;
 use super::{STEP_EPS, Triangle};
-use crate::convex_overlap::{AROUND, CONTACT_M};
-use crate::geometry_utils::{clip_winding_to_half_spaces, polygon_area};
+use crate::geometry_utils::{AROUND, CONTACT_M, clip_winding_to_half_spaces, polygon_area};
 use crate::map_data::NavParams;
 use crate::partition::Aabb;
 

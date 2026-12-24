@@ -10,7 +10,8 @@ use postretro_level_format::blocking_volumes::{BlockedBodies, BlockingVolumeReco
 use super::blocking_volumes::{BLOCKING_VOLUME, centred_at, in_map_units};
 use super::player_starts::PLAYER_SPAWN_CLASSNAME;
 use super::teleporters::{TeleporterParser, region_centre};
-use crate::convex_overlap::{AROUND, CONTACT_M, ConvexSolid};
+use crate::convex_overlap::ConvexSolid;
+use crate::geometry_utils::{AROUND, CONTACT_M};
 use crate::map_data::{LeakSeed, MapKinematicMover, MapKinematicWaypoint};
 use crate::map_format::MapFormat;
 use crate::mover_pose::path_waypoints;

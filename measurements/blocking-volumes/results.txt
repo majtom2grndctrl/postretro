@@ -35,3 +35,11 @@ round 2 | world6 | Parsing 1.38s  NavMesh 11.62s  Total 14.33s
 round 3 | none | Parsing 0.00s  NavMesh 0.77s  Total 0.90s
 round 3 | vol6 | Parsing 0.67s  NavMesh 10.04s  Total 10.85s
 round 3 | world6 | Parsing 1.68s  NavMesh 12.49s  Total 15.53s
+
+# prl-build --release after the review fixes; the volumes' .prl is byte-identical to the first run's
+round 1 | vol6 | Parsing 0.73s  NavMesh 7.67s  Total 8.58s
+round 1 | world6 | Parsing 1.29s  NavMesh 11.79s  Total 14.39s
+round 2 | vol6 | Parsing 0.61s  NavMesh 7.78s  Total 8.54s
+round 2 | world6 | Parsing 1.36s  NavMesh 11.44s  Total 14.16s
+round 3 | vol6 | Parsing 0.65s  NavMesh 7.74s  Total 8.55s
+round 3 | world6 | Parsing 1.32s  NavMesh 11.65s  Total 14.39s

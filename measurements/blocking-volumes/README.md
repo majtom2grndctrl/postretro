@@ -19,8 +19,8 @@ apart, so a body always has some near it.
 
 | Once | No walls | 2,000 volumes | Same walls drawn |
 |---|---|---|---|
-| Navmesh bake | 0.8 to 0.9 s | 7.9 to 12.2 s | 11.6 to 12.9 s |
-| Whole compile | 0.9 to 1.0 s | 8.8 to 13.2 s | 14.3 to 15.7 s |
+| Navmesh bake | 0.8 to 0.9 s | 7.7 to 12.2 s | 11.4 to 12.9 s |
+| Whole compile | 0.9 to 1.0 s | 8.5 to 13.2 s | 14.2 to 15.7 s |
 | Shapes built at level load | none | 17 ms | part of the level's own |
 
 - **A level with no volumes pays nothing.** It builds no second shape
@@ -33,7 +33,7 @@ apart, so a body always has some near it.
 - **Parsing had a square in it.** The first run spent 8 s parsing 2,000 volumes: each
   brush resolved on its own recomputed the plane of every face in the map. Fluids,
   teleporters and seams took the same path. `parse/side_polygons.rs` now looks only at the
-  brush asked about: 0.7 to 0.8 s, and the compiled files are byte-identical.
+  brush asked about: 0.6 to 0.8 s, and the compiled files are byte-identical.
 
 ## Method
 

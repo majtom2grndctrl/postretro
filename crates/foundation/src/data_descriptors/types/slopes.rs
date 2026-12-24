@@ -116,6 +116,36 @@ impl SlopeParams {
         Some(self.speed_scale(angle_deg)).filter(|&scale| scale > 0.0)
     }
 
+    /// Whether this character gains ground up everything from level to
+    /// `angle_deg`: a falloff may dip to 0 and recover, so the steepest alone
+    /// does not say.
+    pub fn climbs_all_to(&self, angle_deg: f32) -> bool {
+        let climbs = |deg: f32| self.climbing_scale(deg).is_some();
+        climbs(angle_deg)
+            && self
+                .falloff
+                .iter()
+                .map(|point| self.climb_angle + point.degrees_past)
+                .filter(|&deg| deg < angle_deg)
+                .all(climbs)
+    }
+
+    /// Steepest angle, degrees, this character gains any ground up.
+    /// [`Self::climbing_scale`] is `None` for everything steeper, and for a
+    /// falloff that dips to 0 and recovers, for some of what is not.
+    pub fn steepest_climb_deg(&self) -> f32 {
+        let climbs = |point: &SlopeFalloffPoint| point.speed_scale > 0.0;
+        let Some(last) = self.falloff.iter().rposition(climbs) else {
+            return self.climb_angle + SLOPE_TOLERANCE_DEG;
+        };
+        let from = self.falloff[last];
+        let past = self.falloff.get(last + 1).map_or(from.degrees_past, |to| {
+            let drop = from.speed_scale - to.speed_scale;
+            from.degrees_past + (to.degrees_past - from.degrees_past) * from.speed_scale / drop
+        });
+        self.climb_angle + past + SLOPE_TOLERANCE_DEG
+    }
+
     /// Steepest angle, degrees, below which nothing slows this character: the
     /// climb angle, or further while the falloff's points stay at full speed.
     pub fn full_speed_deg(&self) -> f32 {
@@ -255,6 +285,38 @@ mod tests {
         let corner = |x: f32, along: f32| origin + turn * Vec3::new(x, along * rise, -along);
         let (a, b, c) = (corner(0.0, 0.0), corner(3.0, 0.0), corner(0.0, 2.0));
         (b - a).cross(c - a).normalize()
+    }
+
+    // Routes ask these once in place of the whole curve, so the first must never
+    // fall short of what the curve allows, nor the second pass what it refuses.
+    #[test]
+    fn the_steepest_climb_and_what_lies_under_it_follow_the_curve() {
+        let curves: [(f32, &[(f32, f32)]); 6] = [
+            (50.0, &[(0.0, 1.0), (19.0, 0.0), (20.0, -0.1)]),
+            (50.0, &[(0.0, 1.0)]),
+            (35.0, &[(0.0, 1.0), (10.0, 0.4)]),
+            (50.0, &[(0.0, 1.0), (2.0, 0.0), (18.0, 0.0), (20.0, -0.1)]),
+            (40.0, &[(0.0, 1.0), (10.0, 0.5), (20.0, -0.5)]),
+            // Slips, then grips again.
+            (30.0, &[(0.0, 1.0), (5.0, -0.2), (10.0, 0.3), (15.0, 0.0)]),
+        ];
+        for (climb_angle, falloff) in curves {
+            let slopes = SlopeParams::validated(Some(climb_angle), Some(points(falloff))).unwrap();
+            let limit = slopes.steepest_climb_deg();
+            let steepest = (0..9000)
+                .map(|hundredths| hundredths as f32 / 100.0)
+                .filter(|&deg| slopes.climbing_scale(deg).is_some())
+                .fold(0.0, f32::max);
+            assert!(
+                steepest <= limit && limit < steepest + 0.1,
+                "{falloff:?} past {climb_angle}: climbs {steepest}, limit {limit}"
+            );
+            let mut all = true;
+            for deg in (0..90).map(|deg| deg as f32) {
+                all &= slopes.climbing_scale(deg).is_some();
+                assert_eq!(slopes.climbs_all_to(deg), all, "{falloff:?} to {deg}");
+            }
+        }
     }
 
     #[test]

@@ -15,15 +15,29 @@ const LEVEL_TOLERANCE: f32 = 0.01;
 /// would cross it, so none leads down a slope it could not climb back.
 #[derive(Clone, Copy)]
 pub(in crate::nav) struct SlopeRules<'a> {
-    pub(in crate::nav) graph: &'a NavGraph,
-    pub(in crate::nav) slopes: &'a SlopeParams,
+    pub(super) graph: &'a NavGraph,
+    slopes: &'a SlopeParams,
+    /// Up to here, degrees, a region neither slows nor stops the character.
+    full_speed_deg: f32,
 }
 
-impl SlopeRules<'_> {
+impl<'a> SlopeRules<'a> {
+    pub(in crate::nav) fn new(graph: &'a NavGraph, slopes: &'a SlopeParams) -> Self {
+        Self {
+            graph,
+            slopes,
+            full_speed_deg: slopes.full_speed_deg(),
+        }
+    }
+
     /// Share of full speed kept uphill in `region`. `None` where it is refused.
     fn scale(&self, region: usize) -> Option<f32> {
-        self.slopes
-            .climbing_scale(self.graph.regions()[region].cell.slope_deg)
+        let steepness = self.graph.regions[region].cell.slope_deg;
+        // Nearly every region of a level: a search asks this of each it meets.
+        if steepness <= self.full_speed_deg {
+            return Some(1.0);
+        }
+        self.slopes.climbing_scale(steepness)
     }
 
     pub(in crate::nav) fn refuses(&self, region: usize) -> bool {
@@ -60,13 +74,18 @@ impl SlopeRules<'_> {
         0.5 * (self.floor(portal.region_a as usize) + self.floor(portal.region_b as usize))
     }
 
-    /// The cost of `distance` metres on plan through `region`, rising `rise`:
+    /// The cost of `distance` metres on plan through `region`, rising `rise`,
+    /// which is asked only where it matters:
     /// how far the character would walk on the flat in the same time. Only the
     /// uphill part is slowed, and never below the distance, so straight-line
     /// distance stays an admissible heuristic.
-    pub(super) fn cost(&self, region: usize, rise: f32, distance: f32) -> f32 {
+    pub(super) fn cost(&self, region: usize, rise: impl FnOnce() -> f32, distance: f32) -> f32 {
         let scale = self.scale(region).unwrap_or(1.0);
-        if scale >= 1.0 || rise <= 0.0 {
+        if scale >= 1.0 {
+            return distance;
+        }
+        let rise = rise();
+        if rise <= 0.0 {
             return distance;
         }
         let slope = self.graph.regions()[region].cell.slope_deg.to_radians();

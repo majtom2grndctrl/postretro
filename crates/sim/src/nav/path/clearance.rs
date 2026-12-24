@@ -454,9 +454,10 @@ mod tests {
         }
     }
 
-    // Regression: corridor-biased terminal projection must not thread a sub-clearance wall-end pinch.
+    // The vertex repair finds no way through a wall-end throat this narrow. The
+    // rounding that follows it takes the middle.
     #[test]
-    fn wall_end_pinch_returns_none_below_clearance_width() {
+    fn wall_end_pinch_below_clearance_width_is_walked_down_the_middle() {
         let graph = NavGraph::from_section(&wall_end_pinch_section());
         let clearance = graph.agent_params().radius + crate::collision::SKIN_DISTANCE;
         let near_corner = Vec3::new(2.7, 0.0, 2.0);
@@ -471,9 +472,7 @@ mod tests {
         let goal = Vec3::new(5.0, 0.0, 4.0);
         assert_eq!(graph.region_at(start), Some(0));
         assert_eq!(graph.region_at(goal), Some(2));
-        assert!(
-            find_path(&graph, start, goal).is_none(),
-            "a sub-2*clearance wall-end throat must remain unroutable"
-        );
+        let path = find_path(&graph, start, goal).expect("the mesh joins the two sides");
+        super::super::tests::assert_threads_the_throat(&path, near_corner, far_corner);
     }
 }

@@ -642,15 +642,15 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         )
         .variant(
             "strafe",
-            "Engaged: circle the target at standoff in one direction as a continuous orbit, reversing when the way ahead is unreachable, occupied or out of sight. Faces the target by default. Takes no parameters.",
+            "Engaged: circle the target at standoff in one direction as a continuous orbit, reversing when the way ahead is unreachable by this enemy's own `slopes`, occupied or out of sight. Faces the target by default. Takes no parameters.",
         )
         .variant(
             "reposition",
-            "Engaged: claim a combat slot at least one slot spacing from the slot held at entry, within the activity's `reposition` bounds, and hold on arrival or when none qualifies. Never backs straight off. Faces the target by default.",
+            "Engaged: claim a combat slot this enemy's own `slopes` reach, at least one slot spacing from the slot held at entry, within the activity's `reposition` bounds, and hold on arrival or when none qualifies. Never backs straight off. Faces the target by default.",
         )
         .variant(
             "leap",
-            "Engaged: fix a landing spot on entry (or on the first tick with a target), the attack's standoff short of where the target stands then, and travel there to arrive by the activity's own clip moment, pacing each tick by the path and time left, never faster than the activity's `speed`; then stand. Never re-aims, so a target that moves off the spot is missed. A leaf's own motion beside an attack with `at`; not a selector's.",
+            "Engaged: fix a landing spot on entry (or on the first tick with a target), the attack's standoff short of where the target stands then, and travel there to arrive by the activity's own clip moment, pacing each tick by the path and time left, never faster than the activity's `speed`; then stand. The spot is ground this enemy's own `slopes` climb, and with no route to it the enemy stands. Never re-aims, so a target that moves off the spot is missed. A leaf's own motion beside an attack with `at`; not a selector's.",
         )
         .finish();
     registry
@@ -885,7 +885,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("maxControlSpeed", "f32", "Horizontal speed cap in metres/sec that air acceleration can push toward. Must be finite and ≥ 0.")
         .field("bunnyHop", "bool", "Permit chained jumps on landing without releasing the jump input.")
         .field("jumps", "u32", "Additional jumps allowed in air after the initial ground jump. 0 disables air jumps.")
-        .field("jumpVelocity", "f32", "Upward velocity in metres/sec applied by a ground jump. Must be finite and ≥ 0.")
+        .field("jumpVelocity", "f32", "Upward velocity in metres/sec a ground jump launches at from level ground. Up a slope `climbJumpCap` adds to it. Must be finite and ≥ 0.")
         .field("climbJumpCap?", "f32", "Most upward speed in metres/sec that a ground jump adds from running uphill. A jump up a slope launches at `jumpVelocity` plus the pawn's climb rate, up to this cap; running downhill takes nothing off, and coyote and air jumps add none. Must be finite and ≥ 0; 0 turns it off. Defaults to `jumpVelocity`.")
         .field("jumpCeiling", "f32", "Air-jump activation threshold in metres/sec: an air jump may fire only while current vertical velocity is ≤ this value, after which velocity is set to `jumpVelocity`. Required when `jumps > 0`; 0 is conventional when air jumps are disabled.")
         .finish();

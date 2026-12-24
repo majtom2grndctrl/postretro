@@ -378,10 +378,7 @@ fn search(scratch: &mut NavScratch, graph: &NavGraph, start: Vec3, goal: Vec3) -
     let search_start = search_start(graph, gate, on_ground(start)).expect("start on the mesh");
     astar_search(
         scratch,
-        SlopeRules {
-            graph,
-            slopes: default_slopes(),
-        },
+        SlopeRules::new(graph, default_slopes()),
         gate,
         start,
         goal,

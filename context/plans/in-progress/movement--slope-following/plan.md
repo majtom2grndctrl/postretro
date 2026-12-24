@@ -46,6 +46,10 @@ Path and source:
 - "Routes" between baked, eroded floors → `find_path` gave no route round many plain right-angle corners, flat ones too: erosion leaves a few regions in steps at each corner, and the clearance repair gives up there. A ramp's cell-wide regions made it common, and acceptance 31 needs those routes. Where the old repair gives up, `path/rounding.rs` now bends the path clear of the walls alone. Every route found before is unchanged.
 - An agent's sweep read the slope only at the start of each part, so an enemy updated every 6 ticks could rise up to 0.9 m on a face it cannot climb before the slope took hold. The sweep now reads a slope as it meets it.
 
+- "Labelling connected regions per distinct slopes would answer it early" → one tree answers for every set of slopes (`nav/climb_tree.rs`): regions merged in order of steepness, so two of them connect for a character when the tree joins them at or below its steepest climb. It only ever rules a route out; the search decides the rest.
+- Joining a ramp to the floor it passes over → the bake kept the lower of two walkable surfaces within 0.45 m of each other, so the first cells of a ramp over open floor took the floor's height and the ramp was cut off at the next cell. Most such ramps under 45° baked as islands, before this brief too. The upper surface is now the floor, since nothing stands between them. A ramp brush resting on a solid floor was not affected.
+- `path/rounding.rs` refused routes it should have found: it kept clear of walls on the floor below a ramp, pushed a path that met a wall head on back along its own line, and gave up at necks narrower than two clearances. It now does none of these, and where it still cannot settle it keeps less room, since the bake already holds the mesh a body's radius off every wall. Two older tests asserted no route through such a neck, one calling it "the documented residual"; both now assert the route down its middle. `a_route_rounds_a_stepped_eroded_corner` was ignored as a known failure and passes.
+
 Acceptance, clarified with the same meaning:
 
 - 27: the bake works in cells, so "level ground" means every cell centred on the floor or the landing; a centre on the ramp's edge counts as level.
@@ -100,7 +104,7 @@ New test files: physics `movement/slope_tests.rs` (P) and `movement/stair_tests.
 | 35 knocked onto a face | A | 13 | achievable as stated |
 | 36 starts on refused ground | A, R | 13 | achievable, clarified |
 | 37 older map loads | `navmesh.rs`, `prl.rs`, R | 10, 13 | achievable as stated |
-| 38 crowd, route and bake cost | measured against b8770db0 | 15 | measure and report |
+| 38 crowd, route and bake cost | measured against b8770db0 | 15 | measured, below |
 | 39 enemy crest | A | 1 | achievable as stated |
 | 40 bursts | P | 7 | achievable as stated |
 | 41 dash at 50° | P | 1, 7 | achievable as stated |
@@ -109,12 +113,40 @@ New test files: physics `movement/slope_tests.rs` (P) and `movement/stair_tests.
 | 44 shove and push on 69° | P | 6 | achievable as stated |
 | 45 downhill slides, swim, vault | P, against numbers from b8770db0 | 1, 7 | achievable as stated |
 | 46 client and host agree | N, on a delay-only link | 1, 6, 7 | achievable as stated |
-| 47 host's slopes, older epoch refused | `tuning_payload.rs`, `client_tuning_install_tests.rs` | 2, 5 | achievable as stated |
+| 47 host's slopes, older epoch refused | `tuning_payload.rs`, `client_tuning_install_tests.rs`, `remote_materialize.rs` | 2, 5 | achievable as stated |
 | 48 traces | re-recorded; mover golden also on Windows | 1, 3 | achievable; one owner command |
 | 49 course by feel | owner, in-engine | 4, 16 | manual, reworded (R3) |
 | 50 uphill jumps and dashes | owner, in-engine | 16 | manual |
 | 51 enemy chase and brute | owner, in-engine | 16 | manual |
 | 52 two-machine co-op | owner, two machines | 16 | manual |
+
+## Measurements for 38
+
+Release build without LTO, in a cloud container, `b8770db0` against this branch. Timings there move by 10 to 25% between runs, so each figure is the range over two or three runs.
+
+`slope_crowd_row`, AI ms per tick, mean (worst), on about 3,000 regions:
+
+| Crowd | 32 before | 32 after | 128 before | 128 after |
+|---|---|---|---|---|
+| climbing 30° sides | 1.1–1.3 (10) | 1.4–2.1 (12–18) | 7.1–7.5 (40–44) | 8.0–8.5 (47–53) |
+| target out of reach, sides off the mesh | 48–51 (92) | 0.15–0.16 (0.4) | 195–206 (310) | 0.6–0.9 (5) |
+| target out of reach, one set of slopes | n/a | 0.15–0.19 (0.6) | n/a | 0.6–1.1 (2) |
+| target out of reach, three sets of slopes | n/a | 0.19–0.28 (0.4) | n/a | 0.7–1.1 (2) |
+
+`diagonal_ramp_row`, 16 ramps turned 20° and more off the grid on a 64 m floor, 2,000 routes between random regions:
+
+| Ramps | Regions | Bake ms | Routes found | Route µs, p50 / p95 / worst |
+|---|---|---|---|---|
+| 30° before | 2,946 | 260–275 | 85 | 45 / 63–76 / 192–315 |
+| 30° after | 3,953 | 277–296 | 2,000 | 313–321 / 1,230–1,310 / 3,100 |
+| 44° before | 1,859 | 233–240 | 124 | 27 / 65 / 619 |
+| 44° after | 2,546 | 229–245 | 2,000 | 189–199 / 723–786 / 2,465 |
+| 60° before | 462 | 199–239 | 484 | 10–14 / 269–442 / 1,742 |
+| 60° after | 1,615 | 207–213 | 2,000 | 183–187 / 667–670 / 1,397 |
+| 69° before | 462 | 198–287 | 537 | 9–14 / 241–411 / 1,597 |
+| 69° after | 1,231 | 196–217 | 1,086 | 203–212 / 555–569 / 1,663 |
+
+Before, most ramps were cut off from the floor or not walkable at all, so most queries failed after a short flood. A route after costs more because it exists. At 69° default slopes refuse the ramp, so only places on one side of it have a route.
 
 ## Tasks
 
@@ -136,5 +168,5 @@ Phase one is 1–4, phase two 5–7, phase three 8–15. "Delegated" means one w
 | 12 | Enemy footing, scale, slip and stuck recovery | integrating executor | 6, 8 | done: `agent_steering/climb_tests.rs`, stepped every tick and dormant; a slip now ends on the floor at a face's foot, for players too (`grade_tests.rs`) |
 | 13 | Routes: climb time, refusal, walking down off, dropping a dead route | integrating executor | 11, 12 | done: `nav/slope_route_tests.rs`, `nav/corner_route_tests.rs`, `agent_steering/slope_route_tests.rs` at strides of 1 to 30 ticks |
 | 14 | Consumers: reachability, combat slots, leaps | integrating executor | 13 | done: `slope_slot_tests.rs` beside the equivalence tests, `target_reachability_follows_each_enemys_own_slopes`, `leap.rs` |
-| 15 | Measurements for 38, old build against new; label connected regions if unreachable searches cost too much | delegated | 14 | |
-| 16 | Course finishing (second player class, `climbAngle: 35` brute), reference docs, changelog, FGD, `player-descriptor-composition` and other drafts' field names | delegated | 14 | |
+| 15 | Measurements for 38, old build against new; label connected regions if unreachable searches cost too much | integrating executor | 14 | done: `slope_crowd_row`, `diagonal_ramp_row`, figures above; `nav/climb_tree.rs` |
+| 16 | Course finishing (second player class, `climbAngle: 35` brute), reference docs, changelog, FGD, `player-descriptor-composition` and other drafts' field names | integrating executor | 14 | done: README command run, `tsc --strict` on the NPC type test, committed types regenerated |

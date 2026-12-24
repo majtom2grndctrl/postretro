@@ -297,6 +297,13 @@ someone holding the previous version's bundle takes.
   Before, one whose new capsule reached below world height 0 kept the old values,
   and one on a higher floor sank into it if the capsule grew. The feet now stay
   where they were.
+- Enemies find their way to any place the navmesh joins to where they stand.
+  Before, a route round a corner, beside a ramp or through a doorway about as
+  wide as the enemy could come back as none, and the enemy stood still.
+- A target out of an enemy's reach no longer slows the game down. Each enemy
+  searched everywhere it could walk before it gave up.
+- A ramp that passes over open floor joins it at its foot. Before, `prl-build`
+  could cut such a ramp off, shallow ones most often. Rebuild the map.
 - A headless run now follows your mod's entity and faction declarations. NPCs
   with an equipment set fire and switch their weapons, and sentiment and friendly
   fire apply. Before, such an NPC fought as if unarmed, and every NPC treated the

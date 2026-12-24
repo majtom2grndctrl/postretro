@@ -3457,7 +3457,7 @@ exception is `brain.targetDistance`, which keeps its `1e9` sentinel.
 | `brain.targetDied` | `@brain.targetDied` | `boolean` | Whether the selected target's death sweep latch has fired; `false` with no target or no health component. Meaningful only when `hasTarget` is true. |
 | `brain.distanceFromAnchor` | `@brain.distanceFromAnchor` | `number` | XZ distance in metres from this brain's spawn-time home anchor. Always meaningful, including with no selected target. Use it for an authored leash or retreat; it is not an engine leash field. |
 | `brain.targetHostile` | `@brain.targetHostile` | `boolean` | Whether the selected target is hostile; `false` with no target. Use this durable authored fact to stand down a retained target that turns friendly. |
-| `brain.targetReachable` | `@brain.targetReachable` | `boolean` | Cached verdict from the gated, ground-aware route query (`nav::find_path_from`) for the selected target; `false` with no target or on maps without a navmesh. The route is by this enemy's own [`slopes`](#an-enemys-movement-block), so two enemies can read different answers for one target. It reports the pathfinder's current ability, not ground-truth reachability: freestanding-wall wraparounds have a known false-negative limitation. It reads door state: `false` while a door docked at a waypoint cuts the only route, `true` again once the door leaves. See [Doors and `targetReachable`](#doors-and-targetreachable). |
+| `brain.targetReachable` | `@brain.targetReachable` | `boolean` | Cached verdict from the gated, ground-aware route query (`nav::find_path_from`) for the selected target; `false` with no target or on maps without a navmesh. The route is by this enemy's own [`slopes`](#an-enemys-movement-block), so two enemies can read different answers for one target. It answers for walking the navmesh, so it says nothing of a shot, a jump or a fall that would reach the target. It reads door state: `false` while a door docked at a waypoint cuts the only route, `true` again once the door leaves. See [Doors and `targetReachable`](#doors-and-targetreachable). |
 | `brain.attacksFiredInActivity` | `@brain.attacksFiredInActivity` | `number` | Successful action fires since the activity whose rows are being evaluated was entered. Scope-relative. A fire becomes visible to guards on the next tick. |
 | `brain.attacksHeldInActivity` | `@brain.attacksHeldInActivity` | `number` | Shots the gun's near-path test held since the activity whose rows are being evaluated was entered: a clip moment that whiffed on a blocked near path, a burst shot skipped on one, or an attack with no clip moment when it becomes held (counted once per hold, and again at each activity entry while still held). Scope-relative; visible to guards on the next tick. An eye-sight failure, a missing muzzle, a shot withheld while the enemy is not aiming, and an obstacle past the near distance count nothing. Host-only. |
 | `brain.timeSinceDamageMs` | `@brain.timeSinceDamageMs` | `number` | Milliseconds since this enemy last took damage. A never-hit brain reads the `1e9` no-memory sentinel; a landed hit resets it to `0`, then later AI ticks age it back to that sentinel. |
@@ -4298,10 +4298,8 @@ runtime.select(
 ```
 
 `targetReachable` is available for authored routing, but the shipped reference
-enemy intentionally does not show a `waiting`/barrier-hold state yet. Its result
-inherits the pathfinder's freestanding-wall wraparound false-negative until the
-pursuit repair lands; do not treat it as a ground-truth visibility or geometry
-oracle.
+enemy intentionally does not show a `waiting`/barrier-hold state yet. It
+answers for walking the navmesh; do not treat it as a visibility test.
 
 ### Doors and `targetReachable`
 

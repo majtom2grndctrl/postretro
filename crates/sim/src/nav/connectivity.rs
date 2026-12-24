@@ -27,14 +27,10 @@ impl NavGraph {
         ) else {
             return false;
         };
-        // Components join every portal and link whatever the dock state or the
-        // slopes, so they are a superset of what connects now, and exact for a
-        // level with no mover records and no ground too steep.
-        if self.region_components.get(start) != self.region_components.get(goal) {
-            return false;
-        }
-        (self.gates.is_empty() && self.links.is_empty() && self.climbs_everywhere(slopes))
-            || self.connected(Some(gate), slopes, start, goal)
+        let always_open = self.gates.is_empty() && self.links.is_empty();
+        self.may_connect(slopes, start, goal)
+            && ((always_open && self.climbs_everywhere(slopes))
+                || self.connected(Some(gate), slopes, start, goal))
     }
 
     /// Whether slopes alone let the body at `from` get to `goal`, with every
@@ -49,9 +45,23 @@ impl NavGraph {
             self.region_stood_on(from),
             self.region_to_walk(from.slopes, goal),
         ) {
-            (Some(start), Some(goal)) => self.connected(None, from.slopes, start, goal),
+            (Some(start), Some(goal)) => {
+                self.may_connect(from.slopes, start, goal)
+                    && self.connected(None, from.slopes, start, goal)
+            }
             _ => true,
         }
+    }
+
+    /// `false` where no route from region `start` to `goal` exists for `slopes`,
+    /// whatever its doors and lifts do, in a few steps rather than a search of
+    /// everything `start` reaches. `true` promises nothing. A start on refused
+    /// ground is not judged: coming down off it is a way no slope measures.
+    pub(super) fn may_connect(&self, slopes: &SlopeParams, start: usize, goal: usize) -> bool {
+        self.refuses(slopes, start)
+            || self
+                .climbs
+                .connects(start, goal, slopes.steepest_climb_deg())
     }
 
     /// The region a route for `slopes` ends in to reach `position`. Ground too
@@ -91,15 +101,11 @@ impl NavGraph {
 
     /// Whether routes for `slopes` stay off `region`.
     pub(crate) fn refuses(&self, slopes: &SlopeParams, region: usize) -> bool {
-        SlopeRules {
-            graph: self,
-            slopes,
-        }
-        .refuses(region)
+        SlopeRules::new(self, slopes).refuses(region)
     }
 
     fn climbs_everywhere(&self, slopes: &SlopeParams) -> bool {
-        slopes.climbing_scale(self.steepest_deg).is_some()
+        slopes.climbs_all_to(self.steepest_deg)
     }
 
     /// Flood from `start` across portals and links `slopes` allow. With a
@@ -117,10 +123,7 @@ impl NavGraph {
         if start == goal {
             return true;
         }
-        let rules = SlopeRules {
-            graph: self,
-            slopes,
-        };
+        let rules = SlopeRules::new(self, slopes);
         let mut seen = vec![false; self.regions.len()];
         let mut frontier = vec![start];
         seen[start] = true;

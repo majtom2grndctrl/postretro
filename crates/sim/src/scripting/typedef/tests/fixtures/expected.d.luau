@@ -969,11 +969,11 @@ export type MotionVerb =
   | "hold"
   --- Touch neither destination nor steering — terminal presentation.
   | "freeze"
-  --- Engaged: circle the target at standoff in one direction as a continuous orbit, reversing when the way ahead is unreachable, occupied or out of sight. Faces the target by default. Takes no parameters.
+  --- Engaged: circle the target at standoff in one direction as a continuous orbit, reversing when the way ahead is unreachable by this enemy's own `slopes`, occupied or out of sight. Faces the target by default. Takes no parameters.
   | "strafe"
-  --- Engaged: claim a combat slot at least one slot spacing from the slot held at entry, within the activity's `reposition` bounds, and hold on arrival or when none qualifies. Never backs straight off. Faces the target by default.
+  --- Engaged: claim a combat slot this enemy's own `slopes` reach, at least one slot spacing from the slot held at entry, within the activity's `reposition` bounds, and hold on arrival or when none qualifies. Never backs straight off. Faces the target by default.
   | "reposition"
-  --- Engaged: fix a landing spot on entry (or on the first tick with a target), the attack's standoff short of where the target stands then, and travel there to arrive by the activity's own clip moment, pacing each tick by the path and time left, never faster than the activity's `speed`; then stand. Never re-aims, so a target that moves off the spot is missed. A leaf's own motion beside an attack with `at`; not a selector's.
+  --- Engaged: fix a landing spot on entry (or on the first tick with a target), the attack's standoff short of where the target stands then, and travel there to arrive by the activity's own clip moment, pacing each tick by the path and time left, never faster than the activity's `speed`; then stand. The spot is ground this enemy's own `slopes` climb, and with no route to it the enemy stands. Never re-aims, so a target that moves off the spot is missed. A leaf's own motion beside an attack with `at`; not a selector's.
   | "leap"
 
 --- Which heading an enemy faces while an activity is active. Valid values: `target`, `travel`.
@@ -1240,7 +1240,7 @@ export type AirParams = {
   bunnyHop: boolean,
   --- Additional jumps allowed in air after the initial ground jump. 0 disables air jumps.
   jumps: number,
-  --- Upward velocity in metres/sec applied by a ground jump. Must be finite and ≥ 0.
+  --- Upward velocity in metres/sec a ground jump launches at from level ground. Up a slope `climbJumpCap` adds to it. Must be finite and ≥ 0.
   jumpVelocity: number,
   --- Most upward speed in metres/sec that a ground jump adds from running uphill. A jump up a slope launches at `jumpVelocity` plus the pawn's climb rate, up to this cap; running downhill takes nothing off, and coyote and air jumps add none. Must be finite and ≥ 0; 0 turns it off. Defaults to `jumpVelocity`.
   climbJumpCap: number?,
@@ -3910,8 +3910,9 @@ export type Stance = { kind: "stance", name: string } & StanceOptions
 --- an optional `motion` and `speed` multiplier replacing the planted hold
 --- (`"leap"` fixes a landing spot the attack's standoff short of the target on
 --- entry (or on the first tick with a target) and arrives there by the clip
---- moment, `speed` capping its pace; it never re-aims, so a target that moves
---- off the spot is missed, and it needs a moment, so not `at = false` or a
+--- moment, `speed` capping its pace; the spot is ground the enemy's own
+--- `slopes` climb, and with no route to it the enemy stands; it never re-aims,
+--- so a target that moves off the spot is missed, and it needs a moment, so not `at = false` or a
 --- `["repeat"]` above 1), and
 --- `["repeat"]` (a Luau keyword, so the key is quoted): how many passes of its
 --- clip it plays back to back, striking at `at` on each, a whole number from

@@ -1562,6 +1562,9 @@ mod stage_timing;
 #[path = "multi_arena_tests.rs"]
 mod multi_arena;
 
+#[path = "slope_crowd_tests.rs"]
+mod slope_crowd;
+
 #[path = "pawn_index_tests.rs"]
 mod pawn_index_pass;
 

@@ -227,10 +227,7 @@ pub fn find_path_from_in(
     route(graph, gate, from, goal, |search_start, goal_region| {
         astar_corridor(
             scratch,
-            SlopeRules {
-                graph,
-                slopes: from.slopes,
-            },
+            SlopeRules::new(graph, from.slopes),
             gate,
             from.position,
             goal,
@@ -251,10 +248,7 @@ pub(crate) fn find_path_from_fresh(
 ) -> Option<NavPath> {
     route(graph, gate, from, goal, |search_start, goal_region| {
         fresh_reference::astar_corridor(
-            SlopeRules {
-                graph,
-                slopes: from.slopes,
-            },
+            SlopeRules::new(graph, from.slopes),
             gate,
             from.position,
             goal,
@@ -294,14 +288,15 @@ fn route(
         // region is one level, so it climbs nothing even on refused ground.
         return Some(NavPath::direct(start, goal));
     }
-    let rules = SlopeRules {
-        graph,
-        slopes: from.slopes,
+    let rules = SlopeRules::new(graph, from.slopes);
+    // A search for somewhere it cannot get visits everywhere it can, so ask
+    // first. Off a mover there is no start region to ask about, but refused
+    // ground is only ever left, so no search would find a way in.
+    let reachable = match search_start {
+        SearchStart::Region(start) => graph.may_connect(from.slopes, start, goal_region),
+        SearchStart::Mover { .. } => !rules.refuses(goal_region),
     };
-    let starts_refused =
-        matches!(search_start, SearchStart::Region(region) if rules.refuses(region));
-    if rules.refuses(goal_region) && !starts_refused {
-        // Refused ground is only ever left, so no search would find a way in.
+    if !reachable {
         return None;
     }
 
@@ -757,7 +752,7 @@ fn astar_search(
         let distance = distance_xz(mid(node), goal);
         match arrived_region(node) {
             Some(region) if region == goal_region => {
-                rules.cost(region, rules.floor(region) - height(node), distance)
+                rules.cost(region, || rules.floor(region) - height(node), distance)
             }
             _ => distance,
         }
@@ -802,7 +797,7 @@ fn astar_search(
                 if !arrived_region(node).is_some_and(|to| rules.may_enter(start_region, to)) {
                     continue;
                 }
-                let rise = height(node) - rules.floor(start_region);
+                let rise = || height(node) - rules.floor(start_region);
                 let g = rules.cost(start_region, rise, distance_xz(start, mid(node)));
                 if g < scratch.g(node) {
                     scratch.set_g(node, g);
@@ -905,7 +900,7 @@ fn astar_search(
             if !arrived_region(next).is_some_and(|to| rules.may_enter(region, to)) {
                 continue;
             }
-            let rise = height(next) - height(node);
+            let rise = || height(next) - height(node);
             let tentative =
                 scratch.g(node) + rules.cost(region, rise, distance_xz(mid(node), mid(next)));
             if tentative < scratch.g(next) {
@@ -925,7 +920,7 @@ fn astar_search(
                 continue;
             }
             let next = board_node(link);
-            let rise = rules.floor(region) - height(node);
+            let rise = || rules.floor(region) - height(node);
             let tentative =
                 scratch.g(node) + rules.cost(region, rise, distance_xz(mid(node), link_mid(link)));
             if tentative < scratch.g(next) {
@@ -1983,21 +1978,31 @@ mod tests {
         }
     }
 
+    /// The path passes between `a` and `b`, off both by a good part of the room
+    /// there is.
+    pub(super) fn assert_threads_the_throat(path: &NavPath, a: Vec3, b: Vec3) {
+        assert!(path.iter().all(|point| point.is_finite()), "{path:?}");
+        for corner in [a, b] {
+            let off = path
+                .windows(2)
+                .map(|leg| segment_point_distance_xz(leg[0], leg[1], corner))
+                .fold(f32::INFINITY, f32::min);
+            assert!(
+                off >= 0.25 * distance_xz(a, b),
+                "{off} m off {corner}: {path:?}"
+            );
+        }
+    }
+
     #[test]
-    fn find_path_returns_none_for_unthreadable_pinch_gap_limit() {
-        // Characterizes the KNOWN pinch-gap limit (see the twin-portal chicane
-        // test): the endpoint-clearance repair offsets bevels along the portal
-        // normal (axis-aligned), so it cannot thread a pinch narrower than
-        // `2 * clearance`. Here the two convex corners are 0.5 apart — BELOW
-        // `2 * clearance` (0.64) — so their clearance disks OVERLAP and no route
-        // crosses the throat clear (portal 0-1 ends at x=2.7, portal 1-2 starts at
-        // x=2.7, so any crossing passes the overlapping disks). The funnel's tight
-        // route through the throat cannot be repaired clear, so `find_path` bails to
-        // a clean `None` (the repair budget bounds the churn). This is the documented
-        // residual, NOT a bug: a `None` here is expected, and the test guards that it
-        // stays graceful — no panic, no NaN, no emitted path that grazes the disks.
-        // The start is a snapped eroded-band terminal (region_at `None`) that reaches
-        // this limit, so the `None` comes from the repair, not from endpoint resolve.
+    fn a_throat_narrower_than_its_clearances_is_walked_down_the_middle() {
+        // The two convex corners stand 0.5 apart, below `2 * clearance` (0.64), so
+        // their clearance disks overlap and the vertex repair, which moves bevels
+        // along the portal normal, finds no way (portal 0-1 ends at x=2.7, portal
+        // 1-2 starts there). The bake already keeps the mesh a body's radius off
+        // every wall, so the throat is walked with less room to spare, never
+        // refused: the mesh joins its two sides, and reachability says so.
+        // The start is a snapped eroded-band terminal (region_at `None`).
         let mut navmesh = section(
             vec![
                 region(0, 0, 60, 20),
@@ -2024,17 +2029,15 @@ mod tests {
         let graph = NavGraph::from_section(&navmesh);
         let clearance = graph.agent.radius + SKIN_DISTANCE;
 
-        // The two convex pinch corners overlap: distance < 2 * clearance, so the
-        // throat between them has no clearance-safe crossing.
         let corner_a = Vec3::new(2.7, 0.0, 2.0);
         let corner_b = Vec3::new(2.7, 0.0, 2.5);
         assert!(
             distance_xz(corner_a, corner_b) < 2.0 * clearance,
-            "fixture must overlap the disks so the throat is genuinely unroutable"
+            "fixture must overlap the disks"
         );
 
         // Start snapped from the eroded band (region_at `None`) just below region 0;
-        // it must still resolve so the `None` is attributable to the pinch repair.
+        // it must still resolve.
         let start = Vec3::new(1.0, 0.0, -0.2);
         let goal = Vec3::new(4.0, 0.0, 4.0);
         assert!(
@@ -2043,10 +2046,8 @@ mod tests {
         );
         assert_eq!(graph.region_at(goal), Some(2), "goal is in region 2");
 
-        assert!(
-            find_path(&graph, start, goal).is_none(),
-            "an unthreadable sub-2*clearance pinch must drop to a clean None"
-        );
+        let path = find_path(&graph, start, goal).expect("the mesh joins the two sides");
+        assert_threads_the_throat(&path, corner_a, corner_b);
     }
 
     const LIFT: u32 = 3;
@@ -2183,13 +2184,11 @@ mod tests {
         );
     }
 
-    // Known failure, outside the E17 mover work: the mover-setpiece riders'
-    // route out of the risen room rounds this corner. The bake's rounded
-    // erosion at a floor hole leaves one-cell strips whose portal endpoints sit
-    // about 0.35 m apart; their clearance disks overlap, each bevel lands inside the
-    // next disk, and the repair spends its budget, so the route reads as none.
+    // Regression: erosion's rounded cut at a floor hole leaves one-cell strips
+    // whose portal endpoints sit about 0.35 m apart. Their clearance disks
+    // overlap, the vertex repair spends its budget there, and the route read as
+    // none.
     #[test]
-    #[ignore = "known failure: clearance repair livelocks on a stepped eroded corner"]
     fn a_route_rounds_a_stepped_eroded_corner() {
         // The regions and portals `mover-setpiece` bakes at the rising-room
         // shaft's corner, re-indexed west to east.

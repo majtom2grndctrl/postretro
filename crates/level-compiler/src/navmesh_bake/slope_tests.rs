@@ -153,6 +153,39 @@ fn ramps_to_the_ceiling_join_foot_to_top_at_any_cell_size_and_heading() {
     }
 }
 
+// Regression: near its foot a ramp is too low to stand under, and those columns
+// took the floor beneath as theirs. Where the ramp then stood more than a step
+// over the last of them, its foot was cut off.
+#[test]
+fn a_ramp_over_open_floor_joins_wherever_the_grid_falls() {
+    let width = [-HALF_WIDTH, HALF_WIDTH];
+    for cell in [0.25, 0.5] {
+        for angle in [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 69.0] {
+            for heading in HEADINGS {
+                for offset in [[0.0, 0.0], [0.07, 0.19], [0.16, 0.04], [0.31, 0.43]] {
+                    let run = 3.0 / f32::to_radians(angle).tan();
+                    let set = Set::turned(heading)
+                        .on_grid_offset(offset)
+                        .floor([-3.0, run + 3.0], [-6.0, 6.0], 0.0)
+                        .face([0.0, run], width, [0.0, 3.0])
+                        .floor([run, run + 3.0], width, 3.0);
+                    let mesh = set.bake(&NavParams {
+                        agent_radius: 0.35,
+                        step_height: 0.4,
+                        ..params(cell)
+                    });
+                    let foot = set.region_at(&mesh, [-1.5, 0.0], 0.0);
+                    let top = set.region_at(&mesh, [run + 1.5, 0.0], 3.0);
+                    assert!(
+                        routes(&mesh, foot, top),
+                        "{angle} degree ramp, {cell} m cells, turned {heading}, grid {offset:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn ramp_past_the_ceiling_joins_nothing() {
     for cell in CELLS {

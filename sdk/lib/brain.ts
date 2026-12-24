@@ -64,8 +64,8 @@ export interface BrainInputs {
    * this enemy's faction; false with no target (boolean). */
   readonly targetHostile: RuntimeGuardNode;
   /** `true` when the nav pathfinder can route this enemy to its selected
-   * target; false with no target or no navmesh. It reflects the pathfinder's
-   * current capability rather than ground-truth reachability (boolean). */
+   * target by the enemy's own `slopes`; false with no target or no navmesh. It
+   * answers for walking there, not for a jump or a shot (boolean). */
   readonly targetReachable: RuntimeGuardNode;
   /** Successful attack fires since the currently-evaluated activity was
    * entered. It is scope-relative and a fire becomes visible on the next tick's

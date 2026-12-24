@@ -83,7 +83,7 @@ pub(super) fn astar_corridor(
         let distance = distance_xz(mid(node), goal);
         match arrived_region(node) {
             Some(region) if region == goal_region => {
-                rules.cost(region, rules.floor(region) - height(node), distance)
+                rules.cost(region, || rules.floor(region) - height(node), distance)
             }
             _ => distance,
         }
@@ -132,7 +132,7 @@ pub(super) fn astar_corridor(
                 if !arrived_region(node).is_some_and(|to| rules.may_enter(start_region, to)) {
                     continue;
                 }
-                let rise = height(node) - rules.floor(start_region);
+                let rise = || height(node) - rules.floor(start_region);
                 let g = rules.cost(start_region, rise, distance_xz(start, mid(node)));
                 if g < g_score[node] {
                     g_score[node] = g;
@@ -240,7 +240,7 @@ pub(super) fn astar_corridor(
             if !arrived_region(next).is_some_and(|to| rules.may_enter(region, to)) {
                 continue;
             }
-            let rise = height(next) - height(node);
+            let rise = || height(next) - height(node);
             let tentative =
                 g_score[node] + rules.cost(region, rise, distance_xz(mid(node), mid(next)));
             if tentative < g_score[next] {
@@ -260,7 +260,7 @@ pub(super) fn astar_corridor(
                 continue;
             }
             let next = board_node(link);
-            let rise = rules.floor(region) - height(node);
+            let rise = || rules.floor(region) - height(node);
             let tentative =
                 g_score[node] + rules.cost(region, rise, distance_xz(mid(node), link_mid(link)));
             if tentative < g_score[next] {

@@ -1035,6 +1035,41 @@ mod tests {
     }
 
     #[test]
+    fn a_client_predicts_with_the_hosts_slopes_and_climb_jump_cap() {
+        let local = player_mesh_descriptor("co_op_avatar");
+        let mut host = local.movement.clone().unwrap();
+        host.shared.slopes =
+            postretro_foundation::SlopeParams::validated(Some(35.0), None).unwrap();
+        host.air.climb_jump_cap = 1.25;
+        let own = local.movement.as_ref().unwrap();
+        assert_ne!(own.shared.slopes, host.shared.slopes);
+        assert_ne!(own.air.climb_jump_cap, host.air.climb_jump_cap);
+
+        for rebuild in [false, true] {
+            let mut reg = EntityRegistry::new();
+            let id = spawn_transform_only(&mut reg);
+            materialize_armed_local_pawn(
+                &ArmedLocalPawn {
+                    network_id: postretro_net::wire::NetworkId(10),
+                    entity_id: id,
+                    entity_class: Some("pawn:co_op_avatar".to_string()),
+                },
+                std::slice::from_ref(&local),
+                &mut reg,
+                Some(&host),
+                None,
+                rebuild,
+                &Default::default(),
+            );
+            let predicted = reg
+                .get_component::<postretro_foundation::PlayerMovementComponent>(id)
+                .unwrap();
+            assert_eq!(predicted.slopes, host.shared.slopes);
+            assert_eq!(predicted.air.climb_jump_cap, 1.25);
+        }
+    }
+
+    #[test]
     fn materialize_armed_local_pawn_attaches_descriptor_mesh_with_movement() {
         let descriptors = vec![player_mesh_descriptor("co_op_avatar")];
         let mut reg = EntityRegistry::new();

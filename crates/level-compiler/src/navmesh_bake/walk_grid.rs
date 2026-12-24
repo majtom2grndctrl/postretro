@@ -258,12 +258,12 @@ fn sample_triangle_y(t: &Triangle, at: Vec2) -> Option<f32> {
 /// Fragments whose floors are within `merge_eps` collapse into one span; a span
 /// is walkable iff any contributing fragment is walkable (a walkable surface is
 /// not masked by a coincident non-walkable one). A merged span's floor tracks
-/// the lowest WALKABLE surface — the height an agent stands on. Non-walkable
-/// fragments (e.g. a thin deck's underside) do not drag the floor down: if they
-/// did, the region would sink a slab-thickness below the walk surface and the
-/// step delta to flush ground would exceed `step_height`, leaving it a
-/// disconnected island. Where two walkable surfaces meet, the shallower one is
-/// the floor. Clearance is the gap from a span's top to the next span's floor; the
+/// the highest WALKABLE surface — the height an agent stands on, since nothing
+/// fits between surfaces this close. Recording a lower one, a thin deck's
+/// underside or the ground under a ramp's foot, would sink the region below the
+/// walk surface, and the step up to the next column could exceed `step_height`,
+/// leaving a disconnected island. Where two walkable surfaces meet, the shallower
+/// one is the floor. Clearance is the gap from a span's top to the next span's floor; the
 /// topmost span has open sky (+inf).
 fn merge_column(fragments: &mut [Fragment], agent_height: f32) -> Vec<Span> {
     // Stable sort by height so identical inputs merge identically.
@@ -284,9 +284,7 @@ fn merge_column(fragments: &mut [Fragment], agent_height: f32) -> Vec<Span> {
         {
             last.top_y = frag.y;
             last.floor = match (last.floor, floor) {
-                // Fragments ascend, so the floor already found is the lowest
-                // walkable one.
-                (Some(lower), Some(upper)) => Some(shallower_where_they_meet(lower, upper)),
+                (Some(lower), Some(upper)) => Some(stood_on(lower, upper)),
                 // A walkable fragment merging onto a non-walkable span (a thin
                 // deck's top over its own underside) lifts the floor to it.
                 (lower, upper) => lower.or(upper),
@@ -308,11 +306,11 @@ fn merge_column(fragments: &mut [Fragment], agent_height: f32) -> Vec<Span> {
     spans
 }
 
-/// The floor of a column holding both surfaces: the lower, unless they meet
-/// there and the upper is shallower. Without that a column centred on a ramp's
+/// The floor of a column holding both surfaces: the upper, unless they meet
+/// there and the lower is shallower. Without that a column centred on a ramp's
 /// foot or lip would mark level ground steep.
-fn shallower_where_they_meet(lower: FloorSpan, upper: FloorSpan) -> FloorSpan {
+fn stood_on(lower: FloorSpan, upper: FloorSpan) -> FloorSpan {
     let meet = upper.floor_y - lower.floor_y <= SAME_FLOOR_M;
-    let shallower = upper.slope.gradient.length_squared() < lower.slope.gradient.length_squared();
-    if meet && shallower { upper } else { lower }
+    let shallower = lower.slope.gradient.length_squared() <= upper.slope.gradient.length_squared();
+    if meet && shallower { lower } else { upper }
 }

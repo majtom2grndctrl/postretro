@@ -2,6 +2,7 @@
 // surface that the pathfinding query (`nav/path.rs`) and steering sit on.
 // See: context/lib/build_pipeline.md §Navigation bake
 
+mod climb_tree;
 mod connectivity;
 mod gate;
 mod path;
@@ -28,6 +29,8 @@ mod bake_contract_tests;
 #[cfg(test)]
 mod corner_route_tests;
 #[cfg(test)]
+mod diagonal_ramp_tests;
+#[cfg(test)]
 mod region_index_tests;
 #[cfg(test)]
 pub(crate) mod slope_course;
@@ -38,6 +41,7 @@ mod slope_route_tests;
 #[cfg(any(test, feature = "test-support"))]
 pub mod arena_fixture;
 
+use climb_tree::ClimbTree;
 use glam::Vec3;
 #[cfg(any(test, feature = "test-support"))]
 use postretro_level_format::navmesh::NAVMESH_VERSION;
@@ -107,9 +111,8 @@ pub struct NavGraph {
     portals: Vec<NavPortal>,
     /// `region_portals[i]` = portal indices touching region `i`.
     region_portals: Vec<Vec<usize>>,
-    /// Connected-component id per region. Built once at load so callers can
-    /// distinguish a disconnected destination from a path-repair refusal.
-    region_components: Vec<usize>,
+    /// What each pair of regions has to climb between them at best.
+    climbs: ClimbTree,
     /// The steepest region, in degrees. Slopes that climb it refuse nothing here.
     steepest_deg: f32,
     /// Baked mover gates, unvalidated: the section cannot see the movers, so
@@ -276,53 +279,16 @@ impl NavGraph {
             }
         }
 
-        let mut region_components = vec![usize::MAX; regions.len()];
-        let mut component_count = 0;
-        for start in 0..regions.len() {
-            if region_components[start] != usize::MAX {
-                continue;
-            }
-            let mut pending = vec![start];
-            region_components[start] = component_count;
-            while let Some(region_index) = pending.pop() {
-                for &portal_index in &region_portals[region_index] {
-                    let portal = &section.portals[portal_index];
-                    let neighbor = if portal.region_a as usize == region_index {
-                        portal.region_b as usize
-                    } else {
-                        portal.region_a as usize
-                    };
-                    let Some(neighbor_component) = region_components.get_mut(neighbor) else {
-                        continue;
-                    };
-                    if *neighbor_component == usize::MAX {
-                        *neighbor_component = component_count;
-                        pending.push(neighbor);
-                    }
-                }
-            }
-            component_count += 1;
-        }
-        // A lift joins its landings, so components stay a superset of what any
-        // dock state can connect. Sorted links put each mover's in one run, so
-        // neighbouring pairs chain all of them.
+        // Sorted links put each mover's in one run, so neighbouring pairs chain
+        // its landings together.
         let links = sorted_links(&section.links);
-        for pair in links.windows(2) {
-            if pair[0].mover_id != pair[1].mover_id {
-                continue;
-            }
-            let joined = (
-                region_components.get(pair[0].region as usize).copied(),
-                region_components.get(pair[1].region as usize).copied(),
-            );
-            if let (Some(keep), Some(merge)) = joined {
-                for component in region_components.iter_mut() {
-                    if *component == merge {
-                        *component = keep;
-                    }
-                }
-            }
-        }
+        let slopes: Vec<f32> = section.regions.iter().map(|r| r.slope_deg).collect();
+        let doorways = section.portals.iter().map(|p| (p.region_a, p.region_b));
+        let landings = links
+            .windows(2)
+            .filter(|pair| pair[0].mover_id == pair[1].mover_id)
+            .map(|pair| (pair[0].region, pair[1].region));
+        let climbs = ClimbTree::build(&slopes, doorways.chain(landings));
 
         let steepest_deg = regions
             .iter()
@@ -337,7 +303,7 @@ impl NavGraph {
             regions,
             portals: section.portals.clone(),
             region_portals,
-            region_components,
+            climbs,
             steepest_deg,
             gates: section.gates.clone(),
             portal_gates: portal_gates(&section.gates, section.portals.len()),
@@ -1204,8 +1170,8 @@ mod tests {
                 "region {region} indexes the sorted table"
             );
         }
-        assert_eq!(
-            graph.region_components[0], graph.region_components[1],
+        assert!(
+            graph.climbs.connects(0, 1, 0.0),
             "each lift joins the two regions no portal does"
         );
     }

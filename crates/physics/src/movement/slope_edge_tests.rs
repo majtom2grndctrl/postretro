@@ -161,6 +161,88 @@ fn a_nearly_level_wall_across_a_face_does_not_brake_a_run_along_it() {
     }
 }
 
+// The limit follows from how fast the pawn moves itself, never from what the
+// last tick's limit left it, so the wall holds it to one speed.
+#[test]
+fn a_wall_across_a_face_leaves_the_climb_the_slope_allows() {
+    let desc = runner();
+    for (deg, off_level) in [
+        (60.0_f32, 20.0_f32),
+        (66.0, 12.0),
+        (66.0, 20.0),
+        (68.0, 6.0),
+    ] {
+        for yaw in HEADINGS_DEG {
+            let label = format!("{deg} degrees, wall {off_level} off level, heading {yaw}");
+            let (world, start, along) = wall_across(&desc, deg, off_level, yaw);
+            let (mut component, mut position) = standing(&desc, &world, start);
+            let mut from = position;
+            for _ in 0..90 {
+                from = position;
+                let input = push(along, true);
+                position = step_clear(&mut component, &world, &input, from, &label);
+            }
+            let held = speed(from, position);
+            let run = desc.ground.speed.run;
+            let allowed = run * desc.shared.slopes.speed_scale(deg);
+            let expected = run.min(allowed / off_level.to_radians().sin());
+            assert!(
+                (0.85..1.02).contains(&(held / expected)),
+                "{label}: {held} m/s of {expected}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_dash_along_a_wall_across_a_face_climbs_no_faster_than_a_run() {
+    let mut desc = runner();
+    dashing(&mut desc);
+    for deg in [60.0_f32, 66.0, 69.0] {
+        for off_level in [10.0_f32, 20.0, 45.0] {
+            let label = format!("{deg} degrees, wall {off_level} off level");
+            let (world, start, along) = wall_across(&desc, deg, off_level, 0.0);
+            let (mut component, mut position) = standing(&desc, &world, start);
+            let honest = desc.ground.speed.run
+                * desc.shared.slopes.speed_scale(deg)
+                * deg.to_radians().tan();
+            let from = position;
+            for tick in 0..30 {
+                let mut input = push(along, true);
+                input.dash_pressed = tick == 0;
+                position = step_clear(&mut component, &world, &input, position, &label);
+            }
+            let climbed = position.y - from.y;
+            assert!(
+                climbed <= 0.5 * honest + 0.4,
+                "{label}: climbed {climbed} m, {} by running",
+                0.5 * honest
+            );
+        }
+    }
+}
+
+/// A face with a wall across it, a start beside the wall, and the way along the
+/// face's level that runs into it.
+fn wall_across(
+    desc: &PlayerMovementDescriptor,
+    deg: f32,
+    off_level: f32,
+    yaw: f32,
+) -> (CollisionWorld, Vec3, Vec3) {
+    let slope = deg.to_radians().tan();
+    let (sin, cos) = off_level.to_radians().sin_cos();
+    let along = Vec2::new(sin, cos) * 60.0;
+    let world = Geometry::default()
+        .slope((-60.0, 60.0), (-60.0 * slope, 60.0 * slope))
+        .wall(-along, along, (-200.0, 200.0), Vec3::new(cos, 0.0, -sin))
+        .turned(yaw.to_radians())
+        .build();
+    let turn = Quat::from_rotation_y(yaw.to_radians());
+    let start = turn * Vec3::X * 0.5 + Vec3::Y * rest_over(desc, deg, 0.5 * slope);
+    (world, start, turn * Vec3::Z)
+}
+
 #[test]
 fn a_dash_over_a_curb_or_a_crest_stays_on_the_ground() {
     let mut desc = runner();

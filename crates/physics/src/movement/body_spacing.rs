@@ -10,7 +10,7 @@ use postretro_foundation::{GroundRef, PlayerMovementComponent};
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::movement::SubstrateResult;
 use crate::movement::body_capsule;
-use crate::movement::grade::Grade;
+use crate::movement::grade::WallClimb;
 use crate::movement::shove_ledge::{Swept, sweep_held_at_ledge};
 use crate::movement::substrate::{integrate_collision, player_step_params};
 
@@ -363,7 +363,7 @@ pub(super) fn sweep_spaced(
     carry_ground: GroundRef,
     jumped: bool,
     spacing: Spacing,
-    grade: Option<Grade>,
+    wall_climb: Option<WallClimb>,
 ) -> (Vec3, SubstrateResult) {
     let Spacing { resistance, shove } = spacing;
     let sweep = |component: &mut PlayerMovementComponent, shove: Vec3| {
@@ -376,7 +376,7 @@ pub(super) fn sweep_spaced(
             carry_ground,
             jumped,
             resistance + shove,
-            grade,
+            wall_climb,
         )
     };
     if shove == Vec3::ZERO || !component.is_grounded() {

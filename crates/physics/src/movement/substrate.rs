@@ -9,7 +9,7 @@ use crate::collision::moving::{
 };
 use crate::collision::{CollisionCapsule, SKIN_DISTANCE, STEP_UP_LIFT_MARGIN};
 use crate::movement::SubstrateResult;
-use crate::movement::grade::Grade;
+use crate::movement::grade::WallClimb;
 use crate::movement::mover_carry::{
     apply_mover_carry, displace_from_movers, ground_ref_from_hit, mover_release_velocity,
 };
@@ -118,8 +118,8 @@ pub(super) fn wish_dir_from_input(input: Vec2, facing_yaw: f32) -> Vec3 {
 /// swept and clipped with the rest of the velocity, then taken out again, so
 /// being shoved leaves no momentum.
 ///
-/// `grade` is the tick-start slope's, which also takes its share of the climb a
-/// wall turns the body's own speed into.
+/// `wall_climb` limits the climb a wall may turn the body's own speed into, on a
+/// tick-start slope that takes a share of it.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn integrate_collision(
     component: &mut PlayerMovementComponent,
@@ -130,7 +130,7 @@ pub(super) fn integrate_collision(
     carry_ground: GroundRef,
     jumped: bool,
     mut spacing: Vec3,
-    grade: Option<Grade>,
+    wall_climb: Option<WallClimb>,
 ) -> (Vec3, SubstrateResult) {
     let spaced = spacing != Vec3::ZERO;
     if spaced {
@@ -372,9 +372,9 @@ pub(super) fn integrate_collision(
                     component.push_velocity.y = if drift_is_3d { drift.y } else { 0.0 };
                     spacing = turned(spacing);
                     if let Some(face) = followed {
-                        if let Some(grade) = grade {
+                        if let Some(limit) = wall_climb {
                             let after = own(component, spacing);
-                            component.velocity += grade.held_past_wall(before, after) - after;
+                            component.velocity += limit.held(before, after) - after;
                         }
                         component.velocity = surface_follow::along(component.velocity, face);
                     }

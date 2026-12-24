@@ -548,6 +548,54 @@ fn a_shove_carries_an_npc_off_the_foot_of_a_steep_ramp() {
     }
 }
 
+// Leaning on a ramp's foot, the body stands on the landing the ramp comes down
+// to, however far below it the ramp's own plane runs on.
+#[test]
+fn a_body_at_the_foot_of_a_steep_ramp_is_not_shoved_off_the_landings_side() {
+    for deg in [60.0_f32, 65.0, 69.0] {
+        let slope = deg.to_radians().tan();
+        for drop in [0.5_f32, 0.6, 0.75, 1.0] {
+            let top = 20.0 * slope;
+            let world = Geometry::default()
+                .quad(
+                    [
+                        Vec3::new(-20.0, top, -EDGE),
+                        Vec3::new(-20.0, top, EDGE),
+                        Vec3::new(0.0, 0.0, EDGE),
+                        Vec3::new(0.0, 0.0, -EDGE),
+                    ],
+                    Vec3::Y,
+                )
+                .quad(
+                    [
+                        Vec3::new(0.0, 0.0, -EDGE),
+                        Vec3::new(0.0, 0.0, EDGE),
+                        Vec3::new(20.0, 0.0, EDGE),
+                        Vec3::new(20.0, 0.0, -EDGE),
+                    ],
+                    Vec3::Y,
+                )
+                .floor((-50.0, 50.0), -drop)
+                .build();
+            // The body's side touches the face, its centre this far past it.
+            for past in [0.05_f32, 0.1, 0.15, 0.2, 0.24] {
+                let touching = 0.55 + (0.35 + SKIN_DISTANCE) / deg.to_radians().cos();
+                let rest = (touching - past * slope).max(0.9 + SKIN_DISTANCE);
+                let start = Vec3::new(past, rest, EDGE - 0.02);
+                for ticks in [1, 4] {
+                    let label = format!("{deg} degrees, {drop} m, {past} past, {ticks}-tick steps");
+                    let collision = CombinedCollisionWorld::static_only(&world);
+                    let held = shoved_npc(&collision, start, Vec3::Z, ticks, 180).position;
+                    assert!(
+                        held.z <= EDGE && held.y > 0.85,
+                        "{label}: shoved to {held:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn a_shove_carries_a_body_down_a_step_it_could_walk_down() {
     let world = Geometry::default()

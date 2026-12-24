@@ -135,20 +135,35 @@ impl Grade {
         velocity + self.uphill * (held - climb)
     }
 
-    /// What a wall leaves of `velocity` when it turns it to `turned`. The climb
-    /// a wall adds is climb like any other: no more than this face would let the
-    /// body gain by heading straight up at that speed. The body slows along the
-    /// wall, since losing the uphill part alone would press it in.
-    pub(super) fn held_past_wall(&self, velocity: Vec3, turned: Vec3) -> Vec3 {
+    /// The climb a wall may turn a body moving itself at `speed` into.
+    pub(super) fn wall_climb(&self, speed: f32) -> WallClimb {
+        WallClimb {
+            uphill: self.uphill,
+            most: speed * self.scale.max(0.0),
+        }
+    }
+}
+
+/// How much climb a wall that crosses a slope may add: what the slope would let
+/// the body gain by heading straight up it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct WallClimb {
+    uphill: Vec3,
+    most: f32,
+}
+
+impl WallClimb {
+    /// What a wall leaves of `velocity` when it turns it to `turned`. The body
+    /// slows along the wall, since losing the uphill part alone would press it
+    /// in. Climb it already had stays.
+    pub(super) fn held(&self, velocity: Vec3, turned: Vec3) -> Vec3 {
         let climb = turned.dot(self.uphill);
         let level = LEVEL_WALL_RISE * turned.length();
-        let most = velocity
-            .dot(self.uphill)
-            .max(velocity.length() * self.scale);
+        let most = velocity.dot(self.uphill).max(self.most);
         if climb <= most.max(level) {
             return turned;
         }
-        turned * (most.max(0.0) / climb)
+        turned * (most / climb)
     }
 }
 

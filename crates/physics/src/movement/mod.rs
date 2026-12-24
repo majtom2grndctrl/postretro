@@ -213,6 +213,29 @@ impl MovementCollisionSource for CombinedCollisionWorld<'_> {
     }
 }
 
+/// The speed the pawn moves itself at in `state`. A dash or a slide counts as a
+/// run, the most that either may climb with.
+fn own_speed(
+    component: &PlayerMovementComponent,
+    input: &MovementInput,
+    state: MovementStateKind,
+) -> f32 {
+    let speeds = &component.ground_params.speed;
+    let speed = match state {
+        MovementStateKind::Crouch => speeds.crouch,
+        MovementStateKind::Dash | MovementStateKind::Slide => fastest(component),
+        _ if input.running => speeds.run,
+        _ => speeds.walk,
+    };
+    speed * component.life_speed_scale
+}
+
+/// A class may walk faster than it runs.
+fn fastest(component: &PlayerMovementComponent) -> f32 {
+    let speeds = &component.ground_params.speed;
+    speeds.run.max(speeds.walk).max(speeds.crouch)
+}
+
 /// Hold what the intent authored to what a running start could climb `grade`
 /// with: a dash or a slide must not carry a pawn up a face it cannot walk. The
 /// limit covers the speed carried out of one, on the ground in any state, so it
@@ -230,9 +253,7 @@ fn hold_climb(
     if !component.is_grounded() || any(MovementStateKind::Swim) || any(MovementStateKind::Vault) {
         return;
     }
-    // A class may walk faster than it runs.
-    let speeds = &component.ground_params.speed;
-    let run = speeds.run.max(speeds.walk).max(speeds.crouch);
+    let run = fastest(component);
     let bursts = |kind| matches!(kind, MovementStateKind::Dash | MovementStateKind::Slide);
     let starting = next.is_some_and(bursts);
     component.velocity = if starting || bursts(state) {
@@ -458,6 +479,8 @@ pub fn tick_with_immersion_and_armed(
     );
 
     let grade = slope.and_then(|slope| slope.grade);
+    let wall_climb =
+        grade.map(|grade| grade.wall_climb(own_speed(component, input, state_before_dispatch)));
     if let Some(grade) = grade {
         hold_climb(
             component,
@@ -559,7 +582,7 @@ pub fn tick_with_immersion_and_armed(
         carry_ground,
         events.jumped || launched || left_ground,
         spacing,
-        grade,
+        wall_climb,
     );
 
     events.static_overlap = resize_overlap.or_else(|| {

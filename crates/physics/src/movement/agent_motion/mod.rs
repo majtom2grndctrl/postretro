@@ -694,7 +694,9 @@ fn slide(
                     if followed.is_some()
                         && let Some(grade) = grade
                     {
-                        let held = grade.held_past_wall(before, horizontal(steering));
+                        let held = grade
+                            .wall_climb(horizontal(before).length())
+                            .held(before, horizontal(steering));
                         let lost = horizontal(steering) - held;
                         lost_to_slope += lost;
                         velocity -= lost;

@@ -10,6 +10,10 @@ use crate::nav::NavGraph;
 /// with it. A region is one level; this only absorbs rounding.
 const LEVEL_TOLERANCE: f32 = 0.01;
 
+/// Metres short of a whole cell's rise a climbable region must stand to be the
+/// far side of a dip ([`SlopeRules::may_enter`]), so rounding makes no lip one.
+const DIP_MARGIN: f32 = 0.001;
+
 /// The navmesh as one character climbs it. A region is refused where the
 /// character has no footing or gains nothing uphill, whichever way a route
 /// would cross it, so none leads down a slope it could not climb back.
@@ -49,17 +53,22 @@ impl<'a> SlopeRules<'a> {
     /// downhill or along the level, never up.
     ///
     /// Floors are read at cell centres, so where a steep face runs straight into
-    /// a gentler rise, the way out of the dip between them reads as uphill. From
-    /// a region with none lower beside it, that way is open. Under the face's
-    /// top edge there is always one lower, and the way over it stays closed.
+    /// a gentler rise, the way out of the dip between them reads as uphill. It
+    /// is open from a region with none lower beside it, and only where it stands
+    /// less than one cell's rise higher. Over the face's top edge the ground
+    /// stands at least that much higher, or, off the grid's axes, there is lower
+    /// ground beside it too.
     pub(in crate::nav) fn may_enter(&self, left: usize, entered: usize) -> bool {
         if !self.refuses(left) {
             return !self.refuses(entered);
         }
-        if self.floor(entered) - self.floor(left) <= LEVEL_TOLERANCE {
+        let rise = self.floor(entered) - self.floor(left);
+        if rise <= LEVEL_TOLERANCE {
             return true;
         }
-        !self.refuses(entered) && !self.has_lower_neighbour(left)
+        let gentle = self.graph.regions[entered].cell.slope_deg.to_radians();
+        let cell_rise = self.graph.cell_size() * gentle.tan();
+        !self.refuses(entered) && rise < cell_rise - DIP_MARGIN && !self.has_lower_neighbour(left)
     }
 
     fn has_lower_neighbour(&self, region: usize) -> bool {

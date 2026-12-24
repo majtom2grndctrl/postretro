@@ -143,9 +143,9 @@ fn floor_carries_on(
     // One skin for the gap a resting body keeps, one for the lift a floor push
     // may have left it at.
     let feet = capsule.half_height + capsule.radius + 2.0 * SKIN_DISTANCE;
-    // On a slope the centre rides higher, and at its foot the body still leans
-    // on a face the centre is already past, so the face is carried on under it.
-    let (stood_on, stood_up_dot) =
+    // On a slope the centre rides higher, and its face is what counts, or the
+    // floor at the slope's foot once the centre is past it.
+    let (leaned_on, stood_up_dot) =
         surface_follow::carrying_slope(collision, capsule, from, step.cos_walkable).map_or(
             (from.y - feet, 1.0),
             |Face { normal, point }| {
@@ -153,6 +153,10 @@ fn floor_carries_on(
                 (point.y - normal.dot(away) / normal.y, normal.y)
             },
         );
+
+    let under = cast_ray_query(collision, from, Vec3::NEG_Y, from.y - leaned_on)
+        .filter(|hit| hit.normal.y >= step.cos_walkable);
+    let stood_on = under.map_or(leaned_on, |hit| from.y - hit.time_of_impact);
 
     let travel = Vec2::new(to.x - from.x, to.z - from.z).length();
     let falls = |up_dot: f32| travel * (1.0 - up_dot * up_dot).max(0.0).sqrt() / up_dot;

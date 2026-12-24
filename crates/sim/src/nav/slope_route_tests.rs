@@ -262,6 +262,38 @@ fn a_body_on_a_refused_face_has_no_way_up_onto_a_gentler_ramp() {
     }
 }
 
+// Regression: over a drop the bake keeps only the row of cells under the lip, so
+// none lower stands beside it, as at the bottom of a dip.
+#[test]
+fn a_body_on_a_steep_eave_has_no_way_up_onto_the_roof() {
+    let flat_zero = slopes(50.0, &[(0.0, 1.0), (2.0, 0.0), (18.0, 0.0), (20.0, -0.1)]);
+    for (deg, slopes) in [(60.0_f32, &flat_zero), (69.0, &SlopeParams::default())] {
+        let mut kept = 0;
+        for run in [0.9_f32, 1.0, 1.1, 1.3] {
+            for heading in HEADINGS_DEG {
+                let label = format!("{deg} degrees, {run} m deep, heading {heading}");
+                let slope = deg.to_radians().tan();
+                let roof = 5.0 + run * slope;
+                let course = SlopeCourse::turned(heading)
+                    .floor([-8.0, 0.0], [-2.0, 2.0], 0.0)
+                    .ramp([0.0, run], [-2.0, 2.0], [5.0, roof])
+                    .floor([run, run + 6.0], [-2.0, 2.0], roof);
+                let graph = course.graph();
+                let on_eave = course.rest([run - 0.1, roof - 0.1 * slope, 0.0], deg);
+                let above = course.rest([run + 4.0, roof, 0.0], 0.0);
+                let from = stuck(on_eave, slopes);
+                // Where the bake keeps none of the eave, the roof is its ground.
+                if !graph.refuses(slopes, graph.region_stood_on(from).unwrap()) {
+                    continue;
+                }
+                kept += 1;
+                assert_eq!(route_from(&graph, from, above), None, "{label}");
+            }
+        }
+        assert!(kept > HEADINGS_DEG.len(), "{deg} degrees: only {kept} kept");
+    }
+}
+
 // Regression: the route ended at the target itself, up the face, and the walker
 // leaned on the foot for good.
 #[test]

@@ -51,6 +51,10 @@ No false Decision premise. Claims that moved, or that the Path leaves out:
 - Measuring row 25 found a square in the parser: a brush resolved on its own recomputed every face plane in the map, so 2,000 volumes took 8 s. Older than this work, and shared by fluids, teleporters and seams. Fixed in `parse/side_polygons.rs`: 0.7 s, same bytes.
 - Review found the shared brush clipper (`collision/polytope.rs`, older than this work) could throw a corner tens of metres past a sloped brush, about 1 in 25 to 1 in 200 of the shapes tried. Until now it only measured volume, to rank overlapping regions; here it builds walls. Fixed, so a region measured wrongly before can now rank differently.
 - Review also found, all fixed with a test that fails without the fix: an item thrown in mid-jump crossed a barrier the player could not, because the drop check gave the body a step it lacks in the air; stairs and sloped tunnels kept a small item in hand; an enemy dodging a mover was sent to stand on a volume; and a thin stub standing against a wall or another volume cut no navmesh link, so routes used a gap too narrow for the body.
+- Left as they are after review:
+  - Over falling ground, or on a ramp, a drop can pass a wall the player cannot step over. Its top is never more than a step (0.55 m) above the player's feet or the ground at its foot, so the player can jump it.
+  - A thin stub leaning into the wall behind it can leave a gap a little too narrow for the body, and a turned wall built in layers can lose a narrow doorway. Both come from the 0.25 m navmesh grid.
+  - The build does not warn of a volume at a `level_seam` arrival or a seamless teleporter.
 - The enemy placement warning (24b) was wired up by two separate calls that no test covered → the level install now takes the volumes as a required handle (`WorldInstallHandles::npc_volumes`), so leaving them out does not compile.
 - Found while testing row 14, and not caused by volumes: `find_path` returns no route round the end of a plain drawn wall, for 62 to 66% (by wall thickness) of 9,000 start and goal pairs on a 12 m floor with one drawn wall at default nav settings. The repair that keeps a path a radius off portal ends gives up where erosion crowds them. `movement--slope-following` already fixes it (`nav/path/rounding.rs`), so nothing here duplicates that; the route tests use pairs today's search can join.
 
@@ -78,37 +82,37 @@ Rows are numbered in the brief's order. Row 24b joined later and keeps the other
 
 No row needs restatement.
 
-| AC | Row | Proof | Status |
-|---|---|---|---|
-| 1 | Whom each kind stops; blank key | compile `blocking_volumes_compile`, sim player and enemy walk | achievable as stated |
-| 2 | Bad `blocks`, no brushes: build fails, named and placed | unit `parse/blocking_volumes`, compile | achievable as stated |
-| 3 | Boundary holds a player in every state, and an enemy | sim, overlap check armed | achievable as stated |
-| 4 | No vault onto a volume | sim, beside `vault_tests` | achievable as stated |
-| 5 | Stands on top; cannot stand up under one | sim | achievable as stated |
-| 6 | Teleport and seam arrival | sim, beside `teleport_arrival_tests`, `seam_arrival_tests` | achievable as stated |
-| 7 | Mover pushes and carries, both kinds | sim, `pin_test_fixtures` rig | achievable as stated |
-| 8 | Downed on top, gets up, walks off | sim. Relies on today's route snap, so the top is at most about 0.75 m wide by arithmetic | achievable as stated |
-| 9 | Dead falls through after settling; never pinned | sim, with and without life states | achievable as stated |
-| 10 | No body ends a tick deeper | overlap check armed in every row above | achievable as stated |
-| 11 | Shots, splash, strike, sight and host check pass | sim per query, plus a source gate | achievable as stated |
-| 12 | Item drops | sim, `touch` drop tests | achievable as stated |
-| 13 | Held enemy drop | sim, fixture enemy, stepped after landing | achievable as stated |
-| 14 | Routes round, unreachable, thin, low and high | unit bake, sim route | achievable as stated |
-| 15 | Lift to landing | unit bake, `mover_links` | achievable as stated |
-| 16 | Own top has no route; drawn floors above keep theirs | unit bake | achievable as stated |
-| 17 | Cold bakes identical; warm equals cold | compile | achievable as stated |
-| 18 | Only the new section and the navmesh change; none = today's bytes | compile, and baseline | achievable as stated |
-| 19 | Sealed only by a volume still leaks | compile | achievable as stated |
-| 20 | Parity by shape and by who is stopped | unit `level_content_digest_*`, compile | achievable as stated |
-| 21 | Client and host agree under latency | sim, `predict_reconcile_harness_*` on `mandated_link` | achievable as stated |
-| 22 | Each wire fault refused and named | unit `level-format`, loader | achievable as stated |
-| 23 | Spawn and arrival warnings | compile, log capture | achievable as stated |
-| 24 | Mover path warning | unit overlap, compile | achievable as stated |
-| 24b | Enemy placed inside a volume | sim, map-placed and spawner, log capture | achievable as stated |
-| 25 | Movement per tick, navmesh bake time, no second shape | ignored timing test, release; `None` meshes asserted | measure and report |
-| 26 | Owner plays the dev map | owner, in-engine | manual |
-| 27 | TrenchBroom and overlay | owner | manual |
-| 28 | Two-machine co-op | owner | manual |
+| AC | Row | Proof | Status | Result |
+|---|---|---|---|---|
+| 1 | Whom each kind stops; blank key | compile `blocking_volumes_compile`, sim player and enemy walk | achievable as stated | pass: `a_player_walks_into_the_volumes_that_name_players_and_through_the_rest`, `a_walking_enemy_is_stopped_by_the_volumes_that_name_it_and_by_no_other`, `blocks_names_whom_a_volume_stops_and_absent_or_blank_stops_both`; on a compiled map, `each_bay_of_the_dev_map_stops_the_bodies_it_names_and_no_shot` |
+| 2 | Bad `blocks`, no brushes: build fails, named and placed | unit `parse/blocking_volumes`, compile | achievable as stated | pass: `a_bad_blocks_value_and_a_volume_without_brushes_fail_the_build_by_name`, and the parser's error tests |
+| 3 | Boundary holds a player in every state, and an enemy | sim, overlap check armed | achievable as stated | pass: `a_boundary_holds_a_player_however_it_arrives`, `a_boundary_holds_an_enemy_however_it_is_moved` |
+| 4 | No vault onto a volume | sim, beside `vault_tests` | achievable as stated | pass: `a_volume_of_vault_height_offers_no_vault_where_a_drawn_block_does`, `a_volume_on_a_drawn_block_refuses_the_vault_onto_it` |
+| 5 | Stands on top; cannot stand up under one | sim | achievable as stated | pass: `a_player_lands_on_a_volumes_flat_top_and_stands_there`, `a_crouched_player_stands_up_only_once_no_volume_hangs_over_them` |
+| 6 | Teleport and seam arrival | sim, beside `teleport_arrival_tests`, `seam_arrival_tests` | achievable as stated | pass: `a_teleport_into_a_volume_…` and `a_seam_arrival_into_a_volume_that_stops_players_is_refused_as_one_into_a_wall_is` |
+| 7 | Mover pushes and carries, both kinds | sim, `pin_test_fixtures` rig | achievable as stated | pass: `a_mover_answers_a_volume_as_a_wall_for_the_bodies_it_stops_and_as_nothing_for_the_rest` |
+| 8 | Downed on top, gets up, walks off | sim. Relies on today's route snap, so the top is at most about 0.75 m wide by arithmetic | achievable as stated | pass: `a_downed_enemy_stays_on_a_volume_and_walks_off_when_it_gets_up`, downed with health left and by the killing hit. The test empties its health directly; it does not fire a shot |
+| 9 | Dead falls through after settling; never pinned | sim, with and without life states | achievable as stated | pass: `an_enemy_killed_for_good_falls_through_from_the_tick_after_its_death_settles`, `a_crusher_pins_a_downed_enemy_against_a_volume_and_never_a_dead_one` |
+| 10 | No body ends a tick deeper | overlap check armed in every row above | achievable as stated | pass: asserted every tick in the tests of rows 3 to 9, and in `a_body_a_yielding_mover_holds_for_ends_no_tick_in_the_volume` |
+| 11 | Shots, splash, strike, sight and host check pass | sim per query, plus a source gate | achievable as stated | pass: a `…through_every_kind_of_volume…` test for each query, each stopped by a drawn box, in sim, ai and netcode; the source gate `code_that_moves_a_body_asks_only_queries_that_name_it` |
+| 12 | Item drops | sim, `touch` drop tests | achievable as stated | pass: `an_item_never_lands_past_what_stops_the_pawn`, `an_item_never_lands_in_a_pit_a_volume_covers`, `an_item_drops_past_what_does_not_stop_the_pawn`, `an_item_dropped_in_mid_jump_…`, and the lift test |
+| 13 | Held enemy drop | sim, fixture enemy, stepped after landing | achievable as stated | pass: `an_enemy_dropped_before_a_volume_that_stops_it_lands_clear_and_stays_out`, `an_enemy_with_no_clear_spot_ahead_stays_in_hand` |
+| 14 | Routes round, unreachable, thin, low and high | unit bake, sim route | achievable as stated | pass: `an_enemy_walks_round_a_volume_across_its_way`, `an_enemy_reports_its_target_unreachable_when_a_volume_closes_the_only_way`, `a_wall_one_unit_thick_closes_the_corridor_wherever_it_stands_on_the_grid`, `only_a_volume_a_body_cannot_walk_under_closes_the_way` |
+| 15 | Lift to landing | unit bake, `mover_links` | achievable as stated | pass: `a_thin_volume_between_a_lift_and_its_landing_breaks_the_link` |
+| 16 | Own top has no route; drawn floors above keep theirs | unit bake | achievable as stated | pass: `a_volumes_own_top_carries_no_route_however_low_…`, `drawn_floors_above_a_volume_keep_the_routes_they_have_without_it` |
+| 17 | Cold bakes identical; warm equals cold | compile | achievable as stated | pass: `cold_builds_agree_and_a_warm_build_after_each_edit_equals_a_cold_one` |
+| 18 | Only the new section and the navmesh change; none = today's bytes | compile, and baseline | achievable as stated | pass: `volumes_change_no_section_but_their_own_and_the_navmesh`; six maps with none match `dc8f0319`'s compiler in every section, by `blocking_volumes_baseline`, an ignored test that needs those PRLs |
+| 19 | Sealed only by a volume still leaks | compile | achievable as stated | pass: `a_room_sealed_only_by_a_volume_leaks` |
+| 20 | Parity by shape and by who is stopped | unit `level_content_digest_*`, compile | achievable as stated | pass: four `level_content_digest_*` tests; on compiled maps, `compiled_maps_match_for_co_op_unless_a_volume_that_stops_players_differs` |
+| 21 | Client and host agree under latency | sim, `predict_reconcile_harness_*` on `mandated_link` | achievable as stated | pass: eight scenarios in `predict_reconcile_harness_blocking_volumes.rs` |
+| 22 | Each wire fault refused and named | unit `level-format`, loader | achievable as stated | pass: `level-format` `blocking_volumes/tests.rs`, one test per fault; `blocking_volumes_malformed_section_fails_the_load_naming_the_fault` |
+| 23 | Spawn and arrival warnings | compile, log capture | achievable as stated | pass: `blocking_volume_warnings/tests.rs`; from a build, `a_build_warns_once_of_each_volume_a_player_starts_in_or_a_mover_crosses` |
+| 24 | Mover path warning | unit overlap, compile | achievable as stated | pass: the mover tests in `blocking_volume_warnings/tests.rs`, and the build test of row 23 |
+| 24b | Enemy placed inside a volume | sim, map-placed and spawner, log capture | achievable as stated | pass: `blocked_placement_tests.rs`; through the level install, `install_reports_a_map_enemy_in_a_volume_and_its_spawners_report_theirs` |
+| 25 | Movement per tick, navmesh bake time, no second shape | ignored timing test, release; `None` meshes asserted | measure and report | measured, 2,000 volumes against none: player 6.3 against 5.4 µs a tick, 32 enemies 0.33 against 0.23 ms, navmesh bake 7.9 to 12.2 against 0.8 to 0.9 s. The same walls drawn: 5.3 µs, 0.28 ms, 11.6 to 12.9 s. No volumes, no second shape: `a_level_without_volumes_for_a_kind_builds_no_shape_for_it`. No target was set |
+| 26 | Owner plays the dev map | owner, in-engine | manual | outstanding: owner. The dev map's README has the walkthrough |
+| 27 | TrenchBroom and overlay | owner | manual | outstanding: owner. The overlay is Alt+Shift+B in a `dev-tools` build |
+| 28 | Two-machine co-op | owner | manual | outstanding: owner. The dev map's README has the commands |
 
 ## Tasks
 

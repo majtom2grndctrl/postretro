@@ -121,6 +121,46 @@ fn a_wall_skewed_across_a_face_turns_no_run_uphill() {
     }
 }
 
+// A parapet along a roof's edge: across a slope nothing is lost, so a wall that
+// hardly climbs costs hardly anything.
+#[test]
+fn a_nearly_level_wall_across_a_face_does_not_brake_a_run_along_it() {
+    let desc = runner();
+    for deg in [55.0_f32, 60.0, 65.0, 69.0] {
+        let slope = deg.to_radians().tan();
+        for off_level in [0.0_f32, 1.0, 1.9] {
+            for press in [5.0_f32, 20.0] {
+                for yaw in HEADINGS_DEG {
+                    let label = format!(
+                        "{deg} degrees, wall {off_level} off level, pressed {press}, heading {yaw}"
+                    );
+                    let (sin, cos) = off_level.to_radians().sin_cos();
+                    let along = Vec2::new(sin, cos) * 60.0;
+                    let world = Geometry::default()
+                        .slope((-60.0, 60.0), (-60.0 * slope, 60.0 * slope))
+                        .wall(-along, along, (-200.0, 200.0), Vec3::new(cos, 0.0, -sin))
+                        .turned(yaw.to_radians())
+                        .build();
+                    let turn = Quat::from_rotation_y(yaw.to_radians());
+                    let rest = rest_over(&desc, deg, 0.5 * slope);
+                    let start = turn * Vec3::X * 0.5 + Vec3::Y * rest;
+                    let (sin, cos) = press.to_radians().sin_cos();
+                    let dir = turn * Vec3::new(-sin, 0.0, cos);
+                    let (mut component, mut position) = standing(&desc, &world, start);
+                    let mut from = position;
+                    for _ in 0..90 {
+                        from = position;
+                        position =
+                            step_clear(&mut component, &world, &push(dir, true), from, &label);
+                    }
+                    let held = speed(from, position);
+                    assert!(held > 0.85 * desc.ground.speed.run, "{label}: {held} m/s");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn a_dash_over_a_curb_or_a_crest_stays_on_the_ground() {
     let mut desc = runner();
@@ -162,36 +202,50 @@ fn a_dash_over_a_curb_or_a_crest_stays_on_the_ground() {
 }
 
 /// The dev player's course bevels: `rise` tall, at `deg`.
-fn slab_with_bevel(deg: f32, rise: f32) -> CollisionWorld {
+/// The slab beyond and the ground before it tilt up by `tilt` too.
+fn slab_with_bevel(deg: f32, rise: f32, tilt: f32) -> CollisionWorld {
     let run = rise / deg.to_radians().tan();
+    let away = 60.0 * tilt.to_radians().tan();
     Geometry::default()
-        .floor((-60.0, 0.0), 0.0)
+        .slope((-60.0, 0.0), (-away, 0.0))
         .slope((0.0, run), (0.0, rise))
-        .floor((run, 60.0), rise)
+        .slope((run, run + 60.0), (rise, rise + away))
         .build()
 }
 
 #[test]
-fn a_jump_off_a_curbs_bevel_launches_as_off_flat_ground() {
+fn a_jump_off_a_curbs_bevel_launches_as_off_the_ground_round_it() {
     let desc = runner();
-    for (deg, rise) in [(60.0, 0.49), (45.0, 0.3), (45.0, 0.05), (30.0, 0.4)] {
-        let world = slab_with_bevel(deg, rise);
-        for jump_tick in 0..40 {
-            let label = format!("{deg} degrees, {rise} m, jump at tick {jump_tick}");
-            let start = Vec3::new(-3.0, rest_over(&desc, 0.0, 0.0), 0.0);
-            let (mut component, mut position) = standing(&desc, &world, start);
-            for tick in 0..=jump_tick {
-                let input = MovementInput {
-                    jump_pressed: tick == jump_tick,
-                    ..push(Vec3::X, true)
-                };
-                position = step_clear(&mut component, &world, &input, position, &label);
+    let curbs = [
+        (60.0, 0.49),
+        (60.0, 0.4),
+        (45.0, 0.3),
+        (45.0, 0.05),
+        (30.0, 0.4),
+    ];
+    for (deg, rise) in curbs {
+        for tilt in [0.0_f32, 2.0] {
+            let world = slab_with_bevel(deg, rise, tilt);
+            // The tilted ground is itself taller than a step.
+            let climb = desc.ground.speed.run * tilt.to_radians().tan();
+            for jump_tick in 0..40 {
+                let label = format!("{deg} degrees, {rise} m, tilt {tilt}, tick {jump_tick}");
+                let below = -3.0 * tilt.to_radians().tan();
+                let start = Vec3::new(-3.0, rest_over(&desc, tilt, below), 0.0);
+                let (mut component, mut position) = standing(&desc, &world, start);
+                for tick in 0..=jump_tick {
+                    let input = MovementInput {
+                        jump_pressed: tick == jump_tick,
+                        ..push(Vec3::X, true)
+                    };
+                    position = step_clear(&mut component, &world, &input, position, &label);
+                }
+                let launched = component.velocity.y;
+                assert!(
+                    launched <= desc.air.jump_velocity + climb + 0.01,
+                    "{label}: launched at {launched}"
+                );
             }
-            assert!(
-                component.velocity.y <= desc.air.jump_velocity,
-                "{label}: launched at {}",
-                component.velocity.y
-            );
         }
     }
 }

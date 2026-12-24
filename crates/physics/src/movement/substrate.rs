@@ -467,7 +467,7 @@ pub(super) fn integrate_collision(
     // `velocity.y <= 1e-3` rather than `<= 0`: the slide loop's per-iteration
     // velocity projection can leave a sub-millimetre positive y from
     // floating-point round-off even when the player is plainly grounded.
-    if (previous_ground.is_grounded() || floor_push_fired || hit_floor_this_tick)
+    if (previous_ground.is_grounded() || floor_push_fired || keeps_to_floor && hit_floor_this_tick)
         && component.velocity.y <= 1.0e-3
         && let Some((snapped, floor)) =
             swept::snap_to_floor(collision, body, current_pos, step, current_pos.y - start_y)

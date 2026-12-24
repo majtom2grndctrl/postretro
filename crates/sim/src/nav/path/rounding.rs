@@ -41,7 +41,7 @@ const ORDER_SLACK: f32 = 4.0;
 ///
 /// Each point the path cuts closest to an endpoint moves straight away from it,
 /// which carries the path along a row of overlapping disks instead of round
-/// each. A path that this carries past a wall, out of the corridor, is not taken.
+/// each. A path that this carries past a wall at a portal's end is not taken.
 /// Every turn is mandatory.
 pub(super) fn round_corners(
     graph: &NavGraph,

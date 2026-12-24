@@ -10,10 +10,6 @@ use crate::nav::NavGraph;
 /// with it. A region is one level; this only absorbs rounding.
 const LEVEL_TOLERANCE: f32 = 0.01;
 
-/// Metres short of a whole cell's rise a climbable region must stand to be the
-/// far side of a dip ([`SlopeRules::may_enter`]), so rounding makes no lip one.
-const DIP_MARGIN: f32 = 0.001;
-
 /// The navmesh as one character climbs it. A region is refused where the
 /// character has no footing or gains nothing uphill, whichever way a route
 /// would cross it, so none leads down a slope it could not climb back.
@@ -53,21 +49,26 @@ impl<'a> SlopeRules<'a> {
     /// downhill or along the level, never up.
     ///
     /// Floors are read at cell centres, so where a steep face runs straight into
-    /// a gentler rise, the way out of the dip between them reads as uphill. It
-    /// stands less than one cell's rise higher there. Over the face's top edge
-    /// it stands at least that much higher, and stays closed.
+    /// a gentler rise, the way out of the dip between them reads as uphill. From
+    /// a region with none lower beside it, that way is open. Under the face's
+    /// top edge there is always one lower, and the way over it stays closed.
     pub(in crate::nav) fn may_enter(&self, left: usize, entered: usize) -> bool {
         if !self.refuses(left) {
             return !self.refuses(entered);
         }
-        let rise = self.floor(entered) - self.floor(left);
-        if rise <= LEVEL_TOLERANCE {
+        if self.floor(entered) - self.floor(left) <= LEVEL_TOLERANCE {
             return true;
         }
-        let steepness = |region: usize| self.graph.regions[region].cell.slope_deg;
-        let gentler = steepness(entered) < steepness(left) && !self.refuses(entered);
-        let cell_rise = self.graph.cell_size() * steepness(entered).to_radians().tan();
-        gentler && rise < cell_rise - DIP_MARGIN
+        !self.refuses(entered) && !self.has_lower_neighbour(left)
+    }
+
+    fn has_lower_neighbour(&self, region: usize) -> bool {
+        let portals = self.graph.region_portal_indices(region);
+        portals.iter().any(|&portal| {
+            let portal = &self.graph.portals()[portal];
+            let other = portal.region_a + portal.region_b - region as u32;
+            self.floor(region) - self.floor(other as usize) > LEVEL_TOLERANCE
+        })
     }
 
     /// Whether a route may step from `left` onto a mover whose edge there

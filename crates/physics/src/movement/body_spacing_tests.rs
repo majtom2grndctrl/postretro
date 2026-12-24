@@ -525,6 +525,29 @@ fn a_shove_carries_an_npc_down_a_steep_slope_it_can_stand_on() {
     }
 }
 
+// The body rides high over a steep face, so the level floor at its foot is far
+// below its centre without being a drop.
+#[test]
+fn a_shove_carries_an_npc_off_the_foot_of_a_steep_ramp() {
+    for deg in [62.0_f32, 65.0, 69.0] {
+        let slope = deg.to_radians().tan();
+        let world = Geometry::default()
+            .slope((-20.0, 0.0), (20.0 * slope, 0.0))
+            .floor((0.0, 50.0), 0.0)
+            .build();
+        let rest = 0.55 + (0.35 + SKIN_DISTANCE) / deg.to_radians().cos();
+        for ticks in [1, 4] {
+            let start = Vec3::new(-0.3, 0.3 * slope + rest, 0.0);
+            let collision = CombinedCollisionWorld::static_only(&world);
+            let down = shoved_npc(&collision, start, Vec3::X, ticks, 90).position;
+            assert!(
+                down.x > 0.5,
+                "{deg} degrees, {ticks}-tick steps: held at {down:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_shove_carries_a_body_down_a_step_it_could_walk_down() {
     let world = Geometry::default()

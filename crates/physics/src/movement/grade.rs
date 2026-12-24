@@ -18,6 +18,10 @@ const PROBE_BAND: f32 = 0.05;
 /// How far past a facet's end the next is looked for, as height along it.
 const NEXT_FACET: f32 = 0.02;
 
+/// A wall that rises less than this along its length, 2 degrees, runs level: the
+/// body goes along it as it would across the open face.
+const LEVEL_WALL_RISE: f32 = 0.035;
+
 /// Facets counted each way before a broken face's height is settled.
 const MAX_FACETS: u32 = 6;
 
@@ -60,7 +64,9 @@ impl Slope {
         let tall = grade.is_some()
             || jumping
                 && is_taller_than(collision, face, step_height + TALLER_MARGIN, |deg| {
-                    deg > 0.0
+                    // The launch is the bevel's, so a slab tilted a little
+                    // beyond it adds nothing to its height.
+                    deg > 0.5 * slope_deg(face.normal.y)
                 });
         Self {
             grade,
@@ -130,16 +136,19 @@ impl Grade {
     }
 
     /// What a wall leaves of `velocity` when it turns it to `turned`. The climb
-    /// a wall adds is climb like any other, and keeps this face's share. The body
-    /// slows along the wall, since losing the uphill part alone would press it in.
+    /// a wall adds is climb like any other: no more than this face would let the
+    /// body gain by heading straight up at that speed. The body slows along the
+    /// wall, since losing the uphill part alone would press it in.
     pub(super) fn held_past_wall(&self, velocity: Vec3, turned: Vec3) -> Vec3 {
-        let had = velocity.dot(self.uphill).max(0.0);
         let climb = turned.dot(self.uphill);
-        if climb <= had {
+        let level = LEVEL_WALL_RISE * turned.length();
+        let most = velocity
+            .dot(self.uphill)
+            .max(velocity.length() * self.scale);
+        if climb <= most.max(level) {
             return turned;
         }
-        let held = had + (climb - had) * self.scale.max(0.0);
-        turned * (held / climb)
+        turned * (most.max(0.0) / climb)
     }
 }
 

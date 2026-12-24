@@ -204,42 +204,61 @@ fn a_body_in_a_dip_under_a_refused_face_leaves_by_the_gentle_side() {
     let flat_zero = slopes(50.0, &[(0.0, 1.0), (2.0, 0.0), (18.0, 0.0), (20.0, -0.1)]);
     let run = LEDGE / steep.to_radians().tan();
     let rise = 2.0;
-    // The face's lowest cell has its centre this far short of the dip.
+    // The face's lowest cell has its centre this far short of the dip on a grid
+    // the course lines up with.
     for short in [0.01, 0.03, 0.1, 0.2] {
-        let dip = 5.625 + short;
-        let far = dip + rise / gentle.to_radians().tan();
-        let course = SlopeCourse::turned(0.0)
-            .floor([0.0, dip - run], [-2.0, 2.0], LEDGE)
-            .ramp([dip - run, dip], [-2.0, 2.0], [LEDGE, 0.0])
-            .ramp([dip, far], [-2.0, 2.0], [0.0, rise])
-            .floor([far, far + 4.0], [-2.0, 2.0], rise);
-        let graph = course.graph();
-        let on_face = course.rest([dip - 0.8, 0.8 * steep.to_radians().tan(), 0.0], steep);
-        let beyond = course.rest([far + 2.0, rise, 0.0], 0.0);
-        let ledge = course.rest([1.5, LEDGE, 0.0], 0.0);
-        let from = stuck(on_face, &flat_zero);
-        assert!(route_from(&graph, from, beyond).is_some(), "{short}");
-        assert_eq!(route_from(&graph, from, ledge), None, "{short}");
+        for heading in HEADINGS_DEG {
+            let label = format!("{short}, heading {heading}");
+            let dip = 5.625 + short;
+            let far = dip + rise / gentle.to_radians().tan();
+            let course = SlopeCourse::turned(heading)
+                .floor([0.0, dip - run], [-2.0, 2.0], LEDGE)
+                .ramp([dip - run, dip], [-2.0, 2.0], [LEDGE, 0.0])
+                .ramp([dip, far], [-2.0, 2.0], [0.0, rise])
+                .floor([far, far + 4.0], [-2.0, 2.0], rise);
+            let graph = course.graph();
+            let on_face = course.rest([dip - 0.8, 0.8 * steep.to_radians().tan(), 0.0], steep);
+            let beyond = course.rest([far + 2.0, rise, 0.0], 0.0);
+            let ledge = course.rest([1.5, LEDGE, 0.0], 0.0);
+            let from = stuck(on_face, &flat_zero);
+            assert!(route_from(&graph, from, beyond).is_some(), "{label}");
+            assert_eq!(route_from(&graph, from, ledge), None, "{label}");
+        }
     }
 }
 
-// The way over a face's top edge is still up, however gentle the ground there.
+// The way over a face's top edge is still up, however gentle the ground there,
+// and however little higher the cell beside it stands on a ramp off the grid.
 #[test]
 fn a_body_on_a_refused_face_has_no_way_up_onto_a_gentler_ramp() {
-    let (steep, gentle) = (60.0_f32, 20.0_f32);
     let flat_zero = slopes(50.0, &[(0.0, 1.0), (2.0, 0.0), (18.0, 0.0), (20.0, -0.1)]);
-    for lip in [1.0_f32, 1.05, 1.125, 1.2] {
-        let height = lip * steep.to_radians().tan();
-        let top = height + 4.0 * gentle.to_radians().tan();
-        let course = SlopeCourse::turned(0.0)
-            .floor([-8.0, 0.0], [-2.0, 2.0], 0.0)
-            .ramp([0.0, lip], [-2.0, 2.0], [0.0, height])
-            .ramp([lip, lip + 4.0], [-2.0, 2.0], [height, top])
-            .floor([lip + 4.0, lip + 8.0], [-2.0, 2.0], top);
-        let graph = course.graph();
-        let from = stuck(course.on_ramp(0.5 * lip, 0.0, steep), &flat_zero);
-        let above = course.rest([lip + 6.0, top, 0.0], 0.0);
-        assert_eq!(route_from(&graph, from, above), None, "lip at {lip}");
+    let faces = [
+        (60.0_f32, 20.0_f32, &flat_zero),
+        (60.0, 45.0, &flat_zero),
+        (69.0, 50.0, &SlopeParams::default()),
+    ];
+    for (steep, gentle, slopes) in faces {
+        for lip in [1.0_f32, 1.05, 1.125, 1.2] {
+            for heading in [0.0, 5.0, 10.0, 27.0, 45.0] {
+                let height = lip * steep.to_radians().tan();
+                let top = height + 4.0 * gentle.to_radians().tan();
+                let course = SlopeCourse::turned(heading)
+                    .floor([-8.0, 0.0], [-2.0, 2.0], 0.0)
+                    .ramp([0.0, lip], [-2.0, 2.0], [0.0, height])
+                    .ramp([lip, lip + 4.0], [-2.0, 2.0], [height, top])
+                    .floor([lip + 4.0, lip + 8.0], [-2.0, 2.0], top);
+                let graph = course.graph();
+                let above = course.rest([lip + 6.0, top, 0.0], 0.0);
+                for along in [0.5 * lip, lip - 0.15] {
+                    let from = stuck(course.on_ramp(along, 0.0, steep), slopes);
+                    assert_eq!(
+                        route_from(&graph, from, above),
+                        None,
+                        "{steep} into {gentle} degrees, lip at {lip}, heading {heading}, from {along}"
+                    );
+                }
+            }
+        }
     }
 }
 

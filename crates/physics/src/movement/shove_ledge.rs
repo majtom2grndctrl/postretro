@@ -8,6 +8,7 @@ use glam::{Quat, Vec2, Vec3};
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::{CollisionCapsule, SKIN_DISTANCE};
 use crate::movement::substrate::cast_ray_query;
+use crate::movement::surface_follow::{self, Face};
 use crate::movement::swept::StepParams;
 
 /// Turns tried on each side of a refused shove, evenly up to a right angle.
@@ -128,9 +129,10 @@ fn part_along_edge(
     }
 }
 
-/// Whether a capsule moved from `from` to `to` has walkable floor within a step
-/// below its feet there. Judged under its centre: a body resting on its rim,
-/// centre past the edge, is one gravity then works off.
+/// Whether a capsule moved from `from` to `to` has walkable floor there no more
+/// than a step below the floor it stood on, or than a slope between them falls
+/// away. Judged under its centre: a body resting on its rim, centre past the
+/// edge, is one gravity then works off.
 fn floor_carries_on(
     collision: &CombinedCollisionWorld<'_>,
     capsule: CollisionCapsule,
@@ -140,20 +142,27 @@ fn floor_carries_on(
 ) -> bool {
     // One skin for the gap a resting body keeps, one for the lift a floor push
     // may have left it at.
-    let gap = 2.0 * SKIN_DISTANCE;
-    // Over a floor sloped as `up_dot` says, the centre rides this much higher
-    // than on a flat one, and the floor falls away this much on the way.
+    let feet = capsule.half_height + capsule.radius + 2.0 * SKIN_DISTANCE;
+    // On a slope the centre rides higher, and at its foot the body still leans
+    // on a face the centre is already past, so the face is carried on under it.
+    let (stood_on, stood_up_dot) =
+        surface_follow::carrying_slope(collision, capsule, from, step.cos_walkable).map_or(
+            (from.y - feet, 1.0),
+            |Face { normal, point }| {
+                let away = (from - point).with_y(0.0);
+                (point.y - normal.dot(away) / normal.y, normal.y)
+            },
+        );
+
     let travel = Vec2::new(to.x - from.x, to.z - from.z).length();
-    let slope_drop = |up_dot: f32| {
-        let tangent = (1.0 - up_dot * up_dot).max(0.0).sqrt() / up_dot;
-        (capsule.radius + gap) * (1.0 / up_dot - 1.0) + travel * tangent
-    };
-    let feet = capsule.half_height + capsule.radius + gap;
-    let deepest = step.step_height.max(slope_drop(step.cos_walkable));
-    cast_ray_query(collision, to, Vec3::NEG_Y, feet + deepest).is_some_and(|hit| {
-        // Allowed by the floor that is there, not by the steepest a body could
+    let falls = |up_dot: f32| travel * (1.0 - up_dot * up_dot).max(0.0).sqrt() / up_dot;
+    let deepest = step.step_height.max(falls(step.cos_walkable)) + SKIN_DISTANCE;
+    let reach = to.y - stood_on + deepest;
+    cast_ray_query(collision, to, Vec3::NEG_Y, reach).is_some_and(|hit| {
+        // Allowed by the floors that are there, not by the steepest a body could
         // stand on: a level ledge below is a drop.
-        hit.normal.y >= step.cos_walkable
-            && hit.time_of_impact - feet <= step.step_height.max(slope_drop(hit.normal.y))
+        let drop = stood_on - (to.y - hit.time_of_impact);
+        let slope = falls(hit.normal.y.min(stood_up_dot));
+        hit.normal.y >= step.cos_walkable && drop <= step.step_height.max(slope) + SKIN_DISTANCE
     })
 }

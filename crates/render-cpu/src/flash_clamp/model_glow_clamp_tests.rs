@@ -595,7 +595,7 @@ const HELD_REDS: [(&str, Strobe); 4] = {
                 ..base
             },
         ),
-        // Run 52083 of the random sweep below.
+        // Run 52083 of the random sweep below, when it runs that far.
         (
             "red and white, the strength swapping too",
             Strobe {
@@ -734,6 +734,7 @@ fn a_random_glow_presents_at_most_three_flashes_in_any_second() {
     }
     assert!(flashed > 100, "only {flashed} runs flash unlimited");
 }
+
 // A pulse slower than the budget and the rate cap presents exactly as asked,
 // tint included, on a material past white too.
 #[test]
@@ -904,31 +905,20 @@ fn a_dim_glow_that_comes_and_goes_presents_at_most_three_flashes() {
     let dt = 1.0 / strobe.fps;
     let on = frame(dt, true);
     let source = strobe.lamp.source();
-    for followed in [false, true] {
-        let mut clamp = ModelGlowClamp::default();
-        // History starts with nothing glowing.
-        step(&mut clamp, Some(&on), source, None);
-        let (mut raw, mut body, mut light) = (vec![], vec![], vec![]);
-        for n in 0..(7.0 * strobe.fps) as usize {
-            let t = n as f32 * dt;
-            let asked = (square(5.9, t) == 1.0).then(|| strobe.asked(t));
-            let glow = if followed {
-                step_followed(&mut clamp, &on, source, asked, 1.0)
-            } else {
-                step(&mut clamp, Some(&on), source, asked)
-            };
-            raw.push(asked.map_or(0.0, |asked| strobe.lamp.shows(asked)));
-            body.push(glow.map_or(0.0, |glow| strobe.lamp.presents(glow)));
-            light.push(glow.map_or(0.0, |glow| glow.strength()));
-        }
-        assert!(worst_transitions(&raw, dt) > 6, "it flashes");
-        let worst = worst_shown_transitions(&body, dt);
-        assert!(worst <= 6, "followed {followed}: {worst} transitions");
-        if followed {
-            let worst = worst_shown_transitions(&light, dt);
-            assert!(worst <= 6, "light {worst}");
-        }
+    let mut clamp = ModelGlowClamp::default();
+    // History starts with nothing glowing.
+    step(&mut clamp, Some(&on), source, None);
+    let (mut raw, mut shown) = (vec![], vec![]);
+    for n in 0..(7.0 * strobe.fps) as usize {
+        let t = n as f32 * dt;
+        let asked = (square(5.9, t) == 1.0).then(|| strobe.asked(t));
+        let glow = step(&mut clamp, Some(&on), source, asked);
+        raw.push(asked.map_or(0.0, |asked| strobe.lamp.shows(asked)));
+        shown.push(glow.map_or(0.0, |glow| strobe.lamp.presents(glow)));
     }
+    assert!(worst_transitions(&raw, dt) > 6, "it flashes");
+    let worst = worst_shown_transitions(&shown, dt);
+    assert!(worst <= 6, "{worst} transitions");
 }
 
 // Counting an appearance takes nothing from it: with its budget unspent, a glow

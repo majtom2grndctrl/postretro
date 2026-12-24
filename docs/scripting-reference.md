@@ -2625,6 +2625,8 @@ its swing.
 
 - A slow pulse passes exactly as written. Start at a period of one second or
   more, and longer on a material with a high `emissive`.
+- Appearing counts as a flash. A red or orange pulse on a bright material can
+  look duller for about its first second, then plays as written.
 - `glow.flicker` dips several times in each run. On a bright material, a swing
   from 0 to 1 at `rate` 1 already moves faster than the flash limiter allows, and
   the instant jump where the pattern restarts can be softened at any `rate`.

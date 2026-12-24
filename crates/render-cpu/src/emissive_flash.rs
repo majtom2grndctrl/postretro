@@ -204,8 +204,8 @@ impl EmissiveFlashSource {
     /// unrecorded, a red tint alternating with a white one would strobe.
     ///
     /// The strength is judged in the colour asked, `asked_rgb`: in the colour
-    /// shown the red would read as gone, and its hold would end. The red itself
-    /// is recorded as it shows ([`ValueClamp::keep_red_hold`]).
+    /// shown the red would read as gone, and its hold would end. The red stays
+    /// at its held level ([`ValueClamp::keep_red_hold`]).
     fn record_shown(
         self,
         clamp: &mut ValueClamp,

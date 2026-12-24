@@ -1,6 +1,6 @@
 # E22--group-scoped-names
 
-Brief · resumable · Epic 22 · reads: `context/lib/scripting.md` §2 (Reaction composition), §12 (Entity addressing) · `context/lib/build_pipeline.md` §Source-format neutrality, §Edit verbs, §Custom FGD, §PRL section IDs, §Navigation bake · `context/lib/entity_model.md` §Components · `context/lib/networking.md` §Level identity · `context/plans/done/E22--group-recognition/`, `context/plans/done/E22--assembly-carried-members/` · research: `research.md` · read at dc8f0319
+Brief · resumable · Epic 22 · reads: `context/lib/scripting.md` §2 (Reaction composition), §12 (Entity addressing) · `context/lib/build_pipeline.md` §Source-format neutrality, §Edit verbs, §Custom FGD, §Map groups, §PRL section IDs, §Navigation bake · `context/lib/entity_model.md` §Components · `context/lib/networking.md` §Level identity · `context/plans/done/E22--group-recognition/`, `context/plans/done/E22--assembly-carried-members/` · research: `research.md` · read at dc8f0319
 
 **Sequence:** before phase 4 (prefabs) of `E26--map-cli-authoring`, which waits for it (owner, 2026-12-24). No order against its phases 1 to 3.
 
@@ -174,7 +174,7 @@ export function setupLevel() {
 - `see-through-surfaces` also plans a new `KinematicGeometry` version and the end of the old readers. Whichever lands second takes the next number.
 - FGD: a `choices` key with no default, as `always_active`. The help text on `kinematic_waypoint` `name` and `teleport_destination` `name` says map-unique or implies it.
 - Docs: a part on copying a group in `docs/level_design.md`; `docs/map-agent-guide.md` §References; `getMapGroups` in `docs/scripting-reference.md`, where "groups" already means `npcs()` and `players()`: say "map group" throughout. The same place says to put a map light beside a lit prop, and to bind a shared reaction that waits straight to each copy's trigger.
-- At promotion: the neutrality table row, `scripting.md` §2 (Reaction composition) and §12 (Members), and the Epic 22 hub, whose runtime-addressable spec keeps only the commands on a whole group.
+- The decisions are in `context/lib/`, marked as not built. Landing takes the marks off and states what shipped.
 
 ## Open questions
 - Which crate holds the shared lookup, so the map tool runs the compiler's rule and not a copy of it — **delegated**
@@ -204,7 +204,7 @@ Little-endian. Strings are a `u32` byte length then UTF-8. Lists are a `u32` cou
 - Refused: another value; 1 with a blank `target_tag`.
 - 1 on a trigger the assembly section does not list fails the load.
 
-**Assemblies, new section, next free id, version 1.** It records an entity that is in a group and that some `getMapEntities` kind answers, and is written when there is one; absent means there is none.
+**Assemblies, new section, id 67, version 1.** It records an entity that is in a group and that some `getMapEntities` kind answers, and is written when there is one; absent means there is none.
 - `u16` version.
 - The tree: a list of groups, each a name string, then a `u32` parent index, `0xFFFFFFFF` for none. A group with no name has an empty string. Groups are in map order, but a parent comes before its children. A group with no recorded entity in it, at any depth, is left out.
 - The members: a list of `u8` table, `u32` record position in that table, `u32` assembly index. Tables: 0 AlphaLights (id 18), 1 MapEntity (id 29), 2 FogVolumes (id 30), 3 KinematicGeometry movers (id 43), 4 TriggerVolumes (id 44), 5 Emissive volumes (id 60). From MapEntity come spawners, traps, attack pools, emitters, and the companions of teleporters, seams and ghost links; props, enemies and player starts are not recorded.

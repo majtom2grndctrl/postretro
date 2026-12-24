@@ -18,7 +18,7 @@ use std::ops::Range;
 use scripted_run::actors::{
     ACTOR_X, ARMED_GHOSTS, FUSE_ARM, FUSE_GHOST, PADDLE_PIVOT_Z, RAMPED_GHOSTS,
 };
-use scripted_run::approach::{FACING_GLOW, FUSE_GLOW, GLOW};
+use scripted_run::approach::{AWAY_FROM_GLOW, FACING_GLOW, FUSE_GLOW, GLOW};
 use scripted_run::effects::{FUSE_LATER, GLOW_LATER, PANELS, SLIDER};
 use scripted_run::{
     Camera, Captured, FixtureMod, Frame, Mode, Run, assert_same_pngs, component, room_y,
@@ -81,9 +81,9 @@ fn emissive_clamp_steps_once_per_tick() {
     assert_same_pngs(&sparse, &dense, "the run also captured between");
 }
 
-/// How many frames the renderer drew from the last view of `run`, each time it
-/// turned to it but the last. The log names the frame a view changed on.
-fn frames_from_last_view(run: &Captured) -> Vec<u64> {
+/// How many frames the renderer drew from `run`'s last view, the first time it
+/// turned to it. The log names the frame a view changed on.
+fn frames_from_last_view(run: &Captured) -> u64 {
     let changes: Vec<(u64, &str)> = run
         .stderr
         .lines()
@@ -96,11 +96,9 @@ fn frames_from_last_view(run: &Captured) -> Vec<u64> {
         })
         .collect();
     let (_, last) = changes.last().expect("the renderer logs its views");
-    changes
-        .windows(2)
-        .filter(|pair| pair[0].1 == *last)
-        .map(|pair| pair[1].0 - pair[0].0)
-        .collect()
+    let first = changes.windows(2).find(|pair| pair[0].1 == *last);
+    let first = first.expect("the run came back to its last view");
+    first[1].0 - first[0].0
 }
 
 #[test]
@@ -111,45 +109,42 @@ fn emissive_clamp_ignores_preload_frames() {
     /// Of full strength: a seventh of one tick's step.
     const SLACK: f32 = 0.01;
     let fixture = FixtureMod::bake("scripted-run-approach");
-    // A settled run keeps what each view loaded, where an isolated one starts
-    // empty each time. The player waits at the start, whose view never loads
-    // this room, so only an earlier capture of it can.
-    let run = |ticks: &[u32]| {
+    // An isolated capture starts with nothing loaded, so its preload draws. A
+    // settled one draws none here: the player's view has loaded this small
+    // level's indirect light by then, the one thing a preload draws to land.
+    let run = |mode| {
         Run::new(LATER)
-            .mode(Mode::Settled)
+            .mode(mode)
             .env("RUST_LOG", "postretro_renderer=debug")
             .shots(&[(K, FUSE_GLOW)])
-            .frames(ticks.iter().map(|&tick| Frame::new(tick, FACING_GLOW)))
+            .frames([
+                Frame::new(K + 1, FACING_GLOW),
+                Frame::new(K + 2, AWAY_FROM_GLOW),
+                Frame::new(LATER, FACING_GLOW),
+            ])
     };
-    let Some(cold) = fixture.capture(&run(&[K + 1, LATER])) else {
+    let Some(isolated) = fixture.capture(&run(Mode::Isolated)) else {
         return;
     };
-    let warm = fixture
-        .capture(&run(&[K, K + 1, LATER]))
+    let settled = fixture
+        .capture(&run(Mode::Settled))
         .expect("the first run's adapter");
 
-    let [cold_frames] = frames_from_last_view(&cold)[..] else {
-        panic!("one capture came before the last");
-    };
-    let [_, warm_frames] = frames_from_last_view(&warm)[..] else {
-        panic!("two captures came before the last");
-    };
-    assert_eq!(warm_frames, 1, "the capture at tick k loaded the view");
-    assert!(
-        cold_frames > warm_frames,
-        "the first capture of the view needed no preload: {cold_frames} frames"
-    );
+    let preloaded = frames_from_last_view(&isolated);
+    assert!(preloaded > 1, "the isolated capture's preload drew nothing");
+    let ready = frames_from_last_view(&settled);
+    assert_eq!(ready, 1, "the settled capture drew its preload too");
 
-    let [cold, warm] = [&cold, &warm].map(|run| {
+    let [isolated, settled] = [&isolated, &settled].map(|run| {
         let light = |tick| run.at(tick, FACING_GLOW).light_at(GLOW)[0];
         let full = light(LATER);
         assert!(full > 0.95, "full strength by {LATER}: {full}");
         light(K + 1) / full
     });
-    assert_within("k+1, 1 step", cold, 0.04..0.10);
+    assert_within("k+1, 1 step", isolated, 0.04..0.10);
     assert!(
-        (cold - warm).abs() < SLACK,
-        "{cold_frames} frames show {cold} of full, and {warm_frames} show {warm}"
+        (isolated - settled).abs() < SLACK,
+        "{preloaded} frames show {isolated} of full, and {ready} shows {settled}"
     );
 }
 

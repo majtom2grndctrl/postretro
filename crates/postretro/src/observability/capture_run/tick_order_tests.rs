@@ -365,6 +365,8 @@ fn player_app() -> (App, EntityId) {
         vec![[0, 2, 1], [0, 3, 2]],
     );
     let scripting = &app.session.as_ref().expect("a session").scripting;
+    // A level load sets it; until one does it is NaN.
+    scripting.script_ctx.gravity.set(-15.24);
     let mut registry = scripting.script_ctx.registry.borrow_mut();
     let pawn = registry.spawn(Transform {
         position: Vec3::new(0.0, 1.3, 0.0),

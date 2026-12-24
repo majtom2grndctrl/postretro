@@ -85,8 +85,10 @@ pub(crate) mod approach {
     /// Killing it takes the entered room's glow panel from dark to full.
     pub(crate) const FUSE_GLOW: MapPoint = [60.0, 176.0, 20.0];
     pub(crate) const GLOW: MapPoint = [2288.0, 232.0, 56.0];
-    /// Faces the glow panel, in a room whose SH the start does not stream in.
+    /// Faces the glow panel, across its room.
     pub(crate) const FACING_GLOW: Camera = Camera::new([2096.0, 232.0, 56.0], 0.0);
+    /// Down the first leg, from the start.
+    pub(crate) const AWAY_FROM_GLOW: Camera = Camera::new([48.0, 64.0, 56.0], 0.0);
 }
 
 /// The rooms of `scripted-run-actors` and what a scripted shot reaches there.

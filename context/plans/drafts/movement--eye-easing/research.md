@@ -57,6 +57,7 @@ A single step settled within 12 ticks. Upward runs on narrow treads need slope-f
 
 - Host and offline shots start from the tick eye; a connected client's start from the presented eye, which is built from the same height. The host rebuilds a client's projectile from its own tick eye and yaw and pitch, and checks hitscan sight from it. A declaration carries no origin.
 - `capsule.eye_height` is live state: crouch, slide, swim and life states read it back and write it, and it is on the wire.
+- `perception.rs::target_aim` is both the point NPCs check for sight and the point their shots fly to. `tick_eye_in_fluid` gates the fluid jump, upward swimming and a vault out of water.
 - `LifeStateEye` eases a connected client's drawn eye after a life-state change, because the host's posture used to arrive as a jump. Aim and shots read the tick eye without it.
 - A seamless teleport leaves the capsule alone, so an ease in flight survives one today.
 - The correction band for ordinary movement ends at 0.5 m, so a mispredicted 0.41 m step glides rather than cuts.

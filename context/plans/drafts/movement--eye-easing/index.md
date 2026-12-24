@@ -13,10 +13,10 @@ The owner wants stairs to feel smooth with no work from the mapper, in place of 
 Placement: engine substrate, in the movement tick. Posture easing keeps its authored `crouch.transitionRate`. Step easing has no field. No script name is added.
 
 - **The simulation eases the eye, and shots leave from the eased eye** (owner, 2026-12-23). A render-only offset, like head bob, would put shots up to half a metre off the crosshair at every range.
-- **A pawn has one simulated eye**: its posture height plus the step ease. Every gameplay reader uses it: shots, the host's check of them, NPC sight, the fluid rules, and other peers' view of a shooter.
+- **A pawn has two eye heights, each with named readers.** The *view eye* is the eased one: camera, the pawn's own shots, the host's check of them, and where other peers place its shots and sounds. The *body eye* is the settled height of its live posture, with no easing: NPC sight and aim, and the fluid rules (owner, 2026-12-23, for NPCs). An eased aim point would lift enemy fire over a player's head on the way down stairs. NPCs keep one point for sight and aim, as `plans/done/E10--enemy-line-of-sight-cover` set, and the fluid rules stay a function of the body's place.
 
 **Posture**
-- **The body still changes size at once; only the eye glides.** This keeps crouch D3: hits, spacing and ducking into a gap are unchanged. For about a third of a second a ducking player sees, shoots and is seen from above the crouched body.
+- **The body still changes size at once; only the eye glides.** This keeps crouch D3: hits, spacing and ducking into a gap are unchanged. Ducking hides a player from NPCs at once, while for about a third of a second they still see and shoot over the cover (owner accepts, 2026-12-23).
 - **A posture change never moves the eye by itself.** The eye keeps its place in the world on the tick the body resizes, then eases to the new posture at `transitionRate`. This covers crouch, slide, standing up, the swim seam and life-state postures, on the ground and in the air.
 
 **Steps**
@@ -55,7 +55,12 @@ Placement: engine substrate, in the movement tick. Posture easing keeps its auth
 - [ ] A descriptor whose eye sits at its capsule's top gets the same eased steps down as the dev player under open sky.
 - [ ] On flat ground the eye settles to exactly posture height and stays there, bit for bit.
 - [ ] A seamless teleport and a seam swap taken mid-step and mid-crouch show no step in the view beyond the crossing's own mapping. A classic teleport, a respawn and a loading-screen entry on those ticks show the arrival eye at posture height.
-- [ ] A jump mid-ease lets the ease finish. Swimming up pool steps with jump held: the jump out fires once the eased eye clears the fluid.
+- [ ] A jump mid-ease lets the ease finish.
+
+#### Enemies and water
+- [ ] NPC sight and shots at a player running down a flight, and on the ticks after a duck and a stand-up, go to the settled height of the player's posture and inside the body. A descriptor whose eye sits at its capsule's top is included.
+- [ ] A player who ducks behind cover that hides the crouched body is out of NPC sight on the next check.
+- [ ] A swimmer climbing pool steps with jump held, and one pushing at a ledge, jump out and vault on the tick the body eye clears the fluid, whatever the ease is doing.
 
 #### Shots and co-op
 - [ ] Mid-step and mid-crouch, a hitscan shot and a projectile start from the eye the tick presents and land where the crosshair points: offline, as host and as a connected client.
@@ -77,9 +82,9 @@ Placement: engine substrate, in the movement tick. Posture easing keeps its auth
 
 - **Posture.** `resize_capsule` returns how far it moved the centre. Taking that off `capsule.eye_height` holds the eye still in the world. One stage after the state intent then eases it toward the live posture's target, for every state. Today `crouching.rs`, `slide.rs` and `life_capabilities.rs` each ease their own copy, and `normal.rs` and `stand_up_resize` ease none.
 - **Steps.** Two values beside the posture eye, integrated once per tick after collision resolves. `integrate_collision` lifts by more than the step and `snap_to_floor` takes back the excess, so only net height counts. Slope-following's face-under-centre lookup says how much of it is slope. Lift less snap alone would miss the roll over an edge.
-- **One accessor** returns the sum. Readers to move to it: `pawn_eye_position`, `attacker_eye`, `remote_projectile_aim`, the environment probe, `perception.rs`, `anchors.rs`, `view_feel_driver`, `host_presentation.rs` and the eye height remote samples carry. A remote's centre is blended between samples, so its eye height must be sampled the same way, or its shots emerge from the wrong height while it crouches.
+- **Two accessors**, and no reader left on the raw field. View eye: `pawn_eye_position`, `attacker_eye`, `remote_projectile_aim`, `anchors.rs`, `view_feel_driver`, `host_presentation.rs` and the eye height remote samples carry. Body eye: `perception.rs::target_aim` and the environment probe. It derives from the live posture, so it adds no state. A remote's centre is blended between samples, so its eye height must be sampled the same way, or its shots emerge from the wrong height while it crouches.
 - **Headroom** costs one upward sweep, only on ticks where the eye is above the capsule's top. If `movement--blocking-volumes` has landed, the eye's sweep is not a body's and passes through volumes.
-- **Rivals.** A render-rate offset in the presented aim pose: connected clients would shoot from it, but offline and host shots would not. One spring for steps and posture: it would drop the authored `transitionRate`.
+- **Rivals.** A drawn-only ease with shots converging on what the crosshair hits: the host rebuilds a client's projectile from its own eye, yaw and pitch, so convergence needs its own wire data, and posture easing is already simulated. Spreading the step over ticks in the body itself: it would smooth other bodies too, but reopens collision, hit shapes and the step code slope-following rewrites. One spring for steps and posture: it would drop the authored `transitionRate`.
 - **Curve.** A critically damped spring whose rate rises with the trail, at a base rate near 25 /s, met the step figures in a scratch run on the shipped physics (`research.md`).
 - **Corrections.** `seed_presentation_offset` takes the body's displacement. A predicted step or crouch and its ease cancel at the eye, so a correction that undoes both must glide the eye's own displacement.
 - **First slice:** the step measurement on slope-following's code, printed over a ramp, a flight and a curb on a ramp. If slope and step do not separate cleanly there, stop and report. Posture easing does not depend on it.

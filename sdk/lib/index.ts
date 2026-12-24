@@ -10,8 +10,8 @@
 // When adding public root exports here, also update TS_SDK_LIB_BLOCK and
 // LUAU_SDK_LIB_BLOCK in crates/scripting-core/src/typedef/.
 
-export type { MapEntityFilter, MapEntityForKind, MapEntityKind } from "./map_entities";
-export { getMapEntities } from "./map_entities";
+export type { MapEntityFilter, MapEntityForKind, MapEntityKind, MapGroupHandle } from "./map_entities";
+export { getMapEntities, getMapGroups } from "./map_entities";
 export { getGravity, setGravity } from "./gravity";
 
 export { runtime } from "./runtime";

@@ -42,6 +42,7 @@ impl AssemblyTable {
 }
 
 /// One map group.
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssemblyRecord {
     /// The author's name for the group; empty when it has none.

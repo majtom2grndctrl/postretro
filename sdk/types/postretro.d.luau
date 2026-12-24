@@ -2577,6 +2577,34 @@ declare getMapEntities: ((kind: "mover", filter: MapEntityFilter?) -> {MoverEnti
   & ((kind: "attackPool", filter: MapEntityFilter?) -> {AttackPoolEntityHandle})
   & ((kind: "seam", filter: MapEntityFilter?) -> {SeamHandle})
 
+--- One map group: a group the author made in the map editor, returned by
+--- `getMapGroups`. `group:getMapEntities(kind, filter)` is `getMapEntities`,
+--- answering only for what stands inside the group, at any depth. Not the
+--- entity groups `npcs()` and `players()`.
+export type MapGroupHandle = {
+  id: number,
+  getMapEntities: ((self: MapGroupHandle, kind: "mover", filter: MapEntityFilter?) -> {MoverEntityHandle})
+    & ((self: MapGroupHandle, kind: "trigger", filter: MapEntityFilter?) -> {TriggerVolumeHandle})
+    & ((self: MapGroupHandle, kind: "teleporter", filter: MapEntityFilter?) -> {TeleporterHandle})
+    & ((self: MapGroupHandle, kind: "ghostLink", filter: MapEntityFilter?) -> {GhostLinkHandle})
+    & ((self: MapGroupHandle, kind: "light", filter: MapEntityFilter?) -> {LightEntityHandle})
+    & ((self: MapGroupHandle, kind: "fog", filter: MapEntityFilter?) -> {FogVolumeHandle})
+    & ((self: MapGroupHandle, kind: "emissive", filter: MapEntityFilter?) -> {EmissiveVolumeHandle})
+    & ((self: MapGroupHandle, kind: "emitter", filter: MapEntityFilter?) -> {EmitterEntity})
+    & ((self: MapGroupHandle, kind: "spawner", filter: MapEntityFilter?) -> {SpawnerEntityHandle})
+    & ((self: MapGroupHandle, kind: "trap", filter: MapEntityFilter?) -> {TrapEntityHandle})
+    & ((self: MapGroupHandle, kind: "attackPool", filter: MapEntityFilter?) -> {AttackPoolEntityHandle})
+    & ((self: MapGroupHandle, kind: "seam", filter: MapEntityFilter?) -> {SeamHandle}),
+}
+
+--- Return every map group named `name`, in map order, groups inside other
+--- groups included: one for each copy of a door or a trap, so one loop wires
+--- them all. A placed prefab goes by the prefab's name. A group that holds
+--- nothing `getMapEntities` can answer is left out. Returns an empty array when
+--- no group has the name. Callable where `getMapEntities` is; elsewhere it
+--- raises.
+declare getMapGroups: (name: string) -> {MapGroupHandle}
+
 --- Level default gravity in m/s² (negative = downward; positive = upward):
 --- the gravity outside every gravity volume. Seeded from the worldspawn
 --- `initialGravity` KVP at level load and persists until the next level load
@@ -4754,6 +4782,8 @@ export type PostretroModule = {
   --- Map-placed members of one kind (`mover`, `trigger`, `light`, `fog`, `emissive`, `emitter`, `spawner`, `trap`, `attackPool`), as handles.
   --- Callable only inside a level's data script (module evaluation or `setupLevel`).
   getMapEntities: typeof(getMapEntities),
+  --- Map groups with a name, one for each copy; `group:getMapEntities(...)` answers for one group alone. Callable where `getMapEntities` is.
+  getMapGroups: typeof(getMapGroups),
   --- Level default gravity in m/s² (negative = downward): the gravity outside every gravity volume. Inside a `gravity_volume` the volume's own value holds; this still returns the level default.
   getGravity: typeof(getGravity),
   --- Set the level default gravity in m/s²: the gravity outside every gravity volume. A `gravity_volume`'s value holds inside it regardless. Non-finite values are ignored with a warning.

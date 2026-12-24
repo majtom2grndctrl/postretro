@@ -66,6 +66,8 @@ pub(super) struct Level {
     pub(super) own_shots: u32,
     /// Presses Use on the next frame.
     pub(super) use_pressed: bool,
+    /// The catalog tags the next `reinstall` loads its level under.
+    pub(super) level_tags: Vec<String>,
 }
 
 impl Level {
@@ -94,6 +96,7 @@ impl Level {
             fire_cues: Vec::new(),
             own_shots: 0,
             use_pressed: false,
+            level_tags: Vec::new(),
         }
     }
 
@@ -101,6 +104,7 @@ impl Level {
     /// into the same session.
     pub(super) fn reinstall(&mut self, world: LevelWorld) {
         self.app.unload_level();
+        self.app.active_level_tags = self.level_tags.clone();
         self.wire = Self::load(&mut self.app, &self.ctx, &self.captured, world, false);
         self.pawn = Self::boot_pawn(&self.ctx);
     }
@@ -158,6 +162,7 @@ impl Level {
         }
 
         let content_root = workspace().join("content/dev");
+        let active_level_tags = app.active_level_tags.clone();
         let nav_graph = crate::startup::lifecycle::install_world_gravity_and_nav(&world, ctx);
         let products = {
             let session = app.session.as_mut().unwrap();
@@ -173,7 +178,7 @@ impl Level {
                 mover_auto_close_ms: crate::runtime_movers::ENGINE_AUTO_CLOSE_MS,
                 spawn_context: session.scripting.spawn_context.clone(),
                 content_root: &content_root,
-                active_level_tags: &[],
+                active_level_tags: &active_level_tags,
                 nav_graph: nav_graph.as_ref(),
                 light_bridge: &session.light_bridge,
                 fog_volume_bridge: &mut session.fog_volume_bridge,

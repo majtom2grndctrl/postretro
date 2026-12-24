@@ -2,13 +2,15 @@
 // run of the level script, so both answer a script alike.
 // See: context/lib/build_pipeline.md §Map groups
 
+use std::collections::BTreeSet;
+
 use postretro_level_format::assemblies::{
     AssembliesSection, AssemblyMember, AssemblyRecord, AssemblyTable,
 };
 
 use crate::map_data::MapEntityRecord;
 use crate::member_groups::MemberGroups;
-use crate::name_scope::GroupId;
+use crate::name_scope::{GroupId, GroupTree};
 use crate::script_light_membership::is_script_member_classname;
 
 /// A map's groups as its level has them.
@@ -24,6 +26,22 @@ impl RecordedGroups {
     /// out.
     pub(crate) fn index_of(&self, group: Option<GroupId>) -> Option<u32> {
         self.index[group?.0]
+    }
+
+    /// The names only groups the level leaves out have, each once: they hold
+    /// nothing a level script can reach.
+    pub(crate) fn unreached_names(&self, tree: &GroupTree) -> Vec<String> {
+        let names = |recorded: bool| -> BTreeSet<&str> {
+            (0..tree.len())
+                .map(GroupId)
+                .filter(|&group| self.index_of(Some(group)).is_some() == recorded)
+                .filter_map(|group| tree.name(group))
+                .collect()
+        };
+        names(false)
+            .difference(&names(true))
+            .map(|&name| name.to_owned())
+            .collect()
     }
 }
 

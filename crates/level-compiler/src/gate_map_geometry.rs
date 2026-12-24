@@ -56,13 +56,8 @@ pub(crate) fn map_geometries(map: &str) -> MapGeometries {
     let compiled = crate::compile_worldspawn_data_script(
         &args.input,
         map_data.data_script.as_deref(),
-        &map_data.lights,
-        &buried_lights,
-        crate::script_light_membership::map_members_from_map(
-            &map_data.kinematic_movers,
-            &map_data.trigger_volumes,
-            &map_data.map_entities,
-        ),
+        &crate::script_light_membership::level_light_table(&map_data, &buried_lights)
+            .expect("light table builds"),
     )
     .expect("data script compiles");
     if let Some(script) = compiled {

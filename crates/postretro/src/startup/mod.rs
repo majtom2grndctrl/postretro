@@ -51,7 +51,13 @@ pub(crate) mod lifecycle;
 pub(crate) mod loading_screen;
 mod map_groups_install;
 #[cfg(test)]
+mod map_groups_query_surface_tests;
+#[cfg(test)]
+mod map_groups_script_surface_tests;
+#[cfg(test)]
 mod map_groups_surface_tests;
+#[cfg(test)]
+mod map_groups_test_map;
 #[cfg(test)]
 mod movement_vault_surface_tests;
 #[cfg(test)]

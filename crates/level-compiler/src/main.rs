@@ -1191,25 +1191,20 @@ fn resolve_data_script_source(
 /// bytes and a mandatory, versioned membership sidecar. An absent KVP remains
 /// the normal no-script path; once a script is present, a missing or malformed
 /// sidecar is a build error rather than a silently unanimated static light.
-/// `map_members` rides in the light table so the script's mover, trigger and
-/// spawner queries answer what runtime answers. `buried_lights` are left out of
-/// the light table for the same reason: they have no runtime entity.
+/// `light_table` is what the script's level queries answer from
+/// (`script_light_membership::level_light_table`). Whatever `scripts-build`
+/// writes to its error output on a success is a warning about the script.
 fn compile_worldspawn_data_script(
     map_path: &Path,
     data_script_path: Option<&str>,
-    lights: &[map_data::MapLight],
-    buried_lights: &buried_lights::BuriedLights,
-    map_members: Vec<postretro_level_format::light_membership::MapMember>,
+    light_table: &postretro_level_format::light_membership::LightTable,
 ) -> anyhow::Result<Option<CompiledDataScript>> {
     let Some(source_path) = resolve_data_script_source(map_path, data_script_path)? else {
         return Ok(None);
     };
 
     let temporary = DataScriptTempDir::create()?;
-    let light_table =
-        crate::script_light_membership::light_table_from_lights(lights, buried_lights)?
-            .with_map_members(map_members);
-    temporary.write_light_table(&light_table)?;
+    temporary.write_light_table(light_table)?;
 
     // Always stage emitted bytes away from authored content. In particular, a
     // `.js` input must never select itself as `--out` and be truncated while
@@ -1266,6 +1261,13 @@ fn compile_worldspawn_data_script(
         );
     }
 
+    for warning in String::from_utf8_lossy(&output.stderr).lines() {
+        log::warn!(
+            "[prl-build] data_script {}: {warning}",
+            source_path.display()
+        );
+    }
+
     let membership_manifest = temporary.read_manifest()?;
     let compiled_bytes = std::fs::read(&output_path).map_err(|error| {
         anyhow::anyhow!(
@@ -1297,6 +1299,8 @@ mod help_sync_tests;
 
 #[cfg(test)]
 mod tests {
+    use postretro_level_format::light_membership::LightTable;
+
     use super::*;
 
     #[test]
@@ -2930,9 +2934,7 @@ mod tests {
         let result = compile_worldspawn_data_script(
             Path::new("/dev/null/fake.map"),
             None,
-            &[],
-            &buried_lights::BuriedLights::none(),
-            Vec::new(),
+            &LightTable::new(Vec::new()),
         )
         .expect("None KVP must succeed");
         assert!(
@@ -2981,9 +2983,7 @@ mod tests {
         let result = compile_worldspawn_data_script(
             &map_path,
             Some("does-not-exist.ts"),
-            &[],
-            &buried_lights::BuriedLights::none(),
-            Vec::new(),
+            &LightTable::new(Vec::new()),
         );
         assert!(
             result.is_err(),
@@ -3009,9 +3009,7 @@ mod tests {
         let compiled = compile_worldspawn_data_script(
             &map_path,
             Some("level-data.luau"),
-            &[],
-            &buried_lights::BuriedLights::none(),
-            Vec::new(),
+            &LightTable::new(Vec::new()),
         )
         .expect("luau data_script should compile")
         .expect("section must be emitted");
@@ -3039,9 +3037,7 @@ mod tests {
         let compiled = compile_worldspawn_data_script(
             &map_path,
             Some("level-data.js"),
-            &[],
-            &buried_lights::BuriedLights::none(),
-            Vec::new(),
+            &LightTable::new(Vec::new()),
         )
         .expect("JavaScript data script should compile")
         .expect("section must be emitted");
@@ -3097,13 +3093,11 @@ mod tests {
         let compiled = compile_worldspawn_data_script(
             &map_path,
             map_data.data_script.as_deref(),
-            &map_data.lights,
-            &buried_lights::BuriedLights::none(),
-            script_light_membership::map_members_from_map(
-                &map_data.kinematic_movers,
-                &map_data.trigger_volumes,
-                &map_data.map_entities,
-            ),
+            &script_light_membership::level_light_table(
+                &map_data,
+                &buried_lights::BuriedLights::none(),
+            )
+            .expect("light table builds"),
         )
         .expect("compile fixture data script")
         .expect("fixture has data_script KVP");
@@ -3203,9 +3197,11 @@ export function setupLevel(_ctx: unknown) {
         let compiled = compile_worldspawn_data_script(
             &map_path,
             map_data.data_script.as_deref(),
-            &map_data.lights,
-            &buried_lights::BuriedLights::none(),
-            Vec::new(),
+            &script_light_membership::level_light_table(
+                &map_data,
+                &buried_lights::BuriedLights::none(),
+            )
+            .expect("light table builds"),
         )
         .expect("compile the data script")
         .expect("the map has a data_script");

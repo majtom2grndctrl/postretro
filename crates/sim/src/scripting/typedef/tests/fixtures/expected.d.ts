@@ -2483,6 +2483,16 @@ declare module "postretro" {
   /** Return the map-placed members of `kind`, optionally only those carrying `tag`, in authored map order. Membership is fixed at install: an instance a runtime spawn carries never appears. Returns `[]` on no match. Callable only inside a level's data script (module evaluation or `setupLevel`); elsewhere it raises. */
   export function getMapEntities<K extends MapEntityKind>(kind: K, filter?: MapEntityFilter): MapEntityForKind<K>[];
 
+  /** One map group: a group the author made in the map editor, returned by `getMapGroups`. Not the entity groups `npcs()` and `players()`. */
+  export type MapGroupHandle = {
+    readonly id: number;
+    /** `getMapEntities`, answering only for what stands inside this group, at any depth. Never reaches outside it. */
+    getMapEntities<K extends MapEntityKind>(kind: K, filter?: MapEntityFilter): MapEntityForKind<K>[];
+  };
+
+  /** Return every map group named `name`, in map order, groups inside other groups included: one for each copy of a door or a trap, so one loop wires them all. A placed prefab goes by the prefab's name. A group that holds nothing `getMapEntities` can answer is left out. Returns `[]` when no group has the name. Callable where `getMapEntities` is; elsewhere it raises. */
+  export function getMapGroups(name: string): MapGroupHandle[];
+
   /** Level default gravity in m/s² (negative = downward; positive = upward): the gravity outside every gravity volume. Seeded from the worldspawn `initialGravity` KVP at level load and persists until the next level load or `setGravity` call. Inside a `gravity_volume` the volume's own value holds; this still returns the level default. */
   export function getGravity(): number;
   /** Set the level default gravity in m/s² (negative = downward; positive = upward): the gravity outside every gravity volume. A `gravity_volume`'s value holds inside it regardless. NaN and non-finite values are ignored with a warning. Effect is immediate and persists until the next level load or another `setGravity` call. */

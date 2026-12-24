@@ -432,6 +432,7 @@ mod tests {
                 "activation",
                 "runtime",
                 "getMapEntities",
+                "getMapGroups",
                 "getGravity",
                 "setGravity",
                 "getGameState",

@@ -55,6 +55,7 @@ fn a_map_whose_groups_hold_nothing_recorded_writes_no_section() {
     let recorded = recorded_groups(&groups, &[], &[]);
     assert!(recorded.section.is_none());
     assert_eq!(recorded.index_of(Some(GroupId(0))), None);
+    assert_eq!(recorded.unreached_names(&groups.tree), ["crates"]);
 }
 
 #[test]

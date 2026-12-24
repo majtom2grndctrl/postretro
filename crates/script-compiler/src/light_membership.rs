@@ -23,8 +23,7 @@ use postretro_foundation::owner_tokens::{
 };
 use postretro_level_format::environment_volumes::DEFAULT_WORLD_GRAVITY_MPS2;
 use postretro_level_format::light_membership::{
-    LightAnimationSnapshot, LightComponentSnapshot, LightMembershipManifest, LightMembershipRecord,
-    LightTable, LightTableLight, MapMember, MapMemberKind,
+    LightMembershipManifest, LightMembershipRecord, LightTable, LightTableLight, MapMemberKind,
 };
 use rquickjs::{
     CatchResultExt, Context as JsContext, Ctx as JsCtx, Function as JsFunction, IntoJs,
@@ -33,6 +32,10 @@ use rquickjs::{
 use serde_json::{Map as JsonMap, Value as JsonValue, json};
 
 use crate::bundle_prelude;
+
+mod build_world;
+
+use build_world::BuildWorld;
 
 // Luau modules are intentionally embedded here rather than borrowed from
 // scripting-core. The dependency direction is scripting-core -> script-compiler,
@@ -189,9 +192,9 @@ pub const MAP_MEMBER_ID_BASE: u32 = 0x8000_0000;
 /// Evaluate a compiled data script against `light_table` and derive the
 /// map-light membership sidecar. The script path selects QuickJS for `.ts` /
 /// `.js` input and Luau for `.luau` input; callers pass the already compiled
-/// bytes represented as UTF-8 source. Mover, trigger, teleporter and spawner queries
-/// answer from `light_table.map_members` when the table supplies them (a
-/// lights-only table stubs them); light records do not depend on it.
+/// bytes represented as UTF-8 source. Queries for the other
+/// kinds the table carries answer from `light_table.map_members`, and map groups
+/// from `light_table.map_groups`; light records do not depend on either.
 /// `sdk_root` is the SDK library directory holding `prelude.ts`, which a
 /// TypeScript or JavaScript script is evaluated after; a Luau script needs
 /// none. The caller resolves it at run time: a path baked at compile time
@@ -244,12 +247,23 @@ fn validate_light_table(light_table: &LightTable) -> Result<()> {
             );
         }
     }
-    if !light_table.members_supplied() && !light_table.map_members.is_empty() {
-        bail!(
-            "light table version {} predates `mapMembers` but carries {} of them; a lights-only producer supplies no member table",
-            light_table.version,
-            light_table.map_members.len()
-        );
+    for (index, group) in light_table.map_groups.iter().enumerate() {
+        if group.parent.is_some_and(|parent| parent as usize >= index) {
+            bail!("light table `mapGroups[{index}]` does not follow the group around it");
+        }
+    }
+    let grouped = light_table.lights.iter().map(|light| light.map_group);
+    let grouped = grouped.chain(
+        light_table
+            .map_members
+            .iter()
+            .map(|member| member.map_group),
+    );
+    if let Some(group) = grouped
+        .flatten()
+        .find(|&group| group as usize >= light_table.map_groups.len())
+    {
+        bail!("light table names map group {group}, which `mapGroups` does not have");
     }
     for (index, member) in light_table.map_members.iter().enumerate() {
         if member.kind != MapMemberKind::Spawner && !member.spawned_tags.is_empty() {
@@ -263,40 +277,6 @@ fn validate_light_table(light_table: &LightTable) -> Result<()> {
         }
     }
     Ok(())
-}
-
-/// Everything a build-side `worldQuery` can answer: the light table, and the
-/// non-light members with their assigned build ids.
-struct BuildWorld {
-    lights: Vec<LightTableLight>,
-    members: Vec<(u32, MapMember)>,
-    /// False for a lights-only table: its member kinds are unknown, not empty,
-    /// so their queries degrade to stubs.
-    members_supplied: bool,
-}
-
-impl BuildWorld {
-    fn new(light_table: &LightTable) -> Result<Self> {
-        let members = light_table
-            .map_members
-            .iter()
-            .enumerate()
-            .map(|(ordinal, member)| {
-                let id = u32::try_from(ordinal)
-                    .ok()
-                    .and_then(|ordinal| MAP_MEMBER_ID_BASE.checked_add(ordinal))
-                    .ok_or_else(|| {
-                        anyhow!("map member table has more members than the id range holds")
-                    })?;
-                Ok((id, member.clone()))
-            })
-            .collect::<Result<Vec<_>>>()?;
-        Ok(Self {
-            lights: light_table.lights.clone(),
-            members,
-            members_supplied: light_table.members_supplied(),
-        })
-    }
 }
 
 fn evaluate_quickjs(
@@ -578,17 +558,24 @@ fn install_js_primitives(
     }
 
     let stubs_for_query = stubs.clone();
+    let world_for_query = world.clone();
     let f = JsFunction::new(
         ctx.clone(),
         move |ctx: JsCtx<'_>, filter: JsObject<'_>| -> rquickjs::Result<JsJsonValue> {
             let component: String = filter.get("component")?;
             let tag: Option<String> = filter.get("tag")?;
-            query_world_json(&world, &component, tag.as_deref(), &stubs_for_query)
+            let map_group: Option<u32> = filter.get("mapGroup")?;
+            world_for_query
+                .query(&component, tag.as_deref(), map_group, &stubs_for_query)
                 .map(JsJsonValue)
                 .map_err(|message| rquickjs::Exception::throw_message(&ctx, &message))
         },
     )?;
     globals.set("worldQuery", f)?;
+    let f = JsFunction::new(ctx.clone(), move |name: String| {
+        JsJsonValue(world.groups_named(&name))
+    })?;
+    globals.set("worldGroupQuery", f)?;
     Ok(())
 }
 
@@ -722,18 +709,24 @@ fn install_lua_primitives(
     }
 
     let stubs_for_query = stubs.clone();
+    let world_for_query = world.clone();
     let f = lua.create_function(move |lua, filter: LuaTable| {
         let component: String = filter.get("component")?;
         let tag: Option<String> = filter.get("tag")?;
-        let value = query_world_json(&world, &component, tag.as_deref(), &stubs_for_query)
+        let map_group: Option<u32> = filter.get("mapGroup")?;
+        let value = world_for_query
+            .query(&component, tag.as_deref(), map_group, &stubs_for_query)
             .map_err(mlua::Error::RuntimeError)?;
         json_to_lua(lua, &value)
     })?;
     globals.set("worldQuery", f)?;
+    let f =
+        lua.create_function(move |lua, name: String| json_to_lua(lua, &world.groups_named(&name)))?;
+    globals.set("worldGroupQuery", f)?;
     Ok(())
 }
 
-const MAP_ENTITIES_FIELDS: &[&str] = &["getMapEntities"];
+const MAP_ENTITIES_FIELDS: &[&str] = &["getMapEntities", "getMapGroups"];
 const GRAVITY_FIELDS: &[&str] = &["getGravity", "setGravity"];
 /// `data_script.luau` fields lifted to bare globals and onto
 /// `require("postretro")`. Mirrors scripting-core's `DATA_SCRIPT_FIELDS`
@@ -1423,128 +1416,6 @@ fn game_state_refs_json() -> JsonValue {
     JsonValue::Object(root)
 }
 
-const WORLD_QUERY_COMPONENTS: &[&str] = &[
-    "light",
-    "transform",
-    "emitter",
-    "fog_volume",
-    "emissive_volume",
-    "kinematic_mover",
-    "trigger_volume",
-    "teleporter",
-    "ghost_link",
-    "spawner",
-    "projectile_trap",
-    "attack_pool",
-    "seam",
-    "particle",
-    "sprite_visual",
-];
-
-fn query_world_json(
-    world: &BuildWorld,
-    component: &str,
-    tag: Option<&str>,
-    stubs: &StubInventory,
-) -> std::result::Result<JsonValue, String> {
-    let tagged = |tags: &[String]| match tag {
-        Some(tag) => tags.iter().any(|candidate| candidate == tag),
-        None => true,
-    };
-    match component {
-        "light" => Ok(JsonValue::Array(
-            world
-                .lights
-                .iter()
-                .filter(|light| tagged(&light.tags))
-                .map(light_handle_json)
-                .collect(),
-        )),
-        component if WORLD_QUERY_COMPONENTS.contains(&component) => {
-            if let Some(kind) = MapMemberKind::from_component(component)
-                && world.members_supplied
-            {
-                return Ok(JsonValue::Array(
-                    world
-                        .members
-                        .iter()
-                        .filter(|(_, member)| member.kind == kind && tagged(&member.tags))
-                        .map(|(id, member)| member_snapshot_json(*id, member))
-                        .collect(),
-                ));
-            }
-            // A kind the build has no table for (every member kind, under a
-            // lights-only table) degrades to an empty query, and the inventory
-            // makes any branch-sensitive under-derivation visible.
-            stubs.borrow_mut().insert(format!("worldQuery:{component}"));
-            Ok(JsonValue::Array(Vec::new()))
-        }
-        other => Err(format!(
-            "invalid argument: worldQuery: unknown component `{other}`; supported: {}",
-            WORLD_QUERY_COMPONENTS
-                .iter()
-                .map(|component| format!("\"{component}\""))
-                .collect::<Vec<_>>()
-                .join(" | ")
-        )),
-    }
-}
-
-/// The runtime identity snapshot shape: `id`, `position`, `tags`, and
-/// `spawnedTags` on a spawner only.
-fn member_snapshot_json(id: u32, member: &MapMember) -> JsonValue {
-    let mut snapshot = JsonMap::new();
-    snapshot.insert("id".to_owned(), JsonValue::from(id));
-    snapshot.insert("position".to_owned(), vec3_json(member.position));
-    snapshot.insert("tags".to_owned(), json!(member.tags));
-    if member.kind == MapMemberKind::Spawner {
-        snapshot.insert("spawnedTags".to_owned(), json!(member.spawned_tags));
-    }
-    JsonValue::Object(snapshot)
-}
-
-fn light_handle_json(light: &LightTableLight) -> JsonValue {
-    json!({
-        "id": light.index,
-        "position": vec3_json(light.position),
-        "tags": &light.tags,
-        "isDynamic": light.is_dynamic,
-        "component": component_json(&light.component),
-    })
-}
-
-fn component_json(component: &LightComponentSnapshot) -> JsonValue {
-    json!({
-        "origin": vec3_json(component.origin),
-        "lightType": &component.light_type,
-        "intensity": component.intensity,
-        "color": vec3_json(component.color),
-        "falloffModel": &component.falloff_model,
-        "falloffRange": component.falloff_range,
-        "coneAngleInner": component.cone_angle_inner,
-        "coneAngleOuter": component.cone_angle_outer,
-        "coneDirection": component.cone_direction.map(vec3_json),
-        "isDynamic": component.is_dynamic,
-        "animation": component.animation.as_ref().map(animation_json),
-    })
-}
-
-fn animation_json(animation: &LightAnimationSnapshot) -> JsonValue {
-    json!({
-        "periodMs": animation.period_ms,
-        "phase": animation.phase,
-        "playCount": animation.play_count,
-        "startActive": animation.start_active,
-        "brightness": &animation.brightness,
-        "color": animation.color.as_ref().map(|values| values.iter().copied().map(vec3_json).collect::<Vec<_>>()),
-        "direction": animation.direction.as_ref().map(|values| values.iter().copied().map(vec3_json).collect::<Vec<_>>()),
-    })
-}
-
-fn vec3_json(value: [f32; 3]) -> JsonValue {
-    json!({ "x": value[0], "y": value[1], "z": value[2] })
-}
-
 fn collect_membership(
     returned: &JsonValue,
     light_table: &LightTable,
@@ -2010,6 +1881,8 @@ fn lua_to_json_inner(value: LuaValue, depth: usize) -> mlua::Result<JsonValue> {
 
 #[cfg(test)]
 mod tests {
+    use postretro_level_format::light_membership::{LightComponentSnapshot, MapMember};
+
     use super::*;
 
     /// The checkout's own `sdk/lib`. Test-only: `cargo test` builds where the
@@ -2055,6 +1928,7 @@ mod tests {
                 animated_slot: None,
                 animation: None,
             },
+            map_group: None,
         }
     }
 
@@ -3021,55 +2895,6 @@ mod tests {
         assert!(evaluate(luau(r#""full""#), "fixture.luau").is_empty());
     }
 
-    // A lights-only table predates `mapMembers`: its member kinds are unknown,
-    // not empty, so their queries answer `[]` and enter the stub inventory,
-    // where a current table with no members answers them authoritatively.
-    #[test]
-    fn lights_only_table_stubs_member_kind_queries() {
-        let source = r#"
-            function setupLevel() {
-              getMapEntities("mover");
-              getMapEntities("trigger");
-              getMapEntities("spawner");
-              const light = getMapEntities("light", { tag: "wave" })[0];
-              return { reactions: [
-                defineReaction("levelLoad", { sequence: light.pulse({ min: 0, max: 1, periodMs: 1 }) }),
-              ] };
-            }
-        "#;
-        let evaluate = |light_table: &LightTable| {
-            emit_light_membership_manifest(
-                source,
-                Path::new("fixture.ts"),
-                Path::new("."),
-                light_table,
-            )
-        };
-        let mut legacy = table();
-        legacy.version = LightTable::LIGHTS_ONLY_VERSION;
-
-        let legacy_manifest = evaluate(&legacy).expect("a lights-only table evaluates");
-        assert_eq!(legacy_manifest.lights.len(), 1);
-        assert_eq!(
-            legacy_manifest.stubbed_primitives,
-            vec![
-                "worldQuery:kinematic_mover",
-                "worldQuery:spawner",
-                "worldQuery:trigger_volume",
-            ]
-        );
-
-        let current = evaluate(&table()).expect("a current table evaluates");
-        assert_eq!(current.lights, legacy_manifest.lights);
-        assert!(current.stubbed_primitives.is_empty());
-
-        // A lights-only producer never writes members; a table claiming both
-        // is malformed.
-        let mut inconsistent = table().with_map_members(members());
-        inconsistent.version = LightTable::LIGHTS_ONLY_VERSION;
-        assert!(evaluate(&inconsistent).is_err());
-    }
-
     // A raw `setLightAnimation` aimed at a member id still fails the build,
     // and says the id names a member rather than an unknown light.
     #[test]
@@ -3393,18 +3218,21 @@ mod tests {
                 tags: vec!["plate".to_string()],
                 position: [1.0, 2.0, 3.0],
                 spawned_tags: Vec::new(),
+                map_group: None,
             },
             MapMember {
                 kind: MapMemberKind::Spawner,
                 tags: vec!["closet".to_string()],
                 position: [4.0, 5.0, 6.0],
                 spawned_tags: vec!["wave_1".to_string()],
+                map_group: None,
             },
             MapMember {
                 kind: MapMemberKind::KinematicMover,
                 tags: vec!["lift".to_string()],
                 position: [7.0, 8.0, 9.0],
                 spawned_tags: Vec::new(),
+                map_group: None,
             },
         ]
     }
@@ -3563,6 +3391,7 @@ mod tests {
             tags: vec!["gate".to_string()],
             position: [1.0, 2.0, 3.0],
             spawned_tags: Vec::new(),
+            map_group: None,
         }]);
         let evaluate = |source: &str, path: &str| {
             emit_light_membership_manifest(source, Path::new(path), Path::new("."), &with_members)
@@ -3649,6 +3478,7 @@ mod tests {
             tags: tags.iter().map(|tag| tag.to_string()).collect(),
             position: [x, 2.0, 3.0],
             spawned_tags: Vec::new(),
+            map_group: None,
         };
         let with_members = table().with_map_members(vec![
             link(1.0, &["vault_echo", "east"]),
@@ -3693,6 +3523,7 @@ mod tests {
                 tags: Vec::new(),
                 position: [0.0; 3],
                 spawned_tags: vec!["x".to_string()],
+                map_group: None,
             })
             .is_err()
         );
@@ -3702,6 +3533,7 @@ mod tests {
                 tags: Vec::new(),
                 position: [f32::NAN, 0.0, 0.0],
                 spawned_tags: Vec::new(),
+                map_group: None,
             })
             .is_err()
         );
@@ -3711,6 +3543,7 @@ mod tests {
                 tags: Vec::new(),
                 position: [0.0; 3],
                 spawned_tags: vec!["x".to_string()],
+                map_group: None,
             })
             .is_ok()
         );

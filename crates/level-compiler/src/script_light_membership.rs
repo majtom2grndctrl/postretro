@@ -4,18 +4,18 @@
 //! the `MapData` mutation that reserves existing animated-bake structures.
 
 use anyhow::{Context as _, Result, bail};
+use postretro_level_format::assemblies::AssemblyTable;
 use postretro_level_format::ghost_links::GHOST_LINK_CLASSNAME;
 use postretro_level_format::light_membership::{
     LightComponentSnapshot, LightMembershipManifest, LightTable, LightTableLight, MapMember,
     MapMemberKind,
 };
-
 use postretro_level_format::seams::SEAM_CLASSNAME;
 
 use crate::buried_lights::BuriedLights;
+use crate::level_groups::recorded_groups;
 use crate::map_data::{
-    FalloffModel, LightType, MapEntityRecord, MapKinematicMover, MapLight, MapTriggerVolume,
-    animated_light_placeholder,
+    FalloffModel, LightType, MapData, MapEntityRecord, MapLight, animated_light_placeholder,
 };
 
 /// Runtime classname whose built-in handler places a spawner
@@ -111,116 +111,114 @@ pub(crate) fn light_table_from_lights(
                     // are compiler input, not the setupLevel snapshot.
                     animation: None,
                 },
+                map_group: None,
             })
         })
         .collect::<Result<Vec<_>>>()?;
     Ok(LightTable::new(lights))
 }
 
+/// The table `scripts-build` answers a level script's queries from: the lights
+/// the level keeps, its other members, and its map groups.
+pub(crate) fn level_light_table(map: &MapData, buried: &BuriedLights) -> Result<LightTable> {
+    let mut table = light_table_from_lights(&map.lights, buried)?;
+    let runtime_lights: Vec<usize> = table
+        .lights
+        .iter()
+        .map(|light| light.index as usize)
+        .collect();
+    let groups = recorded_groups(&map.member_groups, &map.map_entities, &runtime_lights);
+    let group_of = |table: AssemblyTable, position: usize| {
+        groups.index_of(map.member_groups.of_table(table)[position])
+    };
+    for light in &mut table.lights {
+        light.map_group = group_of(AssemblyTable::Lights, light.index as usize);
+    }
+    table.map_members = map_members(map, group_of);
+    table.unreached_groups = groups.unreached_names(&map.member_groups.tree);
+    table.map_groups = groups
+        .section
+        .map(|section| section.assemblies)
+        .unwrap_or_default();
+    Ok(table)
+}
+
 /// Build the non-light member table: exactly the movers, trigger volumes
-/// (switches included), teleporters, spawners, projectile traps, ghost links
-/// and attack pools the runtime places, each with the tags and Transform position runtime
-/// gives it. Order is authored order within each kind, the order runtime spawns
-/// them and therefore answers queries in.
+/// (switches included), spawners, teleporters, projectile traps, ghost links,
+/// attack pools and level seams the runtime places, each with the tags and
+/// Transform position runtime gives it, and its innermost map group. Order is
+/// authored order within each kind, the order runtime spawns them and
+/// therefore answers queries in.
 ///
 /// Positions mirror the runtime spawn sites: a mover's packed origin
 /// (`runtime_movers` spawns at the PRL record origin), a trigger volume's AABB
-/// center (`TriggerVolumeBridge::populate_from_level`), a teleporter's entity
-/// origin, a spawner's narrowed entity origin (`entity_spawner::handle`), a
-/// projectile trap's entity origin (`projectile_trap::handle`), a ghost
-/// link's companion origin, an attack pool's entity origin
-/// (`attack_pool::handle`), and a seam's companion origin.
-pub(crate) fn map_members_from_map(
-    movers: &[MapKinematicMover],
-    triggers: &[MapTriggerVolume],
-    entities: &[MapEntityRecord],
+/// center (`TriggerVolumeBridge::populate_from_level`), and the origin of
+/// everything the compiler sends as a map entity. A ghost link and a level seam
+/// each spawn at their companion entity's origin with its tags.
+fn map_members(
+    map: &MapData,
+    group_of: impl Fn(AssemblyTable, usize) -> Option<u32>,
 ) -> Vec<MapMember> {
-    let movers = movers.iter().map(|mover| MapMember {
-        kind: MapMemberKind::KinematicMover,
-        tags: mover.tags.clone(),
-        position: vec3(mover.origin),
+    let member = |kind, tags: &[String], position, map_group| MapMember {
+        kind,
+        tags: tags.to_vec(),
+        position,
         spawned_tags: Vec::new(),
+        map_group,
+    };
+    let movers = map.kinematic_movers.iter().enumerate();
+    let movers = movers.map(|(position, mover)| {
+        member(
+            MapMemberKind::KinematicMover,
+            &mover.tags,
+            vec3(mover.origin),
+            group_of(AssemblyTable::Movers, position),
+        )
     });
-    let triggers = triggers.iter().map(|trigger| MapMember {
-        kind: MapMemberKind::TriggerVolume,
-        tags: trigger.tags.clone(),
-        position: aabb_center(trigger.aabb_min, trigger.aabb_max),
-        spawned_tags: Vec::new(),
+    let triggers = map.trigger_volumes.iter().enumerate();
+    let triggers = triggers.map(|(position, trigger)| {
+        member(
+            MapMemberKind::TriggerVolume,
+            &trigger.tags,
+            aabb_center(trigger.aabb_min, trigger.aabb_max),
+            group_of(AssemblyTable::Triggers, position),
+        )
     });
-    let spawners = entities
-        .iter()
-        .filter(|entity| entity.classname == ENTITY_SPAWNER_CLASSNAME)
-        .map(|entity| MapMember {
-            kind: MapMemberKind::Spawner,
-            tags: entity.tags.clone(),
-            position: vec3(entity.origin),
-            // The runtime reads the KVP table last-occurrence-wins.
-            spawned_tags: entity
-                .key_values
-                .iter()
-                .rev()
-                .find(|(key, _)| key == SPAWNED_TAGS_KEY)
-                .map(|(_, raw)| raw.split_whitespace().map(str::to_owned).collect())
-                .unwrap_or_default(),
-        });
-    let teleporters = entities
-        .iter()
-        .filter(|entity| entity.classname == TELEPORTER_CLASSNAME)
-        .map(|entity| MapMember {
-            kind: MapMemberKind::Teleporter,
-            tags: entity.tags.clone(),
-            position: vec3(entity.origin),
-            spawned_tags: Vec::new(),
-        });
-    let traps = entities
-        .iter()
-        .filter(|entity| entity.classname == PROJECTILE_TRAP_CLASSNAME)
-        .map(|entity| MapMember {
-            kind: MapMemberKind::ProjectileTrap,
-            tags: entity.tags.clone(),
-            position: vec3(entity.origin),
-            spawned_tags: Vec::new(),
-        });
-    // One companion per link, in link order; runtime install spawns each link
-    // at its companion's origin with its tags.
-    let ghost_links = entities
-        .iter()
-        .filter(|entity| entity.classname == GHOST_LINK_CLASSNAME)
-        .map(|entity| MapMember {
-            kind: MapMemberKind::GhostLink,
-            tags: entity.tags.clone(),
-            position: vec3(entity.origin),
-            spawned_tags: Vec::new(),
-        });
-    let attack_pools = entities
-        .iter()
-        .filter(|entity| entity.classname == ATTACK_POOL_CLASSNAME)
-        .map(|entity| MapMember {
-            kind: MapMemberKind::AttackPool,
-            tags: entity.tags.clone(),
-            position: vec3(entity.origin),
-            spawned_tags: Vec::new(),
-        });
-    // One companion per seam, in seam order; runtime install spawns each seam
-    // at its companion's origin with its tags.
-    let seams = entities
-        .iter()
-        .filter(|entity| entity.classname == SEAM_CLASSNAME)
-        .map(|entity| MapMember {
-            kind: MapMemberKind::Seam,
-            tags: entity.tags.clone(),
-            position: vec3(entity.origin),
-            spawned_tags: Vec::new(),
-        });
-    movers
-        .chain(triggers)
-        .chain(spawners)
-        .chain(teleporters)
-        .chain(traps)
-        .chain(ghost_links)
-        .chain(attack_pools)
-        .chain(seams)
-        .collect()
+    let mut members: Vec<MapMember> = movers.chain(triggers).collect();
+    for (classname, kind) in [
+        (ENTITY_SPAWNER_CLASSNAME, MapMemberKind::Spawner),
+        (TELEPORTER_CLASSNAME, MapMemberKind::Teleporter),
+        (PROJECTILE_TRAP_CLASSNAME, MapMemberKind::ProjectileTrap),
+        (GHOST_LINK_CLASSNAME, MapMemberKind::GhostLink),
+        (ATTACK_POOL_CLASSNAME, MapMemberKind::AttackPool),
+        (SEAM_CLASSNAME, MapMemberKind::Seam),
+    ] {
+        let entities = map.map_entities.iter().enumerate();
+        let of_class = entities.filter(|(_, entity)| entity.classname == classname);
+        members.extend(of_class.map(|(position, entity)| MapMember {
+            spawned_tags: match kind {
+                MapMemberKind::Spawner => spawned_tags(entity),
+                _ => Vec::new(),
+            },
+            ..member(
+                kind,
+                &entity.tags,
+                vec3(entity.origin),
+                group_of(AssemblyTable::MapEntities, position),
+            )
+        }));
+    }
+    members
+}
+
+/// The tags each NPC from a spawner carries. The runtime reads the KVP table
+/// last-occurrence-wins.
+fn spawned_tags(spawner: &MapEntityRecord) -> Vec<String> {
+    let mut pairs = spawner.key_values.iter().rev();
+    pairs
+        .find(|(key, _)| key == SPAWNED_TAGS_KEY)
+        .map(|(_, raw)| raw.split_whitespace().map(str::to_owned).collect())
+        .unwrap_or_default()
 }
 
 /// Validate and apply script-derived membership before namespaces are formed.
@@ -398,6 +396,7 @@ mod tests {
     use super::*;
     use crate::light_namespaces::{AnimatedBakedLights, StaticBakedLights};
     use crate::map_data::{FalloffModel, ShadowType};
+    use crate::parse::map_text_test_fixtures::MapText;
     use glam::DVec3;
     use postretro_level_format::light_membership::LightMembershipRecord;
 
@@ -676,6 +675,77 @@ mod tests {
         );
     }
 
+    fn members_of(map: &MapData) -> Vec<MapMember> {
+        level_light_table(map, &BuriedLights::none())
+            .expect("table builds")
+            .map_members
+    }
+
+    // The lights and members of the table count in the level's groups, not the
+    // map's: the level leaves out a group nothing in which a script can reach,
+    // and the build says which names that takes with it.
+    #[test]
+    fn the_table_carries_the_levels_groups_and_the_group_of_each_light_and_member() {
+        let mut text = MapText::new();
+        text.group("1", "crates", "")
+            .group("2", "dart_trap", "")
+            .group("3", "dart_trap", "2")
+            .group("4", "bake_only", "")
+            .group("5", "decor", "")
+            .group("6", "decor", "")
+            .waypoint("loose", "", [0, 0, 0], "1")
+            .door("2", 64)
+            .light(&[("_bake_only", "1")], 32, "4")
+            .light(&[], 64, "")
+            .waypoint("mark", "", [0, 0, 0], "5");
+        for (classname, group) in [
+            (PROJECTILE_TRAP_CLASSNAME, "3"),
+            (ENTITY_SPAWNER_CLASSNAME, "2"),
+            (ENTITY_SPAWNER_CLASSNAME, ""),
+            (ENTITY_SPAWNER_CLASSNAME, "6"),
+            ("prop_mesh", "1"),
+        ] {
+            text.point_entity(&[
+                ("classname", classname),
+                ("origin", "0 0 0"),
+                ("_tb_group", group),
+            ]);
+        }
+        let map = text.parse().expect("the map parses");
+        let table = level_light_table(&map, &BuriedLights::none()).expect("table builds");
+        let groups: Vec<_> = table
+            .map_groups
+            .iter()
+            .map(|group| (group.name.as_str(), group.parent))
+            .collect();
+        assert_eq!(
+            groups,
+            [("dart_trap", None), ("dart_trap", Some(0)), ("decor", None)]
+        );
+        assert_eq!(
+            table.unreached_groups,
+            ["bake_only", "crates"],
+            "one group named `decor` is reached, so the name finds something"
+        );
+        let lights: Vec<_> = table.lights.iter().map(|light| light.map_group).collect();
+        assert_eq!(lights, [Some(0), None]);
+        let members: Vec<_> = table
+            .map_members
+            .iter()
+            .map(|member| (member.kind, member.map_group))
+            .collect();
+        assert_eq!(
+            members,
+            [
+                (MapMemberKind::KinematicMover, Some(0)),
+                (MapMemberKind::Spawner, Some(0)),
+                (MapMemberKind::Spawner, None),
+                (MapMemberKind::Spawner, Some(2)),
+                (MapMemberKind::ProjectileTrap, Some(1)),
+            ]
+        );
+    }
+
     /// Parse `map_text` through the real `.map` front end.
     fn parse_inline_map(label: &str, map_text: &str) -> crate::map_data::MapData {
         let path = std::env::temp_dir().join(format!(
@@ -783,11 +853,7 @@ mod tests {
     #[test]
     fn parsed_map_members_mirror_runtime_placement() {
         let map = parse_inline_map("members", &member_map());
-        let members = map_members_from_map(
-            &map.kinematic_movers,
-            &map.trigger_volumes,
-            &map.map_entities,
-        );
+        let members = members_of(&map);
 
         let kinds: Vec<_> = members.iter().map(|member| member.kind).collect();
         assert_eq!(
@@ -883,11 +949,7 @@ mod tests {
             destination("copy_b", "512 0 0"),
         );
         let map = parse_inline_map("ghost-links", &text);
-        let members = map_members_from_map(
-            &map.kinematic_movers,
-            &map.trigger_volumes,
-            &map.map_entities,
-        );
+        let members = members_of(&map);
         let companions: Vec<_> = map
             .map_entities
             .iter()
@@ -910,18 +972,14 @@ mod tests {
     #[test]
     fn map_without_members_sends_a_lights_only_light_table() {
         let map = parse_inline_map("no-members", &worldspawn());
-        let members = map_members_from_map(
-            &map.kinematic_movers,
-            &map.trigger_volumes,
-            &map.map_entities,
-        );
+        let members = members_of(&map);
         assert!(members.is_empty());
         let table = light_table_from_lights(&map.lights, &BuriedLights::none())
             .expect("table builds")
             .with_map_members(members);
         assert_eq!(
             serde_json::to_vec(&table).expect("table serializes"),
-            br#"{"version":2,"lights":[]}"#
+            br#"{"version":3,"lights":[]}"#
         );
     }
 
@@ -963,11 +1021,7 @@ mod tests {
                 worldspawn()
             ),
         );
-        let members = map_members_from_map(
-            &map.kinematic_movers,
-            &map.trigger_volumes,
-            &map.map_entities,
-        );
+        let members = members_of(&map);
         assert_eq!(members.len(), 1);
         assert_eq!(members[0].kind, MapMemberKind::ProjectileTrap);
         assert_eq!(members[0].tags, ["wave"]);
@@ -1000,11 +1054,7 @@ mod tests {
                 worldspawn()
             ),
         );
-        let members = map_members_from_map(
-            &map.kinematic_movers,
-            &map.trigger_volumes,
-            &map.map_entities,
-        );
+        let members = members_of(&map);
         assert_eq!(members.len(), 1);
         assert_eq!(members[0].kind, MapMemberKind::AttackPool);
         assert_eq!(members[0].tags, ["arena"]);

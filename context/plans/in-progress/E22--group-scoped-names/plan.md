@@ -48,7 +48,7 @@ Rows are numbered in the brief's order within each heading. "Map to play" means 
 | 2 a turned copy's poses (P3) | nav bake and mover light gate tests over a parsed map | pass: `copies_of_a_door_are_posed_for_navigation_along_their_own_nodes`, `copies_of_a_door_are_posed_at_their_own_termini_however_they_are_turned` |
 | 3 a scoped press moves one door; key absent or blank moves all | map to play, on `switch` and on `trigger_volume` by touch and by use | pass: `a_scoped_button_opens_its_own_copys_door_and_an_unscoped_one_opens_all` |
 | 4 a client's press moves one door on both | host and client loopback; `predict_reconcile_loopback_test_fixtures.rs` has movers but no press, so it needs extending | pass: `a_clients_press_moves_only_its_own_copy_on_both_peers` |
-| 5 `goToPathNode` and the scoped command | map to play | achievable |
+| 5 `goToPathNode` and the scoped command | map to play | pass: `a_path_node_command_on_one_copys_door_moves_that_door_alone` |
 | **Closest match** | | |
 | 1–5 lift beside a group, nested waypoints, room and door, ungrouped `next`, `next` from its waypoint | parse tests; unit tests on the lookup | pass: five tests in `parse/map_group_tests.rs` |
 | 6 every dev map resolves as before | a test that parses each dev map that has movers and walks a map-wide reference kept in the test | pass: `every_dev_map_resolves_its_paths_as_a_map_wide_lookup_does` |
@@ -66,17 +66,17 @@ Rows are numbered in the brief's order within each heading. "Map to play" means 
 | 16 unaccepted command | simulation test beside `install_warns_once_for_a_tag_no_member_accepts` | pass: `the_unaccepted_warning_looks_only_inside_a_scoped_triggers_group` |
 | 17 forgotten key | parse tests with captured logs | pass: `a_copied_switch_without_the_key_warns_until_it_leaves_its_group`, `a_copied_room_warns_for_a_switch_in_an_inner_group` |
 | **Scripts** | | |
-| 1–3 the example, both languages, a fourth copy, uneven copies | map to play | achievable |
-| 4 `prefab:`, `Unnamed`, blank | unit tests on the name reader; map to play | achievable |
-| 5 build and level agree (P2) | one script that states the expected members and throws on a difference, run by both, comparing positions and tags since ids differ; unit test for the fog-only group | achievable |
-| 6–7 every kind, any depth, nested and beside (P4) | map to play | achievable |
-| 8 a name that returns nothing | compiler integration test on `prl-build`'s output, and load | achievable |
-| 9 first of an empty result; mod start script (P7) | the same integration test on a failing build; query test in both languages | achievable |
-| 10 one unnamed reaction, one run | set composition tests; map to play counting sounds | achievable |
-| 11 two scopes and a level script, then a reload (P6) | set composition tests; SDK tests in both languages; map to play with a reload | achievable |
-| 12 no groups after groups; restart (P1) | map to play, reinstalled | achievable |
-| 13 the shared wait (P8) | map to play | achievable |
-| 14 hot reload (P5) | map to play with a staged reload | achievable |
+| 1–3 the example, both languages, a fourth copy, uneven copies | map to play | pass: `a_plate_springs_its_own_copy_of_the_trap_in_both_languages`, `uneven_copies_load_and_each_whole_one_still_works` |
+| 4 `prefab:`, `Unnamed`, blank | unit tests on the name reader; map to play | pass: `a_prefab_is_found_by_its_own_name_and_a_group_without_a_name_by_none`, `a_group_name_is_what_the_author_typed` |
+| 5 build and level agree (P2) | one script that states the expected members and throws on a difference, run by both, comparing positions and tags since ids differ; unit test for the fog-only group | pass: `the_build_and_the_level_list_the_same_groups_of_one_name` |
+| 6–7 every kind, any depth, nested and beside (P4) | map to play | pass: `a_group_answers_for_every_kind_inside_it_at_any_depth_and_for_nothing_else` |
+| 8 a name that returns nothing | compiler integration test on `prl-build`'s output, and load | pass: `a_name_that_finds_nothing_warns_at_build_and_returns_nothing_in_the_level` |
+| 9 first of an empty result; mod start script (P7) | the same integration test on a failing build; query test in both languages | pass: `asking_a_group_that_is_not_there_fails_the_build_in_both_languages`, `get_map_groups_raises_in_a_mod_start_script` |
+| 10 one unnamed reaction, one run | set composition tests; map to play counting sounds | pass: `an_unnamed_reaction_defined_for_every_copy_runs_once_a_press` |
+| 11 two scopes and a level script, then a reload (P6) | set composition tests; SDK tests in both languages; map to play with a reload | pass: `an_unnamed_reaction_in_two_mod_sets_and_the_level_runs_once`, `a_typescript_mod_and_a_luau_level_each_run_their_own_unnamed_reaction` |
+| 12 no groups after groups; restart (P1) | map to play, reinstalled | pass: `a_level_change_and_a_restart_leave_no_map_group_behind` |
+| 13 the shared wait (P8) | map to play | pass: `a_shared_unnamed_wait_runs_for_each_copys_plate` |
+| 14 hot reload (P5) | map to play with a staged reload | pass: `a_plate_springs_its_own_copy_of_the_trap_in_both_languages` (staged reload step) |
 | **Level file and tool** | | |
 | 1 round trips, refusals, old versions | format tests; loader tests for the checks that cross sections | pass: section tests in `postretro-level-format`, `load_prl_rejects_a_mover_with_a_malformed_path` |
 | 2 no editor ids in the level | whole-file search for distinctive ids planted in the map; query test for `tags` | pass: `a_compiled_level_holds_no_editor_id_link_id_or_prefab_version` |
@@ -96,10 +96,10 @@ The integrating executor owns shared contracts, every cargo run, this file and a
 | 1 | The brief's first slice: two copies of a mover with two waypoints, from map text to two moving doors. | integrating executor | 0 | done: `each_copy_of_a_mover_travels_its_own_nodes_when_played` |
 | 2 | Names in full: the closest match for every key, ambiguity, the copy relation and its warnings and refusals, unreached and cycle checks, the digest epoch, the dev map test. Copies 2; Closest match 1–8; Refusals 1–8; Level file 3. | integrating executor | 1 | done: 23 tests on map text, 12 on the lookup |
 | 3 | Groups in the level file: section 67, the trigger section's scope, `target_scope` with its build checks, the group of each entity at install, scoped commands and the load warning, FGD. Copies 1, 3–5; Refusals 9–17; Level file 1, 2. | integrating executor | 2 | done: 9 tests on `target_scope`, map-to-play tests on six button forms, a client press over loopback |
-| 4 | Unnamed reactions: the mark in both languages, the collapse, reload. Scripts 10, 11, 13. | worker | — (alongside 2 or 3) | |
-| 5 | `getMapGroups` at load: both queries, both languages, type definitions. Scripts 6, 7, 12, and the mod start part of 9. | integrating executor; the SDK half to a worker | 3 | |
-| 6 | The build's side of it: groups in the light table, the lights-only version gone, both warnings, the passed-on output. Scripts 1–5, 8, 9, 14. | integrating executor | 4, 5 | |
-| 7 | Docs and FGD help: `level_design.md`, `teleporters.md`, `level-seams.md`, `scripting-reference.md`, changelog. | worker | 6 | |
+| 4 | Unnamed reactions: the mark in both languages, the collapse, reload. Scripts 10, 11, 13. | worker | — (alongside 2 or 3) | done: 8 composition tests, 4 SDK tests |
+| 5 | `getMapGroups` at load: both queries, both languages, type definitions. Scripts 6, 7, 12, and the mod start part of 9. | integrating executor; the SDK half to a worker | 3 | done: 5 query tests in both languages, 3 on the registry side |
+| 6 | The build's side of it: groups in the light table, the lights-only version gone, both warnings, the passed-on output. Scripts 1–5, 8, 9, 14. | integrating executor | 4, 5 | done: 4 build-world tests, 11 map-to-play tests |
+| 7 | Docs and FGD help: `level_design.md`, `teleporters.md`, `level-seams.md`, `scripting-reference.md`, changelog. | worker | 6 | done: docs and FGD gates pass |
 | 8 | The map tool: references judged by the shared lookup, `clone` warnings, the light rule and its parity test, the agent guide. Level file 4, 5. | worker | 2, and E26 phases 1–3 on `main` | |
 | 9 | Preflight, the review loop, the full gate, results. | integrating executor | all | |
 

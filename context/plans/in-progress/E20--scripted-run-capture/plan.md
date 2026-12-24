@@ -60,8 +60,9 @@ Source re-read at 47088b4d, 290 commits past the brief's read. No other Decision
 - **`sdk-check` without an adapter** — skips its capture step and says so; with `POSTRETRO_REQUIRE_GPU` set it fails.
 
 ## Proof environment
-- The container's only adapter is lavapipe (software Vulkan). It binds 128 MiB of storage buffer where the renderer requires 2 GiB. GPU rows run here with a local clamp of that check, which is never committed (precedent: `plans/done/level-load-perf/contract.md`).
+- The container's only adapter is lavapipe (software Vulkan). It binds 128 MiB of storage buffer where the renderer requires 2 GiB. GPU rows run here with a local clamp of that check, which is never committed (precedent: `plans/done/level-load-perf/contract.md`). Checked at 47088b4d: two processes captured `mover-closet` to byte-identical PNGs.
 - Rows are same-adapter byte identity, so lavapipe proves them. One pass on the owner's machine, without the clamp, stays outstanding at landing.
+- One static capture test fails at 47088b4d, before this brief: `spawner_capture_forced_alarm_reds_dynamic_receivers_and_keeps_baked_rest`. Its helper (`tests/capture_receiver_controls`) drops the mover from KinematicGeometry (id 43) and leaves its probe channel (id 57), which the loader refuses. Row 48 needs it green, so task 1 opens with that test-only fix, own commit. The other ignored GPU capture tests get a baseline run in the same step.
 - Rows 3 and 48 compare with binaries and PNGs from 47088b4d, taken before the first engine edit.
 
 ## AC-to-proof

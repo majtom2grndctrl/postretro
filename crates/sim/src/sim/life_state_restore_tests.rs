@@ -69,6 +69,7 @@ fn descriptor(initial: &str, rejoin_target: Option<&str>) -> EntityTypeDescripto
         light: None,
         emitter: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: Some(HealthDescriptor {

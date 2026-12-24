@@ -96,6 +96,8 @@ pub(crate) mod timing_events;
 mod traps_surface_tests;
 #[cfg(test)]
 mod viewmodel_motion_surface_tests;
+#[cfg(test)]
+mod weapon_speed_surface_tests;
 pub(crate) mod worker;
 
 pub(crate) use lifecycle::FRONTEND_CLEAR_COLOR;

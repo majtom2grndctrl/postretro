@@ -71,6 +71,7 @@ pub(crate) fn movement_descriptor(
         light: None,
         emitter: None,
         weapon: None,
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,

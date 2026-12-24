@@ -39,6 +39,7 @@ fn life_state_o38_received_look_gate_freezes_sent_facing_and_host_accepts_in_fli
         &mut Default::default(),
         CLIENT,
         tuning,
+        0,
     );
     for _ in 0..40 {
         life.step(neutral());

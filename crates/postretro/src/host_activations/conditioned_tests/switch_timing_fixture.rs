@@ -2,16 +2,81 @@
 // See: context/lib/networking.md §Combat authority
 
 use super::*;
-use receive_alternate::{ReceiveSetup, descriptor_named, dev_mod_descriptors};
-use std::collections::HashMap;
+use receive_alternate::{
+    HostSession, ReceiveSetup, descriptor_named, dev_mod_descriptors, host_environment,
+};
 
-const OBSERVER: u64 = 8;
+pub(in crate::host_activations::conditioned_tests) const OBSERVER: u64 = 8;
+
+/// Each slot's authored lower and raise, in loadout order.
+pub(in crate::host_activations::conditioned_tests) type SlotTimings = [sim::EquipDurations; 4];
+
+const SLOT_NAMES: [&str; 4] = [
+    "switch-origin",
+    "switch-target",
+    "switch-third",
+    "switch-fourth",
+];
+
+fn time_descriptors(
+    descriptors: &mut [postretro_entities::EntityTypeDescriptor],
+    timings: SlotTimings,
+) {
+    for (name, timing) in SLOT_NAMES.into_iter().zip(timings) {
+        let weapon = descriptors
+            .iter_mut()
+            .find(|descriptor| descriptor.canonical_name.as_deref() == Some(name))
+            .and_then(|descriptor| descriptor.weapon.as_mut())
+            .expect("the fixture registers every slot's weapon");
+        weapon.lower_ms = timing.lower_ms;
+        weapon.raise_ms = timing.raise_ms;
+    }
+}
+
+/// The dev player carrying four copies of the dev rifle, each timed on its own.
+pub(in crate::host_activations::conditioned_tests) fn switch_descriptors(
+    entities: &[postretro_entities::EntityTypeDescriptor],
+    timings: SlotTimings,
+) -> Vec<postretro_entities::EntityTypeDescriptor> {
+    let mut player = descriptor_named(entities, "player");
+    player.inventory.as_mut().unwrap().loadout = SLOT_NAMES.map(String::from).to_vec();
+    let rifle = descriptor_named(entities, "reference_rifle");
+    let mut descriptors = vec![player];
+    descriptors.extend(SLOT_NAMES.map(|name| {
+        let mut weapon = rifle.clone();
+        weapon.canonical_name = Some(name.into());
+        weapon.touchable = Some(postretro_foundation::TouchableDescriptor {
+            mode: postretro_foundation::TouchMode::Press,
+            radius: 0.3,
+        });
+        weapon
+    }));
+    time_descriptors(&mut descriptors, timings);
+    descriptors
+}
+
+/// What a switch fixture's peers hold when the client joins.
+pub(in crate::host_activations::conditioned_tests) struct SwitchSetup {
+    pub(in crate::host_activations::conditioned_tests) client_ctx: postretro_entities::ScriptCtx,
+    pub(in crate::host_activations::conditioned_tests) host_descriptors:
+        Vec<postretro_entities::EntityTypeDescriptor>,
+    pub(in crate::host_activations::conditioned_tests) client_descriptors:
+        Vec<postretro_entities::EntityTypeDescriptor>,
+    pub(in crate::host_activations::conditioned_tests) observer_slots:
+        Rc<RefCell<postretro_entities::SlotTable>>,
+    pub(in crate::host_activations::conditioned_tests) host: Option<HostSession>,
+    /// The client's first payload lands after its pawn's baseline armed.
+    pub(in crate::host_activations::conditioned_tests) payload_after_baseline: bool,
+    pub(in crate::host_activations::conditioned_tests) link: LinkConfig,
+}
 
 pub(in crate::host_activations::conditioned_tests) struct SwitchReceive {
     pub(in crate::host_activations::conditioned_tests) latch: crate::input::GameplayInputLatch,
     pub(in crate::host_activations::conditioned_tests) hold_declarations: bool,
-    pub(in crate::host_activations::conditioned_tests) last_tuning:
-        HashMap<u64, postretro_combat_model::TuningPayload>,
+    /// The lower and raise every resend names for each slot, once the host's
+    /// own rows were forced apart from them.
+    pub(in crate::host_activations::conditioned_tests) client_equip: Option<SlotTimings>,
+    pub(in crate::host_activations::conditioned_tests) last_tuning: netcode::SentTuning,
     pub(in crate::host_activations::conditioned_tests) raw_outcomes: Vec<(u32, u32, bool)>,
     pub(in crate::host_activations::conditioned_tests) resolutions:
         Vec<netcode::CurrentSwitchResolution>,
@@ -30,6 +95,8 @@ pub(in crate::host_activations::conditioned_tests) struct Observer {
     pub(in crate::host_activations::conditioned_tests) state: netcode::ClientStateApply,
     pub(in crate::host_activations::conditioned_tests) prediction: netcode::ClientPrediction,
     pub(in crate::host_activations::conditioned_tests) selections: Vec<(u32, String)>,
+    /// Every Control message the second client received, in order.
+    pub(in crate::host_activations::conditioned_tests) control: Vec<wire::ServerControlMessage>,
 }
 
 impl Fixture {
@@ -40,7 +107,7 @@ impl Fixture {
         raise_ms: u32,
         link: LinkConfig,
     ) -> Self {
-        Self::with_switch_timing_and_client_content(lower_ms, raise_ms, link, |_| {})
+        Self::with_slot_timings([sim::EquipDurations { lower_ms, raise_ms }; 4], link)
     }
 
     /// The same, on a client whose own content differs from the host's as
@@ -51,45 +118,63 @@ impl Fixture {
         link: LinkConfig,
         edit_client: impl FnOnce(&mut [postretro_entities::EntityTypeDescriptor]),
     ) -> Self {
+        Self::with_timings_and_client_content(
+            [sim::EquipDurations { lower_ms, raise_ms }; 4],
+            link,
+            edit_client,
+        )
+    }
+
+    /// [`Self::with_switch_timing`] with each slot's weapon timed on its own.
+    pub(in crate::host_activations::conditioned_tests) fn with_slot_timings(
+        timings: SlotTimings,
+        link: LinkConfig,
+    ) -> Self {
+        Self::with_timings_and_client_content(timings, link, |_| {})
+    }
+
+    fn with_timings_and_client_content(
+        timings: SlotTimings,
+        link: LinkConfig,
+        edit_client: impl FnOnce(&mut [postretro_entities::EntityTypeDescriptor]),
+    ) -> Self {
         let (ctx, entities) = dev_mod_descriptors();
-        let mut first = descriptor_named(&entities, "reference_rifle");
-        let mut second = first.clone();
-        first.canonical_name = Some("switch-origin".into());
-        second.canonical_name = Some("switch-target".into());
-        for descriptor in [&mut first, &mut second] {
-            descriptor.touchable = Some(postretro_foundation::TouchableDescriptor {
-                mode: postretro_foundation::TouchMode::Press,
-                radius: 0.3,
-            });
-            let weapon = descriptor.weapon.as_mut().unwrap();
-            weapon.lower_ms = lower_ms;
-            weapon.raise_ms = raise_ms;
-        }
-        let mut third = second.clone();
-        third.canonical_name = Some("switch-third".into());
-        let mut fourth = second.clone();
-        fourth.canonical_name = Some("switch-fourth".into());
-        let mut player = descriptor_named(&entities, "player");
-        player.inventory.as_mut().unwrap().loadout = vec![
-            "switch-origin".into(),
-            "switch-target".into(),
-            "switch-third".into(),
-            "switch-fourth".into(),
-        ];
-        let descriptors = vec![player, first.clone(), second, third, fourth];
+        let descriptors = switch_descriptors(&entities, timings);
         let mut client_descriptors = descriptors.clone();
         edit_client(&mut client_descriptors);
+        Self::with_switch_setup(SwitchSetup {
+            client_ctx: ctx,
+            host_descriptors: descriptors,
+            client_descriptors,
+            observer_slots: dev_mod_descriptors().0.slot_table,
+            host: None,
+            payload_after_baseline: false,
+            link,
+        })
+    }
+
+    pub(in crate::host_activations::conditioned_tests) fn with_switch_setup(
+        setup: SwitchSetup,
+    ) -> Self {
+        let link = setup.link;
+        let weapon = descriptor_named(&setup.host_descriptors, SLOT_NAMES[0])
+            .weapon
+            .unwrap();
         let mut fixture = Self::with_snapshot_receive(
-            ctx,
+            setup.client_ctx,
             ReceiveSetup {
-                host_descriptors: descriptors,
-                client_descriptors,
+                host_descriptors: setup.host_descriptors,
+                client_descriptors: setup.client_descriptors,
                 carried: None,
-                weapon: first.weapon.unwrap(),
-                hold_tuning: false,
+                weapon,
+                hold_tuning: setup.payload_after_baseline,
+                host: setup.host,
             },
         );
-        fixture.attach_conditioned_observer(link, dev_mod_descriptors().0.slot_table);
+        if setup.payload_after_baseline {
+            fixture.release_tuning();
+        }
+        fixture.attach_conditioned_observer(link, setup.observer_slots);
         fixture.up = PacketConditioner::new(link);
         let mut down = link;
         down.seed ^= 0x5a5a;
@@ -120,6 +205,63 @@ impl Fixture {
         fixture
     }
 
+    /// [`Self::with_switch_timing`] for the client alone: every weapon the host
+    /// holds is timed by `host`, and no resend tells the client so.
+    pub(in crate::host_activations::conditioned_tests) fn with_host_timed_apart(
+        client: sim::EquipDurations,
+        host: sim::EquipDurations,
+        link: LinkConfig,
+    ) -> Self {
+        Self::with_host_slots_timed_apart([client; 4], [host; 4], link)
+    }
+
+    /// [`Self::with_host_timed_apart`] with each slot's weapon timed on its own.
+    pub(in crate::host_activations::conditioned_tests) fn with_host_slots_timed_apart(
+        client: SlotTimings,
+        host: SlotTimings,
+        link: LinkConfig,
+    ) -> Self {
+        let mut fixture = Self::with_slot_timings(client, link);
+        fixture.time_host_apart(client, host);
+        fixture
+    }
+
+    /// Hot-reload the host's own weapon descriptors: its live weapons refresh
+    /// through the staged-reload plan, and the next host tick's tuning resend
+    /// tells the client.
+    pub(in crate::host_activations::conditioned_tests) fn hot_reload_host_timings(
+        &mut self,
+        timings: SlotTimings,
+    ) {
+        use postretro_scripting_core::refresh_plan::{
+            apply_descriptor_refresh_plan, plan_descriptor_refresh,
+        };
+        let mut reloaded = self.descriptors.clone();
+        time_descriptors(&mut reloaded, timings);
+        let mut registry = self.host.borrow_mut();
+        let plan = plan_descriptor_refresh(&self.descriptors, &reloaded, &registry);
+        apply_descriptor_refresh_plan(&plan, &mut registry).unwrap();
+        self.descriptors = reloaded;
+    }
+
+    fn time_host_apart(&mut self, client: SlotTimings, host: SlotTimings) {
+        self.switch_receive.as_mut().unwrap().client_equip = Some(client);
+        let mut registry = self.host.borrow_mut();
+        let held = registry
+            .get_component::<Inventory>(self.host_actors.pawn)
+            .unwrap()
+            .wieldables;
+        for (weapon, host) in held.into_iter().flatten().zip(host) {
+            let Ok(ComponentValue::Weapon(weapon)) =
+                registry.get_component_value_mut(weapon, ComponentKind::Weapon)
+            else {
+                panic!("the host pawn carries weapons")
+            };
+            weapon.lower_ms = host.lower_ms;
+            weapon.raise_ms = host.raise_ms;
+        }
+    }
+
     pub(in crate::host_activations::conditioned_tests) fn attach_conditioned_observer(
         &mut self,
         link: LinkConfig,
@@ -145,6 +287,7 @@ impl Fixture {
         self.switch_receive = Some(SwitchReceive {
             latch: Default::default(),
             hold_declarations: false,
+            client_equip: None,
             last_tuning: Default::default(),
             resolutions: Vec::new(),
             raw_outcomes: Vec::new(),
@@ -159,13 +302,15 @@ impl Fixture {
                 state: Default::default(),
                 prediction: Default::default(),
                 selections: Vec::new(),
+                control: Vec::new(),
             },
         });
     }
 
     pub(in crate::host_activations::conditioned_tests) fn register_switch_pending(
         &mut self,
-        slot: usize,
+        slot: u8,
+        rollback_slot: usize,
     ) {
         let Some(switch) = self.switch_receive.as_mut() else {
             return;
@@ -180,30 +325,11 @@ impl Fixture {
         };
         pending_switch_declarations.push_back(netcode::PendingSwitchDeclaration {
             declaration_id: self.next_switch_id,
-            target_slot: slot as u8,
-            held_origin_slot: 0,
-            rollback_slot: 0,
+            target_slot: slot,
+            held_origin_slot: rollback_slot,
+            rollback_slot,
             rollback_last_weapon_slot: last_weapon,
         });
-    }
-
-    pub(in crate::host_activations::conditioned_tests) fn correct_switch_origin(
-        &mut self,
-        origin: usize,
-    ) {
-        if self.switch_receive.is_none() {
-            return;
-        }
-        let netcode::NetEndpoint::Client {
-            pending_switch_declarations,
-            ..
-        } = &mut self.receive.as_mut().unwrap().endpoint
-        else {
-            unreachable!()
-        };
-        let pending = pending_switch_declarations.back_mut().unwrap();
-        pending.held_origin_slot = origin;
-        pending.rollback_slot = origin;
     }
 
     /// Adversarial declaration latency, independent of the ordinary Input stream.
@@ -276,41 +402,49 @@ impl Fixture {
         {
             return;
         }
+        // The table the client already holds: a resend that named another would
+        // leave it treating a declared pawn as undeclared.
+        let (life_state_names, life_state_revision) = self.host_life_state_table();
         let Some(switch) = self.switch_receive.as_mut() else {
             return;
         };
-        // Resend the table the client already holds. Without a respawn context
-        // that is the one admission built from the fixture's own descriptors;
-        // an empty revision-0 resend would replace it, and the client would
-        // treat a declared pawn as undeclared.
-        let (life_state_names, life_state_revision) = match self.respawn_ctx.as_ref() {
-            Some(ctx) => {
-                let data = ctx.data_registry.borrow();
-                (
-                    data.life_state_names.clone(),
-                    data.life_state_table_revision,
-                )
-            }
-            None => admission_life_state_table(&self.descriptors),
+        let Some(equip) = switch.client_equip else {
+            // The production frame's own resend.
+            netcode::host_resend_changed_tuning(
+                &mut self.server,
+                &self.slot_pawns,
+                &mut switch.last_tuning,
+                &self.host.borrow(),
+                &self.descriptors,
+                None,
+                &host_environment(),
+                &life_state_names,
+                life_state_revision,
+                self.tick,
+            );
+            return;
         };
-        let payload = netcode::tuning_payload_for_pawn(
+        let mut payload = netcode::tuning_payload_for_pawn(
             &self.host.borrow(),
             self.host_actors.pawn,
             &self.descriptors,
             None,
-            &postretro_combat_model::EnvironmentTuning {
-                level_gravity: 0.0,
-                fluids: Default::default(),
-                status_names: Vec::new(),
-            },
+            &host_environment(),
             &life_state_names,
             life_state_revision,
         );
+        for (row, equip) in payload.wieldables.iter_mut().zip(equip) {
+            if let Some(row) = row {
+                row.lower_ms = equip.lower_ms;
+                row.raise_ms = equip.raise_ms;
+            }
+        }
         netcode::host_send_tuning_if_changed(
             &mut self.server,
             &mut switch.last_tuning,
             self.shooter_client_id,
             payload,
+            self.tick,
         );
     }
 
@@ -324,9 +458,11 @@ impl Fixture {
             .client
             .update_connections(Duration::from_millis(17));
         observer.up.enqueue_all(observer.client.packets_to_send());
-        observer
-            .down
-            .enqueue_all(self.server.packets_to_send(OBSERVER));
+        let downlink = self.server.packets_to_send(OBSERVER);
+        if let Some(tap) = self.downlink_tap.as_mut() {
+            tap.extend(downlink.iter().map(|packet| (OBSERVER, packet.to_vec())));
+        }
+        observer.down.enqueue_all(downlink);
         observer.up.advance(17);
         observer.down.advance(17);
         for packet in observer.up.take_ready() {
@@ -335,7 +471,7 @@ impl Fixture {
         for packet in observer.down.take_ready() {
             observer.client.process_packet(&packet);
         }
-        let _ = observer.client.drain_control();
+        observer.control.extend(observer.client.drain_control());
         netcode::host_handle_client_messages(
             &mut self.server,
             &mut self.replication,
@@ -436,6 +572,41 @@ impl Fixture {
         );
     }
 
+    /// The weapon the host's copy of the pawn holds in `slot`.
+    pub(in crate::host_activations::conditioned_tests) fn host_weapon(
+        &self,
+        slot: usize,
+    ) -> EntityId {
+        self.host
+            .borrow()
+            .get_component::<Inventory>(self.host_actors.pawn)
+            .unwrap()
+            .wieldables[slot]
+            .unwrap()
+    }
+
+    /// Whether the host's equip gates refuse a start of the weapon in `slot`
+    /// stamped `tick`.
+    pub(in crate::host_activations::conditioned_tests) fn host_refuses_start(
+        &self,
+        slot: usize,
+        tick: u32,
+    ) -> bool {
+        self.queues
+            .switch_start_refused(CLIENT, self.host_weapon(slot), tick)
+    }
+
+    /// Whether they refuse a reload of it stamped `tick`.
+    pub(in crate::host_activations::conditioned_tests) fn host_refuses_reload(
+        &self,
+        slot: usize,
+        tick: u32,
+    ) -> bool {
+        self.queues
+            .remote_equip_gate(CLIENT, self.host_weapon(slot), tick)
+            .reload_refused
+    }
+
     pub(in crate::host_activations::conditioned_tests) fn host_selection_changes(
         &self,
     ) -> Vec<(u32, usize)> {
@@ -513,24 +684,4 @@ impl Fixture {
             reserve.available(&weapon.ammo.as_ref().unwrap().ammo_type),
         )
     }
-}
-
-/// The life-state table `Fixture::with_snapshot_receive` sends at admission:
-/// every declared state name, sorted and deduplicated, under the first block's
-/// revision.
-fn admission_life_state_table(
-    descriptors: &[postretro_entities::EntityTypeDescriptor],
-) -> (Vec<String>, u8) {
-    let names = descriptors
-        .iter()
-        .filter_map(|descriptor| descriptor.life_states.as_ref())
-        .flat_map(|block| block.states.keys().cloned())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    let revision = descriptors
-        .iter()
-        .find_map(|descriptor| descriptor.life_states.as_ref())
-        .map_or(0, |block| block.table_revision);
-    (names, revision)
 }

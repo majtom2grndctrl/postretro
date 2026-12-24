@@ -174,9 +174,7 @@ fn same_slot_resync_preserves_active_charge_and_burst() {
         for tick in START..START + 70 {
             if tick == RESYNC {
                 // The owner still holds slot 0; a lagged projection names another.
-                fixture.declare_switch(0, tick);
-                fixture.unsent_switches.get_mut(&tick).unwrap().kind =
-                    wire::SwitchDeclarationKind::Resync;
+                fixture.declare_switch(SwitchDeclaration::resync(0), tick);
             }
             let command = if tick == RELEASE && charged {
                 let mut release = neutral();
@@ -236,6 +234,7 @@ fn touchable(canonical_name: &str) -> postretro_entities::EntityTypeDescriptor {
         emitter: None,
         movement: None,
         weapon: None,
+        weapon_speed: None,
         touchable: Some(postretro_foundation::TouchableDescriptor {
             mode: postretro_foundation::TouchMode::Press,
             radius: 0.3,
@@ -487,6 +486,8 @@ fn conditioned_switch_with_a_malformed_tick_is_refused_without_switching() {
             slot,
             client_tick,
             kind: postretro_net::wire::SwitchDeclarationKind::Switch,
+            lower_ms: 0,
+            raise_ms: 0,
         });
     }
     fixture.idle(START + 10, 30);
@@ -534,7 +535,7 @@ impl Fixture {
         .expect("the local pawn holds a weapon");
         let declared = resync.observe(observation, DT);
         if let Some(slot) = declared {
-            self.declare_switch(slot, tick);
+            self.declare_switch(SwitchDeclaration::resync(slot), tick);
         }
         self.send_input(tick, &command);
         self.advance_projectiles();

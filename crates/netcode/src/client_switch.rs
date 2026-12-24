@@ -52,6 +52,7 @@ impl NetEndpoint {
         rollback_slot: usize,
         rollback_last_weapon_slot: Option<usize>,
         kind: wire::SwitchDeclarationKind,
+        durations: crate::sim::EquipDurations,
     ) {
         if let Self::Client {
             client,
@@ -78,6 +79,8 @@ impl NetEndpoint {
                     slot,
                     client_tick,
                     kind,
+                    lower_ms: durations.lower_ms,
+                    raise_ms: durations.raise_ms,
                 },
             )));
         }

@@ -51,7 +51,10 @@ someone holding the previous version's bundle takes.
    weapon that sets neither now takes 150 ms to lower and 200 ms to raise,
    where it swapped at once before, and it cannot fire meanwhile. This holds for
    NPCs' weapons too. See "Switching time" in `docs/scripting-reference.md`.
-8. **Check any `border` your UI already sets.** It was ignored before and now
+8. **Keep `lowerMs` and `raiseMs` at 60000 or less.** A weapon that authors a
+   longer lower or raise now fails load, naming the weapon and the field, where
+   it loaded before.
+9. **Check any `border` your UI already sets.** It was ignored before and now
    draws. List its `texture` in `uiImages`, or the panel gets a magenta rim, and
    replace any negative `slice` value, which is now refused. Remove a `border`
    you do not want drawn. See "Framed panels" in `docs/scripting-reference.md`.
@@ -85,6 +88,12 @@ someone holding the previous version's bundle takes.
   reads the row's scale on a hit. A sentiment row's `tolerance` is optional,
   and both sentiment and friendly-fire rows accept `playerFaction` and
   `defaultEnemyFaction`. See "Friendly fire" in `docs/scripting-reference.md`.
+- Weapon speed from stats. `components.weaponSpeed` on a player or NPC takes a
+  `switch` and a `reload` entry, each a number or an expression over slots or
+  the entity's own state, that divides the `lowerMs` and `raiseMs`, and the
+  `reloadMs`, of every weapon it carries. A change applies from the next
+  switch, reload or shell. See "components.weaponSpeed" in
+  `docs/scripting-reference.md`.
 - NPC equipment sets. An archetype declares named sets of carried weapons, worn
   gear (`defineGear`) and defense-layer capacities with `defineEquipment`. The
   `equipment` key on an enemy placement or an `entity_spawner` picks a set;
@@ -197,6 +206,11 @@ someone holding the previous version's bundle takes.
   stores and the `player.*` values a HUD binds to, after the last tick. Set
   `"slots": false` in the runspec's `dump` to leave it out. See
   `docs/agent-runs.md`.
+- The mouse sets sliders. Press anywhere on a `Slider`'s track with the left
+  button, or hold and drag, in your menus and the engine's own, with nothing to
+  author. Mouse, keyboard and gamepad now land on the same values, `min` plus
+  whole steps, so a value off that grid moves onto it at the next step. See
+  `slider` in `docs/scripting-reference.md`.
 
 ### Changed
 
@@ -284,6 +298,15 @@ someone holding the previous version's bundle takes.
 - `postretro dist` ships the levels named in a file your `start-script.luau`
   requires. Before, only paths written in the start script itself counted, and
   the others were left out with no error.
+- An arrow key or gamepad step on a slider shows at once. Before, in a menu with
+  nothing else going on, the value, readout and thumb stayed put until something
+  else in the menu changed.
+- Every menu runs clicks and nav presses in the order they arrive, and each acts
+  on the button it landed on. A button that opens or closes a menu ends that
+  frame's input, so a second quick press can't fire on the menu being left.
+- A weapon whose raise was cut short by a switch or a drop no longer keeps the
+  rest of that raise as fire cooldown. Before, it could not fire for that long
+  the next time it was raised.
 
 ## 0.3.0 — 2026-12-12
 

@@ -170,6 +170,10 @@ pub struct WeaponComponent {
     pub raise_ms: u32,
     #[serde(default)]
     pub block_during_reload: Option<bool>,
+    /// Recovery this weapon still owes from its own shot. A raise is never part
+    /// of it: `Raising` refuses fire by itself, so the raise's share ends with
+    /// the state whichever way that state is left. Readers that show a cooldown
+    /// take [`Self::shown_cooldown_ms`].
     pub cooldown_remaining_ms: f32,
     #[serde(default)]
     pub shoot_press_consumed: bool,
@@ -333,6 +337,19 @@ impl WeaponComponent {
             bloom_idle_ms: 0.0,
             reload_feedback: ReloadFeedbackStream::default(),
         }
+    }
+
+    /// Milliseconds until this weapon is ready to fire, as `player.weaponCooldownMs`
+    /// shows it: its own recovery, or what is left of its running raise when that
+    /// is longer.
+    pub fn shown_cooldown_ms(&self) -> f32 {
+        let owed = self.cooldown_remaining_ms;
+        // `max` would hide a broken recovery behind the raise.
+        if self.state != WieldableState::Raising || !owed.is_finite() {
+            return owed;
+        }
+        let raise_ms = f64::from(self.state_remaining_ms) - self.state_elapsed_sub_ms;
+        owed.max(raise_ms as f32)
     }
 
     /// Stats resolved in this instance's applied mode.

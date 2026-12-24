@@ -211,6 +211,7 @@ levels.
 | `components.mesh` | `MeshDescriptor` (optional) | The entity's model, plus optional socket `attachments`, per-weapon `mounts` and animation states. Unknown keys fail the load. See [Character weapon mounts](#character-weapon-mounts) and [Player locomotion animation states](#player-locomotion-animation-states). |
 | `components.equipment` | `EquipmentEntry[]` (optional) | An NPC's weighted equipment sets. See [NPC equipment sets](#npc-equipment-sets). |
 | `components.behavior` | `BehaviorGraphDescriptor` (optional) | Authored enemy behavior statechart — hierarchical activities, motion/action verbs, candidate eligibility, and ordered transition guards. It owns acquisition and stand-down policy. See [`components.behavior`](#componentsbehavior). |
+| `components.weaponSpeed` | `{ switch?, reload? }` (optional) | How fast a player or NPC switches and reloads the weapons it carries. See [`components.weaponSpeed`](#componentsweaponspeed). |
 | `components.lifeStates` | life-state descriptor (optional) | Named profiles and an `initial` state. A player descriptor uses [capability profiles](#player-life-states) and can declare `rejoin`. A brain-bearing NPC descriptor uses [body profiles](#npc-life-states). |
 
 **Manifest commit:** returned descriptors validate as a group after
@@ -687,7 +688,9 @@ the activity cannot strand the weapon lowered. A missing explicit event warns;
 a missing default `swap` silently uses the timer. Group switches use timers only.
 Timers advance every game tick, even in dormant AI tiers; clip events wait for
 the next clip advance. With both durations zero and no clip event, the hand swaps
-on the start tick and becomes ready on the next tick.
+on the start tick and becomes ready on the next tick. The NPC's
+[`weaponSpeed.switch`](#componentsweaponspeed) divides both durations, and never
+moves a clip's event.
 
 Switch start cancels the outgoing burst. No wieldable weapon attack is available
 until raising ends; built-in and contact attacks can still fire. Switching takes
@@ -1423,9 +1426,9 @@ defineEntity({
 | `splash` | `{ radius, minFraction?, selfDamage?, knockback? }` (optional) | Radial damage at a projectile's impact point. It is currently valid only with `resolution: "projectile"`; hitscan weapons must omit it. |
 | `creditSource` | `string` (optional) | Combat attribution source id for damage caused by this weapon. Must be non-empty ASCII, at most 64 bytes, and use only `A-Z`, `a-z`, `0-9`, `_`, `.`, `:`, or `-`. If omitted, the engine uses the resolved canonical weapon name; if no canonical name is available, it uses a stable engine fallback. |
 | `resource` | `{ kind: "ammo", … }`, `{ kind: "heat", … }`, or `{ kind: "cell", … }` (optional) | What each shot spends. Omit the block for unlimited fire. The three kinds are described below the table. |
+| `lowerMs` | `number` (optional) | Whole milliseconds this weapon takes to leave the hand in a switch, `0..=60000`. Default `150`; `0` swaps at once. A larger value fails load. A baseline: the wielder's [`weaponSpeed.switch`](#componentsweaponspeed) divides it. See [Switching time](#switching-time). |
+| `raiseMs` | `number` (optional) | Whole milliseconds this weapon takes to come up before it can fire. Default `200`; `0` is ready on the next tick. Same range and divisor as `lowerMs`. |
 | `modes`, `defaultMode`, `modeSwitchMs` | attack modes (optional) | The configurations the player switches this weapon between. See [Attack modes](#attack-modes). |
-| `lowerMs` | `number` (optional) | Whole milliseconds this weapon takes to leave the hand in a switch. Default `150`; `0` swaps at once. See [Switching time](#switching-time). |
-| `raiseMs` | `number` (optional) | Whole milliseconds this weapon takes to come up before it can fire. Default `200`; `0` is ready on the next tick. |
 | `viewmodelMotion` | `ViewmodelMotionDescriptor` (optional) | How the first-person weapon moves. See [First-person weapon motion](#first-person-weapon-motion). |
 
 ### Weapon activations
@@ -2050,8 +2053,14 @@ defaults apply to every wielder, NPCs included; an NPC activity whose clip has a
 `swap` event [swaps on that event](#availability-and-explicit-switching)
 instead. For an instant switch, set both to `0` on both weapons.
 
+Those numbers are baselines. A wielder's
+[`weaponSpeed.switch`](#componentsweaponspeed) divides them, so a stat can speed
+up or slow down every switch that player or NPC makes.
+
 Picking a third weapon while one is lowering changes where the switch ends, not
-how long the lower takes. In co-op the host's durations apply to everyone.
+how long the lower takes. In co-op every client uses the host's `lowerMs` and
+`raiseMs`, divided by the [switch speed](#componentsweaponspeed) the host last
+sent it.
 
 ### First-person weapon motion
 
@@ -2147,7 +2156,7 @@ rotation turns the weapon about its own origin.
   the way down. If a `lowered` pose leaves the weapon in view, the player sees
   the swap.
 - **`lowered: false` removes only the motion.** Fire is still blocked for
-  `lowerMs` and `raiseMs`. For an instant switch, set the durations to 0.
+  the switch's lower and raise times. For an instant switch, set the durations to 0.
 - **Automatic fire does not stack without limit.** Kicks from repeated shots
   add up to at most one and a half times a single one on each axis.
 - **Climbs.** The weapon lowers only when `movement.vault.allowFire` is false. A
@@ -2180,7 +2189,7 @@ Heat and cell weapons have no reserve and never reload. The reload button does n
 - `type` is the reserve pool this weapon draws from. It follows the same identifier rules as `creditSource`.
 - `magazine`, `costPerShot` and `reloadMs` accept `1..=4,294,967,295`. `reserve` accepts `0..=4,294,967,295`.
 - `costPerShot` defaults to `1`, `reloadMs` to `1000`, and `reloadStyle` to `"magazine"`.
-- With `"magazine"`, `reloadMs` times the whole reload. With `"perShell"`, it times one shell.
+- With `"magazine"`, `reloadMs` times the whole reload. With `"perShell"`, it times one shell. It is a baseline: the wielder's [`weaponSpeed.reload`](#componentsweaponspeed) divides it.
 - A pull the magazine cannot pay for dry-fires.
 
 **Heat** — `{ kind: "heat", heatPerShot, overheatAt, coolPerSecond, coolDelayMs?, overheatBehavior? }`
@@ -2370,9 +2379,8 @@ the flight visible but never decide whether a projectile contacts a target or
 applies damage.
 
 The authored `reloadMs` is the duration of one reload step: the whole reload
-under `"magazine"`, or one shell under `"perShell"`. Runtime systems read it
-through the weapon's effective-stat seam, so future stat modifiers can adjust
-reload timing without reading raw descriptor data.
+under `"magazine"`, or one shell under `"perShell"`. It is a baseline, which the
+wielder's [`weaponSpeed.reload`](#componentsweaponspeed) divides.
 
 Weapon reload outcomes can fire the reaction event names `reload_started`,
 `reload_shell_loaded`, `reload_completed`, `reload_cancelled`,
@@ -2459,6 +2467,154 @@ Movement addresses fire only for the local player pawn. A state change emits
 the old state's exit address before the new state's entry address, so a
 `slide_ended` reaction always precedes the next state's entry reaction. The
 `landed` and `jumped` addresses retain their normal movement-tick ordering.
+
+---
+
+## `components.weaponSpeed`
+
+Attach a `weaponSpeed` block to a player or NPC descriptor to change how fast
+that character handles weapons. Its entries are multipliers on the durations
+every weapon authors, so one perk or level-up reaches the whole loadout. The
+speed belongs to the wielder: a weapon that is dropped and picked up takes its
+new wielder's speed.
+
+```typescript
+import { defineEntity, defineMod, defineStore, read } from "postretro";
+
+export const skills = defineStore({
+  quickHands: { type: "number", default: 0, range: [0, 1], perOwner: true, persist: true, network: "ownerPrivate" },
+  quickReload: { type: "number", default: 0, range: [0, 1], perOwner: true, persist: true, network: "ownerPrivate" },
+});
+
+export const player = defineEntity({
+  canonicalName: "player",
+  components: {
+    /* movement, health, … */
+    weaponSpeed: {
+      switch: read(skills.quickHands).plus(1), // 1 to 2: up to twice as fast
+      reload: read(skills.quickReload).plus(1),
+    },
+  },
+});
+
+// A plain number. With `reload` omitted, reloads keep their authored time.
+export const veteran = defineEntity({
+  canonicalName: "veteran",
+  components: { /* behavior, equipment, … */ weaponSpeed: { switch: 1.25 } },
+});
+
+export default defineMod({ /* … */ stores: [skills], entities: [player, veteran] });
+```
+
+```lua
+local Postretro = require("postretro")
+local read = Postretro.read
+
+local skills = Postretro.defineStore("skills", {
+  quickHands = { type = "number", default = 0, range = { 0, 1 }, perOwner = true, persist = true, network = "ownerPrivate" },
+  quickReload = { type = "number", default = 0, range = { 0, 1 }, perOwner = true, persist = true, network = "ownerPrivate" },
+})
+
+local player = Postretro.defineEntity({
+  canonicalName = "player",
+  components = {
+    --[[ movement, health, … ]]
+    weaponSpeed = {
+      switch = read(skills.quickHands):plus(1),
+      reload = read(skills.quickReload):plus(1),
+    },
+  },
+})
+
+local veteran = Postretro.defineEntity({
+  canonicalName = "veteran",
+  components = {
+    --[[ behavior, equipment, … ]]
+    weaponSpeed = { switch = 1.25 },
+  },
+})
+
+return Postretro.defineMod({
+  --[[ … ]]
+  stores = { skills },
+  entities = { player, veteran },
+})
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `switch` | number or Number expression (optional) | [0.1, 10], default 1. Scales `lowerMs` and `raiseMs`. |
+| `reload` | number or Number expression (optional) | [0.1, 10], default 1. Scales `reloadMs`. |
+
+Raise a per-owner slot with [`addSlot`](#addslot):
+`on.player.addSlot(skills.quickHands, 0.25)` takes a player who had none from 1
+to 1.25. The slots above are persisted, so each needs a durable identity: run
+`bin/postretro mint-identity <mod>` and ship the updated `identity.json`.
+
+**Composition.** A duration is the weapon's number divided by the speed, to the
+nearest whole millisecond. At 1.25, a 1500 ms reload takes 1200 ms; at 0.5, a
+250 ms raise takes 500 ms. A `lowerMs` or `raiseMs` of 0 stays 0 at any speed.
+Any other duration is at least 1 ms, and a lower or raise is at most 60000 ms.
+To combine several bonuses, write one expression over all of them.
+
+**Expressions** follow the rules of
+[layer parameters](#attaching-layers-to-health). An entry may read:
+
+- any global number or boolean slot;
+- the entity's own state: `state("haste")`;
+- on the player's descriptor (one with `movement`), that player's per-owner
+  slots.
+
+`state(name)` has no `.plus`, so do arithmetic on it with the builders:
+`switch: runtime.add(state("haste"), 1)`. A field nothing has written reads 0,
+so a bare `state("haste")` runs at 0.1, the slowest speed, until something
+writes it.
+
+A slot needs no `network` to drive a speed. Only the host evaluates, so a slot
+that stays on the host works for every player.
+
+**What fails load.** Each message names the descriptor and the entry:
+
+- a number outside [0.1, 10], or a value that is neither a number nor an
+  expression;
+- an expression that produces a boolean;
+- a per-owner read on an NPC, a read of an engine `player.*` slot or of a
+  defense layer, a `byPlayer` read, or a name no store declares;
+- a key other than `switch` or `reload`;
+- a block on a descriptor with neither `movement` nor `behavior`, such as a
+  weapon's.
+
+An expression's result outside [0.1, 10] clamps instead.
+
+**Faults.** When an expression faults (a missing value, non-finite arithmetic),
+the wielder keeps its last good speed, or 1 if it never had one. The log warns
+once per descriptor and entry.
+
+**When a speed applies.**
+
+- The host evaluates each expression at the start of every tick, and at once on
+  spawn, respawn and hot reload. A slot written later in a tick counts from the
+  next one.
+- The next switch or reload takes the new speed. One already under way keeps
+  its timing, and a switch keeps the raise it had when it was pressed.
+- Each shell of a `"perShell"` reload is its own action, so the next shell takes
+  the new speed.
+- **Co-op.** A client learns its new switch speed from the host, about one
+  network trip after it changes, and switches at the old one until then. A
+  `switch` that keeps changing, such as a buff that fades, reaches the client
+  at most four times a second, ending on its last value. The host times that
+  player's switch by the durations the client used, so the two agree on when it
+  ends. The host runs every reload.
+
+**NPCs.** An NPC never reloads, so its `reload` entry does nothing and warns
+once at load. `switch` divides an NPC's timers only: a lower that a clip's
+`swap` event ends waits for that event whatever the speed (see
+[Availability and explicit switching](#availability-and-explicit-switching)).
+The raise after it is still divided.
+
+**What it does not cover.** Fire rate, melee attacks, and `modeSwitchMs` keep
+their authored times. Changing [attack mode](#attack-modes) holds the weapon's
+next shot, so it belongs with fire rate rather than with `switch`.
 
 ---
 
@@ -7481,11 +7637,17 @@ text some `padding`, or its last letter can be cut off.
   engine before named-reaction dispatch. `id` is required (activation resolves
   the focused node id back to `onPress`).
 - **`slider`** — `{ kind: "slider", id, label, bind, min, max, step, capturesNav?, focusNeighbors? }`.
-  Focusable. `capturesNav` is an **array** of nav wire names (e.g.
-  `["nav.left", "nav.right"]`, not a bool) the slider claims first refusal on:
-  a captured directional nav steps the bound value by `step` within `[min, max]`
-  and emits a `setState` write to the bound slot (applied on the next frame).
-  `bind` is `{ slot, tween? }`.
+  Focusable. Pressing the track with the left mouse button sets the value there,
+  and dragging keeps adjusting it until release. For keyboard and gamepad, list
+  the nav names the slider takes in `capturesNav`, an **array** (e.g.
+  `["nav.left", "nav.right"]`, not a bool): right and up step the value up, left
+  and down step it down, and focus stays on the slider. Without it, only a mouse
+  can change the value. Every device lands on the same values: `min` plus whole
+  steps, and always `max` at the end of the track. With `step: 0`, the mouse sets
+  any value in the range and nav changes nothing. Each change is written to the
+  bound slot as `setState` would write it (applied on the next frame). `bind` is
+  `{ slot, tween? }`. A slider bound to a local cell displays it, but input
+  cannot change it.
 - **`bar`** — `{ kind: "bar", bind, max, fill, background, id?, styleRanges? }`.
   Passive (not focusable). Renders a `background` quad with a `fill` quad whose
   width is `value/max` clamped to `[0, 1]`. On a bar, `styleRanges` recolors the
@@ -7528,8 +7690,8 @@ engine-owned but writable slot, or any mod-declared writable slot, is a valid
 target when it has global cardinality. Per-owner slots require an owner-addressed
 write and reject `updateState`. The value is coerced to the slot's declared type (number / boolean /
 string / number array) with the same range/enum validation a script store write
-applies. This is the path a `slider`'s nav-capture step takes to publish its new
-value.
+applies. This is the path a `slider` takes to publish its new value, whether nav
+stepped it or the mouse dragged it.
 
 ```typescript
 import { defineMod, defineReaction, defineStore, updateState } from "postretro";
@@ -8590,7 +8752,7 @@ repository (`content/dev/scripts/tabs-demo.ts`, not in the SDK bundle).
 ```typescript
 Button({ id: "save", label: "Save", onPress: "save", disabled: true });
 Slider({ id: "vol", labelledBy: "volumeTitle", bind: options.master,
-         min: 0, max: 1, step: 0.05 });
+         min: 0, max: 1, step: 0.05, capturesNav: ["nav.left", "nav.right"] });
 ```
 
 ### Image alt vs. decorative

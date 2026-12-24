@@ -150,12 +150,16 @@ fn run_ordered_switch_pair(refuse_final_for_reload: bool) -> (usize, Vec<Current
             slot: 1,
             client_tick: 10,
             kind: postretro_net::wire::SwitchDeclarationKind::Switch,
+            lower_ms: 0,
+            raise_ms: 0,
         },
         ClientSwitchDeclaration {
             declaration_id: 42,
             slot: 2,
             client_tick: 11,
             kind: postretro_net::wire::SwitchDeclarationKind::Switch,
+            lower_ms: 0,
+            raise_ms: 0,
         },
     ] {
         to_host.enqueue(postretro_net::wire::encode(

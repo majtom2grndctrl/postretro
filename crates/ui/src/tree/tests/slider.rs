@@ -2,6 +2,7 @@
 // See: context/lib/ui.md
 
 use super::common::*;
+use crate::tree::{ScrollInput, TweenClock};
 
 fn sensitivity_slider() -> Widget {
     Widget::Slider(SliderWidget {
@@ -71,4 +72,65 @@ fn slider_composes_track_thumb_and_presentation_only_percentage() {
     let minimum =
         ui.build_draw_data_retained([1280, 720], &mut fs, &no_images(), &slots, &no_cells(), 0.2);
     assert_eq!(minimum.texts[0].content, "1%");
+}
+
+// A click maps onto the track the player sees, so the export must carry the
+// drawn quad exactly, wherever the slider sits.
+#[test]
+fn slider_exports_the_track_rect_it_draws_through_scale_and_scroll() {
+    let json = r#"{
+        "anchor": "center", "offset": [13.0, 7.0],
+        "root": {
+            "kind": "vstack", "gap": 5.0, "padding": 11.0, "align": "start",
+            "id": "list", "scroll": {"maxHeight": 60.0},
+            "children": [
+                {"kind": "slider", "id": "a", "label": "A", "bind": {"slot": "s.a"}, "min": 0.0, "max": 1.0, "step": 0.1},
+                {"kind": "slider", "id": "b", "label": "B", "bind": {"slot": "s.b"}, "min": 0.0, "max": 1.0, "step": 0.1},
+                {"kind": "slider", "id": "c", "label": "C", "bind": {"slot": "s.c"}, "min": 0.0, "max": 1.0, "step": 0.1}
+            ]
+        }
+    }"#;
+    let tree: AnchoredTree = serde_json::from_str(json).expect("fixture parses");
+    let slots = HashMap::new();
+    for device in [[1280, 720], [2560, 1440], [1711, 963]] {
+        for lines in [0.0, -1.0] {
+            let mut ui = UiTree::from_descriptor(&tree, &theme());
+            let mut fs = font_system();
+            let mut build = |wheel| {
+                ui.build_draw_data_retained_with_image_generation(
+                    device,
+                    &mut fs,
+                    &no_images(),
+                    0,
+                    &slots,
+                    &no_cells(),
+                    TweenClock::easing(0.0),
+                    ScrollInput {
+                        focused_id: None,
+                        wheel,
+                    },
+                )
+            };
+            build(None);
+            let data = build(Some(crate::UiWheelScroll {
+                position: [device[0] as f32 * 0.5, device[1] as f32 * 0.5],
+                lines,
+                pixels: 0.0,
+            }));
+            let focus = ui.export_focus_rects(&tree, device, &slots, &no_cells());
+
+            // Unset slots draw an empty bar: a track then a thumb per slider.
+            let drawn: Vec<[f32; 4]> = data.quads.instances.chunks(2).map(|q| q[0].rect).collect();
+            let exported: Vec<[f32; 4]> = focus
+                .rects
+                .iter()
+                .map(|rect| match rect.interaction {
+                    Some(NodeInteraction::Slider { track, .. }) => track,
+                    ref other => panic!("{} exports {other:?}", rect.id),
+                })
+                .collect();
+            assert_eq!(exported.len(), 3);
+            assert_eq!(exported, drawn, "{device:?}, wheel {lines}");
+        }
+    }
 }

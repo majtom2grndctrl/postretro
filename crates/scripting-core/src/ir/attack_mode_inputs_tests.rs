@@ -44,6 +44,7 @@ fn rifle(modes: &[&str]) -> EntityTypeDescriptor {
         emitter: None,
         movement: None,
         weapon: Some(weapon),
+        weapon_speed: None,
         touchable: None,
         mesh: None,
         health: None,

@@ -416,7 +416,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("magazine", "u32", "Magazine capacity. Range: 1..=4,294,967,295.")
         .field("costPerShot?", "u32", "Units consumed per shot. Range: 1..=4,294,967,295; defaults to 1.")
         .field("reserve", "u32", "Starting reserve balance credited at spawn. Range: 0..=4,294,967,295.")
-        .field("reloadMs?", "u32", "Duration of one reload step in milliseconds: the whole reload for `magazine`, one shell for `perShell`. Range: 1..=4,294,967,295; defaults to 1000.")
+        .field("reloadMs?", "u32", "Duration of one reload step in milliseconds, at a reload speed of 1: the whole reload for `magazine`, one shell for `perShell`. Range: 1..=4,294,967,295; defaults to 1000.")
         .field("reloadStyle?", "ReloadStyle", "Reload behavior. `magazine` reloads the whole magazine in one step; `perShell` reloads one shell per step. Defaults to `magazine`.")
         .finish();
     registry
@@ -558,8 +558,8 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("viewmodelMotion?", "ViewmodelMotionDescriptor", "Optional first-person motion for this weapon, built with `defineViewmodelMotion`. Unlike `placement` each group resolves on its own: a group set here replaces the mod `defaultViewmodelMotion` group whole, an omitted one inherits it, and `false` turns it off. Presentation only; it never changes when the weapon may fire.")
         .field("muzzleOffset?", "[f32; 3]", "Optional model-local [x, y, z] offset in metres in the viewmodel's own frame. Omit it to spawn projectiles at the camera eye; when set, it moves the projectile spawn to the barrel while still converging on the crosshair. Author values come from the viewmodel rigid `muzzle` socket read.")
         .field("resource?", "WeaponResource", "Optional weapon resource tuning. Omit to preserve unlimited-fire behavior.")
-        .field("lowerMs?", "u32", "Lowering duration in milliseconds, for every wielder. Optional; defaults to 150. 0 repoints within the same tick.")
-        .field("raiseMs?", "u32", "Raising duration in milliseconds, for every wielder. Optional; defaults to 200. 0 is ready on the next tick.")
+        .field("lowerMs?", "u32", "Lowering duration in milliseconds at a weapon speed of 1, at most 60000, for every wielder. Optional; defaults to 150. 0 repoints within the same tick.")
+        .field("raiseMs?", "u32", "Raising duration in milliseconds at a weapon speed of 1, at most 60000, for every wielder. Optional; defaults to 200. 0 is ready on the next tick.")
         .field("blockDuringReload?", "bool", "Optional override of the mod-global switching rule. When present, it determines whether this weapon must finish reload activity before a switch can begin.")
         .field("modes?", "Vec<AttackMode>", "Optional attack modes this weapon offers, handles from `defineAttackMode`, in index order: `select_attack_mode_1` reaches the first. At most 10, each listed once. A mode overrides the weapon's lanes, reach, damage type and projectile; every other field stays weapon-wide. Empty or omitted, the weapon has no modes.")
         .field("defaultMode?", "AttackMode", "Optional mode a fresh instance starts in, a handle `modes` lists. Defaults to the first listed mode.")
@@ -615,6 +615,7 @@ pub(crate) fn register_shared_types(registry: &mut PrimitiveRegistry) {
         .field("rechargeRate?", "NumberValue", "Recharge rate in points per second. A literal must be in [0, 1e6]. Defaults to 0, which never recharges: armor.")
         .field("resist?", "DefenseResistMap", "This layer's resistance per damage type, keyed by the type's name: scales that type on this layer only. Each value is a literal in [0, 64] or a Number expression, clamped there. A missing type is ×1.")
         .finish();
+    entity_types::register_weaponspeeddescriptor(registry);
     registry
         .register_enum("MotionVerb")
         .doc("What a behavior activity does with the enemy's movement. Closed vocabulary: the engine owns steering; the activity picks the mode.")

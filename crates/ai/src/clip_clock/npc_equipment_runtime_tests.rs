@@ -6,6 +6,8 @@ use super::*;
 mod queue_resources;
 #[path = "npc_equipment_reload_tests.rs"]
 mod reload;
+#[path = "npc_switch_speed_tests.rs"]
+mod speeds;
 use crate::ai_host::{AiRun, AiSchedule};
 use postretro_entities::components::wieldable_state::WieldableState;
 use postretro_entities::data_descriptors::{MeshDescriptor, MountDescriptor};

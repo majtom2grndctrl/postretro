@@ -216,7 +216,7 @@ Membership changes only through its own verbs (`scripting.md` §10.4). Navigatio
 
 **Hash only what cannot be replicated.** A digest is a fallback, not a first instrument: replication makes two peers *agree*, where a digest only lets them refuse each other. Every value a client simulates against that the host can send is sent — the host resolves that slot's pawn tuning at the participation transition and resends it whenever it changes, and the client installs it instead of reading its own registry.
 
-The client predicts with the host's numbers, never its own, and the sites that resolve tuning keep **no fallback to the local registry** for a replicated value. A fallback fires only on the peers whose content differs, which is precisely the case replication exists to fix. This is a behavior semantic, not just a mechanism: a modder testing a movement change in co-op sees the host's values, not their own. First-person weapon placement also rides this payload because later fire authority consumes it. So does the slot the host composed the pawn's inventory active with (a carried selection after a level change or rejoin). The client composes its pawn's inventory only from the payload, starting on that slot, or on the first populated slot when it names none. That slot is fixed at spawn and never tracks a switch, so the whole-struct dedupe never resends tuning for one, and a later payload merges into the live inventory without moving the selection. The client drops its installed payload at demotion and at level unload. A pawn baseline that arms before the payload lands (the Control resend still in flight on a lossy link) holds no inventory until it installs, as its movement already waits; it never composes from the client's own descriptor or a previous level's payload. View feel and movement/weapon sound keys are stripped from tuning, so player view-feel settings survive a join and owners retain local sounds. Viewmodel motion follows the same rule (`movement.md` §1). Decided, not yet built: the pawn's evaluated weapon switch speed also rides this payload, outside the weapon rows, so a stat change rebuilds and cancels nothing. Activation programs, scaling bases, and action aliases come from the host. Observer cues separately carry frozen host fire/impact keys, resolved against local sound assets.
+The client predicts with the host's numbers, never its own, and the sites that resolve tuning keep **no fallback to the local registry** for a replicated value. A fallback fires only on the peers whose content differs, which is precisely the case replication exists to fix. This is a behavior semantic, not just a mechanism: a modder testing a movement change in co-op sees the host's values, not their own. First-person weapon placement also rides this payload because later fire authority consumes it. So does the slot the host composed the pawn's inventory active with (a carried selection after a level change or rejoin). The client composes its pawn's inventory only from the payload, starting on that slot, or on the first populated slot when it names none. That slot is fixed at spawn and never tracks a switch, so the whole-struct dedupe never resends tuning for one, and a later payload merges into the live inventory without moving the selection. The client drops its installed payload at demotion and at level unload. A pawn baseline that arms before the payload lands (the Control resend still in flight on a lossy link) holds no inventory until it installs, as its movement already waits; it never composes from the client's own descriptor or a previous level's payload. View feel and movement/weapon sound keys are stripped from tuning, so player view-feel settings survive a join and owners retain local sounds. Viewmodel motion follows the same rule (`movement.md` §1). The pawn's evaluated weapon switch speed also rides this payload, outside the weapon rows, so a change to it rebuilds and cancels nothing. A speed can move every tick, and each resend costs a whole payload. So the first change after a quiet spell goes at once, a run of speed-only changes goes four times a second and ends on the last value, and any other change goes at once. A late speed is safe: the host times a switch from the durations its press declares (§Combat authority, Remote equip follows client ticks). Decided, not yet built: the attack speed rides beside it and shares that cadence, since a melee start declares its speed too. Activation programs, scaling bases, and action aliases come from the host. Observer cues separately carry frozen host fire/impact keys, resolved against local sound assets.
 
 **Life-state profiles are host tuning.** Each pawn payload carries the mod-wide names declared by player archetypes, their explicit host IDs, that pawn archetype's profiles and the table revision. Player IDs can be sparse when the shared table also contains NPC-only names. Movement records carry state id, elapsed host ticks and revision; runtime capability stamps are derived locally from the matching profile before prediction/replay, never from client descriptors. Name changes rebuild the revision; profile-only edits replace its entry and restamp during tuning rebuild. Installed table history retains four recent revisions plus the live pawn's pinned revision. If a record's revision or profile is unavailable, preserve the pre-merge state, revision and stamps and rebase elapsed for the pending replay so no command counts twice; adopt a later incoming record only when its matching table and profile are available. An unresolved tuning rebuild likewise preserves live stamps. Never interpret an id under another revision's table. Demotion and level unload retire these client tables with tuning; local mod reload cannot remap host-owned state (`scripting.md` §12).
 
@@ -246,7 +246,7 @@ Within a type the digest does reach, the recipe is a **denylist**: bind every fi
 
 Two values answering two questions. **Identity** says *which map* — the catalog id, falling back to a normalized content-root-relative path for an uncatalogued level. **The content digest** says *is the content the same*.
 
-The digest's membership rule is one line: **a deterministic input to client prediction belongs in the hash.** That rule is what put mover identity, path, motion, carry policy, and mover collision geometry in it, and what later added the static world collision the client builds its own trimesh from — the same fail-open recurring on a second surface, because movement prediction and client-authoritative hit declaration both run against that trimesh. Environment volumes joined by the same rule (`FINGERPRINT_EPOCH` 3): every record field — source entity, priority, gravity, push, fluid name, brush planes and bounds — in map order, since order breaks overlap ties. A push volume's `force` rides a sibling section the record recipe cannot see, so it is hashed explicitly after the records: only forces other than 1, each keyed by its record index. A map whose every force is 1 hashes as it did before `force` existed, with or without the section, so the epoch stays 3. The digest names three skips: fluid surface faces, which are presentation, the level default gravity, which the tuning payload sends, and the worldspawn `ai_wake_lead`, which only the host's AI tiers read. Fluid declarations stay out of the mod compatibility digest for the same reason. Worldspawn `corpse_budget` also stays outside the level digest. NPC life-state declarations and the mod's corpse budget stay outside the mod compatibility digest. The host supplies shot-pass behavior through replication. Teleporters joined by the same rule (`FINGERPRINT_EPOCH` 4): each record's source entity, mode, brush leaves, destination pose and, for seamless, landmark pose, in map order. They skip `arrival_sound`, which is presentation, `on_teleport`, which only the host dispatches, and `enabled_on_spawn`, since armed state replicates. Anything a client *simulates against* and the host cannot send is a candidate; presentation is not.
+The digest's membership rule is one line: **a deterministic input to client prediction belongs in the hash.** That rule is what put mover identity, path, motion, carry policy, and mover collision geometry in it, and what later added the static world collision the client builds its own trimesh from — the same fail-open recurring on a second surface, because movement prediction and client-authoritative hit declaration both run against that trimesh. Environment volumes joined by the same rule (`FINGERPRINT_EPOCH` 3): every record field — source entity, priority, gravity, push, fluid name, brush planes and bounds — in map order, since order breaks overlap ties. A push volume's `force` rides a sibling section the record recipe cannot see, so it is hashed explicitly after the records: only forces other than 1, each keyed by its record index. A map whose every force is 1 hashes as it did before `force` existed, with or without the section, so the epoch stays 3. The digest names three skips: fluid surface faces, which are presentation, the level default gravity, which the tuning payload sends, and the worldspawn `ai_wake_lead`, which only the host's AI tiers read. Fluid declarations stay out of the mod compatibility digest for the same reason. Worldspawn `corpse_budget` also stays outside the level digest. NPC life-state declarations and the mod's corpse budget stay outside the mod compatibility digest. The host supplies shot-pass behavior through replication. Teleporters joined by the same rule (`FINGERPRINT_EPOCH` 4): each record's source entity, mode, brush leaves, destination pose and, for seamless, landmark pose, in map order. They skip `arrival_sound`, which is presentation, `on_teleport`, which only the host dispatches, and `enabled_on_spawn`, since armed state replicates. Anything a client *simulates against* and the host cannot send is a candidate; presentation is not. Decided, not yet built: blocking volumes that stop players join by their shape. Whether one also stops NPCs is a named skip, and so are volumes that stop only NPCs, since the host alone moves them.
 
 They stay separate rather than folded together because same-map-different-content is a different diagnosis from wrong-map, and a player can act on the difference. Identity alone cannot discriminate: a catalog id is **mod-scoped**, so two mods may each declare the same id over different files. Admission closes that case, not identity.
 
@@ -362,7 +362,7 @@ Knockback is host-authoritative combat state. Snapshots carry total player veloc
 
 Reconcile ordinarily classifies each correction by size. A small one is smoothed as a presentation offset that decays once per predicted fixed tick; one at or past the teleport floor snaps. A smoothed correction composes with the offset still in flight, so corrections landing before the last has decayed, or in one frame, leave the presented eye continuous. A composed offset at or past the teleport floor snaps by the same rule, with an eye-only camera cut: no view turn, identity change or cue, and history and carry are kept, since each reconcile was ordinary. A teleport-class correction, a first-record adoption and a level reset clear the offset, so nothing composes across them. A correction whose history window crossed `Dash`, `Sliding` or `Vault` takes a wider smoothed band, since those states legitimately produce larger deltas. A vault's exit tick starts in `Vault` and ends in `Normal`, and counts as a vault tick, so the landing never falls back to the ordinary band. A client smooths a mover correction render-only through the presented pose (`entity_model.md` §5), converging in presented time at a rate independent of frame rate, and snaps one that moves any point of the mover's bounds by the teleport floor. Every host-decided mover discontinuity presents through this glide: start, stop, reversal, block reaction, spin change. The mover's share of a standing pawn's correction reaches the eye through that pose, never also through the pawn offset. Leaving, landing on, or losing a gliding mover hands the residual between the mover and the pawn offset, so the eye steps only on a cut. The glide's time constant is the pawn offset's, derived from its per-tick decay, so a residual handed between them decays at one rate. Under lead control (§Host input command queue) the offset decays per tick and the glide per frame, so their rates differ by at most the time-scale band (accepted).
 
-A life-state id or revision change forces a smoothed correction even above the ordinary teleport floor, including composed offsets and records held for missing profile data. It never creates a teleport cut. The owning eye separately eases forced posture at the installed crouch rate, while replay and aim retain the tick capsule. A genuine teleport-record mismatch still wins: respawn bumps that generation with no teleporter identity, so the owner snaps and observers cut silently (`movement.md` §6).
+A life-state id or revision change forces a smoothed correction even above the ordinary teleport floor, including composed offsets and records held for missing profile data. It never creates a teleport cut. The owning eye separately eases forced posture at the installed crouch rate, while replay and aim retain the tick capsule. Decided, not yet built: it eases at the live state's own rate, so the client sees the host's glide late but never faster, and an ordinary correction glides the eye by the eye's error, not the body's (`movement.md` §2, Eye easing). A genuine teleport-record mismatch still wins: respawn bumps that generation with no teleporter identity, so the owner snaps and observers cut silently (`movement.md` §6).
 
 A teleport-record mismatch — a post-replay generation, accumulated yaw or last teleporter that differs from the prediction — takes the teleport class at any distance, however close the two arrivals lie. The camera holds across the cut, view yaw moves by the accumulated-yaw difference, mover carry detaches, and the unacked input ring survives, since stamped rotation (§Host input command queue) keeps replay valid. A plain correction at or past the teleport floor snaps too, keeps its carry, and clears the history. The first record a client merges for a new pawn identity is adopted silently: no sound, cut or view turn. Later records, same-pawn re-baselines included, adopt with their view turn and cue (`audio.md` §4).
 
@@ -372,7 +372,7 @@ These metadata validity gates apply:
 
 - **Movement-authority metadata** (`local_player`, `last_processed_client_tick`): valid only on records carrying `PlayerMovementState`. No other record type may carry these fields.
 - **Active-weapon metadata** (`active_weapon_archetype`): valid only on records carrying `PlayerMovementState`. `None` means no weapon is equipped.
-- **Weapon action (decided, not yet built)**: an optional field with a presence flag, valid only where active-weapon metadata is. It holds a pawn's running lower, raise or reload: its kind, the host tick it began and its latched duration in whole milliseconds. It is state, not a cue, so a late joiner receives it and no end message can be lost. Every recipient gets it, the owning client included, whose predicted weapon state outranks it in that client's own view; there it only restores a reload the client cut and the host kept. Peers place their own clip by it; shots stay on the observer cue. The NPC animation state also gains a rate scale, 1 except on a `wield` clip played at the NPC's switch speed.
+- **Weapon action (decided, not yet built)**: an optional field with a presence flag, valid only where active-weapon metadata is. It holds a pawn's running lower, raise or reload: its kind, the host tick it began and its latched duration in whole milliseconds. It is state, not a cue, so a late joiner receives it and no end message can be lost. Every recipient gets it, the owning client included, whose predicted weapon state outranks it in that client's own view; there it only restores a reload the client cut and the host kept. Peers place their own clip by it; shots stay on the observer cue. It also holds a running melee strike, by lane, position in its action, and the mode it started in. Beside it the record holds the applied attack mode, by position in the weapon's list, so every peer draws the mode's pose. The NPC animation state also gains a rate scale, 1 except on a `wield` clip played at the NPC's switch speed.
 - **NPC carried equipment**: an optional field with a presence flag, valid only on `descriptor:`-class records; netcode rejects the whole snapshot when another class carries it, as for misplaced active-weapon metadata. It holds the wielded weapon's canonical name (empty for none), then the carried weapons' canonical names and the worn gear names, each list sorted by name bytes with no duplicates. A false flag with any name, an unsorted or duplicated list, or a wielded name the carried list lacks is malformed. Each client composes the NPC's mounts from its own descriptors over these identities, wielded in hand and the rest holstered, as it composes a pawn's from `active_weapon_archetype`. A change draws when the render tick reaches its snapshot's tick, as enemy animation does (§Time sync); a newly materialized NPC draws its current lists at once. Absent, a client composes as for an NPC without equipment, from its own descriptors: a debug hot reload that repoints such an archetype's attack weapons reaches a client already showing the NPC only when it next materializes it. Layers, the attack gate and weapon resource state stay host-only, and the compatibility digest is unchanged: descriptors resolve locally by name.
 - **Assist facts** (`has_assist_facts` and the pair table and received required ticks it gates): valid only on a `local_player` record, empty or zero when the pawn is unflagged, and never on a despawn. Each pair radius lies in [0, 16] and each required tick count is at most 3600. The pair table is strictly ascending by network id, so no pawn has two entries; an unsorted or duplicate table fails validation.
 - **Descriptor `entity_class`**: valid on any non-despawn entity record (`FullBaseline` or `Delta`) that carries at least one finite `Transform` payload — it no longer requires `PlayerMovementState`. On despawn records, `entity_class` (and all metadata) remains invalid.
@@ -886,35 +886,36 @@ by catch-up remains host-timed.
 
 **Remote equip follows client ticks.** The client owns equip; the host mirrors its
 begin and repoint instead of letting independent equip timers choose different weapons.
-The outgoing weapon's lower duration fixes the repoint tick using the same countdown
-stepping as the client, including fractional carry and zero duration.
+The peer that starts a switch fixes its durations. A declaration carries the lower and
+raise the client latched at the press. The host times the repoint and raise gate from
+those, clamped into range, never from its own copy, so a stat change or hot reload near
+the press cannot split the peers. It never refuses a duration for differing from its own:
+a client learns a new speed about one trip late, or later while the speed keeps moving.
+The host counts both down with the client's own stepping, including fractional carry and
+zero duration.
 
 - Begin refuses fire and reload, abandons a non-blocking reload, and keeps the outgoing
   slot active. An atomic reload already due completes first only when begin and repoint
   occupy different resolutions. A blocked reload refuses the switch at begin.
-- Repoint runs before touch once older work is settled. Declarations stamped through
-  the repoint tick retarget first, preserving that tick and refusing superseded choices;
-  later declarations start a fresh lower from their own stamp. Overdue repoints catch up
-  in the application resolution. Observer and owner-private selection follows the active
-  slot, so a drop on repoint releases the incoming weapon.
+- Repoint runs before touch once older work is settled. Declarations stamped through the
+  repoint tick retarget first, preserving that tick, taking the raise they declare and
+  refusing superseded choices; later declarations start a fresh lower from their own
+  stamp. Overdue repoints catch up in the application resolution. Observer and
+  owner-private selection follows the active slot, so a drop on repoint releases the
+  incoming weapon.
 - Outgoing release settles accepted when the shared release rule lands on the live target.
   Target loss or replacement by another instance refuses and restores the origin. Death
   does not end a lower. Expired host Lowering stays Lowering until a named ending; teardown
   discards it. Replies settle exactly once in declaration order.
-- Raise admission uses the incoming weapon's duration in client ticks. Reload is refused
-  through its expiry tick; fire is admitted on that tick, including zero raise. Release,
-  removal or a new switch retires the old gate. Only a delivered reload press starts
-  reload: an unstamped held level maintains its latch across rebinding without creating
-  another press.
-- Declarations distinguish Switch from Resync. Resync repoints immediately without equip;
-  accepting the already-held slot preserves active charge, burst and existing timing.
-
-Decided, not yet built: the peer that starts a switch fixes its durations. A declaration
-carries the lower and raise the client latched at the press. The host times the repoint
-and raise gate from those, clamped into range, never from its own copy, so a stat change
-or hot reload near the press cannot split the peers. It never refuses a duration for
-differing from its own: a client learns a new speed about one trip late. A re-sync carries
-no duration.
+- Raise admission uses the declared raise in client ticks. Reload is refused through its
+  expiry tick; fire is admitted on that tick, including zero raise. Release, removal or a
+  new switch retires the old gate. So does a switch the host refuses when it was pressed
+  during that raise, because the client ended the raise at the press. Only a delivered
+  reload press starts reload: an unstamped held level maintains its latch across rebinding
+  without creating another press.
+- Declarations distinguish Switch from Resync. Resync repoints immediately without equip
+  and carries no duration; accepting the already-held slot preserves active charge, burst
+  and existing timing.
 
 **A diverged active slot re-converges on the client's.** Nothing else replicates the
 host's active slot to its owner. The tuning payload's spawn active slot keeps
@@ -1235,6 +1236,13 @@ magazine ammo mints no authorized shot, so no declaration can bind to it — fre
 structurally unreachable, not merely discouraged by a check. This binding is validated
 first, before any geometry check.
 
+Decided, not yet built: a melee shot is the exception to one declaration per fire. The
+client declares new victims on the tick it strikes them, stamped with that tick, so the
+shot stays open past its window for the ordinary open-shot age. The host takes each victim
+once per strike and answers with one verdict, on the first declaration. A start declares
+the attack speed its client latched and the strike it runs. The host times the swing by
+that speed, clamped into range, and refuses a strike that is not the one it derives.
+
 Early HIT for a future ordinal waits for its matching decision. Cancellation rejects
 unissued ordinals; previously authorized projectiles retain their normal validation and
 lifetime. Per client, pending declarations, retained release/cancel records, terminal
@@ -1273,6 +1281,11 @@ sees movers at its predicted poses, so an honest client never declares through a
 door. A host mover check would reject honest hits near a moving edge, where host and
 predicted poses differ by up to a round trip of travel.
 
+Decided, not yet built: a melee declaration also passes an arc check, by the yaw the
+client's own command for that tick carried, turned into the pawn's teleport frame. The
+host's pawn cannot supply that yaw, because a stall trims or freezes it. Reach and sight
+read the host's pawn. The victim's pose is still never compared.
+
 ### Ownership and identity maps
 
 - **Pawn `Inventory`** (`postretro_entities`): the single source of truth for a pawn's
@@ -1280,7 +1293,8 @@ predicted poses differ by up to a round trip of travel.
   snapshot archetypes, owner-private projections, HUD feedback, and presentation all
   resolve through this component. `WeaponOwners` is only a host-side dirty attachment
   queue; it contains no pawn -> weapon mapping. A pawn with no active inventory entry
-  cannot fire host-side.
+  cannot fire host-side. Decided, not yet built: quick melee is the exception, since its
+  slot is never the active one.
 - **`NetworkId <-> EntityId` reverse maps, one per peer role.** The client keeps
   `EntityId -> NetworkId` (to name a locally-hit remote enemy on the wire); the host keeps
   `NetworkId -> EntityId` (to resolve a declared target back to a live entity). Both are
@@ -1494,6 +1508,8 @@ The NPC carried-equipment record field advances `WIRE_VERSION` to 48 and `SNAPSH
 The friendly-fire live-row snapshot record and `AckMessage.friendly_fire_baseline` advance `WIRE_VERSION` to 49 and `SNAPSHOT_VERSION` to 31; wire 48 is refused at handshake.
 
 The space-taken-up record field advances `WIRE_VERSION` to 50 and `SNAPSHOT_VERSION` to 32; wire 49 is refused at handshake. The player's own reach, `capsule.spacing_radius`, advances the tuning epoch to 21: an epoch-20 client would drop it and predict its pawn nearer to a teammate than the host lets it.
+
+The switch declaration's lower and raise durations advance `WIRE_VERSION` to 51; wire 50 is refused at handshake. `SNAPSHOT_VERSION` holds at 32, since declarations ride Input. The pawn's evaluated switch speed advances the tuning epoch to 22: an epoch-21 client would switch at the authored timing whatever its stats.
 
 ## Current contract
 

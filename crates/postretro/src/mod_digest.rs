@@ -504,6 +504,7 @@ pub(crate) mod tests {
             emitter: None,
             movement: None,
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,
@@ -641,6 +642,13 @@ pub(crate) mod tests {
             mode_switch_ms: 0,
         });
 
+        let mut weapon_speed = entity_descriptor();
+        weapon_speed.movement = Some(movement_descriptor());
+        weapon_speed.weapon_speed = Some(postretro_foundation::WeaponSpeedDescriptor {
+            switch: Some(postretro_foundation::NumberOrIr::Literal(1.25)),
+            reload: None,
+        });
+
         let mut inventory = entity_descriptor();
         inventory.inventory = Some(postretro_entities::InventoryDescriptor {
             loadout: vec!["fixture-weapon".to_string()],
@@ -688,6 +696,7 @@ pub(crate) mod tests {
         vec![
             ("movement", movement),
             ("weapon", weapon),
+            ("weapon_speed", weapon_speed),
             ("inventory", inventory),
             ("health", health),
             ("behavior", behavior),

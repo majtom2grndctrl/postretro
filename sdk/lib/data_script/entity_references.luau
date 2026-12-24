@@ -162,6 +162,21 @@ local function lowerDefenseLayerReferences(descriptor: EntityTypeDescriptor)
   lowerResist(health.resist)
 end
 
+-- Replace each fluent ref in a `weaponSpeed` entry with its IR, as
+-- `assistable` does.
+local function lowerWeaponSpeedReferences(descriptor: EntityTypeDescriptor)
+  local components = (descriptor :: any).components
+  local speed = if type(components) == "table" then components.weaponSpeed else nil
+  if type(speed) ~= "table" then
+    return
+  end
+  for _, field in { "switch", "reload" } do
+    if speed[field] ~= nil then
+      speed[field] = loweredValue(speed[field])
+    end
+  end
+end
+
 -- Validate each wield action before the bridge: closed keys and a weapon
 -- `defineEntity` value. The handle stays for native lowering, as in the TS
 -- twin; the native reader rejects a non-string `at`.
@@ -190,4 +205,5 @@ return {
   lowerMountReferences = lowerMountReferences,
   lowerAssistableReferences = lowerAssistableReferences,
   lowerDefenseLayerReferences = lowerDefenseLayerReferences,
+  lowerWeaponSpeedReferences = lowerWeaponSpeedReferences,
 }

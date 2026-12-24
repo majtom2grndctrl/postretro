@@ -1146,6 +1146,7 @@ fn teleport_record_survives_a_movement_descriptor_hot_reload() {
             emitter: None,
             movement: Some(movement),
             weapon: None,
+            weapon_speed: None,
             touchable: None,
             mesh: None,
             health: None,

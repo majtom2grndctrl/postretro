@@ -12,6 +12,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use postretro_entities::EntityTypeDescriptor;
+use postretro_entities::data_descriptors::descriptor_label;
 use postretro_foundation::{NumberOrIr, check_activation_ir_caps};
 
 use crate::ir::scope::{BindingScope, ResolvedInput, ResolvedOutput};
@@ -194,10 +195,7 @@ pub fn validate_assistable_expressions(
                     continue;
                 };
                 scope.validate_expression(node).map_err(|reason| {
-                    let label = match descriptor.canonical_name.as_deref() {
-                        Some(name) => format!("descriptor `{name}`"),
-                        None => "an unnamed descriptor".to_string(),
-                    };
+                    let label = descriptor_label(descriptor.canonical_name.as_deref());
                     format!(
                         "{label} `components.lifeStates.states.{state}.assistable.{field}`: {reason}"
                     )

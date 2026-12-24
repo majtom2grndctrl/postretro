@@ -504,6 +504,10 @@ impl CombatLog {
                     usize::from(self.slot),
                     None,
                     SwitchDeclarationKind::Switch,
+                    crate::sim::EquipDurations {
+                        lower_ms: LOWER_MS,
+                        raise_ms: RAISE_MS,
+                    },
                 );
                 self.switches_sent.push((tick, target));
                 self.slot = target;

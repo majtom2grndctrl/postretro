@@ -147,7 +147,7 @@ New test files: physics `movement/slope_tests.rs` (P) and `movement/stair_tests.
 
 ## Preflight
 
-On the finished branch, all pass: format, clippy, the crate graph, both reducers, the TypeScript type tests, and release checks with default and dev features. Tests, crate by crate, no failure: the last fixes' own crates and every crate above them ran again after those fixes, the level compiler's still under way. GPU-gated and on-demand tests stay ignored. `postretro-lighting` does not build alone, on code this branch does not touch; with `postretro-level-loader` beside it, its tests pass.
+On the finished branch, all pass: format, clippy, the crate graph, both reducers, the TypeScript type tests, and release checks with default and dev features. Tests, crate by crate, no failure: the last fixes' own crates and every crate above them ran again after those fixes. GPU-gated and on-demand tests stay ignored. `postretro-lighting` does not build alone, on code this branch does not touch; with `postretro-level-loader` beside it, its tests pass.
 
 ## Review
 

@@ -6,6 +6,8 @@
 use glam::Quat;
 use postretro_entities::ComponentValue;
 use postretro_foundation::{CapsuleParams, Seat};
+use postretro_level_format::blocking_volumes::BlockedBodies;
+use postretro_physics::collision::test_volumes::volume_box;
 use postretro_physics::movement::seam_arrival::LandmarkRelative;
 use postretro_scripting_core::runtime::MenuCamera;
 use postretro_sim::scripting::map_entity::MapEntity;
@@ -365,6 +367,34 @@ fn a_door_open_at_spawn_state_does_not_block_the_arrival() {
     let world = door_from(destination(&turned_points()), clear_of(at), at);
     let pose = assert_bundle_matches_install(&mut app, DESTINATION, world);
     assert_eye(pose, player_eye(at));
+}
+
+// A blocking volume on the arrival is part of the bundle's collision, so both
+// sources keep the start where it stops players and take the arrival where it
+// stops only NPCs.
+#[test]
+fn a_blocking_volume_on_the_arrival_counts_on_both_sources_only_where_it_stops_players() {
+    for (blocks, stops) in [
+        (BlockedBodies::EVERYONE, true),
+        (BlockedBodies::PLAYERS, true),
+        (BlockedBodies::NPCS, false),
+    ] {
+        let points = turned_points();
+        let mut app = seam_app();
+        arriving(&mut app, motion());
+        let at = destination_body(&motion());
+        let mut world = destination(&points);
+        world.blocking_volumes = vec![volume_box(blocks, at - Vec3::ONE, at + Vec3::ONE)];
+        let capture = LogCapture::start();
+        let pose = assert_bundle_matches_install(&mut app, DESTINATION, world);
+        if stops {
+            assert_eye(pose, player_eye(standing_on(&points, 0)));
+            capture.assert_logged_once(log::Level::Warn, "seam `door` arrival blocked");
+        } else {
+            assert_eye(pose, player_eye(at));
+            capture.assert_not_logged(log::Level::Warn, "arrival blocked");
+        }
+    }
 }
 
 // P15's mirror case: the door that blocked at spawn state has opened since, so

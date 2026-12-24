@@ -91,6 +91,7 @@ impl CombatQuery<'_> {
             self.collision_world,
             self.mover_nav.movers,
             self.mover_nav.poses,
+            crate::collision::MovingBody::Nobody,
         );
         crate::collision::shot_queries::line_of_sight_combined(eye, self.target_aim, &world)
     }
@@ -423,6 +424,10 @@ fn compare_proposals(a: &CombatProposal, b: &CombatProposal) -> Ordering {
         .then_with(|| a.pending_index.cmp(&b.pending_index))
 }
 
+#[cfg(test)]
+mod blocking_volume_sight_tests;
+#[cfg(test)]
+mod blocking_volume_tests;
 #[cfg(test)]
 mod mover_sight_tests;
 

@@ -1,0 +1,457 @@
+// Undrawn convex hulls as solids in the walkable grid: the spans they block and
+// the steps between columns they cut. A drawn solid shows in the triangles the
+// grid is rasterized from; a hull shows in none, so it answers here.
+// See: context/lib/build_pipeline.md §Navigation bake
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use glam::DVec3;
+
+use super::floor_profile::{FloorRun, floor_between};
+use super::mover_footprint::column_span;
+use super::{STEP_EPS, Triangle};
+use crate::geometry_utils::{AROUND, CONTACT_M, clip_winding_to_half_spaces, polygon_area};
+use crate::map_data::NavParams;
+use crate::partition::Aabb;
+
+/// How far to each side of a line to look. A hull has to stand on both sides to
+/// be over it, and two that meet on it do so between them. Clear of what
+/// [`CONTACT_M`] takes off each, unless their seam runs within a few degrees of
+/// a direction in [`AROUND`]: a span can then survive inside a solid, cut off
+/// from its neighbours by the links the solid crosses.
+const BESIDE_M: f64 = 5.0e-4;
+
+/// A hull meeting a body's sweep by less area than this only touches it.
+const MIN_OVERLAP_M2: f64 = 1.0e-9;
+
+/// A convex solid, [`CONTACT_M`] smaller on every side than it was given: one
+/// flush with the floor, or with the drawn step it is tucked into, is in no
+/// body's way.
+pub(super) struct Hull {
+    bounds: Aabb,
+    /// Half-spaces, facing in: a point `p` is inside when every
+    /// `normal.dot(p) >= distance`.
+    inward: Vec<(DVec3, f64)>,
+}
+
+impl Hull {
+    /// From bounds and outward planes.
+    pub(super) fn new(bounds: Aabb, planes: impl Iterator<Item = (DVec3, f64)>) -> Self {
+        Self {
+            bounds,
+            inward: planes
+                .map(|(normal, distance)| (-normal, CONTACT_M - distance))
+                .collect(),
+        }
+    }
+
+    pub(super) fn is_near(&self, min: DVec3, max: DVec3) -> bool {
+        self.bounds.min.cmple(max).all() && self.bounds.max.cmpge(min).all()
+    }
+
+    /// Whether the hull holds any of the upright line through `at` between two
+    /// heights.
+    fn meets_line(&self, at: DVec3, [mut low, mut high]: [f64; 2]) -> bool {
+        for &(normal, distance) in &self.inward {
+            let short = distance - normal.dot(DVec3::new(at.x, 0.0, at.z));
+            if normal.y.abs() < 1.0e-9 {
+                if short > 0.0 {
+                    return false;
+                }
+            } else if normal.y > 0.0 {
+                low = low.max(short / normal.y);
+            } else {
+                high = high.min(short / normal.y);
+            }
+        }
+        !self.inward.is_empty() && low < high
+    }
+
+    /// Whether the hull reaches into the space a body fills walking `run`.
+    fn meets_sweep(&self, [start, end]: FloorRun, body: BodyBand) -> bool {
+        let low = start.y.min(end.y) + body.bottom;
+        let high = start.y.max(end.y) + body.top;
+        if self.inward.is_empty() || self.bounds.max.y <= low || self.bounds.min.y >= high {
+            return false;
+        }
+        let sweep = vec![
+            start + DVec3::Y * body.bottom,
+            end + DVec3::Y * body.bottom,
+            end + DVec3::Y * body.top,
+            start + DVec3::Y * body.top,
+        ];
+        clip_winding_to_half_spaces(sweep, &self.inward, 0.0)
+            .is_some_and(|shared| polygon_area(&shared) > MIN_OVERLAP_M2)
+    }
+}
+
+/// The heights over its feet where a hull is in a body's way.
+#[derive(Clone, Copy)]
+pub(super) struct BodyBand {
+    bottom: f64,
+    top: f64,
+}
+
+impl BodyBand {
+    /// The whole body, for hulls no body steps up on.
+    pub(super) fn from_the_floor(params: &NavParams) -> Self {
+        Self {
+            bottom: 0.0,
+            top: f64::from(params.agent_height),
+        }
+    }
+}
+
+/// One walkable span while hulls are taken out of the grid.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Footing {
+    /// The span's recorded floor, which steps are measured between.
+    pub(super) floor: f32,
+    /// Where a body's feet are. Higher than `floor` where a low slab merged
+    /// with the ground under it.
+    pub(super) feet: f32,
+}
+
+/// Whether `hulls` between them cross the walk from `from` to `to` over the
+/// drawn floor of `triangles`.
+pub(super) fn hulls_cross_walk(
+    hulls: &[&Hull],
+    triangles: &[&Triangle],
+    [from, to]: [DVec3; 2],
+    params: &NavParams,
+) -> bool {
+    let body = BodyBand::from_the_floor(params);
+    !hulls.is_empty()
+        && beside(from, to).into_iter().all(|[from, to]| {
+            let runs = floor_between(triangles.iter().copied(), from, to, params);
+            hulls
+                .iter()
+                .any(|hull| runs.iter().any(|&run| hull.meets_sweep(run, body)))
+        })
+}
+
+/// The line from `from` to `to`, a hair to each side.
+fn beside(from: DVec3, to: DVec3) -> [[DVec3; 2]; 2] {
+    let aside = DVec3::new(from.z - to.z, 0.0, to.x - from.x).normalize_or_zero() * BESIDE_M;
+    [[from - aside, to - aside], [from + aside, to + aside]]
+}
+
+/// A grid column, by x and z.
+type Column = (u32, u32);
+
+/// A span of a column, by its place in the column's list.
+type Place = (Column, usize);
+
+type HullIndices = BTreeSet<usize>;
+
+/// The floors dropped for standing inside hulls, each with those hulls.
+type Solid = BTreeMap<Column, Vec<(f32, HullIndices)>>;
+
+/// Two spans of neighbouring columns a body can step between, the near one at
+/// lower x or z.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Link {
+    near: Place,
+    far: Place,
+}
+
+/// The grid being rasterized, and the hulls over it. No result depends on the
+/// hulls' order.
+pub(super) struct HullSolid<'a> {
+    pub(super) hulls: &'a [Hull],
+    pub(super) triangles: &'a [Triangle],
+    pub(super) origin: DVec3,
+    pub(super) cell_size: f64,
+    pub(super) dim_x: u32,
+    pub(super) dim_z: u32,
+    pub(super) params: &'a NavParams,
+    pub(super) body: BodyBand,
+}
+
+impl HullSolid<'_> {
+    /// Drop every span a hull blocks at its column's centre, where a drawn solid
+    /// would have left no floor. Then break each link a hull crosses between two
+    /// centres, since a thin one can pass between them.
+    pub(super) fn drop_blocked_spans(&self, cells: &mut [Vec<Footing>]) {
+        if self.hulls.is_empty() {
+            return;
+        }
+        let covered = self.covered(cells);
+        let gone = covered.keys().copied().collect();
+        let mut solid = Solid::new();
+        for ((column, place), hulls) in covered {
+            let floor = cells[self.index(column)][place].floor;
+            solid.entry(column).or_default().push((floor, hulls));
+        }
+        self.remove(cells, gone);
+        let cut = self.cut_links(cells, &solid);
+        self.remove(cells, cut);
+    }
+
+    /// The spans standing inside hulls, each with those hulls.
+    fn covered(&self, cells: &[Vec<Footing>]) -> BTreeMap<Place, HullIndices> {
+        let mut around: BTreeMap<Place, Met<4>> = BTreeMap::new();
+        for (index, hull) in self.hulls.iter().enumerate() {
+            for column in self.columns_near(&hull.bounds) {
+                let centre = self.centre(column);
+                for place in self.places(cells, column) {
+                    let feet = self.feet(cells, place).y;
+                    let band = [feet + self.body.bottom, feet + self.body.top];
+                    for (side, aside) in AROUND.into_iter().enumerate() {
+                        if hull.meets_line(centre + aside * BESIDE_M, band) {
+                            around.entry(place).or_default().meet(side, index);
+                        }
+                    }
+                }
+            }
+        }
+        met_on_every_side(around)
+    }
+
+    /// The spans to drop so that no route passes a hull that parts every pair of
+    /// columns it runs between, however thin it is or however it lies: the far
+    /// span of each link a hull crosses, unless only a corner crosses it (see
+    /// [`Self::is_corner`]). Regions grow and join only along links.
+    /// A hull with no floor past it crosses no link and costs nothing.
+    fn cut_links(&self, cells: &[Vec<Footing>], solid: &Solid) -> BTreeSet<Place> {
+        let floors = self.floors_near_hulls();
+        let mut walks: BTreeMap<Link, [Vec<FloorRun>; 2]> = BTreeMap::new();
+        let mut sides: BTreeMap<Link, Met<2>> = BTreeMap::new();
+        for (index, hull) in self.hulls.iter().enumerate() {
+            for (near, far) in self.neighbours_near(&hull.bounds) {
+                for link in self.links(cells, near, far) {
+                    let ends = [link.near, link.far].map(|place| self.feet(cells, place));
+                    if !self.shares_heights(hull, ends) {
+                        continue;
+                    }
+                    let runs = walks.entry(link).or_insert_with(|| {
+                        beside(ends[0], ends[1]).map(|[from, to]| {
+                            let under = [near, far]
+                                .into_iter()
+                                .filter_map(|column| floors.get(&column))
+                                .flatten()
+                                .copied();
+                            floor_between(under, from, to, self.params)
+                        })
+                    });
+                    for (side, runs) in runs.iter().enumerate() {
+                        if runs.iter().any(|&run| hull.meets_sweep(run, self.body)) {
+                            sides.entry(link).or_default().meet(side, index);
+                        }
+                    }
+                }
+            }
+        }
+
+        let crossed = met_on_every_side(sides);
+        let mut dropped = BTreeSet::new();
+        for link in crossed.keys() {
+            if !dropped.contains(&link.near) && !self.is_corner(cells, solid, &crossed, link) {
+                dropped.insert(link.far);
+            }
+        }
+        dropped
+    }
+
+    /// Whether only a corner of a solid pokes across `link`: its two spans are
+    /// joined clear of every hull round the block of four columns to one side, so
+    /// they lie on one side of any wall, and to the other side the hull itself
+    /// took the floor such a ring needs. Two things look alike and are cut, to
+    /// keep the agent radius off them. Past a thin wall's free end the ring is
+    /// there but crossed. Past a thin stub's foot the floor was never there, or
+    /// went under another hull. The grid is coarser than the difference. A wall
+    /// that is turned off the grid, and thin, sharp or built in layers, can lose a
+    /// doorway a column. A stub leaning into the wall behind it can go uncut.
+    fn is_corner(
+        &self,
+        cells: &[Vec<Footing>],
+        solid: &Solid,
+        crossed: &BTreeMap<Link, HullIndices>,
+        link: &Link,
+    ) -> bool {
+        let clear = |[one, other]: [Place; 2]| {
+            let (near, far) = (one.min(other), one.max(other));
+            !crossed.contains_key(&Link { near, far })
+        };
+        let (a, b) = (link.near, link.far);
+        let beside = |(x, z): Column, side: i32| {
+            let (dx, dz) = if a.0.1 == b.0.1 { (0, side) } else { (side, 0) };
+            let column = (x.checked_add_signed(dx)?, z.checked_add_signed(dz)?);
+            (column.0 < self.dim_x && column.1 < self.dim_z).then_some(column)
+        };
+        // `None` with no ring to that side, else whether one is clear.
+        let ring = |side: i32| -> Option<bool> {
+            let (by_a, by_b) = (beside(a.0, side)?, beside(b.0, side)?);
+            self.places(cells, by_a)
+                .flat_map(|c| self.places(cells, by_b).map(move |d| (c, d)))
+                .map(|(c, d)| [[a, c], [c, d], [d, b]])
+                .filter(|legs| legs.iter().all(|&leg| self.steps(cells, leg)))
+                .map(|legs| legs.into_iter().all(clear))
+                .reduce(|one, other| one || other)
+        };
+        let is_solid = |side: i32| {
+            [a, b].into_iter().any(|(column, place)| {
+                let floor = cells[self.index(column)][place].floor;
+                beside(column, side)
+                    .and_then(|column| solid.get(&column))
+                    .is_some_and(|floors| {
+                        floors.iter().any(|(gone, hulls)| {
+                            self.is_step(*gone, floor) && !hulls.is_disjoint(&crossed[link])
+                        })
+                    })
+            })
+        };
+        match (ring(-1), ring(1)) {
+            (Some(true), None) => is_solid(1),
+            (None, Some(true)) => is_solid(-1),
+            _ => false,
+        }
+    }
+
+    /// The links between two neighbouring columns, the lower first.
+    fn links(
+        &self,
+        cells: &[Vec<Footing>],
+        near: Column,
+        far: Column,
+    ) -> impl Iterator<Item = Link> {
+        self.places(cells, near)
+            .flat_map(move |near| self.places(cells, far).map(move |far| Link { near, far }))
+            .filter(move |link| self.steps(cells, [link.near, link.far]))
+    }
+
+    /// Whether a body can step between two spans, by the test the region and
+    /// portal passes use.
+    fn steps(&self, cells: &[Vec<Footing>], ends: [Place; 2]) -> bool {
+        let [a, b] = ends.map(|(column, place)| cells[self.index(column)][place].floor);
+        self.is_step(a, b)
+    }
+
+    fn is_step(&self, a: f32, b: f32) -> bool {
+        (a - b).abs() <= self.params.step_height + STEP_EPS
+    }
+
+    /// Whether `hull` lies at any height a body between `ends` can fill. Its
+    /// feet can rise a step over the lower end on the way.
+    fn shares_heights(&self, hull: &Hull, ends: [DVec3; 2]) -> bool {
+        let low = ends[0].y.min(ends[1].y);
+        let high = ends[0]
+            .y
+            .max(ends[1].y)
+            .max(low + f64::from(self.params.step_height));
+        let slack = 4.0 * f64::from(STEP_EPS);
+        hull.bounds.max.y > low - slack + self.body.bottom
+            && hull.bounds.min.y < high + slack + self.body.top
+    }
+
+    /// The triangles over each column a link near a hull runs through.
+    fn floors_near_hulls(&self) -> BTreeMap<Column, Vec<&Triangle>> {
+        let mut floors: BTreeMap<Column, Vec<&Triangle>> = self
+            .hulls
+            .iter()
+            .flat_map(|hull| self.neighbours_near(&hull.bounds))
+            .flat_map(|(near, far)| [near, far])
+            .map(|column| (column, Vec::new()))
+            .collect();
+        for triangle in self.triangles {
+            let facing = (triangle.b - triangle.a).cross(triangle.c - triangle.a);
+            if facing.y <= 0.0 {
+                continue;
+            }
+            let bounds = Aabb {
+                min: triangle.a.min(triangle.b).min(triangle.c).as_dvec3() - BESIDE_M,
+                max: triangle.a.max(triangle.b).max(triangle.c).as_dvec3() + BESIDE_M,
+            };
+            for column in self.columns_near(&bounds) {
+                if let Some(over) = floors.get_mut(&column) {
+                    over.push(triangle);
+                }
+            }
+        }
+        floors
+    }
+
+    /// Take `gone` out of `cells`, last first, so the places of a column's other
+    /// spans hold.
+    fn remove(&self, cells: &mut [Vec<Footing>], gone: BTreeSet<Place>) {
+        for (column, place) in gone.into_iter().rev() {
+            cells[self.index(column)].remove(place);
+        }
+    }
+
+    fn places(
+        &self,
+        cells: &[Vec<Footing>],
+        column: Column,
+    ) -> impl Iterator<Item = Place> + use<> {
+        (0..cells[self.index(column)].len()).map(move |place| (column, place))
+    }
+
+    /// Where a body's feet are on a span, at its column's centre.
+    fn feet(&self, cells: &[Vec<Footing>], (column, place): Place) -> DVec3 {
+        let mut at = self.centre(column);
+        at.y = f64::from(cells[self.index(column)][place].feet);
+        at
+    }
+
+    /// The columns `bounds` reaches into, or merely touches.
+    fn columns_near(&self, bounds: &Aabb) -> impl Iterator<Item = Column> + use<> {
+        let (min, max) = (bounds.min - self.origin, bounds.max - self.origin);
+        let (x0, x1) = column_span(min.x, max.x, self.cell_size, self.dim_x);
+        let (z0, z1) = column_span(min.z, max.z, self.cell_size, self.dim_z);
+        (z0..z1).flat_map(move |z| (x0..x1).map(move |x| (x, z)))
+    }
+
+    /// Each pair of edge-sharing columns `bounds` could lie between the centres
+    /// of, the lower first.
+    fn neighbours_near(&self, bounds: &Aabb) -> impl Iterator<Item = (Column, Column)> + use<> {
+        let (dim_x, dim_z) = (self.dim_x, self.dim_z);
+        let reach = Aabb {
+            min: bounds.min - DVec3::new(self.cell_size, 0.0, self.cell_size),
+            max: bounds.max,
+        };
+        self.columns_near(&reach)
+            .flat_map(|(x, z)| [((x, z), (x + 1, z)), ((x, z), (x, z + 1))])
+            .filter(move |&(_, (x, z))| x < dim_x && z < dim_z)
+    }
+
+    /// The centre of a column, at height zero.
+    fn centre(&self, (x, z): Column) -> DVec3 {
+        let cells = DVec3::new(f64::from(x) + 0.5, 0.0, f64::from(z) + 0.5);
+        DVec3::new(self.origin.x, 0.0, self.origin.z) + cells * self.cell_size
+    }
+
+    fn index(&self, (x, z): Column) -> usize {
+        z as usize * self.dim_x as usize + x as usize
+    }
+}
+
+/// The hulls that meet a place or a link, and to which sides of it.
+struct Met<const N: usize> {
+    sides: [bool; N],
+    hulls: HullIndices,
+}
+
+impl<const N: usize> Default for Met<N> {
+    fn default() -> Self {
+        Self {
+            sides: [false; N],
+            hulls: HullIndices::new(),
+        }
+    }
+}
+
+impl<const N: usize> Met<N> {
+    fn meet(&mut self, side: usize, hull: usize) {
+        self.sides[side] = true;
+        self.hulls.insert(hull);
+    }
+}
+
+/// The keys hulls stand on every side of, with those hulls.
+fn met_on_every_side<K: Ord, const N: usize>(met: BTreeMap<K, Met<N>>) -> BTreeMap<K, HullIndices> {
+    met.into_iter()
+        .filter(|(_, met)| met.sides == [true; N])
+        .map(|(key, met)| (key, met.hulls))
+        .collect()
+}

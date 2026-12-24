@@ -2,9 +2,10 @@
 // See: context/lib/build_pipeline.md §Build Cache
 
 use glam::DVec3;
+use postretro_level_format::blocking_volumes::BlockingVolumeRecord;
 use postretro_level_format::navmesh::NavMeshSection;
 
-use super::{NAVMESH_STAGE_VERSION, bake_navmesh_with_movers};
+use super::{NAVMESH_STAGE_VERSION, bake_navmesh_with_movers, blocking_volumes};
 use crate::cache::{CacheKey, StageCache};
 use crate::geometry::GeometryResult;
 use crate::map_data::{BrushVolume, MapKinematicMover, MapKinematicWaypoint, NavParams};
@@ -25,10 +26,12 @@ pub fn bake_or_load_navmesh(
     params: &NavParams,
     movers: &[MapKinematicMover],
     waypoints: &[MapKinematicWaypoint],
+    volumes: &[BlockingVolumeRecord],
     stage_cache: Option<NavMeshCache<'_>>,
 ) -> (Option<NavMeshSection>, bool) {
     let keyed = stage_cache.map(|NavMeshCache { cache, geometry }| {
-        (cache, stage_key(&geometry, params, movers, waypoints))
+        let key = stage_key(&geometry, params, movers, waypoints, volumes);
+        (cache, key)
     });
 
     // Cache stores the section's `to_bytes()`; an empty payload is the sentinel
@@ -48,7 +51,7 @@ pub fn bake_or_load_navmesh(
         None => log::info!("[cache] navmesh miss"),
     }
 
-    let section = bake_navmesh_with_movers(geo, params, movers, waypoints);
+    let section = bake_navmesh_with_movers(geo, params, movers, waypoints, volumes);
     if let Some((cache, key)) = &keyed {
         cache.put(
             key,
@@ -60,22 +63,24 @@ pub fn bake_or_load_navmesh(
 
 /// The stage key over every bake input: the geometry (`geometry`, its
 /// digest), nav parameters, each mover's id, origin, path name, spin axis and
-/// brushes (planes, bounds, side geometry), and every waypoint's name, next
-/// link and origin. All waypoints are folded, not just the ones a mover's
-/// path walks, so an unrelated waypoint edit misses the cache. Anything the
-/// bake does not read (textures, speed, sound) stays out, so those edits
-/// still hit.
+/// brushes (planes, bounds, side geometry), every waypoint's name, next link
+/// and origin, and the brushes of `volumes` that stop NPCs. All waypoints are
+/// folded, not just the ones a mover's path walks, so an unrelated waypoint edit
+/// misses the cache. Anything the bake does not read (textures, speed, sound)
+/// stays out, so those edits still hit.
 pub(super) fn stage_key(
     geometry: &[u8; 32],
     params: &NavParams,
     movers: &[MapKinematicMover],
     waypoints: &[MapKinematicWaypoint],
+    volumes: &[BlockingVolumeRecord],
 ) -> CacheKey {
     let mut buf = Vec::new();
     buf.extend_from_slice(b"geometry");
     buf.extend_from_slice(geometry);
     buf.extend_from_slice(&postcard::to_allocvec(params).expect("postcard serialize nav params"));
     fold_mover_inputs(&mut buf, movers, waypoints);
+    blocking_volumes::fold_key(&mut buf, volumes);
     let input_hash = blake3::hash(&buf);
     CacheKey::new("navmesh", NAVMESH_STAGE_VERSION, input_hash.as_bytes())
 }
@@ -126,7 +131,7 @@ fn fold_brush(buf: &mut Vec<u8>, brush: &BrushVolume) {
     }
 }
 
-fn fold_len(buf: &mut Vec<u8>, len: usize) {
+pub(super) fn fold_len(buf: &mut Vec<u8>, len: usize) {
     buf.extend_from_slice(&(len as u64).to_le_bytes());
 }
 

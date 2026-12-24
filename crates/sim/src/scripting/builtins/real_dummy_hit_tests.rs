@@ -242,6 +242,7 @@ fn assert_pistol_hit(
         &[],
         &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
             &CollisionWorld::new(),
+            postretro_physics::collision::MovingBody::Nobody,
         ),
         registry,
         store,

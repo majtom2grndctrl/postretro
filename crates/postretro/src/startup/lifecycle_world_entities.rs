@@ -29,6 +29,11 @@ pub(super) fn reset_presentation_context(handles: &WorldInstallHandles<'_>) {
 pub(super) fn spawn_volumes_and_links(handles: &mut WorldInstallHandles<'_>) {
     let script_ctx = handles.script_ctx;
     let world = handles.world;
+    // Before anything is placed: the map's enemies are checked against these.
+    handles
+        .spawn_context
+        .set_npc_volumes(handles.npc_volumes.clone());
+
     // Fog volumes — one entity per record. Runs after the caller's light-bridge
     // populate so the first fog entity-id lands after the light entities.
     {

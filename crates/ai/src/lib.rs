@@ -807,6 +807,7 @@ where
             world,
             mover_nav.movers,
             mover_nav.poses,
+            crate::collision::MovingBody::Nobody,
         )
     });
     // The live view exists only for compute. `apply_outcomes` can invoke an

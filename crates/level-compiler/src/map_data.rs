@@ -881,6 +881,9 @@ pub struct MapData {
     /// Static regional gravity, push and fluid volumes in source map entity
     /// order, which is the overlap rule's final tiebreak.
     pub environment_volumes: Vec<MapEnvironmentVolume>,
+    /// `blocking_volume` brush entities in source map entity order. They stop
+    /// bodies in the engine and are no part of the world the compiler bakes.
+    pub blocking_volumes: Vec<postretro_level_format::blocking_volumes::BlockingVolumeRecord>,
     /// Authored reflection-probe boxes in source map entity order, the
     /// binding tiebreak and id 54's authored probe order.
     pub reflection_volumes: Vec<MapReflectionVolume>,

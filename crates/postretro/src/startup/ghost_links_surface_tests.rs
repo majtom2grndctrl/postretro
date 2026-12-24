@@ -279,6 +279,7 @@ impl Level {
                 0,
             );
             let handles = WorldInstallHandles {
+                npc_volumes: Default::default(),
                 world: &world,
                 script_ctx: &ctx,
                 command_diagnostics: session.scripting.command_diagnostics.clone(),

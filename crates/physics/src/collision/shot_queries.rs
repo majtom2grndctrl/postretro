@@ -11,8 +11,9 @@ use parry3d::query::{RayCast, ShapeCastOptions, cast_shapes};
 use parry3d::shape::Ball;
 
 use super::moving::{
-    CombinedCastHit, CombinedCollisionWorld, choose_nearest, mover_bound_may_reach_segment,
-    mover_shape_hit, point_inside_posed_mover, static_shape_hit, transform_pose,
+    CollisionSource, CombinedCastHit, CombinedCollisionWorld, choose_nearest,
+    mover_bound_may_reach_segment, mover_shape_hit, point_inside_posed_mover, static_shape_hit,
+    transform_pose,
 };
 use super::{cast_sphere_exact_parry, inclusive_query_limit, within_limit};
 
@@ -58,7 +59,7 @@ pub fn cast_sphere_exact_combined(
     max_toi: f32,
 ) -> Option<CombinedCastHit> {
     let mut nearest = cast_sphere_exact_parry(world.static_world, pos, radius, dir, max_toi)
-        .map(static_shape_hit);
+        .map(|hit| static_shape_hit(hit, CollisionSource::Static));
     let ball = Ball::new(radius);
     let options = ShapeCastOptions {
         max_time_of_impact: inclusive_query_limit(max_toi),

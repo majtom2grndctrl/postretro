@@ -9,6 +9,7 @@ use postretro_entities::{
     EntityId, EntityRegistry, KinematicMoverComponent, MoverCommand, Transform,
 };
 use postretro_physics::collision::CollisionWorld;
+use postretro_physics::collision::MovingBody;
 use postretro_physics::collision::moving::CombinedCollisionWorld;
 use postretro_physics::kinematic_mover::{
     MoverTickStateTable, apply_mover_command, run_kinematic_mover_tick,
@@ -119,7 +120,8 @@ fn under_contention_on_the_stress_map_no_gate_change_outlasts_the_budget() {
         let gate = NavGate::new(movers.docks());
         flips += u32::from(gate.generation() != last_generation);
         last_generation = gate.generation();
-        let collision = CombinedCollisionWorld::new(&collision_world, &colliders, &movers);
+        let collision =
+            CombinedCollisionWorld::new(&collision_world, &colliders, &movers, MovingBody::Player);
         let result = tick_with_mover_pins(
             &mut registry,
             &collision,

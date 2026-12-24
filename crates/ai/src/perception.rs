@@ -244,6 +244,7 @@ fn debounce_los(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::collision::MovingBody;
     use postretro_entities::EntityRegistry;
 
     #[test]
@@ -393,6 +394,7 @@ mod tests {
                 nav_graph: None,
                 collision_world: Some(&CombinedCollisionWorld::static_only(
                     &crate::collision::CollisionWorld::new(),
+                    MovingBody::Nobody,
                 )),
                 fresh: Some(raw),
                 span: 1,

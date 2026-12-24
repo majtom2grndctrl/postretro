@@ -12,6 +12,7 @@ use postretro_entities::EntityId;
 use postretro_foundation::{GroundRef, PlayerMovementComponent};
 use postretro_level_format::environment_volumes::{EnvironmentBrush, EnvironmentPlane};
 use postretro_level_format::teleporters::{TeleportMode, TeleporterRecord};
+use postretro_physics::collision::MovingBody;
 use postretro_physics::collision::moving::{CombinedCollisionWorld, MoverCollider};
 use postretro_physics::movement::{MovementInput, TeleportEvent};
 
@@ -215,7 +216,7 @@ fn run_host_seat_on_turntable(yaw_per_tick: f32) -> HostSeatRun {
     )]);
     let collision = crate::collision::CollisionWorld::from_level(&level).unwrap();
     let (movers, states) = turntable(yaw_per_tick);
-    let combined = CombinedCollisionWorld::new(&collision, &movers, &states);
+    let combined = CombinedCollisionWorld::new(&collision, &movers, &states, MovingBody::Player);
 
     let mut registry = EntityRegistry::new();
     let pawn = registry.spawn(Transform {

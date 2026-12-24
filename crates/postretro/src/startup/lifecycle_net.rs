@@ -263,6 +263,7 @@ impl App {
         #[cfg(feature = "dev-tools")]
         {
             self.debug_chase_agent = None;
+            self.blocking_volume_outlines.clear();
         }
         self.presentation.light_bridge.clear();
         self.presentation.particle_render.reset_for_level();

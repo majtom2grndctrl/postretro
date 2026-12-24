@@ -11,8 +11,8 @@ use parry3d::shape::{Capsule as ParryCapsule, TriMesh};
 
 use super::skin_cast::cast_shapes_skin;
 use super::{
-    COS_WALKABLE, CollisionCapsule, CollisionMeshError, CollisionWorld, SKIN_DISTANCE,
-    cast_capsule_parry_to, cast_ray_parry, inclusive_query_limit, within_limit,
+    BodyWalls, COS_WALKABLE, CollisionCapsule, CollisionMeshError, CollisionWorld, MovingBody,
+    SKIN_DISTANCE, cast_ray_parry, inclusive_query_limit, within_limit,
 };
 use postretro_entities::Transform;
 
@@ -24,6 +24,8 @@ const MAX_ROTATION_SWEEP_STEPS: usize = 128;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CollisionSource {
     Static,
+    /// An invisible blocking volume, which only a body it stops can hit.
+    Volume,
     Mover(u32),
 }
 
@@ -132,6 +134,9 @@ pub struct CombinedCollisionWorld<'a> {
     pub static_world: &'a CollisionWorld,
     pub movers: &'a [MoverCollider],
     pub poses: &'a dyn MoverPoseSource,
+    /// Whose body the queries through this world move. The shot and sight
+    /// queries ignore it: they serve no body.
+    pub body: MovingBody,
 }
 
 impl<'a> CombinedCollisionWorld<'a> {
@@ -139,16 +144,28 @@ impl<'a> CombinedCollisionWorld<'a> {
         static_world: &'a CollisionWorld,
         movers: &'a [MoverCollider],
         poses: &'a dyn MoverPoseSource,
+        body: MovingBody,
     ) -> Self {
         Self {
             static_world,
             movers,
             poses,
+            body,
         }
     }
 
-    pub fn static_only(static_world: &'a CollisionWorld) -> Self {
-        Self::new(static_world, &[], &EMPTY_MOVER_POSES)
+    pub fn static_only(static_world: &'a CollisionWorld, body: MovingBody) -> Self {
+        Self::new(static_world, &[], &EMPTY_MOVER_POSES, body)
+    }
+
+    /// The same world as another kind of body meets it.
+    pub fn for_body(self, body: MovingBody) -> Self {
+        Self { body, ..self }
+    }
+
+    /// What stands still in this world and stops its body.
+    pub fn walls(&self) -> BodyWalls<'a> {
+        self.static_world.walls(self.body)
     }
 }
 
@@ -218,109 +235,8 @@ pub(crate) struct MoverPenetration {
     pub(crate) depth: f32,
 }
 
-pub fn cast_capsule_combined(
-    static_world: &CollisionWorld,
-    movers: &[MoverCollider],
-    poses: &(impl MoverPoseSource + ?Sized),
-    pos: Vec3,
-    capsule: CollisionCapsule,
-    dir: Vec3,
-    max_toi: f32,
-) -> Option<CombinedCastHit> {
-    let capsule = capsule.parry();
-    cast_capsule_combined_parry(static_world, movers, poses, pos, &capsule, dir, max_toi)
-}
-
-pub(crate) fn cast_capsule_combined_parry(
-    static_world: &CollisionWorld,
-    movers: &[MoverCollider],
-    poses: &(impl MoverPoseSource + ?Sized),
-    pos: Vec3,
-    capsule: &ParryCapsule,
-    dir: Vec3,
-    max_toi: f32,
-) -> Option<CombinedCastHit> {
-    cast_capsule_combined_with::<true>(static_world, movers, poses, pos, capsule, dir, max_toi)
-}
-
-/// `BROAD_PHASE = false` is the exhaustive reference the equivalence tests hold
-/// the culled query to; production always culls.
-fn cast_capsule_combined_with<const BROAD_PHASE: bool>(
-    static_world: &CollisionWorld,
-    movers: &[MoverCollider],
-    poses: &(impl MoverPoseSource + ?Sized),
-    pos: Vec3,
-    capsule: &ParryCapsule,
-    dir: Vec3,
-    max_toi: f32,
-) -> Option<CombinedCastHit> {
-    cast_capsule_combined_targeted::<BROAD_PHASE>(
-        static_world,
-        movers,
-        poses,
-        pos,
-        capsule,
-        dir,
-        max_toi,
-        SKIN_DISTANCE,
-    )
-}
-
-/// [`cast_capsule_combined_parry`] stopping `target_distance` from surfaces
-/// instead of one skin width.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn cast_capsule_combined_to(
-    static_world: &CollisionWorld,
-    movers: &[MoverCollider],
-    poses: &(impl MoverPoseSource + ?Sized),
-    pos: Vec3,
-    capsule: &ParryCapsule,
-    dir: Vec3,
-    max_toi: f32,
-    target_distance: f32,
-) -> Option<CombinedCastHit> {
-    cast_capsule_combined_targeted::<true>(
-        static_world,
-        movers,
-        poses,
-        pos,
-        capsule,
-        dir,
-        max_toi,
-        target_distance,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn cast_capsule_combined_targeted<const BROAD_PHASE: bool>(
-    static_world: &CollisionWorld,
-    movers: &[MoverCollider],
-    poses: &(impl MoverPoseSource + ?Sized),
-    pos: Vec3,
-    capsule: &ParryCapsule,
-    dir: Vec3,
-    max_toi: f32,
-    target_distance: f32,
-) -> Option<CombinedCastHit> {
-    let mut nearest =
-        cast_capsule_parry_to(static_world, pos, capsule, dir, max_toi, target_distance)
-            .map(static_shape_hit);
-    choose_nearest(
-        &mut nearest,
-        cast_capsule_movers_targeted::<BROAD_PHASE>(
-            movers,
-            poses,
-            pos,
-            capsule,
-            dir,
-            max_toi,
-            target_distance,
-        ),
-    );
-    nearest
-}
-
-/// [`cast_capsule_combined_to`] against movers alone.
+/// Sweep a capsule against movers alone, stopping `target_distance` from
+/// surfaces.
 pub(crate) fn cast_capsule_against_movers(
     movers: &[MoverCollider],
     poses: &(impl MoverPoseSource + ?Sized),
@@ -416,7 +332,34 @@ fn cast_ray_combined_with<const BROAD_PHASE: bool>(
     dir: Vec3,
     max_toi: f32,
 ) -> Option<CombinedCastHit> {
-    let mut nearest = cast_ray_parry(static_world, origin, dir, max_toi).map(static_ray_hit);
+    let mut nearest = cast_ray_parry(static_world, origin, dir, max_toi)
+        .map(|hit| static_ray_hit(hit, CollisionSource::Static));
+    choose_nearest(
+        &mut nearest,
+        cast_ray_movers_with::<BROAD_PHASE>(movers, poses, origin, dir, max_toi),
+    );
+    nearest
+}
+
+/// [`cast_ray_combined`] against movers alone.
+pub(super) fn cast_ray_against_movers(
+    movers: &[MoverCollider],
+    poses: &(impl MoverPoseSource + ?Sized),
+    origin: Vec3,
+    dir: Vec3,
+    max_toi: f32,
+) -> Option<CombinedCastHit> {
+    cast_ray_movers_with::<true>(movers, poses, origin, dir, max_toi)
+}
+
+fn cast_ray_movers_with<const BROAD_PHASE: bool>(
+    movers: &[MoverCollider],
+    poses: &(impl MoverPoseSource + ?Sized),
+    origin: Vec3,
+    dir: Vec3,
+    max_toi: f32,
+) -> Option<CombinedCastHit> {
+    let mut nearest = None;
     let ray = Ray::new(origin, dir);
     let ray_motion = dir * max_toi;
 
@@ -977,13 +920,8 @@ fn hit_tie_prefers(candidate: &CombinedCastHit, current: &CombinedCastHit) -> bo
     candidate_mover_floor && !current_mover_floor
 }
 
-pub(super) fn static_shape_hit(hit: ShapeCastHit) -> CombinedCastHit {
-    hit_from_parts(
-        hit.time_of_impact,
-        hit.normal2,
-        CollisionSource::Static,
-        None,
-    )
+pub(super) fn static_shape_hit(hit: ShapeCastHit, source: CollisionSource) -> CombinedCastHit {
+    hit_from_parts(hit.time_of_impact, hit.normal2, source, None)
 }
 
 /// `hit.normal2` is local to the mover; `mover_pose` rotates it into the world.
@@ -1001,13 +939,8 @@ pub(super) fn mover_shape_hit(
     )
 }
 
-fn static_ray_hit(hit: RayIntersection) -> CombinedCastHit {
-    hit_from_parts(
-        hit.time_of_impact,
-        hit.normal,
-        CollisionSource::Static,
-        None,
-    )
+pub(super) fn static_ray_hit(hit: RayIntersection, source: CollisionSource) -> CombinedCastHit {
+    hit_from_parts(hit.time_of_impact, hit.normal, source, None)
 }
 
 fn mover_ray_hit(hit: RayIntersection, mover_id: u32, pose: MoverPose) -> CombinedCastHit {
@@ -1026,7 +959,7 @@ fn hit_from_parts(
     pose: Option<MoverPose>,
 ) -> CombinedCastHit {
     let mover_id = match source {
-        CollisionSource::Static => None,
+        CollisionSource::Static | CollisionSource::Volume => None,
         CollisionSource::Mover(id) => Some(id),
     };
     CombinedCastHit {
@@ -1279,14 +1212,17 @@ mod tests {
         let origin = Vec3::new(0.0, 2.0, 0.0);
         let dir = Vec3::NEG_Y;
 
-        let direct =
-            crate::collision::cast_capsule_parry(&world, origin, &capsule, dir, 10.0).unwrap();
-        let combined =
-            cast_capsule_combined_parry(&world, &[], &poses, origin, &capsule, dir, 10.0).unwrap();
+        let direct = world
+            .walls(MovingBody::Player)
+            .cast_capsule(origin, &capsule, dir, 10.0)
+            .unwrap();
+        let combined = CombinedCollisionWorld::new(&world, &[], &poses, MovingBody::Nobody)
+            .cast_capsule(origin, &capsule, dir, 10.0)
+            .unwrap();
 
         assert_eq!(combined.source, CollisionSource::Static);
         assert!((combined.time_of_impact - direct.time_of_impact).abs() < EPS);
-        assert!((combined.normal - direct.normal2).length() < EPS);
+        assert!((combined.normal - direct.normal).length() < EPS);
     }
 
     #[test]
@@ -1328,16 +1264,9 @@ mod tests {
         poses.insert(42, Vec3::new(0.0, 3.0, 0.0), Vec3::ZERO, Vec3::ZERO);
         let capsule = test_capsule();
 
-        let hit = cast_capsule_combined_parry(
-            &world,
-            &movers,
-            &poses,
-            Vec3::new(0.0, 5.0, 0.0),
-            &capsule,
-            Vec3::NEG_Y,
-            10.0,
-        )
-        .unwrap();
+        let hit = CombinedCollisionWorld::new(&world, &movers, &poses, MovingBody::Nobody)
+            .cast_capsule(Vec3::new(0.0, 5.0, 0.0), &capsule, Vec3::NEG_Y, 10.0)
+            .unwrap();
 
         assert_eq!(hit.source, CollisionSource::Mover(42));
         assert_eq!(hit.classification, ContactClassification::Floor);
@@ -1486,16 +1415,9 @@ mod tests {
         );
         let capsule = test_capsule();
 
-        let hit = cast_capsule_combined_parry(
-            &world,
-            &movers,
-            &poses,
-            Vec3::new(0.0, 1.0, 1.0),
-            &capsule,
-            Vec3::Z,
-            5.0,
-        )
-        .expect("the capsule runs into the rotated wall");
+        let hit = CombinedCollisionWorld::new(&world, &movers, &poses, MovingBody::Nobody)
+            .cast_capsule(Vec3::new(0.0, 1.0, 1.0), &capsule, Vec3::Z, 5.0)
+            .expect("the capsule runs into the rotated wall");
 
         assert_eq!(hit.source, CollisionSource::Mover(42));
         let expected_toi = 2.0 - capsule.radius - SKIN_DISTANCE;

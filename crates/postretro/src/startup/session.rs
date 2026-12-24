@@ -461,6 +461,8 @@ pub(crate) fn build_session() -> Result<BootSession> {
         #[cfg(feature = "dev-tools")]
         debug_chase_agent: None,
         #[cfg(feature = "dev-tools")]
+        blocking_volume_outlines: Default::default(),
+        #[cfg(feature = "dev-tools")]
         playback,
     };
 

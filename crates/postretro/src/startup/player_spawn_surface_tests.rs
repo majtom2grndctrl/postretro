@@ -76,6 +76,7 @@ impl Installed {
         let products = {
             let session = app.session.as_mut().unwrap();
             let handles = WorldInstallHandles {
+                npc_volumes: Default::default(),
                 world: &world,
                 script_ctx: &ctx,
                 command_diagnostics: session.scripting.command_diagnostics.clone(),
@@ -321,7 +322,10 @@ fn hitscan_strikes_the_standing_players_legs_and_passes_over_its_head() {
             1,
             &[0.0],
             &[],
-            &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&collision),
+            &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
+                &collision,
+                postretro_physics::collision::MovingBody::Nobody,
+            ),
             &registry,
             store,
             postretro_entities::LiveFriendlyFire::engine_defaults(),

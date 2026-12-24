@@ -259,6 +259,7 @@ fn run_headless_inner(
         // The registry keeps the pawn's seat; nothing reads the table after it.
         let mut seats = crate::netcode::SeatTable::local_only();
         let handles = WorldInstallHandles {
+            npc_volumes: collision_world.npc_volumes(),
             world: &world,
             script_ctx: &script_ctx,
             command_diagnostics: session.scripting.command_diagnostics.clone(),

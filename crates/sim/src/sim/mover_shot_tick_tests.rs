@@ -13,6 +13,7 @@ use super::projectile_stage::{PredictedProjectileResolution, advance, advance_pr
 use super::tests::{remote_command, trigger_movement};
 use super::weapon_stage::run_remote_weapon_commands;
 use crate::collision::CollisionWorld;
+use crate::collision::MovingBody;
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider};
 use crate::collision::test_movers::{DoorPoses, door_slab, door_slab_triangles};
 use crate::scripting_systems::hit_zones::HitZoneStore;
@@ -57,7 +58,7 @@ fn rebuilt_launch(static_world: &CollisionWorld, poses: &DoorPoses) -> (Vec3, Ve
         &[remote_command(pawn, Some(weapon), 42, 9, true, false)],
         &[],
         None,
-        &CombinedCollisionWorld::new(static_world, &movers, poses),
+        &CombinedCollisionWorld::new(static_world, &movers, poses, MovingBody::Nobody),
         &HitZoneStore::new(),
         postretro_entities::LiveFriendlyFire::engine_defaults(),
         0.0,
@@ -237,7 +238,12 @@ impl Rig {
     }
 
     fn world(&self) -> CombinedCollisionWorld<'_> {
-        CombinedCollisionWorld::new(&self.static_world, &self.movers, &self.poses)
+        CombinedCollisionWorld::new(
+            &self.static_world,
+            &self.movers,
+            &self.poses,
+            MovingBody::Nobody,
+        )
     }
 
     /// One host step; returns this step's contact points.

@@ -19,7 +19,9 @@ Owner, 2026-12-23, unless marked *session*.
 7. **Other characters' weapon state does not cross the wire here.** The owner made it conditional on scope. It needs a field beside the record the weapon-clips brief reserves, and NPC weapon state lives only on the host. It becomes its own brief.
    - One function answers "what are this holder's heat, charge and cell for this weapon?". That brief supplies its missing answers and changes nothing else in this system.
    - A machine that runs the simulation answers for every holder, NPCs included. A connected client answers for its own pawn only.
-   - An unanswered value shows the glow at rest: `cold`, `idle`, `full`. So does a weapon whose own state lacks the resource its glow follows: a client keeps its own `glow` while the host tunes the weapon.
+   - An unanswered heat or cell keeps the last answer this machine had for that holder's weapon, overheat latch included (owner, 2026-12-24): rest would claim a cold gun the machine knows nothing about. One never answered shows rest: `cold`, `full`. Memory lasts while the holder exists, in hand or not.
+   - Charge is never held over: no answer means no held shot, so `idle`.
+   - A weapon whose own state lacks the resource its glow follows has answered. It shows rest: a client keeps its own `glow` while the host tunes the weapon.
 8. **`charge` is a held shot; `cell` is the battery** (*session*). Both drive glow, under separate names.
 
 ## Scripting surface
@@ -61,7 +63,7 @@ The Luau mirror has the same names, fields and defaults. Samples come from the s
 - **The instance record stays 80 bytes.** Glow fits the spare bits of its trailing vector. The skinned mesh, depth and ghost shaders share the record; the ghost look keeps its own packing. No new binding.
 - **Linear interpolation.** Heat fraction is heat ÷ `overheatAt`, cell is charge ÷ capacity, charge is the HUD's held fraction. Strength and colour each interpolate linearly between the two levels.
 - **`overheated` plays while the overheat latch holds**, not while the fraction is 1. Its clock starts when the latch sets. Without it, the `cold`–`hot` blend continues as the weapon cools.
-- **Clock.** Curves run on the animation clock that poses use. Looping curves take a per-instance phase. A finite curve starts at spawn. A state's glow starts when the state is entered, looping or not, and takes no phase.
+- **Clock.** Curves run on the animation clock that poses use. Looping curves take a per-instance phase. A finite curve starts at spawn. A state's glow starts when the state is entered, looping or not, and takes no phase. A looping state's glow carries on when the mesh moves between a base state and its directional variants that share one glow (owner, 2026-12-24): steering is not a new state to the author. A one-shot restarts, as its clip does.
 - **Order.** Glow resolves once a frame, after animation stamps resolve and before the light bridge packs, so a following light and its body show one value.
 - **Who glows with what.**
   - Body: current state's glow, else `mesh.glow`, else none. A directional variant (`_left`, `_right`, `_backward`) without its own glow takes its base state's.
@@ -77,6 +79,8 @@ The Luau mirror has the same names, fields and defaults. Samples come from the s
   - The judged input is strength × the luminance of the mean glow colour under the tint, capped at 1, on the model's brightest untinted material. The light's judge is untinted. The mean is taken over non-black texels at full resolution. One function computes it for the bake and the model loader.
   - It uses the ghosts' presented-frame time, enable flag and unpresented-frame merge. Capture bypasses it.
   - Scripts and gameplay never read a limited value.
+  - A red swing counts when the colour at either end of it is saturated, however many frames it takes (owner, 2026-12-24). The rule is shared: screen effects, emissive volumes, model glow, following lights and ghosts all take it.
+  - Emissive volumes are judged as models are, by shown luminance with the tint in it (owner, 2026-12-24; narrows the 2026-11-20 rulings on colour strobes).
 - **Presentation only.** `glow` and `followGlow` follow `viewmodelMotion`: absent from the wire, the tuning payload and the mod digest. No replicated light intensity changes. Neither version constant moves.
 - **Hot reload.** `weapon.glow` applies live. `mesh.glow` and a state's glow wait for the next level load, as the rest of `mesh` does.
 - **Layering.** `layering_invariants_hold`. Evaluation and clamping live in `render-cpu`, which stays free of wgpu.
@@ -159,7 +163,7 @@ Not verified: the manual rows below the acceptance table, a real host and client
 - Separate glow for parts of one model. Every shipped weapon has one material.
 - Glow that lights the world, apart from `followGlow`.
 - Glow on ghosts, which draw unlit.
-- The limiter gaps `E23--photosensitivity-source-floor` owns: colour-only strobes, budgets shared across sources, and a strobe made by swapping weapons.
+- The limiter gaps `E23--photosensitivity-source-floor` owns: colour strobes of equal luminance, a following light's dim swings, budgets shared across sources, and a strobe made by swapping weapons.
 
 ## Open questions
 

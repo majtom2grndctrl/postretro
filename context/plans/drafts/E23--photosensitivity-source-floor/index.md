@@ -36,7 +36,8 @@ A gap U1 leaves open by decision. U1 ships a photosensitivity floor only on the 
 - **Model glow** (built; `rendering_pipeline.md` §7.8): each drawn copy of a model that declares a glow is a per-value clamp source, judged by the luminance it shows, tint included. Left here:
   - a model with several glowing materials: the clamp judges the one brightest before the tint, so a dimmer one, or one the tint favours, can strobe unseen;
   - a mostly near-black glow texture: its mean is so dark that no swing on its few bright texels reaches the threshold;
-  - colour strobes of equal luminance.
+  - colour strobes of equal luminance;
+  - a light that follows a glow is judged against the greatest strength that glow declares, so a swing small beside that peak counts for nothing on the light. The body's own clamp stops most of them. Deferred here on purpose (owner, 2026-12-24): ordinary animated lights are not limited at all, so one rule should cover both.
 
 ## Questions for the session
 

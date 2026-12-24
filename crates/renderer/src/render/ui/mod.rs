@@ -76,6 +76,8 @@ mod text_prepare_gate_test;
 /// 4K. Ignored by default.
 #[cfg(test)]
 mod text_shadow_checkpoint;
+#[cfg(test)]
+mod text_shadow_limit_checkpoint;
 /// Headless pixels and counters for text shadows, on the gate test's rig.
 #[cfg(test)]
 mod text_shadow_test;

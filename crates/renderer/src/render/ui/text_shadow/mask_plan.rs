@@ -100,6 +100,7 @@ mod tests {
         taps(plan.blur.radius) + plan.outline.map_or(0, |outline| taps(outline.radius))
     }
 
+    /// AC 27.
     #[test]
     fn samples_per_texel_stay_under_the_cap_for_every_allowed_style() {
         for scale in SCALES {
@@ -134,6 +135,7 @@ mod tests {
         }
     }
 
+    /// AC 27.
     #[test]
     fn a_narrow_outline_reads_less_and_stays_at_full_resolution() {
         for scale in SCALES {

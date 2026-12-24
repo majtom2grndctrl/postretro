@@ -65,20 +65,38 @@ fn vs_main(@builtin(vertex_index) vid: u32, shadow: Shadow) -> VsOut {
     return out;
 }
 
-// Clamps to the channel's outer texel centres, which hold zero, so the quad's
-// room for the other channel reads nothing.
-fn sample_mask(texel: vec2<f32>, size: vec2<f32>, tile_origin: vec2<f32>) -> vec2<f32> {
+// Both channels clamp to their outer texel centres, which hold zero, so the
+// quad's room for the other channel reads nothing.
+
+fn outline_nearness(in: VsOut) -> f32 {
     let half_texel = vec2<f32>(0.5);
-    let inside = clamp(texel, half_texel, max(size - half_texel, half_texel));
-    let uv = (tile_origin + inside) / vec2<f32>(textureDimensions(masks));
-    return textureSampleLevel(masks, mask_sampler, uv, 0.0).rg;
+    let outer = max(in.outline_size - half_texel, half_texel);
+    let texel = in.tile_origin + clamp(in.outline_texel, half_texel, outer);
+    let uv = texel / vec2<f32>(textureDimensions(masks));
+    return textureSampleLevel(masks, mask_sampler, uv, 0.0).r;
+}
+
+// Filtered here, since the mask holds square roots and a sampler would mix them
+// before they are squared.
+fn blur_coverage(in: VsOut) -> f32 {
+    let last = in.blur_size - vec2<f32>(1.0);
+    let at = clamp(in.blur_texel - vec2<f32>(0.5), vec2<f32>(0.0), last);
+    let low = floor(at);
+    let between = at - low;
+    // The corner the four texels share.
+    let uv = (in.tile_origin + low + vec2<f32>(1.0)) / vec2<f32>(textureDimensions(masks));
+    // Lower left, lower right, upper right, upper left.
+    let roots = textureGather(1, masks, mask_sampler, uv);
+    let texels = roots * roots;
+    let upper = mix(texels.w, texels.z, between.x);
+    let lower = mix(texels.x, texels.y, between.x);
+    return mix(upper, lower, between.y);
 }
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    let nearness = sample_mask(in.outline_texel, in.outline_size, in.tile_origin).r;
-    let outline = saturate(in.outline_ramp.x + in.outline_ramp.y * nearness);
-    let blur = sample_mask(in.blur_texel, in.blur_size, in.tile_origin).g;
+    let outline = saturate(in.outline_ramp.x + in.outline_ramp.y * outline_nearness(in));
+    let blur = blur_coverage(in);
     // The larger of the two: where they overlap, neither darkens the other.
     let coverage = max(outline, min(1.0, blur * in.strength));
     return vec4<f32>(in.color.rgb, in.color.a * coverage);

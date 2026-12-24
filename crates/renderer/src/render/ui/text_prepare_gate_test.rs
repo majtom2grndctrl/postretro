@@ -62,6 +62,8 @@ pub(super) struct Rig {
     pass: UiPass,
     pub(super) font_system: postretro_ui::text::FontSystem,
     pub(super) size: [u32; 2],
+    /// What `frame` clears to.
+    pub(super) clear: wgpu::Color,
     /// Reused while `size` holds, as the UI layer is, so a frame that failed
     /// to clear would show the last frame's pixels.
     target: Option<([u32; 2], wgpu::Texture)>,
@@ -82,6 +84,7 @@ impl Rig {
             pass,
             font_system: postretro_ui::text::build_font_system(),
             size: [W, H],
+            clear: wgpu::Color::BLACK,
             target: None,
         }
     }
@@ -95,7 +98,8 @@ impl Rig {
             self.target = Some((self.size, make_target(&self.ctx, self.size)));
         }
         let (_, target) = self.target.as_ref().expect("target created above");
-        let (stats, pixels) = encode_and_read(
+        let (stats, pixels) = encode_over(
+            self.clear,
             &self.ctx,
             &mut self.pass,
             &mut self.font_system,
@@ -193,6 +197,19 @@ fn encode_and_read(
     size: [u32; 2],
     layers: &[UiDrawData],
 ) -> (TextPrepareStats, Readback) {
+    let clear = wgpu::Color::BLACK;
+    encode_over(clear, ctx, pass, font_system, target, size, layers)
+}
+
+fn encode_over(
+    clear: wgpu::Color,
+    ctx: &GpuCtx,
+    pass: &mut UiPass,
+    font_system: &mut postretro_ui::text::FontSystem,
+    target: &wgpu::Texture,
+    size: [u32; 2],
+    layers: &[UiDrawData],
+) -> (TextPrepareStats, Readback) {
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
     let white = pass.white_bind_group().clone();
     let images = super::UiImageRegistry::default();
@@ -210,7 +227,7 @@ fn encode_and_read(
         &mut encoder,
         &view,
         size,
-        wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+        wgpu::LoadOp::Clear(clear),
         &composition,
         Default::default(),
     );

@@ -106,13 +106,15 @@ fn line_shows(
     top - reach <= bounds.bottom as f32 && top + run.line_height + reach >= bounds.top as f32
 }
 
-/// The text's shadow at its current opacity, or `None` when it draws none.
-/// Cubing the opacity keeps the shadow from showing through its own fading
-/// letters.
+/// The text's shadow at its current opacity, or `None` when no part of it could
+/// show. Cubing the opacity keeps the shadow from showing through its own fading
+/// letters. An authored alpha can pass 1, which would undo that.
 fn faded_shadow(text: &UiText) -> Option<UiTextShadow> {
     let mut shadow = text.shadow?;
-    shadow.color[3] *= (f32::from(text.color[3]) / 255.0).powi(3);
-    (shadow.color[3] > 0.0).then_some(shadow)
+    let opacity = f32::from(text.color[3]) / 255.0;
+    shadow.color[3] = shadow.color[3].min(1.0) * opacity.powi(3);
+    let shows = shadow.color[3] > 0.0 && (shadow.outline > 0.0 || shadow.strength > 0.0);
+    shows.then_some(shadow)
 }
 
 #[cfg(test)]
@@ -120,6 +122,7 @@ mod tests {
     use super::*;
     use postretro_ui::text::{FaceRequest, UI_FONT_FAMILY};
 
+    /// AC 12.
     #[test]
     fn shadow_opacity_is_the_texts_opacity_cubed() {
         let shadow = UiTextShadow {
@@ -129,15 +132,23 @@ mod tests {
             offset: [0.0, 0.0],
             strength: 1.6,
         };
-        let faded = |alpha| {
+        let faded_from = |shadow, alpha| {
             let face = FaceRequest::regular(UI_FONT_FAMILY);
             let mut text = UiText::new("A", [0.0, 0.0], 24.0, [255, 255, 255, alpha], face);
             text.shadow = Some(shadow);
             faded_shadow(&text).map(|s| s.color[3])
         };
+        let faded = |alpha| faded_from(shadow, alpha);
         assert_eq!(faded(255), Some(0.9));
         assert_eq!(faded(0), None);
         let third = faded(85).expect("a third of full opacity still shades");
         assert!((third - 0.9 / 27.0).abs() < 1e-6, "{third}");
+
+        let overfull = UiTextShadow {
+            color: [0.0, 0.0, 0.0, 27.0],
+            ..shadow
+        };
+        let third = faded_from(overfull, 85).expect("a third of full opacity still shades");
+        assert!((third - 1.0 / 27.0).abs() < 1e-6, "{third}");
     }
 }

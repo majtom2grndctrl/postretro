@@ -13,6 +13,8 @@ mod new_letters;
 mod pressure_test;
 mod probe;
 mod raster;
+#[cfg(test)]
+mod style_test;
 mod worker;
 #[cfg(test)]
 mod worker_test;

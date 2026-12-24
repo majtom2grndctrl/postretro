@@ -1,7 +1,8 @@
 // Builds text-shadow masks in two axis passes over one tile per letter. Each
 // tile holds two channels from the same corner, each at its own resolution:
 // r is the outline's (distance to the letter, 1 on it and 0 out of reach) and
-// g the blur's (Gaussian coverage). See context/lib/ui.md §5.
+// g the blur's (the square root of Gaussian coverage: a style can multiply faint
+// coverage by 4, which would show plain 8-bit steps). See context/lib/ui.md §5.
 
 // Loop bounds, set from the sample cap in `text_shadow/mask_plan.rs`.
 override MAX_OUTLINE_RADIUS: i32;
@@ -123,7 +124,7 @@ fn fs_horizontal(in: VsOut) -> @location(0) vec4<f32> {
 @fragment
 fn fs_vertical(in: VsOut) -> @location(0) vec2<f32> {
     let texel = vec2<i32>(floor(in.position.xy)) - in.target_origin;
-    var out = vec2<f32>(0.0, blurred(in, texel, vec2<i32>(0, 1)));
+    var out = vec2<f32>(0.0, sqrt(blurred(in, texel, vec2<i32>(0, 1))));
     if (inside(texel, in.outline_size)) {
         let far = f32(in.radii.x + 1);
         var nearest = far;

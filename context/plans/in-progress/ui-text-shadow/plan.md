@@ -26,6 +26,8 @@ Branch: `claude/kind-curie-ts7nei`. The UI, scripting, SDK, core and docs source
 - "Fits" → what the atlas's packer can place, trying tallest first, then widest first. Very near full, another order may place a set this one refuses; that set then counts as a shortage (37 of 6,000 random steps on a tiny test atlas).
 - "One warning is logged" → one per shortage. A shortage that returns within 120 encodes is the same one.
 
+- "8-bit channels" hold blur coverage directly → `strength` can multiply faint coverage by 4, which shows 8-bit steps as bands. The blur channel stores the square root of coverage, and the draw shader squares four texels before filtering them. Mask size and sample cap are unchanged.
+
 ## Delegated answers
 - Atlas size — 2048², two 8-bit channels (8 MiB), or the device's texture limit if smaller. The default shadow on a 4K HUD letter takes about 48×53 texels, which leaves room for over 1,000 letters.
 - Mask resolution — halve the blur channel until its sigma is at most 4 texels, and the outline channel until its reach is at most 16 texels. That caps samples at 64 per texel per pass, at any size. Outlines up to 16 device px stay at full resolution. Task 5 checks it by eye against full resolution.
@@ -93,11 +95,23 @@ Every task after the first waits for the checkpoint, except tasks 2 and 3, which
 | 1b | Letter atlas starts at 2048², or the device limit if smaller: grow it once while empty with a throwaway custom glyph, then trim. Every prepare passes a rasterizer that returns blank coverage for that glyph, since glyphon panics if a later growth asks for it and gets nothing. The glyph fills the whole atlas: a smaller one leaves a shelf that halves the room for letters. Before the machine runs, so they measure the finished text path. AC 36 | same worker as 1 | 1 | done, 5 tests, 97 renderer UI tests pass |
 | 2 | Shadow types and limits, theme category, widget prop on four widgets, both runtimes, SDK factories, generated types, fixture mod. AC 1–4 | one worker | 1, Windows passing | done; tests in both runtimes and the serde path, goldens taken before the change |
 | 3 | `resolve_text_shadow`: the bare-text rule, tokens, literals, `"none"`, labels, glyph labels, presentation, scale. AC 5–8 | one worker | 2 | done, 18 tests; no golden changed |
-| 4 | Atlas under pressure: eviction, repack, denied letters, returning menus, failed prepares, small devices, ledger, letters refused by a full atlas rasterizing again on each change. Letters look their masks up before glyphon's prepare and use them after it, so eviction must spare every mask the encode gathered. AC 15–22, 24–26, 29 | one worker | 1 passing | done, 119 UI tests; near-limit repacks still to measure at full size |
-| 5 | Every allowed style: outline and blur ranges, offset, clip, fade, zero and color-glyph cases, sample cap, and the blocky banding the slice shows at blur 32, `strength` 4 on 4K. AC 9–14, 23, 27, 28 | same worker as 4 | 4 | in progress |
+| 4 | Atlas under pressure: eviction, repack, denied letters, returning menus, failed prepares, small devices, ledger, letters refused by a full atlas rasterizing again on each change. Letters look their masks up before glyphon's prepare and use them after it, so eviction must spare every mask the encode gathered. AC 15–22, 24–26, 29 | one worker | 1 passing | done, 119 UI tests; near-limit repacks measured below |
+| 5 | Every allowed style: outline and blur ranges, offset, clip, fade, zero and color-glyph cases, sample cap, and the blocky banding the slice shows at blur 32, `strength` 4 on 4K. AC 9–14, 23, 27, 28 | same worker as 4 | 4 | done, 129 UI tests; bands gone here, still to be seen on a real GPU |
 | 6 | Finished-screen measurements, `docs/scripting-reference.md` (a `Panel` behind text is not a fill above it), changelog, and splitting any file the change pushed past its size guidance. AC 30, 33, 35; hand AC 31 and 32 to the owner | integrating executor | 3, 5 | |
 
 Tasks 2 and 4 share no files and run at the same time in separate worktrees.
+
+## Changing text near the atlas's limit
+
+The full 2048² atlas with 54 px letters holds 2,177 distinct default masks, or 2,135 of the widest style. Each case ran 300 frames with a changing counter, on this container's CPU, `--release` (`text_shadow_limit_checkpoint`).
+
+| Atlas filled by text on screen | Counter reuses known digits | Counter shows new letters every frame |
+|---|---|---|
+| Default, 80, 85 and 90% | no repack | no repack |
+| Default, 95% | 38 repacks, median 1,202 masks and 41 ms CPU (4 to 62) | 10 repacks, median 390 masks and 12 ms CPU (2 to 64) |
+| Widest, 80 to 95% | no repack | no repack |
+
+At 95% about 2,000 different shadowed letters are on screen at once. No remedy built.
 
 ## Running the checkpoint
 
@@ -105,11 +119,12 @@ On an idle machine, with no build, bake or engine running. The same command work
 
 `cargo test --release -p postretro-renderer --lib text_shadow_ -- --ignored --nocapture --test-threads=1`
 
-It runs three measurements and prints a verdict line for 40 letters in each:
+It runs four measurements. The first three print a verdict line for 40 letters:
 
 - `text_shadow_checkpoint`: 40 letters at 4K HUD size, shadow on and off. Each repeat nudges the font size, so no letter was seen before, and pipelines are warm.
 - `text_shadow_scenarios`: the finished-cost screens of AC 35.
 - `text_shadow_stages`: added frame-thread time by step, with the raster worker and without, idle and with every other core busy, plus the first text frame with a small and a large letter atlas.
+- `text_shadow_limit_checkpoint`: a changing counter on a screen near the shadow atlas's limit.
 
 Each names its GPU timing source, so an upper bound is never read as a timestamp. Record the GPU clock, the power plan and the full output. On the Mac, confirm a submit-and-wait figure near the limit with an Instruments trace (`rendering_pipeline.md` §12).
 

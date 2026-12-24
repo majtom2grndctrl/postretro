@@ -23,7 +23,7 @@ pub(super) const SHADOW: UiTextShadow = UiTextShadow {
     strength: 1.6,
 };
 pub(super) const WHITE: [f32; 4] = [1.0; 4];
-const BLACK: [u8; 4] = [0, 0, 0, 255];
+pub(super) const BLACK: [u8; 4] = [0, 0, 0, 255];
 const SIZE: f32 = 24.0;
 
 pub(super) fn shadowed(content: &str, x: f32, y: f32) -> UiText {
@@ -40,7 +40,7 @@ pub(super) fn over(color: [f32; 4], texts: impl IntoIterator<Item = UiText>) -> 
     layer(items)
 }
 
-fn pixels(rb: &Readback) -> impl Iterator<Item = (u32, u32, [u8; 4])> + '_ {
+pub(super) fn pixels(rb: &Readback) -> impl Iterator<Item = (u32, u32, [u8; 4])> + '_ {
     (0..rb.height).flat_map(move |y| (0..rb.width).map(move |x| (x, y, rb.at(x, y))))
 }
 
@@ -55,6 +55,7 @@ fn count_where(rb: &Readback, keep: impl Fn(u32, u32, [u8; 4]) -> bool) -> usize
     pixels(rb).filter(|&(x, y, p)| keep(x, y, p)).count()
 }
 
+/// AC 9.
 #[test]
 fn white_bare_text_on_white_shows_only_with_a_shadow() {
     let Some(ctx) = gpu_or_skip("white_bare_text_on_white_shows_only_with_a_shadow") else {
@@ -195,8 +196,8 @@ fn changing_how_a_shadow_draws_builds_no_mask() {
     }
 }
 
-/// Two rows close enough that the lower one's shadow reaches the upper one's
-/// letters.
+/// AC 10. Two rows close enough that the lower one's shadow reaches the upper
+/// one's letters.
 #[test]
 fn stacked_rows_keep_the_upper_rows_letter_color() {
     let Some(ctx) = gpu_or_skip("stacked_rows_keep_the_upper_rows_letter_color") else {
@@ -225,6 +226,7 @@ fn stacked_rows_keep_the_upper_rows_letter_color() {
     }
 }
 
+/// AC 10.
 #[test]
 fn a_panel_painted_over_text_covers_its_shadow() {
     let Some(ctx) = gpu_or_skip("a_panel_painted_over_text_covers_its_shadow") else {
@@ -259,6 +261,7 @@ fn a_glyph_two_texts_share_builds_one_mask() {
     assert_eq!(rig.frame(&layers).stats.shadow_masks_built, 1);
 }
 
+/// AC 23.
 #[test]
 fn text_with_no_ink_builds_no_mask() {
     let Some(ctx) = gpu_or_skip("text_with_no_ink_builds_no_mask") else {
@@ -292,6 +295,7 @@ fn drifting_text_builds_no_mask_and_keeps_its_shadow() {
     }
 }
 
+/// AC 11.
 #[test]
 fn a_scroll_viewport_cuts_a_shadow_at_its_edge() {
     let Some(ctx) = gpu_or_skip("a_scroll_viewport_cuts_a_shadow_at_its_edge") else {
@@ -551,7 +555,7 @@ fn a_long_passage_builds_one_mask_per_distinct_letter() {
 }
 
 /// How much of the white behind it a pixel lost, in linear light.
-fn shade(pixel: [u8; 4]) -> f64 {
+pub(super) fn shade(pixel: [u8; 4]) -> f64 {
     let c = f64::from(pixel[0]) / 255.0;
     1.0 - if c <= 0.04045 {
         c / 12.92
@@ -560,8 +564,8 @@ fn shade(pixel: [u8; 4]) -> f64 {
     }
 }
 
-/// O6. A capital I is one upright stem, so its outline has two sides and two
-/// ends. Darkness on each side of the stem, or of its middle.
+/// O6 and AC 14. A capital I is one upright stem, so its outline has two sides
+/// and two ends. Darkness on each side of the stem, or of its middle.
 #[test]
 fn a_thin_outline_stays_even_as_its_text_drifts() {
     let Some(ctx) = gpu_or_skip("a_thin_outline_stays_even_as_its_text_drifts") else {
@@ -609,7 +613,20 @@ fn a_thin_outline_stays_even_as_its_text_drifts() {
         strength: 0.0,
         ..SHADOW
     };
-    for (name, shadow) in [("outline alone", outline_only), ("default", SHADOW)] {
+    let wide_blur = UiTextShadow {
+        blur: 32.0,
+        ..SHADOW
+    };
+    let under_wide_blur = UiTextShadow {
+        strength: 0.0,
+        ..wide_blur
+    };
+    for (name, shadow) in [
+        ("outline alone", outline_only),
+        ("default", SHADOW),
+        ("outline alone, blur 32", under_wide_blur),
+        ("blur 32", wide_blur),
+    ] {
         for size in [18.0, 24.0, 40.0] {
             let mut measure = |x: f32, y: f32| {
                 let line = UiText {

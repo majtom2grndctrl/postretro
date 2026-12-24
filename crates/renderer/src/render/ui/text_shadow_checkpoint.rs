@@ -17,7 +17,10 @@
 //! machine and beside busy threads. It also times text without shadows, with the
 //! letter atlas starting large and starting as glyphon makes it.
 //!
-//! Run all three: cargo test --release -p postretro-renderer --lib text_shadow_ \
+//! `text_shadow_limit_checkpoint` holds a fourth, a screen near the shadow
+//! atlas's limit.
+//!
+//! Run all four: cargo test --release -p postretro-renderer --lib text_shadow_ \
 //!        -- --ignored --nocapture --test-threads=1
 //! Filter on `text_shadow_checkpoint::text_shadow_checkpoint` to run the
 //! checkpoint alone.
@@ -34,12 +37,13 @@ use postretro_ui::text::FontSystem;
 use super::text::shape_span;
 use super::text_prepare_gate_test::{Item, layer, text};
 use super::text_shadow::Stage;
+use super::tree::UiDrawData;
 use super::{UiComposition, UiPass, UiPassTimestamps, UiText};
 use crate::render::gpu_test_harness::{GpuCtx, gpu_or_skip, try_init_gpu_with_features};
 use crate::render::uploads::UploadQueue;
 
-const VIEWPORT: [u32; 2] = [3840, 2160];
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+pub(super) const VIEWPORT: [u32; 2] = [3840, 2160];
+pub(super) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const LETTERS: [&str; 4] = ["ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZabde", "0123456789"];
 const LETTER_COUNT: u32 = 40;
 /// 18 logical px at 4K's UI scale of 3, as is the shadow.
@@ -47,7 +51,7 @@ pub(super) const HUD_SIZE: f32 = 54.0;
 /// The checkpoint's limit on each of CPU and GPU time.
 const LIMIT_MS: f64 = 1.0;
 const SIZE_NUDGE: f32 = 0.005;
-const SHADOW: UiTextShadow = UiTextShadow {
+pub(super) const SHADOW: UiTextShadow = UiTextShadow {
     color: [0.0, 0.0, 0.0, 0.9],
     outline: 3.0,
     blur: 12.0,
@@ -59,7 +63,7 @@ const WARMUP_ROUNDS: usize = 3;
 const ROUNDS_PER_PASS: usize = 10;
 
 #[derive(Clone, Copy, Default)]
-struct Sample {
+pub(super) struct Sample {
     encode: Duration,
     finish: Duration,
     submit: Duration,
@@ -69,7 +73,7 @@ struct Sample {
 }
 
 impl Sample {
-    fn frame_thread(&self) -> Duration {
+    pub(super) fn frame_thread(&self) -> Duration {
         self.encode + self.finish + self.submit
     }
 
@@ -174,8 +178,8 @@ fn wait_idle(ctx: &GpuCtx) {
         .expect("poll after submit");
 }
 
-struct Bench {
-    ctx: GpuCtx,
+pub(super) struct Bench {
+    pub(super) ctx: GpuCtx,
     /// Kept across frames, as the engine's is, so its staging buffers recycle.
     uploads: UploadQueue,
     timestamps: Option<Timestamps>,
@@ -186,7 +190,7 @@ struct Bench {
 
 impl Bench {
     /// `None` when no adapter opens. GPU times need one with timestamps.
-    fn new(test: &str) -> Option<Self> {
+    pub(super) fn new(test: &str) -> Option<Self> {
         let (ctx, has_timestamps) =
             match try_init_gpu_with_features(wgpu::Features::TIMESTAMP_QUERY) {
                 Some(ctx) => (ctx, true),
@@ -264,9 +268,17 @@ impl Bench {
     /// spans prepared.
     fn draw(&mut self, pass: &mut UiPass, texts: Vec<UiText>) -> (Sample, u32, u32) {
         let layers = [layer(texts.into_iter().map(Item::Text).collect())];
+        self.draw_layers(pass, &layers)
+    }
+
+    pub(super) fn draw_layers(
+        &mut self,
+        pass: &mut UiPass,
+        layers: &[UiDrawData],
+    ) -> (Sample, u32, u32) {
         let white = pass.white_bind_group().clone();
         let images = super::UiImageRegistry::default();
-        let composition = UiComposition::from_layer_draws(&layers, &white, &images);
+        let composition = UiComposition::from_layer_draws(layers, &white, &images);
         let mut encoder = self.ctx.device.create_command_encoder(&Default::default());
         let timestamps = self.timestamps.as_ref();
         let writes = UiPassTimestamps {
@@ -395,12 +407,12 @@ fn median_added(on: &[Sample], off: &[Sample], cost: impl Fn(&Sample) -> Duratio
     added(&costs(on), &costs(off))[1]
 }
 
-fn ms(duration: Duration) -> f64 {
+pub(super) fn ms(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1e3
 }
 
 /// `values` at the 10th, 50th and 90th percentiles.
-fn spread(mut values: Vec<f64>) -> [f64; 3] {
+pub(super) fn spread(mut values: Vec<f64>) -> [f64; 3] {
     values.sort_unstable_by(f64::total_cmp);
     [1, 5, 9].map(|tenth| values[values.len() * tenth / 10])
 }
@@ -476,7 +488,7 @@ fn text_shadow_checkpoint() {
 // ---- Scenarios beyond the checkpoint (the brief's finished-cost screens) ----
 
 /// The widest style the limits allow, at 4K's UI scale of 3.
-const WIDEST: UiTextShadow = UiTextShadow {
+pub(super) const WIDEST: UiTextShadow = UiTextShadow {
     color: [0.0, 0.0, 0.0, 0.9],
     outline: 24.0,
     blur: 96.0,

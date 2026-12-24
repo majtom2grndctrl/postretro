@@ -123,7 +123,6 @@ export const referenceRocketEntity = defineEntity({
             color: [0.94386, 0.79851, 0.47873],
             intensity: 1.5,
             falloffRange: 12.0,
-            flicker: true,
           },
           // A larger warm shockwave expands as it fades.
           impactLight: {

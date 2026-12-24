@@ -64,6 +64,10 @@ pub(crate) fn mod_compatibility_digest(
 /// `viewmodelMotion`. First-person motion is local presentation the tuning
 /// payload never carries: each peer resolves it from its own content, so peers
 /// whose profiles differ stay admitted.
+///
+/// Named skip: `glow` on a mesh, animation state, weapon and projectile body,
+/// and `light.followGlow`. A glow is local presentation the tuning payload
+/// never carries: each peer reads it from its own content, so peers whose glows differ stay admitted.
 pub(crate) fn mod_compatibility_digest_from_registry(registry: &DataRegistry) -> [u8; 32] {
     mod_compatibility_digest(
         &registry.factions,
@@ -332,6 +336,8 @@ fn hash_strings(hasher: &mut blake3::Hasher, values: &[String]) {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    mod glow;
+
     use std::collections::{BTreeMap, HashMap};
     use std::fmt::Write as _;
     use std::fs;
@@ -631,6 +637,7 @@ pub(crate) mod tests {
             viewmodel: None,
             placement: None,
             viewmodel_motion: None,
+            glow: None,
             muzzle_offset: None,
             resource: None,
             lower_ms: 0,
@@ -691,6 +698,7 @@ pub(crate) mod tests {
             default_state: None,
             locomotion: None,
             mounts: None,
+            glow: None,
         });
 
         vec![
@@ -1379,6 +1387,7 @@ pub(crate) mod tests {
                 visual: postretro_foundation::ProjectileVisual {
                     body: postretro_foundation::ProjectileBodyVisual::Model {
                         model: "models/rocket.glb".to_string(),
+                        glow: None,
                     },
                     trail: None,
                     light: None,

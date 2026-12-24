@@ -2537,6 +2537,7 @@ mod tests {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: Some(0),
+                glow: None,
             },
         );
         let mut animation = MeshAnimation::new(states, "clip-zero".to_string());
@@ -2817,6 +2818,7 @@ mod tests {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: Some(clip_index),
+                glow: None,
             }
         }
 
@@ -2851,6 +2853,7 @@ mod tests {
                 attachments: Vec::new(),
                 pose_inputs: None,
                 body_frame: Default::default(),
+                glow: None,
             },
         )
         .unwrap();
@@ -2992,6 +2995,7 @@ mod tests {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: Some(0),
+                glow: None,
             },
         );
         let mut anim = MeshAnimation::new(states, "move".into());
@@ -3022,6 +3026,7 @@ mod tests {
                 attachments: Vec::new(),
                 pose_inputs: None,
                 body_frame: Default::default(),
+                glow: None,
             },
         )
         .unwrap();
@@ -3060,6 +3065,7 @@ mod tests {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: Some(clip_index),
+                glow: None,
             }
         }
 
@@ -3114,6 +3120,7 @@ mod tests {
                 attachments: Vec::new(),
                 pose_inputs: None,
                 body_frame: Default::default(),
+                glow: None,
             },
         )
         .unwrap();
@@ -3161,6 +3168,7 @@ mod tests {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: Some(clip_index),
+                glow: None,
             }
         }
 
@@ -3201,6 +3209,7 @@ mod tests {
                 attachments: Vec::new(),
                 pose_inputs: None,
                 body_frame: Default::default(),
+                glow: None,
             },
         )
         .unwrap();
@@ -3257,6 +3266,7 @@ mod tests {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: Some(clip_index),
+                glow: None,
             }
         }
 
@@ -3313,6 +3323,7 @@ mod tests {
                 attachments: Vec::new(),
                 pose_inputs: None,
                 body_frame: Default::default(),
+                glow: None,
             },
         )
         .unwrap();
@@ -3388,6 +3399,7 @@ mod tests {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: Some(clip_index),
+                glow: None,
             }
         }
 
@@ -3438,6 +3450,7 @@ mod tests {
                 attachments: Vec::new(),
                 pose_inputs: None,
                 body_frame: Default::default(),
+                glow: None,
             },
         )
         .unwrap();
@@ -3695,6 +3708,7 @@ mod tests {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: Some(0),
+                glow: None,
             },
         );
         let mut anim = MeshAnimation::new(states, "move".into());
@@ -3725,6 +3739,7 @@ mod tests {
                 attachments: Vec::new(),
                 pose_inputs: None,
                 body_frame: Default::default(),
+                glow: None,
             },
         )
         .unwrap();
@@ -4117,6 +4132,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(0),
+            glow: None,
         };
         let states = HashMap::from([
             ("jab_quick".to_string(), state.clone()),

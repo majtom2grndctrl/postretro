@@ -586,6 +586,7 @@ mod tests {
                     follow_transform: false,
                     carrier: None,
                     animation: None,
+                    follow_glow: false,
                 },
             )
             .unwrap();
@@ -1314,6 +1315,7 @@ mod tests {
                     follow_transform: false,
                     carrier: None,
                     animation: None,
+                    follow_glow: false,
                 },
             )
             .unwrap();

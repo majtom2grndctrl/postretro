@@ -183,6 +183,7 @@ impl WeaponDescriptor {
             self.secondary_route.as_ref(),
             self.secondary.is_some(),
         )?;
+        self.validate_glow()?;
         Ok(self)
     }
 }

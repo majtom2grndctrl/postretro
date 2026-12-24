@@ -11,6 +11,7 @@ import type {
 } from "postretro";
 import type { AnimatableScalar } from "../animation";
 import type { SequenceStep } from "../data_script";
+import { flickerSamples, pulseSamples } from "../util/glow_shapes";
 
 /**
  * Emissive member returned by `getMapEntities("emissive")`.
@@ -27,28 +28,6 @@ export interface EmissiveVolumeHandle
   extends GeneratedEmissiveVolumeEntity,
     AnimatableScalar<"brightness"> {}
 
-// Fixed 8-step irregular pattern in [0, 1] — the curve fog and lights flicker with.
-const FLICKER_PATTERN: ReadonlyArray<number> = [
-  0.95, 0.40, 1.00, 0.72, 0.15, 0.88, 0.30, 0.65,
-];
-
-// 17 samples (16 + 1 wrap): the bridge samples linearly, treating N samples
-// as N-1 intervals on [0, 1]; the wrap sample closes the last interval so the
-// sine runs back to its start rather than snapping.
-function buildPulseSamples(min: number, max: number): number[] {
-  const SAMPLES = 16;
-  const lo = Math.min(min, max);
-  const hi = Math.max(min, max);
-  const mid = (lo + hi) * 0.5;
-  const amp = (hi - lo) * 0.5;
-  const out: number[] = new Array(SAMPLES + 1);
-  for (let i = 0; i <= SAMPLES; i++) {
-    const theta = (i / SAMPLES) * Math.PI * 2;
-    out[i] = mid + amp * Math.sin(theta);
-  }
-  return out;
-}
-
 // 16 evenly-spaced samples from `from` (sample 0) to `to` (sample 15).
 function buildFadeSamples(from: number, to: number): number[] {
   const SAMPLES = 16;
@@ -58,13 +37,6 @@ function buildFadeSamples(from: number, to: number): number[] {
     out[i] = from + (to - from) * t;
   }
   return out;
-}
-
-function buildFlickerSamples(min: number, max: number): number[] {
-  const lo = Math.min(min, max);
-  const hi = Math.max(min, max);
-  const span = hi - lo;
-  return FLICKER_PATTERN.map((t) => lo + t * span);
 }
 
 // Luau tables cannot hold `nil`, so the Luau twin's wire omits an unset
@@ -87,7 +59,7 @@ export function wrapEmissiveVolumeEntity(
         {
           id,
           primitive: "setEmissiveAnimation",
-          args: brightnessAnim(opts.periodMs, buildPulseSamples(opts.min, opts.max)),
+          args: brightnessAnim(opts.periodMs, pulseSamples(opts.min, opts.max)),
         },
       ];
     },
@@ -107,7 +79,7 @@ export function wrapEmissiveVolumeEntity(
         {
           id,
           primitive: "setEmissiveAnimation",
-          args: brightnessAnim(1000 / opts.rate, buildFlickerSamples(opts.min, opts.max)),
+          args: brightnessAnim(1000 / opts.rate, flickerSamples(opts.min, opts.max)),
         },
       ];
     },

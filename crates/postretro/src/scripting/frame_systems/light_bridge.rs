@@ -1218,6 +1218,7 @@ fn map_light_to_component(
                 .then(|| descriptor.direction.iter().copied().map(Vec3Lit).collect()),
             radius: None,
         }),
+        follow_glow: false,
     }
 }
 
@@ -3801,6 +3802,7 @@ mod tests {
                 direction: None,
                 radius: None,
             }),
+            follow_glow: false,
         };
         let bytes =
             pack_forward_animation_descriptor(&component, None, 0, SCRIPTED_BRIGHTNESS_SLOT as u32);
@@ -3906,6 +3908,7 @@ mod tests {
             follow_transform: false,
             carrier: None,
             animation: None,
+            follow_glow: false,
         };
         registry.set_component(new_id, component).unwrap();
 

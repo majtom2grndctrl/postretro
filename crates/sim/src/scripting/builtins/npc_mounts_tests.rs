@@ -443,6 +443,7 @@ fn hits_on_an_npc_are_identical_with_and_without_its_mount_table() {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: aiming,
+                glow: None,
             },
         )]);
         mesh.default_state = Some("idle".to_string());

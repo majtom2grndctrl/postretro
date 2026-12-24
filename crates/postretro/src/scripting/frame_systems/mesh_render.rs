@@ -1463,6 +1463,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: idx,
+            glow: None,
         }
     }
 
@@ -1501,6 +1502,7 @@ mod tests {
                 attachments: Vec::new(),
                 pose_inputs: None,
                 body_frame: Default::default(),
+                glow: None,
             },
         )
         .unwrap();
@@ -2900,6 +2902,7 @@ mod tests {
                 default_state: None,
                 locomotion: None,
                 mounts: None,
+                glow: None,
             }),
             health: None,
             behavior: None,

@@ -35,6 +35,11 @@ pub(super) fn register_meshdescriptor(registry: &mut PrimitiveRegistry) {
             "LocomotionDescriptor",
             "Optional locomotion calibration block. Carries the `speedScale` rate-scaling toggle; omit for the default (rate-scaled) behavior.",
         )
+        .field(
+            "glow?",
+            "Glow",
+            "Optional glow of the model's glowing materials, built with `glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`. An animation state's own `glow` replaces it while that state is current. Omit it to leave the materials as authored. Edits defer to the next level load.",
+        )
         .finish();
 }
 

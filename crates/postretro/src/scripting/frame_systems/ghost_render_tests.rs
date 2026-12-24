@@ -474,6 +474,7 @@ fn aiming_pawn(registry: &mut EntityRegistry, aim_pitch: f32) -> EntityId {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(0),
+            glow: None,
         },
     );
     let mut mesh = MeshComponent::animated(

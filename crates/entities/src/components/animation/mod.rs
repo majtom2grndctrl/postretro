@@ -311,6 +311,7 @@ pub(crate) mod test_support {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(clip_index),
+            glow: None,
         }
     }
 
@@ -334,6 +335,7 @@ pub(crate) mod test_support {
                 attachments: Vec::new(),
                 pose_inputs: None,
                 body_frame: Default::default(),
+                glow: None,
             },
         )
         .unwrap();

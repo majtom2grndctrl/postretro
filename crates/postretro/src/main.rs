@@ -11864,6 +11864,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: None,
+            glow: None,
         };
         let mut states = HashMap::new();
         states.insert("idle".to_string(), unresolved("idle_clip"));
@@ -11880,6 +11881,7 @@ mod tests {
             attachments: Vec::new(),
             pose_inputs: None,
             body_frame: Default::default(),
+            glow: None,
         };
         registry
             .set_component(id, unresolved_mesh.clone())
@@ -12167,6 +12169,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: None,
+            glow: None,
         };
         let mut states = HashMap::new();
         states.insert("idle".to_string(), unresolved("Idle", true));
@@ -12196,6 +12199,7 @@ mod tests {
                 default_state: Some("idle".to_string()),
                 locomotion: None,
                 mounts: None,
+                glow: None,
             }),
             health: None,
             behavior: None,

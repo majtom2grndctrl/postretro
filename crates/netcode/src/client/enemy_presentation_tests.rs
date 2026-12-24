@@ -26,6 +26,7 @@ fn animated_mesh() -> MeshComponent {
         scale_with_speed: true,
         playback_rate: None,
         clip_index: None,
+        glow: None,
     };
     let mut states = StateMap::new();
     for state in ["idle", "attack", "pain", "death", "windup"] {

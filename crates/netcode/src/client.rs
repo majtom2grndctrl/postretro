@@ -3233,6 +3233,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: None,
+            glow: None,
         };
         let mut states = HashMap::new();
         states.insert("idle".to_string(), unresolved("Idle"));
@@ -3258,6 +3259,7 @@ mod tests {
             scale_with_speed: true,
             playback_rate: None,
             clip_index: Some(clip_index),
+            glow: None,
         };
         let mut states = HashMap::new();
         states.insert("idle".to_string(), state("idle", None, 0));

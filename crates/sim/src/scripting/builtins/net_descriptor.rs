@@ -392,8 +392,8 @@ fn materialize_net_local_wieldable_at_slot(
     true
 }
 
-/// Compare only the host fields installed on this instance. Sound keys remain
-/// local, placement belongs to the owner projection, and resource balances and
+/// Compare only the host fields installed on this instance. Sound keys and
+/// glow remain local, placement belongs to the owner projection, and resource balances and
 /// activation/recovery state are live values rather than descriptor tuning.
 fn net_wieldable_gameplay_matches(
     weapon: &WeaponComponent,
@@ -487,7 +487,11 @@ fn net_wieldable_gameplay_matches(
     weapon.damage == *damage
         && weapon.knockback == *knockback
         && weapon.range == *range
-        && &weapon.projectile == projectile
+        && match (&weapon.projectile, projectile) {
+            (None, None) => true,
+            (Some(installed), Some(incoming)) => installed.same_but_glow(incoming),
+            _ => false,
+        }
         && &weapon.splash == splash
         && weapon.muzzle_offset.map(|offset| offset.to_array()) == *muzzle_offset
         && weapon.pellet_count == (*pellet_count).clamp(1, MAX_PELLET_COUNT)
@@ -521,8 +525,8 @@ fn net_wieldable_gameplay_matches(
 }
 
 /// The installed modes against the row's, number included, ignoring the
-/// local presentation each peer resolves itself: sound keys and the
-/// projectile `ghost` opt-in. Mode damage types stay on the host. Compared in
+/// local presentation each peer resolves itself: sound keys, and the
+/// projectile's `ghost` opt-in and glow. Mode damage types stay on the host. Compared in
 /// place against the row's descriptors: an unchanged resend allocates nothing.
 fn attack_modes_match(
     weapon: &WeaponComponent,
@@ -552,13 +556,13 @@ fn attack_modes_match(
                         speed,
                         radius,
                         lifetime_ms,
-                        visual,
+                        visual: _,
                         ghost: _,
                     } = incoming;
                     installed.speed == *speed
                         && installed.radius == *radius
                         && installed.lifetime_ms == *lifetime_ms
-                        && installed.visual == *visual
+                        && installed.same_visual_but_glow(incoming)
                 }
                 _ => false,
             }
@@ -638,7 +642,12 @@ fn apply_net_wieldable_tuning(
             .as_ref()
             .and_then(|local| local.sounds.clone());
     }
-    // Each mode's action sounds are this client's own, by mode name.
+    // Glow is this client's own too, on the body the host's row names.
+    if let Some(projectile) = &mut descriptor.projectile {
+        projectile.keep_local_glow(weapon.projectile.as_ref());
+    }
+    // Each mode's action sounds and projectile glow are this client's own, by
+    // mode name.
     for mode in &mut descriptor.modes {
         let local = weapon
             .attack_modes
@@ -653,6 +662,9 @@ fn apply_net_wieldable_tuning(
             secondary.sounds = local
                 .and_then(|local| local.secondary.as_ref())
                 .and_then(|local| local.sounds.clone());
+        }
+        if let Some(projectile) = &mut mode.projectile {
+            projectile.keep_local_glow(local.and_then(|local| local.projectile.as_ref()));
         }
     }
     // Keep the established clamp boundary for spread while validating new action/stat data.
@@ -680,7 +692,11 @@ fn apply_net_wieldable_tuning(
             return false;
         }
     };
+    // Restored past validation: a state-driven glow may name a resource only
+    // this client's own descriptor declares, and must not cost it the row.
+    let glow = weapon.glow.take();
     weapon.refresh_from_descriptor(&descriptor);
+    weapon.glow = glow;
     let _ = registry.set_component(weapon_id, weapon);
     true
 }
@@ -854,6 +870,8 @@ pub fn materialize_net_descriptor_presentation(
 
 #[cfg(test)]
 mod tests {
+    mod glow;
+
     use super::*;
     use glam::{Quat, Vec3};
     use log::Level;
@@ -899,6 +917,7 @@ mod tests {
                     scale_with_speed: true,
                     playback_rate: None,
                     clip_index: None,
+                    glow: None,
                 },
             );
             states.insert(
@@ -913,6 +932,7 @@ mod tests {
                     scale_with_speed: true,
                     playback_rate: None,
                     clip_index: None,
+                    glow: None,
                 },
             );
             (states, Some("idle".to_string()))
@@ -942,6 +962,7 @@ mod tests {
                 default_state,
                 locomotion: None,
                 mounts: None,
+                glow: None,
             }),
             health: None,
             behavior: None,
@@ -1646,6 +1667,7 @@ mod tests {
                 viewmodel: None,
                 placement: None,
                 viewmodel_motion: None,
+                glow: None,
                 muzzle_offset: None,
                 resource: None,
                 lower_ms: 0,
@@ -1680,6 +1702,7 @@ mod tests {
             default_state: None,
             locomotion: None,
             mounts: None,
+            glow: None,
         });
         descriptor
     }

@@ -403,6 +403,7 @@ mod tests {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: Some(2),
+                glow: None,
             },
         );
         reg.set_component(
@@ -416,6 +417,7 @@ mod tests {
                 attachments: Vec::new(),
                 pose_inputs: None,
                 body_frame: Default::default(),
+                glow: None,
             },
         )
         .unwrap();
@@ -509,6 +511,7 @@ mod tests {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: None,
+                glow: None,
             },
         );
         states.insert("attack".into(), usable_state("attack_clip", false, 1));
@@ -523,6 +526,7 @@ mod tests {
                 attachments: Vec::new(),
                 pose_inputs: None,
                 body_frame: Default::default(),
+                glow: None,
             },
         )
         .unwrap();
@@ -580,6 +584,7 @@ mod tests {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: None,
+                glow: None,
             },
         );
         reg.set_component(
@@ -593,6 +598,7 @@ mod tests {
                 attachments: Vec::new(),
                 pose_inputs: None,
                 body_frame: Default::default(),
+                glow: None,
             },
         )
         .unwrap();
@@ -794,6 +800,7 @@ mod tests {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: None,
+                glow: None,
             },
         );
         reg.set_component(
@@ -807,6 +814,7 @@ mod tests {
                 attachments: Vec::new(),
                 pose_inputs: None,
                 body_frame: Default::default(),
+                glow: None,
             },
         )
         .unwrap();

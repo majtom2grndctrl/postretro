@@ -358,7 +358,8 @@ pub(crate) fn descriptor_mesh_component_with_equipment(
             .with_attachments(attachments)
             .with_origin_offset(origin_offset)
             .with_shadow_bias_scale(mesh_desc.shadow_bias_scale)
-            .with_shadow_only(mesh_desc.shadow_only),
+            .with_shadow_only(mesh_desc.shadow_only)
+            .with_glow(mesh_desc.glow.clone()),
     )
 }
 

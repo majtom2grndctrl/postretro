@@ -3,7 +3,7 @@
 //      context/lib/entity_model.md §4 (Facing convention)
 
 use glam::{Mat4, Quat, Vec3};
-use postretro_foundation::PoseInputs;
+use postretro_foundation::{GlowDescriptor, PoseInputs};
 use serde::{Deserialize, Serialize};
 
 pub use super::animation::{
@@ -135,6 +135,12 @@ pub struct MeshComponent {
     /// derives at materialization; never persisted or replicated.
     #[serde(skip)]
     pub body_frame: BodyFrame,
+    /// What this model's glowing materials do; the current animation state's
+    /// own glow replaces it. `None` leaves the materials as authored, which a
+    /// declared strength of 0 does not. Presentation state each peer derives
+    /// at materialization; never persisted or replicated.
+    #[serde(skip)]
+    pub glow: Option<GlowDescriptor>,
 }
 
 impl MeshComponent {
@@ -150,6 +156,7 @@ impl MeshComponent {
             attachments: Vec::new(),
             pose_inputs: None,
             body_frame: BodyFrame::Model,
+            glow: None,
         }
     }
 
@@ -163,7 +170,13 @@ impl MeshComponent {
             attachments: Vec::new(),
             pose_inputs: None,
             body_frame: BodyFrame::Model,
+            glow: None,
         }
+    }
+
+    pub fn with_glow(mut self, glow: Option<GlowDescriptor>) -> Self {
+        self.glow = glow;
+        self
     }
 
     pub fn with_body_frame(mut self, body_frame: BodyFrame) -> Self {

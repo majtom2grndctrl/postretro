@@ -48,6 +48,7 @@ fn light() -> LightComponent {
         follow_transform: false,
         carrier: None,
         animation: None,
+        follow_glow: false,
     }
 }
 fn spawn_light(registry: &mut EntityRegistry) -> EntityId {

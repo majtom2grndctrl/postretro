@@ -64,8 +64,8 @@ fn dev_rocket_uses_a_separate_model_with_emission_only_at_the_rear() {
         .unwrap();
     let weapon = launcher.weapon.as_ref().unwrap();
     let visual = &weapon.projectile.as_ref().unwrap().visual;
-    assert!(visual.light.as_ref().unwrap().flicker);
-    let postretro_foundation::ProjectileBodyVisual::Model { model } = &visual.body else {
+    assert!(visual.light.is_some(), "the rocket lights its surroundings");
+    let postretro_foundation::ProjectileBodyVisual::Model { model, .. } = &visual.body else {
         panic!("the rocket should fly as a 3D model");
     };
     assert_ne!(weapon.viewmodel.as_ref(), Some(model));

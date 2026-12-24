@@ -232,6 +232,7 @@ pub fn rust_to_ts(ty_name: &str) -> String {
         "PoseRow" => "PoseRow".to_string(),
         "VaultPoseRow" => "VaultPoseRow".to_string(),
         "LedgeFocus" => "LedgeFocus".to_string(),
+        name @ ("Glow" | "GlowLevel" | "WeaponGlow") => name.to_string(),
         name @ ("ViewmodelMotionDescriptor"
         | "ViewmodelMotionOffset"
         | "ViewmodelMotionRotation"
@@ -465,6 +466,7 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         "PoseRow" => "PoseRow".to_string(),
         "VaultPoseRow" => "VaultPoseRow".to_string(),
         "LedgeFocus" => "LedgeFocus".to_string(),
+        name @ ("Glow" | "GlowLevel" | "WeaponGlow") => name.to_string(),
         name @ ("ViewmodelMotionDescriptor"
         | "ViewmodelMotionOffset"
         | "ViewmodelMotionRotation"

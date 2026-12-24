@@ -22,10 +22,7 @@ fn twins(cap: &str) -> [(&'static str, Result<EntityTypeDescriptor, DescriptorEr
             .replace("NaN", "0/0")
     );
     [
-        (
-            "js",
-            eval_js(&js, |ctx, v| entity_descriptor_from_js(ctx, v)),
-        ),
+        ("js", eval_js(&js, entity_descriptor_from_js)),
         ("luau", eval_lua(&lua, entity_descriptor_from_lua)),
     ]
 }

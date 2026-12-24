@@ -41,8 +41,7 @@ fn sources(components: &str) -> (String, String) {
 /// on the words of a rejection.
 fn read(components: &str) -> Result<EntityTypeDescriptor, String> {
     let (js, lua) = sources(components);
-    let from_js =
-        eval_js(&js, |ctx, v| entity_descriptor_from_js(ctx, v)).map_err(|e| e.to_string());
+    let from_js = eval_js(&js, entity_descriptor_from_js).map_err(|e| e.to_string());
     let from_lua = eval_lua(&lua, entity_descriptor_from_lua).map_err(|e| e.to_string());
     assert_eq!(from_js, from_lua, "the runtimes disagree on `{components}`");
     from_js

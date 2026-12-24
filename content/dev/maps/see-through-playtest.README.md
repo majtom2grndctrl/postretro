@@ -54,6 +54,10 @@ units; the eye is about 60 above the floor.
 | Catwalk west ledge, at (128, 256) | East, at the same wall 97 m off | Only High carves the concrete. The metal is nearly flat on both |
 | Arena, at (4624, 640) | East along the north wall, which runs out to 33 m | Low: the ribs fade from about 22 m (x 5470) and are gone past 30 m (x 5780). High: they start to fade at about the same place, because at this slant their texels get small on screen, but more slowly: a trace is left at the corner |
 
+Expect very little. In captures at 1600x900 and 1920x1080, switching between Low
+and High changes at most 0.2% of the frame from room 4 or the arena. In an open
+54 m hall with a carved far wall it changed at most 1.6%.
+
 Seen square on from far away, as the far wall is, relief shows as darker
 grooves rather than as depth. The arena wall is the one seen at a slant, where
 the ribs have visible sides. The arena spot is out from behind the baffle, so

@@ -126,7 +126,7 @@ Design doc §4.5 rules this brief does not take:
 - Copies that differ in member count or kind lose their link on load. `update-prefabs` must write every copy of a link together.
 - A group name takes any text but `"`, and a sync leaves each instance's own name, so copies on one link can carry different names.
 - An unlinked Duplicate of an instance keeps its name and `_tb_transformation` under a fresh link id. One map can therefore hold several links of one prefab.
-- TrenchBroom resets `_tb_transformation` when it unlinks a set it cannot match on load, and on a recursive link (`unlinkGroup`, `fixRecursiveLinkedGroups`). Such an instance reads as edited, which writes nothing.
+- TrenchBroom resets `_tb_transformation` when it unlinks a set it cannot match on load, and on a recursive link (`unlinkGroup`, `fixRecursiveLinkedGroups`). Such an instance reads as edited.
 - `extract` rewrites `_tb_transformation` on every copy, and TrenchBroom composes later moves, turns, mirrors and scales onto it (`Group::transform`). Duplicate, paste and Separate keep it.
 - A locked motion wraps a face's offset by its texture's size, and by 1 when the texture is not found. An instance and its prefab can therefore draw alike with offsets whole textures apart, and equal only at the size the texture had when the instance moved. A digest that reduces offsets by today's size changes when a PNG is resized.
 - A turn gives a non-light point entity with no facing key one, and rounds every facing to whole degrees, in TrenchBroom (`EntityRotation.cpp`) and in the tool. `edit/facing.rs` `unturned` reads an absent key as no turn.
@@ -148,9 +148,9 @@ An instance that holds what the prefab holds now needs no record. An outdated on
 | Read the old prefab from git | Makes git a requirement; the SDK never requires it |
 | Compare with sibling instances | Fails with one instance |
 
-An outdated instance's place comes from `_tb_transformation`, since its old geometry is gone and nothing remains to solve it from. A wrong transformation makes the digest differ, so the instance reads as edited and nothing is written.
+An outdated instance's place comes from `_tb_transformation`, since its old geometry is gone and nothing remains to solve it from. A wrong transformation makes the digest differ, so the instance reads as edited and nothing is written without `--overwrite`. Testing that key for identity would miss a copy that was reset and then moved; whether its content overlaps the prefab's catches both, all but near the map's origin.
 
-"Current" is tested before the name so that an edit reaching prefab and instances alike, such as `rename-texture` over the project, leaves them current. The same test carries current instances across a change of digest method.
+"Current" is tested before the name, so an edit made alike in the prefab and its instances leaves them current, and so does a change of digest method. A name left behind is a hazard all the same: the next change to the prefab matches neither the content nor the name. So every verb that finds a current link with an old name, and may write it, brings the name up to date.
 
 Eight hex digits are 32 bits. Two versions of one prefab are the only things compared, so a clash needs a prefab with tens of thousands of versions.
 
@@ -168,6 +168,7 @@ The draft had `prl-build` refuse an instance with no prefab or an outdated prefa
 | `_prefab_parameters` | Protected keys |
 | `_prefab_rotations` and its compiler error; `_prefab_description` | Cut |
 | Every command reports ad-hoc linked groups | `ls`, and a count in `check`: `clone --linked` makes them routine, and a notice on every run trains agents to skip notices |
+| `prefab:` names with a plain version number | Read as edited until the content matches; a name with a digest replaces them |
 | Derived registry index under `.build-caches/` | Cut: §Read surface keeps no disk index |
 | Scaffold layer the tool owns and rewrites | Cut: design doc decision 4, no generator owns a map |
 | Byte parity with a Python library | Cut: the tool's oracle is TrenchBroom |
@@ -179,7 +180,7 @@ The draft had `prl-build` refuse an instance with no prefab or an outdated prefa
 |---|---|---|---|
 | MA-1 | `add` a door `name=gate`; `add` a trigger whose key names `gate`; `set` the door `name=portcullis`. And `hall` to `lobby` with `--with-refs`, then `lobby` to `foyer` without | Names carried after any line, not only in the first map, against references in the last | Both refuse at the end, naming the reference; one that dangled in the first map does not refuse |
 | MA-2 | `group` a lamp instance and a wall as `room`, then `clone group:room --linked` | The nesting test reads the links the run would leave, not those as read | Refuses naming the lamp's link; nothing written |
-| MA-3 | A link of three outdated instances, one in a locked region; a second map with an outdated link and no lock | Every map planned, the lock test on every copy, then writes | Both maps unwritten; with `--force-lock` both write and the locked copy is flagged |
+| MA-3 | A link of three outdated instances, one in a locked region; a second map with an outdated link and no lock | Every map planned, the lock test on every copy, then writes | The first map unwritten and its link reported, the second updated; with `--force-lock` both write and the locked copy is flagged |
 | MA-4 | Prefab with two brushes and a light; `place` twice; TrenchBroom puts the first brush in a layer and saves; `place` again | The digest reads content, not order; the new copy takes the order of the link it joins | The two read current; the third joins; TrenchBroom keeps it linked |
 | MA-5 | `extract` with the map changed on disk after it was read; with it read-only; with the map's rename failing after the prefab is written | The map's save tests run before the prefab is written | The first two write nothing; the third leaves the prefab, says so, and leaves the map as it was |
 | MA-6 | TrenchBroom Duplicate of an instance, then `update-prefabs`; one copy of a link of four renamed `hall lamp`, then `update-prefabs` | State read per link, the lowest row any copy reaches | Both links update; the second case reads as edited and is left alone |

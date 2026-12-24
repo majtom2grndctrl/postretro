@@ -141,6 +141,8 @@ The build draws the brushes of worldspawn, `func_group`, `light_area`, `switch`,
 - TrenchBroom forces the alignment lock on a move only when the group has another linked copy. With the lock off, moving a map's only instance shifts its textures, and it reads as edited.
 - TrenchBroom scales and shears linked copies as it turns them. The tool proves only rotations and mirrors (`merge::linked` `rigid`).
 - The compiler reads a group's name into `MapAssembly::provenance` for messages and gives it no meaning.
+- A group is not only organization to the compiler. `synthesize_grouped_light_carriers` gives each dynamic light with no `carrier`, bake-only ones aside, to the one named `kinematic_mover` directly in the same group. Two movers in the group leave the lights unbound, with a warning. So flattening a lift-and-lamp group beside a wall light puts the wall light on the lift, and flattening two such groups unbinds both lamps. No dev map groups a light with a mover today.
+- Waypoint names are looked up across the whole map, and a repeated one ends the build (`validate_kinematic_waypoints`) and the level load (`waypoint_index_map`). `teleport_destination` and `level_seam` names refuse repeats too. A `target_tag` reaches every mover that carries the tag, so a lever in a prefab opens every copy's door.
 - 86 of the maps in `content/dev/maps` are Standard and 2 Valve 220, so the format refusal on `place` will be met when new prefabs reach old maps.
 
 ### Detecting a hand edit
@@ -154,6 +156,7 @@ An instance that holds what the prefab holds now needs no record. An outdated on
 | Fingerprint key on an entity in each instance | Needs a carrier entity where a prefab has none; TrenchBroom syncs it; the compiler bakes it into the level |
 | Read the old prefab from git | Makes git a requirement; the SDK never requires it |
 | Compare with sibling instances | Fails with one instance |
+| The tool keeps a copy of each prefab version it writes, in a committed folder named by digest | The strongest rival, and the fallback if the first slice of phase 4 fails. An outdated instance is compared with its real old version, within TrenchBroom's snap, so rounding and the check after a rename go. It adds a tool-owned folder to every project, and does not settle offsets after a texture is resized. The digest's mistakes are safe: they read as edited |
 
 An outdated instance's place comes from `_tb_transformation`, since its old geometry is gone and nothing remains to solve it from. A wrong transformation makes the digest differ, so the instance reads as edited and nothing is written without `--overwrite`. Testing that key for identity would miss a copy that was reset and then moved; whether its content overlaps the prefab's catches both, all but near the map's origin.
 

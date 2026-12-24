@@ -279,7 +279,7 @@ Animated model glow fits any time after the motion layer. Briefs draft one at a 
 
 The canonical assembly with carried members and TrenchBroom group recognition have shipped. Epic hub: `context/plans/drafts/E22--kinematic-assemblies/`.
 
-- [ ] **`E22--kinematic-instancing`** — recognize shared-template linked-group instances, dedupe to one template + per-instance transforms, add the net-new instanced draw path (kinematic tier only). Forces the Chunk-Primitive converge-or-defer decision. Efficiency win is anticipated, not yet observed — most deferrable leg.
+- [ ] **`E22--kinematic-instancing`** — recognize instances of one template, by link id or by prefab name plus a content check (a placed prefab stands alone on its link, `E26--map-cli-authoring`), dedupe to one template + per-instance transforms, add the net-new instanced draw path (kinematic tier only). Forces the Chunk-Primitive converge-or-defer decision. Efficiency win is anticipated, not yet observed — most deferrable leg.
 - [ ] **`E22--runtime-addressable-assemblies`** — an assembly addressable by scripts/reactions (toggle, target, batch). Gated on a concrete gameplay consumer; may land in Epic 18.
 
 **Testable outcome:** a linked-group prefab stamped N times compiles to one shared template drawn at N transforms; no `func_group`/`_tb_*` vocabulary reaches runtime.

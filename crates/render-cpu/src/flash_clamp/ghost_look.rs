@@ -284,9 +284,9 @@ impl LookValueClamp {
     }
 
     /// The tint `tint` presents as at the drawn `opacity`, its redness counted
-    /// on this ghost's window, each transition in a slot of its own.
-    fn limit_red(&mut self, opacity: f32, tint: [f32; 3]) -> [f32; 3] {
-        let fits = self.window.red_onset_fits();
+    /// on this ghost's window, each transition in a slot of its own. `fits` is
+    /// whether a red onset has room, or presents without asking.
+    fn limit_red(&mut self, opacity: f32, tint: [f32; 3], fits: bool) -> [f32; 3] {
         let (tint, counted) = self.red.limit(opacity, tint, fits);
         if let Some(onset) = counted {
             self.window.count_red(onset);
@@ -361,7 +361,7 @@ impl LookValueClamp {
             // The exempt ray: no higher a drawn opacity at the held
             // luminance, exactly, so it is monotone at every edge point. The
             // held tint presents unchanged; its redness falls with the
-            // opacity, which the red rule counts as it would any fall.
+            // opacity, and counts as one the window has room for.
             let (exempt_opacity, held) = ask.segment.exempt;
             let drawn = (ask.drawn_opacity)(exempt_opacity);
             let fits = next.edges.step(
@@ -371,14 +371,15 @@ impl LookValueClamp {
                 0,
                 &mut next.window,
             );
-            next.limit_red(drawn, self.tint);
+            next.limit_red(drawn, self.tint, true);
             next.opacity = exempt_opacity;
             next.drawn = drawn;
             return (next, fits);
         }
         let (opacity, aimed) = ask.segment.at(tau);
         let drawn = (ask.drawn_opacity)(opacity);
-        let hue = next.limit_red(drawn, ask.tint);
+        let red_fits = next.window.red_onset_fits();
+        let hue = next.limit_red(drawn, ask.tint, red_fits);
         let (tint, luminance) = self.realize(hue, aimed);
         let onward = if ask.budget == Budget::Continue {
             next.window.continuing()
@@ -458,7 +459,7 @@ impl KeyClamp for LookValueClamp {
         let opacity = unit_strength(look.opacity);
         let drawn = drawn_opacity(transparency)(opacity);
         // An empty window has room for a red onset, so the tint is unchanged.
-        clamp.limit_red(drawn, look.tint);
+        clamp.limit_red(drawn, look.tint, true);
         let counted = clamp.edges.step(
             Drawn::of(drawn, clamp.luminance),
             SlotClass::Exempt,

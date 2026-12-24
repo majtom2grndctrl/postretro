@@ -6,8 +6,9 @@
 use std::ops::Range;
 
 use super::super::flash_clamp_test_fixtures::{
-    transition_frames_over, transitions_over, worst_saturated_red_transitions, worst_transitions,
-    worst_transitions_over_any_background, worst_transitions_over_any_background_at,
+    assert_a_refused_red_stays_refused, transition_frames_over, transitions_over,
+    worst_saturated_red_transitions, worst_transitions, worst_transitions_over_any_background,
+    worst_transitions_over_any_background_at,
 };
 use super::super::ghost_look_clamp::GhostLookClamp;
 use super::super::ghost_tint::{drawn_luminance, tint_at_luminance};
@@ -778,6 +779,56 @@ fn a_red_tint_swing_counts_however_many_frames_it_takes() {
     }
 }
 
+// Regression, on the rule ghosts share: a red refused over budget stays refused as
+// the opacity falls.
+#[test]
+fn a_red_tint_refused_over_budget_stays_refused_as_the_ghost_fades() {
+    assert_a_refused_red_stays_refused("a ghost", || {
+        let mut clamp: Option<LookValueClamp> = None;
+        move |frame, opacity, tint| {
+            let asked = AskedLook {
+                look: look(opacity, tint),
+                transparency: GhostTransparency::Blend,
+            };
+            let shown = clamp
+                .get_or_insert_with(|| LookValueClamp::fresh(asked))
+                .limit(asked, frame)
+                .look;
+            (shown.opacity, drawn_tint(shown.tint))
+        }
+    });
+}
+
+// The exempt ray presents its held tint whatever the budget, so a fall that ends
+// on a dim saturated red counts there though the window has no room for it.
+#[test]
+fn a_ghosts_fade_into_saturated_red_counts_over_budget() {
+    let slots_after_fading_as = |tint: [f32; 3]| {
+        let brick = AskedLook {
+            look: look(1.0, [0.7, 0.15, 0.15]),
+            transparency: GhostTransparency::Blend,
+        };
+        let mut clamp = LookValueClamp::fresh(brick);
+        for _ in 0..3 {
+            clamp.window.count_red(true);
+        }
+        assert!(!clamp.window.red_onset_fits());
+        clamp.tint = tint;
+        let fallen = (0.3, clamp.luminance);
+        let ask = FrameAsk {
+            tint,
+            drawn_opacity: blended,
+            segment: Segment {
+                exempt: fallen,
+                capped: fallen,
+            },
+            budget: Budget::ExemptOnly,
+        };
+        clamp.furthest(&ask).window.len()
+    };
+    let paler = slots_after_fading_as([0.7, 0.15, 0.15]);
+    assert_eq!(slots_after_fading_as([1.0, 0.0, 0.0]), paler + 1);
+}
 /// Each component's share of the spread from the darkest component to the
 /// brightest: what scaling and mixing toward white both keep.
 fn hue_shares(rgb: [f32; 3]) -> [f32; 3] {

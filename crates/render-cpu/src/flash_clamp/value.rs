@@ -203,12 +203,12 @@ impl FlashWindow {
     }
 }
 
-/// Decide one tracked part's next presented level, and the transition it
+/// Decide a tracked value's next presented level, and the transition it
 /// counted: `true` for an onset, `false` for a return. Onsets (rises) are
 /// admitted only while the window `fits` one: itself, its return, and the
 /// returns earlier onsets still owe. Over budget the part holds. Returns always
 /// pass.
-pub(super) fn decide(
+fn decide(
     tracker: &mut Tracker,
     fits: bool,
     target: f32,
@@ -355,9 +355,12 @@ impl ValueClamp {
     /// to `held`'s level, and what does show, `strength` of `rgb`, is where the
     /// next rise starts.
     ///
-    /// A red transition only one of the two judged counts as this clamp has it.
+    /// A red transition only one of the two judged counts as this clamp has it,
+    /// and so does one that shows because the color could not be paled.
     pub(crate) fn keep_red_hold(&mut self, held: &Self, strength: f32, rgb: [f32; 3]) {
-        self.red.keep_hold(&held.red, strength, rgb);
+        if let Some(onset) = self.red.keep_hold(&held.red, strength, rgb) {
+            self.window.push(Part::Red, onset);
+        }
     }
 
     /// The strength last let through.

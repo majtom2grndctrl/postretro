@@ -6,7 +6,7 @@
 use super::*;
 use crate::flash_clamp::INTENSITY_RATE_PER_SECOND;
 use crate::flash_clamp::flash_clamp_test_fixtures::{
-    worst_saturated_red_transitions, worst_shown_transitions,
+    assert_a_refused_red_stays_refused, worst_saturated_red_transitions, worst_shown_transitions,
 };
 use crate::flash_limiter::pack_limiter_frame;
 use postretro_level_format::emissive::EmissiveVolumeRecord;
@@ -694,6 +694,26 @@ fn a_tint_strobe_is_limited_and_a_slow_one_passes_unchanged() {
             assert_eq!(slow.presented, slow.raw, "{fps} fps, {a:?}, {b:?}");
         }
     }
+}
+
+// Regression: a volume heating to red over budget is refused, and stays refused as
+// it dims. Its brightness is what a grey one shows.
+#[test]
+fn a_red_volume_refused_over_budget_stays_refused_as_it_dims() {
+    let gray = [luminance([1.0, 0.0, 0.0]); 3];
+    // Shows the strength asked, in any color of that luminance.
+    let lamp = Volume::white(1.0 / gray[0], 1.0);
+    assert_a_refused_red_stays_refused("a volume", || {
+        let mut harness = Harness::new(lamp);
+        let mut gray_harness = Harness::new(lamp);
+        move |frame, strength, color| {
+            let factor = harness.step_frame(Some(frame), strength, color);
+            let gray = lamp.shown(gray_harness.step_frame(Some(frame), strength, gray));
+            let shown = lamp.shown(factor);
+            assert!((shown - gray).abs() < 1e-4, "{shown}, grey {gray}");
+            (shown, lamp.surface(factor))
+        }
+    });
 }
 
 // The multiplier presents no higher than the greater of the one asked and the

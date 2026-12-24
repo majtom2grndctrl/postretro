@@ -2,7 +2,9 @@
 // frames, and what a refused onset shows.
 // See: context/lib/rendering_pipeline.md §7.8 (Photosensitivity limiter)
 
-use super::super::flash_clamp_test_fixtures::worst_saturated_red_transitions;
+use super::super::flash_clamp_test_fixtures::{
+    assert_a_refused_red_stays_refused, worst_saturated_red_transitions,
+};
 use super::super::value::ValueClamp;
 use super::*;
 use crate::flash_limiter::{LimiterFrameInput, LimiterFrameUniform, pack_limiter_frame};
@@ -86,31 +88,69 @@ fn a_swing_with_no_saturated_end_or_inside_the_budget_passes_unchanged() {
 
 // Regression: an onset refused partway up rested at a level reached by colors
 // short of saturated red. When the strength then fell, that level took a purer
-// red, and the refused flash showed after all.
+// red, and the refused flash showed after all: at once, or once the strength asked
+// for no more than the held level.
 #[test]
 fn an_onset_refused_partway_never_shows_as_saturated_red() {
     /// Just short of saturated red.
     const NEARLY: [f32; 3] = [0.78, 0.11, 0.11];
     let fps = 60.0;
     let partway = |clamp: &mut ValueClamp| {
-        [(1.0, NEARLY), (1.0, RED), (0.95, RED), (0.9, RED)]
-            .map(|(strength, rgb)| clamp.limit(strength, rgb, &on(fps)).1)[3]
+        clamp.limit(1.0, NEARLY, &on(fps));
+        // The held level is about 0.67. Down past it and back.
+        [1.0, 0.95, 0.9, 0.85, 0.79, 0.73, 0.67, 0.61, 0.67, 0.7].map(|strength| {
+            let (shown, rgb) = clamp.limit(strength, RED, &on(fps));
+            assert_eq!(shown, strength, "only the red is limited");
+            assert!((luminance(rgb) - luminance(RED)).abs() < 1e-6, "{rgb:?}");
+            rgb
+        })
     };
     let gray = [luminance(RED); 3];
 
     let mut fresh = ValueClamp::fresh(1.0, gray);
-    assert_eq!(partway(&mut fresh), RED, "an onset the budget admits");
+    assert_eq!(partway(&mut fresh), [RED; 10], "an onset the budget admits");
 
     let mut spent = ValueClamp::fresh(1.0, gray);
     for _ in 0..3 {
         spent.limit(1.0, RED, &on(fps));
         spent.limit(1.0, gray, &on(fps));
     }
-    let held = redness(partway(&mut spent));
+    let held = partway(&mut spent).map(redness);
     assert!(
-        (0.5..RED_SATURATED).contains(&held),
-        "the refused onset shows redness {held}"
+        held.iter().all(|held| (0.5..RED_SATURATED).contains(held)),
+        "the refused onset shows redness {held:?}"
     );
+
+    // No saturated red showed, so its return counts for nothing.
+    let mut red = Redness::fresh(1.0, gray);
+    for rgb in [NEARLY, RED, gray] {
+        assert_eq!(red.limit(1.0, rgb, false).1, None, "{rgb:?}");
+    }
+
+    assert_a_refused_red_stays_refused("a value", || {
+        let gray = [luminance(RED); 3];
+        let mut clamp = ValueClamp::fresh(1.0, gray);
+        let mut gray_clamp = clamp;
+        move |frame, strength, rgb| {
+            let shown = clamp.limit(strength, rgb, frame);
+            let (gray_strength, _) = gray_clamp.limit(strength, gray, frame);
+            assert_eq!(shown.0, gray_strength, "only the red is limited");
+            shown
+        }
+    });
+}
+
+// Regression: a swing from a paler color down to a dim saturated red is a flash
+// too. Over budget it passed as a return, though no onset had left room for it.
+#[test]
+fn a_fall_into_saturated_red_is_refused_over_budget() {
+    let fall = |fits: bool| {
+        let mut red = Redness::fresh(1.0, BRICK);
+        let (rgb, counted) = red.limit(0.3, RED, fits);
+        (redness(rgb) >= RED_SATURATED, counted)
+    };
+    assert_eq!(fall(true), (true, Some(false)));
+    assert_eq!(fall(false), (false, None));
 }
 
 // The ends a swing is judged by: the color at the extremum it left, however long

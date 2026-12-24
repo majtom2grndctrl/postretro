@@ -3,8 +3,8 @@
 // See: context/lib/rendering_pipeline.md §7.8 (Photosensitivity limiter)
 
 use super::super::flash_clamp_test_fixtures::{
-    worst_red_transitions, worst_saturated_red_transitions, worst_shown_transitions,
-    worst_transitions,
+    assert_a_refused_red_stays_refused, worst_red_transitions, worst_saturated_red_transitions,
+    worst_shown_transitions, worst_transitions,
 };
 use super::super::value::{INTENSITY_RATE_PER_SECOND, RED_SATURATED, luminance, redness};
 use super::*;
@@ -710,6 +710,73 @@ fn a_red_swing_spread_over_frames_is_counted() {
     }
 }
 
+// Regression: a glow heating to red over budget is refused, and stays refused as
+// it dims, a light following it or not. Its brightness is what a grey one shows.
+#[test]
+fn a_red_glow_refused_over_budget_stays_refused_as_it_dims() {
+    let gray = [luminance([1.0, 0.0, 0.0]); 3];
+    // Shows the strength asked, in any color of that luminance.
+    let lamp = Lamp {
+        strength: 1.0 / gray[0],
+        mean: WHITE,
+    };
+    for followed in [false, true] {
+        assert_a_refused_red_stays_refused(&format!("a glow, followed {followed},"), || {
+            let mut clamps: [ModelGlowClamp<Key>; 2] = Default::default();
+            move |frame, strength, color| {
+                let [glow, gray] = [(0, color), (1, gray)].map(|(at, color)| {
+                    let asked = Some(GlowLevel { strength, color });
+                    match followed {
+                        true => step_followed(&mut clamps[at], frame, lamp.source(), asked, 1.0),
+                        false => step(&mut clamps[at], Some(frame), lamp.source(), asked),
+                    }
+                    .unwrap()
+                });
+                let [shown, gray] = [glow, gray].map(|glow| lamp.presents(glow));
+                assert!((shown - gray).abs() < 1e-4, "{shown}, grey {gray}");
+                (shown, lamp.surface(glow.strength(), glow.color()))
+            }
+        });
+    }
+}
+
+// An orange lamp has too little blue to show its red any paler, so a refused red
+// shows after all. Counted as the flash it is, it leaves less room for the next.
+#[test]
+fn a_red_too_short_of_a_channel_to_pale_is_counted() {
+    let lamp = |strength| Lamp {
+        strength,
+        mean: [1.0, 0.4, 0.05],
+    };
+    let steady = Strobe {
+        lamp: lamp(17.0),
+        fps: 240.0,
+        strengths: [0.7241379; 2],
+        hz: 7.9602103,
+        tints: [RED, [0.02, 0.05, 1.0]],
+        tint_hz: 7.9602103,
+        slides: true,
+        followed: false,
+    };
+    let swapping = Strobe {
+        lamp: lamp(8.0),
+        fps: 60.0,
+        strengths: [0.48139334, 0.9089768],
+        hz: 9.730033,
+        tints: [[0.02, 1.0, 0.05], RED],
+        tint_hz: 9.730033,
+        ..steady
+    };
+    for strobe in [steady, swapping] {
+        let shown = strobe.run(&mut ModelGlowClamp::default(), 2.5);
+        let worst = strobe.worst(&shown);
+        assert!(
+            worst.iter().all(|&count| count <= 6),
+            "{strobe:?}: {worst:?}"
+        );
+    }
+}
+
 // A hold ends with its strobe: held steady at either tint, the glow comes back
 // to exactly what it asks.
 #[test]
@@ -755,9 +822,9 @@ fn a_glow_that_strobes_then_holds_steady_returns_to_what_it_asks() {
 // flashes at most three times in any second, and no strength passes the greater
 // of the one asked and the one last presented.
 //
-// One gap is left, about 3 in a thousand sliding tints on a strong coloured
-// lamp, and no run here meets it: a red refused partway up, on a glow colour with
-// too little of a channel to be shown any paler, still shows as saturated red.
+// Known gap, about 3 in a thousand sliding tints, all on strong coloured lamps:
+// a refused red still shows saturated on a glow colour too short of a channel to
+// pale. No run here meets it.
 #[test]
 fn a_random_glow_presents_at_most_three_flashes_in_any_second() {
     const MEANS: [[f32; 3]; 7] = [

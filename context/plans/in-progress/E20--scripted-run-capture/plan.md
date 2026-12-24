@@ -97,7 +97,7 @@ Rows are numbered in the brief's order. **G** needs an adapter. Test names are p
 | 18 | Reaction-spawned enemy draws its clip (P27) | G `spawned_enemy_draws_its_clip_pose` | green |
 | 19 | NPC equip timing (P32) | G `npc_equip_shows_two_ticks_after_the_request` | green |
 | 20 | Body throws its weapon's shadow (P29) | G `player_body_shadow_carries_the_held_weapon` | green |
-| 21 | Body aim and facing (P33) | `player_body_instance_follows_the_applied_aim`, on the step's output | green |
+| 21 | Body aim and facing (P33) | `player_body_instance_follows_the_applied_aim`, on the step's output | open: the test is not written |
 | 22 | Ghost arm and colour ramp (P30) | G `ghost_link_steps_apply_at_the_next_tick` | green |
 | 23 | Mod profile, saved options, reflection quality | G `capture_run_draws_the_mod_profile_at_player_defaults`, own test mod | green |
 | 24 | Emissive limiter on tick time (P24) | G `emissive_clamp_steps_once_per_tick` | green |

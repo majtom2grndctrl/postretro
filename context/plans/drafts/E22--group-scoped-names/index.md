@@ -10,7 +10,7 @@ The owner wants prefabs that hold working parts: a door with its switch, or a bu
 ## Decisions
 
 **Copies**
-- **Two groups are copies when they share a link id or a name the author gave.** TrenchBroom's Duplicate gives the new group a fresh link id, so the name is often the only sign left. A blank name does not count, nor does TrenchBroom's stock `Unnamed`. `done/E22--group-recognition` drew no such relation and left it to `E22--kinematic-instancing`; this brief draws it for wiring only, and says nothing about shared geometry.
+- **Two groups are copies when they share a link id or a name the author gave.** TrenchBroom's Duplicate gives the new group a fresh link id, so the name is often the only sign left. A blank name does not count, nor does TrenchBroom's stock `Unnamed`. A group is never a copy of one it sits in. `done/E22--group-recognition` drew no such relation and left it to `E22--kinematic-instancing`; this brief draws it for wiring only, and says nothing about shared geometry.
 
 **Name lookup**
 - **The closest match wins.** From the referring entity's own group outward to the map, each level offers what sits directly in it, then what sits in groups inside it. The first of these with a match decides. Direct members go first so that placing a door whose waypoint is `start` cannot disturb an ungrouped lift that uses `start`. The outward step stays because authored paths leave their group (`campaign-test`'s crusher).
@@ -107,7 +107,7 @@ export function setupLevel() {
 - [ ] A scoped switch reaches both leaves of a double door in its group, a door in a group nested beside it, and a trap, a spawner and an attack pool carrying the tag.
 - [ ] A scoped switch in an inner group with no target takes the target in the group around it. With a target only outside the outermost group, the build fails.
 - [ ] Three door copies in a room group, plain and linked, one with its door deleted: the build fails, naming that switch and the doors passed over. With a door loose in the room as well, the switch takes that door alone.
-- [ ] Two groups named `Unnamed`, or with no name, and with different link ids are not copies: a switch in one takes a door in the other where a group holds both.
+- [ ] Two groups named `Unnamed`, or with no name, and with different link ids are not copies: a switch in one takes a door in the other where a group holds both. A switch in a group named `door` takes a door in an inner group of the same name.
 - [ ] An ungrouped scoped switch warns and reaches every tagged target. `target_scope` with any other value fails, and so does the key with no `target_tag`.
 - [ ] Regression guard: two copies of a group that holds an attack pool fail the build, as today, even with a scoped switch.
 - [ ] A scoped switch whose command its targets do not accept gives the load warning an unscoped one gives.

@@ -1,6 +1,6 @@
 # E22--group-scoped-names: research
 
-Read at dc8f0319. `E26--map-cli-authoring` read at cc95a421, on its own branch.
+Read at dc8f0319. `E26--map-cli-authoring` read at f27501c6, in progress on `main`.
 
 ## Where names are looked up
 
@@ -37,8 +37,8 @@ The chosen rule passes both. If a name is unique in the map, every level that ho
 | Duplicate, `clone`, two placements of one prefab | fresh | shared, once a prefab's version is left off |
 | Duplicate, then renamed | fresh | differs: not seen as a copy |
 
-Warnings use this, and one refusal: a `landmark` in another copy.
-- The last row is a limit: a forgotten `target_scope`, or a path that falls into a renamed copy, goes unreported.
+Warnings use this, and one refusal: a `landmark` that lands in a copy.
+- The last row is a limit: a forgotten `target_scope`, or a path or `landmark` that falls into a renamed copy, goes unreported.
 - `Unnamed` is TrenchBroom's stock name. The maps it saved for the map tool's tests hold many (`crates/tool/tests/fixtures/map/tb/`); no map under `content/` does.
 - A path or carrier into a copy only warns, and is not passed over: a unique name states one target, and maps with unique names keep building.
 - Names chain: a group that shares its name with one group and its link id with another puts all three in one set.
@@ -130,7 +130,7 @@ getMapGroups({ tag: "dart_trap" });
 What the choice costs: a group's name becomes something scripts depend on. The build's warning on a name with no group is the guard, since TrenchBroom will rename one without a word.
 
 ## What this changes for E26 phase 4
-Read at cc95a421. That plan already covers names, `target_scope` and attack pools under flattening. Scripts add these, for its own branch to take up.
+That plan already covers names, `target_scope` and attack pools under flattening. Scripts add these, for the fresh review its phase 4 gets once this brief is in.
 - **`extract` can break a script.** It renames a group `dart trap` to `prefab:dart_trap@…`, and scripts then see `dart_trap`. Its report should name each script that holds the old name, as a rename of an entity does (`verbs/edit/refs.rs`).
 - **Flattening removes a group a script may name.** An inner group goes when a prefab is written. `extract` can check the inner groups' names against scripts the same way.
 - **A prefab that needs a script does not carry it.** `extract` and `place` move map text only. The level's own script has to hold the loop.
@@ -148,3 +148,4 @@ Orderings the Acceptance rows cite.
 | P5 | A mod script is edited while a grouped level runs | reload commit, recompose, the next press | The level script does not run again: it is baked into the map. Each plate still drives its own copy, by the member ids it bound at load |
 | P6 | One unnamed body in a mod script, scoped to two different sets of levels, and in a level script; then a reload that removes the mod's copies | mod load, level tags matched, mod and level sets joined, a press; reload commit, recompose, a press | The collapse follows the tag match and never edits the kept lists. The reaction runs once per press in a level of either set, and once after the reload |
 | P7 | A script takes the first group of a name no group has, and asks it for its entities | level script at build: the query answers empty, the script throws, the build fails | The build's output names the missing group as well as the error |
+| P8 | Two copies share an unnamed reaction that waits, then plays a sound | plate A pressed, plate B pressed while A's wait runs | Bound to each plate: both sounds play. Reached through each copy's own reaction with `fire`: one sound, as for any one reaction |

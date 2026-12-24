@@ -163,7 +163,7 @@ pub(crate) fn reload_cycle(
 pub(crate) fn shots_by(pawn: EntityId, emissions: &[WeaponEmission]) -> u32 {
     emissions
         .iter()
-        .filter(|emission| emission.address == "activate" && is_from(pawn, &emission.emitter))
+        .filter(|emission| emission.is_shot() && is_from(pawn, &emission.emitter))
         .count() as u32
 }
 

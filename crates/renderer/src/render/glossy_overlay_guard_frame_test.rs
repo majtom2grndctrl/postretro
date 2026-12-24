@@ -207,6 +207,7 @@ pub(super) fn character_at(at: Vec3) -> MeshInstanceInput {
         forward_visible: true,
         dynamic_shadow_visible: false,
         mirror: MirrorReach::Hidden,
+        glow: None,
         presentation: MeshPresentation::World,
     }
 }

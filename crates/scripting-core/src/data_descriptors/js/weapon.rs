@@ -1,5 +1,6 @@
 // Weapon-only raw VM guards and descriptor lowering.
 use super::super::*;
+use super::glow::weapon_glows_from_js;
 use super::strict_block::own_field_from_js;
 
 pub(super) fn weapon_descriptor_from_js<'js>(
@@ -7,8 +8,10 @@ pub(super) fn weapon_descriptor_from_js<'js>(
     raw: JsValue<'js>,
 ) -> Result<WeaponDescriptor, DescriptorError> {
     let mut viewmodel_motion = None;
+    let mut glows = WeaponGlows::default();
     if let Some(weapon) = raw.as_object() {
         viewmodel_motion = weapon_motion_from_js(weapon)?;
+        glows = weapon_glows_from_js(weapon)?;
         validate_optional_weapon_model_paths_js(weapon)?;
         validate_optional_weapon_placement_shape_js(weapon)?;
         validate_optional_projectile_shapes_js(weapon)?;
@@ -20,6 +23,7 @@ pub(super) fn weapon_descriptor_from_js<'js>(
     // rewritten what the strict checks judge.
     if let Some(weapon) = json.as_object_mut() {
         weapon.remove(WEAPON_MOTION_KEY);
+        weapon.remove(GLOW_KEY);
     }
     lower_weapon_attack_modes(&mut json)?;
     // A `null` opt-in reads as omitted, as Luau `nil` does; serde's default
@@ -40,6 +44,7 @@ pub(super) fn weapon_descriptor_from_js<'js>(
             reason: format!("`components.weapon` invalid: {e}"),
         })?;
     descriptor.viewmodel_motion = viewmodel_motion;
+    glows.apply(&mut descriptor)?;
     descriptor.validate()
 }
 

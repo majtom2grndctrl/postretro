@@ -235,6 +235,7 @@ pub(crate) struct Session {
     /// Packs per-instance skinned-mesh world matrices in the Render stage; never
     /// touches wgpu. See: context/lib/scripting.md.
     pub(crate) mesh_render: scripting_systems::mesh_render::MeshRenderCollector,
+    pub(crate) model_glow: crate::model_glow::ModelGlow,
 
     /// Game-side per-model animation clip tables (name → glTF index + per-index
     /// duration). Cleared on level unload. See: context/lib/scripting.md §10.3.
@@ -793,6 +794,7 @@ impl Session {
             impact_particle_requests: Vec::new(),
             particle_render: scripting_systems::particle_render::ParticleRenderCollector::new(),
             mesh_render: scripting_systems::mesh_render::MeshRenderCollector::new(),
+            model_glow: crate::model_glow::ModelGlow::default(),
             mesh_clip_tables: scripting_systems::mesh_anim::MeshClipTables::new(),
             hit_zone_store: scripting_systems::hit_zones::HitZoneStore::new(),
             streaming: SessionStreaming::at_launch(),

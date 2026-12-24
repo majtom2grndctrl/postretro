@@ -26,6 +26,7 @@ use super::forced_movers::ForcedCaptureMovers;
 use super::lightmap::{
     CaptureLightmapResidency, preload_capture_lightmap, validate_lightmap_overrides,
 };
+use super::model_glow::resolve_capture_glows;
 use super::planar::{CapturePlanar, CapturePlanarReport};
 use super::probes::{CaptureProbeResidency, preload_capture_probes};
 use super::receivers::{
@@ -322,6 +323,9 @@ impl PreparedCapture {
         }
         let mut ghost_collector = GhostRenderCollector::new();
         let mut mover_ghost_collector = MoverGhostRenderCollector::new();
+        let glows = resolve_capture_glows(&mut registry, scene.model_glow.as_ref(), &|model| {
+            renderer.skinned_model_glow_source(model)
+        })?;
         collect_capture_receiver_draws_with_mirror(
             &registry,
             &world,
@@ -336,6 +340,7 @@ impl PreparedCapture {
             &mut ghost_links,
             &mut ghost_collector,
             &mut mover_ghost_collector,
+            &glows,
         );
         renderer.set_kinematic_mover_draws(
             mover_collector.instances(),

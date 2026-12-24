@@ -3542,6 +3542,7 @@ mod tests {
             dynamic_shadow_visible: false,
             mirror: postretro_render_cpu::mesh_instances::MirrorReach::Hidden,
             ghost_look: None,
+            glow: None,
             skips_near_dissolve: false,
         };
         let planned_outside = PlannedInstance {

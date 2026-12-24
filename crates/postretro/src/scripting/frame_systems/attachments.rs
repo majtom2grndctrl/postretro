@@ -16,6 +16,7 @@ use postretro_model::skeleton::AnimationClip;
 use postretro_render_cpu::mesh_instances::{
     MeshInstanceInput, MeshPaletteCacheKey, MeshPresentation, MirrorReach,
 };
+use postretro_render_cpu::model_glow::PresentedGlow;
 
 use super::hit_zones::{HitZoneStore, ModelHitZones};
 
@@ -57,7 +58,8 @@ impl<'a> SocketPoseResolver<'a> {
 /// Every attachment inherits the holder's cull decision, its mirror reach
 /// included. Skinned bindings share a single modifier-applied world-pose
 /// sample; rigid bindings consume their load-resolved rest matrix directly. No
-/// attachment independently looks up its socket table or cell.
+/// attachment independently looks up its socket table or cell. `glow_of` answers
+/// by attachment index.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn emit_for_holder(
     instances: &mut Vec<MeshInstanceInput>,
@@ -74,6 +76,7 @@ pub(crate) fn emit_for_holder(
     dynamic_shadow_visible: bool,
     mirror: MirrorReach,
     attachments: &[MeshAttachment],
+    glow_of: impl Fn(usize) -> Option<PresentedGlow>,
 ) -> bool {
     if attachments.is_empty() {
         return false;
@@ -125,6 +128,7 @@ pub(crate) fn emit_for_holder(
             forward_visible,
             dynamic_shadow_visible,
             mirror,
+            glow: glow_of(attachment_index),
             presentation: MeshPresentation::World,
         });
     }

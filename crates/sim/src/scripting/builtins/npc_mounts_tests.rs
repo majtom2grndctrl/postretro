@@ -69,6 +69,16 @@ fn compose(descriptor: &EntityTypeDescriptor) -> Vec<(String, String)> {
     compose_attachments(descriptor, descriptor.mesh.as_ref().unwrap())
 }
 
+fn compose_carried(
+    descriptor: &EntityTypeDescriptor,
+    items: Option<&NpcEquipmentItems>,
+) -> Vec<(String, String)> {
+    compose_carried_attachments(descriptor, descriptor.mesh.as_ref().unwrap(), items)
+        .into_iter()
+        .map(|attachment| (attachment.socket, attachment.model))
+        .collect()
+}
+
 fn pairs(expected: &[(&str, &str)]) -> Vec<(String, String)> {
     expected
         .iter()
@@ -443,6 +453,7 @@ fn hits_on_an_npc_are_identical_with_and_without_its_mount_table() {
                 scale_with_speed: true,
                 playback_rate: None,
                 clip_index: aiming,
+                glow: None,
             },
         )]);
         mesh.default_state = Some("idle".to_string());
@@ -602,7 +613,7 @@ fn npc_equipment_mounts_compose_base_holstered_hand_then_gear_and_keep_muzzle_ta
     let descriptor = carried_fixture();
     let mut items = carried_items();
     assert_eq!(
-        compose_carried_attachments(&descriptor, descriptor.mesh.as_ref().unwrap(), Some(&items)),
+        compose_carried(&descriptor, Some(&items)),
         pairs(&[
             ("back", "models/sling.gltf"),
             ("hand_r", "visor.gltf"),
@@ -624,7 +635,7 @@ fn npc_equipment_mounts_compose_base_holstered_hand_then_gear_and_keep_muzzle_ta
     items.wielded_weapon = Some("pistol".into());
     items.worn_gear.clear();
     assert_eq!(
-        compose_carried_attachments(&descriptor, descriptor.mesh.as_ref().unwrap(), Some(&items)),
+        compose_carried(&descriptor, Some(&items)),
         pairs(&[("back", "rifle_back.gltf"), ("hand_r", BAKE_B)])
     );
     assert_eq!(
@@ -644,8 +655,7 @@ fn npc_equipment_mounts_holstered_only_and_unlisted_items_never_supply_a_hand_mu
     let mut items = carried_items();
     items.worn_gear = vec!["unknownGear".into()];
     items.carried_weapons.push("unknownWeapon".into());
-    let result =
-        compose_carried_attachments(&descriptor, descriptor.mesh.as_ref().unwrap(), Some(&items));
+    let result = compose_carried(&descriptor, Some(&items));
     assert_eq!(result, pairs(&[("hip", "pistol_hip.gltf")]));
     let store = store_with(&[(BODY, &["hand_r", "back", "hip"]), (BAKE, &["muzzle"])]);
     assert!(npc_muzzle_mount(&descriptor, "rifle", &store).is_none());
@@ -1008,15 +1018,14 @@ fn npc_equipment_explicit_absence_uses_legacy_mounts_despite_local_declared_equi
         ]))
         .unwrap(),
     );
-    let mesh = descriptor.mesh.as_ref().unwrap();
-    assert_eq!(
-        compose_carried_attachments(&descriptor, mesh, None),
-        expected_legacy
-    );
+    assert_eq!(compose_carried(&descriptor, None), expected_legacy);
     let empty = NpcEquipmentItems::default();
     assert_eq!(
-        compose_carried_attachments(&descriptor, mesh, Some(&empty)),
+        compose_carried(&descriptor, Some(&empty)),
         compose(&descriptor)
     );
     assert_ne!(compose(&descriptor), expected_legacy);
 }
+
+#[path = "npc_mounts_identity_tests.rs"]
+mod identity_tests;

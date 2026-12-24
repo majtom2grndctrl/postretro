@@ -2535,6 +2535,7 @@ fn hot_reload_then_load_predicts_the_reloaded_model() {
         default_state: None,
         locomotion: None,
         mounts: None,
+        glow: None,
     });
     script_ctx(&app)
         .data_registry

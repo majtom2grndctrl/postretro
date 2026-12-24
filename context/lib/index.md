@@ -10,7 +10,7 @@
 - **Engineering conventions / code style** → `development_guide.md`
 - **Crate layering / where new code goes / dependency direction** → `development_guide.md` §Workspace
 - **Build and run commands / standard build configuration / which cargo profile and features to use** → `development_guide.md` §Build and run
-- **Headless runs from a checkout / `xtask observe` / headless in a release engine / stale `start-script.js`** → `development_guide.md` §Build and run · runspec and document: `docs/agent-runs.md`
+- **Headless runs from a checkout / `xtask observe` / headless in a release engine / stale `start-script.js` / scripted aim** → `development_guide.md` §Build and run · runspec and document: `docs/agent-runs.md`
 - **Adding an engine command-line flag / `--help` text / unknown-flag rejection / flag registry `cli_flags`** → `development_guide.md` §Build and run (Command-line flags)
 - **Worktree builds / where a worktree's `target/` goes / disk budget for parallel builds / A/B binaries from another commit** → `development_guide.md` §Worktree builds
 - **Crate dependency graph / blast radius / what depends on X** → `crate-graph.md` (generated); live queries via `cargo run -p xtask -- crate-graph --rdeps <crate>`
@@ -21,7 +21,7 @@
 - **SH probe streaming / cluster residency / id-51 reach and lead L / cell-demand stage / read scheduling / streaming diagnostics and miss buckets / bounded SH pool / SH mandatory bound / whole-load SH bodies / `--whole-load-sh`** → `rendering_pipeline.md` §Cluster SH residency · ids 49/50/51, whole-load bodies: `build_pipeline.md` §PRL section IDs
 - **Probe depth visibility / Chebyshev weight and its floor / direction-aware probe visibility / probe depth tiles (id 59) / moment-texel tile reference / runtime tile-reference rewrite / probe-weight IP rules (Square Enix '372)** → `rendering_pipeline.md` §4 (Probe depth moments, Direction-aware probe visibility) · format, bake and selection: `build_pipeline.md` §PRL section IDs · IP: `context/research/gi-rtx-lite/ip-check.md` §Piece 2
 - **Lightmap/shadowmask residency / cell blocks / lightmap pool / bounded lightmap pool / lightmap pool bound / mask pool / vertex block table / lightmap miss policy / `POSTRETRO_LIGHTMAP_STREAMING` / shared SH+lightmap read issuer and drain budget / repack planning worker, level hold, copy and growth slices, mid-level reset / streaming frame bounds, lightmap and SH frame shares, hold ceiling, Settling exemption** → `rendering_pipeline.md` §4 (Lightmap cell-block residency, Bounded lightmap pool, Streaming frame bounds) · ids 22/42/51/58: `build_pipeline.md` §PRL section IDs
-- **Frame capture / offscreen readback / headless (surfaceless) rendering** → `rendering_pipeline.md` §7.8
+- **Frame capture / offscreen readback / headless (surfaceless) rendering / scripted-run video, slow motion, contact sheet, `ffmpeg`** → `rendering_pipeline.md` §7.8
 - **Render resolution / HiDPI / scene extent vs surface extent / integer upscale / native UI layer / covers-HUD effect switches** → `rendering_pipeline.md` §7.8 · `player_options.md` §4 · `ui.md` §5
 - **Projectile visuals / emissive billboards / flipbook sprite bodies / mover-attached dynamic lights / impact-flash light / animated light radius** → `rendering_pipeline.md` §4, §7.4 · `resource_management.md` §6
 - **PRL format / level compiler / runtime portal vis** → `build_pipeline.md` §PRL Compilation
@@ -85,6 +85,7 @@
 - **Texture memory accounting / per-slot or per-mip byte cost / what a level's textures cost** → `build_pipeline.md` §Baked texture mips (Byte accounting)
 - **3D model / glTF import (scale, pivot, material format, shared clip libraries, Mixamo licence)** → `resource_management.md` §7
 - **Model materials / normal, specular, smoothness, tint and emissive maps on characters, weapons and props / model sibling bundle / `extras.emissive` / model tangents and normal-map convention / highlights on models and the viewmodel / viewmodel bloom** → `resource_management.md` §7 · shading and frame order: `rendering_pipeline.md` §9 (Material, First-person viewmodels), §7.8 · bake and key recipe: `build_pipeline.md` §Baked texture mips (Model textures) · modder rules: `docs/level_design.md` Model Materials, Normal Maps
+- **Model glow / `glow` on a mesh, animation state, weapon or projectile / glow by heat, charge or cell / `followGlow` lights** → `entity_model.md` §Components (Model glow) · limiter: `rendering_pipeline.md` §7.8 (Model glow) · draw: §9 (Material) · builders: `scripting.md` §7 (SDK library globals) · co-op: `networking.md` §What gates, and what replicates instead · modder rules: `docs/scripting-reference.md` Model glow
 - **Scripting / primitives / SDK types / scripting crate boundaries / VM compile firewall** → `scripting.md`
 - **SDK API style / typed handles vs strings / naming authoring options** → `scripting.md` §1 (Authoring API style)
 - **Session players / player counts and statuses / `session.players` display list / per-tag occupancy (`occupancy.tag`) / all-players condition** → `scripting.md` §5 (Session players, Occupancy) · roster: `networking.md` §Session-state ledger · repeated rows: `ui.md` §1.1

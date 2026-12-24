@@ -1,0 +1,47 @@
+// The last answer this machine had for each holder's weapon, so a glow does
+// not drop to rest while the lookup cannot answer.
+// See: context/lib/entity_model.md §2 (Model glow)
+
+use std::collections::HashMap;
+
+use postretro_entities::{EntityId, EntityRegistry};
+use postretro_render_cpu::model_glow::{WeaponGlowReading, WeaponHeatReading};
+
+use super::weapon_glows::NameId;
+use super::weapon_state::WeaponAnswer;
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Known {
+    heat: Option<WeaponHeatReading>,
+    cell: Option<f32>,
+}
+
+/// By holder and weapon name, as the lookup answers. Kept while the holder
+/// exists, so a weapon put away and drawn again resumes from what was known.
+#[derive(Debug, Default)]
+pub(super) struct KnownReadings(HashMap<(EntityId, NameId), Known>);
+
+impl KnownReadings {
+    /// What the glow reads: `answer`, with a heat or cell it leaves unanswered
+    /// taken from the last one known. Never known, it is absent, and the glow
+    /// shows rest. An unanswered charge is no held shot.
+    pub(super) fn settle(
+        &mut self,
+        weapon: (EntityId, NameId),
+        answer: WeaponAnswer,
+    ) -> WeaponGlowReading {
+        let known = self.0.entry(weapon).or_default();
+        known.heat = answer.heat.unwrap_or(known.heat);
+        known.cell = answer.cell.unwrap_or(known.cell);
+        WeaponGlowReading {
+            heat: known.heat,
+            charge: answer.charge,
+            cell: known.cell,
+        }
+    }
+
+    /// Forget the holders that are gone.
+    pub(super) fn end_frame(&mut self, registry: &EntityRegistry) {
+        self.0.retain(|&(holder, _), _| registry.exists(holder));
+    }
+}

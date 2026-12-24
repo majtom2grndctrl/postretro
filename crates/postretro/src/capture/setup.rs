@@ -451,6 +451,7 @@ pub(super) fn forced_active_animation_descriptor(
         follow_transform: false,
         carrier: None,
         animation: None,
+        follow_glow: false,
     };
     crate::scripting_systems::light_bridge::pack_animation_descriptor(
         &component, 0, 0, radiance, true, None,

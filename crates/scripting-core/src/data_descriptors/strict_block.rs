@@ -20,10 +20,14 @@ pub(crate) enum RawValue {
     /// narrowing can round it onto a bound.
     Number(f64),
     Bool(bool),
+    Text(String),
+    /// A JS array or a Luau `1..n` table with no holes. An empty Luau table
+    /// could be either; it reads as an empty block.
+    List(Vec<RawValue>),
     Block(RawBlock),
-    /// Neither a number, a boolean nor a block of named fields: a string, an
-    /// array, a function, a Luau table with array entries or a non-string key,
-    /// or a table nested past the depth the reader was given.
+    /// None of these: a function, text that is not UTF-8, an array with holes,
+    /// a Luau table that mixes array entries with other keys, or a table nested
+    /// past the depth the reader was given.
     Other,
 }
 
@@ -40,6 +44,33 @@ pub(crate) struct RawBlock {
     /// a non-string `__index` key, or a chain longer than
     /// [`MAX_INHERITANCE_WALK`].
     pub inherits_unnamed: bool,
+}
+
+impl RawValue {
+    /// An empty Luau table reads as a block, so a reader that wants a block
+    /// takes an empty JS array as one too.
+    pub fn empty_list_as_block(self) -> Self {
+        match self {
+            Self::List(list) if list.is_empty() => Self::Block(RawBlock::default()),
+            value => value,
+        }
+    }
+}
+
+impl RawBlock {
+    /// Refuse a block at `path` that inherits anything, naming the smallest
+    /// inherited key.
+    pub fn refuse_inherited(&self, path: &str) -> Result<(), DescriptorError> {
+        if let Some(key) = self.inherited.first() {
+            return Err(inherited_key(path, key));
+        }
+        if self.inherits_unnamed {
+            return Err(invalid(format!(
+                "`{path}` inherits fields through its prototype or `__index`; author them directly on `{path}`"
+            )));
+        }
+        Ok(())
+    }
 }
 
 pub(crate) fn invalid(reason: String) -> DescriptorError {
@@ -104,6 +135,14 @@ impl Range {
         }
     }
 
+    /// Above zero, capped like [`Self::non_negative`].
+    pub fn above_zero() -> Self {
+        Self {
+            min_exclusive: true,
+            ..Self::non_negative()
+        }
+    }
+
     /// Everything that stays finite as an f32.
     pub fn finite() -> Self {
         Self {
@@ -117,7 +156,7 @@ impl Range {
         Self::closed(0.0, 1.0)
     }
 
-    fn check(self, path: &str, value: f64) -> Result<f64, DescriptorError> {
+    pub fn check(self, path: &str, value: f64) -> Result<f64, DescriptorError> {
         let above_min = if self.min_exclusive {
             value > self.min
         } else {
@@ -156,14 +195,7 @@ impl Fields {
         let RawValue::Block(block) = value else {
             return Err(invalid(format!("`{path}` must be an object")));
         };
-        if let Some(key) = block.inherited.first() {
-            return Err(inherited_key(&path, key));
-        }
-        if block.inherits_unnamed {
-            return Err(invalid(format!(
-                "`{path}` inherits fields through its prototype or `__index`; author them directly on `{path}`"
-            )));
-        }
+        block.refuse_inherited(&path)?;
         if let Some(key) = block
             .fields
             .keys()
@@ -177,7 +209,7 @@ impl Fields {
         })
     }
 
-    fn path_of(&self, key: &str) -> String {
+    pub fn path_of(&self, key: &str) -> String {
         format!("{}.{key}", self.path)
     }
 

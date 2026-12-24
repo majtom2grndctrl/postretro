@@ -29,6 +29,7 @@ Owner, 2026-12-23, unless marked *session*.
    - The fraction is heat ÷ `hotAt`. Nothing overheats, so `overheated` beside `visualHeat` is rejected.
    - A shot counts once, whatever prediction, replay or reconciliation does to it.
    - It answers for every holder whose shots this machine already observes. Where no signal carries them, the glow shows rest. No wire change is made for it.
+   - A client knows a remote holder's shot but not its weapon, so it warms the one drawn in that holder's hand. Where that is ambiguous, the glow shows rest.
    - The reference rifle is the first consumer; the weapons that spread it inherit the glow.
 
 ## Scripting surface
@@ -61,7 +62,8 @@ The Luau mirror has the same names, fields and defaults. Samples come from the s
 | `byHeat` with neither a heat resource nor `visualHeat`, `byCell` without a cell | Rejected at parse. The `byHeat` error names both remedies |
 | `visualHeat` on a weapon with a heat resource, or beside `overheated` | Rejected at parse |
 | `heatPerShot`, `hotAt`, `coolPerSecond` | Finite, > 0; all required |
-| `coolDelayMs` | Finite, ≥ 0; the default the heat resource has, if it has one, else required |
+| `coolDelayMs` | Finite, ≥ 0; optional, default 0, as on the heat resource |
+| `heatPerShot` above `hotAt` | Accepted: one shot reaches full |
 | `byCharge` where no lane of the weapon or its modes charges | Rejected at parse |
 | `followGlow` on a sprite body, or a body without `glow` | Rejected at parse |
 | `min` above `max` | Accepted and swapped, as emissive volumes do |

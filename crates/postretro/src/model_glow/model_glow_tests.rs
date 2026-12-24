@@ -64,6 +64,70 @@ fn a_state_glow_runs_from_entry_and_falls_back_to_the_mesh_glow() {
     near(stage.body(spawned), 0.25);
 }
 
+// Regression: steering restarted the glow a travel variant takes from its
+// base, so a pulse on `run` never played through on an NPC that kept turning.
+#[test]
+fn a_looping_states_glow_carries_on_through_its_travel_variants() {
+    let glow = || Some(ramp(4.0, None));
+    let mut stage = Stage::unlimited(vec![]);
+    let npc = stage.spawn_mesh(animated(&[
+        ("run", glow()),
+        ("run_left", glow()),
+        ("run_right", glow()),
+        ("run_backward", Some(ramp(2.0, None))),
+        ("walk", glow()),
+        ("idle", None),
+    ]));
+    let enter = |stage: &mut Stage, state: &str| {
+        switch_animation_state(&mut stage.registry, npc, state);
+        stage.frame();
+        stage.body(npc)
+    };
+    stage.frame();
+    for (turn, state) in ["run_left", "run_right", "run", "run_left"]
+        .iter()
+        .enumerate()
+    {
+        stage.frames(29);
+        near(enter(&mut stage, state), (turn + 1) as f32 * 0.125);
+    }
+
+    // Anything else is a new state: a variant with its own glow, another base,
+    // or a return from a state with none.
+    for state in ["run_backward", "run", "walk", "run"] {
+        assert_eq!(enter(&mut stage, state), 0.0, "{state}");
+        stage.frames(30);
+    }
+    enter(&mut stage, "idle");
+    assert_eq!(enter(&mut stage, "run_left"), 0.0, "left and returned");
+}
+
+// A one-shot's variant starts its clip over, so its glow does too; so does a
+// clip restarted in place.
+#[test]
+fn a_one_shot_or_restarted_states_glow_starts_over() {
+    use postretro_entities::components::mesh::restart_animation_clip;
+    let mut stage = Stage::unlimited(vec![]);
+    let mut mesh = animated(&[
+        ("strike", Some(ramp(2.0, None))),
+        ("strike_left", Some(ramp(2.0, None))),
+    ]);
+    for state in mesh.animation.as_mut().unwrap().states.values_mut() {
+        state.looping = false;
+    }
+    let npc = stage.spawn_mesh(mesh);
+    stage.frames(31);
+    near(stage.body(npc), 0.25);
+    switch_animation_state(&mut stage.registry, npc, "strike_left");
+    stage.frame();
+    assert_eq!(stage.body(npc), 0.0);
+    stage.frames(30);
+    near(stage.body(npc), 0.25);
+    restart_animation_clip(&mut stage.registry, npc, "strike_left");
+    stage.frame();
+    assert_eq!(stage.body(npc), 0.0);
+}
+
 #[test]
 fn a_state_with_no_glow_beside_one_that_glows_presents_the_authored_glow() {
     let mut stage = Stage::new(vec![]);
@@ -171,6 +235,26 @@ fn an_npcs_overheated_glow_resumes_after_the_weapon_was_unmounted() {
     mount(&mut stage, vec![mounted("hand", MODEL, "blaster")]);
     stage.frame();
     near(stage.mount(npc, 0), 0.5);
+}
+
+// Regression: a settled death drops the NPC's live weapon while the corpse
+// still holds the model, and the gun snapped to cold.
+#[test]
+fn a_dead_npcs_weapon_keeps_the_glow_it_had() {
+    let mut stage = Stage::unlimited(vec![heat_weapon("blaster", None)]);
+    let npc = overheated_npc(&mut stage, "blaster");
+    let blaster = stage.descriptor("blaster");
+    let hot = stage.ai.carry_weapon(npc, "blaster", &blaster);
+    let heat = hot.heat.as_mut().unwrap();
+    (heat.heat, heat.overheated) = (75.0, false);
+    stage.edit::<MeshComponent>(npc, |mesh| {
+        mesh.attachments = vec![mounted("hand", MODEL, "blaster")];
+    });
+    stage.frame();
+    assert_eq!(stage.mount(npc, 0), 0.75);
+    stage.ai = postretro_ai::AiRuntime::new();
+    stage.frames(3);
+    assert_eq!(stage.mount(npc, 0), 0.75);
 }
 
 /// A body with a hand socket, and pawn descriptors that mount `MODEL` there for

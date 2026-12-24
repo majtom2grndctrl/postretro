@@ -7,25 +7,42 @@ use postretro_entities::components::health::HealthComponent;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::components::weapon_resource::WeaponCell;
 use postretro_foundation::{ActivationInput, ActivationRelease, HealthDescriptor};
+use postretro_render_cpu::model_glow::WeaponGlowReading;
 use postretro_scripting_core::slot_table::SlotValue;
 use postretro_sim::scripting_systems::ui_proxy::PlayerHudStatePublisher;
 
 use super::super::glow_test_fixtures::*;
+use super::super::known_readings::KnownReadings;
+use super::super::weapon_glows::NameId;
 use super::*;
 
-const REST: WeaponGlowReading = WeaponGlowReading {
+const UNANSWERED: WeaponAnswer = WeaponAnswer {
     heat: None,
     charge: None,
     cell: None,
 };
 
-fn heat(fraction: f32, overheated: bool) -> WeaponGlowReading {
-    WeaponGlowReading {
-        heat: Some(WeaponHeatReading {
+/// Answered, by a weapon that runs neither heat nor a cell.
+const NEITHER: WeaponAnswer = WeaponAnswer {
+    heat: Some(None),
+    charge: None,
+    cell: Some(None),
+};
+
+fn heat(fraction: f32, overheated: bool) -> WeaponAnswer {
+    WeaponAnswer {
+        heat: Some(Some(WeaponHeatReading {
             fraction,
             overheated,
-        }),
-        ..REST
+        })),
+        ..NEITHER
+    }
+}
+
+fn cell(fraction: f32) -> WeaponAnswer {
+    WeaponAnswer {
+        cell: Some(Some(fraction)),
+        ..NEITHER
     }
 }
 
@@ -58,25 +75,22 @@ fn a_simulating_machine_answers_for_every_holder() {
     hold_charge(stage.ai.carry_weapon(npc, "lance", &lance), 30);
 
     let states = WeaponStates::for_simulation(&stage.registry, &stage.ai, None);
-    assert_eq!(states.reading(local, "blaster"), heat(0.25, false));
+    assert_eq!(states.answer(local, "blaster"), heat(0.25, false));
     assert_eq!(
-        states.reading(local, "bolter"),
-        WeaponGlowReading {
-            cell: Some(0.25),
-            ..REST
-        },
+        states.answer(local, "bolter"),
+        cell(0.25),
         "carried, not in hand"
     );
-    assert_eq!(states.reading(remote, "blaster"), heat(0.5, true));
-    assert_eq!(states.reading(npc, "blaster"), heat(0.75, false));
+    assert_eq!(states.answer(remote, "blaster"), heat(0.5, true));
+    assert_eq!(states.answer(npc, "blaster"), heat(0.75, false));
     assert_eq!(
-        states.reading(npc, "lance"),
-        WeaponGlowReading {
+        states.answer(npc, "lance"),
+        WeaponAnswer {
             charge: Some(0.5),
-            ..REST
+            ..NEITHER
         }
     );
-    assert_eq!(states.reading(remote, "bolter"), REST, "not carried");
+    assert_eq!(states.answer(remote, "bolter"), UNANSWERED, "not carried");
 }
 
 #[test]
@@ -96,23 +110,101 @@ fn a_client_answers_for_its_own_pawn_alone() {
         ..Default::default()
     };
     let states = WeaponStates::for_client(&stage.registry, host, None);
-    assert_eq!(states.reading(own, "blaster"), heat(0.5, true));
-    assert_eq!(
-        states.reading(own, "bolter"),
-        WeaponGlowReading {
-            cell: Some(0.25),
-            ..REST
-        }
-    );
-    assert_eq!(states.reading(other, "blaster"), REST);
+    let blaster = states.answer(own, "blaster");
+    assert_eq!(blaster.heat, heat(0.5, true).heat);
+    assert_eq!(blaster.cell, None, "the cell samples name another slot");
+    assert_eq!(states.answer(own, "bolter").cell, cell(0.25).cell);
+    assert_eq!(states.answer(other, "blaster"), UNANSWERED);
 
-    // A sample still naming the slot switched away from answers nothing.
-    let trailing = ReplicatedWeaponProjection {
-        overheat_at: sample(1, Some(80.0)),
+    // A sample still naming the slot switched away from answers nothing, the
+    // latch's included.
+    for trailing in [
+        ReplicatedWeaponProjection {
+            overheat_at: sample(1, Some(80.0)),
+            ..host
+        },
+        ReplicatedWeaponProjection {
+            overheated: sample(1, false),
+            ..host
+        },
+    ] {
+        let states = WeaponStates::for_client(&stage.registry, trailing, None);
+        assert_eq!(states.answer(own, "blaster").heat, None);
+    }
+
+    // The host naming the slot with no value says the weapon runs no heat.
+    let coolant = ReplicatedWeaponProjection {
+        heat: sample(0, None),
+        overheat_at: sample(0, None),
+        overheated: sample(0, false),
         ..host
     };
-    let states = WeaponStates::for_client(&stage.registry, trailing, None);
-    assert_eq!(states.reading(own, "blaster"), REST);
+    let states = WeaponStates::for_client(&stage.registry, coolant, None);
+    assert_eq!(states.answer(own, "blaster").heat, Some(None));
+}
+
+#[test]
+fn an_unanswered_heat_or_cell_keeps_the_last_one_known() {
+    let mut stage = Stage::new(vec![]);
+    let (holder, other) = (stage.spawn_pawn(), stage.spawn_pawn());
+    let (blaster, bolter) = (NameId(0), NameId(1));
+    let mut known = KnownReadings::default();
+    let rest = WeaponGlowReading::default();
+    assert_eq!(
+        known.settle((holder, blaster), UNANSWERED),
+        rest,
+        "never known"
+    );
+
+    let latched = WeaponGlowReading {
+        heat: heat(0.75, true).heat.flatten(),
+        ..rest
+    };
+    let held = WeaponAnswer {
+        charge: Some(0.5),
+        ..heat(0.75, true)
+    };
+    let charging = WeaponGlowReading {
+        charge: Some(0.5),
+        ..latched
+    };
+    assert_eq!(known.settle((holder, blaster), held), charging);
+    for _ in 0..3 {
+        known.end_frame(&stage.registry);
+        let kept = known.settle((holder, blaster), UNANSWERED);
+        assert_eq!(kept, latched, "the latch with it, the charge not");
+    }
+    // Each resource alone: a cell answered beside an unanswered heat.
+    let drained = WeaponAnswer {
+        heat: None,
+        ..cell(0.25)
+    };
+    let both = known.settle((holder, blaster), drained);
+    assert_eq!((both.heat, both.cell), (latched.heat, Some(0.25)));
+    assert_eq!(
+        known.settle((holder, bolter), UNANSWERED),
+        rest,
+        "another weapon"
+    );
+    assert_eq!(
+        known.settle((other, blaster), UNANSWERED),
+        rest,
+        "another holder"
+    );
+
+    assert_eq!(
+        known.settle((holder, blaster), NEITHER),
+        rest,
+        "a weapon that runs no heat has answered"
+    );
+    known.settle((holder, blaster), heat(0.75, true));
+    stage.registry.despawn(holder).unwrap();
+    known.end_frame(&stage.registry);
+    assert_eq!(
+        known.settle((holder, blaster), UNANSWERED),
+        rest,
+        "forgotten with its holder"
+    );
 }
 
 // Validation refuses such a weapon, but a client's own is tuned by the host's
@@ -209,7 +301,7 @@ fn charge_agrees_with_the_hud_and_clears_with_it() {
             } else {
                 WeaponStates::for_simulation(&registry, &stage.ai, suppressed)
             };
-            let charge = states.reading(pawn, "lance").charge;
+            let charge = states.answer(pawn, "lance").charge;
             assert_eq!(charge, shown, "{transition}, client {client}");
             assert_eq!(charge.is_some(), transition == "held", "{transition}");
         }

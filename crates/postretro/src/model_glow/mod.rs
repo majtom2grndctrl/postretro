@@ -5,6 +5,7 @@
 
 mod clocks;
 mod followed_lights;
+mod known_readings;
 mod stage;
 mod weapon_glows;
 mod weapon_state;
@@ -28,11 +29,12 @@ use postretro_render_cpu::emissive_flash::EmissiveFlashSource;
 use postretro_render_cpu::flash_clamp::ModelGlowClamp;
 use postretro_render_cpu::flash_limiter::LimiterFrameUniform;
 use postretro_render_cpu::model_glow::{
-    AUTHORED_GLOW, GlowClock, PresentedGlow, WeaponGlowReading, evaluate_glow, evaluate_weapon_glow,
+    AUTHORED_GLOW, PresentedGlow, WeaponGlowReading, evaluate_glow, evaluate_weapon_glow,
 };
 
 use crate::netcode::{ClientReplication, ReplicatedDescriptorClass};
 use clocks::GlowClocks;
+use known_readings::KnownReadings;
 use weapon_glows::{NameId, WeaponGlows, plays_overheated};
 
 /// One glowing instance. Its clamp and its clock belong to it alone: a weapon's
@@ -108,6 +110,7 @@ struct GlowingModel {
 pub(crate) struct ModelGlow {
     weapons: WeaponGlows,
     clocks: GlowClocks,
+    readings: KnownReadings,
     clamp: ModelGlowClamp<GlowInstance>,
     models: HashMap<String, GlowingModel>,
     bodies: HashMap<EntityId, PresentedGlow>,
@@ -193,7 +196,7 @@ impl ModelGlow {
                     socket: self.weapons.names.id(&attachment.socket),
                     weapon,
                 };
-                let reading = frame.weapons.reading(id, name);
+                let reading = self.reading(frame, id, weapon, name);
                 let presented = self.held_weapon(
                     frame,
                     instance,
@@ -213,7 +216,7 @@ impl ModelGlow {
                 seed: held.seed,
                 weapon,
             };
-            let reading = frame.weapons.reading(held.pawn, held.weapon);
+            let reading = self.reading(frame, held.pawn, weapon, held.weapon);
             self.first_person = Some(self.held_weapon(
                 frame, instance, held.pawn, weapon, &glow, reading, held.model,
             ));
@@ -221,6 +224,7 @@ impl ModelGlow {
 
         self.clamp.end_frame();
         self.clocks.end_frame();
+        self.readings.end_frame(frame.registry);
     }
 
     /// Settle this frame's limiter once the renderer knows whether the frame
@@ -256,13 +260,9 @@ impl ModelGlow {
                 .get(&animation.current_state)?
                 .glow
                 .as_ref()?;
-            let entered_at = animation.entered_at.unwrap_or(frame.anim_time);
             Some(evaluate_glow(
                 glow,
-                GlowClock {
-                    elapsed_seconds: frame.anim_time - entered_at,
-                    phase: 0.0,
-                },
+                self.clocks.since_entered(id, animation),
             ))
         });
         state_glow
@@ -309,6 +309,18 @@ impl ModelGlow {
             },
         };
         self.weapons.get(name).map(|(_, glow)| glow)
+    }
+
+    /// What `holder`'s weapon is doing, as far as this machine knows.
+    fn reading(
+        &mut self,
+        frame: &GlowFrame<'_>,
+        holder: EntityId,
+        weapon: NameId,
+        name: &str,
+    ) -> WeaponGlowReading {
+        let answer = frame.weapons.answer(holder, name);
+        self.readings.settle((holder, weapon), answer)
     }
 
     /// Limit one copy of the weapon `holder` carries.
@@ -364,7 +376,7 @@ impl ModelGlow {
         if let Some((weapon, glow)) = self.weapons.get(name)
             && plays_overheated(&glow)
         {
-            let shown = latch_shown(&glow, frame.weapons.reading(holder, name));
+            let shown = latch_shown(&glow, self.reading(frame, holder, weapon, name));
             self.clocks.since_latched((holder, weapon), shown);
         }
     }

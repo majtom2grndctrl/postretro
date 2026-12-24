@@ -1,10 +1,12 @@
-// When each glowing instance began, and when each weapon's overheat latch set,
-// on the animation clock.
+// When each glowing instance began, each animation state's glow, and each
+// weapon's overheat latch, on the animation clock.
 // See: context/lib/rendering_pipeline.md §9
 
 use std::collections::HashMap;
 
 use postretro_entities::EntityId;
+use postretro_entities::components::brain::TravelVariant;
+use postretro_entities::components::mesh::MeshAnimation;
 use postretro_render_cpu::model_glow::GlowClock;
 
 use super::GlowInstance;
@@ -18,6 +20,15 @@ struct Start {
     live: bool,
 }
 
+/// The run of one body's state glow.
+#[derive(Clone, Debug)]
+struct StateRun {
+    /// The state current when last read, and when it was entered.
+    state: String,
+    entered_at: f64,
+    start: Start,
+}
+
 /// Start times, each held while its subject is read every frame.
 #[derive(Debug, Default)]
 pub(super) struct GlowClocks {
@@ -25,6 +36,7 @@ pub(super) struct GlowClocks {
     instances: HashMap<GlowInstance, Start>,
     /// By holder and weapon name, so two weapons of one name share a start.
     latches: HashMap<(EntityId, NameId), Start>,
+    states: HashMap<EntityId, StateRun>,
 }
 
 impl GlowClocks {
@@ -52,6 +64,36 @@ impl GlowClocks {
         Some(started(self.now, self.latches.entry(weapon), 0.0))
     }
 
+    /// The clock of the glow `body`'s current animation state declares: from
+    /// the state's entry, with no phase. It carries on where the mesh only
+    /// steered into another variant of a looping state ([`steers`]).
+    pub(super) fn since_entered(&mut self, body: EntityId, animation: &MeshAnimation) -> GlowClock {
+        let state = &animation.current_state;
+        let entered_at = animation.entered_at.unwrap_or(self.now);
+        let run = self.states.entry(body).or_insert_with(|| StateRun {
+            state: state.clone(),
+            entered_at,
+            start: Start {
+                at: entered_at,
+                live: true,
+            },
+        });
+        if (run.state != *state || run.entered_at != entered_at)
+            && !steers(animation, &run.state, state)
+        {
+            run.start.at = entered_at;
+        }
+        run.entered_at = entered_at;
+        if run.state != *state {
+            run.state.clone_from(state);
+        }
+        run.start.live = true;
+        GlowClock {
+            elapsed_seconds: self.now - run.start.at,
+            phase: 0.0,
+        }
+    }
+
     /// Drop what was not read this frame.
     pub(super) fn end_frame(&mut self) {
         fn drop_ended<K>(starts: &mut HashMap<K, Start>) {
@@ -59,7 +101,25 @@ impl GlowClocks {
         }
         drop_ended(&mut self.instances);
         drop_ended(&mut self.latches);
+        self.states
+            .retain(|_, run| std::mem::take(&mut run.start.live));
     }
+}
+
+/// Whether moving from state `from` to `to` changes only which way the mesh
+/// travels: two looping variants of one base state, under one glow. To the
+/// author they are one state. A one-shot's glow starts over with its clip.
+fn steers(animation: &MeshAnimation, from: &str, to: &str) -> bool {
+    fn base(state: &str) -> &str {
+        TravelVariant::base_of(state).unwrap_or(state)
+    }
+    if from == to || base(from) != base(to) {
+        return false;
+    }
+    let (Some(from), Some(to)) = (animation.states.get(from), animation.states.get(to)) else {
+        return false;
+    };
+    from.looping && to.looping && from.glow == to.glow
 }
 
 fn started<K: std::hash::Hash + Eq>(

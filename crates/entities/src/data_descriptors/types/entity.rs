@@ -347,11 +347,7 @@ impl MeshDescriptor {
             .filter_map(|(name, state)| Some((name.clone(), state.glow.clone()?)))
             .collect();
         for (name, &(max_playback_rate, scale_with_speed, playback_rate)) in &rate_fields {
-            let Some(base) = TravelVariant::ALL
-                .into_iter()
-                .filter(|variant| *variant != TravelVariant::Base)
-                .find_map(|variant| name.strip_suffix(variant.suffix()))
-            else {
+            let Some(base) = TravelVariant::base_of(name) else {
                 continue;
             };
             let (Some(&(base_max, base_scale, base_rate)), Some(state)) =

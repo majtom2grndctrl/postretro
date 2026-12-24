@@ -2534,7 +2534,8 @@ A key that a builder or a level does not list fails the load.
   together.
 - **Copies drift apart.** Two entities with the same looping glow run out of
   step. A glow on an animation state starts from the beginning each time the
-  state starts.
+  state starts. It carries on when a looping state only changes direction, as
+  from `run` to `run_left`, if both share the glow.
 - **A finite weapon glow replays.** A `playCount` glow on a weapon runs from
   when that copy of the weapon appears, so drawing the weapon again replays it.
 - **The model needs an `_e` map.** Without one there is nothing to light, and
@@ -2595,7 +2596,9 @@ load fails and names the field.
 **Co-op.** Glow is presentation: each machine uses its own content's, and
 players whose glow differs can still play together. A client sees its own
 weapon's heat, charge and cell. Weapons other characters carry show their
-resting level there: `cold`, `idle` or `full`. The host sees them all live.
+resting level there: `cold`, `idle` or `full`. The host sees them all live. For
+a moment after a client draws a weapon, before the host's values arrive, its heat
+or cell glow stays where that client last saw it.
 
 ### A projectile's light
 

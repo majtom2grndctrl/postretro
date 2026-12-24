@@ -339,6 +339,10 @@ impl UiPass {
 mod tests {
     use super::*;
     use crate::render::gpu_test_harness::try_init_gpu;
+    use postretro_scripting_core::data_descriptors::{
+        PresentationTemplateFade, PresentationTemplateMotion, PresentationTemplateSpawnScatter,
+    };
+    use postretro_ui::descriptor::{TextShadow, TextShadowValue};
     use postretro_ui::modal_stack::ScopeTier;
 
     fn entry(name: &str, tier: ScopeTier) -> postretro_ui::UiTreeEntry {
@@ -443,5 +447,116 @@ mod tests {
             pass.export_top_focus_rects(viewport, &slots, &cells).owner,
             None
         );
+    }
+
+    /// Each change that decides a text's shadow rebuilds the layout holding it:
+    /// a theme install, a fill or prop edit, and a template reload.
+    #[test]
+    fn retained_layouts_take_new_shadows_when_the_theme_or_descriptor_changes() {
+        let Some(ctx) = try_init_gpu() else {
+            eprintln!("retained shadow test: no adapter, skipping (not a pass)");
+            return;
+        };
+        let mut pass = UiPass::new(&ctx.device, &ctx.queue, wgpu::TextureFormat::Rgba8UnormSrgb);
+        let mut font_system = postretro_ui::text::build_font_system();
+        let images = tree::ImageSizes::new();
+        let input = crate::render::PresentationDrawInput {
+            instance_id: 1,
+            template: "hit".into(),
+            facts: Default::default(),
+            anchor: [0.0, 0.0],
+            opacity: 1.0,
+            visible: true,
+        };
+        // The outline drawn by `root` as a menu and as a template.
+        let mut outlines = |root: &descriptor::Widget, theme: &theme::UiTheme, generation: u64| {
+            let mut menu = entry("menu", ScopeTier::Mod);
+            menu.descriptor.root = root.clone();
+            let template = PresentationTemplate {
+                id: "hit".into(),
+                root: root.clone(),
+                lifetime_ms: 1,
+                motion: PresentationTemplateMotion {
+                    rise: 0.0,
+                    easing: Default::default(),
+                },
+                fade: PresentationTemplateFade { start_ms: 1 },
+                spawn_scatter: PresentationTemplateSpawnScatter { radius: 0.0 },
+                world_anchor: None,
+            };
+            if pass.presentation_templates.get(&input.template) != Some(&template) {
+                pass.replace_presentation_templates(vec![template]);
+            }
+            let clock = tree::TweenClock::easing(0.0);
+            let menu = pass.layout_gameplay_tree(
+                &mut font_system,
+                0,
+                &menu,
+                [1280, 720],
+                &images,
+                0,
+                &Default::default(),
+                &tree::CellValues::new(),
+                theme,
+                generation,
+                clock,
+                tree::ScrollInput::default(),
+            );
+            let hit = pass.layout_presentation_inputs(
+                &mut font_system,
+                std::slice::from_ref(&input),
+                [1280, 720],
+                &images,
+                0,
+                theme,
+                generation,
+                clock,
+            );
+            [menu, hit].map(|draw| draw.texts[0].shadow.map(|shadow| shadow.outline))
+        };
+
+        let root = |alpha: f32, shadow: Option<TextShadowValue>| {
+            let mut text = entry("menu", ScopeTier::Mod).descriptor.root;
+            let descriptor::Widget::Text(widget) = &mut text else {
+                unreachable!("the test entry's root is a text");
+            };
+            widget.text_shadow = shadow;
+            descriptor::Widget::VStack(descriptor::ContainerWidget {
+                gap: descriptor::SpacingValue::Literal(0.0),
+                padding: descriptor::SpacingValue::Literal(0.0),
+                align: descriptor::Align::Start,
+                width: None,
+                scroll: None,
+                fill: Some(descriptor::ColorValue::Literal([0.0, 0.0, 0.0, alpha])),
+                border: None,
+                id: None,
+                focus_neighbors: Default::default(),
+                focus: None,
+                local_state: None,
+                visible_when: None,
+                role: None,
+                children: vec![text],
+            })
+        };
+        let engine = theme::UiTheme::engine_default();
+        let wide = engine.with_override(&theme::ThemeDescriptor {
+            text_shadows: [(
+                "default".to_string(),
+                TextShadow {
+                    outline: 5.0,
+                    ..TextShadow::ENGINE_DEFAULT
+                },
+            )]
+            .into(),
+            ..Default::default()
+        });
+        let token = Some(TextShadowValue::Token("default".into()));
+        let off = Some(TextShadowValue::Off);
+
+        assert_eq!(outlines(&root(0.0, None), &engine, 0), [Some(1.0); 2]);
+        assert_eq!(outlines(&root(0.0, None), &wide, 1), [Some(5.0); 2]);
+        assert_eq!(outlines(&root(1.0, None), &wide, 1), [None; 2]);
+        assert_eq!(outlines(&root(1.0, token), &wide, 1), [Some(5.0); 2]);
+        assert_eq!(outlines(&root(0.0, off), &wide, 1), [None; 2]);
     }
 }

@@ -18,6 +18,7 @@ use super::node_context::{NodeContext, VisibilityState};
 use super::predicate::PRESENTATION_FACT_SCOPE;
 use super::predicate::evaluate_predicate;
 use super::scroll::{ScrollState, ScrollViews};
+use super::text_shadow::{ShadowScope, UnknownShadowTokens};
 use super::ui_tree::canvas_available_space;
 use super::ui_tree_collect::collect_draw_data_from_layout_into;
 use super::widget_meta::{harvest_image_nodes, harvest_visibility, layout_leaf};
@@ -56,7 +57,9 @@ impl PresentationTemplateLayout {
     /// reuse bounded per-instance storage.
     pub fn from_widget(root_widget: &Widget, theme: &UiTheme) -> Self {
         let mut taffy = TaffyTree::new();
-        let root = build_node(&mut taffy, root_widget, theme, None, false);
+        let unknown_shadows = UnknownShadowTokens::default();
+        let shadows = ShadowScope::root(&unknown_shadows);
+        let root = build_node(&mut taffy, root_widget, theme, None, shadows);
 
         let mut node_ids = Vec::new();
         collect_node_ids(&taffy, root, &mut node_ids);

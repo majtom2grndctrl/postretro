@@ -395,7 +395,7 @@ fn move_once_each_drops_a_brush_whose_entity_moves() {
     );
 }
 
-/// O1: `group:outer` selects the inner group and the light inside it; the
+/// O1: `members:outer` selects the inner group and the light inside it; the
 /// group's move takes the light, which moves once.
 #[test]
 fn move_group_with_its_member_selected_moves_the_member_once() {
@@ -416,7 +416,7 @@ fn move_group_with_its_member_selected_moves_the_member_once() {
         light(4, "64 0 64", &[("_tb_group", "1")]),
     ]);
     let bench = Bench::new(&before);
-    let output = bench.run("move", &["--all", "group:outer", "0,0,16", "--json"]);
+    let output = bench.run("move", &["--all", "members:outer", "0,0,16", "--json"]);
     ok(&output);
     let after = bench.text();
     assert!(after.contains("\"origin\" \"0 0 80\""), "{after}");

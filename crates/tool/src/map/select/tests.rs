@@ -2,11 +2,14 @@
 //!
 //! See: context/lib/testing_guide.md
 
+use super::advice::advice;
 use super::glob::Glob;
 use super::term::{check, parse, terms, words};
 use super::{Selection, select};
 use crate::map::index::{Ambiguous, Index};
-use crate::map::test_maps::{cuboid, entity, map, parse as parse_map, plain, worldspawn};
+use crate::map::test_maps::{
+    cuboid, entity, map, parse as parse_map, plain, planes_brush, worldspawn,
+};
 use crate::map::view::ObjectId;
 
 fn run(index: &Index<'_>, typed: &[&str]) -> Selection {
@@ -59,7 +62,7 @@ fn globs_match_whole_values() {
 }
 
 #[test]
-fn scoped_class_and_link_terms_select_members() {
+fn a_scoped_class_term_selects_members_and_a_link_term_its_instances() {
     let document = parse_map(&map(&[
         worldspawn(&[]),
         group(
@@ -85,10 +88,7 @@ fn scoped_class_and_link_terms_select_members() {
     ]));
     let index = Index::build(&document);
     assert_eq!(found(&index, &["group#9/class:light"]), ["light@1,1,1"]);
-    assert_eq!(
-        found(&index, &["link:room"]),
-        ["group#212/fixture", "light@201,0,0", "light@301,0,0"]
-    );
+    assert_eq!(found(&index, &["link:room"]), ["group#212", "group#300"]);
 }
 
 #[test]
@@ -136,6 +136,7 @@ fn unknown_terms_suggest_close_matches() {
             &[("classname", "map_region"), ("name", "arrival_hall")],
             &[plain([0.0; 3], [64.0; 3])],
         ),
+        group(3, "9", "lamp", &[("_tb_linked_group_id", "lamp_link")], &[]),
     ]));
     let index = Index::build(&document);
     let selection = run(&index, &["class:ligth"]);
@@ -153,6 +154,10 @@ fn unknown_terms_suggest_close_matches() {
         ("name:hal_light", "name", "hall_light"),
         ("region:arrival_hal", "region", "arrival_hall"),
         ("key:_colr", "key", "_color"),
+        ("group:lmap", "group", "lamp"),
+        ("layer:Default Layr", "layer", "Default Layer"),
+        ("members:lmap", "group or layer", "lamp"),
+        ("link:lmap_link", "link", "lamp_link"),
     ] {
         let selection = run(&index, &[word]);
         if what == "key" {
@@ -183,9 +188,10 @@ fn key_terms_match_presence_and_value_glob() {
     assert!(run(&index, &["key:_color"]).suggestions.is_empty());
 }
 
-#[test]
-fn group_and_layer_globs_select_members_not_containers() {
-    let document = parse_map(&map(&[
+/// Layer `props` holds group `fixture`, which holds a brush and group
+/// `bulbs`, which holds a light.
+fn props() -> String {
+    map(&[
         worldspawn(&[plain([500.0; 3], [508.0; 3])]),
         entity(
             1,
@@ -207,20 +213,237 @@ fn group_and_layer_globs_select_members_not_containers() {
         group(3, "10", "bulbs", &[("_tb_group", "9")], &[]),
         light(4, "1 1 1", &[("_tb_group", "10")]),
         light(5, "300 0 0", &[]),
-    ]));
+    ])
+}
+
+#[test]
+fn container_terms_select_the_container() {
+    let document = parse_map(&props());
     let index = Index::build(&document);
+    assert_eq!(found(&index, &["group:fix*"]), ["group#9"]);
+    assert_eq!(found(&index, &["group:*"]), ["group#9", "group#10"]);
+    assert_eq!(found(&index, &["layer:props"]), ["layer#3"]);
+    assert_eq!(found(&index, &["layer:Default Layer"]), ["layer#default"]);
+    // `members:` selects what each holds, nested objects included.
     assert_eq!(
-        found(&index, &["group:fix*"]),
+        found(&index, &["members:fix*"]),
         ["brush[0,0,0..8,8,8]", "group#10", "light@1,1,1"]
     );
     assert_eq!(
-        found(&index, &["layer:props"]),
+        found(&index, &["members:props"]),
         ["group#9", "brush[0,0,0..8,8,8]", "group#10", "light@1,1,1"]
     );
     assert_eq!(
-        found(&index, &["layer:Default Layer"]),
+        found(&index, &["members:Default Layer"]),
         ["brush[500,500,500..508,508,508]", "light@300,0,0"]
     );
+    assert_eq!(
+        found(&index, &["members:props", "class:light"]),
+        ["light@1,1,1"]
+    );
+}
+
+#[test]
+fn a_container_term_beside_a_members_only_term_advises_members() {
+    let document = parse_map(&instances());
+    let index = Index::build(&document);
+    let advised = |typed: &[&str]| -> Vec<String> {
+        assert!(run(&index, typed).objects.is_empty(), "{typed:?}");
+        advice(&index, &terms(&index, &words(typed)))
+            .expect("nothing ambiguous")
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    };
+    assert_eq!(
+        advised(&["group:fixture", "class:light"]),
+        ["`group:fixture` selects groups, not what they hold; for that, select members:fixture"]
+    );
+    assert_eq!(
+        advised(&["layer:Default*", "class:light"]),
+        [
+            "`layer:Default*` selects layers, not what they hold; for that, select \
+          'members:Default*'"
+        ]
+    );
+    // A link's instances go by their groups' names.
+    assert_eq!(
+        advised(&["link:room", "class:light"]),
+        ["`link:room` selects groups, not what they hold; for that, select members:room"]
+    );
+    assert_eq!(
+        advised(&["group#212/group:fixture", "class:light"]),
+        [
+            "`group#212/group:fixture` selects groups, not what they hold; for that, select \
+          'group#212/members:fixture'"
+        ]
+    );
+    // Advice is a term that works: `members:` finds none of these either.
+    assert!(advised(&["group:fixture", "class:trigger_volume"]).is_empty());
+}
+
+#[test]
+fn descriptors_select_all_they_name() {
+    let document = parse_map(&map(&[
+        worldspawn(&[
+            plain([0.0; 3], [8.0; 3]),
+            cuboid([16.0; 3], [24.0; 3], ["floor"; 6]),
+            plain([32.0; 3], [40.0; 3]),
+        ]),
+        light(1, "0 0 0", &[("label", "lamp")]),
+        light(2, "8 0 0", &[("label", "lamp")]),
+        group(3, "9", "hall", &[], &[]),
+        light(4, "300 0 0", &[("_tb_group", "9")]),
+    ]));
+    let index = Index::build(&document);
+    let (first, second) = ("brush[0,0,0..8,8,8]", "brush[16,16,16..24,24,24]");
+    // File order, whatever order they are typed in.
+    assert_eq!(found(&index, &[second, first]), [first, second]);
+    assert_eq!(found(&index, &[second, first, "texture:floor"]), [second]);
+    // Two descriptors of one object select it once.
+    assert_eq!(
+        found(&index, &["light@0,0,0", "label:lamp"]),
+        ["light@0,0,0", "light@8,0,0"]
+    );
+    // A brush and another's face: a texture term reads each as what it is.
+    let face = "brush[0,0,0..8,8,8]:+z";
+    assert_eq!(found(&index, &[face, second]), [face, second]);
+    assert_eq!(found(&index, &[face, second, "texture:floor"]), [second]);
+    // A scoped descriptor names only what its group holds.
+    let selection = run(&index, &["group#9/light@0,0,0", "group#9/light@300,0,0"]);
+    let counts = |selection: &Selection| -> Vec<(usize, usize, usize)> {
+        let descriptors = selection.descriptors.iter();
+        descriptors
+            .map(|held| (held.term, held.named, held.kept))
+            .collect()
+    };
+    assert_eq!(counts(&selection), [(0, 0, 0), (1, 1, 1)]);
+    // A filter is counted as no descriptor.
+    let selection = run(&index, &["texture:floor", first, second]);
+    assert_eq!(counts(&selection), [(1, 1, 0), (2, 1, 1)]);
+}
+
+#[test]
+fn a_group_term_beside_a_region_matches_by_members() {
+    let region = |number: usize, name: &str, at: f64| {
+        entity(
+            number,
+            &[("classname", "map_region"), ("name", name)],
+            &[plain([at, 0.0, 0.0], [at + 100.0, 100.0, 100.0])],
+        )
+    };
+    let document = parse_map(&map(&[
+        worldspawn(&[]),
+        region(1, "hall", 0.0),
+        region(2, "attic", 1000.0),
+        // In the hall, and reaching outside it.
+        group(
+            3,
+            "9",
+            "lamp",
+            &[("_tb_linked_group_id", "lamp")],
+            &[plain([90.0, 0.0, 0.0], [180.0, 8.0, 8.0])],
+        ),
+        // Outside.
+        group(
+            4,
+            "10",
+            "lamp",
+            &[("_tb_linked_group_id", "lamp")],
+            &[plain([190.0, 0.0, 0.0], [280.0, 8.0, 8.0])],
+        ),
+        // A lamp whose own group holds the light in the hall.
+        group(5, "11", "lamp", &[], &[]),
+        group(6, "12", "bulb", &[("_tb_group", "11")], &[]),
+        light(7, "50 50 50", &[("_tb_group", "12")]),
+        entity(
+            8,
+            &[
+                ("classname", "func_group"),
+                ("_tb_type", "_tb_layer"),
+                ("_tb_name", "props"),
+                ("_tb_id", "13"),
+            ],
+            &[],
+        ),
+        light(9, "1050 50 50", &[("_tb_layer", "13")]),
+    ]));
+    let index = Index::build(&document);
+    let hall_box = "bounds:0,0,0..100,100,100";
+    for region in ["in:hall", hall_box] {
+        assert_eq!(
+            found(&index, &["group:lamp", region]),
+            ["group#9", "group#11"],
+            "{region}"
+        );
+        assert_eq!(found(&index, &[region, "link:lamp"]), ["group#9"]);
+        assert_eq!(
+            found(&index, &["kind:group", region]),
+            ["group#9", "group#11", "group#12"]
+        );
+        assert_eq!(found(&index, &["kind:layer", region]), ["layer#default"]);
+        // Alone the region holds members only, their containers never.
+        let alone = found(&index, &[region]);
+        assert!(alone.contains(&"light@50,50,50".to_string()), "{alone:?}");
+        assert!(
+            !alone
+                .iter()
+                .any(|held| held.starts_with("group#") || held.starts_with("layer#")),
+            "{alone:?}"
+        );
+        assert!(found(&index, &["group#9", region]).is_empty());
+    }
+    assert_eq!(found(&index, &["layer:props", "in:attic"]), ["layer#13"]);
+    assert!(found(&index, &["layer:props", "in:hall"]).is_empty());
+    // Inside a scope the two terms meet the same way.
+    assert_eq!(
+        found(&index, &["group#11/group:bulb", "in:hall"]),
+        ["group#12"]
+    );
+    assert_eq!(
+        found(&index, &["group:bulb", "group#11/in:hall"]),
+        ["group#12"]
+    );
+}
+
+#[test]
+fn normal_selects_faces_on_one_axis() {
+    // A wedge, its slope facing between +x and +z, beside a box.
+    let wedge = planes_brush(
+        &[
+            ([-1.0, 0.0, 0.0], [0.0; 3]),
+            ([0.0, -1.0, 0.0], [0.0; 3]),
+            ([0.0, 1.0, 0.0], [0.0, 64.0, 0.0]),
+            ([0.0, 0.0, -1.0], [0.0; 3]),
+            ([1.0, 0.0, 1.0], [64.0, 0.0, 0.0]),
+        ],
+        "wall",
+    );
+    let document = parse_map(&map(&[
+        worldspawn(&[plain([100.0; 3], [164.0; 3])]),
+        group(1, "9", "ramp", &[], &[wedge]),
+    ]));
+    let index = Index::build(&document);
+    assert_eq!(
+        found(&index, &["normal:+z"]),
+        ["brush[100,100,100..164,164,164]:+z"]
+    );
+    // The slope matches no axis.
+    assert_eq!(
+        found(&index, &["members:ramp", "normal:-z"]),
+        ["brush[0,0,0..64,64,64]:-z"]
+    );
+    for axis in ["normal:+x", "normal:+z"] {
+        assert!(found(&index, &["members:ramp", axis]).is_empty(), "{axis}");
+    }
+    assert_eq!(found(&index, &["members:ramp", "kind:face"]).len(), 5);
+    assert_eq!(
+        found(&index, &["group#9/normal:-x", "bounds:0,0,0..8,8,8"]),
+        ["brush[0,0,0..64,64,64]:-x"]
+    );
+    for word in ["normal:", "normal:z", "normal:+w", "normal:(0,0,1)"] {
+        assert!(parse(word).is_err(), "{word}");
+    }
 }
 
 /// Research pin R-27 (context/plans/done/E26--map-cli-read-surface/research.md).
@@ -335,8 +558,15 @@ fn group_filter_inside_a_scope_is_not_a_path_step() {
     assert_eq!(found(&index, &["group#212/fixture"]), ["group#212/fixture"]);
     assert_eq!(
         found(&index, &["group#212/group:fixture"]),
+        ["group#212/fixture"]
+    );
+    assert_eq!(
+        found(&index, &["group#212/members:fixture"]),
         ["light@20,0,0", "light@21,0,0"]
     );
+    // The scope itself and its ancestors are not among its groups.
+    assert!(found(&index, &["group#212/group:room"]).is_empty());
+    assert!(found(&index, &["group#212/members:room"]).is_empty());
     assert_eq!(found(&index, &["group#212/lamp*"]), ["group#212/lamp*"]);
     assert!(parse("group#212/door:north").is_err());
 }
@@ -419,7 +649,7 @@ fn kind_group_finds_none_when_trenchbroom_will_not_load_the_containers() {
     assert!(found(&index, &["kind:group"]).is_empty());
     assert_eq!(found(&index, &["kind:layer"]), ["layer#default"]);
     assert_eq!(
-        found(&index, &["layer:Default Layer"]),
+        found(&index, &["members:Default Layer"]),
         [
             "brush[0,0,0..8,8,8]",
             "light@4,4,4",
@@ -444,7 +674,7 @@ fn malformed_terms_are_refused() {
 }
 
 #[test]
-fn scoped_layer_find_matches_scope_members_in_that_layer() {
+fn scoped_members_of_a_layer_find_the_scopes_objects_in_it() {
     let document = parse_map(&map(&[
         worldspawn(&[]),
         entity(
@@ -465,14 +695,16 @@ fn scoped_layer_find_matches_scope_members_in_that_layer() {
     ]));
     let index = Index::build(&document);
     assert_eq!(
-        found(&index, &["group#5/layer:props"]),
+        found(&index, &["group#5/members:props"]),
         ["group#6", "light@1,1,1"]
     );
-    assert!(found(&index, &["group#7/layer:props"]).is_empty());
+    assert!(found(&index, &["group#7/members:props"]).is_empty());
     assert_eq!(
-        found(&index, &["group#7/layer:Default Layer"]),
+        found(&index, &["group#7/members:Default Layer"]),
         ["light@40,0,0"]
     );
+    // No group holds a layer.
+    assert!(found(&index, &["group#5/layer:props"]).is_empty());
 }
 
 #[test]

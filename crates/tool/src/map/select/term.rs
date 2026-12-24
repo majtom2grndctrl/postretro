@@ -23,11 +23,18 @@ pub(crate) enum Term {
         value: Option<Glob>,
     },
     Texture(Glob),
+    /// The groups holding this link id.
     Link(String),
     /// A region's name or descriptor, read when the selection runs.
     In(String),
+    /// The groups of a matching name.
     Group(Glob),
+    /// The layers of a matching name.
     Layer(Glob),
+    /// What the groups and layers of a matching name hold, at any depth.
+    Members(Glob),
+    /// Faces whose outward normal prints as this axis, `+x` to `-z`.
+    Normal(String),
     Bounds(Bounds),
     /// `<group>/<term>`: the term's objects inside the group.
     Scoped {
@@ -156,6 +163,15 @@ fn read(word: &str, printed: Printed<'_>) -> Result<Term, Malformed> {
     }
     if let Some(value) = word.strip_prefix("layer:") {
         return Ok(Term::Layer(Glob::new(&nonempty(value)?)));
+    }
+    if let Some(value) = word.strip_prefix("members:") {
+        return Ok(Term::Members(Glob::new(&nonempty(value)?)));
+    }
+    if let Some(value) = word.strip_prefix("normal:") {
+        return ["+x", "-x", "+y", "-y", "+z", "-z"]
+            .contains(&value)
+            .then(|| Term::Normal(value.to_string()))
+            .ok_or_else(malformed);
     }
     if let Some(value) = word.strip_prefix("bounds:") {
         return number::parse_bounds(value)

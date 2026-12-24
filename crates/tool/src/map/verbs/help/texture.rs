@@ -7,9 +7,9 @@ use super::edit::Entry;
 /// What `face set`, `face align` and `face copy` select and how each edit
 /// lands.
 pub(super) const FACE_SELECTION: &str = "\
-A face descriptor, or kind:face with other terms, selects faces; a brush,
-brush entity, group or layer stands for every face it holds. Each face
-changes once however many selected objects reach it. A field whose value
+A face descriptor selects a face, and kind:face or normal:, with other
+terms, selects faces; a brush, brush entity, group or layer stands for every
+face it holds. Each face changes once however many selected objects reach it. A field whose value
 does not change keeps its text, and a face whose every field keeps its
 value keeps its line. An edit that sets the rotation puts it into
 [0, 360), as TrenchBroom does; one that does not leaves it as held. face
@@ -98,11 +98,11 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
             "postretro map retexture <map> <term>… <texture> [--all] [--dry-run]\n      \
              [--resolve <note>] [--force-lock] [--json]",
             "Set the texture name on every selected face; the last word is the\n\
-             name. A face descriptor, or kind:face with other terms, selects\n\
-             faces; a brush, brush entity, group or layer stands for every face\n\
-             it holds. So kind:face 'texture:a/*' changes only the faces named\n\
-             a/*, while 'texture:a/*' alone changes every face of each brush\n\
-             holding one. Each face changes once however many selected objects\n\
+             name. A face descriptor selects a face, and kind:face or normal:,\n\
+             with other terms, selects faces; a brush, brush entity, group or\n\
+             layer stands for every face it holds. So kind:face 'texture:a/*'\n\
+             changes only the faces named a/*, while 'texture:a/*' alone changes\n\
+             every face of each brush holding one. Each face changes once however many selected objects\n\
              reach it, and only its name changes: the rest of its line, its\n\
              alignment included, keeps its text. A face already holding the name\n\
              is left as it is. The report counts the faces changed by their old\n\

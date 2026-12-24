@@ -67,7 +67,8 @@ impl<'a> Session<'a> {
         }
     }
 
-    /// The objects `terms` select as read: one, or any number with `--all`.
+    /// The objects `terms` select as read: one, or any number with `--all`
+    /// or by descriptors that each name one.
     pub(super) fn select(&self, terms: &[String], all: bool) -> Result<Vec<ObjectId>, Refusal> {
         select(&self.opening.input, &self.index, terms, Some(all))
     }

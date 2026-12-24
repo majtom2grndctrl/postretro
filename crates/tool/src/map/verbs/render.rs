@@ -227,13 +227,9 @@ fn selected(
 ) -> Result<Vec<ObjectId>, Refusal> {
     let found = find_all(input, std::slice::from_ref(index), words)?;
     if found.objects.is_empty() {
-        let mut message = format!("nothing matches `{}`", typed.join(" "));
-        for suggestion in &found.suggestions {
-            let _ = write!(message, "; {suggestion}");
-        }
         return Err(Refusal::failure(
             Some(input.typed.clone()),
-            Failure::Refused(message),
+            Failure::Refused(found.nothing_matches(typed)),
         ));
     }
     Ok(found.objects.iter().map(|&(_, object)| object).collect())

@@ -19,6 +19,9 @@ postretro map show maps/e1m1.map 'brush[0,0,0..256,256,16]:+z'           # exit 
 postretro map find maps/e1m1.map 'group#212/label:lamp'                  # exit 0
 postretro map find maps/e1m1.map 'texture:concrete_*' kind:face          # exit 0
 postretro map find maps/e1m1.map 'key:label=east_door_*'                 # exit 0
+postretro map find maps/e1m1.map group:booth in:arrival_hall             # exit 0
+postretro map find maps/e1m1.map members:booth class:light               # exit 0
+postretro map show maps/e1m1.map label:east_door_lamp light@1024,512,304   # exit 0
 postretro map measure maps/e1m1.map region:arrival_hall -- label:east_door_lamp   # exit 0
 postretro map diff maps/e1m1.map scratch/e1m1-sketch.map                 # exit 0
 postretro map render maps/e1m1.map class:light in:arrival_hall --plan 64 --marks -o hall.png   # exit 0
@@ -28,6 +31,7 @@ postretro map leaks maps/e1m1.map                                        # exit 
 postretro map leaks maps/e1m1.map --from 256,192,96 --json               # exit 0
 postretro map leaks maps/e1m1.map --pointfile                            # exit 0
 postretro map show maps/e1m1.map label:no_such_lamp                      # exit 1
+postretro map show maps/e1m1.map group:booth class:light                 # exit 1
 postretro map find maps/e1m1.map 'bounds:1,2'                            # exit 2
 ```
 
@@ -38,19 +42,19 @@ Every verb takes `--help`, which prints text help and exits 0, even beside `--js
 | Exit status | Meaning |
 |---|---|
 | 0 | Done. `find` with no match is still 0, with an empty result. |
-| 1 | `leaks` found a leak; see [Leaks](#leaks). Refused: `show`, `get`, a `measure` operand or a `render` selection matched nothing, or matched several objects where one is needed; `get` found the key missing (with `--all`, on any match); in any selection, a path step or group scope named several groups, or an `in:` named several regions; `render --marks` would draw more than 64 marks. A refusal over several objects lists them, except the mark ceiling, which counts them by class. |
+| 1 | `leaks` found a leak; see [Leaks](#leaks). Refused: `show`, `get`, a `measure` operand or a `render` selection matched nothing, held a descriptor that names nothing, or matched several objects where one is needed; `get` found the key missing (with `--all`, on any match); in any selection, a path step or group scope named several groups, or an `in:` named several regions; `render --marks` would draw more than 64 marks. A refusal over several objects lists them, except the mark ceiling, which counts them by class. |
 | 2 | Bad arguments, a malformed term, or a file that cannot be read as a map. |
 
-Messages go to stderr, each prefixed `postretro map:`. A name that matches nothing (a key, class, texture, region, label or name) comes with close matches; a value holding `/` is also compared by its part after the last `/`, so `texture:wall` suggests `concrete/wall`. `find` and `textures` print close matches on stderr, or under `--json` in `suggestions`; a refusal adds them to its message. `label:` takes no wildcard: a `label:` term holding `*` or `?` that no label equals matches nothing, and the message names the form that does match many, as `'key:label=hall_*'` for `label:hall_*`.
+Messages go to stderr, each prefixed `postretro map:`. A name that matches nothing (a key, class, texture, region, label, name, group, layer or link) comes with close matches; a value holding `/` is also compared by its part after the last `/`, so `texture:wall` suggests `concrete/wall`. `find` and `textures` print close matches on stderr, or under `--json` in `suggestions`; a refusal adds them to its message. `label:` takes no wildcard: a `label:` term holding `*` or `?` that no label equals matches nothing, and the message names the form that does match many, as `'key:label=hall_*'` for `label:hall_*`.
 
 ## Verbs
 
 | Verb | What it does |
 |---|---|
 | `ls <map or dir>` | Each map summarized: counts, layers, groups, regions, notes. |
-| `find <map or dir> <terms…>` | The objects every term matches. |
-| `show <map or dir> <terms…>` | One object in full: keys, bounds, volume, container, layer, link, regions. `--all` shows every match. |
-| `get <map or dir> <terms…> <key>` | One key's value on one object; `--all` on every match. |
+| `find <map or dir> <terms…>` | The objects the selection matches. |
+| `show <map or dir> <terms…>` | One object in full: keys, bounds, volume, container, layer, link, regions. Descriptors that each name one object show them all; `--all` shows every match. |
+| `get <map or dir> <terms…> <key>` | One key's value on one object, or on each that a descriptor of its own names; `--all` on every match. |
 | `textures <map or dir> [<term>…]` | Each texture once, with its face count, over the whole map or the faces of the selected objects. |
 | `stats <map or dir>` | Brush, face, per-class entity and reflection-volume counts; fog volumes against the engine's cap. |
 | `measure <map> <terms…> [-- <terms…>]` | Bounds and summed brush volume; with a second selection, the distance between centres and the gap on each axis (negative is overlap). |
@@ -90,24 +94,30 @@ A label or name falls through to the next form when it holds `/`, ends in `~` an
 
 ## Selecting
 
-A selection is one or more terms, each one shell word. An object matches when every term does.
+A selection is one or more terms, each one shell word. A descriptor names objects, and several descriptors select all they name. Every other term is a filter, and filters narrow: an object must match every one. So two `brush[…]` words select two brushes, and a `texture:` word beside them keeps those holding that texture. A descriptor that names nothing leaves nothing selected, whatever the others name, and the message names it. Descriptors that each name one object select several without `--all`; one that names several, such as a label two entities share, needs it.
 
 | Term | Matches |
 |---|---|
-| any descriptor | that object |
+| any descriptor | the object it names; several descriptors, all they name |
 | `class:<glob>` | entities of a matching class |
 | `kind:<entity\|brush\|face\|group\|layer>` | objects of that kind (`entity` excludes `worldspawn`) |
 | `key:<k>` · `key:<k>=<glob>` | entities holding the key, or a matching value |
-| `texture:<glob>` | brushes holding a matching face; with `kind:face`, the faces themselves |
-| `link:<id>` | every object inside any instance of that link id |
+| `texture:<glob>` | brushes holding a matching face; with `kind:face` or `normal:`, the faces themselves |
+| `normal:<+x\|-x\|+y\|-y\|+z\|-z>` | faces whose outward normal is that axis, with no `kind:face` beside it; a sloped face matches none |
+| `group:<name glob>` · `layer:<name glob>` | the matching groups or layers themselves |
+| `link:<id>` | the groups on that link id, each instance once |
+| `members:<name glob>` | what a matching group or layer holds, at any depth, nested groups included; inside a group scope, of groups only those within the scope count, not the scope or its ancestors |
 | `in:<region name or descriptor>` | objects whose solid overlaps the region with positive volume; the value is read as a region name first, then as a descriptor |
-| `group:<name glob>` · `layer:<name glob>` | members of matching groups or layers; inside a group scope, `group:` matches only groups within the scope, not the scope or its ancestors |
 | `bounds:x,y,z..x,y,z` | objects whose solid overlaps the box with positive volume; a point entity inside it or on its face. A flat box matches point entities only. |
 | `<group descriptor>/<term>` | the term's objects inside that group |
 
-Globs take `*` (any run) and `?` (one character), case-sensitive, against the whole value. A descriptor takes no glob: `label:hall_1` names one exact label, and `'key:label=hall_*'` selects every label that starts `hall_`. A term's value may not be empty: `label:`, `name:`, `region:`, `in:` and the rest alone are malformed, exit 2. Faces are selected only by a face descriptor or `kind:face`.
+Globs take `*` (any run) and `?` (one character), case-sensitive, against the whole value. A descriptor takes no glob: `label:hall_1` names one exact label, and `'key:label=hall_*'` selects every label that starts `hall_`. A term's value may not be empty: `label:`, `name:`, `region:`, `in:` and the rest alone are malformed, exit 2. Faces are selected only by a face descriptor, `kind:face` or `normal:`.
 
-**Regions and notes.** A `map_region` names the space its brushes enclose; an object is in it when its solid overlaps a region brush with positive volume, so a point on a region's face counts. Regions may overlap and nest, and an object lists every region it is in. Worldspawn, groups and layers are never in a region; their members are. A region with `locked 1` is the author's alone: `show` and `ls` report it. A `map_note` carries text; `notes` lists it with its surroundings.
+**Groups and what they hold.** `group:booth` is the booth group, to clone, move or remove whole. `members:booth` is what stands in it. So `group:booth class:light` matches nothing, since a group is no light, and the message names `members:booth`. Alone, `in:` and `bounds:` match no group or layer, so `remove in:hall` takes the members in the hall, never a group that reaches outside it. Beside `group:`, `layer:`, `link:`, `kind:group` or `kind:layer` they match one that holds a matching object: `group:booth in:arrival_hall` is every booth with something in the hall, one that reaches outside it included.
+
+**Faces by direction.** A face selection by region or bounds takes every side of each brush in it. `normal:` keeps one: `in:arrival_hall normal:+z` is the top of each brush in the hall, and no side. Use it to `push` or `retexture` floors, or with `-z` ceilings, alone.
+
+**Regions and notes.** A `map_region` names the space its brushes enclose; an object is in it when its solid overlaps a region brush with positive volume, so a point on a region's face counts. Regions may overlap and nest, and an object lists every region it is in. Worldspawn is never in a region. A group or layer is matched through its members, and only [beside a term that selects groups or layers](#selecting). A region with `locked 1` is the author's alone: `show` and `ls` report it. A `map_note` carries text; `notes` lists it with its surroundings.
 
 ## What changed
 
@@ -229,7 +239,7 @@ postretro map remove maps/e1m1.map 'group#212/label:booth_fill' --resolve map_no
 
 Every edit verb takes `--dry-run`, which prints the report and writes nothing, and `--json`. `--resolve <note>` removes that `map_note` in the same write, for a note the edit answers. It removes the note once, even when the run also removes or changes it, and a note inside a linked instance goes from every instance. Anything but a `map_note` refuses. A `--resolve` or `--into` that names nothing, or several objects, refuses along with the run's other refusals. `add` puts the new entity in the default layer, or `--into` a group or layer, after its last child. `classname`, `origin` (use `move`), `locked` and `_tb_*` keys refuse in `set` and `unset`. Worldspawn, layers and faces refuse in `remove`, `move`, `rotate`, `mirror` and `clone`. A brush entity's last brush refuses in `remove`; `move` moves it. `region:<name>` in any of the five takes every entity of the region.
 
-**Which objects.** The selection reads the map as it was before the edit. It must name one object, or any number with `--all`, each edited once. An object inside a selected group or brush entity goes with it, once. Address an object by its `name` or `label` where it has one. A `~N` descriptor follows file order: after any TrenchBroom save, and after a report that lists the object as `readdressed`, resolve it again with `find` before you use it.
+**Which objects.** The selection reads the map as it was before the edit. It must name one object, or any number with `--all` or by descriptors that each name one, each edited once. An object inside a selected group or brush entity goes with it, once. Address an object by its `name` or `label` where it has one. A `~N` descriptor follows file order: after any TrenchBroom save, and after a report that lists the object as `readdressed`, resolve it again with `find` before you use it.
 
 **Keys.** Keys are checked against the engine's FGD. On a class it declares, an undeclared key refuses with close matches. Integer, float and color255 keys are checked for their plain form: an integer is digits with an optional leading minus, within 32 bits; a float is a finite number, as `1.5`, `-2` or `1e3`; a color255 is three integers 0 to 255. A value that is not of that form refuses. Other types are not checked. A value or class name that holds a double quote or a line break, or ends in a backslash, is a bad argument (exit status 2): the backslash would escape the closing quote. A value outside a choices list, or a key on a class the FGD does not declare, warns and is written. A relative assignment (`*=`, `+=`) on an entity without the key refuses, naming the FGD default; the tool never writes a default for you. In a key the FGD types as integer or colour, results round to whole numbers, and the report notes it. Assignments apply in order, each seeing the last.
 
@@ -254,7 +264,7 @@ Every edit verb takes `--dry-run`, which prints the report and writes nothing, a
 | Exit status | Meaning |
 |---|---|
 | 0 | Done, or nothing to change. |
-| 1 | Refused, and nothing written: nothing matches; the selection names more than one object without `--all`; a key, value or object the edit cannot take, on any object; a locked region; a map reference a rename or removal would leave; a light the compiler would refuse; a linked group that cannot be edited alike; a vertex taken off the grid; a copy that exactly duplicates another object; the file changed on disk or is read-only; a `postretro.toml` above the map that does not read. |
+| 1 | Refused, and nothing written: nothing matches; the selection names more than one object without `--all`, other than by descriptors that each name one; a descriptor names nothing; a key, value or object the edit cannot take, on any object; a locked region; a map reference a rename or removal would leave; a light the compiler would refuse; a linked group that cannot be edited alike; a vertex taken off the grid; a copy that exactly duplicates another object; the file changed on disk or is read-only; a `postretro.toml` above the map that does not read. |
 | 2 | Bad arguments, a malformed term, or a map that cannot be read. |
 
 ## Turning, mirroring and cloning
@@ -352,7 +362,7 @@ postretro map leaks maps/e1m1.map --from 256,1728,96                            
 
 **Placement.** A new brush goes after the last brush of worldspawn, or of the group, layer or brush entity `--into` names. The pieces a cut leaves stay in their entity, where the brush stood.
 
-**Push.** A pushed face keeps its texture where it was in the world, as `move` keeps it. Every other face keeps its line byte for byte; a face the push leaves with no part of the brush is dropped and noted. On an oblique face, `push --by` translates the face's plane, and the brush's other faces trim it: the slope stays, and the texture does not slide along it. A push that reaches or passes the brush's opposite side refuses: use `remove`. A push that carries the pushed face past the brush's other faces, leaving it no part of the brush, refuses. That differs from another face the push leaves with no part of the brush, which is dropped and noted. Several faces of one brush push in selection order, each push reading what the last left. A face an earlier push in the run erased refuses.
+**Push.** A pushed face keeps its texture where it was in the world, as `move` keeps it. Every other face keeps its line byte for byte; a face the push leaves with no part of the brush is dropped and noted. On an oblique face, `push --by` translates the face's plane, and the brush's other faces trim it: the slope stays, and the texture does not slide along it. To push only the tops of a room's brushes, select them by [direction](#selecting), as `in:arrival_hall normal:+z`. A push that reaches or passes the brush's opposite side refuses: use `remove`. A push that carries the pushed face past the brush's other faces, leaving it no part of the brush, refuses. That differs from another face the push leaves with no part of the brush, which is dropped and noted. Several faces of one brush push in selection order, each push reading what the last left. A face an earlier push in the run erased refuses.
 
 **Where carve and intersect differ from TrenchBroom.** `carve` cuts the selection, not with it: TrenchBroom's subtract cuts other brushes with the selected one, but here the selected brushes are what gets cut. `intersect` refuses a brush its cutter misses, or only touches, rather than deleting it as TrenchBroom's intersection does: use `remove` for that. A cut acts on the selection only, never on whatever else the cutter crosses. A brush cutter is removed in the same run, from every linked instance it sits in: left in place, it would fill the hole a carve opens. One that cut nothing is removed too, and the run notes it. `carve` splits each brush by the cutter's axial planes first, x then y then z, low before high, so a doorway leaves two full-height jambs and a lintel.
 
@@ -412,7 +422,7 @@ postretro map face align maps/e1m1.map 'brush[400,0,16..512,16,224]:-y' reset   
 | `face align <map> <terms…> fit [u,v]` | Scales each face so its texture repeats u times across it on one axis and v on the other (default `1,1`). |
 | `face copy <map> <source face> <terms…> [--wrap projection\|rotation]` | Gives each face the source face's texture and alignment, wrapped across the edge their planes share; `projection` is the default. |
 
-**Which faces.** A face descriptor, or `kind:face` with other terms, selects faces. A brush, brush entity, group or layer stands for every face it holds, and each face changes once however many selected objects reach it. So `kind:face 'texture:concrete/wall_*'` selects only the faces named `concrete/wall_*`, while `'texture:concrete/wall_*'` alone selects every face of each brush holding one, the wall's `trim/cap` top included. Select a texture swap with `kind:face`. `region:<name>` refuses in the face verbs: use `in:<name>`, which takes what lies in the region and never the region's own brushes. A selection that reaches no face, such as a point entity alone, refuses.
+**Which faces.** A face descriptor selects a face, and `kind:face` or `normal:`, with other terms, selects faces. A brush, brush entity, group or layer stands for every face it holds, and each face changes once however many selected objects reach it. So `kind:face 'texture:concrete/wall_*'` selects only the faces named `concrete/wall_*`, while `'texture:concrete/wall_*'` alone selects every face of each brush holding one, the wall's `trim/cap` top included. Select a texture swap with `kind:face`. `region:<name>` refuses in the face verbs: use `in:<name>`, which takes what lies in the region and never the region's own brushes. A selection that reaches no face, such as a point entity alone, refuses.
 
 **Retexturing.** `retexture` changes only the name: the rest of the face line, its alignment included, keeps its text. Run it with `--dry-run` first. The report counts the faces it would change by their old name, so a selection that caught more than you meant shows before anything is written. A name the map's textures folder lacks warns, with close matches, and is written as typed. A name a face line cannot hold, an empty one, one with a double quote, a line break or a trailing backslash, or one holding whitespace other than spaces and tabs, is a bad argument (exit status 2).
 

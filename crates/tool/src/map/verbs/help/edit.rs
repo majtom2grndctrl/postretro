@@ -13,7 +13,8 @@ pub(super) type Entry = (&'static str, &'static str, &'static str);
 
 const EDIT_OPTIONS: &str = "\
 OPTIONS:
-  --all      edit every object the selection matches, each once
+  --all      edit every object the selection matches, each once; descriptors
+             that each name one object need no --all
   --dry-run  print the report and write nothing
   --resolve <note>
              remove that map_note in the same write, once, even when the
@@ -36,7 +37,8 @@ const EDIT_EXIT: &str = "\
 EXIT STATUS:
   0  done, or nothing to change
   1  refused, and nothing written: nothing matches; the selection names
-     more than one object without --all; a key, value or object the edit
+     more than one object without --all, other than by descriptors that
+     each name one; a key, value or object the edit
      cannot take, for any object; a locked region; a map reference a
      rename or removal would leave; a light the compiler would refuse; a
      linked group that cannot be edited alike; a vertex taken off the grid;

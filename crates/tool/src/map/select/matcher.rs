@@ -23,24 +23,43 @@ pub(super) enum Matcher {
         key: String,
         value: Option<Glob>,
     },
-    Texture {
-        glob: Glob,
-        faces: bool,
-    },
-    InsideAny(Vec<usize>),
+    Texture(Glob),
+    /// A face whose normal prints as this text.
+    Normal(String),
     InRegion(usize),
-    Group {
+    /// What groups and layers of a matching name hold; inside a scope, only
+    /// the groups in it count.
+    Members {
         glob: Glob,
         scope: Option<usize>,
     },
-    Layer(Glob),
     /// The box, and its hull when it has volume.
     Bounds(Option<Box<Hull>>, Bounds),
     Scoped {
         group: usize,
         inner: Box<Matcher>,
     },
+    /// What `inner` matches, and the groups and layers holding any of it.
+    OrHolding {
+        inner: Box<Matcher>,
+        holders: HashSet<ObjectId>,
+    },
     Nothing,
+}
+
+impl Matcher {
+    /// The objects a descriptor term's matcher names.
+    pub(super) fn named(&self, index: &Index<'_>) -> Vec<ObjectId> {
+        match self {
+            Self::Set(set) => set.iter().copied().collect(),
+            Self::Scoped { group, inner } => {
+                let mut named = inner.named(index);
+                named.retain(|&object| index.contains(*group, object));
+                named
+            }
+            _ => Vec::new(),
+        }
+    }
 }
 
 fn one_group(index: &Index<'_>, scope: &GroupPath) -> Result<Option<usize>, Ambiguous> {
@@ -52,11 +71,13 @@ fn one_group(index: &Index<'_>, scope: &GroupPath) -> Result<Option<usize>, Ambi
     }
 }
 
+/// Make `term` ready. With `holders`, `in:` and `bounds:` also match a
+/// group or layer that holds an object they match.
 pub(super) fn prepare(
     index: &Index<'_>,
     term: &Term,
     scope: Option<usize>,
-    face_mode: bool,
+    holders: bool,
     suggestions: &mut Vec<Suggestion>,
 ) -> Result<Matcher, Ambiguous> {
     let view = &index.view;
@@ -136,31 +157,55 @@ pub(super) fn prepare(
             if !textures.iter().any(|texture| glob.matches(texture)) {
                 suggest("texture", &glob.text(), textures.into_iter().collect());
             }
-            Matcher::Texture {
+            Matcher::Texture(glob.clone())
+        }
+        Term::Normal(axis) => Matcher::Normal(axis.clone()),
+        Term::Link(_) | Term::Group(_) | Term::Layer(_) => {
+            let named = containers(index, term);
+            if named.is_empty() {
+                let groups = || view.groups.iter();
+                match term {
+                    Term::Link(link) => {
+                        let ids = groups().filter_map(|group| group.link_id.as_deref());
+                        suggest("link", link, ids.collect());
+                    }
+                    Term::Group(glob) => {
+                        let names = groups().map(|group| group.name.as_str());
+                        suggest("group", &glob.text(), names.collect());
+                    }
+                    Term::Layer(glob) => {
+                        suggest("layer", &glob.text(), layer_names(index).collect());
+                    }
+                    _ => {}
+                }
+            }
+            Matcher::Set(named.into_iter().collect())
+        }
+        Term::Members(glob) => {
+            let names: Vec<&str> = view
+                .groups
+                .iter()
+                .map(|group| group.name.as_str())
+                .chain(layer_names(index))
+                .collect();
+            if !names.iter().any(|name| glob.matches(name)) {
+                suggest("group or layer", &glob.text(), names);
+            }
+            Matcher::Members {
                 glob: glob.clone(),
-                faces: face_mode,
+                scope,
             }
         }
-        Term::Link(link) => Matcher::InsideAny(
-            (0..view.groups.len())
-                .filter(|&group| view.groups[group].link_id.as_deref() == Some(link.as_str()))
-                .collect(),
-        ),
         Term::In(text) => match region_named_or_described(index, text)? {
-            Some(region) => Matcher::InRegion(region),
+            Some(region) => or_holding(index, Matcher::InRegion(region), holders),
             None => {
                 suggest("region", text, region_names(index));
                 Matcher::Nothing
             }
         },
-        Term::Group(glob) => Matcher::Group {
-            glob: glob.clone(),
-            scope,
-        },
-        // A layer holds a scope's objects through the scope's own layer.
-        Term::Layer(glob) => Matcher::Layer(glob.clone()),
         Term::Bounds(bounds) => {
-            Matcher::Bounds(Hull::of_box(bounds.min, bounds.max).map(Box::new), *bounds)
+            let hull = Hull::of_box(bounds.min, bounds.max).map(Box::new);
+            or_holding(index, Matcher::Bounds(hull, *bounds), holders)
         }
         Term::Scoped {
             scope: path,
@@ -169,7 +214,7 @@ pub(super) fn prepare(
         } => match one_group(index, path)? {
             Some(group) => {
                 let outside = suggestions.len();
-                let inner = prepare(index, inner, Some(group), face_mode, suggestions)?;
+                let inner = prepare(index, inner, Some(group), holders, suggestions)?;
                 for suggestion in &mut suggestions[outside..] {
                     if let Some(term) = &mut suggestion.by_glob {
                         term.insert_str(0, typed);
@@ -183,6 +228,55 @@ pub(super) fn prepare(
             None => Matcher::Nothing,
         },
     })
+}
+
+/// The groups or layers a `group:`, `layer:` or `link:` term names; none
+/// for any other term.
+pub(super) fn containers(index: &Index<'_>, term: &Term) -> Vec<ObjectId> {
+    let view = &index.view;
+    let groups = |keep: &dyn Fn(usize) -> bool| {
+        (0..view.groups.len())
+            .filter(|&group| keep(group))
+            .map(ObjectId::Group)
+            .collect()
+    };
+    match term {
+        Term::Link(link) => {
+            groups(&|group| view.groups[group].link_id.as_deref() == Some(link.as_str()))
+        }
+        Term::Group(glob) => groups(&|group| glob.matches(&view.groups[group].name)),
+        Term::Layer(glob) => (0..view.layers.len())
+            .filter(|&layer| glob.matches(&view.layers[layer].name))
+            .map(ObjectId::Layer)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn layer_names<'a>(index: &'a Index<'_>) -> impl Iterator<Item = &'a str> {
+    index.view.layers.iter().map(|layer| layer.name.as_str())
+}
+
+/// `inner`, matching the groups and layers that hold what it matches too
+/// when `holders` asks for them.
+fn or_holding(index: &Index<'_>, inner: Matcher, holders: bool) -> Matcher {
+    if !holders {
+        return inner;
+    }
+    let mut held_by = HashSet::new();
+    for object in index.view.objects() {
+        // A face counts through its brush.
+        if matches!(object, ObjectId::Entity(_) | ObjectId::Brush(_))
+            && matches(index, &inner, object)
+        {
+            held_by.extend(index.view.enclosing_groups(object).map(ObjectId::Group));
+            held_by.extend(index.layer_of(object).map(ObjectId::Layer));
+        }
+    }
+    Matcher::OrHolding {
+        inner: Box::new(inner),
+        holders: held_by,
+    }
 }
 
 fn region_names<'a>(index: &'a Index<'_>) -> Vec<&'a str> {
@@ -250,26 +344,32 @@ pub(super) fn matches(index: &Index<'_>, matcher: &Matcher, object: ObjectId) ->
         Matcher::Key { key, value } => entity(object)
             .and_then(|e| e.property(key))
             .is_some_and(|held| value.as_ref().is_none_or(|glob| glob.matches(held))),
-        Matcher::Texture { glob, faces } => match object {
-            ObjectId::Face(face) if *faces => glob.matches(index.face_texture(face)),
-            ObjectId::Brush(brush) if !*faces => view.brushes[brush]
+        Matcher::Texture(glob) => match object {
+            ObjectId::Face(face) => glob.matches(index.face_texture(face)),
+            ObjectId::Brush(brush) => view.brushes[brush]
                 .faces
                 .clone()
                 .any(|face| glob.matches(index.face_texture(face))),
             _ => false,
         },
-        Matcher::InsideAny(groups) => groups.iter().any(|&group| index.contains(group, object)),
+        Matcher::Normal(axis) => {
+            matches!(object, ObjectId::Face(face) if index.face_normal(face) == axis)
+        }
         Matcher::InRegion(region) => index.meta.regions_of(view, object).contains(region),
-        Matcher::Group { glob, scope } => view
-            .enclosing_groups(object)
-            .take_while(|&group| Some(group) != *scope)
-            .any(|group| glob.matches(&view.groups[group].name)),
-        Matcher::Layer(glob) => index
-            .layer_of(object)
-            .is_some_and(|layer| glob.matches(&view.layers[layer].name)),
+        Matcher::Members { glob, scope } => {
+            view.enclosing_groups(object)
+                .take_while(|&group| Some(group) != *scope)
+                .any(|group| glob.matches(&view.groups[group].name))
+                || index
+                    .layer_of(object)
+                    .is_some_and(|layer| glob.matches(&view.layers[layer].name))
+        }
         Matcher::Bounds(hull, bounds) => within_bounds(index, hull.as_deref(), bounds, object),
         Matcher::Scoped { group, inner } => {
             index.contains(*group, object) && matches(index, inner, object)
+        }
+        Matcher::OrHolding { inner, holders } => {
+            holders.contains(&object) || matches(index, inner, object)
         }
         Matcher::Nothing => false,
     }

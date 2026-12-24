@@ -71,6 +71,8 @@ mod retexture;
 #[cfg(test)]
 mod retexture_tests;
 mod rigid;
+#[cfg(test)]
+mod selection_tests;
 mod session;
 mod set;
 mod stacked;
@@ -262,8 +264,9 @@ pub(super) fn open(path: &str) -> Result<Opening, Refusal> {
     })
 }
 
-/// The objects `terms` select: one, or any number with `--all`. `all` is
-/// `None` for an option's value, which `--all` does not reach.
+/// The objects `terms` select: one, or any number with `--all` or by
+/// descriptors that each name one. `all` is `None` for an option's value,
+/// which takes one object.
 pub(super) fn select(
     input: &Input,
     index: &Index<'_>,

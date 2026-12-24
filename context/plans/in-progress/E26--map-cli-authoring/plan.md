@@ -116,7 +116,7 @@ The integrating executor owns shared contracts, Cargo runs across tasks, commits
 |---|---|---|---|---|
 | | **Phase 1** | | | |
 | 1 | `new`, creating a file through `save`, the format of a faceless map, the game config's order, and `--name=value`. Maps 1–4, 18. | worker | — | done: the planned proofs, plus `first_brush_refuses_a_stated_format_it_does_not_write`, `new_dry_run_reports_and_writes_nothing` and `save/create_tests.rs`. Package: 1,144 passed, 0 failed, 8 ignored; Linux only. |
-| 2 | Selection: containers, `members:`, `in:` and `bounds:` beside them, several descriptors, `normal:`; every test, help text and guide row that used the old meaning. Maps 14–17. | worker | 1 | |
+| 2 | Selection: containers, `members:`, `in:` and `bounds:` beside them, several descriptors, `normal:`; every test, help text and guide row that used the old meaning. Maps 14–17. | worker | 1 | done: the planned proofs, plus `descriptors_that_each_name_one_object_need_no_all`, `an_edit_takes_the_group_by_name_and_its_members_by_members` and `a_push_by_region_and_normal_moves_only_the_faces_that_way`. Package: 1,154 passed, 0 failed, 8 ignored. |
 | 3 | Links: the one nesting rule, faces matched by their stated points, the refusal type with today's reasons moved into it, all in edits and `merge-brushes`. Maps 13. | integrating executor | 2 | |
 | 4 | `group`, `layer`, `put`, `ungroup`. Maps 5, 7–10. | worker | 3 | |
 | 5 | `clone --linked`, inner link ids, `unlink`, each message that can now name a command, the walk test. Maps 11, 12; Surface 2. | integrating executor | 4 | |

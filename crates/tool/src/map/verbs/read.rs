@@ -70,6 +70,7 @@ pub(super) fn find(args: &Args) -> Result<Output, Refusal> {
     let indices = indices(&input);
     let words = read_words(&input, &indices, &typed)?;
     let found = find_all(&input, &indices, &words)?;
+    let suggestions = found.suggestions(&typed);
     if args.json {
         let objects: Vec<Json> = found
             .objects
@@ -87,7 +88,7 @@ pub(super) fn find(args: &Args) -> Result<Output, Refusal> {
             .collect();
         let out = Fields::new()
             .with("objects", Json::Array(objects))
-            .with("suggestions", suggestions_json(&found.suggestions))
+            .with("suggestions", suggestions_json(&suggestions))
             .build();
         return Ok(printed(0, out.to_json(), String::new()));
     }
@@ -100,7 +101,7 @@ pub(super) fn find(args: &Args) -> Result<Output, Refusal> {
             let _ = writeln!(out, "{descriptor}");
         }
     }
-    Ok(printed(0, out, suggestions_text(&found.suggestions)))
+    Ok(printed(0, out, suggestions_text(&suggestions)))
 }
 
 pub(super) fn show(args: &Args) -> Result<Output, Refusal> {
@@ -182,9 +183,9 @@ pub(super) fn get(args: &Args) -> Result<Output, Refusal> {
             }
         }
     }
-    if !args.all
-        && let Some((file, descriptor, close)) = lacking.first()
-    {
+    // Descriptors that each name one object select several without --all.
+    let several = args.all || found.objects.len() > 1;
+    if !several && let Some((file, descriptor, close)) = lacking.first() {
         let mut message = format!("{} has no key `{key}`", shell_word(descriptor));
         if !close.is_empty() {
             let quoted: Vec<String> = close.iter().map(|name| format!("`{name}`")).collect();
@@ -224,7 +225,7 @@ pub(super) fn get(args: &Args) -> Result<Output, Refusal> {
         return Ok(printed(code, out.to_json(), String::new()));
     }
     let mut out = String::new();
-    if !args.all {
+    if !several {
         let _ = writeln!(out, "{}", values[0].2);
         return Ok(printed(0, out, String::new()));
     }
@@ -261,7 +262,7 @@ pub(super) fn textures(args: &Args) -> Result<Output, Refusal> {
     };
     let suggestions = selected
         .as_ref()
-        .map_or(&[][..], |found| found.suggestions.as_slice());
+        .map_or_else(Vec::new, |found| found.suggestions(&typed));
     for (map, index) in indices.iter().enumerate() {
         let faces: Vec<usize> = match &selected {
             None => (0..index.view.faces.len()).collect(),
@@ -293,13 +294,13 @@ pub(super) fn textures(args: &Args) -> Result<Output, Refusal> {
             0,
             Fields::new()
                 .with("textures", Json::Array(rows))
-                .with("suggestions", suggestions_json(suggestions))
+                .with("suggestions", suggestions_json(&suggestions))
                 .build()
                 .to_json(),
             String::new(),
         ));
     }
-    Ok(printed(0, text, suggestions_text(suggestions)))
+    Ok(printed(0, text, suggestions_text(&suggestions)))
 }
 
 pub(super) fn stats(args: &Args) -> Result<Output, Refusal> {

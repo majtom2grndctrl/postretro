@@ -13,8 +13,8 @@ OPTIONS:
 const EXIT: &str = "\
 EXIT STATUS:
   0  done
-  1  refused: nothing matches, or the selection names more than one object
-     where one is needed; get's key is missing (with --all, on any match);
+  1  refused: nothing matches, a descriptor names nothing, or the selection
+     names more than one object where one is needed; get's key is missing (with --all, on any match);
      a path step or group scope names several groups, or an in: names
      several regions; render --marks would draw more than 64 marks
   2  bad arguments, a malformed term, or a map that cannot be read";
@@ -82,7 +82,8 @@ pub(super) fn verb(name: &str) -> String {
             "postretro map find <map or directory> [<term>…] [--json]",
             "List the descriptor of every object the selection matches. No match\n\
              prints an empty result and exits 0; a term naming a class, key,\n\
-             texture, region, label or name the map lacks suggests close matches.",
+             texture, region, label, name, group, layer or link the map lacks\n\
+             suggests close matches.",
             true,
         ),
         "show" => (
@@ -92,23 +93,24 @@ pub(super) fn verb(name: &str) -> String {
              numbers, per texture axis: the scale as TrenchBroom draws it (0 reads\n\
              as 1), texels per map unit, and repeats across the face, sized as diff\n\
              sizes a texture; a texture not found, or whose PNG cannot be read,\n\
-             says so and gives no texel numbers. --all shows every match instead\n\
-             of refusing more than one.",
+             says so and gives no texel numbers. Descriptors that each name one\n\
+             object show them all; --all shows every match of any selection\n\
+             instead of refusing more than one.",
             true,
         ),
         "get" => (
             "postretro map get <map or directory> <term>… <key> [--all] [--json]",
             "Print one key's value on one object; exit 1 when it lacks the key.\n\
-             --all prints the value on every match and exits 1 naming those that\n\
-             lack the key.",
+             --all, or several descriptors that each name one object, prints the\n\
+             value on every match and exits 1 naming those that lack the key.",
             true,
         ),
         "textures" => (
             "postretro map textures <map or directory> [<term>…] [--json]",
             "List each texture once with the number of faces that carry it, over\n\
              the whole map or the faces of the selected objects. A term naming a\n\
-             class, key, texture, region, label or name the map lacks suggests\n\
-             close matches.",
+             class, key, texture, region, label, name, group, layer or link the\n\
+             map lacks suggests close matches.",
             true,
         ),
         "stats" => (

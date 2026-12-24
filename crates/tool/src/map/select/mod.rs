@@ -1,9 +1,11 @@
-//! Selections: one or more terms, each one shell word, all of which must
-//! match. Descriptors select the objects they name; filter terms narrow.
-//! Faces are selected only by a face descriptor or `kind:face`.
+//! Selections: one or more terms, each one shell word. Descriptors select
+//! all the objects they name between them; every filter term must match, and
+//! narrows. Faces are selected only by a face descriptor, `kind:face` or
+//! `normal:`.
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
+pub(crate) mod advice;
 pub(crate) mod glob;
 pub(crate) mod matcher;
 pub(crate) mod suggest;
@@ -30,8 +32,8 @@ pub(crate) enum Kind {
 /// A term that names nothing in the map, and the values it may have meant.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Suggestion {
-    /// What the term names: `class`, `key`, `texture`, `region`, `label` or
-    /// `name`.
+    /// What the term names: `class`, `key`, `texture`, `region`, `label`,
+    /// `name`, `link`, `group`, `layer` or `group or layer`.
     pub(crate) what: &'static str,
     pub(crate) typed: String,
     pub(crate) close: Vec<String>,
@@ -62,16 +64,30 @@ impl std::fmt::Display for Suggestion {
     }
 }
 
+/// What one descriptor term of a selection names.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Named {
+    /// The term's place in the selection.
+    pub(crate) term: usize,
+    /// The objects it names in this map.
+    pub(crate) named: usize,
+    /// Those the filter terms keep.
+    pub(crate) kept: usize,
+}
+
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct Selection {
-    /// File order.
+    /// File order. Where a descriptor names nothing, still what the others
+    /// select: over several maps, another may hold what it names.
     pub(crate) objects: Vec<ObjectId>,
+    /// Each descriptor term, in order.
+    pub(crate) descriptors: Vec<Named>,
     pub(crate) suggestions: Vec<Suggestion>,
 }
 
 fn admits_faces(term: &Term) -> bool {
     match term {
-        Term::Kind(Kind::Face) | Term::Descriptor(Address::Face { .. }) => true,
+        Term::Kind(Kind::Face) | Term::Normal(_) | Term::Descriptor(Address::Face { .. }) => true,
         Term::Printed(objects) => objects
             .iter()
             .any(|object| matches!(object, ObjectId::Face(_))),
@@ -80,70 +96,73 @@ fn admits_faces(term: &Term) -> bool {
     }
 }
 
-fn names_a_set(term: &Term) -> bool {
+fn is_descriptor(term: &Term) -> bool {
     match term {
         Term::Printed(_) | Term::Descriptor(_) => true,
-        Term::Scoped { inner, .. } => names_a_set(inner),
+        Term::Scoped { inner, .. } => is_descriptor(inner),
+        _ => false,
+    }
+}
+
+/// Whether a filter term selects groups or layers themselves. Beside one,
+/// `in:` and `bounds:` reach a container through what it holds; without one
+/// they match none, so `in:hall` never takes a group that reaches outside
+/// the hall.
+fn selects_containers(term: &Term) -> bool {
+    match term {
+        Term::Group(_) | Term::Layer(_) | Term::Link(_) | Term::Kind(Kind::Group | Kind::Layer) => {
+            true
+        }
+        Term::Scoped { inner, .. } => selects_containers(inner),
         _ => false,
     }
 }
 
 /// Run a selection.
 pub(crate) fn select(index: &Index<'_>, terms: &[Term]) -> Result<Selection, Ambiguous> {
-    let face_mode = terms.iter().any(admits_faces);
+    let holders = terms.iter().any(selects_containers);
     let mut selection = Selection::default();
-    let mut matchers = Vec::with_capacity(terms.len());
-    for term in terms {
-        matchers.push(prepare(
-            index,
-            term,
-            None,
-            face_mode,
-            &mut selection.suggestions,
-        )?);
-    }
-    // A descriptor names the candidates; filters alone start from every
-    // object a selection can reach without one.
-    let candidates: Vec<ObjectId> = match terms.iter().find(|term| names_a_set(term)) {
-        Some(term) => {
-            let mut objects = Vec::new();
-            collect_scoped(index, term, &mut objects)?;
-            objects
+    let mut descriptors = Vec::new();
+    let mut filters = Vec::new();
+    for (place, term) in terms.iter().enumerate() {
+        let matcher = prepare(index, term, None, holders, &mut selection.suggestions)?;
+        if is_descriptor(term) {
+            descriptors.push((place, matcher));
+        } else {
+            filters.push(matcher);
         }
-        None => index
+    }
+    let kept = |object: &ObjectId| {
+        filters
+            .iter()
+            .all(|matcher| matches(index, matcher, *object))
+    };
+    if descriptors.is_empty() {
+        let faces = terms.iter().any(admits_faces);
+        selection.objects = index
             .objects()
             .filter(|object| match object {
-                ObjectId::Face(_) => face_mode,
+                ObjectId::Face(_) => faces,
                 ObjectId::Region(_) => false,
                 _ => true,
             })
-            .collect(),
-    };
-    let mut objects: Vec<ObjectId> = candidates
-        .into_iter()
-        .filter(|&object| {
-            matchers
-                .iter()
-                .all(|matcher| matches(index, matcher, object))
-        })
-        .collect();
-    objects.sort_by_key(|&object| index.file_order(object));
-    objects.dedup();
-    selection.objects = objects;
-    Ok(selection)
-}
-
-/// The objects a descriptor term names, scoped or not, before filtering.
-fn collect_scoped(
-    index: &Index<'_>,
-    term: &Term,
-    out: &mut Vec<ObjectId>,
-) -> Result<(), Ambiguous> {
-    match term {
-        Term::Printed(objects) => out.extend(objects),
-        Term::Descriptor(address) => out.extend(index.resolve(address)?),
-        Term::Scoped { inner, .. } => collect_scoped(index, inner, out)?,
-        _ => {}
+            .filter(kept)
+            .collect();
     }
-    Ok(())
+    for (term, matcher) in descriptors {
+        let mut objects = matcher.named(index);
+        let named = objects.len();
+        objects.retain(kept);
+        selection.descriptors.push(Named {
+            term,
+            named,
+            kept: objects.len(),
+        });
+        selection.objects.extend(objects);
+    }
+    selection
+        .objects
+        .sort_by_key(|&object| index.file_order(object));
+    selection.objects.dedup();
+    Ok(selection)
 }

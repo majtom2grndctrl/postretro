@@ -329,7 +329,7 @@ fn rotate_whole_instance_or_member() {
 /// A whole instance and members of another, a brush entity and a
 /// light. Their copies in the whole instance take the members' motion in the
 /// frame as read, then go with the instance, whichever stands first in the
-/// file. `group:pick` takes both: the second instance sits in an unlinked
+/// file. `members:pick` takes both: the second instance sits in an unlinked
 /// group of that name, and the first holds the members in one.
 #[test]
 fn whole_instance_and_member_turn_once_each_in_either_order() {
@@ -378,7 +378,7 @@ fn whole_instance_and_member_turn_once_each_in_either_order() {
             assert!(proves(&before));
             for (verb, args, motion) in motions() {
                 let (_root, bench) = in_mod(&before, &["wall"]);
-                ok(&bench.run(verb, &[&["--all", "group:pick"], &args[..]].concat()));
+                ok(&bench.run(verb, &[&["--all", "members:pick"], &args[..]].concat()));
                 let after = bench.text();
                 assert!(proves(&after), "{verb} {args:?}: {after}");
                 let whole = motion.after(&placed);

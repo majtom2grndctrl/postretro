@@ -1,8 +1,8 @@
 //! What a face verb's selection reaches: faces. A selected brush, brush
 //! entity, group, layer or worldspawn stands for every face it holds; a
-//! face descriptor or a `kind:face` match stands for itself. Each face is
-//! taken once however many selected objects reach it, so an operation,
-//! a relative one included, applies to it once.
+//! face descriptor or a `kind:face` or `normal:` match stands for itself. Each
+//! face is taken once however many selected objects reach it, so an
+//! operation, a relative one included, applies to it once.
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 

@@ -115,7 +115,7 @@ pub(crate) fn json(output: &Output) -> serde_json::Value {
 
 /// A light the compiler accepts: it carries `_falloff_range` unless
 /// `extra` gives one.
-fn light(number: usize, origin: &str, extra: &[(&str, &str)]) -> String {
+pub(super) fn light(number: usize, origin: &str, extra: &[(&str, &str)]) -> String {
     let mut keys = vec![("classname", "light"), ("origin", origin)];
     keys.extend_from_slice(extra);
     if !extra.iter().any(|(key, _)| *key == "_falloff_range") {
@@ -149,7 +149,12 @@ fn pair(old: &str, new: &str) -> (String, String) {
     (old.to_string(), new.to_string())
 }
 
-fn assert_refused_unchanged(bench: &Bench, before: &str, output: &Output, says: &[&str]) {
+pub(super) fn assert_refused_unchanged(
+    bench: &Bench,
+    before: &str,
+    output: &Output,
+    says: &[&str],
+) {
     assert_eq!(output.code, 1, "{output:?}");
     assert_eq!(bench.text(), before, "a refusal writes nothing");
     for text in says {

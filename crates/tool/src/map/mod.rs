@@ -133,8 +133,8 @@ skipping TrenchBroom's autosave/ folders):
   `postretro map <command> --help` for a command's selection terms.
 
 EDIT COMMANDS (one map each but rename-texture; a selection names one
-object, or any number with --all; --dry-run prints the report and writes
-nothing):
+object, or any number with --all or by one descriptor each; --dry-run prints
+the report and writes nothing):
   new       write an empty map, Valve 220 or Standard, for the project's
             TrenchBroom game; a path that exists refuses
   set       set keys: key=value, key*=n, key+=n

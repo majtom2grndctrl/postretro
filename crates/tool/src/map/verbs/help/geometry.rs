@@ -129,10 +129,11 @@ pub(super) fn entry(name: &str) -> Option<Entry> {
             "postretro map push <map> <face term>… (<distance> | --by x,y,z) [--all]\n      \
              [--grid <step|none>] [--dry-run] [--resolve <note>] [--force-lock] [--json]",
             "Move brush faces along their normals: a face descriptor such as\n\
-             brush[0,0,0..64,64,64]:+z, or kind:face with other terms. An axial face\n\
-             takes a distance along its outward normal, negative inward. Any face\n\
-             takes --by x,y,z, which translates its plane; an oblique face needs\n\
-             it. Under --by the brush's other faces trim the moved plane, so an\n\
+             brush[0,0,0..64,64,64]:+z, or normal: or kind:face with other terms, as\n\
+             in:hall normal:+z takes the top of each brush in the hall and no side.\n\
+             An axial face takes a distance along its outward normal, negative\n\
+             inward. Any face takes --by x,y,z, which translates its plane; an\n\
+             oblique face needs it. Under --by the brush's other faces trim the moved plane, so an\n\
              oblique face's slope stays and its texture does not slide: the pushed\n\
              face keeps its texture where it was in the world, as `move` keeps it for\n\
              a move along the face's normal; the face line's three points each\n\

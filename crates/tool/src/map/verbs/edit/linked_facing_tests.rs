@@ -293,25 +293,25 @@ fn a_copy_in_an_instance_that_also_turns_ends_with_both() {
         group(6, "12", &[("_tb_group", "2")], &[]).replace("lamps", "sub"),
         spawn(7, "12", quarter(), "10"),
     ];
-    // `group:lamps` holds the second instance whole and the first's spawn.
+    // `members:lamps` holds the second instance whole and the first's spawn.
     let text = rooms(&floor(), &[], &[quarter()], &held).replace(
         "\"_tb_id\" \"2\"\n",
         "\"_tb_id\" \"2\"\n\"_tb_group\" \"20\"\n",
     );
     assert!(proves(&text));
-    let (after, notes) = run(&text, "rotate", &["--all", "group:lamps", "90"]);
+    let (after, notes) = run(&text, "rotate", &["--all", "members:lamps", "90"]);
     let angles = [5, 7].map(|at| value(&after, at, "angle"));
     assert_eq!(angles, ["120", "300"].map(|angle| Some(angle.to_string())));
     let notes = sync_notes(&notes);
     assert_eq!(notes.len(), 1, "{notes:?}");
     assert!(notes[0].contains("it now holds 300"), "{notes:?}");
 
-    // Protected, it turns once, with its instance: `group:lamps` names the
+    // Protected, it turns once, with its instance: `members:lamps` names the
     // copy too, but the instance takes it along.
     let own = "\"angle\" \"10\"\n";
     let protected = format!("{own}\"_tb_protected_properties\" \"angle\"\n");
     let text = text.replace(own, &protected);
-    let (after, notes) = run(&text, "rotate", &["--all", "group:lamps", "90"]);
+    let (after, notes) = run(&text, "rotate", &["--all", "members:lamps", "90"]);
     let angles = [5, 7].map(|at| value(&after, at, "angle"));
     assert_eq!(angles, ["120", "100"].map(|angle| Some(angle.to_string())));
     assert!(sync_notes(&notes).is_empty(), "{notes:?}");

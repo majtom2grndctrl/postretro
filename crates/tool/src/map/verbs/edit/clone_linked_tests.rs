@@ -25,7 +25,7 @@ fn lit(text: &str) -> String {
     text.replace(class, &format!("{class}\"_falloff_range\" \"256\"\n"))
 }
 
-/// An unlinked, empty group `hall`: `group:hall` selects what is put in it.
+/// An unlinked, empty group `hall`: `members:hall` selects what is put in it.
 fn hall(number: usize, id: &str) -> String {
     entity(
         number,
@@ -149,7 +149,7 @@ fn clone_of_an_instance_brings_its_plain_group() {
     .replace(first, &format!("{first}\"_tb_group\" \"3\"\n"));
     assert!(proves(&text));
     let (_root, bench) = sized(&text);
-    let args = ["kind:group", "group:hall", "--all"];
+    let args = ["kind:group", "members:hall", "--all"];
     ok(&bench.run("clone", &[&args[..], &["--by", "0,512,0"]].concat()));
     let after = bench.text();
     let ids = values(&after, "func_group", "_tb_id");
@@ -222,14 +222,15 @@ fn clone_of_instance_and_member_reaches_the_new_instance() {
     // Steps that put no two copies in one place; see the next test.
     for (placed, step) in [(quarter(), "0,2048,0"), (mirror(), "1024,2048,0")] {
         for whole in ["1", "2"] {
-            // `group:*` holds the instance in `hall` whole, and the other
-            // one's light and brush.
+            // `members:????`, for `hall` and `room` but not the default
+            // layer, holds the instance in `hall` whole, and the other one's
+            // light and brush.
             let id = format!("\"_tb_id\" \"{whole}\"\n");
             let text = rooms(&block(), &LAMP, &[placed], std::slice::from_ref(&hall))
                 .replace(&id, &format!("{id}\"_tb_group\" \"9\"\n"));
             assert!(proves(&text));
             let (_root, bench) = sized(&text);
-            let args = ["group:*", "--all", "--by", step, "--count", "2"];
+            let args = ["members:????", "--all", "--by", step, "--count", "2"];
             ok(&bench.run("clone", &args));
             let after = bench.text();
             assert!(proves(&after), "{after}");
@@ -263,7 +264,7 @@ fn clone_of_instance_and_member_by_one_step_refuses_the_stack() {
     let text = rooms(&block(), &LAMP, &[quarter()], &[hall])
         .replace(id, &format!("{id}\"_tb_group\" \"9\"\n"));
     let (_root, bench) = sized(&text);
-    let args = ["group:*", "--all", "--by", "0,0,512"];
+    let args = ["members:????", "--all", "--by", "0,0,512"];
     let says = ["copy 1 of light@504,16,40", "in copy 1 of 'group#2'"];
     refuses(&bench, &args, &says);
 }
@@ -280,11 +281,11 @@ fn a_member_copied_beside_a_whole_instance_gives_its_copy_its_faces() {
     let (_root, alone) = in_mod(&text, &textures);
     let source = "brush[128,-16,8..224,48,56]";
     ok(&alone.run("clone", &[&[source][..], &step].concat()));
-    // `group:*` holds the second instance whole and the first's brushes.
+    // `members:????` holds the second instance whole and the first's brushes.
     let id = "\"_tb_id\" \"2\"\n";
     let held = text.replace(id, &format!("{id}\"_tb_group\" \"9\"\n"));
     let (_root, both) = in_mod(&held, &textures);
-    ok(&both.run("clone", &[&["group:*"][..], &step].concat()));
+    ok(&both.run("clone", &[&["members:????"][..], &step].concat()));
     let copy = |bench: &Bench| {
         let document = parse(&bench.text());
         let last = document.entities[2].brushes.last().expect("a brush");

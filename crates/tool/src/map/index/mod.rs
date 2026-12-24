@@ -364,6 +364,11 @@ impl<'d> Index<'d> {
             .texture
     }
 
+    /// A face's outward normal as its descriptor prints it, `+z` say.
+    pub(crate) fn face_normal(&self, face: usize) -> &str {
+        &self.face_normal[face]
+    }
+
     /// Where an object comes in the file: an entity, group or layer at its
     /// entity, a brush after its entity's keys, a face at its line. The
     /// default layer sorts with worldspawn, a region several entities form

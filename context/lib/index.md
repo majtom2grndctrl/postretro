@@ -42,6 +42,7 @@
 - **Hierarchical enemy behavior / statecharts / nested activities / layers / committed attack phases** → `entity_model.md` §7c · `scripting.md` §11
 - **Enemy combat pacing / attack budget / attack tokens / turns / refresh / `ai_attack_pool` / strafe and reposition / activity facing** → `entity_model.md` §7c (Engaged motion, Attack budget) · `scripting.md` §2 (Attack token declarations), §11 (attack turn facts), §12 (Entity addressing) · `build_pipeline.md` §Custom FGD
 - **Enemy stances / poses / queued attack rows / typed attack handles** → `entity_model.md` §7c (Stances and attacks) · `scripting.md` §2 (Attack and stance declarations)
+- **Enemy hit reactions / flinch / stagger, knockdown, `staggered` / poise, bosses and champions as content / who owns an enemy's drawn pose / `playAnim` and `setAnimationState` on a living enemy** → `entity_model.md` §7c (Pose ownership and stagger) · switch path: `scripting.md` §10.3 · marker statuses: `scripting.md` §2
 - **NPC tick tiers / engaged, idle and dormant / decide ticks / awareness meters / `alwaysActive` / `tacticalRange` / `ai_wake_lead` / replan budget** → `entity_model.md` §7c (Tick tiers) · dormant carry: `movement.md` §6 (Moving bases) · id-51 step: `build_pipeline.md` §PRL section IDs (Id-51 consumers)
 - **Clip-timed attacks / clip events / `action.at` / `animationDone` / enemy clip time on the game tick** → `entity_model.md` §7c (Clip-timed attacks) · event format and converter: `resource_management.md` §7 (Clip events)
 - **Build pipeline / FGD / TrenchBroom** → `build_pipeline.md`

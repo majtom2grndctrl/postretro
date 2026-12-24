@@ -29,6 +29,8 @@ use postretro_level_format::kinematic_geometry::KINEMATIC_WAYPOINT_MIN_SEGMENT_L
 mod attack_pools;
 #[path = "parse/authoring_regions.rs"]
 mod authoring_regions;
+#[path = "parse/blocking_volumes.rs"]
+mod blocking_volumes;
 #[path = "parse/brush_sources.rs"]
 mod brush_sources;
 #[path = "parse/emissive_volumes.rs"]
@@ -1089,6 +1091,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
     let mut stream_priority_regions: Vec<MapStreamingPriorityRegion> = Vec::new();
     let mut trigger_volumes = Vec::new();
     let mut environment_volumes = Vec::new();
+    let mut blocking_volumes = Vec::new();
     let mut teleporters = teleporters::TeleporterParser::default();
     let mut ghost_links = ghost_links::GhostLinkParser::default();
     let mut seams = seams::SeamParser::default();
@@ -1573,6 +1576,20 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
                 entities.len() - 1,
             )?);
             environment_volume_brush_ids.push(brush_ids);
+            continue;
+        }
+
+        // Blocking volumes stop bodies in the engine. Like environment volumes
+        // they stay out of the static world set, so they draw and seal nothing.
+        if classname == blocking_volumes::BLOCKING_VOLUME {
+            let props = collect_entity_properties(&geo_map, entity_id);
+            blocking_volumes.push(blocking_volumes::resolve_blocking_volume(
+                &geo_map,
+                &brush_ids,
+                &props,
+                format,
+                entities.len() - 1,
+            )?);
             continue;
         }
 
@@ -2077,6 +2094,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
     log::info!("Lights: {}", lights.len());
     log::info!("Map entities (classname dispatch): {}", map_entities.len());
     log::info!("Environment volumes: {}", environment_volumes.len());
+    log::info!("Blocking volumes: {}", blocking_volumes.len());
     log::info!("Reflection volumes: {}", reflection_volumes.len());
     log::info!("Emissive volumes: {}", emissive_volumes.len());
     let ghost_links = ghost_links.finish(teleporters.destinations())?;
@@ -2105,6 +2123,7 @@ pub fn parse_map_file(path: &Path, format: MapFormat) -> Result<MapData> {
         kinematic_waypoints,
         trigger_volumes,
         environment_volumes,
+        blocking_volumes,
         reflection_volumes,
         emissive_volumes,
         teleporters: teleporters.finish()?,

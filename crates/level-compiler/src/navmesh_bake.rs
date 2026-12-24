@@ -2,12 +2,16 @@
 // See: context/lib/build_pipeline.md §Navigation bake
 
 use glam::Vec3;
+use postretro_level_format::blocking_volumes::BlockingVolumeRecord;
 use postretro_level_format::navmesh::{NAVMESH_VERSION, NavMeshSection, NavPortal, NavRegion};
 
 use crate::bake_math;
 use crate::geometry::GeometryResult;
 use crate::map_data::{MapKinematicMover, MapKinematicWaypoint, NavParams};
 
+mod blocking_volumes;
+mod floor_profile;
+mod hull_solid;
 mod mover_footprint;
 mod mover_gates;
 mod mover_links;
@@ -16,6 +20,7 @@ mod stage;
 
 pub use stage::{NavMeshCache, bake_or_load_navmesh};
 
+use hull_solid::{BodyBand, Footing, Hull, HullSolid};
 use mover_footprint::MoverFootprints;
 use mover_poses::nav_poses;
 
@@ -44,6 +49,8 @@ struct Span {
     /// Floor height of the span (world meters): the top of the supporting
     /// surface, used as the standable height.
     floor_y: f32,
+    /// Highest walkable surface merged into the span: where a body stands.
+    feet_y: f32,
     /// Top of the merged solid band (world meters). Clearance is measured from
     /// here to the next span's floor.
     top_y: f32,
@@ -114,16 +121,17 @@ impl WalkGrid {
     }
 }
 
-/// Bake a navmesh with no movers: [`bake_navmesh_with_movers`] with empty mover
-/// inputs. The `prl-build` pipeline always passes its movers, so this is library
+/// Bake a navmesh with no movers or blocking volumes: [`bake_navmesh_with_movers`]
+/// with both empty. The `prl-build` pipeline always passes its own, so this is library
 /// surface, for bake contract tests in other crates.
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn bake_navmesh(geo: &GeometryResult, params: &NavParams) -> Option<NavMeshSection> {
-    bake_navmesh_with_movers(geo, params, &[], &[])
+    bake_navmesh_with_movers(geo, params, &[], &[], &[])
 }
 
 /// Bake a navmesh from the extracted geometry's triangles plus the resolved
 /// nav parameters, with mover gates and links for `movers` along `waypoints`.
+/// Those of `volumes` that stop NPCs are solid to it; the rest change nothing.
 /// Returns `None` when no walkable region survives (then the caller emits no
 /// section and the build still succeeds).
 ///
@@ -135,13 +143,15 @@ pub fn bake_navmesh_with_movers(
     params: &NavParams,
     movers: &[MapKinematicMover],
     waypoints: &[MapKinematicWaypoint],
+    volumes: &[BlockingVolumeRecord],
 ) -> Option<NavMeshSection> {
     let triangles = collect_triangles(geo);
     if triangles.is_empty() {
         return None;
     }
 
-    let grid = rasterize(&triangles, params)?;
+    let hulls = blocking_volumes::npc_hulls(volumes);
+    let grid = rasterize(&triangles, &hulls, params)?;
     let poses = nav_poses(movers, waypoints, params);
     let footprints = MoverFootprints::of_poses(&grid, &poses, params);
     let regions = decompose_regions(&grid, &footprints);
@@ -150,7 +160,7 @@ pub fn bake_navmesh_with_movers(
     }
     let portals = extract_portals(&grid, &regions, params);
     let gates = mover_gates::bake_gates(&grid, &regions, &portals, &poses, params);
-    let links = mover_links::bake_links(&grid, &regions, &poses, &triangles, params);
+    let links = mover_links::bake_links(&grid, &regions, &poses, &triangles, &hulls, params);
 
     log::info!(
         "[Compiler] NavMesh: {} regions, {} portals ({}x{} grid @ {} m)",
@@ -207,10 +217,10 @@ fn collect_triangles(geo: &GeometryResult) -> Vec<Triangle> {
     triangles
 }
 
-/// Rasterize triangles into column spans, merge per column, then erode walkable
-/// cells against true non-walkable boundaries. Returns the surviving walkable
+/// Rasterize triangles into column spans, merge per column, take out what `hulls`
+/// block, then erode walkable cells against true non-walkable boundaries. Returns the surviving walkable
 /// grid, or `None` if the geometry has no finite XZ extent.
-fn rasterize(triangles: &[Triangle], params: &NavParams) -> Option<WalkGrid> {
+fn rasterize(triangles: &[Triangle], hulls: &[Hull], params: &NavParams) -> Option<WalkGrid> {
     let cell = params.cell_size;
     let cos_max_slope = bake_math::cos(params.max_slope_deg.to_radians());
 
@@ -290,23 +300,41 @@ fn rasterize(triangles: &[Triangle], params: &NavParams) -> Option<WalkGrid> {
     // span whose clearance admits the agent (ascending by floor height). A
     // column with two stacked floors keeps both, so the decomposition can build
     // a region on each level.
-    let mut grid_cells: Vec<Vec<f32>> = Vec::with_capacity(cells);
+    let mut footings: Vec<Vec<Footing>> = Vec::with_capacity(cells);
     for frags in &mut fragments {
         let spans = merge_column(frags, params.agent_height);
-        let heights: Vec<f32> = spans
+        let standable = spans
             .iter()
             .filter(|s| s.walkable && s.clearance >= params.agent_height)
-            .map(|s| s.floor_y)
-            .collect();
-        grid_cells.push(heights);
+            .map(|s| Footing {
+                floor: s.floor_y,
+                feet: s.feet_y,
+            });
+        footings.push(standable.collect());
     }
+    // Before erosion, which then keeps the agent radius off a hull as it does
+    // off a wall.
+    HullSolid {
+        hulls,
+        triangles,
+        origin: origin.as_dvec3(),
+        cell_size: f64::from(cell),
+        dim_x,
+        dim_z,
+        params,
+        body: BodyBand::from_the_floor(params),
+    }
+    .drop_blocked_spans(&mut footings);
 
     let grid = WalkGrid {
         origin,
         cell_size: cell,
         dim_x,
         dim_z,
-        cells: grid_cells,
+        cells: footings
+            .iter()
+            .map(|column| column.iter().map(|footing| footing.floor).collect())
+            .collect(),
     };
     Some(erode(grid, params))
 }
@@ -389,12 +417,14 @@ fn merge_column(fragments: &mut [Fragment], agent_height: f32) -> Vec<Span> {
                 } else {
                     frag.min_y
                 };
+                last.feet_y = frag.max_y;
                 last.walkable = true;
             }
             continue;
         }
         spans.push(Span {
             floor_y: frag.min_y,
+            feet_y: frag.max_y,
             top_y: frag.max_y,
             walkable: frag.walkable,
             clearance: f32::INFINITY,
@@ -861,6 +891,8 @@ fn region_ref_height(region: &NavRegion) -> f32 {
     0.5 * (region.floor_y_min + region.floor_y_max)
 }
 
+#[cfg(test)]
+mod blocking_volume_tests;
 #[cfg(test)]
 mod mover_tests;
 #[cfg(test)]

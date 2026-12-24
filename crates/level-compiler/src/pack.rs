@@ -15,6 +15,7 @@ use postretro_level_format::animated_direct_sh_delta_volumes::AnimatedDirectShDe
 use postretro_level_format::animated_light_chunks::AnimatedLightChunksSection;
 use postretro_level_format::animated_light_weight_maps::AnimatedLightWeightMapsSection;
 use postretro_level_format::billboard_direct_scatter_volume::BillboardDirectScatterVolumeSection;
+use postretro_level_format::blocking_volumes::{BlockingVolumeRecord, BlockingVolumesSection};
 use postretro_level_format::bsp::BspLeavesSection;
 use postretro_level_format::bvh::BvhSection;
 use postretro_level_format::cell_draw_index::CellDrawIndexSection;
@@ -530,6 +531,7 @@ pub fn pack_and_write_portals_with_billboard_scatter(
         &TeleportersSection::default(),
         &GhostLinksSection::default(),
         &SeamsSection::default(),
+        &[],
         None,
         None,
         None,
@@ -596,6 +598,8 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
     ghost_links: &GhostLinksSection,
     // Seams (id 61); written only when non-empty.
     seams: &SeamsSection,
+    // BlockingVolumes (id 66); written only when non-empty.
+    blocking_volumes: &[BlockingVolumeRecord],
     // MoverProbeChannel (id 57), or `None` when no mover changes the probe
     // data.
     mover_probe_channel: Option<&MoverProbeChannelSection>,
@@ -777,6 +781,7 @@ pub(crate) fn pack_and_write_portals_with_billboard_scatter_finalized(
         teleporters,
         ghost_links,
         seams,
+        blocking_volumes,
         mover_probe_channel,
         push_forces,
         reflection_probes,

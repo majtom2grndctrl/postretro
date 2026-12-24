@@ -263,6 +263,7 @@ pub(super) fn run_navmesh(
         &map_data.nav_params,
         &map_data.kinematic_movers,
         &map_data.kinematic_waypoints,
+        &map_data.blocking_volumes,
         stage_cache
             .as_ref()
             .zip(pre_atlas_geometry)

@@ -2099,6 +2099,8 @@ fn separation_preserving_goal_progress(steer_velocity: Vec3, separation: Vec3) -
 mod tests;
 
 #[cfg(test)]
+mod blocking_volume_route_tests;
+#[cfg(test)]
 mod blocking_volume_tests;
 #[cfg(test)]
 mod dormant_step_tests;

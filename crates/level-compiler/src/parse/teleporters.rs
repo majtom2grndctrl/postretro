@@ -206,6 +206,18 @@ pub(super) fn region_brushes(
         })
         .collect()
 }
+/// The centre of the brushes' union AABB.
+pub(super) fn region_centre(brushes: &[EnvironmentBrush]) -> DVec3 {
+    let min = brushes.iter().fold(DVec3::splat(f64::INFINITY), |a, b| {
+        a.min(DVec3::from(b.aabb_min.map(f64::from)))
+    });
+    let max = brushes
+        .iter()
+        .fold(DVec3::splat(f64::NEG_INFINITY), |a, b| {
+            a.max(DVec3::from(b.aabb_max.map(f64::from)))
+        });
+    (min + max) * 0.5
+}
 /// A region's id-29 companion: its runtime keys plus `source_key`, its `_tags`,
 /// at the centre of its brushes' union AABB. Runtime install finds it by
 /// classname and `source_key`.
@@ -216,14 +228,6 @@ pub(super) fn region_companion(
     source_key: &str,
     source_entity: u32,
 ) -> MapEntityRecord {
-    let min = brushes.iter().fold(DVec3::splat(f64::INFINITY), |a, b| {
-        a.min(DVec3::from(b.aabb_min.map(f64::from)))
-    });
-    let max = brushes
-        .iter()
-        .fold(DVec3::splat(f64::NEG_INFINITY), |a, b| {
-            a.max(DVec3::from(b.aabb_max.map(f64::from)))
-        });
     let mut key_values: Vec<_> = props
         .iter()
         .filter(|(key, _)| super::is_runtime_map_entity_key(key) && key.as_str() != source_key)
@@ -233,7 +237,7 @@ pub(super) fn region_companion(
     key_values.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     MapEntityRecord {
         classname: classname.to_owned(),
-        origin: (min + max) * 0.5,
+        origin: region_centre(brushes),
         angles: [0.0; 3],
         key_values,
         tags: optional(props, "_tags")

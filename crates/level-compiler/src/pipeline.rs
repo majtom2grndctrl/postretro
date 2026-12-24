@@ -956,6 +956,7 @@ fn run_after_parsing(
         teleporters: &map_data.teleporters,
         ghost_links: &map_data.ghost_links,
         seams: &map_data.seams,
+        blocking_volumes: &map_data.blocking_volumes,
         mover_probe_channel: delta_sections.mover_channel.as_ref(),
         push_forces: push_forces_section.as_ref(),
         reflection_probes: reflection_probes.section.as_ref(),

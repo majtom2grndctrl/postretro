@@ -4,6 +4,8 @@ use std::path::PathBuf;
 use log::Level;
 use postretro_test_log_capture::LogCapture;
 
+use crate::mover_light_gate::MAX_POSES;
+
 // -- Coordinate transform (axis swizzle only) --
 // These tests verify the swizzle in isolation; they do not include the unit
 // scale because `quake_to_engine` is a direction-vector transform used for

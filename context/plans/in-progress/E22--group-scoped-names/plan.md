@@ -92,7 +92,7 @@ The integrating executor owns shared contracts, every cargo run, this file and a
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 0 | Move mover, waypoint and carrier resolution out of `parse.rs` into its own module. No behaviour change, own commit. | integrating executor | — | |
+| 0 | Move mover, waypoint and carrier resolution out of `parse.rs` into its own module. No behaviour change, own commit. | integrating executor | — | done: 243 parser tests pass unchanged |
 | 1 | The brief's first slice: two copies of a mover with two waypoints, from map text to two moving doors. | integrating executor | 0 | |
 | 2 | Names in full: the closest match for every key, ambiguity, the copy relation and its warnings and refusals, unreached and cycle checks, the digest epoch, the dev map test. Copies 2; Closest match 1–8; Refusals 1–8; Level file 3. | integrating executor | 1 | |
 | 3 | Groups in the level file: section 67, the trigger section's scope, `target_scope` with its build checks, the group of each entity at install, scoped commands and the load warning, FGD. Copies 1, 3–5; Refusals 9–17; Level file 1, 2. | integrating executor | 2 | |

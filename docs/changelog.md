@@ -80,6 +80,11 @@ someone holding the previous version's bundle takes.
   and its italics, or one variable font file. The family name you write is now
   the one that counts, where a font whose own name differed was skipped before.
   See "Font files" in `docs/scripting-reference.md`.
+- Text shadows. UI text with nothing behind it draws with a dark outline and a
+  soft shadow, so it reads over any scene. `textShadow` in a theme sets that
+  `default` and names others. The `textShadow` prop on `Text`, `Button`,
+  `Slider` and `Glyph` takes a token, a shadow of its own, or `"none"`. See
+  "Text shadows" in `docs/scripting-reference.md`.
 - Friendly fire. `friendlyFire(from, to, { damage, knockback?, dispatch?,
   shots? })` rows and `friendlyFireDefaults` in `defineMod` decide what a hit
   between factions does, and whether its shot passes the body. The
@@ -214,6 +219,9 @@ someone holding the previous version's bundle takes.
 
 ### Changed
 
+- UI text on no filled container now draws with a shadow, in your mod's screens
+  and the engine's own. To keep the old look, set `textShadow: "none"` on the
+  widget, or give your theme a `default` shadow whose color has zero alpha.
 - Players and living NPCs keep a short distance from each other instead of
   walking through one another. A player pressing into an NPC or a teammate
   pushes them slowly aside, never over a ledge; an NPC stops at a player and

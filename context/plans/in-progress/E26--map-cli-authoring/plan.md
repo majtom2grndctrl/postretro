@@ -1,0 +1,131 @@
+# E26--map-cli-authoring — plan of record
+
+mode: resumable
+status: proposed
+read at: 539ef54d
+
+Baseline at 539ef54d: `cargo test -p postretro-cli --no-fail-fast`, 1,124 passed, 0 failed, 8 ignored, over 8 test binaries.
+
+## Scope of this plan
+
+Phases 1, 2 and 3. Phase 4 is not planned here: it waits for `E22--group-scoped-names` (a draft, not on `main`), the fresh agent's trial after phase 3, the owner's check of protected values, and a fresh detail review. A later plan section adds it.
+
+**Landing.** Tasks run in phase order on one branch, a commit a task. `/preflight` and `/review-panel` run at the end of each phase, so phase 2 builds on reviewed code. One pull request lands phases 1 to 3 after phase 3. The brief then stays in `in-progress/` for phase 4.
+
+**Planned stop.** Task 9 measures the chain's speed. If a recipe at stress size takes minutes, work stops there with the figure and the options, as the brief's Path asks. That is likely: one edit on the 69,066-brush fixture took about 7 s, so 200 lines stay under a minute only if the chain saves over 95% of that.
+
+## Corrections
+
+No Decision premise is false. Only `crates/tool/tests/map_leaks.rs` changed in source since the brief's `read at`. Path claims that differ:
+
+- "`GroupIds` seeds new ids from the file text" → only link ids do. `_tb_id`s count up from the working tree. The chain gives each line the text the line before printed, so both match single runs.
+- "every line parses again, since `push` and `face_carry` read source text" (`research.md`) → `exact::face_points` reads a changed face without it. What still differs without a parse is the note `push` prints for an erased face, `Session::unwritable_faces`, and the face verbs' test for an unchanged face. The chain still parses, reusing the parse `Transaction::finish` already makes.
+- "Postconditions assume one operation per object" → `Posts::require` takes several, but a later `Shape` does not replace an earlier `Volume`, nor line-indexed `Texture` and `Surface`. A chain checks each line's own, so none meet.
+- "`refs::guard` and `light::check` run on any pair of trees" → `light::check` does. `refs::guard` takes a transaction and rewrites it under `--with-refs`. It splits: the rewrite stays with its line, the judgement moves to the finished map.
+- "`Links::of` marks nested when any member group holds a shared id" → it also marks a link that sits inside another. Two more places decide nesting on their own: `clone::refuse_nested_links` and `scope::Selection::of`, which `merge-brushes` uses. Without the third, `merge-brushes` would stop merging copies `clone` makes, once their inner groups share link ids. All three take one rule.
+- "the tally is pinned to the map as read" → it is pinned to one `Opening`, so one opening a line keeps the single-run rule.
+- "`fgd::engine()` is read as a static at each consumer" → the consumers are `add`, `set`, `edit::facing` (`turned`, `carried_origin`), `linked_exact::box_centre` and `pivot::box_corners`. The last two size a turned entity's box, so a project class's `size` counts there.
+- `leaks::run_prl_build` drops stderr when the compiler succeeds, and keeps only the last `Error: ` line when it fails. `check` needs both, so the runner splits from the `leaks` report.
+- "The guide's examples … exit as marked, 0 where unmarked" → the test runs only lines marked `# exit N` today. It gains the unmarked ones.
+- The map's place among positionals is encoded in each verb and again in `verbs::lost_writes`. The recipe reader would be a third copy, so one table replaces both.
+- `rename-texture` ends outside `Session::conclude`. It changes no membership, name or `carrier`, so it owes no light report.
+
+## Delegated answers
+
+The brief's two open questions belong to phase 4. Settled here, each inside a Decision's meaning:
+
+- **Refusals over a link, lock or prefab are one type.** An enum holds each reason and prints its message, way out included. The walk test runs over every variant through an exhaustive match, so a new reason with no fixture does not compile.
+- **A copy turned off quarter turns, and a geometry edit:** the way out is `unlink`, and the message says that the copies no longer follow each other. Only the author can cut such a link as a whole.
+- **`brush` into a faceless map** reads `// Format:` anywhere in the leading comment lines. A format the tool does not read refuses.
+- **`new` creates no folder.** A missing parent is bad input, exit 2. `--dry-run` runs the same tests and writes nothing.
+- **An empty `group`** goes in the default layer or `--into`. `layer` takes no selection; `put --into layer:<name>` fills it.
+- **`check` counts a value of spaces only as blank.** The engine looks such a name up and finds nothing, which is the same dead entity.
+- **`check` over a folder** runs the compiler once a map, one after another. A map that does not parse ends the run, exit 2, as the other directory verbs do.
+- **A recipe's path** is read from the working directory, as the map's is.
+
+## Shared contracts
+
+The integrating executor owns these; each is settled by the first task that needs it.
+
+- `verbs/edit/blocked.rs`: the refusal type above. Task 3.
+- One nesting rule, used by `Links`, `clone` and `scope`: an inner link held once in every copy of an outer link and nowhere else belongs to it. Task 3.
+- `Opening` carries the class definitions in force. Phase 1 fills it with the engine's; phase 3 merges the project's in. Task 12.
+- `verbs/edit/ending.rs`: what ends a run, split from `Session::conclude`: the checks on the finished map, the report, the save. A single verb is a chain of one line. Task 8 splits it with no change in behaviour, in a commit of its own before the slice.
+- `carried_lights`: which mover each light rides in one document, by the compiler's rule. The report compares two documents. `E22--group-scoped-names` replaces its lookup, whichever lands second. Task 6.
+
+New verbs get a file each: `verbs/new.rs`, `verbs/edit/containers/{group,layer,put,ungroup,unlink}.rs`, `verbs/edit/recipe/{read,names,chain,report}.rs`, `verbs/check/` with a file a rule family. `session.rs`, `select/mod.rs`, `help.rs` and `verbs/mod.rs` are past 500 lines, so each splits, behaviour kept, in the commit before it grows.
+
+## AC-to-proof
+
+Rows number the brief's bullets in order under each heading. Proof names are planned; a task row records any that lands under another name.
+
+| AC | Proof | Status |
+|---|---|---|
+| Maps 1 — `new`, `brush room`, `add player_spawn`, both formats, builds | `a_new_map_builds_in_either_format` | achievable as stated |
+| Maps 2 — existing path refuses; game name | `new_refuses_an_existing_path`, `new_names_the_projects_game` | achievable as stated |
+| Maps 3 — Valve before Standard in both configs | `game_configs_list_valve_first` | achievable as stated |
+| Maps 4 — faceless map's format | `first_brush_takes_the_header_then_mapversion_then_valve` | achievable as stated |
+| Maps 5 — container verbs write what TrenchBroom writes | `container_verbs_write_trenchbrooms_keys_in_order`, against text derived from TrenchBroom's serializer | achievable as stated; the editor itself is Manual 1 |
+| Maps 6 — light and mover report | `an_edit_that_moves_a_light_to_another_mover_reports_it`; one parity test against the compiler's parse | achievable as stated; its `check` clause at phase 3, its last sentence at phase 4 |
+| Maps 7 — empty group fills and clones | `an_empty_group_fills_through_into` | achievable as stated |
+| Maps 8 — a brush of a door brings the door | `one_brush_of_an_entity_brings_it_whole` | achievable as stated |
+| Maps 9 — linked instances and container verbs | `container_verbs_refuse_inside_a_linked_copy` | achievable as stated |
+| Maps 10 — locked regions | `container_verbs_keep_locks` | achievable as stated |
+| Maps 11 — `clone --linked`, inner groups (MA-2) | `clone_linked_copies_follow_each_other`, `inner_groups_follow_their_outer_link`, `clone_linked_refuses_part_of_a_wider_link` | achievable as stated |
+| Maps 12 — `unlink` | `unlink_parts_the_selected_copies`, `unlink_lands_in_every_outer_copy`, on fixtures that hold what Separate and Duplicate write | achievable as stated |
+| Maps 13 — a snapped 45° copy | `a_copy_trenchbroom_turned_still_takes_edits` | achievable as stated; its `check` clause at phase 3 |
+| Maps 14 — containers and `members:` | `container_terms_select_the_container` | achievable as stated |
+| Maps 15 — several descriptors | `descriptors_select_all_they_name` | achievable as stated |
+| Maps 16 — `group:` beside `in:` | `a_group_term_beside_a_region_matches_by_members` | achievable as stated |
+| Maps 17 — `normal:` | `normal_selects_faces_on_one_axis` | achievable as stated |
+| Maps 18 — `--name=value` | `options_read_joined_or_apart` | achievable as stated |
+| Apply 1 — same bytes as single runs, every verb | `a_recipe_writes_what_its_lines_write_singly`, its verbs drawn from the edit verb list | achievable as stated |
+| Apply 2 — later lines reach earlier results | `a_line_edits_what_an_earlier_line_made` | achievable as stated |
+| Apply 3 — refusals and malformed lines | `a_refused_line_writes_nothing_and_is_named`, `a_malformed_line_runs_nothing` | achievable as stated |
+| Apply 4 — references and lights at the end (MA-1) | `references_and_lights_are_judged_on_the_finished_map` | achievable as stated |
+| Apply 5 — bound names | `a_bound_name_holds_what_its_line_made`, one test a clause | achievable as stated |
+| Apply 6 — locks per line | `force_lock_covers_its_own_line` | achievable as stated |
+| Apply 7 — report over the whole run | `the_recipe_report_compares_first_and_last` | achievable as stated |
+| Apply 8 — disk change, one record, empty recipe | `a_recipe_saves_once_or_not_at_all` | achievable as stated |
+| Apply 9 — 200 lines on two maps | `#[ignore]` measurement, `--release` | measure and report |
+| Check 1 — project FGD | `a_project_class_has_its_own_keys_and_facing` | achievable as stated |
+| Check 2 — redeclared class; broken FGD | `the_last_declaration_wins`, `an_unreadable_definition_file_warns` | achievable as stated |
+| Check 3 — one fixture a rule | `each_check_rule_reports_at_its_severity`, over every rule id | achievable as stated |
+| Check 4 — the dev maps' errors | `#[ignore]` `dev_map_errors_are_the_listed_faults` | achievable as stated; run by hand in task 14 |
+| Check 5 — exit statuses, folders | `check_exits_by_its_worst_finding` | achievable as stated |
+| Check 6 — the compiler's findings | `tests/map_check.rs`, against a built `prl-build` | achievable as stated |
+| Check 7 — guide and template name `check` | `the_guide_and_template_end_on_check` | achievable as stated |
+| Prefabs 1–20 | — | phase 4, not planned here |
+| Surface 1 — no compiler, level-format or engine file | `git diff --name-only` against the merge base, at each phase's gate | achievable as stated |
+| Surface 2 — each refusal names a way past that works | `every_blocked_reason_names_a_way_past_that_works` | achievable as stated; phase 4 adds the prefab reasons |
+| Surface 3 — the guide's examples run | `agent_guide_prints_doc_and_its_commands_exit_as_stated`, unmarked lines included | achievable as stated for phases 1–3; the prefab lines of the block at phase 4 |
+| Manual 1 — `new`, container verbs, `clone --linked`, New Map | owner, TrenchBroom 2026.2 | manual; the placed instances at phase 4 |
+| Manual 2 — protected `light` across linked copies | owner, before phase 4 | manual |
+| Manual 3 — prefab edited in TrenchBroom | — | phase 4 |
+| Manual 4 — a fresh agent repeats the trial | fresh agent, after phase 3 | manual |
+| Manual 5 — a fresh agent makes prefabs | — | phase 4 |
+
+## Tasks
+
+The integrating executor owns shared contracts, Cargo runs across tasks, commits and this file. A worker takes a whole task with the full brief, tests it, and reviews its own diff once before reporting. Tasks run one at a time on the branch: most touch `verbs/edit/`, and the brief's phases build on each other.
+
+| # | Task | Owner | Depends on | Status |
+|---|---|---|---|---|
+| | **Phase 1** | | | |
+| 1 | `new`, creating a file through `save`, the format of a faceless map, the game config's order, and `--name=value`. Maps 1–4, 18. | worker | — | |
+| 2 | Selection: containers, `members:`, `in:` and `bounds:` beside them, several descriptors, `normal:`; every test, help text and guide row that used the old meaning. Maps 14–17. | worker | 1 | |
+| 3 | Links: the one nesting rule, faces matched by their stated points, the refusal type with today's reasons moved into it, all in edits and `merge-brushes`. Maps 13. | integrating executor | 2 | |
+| 4 | `group`, `layer`, `put`, `ungroup`. Maps 5, 7–10. | worker | 3 | |
+| 5 | `clone --linked`, inner link ids, `unlink`, each message that can now name a command, the walk test. Maps 11, 12; Surface 2. | integrating executor | 4 | |
+| 6 | The light and mover report, on every edit verb. Maps 6. | worker | 5 | |
+| 7 | Phase 1 docs: agent guide, `level_design.md`, changelog, `build_pipeline.md`; the guide test runs unmarked lines. Then preflight and the review loop. Surface 1, 3. | worker, then integrating executor | 6 | |
+| | **Phase 2** | | | |
+| 8 | The brief's first slice: `brush box`, `clip`, then `push` on a piece, chained and compared with single runs. | integrating executor | 7 | |
+| 9 | Measure the slice's speed over 200 lines on both maps. Stop for the owner if a stress-size recipe takes minutes. Apply 9 in part. | integrating executor | 8 | |
+| 10 | The recipe reader, bound names, every verb, the judgement on the finished map, the report, `--json`, one save and one record. Apply 1–8. | integrating executor; the reader to a worker | 9 | |
+| 11 | Apply 9 in full, phase 2 docs, preflight and the review loop. Surface 1–3. | worker, then integrating executor | 10 | |
+| | **Phase 3** | | | |
+| 12 | Project definitions: files merged before `resolve`, the last declaration wins, a warning for a file that does not read, every consumer moved off the static. Check 1, 2. | worker | 11 | |
+| 13 | `check`: the tool's own rules, severities, folders, exit statuses, `--json`, linked groups in `ls`. Check 3, 5; the `check` clauses of Maps 6 and 13. | worker | 12 | |
+| 14 | `check` and the compiler: refusal, leaks, warnings once each with a count, which to leave out, descriptors from its words; the dev map list, each entry confirmed. Check 4, 6. | worker | 13 | |
+| 15 | Phase 3 docs, the `AGENTS.md` template, preflight and the review loop, the full gate. Check 7; Surface 1–3. Then the bundle for the trial. | worker, then integrating executor | 14 | |

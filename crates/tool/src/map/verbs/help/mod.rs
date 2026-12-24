@@ -7,6 +7,7 @@
 mod edit;
 mod geometry;
 mod keys;
+mod new;
 mod read;
 mod rigid;
 mod texture;

@@ -20,8 +20,9 @@ use super::exact_args::{
 use super::linked_exact::Carried;
 use super::reshape::push_once;
 use super::{Seams, Session, open};
+use crate::map::dialect::Dialect;
 use crate::map::document::{Face, NodeId};
-use crate::map::exact::{Dialect, ExactMotion, Plane, Q, Solid, faces, new_surface};
+use crate::map::exact::{ExactMotion, Plane, Q, Solid, faces, new_surface};
 use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
@@ -117,7 +118,13 @@ pub(super) fn brush(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let Some(container) = container(&mut session, args.value("--into"))? else {
         return session.finish(seams);
     };
-    let dialect = Dialect::of(session.run.before);
+    let dialect = match Dialect::of(session.run.before) {
+        Ok(dialect) => dialect,
+        Err(problem) => {
+            session.problems.push(problem);
+            return session.finish(seams);
+        }
+    };
     for solid in solids {
         add(
             &mut session,

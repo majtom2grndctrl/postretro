@@ -46,8 +46,10 @@ through three vertices a map number states exactly; a shape that breaks
 either refuses and names the vertex. New faces take --texture, or the name
 a word +x=, -x=, +y=, -y=, +z= or -z= gives the faces whose normal is that
 axis direction. A texture not under the map's textures folder warns and is
-written as typed. New faces take the map's format, Valve 220 or Standard,
-by most faces (Standard on a tie or in a map with no face). A new face
+written as typed. New faces take the format most of the map's faces hold,
+Valve 220 or Standard (Standard on a tie). In a map with no face they take
+the one its `// Format:` line states, else the one worldspawn's mapversion
+does, else Valve 220; a stated format that is neither refuses. A new face
 takes the scale most of the map's faces of its texture hold (names case
 aside, counted in the map as read); a texture the map lacks, or a tie,
 takes the [trenchbroom.face_defaults] scale of the postretro.toml found by
@@ -114,7 +116,8 @@ EXIT STATUS:
      off the grid or one no number states; a cylinder whose rim loses a
      side on the grid; a locked
      region; a linked group the brush cannot reach alike; an --into that
-     names no container; the file changed on disk or is read-only; a
+     names no container; a map with no face that states a format this tool
+     does not write; the file changed on disk or is read-only; a
      postretro.toml above the map that does not read
   2  bad arguments: an unknown shape, a missing --texture, a texture name a
      face line cannot hold, a coordinate in exponent form or with more

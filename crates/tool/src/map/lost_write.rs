@@ -150,6 +150,14 @@ pub(crate) fn store(root: &Path, map: &Path, written: &Document, objects: Vec<Wr
     }
 }
 
+/// Drop the record a map once at `map` left, after a new file takes the
+/// name: that write is no part of this map, so nothing of it can be lost.
+pub(crate) fn forget(root: &Path, map: &Path) {
+    if let Ok(canonical) = fs::canonicalize(map) {
+        let _ = fs::remove_file(record_path(root, &canonical));
+    }
+}
+
 fn try_store(
     path: &Path,
     canonical: &Path,

@@ -7,6 +7,8 @@
 
 pub(crate) mod args;
 #[cfg(test)]
+mod args_tests;
+#[cfg(test)]
 mod changes_tests;
 pub(crate) mod edit;
 mod found;
@@ -16,6 +18,7 @@ pub(crate) mod help;
 mod input;
 pub(crate) mod json;
 mod leaks;
+mod new;
 mod read;
 #[cfg(test)]
 mod refs_tests;
@@ -71,6 +74,7 @@ pub(crate) fn execute_with(verb: &str, args: Vec<OsString>, seams: &edit::Seams<
     // carries it too, and a write cannot hide it.
     let lost = lost_writes(verb, &args, seams);
     let result = match verb {
+        "new" => new::new(&args, seams),
         verb if edit::EDIT_VERBS.contains(&verb) => edit::execute(verb, &args, seams),
         "ls" => read::ls(&args),
         "find" => read::find(&args),
@@ -153,6 +157,12 @@ fn spec(verb: &str) -> Spec {
         "leaks" => Spec {
             valued: &["--from", "--prl-build"],
             switches: &["--pointfile"],
+            ..Spec::default()
+        },
+        // The file it names does not exist yet: nothing to select in it.
+        "new" => Spec {
+            switches: new::SWITCHES,
+            valued: new::VALUED,
             ..Spec::default()
         },
         // Every face named the old name is renamed: no selection, no --all.

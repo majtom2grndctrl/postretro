@@ -108,8 +108,10 @@ use session::check_lock;
 pub(super) use session::{Common, Notes, Session};
 pub(crate) use written::record_write;
 
-/// Every edit verb but `merge-brushes`, for dispatch and help.
+/// Every verb that writes a map but `merge-brushes`, for dispatch and help.
+/// `new` lives beside this module: it opens no map and edits none.
 pub(crate) const EDIT_VERBS: &[&str] = &[
+    "new",
     "set",
     "unset",
     "add",

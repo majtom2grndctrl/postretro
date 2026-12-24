@@ -1,12 +1,14 @@
-//! `postretro map`: read a TrenchBroom `.map`, and edit one in place. Each
-//! verb parses the file losslessly; read verbs write nothing, and an edit
-//! leaves untouched objects byte for byte, prints changed ones as TrenchBroom
-//! does, verifies the result and saves atomically. Needs no project.
+//! `postretro map`: read a TrenchBroom `.map`, edit one in place, or write an
+//! empty one. Each verb that opens a map parses it losslessly; read verbs
+//! write nothing, and an edit leaves untouched objects byte for byte, prints
+//! changed ones as TrenchBroom does, verifies the result and saves
+//! atomically. Needs no project.
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
 use std::ffi::OsString;
 
+mod dialect;
 mod document;
 #[cfg(test)]
 mod document_tests;
@@ -49,10 +51,11 @@ use output::{Failure, Output};
 /// `docs/` carry one text.
 pub(crate) const AGENT_GUIDE: &str = include_str!("../../../../docs/map-agent-guide.md");
 
-pub(crate) const HELP: &str = r"Read a TrenchBroom .map file, or edit one in place
+pub(crate) const HELP: &str = r"Read a TrenchBroom .map file, edit one in place, or write a new one
 
 USAGE:
   postretro map <command> <file.map or directory> [<term>…] [--json]
+  postretro map new <file.map> [--format <valve|standard>] [--dry-run] [--json]
   postretro map set <file.map> <term>… <key>=<value>… [--all] [--dry-run]
       [--resolve <note>] [--force-lock] [--with-refs] [--json]
   postretro map unset <file.map> <term>… <key> [--all] [--dry-run]
@@ -105,6 +108,8 @@ USAGE:
   postretro map leaks <file.map> [--from x,y,z]… [--pointfile]
       [--prl-build <path>] [--json]
   postretro map --agent-guide     print the guide for agents and scripts
+  An option takes its value apart or joined: --origin -320,320,24 and
+  --origin=-320,320,24 are one.
 
 READ COMMANDS (write no map: render writes only its -o image, and leaks
 only <map>.pts under --pointfile; a directory walks every .map under it,
@@ -130,6 +135,8 @@ skipping TrenchBroom's autosave/ folders):
 EDIT COMMANDS (one map each but rename-texture; a selection names one
 object, or any number with --all; --dry-run prints the report and writes
 nothing):
+  new       write an empty map, Valve 220 or Standard, for the project's
+            TrenchBroom game; a path that exists refuses
   set       set keys: key=value, key*=n, key+=n
   unset     remove one key
   add       add a point entity at an origin, or a brush entity around brushes
@@ -186,8 +193,8 @@ TrenchBroom prints it. An entity's `// brush N` comments renumber, and so do
 read-only file is refused. Save and close the map in TrenchBroom
 first, and reopen it after: TrenchBroom does not reload a file changed on disk.
 An edit reads the postretro.toml above the map, when there is one, for the
-alignment a new face takes (`postretro map brush --help`); a read command
-does not.
+alignment a new face takes (`postretro map brush --help`), and new for the
+game its header names; a read command does not.
 
 EXIT STATUS:
   0  done, or --check found nothing to change
@@ -198,9 +205,10 @@ EXIT STATUS:
      would leave, a light the compiler would refuse, a linked group that
      cannot be edited alike, a vertex taken off the grid, a copy that
      exactly duplicates another object, a file that changed on disk or is
-     read-only, or a postretro.toml above the map that does not read
-  2  bad arguments, or a file that cannot be read as an editable map
-     (the format is Standard or Valve 220)
+     read-only, or a postretro.toml above the map that does not read; new
+     refuses a path that exists
+  2  bad arguments, a file that cannot be read as an editable map (the
+     format is Standard or Valve 220), or a folder new cannot find
 ";
 
 pub(crate) fn run(args: Vec<OsString>) -> Result<i32, String> {

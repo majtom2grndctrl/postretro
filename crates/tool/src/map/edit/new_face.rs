@@ -32,19 +32,11 @@ pub(crate) struct ProjectDefaults {
 }
 
 impl ProjectDefaults {
-    /// The defaults of the project above `map`, found by walking up from
-    /// the map's folder whatever the working directory. `None` outside any
-    /// project. A manifest found that the shared reader refuses is the
-    /// reader's message.
+    /// The defaults of the project above `map`; `None` outside any project.
+    /// A manifest found that the shared reader refuses is the reader's
+    /// message.
     pub(crate) fn above(map: &Path) -> Result<Option<Self>, String> {
-        let folder = map
-            .parent()
-            .filter(|folder| !folder.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        let Ok(start) = std::fs::canonicalize(folder) else {
-            return Ok(None);
-        };
-        Ok(Project::discover_if_any(&start)?.map(|project| Self {
+        Ok(Project::above(map)?.map(|project| Self {
             manifest: project.manifest_path().to_path_buf(),
             defaults: project.manifest().trenchbroom.face_defaults.clone(),
         }))

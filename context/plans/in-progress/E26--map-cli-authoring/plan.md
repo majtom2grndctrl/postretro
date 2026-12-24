@@ -27,6 +27,7 @@ No Decision premise is false. Only `crates/tool/tests/map_leaks.rs` changed in s
 - "`fgd::engine()` is read as a static at each consumer" → the consumers are `add`, `set`, `edit::facing` (`turned`, `carried_origin`), `linked_exact::box_centre` and `pivot::box_corners`. The last two size a turned entity's box, so a project class's `size` counts there.
 - `leaks::run_prl_build` drops stderr when the compiler succeeds, and keeps only the last `Error: ` line when it fails. `check` needs both, so the runner splits from the `leaks` report.
 - "The guide's examples … exit as marked, 0 where unmarked" → the test runs only lines marked `# exit N` today. It gains the unmarked ones.
+- A faceless map's `mapversion` is read "as TrenchBroom reads it" → TrenchBroom only writes that key; with no format line it asks, or tries the game's formats in turn. The tool keeps the brief's order.
 - The map's place among positionals is encoded in each verb and again in `verbs::lost_writes`. The recipe reader would be a third copy, so one table replaces both.
 - `rename-texture` ends outside `Session::conclude`. It changes no membership, name or `carrier`, so it owes no light report.
 
@@ -114,7 +115,7 @@ The integrating executor owns shared contracts, Cargo runs across tasks, commits
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
 | | **Phase 1** | | | |
-| 1 | `new`, creating a file through `save`, the format of a faceless map, the game config's order, and `--name=value`. Maps 1–4, 18. | worker | — | |
+| 1 | `new`, creating a file through `save`, the format of a faceless map, the game config's order, and `--name=value`. Maps 1–4, 18. | worker | — | done: the planned proofs, plus `first_brush_refuses_a_stated_format_it_does_not_write`, `new_dry_run_reports_and_writes_nothing` and `save/create_tests.rs`. Package: 1,144 passed, 0 failed, 8 ignored; Linux only. |
 | 2 | Selection: containers, `members:`, `in:` and `bounds:` beside them, several descriptors, `normal:`; every test, help text and guide row that used the old meaning. Maps 14–17. | worker | 1 | |
 | 3 | Links: the one nesting rule, faces matched by their stated points, the refusal type with today's reasons moved into it, all in edits and `merge-brushes`. Maps 13. | integrating executor | 2 | |
 | 4 | `group`, `layer`, `put`, `ungroup`. Maps 5, 7–10. | worker | 3 | |

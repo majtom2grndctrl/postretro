@@ -83,7 +83,8 @@ directory for `postretro.toml`, the way cargo finds `Cargo.toml`. Pass
 --project <dir> or --manifest <path> to name one instead. A command that works
 on one file needs no project: solve-weapon-mount, prl-sections,
 generate-camera-route and map. A map edit still reads the postretro.toml
-above the map, when there is one, for the alignment a new face takes.
+above the map, when there is one, for the alignment a new face takes, and
+map new for the game the map is made for.
 
 The engine-owned trees (core/, sdk/, docs/, tools/) are a separate lookup that
 never consults the project: they resolve under the install root, which defaults
@@ -142,15 +143,16 @@ COMMANDS:
                        decimal or hex (0x...); --pitch -89 to 89; --hfov 60
                        to 130. --walk, --speed and --turn-cap apply only to
                        --kind smoothed.
-  map                  Read, check and edit TrenchBroom .map files; needs no
-                       project. Read, writing no map: ls, find, show, get,
-                       textures, stats, measure, notes, refs, diff, changes,
-                       render, and leaks, which finds where the void outside
-                       a map reaches into it. Edit one map in place: set,
-                       unset, add, remove, move, rotate, mirror, clone,
-                       retexture, face set, face align, face copy, brush,
-                       push, clip, carve, intersect, merge-brushes. Rename a
-                       texture across maps: rename-texture.
+  map                  Read, check, edit and create TrenchBroom .map files;
+                       needs no project. Read, writing no map: ls, find,
+                       show, get, textures, stats, measure, notes, refs,
+                       diff, changes, render, and leaks, which finds where
+                       the void outside a map reaches into it. Write an
+                       empty map: new. Edit one map in place: set, unset,
+                       add, remove, move, rotate, mirror, clone, retexture,
+                       face set, face align, face copy, brush, push, clip,
+                       carve, intersect, merge-brushes. Rename a texture
+                       across maps: rename-texture.
                        `postretro map --help` gives each command's usage;
                        `postretro map --agent-guide` prints the guide for
                        agents and scripts.

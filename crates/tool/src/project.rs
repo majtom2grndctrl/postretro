@@ -138,6 +138,21 @@ impl Project {
             .transpose()
     }
 
+    /// The project above `file`, found by walking up from its folder whatever
+    /// the working directory; the file itself need not exist. `None` outside
+    /// any project, and a broken marker is an error, as in
+    /// [`Project::discover_if_any`].
+    pub(crate) fn above(file: &Path) -> Result<Option<Self>, String> {
+        let folder = file
+            .parent()
+            .filter(|folder| !folder.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        match std::fs::canonicalize(folder) {
+            Ok(start) => Self::discover_if_any(&start),
+            Err(_) => Ok(None),
+        }
+    }
+
     /// Open a project from an explicit marker path; its parent is the root.
     pub(crate) fn open(manifest_path: &Path) -> Result<Self, String> {
         let manifest = Manifest::read(manifest_path)?;

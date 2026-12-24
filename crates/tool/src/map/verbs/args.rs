@@ -1,5 +1,6 @@
-//! Read-verb arguments: positionals in order, `--` before a second
-//! selection, and each verb's flags.
+//! Verb arguments: positionals in order, `--` before a second selection,
+//! and each verb's options, a value apart (`--name value`) or joined
+//! (`--name=value`).
 //!
 //! See: context/lib/build_pipeline.md §Map editing
 
@@ -11,7 +12,8 @@ pub(crate) struct Spec {
     pub(crate) all: bool,
     /// Takes a second selection after `--`.
     pub(crate) second: bool,
-    /// Options that take the next argument as their value.
+    /// Options that take a value: the next argument, or the text after `=`
+    /// in the same one.
     pub(crate) valued: &'static [&'static str],
     /// Options that stand alone.
     pub(crate) switches: &'static [&'static str],
@@ -64,14 +66,27 @@ pub(crate) fn parse(verb: &str, args: Vec<OsString>, spec: &Spec) -> Result<Args
                     && !option[1..].starts_with(|c: char| c.is_ascii_digit() || c == '.')
                     && !is_axis_word(option) =>
             {
-                if let Some(&name) = spec.valued.iter().find(|&&name| name == option) {
-                    let value = args
-                        .next()
-                        .and_then(|value| value.into_string().ok())
+                let (typed, joined) = match option.split_once('=') {
+                    Some((name, value)) => (name, Some(value.to_string())),
+                    None => (option, None),
+                };
+                let held =
+                    |names: &[&'static str]| names.iter().copied().find(|&name| name == typed);
+                if let Some(name) = held(spec.valued) {
+                    let value = joined
+                        .or_else(|| args.next().and_then(|value| value.into_string().ok()))
                         .ok_or_else(|| format!("{verb}: {name} needs a value"))?;
                     parsed.valued.push((name, value));
-                } else if let Some(&name) = spec.switches.iter().find(|&&name| name == option) {
+                } else if let Some(name) = held(spec.switches) {
+                    if joined.is_some() {
+                        return Err(no_value(verb, name));
+                    }
                     parsed.switches.push(name);
+                } else if joined.is_some()
+                    && (["--json", "--help", "-h"].contains(&typed)
+                        || (typed == "--all" && spec.all))
+                {
+                    return Err(no_value(verb, typed));
                 } else {
                     return Err(format!("unknown {verb} option {option:?}"));
                 }
@@ -83,6 +98,11 @@ pub(crate) fn parse(verb: &str, args: Vec<OsString>, spec: &Spec) -> Result<Args
         }
     }
     Ok(parsed)
+}
+
+/// What is wrong with a switch typed as `--name=value`.
+pub(in crate::map) fn no_value(verb: &str, switch: &str) -> String {
+    format!("{verb}: {switch} takes no value")
 }
 
 /// `-x=…`, `-y=…` or `-z=…`: a face's texture by its normal, not an option.

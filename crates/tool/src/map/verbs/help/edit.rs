@@ -5,7 +5,7 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
-use super::{SELECTION, geometry, keys, rigid, texture};
+use super::{SELECTION, geometry, keys, new, rigid, texture};
 
 /// One verb's own text: its usage, what it does, and the options only it
 /// takes.
@@ -60,6 +60,7 @@ lands in every instance of its link, each in its own frame.";
 /// The help text for one edit verb, or `None` for a read verb.
 pub(super) fn verb(name: &str) -> Option<String> {
     match name {
+        "new" => return Some(new::NEW.to_string()),
         "rename-texture" => return Some(texture::RENAME_TEXTURE.to_string()),
         "brush" => return Some(format!("{}\n\n{EDIT_AFTER}", geometry::BRUSH)),
         "face" => return Some(texture::FACE.to_string()),

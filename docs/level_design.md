@@ -1493,6 +1493,8 @@ A **leak** is a gap in your brush hull. The flood pours through it and drops the
 
 The build still succeeds. Pass `--fail-on-leak` to make a leak fail it, as a release check would.
 
+**Checking a whole map.** `bin/postretro map check <map>` lists what is wrong with a map before you ship it or hand it on: leaks, entities that lack a key the engine needs, names that nothing answers to, missing textures and the compiler's own warnings. It takes a folder of maps too. See `docs/map-agent-guide.md` for its rules.
+
 **Finding the hole.** `bin/postretro map leaks <map>` reports each leaking entity with its path out, from the entity to the outside. A room with no entity in it can leak without a warning; test it with `--from x,y,z`, a point inside the room in map units. `--pointfile` also writes the first path to `<map>.pts` beside the map. In TrenchBroom, choose File > Load Point File and open it: a line runs from the entity out through the hole. Seal the hole, save, and run `leaks` again; File > Unload Point File clears the line. See `docs/map-agent-guide.md` for its options and exit statuses.
 
 `leaks` finds openings to the void, not faces the compiler dropped for another reason. A map it calls sealed can still lose a face.

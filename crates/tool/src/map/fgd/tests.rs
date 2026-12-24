@@ -101,6 +101,22 @@ fn engine_fgd_types_period_ms_float_wherever_declared() {
     assert!(dynamic.key("period_ms").is_none());
 }
 
+/// The engine spawns each of these with the placement's tags. One that does
+/// not declare them has `check` say to remove a key that works.
+#[test]
+fn engine_fgd_declares_tags_on_every_class_the_engine_spawns_with_them() {
+    for class in [
+        "billboard_emitter",
+        "prop_mesh",
+        "projectile_trap",
+        "entity_spawner",
+        "ai_attack_pool",
+        "player_spawn",
+    ] {
+        assert_eq!(engine_key(class, "_tags").ty, KeyType::String, "{class}");
+    }
+}
+
 #[test]
 fn engine_fgd_map_region_declares_name_and_locked_choices() {
     let region = engine_class("map_region");

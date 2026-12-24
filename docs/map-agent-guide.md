@@ -2,9 +2,9 @@
 
 This guide is for agents and scripts that read and edit TrenchBroom `.map` files. `postretro map --agent-guide` prints it.
 
-The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). The read verbs write no map: `render` writes only the image you name with `-o`, and `leaks --pointfile` only the map's `.pts` file. The edit verbs (`set`, `unset`, `add`, `remove`, `move`, `rotate`, `mirror`, `clone`, the container verbs `group`, `layer`, `put`, `ungroup`, `unlink`, the brush verbs `brush`, `push`, `clip`, `carve`, `intersect`, and the face verbs `retexture`, `face set`, `face align`, `face copy`) change one map in place; `rename-texture` renames a texture across many maps, and `new` writes an empty map. `apply` runs a file of edits on one map as one write; see [Several edits as one](#several-edits-as-one). See also [Starting a map](#starting-a-map), [Editing](#editing), [Turning, mirroring and cloning](#turning-mirroring-and-cloning), [Groups and layers](#groups-and-layers), [Building and reshaping brushes](#building-and-reshaping-brushes) and [Retexturing and aligning faces](#retexturing-and-aligning-faces).
+The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). The read verbs write no map: `render` writes only the image you name with `-o`, and `leaks --pointfile` only the map's `.pts` file. The edit verbs (`set`, `unset`, `add`, `remove`, `move`, `rotate`, `mirror`, `clone`, the container verbs `group`, `layer`, `put`, `ungroup`, `unlink`, the brush verbs `brush`, `push`, `clip`, `carve`, `intersect`, and the face verbs `retexture`, `face set`, `face align`, `face copy`) change one map in place; `rename-texture` renames a texture across many maps, and `new` writes an empty map. `apply` runs a file of edits on one map as one write; see [Several edits as one](#several-edits-as-one). See also [Starting a map](#starting-a-map), [Editing](#editing), [Turning, mirroring and cloning](#turning-mirroring-and-cloning), [Groups and layers](#groups-and-layers), [Building and reshaping brushes](#building-and-reshaping-brushes) and [Retexturing and aligning faces](#retexturing-and-aligning-faces). Run `check` last, before you hand a map back; see [Before you hand a map back](#before-you-hand-a-map-back).
 
-No command needs a project. Every edit verb reads the project's `postretro.toml` when one lies above the map, for the project's own entity classes (**Keys**, under [Editing](#editing)) and the alignment a new face takes ([New-face alignment](#new-face-alignment)), and refuses when that file does not read. The read verbs do not read it, except `refs`, which searches the project's scripts and refuses a `postretro.toml` that does not read.
+No command needs a project. Every edit verb reads the project's `postretro.toml` when one lies above the map, for the project's own entity classes (**Keys**, under [Editing](#editing)) and the alignment a new face takes ([New-face alignment](#new-face-alignment)), and refuses when that file does not read. The read verbs do not read it, except `refs`, which searches the project's scripts, and `check`, which reads the project's entity classes. Both refuse a `postretro.toml` that does not read.
 
 ## Quick start
 
@@ -42,7 +42,7 @@ Every verb takes `--help`, which prints text help and exits 0, even beside `--js
 | Exit status | Meaning |
 |---|---|
 | 0 | Done. `find` with no match is still 0, with an empty result. |
-| 1 | `leaks` found a leak; see [Leaks](#leaks). Refused: `show`, `get`, a `measure` operand or a `render` selection matched nothing, held a descriptor that names nothing, or matched several objects where one is needed; `get` found the key missing (with `--all`, on any match); in any selection, a path step or group scope named several groups, or an `in:` named several regions; `render --marks` would draw more than 64 marks. A refusal over several objects lists them, except the mark ceiling, which counts them by class. |
+| 1 | `leaks` found a leak; see [Leaks](#leaks). `check` found an error; see [Before you hand a map back](#before-you-hand-a-map-back). Refused: `show`, `get`, a `measure` operand or a `render` selection matched nothing, held a descriptor that names nothing, or matched several objects where one is needed; `get` found the key missing (with `--all`, on any match); in any selection, a path step or group scope named several groups, or an `in:` named several regions; `render --marks` would draw more than 64 marks. A refusal over several objects lists them, except the mark ceiling, which counts them by class. |
 | 2 | Bad arguments, a malformed term, or a file that cannot be read as a map. |
 
 Messages go to stderr, each prefixed `postretro map:`. A name that matches nothing (a key, class, texture, region, label, name, group, layer or link) comes with close matches; a value holding `/` is also compared by its part after the last `/`, so `texture:wall` suggests `concrete/wall`. `find` and `textures` print close matches on stderr, or under `--json` in `suggestions`; a refusal adds them to its message. `label:` takes no wildcard: a `label:` term holding `*` or `?` that no label equals matches nothing, and the message names the form that does match many, as `'key:label=hall_*'` for `label:hall_*`.
@@ -64,6 +64,7 @@ Messages go to stderr, each prefixed `postretro map:`. A name that matches nothi
 | `changes <map> [--since <rev>]` | The map against its version at a git revision, grouped by region. |
 | `render <map> [terms…] <view> -o <file>` | An orthographic image of part of a map. |
 | `leaks <map> [--from x,y,z]… [--pointfile]` | Each point entity, or `--from` point, the void outside the map reaches, with its path out. |
+| `check <map or dir>` | What is wrong with a map, before you hand it back; see [Before you hand a map back](#before-you-hand-a-map-back). |
 
 A verb that takes a directory reads every `*.map` under it, skipping TrenchBroom's `autosave/` folders, in path order. Each result carries its `file`. `diff`, `changes`, `measure`, `render` and `leaks` read one map; a directory exits 2.
 
@@ -215,6 +216,7 @@ postretro map add maps/foundry.map player_spawn --origin 64,64,32               
 postretro map add maps/foundry.map light --origin 256,256,144 light=300 _falloff_range=512      # exit 0
 postretro map new maps/foundry.map                                                              # exit 1
 postretro map leaks maps/foundry.map                                                            # exit 0
+postretro map check maps/foundry.map --json                                                     # exit 0
 ```
 
 **The format.** A new map is in the Valve format, which keeps a texture in place on sloped and turned faces. `--format standard` writes the other one. The first `brush` in a map with no faces follows the map's format; later ones follow most of its faces.
@@ -583,6 +585,48 @@ prl-build maps/e1m1.map --fail-on-leak
 | 0 | No seed leaks. |
 | 1 | A seed leaks. Refused: no seed could be tested (the map holds no point entity, or every seed lies in a brush; pass `--from`), or the compiler's probe of the void lands in a brush. |
 | 2 | Bad arguments, a map that cannot be read, no `prl-build`, a map the compiler rejects (its message follows), a map saved while the compiler read it, or a report from a `prl-build` of another SDK. |
+
+## Before you hand a map back
+
+```sh
+postretro map check <map or dir> [--prl-build <path>]
+```
+
+Run `check` last, on every map you changed. An edit tests only what it touches, so it does not say that a spawner has no `archetype`, that a trigger names nothing, or that the void reaches a light. `check` reads the whole map, asks the compiler for its own refusal, leaks and warnings, and names each fault with the objects it holds for and what mends it.
+
+Mend each error. Weigh each warning against the task: a warning can be meant, and one you leave belongs in your hand-off. Then run `check` again.
+
+| Rule | Severity | Meaning |
+|---|---|---|
+| `rejected` | error | The compiler rejects the map; its message follows. The build fails. |
+| `leak` | error | The void outside the map reaches an entity. |
+| `not-solid` | error | A brush is no closed convex solid. |
+| `value` | error | A value its key's type does not take. |
+| `needed-key` | error | A key the engine needs is absent or blank: `archetype` and `count` on `entity_spawner`, `model` on `prop_mesh`, `weapon` on `projectile_trap`. Or a `player_spawn` has a blank `entity_class`. |
+| `missing-texture` | error | No PNG for a texture on a brush the build draws. |
+| `fog-cap` | error | More fog volumes than the engine takes. |
+| `shared-id` | error | Groups or layers hold one `_tb_id`. |
+| `unknown-class` | warning | No FGD declares the class. |
+| `unknown-key` | warning | The class declares no such key. |
+| `dangling-reference` | warning | A key names an object, and nothing in the map has that `name` or tag. |
+| `buried-light` | warning | A light stands inside a brush. |
+| `changed-copy` | warning | A copy in a linked group no longer matches the others. |
+| `scaled-copy` | warning | A copy in a linked group is scaled or sheared. |
+| `dropped-key` | warning | TrenchBroom drops a key from a group or layer. |
+| `dropped-container` | warning | TrenchBroom drops a group or layer. |
+| `leaks-untested` | warning | Nothing in the map could be tested for leaks. |
+| `unread-definitions` | warning | An FGD the project lists does not read. |
+| `compiler-warning` | warning | A warning of the compiler's, in its words, once with a count. |
+
+**What it does not test.** Errors in lighting, the texture bake and scripts show only in a full `prl-build`. `check` does not look up an archetype, weapon or model a script or catalog defines. It tests for leaks from the entities the map holds, so test a room with no entity in it with `leaks --from`. A `kinematic_waypoint` past the walls is no error here, since a door may slide out of sight; `leaks` still lists it.
+
+**The report.** Text prints a line for each finding, with up to four descriptors, then a line for each map with its counts. `--json` names every object: `findings` holds each finding's `file`, `rule`, `severity`, `objects`, `count` and `message`; `maps` holds each map's `file`, `errors`, `warnings`, `linked_groups`, `links` and `leaks_tested`. Match on `rule`, not on the message.
+
+| Exit status | Meaning |
+|---|---|
+| 0 | No finding, or warnings alone. |
+| 1 | An error. Refused: a `postretro.toml` above the map does not read. |
+| 2 | Bad arguments, or a map that cannot be read, which ends the run. The compiler could not be asked: no `prl-build`, one from another SDK, or a map saved while it read it. The findings that need no compiler still print, but the map is not checked until the compiler has read it. |
 
 ## When a command is missing
 

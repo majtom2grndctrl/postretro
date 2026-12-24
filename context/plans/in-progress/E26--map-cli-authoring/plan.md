@@ -43,6 +43,7 @@ The brief's two open questions belong to phase 4. Settled here, each inside a De
 - **An empty `group`** goes in the default layer or `--into`. `layer` takes no selection; `put --into layer:<name>` fills it.
 - **`check` counts a value of spaces only as blank.** The engine looks such a name up and finds nothing, which is the same dead entity.
 - **`check` over a folder** runs the compiler once a map, one after another. A map that does not parse ends the run, exit 2, as the other directory verbs do.
+- **`_tags` joins `billboard_emitter` and `prop_mesh` in the engine FGD.** The engine spawns both with their tags; without the declaration `check` would say to remove a key that works, and `set` would refuse it.
 - **A `kinematic_waypoint` past the walls is no leak to `check`.** A sliding door's far end is often out of sight; seven dev maps would fail for it. `leaks` still reports it, as the build does.
 - **`check` with no compiler to ask** prints the tool's own findings and exits 2, as does a map saved while the compiler read it.
 - **A value off a `choices` list is no finding**: the brief's table has no row for it, and an edit warns when it writes one.

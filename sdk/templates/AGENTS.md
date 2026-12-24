@@ -33,8 +33,11 @@ postretro run --capture scenes/hall.json         # render one frame to a PNG (ag
 prl-build content/base/maps/arena.map --baked-root baked \
   --cache-dir .build-caches/prl-cache -o content/base/maps/arena.prl   # compile one level
 postretro map find content/base/maps/arena.map class:light   # read or edit a .map in place
+postretro map check content/base/maps/arena.map   # what is wrong with a map; run it last
 postretro types                                  # refresh .postretro/types/
 postretro dist                                   # bake every catalogued level and build a player payload
 ```
 
 `postretro --help`, `postretro map --help` and `postretro-engine --help` list everything else. Pass `--baked-root baked` to every `prl-build`: a wrong value reports no error, and every world texture renders as a placeholder. Scripts need no build step; the authoring engine compiles `.ts` on launch and hot-reloads edits.
+
+Before you hand a map back, run `postretro map check` on it: mend each error, and say which warnings you left and why.

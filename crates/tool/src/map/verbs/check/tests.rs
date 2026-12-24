@@ -456,6 +456,41 @@ fn one_fault_on_many_objects_is_one_finding_that_counts_them() {
     );
 }
 
+/// An edit never runs `check`, so an agent hears of a dead entity only where
+/// its instructions end on it. The guide also holds each rule and severity.
+#[test]
+fn the_guide_and_template_end_on_check() {
+    let read = |path: &str| {
+        // Read at run time, not baked in by `env!`: this crate ships.
+        let tool = std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
+        let root = std::path::Path::new(&tool).join("../..");
+        std::fs::read_to_string(root.join(path)).expect("a doc")
+    };
+    let guide = read("docs/map-agent-guide.md");
+    let template = read("sdk/templates/AGENTS.md");
+    let last = template.trim_end().lines().last().expect("a last line");
+    assert!(
+        last.starts_with("Before you hand a map back, run `postretro map check`"),
+        "{last}"
+    );
+    assert!(guide.contains("Run `check` last, before you hand a map back"));
+
+    let (_, section) = guide
+        .split_once("\n## Before you hand a map back\n")
+        .expect("the section");
+    let rows: Vec<(&str, &str)> = section
+        .lines()
+        .take_while(|line| !line.starts_with("## "))
+        .filter_map(|line| line.strip_prefix("| `")?.split_once("` | "))
+        .filter_map(|(rule, rest)| Some((rule, rest.split_once(" | ")?.0)))
+        .collect();
+    let rules: Vec<(&str, &str)> = Rule::ALL
+        .iter()
+        .map(|rule| (rule.id(), rule.severity().noun()))
+        .collect();
+    assert_eq!(rows, rules);
+}
+
 #[test]
 fn help_lists_every_rule_under_its_severity() {
     let help = crate::map::execute(vec!["check".into(), "--help".into()]).stdout;

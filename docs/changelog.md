@@ -481,9 +481,16 @@ someone holding the previous version's bundle takes.
   point, with its regions and its path out. `--pointfile` writes the path to
   `<map>.pts` for TrenchBroom's File > Load Point File. It runs the
   `prl-build` beside it.
+- `postretro map check <map or folder>` lists what is wrong with a map before
+  it is handed on: the tool's own findings beside the compiler's refusal,
+  leaks and warnings, each with what mends it. It exits 1 on an error and 0
+  on warnings alone. The starter's `AGENTS.md` makes it an agent's last step
+  on a map; copy that line into an existing project's.
 - `prl-build` warns for each point entity the void reaches, naming its class
   and origin, and `--fail-on-leak` fails a build that leaks. See "Map
   Sealing" in `docs/level_design.md`.
+- `billboard_emitter` and `prop_mesh` declare `_tags` in `postretro.fgd`, which
+  the engine already read.
 - `period_ms` is typed `float` in `postretro.fgd`, as the compiler reads it.
   Upgrading step 1 covers copying the new FGD.
 - Every entity but `worldspawn` has a `label` key: a stable name for map

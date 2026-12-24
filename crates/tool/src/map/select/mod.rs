@@ -61,6 +61,11 @@ impl std::fmt::Display for Suggestion {
                 shell_word(term)
             )?;
         }
+        if self.what == "group"
+            && let Some(terms) = term::inside_by_name(&self.typed)
+        {
+            write!(formatter, "; {terms}")?;
+        }
         Ok(())
     }
 }

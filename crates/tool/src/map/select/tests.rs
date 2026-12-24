@@ -3,9 +3,11 @@
 //! See: context/lib/testing_guide.md
 
 use super::advice::advice;
+use super::bound::Fault;
 use super::glob::Glob;
 use super::term::{check, parse, terms, words};
 use super::{Selection, select};
+use crate::map::index::descriptor::Malformed;
 use crate::map::index::{Ambiguous, Index};
 use crate::map::test_maps::{
     cuboid, entity, map, parse as parse_map, plain, planes_brush, worldspawn,
@@ -812,4 +814,24 @@ fn scope_inner_term_selects_by_printed_text_before_the_grammar() {
     let words = words(&["group#5/w:eird@16,8,8~1"]);
     assert!(check(&words, &[other]).is_err());
     assert!(check(&words, std::slice::from_ref(&index)).is_ok());
+}
+
+/// A `/` after a group's name, where only its descriptor takes one, is told
+/// the terms that look inside by name.
+#[test]
+fn a_scope_typed_by_name_is_told_the_terms_that_work() {
+    let hall = group(1, "3", "hall", &[], &[plain([0.0; 3], [16.0; 3])]);
+    let document = parse_map(&map(&[worldspawn(&[]), hall]));
+    let index = Index::build(&document);
+    let refused = |word| match check(&words(&[word]), std::slice::from_ref(&index)) {
+        Err(Fault::Malformed(Malformed(fault))) => fault,
+        read => panic!("{word}: {read:?}"),
+    };
+    let mend = "by name select members:hall normal:+z";
+    let malformed = refused("hall/normal:+z");
+    assert!(malformed.ends_with(mend), "{malformed}");
+    let missing = run(&index, &["group:hall/normal:+z"]).suggestions[0].to_string();
+    assert!(missing.ends_with(mend), "{missing}");
+    assert_eq!(found(&index, &["members:hall", "normal:+z"]).len(), 1);
+    assert!(!refused("hall/wall").contains("by name"));
 }

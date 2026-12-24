@@ -114,7 +114,7 @@ A selection is one or more terms, each one shell word. A descriptor names object
 
 Globs take `*` (any run) and `?` (one character), case-sensitive, against the whole value. A descriptor takes no glob: `label:hall_1` names one exact label, and `'key:label=hall_*'` selects every label that starts `hall_`. A term's value may not be empty: `label:`, `name:`, `region:`, `in:` and the rest alone are malformed, exit 2. Faces are selected only by a face descriptor, `kind:face` or `normal:`.
 
-**Groups and what they hold.** `group:booth` is the booth group, to clone, move or remove whole. `members:booth` is what stands in it. So `group:booth class:light` matches nothing, since a group is no light, and the message names `members:booth`; for `'group#212' class:light` it names `'group#212/class:light'`. Alone, `in:` and `bounds:` match no group or layer, so `remove in:hall` takes the members in the hall, never a group that reaches outside it. Beside `group:`, `layer:`, `link:`, `kind:group` or `kind:layer` they match one that holds a matching object: `group:booth in:arrival_hall` is every booth with something in the hall, one that reaches outside it included.
+**Groups and what they hold.** `group:booth` is the booth group, to clone, move or remove whole. `members:booth` is what stands in it, so `members:booth normal:+z` is every top face there. `/` follows a descriptor only, as in `'group#212/normal:+z'`. So `group:booth class:light` matches nothing, since a group is no light, and the message names `members:booth`; for `'group#212' class:light` it names `'group#212/class:light'`. Alone, `in:` and `bounds:` match no group or layer, so `remove in:hall` takes the members in the hall, never a group that reaches outside it. Beside `group:`, `layer:`, `link:`, `kind:group` or `kind:layer` they match one that holds a matching object: `group:booth in:arrival_hall` is every booth with something in the hall, one that reaches outside it included.
 
 **Faces by direction.** A face selection by region or bounds takes every side of each brush in it. `normal:` keeps one: `in:arrival_hall normal:+z` is the top of each brush in the hall, and no side. Use it to `push` or `retexture` floors, or with `-z` ceilings, alone.
 
@@ -616,7 +616,7 @@ Mend each error. Weigh each warning against the task: a warning can be meant, an
 | `dropped-container` | warning | TrenchBroom drops a group or layer. |
 | `leaks-untested` | warning | Nothing in the map could be tested for leaks. |
 | `unread-definitions` | warning | An FGD the project lists does not read. |
-| `compiler-warning` | warning | A warning of the compiler's, in its words, once with a count. |
+| `compiler-warning` | warning | A warning of the compiler's, in its words, once with a count. A notice that a key you left out takes its default is not repeated: a `light` without `_color` is white. |
 
 **What it does not test.** Errors in lighting, the texture bake and scripts show only in a full `prl-build`. `check` does not look up an archetype, weapon or model a script or catalog defines. It tests for leaks from the entities the map holds, so test a room with no entity in it with `leaks --from`. A `light_sun`, an `ai_attack_pool` or a `kinematic_waypoint` past the walls is no error here: the first two work from anywhere, and a door may slide out of sight. `leaks` still lists them.
 

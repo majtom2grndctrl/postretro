@@ -7,7 +7,7 @@ use super::Kind;
 use super::bound::{self, Fault};
 use super::glob::Glob;
 use crate::map::index::Index;
-use crate::map::index::descriptor::{self, Address, GroupPath, Malformed};
+use crate::map::index::descriptor::{self, Address, GroupPath, Malformed, shell_word};
 use crate::map::index::number;
 use crate::map::view::{Bounds, ObjectId};
 
@@ -195,5 +195,25 @@ pub(super) fn read(word: &str, printed: Printed<'_>) -> Result<Term, Malformed> 
             .map(Term::Bounds)
             .ok_or_else(malformed);
     }
-    descriptor::parse_leaf(word).map(Term::Descriptor)
+    descriptor::parse_leaf(word)
+        .map(Term::Descriptor)
+        .map_err(|Malformed(fault)| match inside_by_name(word) {
+            Some(terms) => Malformed(format!("{fault}; {terms}")),
+            None => Malformed(fault),
+        })
+}
+
+/// What to type for a `word` that scopes by a group's name, as only a
+/// group's descriptor does: `hall/normal:+z`.
+pub(super) fn inside_by_name(word: &str) -> Option<String> {
+    let (name, rest) = word.split_once('/')?;
+    let is_scoped = descriptor::is_step(name) && read(rest, &|_| None).is_ok();
+    is_scoped.then(|| {
+        let members = format!("members:{name}");
+        format!(
+            "`/` looks inside a group's descriptor, so by name select {} {}",
+            shell_word(&members),
+            shell_word(rest)
+        )
+    })
 }

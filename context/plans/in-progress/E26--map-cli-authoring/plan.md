@@ -163,7 +163,7 @@ Rows number the brief's bullets in order under each heading. Proof names are pla
 | Manual 1 — `new`, container verbs, `clone --linked`, New Map | owner, TrenchBroom 2026.2 | manual; the placed instances at phase 4 |  |
 | Manual 2 — protected `light` across linked copies | owner, before phase 4 | manual |  |
 | Manual 3 — prefab edited in TrenchBroom | — | phase 4 |  |
-| Manual 4 — a fresh agent repeats the trial | fresh agent, after phase 3 | manual |  |
+| Manual 4 — a fresh agent repeats the trial | fresh agent, after phase 3 | manual | pass: no hand-written map text, `check` clean, 7 writes against about 95 (`research.md` §Second trial). The owner reads what it shows about prefabs |
 | Manual 5 — a fresh agent makes prefabs | — | phase 4 |  |
 
 ## Tasks

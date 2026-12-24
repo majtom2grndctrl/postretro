@@ -125,7 +125,12 @@ fn a_stairway_down_under_a_falling_ceiling_does_not_stop_the_carry() {
 
 /// A body on a climbing or falling flight of `steps`, asked to carry to the
 /// tread a metre ahead, from each of ten places along the flight.
-fn places_carried_along(rise: f32, tread: f32, climbing: bool, headroom: Option<f32>) -> usize {
+fn places_carried_along(
+    (body, step_height): (CollisionCapsule, f32),
+    (rise, tread): (f32, f32),
+    climbing: bool,
+    headroom: Option<f32>,
+) -> usize {
     const TREADS: i32 = 24;
     let slope = if climbing { rise } else { -rise };
     let top = |step: i32| step as f32 * slope;
@@ -151,20 +156,22 @@ fn places_carried_along(rise: f32, tread: f32, climbing: bool, headroom: Option<
             // At rest: as low as the treads under the whole capsule let it.
             let high = Vec3::new(x, ground_at(x) + 1.4, 0.0);
             let fall = combined
-                .cast_capsule(high, &BODY.parry(), Vec3::NEG_Y, 4.0)
+                .cast_capsule(high, &body.parry(), Vec3::NEG_Y, 4.0)
                 .expect("a tread is below")
                 .time_of_impact;
             let standing = high - Vec3::Y * fall;
-            [1.0, 0.75, 1.25].into_iter().any(|ahead| {
+            [1.0, 0.75, 1.25, 0.5].into_iter().any(|ahead| {
                 let spot = Vec3::new(x + ahead, ground_at(x + ahead), 0.0);
-                spot.y < standing.y && player_carries(&world, standing, spot)
+                spot.y < standing.y
+                    && combined.body_carries_to(standing, body, step_height, spot, Vec3::Y)
             })
         })
         .count()
 }
 
 // Regression: the next tread's edge under the capsule counted as ground hiding
-// the floor, and an edge met first on the way down stopped the descent.
+// the floor, and an edge met first on the way down stopped the descent. A body
+// resting on that edge, wide or on steep stairs, was not raised over the next.
 #[test]
 fn a_flight_of_stairs_carries_from_every_place_on_a_tread() {
     for (rise, tread) in [(0.203, 0.305), (0.254, 0.305), (0.305, 0.305)] {
@@ -174,9 +181,26 @@ fn a_flight_of_stairs_carries_from_every_place_on_a_tread() {
             (false, Some(2.8), "down under a stepped ceiling"),
         ] {
             assert_eq!(
-                places_carried_along(rise, tread, climbing, headroom),
+                places_carried_along((BODY, STEP), (rise, tread), climbing, headroom),
                 10,
                 "{rise} by {tread} m stairs, {what}"
+            );
+        }
+    }
+    let wide = |radius: f32| (CollisionCapsule::new(radius, 0.9 - radius), radius);
+    for (body, flight) in [
+        ((BODY, STEP), (0.203, 0.152)),
+        ((BODY, STEP), (0.254, 0.152)),
+        (wide(0.3), (0.203, 0.203)),
+        (wide(0.3), (0.203, 0.254)),
+        (wide(0.35), (0.203, 0.305)),
+        (wide(0.35), (0.254, 0.305)),
+    ] {
+        for climbing in [true, false] {
+            assert_eq!(
+                places_carried_along(body, flight, climbing, None),
+                10,
+                "{body:?} on {flight:?} m stairs, climbing: {climbing}"
             );
         }
     }
@@ -208,6 +232,56 @@ fn a_sloping_tunnel_the_body_fits_carries_down_it() {
             combined.body_carries_to(standing, BODY, STEP, floor, normal),
             "{degrees} degrees with {headroom} m over the crown"
         );
+    }
+}
+
+/// Ground up to a line across x = 0 at `degrees`, then `curb` straight up to
+/// level ground.
+fn ramp_to_a_curb(degrees: f32, curb: f32) -> CollisionWorld {
+    let foot = -9.0 * degrees.to_radians().tan();
+    let across = |x: f32, y: f32| [Vec3::new(x, y, -9.0), Vec3::new(x, y, 9.0)];
+    let points = [
+        across(-9.0, foot),
+        across(0.0, 0.0),
+        across(0.0, curb),
+        across(9.0, curb),
+    ]
+    .concat();
+    let strip = |near: u32| [[near, near + 1, near + 2], [near + 1, near + 3, near + 2]];
+    CollisionWorld::from_triangles_for_test(points, (0..3).flat_map(|i| strip(i * 2)).collect())
+}
+
+// Regression: a curb met while the ramp under the body still rose passed for the
+// top of a wall too high to step on.
+#[test]
+fn a_ramp_and_a_curb_at_its_top_do_not_stop_the_carry() {
+    for degrees in [15.0_f32, 30.0, 35.0, 40.0, 45.0] {
+        let slope = degrees.to_radians();
+        let standing_at = |x: f32| {
+            let rest = BODY.half_height + (BODY.radius + SKIN_DISTANCE) / slope.cos();
+            Vec3::new(x, x * slope.tan() + rest, 0.0)
+        };
+        for back in (0..36).map(|step| 0.25 + step as f32 * 0.01) {
+            let carries = |curb: f32, step_height: f32| {
+                CombinedCollisionWorld::static_only(
+                    &ramp_to_a_curb(degrees, curb),
+                    MovingBody::Player,
+                )
+                .body_carries_to(
+                    standing_at(-back),
+                    BODY,
+                    step_height,
+                    Vec3::new(0.3, curb, 0.0),
+                    Vec3::Y,
+                )
+            };
+            let what = format!("{degrees} degrees, {back} m before the top");
+            assert!(carries(0.406, STEP), "a 16 unit curb, {what}");
+            assert!(!carries(0.7, STEP), "a wall, {what}");
+            for step_height in [0.0, 0.03] {
+                assert!(carries(0.0, step_height), "step {step_height}, {what}");
+            }
+        }
     }
 }
 

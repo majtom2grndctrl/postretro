@@ -15,7 +15,7 @@ use crate::collision::moving::{
     CombinedCollisionWorld, MoverCollider, MoverPose, deepest_mover_penetration, point_inside_mover,
 };
 use crate::collision::{COS_WALKABLE, CollisionCapsule, MovingBody, SKIN_DISTANCE};
-use crate::movement::swept::floor_below;
+use crate::movement::swept::{FloorBelow, floor_below};
 use postretro_entities::KinematicMoverComponent;
 
 /// Candidates per ring. Sixteen leaves no gap wider than a capsule at the
@@ -51,7 +51,8 @@ const MAX_DECK_COURSE_SWEEPS: u32 = 8;
 /// way without meeting a blocker. Returns the point and the floor it stands on;
 /// a floor of `GroundRef::Mover(mover_id)` marks a spot on the mover's own top,
 /// which moves with the mover once it is let go. `None` when no such point
-/// exists, as in a pit the mover fills. Ring order is fixed, so two runs pick
+/// exists, as in a pit the mover fills. A blocking volume's top, with no route
+/// onward, serves only a body already on one that can reach no other floor. Ring order is fixed, so two runs pick
 /// the same point.
 pub fn find_mover_clear_point(
     registry: &EntityRegistry,
@@ -87,27 +88,28 @@ pub fn find_mover_clear_point(
     let spacing = capsule.radius.max(COURSE_SAMPLE_SPACING);
     let rings = (reach / spacing).floor() as u32;
     let mut deck_course_sweeps = 0;
+    let mut on_top = None;
     for ring in 1..=rings {
         let distance = spacing * ring as f32;
         for step in 0..RING_ANGLES {
             let angle = TAU * step as f32 / RING_ANGLES as f32;
             let offset = Vec3::new(angle.cos(), 0.0, angle.sin()) * distance;
-            let Some((point, floor)) = standing_point(
-                collision,
-                capsule,
-                position + offset,
-                step_height,
-                on_volume,
-            ) else {
+            let Some((point, floor)) =
+                standing_point(collision, capsule, position + offset, step_height)
+            else {
                 continue;
             };
+            if floor.on_volume && (!on_volume || on_top.is_some()) {
+                continue;
+            }
+            let ground = floor.ground;
             if !walk_is_clear(collision, collider, capsule, position, point, step_height) {
                 continue;
             }
             // The course test ignores carry: a spot on the mover's own top
             // reads clear of it while the mover carries the body back into its
             // pin. There the carry along the course decides instead.
-            let out_of_the_way = if floor == GroundRef::Mover(mover_id) {
+            let out_of_the_way = if ground == GroundRef::Mover(mover_id) {
                 if deck_course_sweeps == MAX_DECK_COURSE_SWEEPS {
                     continue;
                 }
@@ -122,12 +124,14 @@ pub fn find_mover_clear_point(
             } else {
                 !course.reaches(point, capsule)
             };
-            if out_of_the_way {
-                return Some((point, floor));
+            if out_of_the_way && floor.on_volume {
+                on_top = Some((point, ground));
+            } else if out_of_the_way {
+                return Some((point, ground));
             }
         }
     }
-    None
+    on_top
 }
 
 fn mover_by_id(
@@ -147,15 +151,13 @@ fn mover_by_id(
 
 /// The capsule pose resting on a walkable floor near `candidate`, clear of the
 /// walls that stop the body and of every mover as they stand now, and that
-/// floor. A blocking volume's top, where an enemy has no route onward, serves only
-/// a body already on one (`on_volume`).
+/// floor.
 fn standing_point(
     collision: &CombinedCollisionWorld<'_>,
     capsule: CollisionCapsule,
     candidate: Vec3,
     step_height: f32,
-    on_volume: bool,
-) -> Option<(Vec3, GroundRef)> {
+) -> Option<(Vec3, FloorBelow)> {
     let lifted = candidate + Vec3::Y * step_height;
     let floor = floor_below(
         collision,
@@ -169,8 +171,7 @@ fn standing_point(
     let clear = !collision.walls().overlaps(point, capsule)
         && deepest_mover_penetration(collision.movers, collision.poses, point, &parry).is_none()
         && !point_inside_mover(collision.movers, collision.poses, point);
-    (clear && (on_volume || !floor.on_volume) && !matches!(floor.ground, GroundRef::Airborne))
-        .then_some((point, floor.ground))
+    (clear && !matches!(floor.ground, GroundRef::Airborne)).then_some((point, floor))
 }
 
 /// Whether the body can walk straight to `point`: no wall in the way, at floor

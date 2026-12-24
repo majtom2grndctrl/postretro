@@ -18,6 +18,9 @@ const STRIDE_SHARE: f32 = 0.25;
 /// walking down in smaller ones keeps clear of.
 const STRIDE_HALVINGS: u32 = 3;
 
+/// Rise over run of a slope steeper than any walkable one ([`COS_WALKABLE`]).
+const STEEPEST: f32 = 1.2;
+
 /// A body's capsule, cut short at the feet by what it is raised, on its way to a
 /// spot.
 struct Carried<'a> {
@@ -26,6 +29,8 @@ struct Carried<'a> {
     at: Vec3,
     /// Gap kept between the ground and the bottom of `shape`.
     clearance: f32,
+    /// Where the bottom of the body would rest on the ground it is over.
+    ground: f32,
     /// How far down to look for ground to come down to: a step under the spot's.
     lowest: f32,
 }
@@ -63,6 +68,7 @@ impl CombinedCollisionWorld<'_> {
             shape: CollisionCapsule::new(capsule.radius, half_height).parry(),
             at: carrier + Vec3::Y * cut,
             clearance,
+            ground: carrier.y - capsule.half_height - capsule.radius - SKIN_DISTANCE - above_ground,
             lowest: floor.y - clearance,
         };
         let short = raise - 2.0 * cut;
@@ -110,27 +116,50 @@ impl Carried<'_> {
             }
         }
         self.at += forward * length;
+        self.follow_ground(length);
+        true
+    }
+
+    /// Take in the ground under the body after a stride of `length`, and rise to
+    /// the clearance over it.
+    fn follow_ground(&mut self, length: f32) {
+        // Under the centre first: an edge met by the round foot hides it from the
+        // shape's own look down.
+        let foot = self.shape.radius + SKIN_DISTANCE;
+        let reach = self.at.y - self.ground + foot;
+        if let Some(hit) = self.world.cast_ray(self.at, Vec3::NEG_Y, reach)
+            && hit.normal.y >= COS_WALKABLE
+        {
+            let rest = self.at.y - hit.time_of_impact + foot * (1.0 / hit.normal.y - 1.0);
+            self.ground = self.ground.max(rest);
+        }
         if let Some(hit) = self.look_down(self.clearance)
             && hit.classification == ContactClassification::Floor
-            && !self.is_edge_in_the_way(&hit)
         {
-            self.rise(self.clearance - hit.time_of_impact);
+            // Ground rises like a slope or by a step. What stands higher is the
+            // top edge of a wall under the round foot.
+            let rest = self.bottom() - hit.time_of_impact;
+            let contact = rest + foot * (1.0 - hit.normal.y);
+            if contact <= self.ground + self.clearance || rest <= self.ground + length * STEEPEST {
+                self.ground = self.ground.max(rest);
+            }
         }
-        true
+        self.rise(self.ground + self.clearance - self.bottom());
     }
 
     /// Come down to the clearance over whatever is below, a stair's edge too.
     fn descend(&mut self) {
-        if let Some(hit) = self.look_down(self.at.y - self.lowest) {
-            self.at.y -= (hit.time_of_impact - self.clearance).max(0.0);
+        if let Some(hit) = self.look_down(self.at.y - self.lowest)
+            && hit.time_of_impact > self.clearance
+        {
+            self.at.y -= hit.time_of_impact - self.clearance;
+            self.ground = self.bottom() - self.clearance;
         }
     }
 
-    /// Whether what `hit` found below is an edge standing higher than the bottom
-    /// of the shape, beside its round foot: a wall just too high to step over,
-    /// whose top would else pass for ground to rise from.
-    fn is_edge_in_the_way(&self, hit: &CombinedCastHit) -> bool {
-        (self.shape.radius + SKIN_DISTANCE) * (1.0 - hit.normal.y) > hit.time_of_impact
+    /// Lowest point of the shape, a skin width out.
+    fn bottom(&self) -> f32 {
+        self.at.y - self.shape.half_height() - self.shape.radius - SKIN_DISTANCE
     }
 
     fn is_stopped(&self, forward: Vec3, length: f32) -> bool {

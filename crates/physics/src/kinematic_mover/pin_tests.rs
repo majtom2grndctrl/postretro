@@ -2697,6 +2697,18 @@ fn a_volumes_own_top_is_a_clear_point_only_for_a_body_on_one() {
         point.is_some_and(|point| point.z > 1.5),
         "aside on the volume it stands on: {point:?}"
     );
+
+    // Drawn floor past the volume's edge, further off, wins over its top.
+    let (mut rig, _, rider) = arch_platform_rig(true);
+    let bare = std::mem::replace(&mut rig.world, CollisionWorld::new());
+    rig.world = bare.with_blocking_volumes_for_test(&[volume_box(
+        BlockedBodies::NPCS,
+        Vec3::new(-5.0, 0.0, 1.2),
+        Vec3::new(2.8, 0.2, 3.6),
+    )]);
+    let up = rig.position(rider).with_z(1.8) + Vec3::Y * 0.2;
+    let (point, _) = clear_point_from(&rig, rider, up).expect("the ledge past the volume");
+    assert!(point.z > 3.6, "off the volume, at {point:?}");
 }
 
 // A spot on the pinning mover's own top is a way out when the carry from it

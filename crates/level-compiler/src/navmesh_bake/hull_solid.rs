@@ -259,9 +259,9 @@ impl HullSolid<'_> {
     /// took the floor such a ring needs. Two things look alike and are cut, to
     /// keep the agent radius off them. Past a thin wall's free end the ring is
     /// there but crossed. Past a thin stub's foot the floor was never there, or
-    /// went under another hull. A wall under about a column thick, or a sharp
-    /// jamb, can look the same when turned off the grid, and a doorway in it may
-    /// lose a column.
+    /// went under another hull. The grid is coarser than the difference. A wall
+    /// that is turned off the grid, and thin, sharp or built in layers, can lose a
+    /// doorway a column. A stub leaning into the wall behind it can go uncut.
     fn is_corner(
         &self,
         cells: &[Vec<Footing>],

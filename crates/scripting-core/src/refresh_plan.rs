@@ -4,6 +4,8 @@
 mod combat;
 mod equipment;
 mod movement;
+#[cfg(test)]
+mod movement_capsule_tests;
 mod presentation;
 
 use combat::*;
@@ -240,9 +242,20 @@ pub fn apply_descriptor_refresh_plan(
                     summary.dropped_missing_targets += 1;
                     continue;
                 }
+                let rise = registry
+                    .get_component::<PlayerMovementComponent>(*entity)
+                    .map_or(0.0, |live| feet_kept_rise(live, component));
                 registry
                     .set_component_value(*entity, component.clone())
                     .map_err(DescriptorRefreshApplyError::Registry)?;
+                if rise != 0.0
+                    && let Ok(mut transform) = registry.get_component::<Transform>(*entity).copied()
+                {
+                    transform.position.y += rise;
+                    registry
+                        .set_component(*entity, transform)
+                        .map_err(DescriptorRefreshApplyError::Registry)?;
+                }
                 if component.kind() == ComponentKind::PlayerMovement {
                     summary.changed_movement_entities.push(*entity);
                 }
@@ -670,7 +683,7 @@ mod tests {
         movement_descriptor_with_capsule(name, jumps, 0.35, 0.9, 1.1)
     }
 
-    fn movement_descriptor_with_capsule(
+    pub(super) fn movement_descriptor_with_capsule(
         name: &str,
         jumps: u32,
         radius: f32,
@@ -761,7 +774,10 @@ mod tests {
         descriptor
     }
 
-    fn provenance(name: &str, owned: &[DescriptorComponentKind]) -> DescriptorProvenance {
+    pub(super) fn provenance(
+        name: &str,
+        owned: &[DescriptorComponentKind],
+    ) -> DescriptorProvenance {
         DescriptorProvenance {
             canonical_name: name.to_string(),
             owned_components: owned.iter().copied().collect(),
@@ -1170,9 +1186,6 @@ mod tests {
         assert_eq!(component.falloff_range, 8.0);
     }
 
-    /// A transform whose Y places the capsule center high enough that the
-    /// canonical `movement_descriptor` capsule (half_height 0.9 + radius 0.35 =
-    /// 1.25) keeps the pawn's feet above the world-origin floor plane (y=0).
     fn standing_pawn_transform() -> Transform {
         Transform {
             position: Vec3::new(0.0, 2.0, 0.0),
@@ -1673,42 +1686,6 @@ mod tests {
             component.dash.as_ref().unwrap().boost_speed,
             NumberOrIr::Ir(_)
         ));
-    }
-
-    #[test]
-    fn movement_refresh_keeps_old_when_capsule_embeds_pawn_in_floor() {
-        // Pawn is standing with its capsule center at y=1.0 — feet at the floor
-        // for the old capsule (half_height 0.9 + radius 0.35 = 1.25 would already
-        // be too tall, so the old capsule is sized to fit). The refreshed capsule
-        // grows tall enough that its lower extent drops below the world-origin
-        // floor plane at the pawn's current position, which must be rejected.
-        let old = vec![movement_descriptor_with_capsule("player", 0, 0.3, 0.5, 0.4)];
-        let new = vec![movement_descriptor_with_capsule("player", 0, 0.5, 1.5, 0.4)];
-        let mut registry = EntityRegistry::new();
-        let id = registry.spawn(Transform {
-            position: Vec3::new(0.0, 1.0, 0.0),
-            ..Transform::default()
-        });
-        let live = PlayerMovementComponent::from_descriptor(old[0].movement.as_ref().unwrap());
-        registry.set_component(id, live).unwrap();
-        registry
-            .set_component(
-                id,
-                provenance("player", &[DescriptorComponentKind::Movement]),
-            )
-            .unwrap();
-
-        let plan = plan_descriptor_refresh(&old, &new, &registry);
-
-        assert_eq!(plan.actions.len(), 1);
-        let DescriptorRefreshAction::KeepOld { reason, .. } = &plan.actions[0] else {
-            panic!("expected keep-old action, got {:?}", plan.actions[0]);
-        };
-        assert!(
-            reason.contains("embed the pawn in the ground"),
-            "unexpected keep-old reason: {reason}"
-        );
-        assert_eq!(plan.diagnostics.len(), 1);
     }
 
     #[test]

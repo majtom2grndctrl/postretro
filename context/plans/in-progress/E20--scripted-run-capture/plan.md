@@ -129,8 +129,8 @@ Rows are numbered in the brief's order. **G** needs an adapter. A renamed test u
 | 49 | Mirror light count equals the main view's | G renderer test, promotion frame included | green |
 | 50 | Capture rows fail with no adapter when required | shared helper; the gate pass sets `POSTRETRO_REQUIRE_GPU` | green |
 | 51 | Bundle runs a capture runspec outside the repository | G `xtask sdk-check` capture step, release-engine refusal included | green |
-| 52 | Captures beside windowed screenshots | owner, in-engine; captures taken | manual, open |
-| 53 | Bone-socket attachment capture on the PR | owner reads it; the executor takes it: `anim-demo` at ticks 30, 60 and 90 | manual, taken; the owner's read is open |
+| 52 | Captures beside windowed screenshots | owner, in-engine; captures in `captures/play-comparison.jpg` | manual, open |
+| 53 | Bone-socket attachment capture on the PR | owner reads it; the executor takes it: `anim-demo` at ticks 30, 60 and 90, tick 60 in `captures/bone-socket-attachment.jpg` | manual, taken; the owner's read is open |
 
 ## Tasks
 Task 1 is the brief's named first slice. Its three commits follow the brief's Path; nothing is added.

@@ -58,6 +58,12 @@ someone holding the previous version's bundle takes.
    draws. List its `texture` in `uiImages`, or the panel gets a magenta rim, and
    replace any negative `slice` value, which is now refused. Remove a `border`
    you do not want drawn. See "Framed panels" in `docs/scripting-reference.md`.
+10. **Write `members:` where a `postretro map` script selects a group's
+    contents.** `group:`, `layer:` and `link:` now select the groups and layers
+    themselves, so `remove group:booth` takes the group whole. Use
+    `members:booth` for what it holds. Several descriptors in one command now
+    select all they name, where they matched nothing before. See "Selecting"
+    in `docs/map-agent-guide.md`.
 
 ### Added
 
@@ -136,6 +142,18 @@ someone holding the previous version's bundle takes.
   Duplicate gives, so a copy of a linked instance stays linked. A copy that
   exactly duplicates another object, or that copies a locked region, refuses.
   See "Turning, mirroring and cloning" in `docs/map-agent-guide.md`.
+- `postretro map` starts a level and organizes it. `new` writes an empty map
+  for your project's TrenchBroom game, in the Valve format unless you ask for
+  Standard. `group` and `layer` make groups and layers, `put` moves objects
+  between them, and `ungroup` dissolves a group, each as TrenchBroom writes it.
+  `clone --linked` makes copies of a group that follow it, and `unlink` lets
+  one copy differ. An edit reports each light that starts or stops riding a
+  mover because of its group. New selection terms: `members:` for what a group
+  or layer holds, and `normal:` for faces on one axis. Options also read as
+  `--name=value`. See "Starting a map" and "Groups and layers" in
+  `docs/map-agent-guide.md`.
+- TrenchBroom offers the Valve map format first for a new map. Run
+  `postretro trenchbroom install` again to get it.
 - `--lightmap-first-generation <lightmap>,<mask>` starts each streamed
   level's lightmap and mask pools at those layer counts, so a camera-route run
   shows what a pool's growth, and the compactions after it, cost. A player

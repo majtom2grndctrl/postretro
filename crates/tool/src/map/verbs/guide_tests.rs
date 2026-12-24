@@ -272,8 +272,9 @@ fn words(line: &str) -> Vec<String> {
     words
 }
 
-/// Each `postretro map` command in the guide that states its exit status,
-/// as its words after `map` and that status.
+/// Each `postretro map` command in the guide, as its words after `map` and
+/// the exit status it states, 0 where it states none. A line that holds a
+/// placeholder, such as `<map>`, is a usage line and runs nothing.
 fn guide_commands(guide: &str) -> Vec<(String, Vec<String>, i32)> {
     let mut commands = Vec::new();
     let mut in_code = false;
@@ -282,10 +283,11 @@ fn guide_commands(guide: &str) -> Vec<(String, Vec<String>, i32)> {
             in_code = !in_code;
             continue;
         }
-        let Some((command, status)) = line.rsplit_once("# exit ") else {
-            continue;
-        };
+        let (command, status) = line.rsplit_once("# exit ").unwrap_or((line, "0"));
         if !in_code || !command.trim_start().starts_with("postretro map ") {
+            continue;
+        }
+        if command.contains(" <") {
             continue;
         }
         let status: i32 = status.trim().parse().expect("an exit status");
@@ -293,6 +295,18 @@ fn guide_commands(guide: &str) -> Vec<(String, Vec<String>, i32)> {
         commands.push((line.to_string(), words[2..].to_vec(), status));
     }
     commands
+}
+
+#[test]
+fn a_guide_command_with_no_status_exits_0_and_a_usage_line_runs_nothing() {
+    let guide = "```sh\npostretro map ls a.map\npostretro map ls b.map # exit 1\n\
+                 postretro map ls <map> -o <image>\n```\npostretro map ls c.map\n";
+    let commands: Vec<(Vec<String>, i32)> = guide_commands(guide)
+        .into_iter()
+        .map(|(_, words, status)| (words, status))
+        .collect();
+    let ls = |map: &str| vec!["ls".to_string(), map.to_string()];
+    assert_eq!(commands, [(ls("a.map"), 0), (ls("b.map"), 1)]);
 }
 
 /// The guide's paths, resolved in `project`; `-o` writes into `out`.

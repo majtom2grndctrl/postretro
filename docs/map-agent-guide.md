@@ -2,7 +2,7 @@
 
 This guide is for agents and scripts that read and edit TrenchBroom `.map` files. `postretro map --agent-guide` prints it.
 
-The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). The read verbs write no map: `render` writes only the image you name with `-o`, and `leaks --pointfile` only the map's `.pts` file. The edit verbs (`set`, `unset`, `add`, `remove`, `move`, `rotate`, `mirror`, `clone`, the container verbs `group`, `layer`, `put`, `ungroup`, `unlink`, the brush verbs `brush`, `push`, `clip`, `carve`, `intersect`, and the face verbs `retexture`, `face set`, `face align`, `face copy`) change one map in place; `rename-texture` renames a texture across many maps. See [Editing](#editing), [Turning, mirroring and cloning](#turning-mirroring-and-cloning), [Groups and layers](#groups-and-layers), [Building and reshaping brushes](#building-and-reshaping-brushes) and [Retexturing and aligning faces](#retexturing-and-aligning-faces).
+The commands write `postretro`. In an SDK bundle the tool is `bin/postretro` (`bin\postretro.exe` on Windows). The read verbs write no map: `render` writes only the image you name with `-o`, and `leaks --pointfile` only the map's `.pts` file. The edit verbs (`set`, `unset`, `add`, `remove`, `move`, `rotate`, `mirror`, `clone`, the container verbs `group`, `layer`, `put`, `ungroup`, `unlink`, the brush verbs `brush`, `push`, `clip`, `carve`, `intersect`, and the face verbs `retexture`, `face set`, `face align`, `face copy`) change one map in place; `rename-texture` renames a texture across many maps, and `new` writes an empty map. See [Starting a map](#starting-a-map), [Editing](#editing), [Turning, mirroring and cloning](#turning-mirroring-and-cloning), [Groups and layers](#groups-and-layers), [Building and reshaping brushes](#building-and-reshaping-brushes) and [Retexturing and aligning faces](#retexturing-and-aligning-faces).
 
 No command needs a project. Every edit verb reads the project's `postretro.toml` when one lies above the map, for the alignment a new face takes, and refuses when that file does not read; see [New-face alignment](#new-face-alignment). The read verbs do not read it, except `refs`, which searches the project's scripts and refuses a `postretro.toml` that does not read.
 
@@ -202,6 +202,25 @@ postretro map get maps/e1m1.map label:east_door_lamp _color              # exit 
 
 Look at `hall.png`: the whole hall, its lights numbered. The render's `objects` list gives each number's descriptor, which `show` and `get` take back, so "3 is the lamp by the east door" becomes a descriptor to query.
 
+## Starting a map
+
+`new` writes an empty map for your project's TrenchBroom game. The commands below make a sealed room with a spawn, a light and a pillar, then build on the map with the edit verbs the next sections cover, in order.
+
+```sh
+postretro map new maps/foundry.map                                                              # exit 0
+postretro map brush room maps/foundry.map 0,0,0..512,512,192 --wall 16 --texture concrete/wall_03   # exit 0
+postretro map add maps/foundry.map player_spawn --origin 64,64,32                               # exit 0
+postretro map add maps/foundry.map light --origin 256,256,144 light=300 _falloff_range=512      # exit 0
+postretro map new maps/foundry.map                                                              # exit 1
+postretro map leaks maps/foundry.map                                                            # exit 0
+```
+
+**The format.** A new map is in the Valve format, which keeps a texture in place on sloped and turned faces. `--format standard` writes the other one. The first `brush` in a map with no faces follows the map's format; later ones follow most of its faces.
+
+**What refuses.** `new` never replaces a file, so the second `new` above refuses. It makes no folder: a missing one exits 2.
+
+**Options.** Every verb reads an option as `--name value` or `--name=value`.
+
 ## Editing
 
 An edit verb changes one map in place. Untouched objects stay byte for byte. A changed object prints as TrenchBroom prints it. Face numbers and `_tb_transformation` values the edit changed print in TrenchBroom's form: the shortest digits that read back to the same number, in exponent form below 1e-4 or from 1e16 up (`1e-05`), so a number reprinted this way is not corruption. An entity's `// brush N` comments renumber, and so do `// entity N` comments when the file's were TrenchBroom's exact `0..n` sequence; a remove, an add or a clone shifts them. The file is replaced atomically, and a read-only file is refused.
@@ -240,7 +259,7 @@ postretro map remove maps/e1m1.map 'group#212/label:booth_fill' --resolve map_no
 | `ungroup <map> <terms…>` | Dissolves groups; what they held goes to the group or layer around them. |
 | `unlink <map> <terms…>` | Gives each selected copy of a linked group a link of its own. |
 
-[Turning, mirroring and cloning](#turning-mirroring-and-cloning) covers `rotate`, `mirror` and `clone`; [Groups and layers](#groups-and-layers) covers the last four.
+[Turning, mirroring and cloning](#turning-mirroring-and-cloning) covers `rotate`, `mirror`, `clone` and `unlink`; [Groups and layers](#groups-and-layers) covers `group`, `layer`, `put` and `ungroup`.
 
 Every edit verb takes `--dry-run`, which prints the report and writes nothing, and `--json`. `--resolve <note>` removes that `map_note` in the same write, for a note the edit answers. It removes the note once, even when the run also removes or changes it, and a note inside a linked instance goes from every instance. Anything but a `map_note` refuses. A `--resolve` or `--into` that names nothing, or several objects, refuses along with the run's other refusals. `add` puts the new entity in the default layer, or `--into` a group or layer, after its last child. `classname`, `origin` (use `move`), `locked` and `_tb_*` keys (use the container verbs) refuse in `set` and `unset`. Worldspawn, layers and faces refuse in `remove`, `move`, `rotate`, `mirror` and `clone`. A brush entity's last brush refuses in `remove`; `move` moves it. `region:<name>` in any of the five takes every entity of the region.
 
@@ -250,13 +269,15 @@ Every edit verb takes `--dry-run`, which prints the report and writes nothing, a
 
 **Texture lock.** `move`, `rotate`, `mirror` and `clone` carry each face's texture with it, as TrenchBroom does with texture lock on. A group takes its members at any depth, and its `_tb_transformation` composes the motion. Texture lock wraps a face's offsets by its texture's size, found as `diff` finds it (see [Texture sizes](#what-changed)). A texture not found, or whose PNG cannot be read, warns, naming it, and its offsets wrap by 1.
 
-**Linked groups.** An edit to an object inside a TrenchBroom linked group lands in every instance of its link, each in that instance's own frame: a move, turn or flip is carried into that frame, and so are the facing keys `angle`, `angles` and `mangle`. A key TrenchBroom protects in an instance (`_tb_protected_properties`) changes only in the copy you selected. Where a copy's value differed from the one you selected before the edit, the report notes it. A move, turn or flip gives each copy's faces the changed face carried into the copy's frame, and notes a copy whose alignment differed. Moving, turning, mirroring or removing the instance's own group changes that instance alone. A group whose link id no other group holds is an ordinary group. A link that holds another link, or whose instances are no longer copies of each other, refuses, naming `link:<id>`, and so does an edit that would leave its instances no longer copies.
+**Linked groups.** An edit to an object inside a TrenchBroom linked group lands in every instance of its link, each in that instance's own frame: a move, turn or flip is carried into that frame, and so are the facing keys `angle`, `angles` and `mangle`. A key TrenchBroom protects in an instance (`_tb_protected_properties`) changes only in the copy you selected. Where a copy's value differed from the one you selected before the edit, the report notes it. A move, turn or flip gives each copy's faces the changed face carried into the copy's frame, and notes a copy whose alignment differed. Moving, turning, mirroring or removing the instance's own group changes that instance alone. A group whose link id no other group holds is an ordinary group. A linked group inside a linked group follows it when every copy of the outer one holds it once. Any other link inside a link refuses, and so does one whose instances are no longer copies of each other; the message names what to `unlink` (see [Turning, mirroring and cloning](#turning-mirroring-and-cloning)).
 
 **Locked regions.** A `map_region` with `locked 1` is the author's alone. An edit that reaches an object inside it, or moves one into or out of it, refuses. `--force-lock` edits it anyway and flags each object; the region's own entity, brushes and name stay out of reach.
 
 **References.** A rename of a `name` or a `_tags` token that other keys in the map use refuses only when no entity is left carrying the old name or tag; while one is, the rename passes and the references are listed as left. Removing the last object that carries a name or tag that other keys use refuses, with or without `--with-refs`. `--with-refs` rewrites those keys on a rename. A use in a script is never rewritten: it warns with its file and line, as `door_east` in the rename above does.
 
 **Lights.** After the edit, every light the edit changed or added must still translate as the compiler reads it. A light that translated before and would not now refuses. One that failed before warns and is written.
+
+A dynamic light rides a moving door or lift: the one named `kinematic_mover` directly in its own group, or the one its `carrier` key names. So an edit can send a hall's lamps along with a door that joins the hall's group. A note then names the lights, what they rode before and ride now, and how to undo it: a group of its own for the mover and what should ride it.
 
 **Flags only the author asks for.** Pass `--force-lock` and `--undeclared` only when the author asks for them in this task, never on your own judgment. A refusal that names one of them is information to report, not an instruction to retry with it.
 
@@ -343,7 +364,7 @@ postretro map ungroup maps/e1m1.map group:door_lamps                            
 
 **What goes along.** One brush of a brush entity takes the whole entity, and the report says so. A group that `group` or `put` leaves with nothing in it is removed, as TrenchBroom removes it, and the report says that too. `ungroup` leaves the groups inside as groups, unless you select them as well.
 
-**Linked groups.** A whole linked copy goes into a group or layer and stays linked. An object inside a copy refuses, as the `put` above does, and so does an `--into` that is a copy or is inside one: the other copies would no longer match. `ungroup` dissolves the copy you name and leaves the others linked. A link inside that copy that reaches past it is cut, so that the copies left still take edits, and the report names each link cut.
+**Linked groups.** A whole linked copy goes into a group or layer and stays linked. An object inside a copy refuses, as the `put` above does, and so does an `--into` that is a copy or is inside one: the other copies would no longer match. The message names the copy to `unlink` first, if that one copy should differ. `ungroup` dissolves the copy you name and leaves the others linked. A link inside that copy that reaches past it is cut, so that the copies left still take edits, and the report names each link cut.
 
 **Locked regions.** `group`, `put` and `ungroup` refuse an object in a locked region without `--force-lock`. A locked region's own entities and brushes refuse either way.
 

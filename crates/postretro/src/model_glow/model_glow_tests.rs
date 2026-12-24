@@ -132,6 +132,41 @@ fn an_overheated_glow_starts_when_the_latch_sets_each_time() {
     near(held(&stage), 0.75 + DT as f32 / 2.0);
 }
 
+// An NPC's rig may give a weapon no holster, so putting it away unmounts it.
+#[test]
+fn an_npcs_overheated_glow_resumes_after_the_weapon_was_unmounted() {
+    use postretro_entities::{NpcEquipmentItems, NpcEquipmentSpawn};
+    let mut stage = Stage::unlimited(vec![heat_weapon("blaster", Some(ramp(2.0, Some(1))))]);
+    let npc = stage.spawn_mesh(MeshComponent::stateless(DARK_MODEL.to_owned()));
+    let items = NpcEquipmentItems {
+        carried_weapons: vec!["blaster".to_owned()],
+        ..Default::default()
+    };
+    let spawn = NpcEquipmentSpawn {
+        draw_seed: 0,
+        key: None,
+        spawner: None,
+    };
+    stage
+        .registry
+        .install_npc_equipment(npc, items, spawn)
+        .unwrap();
+    let blaster = stage.descriptor("blaster");
+    let hot = stage.ai.carry_weapon(npc, "blaster", &blaster);
+    hot.heat.as_mut().unwrap().overheated = true;
+    let mount = |stage: &mut Stage, attachments| {
+        stage.edit::<MeshComponent>(npc, |mesh| mesh.attachments = attachments);
+    };
+    mount(&mut stage, vec![mounted("hand", MODEL, "blaster")]);
+    stage.frame();
+    assert_eq!(stage.mount(npc, 0), 0.0, "the latch set on this frame");
+    mount(&mut stage, vec![]);
+    stage.frames(59);
+    mount(&mut stage, vec![mounted("hand", MODEL, "blaster")]);
+    stage.frame();
+    near(stage.mount(npc, 0), 0.5);
+}
+
 /// A body with a hand socket, and pawn descriptors that mount `MODEL` there for
 /// both weapons.
 fn mount_content(weapons: Vec<postretro_entities::EntityTypeDescriptor>) -> Stage {

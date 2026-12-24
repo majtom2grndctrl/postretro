@@ -3,10 +3,9 @@
 // per-value clamp (`value.rs`), limited as they pack into the resolve's effect
 // uniform. `keyed.rs` holds one clamp per draw-side source, and `settled.rs`
 // settles each of its frames. `model_glow_clamp.rs` keys one per glowing model
-// instance. `ghost_look.rs`
-// limits what each ghost draws over any background, tracked at edge points
-// (`ghost_trackers.rs`) on one flash window per ghost (`ghost_window.rs`), and
-// `ghost_look_clamp.rs` keys it per ghost.
+// instance. `ghost_look.rs` limits what each ghost draws over any background,
+// tracked at edge points (`ghost_trackers.rs`) on one flash window per ghost
+// (`ghost_window.rs`), and `ghost_look_clamp.rs` keys it per ghost.
 // See: context/lib/rendering_pipeline.md §7.8 (Photosensitivity limiter)
 
 mod ghost_look;

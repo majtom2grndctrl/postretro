@@ -97,10 +97,6 @@ fn joined(local: &WeaponDescriptor, row: &WieldableTuningPayload) -> WeaponCompo
 
 fn assert_glows(weapon: &WeaponComponent, expected: Option<f32>) {
     let glow = expected.map(steady);
-    assert_eq!(
-        weapon.glow.as_deref(),
-        glow.clone().map(WeaponGlowDescriptor::Plain).as_ref()
-    );
     assert_eq!(weapon.projectile, Some(projectile(glow.clone())));
     assert_eq!(weapon.attack_modes[0].projectile, Some(projectile(glow)));
 }
@@ -150,19 +146,17 @@ fn a_state_driven_glow_never_costs_a_client_the_hosts_row() {
         cool_delay_ms: 0.0,
         overheat_behavior: Default::default(),
     }));
-    let glow = WeaponGlowDescriptor::ByHeat {
+    local.glow = Some(WeaponGlowDescriptor::ByHeat {
         cold: level(0.1),
         hot: level(2.0),
         overheated: None,
-    };
-    local.glow = Some(glow.clone());
+    });
     let mut host = local.clone();
     host.resource = None;
     host.glow = None;
     host.range = 99.0;
     let weapon = joined(&local.validate().unwrap(), &row_from(&host));
     assert!(weapon.heat.is_none() && weapon.range == 99.0);
-    assert_eq!(weapon.glow.as_deref(), Some(&glow));
 }
 
 #[test]

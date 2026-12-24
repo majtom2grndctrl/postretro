@@ -350,7 +350,8 @@ fn a_model_that_loads_late_rises_at_the_rate_cap() {
 // Body and light show one strength, and neither may pass a strobe: a model far
 // past white hides one its light shows, and one that is dark or not loaded
 // shows nothing. The asks wander, so the two judges disagree in every way they
-// can: which caps the rate, which is out of budget, and which saturates.
+// can: which caps the rate, which is out of budget, and which saturates. A glow
+// that declares strengths past 1 is judged the same, against its brightest.
 #[test]
 fn a_followed_glow_is_limited_on_its_body_and_on_its_light() {
     let light = source(1.0);
@@ -361,7 +362,10 @@ fn a_followed_glow_is_limited_on_its_body_and_on_its_light() {
         seed ^= seed << 5;
         seed as f32 / u32::MAX as f32
     };
-    for material in [0.0, 0.3, 1.0, 17.0] {
+    for (material, brightest) in [0.0, 0.3, 1.0, 17.0]
+        .into_iter()
+        .flat_map(|material| [(material, 1.0), (material, 4.0)])
+    {
         for run in 0..200 {
             let hz = 3.0 + 9.0 * random();
             let (low, high) = (random() * 0.5, 0.5 + random() * 0.5);
@@ -375,16 +379,17 @@ fn a_followed_glow_is_limited_on_its_body_and_on_its_light() {
                     1 => low + (high - low) * square(hz, t),
                     2 => 0.5 + 0.5 * (t * hz * std::f32::consts::TAU).sin(),
                     _ => random(),
-                } * dim;
+                } * dim
+                    * brightest;
                 clamp.begin_frame(Some(&frame(DT, true)));
-                let glow = clamp.present_followed(NPC, source(material), white(asked), 1.0);
+                let glow = clamp.present_followed(NPC, source(material), white(asked), brightest);
                 clamp.end_frame();
                 clamp.finish_presentation(true);
-                raw.push(shown(1.0, asked));
+                raw.push(shown(1.0 / brightest, asked));
                 body.push(shown(material, glow.strength()));
-                lit.push(shown(1.0, glow.strength()));
+                lit.push(shown(1.0 / brightest, glow.strength()));
             }
-            let what = format!("material {material}, run {run}, {hz} Hz");
+            let what = format!("material {material}, up to {brightest}, run {run}, {hz} Hz");
             if run % 4 == 0 && dim == 1.0 && hz > 4.0 {
                 assert!(worst_transitions(&raw, DT) > 6, "{what}: it flashes");
             }
@@ -404,18 +409,18 @@ fn a_followed_glow_is_limited_on_its_body_and_on_its_light() {
 }
 
 // A light that is already lit does not dip when its model loads, and the strobe
-// it was limiting stays limited.
+// it was limiting stays limited, on the body that appears too.
 #[test]
 fn a_followed_glow_stays_limited_through_its_model_loading() {
     let on = frame(DT, true);
-    let run = |asked: &dyn Fn(f32) -> f32| -> Vec<f32> {
+    let run = |material: f32, loads: usize, asked: &dyn Fn(f32) -> f32| -> Vec<f32> {
         let mut clamp = ModelGlowClamp::default();
         (0..240)
             .map(|n| {
-                let model = if n < 90 {
+                let model = if n < loads {
                     EmissiveFlashSource::DARK
                 } else {
-                    source(17.0)
+                    source(material)
                 };
                 clamp.begin_frame(Some(&on));
                 let glow = clamp.present_followed(NPC, model, white(asked(n as f32 * DT)), 1.0);
@@ -425,9 +430,29 @@ fn a_followed_glow_stays_limited_through_its_model_loading() {
             })
             .collect()
     };
-    assert!(run(&|_| 0.8).iter().all(|&strength| strength == 0.8));
-    let strobed = run(&|t| square(6.0, t));
-    assert!(worst_transitions(&strobed, DT) <= 6, "{strobed:?}");
+    let steady = run(17.0, 90, &|_| 0.8);
+    assert!(steady.iter().all(|&strength| strength == 0.8));
+    for material in [0.3, 1.0, 17.0] {
+        // Every point of the strobe's cycle, budget spent or not.
+        for loads in (1..120).step_by(3) {
+            let light = run(material, loads, &|t| square(6.0, t));
+            let body: Vec<f32> = light
+                .iter()
+                .enumerate()
+                .map(|(n, &strength)| match n < loads {
+                    true => 0.0,
+                    false => shown(material, strength),
+                })
+                .collect();
+            for (name, series) in [("light", &light), ("body", &body)] {
+                let worst = worst_transitions(series, DT);
+                assert!(
+                    worst <= 6,
+                    "material {material}, loads {loads}: {name} {worst}"
+                );
+            }
+        }
+    }
 }
 
 // A pulse slow enough for the light passes on both exactly.

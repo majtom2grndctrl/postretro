@@ -393,8 +393,9 @@ fn materialize_net_local_wieldable_at_slot(
 }
 
 /// Compare only the host fields installed on this instance. Sound keys and
-/// glow remain local, placement belongs to the owner projection, and resource balances and
-/// activation/recovery state are live values rather than descriptor tuning.
+/// glow remain local, placement belongs to the owner projection, and resource
+/// balances and activation/recovery state are live values rather than
+/// descriptor tuning.
 fn net_wieldable_gameplay_matches(
     weapon: &WeaponComponent,
     tuning: &WieldableTuningPayload,
@@ -526,8 +527,9 @@ fn net_wieldable_gameplay_matches(
 
 /// The installed modes against the row's, number included, ignoring the
 /// local presentation each peer resolves itself: sound keys, and the
-/// projectile's `ghost` opt-in and glow. Mode damage types stay on the host. Compared in
-/// place against the row's descriptors: an unchanged resend allocates nothing.
+/// projectile's `ghost` opt-in and glow. Mode damage types stay on the host.
+/// Compared in place against the row's descriptors: an unchanged resend
+/// allocates nothing.
 fn attack_modes_match(
     weapon: &WeaponComponent,
     tuning: &WieldableTuningPayload,
@@ -692,11 +694,7 @@ fn apply_net_wieldable_tuning(
             return false;
         }
     };
-    // Restored past validation: a state-driven glow may name a resource only
-    // this client's own descriptor declares, and must not cost it the row.
-    let glow = weapon.glow.take();
     weapon.refresh_from_descriptor(&descriptor);
-    weapon.glow = glow;
     let _ = registry.set_component(weapon_id, weapon);
     true
 }

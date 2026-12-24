@@ -412,9 +412,9 @@ impl WieldableTuningPayload {
 /// positions. `movement.view_feel` and `movement.sounds` are always cleared
 /// because they are local presentation rather than predicted simulation tuning;
 /// this tuning payload omits sound keys, and the projectile `ghost` opt-in and
-/// glow ([`WieldableTuningPayload::strip_local_presentation`]). Observer cues carry
-/// frozen effective sound keys separately. `environment` is the host's level
-/// state the client predicts against ([`EnvironmentTuning`]).
+/// glow ([`WieldableTuningPayload::strip_local_presentation`]). Observer cues
+/// carry frozen effective sound keys separately. `environment` is the host's
+/// level state the client predicts against ([`EnvironmentTuning`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TuningPayload {
     epoch: u32,

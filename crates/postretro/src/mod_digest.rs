@@ -67,7 +67,8 @@ pub(crate) fn mod_compatibility_digest(
 ///
 /// Named skip: `glow` on a mesh, animation state, weapon and projectile body,
 /// and `light.followGlow`. A glow is local presentation the tuning payload
-/// never carries: each peer reads it from its own content, so peers whose glows differ stay admitted.
+/// never carries: each peer reads it from its own content, so peers whose glows
+/// differ stay admitted.
 pub(crate) fn mod_compatibility_digest_from_registry(registry: &DataRegistry) -> [u8; 32] {
     mod_compatibility_digest(
         &registry.factions,

@@ -2322,7 +2322,8 @@ glTF body, `{ kind: "model", model: "models/rocket.gltf" }`. Sprite paths
 are relative to the mod's `textures/` directory; model paths are relative to
 the mod content root. Both must be non-empty portable forward-slash paths with
 no parent traversal. Sprite bodies additionally accept `size`, `opacity`,
-`rotation`, and `tint`; all have sensible defaults.
+`rotation`, and `tint`; all have sensible defaults. A model body accepts a
+[`glow`](#model-glow).
 
 Sprite bodies also accept these presentation-only controls:
 
@@ -2346,6 +2347,7 @@ It is cosmetic, casts no entity shadows, and never changes collision or damage.
 | `intensity` | `number` | Finite brightness multiplier `>= 0`. |
 | `falloffRange` | `number` | Finite attenuation distance in metres, `> 0`. |
 | `falloffModel` | `FalloffKind` (optional) | Distance attenuation model (`"Linear"`, `"InverseDistance"`, `"InverseSquared"`); omit for the `"Linear"` default. |
+| `followGlow` | `boolean` (optional) | Scales `intensity` by the strength the body's `glow` shows. Defaults to `false`. Needs a `model` body that declares a `glow`. See [A projectile's light](#a-projectiles-light). |
 
 `visual.impactLight` is an optional stationary point light spawned on a real
 projectile contact. It fades locally and is cosmetic; a flight that simply

@@ -315,8 +315,9 @@ impl ModelGlow {
         self.clamp.present(instance, source, asked)
     }
 
-    /// Follow the overheat latch of every weapon a pawn carries, so one that
-    /// overheats and is put away resumes its glow where the latch has it.
+    /// Follow the overheat latch of every weapon a pawn or NPC carries, so one
+    /// that overheats and is put away, mounted or not, resumes its glow where
+    /// the latch has it.
     fn observe_carried_latches(&mut self, frame: &GlowFrame<'_>) {
         if self.weapons.is_empty() {
             return;
@@ -329,20 +330,31 @@ impl ModelGlow {
                 let Ok(component) = frame.registry.get_component::<WeaponComponent>(id) else {
                     continue;
                 };
-                let name = &component.descriptor_identity;
-                if let Some((weapon, glow)) = self.weapons.get(name)
-                    && matches!(
-                        *glow,
-                        WeaponGlowDescriptor::ByHeat {
-                            overheated: Some(_),
-                            ..
-                        }
-                    )
-                {
-                    let shown = latch_shown(&glow, frame.weapons.reading(pawn, name));
-                    self.clocks.since_latched((pawn, weapon), shown);
-                }
+                self.observe_latch(frame, pawn, &component.descriptor_identity);
             }
+        }
+        for (npc, _) in frame.registry.iter_with_kind(ComponentKind::Mesh) {
+            let Some(equipment) = frame.registry.npc_equipment(npc) else {
+                continue;
+            };
+            for name in &equipment.items().carried_weapons {
+                self.observe_latch(frame, npc, name);
+            }
+        }
+    }
+
+    fn observe_latch(&mut self, frame: &GlowFrame<'_>, holder: EntityId, name: &str) {
+        if let Some((weapon, glow)) = self.weapons.get(name)
+            && matches!(
+                *glow,
+                WeaponGlowDescriptor::ByHeat {
+                    overheated: Some(_),
+                    ..
+                }
+            )
+        {
+            let shown = latch_shown(&glow, frame.weapons.reading(holder, name));
+            self.clocks.since_latched((holder, weapon), shown);
         }
     }
 

@@ -97,12 +97,6 @@ pub struct WeaponComponent {
     /// Installed presentation data is shared by tick-time component clones.
     #[serde(default)]
     pub sounds: Option<std::sync::Arc<postretro_foundation::WeaponSounds>>,
-    /// What this weapon's glowing materials do, from this peer's own
-    /// descriptor: a host's tuning row never changes it, so on a client a
-    /// state-driven glow can outlive the resource it follows. Shared by
-    /// tick-time component clones; never persisted or replicated.
-    #[serde(skip)]
-    pub glow: Option<std::sync::Arc<postretro_foundation::WeaponGlowDescriptor>>,
     pub primary: std::sync::Arc<postretro_foundation::WeaponActivationDescriptor>,
     pub secondary: Option<std::sync::Arc<postretro_foundation::WeaponActivationDescriptor>>,
     /// An alt-fire selection route in place of `secondary`.
@@ -292,7 +286,6 @@ impl WeaponComponent {
             last_activation_tick: None,
             secondary_press_consumed: false,
             sounds: desc.sounds.clone().map(std::sync::Arc::new),
-            glow: desc.glow.clone().map(std::sync::Arc::new),
             primary: std::sync::Arc::new(desc.primary.clone()),
             secondary: desc.secondary.clone().map(std::sync::Arc::new),
             secondary_route: desc.secondary_route.clone(),
@@ -448,7 +441,6 @@ impl WeaponComponent {
         self.spread_vertical_bias = desc.spread_vertical_bias;
         self.range = desc.range;
         self.sounds = desc.sounds.clone().map(std::sync::Arc::new);
-        self.glow = desc.glow.clone().map(std::sync::Arc::new);
         self.primary = std::sync::Arc::new(desc.primary.clone());
         self.secondary = desc.secondary.clone().map(std::sync::Arc::new);
         self.secondary_route = desc.secondary_route.clone();

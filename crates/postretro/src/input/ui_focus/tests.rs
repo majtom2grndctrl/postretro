@@ -201,7 +201,7 @@ fn confirm_and_click_both_report_activation_on_the_same_focused_node() {
         InputMode::Focus,
         0.0,
     );
-    assert!(!confirm.activations.is_empty());
+    assert_eq!(confirm.activations, ["a"]);
     assert_eq!(confirm.focused.as_deref(), Some("a"));
 
     // Click path: a click on a's rect (pointer mode) focuses + activates it.
@@ -215,7 +215,7 @@ fn confirm_and_click_both_report_activation_on_the_same_focused_node() {
         InputMode::Pointer,
         0.0,
     );
-    assert!(!click.activations.is_empty(), "a click also activates");
+    assert_eq!(click.activations, ["a"], "a click also activates");
     assert_eq!(
         click.focused.as_deref(),
         confirm.focused.as_deref(),
@@ -571,7 +571,7 @@ fn confirm_and_cancel_without_repeat_on_hold_fire_exactly_once() {
         InputMode::Focus,
         0.0,
     );
-    assert!(!r.activations.is_empty(), "confirm fires");
+    assert_eq!(r.activations, ["a"], "confirm fires");
     // Holding past the delay must NOT repeat confirm (no clock armed by it).
     let r = fe.tick(
         Some("t"),
@@ -657,8 +657,9 @@ fn click_resolves_to_topmost_z() {
         0.0,
     );
     assert_eq!(r.focused.as_deref(), Some("over"), "click hits topmost z");
-    assert!(
-        !r.activations.is_empty(),
+    assert_eq!(
+        r.activations,
+        ["over"],
         "a click also activates the hit node"
     );
 }
@@ -806,7 +807,7 @@ fn flagged_button_held_confirm_repeats_at_declared_delay_and_interval() {
         InputMode::Focus,
         0.0,
     );
-    assert!(!r.activations.is_empty(), "initial confirm fires");
+    assert_eq!(r.activations, ["bksp"], "initial confirm fires");
     // Hold 0.2s — under the 0.3s initial delay: no repeat yet.
     let r = fe.tick(
         Some("t"),
@@ -831,8 +832,9 @@ fn flagged_button_held_confirm_repeats_at_declared_delay_and_interval() {
         InputMode::Focus,
         0.15,
     );
-    assert!(
-        !r.activations.is_empty(),
+    assert_eq!(
+        r.activations,
+        ["bksp"],
         "first repeat after the initial delay"
     );
     // Another 0.1s == one interval: second repeat fires.
@@ -845,10 +847,7 @@ fn flagged_button_held_confirm_repeats_at_declared_delay_and_interval() {
         InputMode::Focus,
         0.1,
     );
-    assert!(
-        !r.activations.is_empty(),
-        "second repeat after one interval"
-    );
+    assert_eq!(r.activations, ["bksp"], "second repeat after one interval");
 }
 
 #[test]
@@ -875,7 +874,7 @@ fn unflagged_button_held_confirm_fires_once() {
         InputMode::Focus,
         0.0,
     );
-    assert!(!r.activations.is_empty(), "confirm fires once on press");
+    assert_eq!(r.activations, ["bksp"], "confirm fires once on press");
     // Hold well past any plausible delay: no repeat (no clock armed).
     let r = fe.tick(
         Some("t"),
@@ -1054,8 +1053,9 @@ fn confirm_on_key_button_types_and_keeps_keyboard_open_then_done_commits() {
         InputMode::Focus,
         0.0,
     );
-    assert!(
-        !r.activations.is_empty(),
+    assert_eq!(
+        r.activations,
+        ["key_a"],
         "the confirm activates the focused key"
     );
     assert_eq!(r.focused.as_deref(), Some("key_a"));
@@ -1080,7 +1080,7 @@ fn confirm_on_key_button_types_and_keeps_keyboard_open_then_done_commits() {
         InputMode::Focus,
         0.0,
     );
-    assert!(!r.activations.is_empty());
+    assert_eq!(r.activations, ["done"]);
     assert_eq!(r.focused.as_deref(), Some("done"));
     assert_eq!(
         focused_on_press(&list, r.focused.as_deref()),
@@ -1501,8 +1501,9 @@ fn click_falls_through_a_disabled_top_node_to_an_enabled_one_beneath() {
         Some("under"),
         "a disabled top node does not mask the enabled node beneath it"
     );
-    assert!(
-        !r.activations.is_empty(),
+    assert_eq!(
+        r.activations,
+        ["under"],
         "the fall-through enabled node activates"
     );
 }

@@ -260,8 +260,8 @@ impl App {
         };
 
         // Thread the currently-focused node's interaction (last frame's exported
-        // focus, the focus going into this frame) so `resolve_text_entry` can distinguish a confirm that lands on an
-        // on-screen keyboard key from a keyboardless hardware Enter. A confirm on a
+        // focus, the focus going into this frame) so `resolve_text_entry` can
+        // distinguish a confirm that lands on an on-screen keyboard key from a keyboardless hardware Enter. A confirm on a
         // focusable button must flow to the focus engine (Task 4 fires the key's
         // `on_press` — `kbAppend_*` to type, or `done`'s commit sentinel); only a
         // confirm NOT on a button commits here. Without this the confirm was consumed

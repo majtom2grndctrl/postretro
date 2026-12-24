@@ -122,7 +122,7 @@ UI input rides one queued seam (`input/ui_dispatch.rs`) with kinded intents (nav
 
 **Restore on return.** `restoreOnReturn` is a tree prop, on when absent; an explicit `false` opts the tree out. Focus memory is keyed by tree instance: a pop that reveals a tree restores its saved focus, while a fresh push — a previously visited tree included — lands on initial focus. A saved focus now gone or disabled lands on initial focus. An export produced by another tree (the on-screen keyboard's last frame after it pops) never sets or resets the revealed tree's focus.
 
-**Event order.** Nav and pointer events share one queue, and each acts on the focus the one before it left. An activation goes to the stop it landed on, whatever later events in the frame do to focus; one that changes the active tree drops the frame's later activations.
+**Event order.** Nav and pointer events share one queue, and each acts on the focus the one before it left. An activation goes to the stop it landed on, whatever later events in the frame do to focus; one that replaces the active tree, at once or through a queued command, drops the frame's later activations and its cancel.
 
 **Repeat.** A container that authors no `repeat` gets the engine default hold-to-repeat (400 ms delay, 100 ms interval); an authored cadence wins, and an authored zero delay never repeats. A repeat fires at most once per frame, so a long frame never skips stops. A held slider repeats at the same cadence and accelerates (×2 the step after 1 s of repeating, ×4 after 2 s), clamping at its bounds; its steps apply after the frame's other writes, so an external write to the slot is never lost.
 

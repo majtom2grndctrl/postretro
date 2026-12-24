@@ -56,15 +56,21 @@ impl App {
         );
         self.ui_focused_id = result.focused.clone();
         self.queue_slider_writes(std::mem::take(&mut result.slider_writes));
-        for id in &result.activations {
-            self.fire_focused_button_activation(Some(id));
-            // An activation that opened or closed a tree leaves the later ones
-            // aimed at a tree that is no longer on top.
-            let still_on_top = self
-                .session
-                .as_ref()
-                .is_some_and(|session| session.ui_focus_target(fallback_tree).0 == active_key);
+        for index in 0..result.activations.len() {
+            self.fire_focused_button_activation(Some(&result.activations[index]));
+            // Once an activation replaces the tree, or queues a command that will,
+            // the frame's later activations and its cancel aim at a tree the player
+            // has left.
+            let still_on_top = self.session.as_ref().is_some_and(|session| {
+                session.ui_focus_target(fallback_tree).0 == active_key
+                    && !session
+                        .scripting
+                        .script_ctx
+                        .system_commands
+                        .will_leave_active_tree()
+            });
             if !still_on_top {
+                result.cancelled = false;
                 break;
             }
         }
@@ -78,9 +84,11 @@ mod tests {
     use postretro_ui::modal_stack::ScopeTier;
     use postretro_ui::tree::UiTree;
 
-    #[test]
-    fn an_activation_that_closes_its_tree_ends_the_frames_activations() {
-        const DIALOG: &str = "leaveDialog";
+    const DIALOG: &str = "leaveDialog";
+
+    /// An app whose top tree is a dialog: a first button firing `on_press`, above
+    /// one that exits to the desktop.
+    fn dialog_app(on_press: &str) -> crate::App {
         let button = |id: &str, on_press: &str| serde_json::json!({"kind": "button", "id": id, "label": id, "onPress": on_press});
         let dialog: postretro_ui::descriptor::AnchoredTree =
             serde_json::from_value(serde_json::json!({
@@ -88,10 +96,7 @@ mod tests {
                 "root": {
                     "kind": "vstack", "gap": 8.0, "padding": 8.0, "align": "start",
                     "focus": {"policy": "linear"},
-                    "children": [
-                        button("stay", postretro_ui::actions::CLOSE_DIALOG_ACTION),
-                        button("leave", "ui.exitToDesktop"),
-                    ],
+                    "children": [button("first", on_press), button("leave", "ui.exitToDesktop")],
                 },
             }))
             .unwrap();
@@ -115,17 +120,85 @@ mod tests {
             .registry_mut()
             .register(DIALOG, dialog, ScopeTier::Mod, false);
         stack.push_named(DIALOG, None);
+        app
+    }
 
-        let press = |nav| UiIntent {
-            seq: 0,
-            payload: UiIntentPayload::Nav(nav),
-        };
-        let presses = [NavIntent::Confirm, NavIntent::Down, NavIntent::Confirm].map(press);
-        let result = app.run_ui_focus_step(&presses, false, "unused", 0.016);
+    fn step(app: &mut crate::App, navs: &[NavIntent]) -> crate::input::FocusTickResult {
+        let intents: Vec<UiIntent> = navs
+            .iter()
+            .map(|&nav| UiIntent {
+                seq: 0,
+                payload: UiIntentPayload::Nav(nav),
+            })
+            .collect();
+        app.run_ui_focus_step(&intents, false, "unused", 0.016)
+    }
 
-        assert_eq!(result.activations, ["stay", "leave"]);
+    const PRESS_BOTH_THEN_CANCEL: [NavIntent; 4] = [
+        NavIntent::Confirm,
+        NavIntent::Down,
+        NavIntent::Confirm,
+        NavIntent::Cancel,
+    ];
+
+    #[test]
+    fn an_activation_that_closes_its_tree_ends_the_frames_input() {
+        let mut app = dialog_app(postretro_ui::actions::CLOSE_DIALOG_ACTION);
+        let result = step(&mut app, &PRESS_BOTH_THEN_CANCEL);
+
+        assert_eq!(result.activations, ["first", "leave"]);
         let stack = &app.session.as_ref().unwrap().modal_stack;
-        assert_eq!(stack.active_name(), None, "stay closed the dialog");
+        assert_eq!(stack.active_name(), None, "the first button closed it");
         assert!(!app.pending_exit_to_desktop, "leave was no longer on top");
+        assert!(!result.cancelled, "the cancel would close the tree beneath");
+    }
+
+    // A reaction's menu change waits in the command queue, so the stack still shows
+    // the old tree when the next activation is up.
+    #[test]
+    fn an_activation_that_queues_a_menu_change_ends_the_frames_input() {
+        use postretro_entities::data_descriptors::{
+            NamedReaction, PrimitiveDescriptor, ReactionDescriptor,
+        };
+        for (primitive, args, leaves) in [
+            ("openMenu", serde_json::json!({"tree": "options"}), true),
+            ("closeDialog", serde_json::json!({}), true),
+            ("loadLevel", serde_json::json!({"map": "e1m1"}), true),
+            ("selectCharacter", serde_json::json!({"index": 0}), false),
+        ] {
+            let mut app = dialog_app("menu.first");
+            let session = app.session.as_mut().unwrap();
+            crate::scripting::reactions::system_commands::register_system_reaction_primitives(
+                &mut session.scripting.system_registry,
+            );
+            let reaction = NamedReaction {
+                name: "menu.first".into(),
+                descriptor: ReactionDescriptor::Primitive(PrimitiveDescriptor {
+                    primitive: primitive.into(),
+                    target: None,
+                    kind: None,
+                    tag: None,
+                    on_complete: None,
+                    args,
+                }),
+            };
+            let ctx = &session.scripting.script_ctx;
+            let mut registry = ctx.data_registry.borrow_mut();
+            registry.populate_level(vec![reaction], vec![], &[]);
+            drop(registry);
+
+            let result = step(&mut app, &PRESS_BOTH_THEN_CANCEL);
+
+            let queue = &app
+                .session
+                .as_ref()
+                .unwrap()
+                .scripting
+                .script_ctx
+                .system_commands;
+            assert!(!queue.is_empty(), "{primitive} queued");
+            assert_eq!(app.pending_exit_to_desktop, !leaves, "{primitive}");
+            assert_eq!(result.cancelled, !leaves, "{primitive}");
+        }
     }
 }

@@ -527,6 +527,14 @@ impl SystemCommandQueue {
     pub fn is_empty(&self) -> bool {
         self.commands.borrow().is_empty()
     }
+
+    /// Whether a queued command will replace the active UI tree when it drains.
+    pub fn will_leave_active_tree(&self) -> bool {
+        self.commands
+            .borrow()
+            .iter()
+            .any(|(_, command)| command.leaves_active_tree())
+    }
 }
 
 impl std::fmt::Debug for SystemCommandQueue {
@@ -795,6 +803,43 @@ impl SystemReactionCommand {
 
     /// The class of the reaction that enqueued this command. Exhaustive, so a
     /// new command fails to build until it is classified.
+    /// Whether draining this command replaces the active UI tree: a menu push or
+    /// pop, or a level or session change that takes the menu with it.
+    const fn leaves_active_tree(&self) -> bool {
+        match self {
+            Self::PushTree { .. }
+            | Self::PopTree
+            | Self::LoadLevel { .. }
+            | Self::RestartLevel { .. }
+            | Self::ReturnToFrontend { .. }
+            | Self::LeaveSession { .. }
+            | Self::EndSession { .. }
+            | Self::HostSession { .. }
+            | Self::JoinSession { .. }
+            | Self::ContinueRun { .. }
+            | Self::NewRun { .. } => true,
+            Self::PlaySound { .. }
+            | Self::Rumble { .. }
+            | Self::FlashScreen { .. }
+            | Self::Vignette { .. }
+            | Self::ScreenShake { .. }
+            | Self::DeleteRun { .. }
+            | Self::SelectCharacter { .. }
+            | Self::CreateCharacter { .. }
+            | Self::DeleteCharacter { .. }
+            | Self::Checkpoint { .. }
+            | Self::SetState { .. }
+            | Self::SetSentiment { .. }
+            | Self::AdjustSentiment { .. }
+            | Self::SetFriendlyFire { .. }
+            | Self::SetGhostAudio(..)
+            | Self::CellWrite { .. }
+            | Self::AppendText { .. }
+            | Self::BackspaceText { .. }
+            | Self::ClearText { .. } => false,
+        }
+    }
+
     pub const fn class(&self) -> SystemReactionClass {
         match self {
             Self::PlaySound { .. }

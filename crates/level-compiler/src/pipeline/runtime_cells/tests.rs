@@ -832,8 +832,8 @@ fn exterior_reclassified(cells: &Cells, before: &Untiered) -> Vec<DVec3> {
 
 #[test]
 fn leaks_and_exterior_classes_match_the_pre_change_build() {
-    // Pin R14: a leak through a 40 × 40 u (1.03 m², over four times the
-    // portal-area cull) hole is still a leak; sealed fixtures stay sealed and
+    // Pin R14: a leak through a 40 × 40 u (1.03 m², ten times the full
+    // tree's `MIN_PORTAL_AREA_M2`) hole is still a leak; sealed fixtures stay sealed and
     // classify sampled points as today's build does.
     let mut leaky = MapText::new();
     let t = 16.0;

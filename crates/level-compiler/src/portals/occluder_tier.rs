@@ -6,9 +6,10 @@ mod openings;
 mod pockets;
 
 use glam::DVec3;
+use postretro_level_format::portals::portal_polygon_is_usable;
 
 use super::{
-    MIN_PORTAL_AREA_M2, PlaneEntry, Portal, PortalTolerance, distribute_winding, make_node_portal,
+    PORTAL_DUST_AREA_M2, PlaneEntry, Portal, PortalTolerance, distribute_winding, make_node_portal,
     polygon_area,
 };
 use crate::partition::{BspChild, BspTree, CellTree, OccluderTier};
@@ -20,12 +21,10 @@ pub use pockets::interior_pockets;
 /// points that close are dropped.
 const HULL_EPSILON: f64 = 1e-9;
 
-/// Sub-tier fragments below this area are clipping dust. The portal-area
-/// cull applies to the tier piece and to each portal, never to the fragments
-/// below-tier planes cut a tier piece into: those fragments only tell
-/// interior from solid, and culling them drops real opening the tier portal
-/// must cover. Pockets join through fragments down to the same area.
-const FRAGMENT_DUST_AREA_M2: f64 = 1e-6;
+/// An opening at least this large keeps a portal of its own. A cell pair's
+/// smaller ones share one, so a grate of many holes costs the walk one
+/// portal. It chooses how an opening is covered, never whether.
+const OWN_PORTAL_AREA_M2: f64 = 0.1;
 
 /// A portal corner this close to a plane bounding its leaves lies on it: far
 /// above clipping dust, far below any authored gap.
@@ -41,16 +40,17 @@ type PairFragments = ((usize, usize), Vec<Vec<DVec3>>);
 /// each joining the cells of its two sub-leaves' pockets. Per cell pair,
 /// fragments sharing an edge form one opening, and each opening's convex
 /// hull is a portal, so a facade's windows each cross it through their own
-/// portal rather than one hull spanning the facade. An opening whose hull
-/// falls under the portal-area cull is no portal of its own: the pair's
-/// small openings share one hull, which takes the cull. The cull also runs
-/// on the tier piece, as on every portal set, never on the fragments. A hull
-/// can only widen what its fragments let through, and a cell pair no
-/// interior fragment joins gets no portal, so none leads into solid, joins
-/// interior to exterior, or joins two pockets of one tier leaf. Each portal
-/// is wound counter-clockwise seen from the front side of its tier node's
-/// plane; order follows the tree, then each piece's cell pairs in the order
-/// their first fragment appears.
+/// portal rather than one hull spanning the facade. The openings whose hulls
+/// fall under `OWN_PORTAL_AREA_M2` share one hull per cell pair, a portal
+/// whatever its area. A hull can only widen what its fragments let through,
+/// so no opening above clipping dust goes without a portal that covers it.
+/// The one exception is a polygon the runtime loader would refuse, dropped
+/// here because the loader refuses the whole section over one. A cell pair
+/// no interior fragment joins gets no portal, so none leads into solid,
+/// joins interior to exterior, or joins two pockets of one tier leaf. Each
+/// portal is wound counter-clockwise seen from the front side of its tier
+/// node's plane; order follows the tree, then each piece's cell pairs in the
+/// order their first fragment appears.
 pub fn generate_runtime_portals(
     tree: &BspTree,
     tier: &OccluderTier,
@@ -88,7 +88,7 @@ fn generate_recursive(
     let (normal, distance) = (node.plane_normal, node.plane_distance);
 
     if let Some(winding) =
-        make_node_portal(normal, distance, ancestor_planes, PortalTolerance::SHIPPED)
+        make_node_portal(normal, distance, ancestor_planes, PortalTolerance::RUNTIME)
     {
         let in_tier = |n: usize| tier.node_is_tier[n];
         let mut tier_pairs: Vec<(Vec<DVec3>, BspChild, BspChild)> = Vec::new();
@@ -98,7 +98,7 @@ fn generate_recursive(
             &node.front,
             &node.back,
             &in_tier,
-            PortalTolerance::SHIPPED,
+            PortalTolerance::RUNTIME,
             &mut |piece, front, back| {
                 tier_pairs.push((piece.to_vec(), front.clone(), back.clone()))
             },
@@ -118,10 +118,7 @@ fn generate_recursive(
                 &front,
                 &back,
                 &|_| true,
-                PortalTolerance {
-                    min_area: FRAGMENT_DUST_AREA_M2,
-                    ..PortalTolerance::SHIPPED
-                },
+                PortalTolerance::RUNTIME,
                 &mut |fragment, front_leaf, back_leaf| {
                     let (BspChild::Leaf(f), BspChild::Leaf(b)) = (front_leaf, back_leaf) else {
                         return;
@@ -147,34 +144,20 @@ fn generate_recursive(
                 },
             );
             for ((front_cell, back_cell), fragments) in pairs {
-                let mut push = |polygon: Vec<DVec3>| {
-                    portals.push((
-                        node_idx,
-                        Portal {
-                            polygon,
-                            front_leaf: front_cell,
-                            back_leaf: back_cell,
-                        },
-                    ))
-                };
-                let mut small: Vec<DVec3> = Vec::new();
-                for opening in openings(&fragments) {
-                    let corners: Vec<DVec3> = opening
-                        .iter()
-                        .flat_map(|&f| fragments[f].iter().copied())
-                        .collect();
-                    match coplanar_hull(&corners, normal) {
-                        Some(polygon) if polygon_area(&polygon) >= MIN_PORTAL_AREA_M2 => {
-                            push(polygon)
-                        }
-                        _ => small.extend(corners),
-                    }
-                }
-                if let Some(polygon) = coplanar_hull(&small, normal)
-                    && polygon_area(&polygon) >= MIN_PORTAL_AREA_M2
-                {
-                    push(polygon);
-                }
+                portals.extend(
+                    pair_polygons(&fragments, normal)
+                        .into_iter()
+                        .map(|polygon| {
+                            (
+                                node_idx,
+                                Portal {
+                                    polygon,
+                                    front_leaf: front_cell,
+                                    back_leaf: back_cell,
+                                },
+                            )
+                        }),
+                );
             }
         }
     }
@@ -191,6 +174,38 @@ fn generate_recursive(
             generate_recursive(tree, tier, cells, *child_idx, &child_ancestors, portals);
         }
     }
+}
+
+/// The portal polygons covering one cell pair's `fragments`: each opening of
+/// at least `OWN_PORTAL_AREA_M2` its own hull, then one hull around all the
+/// smaller ones. Clipping dust and any polygon the loader would refuse are
+/// dropped.
+fn pair_polygons(fragments: &[Vec<DVec3>], normal: DVec3) -> Vec<Vec<DVec3>> {
+    let mut polygons = Vec::new();
+    let mut small: Vec<DVec3> = Vec::new();
+    for opening in openings(fragments) {
+        let corners: Vec<DVec3> = opening
+            .iter()
+            .flat_map(|&f| fragments[f].iter().copied())
+            .collect();
+        match coplanar_hull(&corners, normal) {
+            Some(polygon) if polygon_area(&polygon) >= OWN_PORTAL_AREA_M2 => polygons.push(polygon),
+            _ => small.extend(corners),
+        }
+    }
+    polygons.extend(
+        coplanar_hull(&small, normal)
+            .filter(|polygon| polygon_area(polygon) >= PORTAL_DUST_AREA_M2),
+    );
+    polygons.retain(|polygon| loads(polygon));
+    polygons
+}
+
+/// True when the runtime loader accepts `polygon` as the Portals section
+/// stores it, in `f32`.
+fn loads(polygon: &[DVec3]) -> bool {
+    let stored: Vec<[f32; 3]> = polygon.iter().map(|v| v.as_vec3().to_array()).collect();
+    portal_polygon_is_usable(&stored)
 }
 
 /// Move `point` onto each plane of `planes` it lies within `SNAP_EPSILON`
@@ -318,6 +333,9 @@ fn coplanar_hull(points: &[DVec3], normal: DVec3) -> Option<Vec<DVec3>> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod small_opening_tests;
 
 #[cfg(test)]
 pub(crate) mod classification_test_fixtures;

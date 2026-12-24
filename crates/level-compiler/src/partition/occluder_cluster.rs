@@ -21,7 +21,7 @@ use contact::{Hull, touching_pairs};
 use coverage::{SeeOverLine, covered_cells};
 use section::{Member, SECTION_NORMAL_MAX_ANGLE_COS, find_sections};
 
-pub use coverage::COVERAGE_GRID_CELLS;
+pub use coverage::{COVERAGE_GRID_CELLS, convex_hull};
 
 /// A section occludes only when its solid covers strictly more than this
 /// share of a broad face of its bounding box that passes the occluder rule,

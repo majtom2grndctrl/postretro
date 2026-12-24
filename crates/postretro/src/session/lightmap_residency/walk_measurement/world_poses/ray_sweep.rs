@@ -51,7 +51,7 @@ pub(super) enum MissKind {
     /// crossed carries a portal: the guard's failure.
     Drawn,
     /// A drawable cell the ray entered across a boundary no portal spans:
-    /// an opening the unchanged portal-area cull removed. Reported.
+    /// an opening under the portal clipper's 1 cm tolerance. Reported.
     Culled,
     /// A cell with no faces, so nothing of it draws. Reported.
     Faceless,
@@ -383,13 +383,12 @@ struct RayCounts {
     misses: u64,
     missed_cells: u64,
     /// Hits located in an unreached cell with no faces, so nothing of it
-    /// can draw: a sliver whose every portal fell under the unchanged
-    /// `MIN_PORTAL_AREA_M2` cull. Reported, never failed.
+    /// can draw. Reported, never failed.
     faceless_misses: u64,
     faceless_cells: u64,
     /// Hits located in an unreached drawable cell that the ray entered
-    /// across a boundary with no portal: an opening the unchanged portal-area
-    /// cull removed. Reported, never failed.
+    /// across a boundary with no portal: an opening under the portal
+    /// clipper's 1 cm tolerance. Reported, never failed.
     culled_misses: u64,
 }
 

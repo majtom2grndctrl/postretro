@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use super::{StageId, begin_stage, finish_stage, runtime_cells, stage_units};
 use crate::reporter::{Reporter, Timings, UnitKind, WallSpan};
-use crate::{leaks, map_data, partition};
+use crate::{door_gaps, leaks, map_data, map_format, partition};
 
 /// Resolve an open-edge sample to its assembly provenance, when the source
 /// brush came from a recognized static editor group. A name two groups share
@@ -45,9 +45,11 @@ pub(crate) fn watertight_open_edge_provenance(
 /// (area-light exposure, the watertightness check, the runtime cells,
 /// geometry and the leaf face counts) reads these faces, after the flood.
 /// The leak test runs on the same flood's portals: each leaking point entity
-/// warns, and `fail_on_leak` fails the build on one.
+/// warns, and `fail_on_leak` fails the build on one. Each closed door with a
+/// narrow gap at its edge warns too, in `format`'s units.
 pub(super) fn run_partitioning(
     map_data: &map_data::MapData,
+    format: map_format::MapFormat,
     verbose: bool,
     fail_on_leak: bool,
     reporter: &Arc<dyn Reporter>,
@@ -82,6 +84,12 @@ pub(super) fn run_partitioning(
     if fail_on_leak {
         leaks::fail_on_leak(&leaks, &map_data.leak_seeds)?;
     }
+    let doors = door_gaps::check(
+        &map_data.brush_volumes,
+        &map_data.kinematic_movers,
+        &map_data.kinematic_waypoints,
+    );
+    door_gaps::warn(&doors, &map_data.kinematic_movers, format);
     Ok(partition)
 }
 

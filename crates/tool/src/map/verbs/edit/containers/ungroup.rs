@@ -106,7 +106,7 @@ fn cut_inner_links(session: &mut Session<'_>, text: &str, dissolved: &[usize]) {
     for &copy in dissolved {
         if session.links.is_instance(copy) {
             let held = with_inner(session, copy);
-            part(session, &mut table, &mut ids, copy, &[held]);
+            part(session, &mut table, &mut ids, copy, true, &[held]);
         }
     }
     table.write(session, &read);

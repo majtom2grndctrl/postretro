@@ -262,7 +262,7 @@ fn run<'a>(verb: Verb, args: &Args, map: &'a Map) -> Result<Session<'a>, Refusal
         tool: &tool,
         grid: &grid,
         texture: texture.as_deref(),
-        sizes: sizes,
+        sizes,
     };
     let mut changed = false;
     for (held, from) in work {

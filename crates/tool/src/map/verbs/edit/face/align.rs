@@ -47,7 +47,7 @@ pub(super) fn align<'a>(args: &Args, map: &'a Map) -> Result<Session<'a>, Refusa
             &selected,
             sizes,
             "face align reset",
-            |_, read| reset(&opening, read),
+            |_, read| reset(opening, read),
         ),
         Mode::Fit(counts) => {
             let found = texture_sizes(&mut session, &selected, sizes);

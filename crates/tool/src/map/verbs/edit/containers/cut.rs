@@ -97,35 +97,46 @@ pub(super) fn with_inner(session: &Session<'_>, group: usize) -> Vec<usize> {
     std::iter::once(group).chain(inside).collect()
 }
 
-/// Give `group` one new link id in each of `targets`, and so for each link
-/// inside it that reaches past it.
+/// Whether the inner group at `place` is linked, in any of `targets`, with a
+/// group outside them all.
+fn reaches_out(table: &Table, targets: &[Vec<usize>], place: usize) -> bool {
+    let within = |holder: &usize| targets.iter().any(|target| target.contains(holder));
+    targets.iter().any(|target| {
+        let holders = table.holders(target[place]);
+        holders.iter().any(|holder| !within(holder))
+    })
+}
+
+/// Give each link inside `group` that reaches past it a new id, the same in
+/// each of `targets`; with `own`, `group` itself too. Says whether it cut
+/// any.
 pub(super) fn part(
     session: &mut Session<'_>,
     table: &mut Table,
     ids: &mut GroupIds,
     group: usize,
+    own: bool,
     targets: &[Vec<usize>],
-) {
+) -> bool {
+    // By the ids a place holds, copy by copy: the places on them.
+    let mut cut: BTreeMap<Vec<Option<String>>, Vec<usize>> = BTreeMap::new();
+    for place in 0..targets[0].len() {
+        let parted = match place {
+            0 => own,
+            _ => reaches_out(table, targets, place),
+        };
+        if parted {
+            let held = targets
+                .iter()
+                .map(|target| table.ids[target[place]].clone());
+            cut.entry(held.collect()).or_default().push(place);
+        }
+    }
+    if cut.is_empty() {
+        return false;
+    }
     for target in targets {
         session.lock(ObjectId::Group(target[0]));
-    }
-    // By old id: the new one, and the places on it among the groups held.
-    let mut cut: BTreeMap<String, (String, Vec<usize>)> = BTreeMap::new();
-    for (place, &inner) in targets[0].iter().enumerate() {
-        let Some(id) = table.id(inner) else {
-            continue;
-        };
-        let reaches_out = place == 0
-            || table
-                .holders(inner)
-                .iter()
-                .any(|holder| !targets[0].contains(holder));
-        if reaches_out {
-            cut.entry(id.to_string())
-                .or_insert_with(|| (ids.link(), Vec::new()))
-                .1
-                .push(place);
-        }
     }
     let named = session.describe(ObjectId::Group(group));
     if targets.len() > 1
@@ -138,23 +149,33 @@ pub(super) fn part(
             targets.len()
         ));
     }
-    for (old, (new, places)) in cut {
-        let mut named_places = places.iter().filter(|&&place| place > 0).peekable();
-        if named_places.peek().is_some() {
-            let inner: Vec<String> = named_places
-                .map(|&place| session.describe(ObjectId::Group(targets[0][place])))
-                .collect();
+    for (held, places) in cut {
+        let inner: Vec<String> = places
+            .iter()
+            .filter(|&&place| place > 0)
+            .map(|&place| session.describe(ObjectId::Group(targets[0][place])))
+            .collect();
+        if !inner.is_empty() {
+            let mut old: Vec<String> = Vec::new();
+            for id in held.into_iter().flatten() {
+                let id = format!("`link:{id}`");
+                if !old.contains(&id) {
+                    old.push(id);
+                }
+            }
             session.notes.notes.push(format!(
-                "`link:{old}` was cut at {named}: {} inside it no longer follow{} the groups \
-                 outside",
+                "{} was cut at {named}: {} inside it no longer follow{} the groups outside",
+                old.join(" and "),
                 inner.join(", "),
                 if inner.len() == 1 { "s" } else { "" }
             ));
         }
+        let new = ids.link();
         for target in targets {
             for &place in &places {
                 table.ids[target[place]] = Some(new.clone());
             }
         }
     }
+    true
 }

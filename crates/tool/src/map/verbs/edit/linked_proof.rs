@@ -3,6 +3,8 @@
 //!
 //! See: context/lib/build_pipeline.md §Edit verbs
 
+use std::collections::HashMap;
+
 use glam::DVec3;
 
 use super::linked::{Instance, Link, Proof};
@@ -12,7 +14,7 @@ use crate::map::edit::facing::{self, carried_origin};
 use crate::map::edit::ops::parse_vector;
 use crate::map::merge::linked::{Motion, match_instances_where};
 use crate::map::scope::LinkSet;
-use crate::map::view::containers::GROUP_CLASS;
+use crate::map::view::containers::{GROUP_CLASS, GROUP_KEY, ID_KEY, parse_id};
 
 /// Slack on an origin carried from one instance to another.
 const ORIGIN_EPSILON: f64 = 0.01;
@@ -69,12 +71,14 @@ fn copies(document: &Document, link: &Link, instances: &[&Instance]) -> Option<P
         .iter()
         .flat_map(|instance| &instance.members)
         .all(|&member| document.entities[member].brushes.is_empty());
+    let holders = holders(document, reference);
     let accept = |place: usize, motion: &Motion| {
         // Tidied as `counterparts` tidies, so a quarter turn from a product
         // of placements meets the exact identity tests downstream.
         let motion = motion.tidy();
         let members = &instances[place].members;
         members.len() == reference.len()
+            && self::holders(document, members) == holders
             && members.iter().zip(reference).all(|(&copy, &original)| {
                 carries(
                     &motion,
@@ -88,6 +92,21 @@ fn copies(document: &Document, link: &Link, instances: &[&Instance]) -> Option<P
         motions: matches.iter().map(|found| found.motion).collect(),
         orders: matches.into_iter().map(|found| found.order).collect(),
     })
+}
+
+/// Per member of one instance, the place among them of the group directly
+/// around it; `None` for the instance itself, which is held outside. Copies
+/// that hold a member in different groups TrenchBroom unlinks on load.
+fn holders(document: &Document, members: &[usize]) -> Vec<Option<usize>> {
+    let id = |member: usize, key: &str| document.entities[member].property(key).and_then(parse_id);
+    let places: HashMap<u64, usize> = members
+        .iter()
+        .enumerate()
+        .filter(|&(_, &member)| document.entities[member].classname() == GROUP_CLASS)
+        .filter_map(|(place, &member)| Some((id(member, ID_KEY)?, place)))
+        .collect();
+    let holder = |&member: &usize| places.get(&id(member, GROUP_KEY)?).copied();
+    members.iter().map(holder).collect()
 }
 
 /// Whether `motion` carries `copy` onto `original`: the same class, and a

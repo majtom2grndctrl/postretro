@@ -143,6 +143,37 @@ fn an_inner_group_linked_outside_its_outer_copies_still_nests() {
     }
 }
 
+#[test]
+fn copies_that_hold_a_member_in_different_groups_are_no_copies() {
+    // Read as one flat list the two rooms match; TrenchBroom compares level
+    // by level, and unlinks them on load.
+    let room = |id: &str, x: f64, jar_in: &str| {
+        let inner = |place: &str| format!("{id}{place}");
+        [
+            group(id, "room", "room", None, x),
+            group(&inner("1"), "shelf", "shelf", Some(id), x),
+            group(&inner("2"), "box", "box", Some(id), x),
+            group(&inner("3"), "jar", "jar", Some(&inner(jar_in)), x),
+            lamp(&inner("3"), x),
+        ]
+    };
+    for (jar_in, proved) in [("1", true), ("2", false)] {
+        let mut entities = vec![worldspawn(&[])];
+        entities.extend(room("1", 0.0, "1"));
+        entities.extend(room("2", 512.0, jar_in));
+        let text = map(&entities);
+        assert_eq!(proves(&text), proved, "{jar_in}");
+        if !proved {
+            refuses(
+                &Bench::new(&text),
+                "set",
+                &["light@8,8,8", "light=200"],
+                &["unlink"],
+            );
+        }
+    }
+}
+
 /// A box TrenchBroom drew, its faces stated by points one unit apart, and
 /// the same turned 45 degrees about a point 577 units away: the corner the
 /// turn lands 0.0009 from a whole number snaps to it and tilts its faces.

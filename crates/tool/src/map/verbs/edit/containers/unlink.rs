@@ -30,6 +30,7 @@ pub(in crate::map::verbs::edit) fn unlink<'a>(
     let mut ids = GroupIds::of(&session.run.doc, opening.document().source());
     // Groups an earlier selected copy's unlinking reached already.
     let mut done: HashSet<usize> = HashSet::new();
+    let mut left: Vec<usize> = Vec::new();
     for object in selected {
         let ObjectId::Group(group) = object else {
             not_a_group(&mut session, "unlink", object);
@@ -40,21 +41,25 @@ pub(in crate::map::verbs::edit) fn unlink<'a>(
         }
         // By the ids as read: the last copy of a link whose others this run
         // parted is still one to part.
-        if read.holders(group).len() < 2 {
-            stands_alone(&mut session, &table, group);
-        } else if table.links().contains(table.id(group).unwrap_or_default())
-            || table.holders(group).len() < 2
-        {
-            match targets(&session, &table, group) {
-                Ok(targets) => {
-                    part(&mut session, &mut table, &mut ids, group, &targets);
+        let own = read.holders(group).len() > 1
+            && (table.holders(group).len() < 2
+                || table.id(group).is_some_and(|id| table.links().contains(id)));
+        match targets(&session, &table, group) {
+            Ok(targets) => {
+                if part(&mut session, &mut table, &mut ids, group, own, &targets) {
                     done.extend(targets.iter().map(|target| target[0]));
+                } else {
+                    left.push(group);
                 }
-                Err(reason) => session.problems.push(reason),
             }
-        } else {
-            follows(&mut session, &table, group);
+            Err(reason) if own => session.problems.push(reason),
+            Err(_) => left.push(group),
         }
+    }
+    // One a later group's unlinking reached was not left.
+    left.retain(|&group| table.id(group) == read.id(group));
+    for group in left {
+        left_alone(&mut session, &table, group);
     }
     table.write(&mut session, &read);
     Ok(session)
@@ -96,28 +101,16 @@ fn targets(session: &Session<'_>, table: &Table, group: usize) -> Result<Vec<Vec
     Ok(targets)
 }
 
-/// Say why a group no other shares a link with is left as it is.
-fn stands_alone(session: &mut Session<'_>, table: &Table, group: usize) {
-    if table.copy_around(&session.index.view, group).is_some() {
-        return follows(session, table, group);
-    }
+/// Say why a group that follows nothing `unlink` could cut is left as it is.
+fn left_alone(session: &mut Session<'_>, table: &Table, group: usize) {
     let named = session.describe(ObjectId::Group(group));
-    session.notes.notes.push(format!(
-        "{named} shares its link with no other group; there is nothing to unlink"
-    ));
-}
-
-/// Say that a group follows the linked group around it and nothing else.
-fn follows(session: &mut Session<'_>, table: &Table, group: usize) {
-    let Some(around) = table.copy_around(&session.index.view, group) else {
-        return;
+    let note = match table.copy_around(&session.index.view, group) {
+        Some(around) => format!(
+            "{named} was left as it is: it only follows linked group {} around it, which is the \
+             one to unlink",
+            session.describe(ObjectId::Group(around))
+        ),
+        None => format!("{named} shares its link with no other group; there is nothing to unlink"),
     };
-    let (named, around) = (
-        session.describe(ObjectId::Group(group)),
-        session.describe(ObjectId::Group(around)),
-    );
-    session.notes.notes.push(format!(
-        "{named} was left as it is: it only follows linked group {around} around it, which is \
-         the one to unlink"
-    ));
+    session.notes.notes.push(note);
 }

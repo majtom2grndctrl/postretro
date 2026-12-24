@@ -243,6 +243,59 @@ fn unlink_of_a_room_cuts_the_links_inside_at_its_edge() {
 }
 
 #[test]
+fn unlink_cuts_an_inner_link_where_the_group_itself_shares_none() {
+    // What Separate leaves: the last room is on a link of its own, and its
+    // shelf and jar still follow the others'.
+    for (map, room, x) in [
+        (separated(1), "group#3", 1032.0),
+        (separated(2), "group#2", 520.0),
+    ] {
+        let bench = Bench::new(&map);
+        let output = bench.run("unlink", &[room]);
+        ok(&output);
+        assert!(output.stdout.contains("was cut at"), "{output:?}");
+        assert!(!output.stdout.contains("nothing to unlink"), "{output:?}");
+        assert_eq!(reached(&bench, x), 1);
+        assert_eq!(reached(&bench, 8.0), 2);
+    }
+}
+
+#[test]
+fn unlink_of_a_group_that_follows_its_room_cuts_what_it_holds_outside() {
+    // The shelves follow the rooms by place, on ids of their own; the jars
+    // in them share a link with one outside.
+    let mut text = nested([["one", "jar"], ["two", "jar"], ["three", "jar"]]);
+    text.push_str(&group("9", "jar", "jar", None, 2048.0));
+    text.push_str(&lamp("9", 2048.0));
+    let bench = Bench::new(&text);
+    let output = bench.run("unlink", &["group#11"]);
+    ok(&output);
+    assert!(output.stdout.contains("`link:jar` was cut"), "{output:?}");
+    assert_eq!(reached(&bench, 8.0), 3);
+    assert_eq!(reached(&bench, 2056.0), 1);
+}
+
+#[test]
+fn unlink_cuts_inner_ids_that_differ_from_copy_to_copy() {
+    let mut text = nested([["shelf", "one"], ["shelf", "two"], ["shelf", "two"]]);
+    text.push_str(&group("9", "jar", "two", None, 2048.0));
+    text.push_str(&lamp("9", 2048.0));
+    let bench = Bench::new(&text);
+    ok(&bench.run("unlink", &["group#11"]));
+    assert_eq!(reached(&bench, 8.0), 3);
+    assert_eq!(reached(&bench, 2056.0), 1);
+}
+
+#[test]
+fn unlink_of_a_shelf_and_its_room_says_only_what_it_did() {
+    let bench = Bench::new(&two_rooms(&[("shelf", "shelf")]));
+    let output = bench.run("unlink", &["group#11", "group#1"]);
+    ok(&output);
+    assert!(!output.stdout.contains("left as it is"), "{output:?}");
+    assert_eq!(reached(&bench, 8.0), 1);
+}
+
+#[test]
 fn unlink_lands_in_every_outer_copy() {
     let before = two_rooms(&[("shelf", "shelf"), ("shelf", "shelf")]);
     let bench = Bench::new(&before);

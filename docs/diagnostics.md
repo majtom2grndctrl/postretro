@@ -39,7 +39,7 @@ Useful for spotting over-culling or portal leaks.
 
 ## Blocking volume outlines — Alt+Shift+B
 
-Outlines every [`blocking_volume`](level_design.md#invisible-walls-blocking-volumes) in the level, and shows whether each one stops players, enemies or both.
+Outlines every [`blocking_volume`](level_design.md#invisible-walls-blocking-volumes) in the level. Red stops everyone, purple stops players only, green stops NPCs only.
 
 ---
 

@@ -219,6 +219,9 @@ someone holding the previous version's bundle takes.
 
 ### Changed
 
+- The build now refuses a brush thinner than 1 mm (a twenty-fifth of a map unit)
+  in a fluid, gravity or push volume, a teleporter, a level seam or a ghost
+  link. The error names the entity and the brush.
 - An item a player drops never lands past something that stops the player. It
   lands on the near side of a wall, a closed door or a `blocking_volume` that
   stops players, or stays in hand when there is no room. Before, it could land

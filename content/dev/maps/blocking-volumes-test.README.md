@@ -41,8 +41,8 @@ to tell apart.
 
 ## What to try
 
-You start at the west end, facing east. Positions are map units (x, y). Run with
-Shift, dash with F, crouch with C, drop with G, pick up with E.
+You start at the west end, facing east. Positions are map units (x, y). Hold
+Left Shift to run and tap it to dash. Crouch with C, drop with G, pick up with E.
 
 ### The three bays, north wall
 

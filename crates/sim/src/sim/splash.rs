@@ -396,7 +396,10 @@ mod tests {
             &mut registry,
             LiveFriendlyFire::engine_defaults(),
             &zones,
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             Vec3::ZERO,
             Vec3::ZERO,
             &splash,
@@ -453,7 +456,10 @@ mod tests {
             &mut registry,
             LiveFriendlyFire::engine_defaults(),
             &zones,
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             Vec3::ZERO,
             Vec3::ZERO,
             &splash,
@@ -502,7 +508,10 @@ mod tests {
             &mut registry,
             LiveFriendlyFire::engine_defaults(),
             &zones,
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             Vec3::ZERO,
             Vec3::ZERO,
             &splash,
@@ -543,7 +552,10 @@ mod tests {
             &mut registry,
             LiveFriendlyFire::engine_defaults(),
             &zones,
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             Vec3::ZERO,
             Vec3::ZERO,
             &splash,
@@ -614,7 +626,8 @@ mod tests {
             LiveFriendlyFire::engine_defaults(),
             &HitZoneStore::new(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(
-                &CollisionWorld::default()
+                &CollisionWorld::default(),
+                crate::collision::MovingBody::Nobody
             ),
             Vec3::ZERO,
             Vec3::ZERO,
@@ -667,7 +680,10 @@ mod tests {
             &mut registry,
             LiveFriendlyFire::engine_defaults(),
             &HitZoneStore::new(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&wall_at_x(2.0)),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &wall_at_x(2.0),
+                crate::collision::MovingBody::Nobody,
+            ),
             Vec3::ZERO,
             Vec3::ZERO,
             &splash,
@@ -730,6 +746,7 @@ mod tests {
             &HitZoneStore::new(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(
                 &CollisionWorld::default(),
+                crate::collision::MovingBody::Nobody,
             ),
             Vec3::ZERO,
             Vec3::ZERO,
@@ -793,6 +810,7 @@ mod tests {
             &HitZoneStore::new(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(
                 &CollisionWorld::default(),
+                crate::collision::MovingBody::Nobody,
             ),
             Vec3::ZERO,
             Vec3::ZERO,
@@ -870,6 +888,7 @@ mod tests {
             &HitZoneStore::new(),
             &crate::collision::moving::CombinedCollisionWorld::static_only(
                 &CollisionWorld::default(),
+                crate::collision::MovingBody::Nobody,
             ),
             Vec3::ZERO,
             Vec3::ZERO,

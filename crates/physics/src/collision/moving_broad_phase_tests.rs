@@ -53,6 +53,34 @@ impl MoverPoseSource for Poses {
     }
 }
 
+/// The capsule sweep with the mover cull on or off, against drawn walls and movers.
+fn cast_capsule_combined_with<const BROAD_PHASE: bool>(
+    static_world: &CollisionWorld,
+    movers: &[MoverCollider],
+    poses: &(impl MoverPoseSource + ?Sized),
+    pos: Vec3,
+    capsule: &ParryCapsule,
+    dir: Vec3,
+    max_toi: f32,
+) -> Option<CombinedCastHit> {
+    let mut nearest = static_world
+        .walls(MovingBody::Nobody)
+        .cast_capsule(pos, capsule, dir, max_toi);
+    choose_nearest(
+        &mut nearest,
+        cast_capsule_movers_targeted::<BROAD_PHASE>(
+            movers,
+            poses,
+            pos,
+            capsule,
+            dir,
+            max_toi,
+            SKIN_DISTANCE,
+        ),
+    );
+    nearest
+}
+
 /// Axis-aligned box mesh, `offset` from the mover origin so the authored origin
 /// can sit well away from the geometry.
 fn box_collider(mover_id: u32, half: Vec3, offset: Vec3) -> MoverCollider {

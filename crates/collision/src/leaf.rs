@@ -100,6 +100,14 @@ impl ConvexLeaf {
         polytope::clipped_box_volume(&self.planes, self.aabb_min, self.aabb_max)
     }
 
+    /// The solid's faces as convex polygons, wound outward: the AABB box clipped
+    /// by every plane, so the bounds must enclose the solid. A face thinner than
+    /// a tenth of a millimetre is rounding residue and is left out; a plane set
+    /// that encloses nothing has no faces.
+    pub fn faces(&self) -> Vec<Vec<Vec3>> {
+        polytope::clipped_box_faces(&self.planes, self.aabb_min, self.aabb_max)
+    }
+
     /// The smallest normalized inward plane distance at `point`: positive
     /// inside, zero on the boundary, negative outside. Conservative both ways:
     /// its magnitude never exceeds the true distance to the solid's boundary.
@@ -210,6 +218,58 @@ mod tests {
             distance: -1.0,
         });
         assert!(empty.volume().abs() < 1.0e-6);
+    }
+
+    fn face_normal(face: &[Vec3]) -> Vec3 {
+        (face[1] - face[0]).cross(face[2] - face[0]).normalize()
+    }
+
+    #[test]
+    fn convex_leaf_faces_are_wound_outward_and_lie_on_its_planes() {
+        // A box far from the origin, with one bottom edge cut away.
+        let min = Vec3::new(120.0, 4.0, -300.0);
+        let mut leaf = axis_box(min, min + Vec3::new(3.0, 2.0, 5.0));
+        let normal = Vec3::new(-1.0, -1.0, 0.0).normalize();
+        leaf.planes.push(LeafPlane {
+            normal,
+            distance: normal.dot(min + Vec3::X),
+        });
+
+        let faces = leaf.faces();
+        assert_eq!(faces.len(), 7, "six box faces and the cut");
+        for face in &faces {
+            let outward = face_normal(face);
+            let plane = leaf
+                .planes
+                .iter()
+                .find(|plane| plane.normal.dot(outward) > 0.999)
+                .expect("each face belongs to one plane and faces out of it");
+            for &vertex in face {
+                assert!(plane.side(vertex).abs() < 1.0e-3, "{vertex} off its plane");
+            }
+        }
+    }
+
+    #[test]
+    fn convex_leaf_keeps_no_face_of_rounding_residue() {
+        // A plane that shaves a hundredth of a millimetre off one edge.
+        let mut leaf = unit_box_leaf();
+        let normal = Vec3::new(1.0, 1.0, 0.0).normalize();
+        leaf.planes.push(LeafPlane {
+            normal,
+            distance: normal.dot(Vec3::new(1.0, 1.0, 0.0)) - 1.0e-5,
+        });
+        assert_eq!(leaf.faces().len(), 6);
+    }
+
+    #[test]
+    fn a_plane_set_enclosing_nothing_has_no_faces() {
+        let mut leaf = unit_box_leaf();
+        leaf.planes.push(LeafPlane {
+            normal: Vec3::X,
+            distance: -1.0,
+        });
+        assert!(leaf.faces().is_empty());
     }
 
     #[test]

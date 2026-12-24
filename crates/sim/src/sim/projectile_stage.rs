@@ -787,6 +787,7 @@ pub fn correct_predicted_projectile(
 mod tests {
     use super::*;
     use crate::collision::CollisionWorld;
+    use crate::collision::MovingBody;
     use glam::Vec3;
     use postretro_entities::components::deferred_effect::{
         DeferredEffectComponent, DeferredEffectKind,
@@ -875,7 +876,10 @@ mod tests {
         advance(
             registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             &zones,
             0.0,
             dt,
@@ -1046,7 +1050,10 @@ mod tests {
         advance(
             &registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             &zones,
             0.0,
             1.0,
@@ -1055,7 +1062,10 @@ mod tests {
         advance(
             &registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             &zones,
             0.0,
             1.0,
@@ -1357,7 +1367,7 @@ mod tests {
             ("healthy NPC", Some(Some(living)), 20.0, [true, true, true]),
         ];
         let world = CollisionWorld::default();
-        let collision = CombinedCollisionWorld::static_only(&world);
+        let collision = CombinedCollisionWorld::static_only(&world, MovingBody::Nobody);
         let zones = HitZoneStore::new();
         for (name, npc, hp, [stops, direct_damage, splash_damage]) in cases {
             for (queued_despawn, rocket) in
@@ -1523,7 +1533,10 @@ mod tests {
         advance(
             &registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             &zones,
             0.0,
             1.0,
@@ -1532,7 +1545,10 @@ mod tests {
         advance(
             &registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             &zones,
             0.0,
             1.0,
@@ -1658,7 +1674,10 @@ mod tests {
         advance(
             &registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             &zones,
             0.0,
             1.0,
@@ -1667,7 +1686,10 @@ mod tests {
         advance(
             &registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             &zones,
             0.0,
             1.0,
@@ -1906,7 +1928,10 @@ mod tests {
                 advance(
                     &registry,
                     postretro_entities::LiveFriendlyFire::engine_defaults(),
-                    &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+                    &crate::collision::moving::CombinedCollisionWorld::static_only(
+                        &world,
+                        crate::collision::MovingBody::Nobody
+                    ),
                     &zones,
                     0.0,
                     1.0,
@@ -1917,7 +1942,10 @@ mod tests {
             let contacts = advance(
                 &registry,
                 postretro_entities::LiveFriendlyFire::engine_defaults(),
-                &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+                &crate::collision::moving::CombinedCollisionWorld::static_only(
+                    &world,
+                    crate::collision::MovingBody::Nobody,
+                ),
                 &zones,
                 0.0,
                 1.0,
@@ -1972,7 +2000,10 @@ mod tests {
             advance(
                 &registry,
                 postretro_entities::LiveFriendlyFire::engine_defaults(),
-                &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+                &crate::collision::moving::CombinedCollisionWorld::static_only(
+                    &world,
+                    crate::collision::MovingBody::Nobody
+                ),
                 &zones,
                 0.0,
                 1.0,
@@ -1983,7 +2014,10 @@ mod tests {
         let contacts = advance(
             &registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             &zones,
             0.0,
             1.0,
@@ -2103,7 +2137,10 @@ mod tests {
         advance(
             &registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             &zones,
             0.0,
             1.0,
@@ -2112,7 +2149,10 @@ mod tests {
         advance(
             &registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             &zones,
             0.0,
             1.0,
@@ -2149,7 +2189,10 @@ mod tests {
         advance(
             &registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             &zones,
             0.0,
             1.0,
@@ -2158,7 +2201,10 @@ mod tests {
         advance(
             &registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             &zones,
             0.0,
             1.0,
@@ -2296,7 +2342,10 @@ mod tests {
         advance(
             &registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             &zones,
             0.0,
             1.0,
@@ -2359,7 +2408,10 @@ mod tests {
         advance(
             &authoritative_registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             &zones,
             0.0,
             0.25,
@@ -2369,7 +2421,10 @@ mod tests {
         advance_predicted(
             &predicted_registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             &zones,
             0.0,
             0.25,
@@ -2399,7 +2454,10 @@ mod tests {
         advance(
             &authoritative_registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             &zones,
             0.0,
             0.25,
@@ -2408,7 +2466,10 @@ mod tests {
         advance_predicted(
             &predicted_registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             &zones,
             0.0,
             0.25,
@@ -2461,7 +2522,10 @@ mod tests {
         advance_predicted(
             &registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             &zones,
             0.0,
             1.0,
@@ -2475,7 +2539,10 @@ mod tests {
         advance_predicted(
             &registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             &zones,
             0.0,
             1.0,
@@ -2541,7 +2608,10 @@ mod tests {
         advance_predicted(
             &registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             &zones,
             0.0,
             0.0,
@@ -2550,7 +2620,10 @@ mod tests {
         advance_predicted(
             &registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&world),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &world,
+                crate::collision::MovingBody::Nobody,
+            ),
             &zones,
             0.0,
             1.0,
@@ -2590,7 +2663,10 @@ mod tests {
         let contacts = advance(
             &registry,
             postretro_entities::LiveFriendlyFire::engine_defaults(),
-            &crate::collision::moving::CombinedCollisionWorld::static_only(&CollisionWorld::new()),
+            &crate::collision::moving::CombinedCollisionWorld::static_only(
+                &CollisionWorld::new(),
+                crate::collision::MovingBody::Nobody,
+            ),
             &HitZoneStore::new(),
             0.0,
             1.0,

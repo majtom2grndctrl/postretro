@@ -23,6 +23,7 @@ use super::{
     MoverAutoCloseTimers, MoverEventKind, MoverTickStateTable, apply_mover_command,
     run_kinematic_mover_tick, run_mover_blocking_pass, run_mover_pin_pretest,
 };
+use crate::collision::MovingBody;
 use crate::collision::moving::{
     CombinedCollisionWorld, MoverCollider, deepest_mover_penetration, point_inside_mover,
 };
@@ -510,7 +511,12 @@ impl Rig {
             auto_close.arm_opened_termini(&mut self.registry, &events);
         }
 
-        let collision = CombinedCollisionWorld::new(&self.world, &self.colliders, &self.table);
+        let collision = CombinedCollisionWorld::new(
+            &self.world,
+            &self.colliders,
+            &self.table,
+            MovingBody::Player,
+        );
         let snapshots: Vec<_> = self
             .pawns
             .iter()
@@ -565,7 +571,12 @@ impl Rig {
                 half_height: agent.half_height(),
                 step_height: agent.step_height,
             };
-            let collision = CombinedCollisionWorld::new(&self.world, &self.colliders, &self.table);
+            let collision = CombinedCollisionWorld::new(
+                &self.world,
+                &self.colliders,
+                &self.table,
+                MovingBody::Player,
+            );
             let result = if is_quiescent(&self.registry, id) {
                 settle_corpse(
                     &collision,

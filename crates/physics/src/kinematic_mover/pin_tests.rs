@@ -8,6 +8,7 @@ use postretro_entities::{BlockPolicy, EntityId, KinematicMoverMode};
 
 use super::pin_test_fixtures::*;
 use super::{MoverAutoCloseTimers, find_mover_clear_point};
+use crate::collision::MovingBody;
 use crate::collision::moving::CombinedCollisionWorld;
 use crate::collision::{CollisionCapsule, OVERLAP_TOLERANCE, SKIN_DISTANCE};
 use postretro_entities::MoverCommand;
@@ -2627,7 +2628,7 @@ fn rider_clear_point(rig: &Rig, rider: EntityId) -> Option<(Vec3, GroundRef)> {
     let agent = rig.agent(rider);
     find_mover_clear_point(
         &rig.registry,
-        &CombinedCollisionWorld::new(&rig.world, &rig.colliders, &rig.table),
+        &CombinedCollisionWorld::new(&rig.world, &rig.colliders, &rig.table, MovingBody::Player),
         LIFT,
         rig.position(rider),
         CollisionCapsule::new(agent.radius, agent.half_height()),

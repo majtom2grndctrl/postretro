@@ -2,6 +2,7 @@
 // See: context/lib/entity_model.md §5 · context/lib/networking.md
 
 use super::*;
+use crate::collision::MovingBody;
 
 /// Fixed-tick simulation. `presentation_camera_aim` is the local player's view as
 /// `(pitch, yaw)`, for the drawn pose of their body: play passes the live
@@ -138,8 +139,12 @@ where
         })
         .collect();
 
-    let combined_collision =
-        CombinedCollisionWorld::new(collision_world, mover_colliders, mover_tick_states);
+    let combined_collision = CombinedCollisionWorld::new(
+        collision_world,
+        mover_colliders,
+        mover_tick_states,
+        MovingBody::Player,
+    );
     let bodies = crate::body_spacing::BodySnapshot::take(&registry.borrow());
     let remote_movement = {
         let mut registry = registry.borrow_mut();
@@ -507,8 +512,12 @@ where
     // Projectiles, the remote intake and its splash marches read the table
     // Movers published this tick, as Ai and Weapons do. The shared borrow
     // ends before SteerAgents' corpse yields.
-    let projectile_world =
-        CombinedCollisionWorld::new(collision_world, mover_colliders, &*mover_tick_states);
+    let projectile_world = CombinedCollisionWorld::new(
+        collision_world,
+        mover_colliders,
+        &*mover_tick_states,
+        MovingBody::Nobody,
+    );
     {
         let mut registry = registry.borrow_mut();
         ingest_ready_remote_hits(&mut registry, &projectile_world, &mut on_impact);
@@ -615,8 +624,12 @@ where
         let substage = cpu.scope(SimStage::SteerAgents);
         // AgentTickResult only carries a diagnostic `replans` counter, not observable sim state, so the return value is intentionally discarded.
         let mut corpse_yields = Vec::new();
-        let agent_collision =
-            CombinedCollisionWorld::new(collision_world, mover_colliders, &*mover_tick_states);
+        let agent_collision = CombinedCollisionWorld::new(
+            collision_world,
+            mover_colliders,
+            &*mover_tick_states,
+            MovingBody::Npc,
+        );
         let _ = agent_steering::tick_with_mover_pins(
             &mut registry,
             &agent_collision,
@@ -678,8 +691,12 @@ where
     // Shots read the table Movers published this tick. The blocking pass
     // above reads it and never rewrites it, so Projectiles, Ai and Weapons
     // all see one pose per mover; a reversal shows from the next tick.
-    let shot_world =
-        CombinedCollisionWorld::new(collision_world, mover_colliders, &*mover_tick_states);
+    let shot_world = CombinedCollisionWorld::new(
+        collision_world,
+        mover_colliders,
+        &*mover_tick_states,
+        MovingBody::Nobody,
+    );
     weapon_stage::tick_weapon_resources(&mut registry.borrow_mut(), tick_dt);
     let remote_weapon_result = weapon_stage::run_remote_weapon_commands(
         &registry,

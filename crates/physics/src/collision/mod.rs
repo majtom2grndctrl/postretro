@@ -35,13 +35,19 @@ use parry3d::shape::{Ball, Capsule as ParryCapsule, TriMesh, TriMeshBuilderError
 
 use postretro_level_loader::LevelWorld;
 
+mod blocking;
+#[cfg(test)]
+mod blocking_tests;
 mod capsule_triangle;
 pub mod moving;
 mod overlap;
 pub mod shot_queries;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_movers;
-pub use overlap::{MAP_UNIT_METRES, OverlapCheckTimer, StaticOverlap};
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_volumes;
+pub use blocking::{BodyWalls, MovingBody};
+pub use overlap::{MAP_UNIT_METRES, OverlapCheckTimer, OverlapSurface, StaticOverlap};
 mod skin_cast;
 mod solid_cells;
 
@@ -57,6 +63,9 @@ pub enum CollisionMeshError {
     Empty,
     /// parry rejected the mesh topology.
     Topology(String),
+    /// A blocking volume's brush encloses no space, by its place in the level's
+    /// section.
+    HollowVolume { volume: usize, brush: usize },
 }
 
 impl fmt::Display for CollisionMeshError {
@@ -64,6 +73,10 @@ impl fmt::Display for CollisionMeshError {
         match self {
             Self::Empty => f.write_str("collision mesh has no triangles"),
             Self::Topology(reason) => write!(f, "collision mesh topology rejected: {reason}"),
+            Self::HollowVolume { volume, brush } => write!(
+                f,
+                "blocking volume {volume} brush {brush} encloses no space"
+            ),
         }
     }
 }
@@ -89,6 +102,8 @@ pub struct CollisionWorld {
     pub(crate) mesh: TriMesh,
     /// Solid and exterior cells, for shapes no triangle touches.
     solid_cells: solid_cells::SolidCells,
+    /// Invisible shapes that stop bodies and nothing else.
+    volumes: blocking::BlockingVolumes,
     pub teleporters: crate::teleporters::Teleporters,
     /// Texture per triangle, for the tick overlap check's warning.
     surfaces: overlap::SurfaceTable,
@@ -123,6 +138,23 @@ impl CollisionWorld {
         }
     }
 
+    /// The same world with `volumes` installed.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_blocking_volumes_for_test(
+        mut self,
+        volumes: &[postretro_level_format::blocking_volumes::BlockingVolumeRecord],
+    ) -> Self {
+        self.volumes = blocking::BlockingVolumes::from_records(volumes)
+            .expect("test blocking volumes must enclose space");
+        self
+    }
+
+    /// Whether any volume stops `body`, so the level holds a shape for it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn has_volumes_for_test(&self, body: MovingBody) -> bool {
+        self.volumes.any_stop(body)
+    }
+
     /// Project a point onto the test world's static mesh without exposing
     /// Parry's point-query vocabulary to a dependent crate.
     #[cfg(any(test, feature = "test-support"))]
@@ -139,12 +171,7 @@ impl CollisionWorld {
     /// overlap tolerance.
     #[cfg(any(test, feature = "test-support"))]
     pub fn overlap_depth_for_test(&self, position: Vec3, capsule: CollisionCapsule) -> f32 {
-        let shape = ParryCapsule::new_y(capsule.half_height, capsule.radius);
-        let pose = Pose::from_translation(position);
-        self.mesh
-            .triangles()
-            .map(|triangle| overlap::triangle_depth(&pose, &shape, &triangle))
-            .fold(0.0, f32::max)
+        overlap::mesh_depth_for_test(&self.mesh, position, capsule)
     }
 
     /// Initialize with a structurally valid 1-triangle mesh. `parry3d::TriMesh`
@@ -162,6 +189,7 @@ impl CollisionWorld {
             mesh: TriMesh::new(placeholder_points, placeholder_indices)
                 .expect("the one-triangle placeholder mesh is always valid"),
             solid_cells: Default::default(),
+            volumes: Default::default(),
             teleporters: Default::default(),
             surfaces: Default::default(),
             overlap_warned: AtomicBool::new(false),
@@ -422,6 +450,17 @@ pub(crate) fn cast_capsule_parry_to(
     max_toi: f32,
     target_distance: f32,
 ) -> Option<ShapeCastHit> {
+    cast_capsule_mesh_to(&world.mesh, pos, capsule, dir, max_toi, target_distance)
+}
+
+fn cast_capsule_mesh_to(
+    mesh: &TriMesh,
+    pos: Vec3,
+    capsule: &ParryCapsule,
+    dir: Vec3,
+    max_toi: f32,
+    target_distance: f32,
+) -> Option<ShapeCastHit> {
     let pos1 = Pose::from_translation(pos);
     let options = ShapeCastOptions {
         max_time_of_impact: inclusive_query_limit(max_toi),
@@ -435,7 +474,7 @@ pub(crate) fn cast_capsule_parry_to(
         capsule,
         &Pose::IDENTITY,
         Vec3::ZERO,
-        &world.mesh,
+        mesh,
         options,
     )
     .filter(|hit| within_limit(hit.time_of_impact, max_toi))
@@ -511,10 +550,12 @@ pub(crate) fn cast_ray_parry(
     dir: Vec3,
     max_toi: f32,
 ) -> Option<RayIntersection> {
+    cast_ray_mesh(&world.mesh, origin, dir, max_toi)
+}
+
+fn cast_ray_mesh(mesh: &TriMesh, origin: Vec3, dir: Vec3, max_toi: f32) -> Option<RayIntersection> {
     let ray = Ray::new(origin, dir);
-    world
-        .mesh
-        .cast_ray_and_get_normal(&Pose::IDENTITY, &ray, inclusive_query_limit(max_toi), true)
+    mesh.cast_ray_and_get_normal(&Pose::IDENTITY, &ray, inclusive_query_limit(max_toi), true)
         .filter(|hit| within_limit(hit.time_of_impact, max_toi))
 }
 
@@ -589,35 +630,24 @@ pub fn sphere_fits_world(world: &CollisionWorld, position: Vec3, radius: f32) ->
 /// grounding or moving it. Triangle contact misses a capsule wholly enclosed
 /// by solid, which touches no surface. A clear capsule lies in one connected
 /// region of each mesh's complement, so its core points then decide
-/// containment: world solid or exterior cells, and closed mover hulls at their
+/// containment: world solid or exterior cells, volumes that stop this body, and closed mover hulls at their
 /// current poses. Allocation-free.
 pub fn capsule_fits_combined(
     world: &moving::CombinedCollisionWorld<'_>,
     position: Vec3,
     capsule: &postretro_foundation::CapsuleParams,
 ) -> bool {
-    let shape = ParryCapsule::new_y(capsule.half_height, capsule.radius);
-    let clear_of_static = intersection_test(
-        &Pose::from_translation(position),
-        &shape,
-        &Pose::IDENTITY,
-        &world.static_world.mesh,
-    )
-    .is_ok_and(|hit| !hit.intersecting);
-    if !clear_of_static
-        || moving::deepest_mover_penetration(world.movers, world.poses, position, &shape).is_some()
-    {
-        return false;
-    }
-    let core = [
-        position,
-        position + Vec3::Y * capsule.half_height,
-        position - Vec3::Y * capsule.half_height,
-    ];
-    !core.iter().any(|&point| {
-        world.static_world.solid_cells.contains(point)
-            || moving::point_inside_mover(world.movers, world.poses, point)
-    })
+    let capsule = CollisionCapsule::new(capsule.radius, capsule.half_height);
+    let shape = capsule.parry();
+    let walls = world.walls();
+    !walls.touches(position, &shape)
+        && moving::deepest_mover_penetration(world.movers, world.poses, position, &shape).is_none()
+        && !blocking::capsule_core(position, capsule)
+            .iter()
+            .any(|&point| {
+                walls.contains(point)
+                    || moving::point_inside_mover(world.movers, world.poses, point)
+            })
 }
 
 #[cfg(test)]

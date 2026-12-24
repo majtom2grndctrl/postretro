@@ -320,6 +320,7 @@ fn client_weapon_catchup_resolves_every_due_ordinal_at_rendered_pose() {
                 &queued.placement,
                 &crate::collision::moving::CombinedCollisionWorld::static_only(
                     &crate::collision::CollisionWorld::new(),
+                    crate::collision::MovingBody::Nobody,
                 ),
                 postretro_collision::EnvironmentView::level_only(0.0),
                 &registry,
@@ -679,6 +680,7 @@ fn client_weapon_hidden_stale_resource_flights_still_contact_after_history_evict
                 &queued.placement,
                 &crate::collision::moving::CombinedCollisionWorld::static_only(
                     &crate::collision::CollisionWorld::new(),
+                    crate::collision::MovingBody::Nobody,
                 ),
                 postretro_collision::EnvironmentView::level_only(0.0),
                 &registry,
@@ -716,6 +718,7 @@ fn client_weapon_hidden_stale_resource_flights_still_contact_after_history_evict
                     postretro_entities::LiveFriendlyFire::engine_defaults(),
                     &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
                         &crate::collision::CollisionWorld::new(),
+                        postretro_physics::collision::MovingBody::Nobody,
                     ),
                     &crate::scripting_systems::hit_zones::HitZoneStore::new(),
                     0.0,
@@ -824,6 +827,7 @@ fn client_weapon_charge_correction_uses_frozen_zero_scale_and_preserves_live_fli
         &queued.placement,
         &crate::collision::moving::CombinedCollisionWorld::static_only(
             &crate::collision::CollisionWorld::new(),
+            crate::collision::MovingBody::Nobody,
         ),
         postretro_collision::EnvironmentView::level_only(0.0),
         &registry,
@@ -1345,6 +1349,7 @@ fn client_weapon_invalid_old_charge_correction_retracts_only_that_activation() {
         &a.placement,
         &crate::collision::moving::CombinedCollisionWorld::static_only(
             &crate::collision::CollisionWorld::new(),
+            crate::collision::MovingBody::Nobody,
         ),
         postretro_collision::EnvironmentView::level_only(0.0),
         &registry,

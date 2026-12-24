@@ -3,6 +3,7 @@
 
 use super::MovementStateEdge;
 use super::teleport::{rotate_arrival_motion, settle_arrival};
+use crate::collision::MovingBody;
 use crate::collision::moving::CombinedCollisionWorld;
 use glam::{Quat, Vec3};
 use postretro_foundation::{
@@ -154,6 +155,7 @@ pub fn apply_seam_arrival(
     landmark: Landmark,
     armed_teleporter: impl FnMut(usize) -> bool,
 ) -> Result<(SeamArrivalPose, Option<MovementStateEdge>), SeamArrivalRefusal> {
+    let collision = &collision.for_body(MovingBody::Player);
     let body = arrival.body_point(landmark);
     let view_yaw = arrival.world_view_yaw(landmark);
     if !body.is_finite() || !view_yaw.is_finite() || !arrival.view_pitch.is_finite() {

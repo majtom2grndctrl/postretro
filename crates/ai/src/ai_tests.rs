@@ -11723,7 +11723,10 @@ fn projectile_weapon_attack_uses_resolved_range_and_damages_on_later_projectile_
     crate::sim::advance(
         &registry,
         postretro_entities::LiveFriendlyFire::engine_defaults(),
-        &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&world),
+        &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
+            &world,
+            postretro_physics::collision::MovingBody::Nobody,
+        ),
         &hit_zones,
         0.0,
         1.0 / 60.0,
@@ -11738,7 +11741,10 @@ fn projectile_weapon_attack_uses_resolved_range_and_damages_on_later_projectile_
     crate::sim::advance(
         &registry,
         postretro_entities::LiveFriendlyFire::engine_defaults(),
-        &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&world),
+        &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
+            &world,
+            postretro_physics::collision::MovingBody::Nobody,
+        ),
         &hit_zones,
         0.0,
         1.0,
@@ -12594,7 +12600,10 @@ fn projectile_weapon_attack_into_a_wall_despawns_without_damage() {
     crate::sim::advance(
         &registry,
         postretro_entities::LiveFriendlyFire::engine_defaults(),
-        &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&wall),
+        &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
+            &wall,
+            postretro_physics::collision::MovingBody::Nobody,
+        ),
         &hit_zones,
         0.0,
         1.0 / 60.0,
@@ -12603,7 +12612,10 @@ fn projectile_weapon_attack_into_a_wall_despawns_without_damage() {
     crate::sim::advance(
         &registry,
         postretro_entities::LiveFriendlyFire::engine_defaults(),
-        &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(&wall),
+        &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
+            &wall,
+            postretro_physics::collision::MovingBody::Nobody,
+        ),
         &hit_zones,
         0.0,
         1.0,

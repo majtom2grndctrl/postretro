@@ -2594,6 +2594,7 @@ impl App {
                             &self.collision_world,
                             &self.kinematic_mover_colliders,
                             &self.kinematic_mover_tick_states,
+                            collision::MovingBody::Player,
                         ),
                     );
                     self.spawn_poses.resolve_and_hint(
@@ -3848,6 +3849,7 @@ impl App {
             &self.collision_world,
             &self.kinematic_mover_colliders,
             &self.kinematic_mover_tick_states,
+            collision::MovingBody::Player,
         );
         let published_level_identity = self.published_level_identity.as_deref();
         // `net_endpoint` and `mesh_clip_tables` are both session-owned but distinct
@@ -4523,6 +4525,7 @@ impl App {
                         collision_world,
                         &self.kinematic_mover_colliders,
                         &self.kinematic_mover_tick_states,
+                        collision::MovingBody::Player,
                     );
                     let mut presentation_bindings =
                         scripting_systems::presentation_bindings::PresentationBindingsMut {
@@ -4792,6 +4795,7 @@ impl App {
                     &self.collision_world,
                     &self.kinematic_mover_colliders,
                     &self.kinematic_mover_tick_states,
+                    collision::MovingBody::Nobody,
                 ),
                 &session.hit_zone_store,
                 frame_anim_time,
@@ -6098,6 +6102,7 @@ impl App {
             &self.collision_world,
             &self.kinematic_mover_colliders,
             &self.kinematic_mover_tick_states,
+            collision::MovingBody::Player,
         );
         Some(netcode::client_predict_tick(
             &mut registry,

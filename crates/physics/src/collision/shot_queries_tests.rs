@@ -3,7 +3,7 @@
 use super::*;
 use crate::collision::moving::{CollisionSource, MoverCollider, cast_ray_combined};
 use crate::collision::test_movers::{DoorPoses, door_slab, door_slab_triangles};
-use crate::collision::{CollisionWorld, cast_sphere_exact, line_of_sight};
+use crate::collision::{CollisionWorld, MovingBody, cast_sphere_exact, line_of_sight};
 use glam::Quat;
 
 const EPS: f32 = 1.0e-4;
@@ -163,7 +163,12 @@ fn combined_queries_return_the_posed_geometry_result() {
     let static_world = wall_world();
     for case in cases() {
         let baked = oracle(&case.poses, &case.movers);
-        let world = CombinedCollisionWorld::new(&static_world, &case.movers, &case.poses);
+        let world = CombinedCollisionWorld::new(
+            &static_world,
+            &case.movers,
+            &case.poses,
+            MovingBody::Nobody,
+        );
         for aim in &case.aims {
             assert_eq!(
                 line_of_sight_combined(case.eye, *aim, &world),
@@ -190,14 +195,14 @@ fn closed_mover_blocks_at_its_near_face_and_reports_a_mover_source() {
     let static_world = wall_world();
     let movers = [slab_collider(1)];
     let poses = Poses::default().place(1, Vec3::new(5.0, 0.0, 0.0), Quat::IDENTITY);
-    let world = CombinedCollisionWorld::new(&static_world, &movers, &poses);
+    let world = CombinedCollisionWorld::new(&static_world, &movers, &poses, MovingBody::Nobody);
     let hit = cast_sphere_exact_combined(&world, Vec3::Y, 0.0, Vec3::X, 20.0).unwrap();
     assert!((hit.time_of_impact - 4.9).abs() < EPS);
     assert_eq!(hit.source(), CollisionSource::Mover(1));
     assert!(hit.is_mover());
 
     let open = Poses::default().place(1, Vec3::new(5.0, 3.0, 0.0), Quat::IDENTITY);
-    let world = CombinedCollisionWorld::new(&static_world, &movers, &open);
+    let world = CombinedCollisionWorld::new(&static_world, &movers, &open, MovingBody::Nobody);
     let hit = cast_sphere_exact_combined(&world, Vec3::Y, 0.0, Vec3::X, 20.0).unwrap();
     assert!((hit.time_of_impact - 10.0).abs() < EPS);
     assert_eq!(hit.source(), CollisionSource::Static);
@@ -206,7 +211,7 @@ fn closed_mover_blocks_at_its_near_face_and_reports_a_mover_source() {
 #[test]
 fn combined_queries_match_static_queries_exactly_without_movers() {
     let static_world = wall_world();
-    let world = CombinedCollisionWorld::static_only(&static_world);
+    let world = CombinedCollisionWorld::static_only(&static_world, MovingBody::Nobody);
     let eye = Vec3::new(0.0, 1.0, 0.0);
     // A hit at the aim point is clear; a degenerate segment is blocked.
     for aim in [
@@ -255,7 +260,12 @@ fn combined_queries_match_static_queries_exactly_without_movers() {
 fn zero_radius_combined_sphere_cast_returns_the_combined_ray_hit() {
     let static_world = wall_world();
     for case in cases() {
-        let world = CombinedCollisionWorld::new(&static_world, &case.movers, &case.poses);
+        let world = CombinedCollisionWorld::new(
+            &static_world,
+            &case.movers,
+            &case.poses,
+            MovingBody::Nobody,
+        );
         for aim in &case.aims {
             let dir = (*aim - case.eye).normalize();
             let ray = cast_ray_combined(
@@ -281,7 +291,7 @@ fn mover_enclosing_point_reports_an_enclosed_centre_only() {
     let static_world = wall_world();
     let movers = [slab_collider(7)];
     let poses = Poses::default().place(7, Vec3::new(5.0, 0.0, 0.0), Quat::IDENTITY);
-    let world = CombinedCollisionWorld::new(&static_world, &movers, &poses);
+    let world = CombinedCollisionWorld::new(&static_world, &movers, &poses, MovingBody::Nobody);
     assert_eq!(
         mover_enclosing_point(&world, Vec3::new(5.0, 1.0, 0.0)),
         Some(7)
@@ -305,7 +315,7 @@ fn a_sphere_touching_a_mover_is_not_enclosed() {
     let static_world = wall_world();
     let movers = [slab_collider(7)];
     let poses = Poses::default().place(7, Vec3::new(5.0, 0.0, 0.0), Quat::IDENTITY);
-    let world = CombinedCollisionWorld::new(&static_world, &movers, &poses);
+    let world = CombinedCollisionWorld::new(&static_world, &movers, &poses, MovingBody::Nobody);
     // A radius-0.25 sphere centred 0.1 m off the face at x = 4.9 overlaps it.
     let centre = Vec3::new(4.8, 1.0, 0.0);
     assert_eq!(mover_enclosing_point(&world, centre), None);
@@ -350,7 +360,7 @@ fn an_open_single_quad_mover_never_encloses() {
     .expect("a quad is a valid mesh");
     let movers = [quad];
     let poses = Poses::default().place(9, Vec3::new(5.0, 0.0, 0.0), Quat::IDENTITY);
-    let world = CombinedCollisionWorld::new(&static_world, &movers, &poses);
+    let world = CombinedCollisionWorld::new(&static_world, &movers, &poses, MovingBody::Nobody);
     for point in [
         Vec3::new(4.99, 1.0, 0.0),
         Vec3::new(5.01, 1.0, 0.0),
@@ -366,7 +376,7 @@ fn mover_surface_distance_finds_the_exit_from_inside() {
     let static_world = wall_world();
     let movers = [slab_collider(7)];
     let poses = Poses::default().place(7, Vec3::new(5.0, 0.0, 0.0), Quat::IDENTITY);
-    let world = CombinedCollisionWorld::new(&static_world, &movers, &poses);
+    let world = CombinedCollisionWorld::new(&static_world, &movers, &poses, MovingBody::Nobody);
     let back = mover_surface_distance(&world, 7, Vec3::new(5.02, 1.0, 0.0), -Vec3::X, 5.0).unwrap();
     assert!((back - 0.12).abs() < EPS, "{back}");
     assert_eq!(
@@ -384,7 +394,7 @@ fn combined_queries_do_not_allocate() {
     let poses = Poses::default()
         .place(1, Vec3::new(5.0, 0.0, 0.0), Quat::IDENTITY)
         .place(2, Vec3::new(7.0, 0.0, 0.0), Quat::from_rotation_y(0.4));
-    let world = CombinedCollisionWorld::new(&static_world, &movers, &poses);
+    let world = CombinedCollisionWorld::new(&static_world, &movers, &poses, MovingBody::Nobody);
     let eye = Vec3::new(0.0, 1.0, 0.0);
     // Warm any lazily built parry state before arming.
     let _ = cast_sphere_exact_combined(&world, eye, 0.1, Vec3::X, 20.0);

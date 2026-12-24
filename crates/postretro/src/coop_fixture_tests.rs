@@ -572,6 +572,7 @@ fn assert_fixture_targets_hittable(app: &crate::App) {
                 &[],
                 &postretro_physics::collision::moving::CombinedCollisionWorld::static_only(
                     &collision,
+                    postretro_physics::collision::MovingBody::Nobody,
                 ),
                 &registry,
                 store,

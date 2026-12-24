@@ -557,6 +557,7 @@ impl crate::App {
                 &self.collision_world,
                 &self.kinematic_mover_colliders,
                 &self.kinematic_mover_tick_states,
+                postretro_physics::collision::MovingBody::Player,
             ),
         );
         let level = NamedLevel {

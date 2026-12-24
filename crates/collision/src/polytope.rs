@@ -1,4 +1,4 @@
-// Exact convex-polytope volume from a plane set, by clipping its bounding box.
+// Exact convex-polytope volume and faces from a plane set, by clipping its bounding box.
 // See: context/lib/entity_model.md §7 (Environment Volumes)
 
 use glam::Vec3;
@@ -19,10 +19,62 @@ const RELATIVE_PLANE_EPSILON: f32 = 1.0e-6;
 /// they sit. Map-scaled coordinates are rarely exact, so near-identical copies
 /// can still differ in the last bits, and overlap ranking sees that difference.
 pub(crate) fn clipped_box_volume(planes: &[LeafPlane], min: Vec3, max: Vec3) -> f32 {
-    if !min.cmple(max).all() {
-        return 0.0;
+    polyhedron_volume(&clipped_faces(planes, min, max).faces)
+}
+
+/// Narrowest face [`clipped_box_faces`] keeps, in metres. Bounds and planes
+/// round apart by microns, and the slivers that leaves carry no usable normal.
+const MIN_FACE_WIDTH: f32 = 1.0e-4;
+
+/// Faces of the same solid, in world space and wound outward, without the
+/// slivers rounding leaves. Build-time only: allocates.
+pub(crate) fn clipped_box_faces(planes: &[LeafPlane], min: Vec3, max: Vec3) -> Vec<Vec<Vec3>> {
+    let ClippedBox { centre, faces } = clipped_faces(planes, min, max);
+    let vertex_count: usize = faces.iter().map(Vec::len).sum();
+    if vertex_count == 0 {
+        return Vec::new();
     }
+    let interior = faces.iter().flatten().copied().sum::<Vec3>() / vertex_count as f32;
+    faces
+        .into_iter()
+        .filter_map(|face| {
+            // Twice the area over the longest edge: at least the face's width.
+            let area_vector = face[1..]
+                .windows(2)
+                .map(|pair| (pair[0] - face[0]).cross(pair[1] - face[0]))
+                .sum::<Vec3>();
+            let longest = face
+                .iter()
+                .flat_map(|a| face.iter().map(move |b| a.distance(*b)))
+                .fold(0.0_f32, f32::max);
+            if area_vector.length() <= MIN_FACE_WIDTH * longest {
+                return None;
+            }
+            let outward = area_vector.dot(face[0] - interior) >= 0.0;
+            let mut face: Vec<Vec3> = face.into_iter().map(|vertex| vertex + centre).collect();
+            if !outward {
+                face.reverse();
+            }
+            Some(face)
+        })
+        .collect()
+}
+
+/// Faces relative to `centre`, the clipped box's own middle.
+struct ClippedBox {
+    centre: Vec3,
+    faces: Vec<Vec<Vec3>>,
+}
+
+fn clipped_faces(planes: &[LeafPlane], min: Vec3, max: Vec3) -> ClippedBox {
     let centre = (min + max) * 0.5;
+    let nothing = ClippedBox {
+        centre,
+        faces: Vec::new(),
+    };
+    if !min.cmple(max).all() {
+        return nothing;
+    }
     let (min, max) = (min - centre, max - centre);
     let scale = min.abs().max(max.abs()).max_element().max(1.0);
     let epsilon = RELATIVE_PLANE_EPSILON * scale;
@@ -38,10 +90,10 @@ pub(crate) fn clipped_box_volume(planes: &[LeafPlane], min: Vec3, max: Vec3) -> 
         let distance = (plane.distance - plane.normal.dot(centre)) / length;
         faces = clip_polyhedron(faces, normal, distance, epsilon);
         if faces.is_empty() {
-            return 0.0;
+            return nothing;
         }
     }
-    polyhedron_volume(&faces)
+    ClippedBox { centre, faces }
 }
 
 fn box_faces(min: Vec3, max: Vec3) -> Vec<Vec<Vec3>> {

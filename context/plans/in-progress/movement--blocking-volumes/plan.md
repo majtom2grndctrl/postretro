@@ -23,7 +23,7 @@ Merge `main` before each compiler or controller task and again before review. Ne
 No false Decision premise. Claims that moved, or that the Path leaves out:
 
 **Runtime**
-- Carrying the body kind on `CombinedCollisionWorld` → the casts take its parts (`static_world, movers, poses`), so the kind would never reach them. Body-aware casts go in a new `collision/blocking.rs` and take the whole world. Movement calls only those; the shared ray and ball casts keep their signatures, which `see-through-surfaces` changes.
+- Carrying the body kind on `CombinedCollisionWorld` → the casts take its parts (`static_world, movers, poses`), so the kind would never reach them. Body-aware casts go in a new `collision/blocking.rs` and take the whole world. Built: `MovingBody` (`Player`, `Npc`, `Nobody`), a required part of the combined world. The entry points name it again themselves (player tick, teleport and seam arrival, agent steering, each corpse), so a caller that builds the world for something else cannot pass the wrong one. Movement calls only those; the shared ray and ball casts keep their signatures, which `see-through-surfaces` changes.
 - "Some movement code rebuilds the world from its parts (`agent_motion`, `teleport`)" → so do `netcode/reconcile.rs`, `tick_start.rs` (respawn), `pin_escape.rs`, and `movement/mod.rs`'s `impl MovementCollisionSource for CollisionWorld`. The kind is required in `new` and in `static_only`, so each one is a compile error until it says whom it serves.
 - "Queries outside it" → also `capsule_fits_combined` (teleport, seam and spawn arrival), `PinWorld::sweep_is_blocked`, `blocked_carry` and `is_embedded`, and every `overlaps_static` caller. `PinWorld` is built in five places.
 - One combined world serves living, downed and dead agents (`tick.rs` → `tick_corpses`) → `move_corpse` sets the kind per body.
@@ -106,7 +106,7 @@ No row needs restatement.
 
 | # | Task | Owner | Depends on | Status |
 |---|---|---|---|---|
-| 1 | The brief's first slice: the runtime side with a hand-built volume, player only: the boundary row, and hitscan through it (3 for the player) | integrating executor | — | |
+| 1 | The brief's first slice: the runtime side with a hand-built volume, player only: the boundary row, and hitscan through it (3 for the player) | integrating executor | — | done: `movement/blocking_volume_tests.rs`, `collision/blocking_tests.rs`; physics, collision, sim, ai, netcode, level-format, xtask suites pass |
 | 2 | Section 66: codec, faults, loader field, install into `CollisionWorld` on both paths, digest fold (20, 22) | delegated | 1 | |
 | 3 | Enemies and the remaining player queries: agent motion, combat slots, vault refusal, stand-up, teleport, seam and respawn arrivals, overlap check; a source gate that movement and pin code call only body-aware casts (3–6, 10) | integrating executor | 1 | |
 | 4 | Movers, and downed against dead: pin, push, carry, escape, `move_corpse` (7–9) | integrating executor | 3 | |

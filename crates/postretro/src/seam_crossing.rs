@@ -79,6 +79,7 @@ impl SeamSpawnArrival {
         arriving: Option<EntityId>,
         spawn_capsule: &postretro_foundation::CapsuleParams,
     ) -> bool {
+        let collision = &collision.for_body(postretro_physics::collision::MovingBody::Player);
         let body = self.body_point();
         let capsule = self
             .motion

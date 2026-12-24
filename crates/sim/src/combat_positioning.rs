@@ -91,6 +91,7 @@ impl CombatQuery<'_> {
             self.collision_world,
             self.mover_nav.movers,
             self.mover_nav.poses,
+            crate::collision::MovingBody::Nobody,
         );
         crate::collision::shot_queries::line_of_sight_combined(eye, self.target_aim, &world)
     }

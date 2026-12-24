@@ -1,8 +1,10 @@
 // Enemies on ramps through the steering tick, stepped every tick and dormant.
 // See: context/lib/movement.md §2
 
+use std::sync::Arc;
+
 use glam::{Quat, Vec3};
-use postretro_foundation::KnockbackResponse;
+use postretro_foundation::{KnockbackResponse, SlopeParams};
 
 use super::mover_contact_tests::{DT, ENV, HEIGHT, RADIUS, SPEED, agent, position, rest_y, spawn};
 use super::*;
@@ -11,14 +13,14 @@ use crate::collision::SKIN_DISTANCE;
 use crate::collision::moving::CombinedCollisionWorld;
 
 /// Quarter turns and headings between them, so no result leans on an axis.
-const HEADINGS_DEG: [f32; 5] = [0.0, 27.0, 90.0, 135.0, 211.0];
+pub(super) const HEADINGS_DEG: [f32; 5] = [0.0, 27.0, 90.0, 135.0, 211.0];
 
 /// Every tick, a mid tier, and a dormant step of half a second.
-const STRIDES: [u32; 3] = [1, 6, 30];
+pub(super) const STRIDES: [u32; 3] = [1, 6, 30];
 
 /// A strip of floor along +X through `profile`'s `(x, y)` corners, turned by
 /// `yaw`.
-fn strip(profile: &[(f32, f32)], yaw_deg: f32) -> CollisionWorld {
+pub(super) fn strip(profile: &[(f32, f32)], yaw_deg: f32) -> CollisionWorld {
     let turn = Quat::from_rotation_y(yaw_deg.to_radians());
     let mut points = Vec::new();
     let mut triangles = Vec::new();
@@ -54,7 +56,7 @@ fn floor_at(profile: &[(f32, f32)], x: f32) -> f32 {
 
 /// Drive one agent for `ticks`, stepping it every `stride` ticks, and hand each
 /// step's start and end to `each`.
-fn drive(
+pub(super) fn drive(
     registry: &mut EntityRegistry,
     world: &CollisionWorld,
     id: EntityId,
@@ -86,7 +88,7 @@ fn drive(
     }
 }
 
-fn horizontal(v: Vec3) -> Vec3 {
+pub(super) fn horizontal(v: Vec3) -> Vec3 {
     Vec3::new(v.x, 0.0, v.z)
 }
 
@@ -105,7 +107,7 @@ fn chase(
 
 #[test]
 fn an_enemy_holds_its_speed_across_a_ramp_foot_and_up_the_ramp() {
-    for deg in [30.0_f32, 45.0, 49.0] {
+    for deg in [30.0_f32, 45.0, 50.0] {
         let rise = 60.0 * deg.to_radians().tan();
         let profile = [(-20.0, 0.0), (0.0, 0.0), (60.0, rise)];
         for yaw in HEADINGS_DEG {
@@ -146,7 +148,7 @@ fn an_enemy_holds_its_speed_across_a_ramp_foot_and_up_the_ramp() {
 // must not carry it past the lip.
 #[test]
 fn an_enemy_stays_grounded_over_a_crest_and_carries_no_rise_past_it() {
-    for deg in [30.0_f32, 49.0] {
+    for deg in [30.0_f32, 50.0] {
         let run = 6.0 / deg.to_radians().tan();
         let flat_top = vec![(-20.0, 0.0), (0.0, 0.0), (run, 6.0), (run + 40.0, 6.0)];
         let ridge = vec![
@@ -230,6 +232,11 @@ fn an_idle_enemy_rests_on_a_ramp_without_creeping() {
     }
 }
 
+/// The brute's slopes: full speed to 35°, and the default curve past it.
+pub(super) fn lame() -> SlopeParams {
+    SlopeParams::validated(Some(35.0), None).expect("valid slopes")
+}
+
 /// Metres to a map unit.
 const UNIT: f32 = 0.0254;
 
@@ -255,12 +262,18 @@ fn an_enemy_climbs_stairs_up_to_fifty_degrees_without_a_stall() {
         profile.push((end + 40.0, top));
         for yaw in HEADINGS_DEG {
             let world = strip(&profile, yaw);
-            for stride in STRIDES {
-                let label = format!("{rise}/{tread}, heading {yaw}, every {stride} ticks");
+            for (stride, slopes) in STRIDES.into_iter().flat_map(|stride| {
+                [SlopeParams::default(), lame()].map(|slopes| (stride, Arc::new(slopes)))
+            }) {
+                let label = format!(
+                    "{rise}/{tread}, heading {yaw}, every {stride} ticks, climbs {}",
+                    slopes.climb_angle
+                );
                 let mut registry = EntityRegistry::new();
                 let id = chase(&mut registry, &profile, yaw, -3.0, end + 20.0);
                 let mut climber = agent(&registry, id).clone();
                 climber.step_height = 0.5;
+                climber.slopes = Arc::clone(&slopes);
                 registry.set_component(id, climber).unwrap();
                 // A stall is half a second without ground gained.
                 let turn = Quat::from_rotation_y(-yaw.to_radians());

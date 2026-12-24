@@ -12,7 +12,7 @@
 // one or more ticks, or carry only, through `carry_without_step`. Siblings take
 // the ticks path steering does not: `pin_escape` walks a pinned agent clear of
 // a mover, `mover_link` boards, rides and exits lifts, and `corpse` moves the
-// dead. The capsule sweep, carry and displacement live in
+// dead. `body_step` moves the body for every branch. The capsule sweep, carry and displacement live in
 // `movement::agent_motion`.
 //
 // See: context/lib/build_pipeline.md §Navigation bake (pathfinding query surface)
@@ -26,16 +26,14 @@ use crate::collision::moving::CombinedCollisionWorld;
 use crate::kinematic_mover::AgentMoverPair;
 #[cfg(any(test, feature = "test-support"))]
 use crate::movement::MovementCollisionSource;
-use crate::movement::agent_motion::{
-    AgentCapsule, carried_by_mover, carry_without_step, collide_and_slide_in_parts, escape_slide,
-    space_from_players,
-};
+use crate::movement::agent_motion::{AgentCapsule, carried_by_mover, carry_without_step};
 use crate::movement::body_spacing::{BodySize, NearBodies, min_body_distance};
 use crate::nav::{NavGate, NavGraph, NavScratch, NavStart, distance_xz, find_path_from_in};
 use postretro_collision::EnvironmentView;
 use postretro_entities::components::agent::{AgentComponent, ArrivalLeash};
 use postretro_entities::{ComponentKind, ComponentValue, EntityId, EntityRegistry, Transform};
 
+mod body_step;
 mod corpse;
 mod mover_link;
 mod pin_escape;
@@ -734,11 +732,7 @@ fn tick_impl(
         let ticks = match steps.step(current.id) {
             AgentStep::Ticks(ticks) => ticks,
             AgentStep::CarryOnly => {
-                let capsule = AgentCapsule {
-                    radius: component.radius,
-                    half_height: component.half_height(),
-                    step_height: component.step_height,
-                };
+                let capsule = AgentCapsule::of(component);
                 let carried = carry_without_step(collision, &capsule, position, component.ground);
                 // A gate change this agent's route ahead never touched is
                 // settled between its steps too, as on a step: an agent not
@@ -770,6 +764,12 @@ fn tick_impl(
         // interval since its last step.
         let tick_dt = dt;
         let dt = tick_dt * ticks as f32;
+        let span = body_step::StepSpan {
+            collision,
+            environment,
+            dt,
+            ticks,
+        };
         let mut agent = component.clone();
         // Horizontal steering is reconstructed each tick; preserve external
         // velocity separately, and update the carried vertical total for drag.
@@ -827,19 +827,13 @@ fn tick_impl(
             ticks,
         ) {
             settle_if_diverted(&mut agent);
-            move_without_path(
-                registry,
-                collision,
-                current.id,
-                agent,
-                position,
-                walk,
+            let drive = body_step::Drive {
+                steering: walk,
                 knockback_travel,
-                Some(mover_id),
-                &near_players,
-                environment,
-                dt,
-            );
+                escaping: Some(mover_id),
+                near_players: &near_players,
+            };
+            move_without_path(registry, current.id, agent, position, &drive, span);
             continue;
         }
 
@@ -856,19 +850,13 @@ fn tick_impl(
         };
         if let Some(walk) = ride_walk {
             settle_if_diverted(&mut agent);
-            move_without_path(
-                registry,
-                collision,
-                current.id,
-                agent,
-                position,
-                walk,
+            let drive = body_step::Drive {
+                steering: walk,
                 knockback_travel,
-                None,
-                &near_players,
-                environment,
-                dt,
-            );
+                escaping: None,
+                near_players: &near_players,
+            };
+            move_without_path(registry, current.id, agent, position, &drive, span);
             continue;
         }
 
@@ -879,53 +867,14 @@ fn tick_impl(
             agent.steer_velocity = Vec3::ZERO;
             agent.stuck_ticks = 0;
             agent.unstick_window_remaining = 0;
-            let capsule = AgentCapsule {
-                radius: agent.radius,
-                half_height: agent.half_height(),
-                step_height: agent.step_height,
+            let drive = body_step::Drive {
+                steering: Vec3::ZERO,
+                knockback_travel,
+                escaping: None,
+                near_players: &near_players,
             };
-            let mut desired = knockback_travel;
-            let shove = space_from_players(
-                collision,
-                &capsule,
-                crate::body_spacing::agent_size(&agent),
-                position,
-                agent.ground,
-                &mut desired,
-                &mut agent.knockback_velocity,
-                &near_players,
-                dt,
-            )
-            .unwrap_or(Vec3::ZERO);
-            let result = collide_and_slide_in_parts(
-                collision,
-                &capsule,
-                position,
-                agent.ground,
-                desired,
-                shove,
-                agent.velocity.y,
-                &mut agent.knockback_velocity,
-                environment,
-                dt,
-                sweep_parts(desired + shove, agent.radius, dt, ticks),
-            );
-            agent.velocity = result.velocity;
-            agent.ground = result.ground;
-            if let Some(overlap) = &result.overlap {
-                crate::sim::report_static_overlap(
-                    collision.static_world,
-                    registry,
-                    current.id,
-                    overlap,
-                );
-            }
-            if let Ok(transform) = registry.get_component::<Transform>(current.id) {
-                let mut t = *transform;
-                t.position = result.position;
-                let _ = registry.set_component(current.id, t);
-            }
-            let _ = registry.set_component(current.id, agent);
+            let moved = body_step::move_body(&mut agent, position, &drive, span);
+            body_step::write_back(registry, collision, current.id, agent, &moved.result);
             continue;
         };
 
@@ -1101,50 +1050,14 @@ fn tick_impl(
         // combined (goal + separation) vector never drives faster than it.
         // Knockback joins after the clamp, so an activity's `speed` never
         // scales a shove.
-        desired = clamp_xz_speed(desired, agent.steered_speed()) + knockback_travel;
-
-        // Move through the world.
-        let capsule = AgentCapsule {
-            radius: agent.radius,
-            half_height: agent.half_height(),
-            step_height: agent.step_height,
+        let drive = body_step::Drive {
+            steering: clamp_xz_speed(desired, agent.steered_speed()),
+            knockback_travel,
+            escaping: None,
+            near_players: &near_players,
         };
-        let spaced = space_from_players(
-            collision,
-            &capsule,
-            crate::body_spacing::agent_size(&agent),
-            position,
-            agent.ground,
-            &mut desired,
-            &mut agent.knockback_velocity,
-            &near_players,
-            dt,
-        );
-        let shove = spaced.unwrap_or(Vec3::ZERO);
-        let result = collide_and_slide_in_parts(
-            collision,
-            &capsule,
-            position,
-            agent.ground,
-            Vec3::new(desired.x, 0.0, desired.z),
-            shove,
-            agent.velocity.y,
-            &mut agent.knockback_velocity,
-            environment,
-            dt,
-            sweep_parts(desired + shove, agent.radius, dt, ticks),
-        );
-
-        agent.velocity = result.velocity;
-        agent.ground = result.ground;
-        if let Some(overlap) = &result.overlap {
-            crate::sim::report_static_overlap(
-                collision.static_world,
-                registry,
-                current.id,
-                overlap,
-            );
-        }
+        let body_step::Moved { result, spaced } =
+            body_step::move_body(&mut agent, position, &drive, span);
         // A door sliding across the way stalls the agent until it docks. That is
         // a wait, not a wedge: recovery would shove the agent sideways past its
         // line to the goal each window, reversing its travel and its facing,
@@ -1159,7 +1072,7 @@ fn tick_impl(
         // Standing at the distance from the player it is after is where the
         // chase ends, not a wedge: recovery would circle it round them between
         // attacks. A player merely in the way stays an obstacle to go round.
-        let waiting_on_player = spaced.is_some()
+        let waiting_on_player = spaced
             && as_near_as_players_allow(
                 crate::body_spacing::agent_size(&agent),
                 result.position,
@@ -1167,6 +1080,11 @@ fn tick_impl(
                 arrival_radius,
                 &near_players,
             );
+        // A slope slows the climb, or stops it, without anything being in the
+        // way: progress is judged against what the slope left.
+        let lost_share = result.lost_to_slope.dot(steer_velocity)
+            / steer_velocity.length_squared().max(MIN_XZ_LEN_SQ);
+        let climbing_speed = goal_speed * (1.0 - lost_share);
         if waiting_on_door || waiting_on_player {
             agent.unstick_window_remaining = 0;
         } else if !recovery_active_this_tick {
@@ -1175,20 +1093,14 @@ fn tick_impl(
                 position,
                 result.position,
                 steer_velocity,
-                goal_speed * dt,
-                has_recovery_intent,
+                climbing_speed * dt,
+                has_recovery_intent && climbing_speed > STUCK_INTENT_SPEED_EPSILON,
                 easing_onto_mandatory,
                 ticks,
             );
         }
 
-        // Write back the resolved position and the updated agent state.
-        if let Ok(transform) = registry.get_component::<Transform>(current.id) {
-            let mut t = *transform;
-            t.position = result.position;
-            let _ = registry.set_component(current.id, t);
-        }
-        let _ = registry.set_component(current.id, agent);
+        body_step::write_back(registry, collision, current.id, agent, &result);
     }
 
     corpse::tick_corpses(registry, collision, environment, dt);
@@ -1199,97 +1111,21 @@ fn tick_impl(
     }
 }
 
-/// How many parts a step spanning `ticks` sweeps in: enough that no part
-/// travels further horizontally than the capsule's radius, so stairs and
-/// crests meet one step-up or snap per part, and never more than one a tick.
-/// A body at rest, or an ordinary tick, sweeps once.
-fn sweep_parts(velocity: Vec3, radius: f32, dt: f32, ticks: u32) -> u32 {
-    if ticks <= 1 || radius <= 0.0 {
-        return 1;
-    }
-    let travel = xz_length(velocity) * dt;
-    ((travel / radius).ceil() as u32).clamp(1, ticks)
-}
-
-/// Move an agent that follows no path this tick: stepping clear of `escaping`, or
-/// riding a mover. Steering state rests, so neither reads as stuck. A body
-/// stepping clear of a mover ignores players: spacing must never hold it there.
-#[allow(clippy::too_many_arguments)]
+/// Move an agent that follows no path this tick: stepping clear of a mover, or
+/// riding one. Steering state rests, so neither reads as stuck.
 fn move_without_path(
     registry: &mut EntityRegistry,
-    collision: &CombinedCollisionWorld<'_>,
     id: EntityId,
     mut agent: AgentComponent,
     position: Vec3,
-    walk: Vec3,
-    knockback_travel: Vec3,
-    escaping: Option<u32>,
-    near_players: &NearBodies,
-    environment: EnvironmentView<'_>,
-    dt: f32,
+    drive: &body_step::Drive<'_>,
+    span: body_step::StepSpan<'_>,
 ) {
     agent.steer_velocity = Vec3::ZERO;
     agent.stuck_ticks = 0;
     agent.unstick_window_remaining = 0;
-    let capsule = AgentCapsule {
-        radius: agent.radius,
-        half_height: agent.half_height(),
-        step_height: agent.step_height,
-    };
-    let mut desired = walk + knockback_travel;
-    let vertical = agent.velocity.y;
-    let result = match escaping {
-        Some(mover_id) => escape_slide(
-            collision,
-            &capsule,
-            position,
-            agent.ground,
-            mover_id,
-            desired,
-            vertical,
-            &mut agent.knockback_velocity,
-            environment,
-            dt,
-        ),
-        None => {
-            let shove = space_from_players(
-                collision,
-                &capsule,
-                crate::body_spacing::agent_size(&agent),
-                position,
-                agent.ground,
-                &mut desired,
-                &mut agent.knockback_velocity,
-                near_players,
-                dt,
-            )
-            .unwrap_or(Vec3::ZERO);
-            collide_and_slide_in_parts(
-                collision,
-                &capsule,
-                position,
-                agent.ground,
-                desired,
-                shove,
-                vertical,
-                &mut agent.knockback_velocity,
-                environment,
-                dt,
-                1,
-            )
-        }
-    };
-    agent.velocity = result.velocity;
-    agent.ground = result.ground;
-    if let Some(overlap) = &result.overlap {
-        crate::sim::report_static_overlap(collision.static_world, registry, id, overlap);
-    }
-    if let Ok(transform) = registry.get_component::<Transform>(id) {
-        let mut t = *transform;
-        t.position = result.position;
-        let _ = registry.set_component(id, t);
-    }
-    let _ = registry.set_component(id, agent);
+    let moved = body_step::move_body(&mut agent, position, drive, span);
+    body_step::write_back(registry, span.collision, id, agent, &moved.result);
 }
 
 /// Decide which agents replan this tick under the per-tick budget,
@@ -2096,6 +1932,8 @@ fn separation_preserving_goal_progress(steer_velocity: Vec3, separation: Vec3) -
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod climb_tests;
 #[cfg(test)]
 mod dormant_step_tests;
 #[cfg(test)]

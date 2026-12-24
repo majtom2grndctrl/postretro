@@ -15,7 +15,7 @@ use crate::collision::moving::{
     CombinedCollisionWorld, EMPTY_MOVER_POSES, MoverCollider, MoverPose,
     cast_capsule_combined_parry, deepest_mover_penetration, point_inside_mover,
 };
-use crate::collision::{COS_WALKABLE, CollisionCapsule, SKIN_DISTANCE};
+use crate::collision::{CollisionCapsule, SKIN_DISTANCE};
 use crate::movement::swept::floor_below;
 use postretro_entities::KinematicMoverComponent;
 
@@ -46,7 +46,8 @@ const MIN_WALK_SAMPLE_SPACING: f32 = 0.05;
 /// the deck only.
 const MAX_DECK_COURSE_SWEEPS: u32 = 8;
 
-/// The nearest point within `reach` where a capsule stands on a floor, walks to
+/// The nearest point within `reach` where a capsule stands on a floor
+/// (a face with an upward normal of `cos_footing` or more), walks to
 /// in a straight line, and is out of `mover_id`'s way: off the mover, clear of
 /// every pose of its course; on its top, carried along that whole course either
 /// way without meeting a blocker. Returns the point and the floor it stands on;
@@ -54,6 +55,7 @@ const MAX_DECK_COURSE_SWEEPS: u32 = 8;
 /// which moves with the mover once it is let go. `None` when no such point
 /// exists, as in a pit the mover fills. Ring order is fixed, so two runs pick
 /// the same point.
+#[allow(clippy::too_many_arguments)]
 pub fn find_mover_clear_point(
     registry: &EntityRegistry,
     collision: &CombinedCollisionWorld<'_>,
@@ -61,6 +63,7 @@ pub fn find_mover_clear_point(
     position: Vec3,
     capsule: CollisionCapsule,
     step_height: f32,
+    cos_footing: f32,
     reach: f32,
 ) -> Option<(Vec3, GroundRef)> {
     let collider = collision
@@ -91,9 +94,13 @@ pub fn find_mover_clear_point(
         for step in 0..RING_ANGLES {
             let angle = TAU * step as f32 / RING_ANGLES as f32;
             let offset = Vec3::new(angle.cos(), 0.0, angle.sin()) * distance;
-            let Some((point, floor)) =
-                standing_point(collision, capsule, position + offset, step_height)
-            else {
+            let Some((point, floor)) = standing_point(
+                collision,
+                capsule,
+                position + offset,
+                step_height,
+                cos_footing,
+            ) else {
                 continue;
             };
             if !walk_is_clear(collision, collider, capsule, position, point, step_height) {
@@ -147,6 +154,7 @@ fn standing_point(
     capsule: CollisionCapsule,
     candidate: Vec3,
     step_height: f32,
+    cos_footing: f32,
 ) -> Option<(Vec3, GroundRef)> {
     let lifted = candidate + Vec3::Y * step_height;
     let floor = floor_below(
@@ -154,7 +162,7 @@ fn standing_point(
         capsule,
         lifted,
         2.0 * step_height + SKIN_DISTANCE,
-        COS_WALKABLE,
+        cos_footing,
     )?;
     let point = lifted - Vec3::Y * floor.drop;
     let parry = capsule.parry();

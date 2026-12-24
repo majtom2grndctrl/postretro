@@ -161,6 +161,29 @@ fn a_face_at_exactly_the_last_point_is_still_floor() {
     }
 }
 
+// Regression: past the foot the floor under the centre was out of reach, so no
+// face carried the body and it came to rest with its feet 0.4 m up.
+#[test]
+fn a_slip_ends_on_the_floor_at_the_foot() {
+    let desc = runner();
+    for yaw in HEADINGS_DEG {
+        for deg in [69.5, 70.0] {
+            let world = ramp_between_floors(deg, 40.0, yaw);
+            let start =
+                uphill(yaw) * 0.5 + Vec3::Y * rest_over(&desc, deg, 0.5 * deg.to_radians().tan());
+            let (mut component, mut position) = standing(&desc, &world, start);
+            for _ in 0..240 {
+                position = step_clear(&mut component, &world, &idle_input(), position, "slipping");
+            }
+            let hang = position.y - rest_over(&desc, 0.0, 0.0);
+            assert!(
+                hang < 0.02,
+                "{deg} degrees, heading {yaw}: feet {hang} m up"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_run_up_carries_a_little_way_up_a_face_that_cannot_be_climbed() {
     let desc = runner();

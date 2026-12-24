@@ -130,7 +130,7 @@ Phase one is 1–4, phase two 5–7, phase three 8–15. "Delegated" means one w
 | 9 | Player reload at any world height: drop the height-0 refusal, keep the feet in place | integrating executor | — | done: `movement_capsule_tests.rs`, and the reload row in `predict_reconcile_harness_slopes.rs` |
 | 10 | Navmesh version 4 format, with versions 2 and 3 still loading | delegated, beside 6 | 5 | done: `level-format/src/navmesh.rs` and `prl.rs` tests, with a version 3 load |
 | 11 | Bake: record steepness, join along a face, ceiling 70 | delegated | 10 | done: `navmesh_bake/slope_tests.rs`; in a sweep of 5–70° ramps at 0.25 m cells and no radius, 3,500 of 3,500 join where 3,186 did. A mover's own face carries no steepness in the section, so routes treat it as level |
-| 12 | Enemy footing, scale, slip and stuck recovery | integrating executor | 6, 8 | |
+| 12 | Enemy footing, scale, slip and stuck recovery | integrating executor | 6, 8 | done: `agent_steering/climb_tests.rs`, stepped every tick and dormant; a slip now ends on the floor at a face's foot, for players too (`grade_tests.rs`) |
 | 13 | Routes: climb time, refusal, walking down off, dropping a dead route | integrating executor | 11, 12 | |
 | 14 | Consumers: reachability, combat slots, leaps | delegated | 13 | |
 | 15 | Measurements for 38, old build against new; label connected regions if unreachable searches cost too much | delegated | 14 | |

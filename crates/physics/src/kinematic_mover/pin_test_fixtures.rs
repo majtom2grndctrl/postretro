@@ -27,7 +27,7 @@ use crate::collision::moving::{
     CombinedCollisionWorld, MoverCollider, deepest_mover_penetration, point_inside_mover,
 };
 use crate::collision::{CollisionCapsule, CollisionWorld, SKIN_DISTANCE};
-use crate::movement::agent_motion::{AgentCapsule, collide_and_slide, settle_corpse};
+use crate::movement::agent_motion::{AgentCapsule, AgentMotion, collide_and_slide, settle_corpse};
 use crate::movement::{MovementInput, tick};
 
 pub(super) const DT: f32 = 1.0 / 60.0;
@@ -559,11 +559,7 @@ impl Rig {
         for id in self.agents.clone() {
             let position = self.position(id);
             let mut agent = self.agent(id);
-            let capsule = AgentCapsule {
-                radius: agent.radius,
-                half_height: agent.half_height(),
-                step_height: agent.step_height,
-            };
+            let capsule = AgentCapsule::of(&agent);
             let collision = CombinedCollisionWorld::new(&self.world, &self.colliders, &self.table);
             let result = if is_quiescent(&self.registry, id) {
                 settle_corpse(
@@ -582,7 +578,7 @@ impl Rig {
                     &capsule,
                     position,
                     agent.ground,
-                    Vec3::new(wish.x, 0.0, -wish.y) * AGENT_SPEED,
+                    &AgentMotion::steered(Vec3::new(wish.x, 0.0, -wish.y) * AGENT_SPEED),
                     agent.velocity.y,
                     &mut agent.knockback_velocity,
                     ENV,

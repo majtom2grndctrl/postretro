@@ -119,6 +119,14 @@ impl SlopeParams {
         self.climb_angle + past
     }
 
+    /// The fastest slip, as a share of walk speed: 0 for a character that never
+    /// slips.
+    pub fn steepest_slip(&self) -> f32 {
+        self.falloff
+            .iter()
+            .fold(0.0, |slip, point| slip.max(-point.speed_scale))
+    }
+
     /// Build from what a script authored, an omitted entry taking its default.
     /// Every rejection names the entry, and the falloff point counted from 0,
     /// as `movement.slopes.falloff[2].degreesPast`. Shared by the QuickJS and

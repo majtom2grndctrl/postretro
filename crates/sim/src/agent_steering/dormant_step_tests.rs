@@ -230,14 +230,23 @@ fn dormant_rider_on_a_tilting_deck_is_carried_only_while_the_deck_is_walkable() 
     }
     assert_eq!(agent(&registry, id).ground, GroundRef::Mover(MOVER));
 
-    // The deck swings down at 1 rad/s; the rider takes no step of its own.
-    let carry_only = |_: EntityId| AgentStep::CarryOnly;
-    let walkable_limit = postretro_foundation::WALKABLE_SURFACE_MIN_UP_DOT.acos();
+    // The deck swings down at 1 rad/s. The rider takes no step of its own for
+    // about a dormant interval either side of the limit: upright on a deck that
+    // turns under it, it must settle again now and then.
+    let walkable_limit = agent(&registry, id).slopes.footing_deg().to_radians();
     let turn = Quat::from_rotation_z(-DT);
     let mut tilt = 0.0_f32;
     let (mut carried, mut left) = (0, 0);
     for tick_index in 0..90 {
         tilt += DT;
+        let steps_itself = tilt < walkable_limit - 0.3;
+        let schedule = |_: EntityId| {
+            if steps_itself {
+                AgentStep::Ticks(1)
+            } else {
+                AgentStep::CarryOnly
+            }
+        };
         deck.pose.transform.rotation = Quat::from_rotation_z(-tilt);
         deck.pose.tick_rotation_delta = turn;
         deck.pose.angular_velocity = Vec3::NEG_Z;
@@ -247,10 +256,13 @@ fn dormant_rider_on_a_tilting_deck_is_carried_only_while_the_deck_is_walkable() 
             &mut registry,
             &collision,
             None,
-            AgentSteps::scheduled(&carry_only),
+            AgentSteps::scheduled(&schedule),
             ENV,
             DT,
         );
+        if steps_itself {
+            continue;
+        }
         let at = position(&registry, id);
         let on_deck = hinge + turn * (before - hinge);
         if tilt < walkable_limit - 0.05 {

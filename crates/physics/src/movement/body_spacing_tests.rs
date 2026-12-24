@@ -9,7 +9,7 @@ use postretro_foundation::{
 };
 
 use super::agent_motion::{
-    AgentCapsule, SlideResult, collide_and_slide_in_parts, space_from_players,
+    AgentCapsule, AgentMotion, SlideResult, collide_and_slide_in_parts, space_from_players,
 };
 use super::body_spacing::{
     BodySize, MAX_NEAR_BODIES, NearBodies, NearBody, SpacedBody, min_body_distance, space_motion,
@@ -416,6 +416,7 @@ fn shoved_npc(
         radius: 0.35,
         half_height: 0.55,
         step_height: 0.4,
+        cos_footing: crate::collision::COS_WALKABLE,
     };
     let dt = DT * ticks as f32;
     let mut at = SlideResult {
@@ -424,6 +425,7 @@ fn shoved_npc(
         velocity: Vec3::ZERO,
         overlap: None,
         walled_by_moving_mover: None,
+        lost_to_slope: Vec3::ZERO,
     };
     for _ in 0..steps {
         let players = near(
@@ -448,8 +450,10 @@ fn shoved_npc(
             &capsule,
             at.position,
             at.ground,
-            desired,
-            shove,
+            &AgentMotion {
+                shove,
+                ..AgentMotion::steered(desired)
+            },
             at.velocity.y,
             &mut knockback,
             ENV,

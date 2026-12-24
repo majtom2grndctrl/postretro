@@ -2632,6 +2632,7 @@ fn rider_clear_point(rig: &Rig, rider: EntityId) -> Option<(Vec3, GroundRef)> {
         rig.position(rider),
         CollisionCapsule::new(agent.radius, agent.half_height()),
         agent.step_height,
+        agent.slopes.cos_footing(),
         5.0,
     )
 }

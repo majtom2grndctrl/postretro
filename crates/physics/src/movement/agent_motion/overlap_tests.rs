@@ -6,7 +6,8 @@
 use glam::Vec3;
 
 use super::{
-    AgentCapsule, SlideResult, collide_and_slide, collide_and_slide_in_parts, settle_corpse,
+    AgentCapsule, AgentMotion, SlideResult, collide_and_slide, collide_and_slide_in_parts,
+    settle_corpse,
 };
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider, MoverPose, MoverPoseSource};
 use crate::collision::{CollisionCapsule, CollisionWorld, OVERLAP_TOLERANCE, SKIN_DISTANCE};
@@ -24,6 +25,7 @@ fn capsule(step_height: f32) -> AgentCapsule {
         radius: 0.35,
         half_height: 0.55,
         step_height,
+        cos_footing: crate::collision::COS_WALKABLE,
     }
 }
 
@@ -133,7 +135,7 @@ fn step_on(
         capsule,
         position,
         ground,
-        desired,
+        &AgentMotion::steered(desired),
         vertical,
         &mut knockback,
         EnvironmentView::level_only(GRAVITY),
@@ -801,7 +803,7 @@ fn an_agent_shoved_up_off_a_moving_platform_keeps_the_platform_velocity() {
         &capsule,
         start,
         GroundRef::Mover(HULL),
-        Vec3::ZERO,
+        &AgentMotion::default(),
         4.0,
         &mut knockback,
         EnvironmentView::level_only(GRAVITY),
@@ -839,8 +841,10 @@ fn an_agent_shoved_across_a_moving_deck_stays_on_it() {
                 &capsule,
                 position,
                 GroundRef::Mover(HULL),
-                Vec3::ZERO,
-                Vec3::X * 2.0,
+                &AgentMotion {
+                    shove: Vec3::X * 2.0,
+                    ..AgentMotion::default()
+                },
                 0.0,
                 &mut knockback,
                 EnvironmentView::level_only(GRAVITY),

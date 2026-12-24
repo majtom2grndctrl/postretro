@@ -18,7 +18,7 @@ use crate::alloc_probe::AllocSnapshot;
 use crate::collision::moving::{CombinedCollisionWorld, MoverCollider, MoverPose, MoverPoseSource};
 use crate::collision::{CollisionWorld, SKIN_DISTANCE};
 use crate::kinematic_mover::MoverDockTable;
-use crate::movement::agent_motion::{AgentCapsule, collide_and_slide};
+use crate::movement::agent_motion::{AgentCapsule, AgentMotion, collide_and_slide};
 use crate::nav::NavGate;
 
 const DT: f32 = 1.0 / 60.0;
@@ -143,6 +143,7 @@ impl Scene {
                 radius: 0.35,
                 half_height: 0.55,
                 step_height: 0.4,
+                cos_footing: crate::collision::COS_WALKABLE,
             },
             rider: AgentComponent::new(0.35, 1.8, 0.4, 4.0),
         }
@@ -158,7 +159,7 @@ impl Scene {
             &self.capsule,
             Vec3::new(20.2, REST, 0.0),
             GroundRef::World,
-            Vec3::ZERO,
+            &AgentMotion::default(),
             0.0,
             &mut knockback,
             ENV,
@@ -187,7 +188,7 @@ impl Scene {
             &self.capsule,
             Vec3::new(0.0, 1.0 + REST, 0.0),
             GroundRef::Mover(LIFT),
-            Vec3::ZERO,
+            &AgentMotion::default(),
             0.0,
             &mut knockback,
             ENV,
@@ -200,7 +201,7 @@ impl Scene {
             &self.capsule,
             Vec3::new(20.6, REST, 0.0),
             GroundRef::World,
-            Vec3::ZERO,
+            &AgentMotion::default(),
             0.0,
             &mut knockback,
             ENV,

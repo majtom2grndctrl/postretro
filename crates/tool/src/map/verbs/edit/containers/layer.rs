@@ -6,8 +6,7 @@ use std::collections::BTreeSet;
 
 use super::super::group_ids::GroupIds;
 use super::super::set::unwritable;
-use super::super::{Seams, Session, open, path_and_rest};
-use crate::map::output::Output;
+use super::super::{Map, Session};
 use crate::map::verbs::args::Args;
 use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::view::View;
@@ -16,11 +15,11 @@ use crate::map::view::containers::{GROUP_CLASS, ID_KEY, TB_NAME_KEY, TYPE_KEY};
 /// The layer's place in TrenchBroom's list.
 const SORT_INDEX_KEY: &str = "_tb_layer_sort_index";
 
-pub(in crate::map::verbs::edit) fn layer(
+pub(in crate::map::verbs::edit) fn layer<'a>(
     args: &Args,
-    seams: &Seams<'_>,
-) -> Result<Output, Refusal> {
-    let (path, rest) = path_and_rest(args, "layer")?;
+    map: &'a Map,
+) -> Result<Session<'a>, Refusal> {
+    let rest = args.positionals.clone();
     if let Some(word) = rest.first() {
         return Err(usage(format!(
             "layer makes an empty layer and takes no selection; `{word}` is one word too many. \
@@ -28,9 +27,9 @@ pub(in crate::map::verbs::edit) fn layer(
         )));
     }
     let name = typed_name(args, "layer")?;
-    let opening = open(&path)?;
-    let mut session = Session::new(&opening, args);
-    let mut ids = GroupIds::of(&session.run.doc, &opening.opened.text);
+    let opening = map.open()?;
+    let mut session = Session::new(opening, args);
+    let mut ids = GroupIds::of(&session.run.doc, opening.document().source());
     match ids.next("new layer") {
         Ok(id) => {
             let mut properties = vec![
@@ -47,7 +46,7 @@ pub(in crate::map::verbs::edit) fn layer(
         }
         Err(reason) => session.problems.push(reason),
     }
-    session.finish(seams)
+    Ok(session)
 }
 
 /// The name `--name` gives a new group or layer. TrenchBroom drops one whose

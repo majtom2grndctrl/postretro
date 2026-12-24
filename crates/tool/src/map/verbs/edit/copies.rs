@@ -114,7 +114,7 @@ impl Copier {
             waiting: HashMap::new(),
             next_tails: HashMap::new(),
             members: HashMap::new(),
-            ids: GroupIds::of(&session.run.doc, &session.opening.opened.text),
+            ids: GroupIds::of(&session.run.doc, session.opening.document().source()),
             inner_links: HashMap::new(),
             linked,
             copies: HashMap::new(),

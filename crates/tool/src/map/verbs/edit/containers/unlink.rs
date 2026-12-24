@@ -7,27 +7,26 @@
 use std::collections::{HashMap, HashSet};
 
 use super::super::group_ids::GroupIds;
-use super::super::{Seams, Session, open, path_and_rest};
+use super::super::{Map, Session};
 use super::cut::{Table, part, with_inner};
-use crate::map::output::Output;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::view::ObjectId;
 
-pub(in crate::map::verbs::edit) fn unlink(
+pub(in crate::map::verbs::edit) fn unlink<'a>(
     args: &Args,
-    seams: &Seams<'_>,
-) -> Result<Output, Refusal> {
-    let (path, terms) = path_and_rest(args, "unlink")?;
+    map: &'a Map,
+) -> Result<Session<'a>, Refusal> {
+    let terms = args.positionals.clone();
     if terms.is_empty() {
         return Err(usage("unlink needs a selection of groups"));
     }
-    let opening = open(&path)?;
-    let mut session = Session::new(&opening, args);
+    let opening = map.open()?;
+    let mut session = Session::new(opening, args);
     let selected = session.select(&terms, args.all)?;
     let mut table = Table::of(&session.index.view);
     let read = Table::of(&session.index.view);
-    let mut ids = GroupIds::of(&session.run.doc, &opening.opened.text);
+    let mut ids = GroupIds::of(&session.run.doc, opening.document().source());
     // Groups an earlier selected copy's unlinking reached already.
     let mut done: HashSet<usize> = HashSet::new();
     for object in selected {
@@ -57,7 +56,7 @@ pub(in crate::map::verbs::edit) fn unlink(
         }
     }
     table.write(&mut session, &read);
-    session.finish(seams)
+    Ok(session)
 }
 
 /// `group` and the groups inside it, in file order after itself, then the

@@ -11,11 +11,9 @@ mod linked;
 use super::copies::Copier;
 use super::grid_test::grid_test;
 use super::rigid::{Parts, Verb, Work, expand, land};
-use super::{Seams, Session, exact_args, open, path_and_rest, reach, stacked};
+use super::{Map, Session, exact_args, reach, stacked};
 use crate::map::blocked::Blocked;
 use crate::map::exact::{ExactMotion, Point, Q};
-use crate::map::output::Output;
-use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::view::ObjectId;
@@ -23,8 +21,8 @@ use crate::map::view::ObjectId;
 /// The most copies of its selection one run makes: a longer row is a slip.
 const MOST_COPIES: u32 = 100_000;
 
-pub(super) fn clone(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
-    let (path, terms) = path_and_rest(args, "clone")?;
+pub(super) fn clone<'a>(args: &Args, map: &'a Map) -> Result<Session<'a>, Refusal> {
+    let terms = args.positionals.clone();
     if terms.is_empty() {
         return Err(usage("clone needs a selection"));
     }
@@ -46,9 +44,9 @@ pub(super) fn clone(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     };
     let grid = exact_args::grid("clone", args.value("--grid"))?;
 
-    let opening = open(&path)?;
-    let sizes = TextureSizes::for_map(std::path::Path::new(&path));
-    let mut session = Session::new(&opening, args);
+    let opening = map.open()?;
+    let sizes = opening.sizes();
+    let mut session = Session::new(opening, args);
     let selected = session.select(&terms, args.all)?;
     // A resolved note is not copied.
     session.resolve()?;
@@ -75,7 +73,7 @@ pub(super) fn clone(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         reach::refuse_row(&mut session, &parts, &step, count);
     }
     if !session.problems.is_empty() {
-        return session.finish(seams);
+        return Ok(session);
     }
     // Copies that do not step stack on each other, the first two as the rest.
     let count = if step.is_zero() { count.min(2) } else { count };
@@ -83,7 +81,7 @@ pub(super) fn clone(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         session.problems.push(format!(
             "--count {count} is past {MOST_COPIES}, the most copies one clone makes"
         ));
-        return session.finish(seams);
+        return Ok(session);
     }
 
     // What lies inside an instance comes first, with its counterparts, every
@@ -107,7 +105,7 @@ pub(super) fn clone(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
             let work: Vec<Work> = work.iter().map(|held| held.by(&motion)).collect();
             let parts = copier.copy(&mut session, &work, number);
             reach::refuse_gained(&mut session, &parts);
-            land(&mut session, &parts, &sizes);
+            land(&mut session, &parts, sizes);
             // The first copy to refuse answers for the row.
             if !session.problems.is_empty() {
                 break;
@@ -116,7 +114,7 @@ pub(super) fn clone(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         copier.settle(&mut session);
     }
     if session.problems.is_empty() {
-        stacked::refuse(&mut session, &copier, &sizes);
+        stacked::refuse(&mut session, &copier, sizes);
     }
     for (node, source) in copier.sourced() {
         let source = session.index.descriptor(source);
@@ -124,7 +122,7 @@ pub(super) fn clone(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     }
     let copies = copier.copies.iter();
     session.copied = copies.map(|(&node, copy)| (node, copy.source)).collect();
-    session.finish(seams)
+    Ok(session)
 }
 
 /// A locked region is its author's; a copy of it would lock more of the map

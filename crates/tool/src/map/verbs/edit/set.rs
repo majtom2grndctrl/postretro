@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 
 use super::linked::{Counterpart, Place};
 use super::linked_keys::{Differed, in_frame, protected_keys};
-use super::{Notes, Opening, Seams, Session, entity_node, open, path_and_rest};
+use super::{Map, Notes, Opening, Session, entity_node};
 use crate::map::blocked::Blocked;
 use crate::map::document::{Document, Entity};
 use crate::map::edit::Transaction;
@@ -15,7 +15,6 @@ use crate::map::edit::decimal::Decimal;
 use crate::map::fgd::{self, KeyType, ValueCheck};
 use crate::map::index::Index;
 use crate::map::index::descriptor::shell_word;
-use crate::map::output::Output;
 use crate::map::select;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::refusal::{Refusal, usage};
@@ -121,8 +120,8 @@ fn owned_refusal(key: &str, reason: &str) -> Refusal {
     )
 }
 
-pub(in crate::map::verbs) fn set(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
-    let (path, rest) = path_and_rest(args, "set")?;
+pub(in crate::map::verbs) fn set<'a>(args: &Args, map: &'a Map) -> Result<Session<'a>, Refusal> {
+    let rest = args.positionals.clone();
     let (assignments, terms): (Vec<_>, Vec<_>) =
         rest.iter().partition(|word| assignment(word).is_some());
     let assignments: Vec<Assignment> = assignments.iter().filter_map(|w| assignment(w)).collect();
@@ -141,12 +140,11 @@ pub(in crate::map::verbs) fn set(args: &Args, seams: &Seams<'_>) -> Result<Outpu
             return Err(usage(format!("`{}`: {reason}", assignment.typed())));
         }
     }
-    let opening = open(&path)?;
+    let opening = map.open()?;
     let undeclared = args.switch("--undeclared");
     edit_entities(
-        &opening,
+        opening,
         args,
-        seams,
         &terms,
         &touched(&assignments),
         |run, entity, index, object, wanted, notes, problems| {
@@ -243,8 +241,8 @@ pub(in crate::map::verbs) fn set(args: &Args, seams: &Seams<'_>) -> Result<Outpu
     )
 }
 
-pub(in crate::map::verbs) fn unset(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
-    let (path, mut terms) = path_and_rest(args, "unset")?;
+pub(in crate::map::verbs) fn unset<'a>(args: &Args, map: &'a Map) -> Result<Session<'a>, Refusal> {
+    let mut terms = args.positionals.clone();
     let Some(key) = terms.pop() else {
         return Err(usage("unset needs a selection and a key"));
     };
@@ -254,11 +252,10 @@ pub(in crate::map::verbs) fn unset(args: &Args, seams: &Seams<'_>) -> Result<Out
     if let Some(reason) = owned(&key) {
         return Err(owned_refusal(&key, reason));
     }
-    let opening = open(&path)?;
+    let opening = map.open()?;
     edit_entities(
-        &opening,
+        opening,
         args,
-        seams,
         &terms,
         std::slice::from_ref(&key),
         |run, entity, index, object, wanted, _, problems| {
@@ -317,10 +314,9 @@ struct Class {
 /// finish. `edit` gets the working tree, the entity as read, the index as
 /// read and its object, the run's notes, and the problems that refuse the
 /// run; every problem across every object refuses the run together.
-fn edit_entities(
-    opening: &Opening,
+fn edit_entities<'a>(
+    opening: &'a Opening,
     args: &Args,
-    seams: &Seams<'_>,
     terms: &[String],
     keys: &[String],
     mut edit: impl FnMut(
@@ -332,7 +328,7 @@ fn edit_entities(
         &mut Notes,
         &mut Vec<String>,
     ),
-) -> Result<Output, Refusal> {
+) -> Result<Session<'a>, Refusal> {
     let mut session = Session::new(opening, args);
     let objects = session.select(terms, args.all)?;
     let document = &opening.input.maps[0].document;
@@ -415,7 +411,7 @@ fn edit_entities(
     for class in &classes {
         mirror(&mut session, document, class, keys, &objects);
     }
-    session.finish(seams)
+    Ok(session)
 }
 
 /// Carry the source's result for each unprotected key into every other

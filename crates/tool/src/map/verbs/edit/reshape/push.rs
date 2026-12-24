@@ -19,7 +19,6 @@ use crate::map::document::{Face, Node, NodeId};
 use crate::map::edit::transform::locked_surface;
 use crate::map::edit::uv;
 use crate::map::exact::{ExactMotion, Plane, Point, Q, Solid, as_printed, face_points};
-use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::edit::brush::{off_grid_problem, plane_text};
@@ -27,7 +26,7 @@ use crate::map::verbs::edit::exact_args::{grid, number, point};
 use crate::map::verbs::edit::face_carry::{BrushIndex, differed, differing};
 use crate::map::verbs::edit::faces::HeldFace;
 use crate::map::verbs::edit::linked_exact::Carried;
-use crate::map::verbs::edit::{Seams, Session, open, path_and_rest};
+use crate::map::verbs::edit::{Map, Session};
 use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::view::ObjectId;
 
@@ -52,8 +51,11 @@ struct Push {
     differed: Option<String>,
 }
 
-pub(in crate::map::verbs::edit) fn push(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
-    let (path, mut terms) = path_and_rest(args, "push")?;
+pub(in crate::map::verbs::edit) fn push<'a>(
+    args: &Args,
+    map: &'a Map,
+) -> Result<Session<'a>, Refusal> {
+    let mut terms = args.positionals.clone();
     let by = match args.value("--by") {
         Some(typed) => By::Vector(point("push", typed)?),
         None => {
@@ -73,12 +75,12 @@ pub(in crate::map::verbs::edit) fn push(args: &Args, seams: &Seams<'_>) -> Resul
         ));
     }
     let grid = grid("push", args.value("--grid"))?;
-    let opening = open(&path)?;
-    let sizes = TextureSizes::for_map(std::path::Path::new(&path));
-    let mut session = Session::new(&opening, args);
+    let opening = map.open()?;
+    let sizes = opening.sizes();
+    let mut session = Session::new(opening, args);
     let selected = session.select(&terms, args.all)?;
 
-    let pushes = plan(&mut session, &selected, &by, &sizes);
+    let pushes = plan(&mut session, &selected, &by, sizes);
     // Each brush once, its faces in selection order.
     let mut brushes: Vec<Held> = Vec::new();
     for push in &pushes {
@@ -95,7 +97,7 @@ pub(in crate::map::verbs::edit) fn push(args: &Args, seams: &Seams<'_>) -> Resul
         let carried = leads
             .get(&held.id)
             .and_then(|(lead, motion)| Some(Carried::new(written.get(lead)?.clone(), motion)));
-        let Some(lines) = reshape(&mut session, held, &faces, carried.as_ref(), &grid, &sizes)
+        let Some(lines) = reshape(&mut session, held, &faces, carried.as_ref(), &grid, sizes)
         else {
             continue;
         };
@@ -109,7 +111,7 @@ pub(in crate::map::verbs::edit) fn push(args: &Args, seams: &Seams<'_>) -> Resul
         }
         written.insert(held.id, lines);
     }
-    session.finish(seams)
+    Ok(session)
 }
 
 /// Every face the selection names, then its copy in each other instance of

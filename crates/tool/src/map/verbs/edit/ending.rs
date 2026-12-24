@@ -23,7 +23,7 @@ use crate::map::lost_write;
 use crate::map::meta::{NAME_KEY, REGION_CLASS};
 use crate::map::output::{Failure, Output};
 use crate::map::query::diff::report::{Entry, Sizes};
-use crate::map::query::diff::textures::TextureSizes;
+use crate::map::save::Opened;
 use crate::map::style;
 use crate::map::verbs::json::{Fields, Json};
 use crate::map::verbs::refusal::Refusal;
@@ -39,7 +39,7 @@ const SAME_NORMAL: f64 = 1e-6;
 impl Session<'_> {
     /// Remove `--resolve`'s note, check what no single operation can —
     /// region names, references, lights — and report and write.
-    pub(super) fn finish(mut self, seams: &Seams<'_>) -> Result<Output, Refusal> {
+    pub(super) fn finish(mut self, opened: &Opened, seams: &Seams<'_>) -> Result<Output, Refusal> {
         self.resolve()?;
         self.region_names();
         self.unwritable_faces();
@@ -62,7 +62,7 @@ impl Session<'_> {
         if !self.problems.is_empty() {
             return Err(refused(&self.opening.input, &self.problems));
         }
-        self.conclude(seams)
+        self.conclude(opened, seams)
     }
 
     /// Refuse each face the run would write holding a number that is not
@@ -210,7 +210,7 @@ impl Session<'_> {
 impl Session<'_> {
     /// Finish the transaction, report it, and write unless `--dry-run`. Cut
     /// pieces and copies get their `source` named in the report.
-    fn conclude(self, seams: &Seams<'_>) -> Result<Output, Refusal> {
+    fn conclude(self, opened: &Opened, seams: &Seams<'_>) -> Result<Output, Refusal> {
         let Self {
             opening,
             index,
@@ -266,13 +266,13 @@ impl Session<'_> {
         })?;
         let after = Index::build(&finished.doc);
         notes.notes.extend(rides::changes(index, &after, &copied));
-        let sizes = TextureSizes::for_map(Path::new(file));
+        let sizes = opening.sizes();
         let mut entries = report::entries(
             index,
             &after,
             &Sizes {
-                old: &sizes,
-                new: &sizes,
+                old: sizes,
+                new: sizes,
             },
         );
         name_sources(&after, &mut entries, &pieces);
@@ -282,22 +282,19 @@ impl Session<'_> {
         let lost = match &seams.cache {
             Some(root) if common.json => {
                 let read = &input.maps[0].document;
-                lost_write::lost(root, Path::new(file), read, &opening.opened.text)
+                lost_write::lost(root, Path::new(file), read, &opened.text)
                     .map(|loss| loss.messages())
                     .unwrap_or_default()
             }
             _ => Vec::new(),
         };
         let mut warnings = notes.warnings;
-        let changed = finished.text != opening.opened.text;
+        let changed = finished.text != opened.text;
         let write = changed && !common.dry_run;
         if write {
-            opening
-                .opened
-                .replace_with(&finished.text)
-                .map_err(|message| {
-                    Refusal::failure(Some(file.to_string()), Failure::Refused(message))
-                })?;
+            opened.replace_with(&finished.text).map_err(|message| {
+                Refusal::failure(Some(file.to_string()), Failure::Refused(message))
+            })?;
             if let Some(notice) = editor::write_notice(seams.detector.detect()) {
                 warnings.push(notice);
             }

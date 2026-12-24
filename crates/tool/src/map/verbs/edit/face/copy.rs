@@ -23,21 +23,18 @@ use super::super::exact_args::texture_warning;
 use super::super::face_carry::BrushIndex;
 use super::super::faces::{self, HeldFace};
 use super::super::retexture::{faces_text, listed_problems, selection_problems};
-use super::super::{Session, open, refused};
+use super::super::{Map, Session, refused};
 use super::report::{FaceReport, Realigned};
-use super::{path_and_rest, realign_faces};
+use super::{realign_faces, words};
 use crate::map::document::Face;
 use crate::map::edit::transform::centres;
 use crate::map::edit::uv::{self, WrapStyle};
-use crate::map::output::Output;
-use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
-use crate::map::verbs::edit::Seams;
 use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::view::ObjectId;
 
-pub(super) fn copy(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
-    let (path, mut terms) = path_and_rest(args, "copy")?;
+pub(super) fn copy<'a>(args: &Args, map: &'a Map) -> Result<Session<'a>, Refusal> {
+    let mut terms = words(args);
     let style = match args.value("--wrap") {
         None | Some("projection") => WrapStyle::Projection,
         Some("rotation") => WrapStyle::Rotation,
@@ -54,9 +51,9 @@ pub(super) fn copy(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     }
     let source_term = terms.remove(0);
 
-    let opening = open(&path)?;
-    let sizes = TextureSizes::for_map(std::path::Path::new(&path));
-    let mut session = Session::new(&opening, args);
+    let opening = map.open()?;
+    let sizes = opening.sizes();
+    let mut session = Session::new(opening, args);
     let source = one_source(&mut session, &source_term)?;
     let selected = match faces::select(&session, &terms, args.all) {
         Ok(selected) => selected,
@@ -71,7 +68,7 @@ pub(super) fn copy(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
 
     let source_read = face_read(&session, source);
     let texture = &source_read.surface.texture;
-    if let Some(warning) = texture_warning(&sizes, texture) {
+    if let Some(warning) = texture_warning(sizes, texture) {
         session.notes.warnings.push(warning);
     }
 
@@ -86,7 +83,7 @@ pub(super) fn copy(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let lookup = sizes.lookup(texture);
     let size = lookup.wrap();
     let wrapped = Cell::new(false);
-    let landed = realign_faces(&mut session, &targets, &sizes, |held, read| {
+    let landed = realign_faces(&mut session, &targets, sizes, |held, read| {
         let copied = uv::copied(source_read, read, centres[&held.face], size, style)?;
         wrapped.set(wrapped.get() || copied.wrapped);
         Ok(copied.face)
@@ -107,7 +104,7 @@ pub(super) fn copy(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         .to_string();
     let report = Realigned::of(&session, &landed, "face copy").copied_from(named, wrap);
     session.face_report = Some(FaceReport::Realigned(report));
-    session.finish(seams)
+    Ok(session)
 }
 
 /// The face lines of `held`'s brush, as read.

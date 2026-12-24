@@ -11,17 +11,15 @@ use std::collections::{BTreeMap, HashMap};
 use glam::DVec3;
 
 use super::super::faces::{self, HeldFace};
-use super::super::{Opening, Session, open};
-use super::{path_and_rest, realign};
+use super::super::{Map, Opening, Session};
+use super::{realign, words};
 use crate::map::dialect::Dialect;
 use crate::map::document::{Document, Face};
 use crate::map::edit::uv::{self, Alignment};
 use crate::map::exact::new_surface;
 use crate::map::geometry::{Hull, Plane};
-use crate::map::output::Output;
 use crate::map::query::diff::textures::{Lookup, Size, TextureSizes};
 use crate::map::verbs::args::Args;
-use crate::map::verbs::edit::Seams;
 use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::{style, vm};
 
@@ -33,32 +31,32 @@ enum Mode {
     Fit([f32; 2]),
 }
 
-pub(super) fn align(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
-    let (path, mut terms) = path_and_rest(args, "align")?;
+pub(super) fn align<'a>(args: &Args, map: &'a Map) -> Result<Session<'a>, Refusal> {
+    let mut terms = words(args);
     let mode = mode(&mut terms)?;
     if terms.is_empty() {
         return Err(usage("face align needs a selection before its mode"));
     }
-    let opening = open(&path)?;
-    let sizes = TextureSizes::for_map(std::path::Path::new(&path));
-    let mut session = Session::new(&opening, args);
+    let opening = map.open()?;
+    let sizes = opening.sizes();
+    let mut session = Session::new(opening, args);
     let selected = faces::select(&session, &terms, args.all)?;
     match mode {
         Mode::Reset => realign(
             &mut session,
             &selected,
-            &sizes,
+            sizes,
             "face align reset",
             |_, read| reset(&opening, read),
         ),
         Mode::Fit(counts) => {
-            let found = texture_sizes(&mut session, &selected, &sizes);
+            let found = texture_sizes(&mut session, &selected, sizes);
             if session.problems.is_empty() {
                 let polygons = polygons(&opening.input.maps[0].document, &selected);
                 realign(
                     &mut session,
                     &selected,
-                    &sizes,
+                    sizes,
                     "face align fit",
                     |held, read| {
                         let key = read.surface.texture.to_lowercase();
@@ -69,7 +67,7 @@ pub(super) fn align(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
             }
         }
     }
-    session.finish(seams)
+    Ok(session)
 }
 
 /// The mode, the last word or, for `fit` with counts, the word before

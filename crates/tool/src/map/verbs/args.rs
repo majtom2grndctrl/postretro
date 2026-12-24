@@ -42,6 +42,18 @@ impl Args {
     pub(crate) fn switch(&self, option: &str) -> bool {
         self.switches.contains(&option)
     }
+
+    /// Take the map out of an edit verb's words.
+    pub(crate) fn take_map(&mut self, verb: &str) -> Option<String> {
+        let place = map_place(verb);
+        (place < self.positionals.len()).then(|| self.positionals.remove(place))
+    }
+}
+
+/// Where a verb's map stands among its words: after `brush`'s shape and
+/// `face`'s command, else first.
+pub(crate) fn map_place(verb: &str) -> usize {
+    usize::from(matches!(verb, "brush" | "face"))
 }
 
 pub(crate) fn parse(verb: &str, args: Vec<OsString>, spec: &Spec) -> Result<Args, String> {

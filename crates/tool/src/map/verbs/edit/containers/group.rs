@@ -7,11 +7,10 @@ use std::collections::HashSet;
 
 use super::super::add::last_child;
 use super::super::group_ids::GroupIds;
-use super::super::{Seams, Session, open, path_and_rest};
+use super::super::{Map, Session};
 use super::carry::{Home, carry, entities_of, gather, remove_emptied, target};
 use super::layer::typed_name;
 use crate::map::document::NodeId;
-use crate::map::output::Output;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::refusal::Refusal;
 use crate::map::view::containers::{
@@ -19,14 +18,14 @@ use crate::map::view::containers::{
 };
 use crate::map::view::{Container, DEFAULT_LAYER, ObjectId};
 
-pub(in crate::map::verbs::edit) fn group(
+pub(in crate::map::verbs::edit) fn group<'a>(
     args: &Args,
-    seams: &Seams<'_>,
-) -> Result<Output, Refusal> {
-    let (path, terms) = path_and_rest(args, "group")?;
+    map: &'a Map,
+) -> Result<Session<'a>, Refusal> {
+    let terms = args.positionals.clone();
     let name = typed_name(args, "group")?;
-    let opening = open(&path)?;
-    let mut session = Session::new(&opening, args);
+    let opening = map.open()?;
+    let mut session = Session::new(opening, args);
     let selected = if terms.is_empty() {
         Vec::new()
     } else {
@@ -44,9 +43,9 @@ pub(in crate::map::verbs::edit) fn group(
         ),
     };
     let Some(parent) = parent.filter(|_| session.problems.is_empty()) else {
-        return session.finish(seams);
+        return Ok(session);
     };
-    let mut ids = GroupIds::of(&session.run.doc, &opening.opened.text);
+    let mut ids = GroupIds::of(&session.run.doc, opening.document().source());
     match insert(&mut session, &mut ids, &name, parent, &objects) {
         Ok(home) => {
             let moves: Vec<(ObjectId, Home)> =
@@ -56,7 +55,7 @@ pub(in crate::map::verbs::edit) fn group(
         }
         Err(reason) => session.problems.push(reason),
     }
-    session.finish(seams)
+    Ok(session)
 }
 
 /// Write the new group's entity after the last thing in `parent` that

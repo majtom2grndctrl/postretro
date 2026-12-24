@@ -12,20 +12,18 @@ use num_traits::Zero;
 use super::exact_args::{coordinate_text, grid, number, point, point_text};
 use super::grid_test::grid_test;
 use super::rigid::{Parts, Verb, carry, expand};
-use super::{Seams, Session, open, path_and_rest, pivot, reach};
+use super::{Map, Session, pivot, reach};
 use crate::map::exact::{ExactMotion, Point, Q};
 use crate::map::index::Index;
 use crate::map::merge::linked::Motion;
-use crate::map::output::Output;
-use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::view::ObjectId;
 
 const AXES: [&str; 3] = ["x", "y", "z"];
 
-pub(super) fn rotate(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
-    let (path, mut terms) = path_and_rest(args, "rotate")?;
+pub(super) fn rotate<'a>(args: &Args, map: &'a Map) -> Result<Session<'a>, Refusal> {
+    let mut terms = args.positionals.clone();
     let linear = last_word(
         &mut terms,
         "rotate needs a selection, then 90, 180 or 270",
@@ -48,7 +46,7 @@ pub(super) fn rotate(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> 
         about,
         grid: grid("rotate", args.value("--grid"))?,
     };
-    turn.run(args, seams, &path, &terms, |index, selected, grid| {
+    turn.run(args, map, &terms, |index, selected, grid| {
         let pivot = pivot::of_rotate(index, selected, grid)?;
         let note = format!(
             "turned about {} (TrenchBroom's default pivot); --about sets another",
@@ -58,8 +56,8 @@ pub(super) fn rotate(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> 
     })
 }
 
-pub(super) fn mirror(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
-    let (path, mut terms) = path_and_rest(args, "mirror")?;
+pub(super) fn mirror<'a>(args: &Args, map: &'a Map) -> Result<Session<'a>, Refusal> {
+    let mut terms = args.positionals.clone();
     let axis = last_word(
         &mut terms,
         "mirror needs a selection, then an axis x, y or z",
@@ -82,7 +80,7 @@ pub(super) fn mirror(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> 
         about,
         grid: grid("mirror", args.value("--grid"))?,
     };
-    turn.run(args, seams, &path, &terms, |index, selected, grid| {
+    turn.run(args, map, &terms, |index, selected, grid| {
         let on_plane = pivot::of_mirror(index, selected, grid)?;
         let note = format!(
             "mirrored across {} = {} (TrenchBroom's default plane); --about sets another",
@@ -121,17 +119,16 @@ impl Turn {
     /// Carry the selection. `default` gives the pivot a run without
     /// `--about` takes, from the whole selection as read, and the note that
     /// states it.
-    fn run(
+    fn run<'a>(
         self,
         args: &Args,
-        seams: &Seams<'_>,
-        path: &str,
+        map: &'a Map,
         terms: &[String],
         default: impl Fn(&Index<'_>, &[ObjectId], &Option<Q>) -> Option<(Point, String)>,
-    ) -> Result<Output, Refusal> {
-        let opening = open(path)?;
-        let sizes = TextureSizes::for_map(std::path::Path::new(path));
-        let mut session = Session::new(&opening, args);
+    ) -> Result<Session<'a>, Refusal> {
+        let opening = map.open()?;
+        let sizes = opening.sizes();
+        let mut session = Session::new(opening, args);
         let selected = session.select(terms, args.all)?;
         let pivot = match self.about {
             Some(about) => about,
@@ -150,7 +147,7 @@ impl Turn {
                                 .to_string(),
                         );
                     }
-                    return session.finish(seams);
+                    return Ok(session);
                 }
             },
         };
@@ -162,7 +159,7 @@ impl Turn {
         let parts = Parts::of(&mut session, &selected, &work, self.verb);
         grid_test(&mut session, &parts, &motion, &self.grid);
         reach::refuse_landing(&mut session, &parts);
-        carry(&mut session, &work, &parts, &sizes);
-        session.finish(seams)
+        carry(&mut session, &work, &parts, sizes);
+        Ok(session)
     }
 }

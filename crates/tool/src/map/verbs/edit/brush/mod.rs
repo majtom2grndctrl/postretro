@@ -19,12 +19,11 @@ use super::exact_args::{
 };
 use super::linked_exact::Carried;
 use super::reshape::push_once;
-use super::{Seams, Session, open};
+use super::{Map, Session};
 use crate::map::blocked::Blocked;
 use crate::map::dialect::Dialect;
 use crate::map::document::{Face, NodeId};
 use crate::map::exact::{ExactMotion, Plane, Q, Solid, faces, new_surface};
-use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::refusal::{Refusal, usage};
@@ -61,7 +60,7 @@ impl Textures {
     }
 }
 
-pub(super) fn brush(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
+pub(super) fn brush<'a>(args: &Args, map: &'a Map) -> Result<Session<'a>, Refusal> {
     let mut positionals = args.positionals.iter();
     let shape = positionals
         .next()
@@ -74,10 +73,7 @@ pub(super) fn brush(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         )));
     }
     let verb = format!("brush {shape}");
-    let path = positionals
-        .next()
-        .ok_or_else(|| usage(format!("{verb} needs a map")))?
-        .clone();
+    map.needed_by(&verb)?;
     let (words, texture_words): (Vec<String>, Vec<String>) = positionals
         .cloned()
         .partition(|word| axis_texture(word).is_none());
@@ -105,25 +101,25 @@ pub(super) fn brush(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     let mut notes = Vec::new();
     let solids = plan(&verb, &shape, &words, args, &grid, &mut notes)?;
 
-    let opening = open(&path)?;
-    let sizes = TextureSizes::for_map(std::path::Path::new(&path));
-    let mut session = Session::new(&opening, args);
+    let opening = map.open()?;
+    let sizes = opening.sizes();
+    let mut session = Session::new(opening, args);
     session.notes.notes.extend(notes);
     for name in textures.names() {
-        if let Some(warning) = texture_warning(&sizes, name)
+        if let Some(warning) = texture_warning(sizes, name)
             && !session.notes.warnings.contains(&warning)
         {
             session.notes.warnings.push(warning);
         }
     }
     let Some(container) = container(&mut session, args.value("--into"))? else {
-        return session.finish(seams);
+        return Ok(session);
     };
     let dialect = match Dialect::of(session.run.before) {
         Ok(dialect) => dialect,
         Err(problem) => {
             session.problems.push(problem);
-            return session.finish(seams);
+            return Ok(session);
         }
     };
     for solid in solids {
@@ -134,10 +130,10 @@ pub(super) fn brush(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
             &textures,
             dialect,
             &grid,
-            &sizes,
+            sizes,
         );
     }
-    session.finish(seams)
+    Ok(session)
 }
 
 /// The solids `shape` makes from the typed words and options.

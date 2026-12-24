@@ -21,14 +21,13 @@ use super::{Held, copies, lines, made_off_grid, planed, push_once, sound, write}
 use crate::map::blocked::Blocked;
 use crate::map::document::NodeId;
 use crate::map::exact::{ExactMotion, Plane, Point, Q, Side, Solid};
-use crate::map::output::Output;
 use crate::map::query::diff::textures::TextureSizes;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::edit::brush::off_grid_problem;
 use crate::map::verbs::edit::exact_args::{
     box_solid, corners, grid, number, point, texture_warning, unwritable_texture,
 };
-use crate::map::verbs::edit::{Seams, Session, open, path_and_rest};
+use crate::map::verbs::edit::{Map, Session};
 use crate::map::verbs::refusal::{Refusal, usage};
 
 /// Which side of a clip plane stays.
@@ -130,7 +129,10 @@ enum Typed {
     Brush(String),
 }
 
-pub(in crate::map::verbs::edit) fn clip(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
+pub(in crate::map::verbs::edit) fn clip<'a>(
+    args: &Args,
+    map: &'a Map,
+) -> Result<Session<'a>, Refusal> {
     let keep = match args.value("--keep") {
         None | Some("both") => Keep::Both,
         Some("front") => Keep::Front,
@@ -141,26 +143,26 @@ pub(in crate::map::verbs::edit) fn clip(args: &Args, seams: &Seams<'_>) -> Resul
             )));
         }
     };
-    run(Verb::Clip(keep), args, seams)
+    run(Verb::Clip(keep), args, map)
 }
 
-pub(in crate::map::verbs::edit) fn carve(
+pub(in crate::map::verbs::edit) fn carve<'a>(
     args: &Args,
-    seams: &Seams<'_>,
-) -> Result<Output, Refusal> {
-    run(Verb::Carve, args, seams)
+    map: &'a Map,
+) -> Result<Session<'a>, Refusal> {
+    run(Verb::Carve, args, map)
 }
 
-pub(in crate::map::verbs::edit) fn intersect(
+pub(in crate::map::verbs::edit) fn intersect<'a>(
     args: &Args,
-    seams: &Seams<'_>,
-) -> Result<Output, Refusal> {
-    run(Verb::Intersect, args, seams)
+    map: &'a Map,
+) -> Result<Session<'a>, Refusal> {
+    run(Verb::Intersect, args, map)
 }
 
-fn run(verb: Verb, args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
+fn run<'a>(verb: Verb, args: &Args, map: &'a Map) -> Result<Session<'a>, Refusal> {
     let name = verb.name();
-    let (path, mut terms) = path_and_rest(args, name)?;
+    let mut terms = args.positionals.clone();
     let typed = match verb {
         Verb::Clip(_) => Typed::Plane(Box::new(clip_plane(&mut terms)?)),
         Verb::Carve | Verb::Intersect => {
@@ -195,11 +197,11 @@ fn run(verb: Verb, args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     if let Some(texture) = &texture {
         unwritable_texture(name, texture)?;
     }
-    let opening = open(&path)?;
-    let sizes = TextureSizes::for_map(std::path::Path::new(&path));
-    let mut session = Session::new(&opening, args);
+    let opening = map.open()?;
+    let sizes = opening.sizes();
+    let mut session = Session::new(opening, args);
     if let Some(texture) = &texture
-        && let Some(warning) = texture_warning(&sizes, texture)
+        && let Some(warning) = texture_warning(sizes, texture)
     {
         session.notes.warnings.push(warning);
     }
@@ -252,7 +254,7 @@ fn run(verb: Verb, args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         .as_ref()
         .is_none_or(|cutter| unselected(&mut session, cutter, &work));
     let Some(tool) = tool else {
-        return session.finish(seams);
+        return Ok(session);
     };
 
     let job = Job {
@@ -260,7 +262,7 @@ fn run(verb: Verb, args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         tool: &tool,
         grid: &grid,
         texture: texture.as_deref(),
-        sizes: &sizes,
+        sizes: sizes,
     };
     let mut changed = false;
     for (held, from) in work {
@@ -279,7 +281,7 @@ fn run(verb: Verb, args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
     {
         remove_cutter(&mut session, cutter, changed);
     }
-    session.finish(seams)
+    Ok(session)
 }
 
 /// A clip's plane, the last word `x=<n>` (or `y`, `z`) or the last three

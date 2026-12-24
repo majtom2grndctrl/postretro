@@ -4,24 +4,23 @@
 //! See: context/lib/build_pipeline.md §Edit verbs
 
 use super::super::group_ids::GroupIds;
-use super::super::{Seams, Session, open, path_and_rest};
+use super::super::{Map, Session};
 use super::carry::{Home, carry, entity_node_of_group, reach};
 use super::cut::{Table, part, with_inner};
-use crate::map::output::Output;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::view::{Container, ObjectId, Owner};
 
-pub(in crate::map::verbs::edit) fn ungroup(
+pub(in crate::map::verbs::edit) fn ungroup<'a>(
     args: &Args,
-    seams: &Seams<'_>,
-) -> Result<Output, Refusal> {
-    let (path, terms) = path_and_rest(args, "ungroup")?;
+    map: &'a Map,
+) -> Result<Session<'a>, Refusal> {
+    let terms = args.positionals.clone();
     if terms.is_empty() {
         return Err(usage("ungroup needs a selection of groups"));
     }
-    let opening = open(&path)?;
-    let mut session = Session::new(&opening, args);
+    let opening = map.open()?;
+    let mut session = Session::new(opening, args);
     let selected = session.select(&terms, args.all)?;
     let mut groups = Vec::new();
     for object in selected {
@@ -33,9 +32,9 @@ pub(in crate::map::verbs::edit) fn ungroup(
         groups.push(group);
     }
     if !session.problems.is_empty() {
-        return session.finish(seams);
+        return Ok(session);
     }
-    cut_inner_links(&mut session, &opening.opened.text, &groups);
+    cut_inner_links(&mut session, opening.document().source(), &groups);
     let moves: Vec<(ObjectId, Home)> = groups
         .iter()
         .flat_map(|&group| {
@@ -53,7 +52,7 @@ pub(in crate::map::verbs::edit) fn ungroup(
             session.problems.push(reason);
         }
     }
-    session.finish(seams)
+    Ok(session)
 }
 
 /// What `group` held goes to the innermost container around it that this

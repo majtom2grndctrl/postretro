@@ -75,15 +75,15 @@ pub(super) fn rename_texture(args: &Args, seams: &Seams<'_>) -> Result<Output, R
     };
     let mut held_names = BTreeSet::new();
     for map in maps {
-        let opening = match open(&map) {
-            Ok(opening) => opening,
+        let (opened, opening) = match open(&map) {
+            Ok(read) => read,
             // Opening reads the map and the project above it; the maps
             // read before it keep their lost-write warnings.
             Err(refusal) => return Ok(run.output(&Outcome::Unopened(map, refusal.failure))),
         };
         let (mut report, finished) = plan(&opening, &old_key, new, args, &mut held_names);
-        let Opening { opened, input, .. } = opening;
-        let read = input
+        let read = opening
+            .input
             .maps
             .into_iter()
             .next()

@@ -10,21 +10,21 @@ use glam::DVec3;
 use super::linked::Place;
 use super::session::inside_lock;
 use super::set::{assignment, owned, suggest, unwritable};
-use super::{Opening, Seams, Session, open, path_and_rest};
+use super::{Map, Opening, Session};
 use crate::map::blocked::Blocked;
 use crate::map::document::{Brush, NodeId};
 use crate::map::edit::facing::{self, carried_origin};
 use crate::map::edit::ops::typed_vector;
 use crate::map::fgd::{self, ClassKind, ValueCheck};
 use crate::map::index::Index;
-use crate::map::output::{Failure, Output};
+use crate::map::output::Failure;
 use crate::map::style;
 use crate::map::verbs::args::Args;
 use crate::map::verbs::refusal::{Refusal, usage};
 use crate::map::view::{Container, ObjectId};
 
-pub(super) fn add(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
-    let (path, mut rest) = path_and_rest(args, "add")?;
+pub(super) fn add<'a>(args: &Args, map: &'a Map) -> Result<Session<'a>, Refusal> {
+    let mut rest = args.positionals.clone();
     if rest.is_empty() {
         return Err(usage("add needs a class"));
     }
@@ -67,21 +67,18 @@ pub(super) fn add(args: &Args, seams: &Seams<'_>) -> Result<Output, Refusal> {
         }
         None => None,
     };
-    let opening = open(&path)?;
-    run(
-        &opening, args, seams, &classname, properties, origin, &terms,
-    )
+    let opening = map.open()?;
+    run(opening, args, &classname, properties, origin, &terms)
 }
 
-fn run(
-    opening: &Opening,
+fn run<'a>(
+    opening: &'a Opening,
     args: &Args,
-    seams: &Seams<'_>,
     classname: &str,
     keys: Vec<(String, String)>,
     origin: Option<DVec3>,
     terms: &[String],
-) -> Result<Output, Refusal> {
+) -> Result<Session<'a>, Refusal> {
     let mut session = Session::new(opening, args);
     let brushes = if terms.is_empty() {
         Vec::new()
@@ -152,7 +149,7 @@ fn run(
     let into = match args.value("--into") {
         Some(typed) => match into(&mut session, typed)? {
             Some(into) => into,
-            None => return session.finish(seams),
+            None => return Ok(session),
         },
         None => Container::Layer(0),
     };
@@ -212,7 +209,7 @@ fn run(
         &mut targets,
     );
     if !session.problems.is_empty() {
-        return session.finish(seams);
+        return Ok(session);
     }
 
     for target in targets {
@@ -251,7 +248,7 @@ fn run(
         };
         session.run.insert_entity(position, entity);
     }
-    session.finish(seams)
+    Ok(session)
 }
 
 /// One entity to insert: where, its keys but the container's, and the

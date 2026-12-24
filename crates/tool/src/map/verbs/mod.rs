@@ -75,7 +75,7 @@ pub(crate) fn execute_with(verb: &str, args: Vec<OsString>, seams: &edit::Seams<
     let lost = lost_writes(verb, &args, seams);
     let result = match verb {
         "new" => new::new(&args, seams),
-        verb if edit::EDIT_VERBS.contains(&verb) => edit::execute(verb, &args, seams),
+        verb if edit::EDIT_VERBS.contains(&verb) => edit::execute(verb, args, seams),
         "ls" => read::ls(&args),
         "find" => read::find(&args),
         "show" => read::show(&args),
@@ -96,7 +96,7 @@ pub(crate) fn execute_with(verb: &str, args: Vec<OsString>, seams: &edit::Seams<
     };
     let mut output = match result {
         Ok(output) => output,
-        Err(refusal) => refusal.output(args.json),
+        Err(refusal) => refusal.output(json),
     };
     output.stderr.insert_str(0, &lost);
     output
@@ -112,11 +112,11 @@ fn lost_writes(verb: &str, args: &Args, seams: &edit::Seams<'_>) -> String {
         // paths reach it; its first two words are texture names.
         "rename-texture" => return String::new(),
         "diff" => &args.positionals[..args.positionals.len().min(2)],
-        // `brush <shape> <map>`, `face <command> <map>`.
-        "brush" | "face" => {
-            &args.positionals[args.positionals.len().min(1)..args.positionals.len().min(2)]
+        _ => {
+            let words = args.positionals.len();
+            let place = args::map_place(verb).min(words);
+            &args.positionals[place..words.min(place + 1)]
         }
-        _ => &args.positionals[..args.positionals.len().min(1)],
     };
     let mut out = String::new();
     for typed in paths {

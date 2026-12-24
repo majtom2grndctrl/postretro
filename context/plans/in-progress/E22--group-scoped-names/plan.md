@@ -1,9 +1,11 @@
 # E22--group-scoped-names — plan of record
 
 mode: resumable
-status: proposed
+status: approved
 read at: ecd5d37ad
 branch: `claude/trusting-carson-kdo3tu`
+
+Owner approved this plan on 2026-12-24.
 
 Every symbol Decisions and Path cite was re-read at this commit. No Decision rests on a false premise, and no Acceptance row needs a restatement. Source changed since the brief's read only in UI and options code.
 

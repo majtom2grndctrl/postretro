@@ -30,6 +30,15 @@ const noDelay: WeaponGlow = glow.byHeat({
 });
 const byCharge: WeaponGlow = glow.byCharge({ idle: { strength: 0.5 }, full: { strength: 3, color: [0, 1, 1] } });
 const byCell: WeaponGlow = glow.byCell({ empty: { strength: 0 }, full: { strength: 1 } });
+// A charge builds on a level, or on any weapon glow but another charge.
+const full = { strength: 3 };
+const charges: WeaponGlow[] = [
+  glow.byCharge({ idle: { strength: 0.5, color: [1, 0, 0] }, full }),
+  ...[steady, pulse, flicker, curve].map((idle) => glow.byCharge({ idle, full })),
+  glow.byCharge({ idle: glow.byHeat({ cold: full, hot: full, overheated: flicker }), full }),
+  glow.byCharge({ idle: glow.byHeat({ cold: full, hot: full, visualHeat: { heatPerShot: 10, hotAt: 100, coolPerSecond: 50 } }), full }),
+  glow.byCharge({ idle: glow.byCell({ empty: full, full }), full }),
+];
 const mesh: Pick<MeshDescriptor, "glow"> = { glow: pulse };
 const state: AnimationStateDescriptor = { clip: "attack", glow: curve };
 const weapons: Pick<WeaponDescriptor, "glow">[] = [{ glow: tinted }, { glow: byHeat }, { glow: byVisualHeat }, { glow: noDelay }, { glow: byCharge }, { glow: byCell }];
@@ -62,6 +71,10 @@ glow.byHeat({ cold: { strength: 0 }, hot: { strength: 1 }, visualHeat: { heatPer
 const visualHeatOnMesh: Pick<MeshDescriptor, "glow"> = { glow: byVisualHeat };
 // @ts-expect-error A state-driven level is only a strength and a colour.
 glow.byCell({ empty: { strength: 0, rate: 1 }, full: { strength: 1 } });
+// @ts-expect-error `idle` cannot follow the charge a second time.
+glow.byCharge({ idle: glow.byCharge({ idle: full, full }), full });
+// @ts-expect-error `full` is one level, whatever `idle` is.
+glow.byCharge({ idle: full, full: steady });
 // @ts-expect-error A pulse needs its period.
 glow.pulse({ min: 0, max: 1 });
 // @ts-expect-error A flicker takes a rate, not a period.
@@ -74,4 +87,4 @@ glow.steady({ strength: 1, color: [1, 1] });
 const unsampled: Glow = { kind: "pulse", min: 0, max: 1, periodMs: 100 };
 // @ts-expect-error `followGlow` replaced `flicker`.
 const oldFlicker: ProjectileLight = { color: [1, 1, 1], intensity: 1, falloffRange: 1, flicker: true };
-void [mesh, state, weapons, visual, entity, heatOnMesh, visualHeatOnMesh, chargeOnState, cellOnBody, glowOnSprite, unsampled, oldFlicker];
+void [mesh, state, weapons, charges, visual, entity, heatOnMesh, visualHeatOnMesh, chargeOnState, cellOnBody, glowOnSprite, unsampled, oldFlicker];

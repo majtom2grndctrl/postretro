@@ -4,7 +4,7 @@
 
 use postretro_foundation::data_descriptors::{
     GLOW_WHITE, GlowColor, GlowCurve, GlowDescriptor, GlowLevel, ProjectileBodyVisual,
-    ProjectileDescriptor, WeaponDescriptor, WeaponGlowDescriptor,
+    ProjectileDescriptor, UnchargedGlow, WeaponDescriptor, WeaponGlowDescriptor,
 };
 
 use super::DescriptorError;
@@ -18,11 +18,15 @@ pub(crate) const FOLLOW_GLOW_KEY: &str = "followGlow";
 /// How many tables a plain glow nests: the glow, and its list of samples or
 /// its colour. A list counts as one.
 pub(crate) const GLOW_DEPTH: u8 = 2;
-/// A weapon glow nests one more: a level, or `overheated`.
-pub(crate) const WEAPON_GLOW_DEPTH: u8 = GLOW_DEPTH + 1;
+/// A weapon glow nests two more: `byCharge`'s `idle`, and the `overheated` of a
+/// `byHeat` there.
+pub(crate) const WEAPON_GLOW_DEPTH: u8 = GLOW_DEPTH + 2;
 
 const PLAIN_BUILDERS: &str = "`glow.steady`, `glow.pulse`, `glow.flicker` or `glow.curve`";
 const WEAPON_BUILDERS: &str = "`glow.steady`, `glow.pulse`, `glow.flicker`, `glow.curve`, `glow.byHeat`, `glow.byCharge` or `glow.byCell`";
+/// What `byCharge` may build on, besides a level.
+const UNCHARGED_BUILDERS: &str =
+    "`glow.steady`, `glow.pulse`, `glow.flicker`, `glow.curve`, `glow.byHeat` or `glow.byCell`";
 
 /// What one VM read off a projectile's body and light.
 #[derive(Debug, Default)]
@@ -126,24 +130,58 @@ pub(crate) fn weapon_glow_from_value(
         return Ok(None);
     };
     let (kind, value) = glow_kind(value, path, WEAPON_BUILDERS)?;
-    Ok(Some(match kind.as_str() {
-        "byHeat" => heat::by_heat(value, path)?,
-        "byCharge" => {
-            let mut form = open_form(value, path, &kind, &["idle", "full"], &[])?;
-            WeaponGlowDescriptor::ByCharge {
-                idle: level(&mut form, "idle")?,
-                full: level(&mut form, "full")?,
-            }
-        }
+    if kind != "byCharge" {
+        return Ok(Some(
+            uncharged_glow(&kind, value, path, WEAPON_BUILDERS)?.into(),
+        ));
+    }
+    let mut form = open_form(value, path, &kind, &["idle", "full"], &[])?;
+    Ok(Some(WeaponGlowDescriptor {
+        uncharged: idle(&mut form)?,
+        full: Some(level(&mut form, "full")?),
+    }))
+}
+
+/// Any weapon glow but `byCharge`, which holds one of these and never itself.
+fn uncharged_glow(
+    kind: &str,
+    value: RawValue,
+    path: &str,
+    builders: &str,
+) -> Result<UnchargedGlow, DescriptorError> {
+    match kind {
+        "byHeat" => heat::by_heat(value, path),
         "byCell" => {
-            let mut form = open_form(value, path, &kind, &["empty", "full"], &[])?;
-            WeaponGlowDescriptor::ByCell {
+            let mut form = open_form(value, path, kind, &["empty", "full"], &[])?;
+            Ok(UnchargedGlow::ByCell {
                 empty: level(&mut form, "empty")?,
                 full: level(&mut form, "full")?,
-            }
+            })
         }
-        _ => WeaponGlowDescriptor::Plain(plain_glow(&kind, value, path, WEAPON_BUILDERS)?),
-    }))
+        _ => Ok(UnchargedGlow::Plain(plain_glow(
+            kind, value, path, builders,
+        )?)),
+    }
+}
+
+/// `byCharge`'s `idle`: a glow if a builder wrote its `kind`, else a level.
+fn idle(form: &mut Fields) -> Result<UnchargedGlow, DescriptorError> {
+    let Some((value, path)) = form.take("idle") else {
+        return Err(missing(form, "idle"));
+    };
+    let built = matches!(&value, RawValue::Block(block)
+        if matches!(block.fields.get("kind"), Some(RawValue::Text(_))));
+    if !built {
+        let level = level_from_value(value, path)?;
+        return Ok(UnchargedGlow::Plain(GlowDescriptor::Steady(level)));
+    }
+    let (kind, value) = glow_kind(value, &path, UNCHARGED_BUILDERS)?;
+    if kind == "byCharge" {
+        return Err(invalid(format!(
+            "`{path}` is `glow.byCharge`, but the glow it sits in already follows the charge; use a level, or a glow built with {UNCHARGED_BUILDERS}"
+        )));
+    }
+    uncharged_glow(&kind, value, &path, UNCHARGED_BUILDERS)
 }
 
 /// The builder that made `value`, by the `kind` it wrote.
@@ -199,12 +237,7 @@ fn plain_glow(
             let mut form = open_form(value, path, kind, &authored, &[])?;
             let period_ms = positive(required(&mut form, "periodMs", Range::above_zero())?);
             let strength = match form.take("strength") {
-                None => {
-                    return Err(invalid(format!(
-                        "`{}` is required",
-                        form.path_of("strength")
-                    )));
-                }
+                None => return Err(missing(&form, "strength")),
                 Some((value, path)) => samples(value, &path)?,
             };
             let play_count = play_count(&mut form)?;
@@ -257,9 +290,17 @@ fn one_of(names: &[&str]) -> String {
 
 /// A required `{ strength, color? }` field of a weapon-state form.
 fn level(form: &mut Fields, key: &str) -> Result<GlowLevel, DescriptorError> {
-    let Some((value, path)) = form.take(key) else {
-        return Err(invalid(format!("`{}` is required", form.path_of(key))));
-    };
+    match form.take(key) {
+        Some((value, path)) => level_from_value(value, path),
+        None => Err(missing(form, key)),
+    }
+}
+
+fn missing(form: &Fields, key: &str) -> DescriptorError {
+    invalid(format!("`{}` is required", form.path_of(key)))
+}
+
+fn level_from_value(value: RawValue, path: String) -> Result<GlowLevel, DescriptorError> {
     let value = value.empty_list_as_block();
     let authored = ["strength", "color"];
     let unknown = |key: &str| {
@@ -280,8 +321,7 @@ fn level_fields(form: &mut Fields) -> Result<GlowLevel, DescriptorError> {
 
 /// Kept as authored, unlike [`Fields::required`], so a rate divides in f64.
 fn required(form: &mut Fields, key: &str, range: Range) -> Result<f64, DescriptorError> {
-    form.number(key, range)?
-        .ok_or_else(|| invalid(format!("`{}` is required", form.path_of(key))))
+    form.number(key, range)?.ok_or_else(|| missing(form, key))
 }
 
 /// Judge the authored bounds. The builder samples between them; hand-written

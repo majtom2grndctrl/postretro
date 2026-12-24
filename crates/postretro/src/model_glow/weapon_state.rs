@@ -11,6 +11,7 @@ use postretro_render_cpu::model_glow::WeaponHeatReading;
 use postretro_sim::weapon::held_charge;
 use postretro_sim::weapon::{ReplicatedWeaponProjection, SlotSample};
 
+use super::slot_samples::SlotSamples;
 use crate::netcode::{self, NetEndpoint};
 
 /// Answers "what are this holder's heat, charge and cell for this weapon?"
@@ -82,6 +83,14 @@ impl<'a> WeaponStates<'a> {
             suppressed,
             source: Source::Client(projection),
         }
+    }
+
+    /// Without the host's samples of a weapon that has left its slot.
+    pub(super) fn without_outdated(mut self, slots: &mut SlotSamples) -> Self {
+        if let Source::Client(host) = &mut self.source {
+            slots.drop_outdated(self.registry, host);
+        }
+        self
     }
 
     /// `holder`'s heat, charge and cell for the weapon named `weapon`, in hand

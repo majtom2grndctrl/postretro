@@ -829,9 +829,9 @@ declare module "postretro" {
 
   /** `glow.byCharge` options. A `primary` or `secondary` of the weapon, or of one of its `modes`, needs `charge`. Unknown keys reject content. */
   export type ChargeGlow = {
-    /** The glow with no charge held. */
-    idle: GlowLevel;
-    /** The glow at full charge. Strength and colour blend between `idle` and this as the charge grows. */
+    /** The glow with no charge held: one level, or any weapon glow but `glow.byCharge`, which goes on following its own state while the charge builds on it. */
+    idle: GlowLevel | UnchargedGlow;
+    /** The glow at full charge. As the charge grows, strength and colour blend to this from what `idle` shows at that moment. */
     full: GlowLevel;
   };
 
@@ -849,6 +849,21 @@ declare module "postretro" {
     | ({ kind: "byHeat" } & HeatGlow)
     /** Follows the held charge. */
     | ({ kind: "byCharge" } & ChargeGlow)
+    /** Follows the cell. */
+    | ({ kind: "byCell" } & CellGlow);
+
+  /** Any weapon glow but `glow.byCharge`, which can build on one of these. */
+  export type UnchargedGlow =
+    /** One unchanging strength. */
+    | ({ kind: "steady" } & GlowLevel)
+    /** A smooth looping swell. */
+    | ({ kind: "pulse" } & PulseGlow)
+    /** An irregular looping stutter. */
+    | ({ kind: "flicker" } & FlickerGlow)
+    /** Authored strengths over a period. */
+    | ({ kind: "curve" } & CurveGlow)
+    /** Follows heat. */
+    | ({ kind: "byHeat" } & HeatGlow)
     /** Follows the cell. */
     | ({ kind: "byCell" } & CellGlow);
 
@@ -3059,11 +3074,11 @@ declare module "postretro" {
     /** Run through authored strengths, blending between neighbours. Legal wherever a glow is. */
     curve(options: CurveGlow): Glow;
     /** Follow the weapon's heat from `cold` to `hot`. Legal only on `weapon.glow`, and only with a `heat` resource, or with `visualHeat` on a weapon without one. */
-    byHeat(options: HeatGlow): WeaponGlow;
-    /** Follow the held charge from `idle` to `full`. Legal only on `weapon.glow`, and only when a lane of the weapon or of one of its modes has `charge`. */
+    byHeat(options: HeatGlow): UnchargedGlow;
+    /** Follow the held charge from `idle`, a level or any other weapon glow, to `full`. Legal only on `weapon.glow`, and only when a lane of the weapon or of one of its modes has `charge`. */
     byCharge(options: ChargeGlow): WeaponGlow;
     /** Follow the weapon's cell from `empty` to `full`. Legal only on `weapon.glow`, and only with a `cell` resource. */
-    byCell(options: CellGlow): WeaponGlow;
+    byCell(options: CellGlow): UnchargedGlow;
   }>;
 
   /** Builders for what a model's glowing materials do. Each returns plain data; none runs per frame. */

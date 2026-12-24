@@ -383,7 +383,7 @@ Higher-level vocabulary (`getMapEntities`, `npcs`, `timeline`, `sequence`, etc.)
 - `sdk/lib/entities/movers.{ts,luau}` — mover vocabulary: `MoverEntityHandle` wrapper with closed motion-command builders.
 - `sdk/lib/entities/triggers.{ts,luau}` — trigger vocabulary: `TriggerVolumeHandle` wrapper with closed `arm`/`disarm` builders and the per-volume `on` event source.
 - `sdk/lib/entities/spawners.{ts,luau}` — spawner vocabulary: `SpawnerEntityHandle` wrapper with `fire()`.
-- `sdk/lib/glow.{ts,luau}` — model glow vocabulary: the `glow` namespace of pure builders for a `glow` field on a mesh, an animation state, a weapon or a projectile's model body. The weapon-state forms (`byHeat`, `byCharge`, `byCell`) are legal on a weapon alone.
+- `sdk/lib/glow.{ts,luau}` — model glow vocabulary: the `glow` namespace of pure builders for a `glow` field on a mesh, an animation state, a weapon or a projectile's model body. The weapon-state forms (`byHeat`, `byCharge`, `byCell`) are legal on a weapon alone, and `byCharge` can build on any other weapon glow.
 - `sdk/lib/util/glow_shapes.{ts,luau}` — the pulse and flicker sample shapes that emissive volumes and `glow` share.
 - `sdk/lib/util/keyframes.{ts,luau}` — structurally generic keyframe utilities: the `Keyframe` type alias, `timeline`, and `sequence`. Not light-specific; usable for any keyframed animation.
 - `sdk/lib/data_script.{ts,luau}` — definition-context vocabulary: shared descriptor types, impact events, stores and their `updateState` reaction write, and mod/entity builders. Its parts live under `sdk/lib/data_script/`:

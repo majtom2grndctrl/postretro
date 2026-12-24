@@ -3,7 +3,7 @@
 // `mesh` does. A projectile's applies unless its model changes too.
 // See: context/lib/boot_sequence.md §6 (Hot reload)
 
-use postretro_foundation::{GLOW_WHITE, GlowDescriptor, GlowLevel, WeaponGlowDescriptor};
+use postretro_foundation::{GLOW_WHITE, GlowDescriptor, GlowLevel, UnchargedGlow};
 
 use super::defer_visual_asset_descriptor_refreshes;
 use super::viewmodel_motion_reload_tests::Reloads;
@@ -30,7 +30,7 @@ fn reload_of_a_weapon_glow_commits_at_once() {
         );
         assert_eq!(
             reloads.committed_rifle().glow,
-            Some(WeaponGlowDescriptor::Plain(steady(strength)))
+            Some(UnchargedGlow::Plain(steady(strength)).into())
         );
     }
     reloads.commit("", "");

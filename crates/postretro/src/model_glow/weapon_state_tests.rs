@@ -46,10 +46,6 @@ fn cell(fraction: f32) -> WeaponAnswer {
     }
 }
 
-fn sample<T>(slot: usize, value: T) -> Option<SlotSample<T>> {
-    Some(SlotSample { slot, value })
-}
-
 #[test]
 fn a_simulating_machine_answers_for_every_holder() {
     let mut stage = Stage::new(vec![

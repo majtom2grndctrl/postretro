@@ -2,7 +2,9 @@
 // limited level packed into a skinned instance's spare lanes.
 // See: context/lib/rendering_pipeline.md §7.8 (Photosensitivity limiter), §9
 
-use postretro_entities::{GlowCurve, GlowDescriptor, GlowLevel, WeaponGlowDescriptor};
+use postretro_entities::{
+    GlowCurve, GlowDescriptor, GlowLevel, UnchargedGlow, WeaponGlowDescriptor,
+};
 
 /// The glow that draws a model's materials exactly as authored.
 ///
@@ -67,9 +69,21 @@ pub fn evaluate_weapon_glow(
     weapon: WeaponGlowReading,
     clock: GlowClock,
 ) -> GlowLevel {
+    let uncharged = evaluate_uncharged(&glow.uncharged, weapon, clock);
+    match glow.full {
+        Some(full) => blend(uncharged, full, fraction_or(weapon.charge, 0.0)),
+        None => uncharged,
+    }
+}
+
+fn evaluate_uncharged(
+    glow: &UnchargedGlow,
+    weapon: WeaponGlowReading,
+    clock: GlowClock,
+) -> GlowLevel {
     match glow {
-        WeaponGlowDescriptor::Plain(glow) => evaluate_glow(glow, clock),
-        WeaponGlowDescriptor::ByHeat {
+        UnchargedGlow::Plain(glow) => evaluate_glow(glow, clock),
+        UnchargedGlow::ByHeat {
             cold,
             hot,
             overheated,
@@ -81,15 +95,12 @@ pub fn evaluate_weapon_glow(
                 fraction_or(heat.map(|heat| heat.fraction), 0.0),
             ),
         },
-        WeaponGlowDescriptor::ByVisualHeat { cold, hot, .. } => blend(
+        UnchargedGlow::ByVisualHeat { cold, hot, .. } => blend(
             *cold,
             *hot,
             fraction_or(weapon.heat.map(|heat| heat.fraction), 0.0),
         ),
-        WeaponGlowDescriptor::ByCharge { idle, full } => {
-            blend(*idle, *full, fraction_or(weapon.charge, 0.0))
-        }
-        WeaponGlowDescriptor::ByCell { empty, full } => {
+        UnchargedGlow::ByCell { empty, full } => {
             blend(*empty, *full, fraction_or(weapon.cell, 1.0))
         }
     }

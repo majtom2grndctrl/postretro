@@ -57,6 +57,17 @@ export const referencePlasmaBoltEntity = defineEntity({
       resolution: "projectile",
       viewmodel: PLASMA_RIFLE_MODEL,
       placement: plasmaRiflePlacement,
+      // The top vents. Eight bolts in a row warm them to 70%, and they cool
+      // over a second and a half. A held charge brings them from wherever they
+      // stand to full; the shot it fires warms them as one bolt does.
+      glow: glow.byCharge({
+        idle: glow.byHeat({
+          cold: { strength: 0 },
+          hot: { strength: 0.7 },
+          visualHeat: { heatPerShot: 12.5, hotAt: 100, coolPerSecond: 67, coolDelayMs: 250 },
+        }),
+        full: { strength: 1 },
+      }),
       muzzleOffset: [0.0, 0.372, -0.984],
       // The reference cell weapon: twenty bolts from a full cell, then a dry
       // fire. Charge refills after a brief pause in fire, and keeps refilling

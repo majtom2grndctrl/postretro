@@ -69,8 +69,8 @@ fn register_weapon_state(registry: &mut PrimitiveRegistry) {
     registry
         .register_type("ChargeGlow")
         .doc("`glow.byCharge` options. A `primary` or `secondary` of the weapon, or of one of its `modes`, needs `charge`. Unknown keys reject content.")
-        .field("idle", "GlowLevel", "The glow with no charge held.")
-        .field("full", "GlowLevel", "The glow at full charge. Strength and colour blend between `idle` and this as the charge grows.")
+        .field("idle", "ChargeIdle", "The glow with no charge held: one level, or any weapon glow but `glow.byCharge`, which goes on following its own state while the charge builds on it.")
+        .field("full", "GlowLevel", "The glow at full charge. As the charge grows, strength and colour blend to this from what `idle` shows at that moment.")
         .finish();
     registry
         .register_type("CellGlow")
@@ -84,6 +84,17 @@ fn register_weapon_state(registry: &mut PrimitiveRegistry) {
         .doc("A glow that follows the weapon's own state, so it is legal only on `weapon.glow`.")
         .variant("byHeat", "HeatGlow", "Follows heat.")
         .variant("byCharge", "ChargeGlow", "Follows the held charge.")
+        .variant("byCell", "CellGlow", "Follows the cell.")
+        .finish();
+    registry
+        .register_tagged_union("UnchargedGlow")
+        .flat()
+        .doc("Any weapon glow but `glow.byCharge`, which can build on one of these.")
+        .variant("steady", "GlowLevel", "One unchanging strength.")
+        .variant("pulse", "PulseGlow", "A smooth looping swell.")
+        .variant("flicker", "FlickerGlow", "An irregular looping stutter.")
+        .variant("curve", "CurveGlow", "Authored strengths over a period.")
+        .variant("byHeat", "HeatGlow", "Follows heat.")
         .variant("byCell", "CellGlow", "Follows the cell.")
         .finish();
     registry

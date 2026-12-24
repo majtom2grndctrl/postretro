@@ -313,7 +313,7 @@ fn loaded_models() -> crate::scripting_systems::hit_zones::HitZoneStore {
 fn switching_weapons_that_share_a_mount_changes_the_glow_on_that_frame() {
     let mut stage = mount_content(vec![
         heat_weapon("blaster", None),
-        weapon("beacon", Some(WeaponGlowDescriptor::Plain(steady(0.75)))),
+        weapon("beacon", Some(UnchargedGlow::Plain(steady(0.75)).into())),
     ]);
     let store = loaded_models();
     let pawn = stage.spawn_pawn();
@@ -430,7 +430,7 @@ fn each_draw_carries_the_glow_resolved_for_it() {
     use postretro_entities::components::mesh::AttachmentBinding;
 
     let plain = |name, strength| {
-        let glow = WeaponGlowDescriptor::Plain(steady(strength));
+        let glow = UnchargedGlow::Plain(steady(strength)).into();
         weapon(name, Some(glow))
     };
     let mut stage = Stage::unlimited(vec![
@@ -538,6 +538,12 @@ fn the_frame_resolves_glows_before_the_lights_and_draws_that_read_them() {
     let frame_loop = stripped(include_str!("../frame_loop/mod.rs"));
     let order = [
         "crate::model_glow::GlowStage {",
+        // Every source of shots: an empty one heats nothing and says nothing.
+        "shots: crate::model_glow::FrameShots {
+            weapon: &pending_weapon_script_events,
+            ai: &pending_ai_events,
+            observed: &app.observer_weapon_cues,
+        },",
         "session.light_bridge.update(",
         "session.mesh_render.collect_with_mirror(",
         "&session.model_glow,",
@@ -559,7 +565,7 @@ fn a_reloaded_weapon_glow_shows_on_the_next_frame() {
     let plain = |strength| {
         weapon(
             "beacon",
-            Some(WeaponGlowDescriptor::Plain(steady(strength))),
+            Some(UnchargedGlow::Plain(steady(strength)).into()),
         )
     };
     let mut stage = Stage::unlimited(vec![plain(0.25)]);

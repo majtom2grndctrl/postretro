@@ -233,6 +233,8 @@ pub fn rust_to_ts(ty_name: &str) -> String {
         "VaultPoseRow" => "VaultPoseRow".to_string(),
         "LedgeFocus" => "LedgeFocus".to_string(),
         name @ ("Glow" | "GlowLevel" | "WeaponGlow") => name.to_string(),
+        // What `glow.byCharge` builds on: a bare level, or a built glow.
+        "ChargeIdle" => "GlowLevel | UnchargedGlow".to_string(),
         name @ ("ViewmodelMotionDescriptor"
         | "ViewmodelMotionOffset"
         | "ViewmodelMotionRotation"
@@ -467,6 +469,9 @@ pub fn rust_to_luau(ty_name: &str) -> String {
         "VaultPoseRow" => "VaultPoseRow".to_string(),
         "LedgeFocus" => "LedgeFocus".to_string(),
         name @ ("Glow" | "GlowLevel" | "WeaponGlow") => name.to_string(),
+        // Any table: Luau's checker refuses a literal level against the union
+        // TypeScript takes, so the loader alone judges it.
+        "ChargeIdle" => "{}".to_string(),
         name @ ("ViewmodelMotionDescriptor"
         | "ViewmodelMotionOffset"
         | "ViewmodelMotionRotation"

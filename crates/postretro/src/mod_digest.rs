@@ -1429,7 +1429,7 @@ pub(crate) mod tests {
 
     #[test]
     fn digest_ignores_the_visual_heat_a_weapon_shows() {
-        use postretro_foundation::{GLOW_WHITE, GlowLevel, VisualHeat, WeaponGlowDescriptor};
+        use postretro_foundation::{GLOW_WHITE, GlowLevel, UnchargedGlow, VisualHeat};
         let level = |strength| GlowLevel {
             strength,
             color: GLOW_WHITE,
@@ -1439,8 +1439,8 @@ pub(crate) mod tests {
                 .into_iter()
                 .find(|(field, _)| *field == "weapon")
                 .expect("weapon fixture");
-            entity.weapon.as_mut().unwrap().glow =
-                heat_per_shot.map(|heat_per_shot| WeaponGlowDescriptor::ByVisualHeat {
+            entity.weapon.as_mut().unwrap().glow = heat_per_shot.map(|heat_per_shot| {
+                UnchargedGlow::ByVisualHeat {
                     cold: level(0.05),
                     hot: level(1.0),
                     visual_heat: VisualHeat {
@@ -1449,7 +1449,9 @@ pub(crate) mod tests {
                         cool_per_second: 67.0,
                         cool_delay_ms: 250.0,
                     },
-                });
+                }
+                .into()
+            });
             let mut registry = DataRegistry::new();
             registry.replace_entity_types(vec![entity]);
             mod_compatibility_digest_from_registry(&registry)

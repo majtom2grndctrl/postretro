@@ -77,10 +77,29 @@ pub struct VisualHeat {
     pub cool_delay_ms: f32,
 }
 
-/// A weapon's glow. Every form but `Plain` follows the weapon's own state, so
-/// they exist only here: no mesh, animation state or projectile can hold one.
+/// A weapon's glow. One that follows the weapon's own state exists only here:
+/// no mesh, animation state or projectile can hold it.
 #[derive(Debug, Clone, PartialEq)]
-pub enum WeaponGlowDescriptor {
+pub struct WeaponGlowDescriptor {
+    /// What it shows with no charge held.
+    pub uncharged: UnchargedGlow,
+    /// `glow.byCharge`: what a held charge brings `uncharged` to, blending as it
+    /// grows. Some lane of the weapon or of one of its modes charges.
+    pub full: Option<GlowLevel>,
+}
+
+impl From<UnchargedGlow> for WeaponGlowDescriptor {
+    fn from(uncharged: UnchargedGlow) -> Self {
+        Self {
+            uncharged,
+            full: None,
+        }
+    }
+}
+
+/// Every weapon glow but `glow.byCharge`, which wraps one of these.
+#[derive(Debug, Clone, PartialEq)]
+pub enum UnchargedGlow {
     /// A glow that ignores the weapon's state.
     Plain(GlowDescriptor),
     /// Between `cold` and `hot` as heat rises; `overheated` replaces both while
@@ -97,9 +116,6 @@ pub enum WeaponGlowDescriptor {
         hot: GlowLevel,
         visual_heat: VisualHeat,
     },
-    /// Between `idle` and `full` as the held charge grows. Some lane of the
-    /// weapon or of one of its modes charges.
-    ByCharge { idle: GlowLevel, full: GlowLevel },
     /// Between `empty` and `full` as the cell fills. The weapon has a cell
     /// resource.
     ByCell { empty: GlowLevel, full: GlowLevel },

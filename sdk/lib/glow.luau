@@ -40,11 +40,11 @@ export type GlowBuilders = {
   --- Run through authored strengths, blending between neighbours. Legal wherever a glow is.
   curve: (options: CurveGlow) -> Glow,
   --- Follow the weapon's heat from `cold` to `hot`. Legal only on `weapon.glow`, and only with a `heat` resource, or with `visualHeat` on a weapon without one.
-  byHeat: (options: HeatGlow) -> WeaponGlow,
-  --- Follow the held charge from `idle` to `full`. Legal only on `weapon.glow`, and only when a lane of the weapon or of one of its modes has `charge`.
+  byHeat: (options: HeatGlow) -> UnchargedGlow,
+  --- Follow the held charge from `idle`, a level or any other weapon glow, to `full`. Legal only on `weapon.glow`, and only when a lane of the weapon or of one of its modes has `charge`.
   byCharge: (options: ChargeGlow) -> WeaponGlow,
   --- Follow the weapon's cell from `empty` to `full`. Legal only on `weapon.glow`, and only with a `cell` resource.
-  byCell: (options: CellGlow) -> WeaponGlow,
+  byCell: (options: CellGlow) -> UnchargedGlow,
 }
 
 -- The builder writes these fields, so an authored one is refused rather than
@@ -100,13 +100,13 @@ return table.freeze({
   curve = function(options: CurveGlow): Glow
     return build("curve", options)
   end,
-  byHeat = function(options: HeatGlow): WeaponGlow
+  byHeat = function(options: HeatGlow): UnchargedGlow
     return build("byHeat", options)
   end,
   byCharge = function(options: ChargeGlow): WeaponGlow
     return build("byCharge", options)
   end,
-  byCell = function(options: CellGlow): WeaponGlow
+  byCell = function(options: CellGlow): UnchargedGlow
     return build("byCell", options)
   end,
 }) :: GlowBuilders

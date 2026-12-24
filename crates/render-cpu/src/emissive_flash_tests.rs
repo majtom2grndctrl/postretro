@@ -6,8 +6,9 @@
 use super::*;
 use crate::flash_clamp::INTENSITY_RATE_PER_SECOND;
 use crate::flash_clamp::flash_clamp_test_fixtures::{
-    assert_a_refused_red_stays_refused, worst_saturated_red_transitions, worst_shown_transitions,
+    worst_saturated_red_transitions, worst_shown_transitions,
 };
+use crate::flash_clamp::refused_red_test_fixtures::assert_a_refused_red_stays_refused;
 use crate::flash_limiter::pack_limiter_frame;
 use postretro_level_format::emissive::EmissiveVolumeRecord;
 

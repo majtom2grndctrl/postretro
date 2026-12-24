@@ -13,7 +13,7 @@ use postretro_entities::{
     AiCue, AiEmission, Emitter, EntityId, EntityTypeDescriptor, MeshDescriptor, WeaponEmission,
 };
 use postretro_foundation::{
-    ActivationLane, BehaviorGraphDescriptor, ShotId, VisualHeat, WeaponGlowDescriptor,
+    ActivationLane, BehaviorGraphDescriptor, ShotId, UnchargedGlow, VisualHeat,
 };
 
 use super::glow_test_fixtures::*;
@@ -32,11 +32,14 @@ const SHOT_GAP: f64 = 0.11;
 pub(super) fn warming(name: &str, heat: VisualHeat) -> EntityTypeDescriptor {
     weapon(
         name,
-        Some(WeaponGlowDescriptor::ByVisualHeat {
-            cold: level(0.0),
-            hot: level(1.0),
-            visual_heat: heat,
-        }),
+        Some(
+            UnchargedGlow::ByVisualHeat {
+                cold: level(0.0),
+                hot: level(1.0),
+                visual_heat: heat,
+            }
+            .into(),
+        ),
     )
 }
 
@@ -180,7 +183,7 @@ fn heat_stops_at_its_ceiling() {
 fn a_weapon_put_away_keeps_cooling() {
     let mut stage = Stage::unlimited(vec![
         warming("rifle", RIFLE),
-        weapon("beacon", Some(WeaponGlowDescriptor::Plain(steady(0.5)))),
+        weapon("beacon", Some(UnchargedGlow::Plain(steady(0.5)).into())),
     ]);
     let pawn = armed_pawn(&mut stage, "rifle");
     stage.give(pawn, 1, "beacon");

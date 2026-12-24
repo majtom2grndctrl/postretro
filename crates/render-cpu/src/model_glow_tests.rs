@@ -34,10 +34,41 @@ fn heat(fraction: f32, overheated: bool) -> WeaponGlowReading {
 }
 
 fn by_heat(overheated: Option<GlowDescriptor>) -> WeaponGlowDescriptor {
-    WeaponGlowDescriptor::ByHeat {
+    UnchargedGlow::ByHeat {
         cold: COLD,
         hot: HOT,
         overheated,
+    }
+    .into()
+}
+
+fn by_visual_heat() -> WeaponGlowDescriptor {
+    UnchargedGlow::ByVisualHeat {
+        cold: COLD,
+        hot: HOT,
+        visual_heat: VisualHeat {
+            heat_per_shot: 1.0,
+            hot_at: 8.0,
+            cool_per_second: 1.0,
+            cool_delay_ms: 0.0,
+        },
+    }
+    .into()
+}
+
+fn by_cell() -> WeaponGlowDescriptor {
+    UnchargedGlow::ByCell {
+        empty: COLD,
+        full: HOT,
+    }
+    .into()
+}
+
+/// `glow.byCharge` from `idle` to `full`.
+fn charging(idle: UnchargedGlow, full: GlowLevel) -> WeaponGlowDescriptor {
+    WeaponGlowDescriptor {
+        uncharged: idle,
+        full: Some(full),
     }
 }
 
@@ -73,24 +104,9 @@ fn a_weapon_state_blends_strength_and_color_linearly() {
         cell: Some(fraction),
         ..Default::default()
     };
-    let by_charge = WeaponGlowDescriptor::ByCharge {
-        idle: COLD,
-        full: HOT,
-    };
-    let by_cell = WeaponGlowDescriptor::ByCell {
-        empty: COLD,
-        full: HOT,
-    };
-    let by_visual_heat = WeaponGlowDescriptor::ByVisualHeat {
-        cold: COLD,
-        hot: HOT,
-        visual_heat: VisualHeat {
-            heat_per_shot: 1.0,
-            hot_at: 8.0,
-            cool_per_second: 1.0,
-            cool_delay_ms: 0.0,
-        },
-    };
+    let by_charge = charging(UnchargedGlow::Plain(GlowDescriptor::Steady(COLD)), HOT);
+    let by_cell = by_cell();
+    let by_visual_heat = by_visual_heat();
     for (fraction, expected) in [
         (0.0, COLD),
         (0.5, HALFWAY),
@@ -118,13 +134,71 @@ fn the_overheat_latch_alone_plays_the_overheated_glow() {
     assert_eq!(read(&by_heat(None), heat(0.5, true)), HALFWAY);
 }
 
+// A charge blends from whatever its inner glow shows to `full`: at charge 0 the
+// inner glow exactly, at 1 `full` exactly, and between them from the level the
+// weapon's own state has the inner glow at.
+#[test]
+fn a_charge_blends_from_the_glow_it_builds_on() {
+    const WHITE_HOT: GlowLevel = GlowLevel {
+        strength: 8.5,
+        color: [1.0, 1.0, 1.0],
+    };
+    let state = |fraction, overheated| WeaponGlowReading {
+        cell: Some(fraction),
+        ..heat(fraction, overheated)
+    };
+    let clock = at(0.125, 0.25);
+    for inner in [
+        by_heat(None),
+        by_heat(Some(curve(&[0.0, 4.0], None))),
+        by_visual_heat(),
+        by_cell(),
+        UnchargedGlow::Plain(curve(&[0.0, 4.0], None)).into(),
+        UnchargedGlow::Plain(GlowDescriptor::Steady(ALARM)).into(),
+    ] {
+        let nested = charging(inner.uncharged.clone(), WHITE_HOT);
+        for (fraction, overheated) in [
+            (0.0, false),
+            (0.25, false),
+            (0.7, false),
+            (1.0, false),
+            (0.5, true),
+        ] {
+            let uncharged = state(fraction, overheated);
+            let idle = evaluate_weapon_glow(&inner, uncharged, clock);
+            let charged = |charge| {
+                let weapon = WeaponGlowReading {
+                    charge,
+                    ..uncharged
+                };
+                evaluate_weapon_glow(&nested, weapon, clock)
+            };
+            assert_eq!(charged(None), idle, "{inner:?} at {fraction}");
+            assert_eq!(charged(Some(0.0)), idle, "{inner:?} at {fraction}");
+            assert_eq!(charged(Some(1.0)), WHITE_HOT, "{inner:?} at {fraction}");
+            let half = charged(Some(0.5));
+            assert_eq!(half.strength, (idle.strength + WHITE_HOT.strength) / 2.0);
+            for (channel, got) in half.color.into_iter().enumerate() {
+                assert_eq!(got, (idle.color[channel] + WHITE_HOT.color[channel]) / 2.0);
+            }
+        }
+    }
+    // From warm, not from cold: a hot weapon starts its charge at `hot`.
+    let warm = charging(by_visual_heat().uncharged, WHITE_HOT);
+    let weapon = WeaponGlowReading {
+        charge: Some(0.5),
+        ..heat(1.0, false)
+    };
+    assert_eq!(read(&warm, weapon).strength, 6.5);
+}
+
 // The clock reaches an overheated curve, and a plain weapon glow.
 #[test]
 fn a_weapon_glow_that_is_a_curve_runs_on_the_clock() {
     let ramp = curve(&[0.0, 4.0], None);
     for glow in [
         by_heat(Some(ramp.clone())),
-        WeaponGlowDescriptor::Plain(ramp),
+        UnchargedGlow::Plain(ramp).into(),
     ] {
         let level = evaluate_weapon_glow(&glow, heat(1.0, true), at(0.125, 0.0));
         assert_eq!(level.strength, 1.0);
@@ -137,14 +211,8 @@ fn a_weapon_glow_that_is_a_curve_runs_on_the_clock() {
 #[test]
 fn missing_weapon_state_shows_the_glow_at_rest() {
     let alarmed = by_heat(Some(GlowDescriptor::Steady(ALARM)));
-    let by_charge = WeaponGlowDescriptor::ByCharge {
-        idle: COLD,
-        full: HOT,
-    };
-    let by_cell = WeaponGlowDescriptor::ByCell {
-        empty: COLD,
-        full: HOT,
-    };
+    let by_charge = charging(UnchargedGlow::Plain(GlowDescriptor::Steady(COLD)), HOT);
+    let by_cell = by_cell();
     let unreadable = WeaponGlowReading {
         charge: Some(f32::NAN),
         cell: Some(f32::NAN),

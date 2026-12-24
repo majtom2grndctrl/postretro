@@ -2,7 +2,7 @@
 // or the visual heat it states for itself.
 // See: context/lib/scripting.md §7
 
-use postretro_foundation::data_descriptors::{VisualHeat, WeaponGlowDescriptor};
+use postretro_foundation::data_descriptors::{UnchargedGlow, VisualHeat};
 
 use super::super::DescriptorError;
 use super::super::strict_block::{Fields, Range, RawValue, invalid};
@@ -10,10 +10,7 @@ use super::{glow_from_value, level, one_of, open_form, positive, required};
 
 const VISUAL_HEAT_FIELDS: [&str; 4] = ["heatPerShot", "hotAt", "coolPerSecond", "coolDelayMs"];
 
-pub(super) fn by_heat(
-    value: RawValue,
-    path: &str,
-) -> Result<WeaponGlowDescriptor, DescriptorError> {
+pub(super) fn by_heat(value: RawValue, path: &str) -> Result<UnchargedGlow, DescriptorError> {
     let authored = ["cold", "hot", "overheated", "visualHeat"];
     let mut form = open_form(value, path, "byHeat", &authored, &[])?;
     let cold = level(&mut form, "cold")?;
@@ -23,12 +20,12 @@ pub(super) fn by_heat(
         (Some(_), Some((_, overheated))) => Err(invalid(format!(
             "`{overheated}` cannot sit beside `visualHeat`, which never overheats; remove one"
         ))),
-        (Some((value, path)), None) => Ok(WeaponGlowDescriptor::ByVisualHeat {
+        (Some((value, path)), None) => Ok(UnchargedGlow::ByVisualHeat {
             cold,
             hot,
             visual_heat: visual_heat(value, path)?,
         }),
-        (None, overheated) => Ok(WeaponGlowDescriptor::ByHeat {
+        (None, overheated) => Ok(UnchargedGlow::ByHeat {
             cold,
             hot,
             overheated: match overheated {

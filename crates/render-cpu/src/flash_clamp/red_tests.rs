@@ -2,9 +2,8 @@
 // frames, and what a refused onset shows.
 // See: context/lib/rendering_pipeline.md §7.8 (Photosensitivity limiter)
 
-use super::super::flash_clamp_test_fixtures::{
-    assert_a_refused_red_stays_refused, worst_saturated_red_transitions,
-};
+use super::super::flash_clamp_test_fixtures::worst_saturated_red_transitions;
+use super::super::refused_red_test_fixtures::assert_a_refused_red_stays_refused;
 use super::super::value::ValueClamp;
 use super::*;
 use crate::flash_limiter::{LimiterFrameInput, LimiterFrameUniform, pack_limiter_frame};

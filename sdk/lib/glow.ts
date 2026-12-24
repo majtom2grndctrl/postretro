@@ -7,6 +7,7 @@ import type {
   Glow,
   GlowLevel,
   HeatGlow,
+  UnchargedGlow,
   WeaponGlow,
 } from "postretro";
 import { __glowFlickerSamples, __glowPulseSamples } from "./util/glow_shapes";
@@ -46,11 +47,11 @@ export type GlowBuilders = Readonly<{
   /** Run through authored strengths, blending between neighbours. Legal wherever a glow is. */
   curve(options: CurveGlow): Glow;
   /** Follow the weapon's heat from `cold` to `hot`. Legal only on `weapon.glow`, and only with a `heat` resource, or with `visualHeat` on a weapon without one. */
-  byHeat(options: HeatGlow): WeaponGlow;
-  /** Follow the held charge from `idle` to `full`. Legal only on `weapon.glow`, and only when a lane of the weapon or of one of its modes has `charge`. */
+  byHeat(options: HeatGlow): UnchargedGlow;
+  /** Follow the held charge from `idle`, a level or any other weapon glow, to `full`. Legal only on `weapon.glow`, and only when a lane of the weapon or of one of its modes has `charge`. */
   byCharge(options: ChargeGlow): WeaponGlow;
   /** Follow the weapon's cell from `empty` to `full`. Legal only on `weapon.glow`, and only with a `cell` resource. */
-  byCell(options: CellGlow): WeaponGlow;
+  byCell(options: CellGlow): UnchargedGlow;
 }>;
 
 // The builder writes these fields, so an authored one is refused rather than
@@ -89,7 +90,7 @@ export const glow: GlowBuilders = Object.freeze({
   pulse: (options: PulseGlowOptions): Glow => __buildSampledGlow("pulse", options, __glowPulseSamples),
   flicker: (options: FlickerGlowOptions): Glow => __buildSampledGlow("flicker", options, __glowFlickerSamples),
   curve: (options: CurveGlow): Glow => __buildGlow("curve", options),
-  byHeat: (options: HeatGlow): WeaponGlow => __buildGlow("byHeat", options),
+  byHeat: (options: HeatGlow): UnchargedGlow => __buildGlow("byHeat", options),
   byCharge: (options: ChargeGlow): WeaponGlow => __buildGlow("byCharge", options),
-  byCell: (options: CellGlow): WeaponGlow => __buildGlow("byCell", options),
+  byCell: (options: CellGlow): UnchargedGlow => __buildGlow("byCell", options),
 });

@@ -1,6 +1,8 @@
 // The shots a frame presents, each once, by who fired which weapon.
 // See: context/lib/networking.md §Presentation events vs. replicated state
 
+use std::collections::HashSet;
+
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::{DataRegistry, EntityId, EntityRegistry, EntityTypeDescriptor};
 use postretro_sim::emission::{AiCue, AiEmission, Emitter, WeaponEmission};
@@ -23,15 +25,17 @@ pub(crate) struct FrameShots<'a> {
 
 impl FrameShots<'_> {
     /// Call `fired` with the holder and weapon of each shot. One whose holder
-    /// or weapon this machine cannot name is left out.
+    /// or weapon this machine cannot name is left out. `hand_firers` was read
+    /// from `content`.
     pub(super) fn each(
         &self,
         registry: &EntityRegistry,
         content: &DataRegistry,
+        hand_firers: &HandFirers,
         replication: Option<&ClientReplication>,
         mut fired: impl FnMut(EntityId, &str),
     ) {
-        for shot in self.weapon.iter().filter(|shot| shot.address == "activate") {
+        for shot in self.weapon.iter().filter(|shot| shot.is_shot()) {
             if let (Some(holder), Some(weapon)) = (entity(&shot.emitter), &shot.weapon) {
                 fired(holder, weapon);
             }
@@ -53,7 +57,8 @@ impl FrameShots<'_> {
             .filter(|cue| cue.kind == WeaponCueKind::Activate)
         {
             if let Some(holder) = entity(&cue.emitter)
-                && let Some(weapon) = weapon_in_hand(registry, content, replication, holder)
+                && let Some(weapon) =
+                    weapon_in_hand(registry, content, hand_firers, replication, holder)
             {
                 fired(holder, weapon);
             }
@@ -71,9 +76,15 @@ pub(crate) fn shots_of(holder: EntityId, weapon: &[WeaponEmission]) -> u32 {
     };
     let (registry, content) = (EntityRegistry::new(), DataRegistry::new());
     let mut count = 0;
-    shots.each(&registry, &content, None, |shooter, _| {
-        count += u32::from(shooter == holder);
-    });
+    shots.each(
+        &registry,
+        &content,
+        &HandFirers::default(),
+        None,
+        |shooter, _| {
+            count += u32::from(shooter == holder);
+        },
+    );
     count
 }
 
@@ -89,6 +100,7 @@ fn entity(emitter: &Emitter) -> Option<EntityId> {
 fn weapon_in_hand<'a>(
     registry: &'a EntityRegistry,
     content: &DataRegistry,
+    hand_firers: &HandFirers,
     replication: Option<&ClientReplication>,
     holder: EntityId,
 ) -> Option<&'a str> {
@@ -104,13 +116,13 @@ fn weapon_in_hand<'a>(
         // A pawn draws only the weapon it holds.
         ReplicatedDescriptorClass::Pawn(_) => drawn.next().map(|(weapon, ..)| weapon),
         ReplicatedDescriptorClass::Descriptor(class) => {
+            if !hand_firers.0.contains(class) {
+                return None;
+            }
             let npc = content
                 .entities
                 .iter()
                 .find(|entry| entry.canonical_name.as_deref() == Some(class))?;
-            if !fires_only_from_hand(npc) {
-                return None;
-            }
             // A holstered weapon is drawn too, at its entry's other models.
             let mounts = npc.mesh.as_ref()?;
             drawn
@@ -124,6 +136,22 @@ fn weapon_in_hand<'a>(
                 .map(|(weapon, ..)| weapon)
         }
         ReplicatedDescriptorClass::Projectile(_) => None,
+    }
+}
+
+/// The NPC classes whose every shot comes from the weapon in their hand.
+#[derive(Debug, Default)]
+pub(super) struct HandFirers(HashSet<String>);
+
+impl HandFirers {
+    /// Judged once for a descriptor snapshot, not at each shot.
+    pub(super) fn of(content: &DataRegistry) -> Self {
+        let firers = content
+            .entities
+            .iter()
+            .filter(|entry| fires_only_from_hand(entry))
+            .filter_map(|entry| entry.canonical_name.clone());
+        Self(firers.collect())
     }
 }
 

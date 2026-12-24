@@ -6,15 +6,13 @@ use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::light::LightComponent;
 use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::components::weapon::WeaponComponent;
-use postretro_foundation::{
-    ProjectileBodyVisual, ProjectileDescriptor, VisualHeat, WeaponGlowDescriptor,
-};
+use postretro_foundation::{ProjectileBodyVisual, ProjectileDescriptor, UnchargedGlow, VisualHeat};
 use postretro_render_cpu::emissive_flash::EmissiveFlashSource;
 
 use super::FrameShots;
 use super::glow_test_fixtures::*;
 
-fn dev_mod() -> Stage {
+pub(super) fn dev_mod() -> Stage {
     Stage::new(crate::level_load::model_tests::dev_descriptors())
 }
 
@@ -94,7 +92,7 @@ fn the_dev_weapons_and_warrior_show_their_glows_through_the_limiter() {
         // A viewmodel whose materials glow, which the stage's models stand for.
         weapon.viewmodel = Some(MODEL.to_owned());
         // The fixtures hold a primary charge, so give the shotgun's to it.
-        if let Some(WeaponGlowDescriptor::ByCharge { .. }) = weapon.glow
+        if weapon.glow.as_ref().is_some_and(|glow| glow.full.is_some())
             && let Some(charged) = weapon.secondary.take()
         {
             weapon.primary = charged;
@@ -163,41 +161,50 @@ fn every_dev_rifle_warms_as_the_reference_rifle_does() {
     ] {
         assert_eq!(
             stage.descriptor(name).glow,
-            Some(WeaponGlowDescriptor::ByVisualHeat {
-                cold: level(0.05),
-                hot: level(1.0),
-                visual_heat: VisualHeat {
-                    heat_per_shot: 12.5,
-                    hot_at: 100.0,
-                    cool_per_second: 67.0,
-                    cool_delay_ms: 250.0,
-                },
-            }),
+            Some(
+                UnchargedGlow::ByVisualHeat {
+                    cold: level(0.05),
+                    hot: level(1.0),
+                    visual_heat: VisualHeat {
+                        heat_per_shot: 12.5,
+                        hot_at: 100.0,
+                        cool_per_second: 67.0,
+                        cool_delay_ms: 250.0,
+                    },
+                }
+                .into()
+            ),
             "{name}"
         );
     }
 }
 
-/// What the limiter judges the rifle by: its material's strength and the mean
-/// of its glow map, as `model_glow_source` takes them from the bake.
-fn rifle_source() -> EmissiveFlashSource {
+/// What the limiter judges the dev weapon model `gltf` in the folder `weapon`
+/// by: its material's strength and the mean of its glow map, as
+/// `model_glow_source` takes them from the bake.
+pub(super) fn weapon_source(weapon: &str, gltf: &str) -> EmissiveFlashSource {
     use postretro_level_format::glow_texels::{build_srgb_to_linear_lut, mean_glow_color};
-    let rifle = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../content/dev/models/cyberpunk_weapons/rifle");
+    let weapon = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../content/dev/models/cyberpunk_weapons")
+        .join(weapon);
     let gltf: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(rifle.join("model.gltf")).unwrap()).unwrap();
+        serde_json::from_slice(&std::fs::read(weapon.join(gltf)).unwrap()).unwrap();
     let strength = gltf["materials"][0]["extras"]["emissive"].as_f64().unwrap();
-    let map = image::open(rifle.join("texture_e.png")).unwrap().to_rgba8();
+    let map = image::open(weapon.join("texture_e.png"))
+        .unwrap()
+        .to_rgba8();
     let mean = mean_glow_color(map.as_raw(), &build_srgb_to_linear_lut());
-    println!("rifle glow map: strength {strength}, mean {mean:?}");
+    println!(
+        "{} glow map: strength {strength}, mean {mean:?}",
+        weapon.display()
+    );
     EmissiveFlashSource::new(strength as f32, mean)
 }
-
 // Automatic fire at the rifle's 110 ms, eight shots, then let go.
 #[test]
 fn the_dev_rifle_warms_and_fades_within_the_flash_limit() {
     const WARM_UP: f64 = 7.0 * 0.11;
-    let source = rifle_source();
+    let source = weapon_source("rifle", "model.gltf");
     for hz in [30u32, 60, 144, 240] {
         let dt = 1.0 / f64::from(hz);
         // Seconds since the first shot, and the strength shown.

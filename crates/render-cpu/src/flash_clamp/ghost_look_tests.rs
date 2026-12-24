@@ -6,13 +6,13 @@
 use std::ops::Range;
 
 use super::super::flash_clamp_test_fixtures::{
-    assert_a_refused_red_stays_refused, transition_frames_over, transitions_over,
-    worst_saturated_red_transitions, worst_transitions, worst_transitions_over_any_background,
-    worst_transitions_over_any_background_at,
+    transition_frames_over, transitions_over, worst_saturated_red_transitions, worst_transitions,
+    worst_transitions_over_any_background, worst_transitions_over_any_background_at,
 };
 use super::super::ghost_look_clamp::GhostLookClamp;
 use super::super::ghost_tint::{drawn_luminance, tint_at_luminance};
 use super::super::ghost_trackers::EDGE_POINTS;
+use super::super::refused_red_test_fixtures::assert_a_refused_red_stays_refused;
 use super::super::value::{INTENSITY_RATE_PER_SECOND, RED_SATURATED, luminance, redness};
 use super::*;
 use crate::flash_limiter::{HITCH_CEILING_SECONDS, LimiterFrameInput, pack_limiter_frame};

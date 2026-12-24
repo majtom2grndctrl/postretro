@@ -7,6 +7,7 @@ mod clocks;
 mod followed_lights;
 mod known_readings;
 mod shots;
+mod slot_samples;
 mod stage;
 mod visual_heat;
 mod weapon_glows;
@@ -28,7 +29,7 @@ use postretro_entities::components::mesh::MeshComponent;
 use postretro_entities::components::weapon::WeaponComponent;
 use postretro_entities::provenance::{DescriptorProvenance, DescriptorSpawnPath};
 use postretro_entities::{ComponentKind, ComponentValue, DataRegistry, EntityId, EntityRegistry};
-use postretro_foundation::{GlowDescriptor, GlowLevel, WeaponGlowDescriptor};
+use postretro_foundation::{GlowDescriptor, GlowLevel, UnchargedGlow, WeaponGlowDescriptor};
 use postretro_model::ModelHandle;
 use postretro_render_cpu::emissive_flash::EmissiveFlashSource;
 use postretro_render_cpu::flash_clamp::ModelGlowClamp;
@@ -41,6 +42,7 @@ use postretro_render_cpu::model_glow::{
 use crate::netcode::{ClientReplication, ReplicatedDescriptorClass};
 use clocks::GlowClocks;
 use known_readings::KnownReadings;
+use slot_samples::SlotSamples;
 use visual_heat::VisualHeats;
 use weapon_glows::{NameId, WeaponGlows, plays_overheated};
 
@@ -119,6 +121,7 @@ pub(crate) struct ModelGlow {
     weapons: WeaponGlows,
     clocks: GlowClocks,
     readings: KnownReadings,
+    slots: SlotSamples,
     heats: VisualHeats,
     clamp: ModelGlowClamp<GlowInstance>,
     models: HashMap<String, GlowingModel>,
@@ -331,9 +334,10 @@ impl ModelGlow {
         name: &str,
         glow: &WeaponGlowDescriptor,
     ) -> WeaponGlowReading {
+        let answer = frame.weapons.answer(holder, name);
         // Visual heat is this machine's own, whatever resource a host tunes the
         // weapon to run.
-        if let WeaponGlowDescriptor::ByVisualHeat { visual_heat, .. } = glow {
+        if let UnchargedGlow::ByVisualHeat { visual_heat, .. } = &glow.uncharged {
             let fraction = self
                 .heats
                 .fraction((holder, weapon), *visual_heat, frame.anim_time);
@@ -342,10 +346,10 @@ impl ModelGlow {
                     fraction,
                     overheated: false,
                 }),
-                ..Default::default()
+                charge: answer.charge,
+                cell: None,
             };
         }
-        let answer = frame.weapons.answer(holder, name);
         self.readings.settle((holder, weapon), answer)
     }
 
@@ -377,10 +381,11 @@ impl ModelGlow {
         frame.shots.each(
             frame.registry,
             frame.content,
+            &weapons.hand_firers,
             frame.replication,
             |holder, name| {
                 if let Some((weapon, glow)) = weapons.get(name)
-                    && let WeaponGlowDescriptor::ByVisualHeat { visual_heat, .. } = &*glow
+                    && let UnchargedGlow::ByVisualHeat { visual_heat, .. } = &glow.uncharged
                 {
                     heats.fire((holder, weapon), *visual_heat, frame.anim_time);
                 }
@@ -479,6 +484,10 @@ mod dev_content_tests;
 mod glow_test_fixtures;
 #[cfg(test)]
 mod limiter_tests;
+#[cfg(test)]
+mod nested_charge_tests;
+#[cfg(test)]
+mod plasma_tests;
 #[cfg(test)]
 #[path = "model_glow_tests.rs"]
 mod tests;

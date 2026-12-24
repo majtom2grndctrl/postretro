@@ -55,11 +55,14 @@ fn visual_heat_parses_alike_on_a_weapon_without_a_heat_resource() {
     ] {
         assert_eq!(
             accepts(&hitscan(&fields)).weapon.unwrap().glow,
-            Some(WeaponGlowDescriptor::ByVisualHeat {
-                cold: level(0.1, WHITE),
-                hot: level(1.0, [1.0, 0.5, 0.0]),
-                visual_heat: expected,
-            }),
+            Some(
+                UnchargedGlow::ByVisualHeat {
+                    cold: level(0.1, WHITE),
+                    hot: level(1.0, [1.0, 0.5, 0.0]),
+                    visual_heat: expected,
+                }
+                .into()
+            ),
             "{fields}"
         );
     }
@@ -67,7 +70,10 @@ fn visual_heat_parses_alike_on_a_weapon_without_a_heat_resource() {
     let tiny = accepts(&hitscan(&heated(
         "heatPerShot: 1e-60, hotAt: 1e-60, coolPerSecond: 1e-60",
     )));
-    let Some(WeaponGlowDescriptor::ByVisualHeat { visual_heat, .. }) = tiny.weapon.unwrap().glow
+    let Some(WeaponGlowDescriptor {
+        uncharged: UnchargedGlow::ByVisualHeat { visual_heat, .. },
+        ..
+    }) = tiny.weapon.unwrap().glow
     else {
         panic!("visual heat");
     };

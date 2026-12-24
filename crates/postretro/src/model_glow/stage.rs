@@ -55,11 +55,13 @@ impl GlowStage<'_> {
             Some(NetEndpoint::Client { replication, .. }) => Some(&**replication),
             _ => None,
         };
+        let weapons = WeaponStates::new(registry, self.endpoint, self.ai, self.suppressed)
+            .without_outdated(&mut glow.slots);
         glow.resolve(&GlowFrame {
             registry,
             content,
             replication,
-            weapons: &WeaponStates::new(registry, self.endpoint, self.ai, self.suppressed),
+            weapons: &weapons,
             shots: self.shots,
             first_person,
             anim_time: self.anim_time,

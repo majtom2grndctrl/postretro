@@ -3,9 +3,10 @@
 // See: context/lib/rendering_pipeline.md §7.8 (Photosensitivity limiter)
 
 use super::super::flash_clamp_test_fixtures::{
-    assert_a_refused_red_stays_refused, worst_red_transitions, worst_saturated_red_transitions,
-    worst_shown_transitions, worst_transitions,
+    worst_red_transitions, worst_saturated_red_transitions, worst_shown_transitions,
+    worst_transitions,
 };
+use super::super::refused_red_test_fixtures::assert_a_refused_red_stays_refused;
 use super::super::value::{INTENSITY_RATE_PER_SECOND, RED_SATURATED, luminance, redness};
 use super::*;
 use crate::flash_limiter::{LimiterFrameInput, pack_limiter_frame};

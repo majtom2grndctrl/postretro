@@ -6,9 +6,11 @@ use super::{
     ProjectileBodyVisual, ProjectileDescriptor, ProjectileLight, ProjectileVisual,
     WeaponDescriptor, WeaponResource,
 };
-use crate::data_descriptors::{DescriptorError, WeaponGlowDescriptor};
+use crate::data_descriptors::{DescriptorError, UnchargedGlow, WeaponGlowDescriptor};
 
 const WEAPON_GLOW: &str = "components.weapon.glow";
+/// Where a weapon's glow holds the one its charge builds on.
+const WEAPON_GLOW_IDLE: &str = "components.weapon.glow.idle";
 
 impl ProjectileBodyVisual {
     /// The glow a `model` body declares.
@@ -148,31 +150,50 @@ impl WeaponDescriptor {
             .any(|lane| lane.charge.is_some())
     }
 
+    /// `glow`, and the glow a charge builds on, each need the state they follow.
+    fn validate_glow_state(&self, glow: &WeaponGlowDescriptor) -> Result<(), DescriptorError> {
+        let refuse = |path: &str, missing: &str| {
+            Err(DescriptorError::InvalidShape {
+                reason: format!("`{path}` is {missing}"),
+            })
+        };
+        let path = match glow.full {
+            Some(_) if !self.charges() => {
+                return refuse(
+                    WEAPON_GLOW,
+                    "`glow.byCharge`, which needs `charge` on a `primary` or `secondary` of the weapon or of one of its `modes`",
+                );
+            }
+            Some(_) => WEAPON_GLOW_IDLE,
+            None => WEAPON_GLOW,
+        };
+        let heats = matches!(self.resource, Some(WeaponResource::Heat(_)));
+        match glow.uncharged {
+            UnchargedGlow::ByHeat { .. } if !heats => refuse(
+                path,
+                "`glow.byHeat`, which needs a `heat` resource in `components.weapon.resource`, or `visualHeat` in the glow for a weapon without one",
+            ),
+            UnchargedGlow::ByVisualHeat { .. } if heats => refuse(
+                path,
+                "`glow.byHeat` with `visualHeat`, which is for a weapon without a `heat` resource; remove `visualHeat` to follow the one in `components.weapon.resource`",
+            ),
+            UnchargedGlow::ByCell { .. }
+                if !matches!(self.resource, Some(WeaponResource::Cell(_))) =>
+            {
+                refuse(
+                    path,
+                    "`glow.byCell`, which needs a `cell` resource in `components.weapon.resource`",
+                )
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// A state-driven glow needs the state it follows, and a projectile light
     /// that follows a glow needs a body that has one.
     pub(super) fn validate_glow(&self) -> Result<(), DescriptorError> {
-        let heats = matches!(self.resource, Some(WeaponResource::Heat(_)));
-        let missing = match &self.glow {
-            Some(WeaponGlowDescriptor::ByHeat { .. }) if !heats => Some(
-                "`glow.byHeat`, which needs a `heat` resource in `components.weapon.resource`, or `visualHeat` in the glow for a weapon without one",
-            ),
-            Some(WeaponGlowDescriptor::ByVisualHeat { .. }) if heats => Some(
-                "`glow.byHeat` with `visualHeat`, which is for a weapon without a `heat` resource; remove `visualHeat` to follow the one in `components.weapon.resource`",
-            ),
-            Some(WeaponGlowDescriptor::ByCell { .. })
-                if !matches!(self.resource, Some(WeaponResource::Cell(_))) =>
-            {
-                Some("`glow.byCell`, which needs a `cell` resource in `components.weapon.resource`")
-            }
-            Some(WeaponGlowDescriptor::ByCharge { .. }) if !self.charges() => Some(
-                "`glow.byCharge`, which needs `charge` on a `primary` or `secondary` of the weapon or of one of its `modes`",
-            ),
-            _ => None,
-        };
-        if let Some(missing) = missing {
-            return Err(DescriptorError::InvalidShape {
-                reason: format!("`{WEAPON_GLOW}` is {missing}"),
-            });
+        if let Some(glow) = &self.glow {
+            self.validate_glow_state(glow)?;
         }
         if let Some(projectile) = &self.projectile {
             projectile.validate_follow_glow("components.weapon.projectile")?;

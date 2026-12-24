@@ -5,6 +5,7 @@
 
 use super::super::*;
 
+mod nested_charge;
 mod values;
 mod visual_heat;
 
@@ -210,7 +211,7 @@ fn every_plain_glow_parses_alike_everywhere_it_is_legal() {
             assert_eq!(parsed.as_ref(), Some(&expected), "{path} {form}");
         }
         let weapon = accepts(&hitscan(&format!("glow: {form}"))).weapon.unwrap();
-        assert_eq!(weapon.glow, Some(WeaponGlowDescriptor::Plain(expected)));
+        assert_eq!(weapon.glow, Some(UnchargedGlow::Plain(expected).into()));
     }
 }
 
@@ -259,10 +260,14 @@ fn weapon_state_glows_parse_alike_on_a_weapon_with_the_state_they_follow() {
         "{HEAT}, glow: glow.byHeat({{ cold: {{ strength: 0.1 }}, hot: {{ strength: 2, color: [1, 0.2, 0] }}, \
          overheated: glow.flicker({{ min: 0, max: 1, rate: 2 }}) }})"
     )));
-    let Some(WeaponGlowDescriptor::ByHeat {
-        cold,
-        hot,
-        overheated: Some(GlowDescriptor::Curve(overheated)),
+    let Some(WeaponGlowDescriptor {
+        uncharged:
+            UnchargedGlow::ByHeat {
+                cold,
+                hot,
+                overheated: Some(GlowDescriptor::Curve(overheated)),
+            },
+        full: None,
     }) = heat.weapon.unwrap().glow
     else {
         panic!("byHeat keeps its three parts");
@@ -278,28 +283,34 @@ fn weapon_state_glows_parse_alike_on_a_weapon_with_the_state_they_follow() {
     )));
     assert_eq!(
         plain_heat.weapon.unwrap().glow,
-        Some(WeaponGlowDescriptor::ByHeat {
-            cold: white(0.0),
-            hot: white(1.0),
-            overheated: None,
-        })
+        Some(
+            UnchargedGlow::ByHeat {
+                cold: white(0.0),
+                hot: white(1.0),
+                overheated: None,
+            }
+            .into()
+        )
     );
     let cell = accepts(&hitscan(&format!(
         "{CELL}, glow: glow.byCell({{ empty: {{ strength: 0 }}, full: {{ strength: 1 }} }})"
     )));
     assert_eq!(
         cell.weapon.unwrap().glow,
-        Some(WeaponGlowDescriptor::ByCell {
-            empty: white(0.0),
-            full: white(1.0),
-        })
+        Some(
+            UnchargedGlow::ByCell {
+                empty: white(0.0),
+                full: white(1.0),
+            }
+            .into()
+        )
     );
 
     // Charge on the weapon's own lane, or on a lane of any mode it lists.
     let by_charge = "glow: glow.byCharge({ idle: { strength: 0.5 }, full: { strength: 3 } })";
-    let expected = Some(WeaponGlowDescriptor::ByCharge {
-        idle: white(0.5),
-        full: white(3.0),
+    let expected = Some(WeaponGlowDescriptor {
+        uncharged: UnchargedGlow::Plain(GlowDescriptor::Steady(white(0.5))),
+        full: Some(white(3.0)),
     });
     for fields in [
         format!("{CHARGED}, {by_charge}"),

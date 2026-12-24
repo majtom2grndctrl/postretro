@@ -78,6 +78,9 @@ impl ChannelClamp {
 #[cfg(test)]
 #[path = "flash_clamp/flash_clamp_test_fixtures.rs"]
 pub(crate) mod flash_clamp_test_fixtures;
+#[cfg(test)]
+#[path = "flash_clamp/refused_red_test_fixtures.rs"]
+pub(crate) mod refused_red_test_fixtures;
 
 #[cfg(test)]
 mod tests {

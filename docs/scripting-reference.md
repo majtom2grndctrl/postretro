@@ -2511,7 +2511,7 @@ local sentryGlow = glow.pulse({ min = 0.4, max = 1, periodMs = 2000 })
 | `glow.flicker` | `min`, `max`, `rate`, `color?` | Stutters irregularly between the two. `rate` is runs of the pattern per second. |
 | `glow.curve` | `strength` (a list), `periodMs`, `playCount?`, `color?` | Runs through your own values, blending between neighbours. It loops, or plays `playCount` times and holds the last value. |
 | `glow.byHeat` | `cold`, `hot`, and `overheated?` or `visualHeat` | Weapon only. Blends from `cold` to `hot` as heat rises. |
-| `glow.byCharge` | `idle`, `full` | Weapon only. Blends as the player holds a charged shot. |
+| `glow.byCharge` | `idle` (a level, or any other weapon glow), `full` | Weapon only. Blends as the player holds a charged shot. |
 | `glow.byCell` | `empty`, `full` | Weapon only. Blends as the cell drains and refills. |
 
 | Field | Range | Notes |
@@ -2620,6 +2620,38 @@ glow = glow.byHeat({
   scripts and the HUD cannot read it. The load fails if it sits beside
   `overheated`, or on a weapon that has a `heat` resource.
 
+A charge can build on another glow. Give `byCharge` a built glow as its `idle`,
+and the weapon shows that glow until the player holds a shot:
+
+```typescript
+glow: glow.byCharge({
+  idle: glow.byHeat({
+    cold: { strength: 0 },
+    hot: { strength: 0.7 },
+    visualHeat: { heatPerShot: 12.5, hotAt: 100, coolPerSecond: 67, coolDelayMs: 250 },
+  }),
+  full: { strength: 1 },
+}),
+```
+
+```luau
+glow = glow.byCharge({
+  idle = glow.byHeat({
+    cold = { strength = 0 },
+    hot = { strength = 0.7 },
+    visualHeat = { heatPerShot = 12.5, hotAt = 100, coolPerSecond = 67, coolDelayMs = 250 },
+  }),
+  full = { strength = 1 },
+}),
+```
+
+- **`idle` takes any weapon glow but `byCharge`.** Every rule of that glow still
+  applies, and its load errors name `idle`.
+- **It keeps running under the charge.** A hot weapon starts its charge hot, but
+  goes on cooling as the shot is held, so a slow charge can dim before it climbs
+  to `full`. When the shot leaves, the weapon shows `idle` again, warmed by that
+  shot.
+
 `byHeat` needs a `heat` resource or a `visualHeat`, `byCell` needs a `cell`
 resource, and `byCharge` needs a charge on the weapon or one of its modes.
 Without it, the load fails and names the field.
@@ -2633,8 +2665,9 @@ or cell glow stays where that client last saw it.
 
 Visual heat is the exception: every machine warms it from the shots it sees, so
 it shows on other characters' weapons too. A player who joins late sees each one
-cold until its next shot. A client always sees `cold` on an NPC that can fire more
-than one weapon at a time, since it cannot tell which one fired.
+cold until its next shot. A client cannot tell which weapon an NPC fired, so it
+always sees `cold` on one with a weapon built into its body, or with several
+weapons and no `equipment`.
 
 ### A projectile's light
 

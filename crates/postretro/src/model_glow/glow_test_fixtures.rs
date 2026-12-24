@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use postretro_ai::AiRuntime;
+use postretro_combat_model::EnvironmentTuning;
 use postretro_entities::components::inventory::Inventory;
 use postretro_entities::components::mesh::{
     AnimationState, InterruptPolicy, MeshAnimation, MeshAttachment, MeshComponent,
@@ -16,18 +17,18 @@ use postretro_entities::{
 };
 use postretro_foundation::{
     ActivationInput, ActivationLane, ActivationToken, GLOW_WHITE, GlowCurve, GlowDescriptor,
-    GlowLevel, PlayerMovementComponent, WeaponDescriptor, WeaponGlowDescriptor,
+    GlowLevel, PlayerMovementComponent, UnchargedGlow, WeaponDescriptor, WeaponGlowDescriptor,
 };
 use postretro_model::ModelHandle;
 use postretro_net::wire::NetworkId;
 use postretro_render_cpu::emissive_flash::EmissiveFlashSource;
 use postretro_render_cpu::flash_limiter::{LimiterFrameInput, pack_limiter_frame};
-use postretro_sim::weapon::FireButtonState;
 use postretro_sim::weapon::activation_prediction::advance_predicted_weapon_tick;
 use postretro_sim::weapon::execution::ActivationCommand;
+use postretro_sim::weapon::{FireButtonState, ReplicatedWeaponProjection, SlotSample};
 
 use super::{FrameShots, GlowStage, ModelGlow};
-use crate::netcode::{NetEndpoint, NetRole};
+use crate::netcode::{NetEndpoint, NetRole, tuning_payload_for_pawn};
 use crate::scripting::builtins::net_descriptor::materialize_net_descriptor_presentation;
 use crate::scripting_systems::light_bridge::LightBridge;
 use crate::viewmodel::test_support::weapon_viewmodel_descriptor;
@@ -228,7 +229,29 @@ impl Stage {
         self.registry.set_component(id, component).unwrap();
         self.provenance(id, name, DescriptorSpawnPath::DefaultWeapon);
         self.edit::<Inventory>(pawn, |inventory| inventory.wieldables[slot] = Some(id));
+        self.tune(pawn);
         id
+    }
+
+    /// Give a client the host tuning of `pawn`, its own: it draws no
+    /// first-person weapon the host has not placed.
+    fn tune(&mut self, pawn: EntityId) {
+        let Some(NetEndpoint::Client { tuning, .. }) = &mut self.endpoint else {
+            return;
+        };
+        *tuning = Some(Box::new(tuning_payload_for_pawn(
+            &self.registry,
+            pawn,
+            &self.content.entities,
+            None,
+            &EnvironmentTuning {
+                level_gravity: 0.0,
+                fluids: Default::default(),
+                status_names: Vec::new(),
+            },
+            &[],
+            0,
+        )));
     }
 
     pub(super) fn descriptor(&self, name: &str) -> WeaponDescriptor {
@@ -262,6 +285,21 @@ impl Stage {
         let mut component = self.registry.get_component::<C>(id).unwrap().clone();
         edit(&mut component);
         self.registry.set_component(id, component).unwrap();
+    }
+
+    /// The weapon samples this client last had from its host.
+    pub(super) fn host_samples(&mut self, samples: ReplicatedWeaponProjection) {
+        let Some(NetEndpoint::Client { state_slots, .. }) = &mut self.endpoint else {
+            panic!("a client");
+        };
+        state_slots.set_weapon_projection_for_test(samples);
+    }
+
+    /// Show `weapon` in `pawn`'s third-person hand.
+    pub(super) fn mount_in_hand(&mut self, pawn: EntityId, weapon: &str) {
+        self.edit::<MeshComponent>(pawn, |mesh| {
+            mesh.attachments = vec![mounted("hand", MODEL, weapon)];
+        });
     }
 
     pub(super) fn set_heat(&mut self, weapon: EntityId, heat: f32, overheated: bool) {
@@ -355,11 +393,14 @@ pub(super) fn weapon(name: &str, glow: Option<WeaponGlowDescriptor>) -> EntityTy
 pub(super) fn heat_weapon(name: &str, overheated: Option<GlowDescriptor>) -> EntityTypeDescriptor {
     let mut descriptor = weapon(
         name,
-        Some(WeaponGlowDescriptor::ByHeat {
-            cold: level(0.0),
-            hot: level(1.0),
-            overheated,
-        }),
+        Some(
+            UnchargedGlow::ByHeat {
+                cold: level(0.0),
+                hot: level(1.0),
+                overheated,
+            }
+            .into(),
+        ),
     );
     descriptor.weapon.as_mut().unwrap().resource = Some(
         serde_json::from_value(serde_json::json!({
@@ -375,10 +416,13 @@ pub(super) fn heat_weapon(name: &str, overheated: Option<GlowDescriptor>) -> Ent
 pub(super) fn cell_weapon(name: &str) -> EntityTypeDescriptor {
     let mut descriptor = weapon(
         name,
-        Some(WeaponGlowDescriptor::ByCell {
-            empty: level(0.0),
-            full: level(1.0),
-        }),
+        Some(
+            UnchargedGlow::ByCell {
+                empty: level(0.0),
+                full: level(1.0),
+            }
+            .into(),
+        ),
     );
     descriptor.weapon.as_mut().unwrap().resource = Some(
         serde_json::from_value(serde_json::json!({
@@ -392,14 +436,16 @@ pub(super) fn cell_weapon(name: &str) -> EntityTypeDescriptor {
 
 /// A weapon that takes one second to charge.
 pub(super) fn charge_weapon(name: &str) -> EntityTypeDescriptor {
-    let mut descriptor = weapon(
-        name,
-        Some(WeaponGlowDescriptor::ByCharge {
-            idle: level(0.0),
-            full: level(1.0),
-        }),
-    );
-    descriptor.weapon.as_mut().unwrap().primary = serde_json::from_value(serde_json::json!({
+    let idle = UnchargedGlow::Plain(steady(0.0));
+    charging(weapon(name, Some(idle.into())), 1.0)
+}
+
+/// `descriptor`, a weapon that takes one second to charge, and whose glow
+/// builds from its own to `full` as it does.
+pub(super) fn charging(mut descriptor: EntityTypeDescriptor, full: f32) -> EntityTypeDescriptor {
+    let weapon = descriptor.weapon.as_mut().unwrap();
+    weapon.glow.as_mut().expect("a glow").full = Some(level(full));
+    weapon.primary = serde_json::from_value(serde_json::json!({
         "trigger": "press", "recoveryMs": 100.0,
         "charge": { "minMs": 200.0, "fullMs": 1000.0 },
         "steps": [{ "kind": "shot" }]
@@ -450,6 +496,34 @@ pub(super) fn charge_tick(weapon: &mut WeaponComponent, tick: u32, input: Activa
         1000.0 / 60.0,
         true,
     );
+}
+
+/// The host's samples of a weapon with `heat` of 100 in slot `slot`.
+pub(super) fn heat_samples(slot: usize, heat: f32, overheated: bool) -> ReplicatedWeaponProjection {
+    ReplicatedWeaponProjection {
+        heat: sample(slot, Some(heat)),
+        overheat_at: sample(slot, Some(100.0)),
+        overheated: sample(slot, overheated),
+        cell: sample(slot, None),
+        cell_capacity: sample(slot, None),
+        ..Default::default()
+    }
+}
+
+/// The host's samples of a weapon with `cell` of 20 in slot `slot`.
+pub(super) fn cell_samples(slot: usize, cell: f32) -> ReplicatedWeaponProjection {
+    ReplicatedWeaponProjection {
+        heat: sample(slot, None),
+        overheat_at: sample(slot, None),
+        overheated: sample(slot, false),
+        cell: sample(slot, Some(cell)),
+        cell_capacity: sample(slot, Some(20.0)),
+        ..Default::default()
+    }
+}
+
+pub(super) fn sample<T>(slot: usize, value: T) -> Option<SlotSample<T>> {
+    Some(SlotSample { slot, value })
 }
 
 /// `model` mounted at `socket` by the weapon named `weapon`.

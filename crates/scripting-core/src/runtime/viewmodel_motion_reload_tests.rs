@@ -44,7 +44,7 @@ fn build(
 }
 
 /// A world whose live rifle, built from the first commit, is mid-lower.
-struct Reloads {
+pub(super) struct Reloads {
     mod_root: TempModRoot,
     ctx: ScriptCtx,
     runtime: ScriptRuntime,
@@ -53,7 +53,7 @@ struct Reloads {
 }
 
 impl Reloads {
-    fn start(weapon: &str, manifest: &str) -> Self {
+    pub(super) fn start(weapon: &str, manifest: &str) -> Self {
         let ctx = ScriptCtx::new();
         let runtime = ScriptRuntime::new(
             &PrimitiveRegistry::new(),
@@ -94,7 +94,7 @@ impl Reloads {
         reloads
     }
 
-    fn commit(&mut self, weapon: &str, manifest: &str) {
+    pub(super) fn commit(&mut self, weapon: &str, manifest: &str) {
         self.generation += 1;
         let result = build(&self.mod_root.0, self.generation, weapon, manifest);
         self.runtime.staged_manifest_lane = Some(StagedManifestBuildLane::new_for_test_latest(
@@ -112,14 +112,23 @@ impl Reloads {
         );
     }
 
-    fn committed_rifle(&self) -> crate::data_descriptors::WeaponDescriptor {
+    /// A level load: it installs what the last commit deferred.
+    pub(super) fn load_level(&mut self) {
+        assert!(self.runtime.install_deferred_mesh_descriptors(&self.ctx));
+    }
+
+    pub(super) fn committed_entity(&self) -> crate::data_descriptors::EntityTypeDescriptor {
+        self.ctx.data_registry.borrow().entities[0].clone()
+    }
+
+    pub(super) fn committed_rifle(&self) -> crate::data_descriptors::WeaponDescriptor {
         self.ctx.data_registry.borrow().entities[0]
             .weapon
             .clone()
             .expect("the rifle is a weapon")
     }
 
-    fn live_rifle(&self) -> WeaponComponent {
+    pub(super) fn live_rifle(&self) -> WeaponComponent {
         self.ctx
             .registry
             .borrow()

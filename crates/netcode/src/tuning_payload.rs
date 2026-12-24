@@ -199,6 +199,8 @@ mod assistable_tests;
 
 #[cfg(test)]
 mod tests {
+    mod glow;
+
     use std::fs;
     use std::path::PathBuf;
 

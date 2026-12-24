@@ -69,6 +69,8 @@ cargo run --release -p postretro-engine --features observability -- --headless <
 
 A release run cannot tell that `start-script.js` is older than its sources, and logs nothing. Recompile after every script edit. `--profile profiling` behaves as release here: the compiler path is gated on debug assertions.
 
+**Scripted aim.** Decided, not yet built: every headless run aims by a yaw and a pitch from the player's eye, and each weapon launches along that aim as in play. A scripted shot then goes where a player's would. An aim from a fixed world point goes wrong once the player moves. Until a command aims, the player keeps the spawn facing. A teleporter's turn lasts until the next command that aims (owner, 2026-12-24).
+
 Runtime-only environment variables never trigger a rebuild: `RUST_LOG`, `WGPU_BACKEND`, and the `POSTRETRO_*` diagnostics (§6.4). SDK bundle: `cargo run -p xtask -- sdk-dist` builds it; `cargo run -p xtask -- sdk-check` builds it and runs its `dist` on an external project outside the repository (`build_pipeline.md` §Distribution packaging, §SDK bundle).
 
 **Command-line flags.** Every shipped binary answers `-h`/`--help` with its usage and exits, so a flag can be looked up without launching anything.

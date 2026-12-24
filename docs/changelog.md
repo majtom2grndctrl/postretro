@@ -8,7 +8,7 @@ someone holding the previous version's bundle takes.
 ### Upgrading
 
 Levels compiled with 0.3.0 still load, with no need to compile them again. A
-model may need baking again (step 10).
+model may need baking again (step 11).
 
 1. **Set TrenchBroom up with the new command.** If you added classes to a
    copy of `postretro.fgd`, first move them into an FGD of your own and list
@@ -61,7 +61,10 @@ model may need baking again (step 10).
    draws. List its `texture` in `uiImages`, or the panel gets a magenta rim, and
    replace any negative `slice` value, which is now refused. Remove a `border`
    you do not want drawn. See "Framed panels" in `docs/scripting-reference.md`.
-10. **Bake your models again if any has `_n`, `_s`, `_p`, `_t` or `_e` PNGs
+10. **Rename a top-level `glow` in a TypeScript script.** The SDK now declares
+    that name, so a script that declares its own fails to load with
+    `redeclaration of 'glow'`.
+11. **Bake your models again if any has `_n`, `_s`, `_p`, `_t` or `_e` PNGs
     beside its base-color PNG.** They were ignored before and now are part of
     the model's material, so until you bake, that model draws a placeholder
     texture. Compiling a map bakes the models it places, and
@@ -69,15 +72,23 @@ model may need baking again (step 10).
     `bin/postretro bake-model-textures <scene.gltf>`. Each of these maps must
     be the base color's size, and every one but `_e` must be linear, not
     sRGB-tagged. See "Model Materials" in `docs/level_design.md`.
-11. **Remove `components.faction` from a player descriptor.** A descriptor
+12. **Remove `components.faction` from a player descriptor.** A descriptor
     with `components.movement` that declares a faction now fails load, naming
     it. Every player is in the player faction; name `playerFaction` in your
     sentiment and friendly-fire rows.
-12. **Package your game again for every co-op player.** This version does not
+13. **Package your game again for every co-op player.** This version does not
     connect to a 0.3.0 host or client.
 
 ### Added
 
+- Animated glow on an entity's model. A `glow` on an entity's mesh, on one of its
+  animation states, on a weapon or on a projectile's model pulses, flickers or
+  follows a curve you write, with an optional tint. A weapon's glow can follow
+  its heat, held charge or cell. One with no `heat` resource can still warm as it
+  fires, with `visualHeat`. `followGlow` makes a projectile's light follow its
+  body. The photosensitivity limiter covers all of it. See "Model
+  glow" in `docs/scripting-reference.md`. A capture scene's `model_glow` key
+  stands in for a script's glow on placed props; see `docs/agent-runs.md`.
 - The first-person weapon moves. It lowers and raises on a switch, and lowers
   while a climb blocks fire, with nothing to author. `viewmodelMotion` on a
   weapon and `defaultViewmodelMotion` in `defineMod`, built with
@@ -85,11 +96,6 @@ model may need baking again (step 10).
   a reload dip and an idle drift. See "First-person weapon motion" in
   `docs/scripting-reference.md`. Look lag, the kicks and the idle drift follow
   the player's view-feel scale, and reduce motion removes them.
-- Flickering glow. `"emissiveFlicker": true` beside `emissive` in a glTF
-  material's `extras` makes a model's glow pulse, and `flicker: true` on a
-  projectile's travelling `light` brightens and dims its surroundings, for a
-  rocket's exhaust or a failing lamp. See "Flickering glow" in
-  `docs/level_design.md`.
 - Framed UI panels. The `border` on `Panel`, `VStack` and `HStack` now draws its
   texture, where before it was accepted and ignored. `slice` cuts the image in
   its own pixels, corners keep their size as the panel grows, and `tint` colors

@@ -77,9 +77,9 @@ pub struct PresentationDrawInput {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PresentationPresenter(pub u32);
 
-/// Easing applied to a transient presentation instance's authored motion.
-/// Kept in the VM-free payload because the app-side pool owns its frame-time
-/// animation, while scripts merely retain the authored descriptor.
+/// A cubic easing curve a script names: for a transient presentation instance's
+/// authored motion, and for a weapon's visual heat. Kept VM-free because the
+/// app samples it at frame time, while scripts merely retain the descriptor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PresentationEasing {
@@ -88,6 +88,29 @@ pub enum PresentationEasing {
     EaseIn,
     EaseOut,
     EaseInOut,
+}
+
+impl PresentationEasing {
+    /// The curve at `progress`, clamped to `[0, 1]`: 0 at 0 and 1 at 1.
+    pub fn ease(self, progress: f32) -> f32 {
+        let progress = progress.clamp(0.0, 1.0);
+        match self {
+            Self::Linear => progress,
+            Self::EaseIn => progress * progress * progress,
+            Self::EaseOut => {
+                let inverse = 1.0 - progress;
+                1.0 - inverse * inverse * inverse
+            }
+            Self::EaseInOut => {
+                if progress < 0.5 {
+                    4.0 * progress * progress * progress
+                } else {
+                    let inverse = -2.0 * progress + 2.0;
+                    1.0 - inverse * inverse * inverse / 2.0
+                }
+            }
+        }
+    }
 }
 
 /// Screen-space motion applied by the app-side transient pool.

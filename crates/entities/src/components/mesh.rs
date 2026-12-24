@@ -3,7 +3,7 @@
 //      context/lib/entity_model.md §4 (Facing convention)
 
 use glam::{Mat4, Quat, Vec3};
-use postretro_foundation::PoseInputs;
+use postretro_foundation::{GlowDescriptor, PoseInputs};
 use serde::{Deserialize, Serialize};
 
 pub use super::animation::{
@@ -33,13 +33,18 @@ pub enum AttachmentBinding {
 /// Descriptor-authored prop model mounted at one named socket of a mesh
 /// holder. The authoring pair is serializable; [`binding`](Self::binding) is a
 /// transient, load-time cache so a stale joint or matrix is never persisted or
-/// replicated.
+/// replicated, and each peer derives [`weapon`](Self::weapon) for itself.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MeshAttachment {
     pub socket: String,
     pub model: String,
     #[serde(skip)]
     pub binding: AttachmentBinding,
+    /// Canonical name of the weapon whose mount, in hand or holstered, supplied
+    /// this model; `None` for a base attachment or worn gear. Two weapons that
+    /// share a socket and model differ here alone.
+    #[serde(skip)]
+    pub weapon: Option<String>,
 }
 
 impl MeshAttachment {
@@ -48,7 +53,49 @@ impl MeshAttachment {
             socket,
             model,
             binding: AttachmentBinding::Unresolved,
+            weapon: None,
         }
+    }
+
+    /// `model` at `socket`, supplied by the mount of `weapon`, or by a base
+    /// attachment or worn gear where that is `None`.
+    pub fn mounted(socket: &str, model: &str, weapon: Option<&str>) -> Self {
+        Self {
+            weapon: weapon.map(str::to_owned),
+            ..Self::unresolved(socket.to_owned(), model.to_owned())
+        }
+    }
+
+    /// Whether this mounts `model` at `socket` for `weapon`.
+    pub fn mounts(&self, socket: &str, model: &str, weapon: Option<&str>) -> bool {
+        self.socket == socket && self.model == model && self.weapon.as_deref() == weapon
+    }
+
+    /// Replace `current` with `desired`, keeping the resolved binding of each
+    /// socket and model that stays, or `None` when nothing changes. A weapon
+    /// that takes over a socket and model from another is a change.
+    pub fn recomposed(current: &[Self], desired: &[Self]) -> Option<Vec<Self>> {
+        let unchanged = current.len() == desired.len()
+            && desired.iter().all(|wanted| {
+                current.iter().any(|held| {
+                    held.mounts(&wanted.socket, &wanted.model, wanted.weapon.as_deref())
+                })
+            });
+        if unchanged {
+            return None;
+        }
+        Some(
+            desired
+                .iter()
+                .map(|wanted| Self {
+                    binding: current
+                        .iter()
+                        .find(|held| held.socket == wanted.socket && held.model == wanted.model)
+                        .map_or(AttachmentBinding::Unresolved, |held| held.binding),
+                    ..wanted.clone()
+                })
+                .collect(),
+        )
     }
 }
 
@@ -135,6 +182,12 @@ pub struct MeshComponent {
     /// derives at materialization; never persisted or replicated.
     #[serde(skip)]
     pub body_frame: BodyFrame,
+    /// What this model's glowing materials do; the current animation state's
+    /// own glow replaces it. `None` leaves the materials as authored, which a
+    /// declared strength of 0 does not. Presentation state each peer derives
+    /// at materialization; never persisted or replicated.
+    #[serde(skip)]
+    pub glow: Option<GlowDescriptor>,
 }
 
 impl MeshComponent {
@@ -150,6 +203,7 @@ impl MeshComponent {
             attachments: Vec::new(),
             pose_inputs: None,
             body_frame: BodyFrame::Model,
+            glow: None,
         }
     }
 
@@ -163,7 +217,13 @@ impl MeshComponent {
             attachments: Vec::new(),
             pose_inputs: None,
             body_frame: BodyFrame::Model,
+            glow: None,
         }
+    }
+
+    pub fn with_glow(mut self, glow: Option<GlowDescriptor>) -> Self {
+        self.glow = glow;
+        self
     }
 
     pub fn with_body_frame(mut self, body_frame: BodyFrame) -> Self {
@@ -262,6 +322,36 @@ pub fn player_capsule_feet_origin_offset(radius: f32, half_height: f32) -> Vec3 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Each peer derives a mount's weapon, so no wire row or save may carry it.
+    #[test]
+    fn an_attachments_weapon_is_never_serialized() {
+        let mounted = MeshAttachment::mounted("hand", "gun.gltf", Some("blaster"));
+        let json = serde_json::to_string(&mounted).unwrap();
+        assert!(
+            !json.contains("weapon") && !json.contains("blaster"),
+            "{json}"
+        );
+        let back: MeshAttachment = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.weapon, None);
+    }
+
+    #[test]
+    fn recomposing_attachments_reports_a_new_weapon_and_keeps_bindings() {
+        let held = |weapon: &str, binding| MeshAttachment {
+            binding,
+            ..MeshAttachment::mounted("hand", "gun.gltf", Some(weapon))
+        };
+        let current = [held("rifle", AttachmentBinding::Skinned(3))];
+        let same = [held("rifle", AttachmentBinding::Unresolved)];
+        assert_eq!(MeshAttachment::recomposed(&current, &same), None);
+        let other = [held("carbine", AttachmentBinding::Unresolved)];
+        assert_eq!(
+            MeshAttachment::recomposed(&current, &other),
+            Some(vec![held("carbine", AttachmentBinding::Skinned(3))])
+        );
+        assert_eq!(MeshAttachment::recomposed(&current, &[]), Some(vec![]));
+    }
 
     #[test]
     fn attachment_binding_is_transient_but_authoring_pair_round_trips() {

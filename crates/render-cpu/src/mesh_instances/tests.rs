@@ -52,6 +52,7 @@ fn instance(model: &str, x: f32, seed: u32) -> MeshInstanceInput {
         forward_visible: true,
         dynamic_shadow_visible: true,
         mirror: MirrorReach::Hidden,
+        glow: None,
         presentation: MeshPresentation::World,
     }
 }
@@ -689,6 +690,7 @@ fn caster_cull_keeps_in_cone_drops_out_of_cone() {
         dynamic_shadow_visible: true,
         mirror: MirrorReach::Hidden,
         ghost_look: None,
+        glow: None,
         skips_near_dissolve: false,
     };
     assert!(
@@ -713,6 +715,7 @@ fn caster_cull_keeps_in_cone_drops_out_of_cone() {
         dynamic_shadow_visible: true,
         mirror: MirrorReach::Hidden,
         ghost_look: None,
+        glow: None,
         skips_near_dissolve: false,
     };
     assert!(
@@ -775,6 +778,7 @@ fn caster_cull_encloses_rotated_bound() {
         dynamic_shadow_visible: true,
         mirror: MirrorReach::Hidden,
         ghost_look: None,
+        glow: None,
         skips_near_dissolve: false,
     };
     assert!(

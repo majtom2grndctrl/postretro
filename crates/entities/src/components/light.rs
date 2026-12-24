@@ -116,6 +116,11 @@ pub struct LightComponent {
     pub carrier: Option<LightCarrier>,
     #[serde(default)]
     pub animation: Option<LightAnimation>,
+    /// Multiply `intensity` by the strength this entity's glow presents each
+    /// frame (`ProjectileLight::follow_glow`). Presentation state each peer
+    /// derives at materialization; never persisted or replicated.
+    #[serde(skip)]
+    pub follow_glow: bool,
 }
 
 impl LightComponent {
@@ -135,29 +140,10 @@ impl LightComponent {
             animated_slot: None,
             follow_transform: true,
             carrier: None,
-            animation: light.flicker.then(|| LightAnimation {
-                period_ms: 1000.0,
-                phase: None,
-                play_count: None,
-                start_active: None,
-                brightness: Some(
-                    (0..96)
-                        .map(|sample| exhaust_pulse(sample as f32 / 96.0))
-                        .collect(),
-                ),
-                color: None,
-                direction: None,
-                radius: None,
-            }),
+            animation: None,
+            follow_glow: light.follow_glow,
         }
     }
-}
-
-/// Sample one second of the pulse used by the emissive model shader.
-/// The light bridge loops these samples on the same level clock as the mesh.
-fn exhaust_pulse(time: f32) -> f32 {
-    use std::f32::consts::TAU;
-    0.55 + 0.33 * (3.0 * TAU * time).sin() + 0.12 * (7.0 * TAU * time + 0.8).sin()
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -196,6 +182,7 @@ mod tests {
                 direction: Some(vec![Vec3Lit([0.0, -1.0, 0.0]), Vec3Lit([0.1, -0.99, 0.0])]),
                 radius: Some(vec![4.0, 8.0, 12.0]),
             }),
+            follow_glow: false,
         };
         let json = serde_json::to_string(&value).unwrap();
         let back: LightComponent = serde_json::from_str(&json).unwrap();

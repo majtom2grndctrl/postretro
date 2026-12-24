@@ -348,6 +348,7 @@ fn light(registry: &mut EntityRegistry) -> EntityId {
                 follow_transform: false,
                 carrier: None,
                 animation: None,
+                follow_glow: false,
             },
         )
         .unwrap();

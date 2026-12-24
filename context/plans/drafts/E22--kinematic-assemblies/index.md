@@ -1,7 +1,7 @@
 # Epic 22 — Kinematic Assemblies & Instanced Groups (Epic hub)
 
 > **Status:** draft — epic *shape*, not yet per-spec detail. **New epic (Epic 22)** per owner decision — not an E17 continuation — delivering the non-visibility-bearing kinematic-cluster capability roadmap E17-F had parked. Source-grounded findings in `research.md`.
-> **Layout:** this folder is the epic hub (index + `research.md`). The four child specs get their own sibling `E22--*` folders, drafted **detail-on-open** in dependency order (the E10/E15/E19 pattern) — not written up front, because each reshapes what the next assumes.
+> **Layout:** this folder is the epic hub (index + `research.md`). The child specs get their own sibling `E22--*` folders, drafted **detail-on-open** in dependency order (the E10/E15/E19 pattern) — not written up front, because each reshapes what the next assumes.
 > **Related:** `context/plans/ready/E26--map-cli-authoring/index.md` (map-editing CLI and `.prefab.map` prefabs; instance identity builds on this epic) · `context/lib/build_pipeline.md` §Source-format neutrality, §Compiler pipeline, §PRL section IDs · `context/lib/entity_model.md` · `context/lib/rendering_pipeline.md` §4/§7.4 · `context/plans/roadmap.md` Epic 17 (kinematic substrate this builds on) + Epic 22 stub, "Chunk Primitive" / "Sector Graph" (Future/Infra) · working branch `claude/grouped-brushes-prl-build`.
 > **Names not locked** (scope still settling): "assembly" and the child-spec folder names are working proposals; the epic number (22) and placement are decided.
 
@@ -20,12 +20,13 @@ This resolves the tension the request creates: "func_group first-class" does **n
 
 ## Scope
 
-### In scope (across the four child specs)
+### In scope (across the child specs)
 - A canonical **assembly** concept in the compiler's canonical layer (`crates/level-compiler/src/map_data.rs`) — a named unit owning member brushes and member entities, with an optional instance-of (shared-template) relation.
 - **Carried members:** a dynamic light (and, by the same mechanism, other member entities) bound to a kinematic mover, travelling with it at runtime — the foundation's first real consumer.
 - **Adapter recognition:** stop discarding `_tb_*` group metadata; recognize both `func_group` nesting forms and linked-group GUIDs in `format/quake_map.rs`; translate to the canonical assembly. Provenance for diagnostics (name geometry-integrity / leak / switch-clamp warnings by group).
 - **Kinematic-tier instancing:** recognize instances sharing a template, by link id or by prefab name plus a content check (placed prefabs stand alone on their links, `E26--map-cli-authoring`), dedupe to one template payload + per-instance transforms, and draw instanced — the "exploit shared template" / geometry-efficiency ask, on the kinematic tier only.
-- **Runtime-addressable assemblies:** an assembly referenceable at runtime by name/tag for scripting reactions/commands, on a named gameplay consumer.
+- **Map groups by name:** `E22--group-scoped-names` keeps the assembly tree in the level file, looks names up by group, and lets a script find each copy of a group and what it holds.
+- **Commands on a whole assembly:** what is left of runtime addressing, on a named gameplay consumer.
 - Explicit compile-time validation and warnings for every unresolved or contradictory binding (see `research.md §7–8`).
 
 ### Out of scope
@@ -33,7 +34,7 @@ This resolves the tension the request creates: "func_group first-class" does **n
 - **Visibility-bearing assemblies** — dynamic portals, sector-graph updates, assemblies that rewrite the runtime cell/portal graph. Stays E17-F; gated on author-defined sector graphs (Future/Infra). Assemblies here move like today's movers: collide and render, never re-partition visibility.
 - **Building the Chunk Primitive.** The instancing spec *forces the decision* whether the instanced record converges toward the deferred chunk primitive; it does not build the unified record (that waits on ≥2 consumers, per Future/Infra).
 - **General entity parenting / a scene graph.** Members follow one kinematic parent's `Transform`; this is not a general N-level transform hierarchy.
-- **`func_group` as a runtime classname.** No group survives compilation as a runtime entity; the assembly is a compile-time unit that emits mover/instance/provenance data, never a `func_group` runtime type.
+- **`func_group` as a runtime classname.** No group survives compilation as a runtime entity. The assembly emits mover, instance and provenance data, and, with `E22--group-scoped-names`, an index on each entity it holds, never a `func_group` runtime type.
 - **TrenchBroom layers** (`_tb_layer`) as a distinct concept — no repo fixture exercises them; treat a layer as a group for recognition, or defer explicitly per spec.
 
 ## Direction
@@ -82,7 +83,8 @@ The exact wire representation is a per-spec **Wire format** decision, deliberate
 | `E22--assembly-carried-members` | Foundation: canonical assembly + a mover-carried dynamic light | adapter + canonical + kinematic runtime | E17-F non-visibility slice | medium |
 | `E22--group-recognition` | Adapter recognition of `func_group` / linked-group; provenance & diagnostics | `format/` adapter + canonical | no | low–medium |
 | `E22--kinematic-instancing` | Shared-template dedupe + instanced draw path | compiler + renderer | forces Chunk-Primitive decision | high |
-| `E22--runtime-addressable-assemblies` | Assemblies addressable by scripts/reactions | runtime + scripting (E14/E18) | no | medium |
+| `E22--group-scoped-names` | Copies that work alone: names looked up by group, scoped tags, `getMapGroups` | adapter + canonical + wire + scripting + map tool | no | medium |
+| `E22--runtime-addressable-assemblies` | Commands on a whole assembly | runtime + scripting (E14/E18) | no | medium |
 
 ## Child-spec briefs
 
@@ -94,7 +96,7 @@ Each is one paragraph of intent, not a task breakdown; the deep spec is drafted 
 
 **3 — `E17--kinematic-instancing` (shared template / geometry efficiency).** Recognize instances sharing a template (spec 2's GUID relation, or a prefab name plus a content check), dedupe the duplicated concrete geometry to one origin-local template payload plus per-instance transforms, and add the net-new instanced draw path — movers today draw one transform per draw; only billboards truly instance (`research.md §5`), so this builds on the E10 instance-friendly mesh foundation. Kinematic tier only. This spec **forces the Chunk-Primitive decision**: an instanced-template record is chunk-primitive-shaped, so the spec either designs the record as the first chunk-primitive consumer or explicitly defers consolidation with a stated reason (Future/Infra gates consolidation on ≥2 consumers). Needs a real shared-GUID fixture authored — none exists (`research.md §2`), so the efficiency win here is **anticipated, not yet observed**: no map has hit prefab-geometry bloat. That makes this the epic's most deferrable leg — its last-in-sequence position and the stated fallback reflect that. Fallback if the instanced draw path is cut: the existing one-blob-per-mover model gives correctness at N× geometry with no dedup. High risk — render path + wire format + deferred-infra decision.
 
-**4 — `E17--runtime-addressable-assemblies` (scripting reach).** Make an assembly referenceable at runtime by name/tag so scripts/reactions can address it (toggle, target, batch), building on the E18 consequential-dispatch and E14 IR addressing surfaces (`enemies({ tag })` / `updateEnemyState` precedent). Gated on a concrete gameplay consumer — likely an E18 set-piece — and may land *in* E18 rather than E17 depending on that consumer. Held last because it is the least-grounded and most likely to reshape against whatever set-piece drives it.
+**4 — `E17--runtime-addressable-assemblies` (scripting reach).** `E22--group-scoped-names` lets a script find a map group by name and reach its members. What is left is a command on the whole group (toggle, target, batch), added to what `getMapGroups` returns and building on the E18 consequential-dispatch and E14 IR addressing surfaces (`enemies({ tag })` / `updateEnemyState` precedent). Gated on a concrete gameplay consumer — likely an E18 set-piece — and may land *in* E18 rather than E17 depending on that consumer. Held last because it is the least-grounded and most likely to reshape against whatever set-piece drives it.
 
 ## Sequencing (across specs)
 

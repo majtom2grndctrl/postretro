@@ -1,13 +1,13 @@
 // Game: Generic
 // Format: Valve
 // portal-area-cut-retirement repro. A 2048 x 512 x 768 hall; the cell-size
-// cap line x = 1024 splits it into two cells. Its south wall face (y = 0)
+// grid line x = 1024 splits it into two cells. Its south wall face (y = 0)
 // holds four niches, 4 units tall (z 204..208) and 8 deep. A light_area
 // fills each niche's back half and glows toward the hall, so each open
 // cavity is W x 4 x 4 units and is its own runtime cell. Right column:
-// what the shipped compiler emits for the niche's cell (read at 3ccd7dc43).
+// what the shipped compiler emits for the niche's cell (read at f27501c62).
 //   A  x 480..544    64 wide, 0.165 m2 opening      portal
-//   B  x 992..1056   64 wide, across the cap line   no portal on either half (0.083 m2 each)
+//   B  x 992..1056   64 wide, across the grid line  no portal on either half (0.083 m2 each)
 //   C  x 1520..1552  32 wide, 0.083 m2 opening      no portal
 //   D  x 1712..1760  48 wide, 0.124 m2 opening      portal
 // Expected after the fix: every niche cell has a portal to its hall cell.

@@ -27,7 +27,7 @@
 - **PRL format / level compiler / runtime portal vis** → `build_pipeline.md` §PRL Compilation
 - **Portal walk cost bound / bounded-region walk / seeded mirror entry / visible-set superset contract (what consumers may assume)** → `rendering_pipeline.md` §2
 - **Cell→cell coupling relation (id 46) / audio occlusion foundation / per-player id-51 step for AI tick tiers, network relevance and VFX culling / no-PVS rule** → `build_pipeline.md` §PRL section IDs
-- **Brush roles / which brushes participate in the BSP / occluder tier / which brushes shape cells and portals / cell ceiling and cell-grid pitch / grid first / occluder-tier collapse** → `build_pipeline.md` §Compiler pipeline · pitch per source format: §Source-format neutrality
+- **Brush roles / which brushes participate in the BSP / occluder tier / which brushes shape cells and portals / cell ceiling and cell-grid pitch / grid first / occluder-tier collapse / which openings get a portal / door-gap warning** → `build_pipeline.md` §Compiler pipeline · pitch per source format: §Source-format neutrality
 - **Bake stage ordering / what a compiler stage may depend on / where atlas preparation runs / compile working-set budget / lightmap bake scale** → `build_pipeline.md` §Compiler pipeline
 - **Bake ray tracing / BVH ray queries / watertight hit test and its tolerance τ / occluder cache / tracer epoch** → `build_pipeline.md` §Ray traversal
 - **Lightmap exact skips / reach cull / coverage proof and hole warnings / destructible or openable static geometry versus bake culls** → `build_pipeline.md` §Compiler pipeline step 12 (Exact skips)
@@ -92,6 +92,7 @@
 - **System reactions / system steps in a sequence** → `scripting.md` §10.4
 - **Per-player events / `players().on` / discrete `assistReceived` / `assistGiven` sources / reacting to one player's state in co-op / presenting on that player's machine** → `scripting.md` §12 (Player events) · delivery: `networking.md` §Presentation events vs. replicated state
 - **Entity addressing / map members (`getMapEntities`) vs. groups (`npcs`, `players`) vs. subject tokens / per-member `.on` sources / spawned-NPC tags** → `scripting.md` §12 (Entity addressing)
+- **Copying a map group / names looked up by group / `target_scope` / `getMapGroups` / assembly tree, PRL id 67 (decided, not yet built)** → `build_pipeline.md` §Map groups · `scripting.md` §12 (Entity addressing, Map groups), §2 (Reaction composition: unnamed reactions)
 - **Riders on movers / remote rider rebase / mover correction smoothing / presented mover pose / rider foot probes** → `networking.md` §Host-side remote-pawn presentation, §Snapshot apply ordering · `entity_model.md` §5 (Per-Entity Transform Interpolation) · local eye: `movement.md` §6 (Moving bases)
 - **Client mover clock / predicted-tick clock / mover jitter on a client / lead control / client time scale / host input depth and adaptive target** → `networking.md` §Current contract (Predicted-tick clock), §Host input command queue (Lead control) · what the time-sync estimate still times: §Time sync · fixed-tick accumulator: `rendering_pipeline.md` §1
 - **Netcode / multiplayer / co-op / replication / transport / wire format** → `networking.md` · simulated lag, dev lag proxy, `POSTRETRO_NET_LAG`, Network tab: §Testing the conditioned link

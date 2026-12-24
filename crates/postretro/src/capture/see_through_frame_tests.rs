@@ -57,7 +57,7 @@ fn on_and_off(map: String, eye: [f32; 3], yaw_deg: f32) -> ([Vec<u8>; 2], Mat4) 
     let scene = parse_scene(&scene.to_string()).expect("the scene parses");
     let mut capture = PreparedCapture::prepare(&scene).expect("the capture prepares");
     let frames = [SurfaceDepthQuality::On, SurfaceDepthQuality::Off].map(|quality| {
-        capture.renderer_mut().set_surface_depth_quality(quality);
+        capture.renderer_mut().set_surface_depth(quality);
         for _ in 0..WARMUP {
             capture.capture_frame().expect("frame captures");
         }

@@ -949,7 +949,6 @@ fn hot_reload_beside_load_installs_reloaded_models() {
     let params = crate::level_load::ModelInstallParams::at_tier(
         crate::startup::render_profile::renderer_surface_depth_tier(
             bundle.tiers.surface_depth_quality,
-            bundle.tiers.surface_depth_range,
         ),
     );
     let prm_root = dev_prm_root();
@@ -1243,12 +1242,11 @@ fn running_frame_tier_change_skips_beside_load() {
     } else {
         ShadowQuality::Low
     };
-    let depth = if options.surface_depth_quality == SurfaceDepthQuality::Off {
-        SurfaceDepthQuality::On
+    let depth = if options.surface_depth_quality == SurfaceDepthQuality::Ultra {
+        SurfaceDepthQuality::Low
     } else {
-        SurfaceDepthQuality::Off
+        SurfaceDepthQuality::Ultra
     };
-    let range = options.surface_depth_range * 2.0;
     let running_materials: usize = {
         let summary = app
             .renderer
@@ -1270,18 +1268,12 @@ fn running_frame_tier_change_skips_beside_load() {
         let session = app.session.as_mut().unwrap();
         session.player_options.shadow_quality = shadow;
         session.player_options.surface_depth_quality = depth;
-        session.player_options.surface_depth_range = range;
     }
     app.configure_player_shadow_quality(shadow);
     app.apply_player_surface_depth_quality(depth);
-    app.apply_player_surface_depth_range(range);
     capture.assert_logged_once(
         log::Level::Info,
-        &format!("{depth:?} at 2x range ({running_materials} materials)"),
-    );
-    capture.assert_logged_once(
-        log::Level::Info,
-        &format!("{depth:?} at 4x range ({running_materials} materials)"),
+        &format!("({running_materials} materials)"),
     );
     upload.release();
     run_running_until(&mut app, &exit, "the bundle", held, |_, _| {});

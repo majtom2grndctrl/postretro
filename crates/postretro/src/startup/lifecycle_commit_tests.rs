@@ -60,7 +60,6 @@ pub(super) fn gpu_app(test: &str, content_root: &Path) -> Option<App> {
     let options = app.session.as_ref().unwrap().player_options.clone();
     app.configure_player_shadow_quality(options.shadow_quality);
     app.apply_player_surface_depth_quality(options.surface_depth_quality);
-    app.apply_player_surface_depth_range(options.surface_depth_range);
     app.apply_player_reflection_quality(options.reflection_quality);
     // Both paths roll trigger pools; a pinned seed makes them comparable.
     app.session_boot_config = crate::startup::session::SessionBootConfig::with_pool_seed(1);
@@ -906,12 +905,11 @@ fn host_level_change_publishes_parity_at_commit() {
 fn renderer_tiers(
     shadow: crate::options::ShadowQuality,
     surface_depth: crate::options::SurfaceDepthQuality,
-    surface_depth_range: f32,
     reflection: crate::options::ReflectionQuality,
 ) -> postretro_renderer::LevelBuildSnapshotInputs {
     postretro_renderer::LevelBuildSnapshotInputs {
         spot_shadow_map_resolution: renderer_spot_shadow_map_resolution(shadow),
-        surface_depth: renderer_surface_depth_tier(surface_depth, surface_depth_range),
+        surface_depth: renderer_surface_depth_tier(surface_depth),
         reflection_quality: renderer_reflection_quality(reflection),
     }
 }
@@ -951,25 +949,21 @@ fn commit_frame_tier_change_applies_after_commit() {
     let dispatch_tiers = renderer_tiers(
         dispatched.shadow_quality,
         dispatched.surface_depth_quality,
-        dispatched.surface_depth_range,
         dispatched.reflection_quality,
     );
     let (stages, bundle) = load_case(&mut app, &pool, &case, |_| {});
-    let (shadow, surface_depth, range, reflection) = (
+    let (shadow, surface_depth, reflection) = (
         ShadowQuality::Low,
-        SurfaceDepthQuality::Off,
-        0.5,
+        SurfaceDepthQuality::Ultra,
         ReflectionQuality::Medium,
     );
     assert_ne!(shadow, dispatched.shadow_quality);
     assert_ne!(surface_depth, dispatched.surface_depth_quality);
-    assert_ne!(range, dispatched.surface_depth_range);
     assert_ne!(reflection, dispatched.reflection_quality);
     {
         let options = &mut app.session.as_mut().unwrap().player_options;
         options.shadow_quality = shadow;
         options.surface_depth_quality = surface_depth;
-        options.surface_depth_range = range;
         options.reflection_quality = reflection;
     }
     let report = app
@@ -991,10 +985,16 @@ fn commit_frame_tier_change_applies_after_commit() {
 
     // The frame's options, after the commit.
     app.configure_player_shadow_quality(shadow);
+    let capture = LogCapture::start();
     app.apply_player_surface_depth_quality(surface_depth);
-    app.apply_player_surface_depth_range(range);
+    // One rewrite of the just-committed level's materials.
+    capture.assert_logged_once(
+        log::Level::Info,
+        "[Renderer] Surface Depth: On at 7.5x range (",
+    );
+    capture.assert_not_logged(log::Level::Info, "(0 materials)");
     app.apply_player_reflection_quality(reflection);
-    let live = renderer_tiers(shadow, surface_depth, range, reflection);
+    let live = renderer_tiers(shadow, surface_depth, reflection);
     let held = app.renderer.as_ref().unwrap().level_build_tiers();
     assert_eq!(held.surface_depth, live.surface_depth);
     assert_eq!(held.reflection_quality, live.reflection_quality);

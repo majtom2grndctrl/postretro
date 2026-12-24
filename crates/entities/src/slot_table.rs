@@ -914,7 +914,6 @@ mod tests {
             "options.shadowQuality",
             "options.fogQuality",
             "options.surfaceDepthQuality",
-            "options.surfaceDepthRange",
             "options.reflectionQuality",
             "options.renderResolution",
         ] {
@@ -937,8 +936,8 @@ mod tests {
                 values: vec!["low".into(), "medium".into(), "high".into()]
             }
         );
-        // Surface Depth's vocabulary is deliberately off/on, not the
-        // low/medium/high the other graphics tiers use: it is a cost lever.
+        // Surface Depth's levels are how far off depth stays visible, with Off
+        // below them.
         assert_eq!(
             table
                 .get("options.surfaceDepthQuality")
@@ -946,13 +945,20 @@ mod tests {
                 .schema
                 .slot_type,
             SlotType::Enum {
-                values: vec!["off".into(), "on".into()]
+                values: vec![
+                    "off".into(),
+                    "low".into(),
+                    "medium".into(),
+                    "high".into(),
+                    "very_high".into(),
+                    "ultra".into(),
+                ]
             }
         );
         assert_eq!(
             table.get("options.surfaceDepthQuality").unwrap().value,
-            Some(SlotValue::Enum("on".into())),
-            "the feature ships on; the switch is an escape hatch",
+            Some(SlotValue::Enum("high".into())),
+            "the feature ships on; Off is an escape hatch",
         );
         // Reflections put Off and the probe-only Low below the screen-space
         // tiers and default to High; the player picks cost, never the

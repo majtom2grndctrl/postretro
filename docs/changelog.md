@@ -62,6 +62,11 @@ someone holding the previous version's bundle takes.
    PNG's alpha, or set `surface = "opaque"` on it in `materials.toml`. Then run
    `bin/postretro map leaks` on the map, since a brush that closes nothing can
    open a leak. See "Fences, Grates and Glass" in `docs/level_design.md`.
+10. **Rename the Surface Depth value in an options menu of your own.**
+    `options.surfaceDepthQuality` no longer takes `"on"`. Its values are now
+    `"off"`, `"low"`, `"medium"`, `"high"`, `"very_high"` and `"ultra"`, and
+    `"high"` is the default. Write and compare `"high"` where you had `"on"`,
+    or offer all six.
 
 ### Added
 
@@ -205,12 +210,13 @@ someone holding the previous version's bundle takes.
   stores and the `player.*` values a HUD binds to, after the last tick. Set
   `"slots": false` in the runspec's `dump` to leave it out. See
   `docs/agent-runs.md`.
-- A Surface Depth range player option: how far off height maps keep their
-  depth, 25% to 400% of each material's own fade distance. It starts at 200%,
-  so height maps now show depth twice as far off as before. An options menu of
-  your own can bind `options.surfaceDepthRange`, a number from 0.25 to 4. A
-  capture scene takes `surface_depth_range`, and without it renders at 1, as
-  before. See "The player's settings" in `docs/level_design.md`.
+- Surface Depth levels: the player's Surface Depth option is now Off, Low,
+  Medium, High, Very High or Ultra, where it was Off or On. Each says how far
+  off height maps keep their depth, from 1 to 7.5 times each material's own
+  fade distance. It starts at High, 2.5 times, so height maps now show depth
+  farther off than before. A saved `on` loads as High. A capture scene takes
+  `surface_depth_range`, a number from 0.25 to 7.5, and without it renders at
+  1, as before. See "The player's settings" in `docs/level_design.md`.
 
 ### Changed
 

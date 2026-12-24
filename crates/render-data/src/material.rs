@@ -238,7 +238,7 @@ impl Material {
     /// out to sit well below that, so a direct re-expression carved far deeper
     /// than the meters table ever did.
     ///
-    /// Concrete's 6 is what the since-retired `Low` quality tier was
+    /// Concrete's 6 is what a since-retired quality tier was
     /// *effectively* producing and what read best: that tier never reduced
     /// depth, it capped the budget at 8 steps, and
     /// a carve `N` texels deep needs `N * tan(theta)` texels of travel — so past

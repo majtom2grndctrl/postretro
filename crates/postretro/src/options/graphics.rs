@@ -63,53 +63,54 @@ impl FogQuality {
     }
 }
 
-/// Surface Depth (texel-space parallax) on/off switch. Applies live: the
-/// renderer rewrites every installed material's uniform buffer, with no level
-/// reload.
+/// Surface Depth (texel-space parallax) level: off / low / medium / high /
+/// very_high / ultra. Applies live: the renderer rewrites every installed
+/// material's uniform buffer, with no level reload.
 ///
-/// Off/on rather than the low/medium/high used by shadows and fog, because this
-/// is a pure cost lever rather than a quality ladder — design D5. The middle
-/// tier this replaces never changed the carve DEPTH (it only capped the march
-/// budget and shortened the fade), so it read as identical to the full effect
-/// except at grazing angles, where it read as a shallower carve.
+/// The levels change how far off relief stays visible and nothing else: each
+/// is a multiplier on every material's own fade distance, set in
+/// `startup/render_profile.rs`. None lowers the carve depth or the march's step
+/// cap. A tier that once did cut the steps read as a shallower carve at grazing
+/// angles, a cost lever priced in artifacts.
 ///
-/// Defaults to `On`. The feature ships enabled; this setting exists as an
-/// escape hatch for hardware that struggles, not as an opt-in.
-///
-/// **Stale persisted values.** `settings.toml` files written before the
-/// collapse carry `"low"` or `"high"` — `"high"` being what every save wrote,
-/// since it was the default. Both are accepted as `On` through serde aliases
-/// and rewritten as `"on"` on the next save. This is not a compatibility shim
-/// for a code API (see `development_guide.md` §1.6): a settings file is PLAYER
-/// DATA, and treating the retired names as unrecognized would fall this field
-/// back to its default and keep the stale text in the file indefinitely.
+/// Files written while this was an off/on switch carry `"on"`, which loads as
+/// `High` and is rewritten as `"high"` on the next save. A settings file is
+/// PLAYER DATA, so this is no compatibility shim for a code API
+/// (`development_guide.md` §1.6). Scripts cannot write `"on"`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SurfaceDepthQuality {
-    /// Force flat — byte-identical to the pre-Surface-Depth render; the march never runs.
+    /// Flat: the march never runs, as if no texture had a height map.
     Off,
-    /// The full effect: every material's per-prefix values verbatim, with the
-    /// full self-shadow budget.
+    Low,
+    Medium,
     #[default]
-    #[serde(alias = "low", alias = "high")]
-    On,
+    #[serde(alias = "on")]
+    High,
+    VeryHigh,
+    Ultra,
 }
 
 impl SurfaceDepthQuality {
-    /// The live slot vocabulary, which is deliberately only the two current
-    /// values: the retired names are tolerated when READING a settings file,
-    /// never as a script-writable state.
     pub(super) fn slot_value(self) -> &'static str {
         match self {
             Self::Off => "off",
-            Self::On => "on",
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::VeryHigh => "very_high",
+            Self::Ultra => "ultra",
         }
     }
 
     pub(super) fn from_slot_value(value: &str) -> Option<Self> {
         match value {
             "off" => Some(Self::Off),
-            "on" => Some(Self::On),
+            "low" => Some(Self::Low),
+            "medium" => Some(Self::Medium),
+            "high" => Some(Self::High),
+            "very_high" => Some(Self::VeryHigh),
+            "ultra" => Some(Self::Ultra),
             _ => None,
         }
     }
@@ -247,6 +248,45 @@ mod tests {
                 | RenderResolution::Half
                 | RenderResolution::Third
                 | RenderResolution::Quarter => {}
+            }
+            assert!(
+                values.contains(&variant.slot_value()),
+                "variant {variant:?} (`{}`) missing from the catalog's allowed values",
+                variant.slot_value()
+            );
+        }
+        assert_eq!(values.len(), variants.len(), "catalog has extra values");
+    }
+
+    // The same drift guard for the Surface Depth levels.
+    #[test]
+    fn surface_depth_quality_catalog_values_round_trip_through_slot_parser() {
+        let values = catalog_enum_values("options.surfaceDepthQuality");
+        for value in &values {
+            assert_eq!(
+                SurfaceDepthQuality::from_slot_value(value).map(SurfaceDepthQuality::slot_value),
+                Some(*value),
+                "catalog value `{value}` must parse and round-trip"
+            );
+        }
+        // Exhaustive match (no `_`): adding a variant fails to compile here
+        // until it is also checked against the catalog list.
+        let variants = [
+            SurfaceDepthQuality::Off,
+            SurfaceDepthQuality::Low,
+            SurfaceDepthQuality::Medium,
+            SurfaceDepthQuality::High,
+            SurfaceDepthQuality::VeryHigh,
+            SurfaceDepthQuality::Ultra,
+        ];
+        for variant in variants {
+            match variant {
+                SurfaceDepthQuality::Off
+                | SurfaceDepthQuality::Low
+                | SurfaceDepthQuality::Medium
+                | SurfaceDepthQuality::High
+                | SurfaceDepthQuality::VeryHigh
+                | SurfaceDepthQuality::Ultra => {}
             }
             assert!(
                 values.contains(&variant.slot_value()),

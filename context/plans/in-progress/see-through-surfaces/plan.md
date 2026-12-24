@@ -193,7 +193,7 @@ The first stride is built, merged with `main`, reviewed to no new finding, and t
 - Register screens need a Mac: `fs_pixel_cut` and `fs_smooth_cut` (task 6), `fs_glass` (task 7), which starts from forward's 128 VGPRs. The scripts name all three.
 - Offer the co-op playtest once the playtest map runs.
 - `telemetry_run`'s two tests launch a window and time out on a sleeping display. Rerun them with the display awake.
-- The owner asked during the playtest for a Surface Depth range option, 25% to 400% of each material's fade distance. It is built, outside this brief's rows. Its 200% default is open: far, fine stone picks up dark specks past 100% that the owner has yet to judge in motion. If they bother, start the LOD fade earlier rather than shorten the range; that is a shader edit and needs the Mac register screen.
+- The owner asked during the playtest for a longer Surface Depth range, then for named levels: Off, Low, Medium, High (default), Very High and Ultra, at 1, 1.5, 2.5, 4.5 and 7.5 times each material's fade distance. It is built, outside this brief's rows. The High default is open: far, fine texture picks up dark specks past 1, and at Very High and Ultra regular tile on a far wall turns into curved bands. The owner has yet to judge either in motion. If they bother, start the LOD fade earlier rather than shorten the range; that is a shader edit and needs the Mac register screen.
 - `POSTRETRO_SEE_THROUGH_BASELINE_DIR` is `target/see-through-baseline`. Never delete it: it holds the pre-change baselines.
 
 ## Tasks

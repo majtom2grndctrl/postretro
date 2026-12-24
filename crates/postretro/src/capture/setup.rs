@@ -12,6 +12,7 @@ use postretro_entities::ComponentKind;
 use postretro_entities::EntityRegistry;
 use postretro_entities::components::light::{FalloffKind, LightComponent, LightKind};
 use postretro_level_format::mover_probe_channel::{MoverLightNamespace, MoverProbeChannelSection};
+use postretro_render_cpu::surface_depth::{SurfaceDepthQuality, SurfaceDepthTier};
 
 use super::scene::{CameraPose, CaptureScene, ForcedAnimLight, ForcedPromotion};
 use crate::camera;
@@ -572,7 +573,10 @@ pub(super) fn apply_scene_specular(renderer: &mut Renderer, scene: &CaptureScene
 /// Applied before the textures install, so every material packs at it.
 pub(super) fn apply_scene_surface_depth(renderer: &mut Renderer, scene: &CaptureScene) {
     if let Some(range) = scene.surface_depth_range {
-        renderer.set_surface_depth_range(range);
+        renderer.set_surface_depth(SurfaceDepthTier {
+            quality: SurfaceDepthQuality::On,
+            range,
+        });
     }
     log::info!(
         "[Capture] Surface Depth range: {}",

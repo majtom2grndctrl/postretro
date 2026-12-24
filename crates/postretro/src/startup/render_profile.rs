@@ -41,31 +41,33 @@ pub(crate) const fn renderer_fog_step_size(quality: FogQuality) -> f32 {
     }
 }
 
-/// Translate the persisted Surface Depth state into the renderer's own
-/// vocabulary. The `match` is exhaustive with no `_` arm on purpose: a new
-/// state must fail to compile here rather than silently degrade.
+/// The renderer's Surface Depth tier for the player's level: the one table of
+/// what each level multiplies every material's own fade distance by. At the
+/// usual 10 m, that is 10, 15, 25, 45 and 75 m. The `match` is exhaustive with
+/// no `_` arm on purpose: a new level must fail to compile here rather than
+/// silently pick a reach.
 ///
-/// The two enums are separate because `PlayerOptions` is a serde TOML type and
-/// `postretro-render-cpu` carries no serde dependency — the same split the
-/// bloom profile already uses. This chokepoint is the only place they meet, so
-/// option storage and the UI never own renderer vocabulary.
-pub(crate) const fn renderer_surface_depth_quality(
-    quality: SurfaceDepthQuality,
-) -> RendererSurfaceDepthQuality {
-    match quality {
-        SurfaceDepthQuality::Off => RendererSurfaceDepthQuality::Off,
-        SurfaceDepthQuality::On => RendererSurfaceDepthQuality::On,
-    }
-}
-
-/// The renderer's Surface Depth tier for the player's switch and range: what a
-/// level load snapshots at dispatch and builds its materials at.
-pub(crate) const fn renderer_surface_depth_tier(
-    quality: SurfaceDepthQuality,
-    range: f32,
-) -> SurfaceDepthTier {
+/// The option and the renderer's tier are separate types because
+/// `PlayerOptions` is a serde TOML type and `postretro-render-cpu` carries no
+/// serde dependency — the same split the bloom profile already uses. This
+/// chokepoint is the only place they meet, so option storage and the UI never
+/// own renderer vocabulary.
+pub(crate) const fn renderer_surface_depth_tier(quality: SurfaceDepthQuality) -> SurfaceDepthTier {
+    let range = match quality {
+        SurfaceDepthQuality::Off => {
+            return SurfaceDepthTier {
+                quality: RendererSurfaceDepthQuality::Off,
+                range: 1.0,
+            };
+        }
+        SurfaceDepthQuality::Low => 1.0,
+        SurfaceDepthQuality::Medium => 1.5,
+        SurfaceDepthQuality::High => 2.5,
+        SurfaceDepthQuality::VeryHigh => 4.5,
+        SurfaceDepthQuality::Ultra => 7.5,
+    };
     SurfaceDepthTier {
-        quality: renderer_surface_depth_quality(quality),
+        quality: RendererSurfaceDepthQuality::On,
         range,
     }
 }
@@ -178,7 +180,7 @@ impl App {
         }
     }
 
-    /// Apply the player's Surface Depth switch.
+    /// Apply the player's Surface Depth level.
     ///
     /// Unlike the shadow tier this is fully live: the renderer rewrites every
     /// installed material's uniform buffer, so a change takes effect on the
@@ -187,18 +189,10 @@ impl App {
     /// the next `install_textures` builds its materials with it.
     ///
     /// A `None` renderer (pre-window boot, or suspended) is a no-op; boot
-    /// re-applies the state from `PlayerOptions` once a renderer exists.
+    /// re-applies the level from `PlayerOptions` once a renderer exists.
     pub(crate) fn apply_player_surface_depth_quality(&mut self, quality: SurfaceDepthQuality) {
         if let Some(renderer) = self.renderer.as_mut() {
-            renderer.set_surface_depth_quality(renderer_surface_depth_quality(quality));
-        }
-    }
-
-    /// Apply the player's Surface Depth range: live and retained exactly as
-    /// [`Self::apply_player_surface_depth_quality`] is, by the same rewrite.
-    pub(crate) fn apply_player_surface_depth_range(&mut self, range: f32) {
-        if let Some(renderer) = self.renderer.as_mut() {
-            renderer.set_surface_depth_range(range);
+            renderer.set_surface_depth(renderer_surface_depth_tier(quality));
         }
     }
 
@@ -510,9 +504,9 @@ mod tests {
         assert_eq!(setters, 1, "capture sets the specular style in one place");
     }
 
-    // The switch and the range reach the renderer before full init builds its
-    // placeholder material, before each install packs its textures, and live
-    // from the options bridge.
+    // The level reaches the renderer before full init builds its placeholder
+    // material, before each install packs its textures, and live from the
+    // options bridge.
     #[test]
     fn the_surface_depth_tier_is_applied_before_full_init_and_each_texture_install() {
         let full_init = include_str!("splash_lifecycle.rs")
@@ -522,22 +516,17 @@ mod tests {
         let install =
             crate::startup::lifecycle::lifecycle_test_fixtures::install_level_payload_source();
         let options_menu = include_str!("../app/options_menu.rs");
-        for (setter, live) in [
-            ("apply_player_surface_depth_quality", "quality"),
-            ("apply_player_surface_depth_range", "range"),
-        ] {
-            let applied = |source: &str, before: &str| {
-                let apply = source.find(&format!("self.{setter}("));
-                let build = source.find(before).expect("the build step exists");
-                apply.is_some_and(|apply| apply < build)
-            };
-            assert!(applied(full_init, ".ensure_full_ready()"), "{setter}");
-            assert!(applied(&install, "renderer.install_textures("), "{setter}");
-            assert!(
-                options_menu.contains(&format!("self.{setter}({live});")),
-                "an accepted menu change applies live through {setter}"
-            );
-        }
+        let applied = |source: &str, before: &str| {
+            let apply = source.find("self.apply_player_surface_depth_quality(");
+            let build = source.find(before).expect("the build step exists");
+            apply.is_some_and(|apply| apply < build)
+        };
+        assert!(applied(full_init, ".ensure_full_ready()"));
+        assert!(applied(&install, "renderer.install_textures("));
+        assert!(
+            options_menu.contains("self.apply_player_surface_depth_quality(quality);"),
+            "an accepted menu change applies live"
+        );
     }
 
     // The kept tier reaches the renderer before anything sizes a reflection
@@ -590,7 +579,6 @@ mod tests {
         for tier in [
             "apply_player_reflection_quality",
             "apply_player_surface_depth_quality",
-            "apply_player_surface_depth_range",
             "configure_player_shadow_quality",
         ] {
             assert!(!commit.contains(tier), "the commit applies no {tier}");
@@ -693,40 +681,30 @@ mod tests {
         }
     }
 
+    // The reach the owner chose for each level, on a 10 m material.
     #[test]
-    fn every_surface_depth_state_maps_to_its_renderer_state() {
-        for (persisted, expected) in [
-            (SurfaceDepthQuality::Off, RendererSurfaceDepthQuality::Off),
-            (SurfaceDepthQuality::On, RendererSurfaceDepthQuality::On),
+    fn every_surface_depth_level_maps_to_its_reach() {
+        assert_eq!(SurfaceDepthQuality::default(), SurfaceDepthQuality::High);
+        assert_eq!(
+            renderer_surface_depth_tier(SurfaceDepthQuality::Off).quality,
+            RendererSurfaceDepthQuality::Off
+        );
+        for (level, range) in [
+            (SurfaceDepthQuality::Low, 1.0),
+            (SurfaceDepthQuality::Medium, 1.5),
+            (SurfaceDepthQuality::High, 2.5),
+            (SurfaceDepthQuality::VeryHigh, 4.5),
+            (SurfaceDepthQuality::Ultra, 7.5),
         ] {
-            assert_eq!(renderer_surface_depth_quality(persisted), expected);
+            assert_eq!(
+                renderer_surface_depth_tier(level),
+                SurfaceDepthTier {
+                    quality: RendererSurfaceDepthQuality::On,
+                    range
+                },
+                "{level:?}"
+            );
         }
-        // Drift guard in both directions: `renderer_surface_depth_quality`'s
-        // match is exhaustive over the persisted side, but a new *renderer*
-        // variant is a compile error nowhere on its own — so walk the
-        // renderer's own `ALL` and map each one back to the persisted enum
-        // through an exhaustive match (no `_` arm). A variant added to either
-        // enum without a matching update on the other fails to compile here.
-        for renderer_state in RendererSurfaceDepthQuality::ALL {
-            let persisted = match renderer_state {
-                RendererSurfaceDepthQuality::Off => SurfaceDepthQuality::Off,
-                RendererSurfaceDepthQuality::On => SurfaceDepthQuality::On,
-            };
-            assert_eq!(renderer_surface_depth_quality(persisted), renderer_state);
-        }
-    }
-
-    #[test]
-    fn surface_depth_defaults_to_the_full_effect() {
-        // The feature ships on; the setting is an escape hatch, not an opt-in.
-        assert_eq!(
-            renderer_surface_depth_quality(SurfaceDepthQuality::default()),
-            RendererSurfaceDepthQuality::On,
-        );
-        assert_eq!(
-            RendererSurfaceDepthQuality::default(),
-            RendererSurfaceDepthQuality::On,
-        );
     }
 
     #[test]

@@ -769,7 +769,7 @@ fn both_world_pipelines_pass_naga_validation() {
     }
 }
 
-/// The player's Surface Depth switch reaches the shader as DATA in the
+/// The player's Surface Depth setting reaches the shader as DATA in the
 /// per-material uniform, because the switch is applied by rewriting that
 /// buffer — this engine has no shader-variant system, so anything the switch
 /// must turn off has to be decodable from the packed march word.

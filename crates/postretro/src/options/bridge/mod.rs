@@ -23,7 +23,7 @@ pub(crate) use top_level::VIEW_FEEL_SCALE_SLOT;
 use top_level::{
     CROUCH_MODE_SLOT, FOG_QUALITY_SLOT, INVERT_Y_SLOT, MOUSE_SENSITIVITY_SLOT,
     REFLECTION_QUALITY_SLOT, RENDER_RESOLUTION_SLOT, SHADOW_QUALITY_SLOT,
-    SURFACE_DEPTH_QUALITY_SLOT, SURFACE_DEPTH_RANGE_SLOT,
+    SURFACE_DEPTH_QUALITY_SLOT,
 };
 
 /// Live subsystem effects produced by accepted option-slot changes.
@@ -38,7 +38,6 @@ pub(crate) struct OptionsApplyEffects {
     pub(crate) invert_y: Option<bool>,
     pub(crate) fog_quality: Option<FogQuality>,
     pub(crate) surface_depth_quality: Option<SurfaceDepthQuality>,
-    pub(crate) surface_depth_range: Option<f32>,
     pub(crate) reflection_quality: Option<ReflectionQuality>,
     pub(crate) render_resolution: Option<RenderResolution>,
     pub(crate) window_mode: Option<super::WindowMode>,

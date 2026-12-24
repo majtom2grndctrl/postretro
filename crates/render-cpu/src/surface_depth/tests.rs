@@ -323,7 +323,7 @@ fn a_requested_base_mip_survives_the_packed_word() {
     assert!(fields.has_depth);
 }
 
-// -- Player on/off switch --
+// -- Off and On --
 
 #[test]
 fn the_switch_defaults_to_on_because_the_feature_ships_enabled() {
@@ -332,9 +332,8 @@ fn the_switch_defaults_to_on_because_the_feature_ships_enabled() {
 
 #[test]
 fn the_switch_has_exactly_two_states() {
-    // The switch is a cost lever, not a quality ladder: a third state would have to
-    // earn its keep visually, and the one that existed never changed the
-    // carve depth at all.
+    // The player's levels differ in range alone. A third state here would have
+    // to change the carve, and the one that existed only cut its steps short.
     assert_eq!(
         SurfaceDepthQuality::ALL,
         [SurfaceDepthQuality::Off, SurfaceDepthQuality::On]

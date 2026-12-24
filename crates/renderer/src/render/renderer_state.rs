@@ -21,27 +21,8 @@ impl Renderer {
         self.spot_shadow_map_resolution
     }
 
-    /// Apply the player's Surface Depth switch, keeping the range.
-    pub fn set_surface_depth_quality(
-        &mut self,
-        quality: postretro_render_cpu::surface_depth::SurfaceDepthQuality,
-    ) {
-        self.set_surface_depth(postretro_render_cpu::surface_depth::SurfaceDepthTier {
-            quality,
-            ..self.surface_depth
-        });
-    }
-
-    /// Apply the player's Surface Depth range, a finite positive multiplier on
-    /// every material's fade distance, keeping the switch.
-    pub fn set_surface_depth_range(&mut self, range: f32) {
-        self.set_surface_depth(postretro_render_cpu::surface_depth::SurfaceDepthTier {
-            range,
-            ..self.surface_depth
-        });
-    }
-
-    /// Apply a Surface Depth tier: the switch and the range together.
+    /// Apply a Surface Depth tier. A bare on or off is that state at the
+    /// materials' authored range.
     ///
     /// Live and allocation-free: every installed world/mover material's uniform
     /// BUFFER is rewritten in place with `queue.write_buffer`. Bind groups,
@@ -56,7 +37,11 @@ impl Renderer {
     /// cannot: a change made with no level loaded (or before full init), which
     /// `install_textures` picks up when the next level's materials are built,
     /// and a full-renderer rebuild after surface recreation.
-    fn set_surface_depth(&mut self, tier: postretro_render_cpu::surface_depth::SurfaceDepthTier) {
+    pub fn set_surface_depth(
+        &mut self,
+        tier: impl Into<postretro_render_cpu::surface_depth::SurfaceDepthTier>,
+    ) {
+        let tier = tier.into();
         if self.surface_depth == tier {
             return;
         }

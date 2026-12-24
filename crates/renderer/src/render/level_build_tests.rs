@@ -18,7 +18,7 @@ use postretro_render_cpu::lightmap_family::{
 };
 use postretro_render_cpu::sh_residency::plan_sh_residency;
 use postretro_render_cpu::sh_volume::{animated_light_count, usable_sh_volume};
-use postretro_render_cpu::surface_depth::SurfaceDepthQuality;
+use postretro_render_cpu::surface_depth::{SurfaceDepthQuality, SurfaceDepthTier};
 use postretro_render_cpu::texture_prep::{prepare_model_materials, prepare_world_textures};
 use postretro_render_cpu::uv_normalize::{diffuse_dims, normalize_world_uvs_with_dims};
 use postretro_render_data::material::TextureMaterial;
@@ -1158,8 +1158,10 @@ fn tier_change_after_begin_skips_the_pending_build() {
     let (fluid_builder, mut fluid_pending) = renderer.begin_level_set_build(tiers);
     // Running-frame tier changes after dispatch.
     renderer.set_spot_shadow_map_resolution(tiers.spot_shadow_map_resolution / 2);
-    renderer.set_surface_depth_quality(other_depth);
-    renderer.set_surface_depth_range(tiers.surface_depth.range * 2.0);
+    renderer.set_surface_depth(SurfaceDepthTier {
+        quality: other_depth,
+        range: tiers.surface_depth.range * 2.0,
+    });
     renderer.set_reflection_quality(FluidReflectionQuality::High);
     fixture.queue(&builder, false);
     builder.finish();

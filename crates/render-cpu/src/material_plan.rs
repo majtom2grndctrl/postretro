@@ -50,7 +50,7 @@ pub fn build_material_uniform(
 /// Depth setting, with no GPU access.
 ///
 /// The renderer retains this beside each material's uniform buffer so the
-/// player's Surface Depth switch and range can be applied live by rewriting the
+/// player's Surface Depth level can be applied live by rewriting the
 /// buffer — `queue.write_buffer`, not a bind-group rebuild
 /// (`resource_management.md` §8.2: handles are stable, nothing allocates during
 /// gameplay) and not a new group-0 uniform field (that struct is exactly 128
@@ -66,8 +66,8 @@ pub struct MaterialUniformPlan {
     /// Model-only flag in the first unused Surface Depth word. Always false
     /// on world materials, where the relief band owns this word.
     pub model_emissive_flicker: bool,
-    /// The material prefix's own tuning, BEFORE the player's switch and range
-    /// are applied. Storing the authored value is what lets a rewrite turn the
+    /// The material prefix's own tuning, BEFORE the player's level is
+    /// applied. Storing the authored value is what lets a rewrite turn the
     /// effect back on as well as off, and keeps range changes from compounding.
     pub surface_depth: postretro_render_data::material::SurfaceDepth,
     /// The bound specular slot is a surface map: two-channel `Rg8Unorm` or
@@ -290,7 +290,7 @@ mod material_uniform_tests {
         assert_eq!(plan.uniform_bytes(SurfaceDepthQuality::On), on);
     }
 
-    // -- Player on/off switch: the bytes a live rewrite uploads --
+    // -- Off and On: the bytes a live rewrite uploads --
 
     /// A carving material with a real surface map: the plan the renderer keeps
     /// for a `.prm` whose specular slot baked to `Rg8Unorm`.
@@ -425,7 +425,7 @@ mod material_uniform_tests {
         assert_eq!(plan.uniform_bytes(SurfaceDepthQuality::On), on);
     }
 
-    // -- Player range: the bytes a live rewrite uploads --
+    // -- The player levels' range: the bytes a live rewrite uploads --
 
     fn at_range(quality: SurfaceDepthQuality, range: f32) -> SurfaceDepthTier {
         SurfaceDepthTier { quality, range }
@@ -519,7 +519,7 @@ mod material_uniform_tests {
 /// Every skinned model material's uniform plan: `Material::Default`'s
 /// shininess (the fallback exponent where a texel has no `_p` smoothness),
 /// the submesh's baked glow strength, and no surface map. Models never march,
-/// so the bytes pack flat at every Surface Depth switch state and range.
+/// so the bytes pack flat at every Surface Depth level.
 pub fn model_material_uniform_plan(emissive_strength: f32) -> MaterialUniformPlan {
     MaterialUniformPlan::new(
         postretro_render_data::material::Material::Default,

@@ -330,7 +330,7 @@ pub struct Renderer {
     /// rebuild live GPU resources from the setter.
     pub(super) spot_shadow_map_resolution: u32,
 
-    /// The player's Surface Depth switch and range. Boot state, like the
+    /// The player's Surface Depth tier. Boot state, like the
     /// bloom profile, so a full-renderer rebuild after surface recovery keeps
     /// the player's choice instead of silently returning to the default.
     ///

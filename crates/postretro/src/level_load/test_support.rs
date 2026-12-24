@@ -261,7 +261,6 @@ pub(crate) fn inputs_for(map: &Path, prm_cache_root: &Path) -> LevelPrepInputs {
         tiers: LevelTiers {
             shadow_quality: options.shadow_quality,
             surface_depth_quality: options.surface_depth_quality,
-            surface_depth_range: options.surface_depth_range,
             reflection_quality: options.reflection_quality,
         },
         audio_enabled: true,

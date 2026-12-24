@@ -596,10 +596,9 @@ fn same_content_change_hits_every_model() {
     // Surface Depth shapes no model material: a load at the other tier hits.
     let mut tiers = load_inputs(level.path(), &content, &prm, None).tiers;
     tiers.surface_depth_quality = match tiers.surface_depth_quality {
-        crate::options::SurfaceDepthQuality::Off => crate::options::SurfaceDepthQuality::On,
+        crate::options::SurfaceDepthQuality::Off => crate::options::SurfaceDepthQuality::High,
         _ => crate::options::SurfaceDepthQuality::Off,
     };
-    tiers.surface_depth_range *= 2.0;
     let (third_stages, third) = load(
         &mut renderer,
         &pool,

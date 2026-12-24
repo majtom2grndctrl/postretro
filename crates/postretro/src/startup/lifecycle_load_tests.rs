@@ -87,7 +87,6 @@ fn app_with(renderer: Renderer, content_root: &Path) -> App {
     let options = app.session.as_ref().unwrap().player_options.clone();
     app.configure_player_shadow_quality(options.shadow_quality);
     app.apply_player_surface_depth_quality(options.surface_depth_quality);
-    app.apply_player_surface_depth_range(options.surface_depth_range);
     app.apply_player_reflection_quality(options.reflection_quality);
     app.session_boot_config = crate::startup::session::SessionBootConfig::with_pool_seed(1);
     app.boot_state = BootState::Frontend;

@@ -1356,11 +1356,22 @@ cargo run --release --manifest-path tools/texture-tool/Cargo.toml -- \
 
 #### The player's settings
 
-Players get a **SURFACE DEPTH** setting in the graphics options: **Off** or **On**, defaulting to **On**. `On` is the full effect. `Off` renders exactly as the engine did before the feature existed and skips the per-pixel march — it is there for machines that can't afford it. There is no setting between them: a height map is never drawn shallower to save time.
+Players get a **SURFACE DEPTH** setting in the graphics options. It says how far off the depth stays visible, as a multiple of each material's own fade distance:
 
-A second setting, **SURFACE DEPTH RANGE**, says how far off the depth stays visible: 25% to 400% of each material's own fade distance, defaulting to **200%**. A texture's fade distance follows its name's prefix: 14 m for `concrete`, 10 m for the rest. Full depth holds for three quarters of the distance, then flattens over the last quarter. Small texels start to flatten sooner, once two of them share a pixel, so a long range shows most on large texels and on walls faced head-on. A longer range costs GPU time and a shorter one saves it.
+| Setting | Multiple | Reach at the usual 10 m | Reach of `concrete`, 14 m |
+|---|---|---|---|
+| Off | none | flat | flat |
+| Low | 1 | 10 m | 14 m |
+| Medium | 1.5 | 15 m | 21 m |
+| High (default) | 2.5 | 25 m | 35 m |
+| Very High | 4.5 | 45 m | 63 m |
+| Ultra | 7.5 | 75 m | 105 m |
 
-Author for `On`, but don't build a room whose readability depends on it, or on seeing its depth from across the room — someone will be playing with it off, or with the range pulled in.
+`Off` renders exactly as the engine did before the feature existed and skips the per-pixel march; it is there for machines that can't afford it. The other settings change reach and nothing else: a height map is never drawn shallower to save time. A longer reach costs GPU time.
+
+Full depth holds for three quarters of the reach, then flattens over the last quarter. Small texels start to flatten sooner, once two of them share a pixel, so the longer settings show most on large texels and on walls faced head-on.
+
+Author for `High`, but don't build a room whose readability depends on it, or on seeing its depth from across the room: someone will be playing with it off, or on `Low`.
 
 ### Emissive Maps
 

@@ -1,5 +1,5 @@
-//! The per-material uniform: the packed `march` word, the player's on/off
-//! switch and range, and the resolve that decides what one material uploads.
+//! The per-material uniform: the packed `march` word, the tier the player's
+//! level maps to, and the resolve that decides what one material uploads.
 
 use super::height::{SurfaceRelief, SurfaceReliefLevels};
 use postretro_render_data::material::{SurfaceDepth, surface_depth_max_authored};
@@ -17,7 +17,7 @@ pub const SURFACE_DEPTH_HAS_DEPTH_BIT: u32 = 1 << 12;
 /// Uniform-word bit offset of the packed per-fragment self-shadow budget.
 ///
 /// The budget is per-MATERIAL data rather than a shader constant because the
-/// player-facing on/off switch is applied by rewriting this buffer, not by
+/// player's Surface Depth level is applied by rewriting this buffer, not by
 /// compiling a shader variant — this engine has no variant system. Bit 13..16
 /// stay free between the has-depth flag and this field.
 pub const SURFACE_DEPTH_SHADOW_BUDGET_SHIFT: u32 = 16;
@@ -94,15 +94,14 @@ pub fn surface_depth_has_map(march_word: u32, depth_meters: f32) -> bool {
     (march_word & SURFACE_DEPTH_HAS_DEPTH_BIT) != 0 && depth_meters > 0.0
 }
 
-/// Player-facing Surface Depth switch.
+/// Whether a material carves at all, before how far off it does.
 ///
-/// Two states, not a graded tier ladder: the feature is a per-fragment cost a
-/// weak GPU either can or cannot afford, and a middle setting that kept the
-/// march but capped its budget never changed the carve DEPTH — it only made the
-/// march resolve short at grazing angles. That is a cost lever priced in
-/// artifacts, so the ladder collapsed to on/off. The graded cost lever is the
-/// RANGE beside it ([`SurfaceDepthTier::range`]): a march it skips is a surface
-/// that has already faded flat, so it costs reach and never carve quality.
+/// The player's levels are not a third state here. Each one above Off is `On`
+/// with a longer [`SurfaceDepthTier::range`], so it buys reach and never carve
+/// quality: a march it skips is a surface that has already faded flat. A tier
+/// that kept the march but capped its step budget existed once. It never changed
+/// the carve DEPTH; it only made the march resolve short at grazing angles, a
+/// cost lever priced in artifacts, so no level changes the depth or the step cap.
 ///
 /// The state is applied by rewriting the per-material uniform BUFFER
 /// (`queue.write_buffer`) — never by rebuilding bind groups (which would
@@ -119,21 +118,16 @@ pub enum SurfaceDepthQuality {
     /// and the render is byte-identical to the pre-Surface-Depth engine.
     Off,
     /// The full effect: the per-prefix values from `Material::surface_depth()`
-    /// verbatim, with the full self-shadow budget. The default; the setting
-    /// exists as an escape hatch, not as an opt-in.
+    /// verbatim, with the full self-shadow budget. The default: Off exists as
+    /// an escape hatch, not the effect as an opt-in.
     #[default]
     On,
 }
 
 impl SurfaceDepthQuality {
-    /// Every state, in presentation order.
-    ///
-    /// This crate carries no serde and does not depend on `postretro-entities`,
-    /// so nothing here can pin the list against the `options.surfaceDepthQuality`
-    /// enum set that `engine_state_catalog` declares. The two are kept in step by
-    /// `postretro`, which depends on both — see the chokepoint in
-    /// `startup/render_profile.rs`, whose `match` has no `_` arm so a new state is
-    /// a compile error there rather than a silent degrade.
+    /// Both states, Off first. The player's six levels are a separate enum in
+    /// `postretro`, which maps each to a [`SurfaceDepthTier`] in
+    /// `startup/render_profile.rs`; this crate carries no serde.
     pub const ALL: [Self; 2] = [Self::Off, Self::On];
 
     /// Per-fragment dynamic-light self-shadow budget this state allows.
@@ -159,11 +153,11 @@ impl SurfaceDepthQuality {
     }
 }
 
-/// The player's whole Surface Depth setting: the switch, and how far off the
-/// carving stays visible.
+/// What the player's Surface Depth level comes to: whether materials carve, and
+/// how far off the carving stays visible.
 ///
-/// The two travel as one value so no path that builds a material can apply the
-/// switch and drop the range. A bare [`SurfaceDepthQuality`] converts to that
+/// The two travel as one value so no path that builds a material can apply one
+/// and drop the other. A bare [`SurfaceDepthQuality`] converts to that
 /// state at the authored range, `1.0`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SurfaceDepthTier {
@@ -206,8 +200,8 @@ pub struct SurfaceDepthUniform {
     pub has_depth: bool,
     /// Resident base mip the DDA reads at.
     pub base_mip: u32,
-    /// Per-fragment dynamic-light self-shadow budget, from the player's
-    /// on/off switch. Zero means the fragment never runs the shadow DDA.
+    /// Per-fragment dynamic-light self-shadow budget: full at
+    /// `On`, zero at `Off`. Zero means the fragment never runs the shadow DDA.
     pub shadow_light_budget: u32,
     /// The material's relief band, QUANTIZED with its level count. These are
     /// the two floats at uniform bytes 8..16.
@@ -227,7 +221,7 @@ impl SurfaceDepthUniform {
     /// Resolve a material's prefix-driven tuning against the player's setting
     /// and against what actually loaded.
     ///
-    /// `tier`'s switch is applied FIRST, so `Off` collapses to [`Self::FLAT`]
+    /// `tier`'s state is applied FIRST, so `Off` collapses to [`Self::FLAT`]
     /// before any other decision is made, whatever the range. Its range scales
     /// the fade distance and nothing else.
     /// `specular_is_surface_map` comes from the bound texture's format.

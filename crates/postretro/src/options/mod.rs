@@ -53,7 +53,6 @@ pub(crate) mod keys {
     pub(crate) const SHADOW_QUALITY: &str = "shadow_quality";
     pub(crate) const FOG_QUALITY: &str = "fog_quality";
     pub(crate) const SURFACE_DEPTH_QUALITY: &str = "surface_depth_quality";
-    pub(crate) const SURFACE_DEPTH_RANGE: &str = "surface_depth_range";
     pub(crate) const REFLECTION_QUALITY: &str = "reflection_quality";
     pub(crate) const WINDOW_MODE: &str = "window_mode";
     pub(crate) const RENDER_RESOLUTION: &str = "render_resolution";
@@ -73,9 +72,6 @@ const MAX_SWITCH_CYCLE_DWELL_MS: u32 = 60_000;
 pub(crate) const GAMEPAD_LOOK_SENSITIVITY_RANGE: (f32, f32) = (0.5, 8.0);
 /// Radial dead zone of whichever stick is bound to look.
 pub(crate) const GAMEPAD_LOOK_DEAD_ZONE_RANGE: (f32, f32) = (0.0, 0.5);
-/// Surface Depth range: a multiplier on every material's fade distance.
-pub(crate) const SURFACE_DEPTH_RANGE_LIMITS: (f32, f32) = (0.25, 4.0);
-const DEFAULT_SURFACE_DEPTH_RANGE: f32 = 2.0;
 
 /// How the crouch action is interpreted by the input layer. Resolved upstream
 /// of the movement intent: the movement intent only ever sees the single
@@ -199,14 +195,9 @@ pub struct PlayerOptions {
     /// Volumetric-fog march density tier, applied live and on renderer full-init.
     pub fog_quality: FogQuality,
 
-    /// Surface Depth (texel-space parallax) switch, applied live by rewriting
+    /// Surface Depth (texel-space parallax) level, applied live by rewriting
     /// the per-material uniform buffers, and re-applied on renderer full-init.
     pub surface_depth_quality: SurfaceDepthQuality,
-
-    /// How far off Surface Depth stays visible: a multiplier on every
-    /// material's own fade distance. Applied where the switch is; it does
-    /// nothing while the switch is off.
-    pub surface_depth_range: f32,
 
     /// Fluid reflection cost tier, applied live and re-applied on renderer
     /// full-init and at each level install.
@@ -264,7 +255,6 @@ impl PartialEq for PlayerOptions {
             && self.shadow_quality == other.shadow_quality
             && self.fog_quality == other.fog_quality
             && self.surface_depth_quality == other.surface_depth_quality
-            && self.surface_depth_range == other.surface_depth_range
             && self.reflection_quality == other.reflection_quality
             && self.render_resolution == other.render_resolution
             && self.window_mode == other.window_mode
@@ -317,7 +307,6 @@ impl Default for PlayerOptions {
             shadow_quality: ShadowQuality::default(),
             fog_quality: FogQuality::default(),
             surface_depth_quality: SurfaceDepthQuality::default(),
-            surface_depth_range: DEFAULT_SURFACE_DEPTH_RANGE,
             reflection_quality: ReflectionQuality::default(),
             render_resolution: RenderResolution::default(),
             window_mode: WindowMode::default(),
@@ -371,12 +360,6 @@ impl PlayerOptions {
                 keys::GAMEPAD_LOOK_DEAD_ZONE,
                 GAMEPAD_LOOK_DEAD_ZONE_RANGE,
                 crate::input::DEFAULT_GAMEPAD_LOOK_DEAD_ZONE,
-            ),
-            (
-                &mut self.surface_depth_range,
-                keys::SURFACE_DEPTH_RANGE,
-                SURFACE_DEPTH_RANGE_LIMITS,
-                DEFAULT_SURFACE_DEPTH_RANGE,
             ),
         ] {
             if value.is_finite() {

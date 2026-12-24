@@ -646,7 +646,6 @@ impl PrepShared {
         // Every model of the load keys at the dispatch tier.
         let params = ModelInstallParams::at_tier(renderer_surface_depth_tier(
             self.inputs.tiers.surface_depth_quality,
-            self.inputs.tiers.surface_depth_range,
         ));
         for (index, handle) in handles.into_iter().enumerate() {
             self.spawn(state, PrepKind::ModelParse, move |shared| {

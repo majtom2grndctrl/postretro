@@ -484,10 +484,11 @@ const INPUT_MODE_VALUES: &[&str] = &["pointer", "focus"];
 const CROUCH_MODE_VALUES: &[&str] = &["hold", "toggle"];
 const SPRINT_MODE_VALUES: &[&str] = &["hold", "toggle"];
 const QUALITY_VALUES: &[&str] = &["low", "medium", "high"];
-/// Surface Depth is off/on, not a low/medium/high ladder: it is a pure cost
-/// lever, and the middle tier it once had never changed the carve depth.
+/// Surface Depth: Off draws every height map flat, and each level above it
+/// keeps the depth visible farther off. No level changes how deep it carves.
 /// See `context/lib/player_options.md` §4.
-const SURFACE_DEPTH_QUALITY_VALUES: &[&str] = &["off", "on"];
+const SURFACE_DEPTH_QUALITY_VALUES: &[&str] =
+    &["off", "low", "medium", "high", "very_high", "ultra"];
 /// Fluid reflections: Off removes both reflection layers, Low keeps the probe
 /// term alone, and medium and above add the screen-space layer by each tier's
 /// preset. The player picks cost only; the author owns the style.
@@ -1372,21 +1373,8 @@ const BUILTIN_ENGINE_STATE: &[EngineStateCatalogEntry<'static>] = &[
         value_type: EngineStateValueType::Enum {
             values: SURFACE_DEPTH_QUALITY_VALUES,
         },
-        default: EngineStateDefault::Enum("on"),
+        default: EngineStateDefault::Enum("high"),
         range: None,
-        persist: false,
-        capability: EngineStateCapability::Writable,
-        network: ReplicationScope::None,
-    },
-    EngineStateCatalogEntry {
-        wire_name: "options.surfaceDepthRange",
-        sdk_path: &["options", "surfaceDepthRange"],
-        value_type: EngineStateValueType::Number,
-        default: EngineStateDefault::Number(2.0),
-        range: Some(NumericRange {
-            min: 0.25,
-            max: 4.0,
-        }),
         persist: false,
         capability: EngineStateCapability::Writable,
         network: ReplicationScope::None,
@@ -1842,7 +1830,6 @@ mod tests {
                 "options.shadowQuality",
                 "options.sprintMode",
                 "options.surfaceDepthQuality",
-                "options.surfaceDepthRange",
                 "options.swapConfirmCancel",
                 "options.uiVolume",
                 "options.viewFeelScale",
@@ -1922,7 +1909,6 @@ mod tests {
             "options.shadowQuality",
             "options.fogQuality",
             "options.surfaceDepthQuality",
-            "options.surfaceDepthRange",
             "options.reflectionQuality",
             "options.renderResolution",
             "options.reduceMotion",

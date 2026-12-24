@@ -197,7 +197,7 @@ fn world_less_frames_match_a_fresh_renderer_before_install_and_after_release() {
 /// next level's materials.
 #[test]
 fn surface_depth_change_with_no_level_set_stages_no_material_write() {
-    use postretro_render_cpu::surface_depth::SurfaceDepthQuality;
+    use postretro_render_cpu::surface_depth::{SurfaceDepthQuality, SurfaceDepthTier};
     let test = "surface_depth_change_with_no_level_set_stages_no_material_write";
     let Some(mut renderer) = offscreen_renderer_or_skip(test, 16, 16) else {
         return;
@@ -208,11 +208,13 @@ fn surface_depth_change_with_no_level_set_stages_no_material_write() {
     };
     let before = renderer.queue.counts();
     let next = quality(&renderer);
-    renderer.set_surface_depth_quality(next);
-    renderer.set_surface_depth_range(3.0);
+    let next = SurfaceDepthTier {
+        quality: next,
+        range: 3.0,
+    };
+    renderer.set_surface_depth(next);
     assert_eq!(renderer.queue.counts().writes, before.writes);
-    assert_eq!(renderer.level_build_tiers().surface_depth.quality, next);
-    assert_eq!(renderer.level_build_tiers().surface_depth.range, 3.0);
+    assert_eq!(renderer.level_build_tiers().surface_depth, next);
 }
 
 // --- Keyed resident sets (task 5b) ---

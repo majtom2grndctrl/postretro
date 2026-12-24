@@ -339,7 +339,7 @@ fn surface_depth_toggles_and_specular_style_changes_leave_each_other_alone() {
 
     renderer.set_specular_style(SpecularStyle::Smooth);
     for quality in [SurfaceDepthQuality::Off, SurfaceDepthQuality::On] {
-        renderer.set_surface_depth_quality(quality);
+        renderer.set_surface_depth(quality);
         frame(&mut renderer);
         assert_eq!(
             transported(&renderer),
@@ -348,7 +348,7 @@ fn surface_depth_toggles_and_specular_style_changes_leave_each_other_alone() {
         );
     }
 
-    renderer.set_surface_depth_quality(SurfaceDepthQuality::Off);
+    renderer.set_surface_depth(SurfaceDepthQuality::Off);
     frame(&mut renderer);
     let materials = |renderer: &Renderer| -> Vec<Vec<u8>> {
         let full = renderer.full();

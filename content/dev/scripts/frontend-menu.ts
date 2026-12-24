@@ -1052,6 +1052,17 @@ const RENDER_RESOLUTION_CHOICES = [
   { value: "quarter", id: "optionsRenderResolutionQuarter", label: "1/4" },
 ] as const;
 
+/// Surface Depth levels: flat (off), then how far off height maps keep their
+/// depth. No level carves shallower.
+const SURFACE_DEPTH_QUALITY_CHOICES = [
+  { value: "off", id: "optionsSurfaceDepthOff", label: "OFF" },
+  { value: "low", id: "optionsSurfaceDepthLow", label: "LOW" },
+  { value: "medium", id: "optionsSurfaceDepthMedium", label: "MEDIUM" },
+  { value: "high", id: "optionsSurfaceDepthHigh", label: "HIGH" },
+  { value: "very_high", id: "optionsSurfaceDepthVeryHigh", label: "VERY HIGH" },
+  { value: "ultra", id: "optionsSurfaceDepthUltra", label: "ULTRA" },
+] as const;
+
 /// Fluid reflection tiers, cheapest first: off, the probe term alone (low),
 /// then the screen-space layer by each tier's preset. A cost choice only: the
 /// reflection style is the game's, never the player's.
@@ -1096,13 +1107,11 @@ const optionReactions: NamedReactionDescriptor[] = [
     updateState(options.fogQuality, "medium"),
   ),
   defineReaction("frontend.options.fogQuality.high", updateState(options.fogQuality, "high")),
-  defineReaction(
-    "frontend.options.surfaceDepthQuality.off",
-    updateState(options.surfaceDepthQuality, "off"),
-  ),
-  defineReaction(
-    "frontend.options.surfaceDepthQuality.on",
-    updateState(options.surfaceDepthQuality, "on"),
+  ...SURFACE_DEPTH_QUALITY_CHOICES.map(({ value }) =>
+    defineReaction(
+      `frontend.options.surfaceDepthQuality.${value}`,
+      updateState(options.surfaceDepthQuality, value),
+    ),
   ),
   ...REFLECTION_QUALITY_CHOICES.map(({ value }) =>
     defineReaction(
@@ -1440,32 +1449,15 @@ const graphicsPanel = optionsPanel("optionsPanelGraphics", [
       ),
     ]),
     optionLabel("optionsSurfaceDepthQualityLabel", "SURFACE DEPTH"),
-    optionChoices([
-      radioChoice(
-        "optionsSurfaceDepthOff",
-        "OFF",
-        stateEquals(options.surfaceDepthQuality, "off"),
-        "frontend.options.surfaceDepthQuality.off",
+    optionChoices(
+      SURFACE_DEPTH_QUALITY_CHOICES.map(({ value, id, label }) =>
+        radioChoice(
+          id,
+          label,
+          stateEquals(options.surfaceDepthQuality, value),
+          `frontend.options.surfaceDepthQuality.${value}`,
+        ),
       ),
-      radioChoice(
-        "optionsSurfaceDepthOn",
-        "ON",
-        stateEquals(options.surfaceDepthQuality, "on"),
-        "frontend.options.surfaceDepthQuality.on",
-      ),
-    ]),
-    optionLabel("optionsSurfaceDepthRangeLabel", "SURFACE DEPTH RANGE"),
-    optionValue(
-      Slider({
-        id: "optionsSurfaceDepthRange",
-        labelledBy: "optionsSurfaceDepthRangeLabel",
-        bind: options.surfaceDepthRange,
-        min: 0.25,
-        max: 4,
-        step: 0.25,
-        valueDisplay: { min: 25, max: 400, suffix: "%", decimalPlaces: 0 },
-        capturesNav: ["nav.left", "nav.right"],
-      }),
     ),
     optionLabel("optionsReflectionQualityLabel", "REFLECTIONS"),
     optionChoices(

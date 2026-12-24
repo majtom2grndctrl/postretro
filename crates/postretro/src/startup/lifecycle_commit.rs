@@ -109,7 +109,6 @@ impl App {
                 let mut over_predictions = ModelOverPredictions::default();
                 let params = ModelInstallParams::at_tier(renderer_surface_depth_tier(
                     tiers.surface_depth_quality,
-                    tiers.surface_depth_range,
                 ));
                 report.sprite_created = self.install_level_world_stages(
                     world,

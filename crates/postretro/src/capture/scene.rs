@@ -26,9 +26,10 @@ const MAX_FORCED_RADIANCE: f32 = 64.0;
 /// Upper bound on a capture's reflection march step budget: well past the
 /// ultra preset, short of a runaway march stalling the GPU.
 const MAX_REFLECTION_MARCH_STEPS: u32 = 4096;
-/// Bounds on a capture's Surface Depth range: the player option's own.
+/// Bounds on a capture's Surface Depth range: the player option's farthest
+/// level, and a floor below its nearest for measuring.
 const MIN_SURFACE_DEPTH_RANGE: f32 = 0.25;
-const MAX_SURFACE_DEPTH_RANGE: f32 = 4.0;
+const MAX_SURFACE_DEPTH_RANGE: f32 = 7.5;
 
 /// A deterministic capture of world geometry and authored receivers.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -71,9 +72,10 @@ pub(crate) struct CaptureScene {
     /// binary times every tier. Omitted keeps the renderer's default, high.
     pub(crate) reflection_quality: Option<CaptureReflectionQuality>,
     /// Capture-only Surface Depth range: a multiplier on every material's fade
-    /// distance, 0.25 to 4.0. Omitted renders at 1.0, the distances the
-    /// materials author, and not at the player option's own default, so frames
-    /// taken before the option existed still compare.
+    /// distance, 0.25 to 7.5. A number and not one of the player's levels, so a
+    /// measurement can fall between them. Omitted renders at 1.0, the distances
+    /// the materials author, and not at the player's default level, so frames
+    /// taken before the levels existed still compare.
     pub(crate) surface_depth_range: Option<f32>,
     /// Capture-only fluid reflection style, `"pixel"` or `"smooth"`. Capture
     /// loads no mod manifest, so this stands in for `render.reflections.style`.
@@ -682,11 +684,11 @@ mod tests {
                 &format!("\"output\": \"capture.png\", \"surface_depth_range\": {value}"),
             )
         };
-        for (value, expected) in [("0.25", 0.25), ("1", 1.0), ("4.0", 4.0)] {
+        for (value, expected) in [("0.25", 0.25), ("1", 1.0), ("7.5", 7.5)] {
             let scene = parse_scene(&with(value)).expect("a range in bounds parses");
             assert_eq!(scene.surface_depth_range, Some(expected));
         }
-        for value in ["0", "0.24", "4.01", "-1.0", "1e39"] {
+        for value in ["0", "0.24", "7.51", "-1.0", "1e39"] {
             let err = parse_scene(&with(value)).expect_err("a range out of bounds must fail");
             assert!(
                 err.to_string().contains("surface_depth_range"),

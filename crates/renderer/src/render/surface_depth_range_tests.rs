@@ -68,6 +68,13 @@ fn gpu_bytes(renderer: &mut Renderer) -> Vec<u8> {
     read_uniform_bytes(renderer, &level.gpu_textures[0].uniform_buffer, 32)
 }
 
+fn at_range(range: f32) -> SurfaceDepthTier {
+    SurfaceDepthTier {
+        quality: SurfaceDepthQuality::On,
+        range,
+    }
+}
+
 fn fade_distance(bytes: &[u8]) -> f32 {
     f32::from_le_bytes(bytes[20..24].try_into().unwrap())
 }
@@ -89,21 +96,21 @@ fn the_surface_depth_range_reaches_every_install_and_rebuild_and_applies_live() 
     assert_eq!(fade_distance(&at_one), authored);
 
     // Live, on the installed level: the fade distance and nothing else.
-    renderer.set_surface_depth_range(4.0);
+    renderer.set_surface_depth(at_range(4.0));
     let live = gpu_bytes(&mut renderer);
     assert_eq!(fade_distance(&live), authored * 4.0);
     assert_eq!(live[..20], at_one[..20]);
     assert_eq!(live[24..], at_one[24..]);
 
-    // Off then on again keeps the range.
-    renderer.set_surface_depth_quality(SurfaceDepthQuality::Off);
+    // Off, then the same range again.
+    renderer.set_surface_depth(SurfaceDepthQuality::Off);
     assert!(gpu_bytes(&mut renderer)[8..].iter().all(|&byte| byte == 0));
-    renderer.set_surface_depth_quality(SurfaceDepthQuality::On);
+    renderer.set_surface_depth(at_range(4.0));
     assert_eq!(gpu_bytes(&mut renderer), live);
 
     // Changed with no level: the next level builds at it.
     renderer.release_level_resources();
-    renderer.set_surface_depth_range(0.5);
+    renderer.set_surface_depth(at_range(0.5));
     relief.install(&mut renderer);
     assert_eq!(fade_distance(&gpu_bytes(&mut renderer)), authored * 0.5);
 
@@ -112,7 +119,7 @@ fn the_surface_depth_range_reaches_every_install_and_rebuild_and_applies_live() 
     // an install refuses to start on top of pending frame writes.
     renderer.release_level_resources();
     relief.textures(&mut renderer);
-    renderer.set_surface_depth_range(3.0);
+    renderer.set_surface_depth(at_range(3.0));
     renderer.queue.flush_skipped_frame();
     install_one_triangle(&mut renderer, &MATERIALS);
     assert_eq!(fade_distance(&gpu_bytes(&mut renderer)), authored * 3.0);

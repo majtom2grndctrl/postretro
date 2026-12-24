@@ -7,7 +7,7 @@ use postretro_level_format::surface_class::{SeeThroughRules, TextureSurface};
 use postretro_level_loader::{FalloffModel, LightType, MapLight, ShDrainBatch, ShadowType};
 use postretro_render_cpu::fluid_surface::reflection_quality::FluidReflectionQuality;
 use postretro_render_cpu::fluid_surface::reflection_style::FluidReflectionStyle;
-use postretro_render_cpu::surface_depth::SurfaceDepthQuality;
+use postretro_render_cpu::surface_depth::{SurfaceDepthQuality, SurfaceDepthTier};
 use postretro_render_data::material::Material;
 use postretro_visibility::{CameraCullVisibility, VisibilityPath, VisibleCells};
 
@@ -294,7 +294,7 @@ fn off_axis(
         (SurfaceDepthQuality::Off, "off"),
     ]
     .map(|(quality, name)| {
-        renderer.set_surface_depth_quality(quality);
+        renderer.set_surface_depth(quality);
         dump(renderer, view, &format!("{label}-{name}"));
         scene_texels(renderer, view)
     })
@@ -352,10 +352,12 @@ fn a_short_surface_depth_range_draws_a_far_pane_flat() {
         return;
     };
     let [on, off] = off_axis(&mut renderer, CRACKED, TRANSLUCENT, "range");
-    renderer.set_surface_depth_quality(SurfaceDepthQuality::On);
-    renderer.set_surface_depth_range(0.25);
+    renderer.set_surface_depth(SurfaceDepthTier {
+        quality: SurfaceDepthQuality::On,
+        range: 0.25,
+    });
     let short = scene_texels(&mut renderer, off_axis_view());
-    renderer.set_surface_depth_range(1.0);
+    renderer.set_surface_depth(SurfaceDepthQuality::On);
     let authored = scene_texels(&mut renderer, off_axis_view());
 
     let differ = |a: &SceneTexels, b: &SceneTexels| count(a, b, |a, b| a != b);

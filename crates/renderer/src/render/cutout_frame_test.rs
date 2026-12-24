@@ -137,12 +137,12 @@ fn cutout_fence_cuts_the_texels_its_opaque_twin_shades_as_holes() {
     let open = views.map(|view| scene_texels(&mut renderer, view));
     let faces = [backdrop(0), fence(1)];
     install(&mut renderer, &faces, &fenced(FLAT), None, &[]);
-    renderer.set_surface_depth_quality(SurfaceDepthQuality::Off);
+    renderer.set_surface_depth(SurfaceDepthQuality::Off);
     let unsunk = views.map(|view| scene_texels(&mut renderer, view));
     install(&mut renderer, &faces, &fenced(RELIEF), None, &[]);
     let mut twins = Vec::new();
     for quality in [SurfaceDepthQuality::On, SurfaceDepthQuality::Off] {
-        renderer.set_surface_depth_quality(quality);
+        renderer.set_surface_depth(quality);
         for (index, (view, open)) in views.into_iter().zip(&open).enumerate() {
             set_surface(&mut renderer, 1, TextureSurface::Opaque);
             let solid = scene_texels(&mut renderer, view);
@@ -198,7 +198,7 @@ fn cutout_fence_cuts_the_texels_its_opaque_twin_shades_as_holes() {
         &CUTOUT_DEPTH_SHADER_SOURCE.replace(marched, "let shade_uv = in.uv;"),
     );
     renderer.full_mut().cutout_depth_pipeline = unmarched;
-    renderer.set_surface_depth_quality(SurfaceDepthQuality::On);
+    renderer.set_surface_depth(SurfaceDepthQuality::On);
     for index in 1..views.len() {
         let cut = scene_texels(&mut renderer, views[index]);
         let missed = misses(&cut, &relief[index], &open[index]);

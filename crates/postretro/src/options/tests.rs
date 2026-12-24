@@ -39,7 +39,6 @@ fn assert_options_eq(a: &PlayerOptions, b: &PlayerOptions) {
     assert_eq!(a.shadow_quality, b.shadow_quality);
     assert_eq!(a.fog_quality, b.fog_quality);
     assert_eq!(a.surface_depth_quality, b.surface_depth_quality);
-    assert_eq!(a.surface_depth_range, b.surface_depth_range);
     assert_eq!(a.reflection_quality, b.reflection_quality);
     assert_eq!(a.render_resolution, b.render_resolution);
     assert_eq!(a.switch_cycle_dwell_ms, b.switch_cycle_dwell_ms);
@@ -62,7 +61,6 @@ fn player_options_roundtrips_through_toml() {
         shadow_quality: ShadowQuality::Low,
         fog_quality: FogQuality::High,
         surface_depth_quality: SurfaceDepthQuality::Off,
-        surface_depth_range: 3.25,
         reflection_quality: ReflectionQuality::Medium,
         render_resolution: RenderResolution::Third,
         switch_cycle_dwell_ms: Some(250),
@@ -100,8 +98,7 @@ fn save_then_load_yields_equal_options() {
         crouch_mode: CrouchMode::Toggle,
         shadow_quality: ShadowQuality::Medium,
         fog_quality: FogQuality::Low,
-        surface_depth_quality: SurfaceDepthQuality::On,
-        surface_depth_range: 0.25,
+        surface_depth_quality: SurfaceDepthQuality::VeryHigh,
         reflection_quality: ReflectionQuality::Low,
         switch_cycle_dwell_ms: Some(400),
         scroll_notch_pixels: 100.0,
@@ -126,127 +123,88 @@ fn load_applies_present_keys_and_defaults_absent_keys() {
     assert!((loaded.view_feel_scale - 1.0).abs() < EPSILON);
     assert_eq!(loaded.player_id, None, "an absent key stays absent on load");
     // Schema evolution: a settings.toml written before Surface Depth
-    // shipped must load with the feature ON, not silently disabled.
-    assert_eq!(loaded.surface_depth_quality, SurfaceDepthQuality::On);
+    // shipped must load with the feature on, not silently disabled.
+    assert_eq!(loaded.surface_depth_quality, SurfaceDepthQuality::High);
 }
 
 #[test]
-fn surface_depth_quality_persists_as_a_snake_case_state_name() {
+fn surface_depth_quality_persists_each_level_as_its_snake_case_name() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("settings.toml");
-    for (state, wire) in [
+    for (level, wire) in [
         (SurfaceDepthQuality::Off, "off"),
-        (SurfaceDepthQuality::On, "on"),
+        (SurfaceDepthQuality::Low, "low"),
+        (SurfaceDepthQuality::Medium, "medium"),
+        (SurfaceDepthQuality::High, "high"),
+        (SurfaceDepthQuality::VeryHigh, "very_high"),
+        (SurfaceDepthQuality::Ultra, "ultra"),
     ] {
         let options = PlayerOptions {
-            surface_depth_quality: state,
+            surface_depth_quality: level,
             ..PlayerOptions::default()
         };
         options.save(&path).unwrap();
         let text = fs::read_to_string(&path).unwrap();
         assert!(
             text.contains(&format!("surface_depth_quality = \"{wire}\"")),
-            "{state:?} must persist as `{wire}`; got:\n{text}"
+            "{level:?} must persist as `{wire}`; got:\n{text}"
         );
-        assert_eq!(PlayerOptions::load(&path).surface_depth_quality, state);
-        assert_eq!(state.slot_value(), wire);
-        assert_eq!(SurfaceDepthQuality::from_slot_value(wire), Some(state));
+        assert_eq!(PlayerOptions::load(&path).surface_depth_quality, level);
+        assert_eq!(level.slot_value(), wire);
+        assert_eq!(SurfaceDepthQuality::from_slot_value(wire), Some(level));
     }
-    assert_eq!(SurfaceDepthQuality::from_slot_value("ultra"), None);
-    // The retired tier names are accepted only at the TOML file-reading
-    // boundary (serde aliases on `On`), never through the slot layer.
-    assert_eq!(SurfaceDepthQuality::from_slot_value("high"), None);
-    assert_eq!(SurfaceDepthQuality::from_slot_value("low"), None);
+    // The old switch's name loads from a file alone, never through a slot.
+    assert_eq!(SurfaceDepthQuality::from_slot_value("on"), None);
 }
 
 #[test]
-fn the_retired_surface_depth_tiers_load_as_on_and_are_rewritten() {
-    // A settings.toml written before D5 collapsed to off/on carries "low"
-    // or "high" — "high" in every file that ever saved the default. Both
-    // named a state that DID march, so both load as `On`. Letting either
-    // fail the parse would discard the rest of the file with it, which is
-    // the real cost: this is player data, not a code API.
-    for retired in ["low", "high"] {
-        let dir = tempdir().unwrap();
-        let path = dir.path().join("settings.toml");
-        fs::write(
-            &path,
-            format!("invert_y = true\nsurface_depth_quality = \"{retired}\"\n"),
-        )
-        .unwrap();
-
-        let loaded = PlayerOptions::load(&path);
-        assert_eq!(
-            loaded.surface_depth_quality,
-            SurfaceDepthQuality::On,
-            "a saved `{retired}` must load as On, not Off",
-        );
-        assert!(
-            loaded.invert_y,
-            "`{retired}` must not take the rest of the file down with it",
-        );
-
-        // The next save normalizes the file onto the live vocabulary.
-        loaded.save(&path).unwrap();
-        let text = fs::read_to_string(&path).unwrap();
-        assert!(
-            text.contains("surface_depth_quality = \"on\""),
-            "the retired name must not survive a save; got:\n{text}"
-        );
-    }
-}
-
-#[test]
-fn an_out_of_vocabulary_surface_depth_state_falls_back_for_that_field_alone() {
+fn the_old_surface_depth_on_loads_as_high_and_is_rewritten() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("settings.toml");
-    fs::write(
-        &path,
-        "invert_y = true\nsurface_depth_quality = \"ultra\"\nfog_quality = \"low\"\n",
-    )
-    .unwrap();
+    fs::write(&path, "invert_y = true\nsurface_depth_quality = \"on\"\n").unwrap();
+    let capture = LogCapture::start();
 
-    // A value that never named a real state falls back for its own field;
-    // every other setting in the file loads intact.
     let loaded = PlayerOptions::load(&path);
-    assert_eq!(loaded.surface_depth_quality, SurfaceDepthQuality::On);
+    assert_eq!(loaded.surface_depth_quality, SurfaceDepthQuality::High);
+    assert!(loaded.invert_y);
+    // High is also the fallback, so a value nothing recognized would look the
+    // same but for its warning.
+    capture.assert_not_logged(
+        Level::Warn,
+        "unrecognized value for `surface_depth_quality`",
+    );
+
+    loaded.save(&path).unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(
+        text.contains("surface_depth_quality = \"high\""),
+        "the old name must not survive a save; got:\n{text}"
+    );
+}
+
+#[test]
+fn an_unknown_surface_depth_level_falls_back_to_high_for_that_field_alone() {
+    let capture = LogCapture::start();
+    let loaded =
+        from_toml("invert_y = true\nsurface_depth_quality = \"extreme\"\nfog_quality = \"low\"\n");
+    assert_eq!(loaded.surface_depth_quality, SurfaceDepthQuality::High);
     assert!(loaded.invert_y);
     assert_eq!(loaded.fog_quality, FogQuality::Low);
+    capture.assert_logged_once(
+        Level::Warn,
+        "unrecognized value for `surface_depth_quality`",
+    );
 }
 
+// The range slider this option replaced wrote its own key while it was built.
+// It reached no release, so a leftover one is just another unknown key.
 #[test]
-fn settings_without_a_surface_depth_range_load_the_default() {
-    let loaded = from_toml("surface_depth_quality = \"off\"\n");
-    assert_eq!(loaded.surface_depth_range, 2.0);
-    assert_eq!(loaded.surface_depth_quality, SurfaceDepthQuality::Off);
-}
-
-#[test]
-fn an_out_of_range_surface_depth_range_clamps() {
-    for (stored, expected) in [("0.0", 0.25), ("-3.0", 0.25), ("9.0", 4.0), ("0.25", 0.25)] {
-        let loaded = from_toml(&format!("surface_depth_range = {stored}\n"));
-        assert_eq!(loaded.surface_depth_range, expected, "{stored}");
-    }
-}
-
-#[test]
-fn an_unusable_surface_depth_range_falls_back_for_that_field_alone() {
-    for (stored, warning) in [
-        ("nan", "`surface_depth_range` is not a finite number"),
-        ("inf", "`surface_depth_range` is not a finite number"),
-        ("\"far\"", "unrecognized value for `surface_depth_range`"),
-    ] {
-        let capture = LogCapture::start();
-        let loaded = from_toml(&format!(
-            "invert_y = true\nsurface_depth_quality = \"off\"\nsurface_depth_range = {stored}\n\
-             gamepad_look_sensitivity = 3.5\n"
-        ));
-        assert_eq!(loaded.surface_depth_range, 2.0, "{stored}");
-        assert!(loaded.invert_y);
-        assert_eq!(loaded.surface_depth_quality, SurfaceDepthQuality::Off);
-        assert_eq!(loaded.gamepad_look_sensitivity, 3.5);
-        capture.assert_logged_once(Level::Warn, warning);
-    }
+fn a_leftover_surface_depth_range_key_is_harmless() {
+    let loaded = from_toml(
+        "surface_depth_quality = \"low\"\nsurface_depth_range = 4.0\nfog_quality = \"low\"\n",
+    );
+    assert_eq!(loaded.surface_depth_quality, SurfaceDepthQuality::Low);
+    assert_eq!(loaded.fog_quality, FogQuality::Low);
 }
 
 #[test]
@@ -429,7 +387,7 @@ fn save_leaves_no_tmp_artifact_and_writes_parseable_file() {
         crouch_mode: CrouchMode::Toggle,
         shadow_quality: ShadowQuality::Low,
         fog_quality: FogQuality::High,
-        surface_depth_quality: SurfaceDepthQuality::On,
+        surface_depth_quality: SurfaceDepthQuality::Medium,
         reflection_quality: ReflectionQuality::Off,
         switch_cycle_dwell_ms: Some(500),
         scroll_notch_pixels: 80.0,

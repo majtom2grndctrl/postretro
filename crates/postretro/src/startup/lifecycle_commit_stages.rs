@@ -71,9 +71,13 @@ const fn app(
 use InstallReach::{Level, Presented, World};
 
 pub(super) const COMMIT_STAGES: &[CommitStage] = &[
-    // Parity, the join seed and the relevel id publish here, once.
+    // Parity, the join seed and the relevel id publish here, once, unless they
+    // went out when the bundle was ready.
     app("identity", None, Level, |app, state| {
         app.install_level_identity(state.pending_world());
+        if !state.named_when_ready {
+            app.name_installing_level(state.pending_world());
+        }
     }),
     app("planar_mirror", None, Level, |app, state| {
         if let Some(view) = state.view.take() {

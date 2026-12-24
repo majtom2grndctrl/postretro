@@ -810,6 +810,7 @@ pub(super) fn just_held(
     crate::startup::level_loads::HeldBundle {
         bundle,
         settle: crate::startup::settle_hold::SettleHold::new(Instant::now()),
+        named_when_ready: false,
     }
 }
 

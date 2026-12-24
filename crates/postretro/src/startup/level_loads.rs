@@ -121,6 +121,9 @@ pub(crate) enum ActivePhase {
 pub(crate) struct HeldBundle {
     pub(crate) bundle: CheckedLevelBundle,
     pub(crate) settle: SettleHold,
+    /// A host named the level to its clients when the bundle got ready: its
+    /// commit names it no more, and a cancel withdraws the name.
+    pub(crate) named_when_ready: bool,
 }
 
 impl std::fmt::Debug for ActivePhase {

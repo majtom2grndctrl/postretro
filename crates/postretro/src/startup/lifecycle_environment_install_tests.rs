@@ -102,22 +102,17 @@ fn run_luau_data_script(app: &App, source: &str) {
 }
 
 #[test]
-fn level_install_builds_environment_volumes_before_parity_digest_and_any_tick() {
-    // One stage does all three, first in every install that runs any stage.
+fn level_install_builds_environment_volumes_first_and_before_any_tick() {
+    // The first stage of every install that runs any, before anything it names.
     let identity = super::lifecycle_test_fixtures::method_source(
         include_str!("lifecycle_install.rs"),
         "install_level_identity",
     )
     .expect("the identity stage exists");
-    let at = |needle: &str| {
-        identity
-            .find(needle)
-            .unwrap_or_else(|| panic!("the identity stage reaches `{needle}`"))
-    };
-    let volumes = at("self.install_environment_volumes(");
-    let digest = at("level_content_digest(");
-    assert!(volumes < digest, "the volumes precede the parity digest");
-    assert!(digest < at("endpoint.set_level_parity(Some("));
+    assert!(identity.contains("self.install_environment_volumes("));
+    let stages = include_str!("lifecycle_commit_stages.rs");
+    let volumes = stages.find("app.install_level_identity(").unwrap();
+    assert!(volumes < stages.find("app.name_installing_level(").unwrap());
 
     // Install itself never ticks: once it returns, the first tick's view
     // already resolves this level's volume.

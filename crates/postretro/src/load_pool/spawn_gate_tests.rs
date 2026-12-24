@@ -51,6 +51,8 @@ const LOAD_STAGE_MODULES: &[&str] = &[
     "startup/lifecycle_install.rs",
     "startup/lifecycle_install_presentation.rs",
     "startup/lifecycle_install_world.rs",
+    "startup/lifecycle_level_name.rs",
+    "startup/lifecycle_level_name_tests.rs",
     "startup/lifecycle_load.rs",
     "startup/lifecycle_net.rs",
     "startup/lifecycle_settle_tests.rs",

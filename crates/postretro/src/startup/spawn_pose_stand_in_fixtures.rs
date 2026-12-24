@@ -96,8 +96,8 @@ pub(super) fn host_reinstalls(
     relay.forward(client_id)
 }
 
-/// `points` as the level file carries them, in this client's map order.
-fn client_world(points: &[MapEntity]) -> postretro_level_loader::LevelWorld {
+/// The level holding `points` as its file carries them, in this peer's map order.
+pub(super) fn world_with_starts(points: &[MapEntity]) -> postretro_level_loader::LevelWorld {
     let mut world = level_world(LEVEL, 1);
     world.map_entities = points
         .iter()
@@ -222,7 +222,7 @@ impl ClientView {
             .unwrap_or_else(uncatalogued_load);
         // The load cannot read a fixture path; hold its payload directly.
         drop_in_flight_load(&mut self.app);
-        let world = client_world(&self.points);
+        let world = world_with_starts(&self.points);
         self.first_spawn = first_spawn_pose(
             &LevelEntry::of_level(&world).spawn_points,
             None,

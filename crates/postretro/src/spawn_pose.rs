@@ -33,6 +33,17 @@ pub(crate) struct SpawnPose {
     pub(crate) pitch: f32,
 }
 
+impl SpawnPose {
+    /// Bit for bit the same pose, so a hint of `other` says nothing new.
+    pub(crate) fn same_bits(&self, other: &Self) -> bool {
+        let bits = |pose: &Self| {
+            let [x, y, z] = pose.eye.to_array();
+            [x, y, z, pose.yaw, pose.pitch].map(f32::to_bits)
+        };
+        bits(self) == bits(other)
+    }
+}
+
 /// A pose no placement backs, with the descriptor class its pawn spawns as.
 /// Its pawn spawns with an empty key bag.
 #[derive(Debug, Clone, PartialEq)]
@@ -236,6 +247,9 @@ pub(crate) struct SpawnPoseResolver {
     /// before any player start until the seat's first spawn consumes it, or
     /// its arrival is found blocked. Level-scoped.
     seam_offers: BTreeMap<Seat, SeamSpawnArrival>,
+    /// The pose each client was hinted when the level's bundle got ready, until
+    /// its install resolves every seat again.
+    hinted_ready: BTreeMap<u64, SpawnPose>,
 }
 
 /// The spawn promotion materializes, and whether its client's hint must be
@@ -268,18 +282,25 @@ impl NamedLevel<'_> {
         );
     }
 
-    /// Send `spawn`'s hint to `client_id` on Control, tagged with this install
-    /// and the host level life (`None` on an uncatalogued level).
+    /// Send `client_id` `spawn`'s hint on this level.
     pub(crate) fn send_hint(&self, server: &mut NetServer, client_id: u64, spawn: &ResolvedSpawn) {
-        let hint = spawn.hint(
-            self.level_identity.to_owned(),
-            server.installed_level_life(),
-        );
-        server.send_control(
-            client_id,
-            postretro_net::wire::encode(&ServerControlMessage::SpawnPoseHint(hint)),
-        );
+        send_spawn_pose_hint(server, client_id, self.level_identity, spawn);
     }
+}
+
+/// Send `client_id` the pose its seat spawns at on `level_identity`, on
+/// Control, tagged with the level's life (`None` on an uncatalogued level).
+pub(crate) fn send_spawn_pose_hint(
+    server: &mut NetServer,
+    client_id: u64,
+    level_identity: &str,
+    spawn: &ResolvedSpawn,
+) {
+    let hint = spawn.hint(level_identity.to_owned(), server.installed_level_life());
+    server.send_control(
+        client_id,
+        postretro_net::wire::encode(&ServerControlMessage::SpawnPoseHint(hint)),
+    );
 }
 
 impl SpawnPoseResolver {
@@ -307,8 +328,6 @@ impl SpawnPoseResolver {
     /// sticky, so the install's own resolution of the same level finds them.
     /// `offers` is what the install will offer. It spends none and warns of no
     /// blocked one: the install offers and tests every arrival again.
-    // Its caller is the level entry's settle before the commit.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn reserve(
         &mut self,
         offers: BTreeMap<Seat, SeamSpawnArrival>,
@@ -517,6 +536,17 @@ impl SpawnPoseResolver {
         self.resolved.clear();
         self.awaiting_resolution.clear();
         self.seam_offers.clear();
+        self.hinted_ready.clear();
+    }
+
+    pub(crate) fn hinted_ready(&mut self, client_id: u64, pose: SpawnPose) {
+        self.hinted_ready.insert(client_id, pose);
+    }
+
+    /// The bundle-ready hints, once: past the install a resend is a promotion's
+    /// or a demotion's to decide.
+    pub(crate) fn take_hinted_ready(&mut self) -> BTreeMap<u64, SpawnPose> {
+        std::mem::take(&mut self.hinted_ready)
     }
 
     /// The installed level's remote seam arrivals, replacing any before.
@@ -571,61 +601,6 @@ impl SpawnPoseResolver {
     #[cfg(test)]
     pub(crate) fn set_unbacked_source(&mut self, source: Option<Box<dyn UnbackedSpawnSource>>) {
         self.unbacked_source = source;
-    }
-}
-
-impl crate::App {
-    /// Host install, after the host's pawn binds its start and the spawn points
-    /// are retained: resolve every client-bound seat against this install and
-    /// send each its hint on Control, after the Relevel install's identity
-    /// stage sent. A level with no `player_spawn`, and a host frontend
-    /// backdrop (which names no level), send none.
-    pub(crate) fn send_install_spawn_pose_hints(&mut self) {
-        let Some(level_identity) = self.published_level_identity.as_deref() else {
-            return;
-        };
-        let Some(session) = self.session.as_mut() else {
-            return;
-        };
-        let (Some(crate::netcode::NetEndpoint::Host { server, .. }), Some(seats)) =
-            (session.net_endpoint.as_mut(), session.seat_table.as_mut())
-        else {
-            return;
-        };
-        let ctx = &session.scripting.script_ctx;
-        let data_registry = ctx.data_registry.borrow();
-        let registry = ctx.registry.borrow();
-        let Some(placements) = SpawnPlacements::of_level(
-            &self.host_spawn_points,
-            &data_registry.entities,
-            self.nav_graph.as_ref().map(|graph| graph.agent_params()),
-        ) else {
-            return;
-        };
-        let placements = placements.with_arrival_world(
-            postretro_physics::collision::moving::CombinedCollisionWorld::new(
-                &self.collision_world,
-                &self.kinematic_mover_colliders,
-                &self.kinematic_mover_tick_states,
-            ),
-        );
-        let level = NamedLevel {
-            placements: &placements,
-            level_identity,
-            script_ctx: ctx,
-        };
-        let mut bound: Vec<(Seat, u64)> = server
-            .connected_clients()
-            .into_iter()
-            .filter_map(|client_id| Some((seats.seat_for_client(client_id)?, client_id)))
-            .collect();
-        // Seat order, so lower seats take lower starts whatever the
-        // transport's client order.
-        bound.sort_unstable_by_key(|(seat, _)| *seat);
-        for (seat, client_id) in bound {
-            self.spawn_poses
-                .resolve_and_hint(&level, server, seats, &registry, seat, client_id);
-        }
     }
 }
 

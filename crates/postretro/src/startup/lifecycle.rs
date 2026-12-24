@@ -68,6 +68,8 @@ mod lifecycle_install_tests;
 mod lifecycle_install_world;
 #[path = "lifecycle_level_data.rs"]
 mod lifecycle_level_data;
+#[path = "lifecycle_level_name.rs"]
+mod lifecycle_level_name;
 #[cfg(test)]
 #[path = "lifecycle_life_state_tests.rs"]
 mod lifecycle_life_state_tests;
@@ -177,6 +179,7 @@ mod spawn_pose_stand_in_tests;
 
 #[cfg(feature = "observability")]
 pub(crate) use lifecycle_install_world::resolve_carried_light_bindings_after_mover_spawn;
+pub(in crate::startup) use lifecycle_level_name::client_seats;
 #[cfg(test)]
 pub(crate) use lifecycle_model_sweep::parse_sweep_models;
 pub(crate) use lifecycle_model_sweep::{ModelClipEntry, model_clip_entry};

@@ -1251,9 +1251,9 @@ pub(crate) struct App {
     /// actually sees.
     pending_level_log: bool,
 
-    /// The level identity install published as parity, which the commit edge
-    /// publishes again as revealed; `None` without an installed level or without a net
-    /// endpoint.
+    /// The level identity published as parity, which the commit edge publishes
+    /// again as revealed: the installed level's, or the one a host named while
+    /// it settles. `None` with neither, or without a net endpoint.
     published_level_identity: Option<String>,
 
     /// The set of a commit whose stages have not all run. Until they have, the
@@ -2589,8 +2589,8 @@ impl App {
                 if admission.keeps_live_state {
                     join_seed_state.mark_reclaimed(*client_id);
                 }
-                // No level is installed here, so the next install's send names
-                // it to the seat.
+                // No level is installed here. A level this host holds went out
+                // with the admission's Relevel; its commit hints the seat.
             }
             for (client_id, arrival) in
                 join_seed_state.route_poll(host_poll, |id| server.is_participating(id))
@@ -2662,7 +2662,8 @@ impl App {
                         join_seed_state.remove_client(*client_id);
                     }
                     // Only the Running poll's demotion re-resolves a seat: here
-                    // no level is installed, so none has an identity to hint.
+                    // no level is installed, and the next one's naming hints
+                    // every seat.
                     postretro_net::slots::SlotEvent::Demoted { .. } => {}
                     postretro_net::slots::SlotEvent::Participating { client_id } => {
                         if !server.is_current_participation_entry(event) {

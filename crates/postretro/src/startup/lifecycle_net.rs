@@ -363,9 +363,9 @@ impl App {
         crate::startup::timing_events::emit_unload(unload_time);
     }
 
-    /// Forget the installed level on a still-live endpoint. Both unload and
-    /// platform suspend reach this helper so neither leaves peers participating
-    /// against a torn-down world.
+    /// Forget the level named on a still-live endpoint. Unload and platform
+    /// suspend reach this helper so neither leaves peers participating against
+    /// a torn-down world, and a cancelled load so none can join on its level.
     pub(crate) fn clear_net_level_parity(&mut self) {
         self.published_level_identity = None;
         let Some(session) = self.session.as_mut() else {
@@ -461,7 +461,7 @@ impl App {
     /// the host's relevel loaded the installed map. A timed-out settle
     /// publishes the same.
     pub(crate) fn publish_net_reveal(&mut self) {
-        // The identity install published as parity, so the two match by
+        // The identity published as parity, so the two match by
         // construction.
         let Some(identity) = self.published_level_identity.clone() else {
             return;

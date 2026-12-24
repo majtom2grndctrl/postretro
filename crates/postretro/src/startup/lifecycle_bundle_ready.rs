@@ -4,6 +4,8 @@
 //! bundle, cancellable, until its commit.
 //! See: context/lib/boot_sequence.md §4 (Load state machine)
 
+use std::time::Instant;
+
 use super::*;
 use crate::level_load::{BundleSet, CheckedLevelBundle, LevelBundle, LevelLoadFailure};
 use crate::render::LevelSetId;
@@ -76,12 +78,9 @@ impl App {
         }
         let checked = self.check_level_bundle(bundle)?;
         self.level_timings.record("commit_checks");
+        let held = self.settle_checked_bundle(checked, Instant::now());
         let Some(active) = self.level_loads.active_mut() else {
             unreachable!("only the active load's stages yield a bundle");
-        };
-        let held = HeldBundle {
-            bundle: checked,
-            settle: SettleHold::new(std::time::Instant::now()),
         };
         let ActivePhase::Staged(stages) =
             std::mem::replace(&mut active.phase, ActivePhase::Ready(Box::new(held)))
@@ -91,6 +90,26 @@ impl App {
         let retirement = stages.cancel(self.renderer.as_mut());
         self.stage_retirements.push_load(generation, retirement);
         Ok(())
+    }
+
+    /// `checked` as the active load holds it, settling since `started`. Behind
+    /// the loading screen a host names the level to its clients first; beside a
+    /// running level nothing is said of it before its commit.
+    pub(crate) fn settle_checked_bundle(
+        &mut self,
+        checked: CheckedLevelBundle,
+        started: Instant,
+    ) -> HeldBundle {
+        let load = self
+            .level_load
+            .clone()
+            .filter(|_| !self.level_loads.beside_active());
+        let named_when_ready = load.is_some_and(|load| self.name_ready_level(checked.level(&load)));
+        HeldBundle {
+            bundle: checked,
+            settle: SettleHold::new(started),
+            named_when_ready,
+        }
     }
 
     /// The commit's checks on `bundle`, everything that can still fail, and the

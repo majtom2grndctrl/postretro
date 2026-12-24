@@ -405,6 +405,7 @@ fn a_connected_clients_backdrop_still_publishes_its_level_identity() {
     });
 
     app.install_level_identity(&level_world(LEVEL, 1));
+    app.name_installing_level(&level_world(LEVEL, 1));
 
     assert_eq!(app.published_level_identity.as_deref(), Some(LEVEL));
 }

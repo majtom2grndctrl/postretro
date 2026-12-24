@@ -181,7 +181,8 @@ impl App {
     /// stages (a cancelled load's errors, the cancel included, reach no
     /// failure path, pin P20), hand them to the retirement list, and disarm
     /// the uncaptured-error capture. A load holding its checked bundle releases
-    /// the bundle's set and what streams into it; its stages already retire.
+    /// the bundle's set and what streams into it, and withdraws the level it
+    /// named to its clients; its stages already retire.
     /// Returns whether a load was active.
     pub(in crate::startup) fn cancel_active_level_load(&mut self) -> bool {
         let Some(active) = self.level_loads.take_active() else {
@@ -203,6 +204,9 @@ impl App {
                 // The model entries it would have offered drop uncommitted.
                 if let Some(set) = held.bundle.set {
                     self.release_bundle_set(set);
+                }
+                if held.named_when_ready {
+                    self.withdraw_level_name();
                 }
             }
         }

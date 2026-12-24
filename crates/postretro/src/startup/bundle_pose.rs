@@ -11,7 +11,7 @@ use postretro_foundation::{PlayerMovementComponent, Seat};
 use postretro_sim::sim::player_life::SpawnedBody;
 
 use super::entry_pose::{EntryPose, FollowedBody};
-use super::lifecycle::{level_identity, level_source_for_load_entry};
+use super::lifecycle::{client_seats, level_identity, level_source_for_load_entry};
 use super::presented_pose::PresentedPose;
 use crate::App;
 use crate::level_load::{BundleLevel, next_install_descriptors};
@@ -40,9 +40,10 @@ impl App {
     fn bundle_entry_pose(&self, bundle: BundleLevel<'_>) -> EntryPose {
         let backdrop = self.bundle_is_backdrop(bundle);
         // A running level's unload resets the camera before the commit.
-        let (yaw, pitch) = match self.level {
-            Some(_) => (0.0, 0.0),
-            None => (self.camera.yaw, self.camera.pitch),
+        let (yaw, pitch) = if self.has_installed_level() {
+            (0.0, 0.0)
+        } else {
+            (self.camera.yaw, self.camera.pitch)
         };
         let source = level_source_for_load_entry(&bundle.load.entry);
         let life = self.relevel_life_of(bundle.load.host_named, Some(&source));
@@ -71,7 +72,9 @@ impl App {
     /// The crossing the commit's first spawns take. A running level's is
     /// harvested by its own unload, at the commit.
     fn bundle_crossing(&self) -> Option<&SeamCrossing> {
-        self.seam_crossing.as_ref().filter(|_| self.level.is_none())
+        self.seam_crossing
+            .as_ref()
+            .filter(|_| !self.has_installed_level())
     }
 
     /// The set the commit's spawns, respawns and joiners will choose within.
@@ -104,7 +107,7 @@ impl App {
         let carried = session
             .seat_table
             .as_ref()
-            .filter(|_| self.level.is_none())
+            .filter(|_| !self.has_installed_level())
             .and_then(|seats| seats.carried_state(Seat(0)));
         let body = start.zip(first_spawn).and_then(|(index, (standing, _))| {
             let body = SpawnedBody::of(
@@ -161,16 +164,18 @@ impl App {
     /// it arrives through a seam. Seam offers and blocked-arrival warnings stay
     /// the commit's; a seat that must share a start warns here, once per level.
     ///
-    /// Empty off a host, under a frontend menu, on a level with no
-    /// `player_spawn`, and beside a running level, whose own seats these are
-    /// until its unload drops their assignments.
-    // Named to clients once a host's relevel goes out at bundle-ready.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// Empty off a host or with no client seated, under a frontend menu, on a
+    /// level with no `player_spawn`, and beside a running level, whose own
+    /// seats these are until its unload drops their assignments.
     pub(crate) fn reserve_bundle_spawn_poses(
         &mut self,
         bundle: BundleLevel<'_>,
     ) -> Vec<(Seat, ResolvedSpawn)> {
-        if self.level.is_some() || self.bundle_is_backdrop(bundle) {
+        if self.has_installed_level() || self.bundle_is_backdrop(bundle) {
+            return Vec::new();
+        }
+        let bound = self.client_bound_seats();
+        if bound.is_empty() {
             return Vec::new();
         }
         let first_player = self.bundle_first_player(bundle);
@@ -186,9 +191,7 @@ impl App {
         let Some(session) = self.session.as_mut() else {
             return Vec::new();
         };
-        let (Some(crate::netcode::NetEndpoint::Host { server, .. }), Some(seats)) =
-            (session.net_endpoint.as_ref(), session.seat_table.as_mut())
-        else {
+        let Some(seats) = session.seat_table.as_mut() else {
             return Vec::new();
         };
         let data_registry = session.scripting.script_ctx.data_registry.borrow();
@@ -200,16 +203,27 @@ impl App {
             return Vec::new();
         };
         let placements = placements.with_arrival_world(bundle.collision.at_spawn_state());
-        let bound: Vec<Seat> = server
-            .connected_clients()
-            .into_iter()
-            .filter_map(|client| seats.seat_for_client(client))
-            .collect();
         // The first player's pawn, for the occupancy tests alone.
         let mut registry = EntityRegistry::new();
         first_player.stand_in(&mut registry, &spawn_points, descriptors);
         self.spawn_poses
             .reserve(offers, &bound, seats, &registry, &placements)
+    }
+
+    /// Every seat a client holds, in seat order; none off a host.
+    fn client_bound_seats(&self) -> Vec<Seat> {
+        let Some(session) = self.session.as_ref() else {
+            return Vec::new();
+        };
+        let (Some(crate::netcode::NetEndpoint::Host { server, .. }), Some(seats)) =
+            (session.net_endpoint.as_ref(), session.seat_table.as_ref())
+        else {
+            return Vec::new();
+        };
+        client_seats(server, seats)
+            .into_iter()
+            .map(|(seat, _)| seat)
+            .collect()
     }
 }
 

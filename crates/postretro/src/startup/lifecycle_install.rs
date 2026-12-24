@@ -1,4 +1,4 @@
-//! Level install stages before the world's: identity and parity, segment A,
+//! Level install stages before the world's: identity, segment A,
 //! the light bridge. Plus the main-thread oracle, which runs the commit's list
 //! around its own renderer stage, compiled for tests only.
 //! See: context/lib/boot_sequence.md §3
@@ -84,14 +84,13 @@ impl App {
         Ok(())
     }
 
-    /// Environment volumes, per-level view-feel resets and the retained level
-    /// tags, then the join seed and level parity a peer is admitted on.
+    /// The world half of a level's identity: environment volumes, per-level
+    /// view-feel resets, the retained level tags and the session's level start.
     pub(super) fn install_level_identity(&mut self, world: &postretro_level_loader::LevelWorld) {
-        // Before the parity digest is published and before any tick: a peer
-        // admitted on this level's digest, and the first tick, resolve against
-        // this level's volumes, never an empty or stale set. Assigned whole, so
-        // no earlier level's volume survives; an install without a renderer
-        // keeps it installed.
+        // Before the commit reveals the level and before any tick: a promoted
+        // peer, and the first tick, resolve against this level's volumes, never
+        // an empty or stale set. Assigned whole, so no earlier level's volume
+        // survives; an install without a renderer keeps it installed.
         self.install_environment_volumes(world);
         self.view_feel_state = crate::view_feel::ViewFeelState::default();
         self.life_state_eye = Default::default();
@@ -125,57 +124,6 @@ impl App {
                 &script_ctx.registry.borrow(),
                 &mut script_ctx.slot_table.borrow_mut(),
             );
-        }
-        let (join_seed, join_loadout) = {
-            let session = self
-                .session
-                .as_ref()
-                .expect("session installed before level install");
-            (
-                crate::scripting::state_persistence::join_seed_from_persisted_state(
-                    session.persisted_state.as_ref(),
-                    session.character_claim().0,
-                ),
-                crate::session::store_saves::join_seed_loadout(session),
-            )
-        };
-        // A host's frontend backdrop names no level to its clients: no parity,
-        // no Relevel and so no reveal, and no spawn-pose hint. Joiners wait at
-        // their own menu until the host starts a level.
-        let host_backdrop = self.frontend_menu_is_present()
-            && matches!(
-                self.session
-                    .as_ref()
-                    .and_then(|session| session.net_endpoint.as_ref()),
-                Some(crate::netcode::NetEndpoint::Host { .. })
-            );
-        if let Some(endpoint) = self
-            .session
-            .as_mut()
-            .expect("session installed before level install")
-            .net_endpoint
-            .as_mut()
-        {
-            if host_backdrop {
-                self.published_level_identity = None;
-                endpoint.set_level_parity(None);
-                endpoint.set_relevel_catalog_id(None);
-                return;
-            }
-            let level_content_digest =
-                crate::runtime_movers::level_content_digest(&world.kinematic_geometry, world);
-            let source = self
-                .active_level_source
-                .as_ref()
-                .expect("active level source retained before parity installation");
-            endpoint.set_join_seed(join_seed, join_loadout);
-            let identity = level_identity(source, &self.content_root);
-            self.published_level_identity = Some(identity.clone());
-            endpoint.set_level_parity(Some((identity, level_content_digest)));
-            endpoint.set_relevel_catalog_id(match source {
-                LevelSource::Catalog(id) => Some(id.clone()),
-                LevelSource::Path(_) => None,
-            });
         }
     }
 

@@ -91,7 +91,7 @@ pub(super) struct Relay {
     clients: Vec<RelayClient>,
     server_address: SocketAddr,
     mod_digest: [u8; 32],
-    level_digest: [u8; 32],
+    pub(super) level_digest: [u8; 32],
     /// The host poll the frame runs: the Running net frame, or the world-less
     /// poll a Loading or Frontend frame runs.
     pub(super) world_less: bool,
@@ -462,6 +462,7 @@ impl Relay {
             host_named: false,
         });
         self.app.install_level_identity(&world);
+        self.app.name_installing_level(&world);
         self.app.level_load = None;
         let ctx = script_ctx(&self.app);
         let geometry = &world.kinematic_geometry;
@@ -521,6 +522,7 @@ impl Relay {
             host_named: false,
         });
         self.app.install_level_identity(&world);
+        self.app.name_installing_level(&world);
         self.app.level_load = None;
         let points = {
             let saves = &self.app.session.as_ref().unwrap().saves;

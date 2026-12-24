@@ -40,6 +40,8 @@ pub(super) struct CommitState {
     /// How the load settled, until the level enters Running. `None` for an
     /// install no load held.
     pub(super) hold: Option<SettleHold>,
+    /// A host named the level when its bundle got ready.
+    pub(super) named_when_ready: bool,
 }
 
 impl CommitState {
@@ -74,7 +76,11 @@ impl StageRun {
     /// Over a checked bundle: every stage when it brings a set to publish, else
     /// the renderer-less install.
     pub(super) fn of_bundle(app: &mut App, held: HeldBundle) -> Self {
-        let HeldBundle { bundle, settle } = held;
+        let HeldBundle {
+            bundle,
+            settle,
+            named_when_ready,
+        } = held;
         let CheckedLevelBundle {
             world,
             collision,
@@ -109,6 +115,7 @@ impl StageRun {
                 installed: WorldInstallState::default(),
                 report: LevelCommitReport::default(),
                 hold: Some(settle),
+                named_when_ready,
             },
         )
     }
@@ -242,6 +249,7 @@ impl StageRun {
                 installed: WorldInstallState::default(),
                 report: LevelCommitReport::default(),
                 hold: None,
+                named_when_ready: false,
             },
         )
     }

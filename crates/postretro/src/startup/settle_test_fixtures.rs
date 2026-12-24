@@ -11,7 +11,7 @@ use postretro_scripting_core::store_bridge::read_store_slot;
 use crate::App;
 use crate::level_load::{CheckedLevelBundle, LevelCollision, LevelEntry};
 use crate::session::level_streaming::settle::{ResourceSettle, SettleReport, SettleSetSize};
-use crate::startup::level_loads::{ActivePhase, HeldBundle};
+use crate::startup::level_loads::ActivePhase;
 use crate::startup::lifecycle::tests::test_app;
 use crate::startup::settle_decision::SettleRelease;
 use crate::startup::settle_hold::SettleHold;
@@ -98,12 +98,10 @@ pub(crate) fn hold_level(
         set: None,
         view: Default::default(),
     };
-    app.level_loads.active_mut().unwrap().phase = ActivePhase::Ready(Box::new(HeldBundle {
-        bundle,
-        settle: SettleHold::new(started),
-    }));
     app.level_load = Some(load);
     app.boot_state = BootState::Loading;
+    let held = app.settle_checked_bundle(bundle, started);
+    app.level_loads.active_mut().unwrap().phase = ActivePhase::Ready(Box::new(held));
 }
 
 /// An app holding a one-cell level since `started`.

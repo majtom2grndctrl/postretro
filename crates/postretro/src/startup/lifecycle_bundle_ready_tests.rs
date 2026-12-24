@@ -15,8 +15,12 @@ use crate::session::level_streaming::{
 use crate::startup::lifecycle::lifecycle_bundle_ready::BundlePoll;
 use crate::startup::lifecycle::lifecycle_commit_tests::untouched_state;
 use crate::startup::lifecycle::lifecycle_test_fixtures::{
-    lifecycle_events, payload_generation, telemetry_hub,
+    catalog_map, lifecycle_events, payload_generation, telemetry_hub,
 };
+use crate::startup::lifecycle::spawn_pose_handoff_fixtures::{
+    LEVEL, Naming, Relay, descriptors, spawn_points,
+};
+use crate::startup::lifecycle::spawn_pose_stand_in_fixtures::world_with_starts;
 use crate::startup::settle_decision::SETTLE_TIMEOUT;
 use crate::streaming::load::LoadRank;
 
@@ -25,6 +29,8 @@ enum Order {
     LoadingScreen,
     Beside,
 }
+
+const CLIENT: u64 = 41;
 
 const ORDERS: [Order; 2] = [Order::LoadingScreen, Order::Beside];
 
@@ -476,4 +482,90 @@ fn a_gpu_error_before_the_commit_fails_the_load_that_holds_its_bundle() {
     let fatal = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| provoke(&app)));
     assert!(fatal.is_err(), "the committed level's errors are its own");
     retire_all(&mut app);
+}
+
+// A host names its level to its clients on the frame the checks pass, ahead of
+// any held frame, and its commit repeats nothing; a refused bundle names none.
+// Beside a running level a held bundle is named only at its commit.
+#[test]
+fn a_host_names_only_a_bundle_that_passed_its_checks_and_beside_a_running_level_at_the_commit() {
+    let test = "a_host_names_only_a_bundle_that_passed_its_checks_and_beside_a_running_level_at_the_commit";
+    let mut case = sh_case();
+    case.edit_world = Some(|world| {
+        world.cells[0].is_drawable = true;
+        let starts = world_with_starts(&spawn_points(2)).map_entities;
+        world.map_entities.extend(starts);
+    });
+    for order in ORDERS {
+        let Some((app, exit)) = ready_app(test, order, &sh_case()) else {
+            return;
+        };
+        {
+            let ctx = script_ctx(&app);
+            let mut registry = ctx.data_registry.borrow_mut();
+            registry.entities = descriptors();
+            registry.replace_maps(vec![catalog_map(
+                LEVEL,
+                case.map.to_str().unwrap(),
+                "Spawn arena",
+                &[],
+            )]);
+        }
+        let mut relay = Relay::host_on(app);
+        relay.world_less = order == Order::LoadingScreen;
+        relay.admit(&[CLIENT]);
+        let begin = |app: &mut App| match order {
+            Order::LoadingScreen => {
+                use_case(app, &case, |_| {});
+                app.enqueue_level_request(LevelRequest::Load(LevelSource::Catalog(LEVEL.into())));
+                app.drain_level_requests();
+            }
+            Order::Beside => {
+                begin_beside(app, &case, |_| {});
+            }
+        };
+
+        begin(&mut relay.app);
+        relay.app.level_loads.test.edit_bundle = Some(Box::new(|app, bundle| {
+            let BundleSet::Resident(set) = bundle.set else {
+                panic!("a resident set");
+            };
+            assert!(app.renderer.as_mut().unwrap().release_level_set(set));
+        }));
+        match order {
+            Order::LoadingScreen => run_until(&mut relay.app, &exit, "refused", load_ended),
+            Order::Beside => {
+                run_running_until(&mut relay.app, &exit, "refused", load_ended, |_, _| {});
+            }
+        }
+        retire_all(&mut relay.app);
+        relay.settle();
+        assert_eq!(relay.naming(CLIENT), [], "{order:?}: refused");
+        assert_eq!(relay.server().installed_level_life(), None, "{order:?}");
+        assert_eq!(relay.placement(CLIENT), None, "{order:?}");
+
+        begin(&mut relay.app);
+        hold_begun(&mut relay.app, &exit, order);
+        relay.settle();
+        let held = relay.naming(CLIENT);
+        match order {
+            Order::LoadingScreen => {
+                assert!(
+                    matches!(held[..], [Naming::Relevel(life), Naming::Hint(ref hint)]
+                        if hint.level_life == Some(life)),
+                    "{held:?}"
+                );
+            }
+            Order::Beside => assert_eq!(held, [], "beside: not before its commit"),
+        }
+
+        commit(&mut relay.app, &exit, order);
+        relay.world_less = false;
+        relay.settle();
+        match order {
+            Order::LoadingScreen => assert_eq!(relay.naming(CLIENT), held, "said once"),
+            Order::Beside => assert_eq!(relay.hints(CLIENT).len(), 1),
+        }
+        retire_all(&mut relay.app);
+    }
 }
